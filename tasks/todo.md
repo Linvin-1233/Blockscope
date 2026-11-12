@@ -5,6 +5,64 @@
 Only unfinished work is listed here. Completed task details live in
 `CHANGELOG.md` and git history.
 
+## Entity rendering
+
+Capability map: `tasks/entity-rendering-capability-map.md`
+
+- [x] Review and approve the capability map, module boundaries, and build order.
+- [x] `entity-data`: parse `Entities` into Scene IR, diagnostics, hash, manifest.
+  Spec: `tasks/entity-data-spec.md`.
+  Plan: `tasks/entity-data-plan.md`.
+  - [x] Task 1: Add `Entity` IR and `Region.entities`.
+  - [x] Task 2: Move statistics, heap, hash, manifest, and diagnostics to entities.
+  - [x] Task 3: Parse v2+ `Entities` and normalize positions.
+  - [x] Task 4: Parse v1 `Pos` + `EntityData` wrappers.
+  - [x] Task 5: Cover malformed entities, defaults, duplicates, and negative sizes.
+  - [x] Task 6: Remove `entity_count` and migrate all constructors.
+  - [x] Task 7: Add CLI golden fixture and verify `inspect` / `stats`.
+  - [x] Task 8: Update format docs and run the full gate.
+- [x] `entity-catalog`: entity/variant registry, model DSL, coverage gate.
+  Spec: `tasks/entity-catalog-spec.md`.
+  Plan: `tasks/entity-catalog-plan.md`.
+  - [x] Task 1: Scaffold `blockscope-entity` and core entity types.
+  - [x] Task 2: Implement NBT paths and variant predicates.
+  - [x] Task 3: Implement model family, part, box, pose, and attachment types.
+  - [x] Task 4: Add JSON loader, schema validation, and embedded data.
+  - [x] Task 5: Implement version selection, variant resolution, pose, and fallback.
+  - [x] Task 6: Add coverage report and `cargo xtask entity-coverage`.
+  - [x] Task 7: Add seed registries and models for every kind.
+  - [x] Task 8: Add version data, docs, changelog, and full gate.
+  - [ ] Follow-up: replace seed models with the full reviewed registry.
+- [x] `entity-materials`: entity textures, variant tints, resource-pack lookup, color fallback.
+  Spec: `tasks/entity-materials-spec.md`.
+  Plan: `tasks/entity-materials-plan.md`.
+  - [x] Task 1: Add `textureTints` to `PartsVariant`.
+  - [x] Task 2: Add entity material types and tint table.
+  - [x] Task 3: Resolve `parts` texture slots and fallbacks.
+  - [x] Task 4: Resolve painting, player, and billboard materials.
+  - [x] Task 5: Build `EntitySnapshot` and material report.
+  - [x] Task 6: Export, document, and run the full gate.
+  - [ ] Follow-up: connect `materials` CLI output in `entity-integration`.
+- [x] `text-rendering`: font atlas and text layout shared by signs and text displays.
+  Spec: `tasks/text-rendering-spec.md`.
+  Plan: `tasks/text-rendering-plan.md`.
+  - [x] Task 1: Scaffold `blockscope-text` and add `TextureSet::insert_rgba`.
+  - [x] Task 2: Implement text components, style inheritance, and legacy codes.
+  - [x] Task 3: Load reference/space/bitmap providers and measure glyphs.
+  - [x] Task 4: Parse unihex providers and emit pixel-run glyphs.
+  - [x] Task 5: Implement layout, wrapping, alignment, decorations, and quads.
+  - [x] Task 6: Add `TextSnapshot`, diagnostics, and concurrency tests.
+  - [x] Task 7: Export, document, real-jar check, full gate.
+  - [ ] Follow-up: wire text quads into `block-entity-details` and `entity-mesh`.
+- [ ] `item-models`: item geometry, equipment, and display item attachments.
+- [ ] `entity-mesh`: placeholder-box pipeline, then exact model integration, block displays, attachments.
+- [ ] `entity-models-*`: humanoid, animal, monster, and misc exact models.
+- [ ] `block-entity-models`: typed block-entity geometry.
+- [ ] `block-entity-details`: sign text, banner patterns, skull skins, items.
+- [ ] `entity-integration`: CLI/serve/worker, protocol, docs, golden corpus.
+- [ ] Full union gate: 1.20–1.21.11 and 26.1–26.3, all special kinds, all block-entity details.
+- [ ] Release gate: 100% entity/variant coverage plus all block-entity details.
+
 ## CLI presentation
 
 Plan: `tasks/cli-ux-plan.md`

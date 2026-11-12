@@ -24,7 +24,7 @@ fn scene() -> Scene {
         ],
         states: PackedIndices::new(2, vec![4], 2).unwrap(),
         block_entities: Vec::new(),
-        entity_count: 0,
+        entities: Vec::new(),
         pending_block_tick_count: 0,
         pending_fluid_tick_count: 0,
     };

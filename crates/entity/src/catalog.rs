@@ -1,0 +1,1096 @@
+use crate::attachment::Attachment;
+use crate::coverage::{CoverageGap, CoverageReport};
+use crate::entity_type::{
+    EntityCategory, EntityDimensions, EntityType, EntityTypeFile, EntityVariant, VersionRange,
+};
+use crate::error::{EntityCatalogError, EntityCatalogErrorCode};
+use crate::model::{ModelBox, ModelFamily, ModelPart};
+use crate::pose::PoseRules;
+use crate::predicate::Predicate;
+use crate::resolve::{ResolvedEntity, ResolvedModel, resolve_pose};
+use crate::variant::{
+    BillboardVariant, BlockVariant, DisplayVariant, ItemVariant, PaintingVariant, PartsVariant,
+    SpecialVariant, Tint, VariantModel,
+};
+use blockscope_mesh::Rgba;
+use blockscope_scene::Entity;
+use serde::Deserialize;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, OnceLock};
+
+const SCHEMA_VERSION: u32 = 1;
+
+const VERSIONS_JSON: &str = include_str!("../data/versions.json");
+const ENTITY_FILES: &[&str] = &[
+    include_str!("../data/entities/humanoid.json"),
+    include_str!("../data/entities/animal.json"),
+    include_str!("../data/entities/monster.json"),
+    include_str!("../data/entities/misc.json"),
+];
+const MODEL_FILES: &[&str] = &[
+    include_str!("../data/models/humanoid.json"),
+    include_str!("../data/models/animal.json"),
+    include_str!("../data/models/monster.json"),
+    include_str!("../data/models/misc.json"),
+];
+
+static BUILTIN: OnceLock<Result<EntityCatalog, EntityCatalogError>> = OnceLock::new();
+
+#[derive(Debug, Clone)]
+pub struct EntityCatalog {
+    pub(crate) entity_types: BTreeMap<String, Vec<Arc<EntityType>>>,
+    pub(crate) families: BTreeMap<String, Arc<ModelFamily>>,
+    pub(crate) versions: Vec<(String, i32)>,
+    pub(crate) fallback: Arc<EntityType>,
+    pub(crate) fallback_family: Arc<ModelFamily>,
+}
+
+impl EntityCatalog {
+    pub fn builtin() -> Result<&'static Self, EntityCatalogError> {
+        BUILTIN
+            .get_or_init(|| Self::from_json(VERSIONS_JSON, ENTITY_FILES, MODEL_FILES))
+            .as_ref()
+            .map_err(Clone::clone)
+    }
+
+    pub fn from_json(
+        versions_json: &str,
+        entity_json: &[&str],
+        model_json: &[&str],
+    ) -> Result<Self, EntityCatalogError> {
+        let versions: VersionsFile = parse_json(versions_json, "versions")?;
+        check_schema(versions.schema_version, "versions")?;
+        let versions = versions
+            .versions
+            .into_iter()
+            .map(|entry| (entry.label, entry.data_version))
+            .collect::<Vec<_>>();
+        let mut labels = BTreeSet::new();
+        let mut data_versions = BTreeSet::new();
+        for (label, data_version) in &versions {
+            if label.is_empty()
+                || !labels.insert(label.clone())
+                || *data_version <= 0
+                || !data_versions.insert(*data_version)
+            {
+                return Err(EntityCatalogError::new(
+                    EntityCatalogErrorCode::InvalidVersionRange,
+                    format!("invalid or duplicate version entry '{label}' ({data_version})"),
+                ));
+            }
+        }
+
+        let mut families = BTreeMap::new();
+        for (index, file) in model_json.iter().enumerate() {
+            let file: ModelFile = parse_json(file, &format!("model file {index}"))?;
+            check_schema(file.schema_version, &format!("model file {index}"))?;
+            for family in file.families {
+                let id = family.id.clone();
+                validate_family(&family)?;
+                if families.insert(id.clone(), Arc::new(family)).is_some() {
+                    return Err(EntityCatalogError::new(
+                        EntityCatalogErrorCode::DuplicateModelFamily,
+                        format!("model family '{id}' appears more than once"),
+                    ));
+                }
+            }
+        }
+
+        let mut entity_types: BTreeMap<String, Vec<Arc<EntityType>>> = BTreeMap::new();
+        for (index, file) in entity_json.iter().enumerate() {
+            let file: EntityFile = parse_json(file, &format!("entity file {index}"))?;
+            check_schema(file.schema_version, &format!("entity file {index}"))?;
+            for entity in file.entities {
+                let entity = to_entity_type(entity);
+                validate_entity_type(&entity, &families)?;
+                entity_types
+                    .entry(entity.id.clone())
+                    .or_default()
+                    .push(Arc::new(entity));
+            }
+        }
+
+        for (id, entries) in &mut entity_types {
+            entries.sort_by_key(|entry| entry.versions.min);
+            for pair in entries.windows(2) {
+                if pair[0].versions.overlaps(&pair[1].versions) {
+                    return Err(EntityCatalogError::new(
+                        EntityCatalogErrorCode::OverlappingVersionRange,
+                        format!("entity '{id}' has overlapping version ranges"),
+                    ));
+                }
+            }
+        }
+
+        let (fallback, fallback_family) = fallback_entity();
+
+        Ok(Self {
+            entity_types,
+            families,
+            versions,
+            fallback,
+            fallback_family,
+        })
+    }
+
+    pub fn resolve(&self, entity: &Entity, data_version: i32) -> ResolvedEntity {
+        let Some(candidates) = self.entity_types.get(&entity.id) else {
+            return self.resolve_fallback(entity);
+        };
+
+        let (entity_type, version_fallback) = self.select_version(candidates, data_version);
+        let (variant, variant_fallback) = self.select_variant(&entity_type, entity);
+
+        let parts = match &variant.model {
+            VariantModel::Parts(parts) => Some(parts),
+            _ => None,
+        };
+        let family = parts.and_then(|parts| self.families.get(&parts.family).cloned());
+        let model_fallback = parts.is_some() && family.is_none();
+        let family = family.unwrap_or_else(|| self.fallback_family.clone());
+        let pose_rules = parts
+            .and_then(|parts| parts.pose.as_ref())
+            .unwrap_or(&family.pose);
+        let default_scale = match &variant.model {
+            VariantModel::Parts(parts) => parts.scale,
+            _ => 1.0,
+        };
+        let pose = resolve_pose(entity, pose_rules, default_scale);
+
+        let model = match &variant.model {
+            VariantModel::Parts(_) => ResolvedModel::Parts {
+                family: family.clone(),
+            },
+            VariantModel::Block(_) => ResolvedModel::Block,
+            VariantModel::Item(_) => ResolvedModel::Item,
+            VariantModel::Painting(_) => ResolvedModel::Painting,
+            VariantModel::Billboard(_) => ResolvedModel::Billboard,
+            VariantModel::Display(_) => ResolvedModel::Display,
+            VariantModel::Special(_) => ResolvedModel::Special,
+        };
+
+        ResolvedEntity {
+            entity_type: entity_type.clone(),
+            variant,
+            model,
+            pose,
+            dimensions: entity_type.dimensions,
+            known: true,
+            version_fallback,
+            variant_fallback: variant_fallback || model_fallback,
+        }
+    }
+
+    pub fn entity_types(&self) -> impl Iterator<Item = &EntityType> {
+        self.entity_types
+            .values()
+            .flat_map(|entries| entries.iter().map(Arc::as_ref))
+    }
+
+    pub fn families(&self) -> impl Iterator<Item = &ModelFamily> {
+        self.families.values().map(Arc::as_ref)
+    }
+
+    pub fn versions(&self) -> &[(String, i32)] {
+        &self.versions
+    }
+
+    pub fn coverage(&self) -> CoverageReport {
+        self.coverage_with_handlers(&BTreeSet::new())
+    }
+
+    pub fn coverage_with_handlers(&self, handlers: &BTreeSet<String>) -> CoverageReport {
+        let mut report = CoverageReport::default();
+
+        for entries in self.entity_types.values() {
+            for entity_type in entries {
+                report.entity_count += 1;
+                *report.by_category.entry(entity_type.category).or_default() += 1;
+                let mut entity_reviewed = true;
+                for variant in &entity_type.variants {
+                    report.variant_count += 1;
+                    if variant.reviewed {
+                        report.reviewed_variants += 1;
+                    } else {
+                        entity_reviewed = false;
+                        report.unreviewed.push(CoverageGap {
+                            entity_id: entity_type.id.clone(),
+                            variant_id: Some(variant.id.clone()),
+                            kind: variant.model.kind().to_string(),
+                            source_version: variant.source_version.clone(),
+                        });
+                    }
+                    if let VariantModel::Special(special) = &variant.model {
+                        report.special_handlers.insert(special.handler.clone());
+                    }
+                }
+                if entity_reviewed {
+                    report.reviewed_entities += 1;
+                }
+            }
+        }
+
+        for family in self.families.values() {
+            report.family_count += 1;
+            if family.reviewed {
+                report.reviewed_families += 1;
+            } else {
+                report.unreviewed.push(CoverageGap {
+                    entity_id: family.id.clone(),
+                    variant_id: None,
+                    kind: "modelFamily".to_string(),
+                    source_version: family.source_version.clone(),
+                });
+            }
+        }
+
+        report.missing_handlers = report
+            .special_handlers
+            .iter()
+            .filter(|handler| !handlers.contains(*handler))
+            .cloned()
+            .collect();
+
+        report.unreviewed.sort_by(|left, right| {
+            left.entity_id
+                .cmp(&right.entity_id)
+                .then(left.variant_id.cmp(&right.variant_id))
+                .then(left.source_version.cmp(&right.source_version))
+        });
+
+        report
+    }
+
+    fn select_version(
+        &self,
+        candidates: &[Arc<EntityType>],
+        data_version: i32,
+    ) -> (Arc<EntityType>, bool) {
+        if let Some(entry) = candidates
+            .iter()
+            .filter(|entry| entry.versions.contains(data_version))
+            .max_by_key(|entry| entry.versions.min)
+        {
+            return (entry.clone(), false);
+        }
+
+        let fallback = candidates
+            .iter()
+            .filter(|entry| entry.versions.min <= data_version)
+            .max_by_key(|entry| entry.versions.min)
+            .or_else(|| candidates.iter().min_by_key(|entry| entry.versions.min))
+            .cloned()
+            .unwrap_or_else(|| self.fallback.clone());
+        (fallback, true)
+    }
+
+    fn select_variant(
+        &self,
+        entity_type: &EntityType,
+        entity: &Entity,
+    ) -> (Arc<EntityVariant>, bool) {
+        if let Some(variant) = entity_type.variants.iter().find(|variant| {
+            variant
+                .when
+                .as_ref()
+                .is_none_or(|predicate| predicate.evaluate(entity))
+        }) {
+            return (variant.clone(), false);
+        }
+
+        let fallback = entity_type
+            .variants
+            .iter()
+            .find(|variant| variant.id == entity_type.default_variant)
+            .or_else(|| entity_type.variants.first())
+            .cloned()
+            .unwrap_or_else(|| self.fallback.variants[0].clone());
+        (fallback, true)
+    }
+
+    fn resolve_fallback(&self, entity: &Entity) -> ResolvedEntity {
+        let variant = self.fallback.variants[0].clone();
+        let pose = resolve_pose(entity, &self.fallback_family.pose, 1.0);
+        ResolvedEntity {
+            entity_type: self.fallback.clone(),
+            variant,
+            model: ResolvedModel::Parts {
+                family: self.fallback_family.clone(),
+            },
+            pose,
+            dimensions: self.fallback.dimensions,
+            known: false,
+            version_fallback: false,
+            variant_fallback: false,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct VersionsFile {
+    schema_version: u32,
+    versions: Vec<VersionEntry>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct VersionEntry {
+    label: String,
+    data_version: i32,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct EntityFile {
+    schema_version: u32,
+    entities: Vec<EntityTypeFile>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct ModelFile {
+    schema_version: u32,
+    families: Vec<ModelFamily>,
+}
+
+fn parse_json<T: for<'de> Deserialize<'de>>(
+    json: &str,
+    label: &str,
+) -> Result<T, EntityCatalogError> {
+    serde_json::from_str(json).map_err(|error| {
+        EntityCatalogError::new(
+            EntityCatalogErrorCode::InvalidJson,
+            format!("{label}: {error}"),
+        )
+    })
+}
+
+fn check_schema(version: u32, label: &str) -> Result<(), EntityCatalogError> {
+    if version == SCHEMA_VERSION {
+        Ok(())
+    } else {
+        Err(EntityCatalogError::new(
+            EntityCatalogErrorCode::UnsupportedSchemaVersion,
+            format!("{label} uses schema version {version}, expected {SCHEMA_VERSION}"),
+        ))
+    }
+}
+
+fn to_entity_type(file: EntityTypeFile) -> EntityType {
+    EntityType {
+        id: file.id,
+        versions: file.versions,
+        category: file.category,
+        dimensions: file.dimensions,
+        default_variant: file.default_variant,
+        variants: file.variants.into_iter().map(Arc::new).collect(),
+    }
+}
+
+fn validate_entity_type(
+    entity_type: &EntityType,
+    families: &BTreeMap<String, Arc<ModelFamily>>,
+) -> Result<(), EntityCatalogError> {
+    if entity_type.id.is_empty() {
+        return Err(EntityCatalogError::new(
+            EntityCatalogErrorCode::InvalidModel,
+            "entity id must not be empty",
+        ));
+    }
+    if entity_type.versions.min > entity_type.versions.max.unwrap_or(i32::MAX) {
+        return Err(EntityCatalogError::new(
+            EntityCatalogErrorCode::InvalidVersionRange,
+            format!("entity '{}' has an inverted version range", entity_type.id),
+        ));
+    }
+    if !entity_type.dimensions.width.is_finite()
+        || !entity_type.dimensions.height.is_finite()
+        || entity_type.dimensions.width < 0.0
+        || entity_type.dimensions.height < 0.0
+    {
+        return Err(EntityCatalogError::new(
+            EntityCatalogErrorCode::InvalidModel,
+            format!("entity '{}' has invalid dimensions", entity_type.id),
+        ));
+    }
+    if entity_type.variants.is_empty() {
+        return Err(EntityCatalogError::new(
+            EntityCatalogErrorCode::InvalidModel,
+            format!("entity '{}' has no variants", entity_type.id),
+        ));
+    }
+
+    let mut variant_ids = BTreeSet::new();
+    let mut default_seen = false;
+    for variant in &entity_type.variants {
+        if !variant_ids.insert(variant.id.as_str()) {
+            return Err(EntityCatalogError::new(
+                EntityCatalogErrorCode::DuplicateVariant,
+                format!(
+                    "entity '{}' has duplicate variant '{}'",
+                    entity_type.id, variant.id
+                ),
+            ));
+        }
+        if variant.id == entity_type.default_variant {
+            if variant.when.is_some() {
+                return Err(EntityCatalogError::new(
+                    EntityCatalogErrorCode::UnknownDefaultVariant,
+                    format!(
+                        "entity '{}' default variant '{}' must not have a predicate",
+                        entity_type.id, variant.id
+                    ),
+                ));
+            }
+            default_seen = true;
+        }
+        if variant.source_version.is_empty() {
+            return Err(EntityCatalogError::new(
+                EntityCatalogErrorCode::InvalidModel,
+                format!(
+                    "entity '{}' variant '{}' has no source version",
+                    entity_type.id, variant.id
+                ),
+            ));
+        }
+        if let Some(predicate) = &variant.when {
+            validate_predicate(predicate).map_err(|message| {
+                EntityCatalogError::new(
+                    EntityCatalogErrorCode::InvalidPredicate,
+                    format!(
+                        "entity '{}' variant '{}': {message}",
+                        entity_type.id, variant.id
+                    ),
+                )
+            })?;
+        }
+        validate_variant(entity_type, variant, families)?;
+    }
+
+    if !default_seen {
+        return Err(EntityCatalogError::new(
+            EntityCatalogErrorCode::UnknownDefaultVariant,
+            format!(
+                "entity '{}' default variant '{}' does not exist",
+                entity_type.id, entity_type.default_variant
+            ),
+        ));
+    }
+
+    let default_index = entity_type
+        .variants
+        .iter()
+        .position(|variant| variant.id == entity_type.default_variant)
+        .expect("default_seen guarantees a default variant");
+    if default_index + 1 != entity_type.variants.len() {
+        return Err(EntityCatalogError::new(
+            EntityCatalogErrorCode::InvalidModel,
+            format!(
+                "entity '{}' default variant '{}' must be the last variant",
+                entity_type.id, entity_type.default_variant
+            ),
+        ));
+    }
+    if entity_type
+        .variants
+        .iter()
+        .any(|variant| variant.id != entity_type.default_variant && variant.when.is_none())
+    {
+        return Err(EntityCatalogError::new(
+            EntityCatalogErrorCode::InvalidModel,
+            format!(
+                "entity '{}' has a non-default variant without a predicate",
+                entity_type.id
+            ),
+        ));
+    }
+
+    Ok(())
+}
+
+fn validate_variant(
+    entity_type: &EntityType,
+    variant: &EntityVariant,
+    families: &BTreeMap<String, Arc<ModelFamily>>,
+) -> Result<(), EntityCatalogError> {
+    match &variant.model {
+        VariantModel::Parts(parts) => validate_parts_variant(entity_type, variant, parts, families),
+        VariantModel::Block(block) => validate_block_variant(entity_type, variant, block),
+        VariantModel::Item(item) => validate_item_variant(entity_type, variant, item),
+        VariantModel::Painting(painting) => {
+            validate_painting_variant(entity_type, variant, painting)
+        }
+        VariantModel::Billboard(billboard) => {
+            validate_billboard_variant(entity_type, variant, billboard)
+        }
+        VariantModel::Display(display) => validate_display_variant(entity_type, variant, display),
+        VariantModel::Special(special) => validate_special_variant(entity_type, variant, special),
+    }
+}
+
+fn validate_parts_variant(
+    entity_type: &EntityType,
+    variant: &EntityVariant,
+    parts: &PartsVariant,
+    families: &BTreeMap<String, Arc<ModelFamily>>,
+) -> Result<(), EntityCatalogError> {
+    let family = families.get(&parts.family).ok_or_else(|| {
+        EntityCatalogError::new(
+            EntityCatalogErrorCode::UnknownModelFamily,
+            format!(
+                "entity '{}' variant '{}' references unknown family '{}'",
+                entity_type.id, variant.id, parts.family
+            ),
+        )
+    })?;
+
+    if parts.textures.is_empty() || parts.textures.iter().any(String::is_empty) {
+        return Err(EntityCatalogError::new(
+            EntityCatalogErrorCode::InvalidModel,
+            format!(
+                "entity '{}' variant '{}' needs at least one texture",
+                entity_type.id, variant.id
+            ),
+        ));
+    }
+    if parts.texture_tints.len() > parts.textures.len() {
+        return Err(EntityCatalogError::new(
+            EntityCatalogErrorCode::InvalidModel,
+            format!(
+                "entity '{}' variant '{}' has more texture tints than textures",
+                entity_type.id, variant.id
+            ),
+        ));
+    }
+    if let Some(tint) = &parts.tint {
+        validate_tint(tint, entity_type, variant)?;
+    }
+    for tint in parts.texture_tints.iter().flatten() {
+        validate_tint(tint, entity_type, variant)?;
+    }
+    if !parts.scale.is_finite() || parts.scale <= 0.0 {
+        return Err(EntityCatalogError::new(
+            EntityCatalogErrorCode::InvalidModel,
+            format!(
+                "entity '{}' variant '{}' has invalid scale",
+                entity_type.id, variant.id
+            ),
+        ));
+    }
+
+    let part_names = family.all_part_names();
+    if let Some(pose) = &parts.pose {
+        validate_pose(pose, &part_names, entity_type, variant)?;
+    }
+    for attachment in &parts.attachments {
+        validate_attachment(attachment, &part_names, entity_type, variant)?;
+    }
+    for part in &family.parts {
+        validate_part_textures(part, parts.textures.len(), entity_type, variant)?;
+    }
+
+    Ok(())
+}
+
+fn validate_tint(
+    tint: &Tint,
+    entity_type: &EntityType,
+    variant: &EntityVariant,
+) -> Result<(), EntityCatalogError> {
+    if let Tint::Fixed { color } = tint
+        && Rgba::from_hex(color).is_err()
+    {
+        return Err(EntityCatalogError::new(
+            EntityCatalogErrorCode::InvalidModel,
+            format!(
+                "entity '{}' variant '{}' has an invalid fixed tint '{}'",
+                entity_type.id, variant.id, color
+            ),
+        ));
+    }
+    Ok(())
+}
+
+fn validate_block_variant(
+    entity_type: &EntityType,
+    variant: &EntityVariant,
+    block: &BlockVariant,
+) -> Result<(), EntityCatalogError> {
+    if !block.transform.is_finite() {
+        return Err(EntityCatalogError::new(
+            EntityCatalogErrorCode::InvalidModel,
+            format!(
+                "entity '{}' variant '{}' has an invalid block transform",
+                entity_type.id, variant.id
+            ),
+        ));
+    }
+    Ok(())
+}
+
+fn validate_item_variant(
+    entity_type: &EntityType,
+    variant: &EntityVariant,
+    item: &ItemVariant,
+) -> Result<(), EntityCatalogError> {
+    if !item.transform.is_finite() {
+        return Err(EntityCatalogError::new(
+            EntityCatalogErrorCode::InvalidModel,
+            format!(
+                "entity '{}' variant '{}' has an invalid item transform",
+                entity_type.id, variant.id
+            ),
+        ));
+    }
+    Ok(())
+}
+
+fn validate_painting_variant(
+    entity_type: &EntityType,
+    variant: &EntityVariant,
+    painting: &PaintingVariant,
+) -> Result<(), EntityCatalogError> {
+    if painting.motives.is_empty() || !painting.motives.contains_key(&painting.default_motive) {
+        return Err(EntityCatalogError::new(
+            EntityCatalogErrorCode::InvalidModel,
+            format!(
+                "entity '{}' variant '{}' has no valid default painting motive",
+                entity_type.id, variant.id
+            ),
+        ));
+    }
+    for (motive, size) in &painting.motives {
+        if size.texture.is_empty() || size.width == 0 || size.height == 0 {
+            return Err(EntityCatalogError::new(
+                EntityCatalogErrorCode::InvalidModel,
+                format!(
+                    "entity '{}' variant '{}' motive '{}' is invalid",
+                    entity_type.id, variant.id, motive
+                ),
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn validate_billboard_variant(
+    entity_type: &EntityType,
+    variant: &EntityVariant,
+    billboard: &BillboardVariant,
+) -> Result<(), EntityCatalogError> {
+    if billboard.texture.is_empty()
+        || !billboard.size[0].is_finite()
+        || !billboard.size[1].is_finite()
+        || billboard.size[0] <= 0.0
+        || billboard.size[1] <= 0.0
+    {
+        return Err(EntityCatalogError::new(
+            EntityCatalogErrorCode::InvalidModel,
+            format!(
+                "entity '{}' variant '{}' has an invalid billboard",
+                entity_type.id, variant.id
+            ),
+        ));
+    }
+    if let Some(tint) = &billboard.tint {
+        validate_tint(tint, entity_type, variant)?;
+    }
+    Ok(())
+}
+
+fn validate_display_variant(
+    _entity_type: &EntityType,
+    _variant: &EntityVariant,
+    _display: &DisplayVariant,
+) -> Result<(), EntityCatalogError> {
+    Ok(())
+}
+
+fn validate_special_variant(
+    entity_type: &EntityType,
+    variant: &EntityVariant,
+    special: &SpecialVariant,
+) -> Result<(), EntityCatalogError> {
+    if special.handler.is_empty() {
+        return Err(EntityCatalogError::new(
+            EntityCatalogErrorCode::InvalidModel,
+            format!(
+                "entity '{}' variant '{}' has an empty special handler",
+                entity_type.id, variant.id
+            ),
+        ));
+    }
+    Ok(())
+}
+
+fn validate_pose(
+    pose: &PoseRules,
+    part_names: &[&str],
+    entity_type: &EntityType,
+    variant: &EntityVariant,
+) -> Result<(), EntityCatalogError> {
+    let contains = |name: &str| part_names.contains(&name);
+    if let Some(head) = &pose.head_part
+        && !contains(head)
+    {
+        return Err(EntityCatalogError::new(
+            EntityCatalogErrorCode::InvalidPose,
+            format!(
+                "entity '{}' variant '{}' head part '{}' does not exist",
+                entity_type.id, variant.id, head
+            ),
+        ));
+    }
+    for binding in &pose.part_bindings {
+        if !contains(&binding.part) {
+            return Err(EntityCatalogError::new(
+                EntityCatalogErrorCode::InvalidPose,
+                format!(
+                    "entity '{}' variant '{}' pose part '{}' does not exist",
+                    entity_type.id, variant.id, binding.part
+                ),
+            ));
+        }
+        if !binding.default.iter().all(|value| value.is_finite()) {
+            return Err(EntityCatalogError::new(
+                EntityCatalogErrorCode::InvalidPose,
+                format!(
+                    "entity '{}' variant '{}' pose part '{}' has a non-finite default",
+                    entity_type.id, variant.id, binding.part
+                ),
+            ));
+        }
+    }
+    for binding in &pose.visibility_bindings {
+        if !contains(&binding.part) {
+            return Err(EntityCatalogError::new(
+                EntityCatalogErrorCode::InvalidPose,
+                format!(
+                    "entity '{}' variant '{}' visibility part '{}' does not exist",
+                    entity_type.id, variant.id, binding.part
+                ),
+            ));
+        }
+    }
+    for binding in &pose.scale_bindings {
+        if !binding.scale.is_finite() || binding.scale <= 0.0 {
+            return Err(EntityCatalogError::new(
+                EntityCatalogErrorCode::InvalidPose,
+                format!(
+                    "entity '{}' variant '{}' has an invalid scale binding",
+                    entity_type.id, variant.id
+                ),
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn validate_attachment(
+    attachment: &Attachment,
+    part_names: &[&str],
+    entity_type: &EntityType,
+    variant: &EntityVariant,
+) -> Result<(), EntityCatalogError> {
+    if let Some(part) = &attachment.part
+        && !part_names.contains(&part.as_str())
+    {
+        return Err(EntityCatalogError::new(
+            EntityCatalogErrorCode::InvalidAttachment,
+            format!(
+                "entity '{}' variant '{}' attachment part '{}' does not exist",
+                entity_type.id, variant.id, part
+            ),
+        ));
+    }
+    if !attachment.transform.is_finite() {
+        return Err(EntityCatalogError::new(
+            EntityCatalogErrorCode::InvalidAttachment,
+            format!(
+                "entity '{}' variant '{}' has an invalid attachment transform",
+                entity_type.id, variant.id
+            ),
+        ));
+    }
+    if let Some(predicate) = &attachment.when {
+        validate_predicate(predicate).map_err(|message| {
+            EntityCatalogError::new(
+                EntityCatalogErrorCode::InvalidPredicate,
+                format!(
+                    "entity '{}' variant '{}': {message}",
+                    entity_type.id, variant.id
+                ),
+            )
+        })?;
+    }
+    Ok(())
+}
+
+fn validate_part_textures(
+    part: &ModelPart,
+    texture_count: usize,
+    entity_type: &EntityType,
+    variant: &EntityVariant,
+) -> Result<(), EntityCatalogError> {
+    for model_box in &part.boxes {
+        if model_box.texture >= texture_count {
+            return Err(EntityCatalogError::new(
+                EntityCatalogErrorCode::InvalidTextureIndex,
+                format!(
+                    "entity '{}' variant '{}' box texture {} exceeds {} textures",
+                    entity_type.id, variant.id, model_box.texture, texture_count
+                ),
+            ));
+        }
+    }
+    for child in &part.children {
+        validate_part_textures(child, texture_count, entity_type, variant)?;
+    }
+    Ok(())
+}
+
+fn validate_family(family: &ModelFamily) -> Result<(), EntityCatalogError> {
+    if family.id.is_empty() || family.source_version.is_empty() {
+        return Err(EntityCatalogError::new(
+            EntityCatalogErrorCode::InvalidModel,
+            "model family id and source version must not be empty",
+        ));
+    }
+    if family.texture_size[0] == 0 || family.texture_size[1] == 0 {
+        return Err(EntityCatalogError::new(
+            EntityCatalogErrorCode::InvalidModel,
+            format!("model family '{}' has a zero texture size", family.id),
+        ));
+    }
+    if !family.translation.iter().all(|value| value.is_finite()) {
+        return Err(EntityCatalogError::new(
+            EntityCatalogErrorCode::InvalidModel,
+            format!("model family '{}' has a non-finite translation", family.id),
+        ));
+    }
+    if family.parts.is_empty() {
+        return Err(EntityCatalogError::new(
+            EntityCatalogErrorCode::InvalidModel,
+            format!("model family '{}' has no parts", family.id),
+        ));
+    }
+
+    let mut names = BTreeSet::new();
+    for part in &family.parts {
+        validate_part(part, &mut names, family)?;
+    }
+    if let Some(head) = &family.pose.head_part
+        && !names.contains(head.as_str())
+    {
+        return Err(EntityCatalogError::new(
+            EntityCatalogErrorCode::InvalidPose,
+            format!(
+                "model family '{}' head part '{}' does not exist",
+                family.id, head
+            ),
+        ));
+    }
+    for binding in &family.pose.part_bindings {
+        if !names.contains(binding.part.as_str()) {
+            return Err(EntityCatalogError::new(
+                EntityCatalogErrorCode::InvalidPose,
+                format!(
+                    "model family '{}' pose part '{}' does not exist",
+                    family.id, binding.part
+                ),
+            ));
+        }
+        if !binding.default.iter().all(|value| value.is_finite()) {
+            return Err(EntityCatalogError::new(
+                EntityCatalogErrorCode::InvalidPose,
+                format!(
+                    "model family '{}' pose part '{}' has a non-finite default",
+                    family.id, binding.part
+                ),
+            ));
+        }
+    }
+    for binding in &family.pose.visibility_bindings {
+        if !names.contains(binding.part.as_str()) {
+            return Err(EntityCatalogError::new(
+                EntityCatalogErrorCode::InvalidPose,
+                format!(
+                    "model family '{}' visibility part '{}' does not exist",
+                    family.id, binding.part
+                ),
+            ));
+        }
+    }
+    for binding in &family.pose.scale_bindings {
+        if !binding.scale.is_finite() || binding.scale <= 0.0 {
+            return Err(EntityCatalogError::new(
+                EntityCatalogErrorCode::InvalidPose,
+                format!("model family '{}' has an invalid scale binding", family.id),
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn validate_part(
+    part: &ModelPart,
+    names: &mut BTreeSet<String>,
+    family: &ModelFamily,
+) -> Result<(), EntityCatalogError> {
+    if part.name.is_empty() || !names.insert(part.name.clone()) {
+        return Err(EntityCatalogError::new(
+            EntityCatalogErrorCode::InvalidModel,
+            format!(
+                "model family '{}' has a duplicate or empty part name",
+                family.id
+            ),
+        ));
+    }
+    if !part.pivot.iter().all(|value| value.is_finite())
+        || !part.rotation.iter().all(|value| value.is_finite())
+    {
+        return Err(EntityCatalogError::new(
+            EntityCatalogErrorCode::InvalidModel,
+            format!(
+                "model family '{}' part '{}' has non-finite values",
+                family.id, part.name
+            ),
+        ));
+    }
+    if let Some(predicate) = &part.visible_when {
+        validate_predicate(predicate).map_err(|message| {
+            EntityCatalogError::new(
+                EntityCatalogErrorCode::InvalidPredicate,
+                format!(
+                    "model family '{}' part '{}': {message}",
+                    family.id, part.name
+                ),
+            )
+        })?;
+    }
+    for model_box in &part.boxes {
+        validate_box(model_box, family, &part.name)?;
+    }
+    for child in &part.children {
+        validate_part(child, names, family)?;
+    }
+    Ok(())
+}
+
+fn validate_box(
+    model_box: &ModelBox,
+    family: &ModelFamily,
+    part_name: &str,
+) -> Result<(), EntityCatalogError> {
+    if !model_box.from.iter().all(|value| value.is_finite())
+        || !model_box.to.iter().all(|value| value.is_finite())
+        || !model_box.uv.iter().all(|value| value.is_finite())
+        || !model_box.inflate.is_finite()
+        || model_box.inflate < 0.0
+    {
+        return Err(EntityCatalogError::new(
+            EntityCatalogErrorCode::InvalidModel,
+            format!(
+                "model family '{}' part '{}' has an invalid box",
+                family.id, part_name
+            ),
+        ));
+    }
+    for axis in 0..3 {
+        if model_box.from[axis] > model_box.to[axis] {
+            return Err(EntityCatalogError::new(
+                EntityCatalogErrorCode::InvalidModel,
+                format!(
+                    "model family '{}' part '{}' has from > to on axis {axis}",
+                    family.id, part_name
+                ),
+            ));
+        }
+    }
+    if let Some(predicate) = &model_box.visible_when {
+        validate_predicate(predicate).map_err(|message| {
+            EntityCatalogError::new(
+                EntityCatalogErrorCode::InvalidPredicate,
+                format!(
+                    "model family '{}' part '{}': {message}",
+                    family.id, part_name
+                ),
+            )
+        })?;
+    }
+    Ok(())
+}
+
+fn validate_predicate(predicate: &Predicate) -> Result<(), String> {
+    predicate.validate()
+}
+
+fn fallback_entity() -> (Arc<EntityType>, Arc<ModelFamily>) {
+    let family = Arc::new(ModelFamily {
+        id: "fallback".to_string(),
+        texture_size: [64, 64],
+        translation: [0.0, 0.0, 0.0],
+        parts: vec![ModelPart {
+            name: "body".to_string(),
+            pivot: [0.0, 0.0, 0.0],
+            rotation: [0.0, 0.0, 0.0],
+            children: Vec::new(),
+            boxes: vec![ModelBox {
+                from: [3.0, 0.0, 3.0],
+                to: [13.0, 29.0, 13.0],
+                uv: [0.0, 0.0],
+                texture: 0,
+                inflate: 0.0,
+                mirror: false,
+                layer: None,
+                visible_when: None,
+            }],
+            visible_when: None,
+        }],
+        pose: PoseRules::default(),
+        reviewed: false,
+        source_version: "fallback".to_string(),
+        notes: Some("generic unknown-entity box".to_string()),
+    });
+
+    let variant = EntityVariant {
+        id: "fallback".to_string(),
+        when: None,
+        model: VariantModel::Parts(Box::new(PartsVariant {
+            family: "fallback".to_string(),
+            textures: vec!["entity/unknown".to_string()],
+            texture_tints: Vec::new(),
+            tint: None,
+            scale: 1.0,
+            pose: None,
+            attachments: Vec::new(),
+        })),
+        reviewed: false,
+        source_version: "fallback".to_string(),
+        notes: None,
+    };
+
+    let entity_type = Arc::new(EntityType {
+        id: "minecraft:unknown".to_string(),
+        versions: VersionRange { min: 0, max: None },
+        category: EntityCategory::Misc,
+        dimensions: EntityDimensions::default(),
+        default_variant: "fallback".to_string(),
+        variants: vec![Arc::new(variant)],
+    });
+
+    (entity_type, family)
+}
+
+trait FiniteTransform {
+    fn is_finite(&self) -> bool;
+}
+
+impl FiniteTransform for crate::attachment::TransformSpec {
+    fn is_finite(&self) -> bool {
+        self.translation.iter().all(|value| value.is_finite())
+            && self.rotation.iter().all(|value| value.is_finite())
+            && self.scale.iter().all(|value| value.is_finite())
+    }
+}

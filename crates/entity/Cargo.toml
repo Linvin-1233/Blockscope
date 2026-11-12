@@ -1,0 +1,19 @@
+[package]
+name = "blockscope-entity"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme.workspace = true
+description = "Entity registry and model data for Blockscope entity rendering."
+keywords = ["minecraft", "litematic", "entity", "renderer"]
+categories = ["games", "graphics"]
+
+[dependencies]
+blockscope-mesh = { path = "../mesh", version = "0.5.2" }
+blockscope-nbt = { path = "../nbt", version = "0.5.2" }
+blockscope-scene = { path = "../scene", version = "0.5.2" }
+serde = { workspace = true }
+serde_json = { workspace = true }

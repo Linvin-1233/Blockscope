@@ -8,6 +8,26 @@ User-facing changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Parse the `.litematic` `Entities` list into the Scene IR: support the v1
+  wrapper and v2+ direct formats, preserve id, position, rotation, motion, and
+  raw NBT, normalize negative-size region positions to the min corner, and
+  report real entity counts in `inspect`, `stats`, and manifests. Scene hashes
+  now cover entity data.
+- Add the `blockscope-entity` registry, model DSL, NBT variant predicates,
+  exact part models, static pose, attachments, seven model kinds, and the
+  `cargo xtask entity-coverage` gate.
+- Add the entity material layer: texture slots, per-texture tints, the 16-color
+  dye table, painting motives, billboards, and an IO-free `EntitySnapshot`.
+  Missing textures fall back to neutral gray for known entities and magenta for
+  unknown entities. Litematica excludes players when saving, so players are not
+  part of the entity scope.
+- Add the `blockscope-text` layer: `reference`/`space`/`bitmap`/`unihex` fonts,
+  JSON text components, legacy `§` formatting, wrapping/alignment, shadow,
+  bold, italic, underline, strikethrough, backgrounds, and an IO-free
+  `TextSnapshot`.
+
 ## [0.5.2] - 2026-11-10
 
 ### Changed

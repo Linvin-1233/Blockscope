@@ -62,6 +62,32 @@ pub fn long_array(name: &str, values: &[i64]) -> Vec<u8> {
     named(12, name, &payload)
 }
 
+pub fn double_list(name: &str, values: &[f64]) -> Vec<u8> {
+    let mut payload = vec![6];
+    payload.extend_from_slice(&(values.len() as i32).to_be_bytes());
+    for value in values {
+        payload.extend_from_slice(&value.to_be_bytes());
+    }
+    named(9, name, &payload)
+}
+
+pub fn float_list(name: &str, values: &[f32]) -> Vec<u8> {
+    let mut payload = vec![5];
+    payload.extend_from_slice(&(values.len() as i32).to_be_bytes());
+    for value in values {
+        payload.extend_from_slice(&value.to_be_bytes());
+    }
+    named(9, name, &payload)
+}
+
+pub fn entity(id: &str, pos: [f64; 3], rotation: [f32; 2]) -> Vec<u8> {
+    let mut children = Vec::new();
+    children.extend(string("id", id));
+    children.extend(double_list("Pos", &pos));
+    children.extend(float_list("Rotation", &rotation));
+    compound_payload(&children)
+}
+
 pub fn vec3i(name: &str, x: i32, y: i32, z: i32) -> Vec<u8> {
     let mut children = Vec::new();
     children.extend(int("x", x));

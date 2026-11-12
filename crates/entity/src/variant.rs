@@ -1,0 +1,140 @@
+use crate::attachment::{Attachment, TransformSpec};
+use crate::path::NbtPath;
+use crate::pose::PoseRules;
+use crate::predicate::ScalarValue;
+use blockscope_mesh::RenderLayer;
+use serde::Deserialize;
+use std::collections::BTreeMap;
+
+/// Kind-specific model descriptor selected by a variant.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum VariantModel {
+    Parts(Box<PartsVariant>),
+    Block(BlockVariant),
+    Item(ItemVariant),
+    Painting(PaintingVariant),
+    Billboard(BillboardVariant),
+    Display(DisplayVariant),
+    Special(SpecialVariant),
+}
+
+impl VariantModel {
+    pub const fn kind(&self) -> &'static str {
+        match self {
+            Self::Parts(_) => "parts",
+            Self::Block(_) => "block",
+            Self::Item(_) => "item",
+            Self::Painting(_) => "painting",
+            Self::Billboard(_) => "billboard",
+            Self::Display(_) => "display",
+            Self::Special(_) => "special",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct PartsVariant {
+    pub family: String,
+    pub textures: Vec<String>,
+    #[serde(default)]
+    pub texture_tints: Vec<Option<Tint>>,
+    #[serde(default)]
+    pub tint: Option<Tint>,
+    #[serde(default = "unit_scale")]
+    pub scale: f32,
+    #[serde(default)]
+    pub pose: Option<PoseRules>,
+    #[serde(default)]
+    pub attachments: Vec<Attachment>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BlockVariant {
+    pub state: NbtPath,
+    #[serde(default)]
+    pub transform: TransformSpec,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ItemVariant {
+    pub stack: NbtPath,
+    #[serde(default)]
+    pub transform: TransformSpec,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct PaintingVariant {
+    pub motive: NbtPath,
+    pub default_motive: String,
+    pub motives: BTreeMap<String, PaintingSize>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PaintingSize {
+    pub texture: String,
+    pub width: u32,
+    pub height: u32,
+    #[serde(default)]
+    pub reviewed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BillboardVariant {
+    pub texture: String,
+    #[serde(default = "unit_size")]
+    pub size: [f32; 2],
+    #[serde(default)]
+    pub layer: Option<RenderLayer>,
+    #[serde(default)]
+    pub tint: Option<Tint>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct DisplayVariant {
+    pub display_kind: DisplayKind,
+    pub source: NbtPath,
+    #[serde(default)]
+    pub transform: Option<NbtPath>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DisplayKind {
+    Block,
+    Item,
+    Text,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SpecialVariant {
+    pub handler: String,
+    #[serde(default)]
+    pub options: BTreeMap<String, ScalarValue>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Tint {
+    Fixed { color: String },
+    Dye { path: NbtPath },
+    Grass,
+    Foliage,
+    Water,
+}
+
+fn unit_scale() -> f32 {
+    1.0
+}
+
+fn unit_size() -> [f32; 2] {
+    [1.0, 1.0]
+}

@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "entities": [
+    {
+      "id": "minecraft:creeper",
+      "versions": { "min": 3463, "max": null },
+      "category": "monster",
+      "dimensions": { "width": 0.6, "height": 1.7 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "charged",
+          "when": { "path": "powered", "eq": true },
+          "model": {
+            "kind": "parts",
+            "family": "creeper_seed",
+            "textures": ["entity/creeper/creeper_armor"]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20"
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "creeper_seed",
+            "textures": ["entity/creeper/creeper"]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,211 @@
+{
+  "schemaVersion": 1,
+  "entities": [
+    {
+      "id": "minecraft:armor_stand",
+      "versions": { "min": 3463, "max": null },
+      "category": "misc",
+      "dimensions": { "width": 0.5, "height": 1.975 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "small",
+          "when": { "path": "Small", "eq": true },
+          "model": {
+            "kind": "parts",
+            "family": "armor_stand",
+            "textures": ["entity/armorstand/wood"],
+            "scale": 0.5
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20"
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "armor_stand",
+            "textures": ["entity/armorstand/wood"],
+            "attachments": [
+              {
+                "part": "right_arm",
+                "kind": "item",
+                "source": "HandItems[0]",
+                "when": { "path": "ShowArms", "eq": true }
+              },
+              {
+                "part": "left_arm",
+                "kind": "item",
+                "source": "HandItems[1]",
+                "when": { "path": "ShowArms", "eq": true }
+              },
+              { "part": "head", "kind": "item", "source": "ArmorItems[3]" },
+              { "part": "body", "kind": "item", "source": "ArmorItems[2]" },
+              { "part": "right_leg", "kind": "item", "source": "ArmorItems[1]" },
+              { "part": "left_leg", "kind": "item", "source": "ArmorItems[0]" }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:painting",
+      "versions": { "min": 3463, "max": null },
+      "category": "misc",
+      "dimensions": { "width": 1.0, "height": 1.0 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "painting",
+            "motive": "Motive",
+            "defaultMotive": "kebab",
+            "motives": {
+              "kebab": {
+                "texture": "painting/kebab",
+                "width": 1,
+                "height": 1,
+                "reviewed": false
+              },
+              "wanderer": {
+                "texture": "painting/wanderer",
+                "width": 1,
+                "height": 2,
+                "reviewed": false
+              }
+            }
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:item_frame",
+      "versions": { "min": 3463, "max": null },
+      "category": "misc",
+      "dimensions": { "width": 0.5, "height": 0.5 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": { "kind": "item", "stack": "Item" },
+          "reviewed": false,
+          "sourceVersion": "1.20"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:falling_block",
+      "versions": { "min": 3463, "max": null },
+      "category": "misc",
+      "dimensions": { "width": 0.98, "height": 0.98 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": { "kind": "block", "state": "BlockState" },
+          "reviewed": false,
+          "sourceVersion": "1.20"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:experience_orb",
+      "versions": { "min": 3463, "max": null },
+      "category": "misc",
+      "dimensions": { "width": 0.5, "height": 0.5 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "billboard",
+            "texture": "entity/experience_orb",
+            "size": [0.5, 0.5]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:item_display",
+      "versions": { "min": 3953, "max": null },
+      "category": "misc",
+      "dimensions": { "width": 0.0, "height": 0.0 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "display",
+            "displayKind": "item",
+            "source": "item",
+            "transform": "transformation"
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:block_display",
+      "versions": { "min": 3953, "max": null },
+      "category": "misc",
+      "dimensions": { "width": 0.0, "height": 0.0 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "display",
+            "displayKind": "block",
+            "source": "block_state",
+            "transform": "transformation"
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:text_display",
+      "versions": { "min": 3953, "max": null },
+      "category": "misc",
+      "dimensions": { "width": 0.0, "height": 0.0 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "display",
+            "displayKind": "text",
+            "source": "text",
+            "transform": "transformation"
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:leash_knot",
+      "versions": { "min": 3463, "max": null },
+      "category": "misc",
+      "dimensions": { "width": 0.5, "height": 0.5 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": { "kind": "special", "handler": "leash_knot" },
+          "reviewed": false,
+          "sourceVersion": "1.20"
+        }
+      ]
+    }
+  ]
+}

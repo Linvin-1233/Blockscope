@@ -313,25 +313,304 @@ fn rejects_block_entity_count_limit() {
 }
 
 #[test]
-fn counts_entities_and_pending_ticks() {
+fn parses_entities_and_counts_pending_ticks() {
     let mut lists = RegionLists::default();
-    lists.entities.push(compound_payload(&[]));
+    lists.entities.push(entity(
+        "minecraft:armor_stand",
+        [0.5, 0.0, 0.5],
+        [90.0, 0.0],
+    ));
     lists.pending_block_ticks.push(compound_payload(&[]));
     lists.pending_fluid_ticks.push(compound_payload(&[]));
 
     let data = parse_region_with_lists(7, [1, 1, 1], &lists).unwrap();
 
-    assert_eq!(data.entity_count, 1);
+    assert_eq!(data.entities.len(), 1);
+    assert_eq!(data.entities[0].id, "minecraft:armor_stand");
+    assert_eq!(data.entities[0].local_pos, [0.5, 0.0, 0.5]);
     assert_eq!(data.pending_block_tick_count, 1);
     assert_eq!(data.pending_fluid_tick_count, 1);
     assert!(
         data.diagnostics
             .iter()
-            .any(|diagnostic| diagnostic.code == DiagnosticCode::EntitiesIgnored)
+            .any(|diagnostic| diagnostic.code == DiagnosticCode::PendingTicksIgnored)
     );
+}
+
+#[test]
+fn parses_modern_entity_fields() {
+    let mut children = Vec::new();
+    children.extend(string("id", "minecraft:armor_stand"));
+    children.extend(double_list("Pos", &[1.25, 2.0, 0.75]));
+    children.extend(float_list("Rotation", &[45.0, 10.0]));
+    children.extend(double_list("Motion", &[0.0, -0.0784, 0.0]));
+    children.extend(string("CustomName", "guard"));
+
+    let mut lists = RegionLists::default();
+    lists.entities.push(compound_payload(&children));
+
+    let data = parse_region_with_lists(7, [1, 1, 1], &lists).unwrap();
+    let entity = &data.entities[0];
+
+    assert_eq!(entity.id, "minecraft:armor_stand");
+    assert_eq!(entity.local_pos, [1.25, 2.0, 0.75]);
+    assert_eq!(entity.rotation, [45.0, 10.0]);
+    assert_eq!(entity.motion, Some([0.0, -0.0784, 0.0]));
+    assert_eq!(
+        entity.data.get("CustomName"),
+        Some(&NbtValue::String("guard".to_string()))
+    );
+}
+
+#[test]
+fn parses_v1_entity_wrapper() {
+    let mut entity_data = Vec::new();
+    entity_data.extend(string("id", "minecraft:pig"));
+    entity_data.extend(float_list("Rotation", &[180.0, 0.0]));
+
+    let mut wrapper = Vec::new();
+    wrapper.extend(double_list("Pos", &[1.0, 0.0, 2.0]));
+    wrapper.extend(named(10, "EntityData", &compound_payload(&entity_data)));
+
+    let mut lists = RegionLists::default();
+    lists.entities.push(compound_payload(&wrapper));
+
+    let data = parse_region_with_lists(1, [1, 1, 1], &lists).unwrap();
+    let entity = &data.entities[0];
+
+    assert_eq!(entity.id, "minecraft:pig");
+    assert_eq!(entity.local_pos, [1.0, 0.0, 2.0]);
+    assert_eq!(entity.rotation, [180.0, 0.0]);
+    assert!(entity.motion.is_none());
+}
+
+#[test]
+fn v1_entity_position_falls_back_to_entity_data() {
+    let mut entity_data = Vec::new();
+    entity_data.extend(string("id", "minecraft:cow"));
+    entity_data.extend(double_list("Pos", &[2.0, 0.0, 0.0]));
+
+    let mut wrapper = Vec::new();
+    wrapper.extend(named(10, "EntityData", &compound_payload(&entity_data)));
+
+    let mut lists = RegionLists::default();
+    lists.entities.push(compound_payload(&wrapper));
+
+    let data = parse_region_with_lists(1, [1, 1, 1], &lists).unwrap();
+
+    assert_eq!(data.entities[0].id, "minecraft:cow");
+    assert_eq!(data.entities[0].local_pos, [2.0, 0.0, 0.0]);
+}
+
+#[test]
+fn v1_entity_uses_wrapper_position_first() {
+    let mut entity_data = Vec::new();
+    entity_data.extend(string("id", "minecraft:sheep"));
+    entity_data.extend(double_list("Pos", &[2.0, 0.0, 0.0]));
+
+    let mut wrapper = Vec::new();
+    wrapper.extend(double_list("Pos", &[1.0, 0.0, 0.0]));
+    wrapper.extend(named(10, "EntityData", &compound_payload(&entity_data)));
+
+    let mut lists = RegionLists::default();
+    lists.entities.push(compound_payload(&wrapper));
+
+    let data = parse_region_with_lists(1, [1, 1, 1], &lists).unwrap();
+
+    assert_eq!(data.entities[0].local_pos, [1.0, 0.0, 0.0]);
+}
+
+#[test]
+fn v1_entity_uses_wrapper_id_when_data_has_no_id() {
+    let mut entity_data = Vec::new();
+    entity_data.extend(double_list("Pos", &[0.5, 0.0, 0.5]));
+
+    let mut wrapper = Vec::new();
+    wrapper.extend(string("id", "minecraft:slime"));
+    wrapper.extend(named(10, "EntityData", &compound_payload(&entity_data)));
+
+    let mut lists = RegionLists::default();
+    lists.entities.push(compound_payload(&wrapper));
+
+    let data = parse_region_with_lists(1, [1, 1, 1], &lists).unwrap();
+
+    assert_eq!(data.entities[0].id, "minecraft:slime");
+}
+
+#[test]
+fn missing_entity_id_is_diagnostic() {
+    let mut children = Vec::new();
+    children.extend(double_list("Pos", &[0.5, 0.0, 0.5]));
+
+    let mut lists = RegionLists::default();
+    lists.entities.push(compound_payload(&children));
+
+    let data = parse_region_with_lists(7, [1, 1, 1], &lists).unwrap();
+
+    assert_eq!(data.entities[0].id, "minecraft:unknown");
     assert!(
         data.diagnostics
             .iter()
-            .any(|diagnostic| diagnostic.code == DiagnosticCode::PendingTicksIgnored)
+            .any(|diagnostic| diagnostic.code == DiagnosticCode::MissingEntityId)
+    );
+}
+
+#[test]
+fn drops_entities_with_invalid_positions() {
+    let missing = Vec::new();
+
+    let mut short = Vec::new();
+    short.extend(double_list("Pos", &[0.0, 0.0]));
+
+    let mut not_finite = Vec::new();
+    not_finite.extend(double_list("Pos", &[f64::NAN, 0.0, 0.0]));
+
+    let mut lists = RegionLists::default();
+    lists.entities.push(compound_payload(&missing));
+    lists.entities.push(compound_payload(&short));
+    lists.entities.push(compound_payload(&not_finite));
+
+    let data = parse_region_with_lists(7, [1, 1, 1], &lists).unwrap();
+
+    assert!(data.entities.is_empty());
+    assert_eq!(
+        data.diagnostics
+            .iter()
+            .filter(|diagnostic| diagnostic.code == DiagnosticCode::InvalidEntity)
+            .count(),
+        3
+    );
+}
+
+#[test]
+fn invalid_optional_entity_fields_use_defaults() {
+    let mut children = Vec::new();
+    children.extend(string("id", "minecraft:zombie"));
+    children.extend(double_list("Pos", &[0.5, 0.0, 0.5]));
+    children.extend(float_list("Rotation", &[90.0]));
+    children.extend(double_list("Motion", &[1.0, 2.0]));
+
+    let mut lists = RegionLists::default();
+    lists.entities.push(compound_payload(&children));
+
+    let data = parse_region_with_lists(7, [1, 1, 1], &lists).unwrap();
+    let entity = &data.entities[0];
+
+    assert_eq!(entity.rotation, [0.0, 0.0]);
+    assert!(entity.motion.is_none());
+    assert_eq!(
+        data.diagnostics
+            .iter()
+            .filter(|diagnostic| diagnostic.code == DiagnosticCode::InvalidEntity)
+            .count(),
+        2
+    );
+}
+
+#[test]
+fn preserves_duplicate_entity_positions_and_order() {
+    let mut lists = RegionLists::default();
+    lists
+        .entities
+        .push(entity("minecraft:armor_stand", [0.5, 0.0, 0.5], [0.0, 0.0]));
+    lists
+        .entities
+        .push(entity("minecraft:pig", [0.5, 0.0, 0.5], [0.0, 0.0]));
+
+    let data = parse_region_with_lists(7, [1, 1, 1], &lists).unwrap();
+
+    assert_eq!(data.entities.len(), 2);
+    assert_eq!(data.entities[0].id, "minecraft:armor_stand");
+    assert_eq!(data.entities[1].id, "minecraft:pig");
+}
+
+#[test]
+fn normalizes_entity_positions_for_negative_sizes() {
+    let mut lists = RegionLists::default();
+    lists.entities.push(entity(
+        "minecraft:armor_stand",
+        [-4.0, 0.0, 0.0],
+        [0.0, 0.0],
+    ));
+    lists
+        .entities
+        .push(entity("minecraft:pig", [-0.5, 0.0, 0.0], [0.0, 0.0]));
+
+    let region = region_with_palette_and_lists(
+        "main",
+        [10, 0, 0],
+        [-5, 1, 1],
+        None,
+        &[palette_entry("minecraft:air")],
+        &[0],
+        &lists,
+    );
+    let bytes = litematic(7, None, 3700, &string("Name", "data"), &[region]);
+    let file = LitematicFile::parse_bytes(
+        &bytes,
+        &DecodeLimits::default(),
+        &LitematicLimits::default(),
+    )
+    .unwrap();
+    let data = file
+        .regions
+        .into_iter()
+        .next()
+        .unwrap()
+        .into_data()
+        .unwrap();
+
+    assert_eq!(data.entities[0].local_pos[0], 0.0);
+    assert_eq!(data.entities[1].local_pos[0], 3.5);
+}
+
+#[test]
+fn keeps_entities_outside_block_bounds() {
+    let mut lists = RegionLists::default();
+    lists
+        .entities
+        .push(entity("minecraft:painting", [5.5, 0.0, 0.5], [0.0, 0.0]));
+
+    let data = parse_region_with_lists(7, [1, 1, 1], &lists).unwrap();
+
+    assert_eq!(data.entities.len(), 1);
+    assert_eq!(data.entities[0].local_pos, [5.5, 0.0, 0.5]);
+}
+
+#[test]
+fn drops_entities_beyond_the_coordinate_limit() {
+    let mut lists = RegionLists::default();
+    lists.entities.push(entity(
+        "minecraft:armor_stand",
+        [1001.0, 0.0, 0.0],
+        [0.0, 0.0],
+    ));
+
+    let data = parse_region_with_lists_and_limits(7, [1, 1, 1], &lists, &LitematicLimits::small())
+        .unwrap();
+
+    assert!(data.entities.is_empty());
+    assert!(
+        data.diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.code == DiagnosticCode::InvalidEntity)
+    );
+}
+
+#[test]
+fn v1_entity_without_entity_data_is_invalid() {
+    let mut wrapper = Vec::new();
+    wrapper.extend(double_list("Pos", &[0.5, 0.0, 0.5]));
+
+    let mut lists = RegionLists::default();
+    lists.entities.push(compound_payload(&wrapper));
+
+    let data = parse_region_with_lists(1, [1, 1, 1], &lists).unwrap();
+
+    assert!(data.entities.is_empty());
+    assert!(
+        data.diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.code == DiagnosticCode::InvalidEntity)
     );
 }

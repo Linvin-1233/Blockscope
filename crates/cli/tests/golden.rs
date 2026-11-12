@@ -58,6 +58,36 @@ fn cases() -> Vec<(&'static str, Vec<u8>)> {
         ),
     ));
 
+    let mut entity_lists = RegionLists::default();
+    entity_lists.entities.push(entity(
+        "minecraft:armor_stand",
+        [1.25, 0.0, 1.5],
+        [90.0, 0.0],
+    ));
+    entity_lists
+        .entities
+        .push(entity("minecraft:pig", [0.5, 0.0, 0.5], [180.0, 0.0]));
+    entity_lists.entities.push(compound_payload(&[]));
+    let entity_region = region_with_palette_and_lists(
+        "main",
+        [0, 0, 0],
+        [3, 3, 3],
+        None,
+        &[palette_entry("minecraft:air")],
+        &[0],
+        &entity_lists,
+    );
+    cases.push((
+        "entities-v7",
+        litematic(
+            7,
+            None,
+            3700,
+            &metadata("entities", [3, 3, 3], 1, 27, 0),
+            &[entity_region],
+        ),
+    ));
+
     let all_air = region_with_palette(
         "main",
         [0, 0, 0],

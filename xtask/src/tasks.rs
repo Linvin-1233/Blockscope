@@ -132,6 +132,46 @@ pub fn docker_smoke(tag: &str) -> Result<()> {
     }
 }
 
+pub fn entity_coverage(require_complete: bool) -> Result<()> {
+    let catalog = blockscope_entity::EntityCatalog::builtin()
+        .map_err(|error| Error::message(error.to_string()))?;
+    let report = catalog.coverage();
+
+    println!("entities: {}", report.entity_count);
+    println!("variants: {}", report.variant_count);
+    println!("families: {}", report.family_count);
+    println!(
+        "reviewed: {} entities, {} variants, {} families",
+        report.reviewed_entities, report.reviewed_variants, report.reviewed_families
+    );
+    println!("special handlers: {}", report.special_handlers.len());
+    println!("missing handlers: {}", report.missing_handlers.len());
+
+    for handler in &report.missing_handlers {
+        println!("  handler {handler}");
+    }
+    for gap in &report.unreviewed {
+        match &gap.variant_id {
+            Some(variant) => println!(
+                "  unreviewed {}/{} ({}, {})",
+                gap.entity_id, variant, gap.kind, gap.source_version
+            ),
+            None => println!(
+                "  unreviewed {} ({}, {})",
+                gap.entity_id, gap.kind, gap.source_version
+            ),
+        }
+    }
+
+    if require_complete && !report.is_complete() {
+        return Err(Error::message(
+            "entity catalog is incomplete; see the gaps above",
+        ));
+    }
+
+    Ok(())
+}
+
 pub fn verify_tag(tag: &str) -> Result<()> {
     let version = workspace_version()?;
     if tag.trim_start_matches('v') != version {

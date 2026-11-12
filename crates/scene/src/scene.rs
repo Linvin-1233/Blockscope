@@ -1,7 +1,7 @@
 use crate::error::{SceneError, SceneErrorCode};
 use crate::{
     BlockEntity, BlockStateKey, BlockStatistics, Bounds, Diagnostic, DiagnosticCode,
-    DiagnosticSeverity, Region, SceneMetadata,
+    DiagnosticSeverity, Entity, Region, SceneMetadata,
 };
 use blockscope_nbt::{NbtCompound, NbtValue};
 
@@ -20,8 +20,8 @@ pub struct Scene {
 }
 
 impl Scene {
-    /// Estimated heap bytes held by the regions, palettes, block entities, and
-    /// their NBT payloads.
+    /// Estimated heap bytes held by the regions, palettes, block entities,
+    /// entities, and their NBT payloads.
     pub fn heap_bytes(&self) -> u64 {
         let mut total = self.regions.capacity() as u64 * std::mem::size_of::<Region>() as u64;
         for region in &self.regions {
@@ -36,6 +36,11 @@ impl Scene {
             total +=
                 region.block_entities.capacity() as u64 * std::mem::size_of::<BlockEntity>() as u64;
             for entity in &region.block_entities {
+                total += entity.id.capacity() as u64;
+                total += nbt_compound_heap_bytes(&entity.data);
+            }
+            total += region.entities.capacity() as u64 * std::mem::size_of::<Entity>() as u64;
+            for entity in &region.entities {
                 total += entity.id.capacity() as u64;
                 total += nbt_compound_heap_bytes(&entity.data);
             }

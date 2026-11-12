@@ -1,0 +1,99 @@
+{
+  "schemaVersion": 1,
+  "parser": {
+    "version": "0.5.2",
+    "litematicVersion": 7,
+    "minecraftDataVersion": 3700
+  },
+  "inputHash": "5d7ab53e94c82d2dfb0e1d6d67f57d4dbca56d30274185e18c7b5318e9bd2dab",
+  "sceneHash": "de1db7e6ec77720e8b2977bfb94f1c84b07c3f10cc5eedde34cb14483f3af4a5",
+  "metadata": {
+    "name": "entities",
+    "author": null,
+    "description": null,
+    "litematicVersion": 7,
+    "subVersion": null,
+    "minecraftDataVersion": 3700,
+    "declaredRegionCount": 1,
+    "declaredTotalVolume": 27,
+    "declaredTotalBlocks": 0,
+    "declaredBlockEntityCount": null,
+    "declaredBlockTickCount": null,
+    "declaredMcDataVersion": null,
+    "declaredMcVersion": null,
+    "enclosingSize": [
+      3,
+      3,
+      3
+    ],
+    "originalOrigin": null,
+    "timeCreated": null,
+    "timeModified": null,
+    "previewImagePixels": null
+  },
+  "bounds": {
+    "min": [
+      0,
+      0,
+      0
+    ],
+    "maxExclusive": [
+      3,
+      3,
+      3
+    ],
+    "size": [
+      3,
+      3,
+      3
+    ],
+    "volume": 27
+  },
+  "regions": [
+    {
+      "name": "main",
+      "origin": [
+        0,
+        0,
+        0
+      ],
+      "size": [
+        3,
+        3,
+        3
+      ],
+      "dataVersion": 3700,
+      "volume": 27,
+      "blockEntities": 0,
+      "entities": 2,
+      "pendingBlockTicks": 0,
+      "pendingFluidTicks": 0
+    }
+  ],
+  "statistics": {
+    "volume": 27,
+    "air": 27,
+    "nonAir": 0,
+    "blockEntities": 0,
+    "entities": 2,
+    "pendingBlockTicks": 0,
+    "pendingFluidTicks": 0,
+    "blocks": {
+      "minecraft:air": 27
+    }
+  },
+  "diagnostics": [
+    {
+      "code": "EMPTY_REGION",
+      "severity": "info",
+      "message": "region palette contains only air",
+      "region": "main"
+    },
+    {
+      "code": "INVALID_ENTITY",
+      "severity": "warning",
+      "message": "entity 2 is missing a valid Pos",
+      "region": "main"
+    }
+  ]
+}

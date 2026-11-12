@@ -1,0 +1,114 @@
+use crate::entity_type::{EntityDimensions, EntityType, EntityVariant};
+use crate::model::ModelFamily;
+use crate::pose::{PoseRules, ResolvedPose};
+use blockscope_nbt::NbtValue;
+use blockscope_scene::Entity;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum ResolvedModel {
+    Parts { family: Arc<ModelFamily> },
+    Block,
+    Item,
+    Painting,
+    Billboard,
+    Display,
+    Special,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ResolvedEntity {
+    pub entity_type: Arc<EntityType>,
+    pub variant: Arc<EntityVariant>,
+    pub model: ResolvedModel,
+    pub pose: ResolvedPose,
+    pub dimensions: EntityDimensions,
+    pub known: bool,
+    pub version_fallback: bool,
+    pub variant_fallback: bool,
+}
+
+pub(crate) fn resolve_pose(entity: &Entity, rules: &PoseRules, default_scale: f32) -> ResolvedPose {
+    let mut yaw = entity.rotation[0];
+    let mut pitch = entity.rotation[1];
+
+    if let Some(path) = &rules.yaw_source
+        && let Some(value) = path.get(&entity.data).and_then(read_f32)
+    {
+        yaw = value;
+    }
+    if let Some(path) = &rules.pitch_source
+        && let Some(value) = path.get(&entity.data).and_then(read_f32)
+    {
+        pitch = value;
+    }
+
+    let mut part_rotations = BTreeMap::new();
+    for binding in &rules.part_bindings {
+        let rotation = binding
+            .source
+            .get(&entity.data)
+            .and_then(read_f32_vec3)
+            .unwrap_or(binding.default);
+        part_rotations.insert(binding.part.clone(), rotation);
+    }
+
+    let mut hidden_parts = BTreeSet::new();
+    for binding in &rules.visibility_bindings {
+        let visible = match binding.source.get(&entity.data) {
+            Some(value) => binding.equals.matches(value),
+            None => binding.missing_visible,
+        };
+        if !visible {
+            hidden_parts.insert(binding.part.clone());
+        }
+    }
+
+    let mut scale = default_scale;
+    for binding in &rules.scale_bindings {
+        if binding
+            .source
+            .get(&entity.data)
+            .is_some_and(|value| binding.equals.matches(value))
+        {
+            scale *= binding.scale;
+        }
+    }
+
+    ResolvedPose {
+        yaw,
+        pitch,
+        head_part: rules.head_part.clone(),
+        part_rotations,
+        hidden_parts,
+        scale,
+    }
+}
+
+fn read_f32(value: &NbtValue) -> Option<f32> {
+    let value = match value {
+        NbtValue::Byte(value) => f32::from(*value),
+        NbtValue::Short(value) => f32::from(*value),
+        NbtValue::Int(value) => *value as f32,
+        NbtValue::Long(value) => *value as f32,
+        NbtValue::Float(value) => *value,
+        NbtValue::Double(value) => *value as f32,
+        _ => return None,
+    };
+    value.is_finite().then_some(value)
+}
+
+fn read_f32_vec3(value: &NbtValue) -> Option<[f32; 3]> {
+    let NbtValue::List(list) = value else {
+        return None;
+    };
+    if list.values.len() != 3 {
+        return None;
+    }
+    Some([
+        read_f32(&list.values[0])?,
+        read_f32(&list.values[1])?,
+        read_f32(&list.values[2])?,
+    ])
+}

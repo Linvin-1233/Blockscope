@@ -77,7 +77,7 @@ impl BlockStatistics {
                 })?;
             statistics.entities = statistics
                 .entities
-                .checked_add(region.entity_count as u64)
+                .checked_add(region.entities.len() as u64)
                 .ok_or_else(|| {
                     SceneError::new(SceneErrorCode::StatisticsOverflow, "entity count overflow")
                 })?;

@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "entities": [
+    {
+      "id": "minecraft:horse",
+      "versions": { "min": 3463, "max": null },
+      "category": "animal",
+      "dimensions": { "width": 1.3965, "height": 1.6 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "white",
+          "when": { "path": "Variant", "eq": 0 },
+          "model": {
+            "kind": "parts",
+            "family": "horse",
+            "textures": ["entity/horse/horse_white"]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20"
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "horse",
+            "textures": ["entity/horse/horse_black"]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20"
+        }
+      ]
+    }
+  ]
+}

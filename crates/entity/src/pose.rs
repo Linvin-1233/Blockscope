@@ -1,0 +1,64 @@
+use crate::path::NbtPath;
+use crate::predicate::ScalarValue;
+use serde::Deserialize;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// Static pose rules attached to a model family or variant.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct PoseRules {
+    #[serde(default)]
+    pub head_part: Option<String>,
+    #[serde(default)]
+    pub yaw_source: Option<NbtPath>,
+    #[serde(default)]
+    pub pitch_source: Option<NbtPath>,
+    #[serde(default)]
+    pub part_bindings: Vec<PartBinding>,
+    #[serde(default)]
+    pub visibility_bindings: Vec<VisibilityBinding>,
+    #[serde(default)]
+    pub scale_bindings: Vec<ScaleBinding>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct PartBinding {
+    pub part: String,
+    pub source: NbtPath,
+    #[serde(default = "zero_rotation")]
+    pub default: [f32; 3],
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct VisibilityBinding {
+    pub part: String,
+    pub source: NbtPath,
+    pub equals: ScalarValue,
+    #[serde(default)]
+    pub missing_visible: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct ScaleBinding {
+    pub source: NbtPath,
+    pub equals: ScalarValue,
+    pub scale: f32,
+}
+
+fn zero_rotation() -> [f32; 3] {
+    [0.0, 0.0, 0.0]
+}
+
+/// Pose values resolved for one entity instance.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ResolvedPose {
+    pub yaw: f32,
+    pub pitch: f32,
+    pub head_part: Option<String>,
+    pub part_rotations: BTreeMap<String, [f32; 3]>,
+    pub hidden_parts: BTreeSet<String>,
+    pub scale: f32,
+}

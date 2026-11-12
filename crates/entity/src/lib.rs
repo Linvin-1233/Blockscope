@@ -1,0 +1,33 @@
+//! Entity registry, model DSL, variant resolution, and coverage reporting.
+//!
+//! This crate is a pure data/resolution layer. It does not load textures, build
+//! quads, or render anything.
+
+mod attachment;
+mod catalog;
+mod coverage;
+mod entity_type;
+mod error;
+mod model;
+mod path;
+mod pose;
+mod predicate;
+mod resolve;
+mod variant;
+
+pub use attachment::{Attachment, AttachmentKind, TransformSpec};
+pub use catalog::EntityCatalog;
+pub use coverage::{CoverageGap, CoverageReport};
+pub use entity_type::{
+    EntityCategory, EntityDimensions, EntityType, EntityTypeFile, EntityVariant, VersionRange,
+};
+pub use error::{EntityCatalogError, EntityCatalogErrorCode};
+pub use model::{ModelBox, ModelFamily, ModelPart};
+pub use path::NbtPath;
+pub use pose::{PartBinding, PoseRules, ResolvedPose, ScaleBinding, VisibilityBinding};
+pub use predicate::{Predicate, ScalarValue};
+pub use resolve::{ResolvedEntity, ResolvedModel};
+pub use variant::{
+    BillboardVariant, BlockVariant, DisplayKind, DisplayVariant, ItemVariant, PaintingSize,
+    PaintingVariant, PartsVariant, SpecialVariant, Tint, VariantModel,
+};

@@ -13,7 +13,9 @@ readonly CRATES=(
   blockscope-scene
   blockscope-core
   blockscope-mesh
+  blockscope-entity
   blockscope-material
+  blockscope-text
   blockscope-render
   blockscope-video
   blockscope-cli

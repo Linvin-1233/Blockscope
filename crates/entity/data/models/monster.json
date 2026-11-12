@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "families": [
+    {
+      "id": "creeper_seed",
+      "textureSize": [64, 64],
+      "translation": [0.0, 0.0, 0.0],
+      "parts": [
+        {
+          "name": "head",
+          "pivot": [0.0, 18.0, 0.0],
+          "boxes": [
+            { "from": [-4.0, 18.0, -4.0], "to": [4.0, 26.0, 4.0], "uv": [0.0, 0.0] }
+          ]
+        },
+        {
+          "name": "body",
+          "pivot": [0.0, 18.0, 0.0],
+          "boxes": [
+            { "from": [-4.0, 6.0, -2.0], "to": [4.0, 18.0, 2.0], "uv": [16.0, 16.0] }
+          ]
+        },
+        {
+          "name": "right_front_leg",
+          "pivot": [-2.0, 6.0, -4.0],
+          "boxes": [
+            { "from": [-4.0, 0.0, -6.0], "to": [0.0, 6.0, -2.0], "uv": [0.0, 16.0] }
+          ]
+        },
+        {
+          "name": "left_front_leg",
+          "pivot": [2.0, 6.0, -4.0],
+          "boxes": [
+            {
+              "from": [0.0, 0.0, -6.0],
+              "to": [4.0, 6.0, -2.0],
+              "uv": [0.0, 16.0],
+              "mirror": true
+            }
+          ]
+        },
+        {
+          "name": "right_back_leg",
+          "pivot": [-2.0, 6.0, 4.0],
+          "boxes": [
+            { "from": [-4.0, 0.0, 2.0], "to": [0.0, 6.0, 6.0], "uv": [0.0, 16.0] }
+          ]
+        },
+        {
+          "name": "left_back_leg",
+          "pivot": [2.0, 6.0, 4.0],
+          "boxes": [
+            {
+              "from": [0.0, 0.0, 2.0],
+              "to": [4.0, 6.0, 6.0],
+              "uv": [0.0, 16.0],
+              "mirror": true
+            }
+          ]
+        }
+      ],
+      "pose": { "headPart": "head" },
+      "reviewed": false,
+      "sourceVersion": "1.20"
+    }
+  ]
+}

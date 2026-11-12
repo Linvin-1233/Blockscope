@@ -7,6 +7,22 @@
 
 ## [Unreleased]
 
+### 新增
+
+- 解析 `.litematic` 的 `Entities` 列表到 Scene IR：支持 v1 wrapper 和 v2+
+  直接格式，保留 id、位置、朝向、Motion 和原始 NBT；负尺寸 region 的位置
+  归一化到最小角点；`inspect`、`stats` 和 manifest 报告真实实体数量，
+  scene hash 覆盖实体数据。
+- 新增 `blockscope-entity` 实体注册表和模型 DSL：版本化 JSON、NBT 变体谓词、
+  精确部件模型、静态姿态、附件、7 种 model kind，以及
+  `cargo xtask entity-coverage` 覆盖率门禁。
+- 新增实体材质层：多贴图槽、per-texture tint、16 色 dye 表、painting motive、
+  billboard，以及无 IO 的 `EntitySnapshot`。实体贴图缺失时已知实体回退中性灰，
+  未知实体回退洋红。Litematica 保存时不包含玩家，因此玩家不在实体范围内。
+- 新增 `blockscope-text` 文本层：`reference`/`space`/`bitmap`/`unihex` 字体、
+  JSON 文本组件、legacy `§` 格式码、换行/对齐、阴影/粗体/斜体/下划线/
+  删除线、背景，以及无 IO 的 `TextSnapshot`。
+
 ## [0.5.2] - 2026-11-10
 
 ### 变更

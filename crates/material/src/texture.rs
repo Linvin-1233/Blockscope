@@ -173,6 +173,36 @@ impl TextureSet {
         Some(id)
     }
 
+    /// Insert a decoded RGBA texture. Used for generated glyph textures.
+    pub fn insert_rgba(&mut self, width: u32, height: u32, rgba: Vec<u8>) -> Option<u16> {
+        if width == 0 || height == 0 || width > MAX_TEXTURE_SIZE || height > MAX_TEXTURE_SIZE {
+            return None;
+        }
+        let expected = usize::try_from(width)
+            .ok()?
+            .checked_mul(usize::try_from(height).ok()?)?
+            .checked_mul(4)?;
+        if rgba.len() != expected {
+            return None;
+        }
+        let size = expected as u64;
+        if self.bytes.saturating_add(size) > MAX_TEXTURE_BYTES {
+            return None;
+        }
+
+        let has_alpha = rgba.as_chunks::<4>().0.iter().any(|pixel| pixel[3] < 255);
+        let id = u16::try_from(self.textures.len()).ok()?;
+        self.textures.push(Arc::new(Texture {
+            width,
+            height,
+            rgba,
+        }));
+        self.transparency.push(has_alpha);
+        self.bytes += size;
+        self.identity = Arc::new(());
+        Some(id)
+    }
+
     pub fn get(&self, id: u16) -> Option<&Texture> {
         self.textures.get(usize::from(id)).map(Arc::as_ref)
     }
@@ -520,5 +550,39 @@ mod tests {
         let mut textures = TextureSet::new();
         assert!(textures.load(&source, "block/missing").is_none());
         assert_eq!(textures.missing(), 1);
+    }
+
+    #[test]
+    fn inserts_raw_rgba_textures_and_updates_identity() {
+        let mut textures = TextureSet::new();
+        let before = textures.identity();
+
+        let id = textures
+            .insert_rgba(1, 1, vec![255, 255, 255, 255])
+            .unwrap();
+        assert_eq!(textures.get(id).unwrap().rgba, [255, 255, 255, 255]);
+        assert!(!textures.has_transparency(id));
+        assert_eq!(textures.bytes(), 4);
+        // The weak identity changes when a texture is inserted.
+        assert!(before.upgrade().is_none());
+        assert!(textures.identity().upgrade().is_some());
+
+        let alpha = textures
+            .insert_rgba(1, 1, vec![255, 255, 255, 128])
+            .unwrap();
+        assert!(textures.has_transparency(alpha));
+        assert_eq!(textures.bytes(), 8);
+    }
+
+    #[test]
+    fn rejects_invalid_raw_rgba_textures() {
+        let mut textures = TextureSet::new();
+        assert!(textures.insert_rgba(0, 1, Vec::new()).is_none());
+        assert!(textures.insert_rgba(1, 1, vec![0; 3]).is_none());
+        assert!(
+            textures
+                .insert_rgba(MAX_TEXTURE_SIZE + 1, 1, vec![0; 4])
+                .is_none()
+        );
     }
 }

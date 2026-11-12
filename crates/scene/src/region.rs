@@ -1,4 +1,4 @@
-use crate::{BlockEntity, BlockStateKey, PackedIndices};
+use crate::{BlockEntity, BlockStateKey, Entity, PackedIndices};
 
 /// A canonical scene region in its own local coordinate system.
 #[derive(Debug, Clone, PartialEq)]
@@ -10,7 +10,7 @@ pub struct Region {
     pub palette: Vec<BlockStateKey>,
     pub states: PackedIndices,
     pub block_entities: Vec<BlockEntity>,
-    pub entity_count: usize,
+    pub entities: Vec<Entity>,
     pub pending_block_tick_count: usize,
     pub pending_fluid_tick_count: usize,
 }

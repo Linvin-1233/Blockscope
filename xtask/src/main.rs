@@ -21,6 +21,8 @@ commands:
   check-linux               clippy against the Linux triple
   build-static              release CLI build with the static C runtime
   golden-update             regenerate golden manifests and PNGs
+  entity-coverage           report entity registry coverage
+                            [--require-complete] fail on unreviewed entries
   test-real <kind>          ignored tests against local fixtures
                             kind: litematic | jar
                             --path <file>  fixture directory or client jar
@@ -58,6 +60,7 @@ fn run() -> Result<()> {
         "check-linux" => tasks::check_linux(),
         "build-static" => tasks::build_static(),
         "golden-update" => tasks::golden_update(),
+        "entity-coverage" => tasks::entity_coverage(args.flag("require-complete")),
         "test-real" => {
             let kind = args.require_positional(
                 0,

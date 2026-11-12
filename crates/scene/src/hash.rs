@@ -67,7 +67,26 @@ impl Scene {
                 hash_nbt_compound(&mut hasher, &entity.data);
             }
 
-            hash_u64(&mut hasher, region.entity_count as u64);
+            hash_u64(&mut hasher, region.entities.len() as u64);
+            for entity in &region.entities {
+                hash_string(&mut hasher, &entity.id);
+                for value in &entity.local_pos {
+                    hash_u64(&mut hasher, value.to_bits());
+                }
+                for value in &entity.rotation {
+                    hash_u32(&mut hasher, value.to_bits());
+                }
+                match entity.motion {
+                    Some(motion) => {
+                        hash_u8(&mut hasher, 1);
+                        for value in &motion {
+                            hash_u64(&mut hasher, value.to_bits());
+                        }
+                    }
+                    None => hash_u8(&mut hasher, 0),
+                }
+                hash_nbt_compound(&mut hasher, &entity.data);
+            }
             hash_u64(&mut hasher, region.pending_block_tick_count as u64);
             hash_u64(&mut hasher, region.pending_fluid_tick_count as u64);
         }

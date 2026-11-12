@@ -1,0 +1,306 @@
+use crate::entity::report::{EntityMaterialDiagnostics, EntityMaterialReport};
+use crate::entity::snapshot::EntitySnapshot;
+use crate::entity::tint::resolve_tint;
+use crate::entity::types::{
+    EntityMaterialKey, EntityMaterialKind, EntityTexture, ResolvedEntityMaterial,
+};
+use crate::source::AssetSource;
+use crate::texture::TextureSet;
+use crate::util::strip_namespace;
+use crate::{MaterialError, MaterialErrorCode};
+use blockscope_entity::{
+    EntityCatalog, PaintingVariant, PartsVariant, ResolvedEntity, ResolvedModel, VariantModel,
+};
+use blockscope_mesh::Rgba;
+use blockscope_nbt::NbtValue;
+use blockscope_scene::{Entity, Scene};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::fmt::Write;
+use std::sync::Arc;
+
+const KNOWN_FALLBACK: Rgba = Rgba::rgb(0x9E, 0x9E, 0x9E);
+
+/// A mutable entity material set that loads textures from an asset source.
+pub struct EntityMaterialSet {
+    catalog: &'static EntityCatalog,
+    source: AssetSource,
+    textures: RefCell<TextureSet>,
+    resolved: RefCell<HashMap<EntityMaterialKey, Arc<ResolvedEntityMaterial>>>,
+    diagnostics: RefCell<EntityMaterialDiagnostics>,
+}
+
+impl EntityMaterialSet {
+    pub fn open(source: AssetSource) -> Result<Self, MaterialError> {
+        let catalog = EntityCatalog::builtin().map_err(|error| {
+            MaterialError::new(MaterialErrorCode::ModelInvalid, error.to_string())
+        })?;
+        Ok(Self::open_with_catalog(source, catalog))
+    }
+
+    pub fn open_with_catalog(source: AssetSource, catalog: &'static EntityCatalog) -> Self {
+        Self {
+            catalog,
+            source,
+            textures: RefCell::new(TextureSet::new()),
+            resolved: RefCell::new(HashMap::new()),
+            diagnostics: RefCell::new(EntityMaterialDiagnostics::default()),
+        }
+    }
+
+    pub fn resolve(&self, entity: &Entity, data_version: i32) -> Arc<ResolvedEntityMaterial> {
+        let resolved = self.catalog.resolve(entity, data_version);
+        let key = key_for(&resolved, entity);
+
+        if let Some(material) = self.resolved.borrow().get(&key) {
+            return material.clone();
+        }
+
+        let material = Arc::new(self.resolve_uncached(&resolved, entity));
+        self.resolved
+            .borrow_mut()
+            .insert(key, Arc::clone(&material));
+        material
+    }
+
+    pub fn snapshot(&self, scene: &Scene) -> EntitySnapshot {
+        let data_version = scene.metadata.minecraft_data_version;
+        for region in &scene.regions {
+            for entity in &region.entities {
+                self.resolve(entity, data_version);
+            }
+        }
+
+        let resolved = self.resolved.borrow().clone();
+        let textures = self.textures.borrow().clone();
+        let diagnostics = self.diagnostics();
+        EntitySnapshot::new(self.catalog, resolved, textures, diagnostics)
+    }
+
+    pub fn textures(&self) -> std::cell::Ref<'_, TextureSet> {
+        self.textures.borrow()
+    }
+
+    pub fn diagnostics(&self) -> EntityMaterialDiagnostics {
+        let mut diagnostics = self.diagnostics.borrow().clone();
+        diagnostics.missing_textures = self.textures.borrow().missing();
+        diagnostics
+    }
+
+    pub fn report(&self, scene: &Scene) -> EntityMaterialReport {
+        let data_version = scene.metadata.minecraft_data_version;
+        let mut report = EntityMaterialReport::default();
+
+        for region in &scene.regions {
+            for entity in &region.entities {
+                let material = self.resolve(entity, data_version);
+                report.total_entities += 1;
+                match &material.kind {
+                    EntityMaterialKind::Parts => report.parts += 1,
+                    EntityMaterialKind::Painting { .. } => report.painting += 1,
+                    EntityMaterialKind::Billboard { .. } => report.billboard += 1,
+                    EntityMaterialKind::Block => report.block += 1,
+                    EntityMaterialKind::Item => report.item += 1,
+                    EntityMaterialKind::Display => report.display += 1,
+                    EntityMaterialKind::Special => report.special += 1,
+                }
+                if material
+                    .textures
+                    .iter()
+                    .any(|texture| texture.texture.is_some())
+                {
+                    report.textured += 1;
+                }
+            }
+        }
+
+        let diagnostics = self.diagnostics();
+        report.missing_textures = diagnostics.missing_textures;
+        report.fallback_materials = diagnostics.fallback_materials;
+        report
+    }
+
+    fn resolve_uncached(
+        &self,
+        resolved: &ResolvedEntity,
+        entity: &Entity,
+    ) -> ResolvedEntityMaterial {
+        let known = resolved.known;
+        let fallback_color = if known { KNOWN_FALLBACK } else { Rgba::MAGENTA };
+        let mut textures = Vec::new();
+        let mut invalid_tints = 0u64;
+
+        let kind = match &resolved.variant.model {
+            VariantModel::Parts(parts) => {
+                self.resolve_parts(parts, entity, &mut textures, &mut invalid_tints);
+                EntityMaterialKind::Parts
+            }
+            VariantModel::Painting(painting) => {
+                let size = self.resolve_painting(painting, entity, &mut textures);
+                match size {
+                    Some(size) => EntityMaterialKind::Painting {
+                        width: size.width,
+                        height: size.height,
+                    },
+                    None => EntityMaterialKind::Painting {
+                        width: 1,
+                        height: 1,
+                    },
+                }
+            }
+            VariantModel::Billboard(billboard) => {
+                let (tint, valid) = resolve_tint(billboard.tint.as_ref(), &entity.data);
+                if !valid {
+                    invalid_tints += 1;
+                }
+                textures.push(self.load_texture(&billboard.texture, tint));
+                EntityMaterialKind::Billboard {
+                    width: billboard.size[0],
+                    height: billboard.size[1],
+                }
+            }
+            VariantModel::Block(_) => EntityMaterialKind::Block,
+            VariantModel::Item(_) => EntityMaterialKind::Item,
+            VariantModel::Display(_) => EntityMaterialKind::Display,
+            VariantModel::Special(_) => EntityMaterialKind::Special,
+        };
+
+        let mut diagnostics = self.diagnostics.borrow_mut();
+        diagnostics.resolved += 1;
+        if textures.iter().any(|texture| texture.texture.is_some()) {
+            diagnostics.textured += 1;
+        }
+        diagnostics.invalid_tints += invalid_tints;
+        if !known {
+            diagnostics.fallback_materials += 1;
+        }
+
+        ResolvedEntityMaterial {
+            entity_id: resolved.entity_type.id.clone(),
+            variant_id: resolved.variant.id.clone(),
+            kind,
+            textures,
+            fallback_color,
+            known,
+        }
+    }
+
+    fn resolve_parts(
+        &self,
+        parts: &PartsVariant,
+        entity: &Entity,
+        textures: &mut Vec<EntityTexture>,
+        invalid_tints: &mut u64,
+    ) {
+        for (index, path) in parts.textures.iter().enumerate() {
+            let tint = parts
+                .texture_tints
+                .get(index)
+                .and_then(|tint| tint.as_ref())
+                .or(parts.tint.as_ref());
+            let (tint, valid) = resolve_tint(tint, &entity.data);
+            if !valid {
+                *invalid_tints += 1;
+            }
+            textures.push(self.load_texture(path, tint));
+        }
+    }
+
+    fn resolve_painting<'a>(
+        &self,
+        painting: &'a PaintingVariant,
+        entity: &Entity,
+        textures: &mut Vec<EntityTexture>,
+    ) -> Option<&'a blockscope_entity::PaintingSize> {
+        let (motive, _) = selected_motive(painting, entity);
+        let size = painting
+            .motives
+            .get(motive)
+            .or_else(|| painting.motives.get(&painting.default_motive))?;
+        textures.push(self.load_texture(&size.texture, Rgba::WHITE));
+        Some(size)
+    }
+
+    fn load_texture(&self, path: &str, tint: Rgba) -> EntityTexture {
+        let mut textures = self.textures.borrow_mut();
+        let texture = textures.load(&self.source, path);
+        let transparent = texture.is_some_and(|id| textures.has_transparency(id));
+        EntityTexture {
+            path: path.to_string(),
+            texture,
+            tint,
+            transparent,
+            missing: texture.is_none(),
+        }
+    }
+}
+
+pub fn key_for(resolved: &ResolvedEntity, entity: &Entity) -> EntityMaterialKey {
+    let model_id = match &resolved.model {
+        ResolvedModel::Parts { family } => family.id.clone(),
+        _ => String::new(),
+    };
+    let selection = match &resolved.variant.model {
+        VariantModel::Parts(parts) => {
+            let mut selection = parts.textures.join("|");
+            selection.push(';');
+            for index in 0..parts.textures.len() {
+                let tint = parts
+                    .texture_tints
+                    .get(index)
+                    .and_then(|tint| tint.as_ref())
+                    .or(parts.tint.as_ref());
+                let (color, _) = resolve_tint(tint, &entity.data);
+                let _ = write!(
+                    selection,
+                    "{:02x}{:02x}{:02x}{:02x};",
+                    color.r, color.g, color.b, color.a
+                );
+            }
+            selection
+        }
+        VariantModel::Painting(painting) => {
+            let motive = selected_motive(painting, entity).0;
+            let texture = painting
+                .motives
+                .get(motive)
+                .or_else(|| painting.motives.get(&painting.default_motive))
+                .map(|size| size.texture.as_str())
+                .unwrap_or_default();
+            format!("{motive}|{texture}")
+        }
+        VariantModel::Billboard(billboard) => {
+            let (color, _) = resolve_tint(billboard.tint.as_ref(), &entity.data);
+            format!(
+                "{}|{:02x}{:02x}{:02x}{:02x}",
+                billboard.texture, color.r, color.g, color.b, color.a
+            )
+        }
+        VariantModel::Block(_)
+        | VariantModel::Item(_)
+        | VariantModel::Display(_)
+        | VariantModel::Special(_) => String::new(),
+    };
+
+    EntityMaterialKey {
+        entity_id: resolved.entity_type.id.clone(),
+        variant_id: resolved.variant.id.clone(),
+        model_id,
+        selection,
+        known: resolved.known,
+    }
+}
+
+fn selected_motive<'a>(painting: &'a PaintingVariant, entity: &'a Entity) -> (&'a str, bool) {
+    let motive = painting
+        .motive
+        .get(&entity.data)
+        .and_then(|value| match value {
+            NbtValue::String(value) => Some(strip_namespace(value)),
+            _ => None,
+        });
+    match motive {
+        Some(motive) if painting.motives.contains_key(motive) => (motive, true),
+        _ => (painting.default_motive.as_str(), false),
+    }
+}
