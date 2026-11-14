@@ -132,6 +132,11 @@ Capability map: `tasks/entity-rendering-capability-map.md`
   Approved spec: `tasks/entity-models-misc-spec.md`.
 - [ ] Parallel completion prerequisites (2026-11-13 investigation).
   Approved execution plan: `tasks/entity-completion-plan.md`.
+  - [ ] Parallel branch batch 1 (2026-11-14, baseline `ad0493c`):
+        `entity/misc-red`, `entity/animals-aquatic`, `entity/animals-land`,
+        `entity/animals-small`, `entity/new26`, `entity/misc-extras`.
+        Each branch owns one disjoint set of missing IDs/new files; parent reviews,
+        merges, adds shared includes, and reruns coverage plus real-jar tests.
   - [x] Delegate read-only coverage, dropped-item, and verification investigations.
   - [x] Restore builtin catalog consistency: all previously referenced families load.
   - [ ] Complete explicit version registry: 103/157 unique 26.2 non-player IDs registered;
