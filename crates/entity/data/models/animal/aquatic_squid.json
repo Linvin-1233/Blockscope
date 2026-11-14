@@ -1,0 +1,333 @@
+{
+  "schemaVersion": 1,
+  "families": [
+    {
+      "id": "squid_adult",
+      "textureSize": [64, 32],
+      "translation": [0, 0, 0],
+      "parts": [
+        {
+          "name": "tentacle0",
+          "pivot": [5, 9, 0],
+          "rotation": [0, 90.000004, 0],
+          "boxes": [
+            { "from": [4, -9, -1], "to": [6, 9, 1], "uv": [48, 0] }
+          ]
+        },
+        {
+          "name": "tentacle1",
+          "pivot": [3.535534, 9, 3.535534],
+          "rotation": [0, 45.000002, 0],
+          "boxes": [
+            { "from": [2.535534, -9, 2.535534], "to": [4.535534, 9, 4.535534], "uv": [48, 0] }
+          ]
+        },
+        {
+          "name": "tentacle6",
+          "pivot": [0, 9, -5],
+          "rotation": [0, -180.000003, 0],
+          "boxes": [
+            { "from": [-1, -9, -6], "to": [1, 9, -4], "uv": [48, 0] }
+          ]
+        },
+        {
+          "name": "tentacle7",
+          "pivot": [3.535534, 9, -3.535534],
+          "rotation": [0, -224.999993, 0],
+          "boxes": [
+            { "from": [2.535534, -9, -4.535534], "to": [4.535534, 9, -2.535534], "uv": [48, 0] }
+          ]
+        },
+        {
+          "name": "body",
+          "pivot": [0, 16, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-6, 8, -6], "to": [6, 24, 6], "uv": [0, 0], "inflate": 0.02 }
+          ]
+        },
+        {
+          "name": "tentacle4",
+          "pivot": [-5, 9, 0],
+          "rotation": [0, -90.000004, 0],
+          "boxes": [
+            { "from": [-6, -9, -1], "to": [-4, 9, 1], "uv": [48, 0] }
+          ]
+        },
+        {
+          "name": "tentacle5",
+          "pivot": [-3.535534, 9, -3.535534],
+          "rotation": [0, -135.000001, 0],
+          "boxes": [
+            { "from": [-4.535534, -9, -4.535534], "to": [-2.535534, 9, -2.535534], "uv": [48, 0] }
+          ]
+        },
+        {
+          "name": "tentacle2",
+          "pivot": [0, 9, 5],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-1, -9, 4], "to": [1, 9, 6], "uv": [48, 0] }
+          ]
+        },
+        {
+          "name": "tentacle3",
+          "pivot": [-3.535534, 9, 3.535534],
+          "rotation": [0, -45.000002, 0],
+          "boxes": [
+            { "from": [-4.535534, -9, 2.535534], "to": [-2.535534, 9, 4.535534], "uv": [48, 0] }
+          ]
+        }
+      ],
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "26.2 SQUID baked layer; adult dimensions 0.8x0.8."
+    },
+    {
+      "id": "squid_baby",
+      "textureSize": [32, 32],
+      "translation": [0, 0, 0],
+      "parts": [
+        {
+          "name": "tentacle0",
+          "pivot": [3, 5.5, 0],
+          "rotation": [0, 90.000004, 0],
+          "boxes": [
+            { "from": [2, 0, -1], "to": [4, 6, 1], "uv": [0, 18] }
+          ]
+        },
+        {
+          "name": "tentacle1",
+          "pivot": [2.12132, 5.5, 2.12132],
+          "rotation": [0, 45.000002, 0],
+          "boxes": [
+            { "from": [1.12132, 0, 1.12132], "to": [3.12132, 6, 3.12132], "uv": [0, 18] }
+          ]
+        },
+        {
+          "name": "tentacle6",
+          "pivot": [0, 5.5, -3],
+          "rotation": [0, -180.000003, 0],
+          "boxes": [
+            { "from": [-1, 0, -4], "to": [1, 6, -2], "uv": [0, 18] }
+          ]
+        },
+        {
+          "name": "tentacle7",
+          "pivot": [2.12132, 5.5, -2.12132],
+          "rotation": [0, -224.999993, 0],
+          "boxes": [
+            { "from": [1.12132, 0, -3.12132], "to": [3.12132, 6, -1.12132], "uv": [0, 18] }
+          ]
+        },
+        {
+          "name": "body",
+          "pivot": [0, 11, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-4, 6, -4], "to": [4, 16, 4], "uv": [0, 0] }
+          ]
+        },
+        {
+          "name": "tentacle4",
+          "pivot": [-3, 5.5, 0],
+          "rotation": [0, -90.000004, 0],
+          "boxes": [
+            { "from": [-4, 0, -1], "to": [-2, 6, 1], "uv": [0, 18] }
+          ]
+        },
+        {
+          "name": "tentacle5",
+          "pivot": [-2.12132, 5.5, -2.12132],
+          "rotation": [0, -135.000001, 0],
+          "boxes": [
+            { "from": [-3.12132, 0, -3.12132], "to": [-1.12132, 6, -1.12132], "uv": [0, 18] }
+          ]
+        },
+        {
+          "name": "tentacle2",
+          "pivot": [0, 5.5, 3],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-1, 0, 2], "to": [1, 6, 4], "uv": [0, 18] }
+          ]
+        },
+        {
+          "name": "tentacle3",
+          "pivot": [-2.12132, 5.5, 2.12132],
+          "rotation": [0, -45.000002, 0],
+          "boxes": [
+            { "from": [-3.12132, 0, 1.12132], "to": [-1.12132, 6, 3.12132], "uv": [0, 18] }
+          ]
+        }
+      ],
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "26.2 SQUID_BABY baked layer; baby dimensions 0.5x0.5."
+    },
+    {
+      "id": "glow_squid_adult",
+      "textureSize": [64, 32],
+      "translation": [0, 0, 0],
+      "parts": [
+        {
+          "name": "tentacle0",
+          "pivot": [5, 9, 0],
+          "rotation": [0, 90.000004, 0],
+          "boxes": [
+            { "from": [4, -9, -1], "to": [6, 9, 1], "uv": [48, 0] }
+          ]
+        },
+        {
+          "name": "tentacle1",
+          "pivot": [3.535534, 9, 3.535534],
+          "rotation": [0, 45.000002, 0],
+          "boxes": [
+            { "from": [2.535534, -9, 2.535534], "to": [4.535534, 9, 4.535534], "uv": [48, 0] }
+          ]
+        },
+        {
+          "name": "tentacle6",
+          "pivot": [0, 9, -5],
+          "rotation": [0, -180.000003, 0],
+          "boxes": [
+            { "from": [-1, -9, -6], "to": [1, 9, -4], "uv": [48, 0] }
+          ]
+        },
+        {
+          "name": "tentacle7",
+          "pivot": [3.535534, 9, -3.535534],
+          "rotation": [0, -224.999993, 0],
+          "boxes": [
+            { "from": [2.535534, -9, -4.535534], "to": [4.535534, 9, -2.535534], "uv": [48, 0] }
+          ]
+        },
+        {
+          "name": "body",
+          "pivot": [0, 16, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-6, 8, -6], "to": [6, 24, 6], "uv": [0, 0], "inflate": 0.02 }
+          ]
+        },
+        {
+          "name": "tentacle4",
+          "pivot": [-5, 9, 0],
+          "rotation": [0, -90.000004, 0],
+          "boxes": [
+            { "from": [-6, -9, -1], "to": [-4, 9, 1], "uv": [48, 0] }
+          ]
+        },
+        {
+          "name": "tentacle5",
+          "pivot": [-3.535534, 9, -3.535534],
+          "rotation": [0, -135.000001, 0],
+          "boxes": [
+            { "from": [-4.535534, -9, -4.535534], "to": [-2.535534, 9, -2.535534], "uv": [48, 0] }
+          ]
+        },
+        {
+          "name": "tentacle2",
+          "pivot": [0, 9, 5],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-1, -9, 4], "to": [1, 9, 6], "uv": [48, 0] }
+          ]
+        },
+        {
+          "name": "tentacle3",
+          "pivot": [-3.535534, 9, 3.535534],
+          "rotation": [0, -45.000002, 0],
+          "boxes": [
+            { "from": [-4.535534, -9, 2.535534], "to": [-2.535534, 9, 4.535534], "uv": [48, 0] }
+          ]
+        }
+      ],
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "26.2 GLOW_SQUID baked layer; geometry matches SQUID; emissive fullbright light is not representable in the current render-layer DSL."
+    },
+    {
+      "id": "glow_squid_baby",
+      "textureSize": [32, 32],
+      "translation": [0, 0, 0],
+      "parts": [
+        {
+          "name": "tentacle0",
+          "pivot": [3, 5.5, 0],
+          "rotation": [0, 90.000004, 0],
+          "boxes": [
+            { "from": [2, 0, -1], "to": [4, 6, 1], "uv": [0, 18] }
+          ]
+        },
+        {
+          "name": "tentacle1",
+          "pivot": [2.12132, 5.5, 2.12132],
+          "rotation": [0, 45.000002, 0],
+          "boxes": [
+            { "from": [1.12132, 0, 1.12132], "to": [3.12132, 6, 3.12132], "uv": [0, 18] }
+          ]
+        },
+        {
+          "name": "tentacle6",
+          "pivot": [0, 5.5, -3],
+          "rotation": [0, -180.000003, 0],
+          "boxes": [
+            { "from": [-1, 0, -4], "to": [1, 6, -2], "uv": [0, 18] }
+          ]
+        },
+        {
+          "name": "tentacle7",
+          "pivot": [2.12132, 5.5, -2.12132],
+          "rotation": [0, -224.999993, 0],
+          "boxes": [
+            { "from": [1.12132, 0, -3.12132], "to": [3.12132, 6, -1.12132], "uv": [0, 18] }
+          ]
+        },
+        {
+          "name": "body",
+          "pivot": [0, 11, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-4, 6, -4], "to": [4, 16, 4], "uv": [0, 0] }
+          ]
+        },
+        {
+          "name": "tentacle4",
+          "pivot": [-3, 5.5, 0],
+          "rotation": [0, -90.000004, 0],
+          "boxes": [
+            { "from": [-4, 0, -1], "to": [-2, 6, 1], "uv": [0, 18] }
+          ]
+        },
+        {
+          "name": "tentacle5",
+          "pivot": [-2.12132, 5.5, -2.12132],
+          "rotation": [0, -135.000001, 0],
+          "boxes": [
+            { "from": [-3.12132, 0, -3.12132], "to": [-1.12132, 6, -1.12132], "uv": [0, 18] }
+          ]
+        },
+        {
+          "name": "tentacle2",
+          "pivot": [0, 5.5, 3],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-1, 0, 2], "to": [1, 6, 4], "uv": [0, 18] }
+          ]
+        },
+        {
+          "name": "tentacle3",
+          "pivot": [-2.12132, 5.5, 2.12132],
+          "rotation": [0, -45.000002, 0],
+          "boxes": [
+            { "from": [-3.12132, 0, 1.12132], "to": [-1.12132, 6, 3.12132], "uv": [0, 18] }
+          ]
+        }
+      ],
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "26.2 GLOW_SQUID_BABY baked layer; geometry matches SQUID_BABY; emissive fullbright light is not representable in the current render-layer DSL."
+    }
+  ]
+}

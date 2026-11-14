@@ -1,0 +1,211 @@
+{
+  "schemaVersion": 1,
+  "families": [
+    {
+      "id": "axolotl_adult",
+      "textureSize": [64, 64],
+      "translation": [0, 0, 0],
+      "parts": [
+        {
+          "name": "body",
+          "pivot": [0, 4.5, 5],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-4, 2.5, -4], "to": [4, 6.5, 6], "uv": [0, 11] },
+            { "from": [0, 2.5, -3], "to": [0, 7.5, 6], "uv": [2, 17] }
+          ],
+          "children": [
+            {
+              "name": "head",
+              "pivot": [0, 4.5, -4],
+              "rotation": [0, 0, 0],
+              "boxes": [
+                { "from": [-4, 2.5, -9], "to": [4, 7.5, -4], "uv": [0, 1], "inflate": 0.001 }
+              ],
+              "children": [
+                {
+                  "name": "top_gills",
+                  "pivot": [0, 7.5, -5],
+                  "rotation": [0, 0, 0],
+                  "boxes": [
+                    { "from": [-4, 7.5, -5], "to": [4, 10.5, -5], "uv": [3, 37], "inflate": 0.001 }
+                  ]
+                },
+                {
+                  "name": "left_gills",
+                  "pivot": [-4, 4.5, -5],
+                  "rotation": [0, 0, 0],
+                  "boxes": [
+                    { "from": [-7, 2.5, -5], "to": [-4, 9.5, -5], "uv": [0, 40], "inflate": 0.001 }
+                  ]
+                },
+                {
+                  "name": "right_gills",
+                  "pivot": [4, 4.5, -5],
+                  "rotation": [0, 0, 0],
+                  "boxes": [
+                    { "from": [4, 2.5, -5], "to": [7, 9.5, -5], "uv": [11, 40], "inflate": 0.001 }
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "right_front_leg",
+              "pivot": [-3.5, 3.5, -3],
+              "rotation": [0, 0, 0],
+              "boxes": [
+                { "from": [-5.5, -1.5, -3], "to": [-2.5, 3.5, -3], "uv": [2, 13], "inflate": 0.001 }
+              ]
+            },
+            {
+              "name": "right_hind_leg",
+              "pivot": [-3.5, 3.5, 4],
+              "rotation": [0, 0, 0],
+              "boxes": [
+                { "from": [-5.5, -1.5, 4], "to": [-2.5, 3.5, 4], "uv": [2, 13], "inflate": 0.001 }
+              ]
+            },
+            {
+              "name": "tail",
+              "pivot": [0, 4.5, 6],
+              "rotation": [0, 0, 0],
+              "boxes": [
+                { "from": [0, 2.5, 6], "to": [0, 7.5, 18], "uv": [2, 19] }
+              ]
+            },
+            {
+              "name": "left_hind_leg",
+              "pivot": [3.5, 3.5, 4],
+              "rotation": [0, 0, 0],
+              "boxes": [
+                { "from": [2.5, -1.5, 4], "to": [5.5, 3.5, 4], "uv": [2, 13], "inflate": 0.001 }
+              ]
+            },
+            {
+              "name": "left_front_leg",
+              "pivot": [3.5, 3.5, -3],
+              "rotation": [0, 0, 0],
+              "boxes": [
+                { "from": [2.5, -1.5, -3], "to": [5.5, 3.5, -3], "uv": [2, 13], "inflate": 0.001 }
+              ]
+            }
+          ]
+        }
+      ],
+      "pose": {"headPart": "head"},
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "26.2 AXOLOTL baked layer; unscaled cuboids preserve box UV dimensions; adult dimensions 0.75x0.42."
+    },
+    {
+      "id": "axolotl_baby",
+      "textureSize": [32, 32],
+      "translation": [0, 0, 0],
+      "parts": [
+        {
+          "name": "root",
+          "pivot": [0, 0, 0],
+          "rotation": [0, 0, 0],
+          "children": [
+            {
+              "name": "body",
+              "pivot": [0, 1.25, 1.75],
+              "rotation": [0, 0, 0],
+              "boxes": [
+                { "from": [-2, 0, -1], "to": [2, 2, 5], "uv": [0, 0] },
+                { "from": [0, 0, -1], "to": [0, 3, 4], "uv": [0, 12] }
+              ],
+              "children": [
+                {
+                  "name": "head",
+                  "pivot": [0, 1, -1],
+                  "rotation": [0, 0, 0],
+                  "boxes": [
+                    { "from": [-3, 0, -5], "to": [3, 3, -1], "uv": [0, 8] }
+                  ],
+                  "children": [
+                    {
+                      "name": "top_gills",
+                      "pivot": [0, 3, -3],
+                      "rotation": [0, 0, 0],
+                      "boxes": [
+                        { "from": [-3, 3, -3], "to": [3, 6, -3], "uv": [20, 0] }
+                      ]
+                    },
+                    {
+                      "name": "left_gills",
+                      "pivot": [3, 1.5, -3],
+                      "rotation": [0, 0, 0],
+                      "boxes": [
+                        { "from": [3, 0, -3], "to": [6, 5, -3], "uv": [20, 8] }
+                      ]
+                    },
+                    {
+                      "name": "right_gills",
+                      "pivot": [-3, 1.5, -3],
+                      "rotation": [0, 0, 0],
+                      "boxes": [
+                        { "from": [-6, 0, -3], "to": [-3, 5, -3], "uv": [20, 3] }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "name": "right_front_leg",
+                  "pivot": [-2, 1, 0.5],
+                  "rotation": [0, 0, 0],
+                  "boxes": [
+                    { "from": [-5, 1, 0], "to": [-2, 1, 1], "uv": [20, 16] }
+                  ]
+                },
+                {
+                  "name": "right_hind_leg",
+                  "pivot": [-2, 1, 3.5],
+                  "rotation": [0, 90.00021, -90.00021],
+                  "children": [
+                    {
+                      "name": "right_leg_r1",
+                      "pivot": [-2, 1, 3.5],
+                      "rotation": [90.00021, 0, -90.00021],
+                      "boxes": [
+                        { "from": [-2, 1, 3], "to": [1, 1, 4], "uv": [20, 14] }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "name": "tail",
+                  "pivot": [0, 1.5, 5],
+                  "rotation": [0, 0, 0],
+                  "boxes": [
+                    { "from": [0, 0, 4], "to": [0, 3, 12], "uv": [10, 9] }
+                  ]
+                },
+                {
+                  "name": "left_hind_leg",
+                  "pivot": [2, 1, 3.5],
+                  "rotation": [0, 0, 0],
+                  "boxes": [
+                    { "from": [2, 1, 3], "to": [5, 1, 4], "uv": [20, 14] }
+                  ]
+                },
+                {
+                  "name": "left_front_leg",
+                  "pivot": [2, 1, 0.5],
+                  "rotation": [0, 0, 0],
+                  "boxes": [
+                    { "from": [2, 1, 0], "to": [5, 1, 1], "uv": [20, 13] }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "pose": {"headPart": "head"},
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "26.2 AXOLOTL_BABY baked layer; adult-to-baby root transform is baked into pivots and boxes; baby dimensions 0.375x0.21."
+    }
+  ]
+}

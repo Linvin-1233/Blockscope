@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "families": [
+    {
+      "id": "tadpole",
+      "textureSize": [16, 16],
+      "translation": [0, 0, 0],
+      "parts": [
+        {
+          "name": "tail",
+          "pivot": [0, 2, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [0, 1, 0], "to": [0, 3, 7], "uv": [0, 0] }
+          ]
+        },
+        {
+          "name": "body",
+          "pivot": [0, 2, -3],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-1.5, 1, -3], "to": [1.5, 3, 0], "uv": [0, 0] }
+          ]
+        }
+      ],
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "26.2 TADPOLE baked layer; dimensions 0.4x0.3; tadpole growth has no separate baby geometry."
+    }
+  ]
+}
