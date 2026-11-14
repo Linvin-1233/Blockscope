@@ -38,6 +38,7 @@ const ENTITY_FILES: &[&str] = &[
     include_str!("../data/entities/animal_small.json"),
     include_str!("../data/entities/animal_aquatic.json"),
     include_str!("../data/entities/animal_land_mammals.json"),
+    include_str!("../data/entities/new26.json"),
 ];
 const MODEL_FILES: &[&str] = &[
     include_str!("../data/models/humanoid.json"),
@@ -75,6 +76,14 @@ const MODEL_FILES: &[&str] = &[
     include_str!("../data/models/animal/land_mammals_llamas.json"),
     include_str!("../data/models/animal/land_mammals_sniffer_strider.json"),
     include_str!("../data/models/animal/land_mammals_undead_horses.json"),
+    include_str!("../data/models/animal/new26_camel_husk.json"),
+    include_str!("../data/models/animal/new26_copper_golem.json"),
+    include_str!("../data/models/animal/new26_happy_ghast.json"),
+    include_str!("../data/models/animal/new26_happy_ghast_baby.json"),
+    include_str!("../data/models/animal/new26_nautilus.json"),
+    include_str!("../data/models/monster/new26_sulfur_cube.json"),
+    include_str!("../data/models/monster/new26_zombie_nautilus.json"),
+    include_str!("../data/models/monster/new26_zombie_nautilus_coral.json"),
     include_str!("../data/models/monster/creeper.json"),
     include_str!("../data/models/monster/spider.json"),
     include_str!("../data/models/monster/enderman.json"),
