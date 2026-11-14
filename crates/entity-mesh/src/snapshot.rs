@@ -275,6 +275,7 @@ pub fn build_entity_mesh(
                     let root = root_transform(None, &resolved.pose, world, 1.0);
                     quads.push(crate::billboard::billboard_quads(
                         billboard,
+                        &resolved.state,
                         &material,
                         &texture_sources.textures,
                         texture_sources.entity_offset,

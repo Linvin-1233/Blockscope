@@ -604,7 +604,7 @@ fn invisible_misc_entities_use_the_empty_parts_family() {
         ("minecraft:lightning_bolt", 0.0, 0.0),
         ("minecraft:area_effect_cloud", 6.0, 0.5),
         ("minecraft:marker", 0.0, 0.0),
-        ("minecraft:interaction", 0.0, 0.0),
+        ("minecraft:interaction", 1.0, 1.0),
     ];
     for (entity_id, width, height) in cases {
         let resolved = catalog.resolve(&entity(entity_id, empty(), [0.0, 0.0]), 4903);

@@ -64,6 +64,21 @@ fn load(entity: &Value, model: &Value) -> Result<EntityCatalog, EntityCatalogErr
 }
 
 #[test]
+fn rejects_non_finite_billboard_offsets() {
+    let mut entity = entity();
+    entity["entities"][0]["variants"][0]["model"] = json!({
+        "kind": "billboard",
+        "texture": "entity/test",
+        "size": [1.0, 1.0],
+        "offset": [0.0, 0.0, 1.0e39]
+    });
+    assert_eq!(
+        load(&entity, &model()).unwrap_err(),
+        EntityCatalogErrorCode::InvalidModel
+    );
+}
+
+#[test]
 fn rejects_invalid_texture_selector_masks_and_shifts() {
     for (mask, shift) in [(0, 0), (1, 64)] {
         let mut entity = entity();

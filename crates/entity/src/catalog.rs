@@ -8,6 +8,7 @@ use crate::model::{ModelBox, ModelFamily, ModelPart};
 use crate::pose::PoseRules;
 use crate::predicate::Predicate;
 use crate::resolve::{ResolvedEntity, ResolvedModel, resolve_pose};
+use crate::state::resolve_state;
 use crate::variant::{
     BillboardVariant, BlockVariant, DisplayVariant, ItemVariant, PaintingVariant, PartsVariant,
     SpecialVariant, Tint, VariantModel,
@@ -241,6 +242,8 @@ impl EntityCatalog {
             _ => 1.0,
         };
         let pose = resolve_pose(entity, pose_rules, default_scale);
+        let state = resolve_state(entity, data_version);
+        let dimensions = state.dimensions().unwrap_or(entity_type.dimensions);
 
         let model = match &variant.model {
             VariantModel::Parts(_) => ResolvedModel::Parts {
@@ -259,7 +262,8 @@ impl EntityCatalog {
             variant,
             model,
             pose,
-            dimensions: entity_type.dimensions,
+            state,
+            dimensions,
             known: true,
             version_fallback,
             variant_fallback: variant_fallback || model_fallback,
@@ -403,6 +407,7 @@ impl EntityCatalog {
                 family: self.fallback_family.clone(),
             },
             pose,
+            state: crate::state::EntityState::Default,
             dimensions: self.fallback.dimensions,
             known: false,
             version_fallback: false,
@@ -865,6 +870,7 @@ fn validate_billboard_variant(
         || !billboard.size[1].is_finite()
         || billboard.size[0] <= 0.0
         || billboard.size[1] <= 0.0
+        || !billboard.offset.iter().all(|value| value.is_finite())
     {
         return Err(EntityCatalogError::new(
             EntityCatalogErrorCode::InvalidModel,

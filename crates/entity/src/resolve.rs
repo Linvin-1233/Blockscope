@@ -1,6 +1,7 @@
 use crate::entity_type::{EntityDimensions, EntityType, EntityVariant};
 use crate::model::ModelFamily;
 use crate::pose::{PoseRules, ResolvedPose};
+use crate::state::EntityState;
 use blockscope_nbt::NbtValue;
 use blockscope_scene::Entity;
 use std::collections::BTreeSet;
@@ -23,6 +24,7 @@ pub struct ResolvedEntity {
     pub variant: Arc<EntityVariant>,
     pub model: ResolvedModel,
     pub pose: ResolvedPose,
+    pub state: EntityState,
     pub dimensions: EntityDimensions,
     pub known: bool,
     pub version_fallback: bool,

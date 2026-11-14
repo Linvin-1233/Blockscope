@@ -25,6 +25,23 @@ fn set() -> EntityMaterialSet {
 }
 
 #[test]
+fn experience_orb_texture_path_is_versioned() {
+    let set = set();
+
+    let legacy = set.resolve(
+        &entity("minecraft:experience_orb", NbtCompound::default()),
+        3465,
+    );
+    assert_eq!(legacy.textures[0].path, "entity/experience_orb");
+
+    let current = set.resolve(
+        &entity("minecraft:experience_orb", NbtCompound::default()),
+        4903,
+    );
+    assert_eq!(current.textures[0].path, "entity/experience/experience_orb");
+}
+
+#[test]
 fn armor_stand_uses_the_vanilla_armor_stand_texture() {
     let set = set();
 

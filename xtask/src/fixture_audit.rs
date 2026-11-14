@@ -289,6 +289,9 @@ fn is_ignored_key(key: &str) -> bool {
 
 fn consumed_paths(resolved: &ResolvedEntity) -> BTreeSet<String> {
     let mut paths = BTreeSet::new();
+    for path in resolved.state.nbt_paths() {
+        paths.insert((*path).to_string());
+    }
     for variant in &resolved.entity_type.variants {
         if let Some(predicate) = &variant.when {
             collect_predicate(predicate, &mut paths);

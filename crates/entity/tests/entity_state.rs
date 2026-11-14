@@ -1,0 +1,105 @@
+use blockscope_entity::{EntityCatalog, EntityState};
+use blockscope_nbt::{NbtCompound, NbtValue};
+use blockscope_scene::Entity;
+
+fn entity(id: &str, data: NbtCompound) -> Entity {
+    Entity {
+        id: id.to_string(),
+        local_pos: [0.0; 3],
+        rotation: [0.0; 2],
+        motion: None,
+        data,
+    }
+}
+
+fn resolve(id: &str, data: NbtCompound, data_version: i32) -> EntityState {
+    EntityCatalog::builtin()
+        .unwrap()
+        .resolve(&entity(id, data), data_version)
+        .state
+}
+
+#[test]
+fn experience_orb_extracts_value_age_and_sprite_index() {
+    let mut data = NbtCompound::default();
+    data.insert("Value".to_string(), NbtValue::Short(7));
+    data.insert("Age".to_string(), NbtValue::Short(42));
+
+    let EntityState::ExperienceOrb(state) = resolve("minecraft:experience_orb", data, 3465) else {
+        panic!("expected experience orb state");
+    };
+    assert_eq!(state.value, 7);
+    assert_eq!(state.age, 42);
+    assert_eq!(state.icon(), 2);
+}
+
+#[test]
+fn experience_orb_sprite_thresholds_match_vanilla() {
+    let cases = [
+        (0, 0),
+        (2, 0),
+        (3, 1),
+        (7, 2),
+        (17, 3),
+        (37, 4),
+        (73, 5),
+        (149, 6),
+        (307, 7),
+        (617, 8),
+        (1237, 9),
+        (2477, 10),
+    ];
+    for (value, icon) in cases {
+        let mut data = NbtCompound::default();
+        data.insert("Value".to_string(), NbtValue::Short(value));
+        let EntityState::ExperienceOrb(state) = resolve("minecraft:experience_orb", data, 4903)
+        else {
+            panic!("expected experience orb state");
+        };
+        assert_eq!(state.icon(), icon, "value {value}");
+    }
+}
+
+#[test]
+fn interaction_saved_size_overrides_the_registry_hitbox() {
+    let mut data = NbtCompound::default();
+    data.insert("width".to_string(), NbtValue::Float(1.5));
+    data.insert("height".to_string(), NbtValue::Float(2.5));
+    data.insert("response".to_string(), NbtValue::Byte(1));
+
+    let resolved = EntityCatalog::builtin()
+        .unwrap()
+        .resolve(&entity("minecraft:interaction", data), 3465);
+    let EntityState::Interaction(state) = &resolved.state else {
+        panic!("expected interaction state");
+    };
+    assert_eq!(state.width, 1.5);
+    assert_eq!(state.height, 2.5);
+    assert!(state.response);
+    assert_eq!(resolved.dimensions.width, 1.5);
+    assert_eq!(resolved.dimensions.height, 2.5);
+}
+
+#[test]
+fn interaction_defaults_to_one_block_when_fields_are_absent() {
+    let resolved = EntityCatalog::builtin().unwrap().resolve(
+        &entity("minecraft:interaction", NbtCompound::default()),
+        4903,
+    );
+    let EntityState::Interaction(state) = &resolved.state else {
+        panic!("expected interaction state");
+    };
+    assert_eq!(state.width, 1.0);
+    assert_eq!(state.height, 1.0);
+    assert!(!state.response);
+    assert_eq!(resolved.dimensions.width, 1.0);
+    assert_eq!(resolved.dimensions.height, 1.0);
+}
+
+#[test]
+fn unrelated_entities_keep_the_default_state() {
+    assert_eq!(
+        resolve("minecraft:cow", NbtCompound::default(), 4903),
+        EntityState::Default
+    );
+}

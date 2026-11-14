@@ -13,6 +13,7 @@ mod path;
 mod pose;
 mod predicate;
 mod resolve;
+mod state;
 mod variant;
 
 pub use attachment::{Attachment, AttachmentKind, DisplayOffsetSpec, TransformSpec};
@@ -27,6 +28,7 @@ pub use path::NbtPath;
 pub use pose::{PartBinding, PoseRules, ResolvedPose, ScaleBinding, VisibilityBinding};
 pub use predicate::{Predicate, ScalarValue};
 pub use resolve::{ResolvedEntity, ResolvedModel};
+pub use state::{EntityState, ExperienceOrbState, InteractionState};
 pub use variant::{
     BillboardVariant, BlockVariant, DisplayKind, DisplayVariant, ItemVariant, PaintingSize,
     PaintingVariant, PartsVariant, SpecialVariant, TextureSelector, Tint, VariantModel,

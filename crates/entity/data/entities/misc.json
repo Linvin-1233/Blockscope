@@ -192,7 +192,7 @@
     },
     {
       "id": "minecraft:experience_orb",
-      "versions": { "min": 3463, "max": null },
+      "versions": { "min": 3463, "max": 4899 },
       "category": "misc",
       "dimensions": { "width": 0.5, "height": 0.5 },
       "defaultVariant": "default",
@@ -202,10 +202,33 @@
           "model": {
             "kind": "billboard",
             "texture": "entity/experience_orb",
-            "size": [0.5, 0.5]
+            "size": [0.3, 0.3],
+            "offset": [0, 0.175, 0]
           },
           "reviewed": false,
-          "sourceVersion": "1.20"
+          "sourceVersion": "1.20",
+          "notes": "Legacy orb sprite path. Renderer plane scale and vertical center match the vanilla 0.3 scale around a 0.25-offset 1x1 quad."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:experience_orb",
+      "versions": { "min": 4903, "max": null },
+      "category": "misc",
+      "dimensions": { "width": 0.5, "height": 0.5 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "billboard",
+            "texture": "entity/experience/experience_orb",
+            "size": [0.3, 0.3],
+            "offset": [0, 0.175, 0]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "notes": "Local 26.2 jar uses textures/entity/experience/experience_orb.png. The rename point before 26.2 is not independently verified."
         }
       ]
     },

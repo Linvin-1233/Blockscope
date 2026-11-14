@@ -113,6 +113,10 @@ pub struct BillboardVariant {
     pub texture: String,
     #[serde(default = "unit_size")]
     pub size: [f32; 2],
+    /// World-space offset from the entity origin after the billboard plane is
+    /// centered. Vanilla orb sprites use this to sit above the saved position.
+    #[serde(default)]
+    pub offset: [f32; 3],
     #[serde(default)]
     pub layer: Option<RenderLayer>,
     #[serde(default)]
