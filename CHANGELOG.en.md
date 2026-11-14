@@ -60,6 +60,11 @@ User-facing changes are recorded here. The format follows
   seven horse coat variants plus babies; charged creeper; spider/cave spider
   emissive eyes; and enderman emissive eyes. All families are generated from
   the 26.2 baked `ModelLayers` and covered by the audit.
+- Complete the 26.2 non-player entity inventory: 157/157 unique IDs, 161
+  versioned records, 270 variants and 167 families. Add the remaining aquatic,
+  land, small-animal, 26.x mob, projectile, vehicle, payload-cart and invisible
+  entity models, plus exact leashed-knot geometry and variant selectors.
+  This is 26.2 coverage; older target versions and visual acceptance remain open.
 
 ### Fixed
 
@@ -68,8 +73,8 @@ User-facing changes are recorded here. The format follows
   selection for the registered animal families.
 - Restore builtin catalog loading with the referenced monster rest-geometry
   families; preserve ghast/elder unwrap dimensions through renderer scale and
-  support slot-specific texture atlas sizes for Breeze. Boat/raft and ordinary
-  minecart data are integrated; payload minecarts and visual acceptance remain open.
+  support slot-specific texture atlas sizes for Breeze. Boat/raft, ordinary
+  minecarts and payload minecarts are integrated; visual acceptance remains open.
 - Reject extra audit parts/slots, unsupported part/UV scales, family translations
   and mismatched overlay transforms; match boxes one-to-one within tolerance.
 - Register dropped items and render ground-context models with deterministic
@@ -79,6 +84,10 @@ User-facing changes are recorded here. The format follows
 - Make `--force-limits` raise the entity-mesh quad and vertex budget as well as
   block-mesh limits. A 96-region, 196,147-item dropped-item fixture now renders
   5.5 million triangles instead of failing at the default entity cap.
+- Support saved default block states, `DisplayOffset` and vanilla block-display
+  transform order for minecart payloads; add TNT, glow item frames, fishing
+  bobbers and empty geometry for invisible entities. Add inclusive numeric
+  `gte` predicates, fixing clamped pufferfish states.
 
 - Accept SlopeCraft 5.x `.litematic` files whose `BlockStates` array is longer
   than the packed word count when the extra longs are zero padding; truncate the

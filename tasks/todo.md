@@ -132,11 +132,11 @@ Capability map: `tasks/entity-rendering-capability-map.md`
   Approved spec: `tasks/entity-models-misc-spec.md`.
 - [ ] Parallel completion prerequisites (2026-11-13 investigation).
   Approved execution plan: `tasks/entity-completion-plan.md`.
-  - [ ] Parallel branch batch 1 (2026-11-14, baseline `ad0493c`):
+  - [x] Parallel branch batch 1 (2026-11-14, baseline `ad0493c`):
         `entity/misc-red`, `entity/animals-aquatic`, `entity/animals-land`,
-        `entity/animals-small`, `entity/new26`, `entity/misc-extras`.
-        Each branch owns one disjoint set of missing IDs/new files; parent reviews,
-        merges, adds shared includes, and reruns coverage plus real-jar tests.
+        `entity/animals-small`, `entity/new26`, `entity/misc-extras`,
+        `entity/leash-knot`. Each branch owned a disjoint slice; parent reviewed,
+        merged, added includes, and ran the full gate plus real-jar tests.
   - [x] Merged `entity/misc-extras`: end crystal, llama spit, ominous item spawner,
         shulker bullet, wind charge, breeze wind charge. Six focused tests pass.
   - [x] Merged `entity/misc-red`: payload minecarts, TNT, glow item frame,
@@ -158,12 +158,20 @@ Capability map: `tasks/entity-rendering-capability-map.md`
         mooshroom mushroom block overlays remain explicit gaps.
   - [x] Merged `entity/leash-knot`: real parts family, corrected 0.375x0.5
         dimensions, no missing special handlers. Rope/swing animation is dynamic.
-  - [ ] Remaining batch branch: new26.
+  - [x] Merged `entity/new26`: camel husk, copper golem, happy ghast, nautilus,
+        zombie nautilus, sulfur cube. Seven focused tests pass; includes added.
+        Per-variant hitboxes, camel-husk sitting, happy-ghast ropes/baby harness
+        layer, copper-golem antenna/statue and sulfur contained block remain gaps.
   - [x] Delegate read-only coverage, dropped-item, and verification investigations.
   - [x] Restore builtin catalog consistency: all previously referenced families load.
-  - [ ] Complete explicit version registry: 151/157 unique 26.2 non-player IDs registered;
-        6 new-26 IDs remain unregistered and 0 models are visually reviewed. The target
-        1.20-1.21.11 / 26.1-26.3 union has not been independently verified.
+  - [x] Complete the 26.2 non-player ID set: 157/157 unique IDs registered,
+        161 versioned records, 270 variants, 167 families, 0 missing special handlers.
+      - [ ] Visual acceptance: 0 reviewed entities/variants/families; no golden samples.
+      - [ ] Target version union: only 26.2 semantics are verified; 1.20-1.21.11
+            and 26.1/26.3 still need explicit model/texture/data-version evidence.
+      - [ ] Variant/details gaps: tropical-fish packed colors, horse markings/armor,
+            painting motives, cat baby collar, saved poses, saddles, per-variant hitboxes.
+      - [ ] Block entities: 49 types still lack typed geometry/details.
   - [x] Harden geometry audit against extra parts/slots and unsupported scale/UV semantics.
   - [x] Validate final mesh UVs, inflated/scaled boxes, zero-thickness parts and part scales
         with independent tests. Scaled-root baked-layer audit remains fail-closed.

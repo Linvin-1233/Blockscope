@@ -200,6 +200,10 @@ cargo xtask entity-coverage
 cargo xtask entity-coverage --require-complete
 ```
 
+当前 26.2 基线：157/157 个非玩家唯一 ID、161 条版本记录、270 个变体、
+167 个 family、0 个缺失 special handler。`reviewed` 仍为 0，因此
+`--require-complete` 会继续失败；26.2 ID 覆盖不等于视觉、变体或旧版本验收完成。
+
 本地精确模型审计使用反射 dumper；需要 `javac`/`java` 和 26.2 的库目录：
 
 ```powershell
