@@ -35,6 +35,7 @@ const ENTITY_FILES: &[&str] = &[
     include_str!("../data/entities/vehicles.json"),
     include_str!("../data/entities/projectiles.json"),
     include_str!("../data/entities/misc_extras.json"),
+    include_str!("../data/entities/animal_small.json"),
 ];
 const MODEL_FILES: &[&str] = &[
     include_str!("../data/models/humanoid.json"),
@@ -54,6 +55,10 @@ const MODEL_FILES: &[&str] = &[
     include_str!("../data/models/animal/wolf.json"),
     include_str!("../data/models/animal/cat.json"),
     include_str!("../data/models/animal/fox.json"),
+    include_str!("../data/models/animal/small_bat.json"),
+    include_str!("../data/models/animal/small_bee.json"),
+    include_str!("../data/models/animal/small_frog.json"),
+    include_str!("../data/models/animal/small_parrot.json"),
     include_str!("../data/models/monster/creeper.json"),
     include_str!("../data/models/monster/spider.json"),
     include_str!("../data/models/monster/enderman.json"),
