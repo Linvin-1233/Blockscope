@@ -1,6 +1,6 @@
 use crate::Transform;
 use crate::quad::EntityQuad;
-use blockscope_entity::BlockVariant;
+use blockscope_entity::{Attachment, BlockVariant};
 use blockscope_material::MaterialSnapshot;
 use blockscope_mesh::{BlockCatalog, NO_TEXTURE};
 use blockscope_nbt::NbtValue;
@@ -62,9 +62,31 @@ pub fn block_quads(
     materials: Option<&MaterialSnapshot>,
     root: Transform,
 ) -> Option<(Vec<EntityQuad>, bool)> {
-    let value = variant.state.get(&entity.data)?;
-    let state = block_state_from_nbt(value)?;
+    let state = block_variant_state(variant, entity)?;
     Some(quads_for_state(&state, materials, root, true))
+}
+
+pub(crate) fn block_variant_state(
+    variant: &BlockVariant,
+    entity: &Entity,
+) -> Option<BlockStateKey> {
+    match variant.state.get(&entity.data) {
+        Some(value) => block_state_from_nbt(value),
+        None => variant
+            .default_state
+            .as_deref()
+            .and_then(parse_block_state_string),
+    }
+}
+
+pub(crate) fn attachment_state(attachment: &Attachment, entity: &Entity) -> Option<BlockStateKey> {
+    match attachment.source.get(&entity.data) {
+        Some(value) => block_state_from_nbt(value),
+        None => attachment
+            .default_state
+            .as_deref()
+            .and_then(parse_block_state_string),
+    }
 }
 
 /// Build block geometry. `falling_block` centers the model; block displays
@@ -115,23 +137,34 @@ pub fn collect_block_states(
         };
         for entity in &region.entities {
             let resolved = catalog.resolve(entity, data_version);
-            let path = match &resolved.variant.model {
-                blockscope_entity::VariantModel::Block(block) => Some(&block.state),
+            match &resolved.variant.model {
+                blockscope_entity::VariantModel::Block(block) => {
+                    if let Some(state) = block_variant_state(block, entity) {
+                        states.insert(state.canonical(), state);
+                    }
+                }
                 blockscope_entity::VariantModel::Display(display)
                     if display.display_kind == blockscope_entity::DisplayKind::Block =>
                 {
-                    Some(&display.source)
+                    if let Some(state) = display
+                        .source
+                        .get(&entity.data)
+                        .and_then(block_state_from_nbt)
+                    {
+                        states.insert(state.canonical(), state);
+                    }
                 }
-                _ => None,
-            };
-            let Some(path) = path else {
-                continue;
-            };
-            let Some(value) = path.get(&entity.data) else {
-                continue;
-            };
-            if let Some(state) = block_state_from_nbt(value) {
-                states.insert(state.canonical(), state);
+                blockscope_entity::VariantModel::Parts(parts) => {
+                    for attachment in &parts.attachments {
+                        if attachment.kind != blockscope_entity::AttachmentKind::Block {
+                            continue;
+                        }
+                        if let Some(state) = attachment_state(attachment, entity) {
+                            states.insert(state.canonical(), state);
+                        }
+                    }
+                }
+                _ => {}
             }
         }
     }
@@ -166,8 +199,14 @@ fn normalize_name(name: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{block_state_from_nbt, parse_block_state_string};
+    use super::{
+        block_quads, block_state_from_nbt, block_variant_state, collect_block_states,
+        parse_block_state_string,
+    };
+    use blockscope_entity::{BlockVariant, EntityCatalog, NbtPath, TransformSpec};
     use blockscope_nbt::{NbtCompound, NbtValue};
+    use blockscope_scene::{BlockStateKey, Entity, PackedIndices, Region, Scene, SceneMetadata};
+    use serde_json::json;
 
     #[test]
     fn parses_block_state_strings() {
@@ -191,5 +230,142 @@ mod tests {
         let state = block_state_from_nbt(&NbtValue::Compound(compound)).unwrap();
         assert_eq!(state.name, "minecraft:beehive");
         assert_eq!(state.properties.get("honey_level").unwrap(), "5");
+    }
+
+    #[test]
+    fn saved_block_state_takes_precedence_over_the_default() {
+        let variant = BlockVariant {
+            state: NbtPath::parse("block_state").unwrap(),
+            transform: TransformSpec::default(),
+            default_state: Some("minecraft:tnt".to_string()),
+        };
+        let empty = Entity {
+            id: "minecraft:tnt".to_string(),
+            local_pos: [0.0; 3],
+            rotation: [0.0, 0.0],
+            motion: None,
+            data: NbtCompound::default(),
+        };
+        assert_eq!(
+            block_variant_state(&variant, &empty),
+            Some(parse_block_state_string("minecraft:tnt").unwrap())
+        );
+        assert!(block_quads(&variant, &empty, None, crate::Transform::IDENTITY).is_some());
+
+        let mut data = NbtCompound::default();
+        data.insert(
+            "block_state".to_string(),
+            NbtValue::String("minecraft:chest[facing=south]".to_string()),
+        );
+        let saved = Entity { data, ..empty };
+        assert_eq!(
+            block_variant_state(&variant, &saved),
+            Some(parse_block_state_string("minecraft:chest[facing=south]").unwrap())
+        );
+    }
+
+    #[test]
+    fn collects_default_payload_and_tnt_states() {
+        let versions = json!({
+            "schemaVersion": 1,
+            "versions": [{ "label": "1.20", "dataVersion": 3700 }]
+        })
+        .to_string();
+        let models = json!({
+            "schemaVersion": 1,
+            "families": [{
+                "id": "frame",
+                "textureSize": [16, 16],
+                "sourceVersion": "26.2",
+                "reviewed": false,
+                "parts": [{ "name": "root", "pivot": [0, 0, 0] }]
+            }]
+        })
+        .to_string();
+        let entities = json!({
+            "schemaVersion": 1,
+            "entities": [
+                {
+                    "id": "minecraft:chest_minecart",
+                    "versions": { "min": 0, "max": null },
+                    "category": "misc",
+                    "dimensions": { "width": 0.98, "height": 0.7 },
+                    "defaultVariant": "default",
+                    "variants": [{
+                        "id": "default",
+                        "model": { "kind": "parts", "family": "frame", "textures": ["entity/test"],
+                            "attachments": [{
+                                "kind": "block",
+                                "source": "DisplayState",
+                                "defaultState": "minecraft:chest[facing=north]",
+                                "centered": false
+                            }] },
+                        "reviewed": false,
+                        "sourceVersion": "26.2"
+                    }]
+                },
+                {
+                    "id": "minecraft:tnt",
+                    "versions": { "min": 0, "max": null },
+                    "category": "misc",
+                    "dimensions": { "width": 0.98, "height": 0.98 },
+                    "defaultVariant": "default",
+                    "variants": [{
+                        "id": "default",
+                        "model": { "kind": "block", "state": "block_state", "defaultState": "minecraft:tnt" },
+                        "reviewed": false,
+                        "sourceVersion": "26.2"
+                    }]
+                }
+            ]
+        })
+        .to_string();
+        let catalog = EntityCatalog::from_json(&versions, &[&entities], &[&models]).unwrap();
+        let region = Region {
+            name: "main".to_string(),
+            origin: [0, 0, 0],
+            size: [1, 1, 1],
+            data_version: 3700,
+            palette: vec![BlockStateKey::simple("minecraft:air")],
+            states: PackedIndices::new(1, vec![0], 1).unwrap(),
+            block_entities: Vec::new(),
+            entities: vec![
+                Entity {
+                    id: "minecraft:chest_minecart".to_string(),
+                    local_pos: [8.0, 0.0, 8.0],
+                    rotation: [0.0, 0.0],
+                    motion: None,
+                    data: NbtCompound::default(),
+                },
+                Entity {
+                    id: "minecraft:tnt".to_string(),
+                    local_pos: [4.0, 0.0, 4.0],
+                    rotation: [0.0, 0.0],
+                    motion: None,
+                    data: NbtCompound::default(),
+                },
+            ],
+            pending_block_tick_count: 0,
+            pending_fluid_tick_count: 0,
+        };
+        let scene = Scene::new(
+            SceneMetadata {
+                litematic_version: 7,
+                minecraft_data_version: 3700,
+                ..Default::default()
+            },
+            vec![region],
+            Vec::new(),
+        )
+        .unwrap();
+
+        let states = collect_block_states(&scene, &catalog);
+        assert_eq!(
+            states,
+            vec![
+                parse_block_state_string("minecraft:chest[facing=north]").unwrap(),
+                parse_block_state_string("minecraft:tnt").unwrap(),
+            ]
+        );
     }
 }

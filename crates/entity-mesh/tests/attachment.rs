@@ -91,6 +91,9 @@ fn block_attachment_translation_uses_model_units_once() {
                 rotation: [0.0; 3],
                 scale: [1.0; 3],
             },
+            default_state: None,
+            display_offset: None,
+            centered: true,
         }],
     };
     let root = Transform::scale([1.0 / 16.0; 3]).then(Transform::translation([1.0, 0.0, 0.0]));

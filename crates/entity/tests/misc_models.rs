@@ -1,5 +1,6 @@
 use blockscope_entity::{
-    EntityCatalog, ModelFamily, ModelPart, ResolvedEntity, ResolvedModel, VariantModel,
+    AttachmentKind, EntityCatalog, ModelFamily, ModelPart, NbtPath, ResolvedEntity, ResolvedModel,
+    VariantModel,
 };
 use blockscope_nbt::{NbtCompound, NbtValue};
 use blockscope_scene::Entity;
@@ -391,22 +392,144 @@ fn thrown_projectiles_resolve_item_variants() {
 }
 
 #[test]
-fn tnt_uses_the_saved_block_state() {
+fn tnt_uses_the_saved_block_state_and_vanilla_default() {
     let catalog = EntityCatalog::builtin().unwrap();
     let resolved = catalog.resolve(&entity("minecraft:tnt", empty(), [0.0, 0.0]), 4903);
     assert_eq!(resolved.variant.model_kind(), "block");
     match &resolved.variant.model {
         VariantModel::Block(block) => {
+            assert_eq!(block.default_state.as_deref(), Some("minecraft:tnt"));
+            assert!(
+                block.state.get(&empty()).is_none(),
+                "the saved path must stay distinct from the vanilla fallback"
+            );
+
             let mut data = NbtCompound::default();
             let mut state = NbtCompound::default();
             state.insert(
                 "Name".to_string(),
-                NbtValue::String("minecraft:tnt".to_string()),
+                NbtValue::String("minecraft:chest".to_string()),
+            );
+            state.insert(
+                "Properties".to_string(),
+                NbtValue::Compound({
+                    let mut properties = NbtCompound::default();
+                    properties.insert("facing".to_string(), NbtValue::String("south".to_string()));
+                    properties
+                }),
             );
             data.insert("block_state".to_string(), NbtValue::Compound(state));
             assert!(block.state.get(&data).is_some());
         }
         _ => panic!("expected block variant"),
+    }
+}
+
+#[test]
+fn payload_minecarts_carry_the_26_2_display_block_contract() {
+    let catalog = EntityCatalog::builtin().unwrap();
+    let cases = [
+        (
+            "chest_minecart",
+            "minecraft:chest[facing=north,type=single,waterlogged=false]",
+            8,
+        ),
+        (
+            "furnace_minecart",
+            "minecraft:furnace[facing=north,lit=false]",
+            6,
+        ),
+        (
+            "hopper_minecart",
+            "minecraft:hopper[enabled=true,facing=down]",
+            1,
+        ),
+        ("tnt_minecart", "minecraft:tnt[unstable=false]", 6),
+        ("spawner_minecart", "minecraft:spawner", 6),
+        (
+            "command_block_minecart",
+            "minecraft:command_block[conditional=false,facing=north]",
+            6,
+        ),
+    ];
+
+    for (entity_id, default_state, default_offset) in cases {
+        let id = format!("minecraft:{entity_id}");
+        let resolved = catalog.resolve(&entity(&id, empty(), [0.0, 0.0]), 4903);
+        assert!(resolved.known, "{entity_id}");
+        assert_eq!(family(&resolved).id, "minecart", "{entity_id}");
+        let parts = parts(&resolved);
+        assert_eq!(parts.attachments.len(), 1, "{entity_id}");
+
+        let attachment = &parts.attachments[0];
+        assert_eq!(attachment.kind, AttachmentKind::Block, "{entity_id}");
+        assert_eq!(
+            attachment.source,
+            NbtPath::parse("DisplayState").unwrap(),
+            "{entity_id}"
+        );
+        assert_eq!(
+            attachment.default_state.as_deref(),
+            Some(default_state),
+            "{entity_id}"
+        );
+        let offset = attachment
+            .display_offset
+            .as_ref()
+            .unwrap_or_else(|| panic!("{entity_id} needs a DisplayOffset source"));
+        assert_eq!(offset.source, NbtPath::parse("DisplayOffset").unwrap());
+        assert_eq!(offset.default, default_offset, "{entity_id}");
+        assert!(!attachment.centered, "{entity_id} payload is not centered");
+        assert_eq!(
+            attachment.transform.translation,
+            [-8.0, -8.0, 8.0],
+            "{entity_id} translation is in sixteenths"
+        );
+        assert_eq!(attachment.transform.rotation, [0.0, 90.0, 0.0]);
+        assert_eq!(attachment.transform.scale, [0.75; 3]);
+
+        let mut data = NbtCompound::default();
+        data.insert(
+            "DisplayState".to_string(),
+            NbtValue::String("minecraft:chest[facing=south]".to_string()),
+        );
+        data.insert("DisplayOffset".to_string(), NbtValue::Int(12));
+        assert!(attachment.source.get(&data).is_some(), "{entity_id}");
+        assert_eq!(
+            offset.source.get(&data),
+            Some(&NbtValue::Int(12)),
+            "{entity_id}"
+        );
+    }
+
+    let plain = catalog.resolve(&entity("minecraft:minecart", empty(), [0.0, 0.0]), 4903);
+    assert!(parts(&plain).attachments.is_empty());
+}
+
+#[test]
+fn glow_item_frame_keeps_the_item_frame_variant_and_saved_stack() {
+    let catalog = EntityCatalog::builtin().unwrap();
+    let resolved = catalog.resolve(
+        &entity("minecraft:glow_item_frame", empty(), [0.0, 0.0]),
+        4903,
+    );
+    assert_eq!(resolved.variant.model_kind(), "item");
+    assert_eq!(resolved.dimensions.width, 0.5);
+    assert_eq!(resolved.dimensions.height, 0.5);
+
+    match &resolved.variant.model {
+        VariantModel::Item(item) => {
+            assert_eq!(item.stack, NbtPath::parse("Item").unwrap());
+            let mut stack = NbtCompound::default();
+            stack.insert(
+                "id".to_string(),
+                NbtValue::String("minecraft:diamond".to_string()),
+            );
+            let mut data = NbtCompound::default();
+            data.insert("Item".to_string(), NbtValue::Compound(stack));
+            assert!(item.stack.get(&data).is_some());
+        }
+        _ => panic!("expected item variant"),
     }
 }
 

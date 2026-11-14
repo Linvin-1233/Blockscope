@@ -66,11 +66,14 @@ pub struct TextureSelector {
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct BlockVariant {
     pub state: NbtPath,
     #[serde(default)]
     pub transform: TransformSpec,
+    /// Vanilla default state when the saved state path is absent.
+    #[serde(default)]
+    pub default_state: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]

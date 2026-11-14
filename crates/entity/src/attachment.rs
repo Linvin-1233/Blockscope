@@ -11,7 +11,7 @@ pub enum AttachmentKind {
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct Attachment {
     #[serde(default)]
     pub part: Option<String>,
@@ -21,6 +21,32 @@ pub struct Attachment {
     pub when: Option<Predicate>,
     #[serde(default)]
     pub transform: TransformSpec,
+    /// Block state used when the saved source path is absent.
+    #[serde(default)]
+    pub default_state: Option<String>,
+    /// Adds a saved integer offset (in model units) to the local Y translation.
+    #[serde(default)]
+    pub display_offset: Option<DisplayOffsetSpec>,
+    /// Centers block geometry in X/Z and applies the part-style transform order.
+    /// Payload blocks use vanilla block-display placement.
+    #[serde(default = "centered_by_default")]
+    pub centered: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct DisplayOffsetSpec {
+    pub source: NbtPath,
+    #[serde(default = "default_display_offset")]
+    pub default: i32,
+}
+
+fn centered_by_default() -> bool {
+    true
+}
+
+fn default_display_offset() -> i32 {
+    6
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]

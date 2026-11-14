@@ -84,6 +84,19 @@
       },
       "reviewed": false,
       "sourceVersion": "1.20"
+    },
+    {
+      "id": "invisible",
+      "textureSize": [16, 16],
+      "parts": [
+        {
+          "name": "root",
+          "pivot": [0.0, 0.0, 0.0]
+        }
+      ],
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "Explicit geometry-free family for entities whose vanilla renderer emits no static model."
     }
   ]
 }
