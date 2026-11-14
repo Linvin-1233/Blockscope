@@ -172,6 +172,15 @@ Capability map: `tasks/entity-rendering-capability-map.md`
             potion, display-version and painting `variant`/`Motive` support.
             Opt-in test requires `BLOCKSCOPE_ALL_ENTITIES_LITEMATIC` and
             `MINECRAFT_CLIENT_JAR`; player remains intentionally unknown.
+      - [x] Add `cargo xtask entity-fixture-audit`; it resolves real NBT and reports
+            unknown IDs, version/variant fallback, uncovered selector values and
+            unconsumed NBT keys. 1.20.1 fixture: 124 IDs, 55 version fallback IDs,
+            0 uncovered selectors; fixed namespaced selector keys, horse bit masks,
+            and lowercase painting facing. Remaining keys include interaction
+            dimensions, shulker orientation/peek, snow-golem pumpkin, furnace fuel.
+      - [ ] Typed NBT state layer: replace remaining ad-hoc state mapping with
+            versioned semantic adapters, starting with tropical fish and remaining
+            visual keys surfaced by the fixture audit.
       - [ ] Visual acceptance: 0 reviewed entities/variants/families; no golden samples.
       - [ ] Target version union: only 26.2 semantics are verified; 1.20-1.21.11
             and 26.1/26.3 still need explicit model/texture/data-version evidence.
@@ -182,8 +191,9 @@ Capability map: `tasks/entity-rendering-capability-map.md`
   - [x] Harden geometry audit against extra parts/slots and unsupported scale/UV semantics.
   - [x] Validate final mesh UVs, inflated/scaled boxes, zero-thickness parts and part scales
         with independent tests. Scaled-root baked-layer audit remains fail-closed.
-  - [ ] Correct real saved-data selection: negative `Age` is wired; packed horse
-        `Variant` markings, saved animal poses, wolf armor and wolf anger remain.
+  - [ ] Correct real saved-data selection: negative `Age` is wired and packed horse
+        base-color masks are wired; marking overlays, saved animal poses, wolf armor
+        and wolf anger remain.
   - [ ] Restore version-specific entries instead of applying 26.2 geometry/textures to older versions.
   - [x] Register `minecraft:item` and test its actual registry entry through collect/prepare/mesh.
         Full builtin pipeline still requires catalog repair; visual acceptance remains pending.

@@ -88,11 +88,19 @@ User-facing changes are recorded here. The format follows
   transform order for minecart payloads; add TNT, glow item frames, fishing
   bobbers and empty geometry for invisible entities. Add inclusive numeric
   `gte` predicates, fixing clamped pufferfish states.
+- Match texture-selector cases with or without the `minecraft:` prefix, fixing
+  cat/wolf variants and llama carpet equipment; add selector bit masks/shifts
+  for packed horse colors, and accept both `Facing`/`facing` on paintings.
 - Support the legacy 1.20-1.21.1 entity IDs: generic boat/chest-boat with
   `Type` wood selection and distinct bamboo raft geometry, the legacy potion
   projectile, display entities back to 1.20, and painting `variant`/legacy
   `Motive` fields. Add an opt-in 124-region, 198,556-entity 1.20.1 fixture test
   that renders more than 13 million triangles.
+- Add `cargo xtask entity-fixture-audit`, which resolves real litematic NBT and
+  reports unknown entities, version/variant fallbacks, uncovered selector values
+  and model-unconsumed NBT keys. The 1.20.1 all-entity fixture now reports 124
+  IDs, 55 version fallback IDs, zero uncovered selector values, and highlights
+  remaining dynamic/attachment gaps.
 
 - Accept SlopeCraft 5.x `.litematic` files whose `BlockStates` array is longer
   than the packed word count when the extra longs are zero padding; truncate the

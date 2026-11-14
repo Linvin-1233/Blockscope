@@ -156,6 +156,9 @@ crates/entity/data/models/misc.json
 
 - `slot` 必须小于 `textures` 长度；同一槽只能有一个 selector。
 - `source` 是 NBT path；byte/short/int/long/string 会转成字符串匹配。
+- 字符串 case 同时接受 `minecraft:tabby` 和 `tabby` 两种写法。
+- 可选 `mask`/`shift` 对整数 NBT 先做位域提取，例如马的 `Variant`
+  使用低 8 位选择毛色，纹路位不污染毛色 case。
 - `default` 省略或为 `null` 时，未匹配的槽在该实体上不存在；引用该槽的
   box 会被跳过，不产生缺失贴图诊断。
 - selector 结果计入 material key，不同职业/等级不会复用错误材质。
@@ -198,6 +201,8 @@ crates/entity/data/models/misc.json
 ```powershell
 cargo xtask entity-coverage
 cargo xtask entity-coverage --require-complete
+cargo xtask entity-fixture-audit --litematic <file> --force-limits
+cargo xtask entity-fixture-audit --litematic <file> --force-limits --json
 ```
 
 当前 26.2 基线：157/157 个非玩家唯一 ID、164 条版本记录（含 3 个旧版别名）、
@@ -205,6 +210,12 @@ cargo xtask entity-coverage --require-complete
 `--require-complete` 会继续失败；26.2 ID 覆盖不等于视觉、变体或旧版本验收完成。
 1.20-1.21.1 的 `boat`/`chest_boat`/`potion` 旧 ID 已单独注册；其他 26.2-only
 模型在 3465 上仍可能走版本回退，不能视为 1.20.1 几何已逐版本验证。
+
+`entity-fixture-audit` 直接读取真实投影实体 NBT，按 region 的 data version 解析，
+并报告未知 ID、版本/变体回退、selector 未覆盖值以及模型没有消费的 NBT key。
+本地 1.20.1 全实体投影结果：198,556 个实体、124 个唯一 ID、1 个 player 未知、
+55 个 ID 走版本回退、0 个 selector 未覆盖值；剩余未消费 key 包括
+`interaction` 动态尺寸、`shulker` 朝向/Peek、雪傀儡南瓜、熔炉矿车燃料等。
 
 本地精确模型审计使用反射 dumper；需要 `javac`/`java` 和 26.2 的库目录：
 

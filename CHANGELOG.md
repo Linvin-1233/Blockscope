@@ -68,10 +68,17 @@
 - 载荷矿车支持默认方块状态、保存的 `DisplayOffset` 和 vanilla block-display
   变换顺序；补入 TNT、发光展示框、钓鱼浮标和不可见实体。新增包含边界的
   数值 `gte` 谓词，修正河豚膨胀状态的钳制。
+- texture selector case 现在同时匹配带/不带 `minecraft:` 前缀，修正猫/狼变体
+  和羊驼地毯装备；selector 支持位域 mask/shift，用于打包的马毛色，并兼容
+  画作的 `Facing`/`facing`。
 - 支持 1.20-1.21.1 旧实体 ID：通用 boat/chest_boat 按 `Type` 选木材并区分
   竹筏几何，旧版 potion 投射物，display 实体版本下限回到 1.20，以及画作的
   `variant`/旧版 `Motive` 字段。新增 124 个 region、198,556 个实体的 1.20.1
   投影 opt-in 测试，渲染超过 1300 万三角形。
+- 新增 `cargo xtask entity-fixture-audit`：直接解析真实 litematic 的实体 NBT，
+  报告未知 ID、版本/变体回退、selector 未覆盖值和模型未消费的 NBT key。
+  1.20.1 全实体投影当前报告 124 个 ID、55 个版本回退 ID、0 个 selector 未覆盖值，
+  并列出剩余的动态/附件缺口。
 
 - 兼容 SlopeCraft 5.x 写出的 `.litematic`：当 `BlockStates` 长度超过 packed
   word 数且尾部全为零时，截断填充并继续解析，产出
