@@ -185,7 +185,8 @@ Capability map: `tasks/entity-rendering-capability-map.md`
             shulker/furnace/firework/area-cloud/evoker/item state.
       - [x] Snow golem `Pumpkin` renders the vanilla carved-pumpkin head block layer;
             numeric block-attachment sources now use the declared default state.
-            Fixture audit leaves 7 unhandled keys.
+      - [x] Furnace minecart `Fuel` drives the furnace `lit` display state in both
+            block-state collection and meshing. Fixture audit leaves 6 unhandled keys.
       - [ ] Continue typed NBT state layer for the remaining visual keys and
             tropical-fish packed variants.
       - [ ] Visual acceptance: 0 reviewed entities/variants/families; no golden samples.

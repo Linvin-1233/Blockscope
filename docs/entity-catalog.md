@@ -215,6 +215,9 @@ crates/entity/data/models/misc.json
 - block attachment 的 `source` 是数值标记而不是方块状态时，会使用
   `defaultState`；雪傀儡用该规则在 `Pumpkin=true` 时给 head 部件挂上
   `minecraft:carved_pumpkin`，变换和缩放来自 vanilla `SnowGolemHeadLayer`。
+- `FurnaceMinecart` 保存 `Fuel`，并通过 `EntityState::apply_block_state`
+  在 attachment 的 `minecraft:furnace` 上设置 `lit`；block-state 收集和
+  实际 meshing 使用同一套状态覆盖。
 
 ## Coverage
 
@@ -234,10 +237,10 @@ cargo xtask entity-fixture-audit --litematic <file> --force-limits --json
 `entity-fixture-audit` 直接读取真实投影实体 NBT，按 region 的 data version 解析，
 并报告未知 ID、版本/变体回退、selector 未覆盖值以及模型没有消费的 NBT key。
 本地 1.20.1 全实体投影结果：198,556 个实体、124 个唯一 ID、1 个 player 未知、
-55 个 ID 走版本回退、0 个 selector 未覆盖值、7 个未消费 key。经验球
-sprite、interaction 尺寸和雪傀儡南瓜已处理；剩余 key 包括
-`shulker` 朝向/Peek、熔炉矿车燃料、烟花 ShotAtAngle、区域云状态、
-唤魔者尖牙 Warmup 和掉落物 Age。
+55 个 ID 走版本回退、0 个 selector 未覆盖值、6 个未消费 key。经验球
+sprite、interaction 尺寸、雪傀儡南瓜和熔炉矿车燃料已处理；剩余 key 包括
+`shulker` 朝向/Peek、烟花 ShotAtAngle、区域云状态、唤魔者尖牙 Warmup
+和掉落物 Age。
 
 本地精确模型审计使用反射 dumper；需要 `javac`/`java` 和 26.2 的库目录：
 

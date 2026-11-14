@@ -84,8 +84,9 @@
   的保存 `width`/`height` 覆盖 registry 0x0 碰撞箱，缺失时使用 vanilla 1x1。
 - 雪傀儡保存的 `Pumpkin` 现在渲染为 vanilla 雕刻南瓜头部层：head 部件变换、
   0.34375 格抬升、180 度 Y 旋转和 0.625 缩放。数值型 attachment source
-  不再被当成损坏的方块 NBT，而是回退到声明的默认方块状态。fixture audit
-  剩余未消费 key 降到 7 个。
+  不再被当成损坏的方块 NBT，而是回退到声明的默认方块状态。
+- 熔炉矿车根据保存的 `Fuel` 推导熔炉 `lit` 显示状态，block-state 收集阶段
+  会提前包含点亮模型。fixture audit 剩余未消费 key 降到 6 个。
 
 - 兼容 SlopeCraft 5.x 写出的 `.litematic`：当 `BlockStates` 长度超过 packed
   word 数且尾部全为零时，截断填充并继续解析，产出

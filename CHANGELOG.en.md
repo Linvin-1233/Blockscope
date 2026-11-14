@@ -109,8 +109,10 @@ User-facing changes are recorded here. The format follows
 - Render the snow golem's saved `Pumpkin` as the vanilla carved-pumpkin head
   layer: head part transform, 0.34375-block lift, 180-degree Y rotation and
   0.625 scale. Numeric attachment sources now fall back to the declared default
-  block state instead of being rejected as malformed block NBT. The fixture
-  audit now reports 7 remaining unhandled keys.
+  block state instead of being rejected as malformed block NBT.
+- Furnace minecarts now derive the furnace `lit` display state from saved
+  `Fuel`, and block-state collection includes the lit model before meshing.
+  The fixture audit now reports 6 remaining unhandled keys.
 
 - Accept SlopeCraft 5.x `.litematic` files whose `BlockStates` array is longer
   than the packed word count when the extra longs are zero padding; truncate the
