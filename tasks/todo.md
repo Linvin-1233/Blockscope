@@ -148,15 +148,21 @@ Capability map: `tasks/entity-rendering-capability-map.md`
         frog variants, parrot variants/sitting. Six focused tests pass; includes added.
   - [x] Merged `entity/animals-aquatic`: axolotl, cod, dolphin, glow squid,
         pufferfish, salmon, squid, tadpole, tropical fish, turtle. Twelve focused
-        tests pass; includes added. Remaining exactness limits: tropical fish only
-        common packed variants (DSL has no bitfield extraction), pufferfish PuffState>2
-        falls back to small (no gte/clamp), glow squid fullbright unavailable,
+        tests pass; includes added. Pufferfish `gte 2` now covers clamped states.
+        Remaining exactness limits: tropical fish only common packed variants
+        (DSL has no bitfield extraction), glow squid fullbright unavailable,
         per-variant hitbox dimensions unavailable.
-  - [ ] Remaining batch branches: land, new26, leash-knot.
+  - [x] Merged `entity/animals-land`: 15 land mammals and variants/babies.
+        Eleven focused tests pass; includes added. Armadillo shell/rolled pose,
+        camel sitting, environmental strider cold texture, saddle layers and
+        mooshroom mushroom block overlays remain explicit gaps.
+  - [x] Merged `entity/leash-knot`: real parts family, corrected 0.375x0.5
+        dimensions, no missing special handlers. Rope/swing animation is dynamic.
+  - [ ] Remaining batch branch: new26.
   - [x] Delegate read-only coverage, dropped-item, and verification investigations.
   - [x] Restore builtin catalog consistency: all previously referenced families load.
-  - [ ] Complete explicit version registry: 103/157 unique 26.2 non-player IDs registered;
-        54 IDs are still unregistered and 0 models are visually reviewed. The target
+  - [ ] Complete explicit version registry: 151/157 unique 26.2 non-player IDs registered;
+        6 new-26 IDs remain unregistered and 0 models are visually reviewed. The target
         1.20-1.21.11 / 26.1-26.3 union has not been independently verified.
   - [x] Harden geometry audit against extra parts/slots and unsupported scale/UV semantics.
   - [x] Validate final mesh UVs, inflated/scaled boxes, zero-thickness parts and part scales
