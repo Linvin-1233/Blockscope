@@ -1,4 +1,6 @@
-use blockscope_entity::{Attachment, AttachmentKind, NbtPath, PartsVariant, TransformSpec};
+use blockscope_entity::{
+    Attachment, AttachmentKind, EntityState, NbtPath, PartsVariant, TransformSpec,
+};
 use blockscope_entity_mesh::{Transform, build_attachments};
 use blockscope_material::{AssetSource, MaterialSet};
 use blockscope_nbt::{NbtCompound, NbtValue};
@@ -102,6 +104,7 @@ fn block_attachment_translation_uses_model_units_once() {
 
     let output = build_attachments(
         &entity,
+        &EntityState::Default,
         &parts,
         &part_transforms,
         Some(&snapshot),

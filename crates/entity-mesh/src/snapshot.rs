@@ -134,6 +134,7 @@ pub fn build_entity_mesh(
                     quads = output.quads;
                     let attachments = crate::attachment::build_attachments(
                         entity,
+                        &resolved.state,
                         parts,
                         &output.part_transforms,
                         inputs.materials,

@@ -1,6 +1,6 @@
 use blockscope_entity::{EntityCatalog, EntityState};
 use blockscope_nbt::{NbtCompound, NbtValue};
-use blockscope_scene::Entity;
+use blockscope_scene::{BlockStateKey, Entity};
 
 fn entity(id: &str, data: NbtCompound) -> Entity {
     Entity {
@@ -94,6 +94,32 @@ fn interaction_defaults_to_one_block_when_fields_are_absent() {
     assert!(!state.response);
     assert_eq!(resolved.dimensions.width, 1.0);
     assert_eq!(resolved.dimensions.height, 1.0);
+}
+
+#[test]
+fn furnace_minecart_fuel_controls_the_lit_display_state() {
+    let mut data = NbtCompound::default();
+    data.insert("Fuel".to_string(), NbtValue::Short(1));
+    let state = resolve("minecraft:furnace_minecart", data, 3465);
+    let EntityState::FurnaceMinecart(furnace) = &state else {
+        panic!("expected furnace minecart state");
+    };
+    assert_eq!(furnace.fuel, 1);
+    assert!(furnace.lit());
+    let mut block = BlockStateKey::simple("minecraft:furnace");
+    state.apply_block_state(&mut block);
+    assert_eq!(
+        block.properties.get("lit").map(String::as_str),
+        Some("true")
+    );
+
+    let mut empty = NbtCompound::default();
+    empty.insert("Fuel".to_string(), NbtValue::Short(0));
+    let EntityState::FurnaceMinecart(state) = resolve("minecraft:furnace_minecart", empty, 4903)
+    else {
+        panic!("expected furnace minecart state");
+    };
+    assert!(!state.lit());
 }
 
 #[test]

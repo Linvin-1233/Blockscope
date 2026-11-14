@@ -28,7 +28,7 @@ pub use path::NbtPath;
 pub use pose::{PartBinding, PoseRules, ResolvedPose, ScaleBinding, VisibilityBinding};
 pub use predicate::{Predicate, ScalarValue};
 pub use resolve::{ResolvedEntity, ResolvedModel};
-pub use state::{EntityState, ExperienceOrbState, InteractionState};
+pub use state::{EntityState, ExperienceOrbState, FurnaceMinecartState, InteractionState};
 pub use variant::{
     BillboardVariant, BlockVariant, DisplayKind, DisplayVariant, ItemVariant, PaintingSize,
     PaintingVariant, PartsVariant, SpecialVariant, TextureSelector, Tint, VariantModel,

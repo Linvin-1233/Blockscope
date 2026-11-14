@@ -3,7 +3,7 @@ use crate::block::{attachment_state, quads_for_state};
 use crate::item::item_attachment_quads;
 use crate::quad::EntityQuad;
 use crate::text::component_quads;
-use blockscope_entity::{Attachment, AttachmentKind, PartsVariant};
+use blockscope_entity::{Attachment, AttachmentKind, EntityState, PartsVariant};
 use blockscope_item::ItemSnapshot;
 use blockscope_material::MaterialSnapshot;
 use blockscope_nbt::NbtValue;
@@ -25,6 +25,7 @@ pub struct AttachmentOutput {
 #[allow(clippy::too_many_arguments)]
 pub fn build_attachments(
     entity: &Entity,
+    state: &EntityState,
     parts: &PartsVariant,
     part_transforms: &BTreeMap<String, Transform>,
     materials: Option<&MaterialSnapshot>,
@@ -63,7 +64,8 @@ pub fn build_attachments(
                 output.missing_special_handler |= item.missing_special_handler;
             }
             AttachmentKind::Block => {
-                if let Some(quads) = block_attachment(attachment, entity, materials, part_transform)
+                if let Some(quads) =
+                    block_attachment(attachment, entity, state, materials, part_transform)
                 {
                     output.quads.extend(quads);
                 } else {
@@ -95,10 +97,11 @@ pub fn build_attachments(
 fn block_attachment(
     attachment: &Attachment,
     entity: &Entity,
+    state: &EntityState,
     materials: Option<&MaterialSnapshot>,
     part_transform: Transform,
 ) -> Option<Vec<EntityQuad>> {
-    let state = attachment_state(attachment, entity)?;
+    let block_state = attachment_state(attachment, entity, state)?;
     let mut spec = attachment.transform.clone();
     if let Some(offset) = &attachment.display_offset {
         let value = offset
@@ -116,7 +119,7 @@ fn block_attachment(
     let local = spec_transform
         .then(Transform::scale([16.0; 3]))
         .then(part_transform);
-    let (quads, _known) = quads_for_state(&state, materials, local, attachment.centered);
+    let (quads, _known) = quads_for_state(&block_state, materials, local, attachment.centered);
     Some(quads)
 }
 
@@ -134,7 +137,8 @@ fn integer(value: &NbtValue) -> Option<i32> {
 mod tests {
     use super::build_attachments;
     use blockscope_entity::{
-        Attachment, AttachmentKind, DisplayOffsetSpec, NbtPath, PartsVariant, TransformSpec,
+        Attachment, AttachmentKind, DisplayOffsetSpec, EntityState, NbtPath, PartsVariant,
+        TransformSpec,
     };
     use blockscope_material::{AssetSource, MaterialSet};
     use blockscope_nbt::{NbtCompound, NbtValue};
@@ -235,6 +239,7 @@ mod tests {
         };
         let output = build_attachments(
             &entity,
+            &EntityState::Default,
             &parts,
             &BTreeMap::new(),
             None,
@@ -298,6 +303,7 @@ mod tests {
         let root = crate::Transform::scale([1.0 / 16.0; 3]);
         let output = build_attachments(
             &entity,
+            &EntityState::Default,
             &parts,
             &BTreeMap::new(),
             Some(&snapshot),
@@ -346,6 +352,7 @@ mod tests {
         };
         let output = build_attachments(
             &saved,
+            &EntityState::Default,
             &parts,
             &BTreeMap::new(),
             Some(&snapshot),

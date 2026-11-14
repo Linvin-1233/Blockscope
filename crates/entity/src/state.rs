@@ -1,6 +1,6 @@
 use crate::entity_type::EntityDimensions;
 use blockscope_nbt::NbtValue;
-use blockscope_scene::Entity;
+use blockscope_scene::{BlockStateKey, Entity};
 
 /// Semantic state that is not represented by catalog variants.
 ///
@@ -12,6 +12,7 @@ pub enum EntityState {
     #[default]
     Default,
     ExperienceOrb(ExperienceOrbState),
+    FurnaceMinecart(FurnaceMinecartState),
     Interaction(InteractionState),
 }
 
@@ -46,6 +47,17 @@ impl ExperienceOrbState {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct FurnaceMinecartState {
+    pub fuel: i64,
+}
+
+impl FurnaceMinecartState {
+    pub const fn lit(&self) -> bool {
+        self.fuel > 0
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct InteractionState {
     pub width: f32,
     pub height: f32,
@@ -59,7 +71,20 @@ impl EntityState {
         match self {
             Self::Default => &[],
             Self::ExperienceOrb(_) => &["Value", "Age"],
+            Self::FurnaceMinecart(_) => &["Fuel"],
             Self::Interaction(_) => &["width", "height", "response"],
+        }
+    }
+
+    /// Apply state that changes the display block inside an attachment.
+    pub fn apply_block_state(&self, block: &mut BlockStateKey) {
+        if let Self::FurnaceMinecart(state) = self
+            && block.name == "minecraft:furnace"
+        {
+            block.properties.insert(
+                "lit".to_string(),
+                if state.lit() { "true" } else { "false" }.to_string(),
+            );
         }
     }
 
@@ -79,6 +104,9 @@ pub(crate) fn resolve_state(entity: &Entity, _data_version: i32) -> EntityState 
         "minecraft:experience_orb" => EntityState::ExperienceOrb(ExperienceOrbState {
             value: integer(entity.data.get("Value")).unwrap_or(0),
             age: integer(entity.data.get("Age")).unwrap_or(0),
+        }),
+        "minecraft:furnace_minecart" => EntityState::FurnaceMinecart(FurnaceMinecartState {
+            fuel: integer(entity.data.get("Fuel")).unwrap_or(0),
         }),
         "minecraft:interaction" => EntityState::Interaction(InteractionState {
             width: finite_f32(entity.data.get("width")).unwrap_or(1.0),
