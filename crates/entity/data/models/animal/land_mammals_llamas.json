@@ -1,0 +1,354 @@
+{
+  "schemaVersion": 1,
+  "families": [
+    {
+      "id": "llama_adult",
+      "textureSize": [128, 64],
+      "pose": {"headPart": "head"},
+      "parts": [
+        {
+          "name": "head",
+          "pivot": [0.0, 17.0, -6.0],
+          "rotation": [-0.0, 0.0, -0.0],
+          "boxes": [
+            {"from": [-2.0, 27.0, -16.0], "to": [2.0, 31.0, -7.0], "uv": [0.0, 0.0]},
+            {"from": [-4.0, 15.0, -12.0], "to": [4.0, 33.0, -6.0], "uv": [0.0, 14.0]},
+            {"from": [-4.0, 33.0, -10.0], "to": [-1.0, 36.0, -8.0], "uv": [17.0, 0.0]},
+            {"from": [1.0, 33.0, -10.0], "to": [4.0, 36.0, -8.0], "uv": [17.0, 0.0]},
+            {"from": [-2.0, 27.0, -16.0], "to": [2.0, 31.0, -7.0], "uv": [0.0, 0.0], "texture": 1, "inflate": 0.5, "visibleWhen": {"path": "equipment.body.id", "in": ["minecraft:white_carpet", "minecraft:orange_carpet", "minecraft:magenta_carpet", "minecraft:light_blue_carpet", "minecraft:yellow_carpet", "minecraft:lime_carpet", "minecraft:pink_carpet", "minecraft:gray_carpet", "minecraft:light_gray_carpet", "minecraft:cyan_carpet", "minecraft:purple_carpet", "minecraft:blue_carpet", "minecraft:brown_carpet", "minecraft:green_carpet", "minecraft:red_carpet", "minecraft:black_carpet"]}},
+            {"from": [-4.0, 15.0, -12.0], "to": [4.0, 33.0, -6.0], "uv": [0.0, 14.0], "texture": 1, "inflate": 0.5, "visibleWhen": {"path": "equipment.body.id", "in": ["minecraft:white_carpet", "minecraft:orange_carpet", "minecraft:magenta_carpet", "minecraft:light_blue_carpet", "minecraft:yellow_carpet", "minecraft:lime_carpet", "minecraft:pink_carpet", "minecraft:gray_carpet", "minecraft:light_gray_carpet", "minecraft:cyan_carpet", "minecraft:purple_carpet", "minecraft:blue_carpet", "minecraft:brown_carpet", "minecraft:green_carpet", "minecraft:red_carpet", "minecraft:black_carpet"]}},
+            {"from": [-4.0, 33.0, -10.0], "to": [-1.0, 36.0, -8.0], "uv": [17.0, 0.0], "texture": 1, "inflate": 0.5, "visibleWhen": {"path": "equipment.body.id", "in": ["minecraft:white_carpet", "minecraft:orange_carpet", "minecraft:magenta_carpet", "minecraft:light_blue_carpet", "minecraft:yellow_carpet", "minecraft:lime_carpet", "minecraft:pink_carpet", "minecraft:gray_carpet", "minecraft:light_gray_carpet", "minecraft:cyan_carpet", "minecraft:purple_carpet", "minecraft:blue_carpet", "minecraft:brown_carpet", "minecraft:green_carpet", "minecraft:red_carpet", "minecraft:black_carpet"]}},
+            {"from": [1.0, 33.0, -10.0], "to": [4.0, 36.0, -8.0], "uv": [17.0, 0.0], "texture": 1, "inflate": 0.5, "visibleWhen": {"path": "equipment.body.id", "in": ["minecraft:white_carpet", "minecraft:orange_carpet", "minecraft:magenta_carpet", "minecraft:light_blue_carpet", "minecraft:yellow_carpet", "minecraft:lime_carpet", "minecraft:pink_carpet", "minecraft:gray_carpet", "minecraft:light_gray_carpet", "minecraft:cyan_carpet", "minecraft:purple_carpet", "minecraft:blue_carpet", "minecraft:brown_carpet", "minecraft:green_carpet", "minecraft:red_carpet", "minecraft:black_carpet"]}}
+          ]
+        },
+        {
+          "name": "right_front_leg",
+          "pivot": [-3.5, 14.0, -5.0],
+          "rotation": [-0.0, 0.0, -0.0],
+          "boxes": [
+            {"from": [-5.5, 0.0, -7.0], "to": [-1.5, 14.0, -3.0], "uv": [29.0, 29.0]},
+            {"from": [-5.5, 0.0, -7.0], "to": [-1.5, 14.0, -3.0], "uv": [29.0, 29.0], "texture": 1, "inflate": 0.5, "visibleWhen": {"path": "equipment.body.id", "in": ["minecraft:white_carpet", "minecraft:orange_carpet", "minecraft:magenta_carpet", "minecraft:light_blue_carpet", "minecraft:yellow_carpet", "minecraft:lime_carpet", "minecraft:pink_carpet", "minecraft:gray_carpet", "minecraft:light_gray_carpet", "minecraft:cyan_carpet", "minecraft:purple_carpet", "minecraft:blue_carpet", "minecraft:brown_carpet", "minecraft:green_carpet", "minecraft:red_carpet", "minecraft:black_carpet"]}}
+          ]
+        },
+        {
+          "name": "right_hind_leg",
+          "pivot": [-3.5, 14.0, 6.0],
+          "rotation": [-0.0, 0.0, -0.0],
+          "boxes": [
+            {"from": [-5.5, 0.0, 4.0], "to": [-1.5, 14.0, 8.0], "uv": [29.0, 29.0]},
+            {"from": [-5.5, 0.0, 4.0], "to": [-1.5, 14.0, 8.0], "uv": [29.0, 29.0], "texture": 1, "inflate": 0.5, "visibleWhen": {"path": "equipment.body.id", "in": ["minecraft:white_carpet", "minecraft:orange_carpet", "minecraft:magenta_carpet", "minecraft:light_blue_carpet", "minecraft:yellow_carpet", "minecraft:lime_carpet", "minecraft:pink_carpet", "minecraft:gray_carpet", "minecraft:light_gray_carpet", "minecraft:cyan_carpet", "minecraft:purple_carpet", "minecraft:blue_carpet", "minecraft:brown_carpet", "minecraft:green_carpet", "minecraft:red_carpet", "minecraft:black_carpet"]}}
+          ]
+        },
+        {
+          "name": "right_chest",
+          "pivot": [-8.5, 21.0, 3.0],
+          "rotation": [-0.0, 90.00000419434348, -0.0],
+          "visibleWhen": {"all": [{"path": "ChestedHorse", "eq": true}, {"not": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}}]},
+          "boxes": [
+            {"from": [-11.5, 13.0, 3.0], "to": [-3.5, 21.0, 6.0], "uv": [45.0, 28.0], "visibleWhen": {"all": [{"path": "ChestedHorse", "eq": true}, {"not": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}}]}},
+            {"from": [-11.5, 13.0, 3.0], "to": [-3.5, 21.0, 6.0], "uv": [45.0, 28.0], "texture": 1, "inflate": 0.5, "visibleWhen": {"path": "equipment.body.id", "in": ["minecraft:white_carpet", "minecraft:orange_carpet", "minecraft:magenta_carpet", "minecraft:light_blue_carpet", "minecraft:yellow_carpet", "minecraft:lime_carpet", "minecraft:pink_carpet", "minecraft:gray_carpet", "minecraft:light_gray_carpet", "minecraft:cyan_carpet", "minecraft:purple_carpet", "minecraft:blue_carpet", "minecraft:brown_carpet", "minecraft:green_carpet", "minecraft:red_carpet", "minecraft:black_carpet"]}}
+          ]
+        },
+        {
+          "name": "left_hind_leg",
+          "pivot": [3.5, 14.0, 6.0],
+          "rotation": [-0.0, 0.0, -0.0],
+          "boxes": [
+            {"from": [1.5, 0.0, 4.0], "to": [5.5, 14.0, 8.0], "uv": [29.0, 29.0]},
+            {"from": [1.5, 0.0, 4.0], "to": [5.5, 14.0, 8.0], "uv": [29.0, 29.0], "texture": 1, "inflate": 0.5, "visibleWhen": {"path": "equipment.body.id", "in": ["minecraft:white_carpet", "minecraft:orange_carpet", "minecraft:magenta_carpet", "minecraft:light_blue_carpet", "minecraft:yellow_carpet", "minecraft:lime_carpet", "minecraft:pink_carpet", "minecraft:gray_carpet", "minecraft:light_gray_carpet", "minecraft:cyan_carpet", "minecraft:purple_carpet", "minecraft:blue_carpet", "minecraft:brown_carpet", "minecraft:green_carpet", "minecraft:red_carpet", "minecraft:black_carpet"]}}
+          ]
+        },
+        {
+          "name": "body",
+          "pivot": [0.0, 19.0, 2.0],
+          "rotation": [-90.00000419434348, 0.0, -0.0],
+          "boxes": [
+            {"from": [-6.0, 11.0, -5.0], "to": [6.0, 29.0, 5.0], "uv": [29.0, 0.0]},
+            {"from": [-6.0, 11.0, -5.0], "to": [6.0, 29.0, 5.0], "uv": [29.0, 0.0], "texture": 1, "inflate": 0.5, "visibleWhen": {"path": "equipment.body.id", "in": ["minecraft:white_carpet", "minecraft:orange_carpet", "minecraft:magenta_carpet", "minecraft:light_blue_carpet", "minecraft:yellow_carpet", "minecraft:lime_carpet", "minecraft:pink_carpet", "minecraft:gray_carpet", "minecraft:light_gray_carpet", "minecraft:cyan_carpet", "minecraft:purple_carpet", "minecraft:blue_carpet", "minecraft:brown_carpet", "minecraft:green_carpet", "minecraft:red_carpet", "minecraft:black_carpet"]}}
+          ]
+        },
+        {
+          "name": "left_front_leg",
+          "pivot": [3.5, 14.0, -5.0],
+          "rotation": [-0.0, 0.0, -0.0],
+          "boxes": [
+            {"from": [1.5, 0.0, -7.0], "to": [5.5, 14.0, -3.0], "uv": [29.0, 29.0]},
+            {"from": [1.5, 0.0, -7.0], "to": [5.5, 14.0, -3.0], "uv": [29.0, 29.0], "texture": 1, "inflate": 0.5, "visibleWhen": {"path": "equipment.body.id", "in": ["minecraft:white_carpet", "minecraft:orange_carpet", "minecraft:magenta_carpet", "minecraft:light_blue_carpet", "minecraft:yellow_carpet", "minecraft:lime_carpet", "minecraft:pink_carpet", "minecraft:gray_carpet", "minecraft:light_gray_carpet", "minecraft:cyan_carpet", "minecraft:purple_carpet", "minecraft:blue_carpet", "minecraft:brown_carpet", "minecraft:green_carpet", "minecraft:red_carpet", "minecraft:black_carpet"]}}
+          ]
+        },
+        {
+          "name": "left_chest",
+          "pivot": [5.5, 21.0, 3.0],
+          "rotation": [-0.0, 90.00000419434348, -0.0],
+          "visibleWhen": {"all": [{"path": "ChestedHorse", "eq": true}, {"not": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}}]},
+          "boxes": [
+            {"from": [2.5, 13.0, 3.0], "to": [10.5, 21.0, 6.0], "uv": [45.0, 41.0], "visibleWhen": {"all": [{"path": "ChestedHorse", "eq": true}, {"not": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}}]}},
+            {"from": [2.5, 13.0, 3.0], "to": [10.5, 21.0, 6.0], "uv": [45.0, 41.0], "texture": 1, "inflate": 0.5, "visibleWhen": {"path": "equipment.body.id", "in": ["minecraft:white_carpet", "minecraft:orange_carpet", "minecraft:magenta_carpet", "minecraft:light_blue_carpet", "minecraft:yellow_carpet", "minecraft:lime_carpet", "minecraft:pink_carpet", "minecraft:gray_carpet", "minecraft:light_gray_carpet", "minecraft:cyan_carpet", "minecraft:purple_carpet", "minecraft:blue_carpet", "minecraft:brown_carpet", "minecraft:green_carpet", "minecraft:red_carpet", "minecraft:black_carpet"]}}
+          ]
+        }
+      ],
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "26.2 LLAMA base and LLAMA_DECOR meshes; decor uses saved equipment.body and variant."
+    },
+    {
+      "id": "llama_baby",
+      "textureSize": [64, 64],
+      "pose": {"headPart": "head"},
+      "parts": [
+        {
+          "name": "head",
+          "pivot": [0.0, 12.0, -4.0],
+          "rotation": [-0.0, 0.0, -0.0],
+          "boxes": [
+            {"from": [-3.0, 10.0, -8.0], "to": [3.0, 21.0, -4.0], "uv": [0.0, 0.0]},
+            {"from": [-1.5, 16.0, -11.0], "to": [1.5, 19.0, -8.0], "uv": [0.0, 15.0]},
+            {"from": [0.5, 21.0, -7.0], "to": [2.5, 23.0, -5.0], "uv": [20.0, 4.0]},
+            {"from": [-2.5, 21.0, -7.0], "to": [-0.5, 23.0, -5.0], "uv": [20.0, 0.0]}
+          ]
+        },
+        {
+          "name": "right_front_leg",
+          "pivot": [-2.5, 7.5, -3.5],
+          "rotation": [-0.0, 0.0, -0.0],
+          "boxes": [
+            {"from": [-3.9, 0.0, -5.0], "to": [-0.8999999999999999, 8.0, -2.0], "uv": [0.0, 34.0]}
+          ]
+        },
+        {
+          "name": "right_hind_leg",
+          "pivot": [-2.5, 7.5, 4.5],
+          "rotation": [-0.0, 0.0, -0.0],
+          "boxes": [
+            {"from": [-3.9, 0.0, 3.0], "to": [-0.8999999999999999, 8.0, 6.0], "uv": [0.0, 45.0]}
+          ]
+        },
+        {
+          "name": "right_chest",
+          "pivot": [-8.5, 20.0, 3.0],
+          "rotation": [-0.0, 90.00000419434348, -0.0],
+          "visibleWhen": {"all": [{"path": "ChestedHorse", "eq": true}, {"not": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}}]},
+          "boxes": [
+            {"from": [-11.5, 12.0, 3.0], "to": [-3.5, 20.0, 6.0], "uv": [45.0, 28.0], "visibleWhen": {"all": [{"path": "ChestedHorse", "eq": true}, {"not": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}}]}}
+          ]
+        },
+        {
+          "name": "left_hind_leg",
+          "pivot": [2.5, 7.5, 4.5],
+          "rotation": [-0.0, 0.0, -0.0],
+          "boxes": [
+            {"from": [0.8999999999999999, 0.0, 3.0], "to": [3.9, 8.0, 6.0], "uv": [12.0, 45.0]}
+          ]
+        },
+        {
+          "name": "body",
+          "pivot": [0.0, 10.0, 2.5],
+          "rotation": [-0.0, 0.0, -0.0],
+          "boxes": [
+            {"from": [-4.0, 7.0, -6.0], "to": [4.0, 13.0, 7.0], "uv": [0.0, 15.0]}
+          ]
+        },
+        {
+          "name": "left_front_leg",
+          "pivot": [2.5, 7.5, -3.5],
+          "rotation": [-0.0, 0.0, -0.0],
+          "boxes": [
+            {"from": [0.8999999999999999, 0.0, -5.0], "to": [3.9, 8.0, -2.0], "uv": [12.0, 34.0]}
+          ]
+        },
+        {
+          "name": "left_chest",
+          "pivot": [5.5, 20.0, 3.0],
+          "rotation": [-0.0, 90.00000419434348, -0.0],
+          "visibleWhen": {"all": [{"path": "ChestedHorse", "eq": true}, {"not": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}}]},
+          "boxes": [
+            {"from": [2.5, 12.0, 3.0], "to": [10.5, 20.0, 6.0], "uv": [45.0, 41.0], "visibleWhen": {"all": [{"path": "ChestedHorse", "eq": true}, {"not": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}}]}}
+          ]
+        }
+      ],
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "26.2 LLAMA_BABY baked layer; baby llamas do not render body equipment."
+    },
+    {
+      "id": "trader_llama_adult",
+      "textureSize": [128, 64],
+      "pose": {"headPart": "head"},
+      "parts": [
+        {
+          "name": "head",
+          "pivot": [0.0, 17.0, -6.0],
+          "rotation": [-0.0, 0.0, -0.0],
+          "boxes": [
+            {"from": [-2.0, 27.0, -16.0], "to": [2.0, 31.0, -7.0], "uv": [0.0, 0.0]},
+            {"from": [-4.0, 15.0, -12.0], "to": [4.0, 33.0, -6.0], "uv": [0.0, 14.0]},
+            {"from": [-4.0, 33.0, -10.0], "to": [-1.0, 36.0, -8.0], "uv": [17.0, 0.0]},
+            {"from": [1.0, 33.0, -10.0], "to": [4.0, 36.0, -8.0], "uv": [17.0, 0.0]},
+            {"from": [-2.0, 27.0, -16.0], "to": [2.0, 31.0, -7.0], "uv": [0.0, 0.0], "texture": 1, "inflate": 0.5},
+            {"from": [-4.0, 15.0, -12.0], "to": [4.0, 33.0, -6.0], "uv": [0.0, 14.0], "texture": 1, "inflate": 0.5},
+            {"from": [-4.0, 33.0, -10.0], "to": [-1.0, 36.0, -8.0], "uv": [17.0, 0.0], "texture": 1, "inflate": 0.5},
+            {"from": [1.0, 33.0, -10.0], "to": [4.0, 36.0, -8.0], "uv": [17.0, 0.0], "texture": 1, "inflate": 0.5}
+          ]
+        },
+        {
+          "name": "right_front_leg",
+          "pivot": [-3.5, 14.0, -5.0],
+          "rotation": [-0.0, 0.0, -0.0],
+          "boxes": [
+            {"from": [-5.5, 0.0, -7.0], "to": [-1.5, 14.0, -3.0], "uv": [29.0, 29.0]},
+            {"from": [-5.5, 0.0, -7.0], "to": [-1.5, 14.0, -3.0], "uv": [29.0, 29.0], "texture": 1, "inflate": 0.5}
+          ]
+        },
+        {
+          "name": "right_hind_leg",
+          "pivot": [-3.5, 14.0, 6.0],
+          "rotation": [-0.0, 0.0, -0.0],
+          "boxes": [
+            {"from": [-5.5, 0.0, 4.0], "to": [-1.5, 14.0, 8.0], "uv": [29.0, 29.0]},
+            {"from": [-5.5, 0.0, 4.0], "to": [-1.5, 14.0, 8.0], "uv": [29.0, 29.0], "texture": 1, "inflate": 0.5}
+          ]
+        },
+        {
+          "name": "right_chest",
+          "pivot": [-8.5, 21.0, 3.0],
+          "rotation": [-0.0, 90.00000419434348, -0.0],
+          "visibleWhen": {"all": [{"path": "ChestedHorse", "eq": true}, {"not": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}}]},
+          "boxes": [
+            {"from": [-11.5, 13.0, 3.0], "to": [-3.5, 21.0, 6.0], "uv": [45.0, 28.0], "visibleWhen": {"all": [{"path": "ChestedHorse", "eq": true}, {"not": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}}]}},
+            {"from": [-11.5, 13.0, 3.0], "to": [-3.5, 21.0, 6.0], "uv": [45.0, 28.0], "texture": 1, "inflate": 0.5}
+          ]
+        },
+        {
+          "name": "left_hind_leg",
+          "pivot": [3.5, 14.0, 6.0],
+          "rotation": [-0.0, 0.0, -0.0],
+          "boxes": [
+            {"from": [1.5, 0.0, 4.0], "to": [5.5, 14.0, 8.0], "uv": [29.0, 29.0]},
+            {"from": [1.5, 0.0, 4.0], "to": [5.5, 14.0, 8.0], "uv": [29.0, 29.0], "texture": 1, "inflate": 0.5}
+          ]
+        },
+        {
+          "name": "body",
+          "pivot": [0.0, 19.0, 2.0],
+          "rotation": [-90.00000419434348, 0.0, -0.0],
+          "boxes": [
+            {"from": [-6.0, 11.0, -5.0], "to": [6.0, 29.0, 5.0], "uv": [29.0, 0.0]},
+            {"from": [-6.0, 11.0, -5.0], "to": [6.0, 29.0, 5.0], "uv": [29.0, 0.0], "texture": 1, "inflate": 0.5}
+          ]
+        },
+        {
+          "name": "left_front_leg",
+          "pivot": [3.5, 14.0, -5.0],
+          "rotation": [-0.0, 0.0, -0.0],
+          "boxes": [
+            {"from": [1.5, 0.0, -7.0], "to": [5.5, 14.0, -3.0], "uv": [29.0, 29.0]},
+            {"from": [1.5, 0.0, -7.0], "to": [5.5, 14.0, -3.0], "uv": [29.0, 29.0], "texture": 1, "inflate": 0.5}
+          ]
+        },
+        {
+          "name": "left_chest",
+          "pivot": [5.5, 21.0, 3.0],
+          "rotation": [-0.0, 90.00000419434348, -0.0],
+          "visibleWhen": {"all": [{"path": "ChestedHorse", "eq": true}, {"not": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}}]},
+          "boxes": [
+            {"from": [2.5, 13.0, 3.0], "to": [10.5, 21.0, 6.0], "uv": [45.0, 41.0], "visibleWhen": {"all": [{"path": "ChestedHorse", "eq": true}, {"not": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}}]}},
+            {"from": [2.5, 13.0, 3.0], "to": [10.5, 21.0, 6.0], "uv": [45.0, 41.0], "texture": 1, "inflate": 0.5}
+          ]
+        }
+      ],
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "26.2 TRADER_LLAMA baked layer with the trader llama equipment overlay."
+    },
+    {
+      "id": "trader_llama_baby",
+      "textureSize": [64, 64],
+      "pose": {"headPart": "head"},
+      "parts": [
+        {
+          "name": "head",
+          "pivot": [0.0, 12.0, -4.0],
+          "rotation": [-0.0, 0.0, -0.0],
+          "boxes": [
+            {"from": [-3.0, 10.0, -8.0], "to": [3.0, 21.0, -4.0], "uv": [0.0, 0.0]},
+            {"from": [-1.5, 16.0, -11.0], "to": [1.5, 19.0, -8.0], "uv": [0.0, 15.0]},
+            {"from": [0.5, 21.0, -7.0], "to": [2.5, 23.0, -5.0], "uv": [20.0, 4.0]},
+            {"from": [-2.5, 21.0, -7.0], "to": [-0.5, 23.0, -5.0], "uv": [20.0, 0.0]},
+            {"from": [-3.0, 10.0, -8.0], "to": [3.0, 21.0, -4.0], "uv": [0.0, 0.0], "texture": 1, "inflate": 0.2},
+            {"from": [-1.5, 16.0, -11.0], "to": [1.5, 19.0, -8.0], "uv": [0.0, 15.0], "texture": 1, "inflate": 0.2},
+            {"from": [0.5, 21.0, -7.0], "to": [2.5, 23.0, -5.0], "uv": [20.0, 4.0], "texture": 1, "inflate": 0.2},
+            {"from": [-2.5, 21.0, -7.0], "to": [-0.5, 23.0, -5.0], "uv": [20.0, 0.0], "texture": 1, "inflate": 0.2}
+          ]
+        },
+        {
+          "name": "right_front_leg",
+          "pivot": [-2.5, 7.5, -3.5],
+          "rotation": [-0.0, 0.0, -0.0],
+          "boxes": [
+            {"from": [-3.9, 0.0, -5.0], "to": [-0.8999999999999999, 8.0, -2.0], "uv": [0.0, 34.0]},
+            {"from": [-3.9, 0.0, -5.0], "to": [-0.8999999999999999, 8.0, -2.0], "uv": [0.0, 34.0], "texture": 1, "inflate": 0.2}
+          ]
+        },
+        {
+          "name": "right_hind_leg",
+          "pivot": [-2.5, 7.5, 4.5],
+          "rotation": [-0.0, 0.0, -0.0],
+          "boxes": [
+            {"from": [-3.9, 0.0, 3.0], "to": [-0.8999999999999999, 8.0, 6.0], "uv": [0.0, 45.0]},
+            {"from": [-3.9, 0.0, 3.0], "to": [-0.8999999999999999, 8.0, 6.0], "uv": [0.0, 45.0], "texture": 1, "inflate": 0.2}
+          ]
+        },
+        {
+          "name": "right_chest",
+          "pivot": [-8.5, 20.0, 3.0],
+          "rotation": [-0.0, 90.00000419434348, -0.0],
+          "visibleWhen": {"all": [{"path": "ChestedHorse", "eq": true}, {"not": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}}]},
+          "boxes": [
+            {"from": [-11.5, 12.0, 3.0], "to": [-3.5, 20.0, 6.0], "uv": [45.0, 28.0], "visibleWhen": {"all": [{"path": "ChestedHorse", "eq": true}, {"not": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}}]}},
+            {"from": [-11.5, 12.0, 3.0], "to": [-3.5, 20.0, 6.0], "uv": [45.0, 28.0], "texture": 1, "inflate": 0.2}
+          ]
+        },
+        {
+          "name": "left_hind_leg",
+          "pivot": [2.5, 7.5, 4.5],
+          "rotation": [-0.0, 0.0, -0.0],
+          "boxes": [
+            {"from": [0.8999999999999999, 0.0, 3.0], "to": [3.9, 8.0, 6.0], "uv": [12.0, 45.0]},
+            {"from": [0.8999999999999999, 0.0, 3.0], "to": [3.9, 8.0, 6.0], "uv": [12.0, 45.0], "texture": 1, "inflate": 0.2}
+          ]
+        },
+        {
+          "name": "body",
+          "pivot": [0.0, 10.0, 2.5],
+          "rotation": [-0.0, 0.0, -0.0],
+          "boxes": [
+            {"from": [-4.0, 7.0, -6.0], "to": [4.0, 13.0, 7.0], "uv": [0.0, 15.0]},
+            {"from": [-4.0, 7.0, -6.0], "to": [4.0, 13.0, 7.0], "uv": [0.0, 15.0], "texture": 1, "inflate": 0.2}
+          ]
+        },
+        {
+          "name": "left_front_leg",
+          "pivot": [2.5, 7.5, -3.5],
+          "rotation": [-0.0, 0.0, -0.0],
+          "boxes": [
+            {"from": [0.8999999999999999, 0.0, -5.0], "to": [3.9, 8.0, -2.0], "uv": [12.0, 34.0]},
+            {"from": [0.8999999999999999, 0.0, -5.0], "to": [3.9, 8.0, -2.0], "uv": [12.0, 34.0], "texture": 1, "inflate": 0.2}
+          ]
+        },
+        {
+          "name": "left_chest",
+          "pivot": [5.5, 20.0, 3.0],
+          "rotation": [-0.0, 90.00000419434348, -0.0],
+          "visibleWhen": {"all": [{"path": "ChestedHorse", "eq": true}, {"not": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}}]},
+          "boxes": [
+            {"from": [2.5, 12.0, 3.0], "to": [10.5, 20.0, 6.0], "uv": [45.0, 41.0], "visibleWhen": {"all": [{"path": "ChestedHorse", "eq": true}, {"not": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}}]}},
+            {"from": [2.5, 12.0, 3.0], "to": [10.5, 20.0, 6.0], "uv": [45.0, 41.0], "texture": 1, "inflate": 0.2}
+          ]
+        }
+      ],
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "26.2 TRADER_LLAMA_BABY baked layer with the trader llama baby equipment overlay."
+    }
+  ]
+}

@@ -1,0 +1,531 @@
+{
+  "schemaVersion": 1,
+  "families": [
+    {
+      "id": "donkey_adult",
+      "textureSize": [64, 64],
+      "pose": {"headPart": "head_parts"},
+      "parts": [
+        {
+          "name": "root",
+          "pivot": [0.0, 20.87792, 0.0],
+          "rotation": [-0.0, 0.0, -0.0],
+          "scale": [0.87, 0.87, 0.87],
+          "children": [
+            {
+              "name": "right_front_leg",
+              "pivot": [-4.0, 6.87792, -10.0],
+              "rotation": [-0.0, 0.0, -0.0],
+              "boxes": [
+                {"from": [-5.0, -3.1120800000000006, -11.9], "to": [-1.0, 7.887919999999999, -7.9], "uv": [48.0, 21.0]}
+              ]
+            },
+            {
+              "name": "right_hind_leg",
+              "pivot": [-4.0, 6.87792, 7.0],
+              "rotation": [-0.0, 0.0, -0.0],
+              "boxes": [
+                {"from": [-5.0, -3.1120800000000006, 6.0], "to": [-1.0, 7.887919999999999, 10.0], "uv": [48.0, 21.0]}
+              ]
+            },
+            {
+              "name": "head_parts",
+              "pivot": [0.0, 16.87792, -12.0],
+              "rotation": [-30.00000139811449, 0.0, -0.0],
+              "boxes": [
+                {"from": [-2.05, 10.87792, -14.0], "to": [1.9500000000000002, 22.87792, -7.0], "uv": [0.0, 35.0]}
+              ],
+              "children": [
+                {
+                  "name": "head",
+                  "pivot": [0.0, 16.87792, -12.0],
+                  "rotation": [-0.0, 0.0, -0.0],
+                  "boxes": [
+                    {"from": [-3.0, 22.87792, -14.0], "to": [3.0, 27.87792, -7.0], "uv": [0.0, 13.0]}
+                  ],
+                  "children": [
+                    {
+                      "name": "right_ear",
+                      "pivot": [-1.25, 26.87792, -8.0],
+                      "rotation": [-15.000000699057246, 0.0, 15.000000699057246],
+                      "boxes": [
+                        {"from": [-2.25, 26.87792, -8.0], "to": [-0.25, 33.87792, -7.0], "uv": [0.0, 12.0]}
+                      ]
+                    },
+                    {
+                      "name": "left_ear",
+                      "pivot": [1.25, 26.87792, -8.0],
+                      "rotation": [-15.000000699057246, 0.0, -15.000000699057246],
+                      "boxes": [
+                        {"from": [0.25, 26.87792, -8.0], "to": [2.25, 33.87792, -7.0], "uv": [0.0, 12.0]}
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "name": "mane",
+                  "pivot": [0.0, 16.87792, -12.0],
+                  "rotation": [-0.0, 0.0, -0.0],
+                  "boxes": [
+                    {"from": [-1.0, 11.87792, -6.99], "to": [1.0, 27.87792, -4.99], "uv": [56.0, 36.0]}
+                  ]
+                },
+                {
+                  "name": "upper_mouth",
+                  "pivot": [0.0, 16.87792, -12.0],
+                  "rotation": [-0.0, 0.0, -0.0],
+                  "boxes": [
+                    {"from": [-2.0, 22.87792, -19.0], "to": [2.0, 27.87792, -14.0], "uv": [0.0, 25.0]}
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "left_hind_leg",
+              "pivot": [4.0, 6.87792, 7.0],
+              "rotation": [-0.0, 0.0, -0.0],
+              "boxes": [
+                {"from": [1.0, -3.1120800000000006, 6.0], "to": [5.0, 7.887919999999999, 10.0], "uv": [48.0, 21.0], "mirror": true}
+              ]
+            },
+            {
+              "name": "body",
+              "pivot": [0.0, 9.87792, 5.0],
+              "rotation": [-0.0, 0.0, -0.0],
+              "boxes": [
+                {"from": [-5.0, 7.87792, -12.0], "to": [5.0, 17.87792, 10.0], "uv": [0.0, 32.0], "inflate": 0.05}
+              ],
+              "children": [
+                {
+                  "name": "right_chest",
+                  "pivot": [-6.0, 17.87792, 5.0],
+                  "rotation": [-0.0, 90.00000419434348, -0.0],
+                  "visibleWhen": {"all": [{"path": "ChestedHorse", "eq": true}, {"not": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}}]},
+                  "boxes": [
+                    {"from": [-10.0, 9.87792, 3.0], "to": [-2.0, 17.87792, 6.0], "uv": [26.0, 21.0], "visibleWhen": {"all": [{"path": "ChestedHorse", "eq": true}, {"not": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}}]}}
+                  ]
+                },
+                {
+                  "name": "tail",
+                  "pivot": [0.0, 14.87792, 7.0],
+                  "rotation": [-30.00000139811449, 0.0, -0.0],
+                  "boxes": [
+                    {"from": [-1.5, 0.8779199999999996, 7.0], "to": [1.5, 14.87792, 11.0], "uv": [42.0, 36.0]}
+                  ]
+                },
+                {
+                  "name": "left_chest",
+                  "pivot": [6.0, 17.87792, 5.0],
+                  "rotation": [-0.0, -90.00000419434348, -0.0],
+                  "visibleWhen": {"all": [{"path": "ChestedHorse", "eq": true}, {"not": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}}]},
+                  "boxes": [
+                    {"from": [2.0, 9.87792, 3.0], "to": [10.0, 17.87792, 6.0], "uv": [26.0, 21.0], "visibleWhen": {"all": [{"path": "ChestedHorse", "eq": true}, {"not": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}}]}}
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "left_front_leg",
+              "pivot": [4.0, 6.87792, -10.0],
+              "rotation": [-0.0, 0.0, -0.0],
+              "boxes": [
+                {"from": [1.0, -3.1120800000000006, -11.9], "to": [5.0, 7.887919999999999, -7.9], "uv": [48.0, 21.0], "mirror": true}
+              ]
+            }
+          ]
+        }
+      ],
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "26.2 DONKEY baked layer with baked root scale 0.87 and y offset; chests use saved ChestedHorse."
+    },
+    {
+      "id": "donkey_baby",
+      "textureSize": [64, 64],
+      "pose": {"headPart": "head_parts"},
+      "parts": [
+        {
+          "name": "body",
+          "pivot": [1.0, 10.0, 0.0],
+          "rotation": [-0.0, 0.0, -0.0],
+          "boxes": [
+            {"from": [-4.0, 7.0, -7.0], "to": [4.0, 13.0, 7.0], "uv": [0.0, 13.0]}
+          ],
+          "children": [
+            {
+              "name": "right_front_leg",
+              "pivot": [-1.4, 6.5, -5.4],
+              "rotation": [-0.0, 0.0, -0.0],
+              "boxes": [
+                {"from": [-3.9, 0.0, -6.9], "to": [-0.8999999999999999, 8.0, -3.9000000000000004], "uv": [0.0, 33.0]}
+              ]
+            },
+            {
+              "name": "right_hind_leg",
+              "pivot": [-1.4, 6.5, 5.4],
+              "rotation": [-0.0, 0.0, -0.0],
+              "boxes": [
+                {"from": [-3.9, 0.0, 3.9000000000000004], "to": [-0.8999999999999999, 8.0, 6.9], "uv": [0.0, 44.0]}
+              ]
+            },
+            {
+              "name": "right_chest",
+              "pivot": [0.0, 0.0, 0.0],
+              "rotation": [-0.0, 0.0, -0.0],
+              "visibleWhen": {"all": [{"path": "ChestedHorse", "eq": true}, {"not": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}}]}
+            },
+            {
+              "name": "tail",
+              "pivot": [1.0, 11.5, 6.5],
+              "rotation": [-0.0, 0.0, -0.0],
+              "children": [
+                {
+                  "name": "tail_r1",
+                  "pivot": [1.0, 11.5, 6.5],
+                  "rotation": [42.50200924280447, 0.0, -0.0],
+                  "boxes": [
+                    {"from": [-1.5, 9.5, 6.0], "to": [1.5, 12.5, 14.0], "uv": [24.0, 33.0]}
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "left_hind_leg",
+              "pivot": [3.25, 6.5, 5.25],
+              "rotation": [-0.0, 0.0, -0.0],
+              "boxes": [
+                {"from": [0.75, 0.0, 3.75], "to": [3.75, 8.0, 6.75], "uv": [12.0, 44.0]}
+              ]
+            },
+            {
+              "name": "head_parts",
+              "pivot": [1.0, 13.0, -5.0],
+              "rotation": [-0.0, 0.0, -0.0],
+              "children": [
+                {
+                  "name": "head",
+                  "pivot": [1.0, 18.0, -8.0],
+                  "rotation": [-0.0, 0.0, -0.0],
+                  "children": [
+                    {
+                      "name": "head_r1",
+                      "pivot": [1.0, 19.0, -7.0],
+                      "rotation": [-22.50005261478743, 0.0, -0.0],
+                      "boxes": [
+                        {"from": [-3.0, 18.6, -15.4], "to": [3.0, 22.6, -6.4], "uv": [0.0, 0.0]}
+                      ]
+                    },
+                    {
+                      "name": "right_ear",
+                      "pivot": [-1.0, 21.5, -9.0],
+                      "rotation": [-27.501974166279513, 0.0, 27.501974166279513],
+                      "boxes": [
+                        {"from": [-3.0, 21.0, -9.3], "to": [-1.0, 28.0, -8.3], "uv": [22.0, 0.0], "mirror": true}
+                      ]
+                    },
+                    {
+                      "name": "left_ear",
+                      "pivot": [3.0, 21.5, -9.0],
+                      "rotation": [-27.501974166279513, 0.0, -27.501974166279513],
+                      "boxes": [
+                        {"from": [1.0, 21.0, -9.3], "to": [3.0, 28.0, -8.3], "uv": [0.0, 0.0]}
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "name": "neck_r1",
+                  "pivot": [1.0, 13.0, -5.0],
+                  "rotation": [-22.50005261478743, 0.0, -0.0],
+                  "boxes": [
+                    {"from": [-2.0, 11.0, -8.0], "to": [2.0, 19.0, -4.0], "uv": [30.0, 9.0]}
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "left_front_leg",
+              "pivot": [3.4, 6.5, -5.3],
+              "rotation": [-0.0, 0.0, -0.0],
+              "boxes": [
+                {"from": [0.8999999999999999, 0.0, -6.8], "to": [3.9, 8.0, -3.8], "uv": [12.0, 33.0]}
+              ]
+            },
+            {
+              "name": "left_chest",
+              "pivot": [0.0, 0.0, 0.0],
+              "rotation": [-0.0, 0.0, -0.0],
+              "visibleWhen": {"all": [{"path": "ChestedHorse", "eq": true}, {"not": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}}]}
+            }
+          ]
+        }
+      ],
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "26.2 DONKEY_BABY baked layer; chests are never rendered for babies."
+    },
+    {
+      "id": "mule_adult",
+      "textureSize": [64, 64],
+      "pose": {"headPart": "head_parts"},
+      "parts": [
+        {
+          "name": "root",
+          "pivot": [0.0, 22.0787203, 0.0],
+          "rotation": [-0.0, 0.0, -0.0],
+          "scale": [0.92, 0.92, 0.92],
+          "children": [
+            {
+              "name": "right_front_leg",
+              "pivot": [-4.0, 8.0787203, -10.0],
+              "rotation": [-0.0, 0.0, -0.0],
+              "boxes": [
+                {"from": [-5.0, -1.9112796999999997, -11.9], "to": [-1.0, 9.0887203, -7.9], "uv": [48.0, 21.0]}
+              ]
+            },
+            {
+              "name": "right_hind_leg",
+              "pivot": [-4.0, 8.0787203, 7.0],
+              "rotation": [-0.0, 0.0, -0.0],
+              "boxes": [
+                {"from": [-5.0, -1.9112796999999997, 6.0], "to": [-1.0, 9.0887203, 10.0], "uv": [48.0, 21.0]}
+              ]
+            },
+            {
+              "name": "head_parts",
+              "pivot": [0.0, 18.0787203, -12.0],
+              "rotation": [-30.00000139811449, 0.0, -0.0],
+              "boxes": [
+                {"from": [-2.05, 12.0787203, -14.0], "to": [1.9500000000000002, 24.0787203, -7.0], "uv": [0.0, 35.0]}
+              ],
+              "children": [
+                {
+                  "name": "head",
+                  "pivot": [0.0, 18.0787203, -12.0],
+                  "rotation": [-0.0, 0.0, -0.0],
+                  "boxes": [
+                    {"from": [-3.0, 24.0787203, -14.0], "to": [3.0, 29.0787203, -7.0], "uv": [0.0, 13.0]}
+                  ],
+                  "children": [
+                    {
+                      "name": "right_ear",
+                      "pivot": [-1.25, 28.0787203, -8.0],
+                      "rotation": [-15.000000699057246, 0.0, 15.000000699057246],
+                      "boxes": [
+                        {"from": [-2.25, 28.0787203, -8.0], "to": [-0.25, 35.0787203, -7.0], "uv": [0.0, 12.0]}
+                      ]
+                    },
+                    {
+                      "name": "left_ear",
+                      "pivot": [1.25, 28.0787203, -8.0],
+                      "rotation": [-15.000000699057246, 0.0, -15.000000699057246],
+                      "boxes": [
+                        {"from": [0.25, 28.0787203, -8.0], "to": [2.25, 35.0787203, -7.0], "uv": [0.0, 12.0]}
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "name": "mane",
+                  "pivot": [0.0, 18.0787203, -12.0],
+                  "rotation": [-0.0, 0.0, -0.0],
+                  "boxes": [
+                    {"from": [-1.0, 13.0787203, -6.99], "to": [1.0, 29.0787203, -4.99], "uv": [56.0, 36.0]}
+                  ]
+                },
+                {
+                  "name": "upper_mouth",
+                  "pivot": [0.0, 18.0787203, -12.0],
+                  "rotation": [-0.0, 0.0, -0.0],
+                  "boxes": [
+                    {"from": [-2.0, 24.0787203, -19.0], "to": [2.0, 29.0787203, -14.0], "uv": [0.0, 25.0]}
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "left_hind_leg",
+              "pivot": [4.0, 8.0787203, 7.0],
+              "rotation": [-0.0, 0.0, -0.0],
+              "boxes": [
+                {"from": [1.0, -1.9112796999999997, 6.0], "to": [5.0, 9.0887203, 10.0], "uv": [48.0, 21.0], "mirror": true}
+              ]
+            },
+            {
+              "name": "body",
+              "pivot": [0.0, 11.0787203, 5.0],
+              "rotation": [-0.0, 0.0, -0.0],
+              "boxes": [
+                {"from": [-5.0, 9.0787203, -12.0], "to": [5.0, 19.0787203, 10.0], "uv": [0.0, 32.0], "inflate": 0.05}
+              ],
+              "children": [
+                {
+                  "name": "right_chest",
+                  "pivot": [-6.0, 19.0787203, 5.0],
+                  "rotation": [-0.0, 90.00000419434348, -0.0],
+                  "visibleWhen": {"all": [{"path": "ChestedHorse", "eq": true}, {"not": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}}]},
+                  "boxes": [
+                    {"from": [-10.0, 11.0787203, 3.0], "to": [-2.0, 19.0787203, 6.0], "uv": [26.0, 21.0], "visibleWhen": {"all": [{"path": "ChestedHorse", "eq": true}, {"not": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}}]}}
+                  ]
+                },
+                {
+                  "name": "tail",
+                  "pivot": [0.0, 16.0787203, 7.0],
+                  "rotation": [-30.00000139811449, 0.0, -0.0],
+                  "boxes": [
+                    {"from": [-1.5, 2.0787203000000005, 7.0], "to": [1.5, 16.0787203, 11.0], "uv": [42.0, 36.0]}
+                  ]
+                },
+                {
+                  "name": "left_chest",
+                  "pivot": [6.0, 19.0787203, 5.0],
+                  "rotation": [-0.0, -90.00000419434348, -0.0],
+                  "visibleWhen": {"all": [{"path": "ChestedHorse", "eq": true}, {"not": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}}]},
+                  "boxes": [
+                    {"from": [2.0, 11.0787203, 3.0], "to": [10.0, 19.0787203, 6.0], "uv": [26.0, 21.0], "visibleWhen": {"all": [{"path": "ChestedHorse", "eq": true}, {"not": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}}]}}
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "left_front_leg",
+              "pivot": [4.0, 8.0787203, -10.0],
+              "rotation": [-0.0, 0.0, -0.0],
+              "boxes": [
+                {"from": [1.0, -1.9112796999999997, -11.9], "to": [5.0, 9.0887203, -7.9], "uv": [48.0, 21.0], "mirror": true}
+              ]
+            }
+          ]
+        }
+      ],
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "26.2 MULE baked layer with baked root scale 0.92 and y offset; chests use saved ChestedHorse."
+    },
+    {
+      "id": "mule_baby",
+      "textureSize": [64, 64],
+      "pose": {"headPart": "head_parts"},
+      "parts": [
+        {
+          "name": "body",
+          "pivot": [1.0, 10.0, 0.0],
+          "rotation": [-0.0, 0.0, -0.0],
+          "boxes": [
+            {"from": [-4.0, 7.0, -7.0], "to": [4.0, 13.0, 7.0], "uv": [0.0, 13.0]}
+          ],
+          "children": [
+            {
+              "name": "right_front_leg",
+              "pivot": [-1.4, 6.5, -5.4],
+              "rotation": [-0.0, 0.0, -0.0],
+              "boxes": [
+                {"from": [-3.9, 0.0, -6.9], "to": [-0.8999999999999999, 8.0, -3.9000000000000004], "uv": [0.0, 33.0]}
+              ]
+            },
+            {
+              "name": "right_hind_leg",
+              "pivot": [-1.4, 6.5, 5.4],
+              "rotation": [-0.0, 0.0, -0.0],
+              "boxes": [
+                {"from": [-3.9, 0.0, 3.9000000000000004], "to": [-0.8999999999999999, 8.0, 6.9], "uv": [0.0, 44.0]}
+              ]
+            },
+            {
+              "name": "right_chest",
+              "pivot": [0.0, 0.0, 0.0],
+              "rotation": [-0.0, 0.0, -0.0],
+              "visibleWhen": {"all": [{"path": "ChestedHorse", "eq": true}, {"not": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}}]}
+            },
+            {
+              "name": "tail",
+              "pivot": [1.0, 11.5, 6.5],
+              "rotation": [-0.0, 0.0, -0.0],
+              "children": [
+                {
+                  "name": "tail_r1",
+                  "pivot": [1.0, 11.5, 6.5],
+                  "rotation": [42.50200924280447, 0.0, -0.0],
+                  "boxes": [
+                    {"from": [-1.5, 9.5, 6.0], "to": [1.5, 12.5, 14.0], "uv": [24.0, 33.0]}
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "left_hind_leg",
+              "pivot": [3.25, 6.5, 5.25],
+              "rotation": [-0.0, 0.0, -0.0],
+              "boxes": [
+                {"from": [0.75, 0.0, 3.75], "to": [3.75, 8.0, 6.75], "uv": [12.0, 44.0]}
+              ]
+            },
+            {
+              "name": "head_parts",
+              "pivot": [1.0, 13.0, -5.0],
+              "rotation": [-0.0, 0.0, -0.0],
+              "children": [
+                {
+                  "name": "head",
+                  "pivot": [1.0, 18.0, -8.0],
+                  "rotation": [-0.0, 0.0, -0.0],
+                  "children": [
+                    {
+                      "name": "head_r1",
+                      "pivot": [1.0, 19.0, -7.0],
+                      "rotation": [-22.50005261478743, 0.0, -0.0],
+                      "boxes": [
+                        {"from": [-3.0, 18.6, -15.4], "to": [3.0, 22.6, -6.4], "uv": [0.0, 0.0]}
+                      ]
+                    },
+                    {
+                      "name": "right_ear",
+                      "pivot": [-1.0, 21.5, -9.0],
+                      "rotation": [-27.501974166279513, 0.0, 27.501974166279513],
+                      "boxes": [
+                        {"from": [-3.0, 21.0, -9.3], "to": [-1.0, 28.0, -8.3], "uv": [22.0, 0.0], "mirror": true}
+                      ]
+                    },
+                    {
+                      "name": "left_ear",
+                      "pivot": [3.0, 21.5, -9.0],
+                      "rotation": [-27.501974166279513, 0.0, -27.501974166279513],
+                      "boxes": [
+                        {"from": [1.0, 21.0, -9.3], "to": [3.0, 28.0, -8.3], "uv": [0.0, 0.0]}
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "name": "neck_r1",
+                  "pivot": [1.0, 13.0, -5.0],
+                  "rotation": [-22.50005261478743, 0.0, -0.0],
+                  "boxes": [
+                    {"from": [-2.0, 11.0, -8.0], "to": [2.0, 19.0, -4.0], "uv": [30.0, 9.0]}
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "left_front_leg",
+              "pivot": [3.4, 6.5, -5.3],
+              "rotation": [-0.0, 0.0, -0.0],
+              "boxes": [
+                {"from": [0.8999999999999999, 0.0, -6.8], "to": [3.9, 8.0, -3.8], "uv": [12.0, 33.0]}
+              ]
+            },
+            {
+              "name": "left_chest",
+              "pivot": [0.0, 0.0, 0.0],
+              "rotation": [-0.0, 0.0, -0.0],
+              "visibleWhen": {"all": [{"path": "ChestedHorse", "eq": true}, {"not": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}}]}
+            }
+          ]
+        }
+      ],
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "26.2 MULE_BABY baked layer; chests are never rendered for babies."
+    }
+  ]
+}
