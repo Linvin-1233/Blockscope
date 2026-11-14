@@ -79,6 +79,10 @@
   报告未知 ID、版本/变体回退、selector 未覆盖值和模型未消费的 NBT key。
   1.20.1 全实体投影当前报告 124 个 ID、55 个版本回退 ID、0 个 selector 未覆盖值，
   并列出剩余的动态/附件缺口。
+- 新增第一层类型化 `EntityState`：经验球按 `Value` 选择 vanilla 16px sprite，
+  使用 0.3 渲染缩放和垂直中心，并按版本解析旧/26.2 贴图路径；interaction
+  的保存 `width`/`height` 覆盖 registry 0x0 碰撞箱，缺失时使用 vanilla 1x1。
+  fixture audit 剩余未消费 key 降到 8 个。
 
 - 兼容 SlopeCraft 5.x 写出的 `.litematic`：当 `BlockStates` 长度超过 packed
   word 数且尾部全为零时，截断填充并继续解析，产出

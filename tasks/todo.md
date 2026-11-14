@@ -178,9 +178,13 @@ Capability map: `tasks/entity-rendering-capability-map.md`
             0 uncovered selectors; fixed namespaced selector keys, horse bit masks,
             and lowercase painting facing. Remaining keys include interaction
             dimensions, shulker orientation/peek, snow-golem pumpkin, furnace fuel.
-      - [ ] Typed NBT state layer: replace remaining ad-hoc state mapping with
-            versioned semantic adapters, starting with tropical fish and remaining
-            visual keys surfaced by the fixture audit.
+      - [x] First typed `EntityState` slice: experience-orb `Value`/`Age` with the
+            vanilla sprite atlas, 0.3 scale/center and versioned texture path;
+            interaction saved width/height/response with vanilla 1x1 defaults.
+            Fixture audit now leaves 8 unhandled keys. Rendering still ignores the
+            remaining shulker/snow-golem/furnace/firework/area-cloud/evoker/item state.
+      - [ ] Continue typed NBT state layer for the remaining visual keys and
+            tropical-fish packed variants.
       - [ ] Visual acceptance: 0 reviewed entities/variants/families; no golden samples.
       - [ ] Target version union: only 26.2 semantics are verified; 1.20-1.21.11
             and 26.1/26.3 still need explicit model/texture/data-version evidence.

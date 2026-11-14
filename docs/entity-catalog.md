@@ -195,6 +195,23 @@ crates/entity/data/models/misc.json
 4. 未知 id 使用通用盒模型，`known = false`。
 5. `parts` 变体解析到模型族；其他 kind 只返回描述符。
 6. 解析静态姿态：`Rotation`、部件绑定、可见性、缩放。
+7. 解析类型化 `EntityState`：同一模型内部会改变渲染语义的 NBT 字段，
+   例如经验球的 `Value`/`Age` 和 interaction 的保存尺寸。
+
+## Typed State
+
+`EntityState` 不属于 variant：variant 决定模型/贴图，state 决定同一模型内部的
+渲染值。它目前覆盖经验球和 interaction，后续继续吸收其余 NBT 视觉字段。
+
+- `ExperienceOrb` 保存 `Value`、`Age`，并按 vanilla 阈值映射到 4x4、
+  16px 网格中的 11 个 sprite。billboard 直接使用该 sprite 的 UV 子矩形。
+- `Interaction` 保存 `width`、`height`、`response`；解析后的
+  `ResolvedEntity.dimensions` 使用保存尺寸，缺失时为 vanilla 的 1x1，
+  而不是 registry 中的 0x0。
+- 经验球贴图路径按版本拆分：旧路径 `entity/experience_orb` 用于
+  1.20-26.1.2，26.2 起使用 `entity/experience/experience_orb`。
+- `entity-fixture-audit` 通过 `EntityState::nbt_paths()` 识别这些字段，
+  不会把已解析状态误报为未消费 NBT。
 
 ## Coverage
 
@@ -214,8 +231,10 @@ cargo xtask entity-fixture-audit --litematic <file> --force-limits --json
 `entity-fixture-audit` 直接读取真实投影实体 NBT，按 region 的 data version 解析，
 并报告未知 ID、版本/变体回退、selector 未覆盖值以及模型没有消费的 NBT key。
 本地 1.20.1 全实体投影结果：198,556 个实体、124 个唯一 ID、1 个 player 未知、
-55 个 ID 走版本回退、0 个 selector 未覆盖值；剩余未消费 key 包括
-`interaction` 动态尺寸、`shulker` 朝向/Peek、雪傀儡南瓜、熔炉矿车燃料等。
+55 个 ID 走版本回退、0 个 selector 未覆盖值、8 个未消费 key。经验球
+sprite 和 interaction 尺寸已进入 `EntityState`；剩余 key 包括
+`shulker` 朝向/Peek、雪傀儡南瓜、熔炉矿车燃料、烟花 ShotAtAngle、
+区域云状态、唤魔者尖牙 Warmup 和掉落物 Age。
 
 本地精确模型审计使用反射 dumper；需要 `javac`/`java` 和 26.2 的库目录：
 

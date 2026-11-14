@@ -101,6 +101,11 @@ User-facing changes are recorded here. The format follows
   and model-unconsumed NBT keys. The 1.20.1 all-entity fixture now reports 124
   IDs, 55 version fallback IDs, zero uncovered selector values, and highlights
   remaining dynamic/attachment gaps.
+- Add the first typed `EntityState` slice. Experience orbs now select the
+  vanilla 16px sprite from `Value`, use the 0.3 renderer scale and vertical
+  center, and resolve the legacy or 26.2 texture path by version. Saved
+  interaction `width`/`height` override the registry 0x0 hitbox with vanilla's
+  1x1 defaults. The fixture audit now reports 8 remaining unhandled keys.
 
 - Accept SlopeCraft 5.x `.litematic` files whose `BlockStates` array is longer
   than the packed word count when the extra longs are zero padding; truncate the
