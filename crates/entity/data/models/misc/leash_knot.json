@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "families": [
+    {
+      "id": "leash_knot",
+      "textureSize": [32, 32],
+      "translation": [0.0, 0.0, 0.0],
+      "sourceVersion": "26.2",
+      "reviewed": false,
+      "notes": "26.2 ModelLayers.LEASH_KNOT baked layer: a 32x32 texture and one knot cube from -3,-8,-3 with size 6,8,6 at UV 0,0, using RenderTypes.entityCutout. LeashKnotRenderer applies scale(-1,-1,1) around the entity origin; the root part scale reproduces that static mirror. The rope/leash connection, swinging, and any animation are dynamic and omitted.",
+      "parts": [
+        {
+          "name": "knot",
+          "pivot": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "scale": [-1.0, -1.0, 1.0],
+          "boxes": [
+            {
+              "from": [-3.0, -8.0, -3.0],
+              "to": [3.0, 0.0, 3.0],
+              "uv": [0.0, 0.0],
+              "layer": "cutout"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
