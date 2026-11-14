@@ -144,7 +144,9 @@ Capability map: `tasks/entity-rendering-capability-map.md`
         including the 26.2 payload default-state jar test. Entity/material/mesh suites pass.
         Attachment DSL now supports default block state, saved DisplayOffset, and
         vanilla block-display transform order.
-  - [ ] Remaining batch branches: aquatic, land, small, new26.
+  - [x] Merged `entity/animals-small`: bat resting/flying, bee age/nectar/anger,
+        frog variants, parrot variants/sitting. Six focused tests pass; includes added.
+  - [ ] Remaining batch branches: aquatic, land, new26, leash-knot.
   - [x] Delegate read-only coverage, dropped-item, and verification investigations.
   - [x] Restore builtin catalog consistency: all previously referenced families load.
   - [ ] Complete explicit version registry: 103/157 unique 26.2 non-player IDs registered;
