@@ -1,0 +1,421 @@
+{
+  "schemaVersion": 1,
+  "families": [
+    {
+      "id": "cod",
+      "textureSize": [32, 32],
+      "translation": [0, 0, 0],
+      "parts": [
+        {
+          "name": "head",
+          "pivot": [0, 2, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-1, 0, -3], "to": [1, 4, 0], "uv": [11, 0] }
+          ]
+        },
+        {
+          "name": "nose",
+          "pivot": [0, 2, -3],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-1, 1, -4], "to": [1, 4, -3], "uv": [0, 0] }
+          ]
+        },
+        {
+          "name": "left_fin",
+          "pivot": [1, 1, 0],
+          "rotation": [0, 0, -45.000002],
+          "boxes": [
+            { "from": [1, 1, -1], "to": [3, 1, 1], "uv": [22, 4] }
+          ]
+        },
+        {
+          "name": "top_fin",
+          "pivot": [0, 4, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [0, 4, -1], "to": [0, 5, 5], "uv": [20, -6] }
+          ]
+        },
+        {
+          "name": "right_fin",
+          "pivot": [-1, 1, 0],
+          "rotation": [0, 0, 45.000002],
+          "boxes": [
+            { "from": [-3, 1, -1], "to": [-1, 1, 1], "uv": [22, 1] }
+          ]
+        },
+        {
+          "name": "body",
+          "pivot": [0, 2, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-1, 0, 0], "to": [1, 4, 7], "uv": [0, 0] }
+          ]
+        },
+        {
+          "name": "tail_fin",
+          "pivot": [0, 2, 7],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [0, 0, 7], "to": [0, 4, 11], "uv": [22, 3] }
+          ]
+        }
+      ],
+      "pose": {"headPart": "head"},
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "26.2 COD baked layer; dimensions 0.5x0.3."
+    },
+    {
+      "id": "salmon",
+      "textureSize": [32, 32],
+      "translation": [0, 0, 0],
+      "parts": [
+        {
+          "name": "head",
+          "pivot": [0, 4, -7.2],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-1, 2, -10.2], "to": [1, 6, -7.2], "uv": [22, 0] }
+          ]
+        },
+        {
+          "name": "left_fin",
+          "pivot": [1.5, 2.5, -7.2],
+          "rotation": [0, 0, -45.000002],
+          "boxes": [
+            { "from": [1.5, 2.5, -7.2], "to": [3.5, 2.5, -5.2], "uv": [0, 0] }
+          ]
+        },
+        {
+          "name": "body_back",
+          "pivot": [0, 4, 0.8],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-1.5, 1.5, 0.8], "to": [1.5, 6.5, 8.8], "uv": [0, 13] }
+          ],
+          "children": [
+            {
+              "name": "top_back_fin",
+              "pivot": [0, 8.5, -0.2],
+              "rotation": [0, 0, 0],
+              "boxes": [
+                { "from": [0, 6.5, -0.2], "to": [0, 8.5, 3.8], "uv": [0, 2] }
+              ]
+            },
+            {
+              "name": "back_fin",
+              "pivot": [0, 4, 8.8],
+              "rotation": [0, 0, 0],
+              "boxes": [
+                { "from": [0, 1.5, 8.8], "to": [0, 6.5, 14.8], "uv": [20, 10] }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "right_fin",
+          "pivot": [-1.5, 2.5, -7.2],
+          "rotation": [0, 0, 45.000002],
+          "boxes": [
+            { "from": [-3.5, 2.5, -7.2], "to": [-1.5, 2.5, -5.2], "uv": [-4, 0] }
+          ]
+        },
+        {
+          "name": "body_front",
+          "pivot": [0, 4, -7.2],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-1.5, 1.5, -7.2], "to": [1.5, 6.5, 0.8], "uv": [0, 0] }
+          ],
+          "children": [
+            {
+              "name": "top_front_fin",
+              "pivot": [0, 8.5, -2.2],
+              "rotation": [0, 0, 0],
+              "boxes": [
+                { "from": [0, 6.5, -2.2], "to": [0, 8.5, 0.8], "uv": [2, 1] }
+              ]
+            }
+          ]
+        }
+      ],
+      "pose": {"headPart": "head"},
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "26.2 SALMON baked layer (medium size); variant scale 0.5/1.0/1.5 reproduces SALMON_SMALL/SALMON/SALMON_LARGE root scale without changing UVs."
+    },
+    {
+      "id": "pufferfish_small",
+      "textureSize": [32, 32],
+      "translation": [0, 0, 0],
+      "parts": [
+        {
+          "name": "right_eye",
+          "pivot": [0, 4, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-1.5, 3, -1.5], "to": [-0.5, 4, -0.5], "uv": [24, 6] }
+          ]
+        },
+        {
+          "name": "left_fin",
+          "pivot": [1.5, 2, -1.5],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [1.5, 2, -1.5], "to": [2.5, 2, 0.5], "uv": [25, 0] }
+          ]
+        },
+        {
+          "name": "right_fin",
+          "pivot": [-1.5, 2, -1.5],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-2.5, 2, -1.5], "to": [-1.5, 2, 0.5], "uv": [25, 0] }
+          ]
+        },
+        {
+          "name": "left_eye",
+          "pivot": [0, 4, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [0.5, 3, -1.5], "to": [1.5, 4, -0.5], "uv": [28, 6] }
+          ]
+        },
+        {
+          "name": "body",
+          "pivot": [0, 1, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-1.5, 1, -1.5], "to": [1.5, 3, 1.5], "uv": [0, 27] }
+          ]
+        },
+        {
+          "name": "back_fin",
+          "pivot": [0, 2, 1.5],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-1.5, 2, 1.5], "to": [1.5, 2, 4.5], "uv": [-3, 0] }
+          ]
+        }
+      ],
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "26.2 PUFFERFISH_SMALL baked layer for saved PuffState 0."
+    },
+    {
+      "id": "pufferfish_medium",
+      "textureSize": [32, 32],
+      "translation": [0, 0, 0],
+      "parts": [
+        {
+          "name": "left_blue_fin",
+          "pivot": [2.5, 6, -1.5],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [2.5, 6, -1.5], "to": [4.5, 6, 0.5], "uv": [24, 3] }
+          ]
+        },
+        {
+          "name": "top_back_fin",
+          "pivot": [0, 7, 2.5],
+          "rotation": [45.000002, 0, 0],
+          "boxes": [
+            { "from": [-2.5, 7, 2.5], "to": [2.5, 8, 2.5], "uv": [11, 17] }
+          ]
+        },
+        {
+          "name": "left_back_fin",
+          "pivot": [2.5, 2, 2.5],
+          "rotation": [0, -45.000002, 0],
+          "boxes": [
+            { "from": [2.5, 2, 2.5], "to": [3.5, 7, 2.5], "uv": [1, 17] }
+          ]
+        },
+        {
+          "name": "left_front_fin",
+          "pivot": [2.5, 2, -2.5],
+          "rotation": [0, 45.000002, 0],
+          "boxes": [
+            { "from": [2.5, 2, -2.5], "to": [3.5, 7, -2.5], "uv": [1, 17] }
+          ]
+        },
+        {
+          "name": "bottom_front_fin",
+          "pivot": [0, 2, -2.5],
+          "rotation": [45.000002, 0, 0],
+          "boxes": [
+            { "from": [-2.5, 1, -2.5], "to": [2.5, 2, -1.5], "uv": [17, 19] }
+          ]
+        },
+        {
+          "name": "right_front_fin",
+          "pivot": [-2.5, 2, -2.5],
+          "rotation": [0, -45.000002, 0],
+          "boxes": [
+            { "from": [-3.5, 2, -2.5], "to": [-2.5, 7, -2.5], "uv": [5, 17] }
+          ]
+        },
+        {
+          "name": "right_back_fin",
+          "pivot": [-2.5, 2, 2.5],
+          "rotation": [0, 45.000002, 0],
+          "boxes": [
+            { "from": [-3.5, 2, 2.5], "to": [-2.5, 7, 2.5], "uv": [9, 17] }
+          ]
+        },
+        {
+          "name": "body",
+          "pivot": [0, 2, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-2.5, 2, -2.5], "to": [2.5, 7, 2.5], "uv": [12, 22] }
+          ]
+        },
+        {
+          "name": "top_front_fin",
+          "pivot": [0, 7, -2.5],
+          "rotation": [-45.000002, 0, 0],
+          "boxes": [
+            { "from": [-2.5, 7, -2.5], "to": [2.5, 8, -2.5], "uv": [19, 17] }
+          ]
+        },
+        {
+          "name": "bottom_back_fin",
+          "pivot": [-2.5, 2, 2.5],
+          "rotation": [-45.000002, 0, 0],
+          "boxes": [
+            { "from": [-2.5, 1, 2.5], "to": [2.5, 2, 2.5], "uv": [18, 20] }
+          ]
+        },
+        {
+          "name": "right_blue_fin",
+          "pivot": [-2.5, 6, -1.5],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-4.5, 6, -1.5], "to": [-2.5, 6, 0.5], "uv": [24, 0] }
+          ]
+        }
+      ],
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "26.2 PUFFERFISH_MEDIUM baked layer for saved PuffState 1."
+    },
+    {
+      "id": "pufferfish_big",
+      "textureSize": [32, 32],
+      "translation": [0, 0, 0],
+      "parts": [
+        {
+          "name": "left_blue_fin",
+          "pivot": [4, 9, -2],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [4, 8, -3], "to": [6, 9, -1], "uv": [24, 3] }
+          ]
+        },
+        {
+          "name": "top_back_fin",
+          "pivot": [0, 10, 4],
+          "rotation": [45.000002, 0, 0],
+          "boxes": [
+            { "from": [-4, 10, 4], "to": [4, 11, 4], "uv": [23, 18] }
+          ]
+        },
+        {
+          "name": "top_middle_fin",
+          "pivot": [0, 10, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-4, 10, 0], "to": [4, 11, 1], "uv": [14, 16] }
+          ]
+        },
+        {
+          "name": "bottom_front_fin",
+          "pivot": [0, 2, -4],
+          "rotation": [45.000002, 0, 0],
+          "boxes": [
+            { "from": [-4, 1, -4], "to": [4, 2, -4], "uv": [15, 20] }
+          ]
+        },
+        {
+          "name": "right_front_fin",
+          "pivot": [-4, 2, -4],
+          "rotation": [0, -45.000002, 0],
+          "boxes": [
+            { "from": [-5, 2, -4], "to": [-4, 10, -4], "uv": [5, 17] }
+          ]
+        },
+        {
+          "name": "body",
+          "pivot": [0, 2, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-4, 2, -4], "to": [4, 10, 4], "uv": [0, 0] }
+          ]
+        },
+        {
+          "name": "bottom_back_fin",
+          "pivot": [0, 2, 4],
+          "rotation": [-45.000002, 0, 0],
+          "boxes": [
+            { "from": [-4, 1, 4], "to": [4, 2, 4], "uv": [15, 20] }
+          ]
+        },
+        {
+          "name": "right_blue_fin",
+          "pivot": [-4, 9, -2],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-6, 8, -3], "to": [-4, 9, -1], "uv": [24, 0] }
+          ]
+        },
+        {
+          "name": "left_front_fin",
+          "pivot": [4, 2, -4],
+          "rotation": [0, 45.000002, 0],
+          "boxes": [
+            { "from": [4, 2, -4], "to": [5, 10, -4], "uv": [1, 17] }
+          ]
+        },
+        {
+          "name": "bottom_middle_fin",
+          "pivot": [0, 2, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-4, 1, 0], "to": [4, 2, 0], "uv": [15, 20] }
+          ]
+        },
+        {
+          "name": "left_back_fin",
+          "pivot": [4, 2, 4],
+          "rotation": [0, -45.000002, 0],
+          "boxes": [
+            { "from": [4, 2, 4], "to": [5, 10, 4], "uv": [9, 17] }
+          ]
+        },
+        {
+          "name": "right_back_fin",
+          "pivot": [-4, 2, 4],
+          "rotation": [0, 45.000002, 0],
+          "boxes": [
+            { "from": [-5, 2, 4], "to": [-4, 10, 4], "uv": [9, 17] }
+          ]
+        },
+        {
+          "name": "top_front_fin",
+          "pivot": [0, 10, -4],
+          "rotation": [-45.000002, 0, 0],
+          "boxes": [
+            { "from": [-4, 10, -4], "to": [4, 11, -4], "uv": [15, 17] }
+          ]
+        }
+      ],
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "26.2 PUFFERFISH_BIG baked layer for saved PuffState 2."
+    }
+  ]
+}

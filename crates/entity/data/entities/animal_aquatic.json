@@ -1,0 +1,377 @@
+{
+  "schemaVersion": 1,
+  "entities": [
+    {
+      "id": "minecraft:axolotl",
+      "versions": {"min": 4903, "max": 5023},
+      "category": "animal",
+      "dimensions": {"width": 0.75, "height": 0.42},
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "when": {"path": "Age", "lt": 0},
+          "model": {"kind": "parts", "family": "axolotl_baby", "textures": ["entity/axolotl/axolotl_lucy_baby"], "textureSelectors": [{"slot": 0, "source": "Variant", "cases": {"0": "entity/axolotl/axolotl_lucy_baby", "1": "entity/axolotl/axolotl_wild_baby", "2": "entity/axolotl/axolotl_gold_baby", "3": "entity/axolotl/axolotl_cyan_baby", "4": "entity/axolotl/axolotl_blue_baby"}, "default": "entity/axolotl/axolotl_lucy_baby"}]},
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        },
+        {
+          "id": "default",
+          "model": {"kind": "parts", "family": "axolotl_adult", "textures": ["entity/axolotl/axolotl_lucy"], "textureSelectors": [{"slot": 0, "source": "Variant", "cases": {"0": "entity/axolotl/axolotl_lucy", "1": "entity/axolotl/axolotl_wild", "2": "entity/axolotl/axolotl_gold", "3": "entity/axolotl/axolotl_cyan", "4": "entity/axolotl/axolotl_blue"}, "default": "entity/axolotl/axolotl_lucy"}]},
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:cod",
+      "versions": {"min": 4903, "max": 5023},
+      "category": "animal",
+      "dimensions": {"width": 0.5, "height": 0.3},
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {"kind": "parts", "family": "cod", "textures": ["entity/fish/cod"]},
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:dolphin",
+      "versions": {"min": 4903, "max": 5023},
+      "category": "animal",
+      "dimensions": {"width": 0.9, "height": 0.6},
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "when": {"path": "Age", "lt": 0},
+          "model": {"kind": "parts", "family": "dolphin_baby", "textures": ["entity/dolphin/dolphin_baby"]},
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        },
+        {
+          "id": "default",
+          "model": {"kind": "parts", "family": "dolphin_adult", "textures": ["entity/dolphin/dolphin"]},
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:glow_squid",
+      "versions": {"min": 4903, "max": 5023},
+      "category": "animal",
+      "dimensions": {"width": 0.8, "height": 0.8},
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "when": {"path": "Age", "lt": 0},
+          "model": {"kind": "parts", "family": "glow_squid_baby", "textures": ["entity/squid/glow_squid_baby"]},
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        },
+        {
+          "id": "default",
+          "model": {"kind": "parts", "family": "glow_squid_adult", "textures": ["entity/squid/glow_squid"]},
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "notes": "26.2 GlowSquidRenderer raises block light to 15; the current RenderLayer DSL has no emissive/fullbright layer, so only geometry and texture selection are encoded."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:pufferfish",
+      "versions": {"min": 4903, "max": 5023},
+      "category": "animal",
+      "dimensions": {"width": 0.7, "height": 0.7},
+      "defaultVariant": "small",
+      "variants": [
+        {
+          "id": "big",
+          "when": {"path": "PuffState", "eq": 2},
+          "model": {"kind": "parts", "family": "pufferfish_big", "textures": ["entity/fish/pufferfish"]},
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        },
+        {
+          "id": "medium",
+          "when": {"path": "PuffState", "eq": 1},
+          "model": {"kind": "parts", "family": "pufferfish_medium", "textures": ["entity/fish/pufferfish"]},
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        },
+        {
+          "id": "small",
+          "model": {"kind": "parts", "family": "pufferfish_small", "textures": ["entity/fish/pufferfish"]},
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "notes": "26.2 Pufferfish.readAdditionalSaveData clamps saved PuffState to 0..2; the predicate DSL has no gte/clamp, so values above 2 fall back to this default."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:salmon",
+      "versions": {"min": 4903, "max": 5023},
+      "category": "animal",
+      "dimensions": {"width": 0.7, "height": 0.4},
+      "defaultVariant": "medium",
+      "variants": [
+        {
+          "id": "small",
+          "when": {"path": "type", "eq": "small"},
+          "model": {"kind": "parts", "family": "salmon", "textures": ["entity/fish/salmon"], "scale": 0.5},
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        },
+        {
+          "id": "large",
+          "when": {"path": "type", "eq": "large"},
+          "model": {"kind": "parts", "family": "salmon", "textures": ["entity/fish/salmon"], "scale": 1.5},
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        },
+        {
+          "id": "medium",
+          "model": {"kind": "parts", "family": "salmon", "textures": ["entity/fish/salmon"]},
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "notes": "26.2 Salmon saved type defaults to medium when absent; variant scale reproduces the SALMON/LARGE/SMALL root transform without changing box UVs."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:squid",
+      "versions": {"min": 4903, "max": 5023},
+      "category": "animal",
+      "dimensions": {"width": 0.8, "height": 0.8},
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "when": {"path": "Age", "lt": 0},
+          "model": {"kind": "parts", "family": "squid_baby", "textures": ["entity/squid/squid_baby"]},
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        },
+        {
+          "id": "default",
+          "model": {"kind": "parts", "family": "squid_adult", "textures": ["entity/squid/squid"]},
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:tadpole",
+      "versions": {"min": 4903, "max": 5023},
+      "category": "animal",
+      "dimensions": {"width": 0.4, "height": 0.3},
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {"kind": "parts", "family": "tadpole", "textures": ["entity/tadpole/tadpole"]},
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:tropical_fish",
+      "versions": {"min": 4903, "max": 5023},
+      "category": "animal",
+      "dimensions": {"width": 0.5, "height": 0.4},
+      "defaultVariant": "kob_white_white",
+      "variants": [
+        {
+          "id": "stripey_orange_gray",
+          "when": {"path": "Variant", "eq": 117506305},
+          "model": {"kind": "parts", "family": "tropical_fish_large", "textures": ["entity/fish/tropical_b", "entity/fish/tropical_b_pattern_2"], "textureTints": [{"kind": "fixed", "color": "f9801d"}, {"kind": "fixed", "color": "474f52"}]},
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        },
+        {
+          "id": "flopper_gray_gray",
+          "when": {"path": "Variant", "eq": 117899265},
+          "model": {"kind": "parts", "family": "tropical_fish_large", "textures": ["entity/fish/tropical_b", "entity/fish/tropical_b_pattern_1"], "textureTints": [{"kind": "fixed", "color": "474f52"}, {"kind": "fixed", "color": "474f52"}]},
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        },
+        {
+          "id": "flopper_gray_blue",
+          "when": {"path": "Variant", "eq": 185008129},
+          "model": {"kind": "parts", "family": "tropical_fish_large", "textures": ["entity/fish/tropical_b", "entity/fish/tropical_b_pattern_1"], "textureTints": [{"kind": "fixed", "color": "474f52"}, {"kind": "fixed", "color": "3c44aa"}]},
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        },
+        {
+          "id": "clayfish_white_gray",
+          "when": {"path": "Variant", "eq": 117441793},
+          "model": {"kind": "parts", "family": "tropical_fish_large", "textures": ["entity/fish/tropical_b", "entity/fish/tropical_b_pattern_6"], "textureTints": [{"kind": "fixed", "color": "f9fffe"}, {"kind": "fixed", "color": "474f52"}]},
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        },
+        {
+          "id": "sunstreak_blue_gray",
+          "when": {"path": "Variant", "eq": 118161664},
+          "model": {"kind": "parts", "family": "tropical_fish_small", "textures": ["entity/fish/tropical_a", "entity/fish/tropical_a_pattern_2"], "textureTints": [{"kind": "fixed", "color": "3c44aa"}, {"kind": "fixed", "color": "474f52"}]},
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        },
+        {
+          "id": "kob_orange_white",
+          "when": {"path": "Variant", "eq": 65536},
+          "model": {"kind": "parts", "family": "tropical_fish_small", "textures": ["entity/fish/tropical_a", "entity/fish/tropical_a_pattern_1"], "textureTints": [{"kind": "fixed", "color": "f9801d"}, {"kind": "fixed", "color": "f9fffe"}]},
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        },
+        {
+          "id": "spotty_pink_light_blue",
+          "when": {"path": "Variant", "eq": 50726144},
+          "model": {"kind": "parts", "family": "tropical_fish_small", "textures": ["entity/fish/tropical_a", "entity/fish/tropical_a_pattern_6"], "textureTints": [{"kind": "fixed", "color": "f38baa"}, {"kind": "fixed", "color": "3ab3da"}]},
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        },
+        {
+          "id": "blockfish_purple_yellow",
+          "when": {"path": "Variant", "eq": 67764993},
+          "model": {"kind": "parts", "family": "tropical_fish_large", "textures": ["entity/fish/tropical_b", "entity/fish/tropical_b_pattern_4"], "textureTints": [{"kind": "fixed", "color": "8932b8"}, {"kind": "fixed", "color": "fed83d"}]},
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        },
+        {
+          "id": "clayfish_white_red",
+          "when": {"path": "Variant", "eq": 234882305},
+          "model": {"kind": "parts", "family": "tropical_fish_large", "textures": ["entity/fish/tropical_b", "entity/fish/tropical_b_pattern_6"], "textureTints": [{"kind": "fixed", "color": "f9fffe"}, {"kind": "fixed", "color": "b02e26"}]},
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        },
+        {
+          "id": "spotty_white_yellow",
+          "when": {"path": "Variant", "eq": 67110144},
+          "model": {"kind": "parts", "family": "tropical_fish_small", "textures": ["entity/fish/tropical_a", "entity/fish/tropical_a_pattern_6"], "textureTints": [{"kind": "fixed", "color": "f9fffe"}, {"kind": "fixed", "color": "fed83d"}]},
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        },
+        {
+          "id": "glitter_white_gray",
+          "when": {"path": "Variant", "eq": 117441025},
+          "model": {"kind": "parts", "family": "tropical_fish_large", "textures": ["entity/fish/tropical_b", "entity/fish/tropical_b_pattern_3"], "textureTints": [{"kind": "fixed", "color": "f9fffe"}, {"kind": "fixed", "color": "474f52"}]},
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        },
+        {
+          "id": "clayfish_white_orange",
+          "when": {"path": "Variant", "eq": 16778497},
+          "model": {"kind": "parts", "family": "tropical_fish_large", "textures": ["entity/fish/tropical_b", "entity/fish/tropical_b_pattern_6"], "textureTints": [{"kind": "fixed", "color": "f9fffe"}, {"kind": "fixed", "color": "f9801d"}]},
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        },
+        {
+          "id": "dasher_cyan_pink",
+          "when": {"path": "Variant", "eq": 101253888},
+          "model": {"kind": "parts", "family": "tropical_fish_small", "textures": ["entity/fish/tropical_a", "entity/fish/tropical_a_pattern_4"], "textureTints": [{"kind": "fixed", "color": "169c9c"}, {"kind": "fixed", "color": "f38baa"}]},
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        },
+        {
+          "id": "brinely_lime_light_blue",
+          "when": {"path": "Variant", "eq": 50660352},
+          "model": {"kind": "parts", "family": "tropical_fish_small", "textures": ["entity/fish/tropical_a", "entity/fish/tropical_a_pattern_5"], "textureTints": [{"kind": "fixed", "color": "80c71f"}, {"kind": "fixed", "color": "3ab3da"}]},
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        },
+        {
+          "id": "betty_red_white",
+          "when": {"path": "Variant", "eq": 918529},
+          "model": {"kind": "parts", "family": "tropical_fish_large", "textures": ["entity/fish/tropical_b", "entity/fish/tropical_b_pattern_5"], "textureTints": [{"kind": "fixed", "color": "b02e26"}, {"kind": "fixed", "color": "f9fffe"}]},
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        },
+        {
+          "id": "snooper_gray_red",
+          "when": {"path": "Variant", "eq": 235340288},
+          "model": {"kind": "parts", "family": "tropical_fish_small", "textures": ["entity/fish/tropical_a", "entity/fish/tropical_a_pattern_3"], "textureTints": [{"kind": "fixed", "color": "474f52"}, {"kind": "fixed", "color": "b02e26"}]},
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        },
+        {
+          "id": "blockfish_red_white",
+          "when": {"path": "Variant", "eq": 918273},
+          "model": {"kind": "parts", "family": "tropical_fish_large", "textures": ["entity/fish/tropical_b", "entity/fish/tropical_b_pattern_4"], "textureTints": [{"kind": "fixed", "color": "b02e26"}, {"kind": "fixed", "color": "f9fffe"}]},
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        },
+        {
+          "id": "flopper_white_yellow",
+          "when": {"path": "Variant", "eq": 67108865},
+          "model": {"kind": "parts", "family": "tropical_fish_large", "textures": ["entity/fish/tropical_b", "entity/fish/tropical_b_pattern_1"], "textureTints": [{"kind": "fixed", "color": "f9fffe"}, {"kind": "fixed", "color": "fed83d"}]},
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        },
+        {
+          "id": "kob_red_white",
+          "when": {"path": "Variant", "eq": 917504},
+          "model": {"kind": "parts", "family": "tropical_fish_small", "textures": ["entity/fish/tropical_a", "entity/fish/tropical_a_pattern_1"], "textureTints": [{"kind": "fixed", "color": "b02e26"}, {"kind": "fixed", "color": "f9fffe"}]},
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        },
+        {
+          "id": "sunstreak_gray_white",
+          "when": {"path": "Variant", "eq": 459008},
+          "model": {"kind": "parts", "family": "tropical_fish_small", "textures": ["entity/fish/tropical_a", "entity/fish/tropical_a_pattern_2"], "textureTints": [{"kind": "fixed", "color": "474f52"}, {"kind": "fixed", "color": "f9fffe"}]},
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        },
+        {
+          "id": "dasher_cyan_yellow",
+          "when": {"path": "Variant", "eq": 67699456},
+          "model": {"kind": "parts", "family": "tropical_fish_small", "textures": ["entity/fish/tropical_a", "entity/fish/tropical_a_pattern_4"], "textureTints": [{"kind": "fixed", "color": "169c9c"}, {"kind": "fixed", "color": "fed83d"}]},
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        },
+        {
+          "id": "flopper_yellow_yellow",
+          "when": {"path": "Variant", "eq": 67371009},
+          "model": {"kind": "parts", "family": "tropical_fish_large", "textures": ["entity/fish/tropical_b", "entity/fish/tropical_b_pattern_1"], "textureTints": [{"kind": "fixed", "color": "fed83d"}, {"kind": "fixed", "color": "fed83d"}]},
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        },
+        {
+          "id": "kob_white_white",
+          "model": {"kind": "parts", "family": "tropical_fish_small", "textures": ["entity/fish/tropical_a", "entity/fish/tropical_a_pattern_1"], "textureTints": [{"kind": "fixed", "color": "f9fffe"}, {"kind": "fixed", "color": "f9fffe"}]},
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "notes": "26.2 TropicalFish.DEFAULT_VARIANT (KOB/WHITE/WHITE, packed 0). Only the 22 COMMON_VARIANTS plus this default are enumerated; the saved Variant int packs pattern/base/pattern colour and the DSL cannot mask or shift it, so arbitrary packed colour combinations are not representable exactly."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:turtle",
+      "versions": {"min": 4903, "max": 5023},
+      "category": "animal",
+      "dimensions": {"width": 1.2, "height": 0.4},
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "when": {"path": "Age", "lt": 0},
+          "model": {"kind": "parts", "family": "turtle_baby", "textures": ["entity/turtle/turtle_baby"]},
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        },
+        {
+          "id": "default",
+          "model": {"kind": "parts", "family": "turtle_adult", "textures": ["entity/turtle/turtle"]},
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "notes": "26.2 TurtleRenderer shows egg_belly only when !isBaby && hasEgg; the adult family gates that part on saved has_egg."
+        }
+      ]
+    }
+  ]
+}
