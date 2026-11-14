@@ -455,7 +455,8 @@
             "kind": "parts",
             "family": "horse_baby",
             "textures": [
-              "entity/horse/horse_white_baby"
+              "entity/horse/horse_white_baby",
+              "entity/horse/horse_markings_white_baby"
             ],
             "textureSelectors": [
               {
@@ -472,8 +473,21 @@
                   "6": "entity/horse/horse_darkbrown_baby"
                 },
                 "default": "entity/horse/horse_white_baby"
+              },
+              {
+                "slot": 1,
+                "source": "Variant",
+                "mask": 4294967040,
+                "shift": 8,
+                "cases": {
+                  "1": "entity/horse/horse_markings_white_baby",
+                  "2": "entity/horse/horse_markings_whitefield_baby",
+                  "3": "entity/horse/horse_markings_whitedots_baby",
+                  "4": "entity/horse/horse_markings_blackdots_baby"
+                }
               }
-            ]
+            ],
+            "textureOverlays": [{ "texture": 1 }]
           },
           "reviewed": false,
           "sourceVersion": "26.2",
@@ -485,7 +499,8 @@
             "kind": "parts",
             "family": "horse_adult",
             "textures": [
-              "entity/horse/horse_white"
+              "entity/horse/horse_white",
+              "entity/horse/horse_markings_white"
             ],
             "textureSelectors": [
               {
@@ -502,8 +517,21 @@
                   "6": "entity/horse/horse_darkbrown"
                 },
                 "default": "entity/horse/horse_white"
+              },
+              {
+                "slot": 1,
+                "source": "Variant",
+                "mask": 4294967040,
+                "shift": 8,
+                "cases": {
+                  "1": "entity/horse/horse_markings_white",
+                  "2": "entity/horse/horse_markings_whitefield",
+                  "3": "entity/horse/horse_markings_whitedots",
+                  "4": "entity/horse/horse_markings_blackdots"
+                }
               }
-            ]
+            ],
+            "textureOverlays": [{ "texture": 1 }]
           },
           "reviewed": false,
           "sourceVersion": "26.2"

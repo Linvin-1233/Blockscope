@@ -79,6 +79,7 @@ fn block_attachment_translation_uses_model_units_once() {
         family: "test".to_string(),
         textures: vec!["entity/test".to_string()],
         texture_selectors: Vec::new(),
+        texture_overlays: Vec::new(),
         texture_tints: Vec::new(),
         tint: None,
         scale: 1.0,

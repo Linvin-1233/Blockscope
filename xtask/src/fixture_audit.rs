@@ -141,9 +141,12 @@ impl AuditReport {
                     continue;
                 };
                 let key = selector_key(selector, value);
-                let covered = key.as_ref().is_some_and(|key| {
-                    selector.cases.is_empty() || has_selector_case(&selector.cases, key)
-                });
+                // An omitted default means an unmatched value intentionally
+                // removes the slot (villager level 0, no horse markings).
+                let covered = selector.default.is_none()
+                    || key.as_ref().is_some_and(|key| {
+                        selector.cases.is_empty() || has_selector_case(&selector.cases, key)
+                    });
                 if covered {
                     continue;
                 }

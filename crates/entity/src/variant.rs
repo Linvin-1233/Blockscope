@@ -40,6 +40,10 @@ pub struct PartsVariant {
     pub textures: Vec<String>,
     #[serde(default)]
     pub texture_selectors: Vec<TextureSelector>,
+    /// Extra full-model passes that re-draw every box with another texture slot.
+    /// Horse markings use this to overlay the marking sprite on the base coat.
+    #[serde(default)]
+    pub texture_overlays: Vec<TextureOverlay>,
     #[serde(default)]
     pub texture_tints: Vec<Option<Tint>>,
     #[serde(default)]
@@ -68,6 +72,16 @@ pub struct TextureSelector {
     /// matches.
     #[serde(default)]
     pub default: Option<String>,
+}
+
+/// A whole-model texture pass. Every box keeps its geometry and UV, but uses
+/// `texture` instead of its own slot.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct TextureOverlay {
+    pub texture: usize,
+    #[serde(default)]
+    pub layer: Option<RenderLayer>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]

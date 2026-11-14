@@ -71,6 +71,37 @@ fn sheep_wool_uses_the_dye_color_and_sheared_skips_it() {
 }
 
 #[test]
+fn horse_markings_select_their_own_texture_slot() {
+    let set = set();
+
+    let mut marked = NbtCompound::default();
+    marked.insert("Variant".to_string(), NbtValue::Int(260));
+    let horse = set.resolve(&entity("minecraft:horse", marked), 4903);
+    assert_eq!(horse.textures[0].path, "entity/horse/horse_black");
+    assert_eq!(horse.textures[1].path, "entity/horse/horse_markings_white");
+
+    let mut plain = NbtCompound::default();
+    plain.insert("Variant".to_string(), NbtValue::Int(4));
+    let horse = set.resolve(&entity("minecraft:horse", plain), 4903);
+    assert_eq!(horse.textures[0].path, "entity/horse/horse_black");
+    assert!(horse.textures[1].optional);
+    assert_eq!(horse.textures[1].texture, None);
+}
+
+#[test]
+fn baby_horse_markings_use_the_baby_texture() {
+    let set = set();
+    let mut data = NbtCompound::default();
+    data.insert("Variant".to_string(), NbtValue::Int(260));
+    data.insert("IsBaby".to_string(), NbtValue::Byte(1));
+    let horse = set.resolve(&entity("minecraft:horse", data), 4903);
+    assert_eq!(
+        horse.textures[1].path,
+        "entity/horse/horse_markings_white_baby"
+    );
+}
+
+#[test]
 fn namespaced_variant_cases_match_stripped_and_bare_selectors() {
     let set = set();
 

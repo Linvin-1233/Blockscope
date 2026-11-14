@@ -31,5 +31,6 @@ pub use resolve::{ResolvedEntity, ResolvedModel};
 pub use state::{EntityState, ExperienceOrbState, FurnaceMinecartState, InteractionState};
 pub use variant::{
     BillboardVariant, BlockVariant, DisplayKind, DisplayVariant, ItemVariant, PaintingSize,
-    PaintingVariant, PartsVariant, SpecialVariant, TextureSelector, Tint, VariantModel,
+    PaintingVariant, PartsVariant, SpecialVariant, TextureOverlay, TextureSelector, Tint,
+    VariantModel,
 };

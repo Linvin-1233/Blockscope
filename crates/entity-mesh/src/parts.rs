@@ -29,16 +29,40 @@ pub struct PartsOutput {
 pub fn build_parts(input: &PartsInput<'_>) -> PartsOutput {
     let mut output = PartsOutput::default();
     for part in &input.family.parts {
-        visit_part(input, part, [0.0; 3], input.root, &mut output);
+        visit_part(input, part, [0.0; 3], input.root, None, None, &mut output);
+    }
+    for overlay in &input.parts.texture_overlays {
+        let present = input
+            .material
+            .textures
+            .get(overlay.texture)
+            .is_some_and(|texture| texture.texture.is_some());
+        if !present {
+            continue;
+        }
+        for part in &input.family.parts {
+            visit_part(
+                input,
+                part,
+                [0.0; 3],
+                input.root,
+                Some(overlay.texture),
+                overlay.layer,
+                &mut output,
+            );
+        }
     }
     output
 }
 
+#[allow(clippy::too_many_arguments)]
 fn visit_part(
     input: &PartsInput<'_>,
     part: &ModelPart,
     parent_pivot: [f64; 3],
     parent_transform: Transform,
+    texture_override: Option<usize>,
+    layer_override: Option<RenderLayer>,
     output: &mut PartsOutput,
 ) {
     if input.pose.hidden_parts.contains(&part.name) {
@@ -77,7 +101,9 @@ fn visit_part(
         if visible(model_box.visible_when.as_ref(), input.entity) == Some(false) {
             continue;
         }
-        let Some(surface) = surface_for_box(input, model_box, output) else {
+        let Some(surface) =
+            surface_for_box(input, model_box, texture_override, layer_override, output)
+        else {
             continue;
         };
         let texture_size = input
@@ -95,7 +121,15 @@ fn visit_part(
     }
 
     for child in &part.children {
-        visit_part(input, child, pivot, part_transform, output);
+        visit_part(
+            input,
+            child,
+            pivot,
+            part_transform,
+            texture_override,
+            layer_override,
+            output,
+        );
     }
 }
 
@@ -106,14 +140,19 @@ fn visible(predicate: Option<&Predicate>, entity: &Entity) -> Option<bool> {
 fn surface_for_box(
     input: &PartsInput<'_>,
     model_box: &ModelBox,
+    texture_override: Option<usize>,
+    layer_override: Option<RenderLayer>,
     output: &mut PartsOutput,
 ) -> Option<BoxSurface> {
+    let texture_index = texture_override.unwrap_or(model_box.texture);
     let fallback = BoxSurface {
         texture: NO_TEXTURE,
         color: input.material.fallback_color,
-        layer: model_box.layer.unwrap_or(RenderLayer::Opaque),
+        layer: layer_override
+            .or(model_box.layer)
+            .unwrap_or(RenderLayer::Opaque),
     };
-    let Some(entity_texture) = input.material.textures.get(model_box.texture) else {
+    let Some(entity_texture) = input.material.textures.get(texture_index) else {
         output.missing_textures += 1;
         return Some(fallback);
     };
@@ -128,7 +167,7 @@ fn surface_for_box(
         output.missing_textures += 1;
         return Some(fallback);
     };
-    let layer = model_box.layer.unwrap_or_else(|| {
+    let layer = layer_override.or(model_box.layer).unwrap_or_else(|| {
         input
             .textures
             .get(texture)

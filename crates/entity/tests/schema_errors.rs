@@ -64,6 +64,16 @@ fn load(entity: &Value, model: &Value) -> Result<EntityCatalog, EntityCatalogErr
 }
 
 #[test]
+fn rejects_overlay_texture_indices_outside_the_variant_textures() {
+    let mut entity = entity();
+    entity["entities"][0]["variants"][0]["model"]["textureOverlays"] = json!([{ "texture": 1 }]);
+    assert_eq!(
+        load(&entity, &model()).unwrap_err(),
+        EntityCatalogErrorCode::InvalidTextureIndex
+    );
+}
+
+#[test]
 fn rejects_non_finite_billboard_offsets() {
     let mut entity = entity();
     entity["entities"][0]["variants"][0]["model"] = json!({

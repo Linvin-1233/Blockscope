@@ -304,13 +304,20 @@ fn animal_and_monster_variants_resolve_exact_families() {
     assert_eq!(family(&horse).id, "horse_adult");
     match &horse.variant.model {
         VariantModel::Parts(parts) => {
-            assert_eq!(parts.texture_selectors.len(), 1);
+            assert_eq!(parts.texture_selectors.len(), 2);
             assert_eq!(
                 parts.texture_selectors[0]
                     .cases
                     .get("2")
                     .map(String::as_str),
                 Some("entity/horse/horse_chestnut")
+            );
+            assert_eq!(
+                parts.texture_selectors[1]
+                    .cases
+                    .get("1")
+                    .map(String::as_str),
+                Some("entity/horse/horse_markings_white")
             );
         }
         _ => panic!("expected parts model"),

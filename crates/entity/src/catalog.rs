@@ -665,6 +665,20 @@ fn validate_parts_variant(
         ));
     }
     validate_texture_selectors(parts, entity_type, variant)?;
+    for overlay in &parts.texture_overlays {
+        if overlay.texture >= parts.textures.len() {
+            return Err(EntityCatalogError::new(
+                EntityCatalogErrorCode::InvalidTextureIndex,
+                format!(
+                    "entity '{}' variant '{}' overlay texture {} exceeds {} textures",
+                    entity_type.id,
+                    variant.id,
+                    overlay.texture,
+                    parts.textures.len()
+                ),
+            ));
+        }
+    }
     if let Some(tint) = &parts.tint {
         validate_tint(tint, entity_type, variant)?;
     }
@@ -1366,6 +1380,7 @@ fn fallback_entity() -> (Arc<EntityType>, Arc<ModelFamily>) {
             family: "fallback".to_string(),
             textures: vec!["entity/unknown".to_string()],
             texture_selectors: Vec::new(),
+            texture_overlays: Vec::new(),
             texture_tints: Vec::new(),
             tint: None,
             scale: 1.0,
