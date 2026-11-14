@@ -137,6 +137,14 @@ Capability map: `tasks/entity-rendering-capability-map.md`
         `entity/animals-small`, `entity/new26`, `entity/misc-extras`.
         Each branch owns one disjoint set of missing IDs/new files; parent reviews,
         merges, adds shared includes, and reruns coverage plus real-jar tests.
+  - [x] Merged `entity/misc-extras`: end crystal, llama spit, ominous item spawner,
+        shulker bullet, wind charge, breeze wind charge. Six focused tests pass.
+  - [x] Merged `entity/misc-red`: payload minecarts, TNT, glow item frame,
+        fishing bobber and invisible entities. Previously red misc/material tests pass,
+        including the 26.2 payload default-state jar test. Entity/material/mesh suites pass.
+        Attachment DSL now supports default block state, saved DisplayOffset, and
+        vanilla block-display transform order.
+  - [ ] Remaining batch branches: aquatic, land, small, new26.
   - [x] Delegate read-only coverage, dropped-item, and verification investigations.
   - [x] Restore builtin catalog consistency: all previously referenced families load.
   - [ ] Complete explicit version registry: 103/157 unique 26.2 non-player IDs registered;
