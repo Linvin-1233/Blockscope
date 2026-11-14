@@ -165,7 +165,7 @@ Capability map: `tasks/entity-rendering-capability-map.md`
   - [x] Delegate read-only coverage, dropped-item, and verification investigations.
   - [x] Restore builtin catalog consistency: all previously referenced families load.
   - [x] Complete the 26.2 non-player ID set: 157/157 unique IDs registered,
-        164 versioned records (including 3 legacy aliases), 276 variants, 167 families,
+        165 versioned records (including 3 legacy aliases), 277 variants, 167 families,
         0 missing special handlers.
       - [x] 1.20.1 all-entity fixture: 124 regions, 198,556 entities, 13M+ rendered
             triangles. Added legacy boat/chest-boat (`Type`, distinct bamboo raft),
@@ -193,15 +193,15 @@ Capability map: `tasks/entity-rendering-capability-map.md`
       - [ ] Target version union: only 26.2 semantics are verified; 1.20-1.21.11
             and 26.1/26.3 still need explicit model/texture/data-version evidence.
             1.20.1 fixture IDs other than the legacy aliases may still use version fallback.
-      - [ ] Variant/details gaps: tropical-fish packed colors, horse markings/armor,
+      - [ ] Variant/details gaps: tropical-fish packed colors, horse armor,
             painting motives, cat baby collar, saved poses, saddles, per-variant hitboxes.
+            Horse markings now use a second texture slot and whole-model overlay.
       - [ ] Block entities: 49 types still lack typed geometry/details.
   - [x] Harden geometry audit against extra parts/slots and unsupported scale/UV semantics.
   - [x] Validate final mesh UVs, inflated/scaled boxes, zero-thickness parts and part scales
         with independent tests. Scaled-root baked-layer audit remains fail-closed.
-  - [ ] Correct real saved-data selection: negative `Age` is wired and packed horse
-        base-color masks are wired; marking overlays, saved animal poses, wolf armor
-        and wolf anger remain.
+  - [ ] Correct real saved-data selection: negative `Age` and packed horse color/
+        markings are wired; saved animal poses, wolf armor and wolf anger remain.
   - [ ] Restore version-specific entries instead of applying 26.2 geometry/textures to older versions.
   - [x] Register `minecraft:item` and test its actual registry entry through collect/prepare/mesh.
         Full builtin pipeline still requires catalog repair; visual acceptance remains pending.

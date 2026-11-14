@@ -112,7 +112,11 @@ User-facing changes are recorded here. The format follows
   block state instead of being rejected as malformed block NBT.
 - Furnace minecarts now derive the furnace `lit` display state from saved
   `Fuel`, and block-state collection includes the lit model before meshing.
-  The fixture audit now reports 6 remaining unhandled keys.
+- Add whole-model texture overlays and wire the 1.20.1 horse markings from the
+  high byte of packed `Variant`: white, whitefield, whitedots and blackdots,
+  with separate baby marking textures. Optional selectors with no default are
+  no longer reported as uncovered audit gaps. The fixture audit now reports 6
+  remaining unhandled keys.
 
 - Accept SlopeCraft 5.x `.litematic` files whose `BlockStates` array is longer
   than the packed word count when the extra longs are zero padding; truncate the

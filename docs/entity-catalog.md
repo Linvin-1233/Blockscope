@@ -164,6 +164,28 @@ crates/entity/data/models/misc.json
 - selector 结果计入 material key，不同职业/等级不会复用错误材质。
 - `textureTints` 仍按槽位应用。
 
+`textureOverlays` 会用另一个贴图槽重绘整个模型，几何和 UV 不变：
+
+```json
+{
+  "textures": ["entity/horse/horse_black", "entity/horse/horse_markings_white"],
+  "textureSelectors": [
+    { "slot": 0, "source": "Variant", "mask": 255, "cases": { "4": "entity/horse/horse_black" } },
+    {
+      "slot": 1,
+      "source": "Variant",
+      "mask": 4294967040,
+      "shift": 8,
+      "cases": { "1": "entity/horse/horse_markings_white" }
+    }
+  ],
+  "textureOverlays": [{ "texture": 1 }]
+}
+```
+
+没有 `default` 的 selector 在未命中时表示该槽位按设计缺失，fixture audit
+不会把这种可选覆盖层视为未覆盖值。
+
 ## Predicates
 
 ```json
@@ -201,7 +223,8 @@ crates/entity/data/models/misc.json
 ## Typed State
 
 `EntityState` 不属于 variant：variant 决定模型/贴图，state 决定同一模型内部的
-渲染值。它目前覆盖经验球和 interaction，后续继续吸收其余 NBT 视觉字段。
+渲染值。它目前覆盖经验球、熔炉矿车、interaction 和 attachment 数值状态，
+后续继续吸收其余 NBT 视觉字段。
 
 - `ExperienceOrb` 保存 `Value`、`Age`，并按 vanilla 阈值映射到 4x4、
   16px 网格中的 11 个 sprite。billboard 直接使用该 sprite 的 UV 子矩形。
@@ -228,8 +251,8 @@ cargo xtask entity-fixture-audit --litematic <file> --force-limits
 cargo xtask entity-fixture-audit --litematic <file> --force-limits --json
 ```
 
-当前 26.2 基线：157/157 个非玩家唯一 ID、164 条版本记录（含 3 个旧版别名）、
-276 个变体、167 个 family、0 个缺失 special handler。`reviewed` 仍为 0，因此
+当前 26.2 基线：157/157 个非玩家唯一 ID、165 条版本记录（含 3 个旧版别名）、
+277 个变体、167 个 family、0 个缺失 special handler。`reviewed` 仍为 0，因此
 `--require-complete` 会继续失败；26.2 ID 覆盖不等于视觉、变体或旧版本验收完成。
 1.20-1.21.1 的 `boat`/`chest_boat`/`potion` 旧 ID 已单独注册；其他 26.2-only
 模型在 3465 上仍可能走版本回退，不能视为 1.20.1 几何已逐版本验证。
@@ -238,9 +261,9 @@ cargo xtask entity-fixture-audit --litematic <file> --force-limits --json
 并报告未知 ID、版本/变体回退、selector 未覆盖值以及模型没有消费的 NBT key。
 本地 1.20.1 全实体投影结果：198,556 个实体、124 个唯一 ID、1 个 player 未知、
 55 个 ID 走版本回退、0 个 selector 未覆盖值、6 个未消费 key。经验球
-sprite、interaction 尺寸、雪傀儡南瓜和熔炉矿车燃料已处理；剩余 key 包括
-`shulker` 朝向/Peek、烟花 ShotAtAngle、区域云状态、唤魔者尖牙 Warmup
-和掉落物 Age。
+sprite、interaction 尺寸、雪傀儡南瓜、熔炉矿车燃料和马匹纹路已处理；
+剩余 key 包括 `shulker` 朝向/Peek、烟花 ShotAtAngle、区域云状态、
+唤魔者尖牙 Warmup 和掉落物 Age。
 
 本地精确模型审计使用反射 dumper；需要 `javac`/`java` 和 26.2 的库目录：
 

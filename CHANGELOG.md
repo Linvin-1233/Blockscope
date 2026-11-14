@@ -86,7 +86,11 @@
   0.34375 格抬升、180 度 Y 旋转和 0.625 缩放。数值型 attachment source
   不再被当成损坏的方块 NBT，而是回退到声明的默认方块状态。
 - 熔炉矿车根据保存的 `Fuel` 推导熔炉 `lit` 显示状态，block-state 收集阶段
-  会提前包含点亮模型。fixture audit 剩余未消费 key 降到 6 个。
+  会提前包含点亮模型。
+- 新增整模型贴图 overlay，并接入 1.20.1 马匹打包 `Variant` 高位的纹路：
+  white、whitefield、whitedots、blackdots，baby 使用独立纹路贴图。没有
+  `default` 的可选 selector 不再被 audit 误报为未覆盖值。fixture audit
+  剩余未消费 key 为 6 个。
 
 - 兼容 SlopeCraft 5.x 写出的 `.litematic`：当 `BlockStates` 长度超过 packed
   word 数且尾部全为零时，截断填充并继续解析，产出
