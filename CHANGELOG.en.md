@@ -27,6 +27,65 @@ User-facing changes are recorded here. The format follows
   JSON text components, legacy `§` formatting, wrapping/alignment, shadow,
   bold, italic, underline, strikethrough, backgrounds, and an IO-free
   `TextSnapshot`.
+- Add the `blockscope-item` layer: legacy `tag` and modern `components` item
+  stacks, `minecraft:item_model` lookup, 1.20–1.21.3 `overrides`, 1.21.4+ model
+  definitions, generated and cuboid geometry, display transforms, item tints,
+  special model descriptors, and an IO-free `ItemSnapshot`. Add the
+  `cargo xtask item-coverage` report.
+- Add the `blockscope-entity-mesh` layer: parts box UV/pose, all seven model
+  kinds, item/block/text attachments, real `text_display` text, camera-facing
+  billboards, merged textures, entity page merging, and render bounds.
+  `render`, `mesh`, `animate`, `bench`, and `serve` now include entity
+  geometry.
+- Add the first exact humanoid data and a local reflection audit tool: the
+  standard `humanoid_adult`/`skeleton_adult` families, 26.1+ zombie wiring,
+  conditional texture selectors for villager type/profession/level, and
+  `cargo xtask entity-model-dump`. The tool uses only a local client jar and
+  library directory; it never writes game code or assets into the repository.
+- Add humanoid geometry from the 26.2 client jar's baked `ModelLayers`:
+  zombie/husk/drowned/giant, skeleton/stray/bogged/parched/wither skeleton,
+  villager/wandering trader/zombie villager, illagers/witch,
+  piglin/piglin brute/zombified piglin, and wide/slim mannequin models. Add
+  `cargo xtask entity-model-layer`, fix part-rotation signs, bake root
+  scale/offset into the Y-up conversion, and correct the static zombie arm
+  pose. Villager and zombie villager overlay layers are inflated slightly to
+  avoid coplanar depth conflicts. Their variants select type, profession, and
+  level texture layers from `VillagerData`; the level-0 badge slot stays
+  optional. Add `cargo xtask entity-model-audit`, which normalizes baked layers
+  and compares every part, box, UV, inflate, and mirror against the built-in
+   families. The initial 50-family comparison passed its original checks;
+   stricter checks now reject unsupported scale/UV cases instead of certifying them.
+- Add exact animal and monster models: temperate/cold/warm cows, pigs, and
+  chickens with babies; sheep with sheared, wool, and dye-tinted layers;
+  seven horse coat variants plus babies; charged creeper; spider/cave spider
+  emissive eyes; and enderman emissive eyes. All families are generated from
+  the 26.2 baked `ModelLayers` and covered by the audit.
+
+### Fixed
+
+- Preserve undeformed entity-box UV dimensions when using positive or negative
+  inflate, and retain valid zero-thickness faces. Add saved negative `Age` baby
+  selection for the registered animal families.
+- Restore builtin catalog loading with the referenced monster rest-geometry
+  families; preserve ghast/elder unwrap dimensions through renderer scale and
+  support slot-specific texture atlas sizes for Breeze. Boat/raft and ordinary
+  minecart data are integrated; payload minecarts and visual acceptance remain open.
+- Reject extra audit parts/slots, unsupported part/UV scales, family translations
+  and mismatched overlay transforms; match boxes one-to-one within tolerance.
+- Register dropped items and render ground-context models with deterministic
+  quantity stacks. Empty saved stacks are not repaired into fake items; unsupported
+  special-item geometry stays diagnosed. Verified with 26.2 apple/stone textures;
+  complete version and visual acceptance remain pending.
+- Make `--force-limits` raise the entity-mesh quad and vertex budget as well as
+  block-mesh limits. A 96-region, 196,147-item dropped-item fixture now renders
+  5.5 million triangles instead of failing at the default entity cap.
+
+- Accept SlopeCraft 5.x `.litematic` files whose `BlockStates` array is longer
+  than the packed word count when the extra longs are zero padding; truncate the
+  padding and emit a `BLOCK_STATE_PADDING_IGNORED` warning. Raise the default
+  decompressed NBT limit to 512 MiB.
+- `--force-limits` now raises the NBT tag limit to 100,000,000 so entity-heavy
+  stress fixtures can be loaded.
 
 ## [0.5.2] - 2026-11-10
 

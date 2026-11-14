@@ -1,0 +1,118 @@
+{
+  "schemaVersion": 1,
+  "entities": [
+    {
+      "id": "minecraft:piglin",
+      "versions": {
+        "min": 3463,
+        "max": 5023
+      },
+      "category": "humanoid",
+      "dimensions": {
+        "width": 0.6,
+        "height": 1.95
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "when": {
+            "path": "IsBaby",
+            "eq": true
+          },
+          "model": {
+            "kind": "parts",
+            "family": "piglin_baby",
+            "textures": [
+              "entity/piglin/piglin_baby"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "piglin_adult",
+            "textures": [
+              "entity/piglin/piglin"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:piglin_brute",
+      "versions": {
+        "min": 3463,
+        "max": 5023
+      },
+      "category": "humanoid",
+      "dimensions": {
+        "width": 0.6,
+        "height": 1.95
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "piglin_brute_adult",
+            "textures": [
+              "entity/piglin/piglin_brute"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:zombified_piglin",
+      "versions": {
+        "min": 3463,
+        "max": 5023
+      },
+      "category": "humanoid",
+      "dimensions": {
+        "width": 0.6,
+        "height": 1.95
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "when": {
+            "path": "IsBaby",
+            "eq": true
+          },
+          "model": {
+            "kind": "parts",
+            "family": "zombified_piglin_baby",
+            "textures": [
+              "entity/piglin/zombified_piglin_baby"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "zombified_piglin_adult",
+            "textures": [
+              "entity/piglin/zombified_piglin"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    }
+  ]
+}

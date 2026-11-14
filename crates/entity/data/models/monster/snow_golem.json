@@ -1,0 +1,12 @@
+{
+  "schemaVersion":1,
+  "families":[
+    {"id":"snow_golem","textureSize":[64,64],"pose":{"headPart":"head"},"reviewed":false,"sourceVersion":"26.2","notes":"Geometry from local 26.2 ModelLayers.SNOW_GOLEM; baked rest pose. Pumpkin attachment is separate. Independent visual review pending.","parts":[
+      {"name":"head","pivot":[0,20,0],"boxes":[{"from":[-4,20,-4],"to":[4,28,4],"uv":[0,0],"inflate":-0.5}]},
+      {"name":"right_arm","pivot":[-5,18,-1],"rotation":[0,180.000003,57.29578],"boxes":[{"from":[-6,16,-2],"to":[6,18,0],"uv":[32,0],"inflate":-0.5}]},
+      {"name":"upper_body","pivot":[0,11,0],"boxes":[{"from":[-5,11,-5],"to":[5,21,5],"uv":[0,16],"inflate":-0.5}]},
+      {"name":"left_arm","pivot":[5,18,1],"rotation":[0,0,-57.29578],"boxes":[{"from":[4,16,0],"to":[16,18,2],"uv":[32,0],"inflate":-0.5}]},
+      {"name":"lower_body","pivot":[0,0,0],"boxes":[{"from":[-6,0,-6],"to":[6,12,6],"uv":[0,36],"inflate":-0.5}]}
+    ]}
+  ]
+}

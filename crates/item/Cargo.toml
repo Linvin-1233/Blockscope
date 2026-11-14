@@ -1,0 +1,25 @@
+[package]
+name = "blockscope-item"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme.workspace = true
+description = "Minecraft item stack, model, tint, and geometry rendering for Blockscope."
+keywords = ["minecraft", "litematic", "item", "renderer"]
+categories = ["games", "graphics"]
+
+[dependencies]
+blockscope-material = { path = "../material", version = "0.5.2" }
+blockscope-mesh = { path = "../mesh", version = "0.5.2" }
+blockscope-nbt = { path = "../nbt", version = "0.5.2" }
+blockscope-scene = { path = "../scene", version = "0.5.2" }
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+png.workspace = true
+tempfile.workspace = true
+zip.workspace = true

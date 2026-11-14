@@ -30,7 +30,7 @@ impl RawRegion {
             max_coordinate,
             volume,
             palette,
-            block_states,
+            mut block_states,
             block_entities,
             entities,
             pending_block_ticks,
@@ -54,13 +54,37 @@ impl RawRegion {
             )
         })?;
 
-        if actual != expected {
+        if actual < expected {
             return Err(LitematicError::new(
                 LitematicErrorCode::BlockStateDataLengthMismatch,
                 format!(
                     "region '{name}' BlockStates has {actual} longs, expected {expected} for volume {volume} and {bits} bits"
                 ),
             ));
+        }
+
+        // SlopeCraft 5.x writes `volume * bits` longs instead of the packed
+        // word count and leaves the tail zeroed. Litematica ignores the extra
+        // words, so accept them as padding but keep rejecting meaningful data.
+        let mut padding_longs = 0usize;
+        if actual > expected {
+            let expected_len = usize::try_from(expected).map_err(|_| {
+                LitematicError::new(
+                    LitematicErrorCode::ResourceLimit,
+                    format!("region '{name}' expected block state length does not fit in usize"),
+                )
+            })?;
+            if block_states[expected_len..].iter().any(|value| *value != 0) {
+                return Err(LitematicError::new(
+                    LitematicErrorCode::BlockStateDataLengthMismatch,
+                    format!(
+                        "region '{name}' BlockStates has {actual} longs, expected {expected} for volume {volume} and {bits} bits; trailing data is not zero padding"
+                    ),
+                ));
+            }
+            padding_longs = block_states.len() - expected_len;
+            block_states.truncate(expected_len);
+            block_states.shrink_to_fit();
         }
 
         let states = PackedIndices::new(bits, block_states, volume).ok_or_else(|| {
@@ -73,6 +97,18 @@ impl RawRegion {
         validate_indices(&states, palette.len(), size_abs, &name)?;
 
         let mut diagnostics = Vec::new();
+        if padding_longs > 0 {
+            diagnostics.push(
+                Diagnostic::new(
+                    DiagnosticCode::BlockStatePaddingIgnored,
+                    DiagnosticSeverity::Warning,
+                    format!(
+                        "region '{name}' BlockStates has {padding_longs} trailing zero longs beyond the expected {expected}; ignored"
+                    ),
+                )
+                .with_region(&name),
+            );
+        }
         if palette.iter().all(BlockStateKey::is_air) {
             diagnostics.push(
                 Diagnostic::new(

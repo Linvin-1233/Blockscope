@@ -1,0 +1,605 @@
+{
+  "schemaVersion": 1,
+  "families": [
+    {
+      "id": "villager_adult",
+      "textureSize": [64, 64],
+      "translation": [0.0, 0.0, 0.0],
+      "parts": [
+        {
+          "name": "head",
+          "pivot": [0, 22.5, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-3.75, 22.5, -3.75], "to": [3.75, 31.875, 3.75], "uv": [0, 0] },
+            { "from": [-3.75, 22.5, -3.75], "to": [3.75, 31.875, 3.75], "uv": [0, 0], "texture": 1, "inflate": 0.01 }
+          ],
+          "children": [
+            {
+              "name": "nose",
+              "pivot": [0, 24.375, 0],
+              "rotation": [0, 0, 0],
+              "boxes": [
+                { "from": [-0.9375, 21.5625, -5.625], "to": [0.9375, 25.3125, -3.75], "uv": [24, 0] },
+                { "from": [-0.9375, 21.5625, -5.625], "to": [0.9375, 25.3125, -3.75], "uv": [24, 0], "texture": 1, "inflate": 0.01 }
+              ],
+              "children": [
+              ]
+            },
+            {
+              "name": "hat",
+              "pivot": [0, 22.5, 0],
+              "rotation": [0, 0, 0],
+              "boxes": [
+                { "from": [-3.75, 22.5, -3.75], "to": [3.75, 31.875, 3.75], "uv": [32, 0], "inflate": 0.51 },
+                { "from": [-3.75, 22.5, -3.75], "to": [3.75, 31.875, 3.75], "uv": [32, 0], "texture": 1, "inflate": 0.52 }
+              ],
+              "children": [
+                {
+                  "name": "hat_rim",
+                  "pivot": [0, 22.5, 0],
+                  "rotation": [90.000004, 0, 0],
+                  "boxes": [
+                    { "from": [-7.5, 15, -5.625], "to": [7.5, 30, -4.6875], "uv": [30, 47] },
+                    { "from": [-7.5, 15, -5.625], "to": [7.5, 30, -4.6875], "uv": [30, 47], "texture": 1, "inflate": 0.01 }
+                  ],
+                  "children": [
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "arms",
+          "pivot": [0, 19.6875, -0.9375],
+          "rotation": [42.971835, 0, 0],
+          "boxes": [
+            { "from": [-7.5, 14.0625, -2.8125], "to": [-3.75, 21.5625, 0.9375], "uv": [44, 22] },
+            { "from": [3.75, 14.0625, -2.8125], "to": [7.5, 21.5625, 0.9375], "uv": [44, 22], "mirror": true },
+            { "from": [-3.75, 14.0625, -2.8125], "to": [3.75, 17.8125, 0.9375], "uv": [40, 38] },
+            { "from": [-7.5, 14.0625, -2.8125], "to": [-3.75, 21.5625, 0.9375], "uv": [44, 22], "texture": 1, "inflate": 0.01 },
+            { "from": [3.75, 14.0625, -2.8125], "to": [7.5, 21.5625, 0.9375], "uv": [44, 22], "texture": 1, "inflate": 0.01, "mirror": true },
+            { "from": [-3.75, 14.0625, -2.8125], "to": [3.75, 17.8125, 0.9375], "uv": [40, 38], "texture": 1, "inflate": 0.01 },
+            { "from": [-7.5, 14.0625, -2.8125], "to": [-3.75, 21.5625, 0.9375], "uv": [44, 22], "texture": 2, "inflate": 0.01 },
+            { "from": [3.75, 14.0625, -2.8125], "to": [7.5, 21.5625, 0.9375], "uv": [44, 22], "texture": 2, "inflate": 0.01, "mirror": true },
+            { "from": [-3.75, 14.0625, -2.8125], "to": [3.75, 17.8125, 0.9375], "uv": [40, 38], "texture": 2, "inflate": 0.01 },
+            { "from": [-7.5, 14.0625, -2.8125], "to": [-3.75, 21.5625, 0.9375], "uv": [44, 22], "texture": 3, "inflate": 0.01 },
+            { "from": [3.75, 14.0625, -2.8125], "to": [7.5, 21.5625, 0.9375], "uv": [44, 22], "texture": 3, "inflate": 0.01, "mirror": true },
+            { "from": [-3.75, 14.0625, -2.8125], "to": [3.75, 17.8125, 0.9375], "uv": [40, 38], "texture": 3, "inflate": 0.01 }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "left_leg",
+          "pivot": [1.875, 11.25, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [0, 0, -1.875], "to": [3.75, 11.25, 1.875], "uv": [0, 22], "mirror": true },
+            { "from": [0, 0, -1.875], "to": [3.75, 11.25, 1.875], "uv": [0, 22], "texture": 1, "inflate": 0.01, "mirror": true },
+            { "from": [0, 0, -1.875], "to": [3.75, 11.25, 1.875], "uv": [0, 22], "texture": 2, "inflate": 0.01, "mirror": true },
+            { "from": [0, 0, -1.875], "to": [3.75, 11.25, 1.875], "uv": [0, 22], "texture": 3, "inflate": 0.01, "mirror": true }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "body",
+          "pivot": [0, 22.5, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-3.75, 11.25, -2.8125], "to": [3.75, 22.5, 2.8125], "uv": [16, 20] },
+            { "from": [-3.75, 11.25, -2.8125], "to": [3.75, 22.5, 2.8125], "uv": [16, 20], "texture": 1, "inflate": 0.01 },
+            { "from": [-3.75, 11.25, -2.8125], "to": [3.75, 22.5, 2.8125], "uv": [16, 20], "texture": 2, "inflate": 0.01 },
+            { "from": [-3.75, 11.25, -2.8125], "to": [3.75, 22.5, 2.8125], "uv": [16, 20], "texture": 3, "inflate": 0.01 }
+          ],
+          "children": [
+            {
+              "name": "jacket",
+              "pivot": [0, 22.5, 0],
+              "rotation": [0, 0, 0],
+              "boxes": [
+                { "from": [-3.75, 3.75, -2.8125], "to": [3.75, 22.5, 2.8125], "uv": [0, 38], "inflate": 0.5 },
+                { "from": [-3.75, 3.75, -2.8125], "to": [3.75, 22.5, 2.8125], "uv": [0, 38], "texture": 1, "inflate": 0.51 },
+                { "from": [-3.75, 3.75, -2.8125], "to": [3.75, 22.5, 2.8125], "uv": [0, 38], "texture": 2, "inflate": 0.51 },
+                { "from": [-3.75, 3.75, -2.8125], "to": [3.75, 22.5, 2.8125], "uv": [0, 38], "texture": 3, "inflate": 0.51 }
+              ],
+              "children": [
+              ]
+            }
+          ]
+        },
+        {
+          "name": "right_leg",
+          "pivot": [-1.875, 11.25, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-3.75, 0, -1.875], "to": [0, 11.25, 1.875], "uv": [0, 22] },
+            { "from": [-3.75, 0, -1.875], "to": [0, 11.25, 1.875], "uv": [0, 22], "texture": 1, "inflate": 0.01 },
+            { "from": [-3.75, 0, -1.875], "to": [0, 11.25, 1.875], "uv": [0, 22], "texture": 2, "inflate": 0.01 },
+            { "from": [-3.75, 0, -1.875], "to": [0, 11.25, 1.875], "uv": [0, 22], "texture": 3, "inflate": 0.01 }
+          ],
+          "children": [
+          ]
+        }
+      ],
+      "pose": {
+        "headPart": "head"
+      },
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "Villager adult base, type, profession, and level layers from the 26.2 client jar."
+    },
+    {
+      "id": "villager_baby",
+      "textureSize": [64, 64],
+      "translation": [0.0, 0.0, 0.0],
+      "parts": [
+        {
+          "name": "head",
+          "pivot": [0, 8, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-4, 8, -3.5], "to": [4, 16, 3.5], "uv": [0, 0] },
+            { "from": [-4, 8, -3.5], "to": [4, 16, 3.5], "uv": [0, 0], "texture": 1, "inflate": 0.01 }
+          ],
+          "children": [
+            {
+              "name": "nose",
+              "pivot": [0, 10, -4],
+              "rotation": [0, 0, 0],
+              "boxes": [
+                { "from": [-1, 8, -4.5], "to": [1, 10, -3.5], "uv": [23, 0] },
+                { "from": [-1, 8, -4.5], "to": [1, 10, -3.5], "uv": [23, 0], "texture": 1, "inflate": 0.01 }
+              ],
+              "children": [
+              ]
+            },
+            {
+              "name": "hat",
+              "pivot": [0, 12, 0],
+              "rotation": [0, 0, 0],
+              "boxes": [
+                { "from": [-4, 8, -3.5], "to": [4, 16, 3.5], "uv": [0, 30], "inflate": 0.3 },
+                { "from": [-4, 8, -3.5], "to": [4, 16, 3.5], "uv": [0, 30], "texture": 1, "inflate": 0.31 }
+              ],
+              "children": [
+              ]
+            },
+            {
+              "name": "hat_rim",
+              "pivot": [0, 12.5, 0],
+              "rotation": [0, 0, 0],
+              "boxes": [
+                { "from": [-7, 12, -6], "to": [7, 13, 6], "uv": [0, 45] },
+                { "from": [-7, 12, -6], "to": [7, 13, 6], "uv": [0, 45], "texture": 1, "inflate": 0.01 }
+              ],
+              "children": [
+              ]
+            }
+          ]
+        },
+        {
+          "name": "bb_main",
+          "pivot": [0.5, 0, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-2, 2, -1.5], "to": [2, 8, 1.5], "uv": [16, 21], "inflate": 0.2 },
+            { "from": [-2, 2, -1.5], "to": [2, 8, 1.5], "uv": [16, 21], "texture": 1, "inflate": 0.21 }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "left_leg",
+          "pivot": [1, 2.5, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [0, 0, -1], "to": [2, 3, 1], "uv": [0, 23] },
+            { "from": [0, 0, -1], "to": [2, 3, 1], "uv": [0, 23], "texture": 1, "inflate": 0.01 }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "right_leg",
+          "pivot": [-1, 2.5, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-2, 0, -1], "to": [0, 3, 1], "uv": [8, 23] },
+            { "from": [-2, 0, -1], "to": [0, 3, 1], "uv": [8, 23], "texture": 1, "inflate": 0.01 }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "arms",
+          "pivot": [0, 6.5, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+          ],
+          "children": [
+            {
+              "name": "right_hand",
+              "pivot": [-3, 5.0975, -0.9599],
+              "rotation": [60.00014, 0, 0],
+              "boxes": [
+                { "from": [-4, 3.59, -2.8], "to": [-2, 7.59, -0.8], "uv": [36, 15] },
+                { "from": [2, 3.59, -2.8], "to": [4, 7.59, -0.8], "uv": [16, 15] },
+                { "from": [-4, 3.59, -2.8], "to": [-2, 7.59, -0.8], "uv": [36, 15], "texture": 1, "inflate": 0.01 },
+                { "from": [2, 3.59, -2.8], "to": [4, 7.59, -0.8], "uv": [16, 15], "texture": 1, "inflate": 0.01 }
+              ],
+              "children": [
+              ]
+            },
+            {
+              "name": "middlearm_r1",
+              "pivot": [0, 5.5976, -1.8175],
+              "rotation": [60.00014, 0, 0],
+              "boxes": [
+                { "from": [-2, 4.59, -2.8], "to": [2, 6.59, -0.8], "uv": [24, 17] },
+                { "from": [-2, 4.59, -2.8], "to": [2, 6.59, -0.8], "uv": [24, 17], "texture": 1, "inflate": 0.01 }
+              ],
+              "children": [
+              ]
+            }
+          ]
+        },
+        {
+          "name": "body",
+          "pivot": [0, 5.25, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-2, 3, -1.5], "to": [2, 8, 1.5], "uv": [0, 15] },
+            { "from": [-2, 3, -1.5], "to": [2, 8, 1.5], "uv": [0, 15], "texture": 1, "inflate": 0.01 }
+          ],
+          "children": [
+          ]
+        }
+      ],
+      "pose": {
+        "headPart": "head"
+      },
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "Villager baby base and type layers from the 26.2 client jar."
+    },
+    {
+      "id": "wandering_trader_adult",
+      "textureSize": [64, 64],
+      "translation": [0.0, 0.0, 0.0],
+      "parts": [
+        {
+          "name": "head",
+          "pivot": [0, 22.5, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-3.75, 22.5, -3.75], "to": [3.75, 31.875, 3.75], "uv": [0, 0] }
+          ],
+          "children": [
+            {
+              "name": "nose",
+              "pivot": [0, 24.375, 0],
+              "rotation": [0, 0, 0],
+              "boxes": [
+                { "from": [-0.9375, 21.5625, -5.625], "to": [0.9375, 25.3125, -3.75], "uv": [24, 0] }
+              ],
+              "children": [
+              ]
+            },
+            {
+              "name": "hat",
+              "pivot": [0, 22.5, 0],
+              "rotation": [0, 0, 0],
+              "boxes": [
+                { "from": [-3.75, 22.5, -3.75], "to": [3.75, 31.875, 3.75], "uv": [32, 0], "inflate": 0.51 }
+              ],
+              "children": [
+                {
+                  "name": "hat_rim",
+                  "pivot": [0, 22.5, 0],
+                  "rotation": [90.000004, 0, 0],
+                  "boxes": [
+                    { "from": [-7.5, 15, -5.625], "to": [7.5, 30, -4.6875], "uv": [30, 47] }
+                  ],
+                  "children": [
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "arms",
+          "pivot": [0, 19.6875, -0.9375],
+          "rotation": [42.971835, 0, 0],
+          "boxes": [
+            { "from": [-7.5, 14.0625, -2.8125], "to": [-3.75, 21.5625, 0.9375], "uv": [44, 22] },
+            { "from": [3.75, 14.0625, -2.8125], "to": [7.5, 21.5625, 0.9375], "uv": [44, 22], "mirror": true },
+            { "from": [-3.75, 14.0625, -2.8125], "to": [3.75, 17.8125, 0.9375], "uv": [40, 38] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "left_leg",
+          "pivot": [1.875, 11.25, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [0, 0, -1.875], "to": [3.75, 11.25, 1.875], "uv": [0, 22], "mirror": true }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "body",
+          "pivot": [0, 22.5, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-3.75, 11.25, -2.8125], "to": [3.75, 22.5, 2.8125], "uv": [16, 20] }
+          ],
+          "children": [
+            {
+              "name": "jacket",
+              "pivot": [0, 22.5, 0],
+              "rotation": [0, 0, 0],
+              "boxes": [
+                { "from": [-3.75, 3.75, -2.8125], "to": [3.75, 22.5, 2.8125], "uv": [0, 38], "inflate": 0.5 }
+              ],
+              "children": [
+              ]
+            }
+          ]
+        },
+        {
+          "name": "right_leg",
+          "pivot": [-1.875, 11.25, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-3.75, 0, -1.875], "to": [0, 11.25, 1.875], "uv": [0, 22] }
+          ],
+          "children": [
+          ]
+        }
+      ],
+      "pose": {
+        "headPart": "head"
+      },
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "Wandering trader adult geometry from the 26.2 client jar."
+    },
+    {
+      "id": "zombie_villager_adult",
+      "textureSize": [64, 64],
+      "translation": [0.0, 0.0, 0.0],
+      "parts": [
+        {
+          "name": "head",
+          "pivot": [0, 24, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-4, 24, -4], "to": [4, 34, 4], "uv": [0, 0] },
+            { "from": [-1, 23, -6], "to": [1, 27, -4], "uv": [24, 0] },
+            { "from": [-4, 24, -4], "to": [4, 34, 4], "uv": [0, 0], "texture": 1, "inflate": 0.01 },
+            { "from": [-1, 23, -6], "to": [1, 27, -4], "uv": [24, 0], "texture": 1, "inflate": 0.01 }
+          ],
+          "children": [
+            {
+              "name": "hat",
+              "pivot": [0, 24, 0],
+              "rotation": [0, 0, 0],
+              "boxes": [
+                { "from": [-4, 24, -4], "to": [4, 34, 4], "uv": [32, 0], "inflate": 0.5 },
+                { "from": [-4, 24, -4], "to": [4, 34, 4], "uv": [32, 0], "texture": 1, "inflate": 0.51 }
+              ],
+              "children": [
+                {
+                  "name": "hat_rim",
+                  "pivot": [0, 24, 0],
+                  "rotation": [90.000004, 0, 0],
+                  "boxes": [
+                    { "from": [-8, 16, -6], "to": [8, 32, -5], "uv": [30, 47] },
+                    { "from": [-8, 16, -6], "to": [8, 32, -5], "uv": [30, 47], "texture": 1, "inflate": 0.01 }
+                  ],
+                  "children": [
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "right_arm",
+          "pivot": [-5, 22, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-8, 12, -2], "to": [-4, 24, 2], "uv": [44, 22] },
+            { "from": [-8, 12, -2], "to": [-4, 24, 2], "uv": [44, 22], "texture": 1, "inflate": 0.01 },
+            { "from": [-8, 12, -2], "to": [-4, 24, 2], "uv": [44, 22], "texture": 2, "inflate": 0.01 },
+            { "from": [-8, 12, -2], "to": [-4, 24, 2], "uv": [44, 22], "texture": 3, "inflate": 0.01 }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "left_leg",
+          "pivot": [2, 12, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [0, 0, -2], "to": [4, 12, 2], "uv": [0, 22], "mirror": true },
+            { "from": [0, 0, -2], "to": [4, 12, 2], "uv": [0, 22], "texture": 1, "inflate": 0.01, "mirror": true },
+            { "from": [0, 0, -2], "to": [4, 12, 2], "uv": [0, 22], "texture": 2, "inflate": 0.01, "mirror": true },
+            { "from": [0, 0, -2], "to": [4, 12, 2], "uv": [0, 22], "texture": 3, "inflate": 0.01, "mirror": true }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "left_arm",
+          "pivot": [5, 22, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [4, 12, -2], "to": [8, 24, 2], "uv": [44, 22], "mirror": true },
+            { "from": [4, 12, -2], "to": [8, 24, 2], "uv": [44, 22], "texture": 1, "inflate": 0.01, "mirror": true },
+            { "from": [4, 12, -2], "to": [8, 24, 2], "uv": [44, 22], "texture": 2, "inflate": 0.01, "mirror": true },
+            { "from": [4, 12, -2], "to": [8, 24, 2], "uv": [44, 22], "texture": 3, "inflate": 0.01, "mirror": true }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "right_leg",
+          "pivot": [-2, 12, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-4, 0, -2], "to": [0, 12, 2], "uv": [0, 22] },
+            { "from": [-4, 0, -2], "to": [0, 12, 2], "uv": [0, 22], "texture": 1, "inflate": 0.01 },
+            { "from": [-4, 0, -2], "to": [0, 12, 2], "uv": [0, 22], "texture": 2, "inflate": 0.01 },
+            { "from": [-4, 0, -2], "to": [0, 12, 2], "uv": [0, 22], "texture": 3, "inflate": 0.01 }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "body",
+          "pivot": [0, 24, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-4, 12, -3], "to": [4, 24, 3], "uv": [16, 20] },
+            { "from": [-4, 4, -3], "to": [4, 24, 3], "uv": [0, 38], "inflate": 0.05 },
+            { "from": [-4, 12, -3], "to": [4, 24, 3], "uv": [16, 20], "texture": 1, "inflate": 0.01 },
+            { "from": [-4, 4, -3], "to": [4, 24, 3], "uv": [0, 38], "texture": 1, "inflate": 0.06 },
+            { "from": [-4, 12, -3], "to": [4, 24, 3], "uv": [16, 20], "texture": 2, "inflate": 0.01 },
+            { "from": [-4, 4, -3], "to": [4, 24, 3], "uv": [0, 38], "texture": 2, "inflate": 0.06 },
+            { "from": [-4, 12, -3], "to": [4, 24, 3], "uv": [16, 20], "texture": 3, "inflate": 0.01 },
+            { "from": [-4, 4, -3], "to": [4, 24, 3], "uv": [0, 38], "texture": 3, "inflate": 0.06 }
+          ],
+          "children": [
+          ]
+        }
+      ],
+      "pose": {
+        "headPart": "head"
+      },
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "Zombie villager adult base, type, profession, and level layers from the 26.2 client jar."
+    },
+    {
+      "id": "zombie_villager_baby",
+      "textureSize": [64, 64],
+      "translation": [0.0, 0.0, 0.0],
+      "parts": [
+        {
+          "name": "head",
+          "pivot": [0, 8, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-4, 8, -3.5], "to": [4, 16, 3.5], "uv": [0, 0] },
+            { "from": [-4, 8, -3.5], "to": [4, 16, 3.5], "uv": [0, 0], "texture": 1, "inflate": 0.01 }
+          ],
+          "children": [
+            {
+              "name": "nose",
+              "pivot": [0, 9, -4],
+              "rotation": [0, 0, 0],
+              "boxes": [
+                { "from": [-1, 8, -4.5], "to": [1, 10, -3.5], "uv": [23, 0] },
+                { "from": [-1, 8, -4.5], "to": [1, 10, -3.5], "uv": [23, 0], "texture": 1, "inflate": 0.01 }
+              ],
+              "children": [
+              ]
+            },
+            {
+              "name": "hat",
+              "pivot": [0, 12, 0],
+              "rotation": [0, 0, 0],
+              "boxes": [
+                { "from": [-4, 8, -3.5], "to": [4, 16, 3.5], "uv": [0, 31], "inflate": 0.3 },
+                { "from": [-4, 8, -3.5], "to": [4, 16, 3.5], "uv": [0, 31], "texture": 1, "inflate": 0.31 }
+              ],
+              "children": [
+              ]
+            },
+            {
+              "name": "hat_rim",
+              "pivot": [0, 12.5, 0],
+              "rotation": [0, 0, 0],
+              "boxes": [
+                { "from": [-7, 12, -6], "to": [7, 13, 6], "uv": [0, 46] },
+                { "from": [-7, 12, -6], "to": [7, 13, 6], "uv": [0, 46], "texture": 1, "inflate": 0.01 }
+              ],
+              "children": [
+              ]
+            }
+          ]
+        },
+        {
+          "name": "right_arm",
+          "pivot": [-3, 8.5, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-4, 4, -1], "to": [-2, 9, 1], "uv": [24, 15] },
+            { "from": [-4, 4, -1], "to": [-2, 9, 1], "uv": [24, 15], "texture": 1, "inflate": 0.01 }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "left_leg",
+          "pivot": [1, 2.5, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [0, 0, -1], "to": [2, 3, 1], "uv": [0, 23] },
+            { "from": [0, 0, -1], "to": [2, 3, 1], "uv": [0, 23], "texture": 1, "inflate": 0.01 }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "left_arm",
+          "pivot": [3, 8.5, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [2, 4, -1], "to": [4, 9, 1], "uv": [16, 15] },
+            { "from": [2, 4, -1], "to": [4, 9, 1], "uv": [16, 15], "texture": 1, "inflate": 0.01 }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "right_leg",
+          "pivot": [-1, 2.5, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-2, 0, -1], "to": [0, 3, 1], "uv": [8, 23] },
+            { "from": [-2, 0, -1], "to": [0, 3, 1], "uv": [8, 23], "texture": 1, "inflate": 0.01 }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "body",
+          "pivot": [0, 5.25, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-2, 3, -1.5], "to": [2, 8, 1.5], "uv": [0, 15] },
+            { "from": [-2, 2, -1.5], "to": [2, 8, 1.5], "uv": [16, 22], "inflate": 0.1 },
+            { "from": [-2, 3, -1.5], "to": [2, 8, 1.5], "uv": [0, 15], "texture": 1, "inflate": 0.01 },
+            { "from": [-2, 2, -1.5], "to": [2, 8, 1.5], "uv": [16, 22], "texture": 1, "inflate": 0.11 }
+          ],
+          "children": [
+          ]
+        }
+      ],
+      "pose": {
+        "headPart": "head"
+      },
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "Zombie villager baby base and type layers from the 26.2 client jar."
+    }
+  ]
+}

@@ -2,32 +2,509 @@
   "schemaVersion": 1,
   "entities": [
     {
-      "id": "minecraft:horse",
-      "versions": { "min": 3463, "max": null },
+      "id": "minecraft:cow",
+      "versions": {
+        "min": 4903,
+        "max": 5023
+      },
       "category": "animal",
-      "dimensions": { "width": 1.3965, "height": 1.6 },
+      "dimensions": {
+        "width": 0.9,
+        "height": 1.4
+      },
       "defaultVariant": "default",
       "variants": [
         {
-          "id": "white",
-          "when": { "path": "Variant", "eq": 0 },
+          "id": "cold_baby",
           "model": {
             "kind": "parts",
-            "family": "horse",
-            "textures": ["entity/horse/horse_white"]
+            "family": "cold_cow_baby",
+            "textures": [
+              "entity/cow/cow_cold_baby"
+            ]
           },
           "reviewed": false,
-          "sourceVersion": "1.20"
+          "sourceVersion": "26.2",
+          "when": {
+            "all": [
+              { "any": [{ "path": "IsBaby", "eq": true }, { "path": "Age", "lt": 0 }] },
+              {
+                "path": "variant",
+                "eq": "minecraft:cold"
+              }
+            ]
+          }
+        },
+        {
+          "id": "warm_baby",
+          "model": {
+            "kind": "parts",
+            "family": "warm_cow_baby",
+            "textures": [
+              "entity/cow/cow_warm_baby"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "when": {
+            "all": [
+              { "any": [{ "path": "IsBaby", "eq": true }, { "path": "Age", "lt": 0 }] },
+              {
+                "path": "variant",
+                "eq": "minecraft:warm"
+              }
+            ]
+          }
+        },
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "cow_baby",
+            "textures": [
+              "entity/cow/cow_temperate_baby"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "when": { "any": [{ "path": "IsBaby", "eq": true }, { "path": "Age", "lt": 0 }] }
+        },
+        {
+          "id": "cold",
+          "model": {
+            "kind": "parts",
+            "family": "cold_cow_adult",
+            "textures": [
+              "entity/cow/cow_cold"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "when": {
+            "path": "variant",
+            "eq": "minecraft:cold"
+          }
+        },
+        {
+          "id": "warm",
+          "model": {
+            "kind": "parts",
+            "family": "warm_cow_adult",
+            "textures": [
+              "entity/cow/cow_warm"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "when": {
+            "path": "variant",
+            "eq": "minecraft:warm"
+          }
         },
         {
           "id": "default",
           "model": {
             "kind": "parts",
-            "family": "horse",
-            "textures": ["entity/horse/horse_black"]
+            "family": "cow_adult",
+            "textures": [
+              "entity/cow/cow_temperate"
+            ]
           },
           "reviewed": false,
-          "sourceVersion": "1.20"
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:pig",
+      "versions": {
+        "min": 4903,
+        "max": 5023
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.9,
+        "height": 0.9
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "cold_baby",
+          "model": {
+            "kind": "parts",
+            "family": "pig_baby",
+            "textures": [
+              "entity/pig/pig_cold_baby"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "when": {
+            "all": [
+              { "any": [{ "path": "IsBaby", "eq": true }, { "path": "Age", "lt": 0 }] },
+              {
+                "path": "variant",
+                "eq": "minecraft:cold"
+              }
+            ]
+          }
+        },
+        {
+          "id": "warm_baby",
+          "model": {
+            "kind": "parts",
+            "family": "pig_baby",
+            "textures": [
+              "entity/pig/pig_warm_baby"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "when": {
+            "all": [
+              { "any": [{ "path": "IsBaby", "eq": true }, { "path": "Age", "lt": 0 }] },
+              {
+                "path": "variant",
+                "eq": "minecraft:warm"
+              }
+            ]
+          }
+        },
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "pig_baby",
+            "textures": [
+              "entity/pig/pig_temperate_baby"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "when": { "any": [{ "path": "IsBaby", "eq": true }, { "path": "Age", "lt": 0 }] }
+        },
+        {
+          "id": "cold",
+          "model": {
+            "kind": "parts",
+            "family": "cold_pig_adult",
+            "textures": [
+              "entity/pig/pig_cold"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "when": {
+            "path": "variant",
+            "eq": "minecraft:cold"
+          }
+        },
+        {
+          "id": "warm",
+          "model": {
+            "kind": "parts",
+            "family": "pig_adult",
+            "textures": [
+              "entity/pig/pig_warm"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "when": {
+            "path": "variant",
+            "eq": "minecraft:warm"
+          }
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "pig_adult",
+            "textures": [
+              "entity/pig/pig_temperate"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:sheep",
+      "versions": {
+        "min": 3463,
+        "max": 5023
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.9,
+        "height": 1.3
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby_sheared",
+          "model": {
+            "kind": "parts",
+            "family": "sheep_baby",
+            "textures": [
+              "entity/sheep/sheep_baby"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "when": {
+            "all": [
+              { "any": [{ "path": "IsBaby", "eq": true }, { "path": "Age", "lt": 0 }] },
+              {
+                "path": "Sheared",
+                "eq": true
+              }
+            ]
+          }
+        },
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "sheep_baby_wool",
+            "textures": [
+              "entity/sheep/sheep_baby",
+              "entity/sheep/sheep_wool_baby"
+            ],
+            "textureTints": [
+              null,
+              {
+                "kind": "dye",
+                "path": "Color"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "when": { "any": [{ "path": "IsBaby", "eq": true }, { "path": "Age", "lt": 0 }] }
+        },
+        {
+          "id": "sheared",
+          "model": {
+            "kind": "parts",
+            "family": "sheep_adult_sheared",
+            "textures": [
+              "entity/sheep/sheep"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "when": {
+            "path": "Sheared",
+            "eq": true
+          }
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "sheep_adult_wool",
+            "textures": [
+              "entity/sheep/sheep",
+              "entity/sheep/sheep_wool"
+            ],
+            "textureTints": [
+              null,
+              {
+                "kind": "dye",
+                "path": "Color"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:chicken",
+      "versions": {
+        "min": 4903,
+        "max": 5023
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.4,
+        "height": 0.7
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "cold_baby",
+          "model": {
+            "kind": "parts",
+            "family": "chicken_baby",
+            "textures": [
+              "entity/chicken/chicken_cold_baby"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "when": {
+            "all": [
+              { "any": [{ "path": "IsBaby", "eq": true }, { "path": "Age", "lt": 0 }] },
+              {
+                "path": "variant",
+                "eq": "minecraft:cold"
+              }
+            ]
+          }
+        },
+        {
+          "id": "warm_baby",
+          "model": {
+            "kind": "parts",
+            "family": "chicken_baby",
+            "textures": [
+              "entity/chicken/chicken_warm_baby"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "when": {
+            "all": [
+              { "any": [{ "path": "IsBaby", "eq": true }, { "path": "Age", "lt": 0 }] },
+              {
+                "path": "variant",
+                "eq": "minecraft:warm"
+              }
+            ]
+          }
+        },
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "chicken_baby",
+            "textures": [
+              "entity/chicken/chicken_temperate_baby"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "when": { "any": [{ "path": "IsBaby", "eq": true }, { "path": "Age", "lt": 0 }] }
+        },
+        {
+          "id": "cold",
+          "model": {
+            "kind": "parts",
+            "family": "cold_chicken_adult",
+            "textures": [
+              "entity/chicken/chicken_cold"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "when": {
+            "path": "variant",
+            "eq": "minecraft:cold"
+          }
+        },
+        {
+          "id": "warm",
+          "model": {
+            "kind": "parts",
+            "family": "chicken_adult",
+            "textures": [
+              "entity/chicken/chicken_warm"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "when": {
+            "path": "variant",
+            "eq": "minecraft:warm"
+          }
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "chicken_adult",
+            "textures": [
+              "entity/chicken/chicken_temperate"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:horse",
+      "versions": {
+        "min": 3463,
+        "max": 5023
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 1.3965,
+        "height": 1.6
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "horse_baby",
+            "textures": [
+              "entity/horse/horse_white_baby"
+            ],
+            "textureSelectors": [
+              {
+                "slot": 0,
+                "source": "Variant",
+                "cases": {
+                  "0": "entity/horse/horse_white_baby",
+                  "1": "entity/horse/horse_creamy_baby",
+                  "2": "entity/horse/horse_chestnut_baby",
+                  "3": "entity/horse/horse_brown_baby",
+                  "4": "entity/horse/horse_black_baby",
+                  "5": "entity/horse/horse_gray_baby",
+                  "6": "entity/horse/horse_darkbrown_baby"
+                },
+                "default": "entity/horse/horse_white_baby"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "when": { "any": [{ "path": "IsBaby", "eq": true }, { "path": "Age", "lt": 0 }] }
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "horse_adult",
+            "textures": [
+              "entity/horse/horse_white"
+            ],
+            "textureSelectors": [
+              {
+                "slot": 0,
+                "source": "Variant",
+                "cases": {
+                  "0": "entity/horse/horse_white",
+                  "1": "entity/horse/horse_creamy",
+                  "2": "entity/horse/horse_chestnut",
+                  "3": "entity/horse/horse_brown",
+                  "4": "entity/horse/horse_black",
+                  "5": "entity/horse/horse_gray",
+                  "6": "entity/horse/horse_darkbrown"
+                },
+                "default": "entity/horse/horse_white"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
         }
       ]
     }

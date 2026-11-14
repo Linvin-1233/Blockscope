@@ -170,10 +170,14 @@ dependencies = [
  "anstream",
  "anstyle",
  "blockscope-core",
+ "blockscope-entity",
+ "blockscope-entity-mesh",
+ "blockscope-item",
  "blockscope-material",
  "blockscope-mesh",
  "blockscope-render",
  "blockscope-scene",
+ "blockscope-text",
  "blockscope-video",
  "clap",
  "console",
@@ -203,6 +207,39 @@ dependencies = [
  "blockscope-scene",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "blockscope-entity-mesh"
+version = "0.5.2"
+dependencies = [
+ "blockscope-entity",
+ "blockscope-item",
+ "blockscope-material",
+ "blockscope-mesh",
+ "blockscope-nbt",
+ "blockscope-scene",
+ "blockscope-text",
+ "png",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "zip",
+]
+
+[[package]]
+name = "blockscope-item"
+version = "0.5.2"
+dependencies = [
+ "blockscope-material",
+ "blockscope-mesh",
+ "blockscope-nbt",
+ "blockscope-scene",
+ "png",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "zip",
 ]
 
 [[package]]
@@ -2247,6 +2284,9 @@ name = "xtask"
 version = "0.5.2"
 dependencies = [
  "blockscope-entity",
+ "blockscope-item",
+ "blockscope-material",
+ "serde",
  "serde_json",
  "sha2",
 ]

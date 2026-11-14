@@ -1,0 +1,720 @@
+{
+  "schemaVersion": 1,
+  "families": [
+    {
+      "id": "piglin_adult",
+      "textureSize": [64, 64],
+      "translation": [0.0, 0.0, 0.0],
+      "parts": [
+        {
+          "name": "head",
+          "pivot": [0, 24, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-5, 24, -4], "to": [5, 32, 4], "uv": [0, 0] },
+            { "from": [-2, 24, -5], "to": [2, 28, -4], "uv": [31, 1] },
+            { "from": [2, 24, -5], "to": [3, 26, -4], "uv": [2, 4] },
+            { "from": [-3, 24, -5], "to": [-2, 26, -4], "uv": [2, 0] }
+          ],
+          "children": [
+            {
+              "name": "right_ear",
+              "pivot": [-4.5, 30, 0],
+              "rotation": [0, 0, -30.000001],
+              "boxes": [
+                { "from": [-5.5, 25, -2], "to": [-4.5, 30, 2], "uv": [39, 6] }
+              ],
+              "children": [
+              ]
+            },
+            {
+              "name": "hat",
+              "pivot": [0, 24, 0],
+              "rotation": [0, 0, 0],
+              "boxes": [
+              ],
+              "children": [
+              ]
+            },
+            {
+              "name": "left_ear",
+              "pivot": [4.5, 30, 0],
+              "rotation": [0, 0, 30.000001],
+              "boxes": [
+                { "from": [4.5, 25, -2], "to": [5.5, 30, 2], "uv": [51, 6] }
+              ],
+              "children": [
+              ]
+            }
+          ]
+        },
+        {
+          "name": "right_arm",
+          "pivot": [-5, 22, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-8, 12, -2], "to": [-4, 24, 2], "uv": [40, 16] }
+          ],
+          "children": [
+            {
+              "name": "right_sleeve",
+              "pivot": [-5, 22, 0],
+              "rotation": [0, 0, 0],
+              "boxes": [
+                { "from": [-8, 12, -2], "to": [-4, 24, 2], "uv": [40, 32], "inflate": 0.25 }
+              ],
+              "children": [
+              ]
+            }
+          ]
+        },
+        {
+          "name": "left_leg",
+          "pivot": [1.9, 12, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-0.1, 0, -2], "to": [3.9, 12, 2], "uv": [16, 48] }
+          ],
+          "children": [
+            {
+              "name": "left_pants",
+              "pivot": [1.9, 12, 0],
+              "rotation": [0, 0, 0],
+              "boxes": [
+                { "from": [-0.1, 0, -2], "to": [3.9, 12, 2], "uv": [0, 48], "inflate": 0.25 }
+              ],
+              "children": [
+              ]
+            }
+          ]
+        },
+        {
+          "name": "left_arm",
+          "pivot": [5, 22, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [4, 12, -2], "to": [8, 24, 2], "uv": [32, 48] }
+          ],
+          "children": [
+            {
+              "name": "left_sleeve",
+              "pivot": [5, 22, 0],
+              "rotation": [0, 0, 0],
+              "boxes": [
+                { "from": [4, 12, -2], "to": [8, 24, 2], "uv": [48, 48], "inflate": 0.25 }
+              ],
+              "children": [
+              ]
+            }
+          ]
+        },
+        {
+          "name": "right_leg",
+          "pivot": [-1.9, 12, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-3.9, 0, -2], "to": [0.1, 12, 2], "uv": [0, 16] }
+          ],
+          "children": [
+            {
+              "name": "right_pants",
+              "pivot": [-1.9, 12, 0],
+              "rotation": [0, 0, 0],
+              "boxes": [
+                { "from": [-3.9, 0, -2], "to": [0.1, 12, 2], "uv": [0, 32], "inflate": 0.25 }
+              ],
+              "children": [
+              ]
+            }
+          ]
+        },
+        {
+          "name": "body",
+          "pivot": [0, 24, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-4, 12, -2], "to": [4, 24, 2], "uv": [16, 16] }
+          ],
+          "children": [
+            {
+              "name": "jacket",
+              "pivot": [0, 24, 0],
+              "rotation": [0, 0, 0],
+              "boxes": [
+                { "from": [-4, 12, -2], "to": [4, 24, 2], "uv": [16, 32], "inflate": 0.25 }
+              ],
+              "children": [
+              ]
+            }
+          ]
+        }
+      ],
+      "pose": {
+        "headPart": "head"
+      },
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "Piglin adult geometry from the 26.2 client jar."
+    },
+    {
+      "id": "piglin_baby",
+      "textureSize": [64, 64],
+      "translation": [0.0, 0.0, 0.0],
+      "parts": [
+        {
+          "name": "head",
+          "pivot": [0, 9, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-1.5, 9, -4.5], "to": [1.5, 12, -3.5], "uv": [21, 30] },
+            { "from": [-4.5, 9, -3.5], "to": [4.5, 15, 3.5], "uv": [0, 0] }
+          ],
+          "children": [
+            {
+              "name": "hat",
+              "pivot": [0, 9, 0],
+              "rotation": [0, 0, 0],
+              "boxes": [
+              ],
+              "children": [
+              ]
+            },
+            {
+              "name": "right_ear",
+              "pivot": [-4.2, 13, 0],
+              "rotation": [0, 0, 0],
+              "boxes": [
+              ],
+              "children": [
+                {
+                  "name": "right_ear_r1",
+                  "pivot": [-5.2, 11.25, 0],
+                  "rotation": [0, 0, -35.001992],
+                  "boxes": [
+                    { "from": [-5.7, 8.25, -2], "to": [-4.7, 14.25, 2], "uv": [18, 13] }
+                  ],
+                  "children": [
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "left_ear",
+              "pivot": [4.2, 13, 0],
+              "rotation": [0, 0, 0],
+              "boxes": [
+              ],
+              "children": [
+                {
+                  "name": "left_ear_r1",
+                  "pivot": [5.2, 11.25, 0],
+                  "rotation": [0, 0, 35.001992],
+                  "boxes": [
+                    { "from": [4.7, 8.25, -2], "to": [5.7, 14.25, 2], "uv": [0, 21] }
+                  ],
+                  "children": [
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "right_arm",
+          "pivot": [-4, 9, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-5, 4, -1.5], "to": [-3, 9, 1.5], "uv": [10, 30] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "left_leg",
+          "pivot": [1.5, 4, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [0, 0, -1.5], "to": [3, 4, 1.5], "uv": [10, 23] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "left_arm",
+          "pivot": [4, 9, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [3, 4, -1.5], "to": [5, 9, 1.5], "uv": [28, 13] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "right_leg",
+          "pivot": [-1.5, 4, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-3, 0, -1.5], "to": [0, 4, 1.5], "uv": [22, 23] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "body",
+          "pivot": [0, 6, -0.5],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-3, 4, -1.5], "to": [3, 9, 1.5], "uv": [0, 13] }
+          ],
+          "children": [
+          ]
+        }
+      ],
+      "pose": {
+        "headPart": "head"
+      },
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "Piglin baby geometry from the 26.2 client jar."
+    },
+    {
+      "id": "piglin_brute_adult",
+      "textureSize": [64, 64],
+      "translation": [0.0, 0.0, 0.0],
+      "parts": [
+        {
+          "name": "head",
+          "pivot": [0, 24, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-5, 24, -4], "to": [5, 32, 4], "uv": [0, 0] },
+            { "from": [-2, 24, -5], "to": [2, 28, -4], "uv": [31, 1] },
+            { "from": [2, 24, -5], "to": [3, 26, -4], "uv": [2, 4] },
+            { "from": [-3, 24, -5], "to": [-2, 26, -4], "uv": [2, 0] }
+          ],
+          "children": [
+            {
+              "name": "right_ear",
+              "pivot": [-4.5, 30, 0],
+              "rotation": [0, 0, -30.000001],
+              "boxes": [
+                { "from": [-5.5, 25, -2], "to": [-4.5, 30, 2], "uv": [39, 6] }
+              ],
+              "children": [
+              ]
+            },
+            {
+              "name": "hat",
+              "pivot": [0, 24, 0],
+              "rotation": [0, 0, 0],
+              "boxes": [
+              ],
+              "children": [
+              ]
+            },
+            {
+              "name": "left_ear",
+              "pivot": [4.5, 30, 0],
+              "rotation": [0, 0, 30.000001],
+              "boxes": [
+                { "from": [4.5, 25, -2], "to": [5.5, 30, 2], "uv": [51, 6] }
+              ],
+              "children": [
+              ]
+            }
+          ]
+        },
+        {
+          "name": "right_arm",
+          "pivot": [-5, 22, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-8, 12, -2], "to": [-4, 24, 2], "uv": [40, 16] }
+          ],
+          "children": [
+            {
+              "name": "right_sleeve",
+              "pivot": [-5, 22, 0],
+              "rotation": [0, 0, 0],
+              "boxes": [
+                { "from": [-8, 12, -2], "to": [-4, 24, 2], "uv": [40, 32], "inflate": 0.25 }
+              ],
+              "children": [
+              ]
+            }
+          ]
+        },
+        {
+          "name": "left_leg",
+          "pivot": [1.9, 12, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-0.1, 0, -2], "to": [3.9, 12, 2], "uv": [16, 48] }
+          ],
+          "children": [
+            {
+              "name": "left_pants",
+              "pivot": [1.9, 12, 0],
+              "rotation": [0, 0, 0],
+              "boxes": [
+                { "from": [-0.1, 0, -2], "to": [3.9, 12, 2], "uv": [0, 48], "inflate": 0.25 }
+              ],
+              "children": [
+              ]
+            }
+          ]
+        },
+        {
+          "name": "left_arm",
+          "pivot": [5, 22, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [4, 12, -2], "to": [8, 24, 2], "uv": [32, 48] }
+          ],
+          "children": [
+            {
+              "name": "left_sleeve",
+              "pivot": [5, 22, 0],
+              "rotation": [0, 0, 0],
+              "boxes": [
+                { "from": [4, 12, -2], "to": [8, 24, 2], "uv": [48, 48], "inflate": 0.25 }
+              ],
+              "children": [
+              ]
+            }
+          ]
+        },
+        {
+          "name": "right_leg",
+          "pivot": [-1.9, 12, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-3.9, 0, -2], "to": [0.1, 12, 2], "uv": [0, 16] }
+          ],
+          "children": [
+            {
+              "name": "right_pants",
+              "pivot": [-1.9, 12, 0],
+              "rotation": [0, 0, 0],
+              "boxes": [
+                { "from": [-3.9, 0, -2], "to": [0.1, 12, 2], "uv": [0, 32], "inflate": 0.25 }
+              ],
+              "children": [
+              ]
+            }
+          ]
+        },
+        {
+          "name": "body",
+          "pivot": [0, 24, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-4, 12, -2], "to": [4, 24, 2], "uv": [16, 16] }
+          ],
+          "children": [
+            {
+              "name": "jacket",
+              "pivot": [0, 24, 0],
+              "rotation": [0, 0, 0],
+              "boxes": [
+                { "from": [-4, 12, -2], "to": [4, 24, 2], "uv": [16, 32], "inflate": 0.25 }
+              ],
+              "children": [
+              ]
+            }
+          ]
+        }
+      ],
+      "pose": {
+        "headPart": "head"
+      },
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "Piglin brute adult geometry from the 26.2 client jar."
+    },
+    {
+      "id": "zombified_piglin_adult",
+      "textureSize": [64, 64],
+      "translation": [0.0, 0.0, 0.0],
+      "parts": [
+        {
+          "name": "head",
+          "pivot": [0, 24, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-5, 24, -4], "to": [5, 32, 4], "uv": [0, 0] },
+            { "from": [-2, 24, -5], "to": [2, 28, -4], "uv": [31, 1] },
+            { "from": [2, 24, -5], "to": [3, 26, -4], "uv": [2, 4] },
+            { "from": [-3, 24, -5], "to": [-2, 26, -4], "uv": [2, 0] }
+          ],
+          "children": [
+            {
+              "name": "right_ear",
+              "pivot": [-4.5, 30, 0],
+              "rotation": [0, 0, -30.000001],
+              "boxes": [
+                { "from": [-5.5, 25, -2], "to": [-4.5, 30, 2], "uv": [39, 6] }
+              ],
+              "children": [
+              ]
+            },
+            {
+              "name": "hat",
+              "pivot": [0, 24, 0],
+              "rotation": [0, 0, 0],
+              "boxes": [
+              ],
+              "children": [
+              ]
+            },
+            {
+              "name": "left_ear",
+              "pivot": [4.5, 30, 0],
+              "rotation": [0, 0, 30.000001],
+              "boxes": [
+                { "from": [4.5, 25, -2], "to": [5.5, 30, 2], "uv": [51, 6] }
+              ],
+              "children": [
+              ]
+            }
+          ]
+        },
+        {
+          "name": "right_arm",
+          "pivot": [-5, 22, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-8, 12, -2], "to": [-4, 24, 2], "uv": [40, 16] }
+          ],
+          "children": [
+            {
+              "name": "right_sleeve",
+              "pivot": [-5, 22, 0],
+              "rotation": [0, 0, 0],
+              "boxes": [
+                { "from": [-8, 12, -2], "to": [-4, 24, 2], "uv": [40, 32], "inflate": 0.25 }
+              ],
+              "children": [
+              ]
+            }
+          ]
+        },
+        {
+          "name": "left_leg",
+          "pivot": [1.9, 12, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-0.1, 0, -2], "to": [3.9, 12, 2], "uv": [16, 48] }
+          ],
+          "children": [
+            {
+              "name": "left_pants",
+              "pivot": [1.9, 12, 0],
+              "rotation": [0, 0, 0],
+              "boxes": [
+                { "from": [-0.1, 0, -2], "to": [3.9, 12, 2], "uv": [0, 48], "inflate": 0.25 }
+              ],
+              "children": [
+              ]
+            }
+          ]
+        },
+        {
+          "name": "left_arm",
+          "pivot": [5, 22, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [4, 12, -2], "to": [8, 24, 2], "uv": [32, 48] }
+          ],
+          "children": [
+            {
+              "name": "left_sleeve",
+              "pivot": [5, 22, 0],
+              "rotation": [0, 0, 0],
+              "boxes": [
+                { "from": [4, 12, -2], "to": [8, 24, 2], "uv": [48, 48], "inflate": 0.25 }
+              ],
+              "children": [
+              ]
+            }
+          ]
+        },
+        {
+          "name": "right_leg",
+          "pivot": [-1.9, 12, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-3.9, 0, -2], "to": [0.1, 12, 2], "uv": [0, 16] }
+          ],
+          "children": [
+            {
+              "name": "right_pants",
+              "pivot": [-1.9, 12, 0],
+              "rotation": [0, 0, 0],
+              "boxes": [
+                { "from": [-3.9, 0, -2], "to": [0.1, 12, 2], "uv": [0, 32], "inflate": 0.25 }
+              ],
+              "children": [
+              ]
+            }
+          ]
+        },
+        {
+          "name": "body",
+          "pivot": [0, 24, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-4, 12, -2], "to": [4, 24, 2], "uv": [16, 16] }
+          ],
+          "children": [
+            {
+              "name": "jacket",
+              "pivot": [0, 24, 0],
+              "rotation": [0, 0, 0],
+              "boxes": [
+                { "from": [-4, 12, -2], "to": [4, 24, 2], "uv": [16, 32], "inflate": 0.25 }
+              ],
+              "children": [
+              ]
+            }
+          ]
+        }
+      ],
+      "pose": {
+        "headPart": "head",
+        "fixedRotations": {
+          "right_arm": [80, -5.7296, -5.7296],
+          "left_arm": [80, 5.7296, 5.7296]
+        }
+      },
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "Zombified piglin adult geometry from the 26.2 client jar."
+    },
+    {
+      "id": "zombified_piglin_baby",
+      "textureSize": [64, 64],
+      "translation": [0.0, 0.0, 0.0],
+      "parts": [
+        {
+          "name": "head",
+          "pivot": [0, 9, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-1.5, 9, -4.5], "to": [1.5, 12, -3.5], "uv": [21, 30] },
+            { "from": [-4.5, 9, -3.5], "to": [4.5, 15, 3.5], "uv": [0, 0] }
+          ],
+          "children": [
+            {
+              "name": "hat",
+              "pivot": [0, 9, 0],
+              "rotation": [0, 0, 0],
+              "boxes": [
+              ],
+              "children": [
+              ]
+            },
+            {
+              "name": "right_ear",
+              "pivot": [-4.2, 13, 0],
+              "rotation": [0, 0, 0],
+              "boxes": [
+              ],
+              "children": [
+                {
+                  "name": "right_ear_r1",
+                  "pivot": [-5.2, 11.25, 0],
+                  "rotation": [0, 0, -35.001992],
+                  "boxes": [
+                    { "from": [-5.7, 8.25, -2], "to": [-4.7, 14.25, 2], "uv": [18, 13] }
+                  ],
+                  "children": [
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "left_ear",
+              "pivot": [4.2, 13, 0],
+              "rotation": [0, 0, 0],
+              "boxes": [
+              ],
+              "children": [
+                {
+                  "name": "left_ear_r1",
+                  "pivot": [5.2, 11.25, 0],
+                  "rotation": [0, 0, 35.001992],
+                  "boxes": [
+                    { "from": [4.7, 8.25, -2], "to": [5.7, 14.25, 2], "uv": [0, 21] }
+                  ],
+                  "children": [
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "right_arm",
+          "pivot": [-4, 9, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-5, 4, -1.5], "to": [-3, 9, 1.5], "uv": [10, 30] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "left_leg",
+          "pivot": [1.5, 4, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [0, 0, -1.5], "to": [3, 4, 1.5], "uv": [10, 23] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "left_arm",
+          "pivot": [4, 9, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [3, 4, -1.5], "to": [5, 9, 1.5], "uv": [28, 13] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "right_leg",
+          "pivot": [-1.5, 4, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-3, 0, -1.5], "to": [0, 4, 1.5], "uv": [22, 23] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "body",
+          "pivot": [0, 6, -0.5],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-3, 4, -1.5], "to": [3, 9, 1.5], "uv": [0, 13] }
+          ],
+          "children": [
+          ]
+        }
+      ],
+      "pose": {
+        "headPart": "head",
+        "fixedRotations": {
+          "right_arm": [80, -5.7296, -5.7296],
+          "left_arm": [80, 5.7296, 5.7296]
+        }
+      },
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "Zombified piglin baby geometry from the 26.2 client jar."
+    }
+  ]
+}

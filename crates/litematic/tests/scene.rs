@@ -73,6 +73,32 @@ fn builds_scene_statistics_and_bounds() {
 }
 
 #[test]
+fn zero_padded_block_states_keep_the_scene_hash() {
+    let palette = [
+        palette_entry("minecraft:air"),
+        palette_entry("minecraft:stone"),
+    ];
+    let packed = region_with_palette("main", [0, 0, 0], [2, 1, 1], None, &palette, &[4]);
+    let padded = region_with_palette("main", [0, 0, 0], [2, 1, 1], None, &palette, &[4, 0, 0, 0]);
+    let packed = parse(&litematic(
+        7,
+        None,
+        3700,
+        &string("Name", "padded"),
+        &[packed],
+    ));
+    let padded = parse(&litematic(
+        7,
+        None,
+        3700,
+        &string("Name", "padded"),
+        &[padded],
+    ));
+
+    assert_eq!(packed.scene_hash(), padded.scene_hash());
+}
+
+#[test]
 fn reports_metadata_mismatch() {
     let bytes = litematic(7, None, 3700, &metadata([11, 1, 1], 999), &two_regions());
     let scene = parse(&bytes);

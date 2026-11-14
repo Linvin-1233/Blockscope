@@ -3,7 +3,15 @@
 use crate::capacity::Capacity;
 use crate::{AssetArgs, CliError, read_file_limited};
 use blockscope_core::{DecodeLimits, LitematicFile, LitematicLimits};
-use blockscope_material::{AssetSource, MaterialSet, MaterialSnapshot, TextureFilter};
+use blockscope_entity::EntityCatalog;
+use blockscope_entity_mesh::{
+    EntityMesh, EntityMeshInputs, EntityMeshLimits, SpecialEntityRegistry, build_entity_mesh,
+    collect_block_states, collect_item_stacks,
+};
+use blockscope_item::ItemRenderer;
+use blockscope_material::{
+    AssetSource, EntityMaterialSet, MaterialSet, MaterialSnapshot, TextureFilter, TextureSet,
+};
 use blockscope_mesh::{
     ColorBlockCatalog, Mesh, MeshBuildOptions, MeshLimits, MeshPage, MeshStatistics, PageProgress,
     Rgba, build_mesh_parallel_with_options_and_progress,
@@ -16,7 +24,8 @@ use blockscope_render::{
     StreamingRenderer, TileProgress, render_mesh, render_mesh_with_progress,
     render_mesh_with_textures, render_mesh_with_textures_and_progress, select_backend,
 };
-use blockscope_scene::Scene;
+use blockscope_scene::{Bounds, Scene};
+use blockscope_text::TextRenderer;
 use std::path::Path;
 use std::time::Instant;
 
@@ -127,9 +136,8 @@ pub(crate) fn stream_target<'a>(
     backend: RenderBackend,
     scene: &Scene,
     options: &'a RenderOptions,
-    snapshot: Option<&'a MaterialSnapshot>,
+    textures: Option<&'a TextureSet>,
 ) -> Result<StreamTarget<'a>, CliError> {
-    let textures = snapshot.map(|snapshot| snapshot.textures());
     match backend {
         RenderBackend::Cpu => Ok(StreamTarget::Cpu(Box::new(StreamingRenderer::new(
             scene, options, textures,
@@ -194,18 +202,26 @@ pub(crate) fn estimate_scene_quads(
 pub(crate) fn resolve_view_backends(
     scene: &Scene,
     mesh: &Mesh,
-    snapshot: Option<&MaterialSnapshot>,
+    textures: Option<&TextureSet>,
     options: &[RenderOptions],
 ) -> Vec<RenderOptions> {
+    // Billboard quads are oriented during CPU projection. Multi-view GPU
+    // batching cannot represent them yet, so resolve every view to CPU.
+    if mesh.has_billboards() {
+        let mut resolved = options.to_vec();
+        for options in &mut resolved {
+            options.backend = RenderBackend::Cpu;
+        }
+        return resolved;
+    }
+
     // A single view keeps `Auto` so the library entry point can fall back to
     // the CPU when session setup fails. Multi-view jobs must resolve before
     // batching so the shared GPU session is selected.
     if options.len() <= 1 {
         return options.to_vec();
     }
-    let textures = snapshot
-        .map(|snapshot| snapshot.textures().bytes())
-        .unwrap_or(0);
+    let textures = textures.map(TextureSet::bytes).unwrap_or(0);
     let mut resolved = options.to_vec();
     let auto = options
         .iter()
@@ -233,12 +249,10 @@ pub(crate) fn backend_decision(
     options: &RenderOptions,
     quads: u64,
     streaming: bool,
-    snapshot: Option<&MaterialSnapshot>,
+    textures: Option<&TextureSet>,
     views: usize,
 ) -> BackendDecision {
-    let textures = snapshot
-        .map(|snapshot| snapshot.textures().bytes())
-        .unwrap_or(0);
+    let textures = textures.map(TextureSet::bytes).unwrap_or(0);
     select_backend(scene, options, quads, streaming, textures, views)
 }
 
@@ -251,7 +265,7 @@ pub(crate) fn backend_decision(
 pub(crate) fn render_views_with<F>(
     scene: &Scene,
     mesh: &Mesh,
-    snapshot: Option<&MaterialSnapshot>,
+    textures: Option<&TextureSet>,
     options: &[RenderOptions],
     total_threads: u32,
     progress: Option<TileProgress<'_>>,
@@ -266,7 +280,7 @@ where
     let auto_requested = options
         .iter()
         .any(|options| options.backend == RenderBackend::Auto);
-    let resolved = resolve_view_backends(scene, mesh, snapshot, options);
+    let resolved = resolve_view_backends(scene, mesh, textures, options);
     let options = resolved.as_slice();
 
     let total_threads = effective_threads(total_threads);
@@ -283,10 +297,7 @@ where
         .iter()
         .all(|options| options.backend == RenderBackend::Gpu);
     let batch_budget = if all_gpu {
-        gpu_view_batch_budget(
-            options,
-            snapshot.map(|snapshot| snapshot.textures().bytes()),
-        )
+        gpu_view_batch_budget(options, textures.map(TextureSet::bytes))
     } else {
         view_batch_budget(max_output_bytes, total_threads)
     };
@@ -307,11 +318,7 @@ where
         #[cfg(feature = "gpu")]
         if all_gpu && batch.len() > 1 {
             let render_started = Instant::now();
-            let session = GpuRenderSession::new_views(
-                scene,
-                batch,
-                snapshot.map(|snapshot| snapshot.textures()),
-            );
+            let session = GpuRenderSession::new_views(scene, batch, textures);
             match session {
                 Ok(mut session) => {
                     session.render_pages(&mesh.pages)?;
@@ -341,7 +348,7 @@ where
                         options.backend = RenderBackend::Cpu;
                         options.threads = per_view;
                         let render_started = Instant::now();
-                        let output = render_one(scene, mesh, snapshot, &options, progress)?;
+                        let output = render_one(scene, mesh, textures, &options, progress)?;
                         let render_ms = render_started.elapsed().as_secs_f64() * 1000.0;
                         let sink_started = Instant::now();
                         sink(output, render_ms, &batch[index])?;
@@ -364,7 +371,7 @@ where
             }
             options.threads = per_view;
             let render_started = Instant::now();
-            let output = render_one(scene, mesh, snapshot, &options, progress)?;
+            let output = render_one(scene, mesh, textures, &options, progress)?;
             let render_ms = render_started.elapsed().as_secs_f64() * 1000.0;
             let sink_started = Instant::now();
             sink(output, render_ms, &batch[0])?;
@@ -380,7 +387,7 @@ where
                             options.threads = per_view;
                             scope.spawn(move || {
                                 let render_started = Instant::now();
-                                let output = render_one(scene, mesh, snapshot, &options, progress)?;
+                                let output = render_one(scene, mesh, textures, &options, progress)?;
                                 Ok((output, render_started.elapsed().as_secs_f64() * 1000.0))
                             })
                         })
@@ -474,23 +481,20 @@ fn gpu_view_batch_budget(options: &[RenderOptions], texture_bytes: Option<u64>) 
 fn render_one(
     scene: &Scene,
     mesh: &Mesh,
-    snapshot: Option<&MaterialSnapshot>,
+    textures: Option<&TextureSet>,
     options: &RenderOptions,
     progress: Option<TileProgress<'_>>,
 ) -> Result<RenderOutput, CliError> {
     let progress = progress.filter(|_| !blockscope_render::will_stream(mesh, options));
-    match snapshot {
-        Some(snapshot) => match progress {
-            Some(progress) => render_mesh_with_textures_and_progress(
-                scene,
-                mesh,
-                options,
-                snapshot.textures(),
-                progress,
-            )
-            .map_err(CliError::from),
-            None => render_mesh_with_textures(scene, mesh, options, snapshot.textures())
-                .map_err(CliError::from),
+    match textures {
+        Some(textures) => match progress {
+            Some(progress) => {
+                render_mesh_with_textures_and_progress(scene, mesh, options, textures, progress)
+                    .map_err(CliError::from)
+            }
+            None => {
+                render_mesh_with_textures(scene, mesh, options, textures).map_err(CliError::from)
+            }
         },
         None => match progress {
             Some(progress) => {
@@ -518,6 +522,7 @@ pub(crate) fn decode_limits(force: bool, ignore_block_entity_nbt: bool) -> Decod
         DecodeLimits {
             max_input_bytes: 1 << 40,
             max_decompressed_bytes: 1 << 40,
+            max_tags: 100_000_000,
             max_total_bytes: 1 << 40,
             ignore_block_entity_nbt,
             ..DecodeLimits::default()
@@ -580,11 +585,14 @@ pub(crate) fn warn_forced(force: bool) {
 /// Resolve every block state used by the scene once, so meshing and rendering
 /// share one immutable material set.
 pub(crate) fn material_snapshot(scene: &Scene, materials: &MaterialSet) -> MaterialSnapshot {
-    let states = scene
+    let palette = scene
         .regions
         .iter()
         .flat_map(|region| region.palette.iter().cloned());
-    materials.snapshot(states)
+    let entity_states = EntityCatalog::builtin()
+        .map(|catalog| collect_block_states(scene, catalog))
+        .unwrap_or_default();
+    materials.snapshot(palette.chain(entity_states))
 }
 
 pub(crate) fn load_materials(args: &AssetArgs) -> Result<Option<MaterialSet>, CliError> {
@@ -634,6 +642,8 @@ pub(crate) struct PreparedScene {
     pub(crate) scene: Scene,
     pub(crate) mesh: Mesh,
     pub(crate) snapshot: Option<MaterialSnapshot>,
+    pub(crate) textures: Option<TextureSet>,
+    pub(crate) render_bounds: Option<Bounds>,
     pub(crate) mesh_ms: f64,
 }
 
@@ -663,7 +673,7 @@ pub(crate) fn prepare_scene_with_progress(
 
     let mesh_started = Instant::now();
     let snapshot = materials.map(|materials| material_snapshot(&scene, materials));
-    let mesh = build_scene_mesh_with_progress(
+    let mut mesh = build_scene_mesh_with_progress(
         &scene,
         snapshot.as_ref(),
         limits,
@@ -671,14 +681,73 @@ pub(crate) fn prepare_scene_with_progress(
         options,
         progress,
     )?;
+    let mut entity_mesh = build_scene_entity_mesh(&scene, materials, snapshot.as_ref(), limits)?;
+    let render_bounds = Some(entity_mesh.bounds);
+    entity_mesh.append_to(&mut mesh);
+    let textures = Some(entity_mesh.textures);
     let mesh_ms = mesh_started.elapsed().as_secs_f64() * 1000.0;
 
     Ok(PreparedScene {
         scene,
         mesh,
         snapshot,
+        textures,
+        render_bounds,
         mesh_ms,
     })
+}
+
+fn entity_mesh_limits(mesh_limits: &MeshLimits) -> EntityMeshLimits {
+    // Entity quads are appended to the block mesh, so a forced or
+    // memory-budgeted mesh limit must also govern entity geometry.
+    let defaults = EntityMeshLimits::default();
+    EntityMeshLimits {
+        max_entities: defaults.max_entities,
+        max_quads: mesh_limits.max_quads,
+        max_vertices: mesh_limits.max_vertices,
+        max_pages: defaults.max_pages,
+    }
+}
+
+fn build_scene_entity_mesh(
+    scene: &Scene,
+    materials: Option<&MaterialSet>,
+    materials_snapshot: Option<&MaterialSnapshot>,
+    mesh_limits: &MeshLimits,
+) -> Result<EntityMesh, CliError> {
+    let catalog = EntityCatalog::builtin().map_err(CliError::internal)?;
+    let source = match materials {
+        Some(materials) => materials.source().fork().map_err(CliError::from)?,
+        None => AssetSource::new(),
+    };
+    let item_source = source.fork().map_err(CliError::from)?;
+    let text_source = source.fork().map_err(CliError::from)?;
+    let entity_materials = EntityMaterialSet::open_with_catalog(source, catalog);
+    let entity_snapshot = entity_materials.snapshot(scene);
+
+    let stacks = collect_item_stacks(scene, catalog);
+    let mut item_renderer = ItemRenderer::open(item_source).map_err(CliError::internal)?;
+    for (stack, data_version) in &stacks {
+        item_renderer.prepare(stack, *data_version);
+    }
+    let item_snapshot = item_renderer.snapshot();
+
+    let text_snapshot = TextRenderer::open(text_source)
+        .ok()
+        .map(|renderer| renderer.snapshot());
+    let specials = SpecialEntityRegistry::default();
+    build_entity_mesh(
+        scene,
+        &EntityMeshInputs {
+            materials: materials_snapshot,
+            entities: &entity_snapshot,
+            items: Some(&item_snapshot),
+            text: text_snapshot.as_ref(),
+            specials: &specials,
+            limits: entity_mesh_limits(mesh_limits),
+        },
+    )
+    .map_err(CliError::internal)
 }
 
 /// Geometry commands never read block entity contents.
@@ -715,5 +784,74 @@ mod tests {
         // 4096x4096 RGBA is 64 MiB; the byte budget permits four at a time.
         assert_eq!(view_batch_budget(64 * 1024 * 1024, 12), 4);
         assert_eq!(view_batch_budget(0, 12), 12);
+    }
+
+    #[test]
+    fn force_limits_raise_the_nbt_tag_budget() {
+        assert!(decode_limits(true, false).max_tags > decode_limits(false, false).max_tags);
+    }
+
+    #[test]
+    fn force_limits_raise_the_entity_mesh_budget() {
+        assert_eq!(entity_mesh_limits(&mesh_limits(true)).max_quads, usize::MAX);
+        assert_eq!(
+            entity_mesh_limits(&mesh_limits(true)).max_vertices,
+            usize::MAX
+        );
+        assert!(entity_mesh_limits(&mesh_limits(false)).max_quads <= 5_000_000);
+    }
+
+    #[test]
+    fn prepare_scene_appends_entity_geometry_and_bounds() {
+        use blockscope_scene::{BlockStateKey, Entity, PackedIndices, Region, SceneMetadata};
+
+        let region = Region {
+            name: "main".to_string(),
+            origin: [0, 0, 0],
+            size: [1, 1, 1],
+            data_version: 3700,
+            palette: vec![BlockStateKey::simple("minecraft:air")],
+            states: PackedIndices::new(1, vec![0], 1).unwrap(),
+            block_entities: Vec::new(),
+            entities: vec![Entity {
+                id: "minecraft:armor_stand".to_string(),
+                local_pos: [8.0, 0.0, 8.0],
+                rotation: [0.0, 0.0],
+                motion: None,
+                data: Default::default(),
+            }],
+            pending_block_tick_count: 0,
+            pending_fluid_tick_count: 0,
+        };
+        let scene = Scene::new(
+            SceneMetadata {
+                litematic_version: 7,
+                minecraft_data_version: 3700,
+                ..Default::default()
+            },
+            vec![region],
+            Vec::new(),
+        )
+        .unwrap();
+        let prepared = prepare_scene(
+            scene,
+            None,
+            &MeshLimits::default(),
+            1,
+            MeshBuildOptions::default(),
+        )
+        .unwrap();
+        assert!(prepared.mesh.statistics.quads > 0);
+        assert!(prepared.mesh.statistics.pages > 0);
+        assert!(
+            prepared
+                .mesh
+                .pages
+                .iter()
+                .any(|page| !page.quads.is_empty())
+        );
+        let bounds = prepared.render_bounds.expect("entity bounds");
+        assert!(bounds.max_exclusive[1] > 0);
+        assert!(prepared.textures.is_some());
     }
 }

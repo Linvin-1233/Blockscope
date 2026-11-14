@@ -29,6 +29,7 @@ pub enum DiagnosticCode {
     MetadataMismatch,
     EmptyRegion,
     UnsupportedDataVersion,
+    BlockStatePaddingIgnored,
 }
 
 impl DiagnosticCode {
@@ -44,6 +45,7 @@ impl DiagnosticCode {
             Self::MetadataMismatch => "METADATA_MISMATCH",
             Self::EmptyRegion => "EMPTY_REGION",
             Self::UnsupportedDataVersion => "UNSUPPORTED_DATA_VERSION",
+            Self::BlockStatePaddingIgnored => "BLOCK_STATE_PADDING_IGNORED",
         }
     }
 }

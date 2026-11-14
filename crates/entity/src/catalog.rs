@@ -22,15 +22,66 @@ const SCHEMA_VERSION: u32 = 1;
 
 const VERSIONS_JSON: &str = include_str!("../data/versions.json");
 const ENTITY_FILES: &[&str] = &[
-    include_str!("../data/entities/humanoid.json"),
+    include_str!("../data/entities/humanoid/zombie.json"),
+    include_str!("../data/entities/humanoid/skeleton.json"),
+    include_str!("../data/entities/humanoid/villager.json"),
+    include_str!("../data/entities/humanoid/illager.json"),
+    include_str!("../data/entities/humanoid/piglin.json"),
     include_str!("../data/entities/animal.json"),
+    include_str!("../data/entities/animal_companions.json"),
     include_str!("../data/entities/monster.json"),
+    include_str!("../data/entities/phantom.json"),
     include_str!("../data/entities/misc.json"),
+    include_str!("../data/entities/vehicles.json"),
+    include_str!("../data/entities/projectiles.json"),
 ];
 const MODEL_FILES: &[&str] = &[
     include_str!("../data/models/humanoid.json"),
-    include_str!("../data/models/animal.json"),
-    include_str!("../data/models/monster.json"),
+    include_str!("../data/models/humanoid/humanoid.json"),
+    include_str!("../data/models/humanoid/skeleton.json"),
+    include_str!("../data/models/humanoid/zombie.json"),
+    include_str!("../data/models/humanoid/villager.json"),
+    include_str!("../data/models/humanoid/illager.json"),
+    include_str!("../data/models/humanoid/piglin.json"),
+    include_str!("../data/models/humanoid/mannequin.json"),
+    include_str!("../data/models/animal/cow.json"),
+    include_str!("../data/models/animal/pig.json"),
+    include_str!("../data/models/animal/chicken.json"),
+    include_str!("../data/models/animal/sheep.json"),
+    include_str!("../data/models/animal/horse.json"),
+    include_str!("../data/models/animal/rabbit.json"),
+    include_str!("../data/models/animal/wolf.json"),
+    include_str!("../data/models/animal/cat.json"),
+    include_str!("../data/models/animal/fox.json"),
+    include_str!("../data/models/monster/creeper.json"),
+    include_str!("../data/models/monster/spider.json"),
+    include_str!("../data/models/monster/enderman.json"),
+    include_str!("../data/models/monster/slime.json"),
+    include_str!("../data/models/monster/ghast.json"),
+    include_str!("../data/models/monster/elder_guardian.json"),
+    include_str!("../data/models/monster/breeze.json"),
+    include_str!("../data/models/monster/magma_cube.json"),
+    include_str!("../data/models/monster/blaze.json"),
+    include_str!("../data/models/monster/shulker.json"),
+    include_str!("../data/models/monster/iron_golem.json"),
+    include_str!("../data/models/monster/guardian.json"),
+    include_str!("../data/models/monster/ravager.json"),
+    include_str!("../data/models/monster/wither.json"),
+    include_str!("../data/models/monster/snow_golem.json"),
+    include_str!("../data/models/monster/silverfish.json"),
+    include_str!("../data/models/monster/phantom.json"),
+    include_str!("../data/models/monster/endermite.json"),
+    include_str!("../data/models/monster/hoglin.json"),
+    include_str!("../data/models/monster/zoglin.json"),
+    include_str!("../data/models/monster/vex.json"),
+    include_str!("../data/models/monster/allay.json"),
+    include_str!("../data/models/monster/creaking.json"),
+    include_str!("../data/models/monster/ender_dragon.json"),
+    include_str!("../data/models/monster/warden.json"),
+    include_str!("../data/models/misc/boats.json"),
+    include_str!("../data/models/misc/armor_stand.json"),
+    include_str!("../data/models/misc/projectiles.json"),
+    include_str!("../data/models/misc/minecarts.json"),
     include_str!("../data/models/misc.json"),
 ];
 
@@ -563,6 +614,7 @@ fn validate_parts_variant(
             ),
         ));
     }
+    validate_texture_selectors(parts, entity_type, variant)?;
     if let Some(tint) = &parts.tint {
         validate_tint(tint, entity_type, variant)?;
     }
@@ -583,6 +635,7 @@ fn validate_parts_variant(
     if let Some(pose) = &parts.pose {
         validate_pose(pose, &part_names, entity_type, variant)?;
     }
+    validate_composed_scale(parts.pose.as_ref().unwrap_or(&family.pose), parts.scale)?;
     for attachment in &parts.attachments {
         validate_attachment(attachment, &part_names, entity_type, variant)?;
     }
@@ -590,6 +643,67 @@ fn validate_parts_variant(
         validate_part_textures(part, parts.textures.len(), entity_type, variant)?;
     }
 
+    Ok(())
+}
+
+fn validate_texture_selectors(
+    parts: &PartsVariant,
+    entity_type: &EntityType,
+    variant: &EntityVariant,
+) -> Result<(), EntityCatalogError> {
+    let mut slots = BTreeSet::new();
+    for selector in &parts.texture_selectors {
+        if selector.slot >= parts.textures.len() {
+            return Err(EntityCatalogError::new(
+                EntityCatalogErrorCode::InvalidTextureIndex,
+                format!(
+                    "entity '{}' variant '{}' selector slot {} exceeds {} textures",
+                    entity_type.id,
+                    variant.id,
+                    selector.slot,
+                    parts.textures.len()
+                ),
+            ));
+        }
+        if !slots.insert(selector.slot) {
+            return Err(EntityCatalogError::new(
+                EntityCatalogErrorCode::InvalidModel,
+                format!(
+                    "entity '{}' variant '{}' has duplicate selector for texture slot {}",
+                    entity_type.id, variant.id, selector.slot
+                ),
+            ));
+        }
+        if selector.cases.is_empty() && selector.default.is_none() {
+            return Err(EntityCatalogError::new(
+                EntityCatalogErrorCode::InvalidModel,
+                format!(
+                    "entity '{}' variant '{}' selector for slot {} has no cases or default",
+                    entity_type.id, variant.id, selector.slot
+                ),
+            ));
+        }
+        for (key, path) in &selector.cases {
+            if key.is_empty() || path.is_empty() {
+                return Err(EntityCatalogError::new(
+                    EntityCatalogErrorCode::InvalidModel,
+                    format!(
+                        "entity '{}' variant '{}' selector for slot {} has an empty case",
+                        entity_type.id, variant.id, selector.slot
+                    ),
+                ));
+            }
+        }
+        if selector.default.as_ref().is_some_and(String::is_empty) {
+            return Err(EntityCatalogError::new(
+                EntityCatalogErrorCode::InvalidModel,
+                format!(
+                    "entity '{}' variant '{}' selector for slot {} has an empty default",
+                    entity_type.id, variant.id, selector.slot
+                ),
+            ));
+        }
+    }
     Ok(())
 }
 
@@ -742,6 +856,26 @@ fn validate_pose(
             ),
         ));
     }
+    for (part, rotation) in &pose.fixed_rotations {
+        if !contains(part) {
+            return Err(EntityCatalogError::new(
+                EntityCatalogErrorCode::InvalidPose,
+                format!(
+                    "entity '{}' variant '{}' fixed pose part '{}' does not exist",
+                    entity_type.id, variant.id, part
+                ),
+            ));
+        }
+        if !rotation.iter().all(|value| value.is_finite()) {
+            return Err(EntityCatalogError::new(
+                EntityCatalogErrorCode::InvalidPose,
+                format!(
+                    "entity '{}' variant '{}' fixed pose part '{}' has a non-finite rotation",
+                    entity_type.id, variant.id, part
+                ),
+            ));
+        }
+    }
     for binding in &pose.part_bindings {
         if !contains(&binding.part) {
             return Err(EntityCatalogError::new(
@@ -781,6 +915,57 @@ fn validate_pose(
                     "entity '{}' variant '{}' has an invalid scale binding",
                     entity_type.id, variant.id
                 ),
+            ));
+        }
+    }
+    validate_numeric_scales(pose)?;
+    Ok(())
+}
+
+fn validate_composed_scale(pose: &PoseRules, base_scale: f32) -> Result<(), EntityCatalogError> {
+    let mut range = [base_scale; 2];
+    let conditional_ranges = pose
+        .scale_bindings
+        .iter()
+        .map(|binding| [binding.scale.min(1.0), binding.scale.max(1.0)]);
+    let numeric_ranges = pose.numeric_scale_bindings.iter().map(|binding| {
+        let endpoints = binding
+            .clamp
+            .map(|value| value as f32 * binding.multiplier + binding.addend);
+        [
+            endpoints[0].min(endpoints[1]),
+            endpoints[0].max(endpoints[1]),
+        ]
+    });
+    // Include skipped conditional bindings, and check every intermediate f32 product.
+    for factors in conditional_ranges.chain(numeric_ranges) {
+        range = [range[0] * factors[0], range[1] * factors[1]];
+        if range
+            .iter()
+            .any(|scale| !scale.is_finite() || *scale <= 0.0)
+        {
+            return Err(EntityCatalogError::new(
+                EntityCatalogErrorCode::InvalidPose,
+                "composed scale must remain finite and positive for every binding",
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn validate_numeric_scales(pose: &PoseRules) -> Result<(), EntityCatalogError> {
+    for binding in &pose.numeric_scale_bindings {
+        let valid = binding.clamp[0] <= binding.clamp[1]
+            && binding.multiplier.is_finite()
+            && binding.addend.is_finite()
+            && binding.clamp.iter().all(|value| {
+                let scale = *value as f32 * binding.multiplier + binding.addend;
+                scale.is_finite() && scale > 0.0
+            });
+        if !valid {
+            return Err(EntityCatalogError::new(
+                EntityCatalogErrorCode::InvalidPose,
+                "numeric scale binding requires an ordered clamp and finite positive endpoint scales",
             ));
         }
     }
@@ -857,7 +1042,9 @@ fn validate_family(family: &ModelFamily) -> Result<(), EntityCatalogError> {
             "model family id and source version must not be empty",
         ));
     }
-    if family.texture_size[0] == 0 || family.texture_size[1] == 0 {
+    if family.texture_size.contains(&0)
+        || family.texture_sizes.values().any(|size| size.contains(&0))
+    {
         return Err(EntityCatalogError::new(
             EntityCatalogErrorCode::InvalidModel,
             format!("model family '{}' has a zero texture size", family.id),
@@ -930,6 +1117,7 @@ fn validate_family(family: &ModelFamily) -> Result<(), EntityCatalogError> {
             ));
         }
     }
+    validate_numeric_scales(&family.pose)?;
     Ok(())
 }
 
@@ -954,6 +1142,19 @@ fn validate_part(
             EntityCatalogErrorCode::InvalidModel,
             format!(
                 "model family '{}' part '{}' has non-finite values",
+                family.id, part.name
+            ),
+        ));
+    }
+    if part
+        .scale
+        .iter()
+        .any(|value| !value.is_finite() || *value == 0.0)
+    {
+        return Err(EntityCatalogError::new(
+            EntityCatalogErrorCode::InvalidModel,
+            format!(
+                "model family '{}' part '{}' has invalid scale",
                 family.id, part.name
             ),
         ));
@@ -987,7 +1188,6 @@ fn validate_box(
         || !model_box.to.iter().all(|value| value.is_finite())
         || !model_box.uv.iter().all(|value| value.is_finite())
         || !model_box.inflate.is_finite()
-        || model_box.inflate < 0.0
     {
         return Err(EntityCatalogError::new(
             EntityCatalogErrorCode::InvalidModel,
@@ -1030,11 +1230,13 @@ fn fallback_entity() -> (Arc<EntityType>, Arc<ModelFamily>) {
     let family = Arc::new(ModelFamily {
         id: "fallback".to_string(),
         texture_size: [64, 64],
+        texture_sizes: BTreeMap::new(),
         translation: [0.0, 0.0, 0.0],
         parts: vec![ModelPart {
             name: "body".to_string(),
             pivot: [0.0, 0.0, 0.0],
             rotation: [0.0, 0.0, 0.0],
+            scale: [1.0; 3],
             children: Vec::new(),
             boxes: vec![ModelBox {
                 from: [3.0, 0.0, 3.0],
@@ -1060,6 +1262,7 @@ fn fallback_entity() -> (Arc<EntityType>, Arc<ModelFamily>) {
         model: VariantModel::Parts(Box::new(PartsVariant {
             family: "fallback".to_string(),
             textures: vec!["entity/unknown".to_string()],
+            texture_selectors: Vec::new(),
             texture_tints: Vec::new(),
             tint: None,
             scale: 1.0,

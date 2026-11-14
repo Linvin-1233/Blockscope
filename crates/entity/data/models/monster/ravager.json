@@ -1,0 +1,19 @@
+{
+  "schemaVersion":1,
+  "families":[
+    {"id":"ravager","textureSize":[128,128],"pose":{"headPart":"head"},"reviewed":false,"sourceVersion":"26.2","notes":"Geometry from local 26.2 ModelLayers.RAVAGER; baked rest pose, not runtime animation. Independent visual review pending.","parts":[
+      {"name":"right_front_leg","pivot":[-8,37,-5],"boxes":[{"from":[-12,0,-9],"to":[-4,37,-1],"uv":[64,0]}]},
+      {"name":"right_hind_leg","pivot":[-8,37,18],"boxes":[{"from":[-12,0,14],"to":[-4,37,22],"uv":[96,0]}]},
+      {"name":"left_hind_leg","pivot":[8,37,18],"boxes":[{"from":[4,0,14],"to":[12,37,22],"uv":[96,0],"mirror":true}]},
+      {"name":"neck","pivot":[0,31,5.5],"boxes":[{"from":[-5,22,-12.5],"to":[5,32,5.5],"uv":[68,73]}],"children":[
+        {"name":"head","pivot":[0,15,-11.5],"boxes":[{"from":[-8,15,-25.5],"to":[8,35,-9.5],"uv":[0,0]},{"from":[-2,13,-29.5],"to":[2,21,-25.5],"uv":[0,0]}],"children":[
+          {"name":"right_horn","pivot":[-10,29,-19.5],"rotation":[-62.999998,0,0],"boxes":[{"from":[-10,29,-21.5],"to":[-8,43,-17.5],"uv":[74,55]}]},
+          {"name":"mouth","pivot":[0,17,-9.5],"boxes":[{"from":[-8,14,-25.5],"to":[8,17,-9.5],"uv":[0,36]}]},
+          {"name":"left_horn","pivot":[8,29,-19.5],"rotation":[-62.999998,0,0],"boxes":[{"from":[8,29,-21.5],"to":[10,43,-17.5],"uv":[74,55],"mirror":true}]}
+        ]}
+      ]},
+      {"name":"body","pivot":[0,23,2],"rotation":[-90.000004,0,0],"boxes":[{"from":[-7,17,-5],"to":[7,33,15],"uv":[0,55]},{"from":[-6,4,-5],"to":[6,17,13],"uv":[0,91]}]},
+      {"name":"left_front_leg","pivot":[8,37,-5],"boxes":[{"from":[4,0,-9],"to":[12,37,-1],"uv":[64,0],"mirror":true}]}
+    ]}
+  ]
+}

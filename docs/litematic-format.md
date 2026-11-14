@@ -131,13 +131,18 @@ end_array    = ((index + 1) * bits - 1) / 64
 
 同一 long 内直接右移取值；跨 long 时把下一个 long 左移 `64 - start_bit` 后拼接。`bits` 最大为 32，mask 为 `(1 << bits) - 1`。
 
-`LongArray` 长度必须等于：
+`LongArray` 长度必须至少等于：
 
 ```text
 ceil(volume * bits / 64)
 ```
 
-否则返回 `BLOCK_STATE_DATA_LENGTH_MISMATCH`。每个索引必须小于 palette 长度，否则返回 `INVALID_PALETTE_INDEX`，错误信息包含局部坐标。
+短于该长度时返回 `BLOCK_STATE_DATA_LENGTH_MISMATCH`。SlopeCraft 5.x 会多写
+`volume * bits` 个 long，并把超出部分全部留为 0；为兼容这些文件，只接受
+**尾部全为零**的多余 long，截断后继续解析并产出
+`BLOCK_STATE_PADDING_IGNORED` 警告。尾部包含非零数据时仍返回
+`BLOCK_STATE_DATA_LENGTH_MISMATCH`。每个索引必须小于 palette 长度，否则返回
+`INVALID_PALETTE_INDEX`，错误信息包含局部坐标。
 
 示例：`bits = 2`，值 `[0,1,2]`，打包结果为 `0b10_01_00 = 36`。
 
@@ -238,7 +243,7 @@ region 的 palette 只包含空气状态时产出 `EMPTY_REGION` 信息诊断。
 | 限制            | 默认值      |
 | --------------- | ----------- |
 | 原始输入        | 64 MiB      |
-| 解压后 NBT      | 256 MiB     |
+| 解压后 NBT      | 512 MiB     |
 | NBT 深度        | 64          |
 | NBT tag 数      | 4,000,000   |
 | region 数       | 1024        |

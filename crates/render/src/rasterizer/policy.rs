@@ -201,7 +201,9 @@ pub fn select_backend(
             } else {
                 GpuAdapterKind::Hardware
             },
-            safe_precision: precision_is_safe(scene),
+            safe_precision: precision_is_safe(
+                options.render_bounds.as_ref().unwrap_or(&scene.bounds),
+            ),
             threads,
             quads,
             internal_pixels: u64::from(options.internal_width())
@@ -223,9 +225,9 @@ pub fn select_backend(
 }
 
 #[cfg(feature = "gpu")]
-fn precision_is_safe(scene: &Scene) -> bool {
-    let min = scene.bounds.min;
-    let max = scene.bounds.max_exclusive;
+fn precision_is_safe(bounds: &blockscope_scene::Bounds) -> bool {
+    let min = bounds.min;
+    let max = bounds.max_exclusive;
     (0..3).all(|axis| {
         let span = (max[axis] - min[axis]) as f64;
         span <= crate::camera::GPU_SAFE_SPAN

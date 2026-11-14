@@ -1,0 +1,228 @@
+{
+  "schemaVersion": 1,
+  "families": [
+    {
+      "id": "pig_adult",
+      "textureSize": [64, 64],
+      "translation": [0.0, 0.0, 0.0],
+      "parts": [
+        {
+          "name": "head",
+          "pivot": [0, 12, -6],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-4, 8, -14], "to": [4, 16, -6], "uv": [0, 0] },
+            { "from": [-2, 9, -15], "to": [2, 12, -14], "uv": [16, 16] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "right_front_leg",
+          "pivot": [-3, 6, -5],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-5, 0, -7], "to": [-1, 6, -3], "uv": [0, 16] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "right_hind_leg",
+          "pivot": [-3, 6, 7],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-5, 0, 5], "to": [-1, 6, 9], "uv": [0, 16] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "left_hind_leg",
+          "pivot": [3, 6, 7],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [1, 0, 5], "to": [5, 6, 9], "uv": [0, 16], "mirror": true }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "body",
+          "pivot": [0, 13, 2],
+          "rotation": [-90.000004, 0, 0],
+          "boxes": [
+            { "from": [-5, 7, -5], "to": [5, 23, 3], "uv": [28, 8] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "left_front_leg",
+          "pivot": [3, 6, -5],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [1, 0, -7], "to": [5, 6, -3], "uv": [0, 16], "mirror": true }
+          ],
+          "children": [
+          ]
+        }
+      ],
+      "pose": {
+        "headPart": "head"
+      },
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "Temperate/warm pig adult geometry from the 26.2 client jar."
+    },
+    {
+      "id": "pig_baby",
+      "textureSize": [32, 32],
+      "translation": [0.0, 0.0, 0.0],
+      "parts": [
+        {
+          "name": "head",
+          "pivot": [0, 5, -2],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-3.5, 4, -7], "to": [3.5, 10, -1], "uv": [0, 15], "inflate": 0.025 },
+            { "from": [-1.5, 4.975, -8], "to": [1.5, 6.975, -7], "uv": [6, 27], "inflate": 0.015 }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "right_front_leg",
+          "pivot": [-2.5, 2, -3],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-3.5, 0, -4], "to": [-1.5, 2, -2], "uv": [23, 0] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "right_hind_leg",
+          "pivot": [-2.5, 2, 4],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-3.5, 0, 3], "to": [-1.5, 2, 5], "uv": [23, 4] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "left_hind_leg",
+          "pivot": [2.5, 2, 4],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [1.5, 0, 3], "to": [3.5, 2, 5], "uv": [0, 4] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "body",
+          "pivot": [0, 5, 0.5],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-3.5, 2, -4], "to": [3.5, 8, 5], "uv": [0, 0] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "left_front_leg",
+          "pivot": [2.5, 2, -3],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [1.5, 0, -4], "to": [3.5, 2, -2], "uv": [0, 0] }
+          ],
+          "children": [
+          ]
+        }
+      ],
+      "pose": {
+        "headPart": "head"
+      },
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "Pig baby geometry from the 26.2 client jar."
+    },
+    {
+      "id": "cold_pig_adult",
+      "textureSize": [64, 64],
+      "translation": [0.0, 0.0, 0.0],
+      "parts": [
+        {
+          "name": "head",
+          "pivot": [0, 12, -6],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-4, 8, -14], "to": [4, 16, -6], "uv": [0, 0] },
+            { "from": [-2, 9, -15], "to": [2, 12, -14], "uv": [16, 16] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "right_front_leg",
+          "pivot": [-3, 6, -5],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-5, 0, -7], "to": [-1, 6, -3], "uv": [0, 16] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "right_hind_leg",
+          "pivot": [-3, 6, 7],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-5, 0, 5], "to": [-1, 6, 9], "uv": [0, 16] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "left_hind_leg",
+          "pivot": [3, 6, 7],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [1, 0, 5], "to": [5, 6, 9], "uv": [0, 16], "mirror": true }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "body",
+          "pivot": [0, 13, 2],
+          "rotation": [-90.000004, 0, 0],
+          "boxes": [
+            { "from": [-5, 7, -5], "to": [5, 23, 3], "uv": [28, 8] },
+            { "from": [-5, 7, -5], "to": [5, 23, 3], "uv": [28, 32], "inflate": 0.5 }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "left_front_leg",
+          "pivot": [3, 6, -5],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [1, 0, -7], "to": [5, 6, -3], "uv": [0, 16], "mirror": true }
+          ],
+          "children": [
+          ]
+        }
+      ],
+      "pose": {
+        "headPart": "head"
+      },
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "Cold pig adult geometry from the 26.2 client jar."
+    }
+  ]
+}

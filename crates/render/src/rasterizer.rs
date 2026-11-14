@@ -159,7 +159,8 @@ fn render_mesh_internal(
     // streaming GPU request is handled by the CLI session because the library
     // entry point always receives a complete mesh.
     let backend = options.backend;
-    if backend != RenderBackend::Cpu {
+    let has_billboards = mesh.has_billboards();
+    if backend != RenderBackend::Cpu && !has_billboards {
         if options.force_streaming {
             if backend == RenderBackend::Gpu {
                 return Err(RenderError::invalid(

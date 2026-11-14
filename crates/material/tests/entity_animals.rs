@@ -1,0 +1,74 @@
+use blockscope_material::{AssetSource, EntityMaterialSet};
+use blockscope_mesh::Rgba;
+use blockscope_nbt::{NbtCompound, NbtValue};
+use blockscope_scene::Entity;
+
+fn entity(id: &str, data: NbtCompound) -> Entity {
+    Entity {
+        id: id.to_string(),
+        local_pos: [0.0, 0.0, 0.0],
+        rotation: [0.0, 0.0],
+        motion: None,
+        data,
+    }
+}
+
+fn set() -> EntityMaterialSet {
+    EntityMaterialSet::open(AssetSource::new()).unwrap()
+}
+
+fn variant(value: &str) -> NbtCompound {
+    let mut data = NbtCompound::default();
+    data.insert(
+        "variant".to_string(),
+        NbtValue::String(format!("minecraft:{value}")),
+    );
+    data
+}
+
+#[test]
+fn cow_and_chicken_variants_select_versioned_textures() {
+    let set = set();
+    let cold_cow = set.resolve(&entity("minecraft:cow", variant("cold")), 4903);
+    assert_eq!(cold_cow.textures[0].path, "entity/cow/cow_cold");
+
+    let warm_chicken = set.resolve(&entity("minecraft:chicken", variant("warm")), 4903);
+    assert_eq!(warm_chicken.textures[0].path, "entity/chicken/chicken_warm");
+}
+
+#[test]
+fn horse_variant_selects_the_coat_texture() {
+    let set = set();
+    let mut data = NbtCompound::default();
+    data.insert("Variant".to_string(), NbtValue::Int(4));
+    let horse = set.resolve(&entity("minecraft:horse", data), 4903);
+    assert_eq!(horse.textures[0].path, "entity/horse/horse_black");
+}
+
+#[test]
+fn sheep_wool_uses_the_dye_color_and_sheared_skips_it() {
+    let set = set();
+    let mut wool = NbtCompound::default();
+    wool.insert("Color".to_string(), NbtValue::Byte(14));
+    let wool = set.resolve(&entity("minecraft:sheep", wool), 4903);
+    assert_eq!(wool.textures.len(), 2);
+    assert_eq!(wool.textures[0].path, "entity/sheep/sheep");
+    assert_eq!(wool.textures[1].path, "entity/sheep/sheep_wool");
+    assert_eq!(wool.textures[0].tint, Rgba::WHITE);
+    assert_eq!(wool.textures[1].tint, Rgba::rgb(0xA1, 0x27, 0x22));
+
+    let mut sheared = NbtCompound::default();
+    sheared.insert("Sheared".to_string(), NbtValue::Byte(1));
+    let sheared = set.resolve(&entity("minecraft:sheep", sheared), 4903);
+    assert_eq!(sheared.textures.len(), 1);
+    assert_eq!(sheared.textures[0].path, "entity/sheep/sheep");
+}
+
+#[test]
+fn spider_eyes_are_a_second_texture_slot() {
+    let set = set();
+    let spider = set.resolve(&entity("minecraft:spider", NbtCompound::default()), 4903);
+    assert_eq!(spider.textures.len(), 2);
+    assert_eq!(spider.textures[0].path, "entity/spider/spider");
+    assert_eq!(spider.textures[1].path, "entity/spider/spider_eyes");
+}

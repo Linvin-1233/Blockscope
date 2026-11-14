@@ -28,6 +28,10 @@ pub struct EntityTexture {
     pub tint: Rgba,
     pub transparent: bool,
     pub missing: bool,
+    /// True when this slot is intentionally absent for the current variant
+    /// (for example a level-0 profession overlay). Such a slot must not be
+    /// reported as a missing texture.
+    pub optional: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]

@@ -39,6 +39,8 @@ pub struct PartsVariant {
     pub family: String,
     pub textures: Vec<String>,
     #[serde(default)]
+    pub texture_selectors: Vec<TextureSelector>,
+    #[serde(default)]
     pub texture_tints: Vec<Option<Tint>>,
     #[serde(default)]
     pub tint: Option<Tint>,
@@ -48,6 +50,19 @@ pub struct PartsVariant {
     pub pose: Option<PoseRules>,
     #[serde(default)]
     pub attachments: Vec<Attachment>,
+}
+
+/// Selects a texture path for one texture slot from an NBT scalar.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct TextureSelector {
+    pub slot: usize,
+    pub source: NbtPath,
+    pub cases: BTreeMap<String, String>,
+    /// `None` (or an omitted field) means the slot is absent when no case
+    /// matches.
+    #[serde(default)]
+    pub default: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]

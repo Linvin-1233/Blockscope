@@ -1,0 +1,371 @@
+use crate::Transform;
+use crate::geometry::{BoxSurface, box_quads};
+use crate::quad::EntityQuad;
+use blockscope_entity::{Attachment, ItemVariant, VariantModel};
+use blockscope_item::{
+    ItemDisplayContext, ItemMesh, ItemMeshKind, ItemRenderContext, ItemSnapshot, ItemStack,
+};
+use blockscope_mesh::{NO_TEXTURE, RenderLayer, Rgba};
+use blockscope_nbt::NbtValue;
+use blockscope_scene::Entity;
+
+#[derive(Debug, Default)]
+pub struct ItemOutput {
+    pub quads: Vec<EntityQuad>,
+    pub missing_item: bool,
+    pub special: bool,
+    pub missing_special_handler: bool,
+}
+
+pub fn item_entity_quads(
+    variant: &ItemVariant,
+    entity: &Entity,
+    items: Option<&ItemSnapshot>,
+    data_version: i32,
+    root: Transform,
+) -> ItemOutput {
+    let Some(value) = variant.stack.get(&entity.data) else {
+        return ItemOutput {
+            missing_item: true,
+            ..ItemOutput::default()
+        };
+    };
+    let stack = if entity.id == "minecraft:item" {
+        dropped_item_stack(value, data_version)
+    } else {
+        ItemStack::from_nbt(value, data_version)
+    };
+    let Some(stack) = stack else {
+        return ItemOutput {
+            missing_item: true,
+            ..ItemOutput::default()
+        };
+    };
+    let context = ItemRenderContext {
+        display_context: ItemDisplayContext::Ground,
+        ..ItemRenderContext::default()
+    };
+    let model_transform = Transform::from_model_spec(&variant.transform);
+    let transform = model_transform.then(root);
+    let Some(items) = items else {
+        return ItemOutput {
+            missing_item: true,
+            ..ItemOutput::default()
+        };
+    };
+    let mesh = items.resolve(&stack, data_version, &context);
+    if mesh.kind == ItemMeshKind::Missing {
+        return ItemOutput {
+            missing_item: true,
+            ..ItemOutput::default()
+        };
+    }
+    let mut output = ItemOutput::default();
+    // Freeze bob/spin at age=0, phase=0. The model's bottom determines hover height.
+    let hover = Transform::translation([0.0, 0.1625 - f64::from(mesh.bounds[1]), 0.0]);
+    let copies = match stack.count {
+        0..=1 => 1,
+        2..=16 => 2,
+        17..=32 => 3,
+        33..=48 => 4,
+        _ => 5,
+    };
+    for copy in 0..copies {
+        let copy_transform = stack_copy_transform(&mesh, copy, copies)
+            .then(hover)
+            .then(transform);
+        let item = item_quads_for_mesh(&mesh, items, copy_transform);
+        output.quads.extend(item.quads);
+        output.special |= item.special;
+        // A registered item handler name is not a callable entity-mesh handler.
+        // Until this path can emit special geometry, never report it supported.
+        output.missing_special_handler |= item.special;
+    }
+    output
+}
+
+fn stack_copy_transform(mesh: &ItemMesh, copy: usize, copies: usize) -> Transform {
+    // 26.2 uses ground-space depth <= 1/16 for flat stacks. Bounds also handle
+    // composite/custom models without guessing from an item id or adding public metadata.
+    let depth = f64::from(mesh.bounds[5] - mesh.bounds[2]);
+    // Fixed offsets replace vanilla's seeded jitter; static scenes never use an RNG.
+    let jitter = [
+        [0.0, 0.0, 0.0],
+        [0.12, 0.04, -0.09],
+        [-0.1, 0.08, 0.1],
+        [0.06, -0.04, 0.13],
+        [-0.08, -0.08, -0.12],
+    ][copy];
+    let offset = if depth <= 1.0 / 16.0 {
+        [
+            jitter[0] * 0.5,
+            jitter[1] * 0.5,
+            depth * 1.5 * (copy as f64 - (copies - 1) as f64 / 2.0),
+        ]
+    } else {
+        jitter
+    };
+    Transform::translation(offset)
+}
+
+pub fn item_attachment_quads(
+    attachment: &Attachment,
+    entity: &Entity,
+    items: Option<&ItemSnapshot>,
+    data_version: i32,
+    part_transform: Transform,
+) -> ItemOutput {
+    if attachment
+        .when
+        .as_ref()
+        .is_some_and(|predicate| !predicate.evaluate(entity))
+    {
+        return ItemOutput::default();
+    }
+    let Some(value) = attachment.source.get(&entity.data) else {
+        return ItemOutput {
+            missing_item: true,
+            ..ItemOutput::default()
+        };
+    };
+    let Some(stack) = ItemStack::from_nbt(value, data_version) else {
+        return ItemOutput {
+            missing_item: true,
+            ..ItemOutput::default()
+        };
+    };
+    let context = ItemRenderContext {
+        display_context: ItemDisplayContext::Fixed,
+        ..ItemRenderContext::default()
+    };
+    let attach = Transform::from_model_spec(&attachment.transform);
+    let transform = attach
+        .then(Transform::scale([16.0; 3]))
+        .then(part_transform);
+    item_quads_for_stack(&stack, items, data_version, &context, transform)
+}
+
+pub fn item_frame_quads(
+    entity: &Entity,
+    variant: &ItemVariant,
+    items: Option<&ItemSnapshot>,
+    data_version: i32,
+    world: [f64; 3],
+) -> ItemOutput {
+    let mut output = ItemOutput::default();
+    let facing = facing(entity);
+    let orientation = frame_orientation(facing);
+    let world_transform = Transform::translation(world);
+    let frame_root = orientation.then(world_transform);
+
+    let body = blockscope_entity::ModelBox {
+        from: [-8.0, -8.0, -0.5],
+        to: [8.0, 8.0, 0.5],
+        uv: [0.0, 0.0],
+        texture: 0,
+        inflate: 0.0,
+        mirror: false,
+        layer: None,
+        visible_when: None,
+    };
+    let (body_color, layer) = if entity.id.ends_with("glow_item_frame") {
+        (Rgba::rgb(0x8A, 0x6A, 0x3F), RenderLayer::Opaque)
+    } else {
+        (Rgba::rgb(0x6B, 0x4A, 0x2F), RenderLayer::Opaque)
+    };
+    let body_quads = box_quads(
+        &body,
+        [16, 16],
+        BoxSurface {
+            texture: NO_TEXTURE,
+            color: body_color,
+            layer,
+        },
+    );
+    let body_transform = Transform::scale([1.0 / 16.0; 3]).then(frame_root);
+    for mut quad in body_quads {
+        quad.transform(body_transform);
+        output.quads.push(quad);
+    }
+
+    let Some(value) = variant.stack.get(&entity.data) else {
+        output.missing_item = true;
+        return output;
+    };
+    let Some(stack) = ItemStack::from_nbt(value, data_version) else {
+        output.missing_item = true;
+        return output;
+    };
+    let context = ItemRenderContext {
+        display_context: ItemDisplayContext::Fixed,
+        ..ItemRenderContext::default()
+    };
+    let rotation = integer(entity.data.get("ItemRotation")).unwrap_or(0);
+    let local = Transform::scale([0.5; 3])
+        .then(Transform::rotation_z(rotation as f64 * 45.0))
+        .then(Transform::translation([0.0, 0.0, 0.4375]));
+    let item_transform = local.then(frame_root);
+    let item_output = item_quads_for_stack(&stack, items, data_version, &context, item_transform);
+    output.quads.extend(item_output.quads);
+    output.special |= item_output.special;
+    output.missing_special_handler |= item_output.missing_special_handler;
+    output
+}
+
+fn item_quads_for_stack(
+    stack: &ItemStack,
+    items: Option<&ItemSnapshot>,
+    data_version: i32,
+    context: &ItemRenderContext,
+    transform: Transform,
+) -> ItemOutput {
+    let Some(items) = items else {
+        return ItemOutput {
+            missing_item: true,
+            ..ItemOutput::default()
+        };
+    };
+    let mesh = items.resolve(stack, data_version, context);
+    item_quads_for_mesh(&mesh, items, transform)
+}
+
+fn item_quads_for_mesh(mesh: &ItemMesh, items: &ItemSnapshot, transform: Transform) -> ItemOutput {
+    let mut output = ItemOutput::default();
+    if let Some(special) = &mesh.special {
+        output.special = true;
+        output.missing_special_handler = !items.has_special_handler(&special.kind);
+        if output.missing_special_handler {
+            return output;
+        }
+    }
+    for model_quad in &mesh.quads {
+        let mut quad = EntityQuad::from_model_quad(model_quad, 1.0, RenderLayer::Opaque);
+        quad.transform(transform);
+        output.quads.push(quad);
+    }
+    output
+}
+
+fn facing(entity: &Entity) -> i64 {
+    integer(entity.data.get("Facing")).unwrap_or(3)
+}
+
+fn frame_orientation(facing: i64) -> Transform {
+    match facing {
+        0 => Transform::rotation_x(90.0),
+        1 => Transform::rotation_x(-90.0),
+        2 => Transform::rotation_y(180.0),
+        4 => Transform::rotation_y(-90.0),
+        5 => Transform::rotation_y(90.0),
+        _ => Transform::IDENTITY,
+    }
+}
+
+fn integer(value: Option<&NbtValue>) -> Option<i64> {
+    match value? {
+        NbtValue::Byte(value) => Some(i64::from(*value)),
+        NbtValue::Short(value) => Some(i64::from(*value)),
+        NbtValue::Int(value) => Some(i64::from(*value)),
+        NbtValue::Long(value) => Some(*value),
+        _ => None,
+    }
+}
+
+/// Collect item stacks referenced by entity variants and part attachments.
+pub fn collect_item_stacks(
+    scene: &blockscope_scene::Scene,
+    catalog: &blockscope_entity::EntityCatalog,
+) -> Vec<(ItemStack, i32)> {
+    let mut stacks = Vec::new();
+    for region in &scene.regions {
+        let data_version = if region.data_version != 0 {
+            region.data_version
+        } else {
+            scene.metadata.minecraft_data_version
+        };
+        for entity in &region.entities {
+            let resolved = catalog.resolve(entity, data_version);
+            match &resolved.variant.model {
+                VariantModel::Item(item) if entity.id == "minecraft:item" => {
+                    if let Some(stack) = item
+                        .stack
+                        .get(&entity.data)
+                        .and_then(|value| dropped_item_stack(value, data_version))
+                    {
+                        stacks.push((stack, data_version));
+                    }
+                }
+                VariantModel::Item(item) => {
+                    push_stack(&mut stacks, item.stack.get(&entity.data), data_version);
+                }
+                VariantModel::Display(display)
+                    if display.display_kind == blockscope_entity::DisplayKind::Item =>
+                {
+                    push_stack(&mut stacks, display.source.get(&entity.data), data_version);
+                }
+                VariantModel::Parts(parts) => {
+                    for attachment in &parts.attachments {
+                        if attachment.kind == blockscope_entity::AttachmentKind::Item {
+                            push_stack(
+                                &mut stacks,
+                                attachment.source.get(&entity.data),
+                                data_version,
+                            );
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    stacks
+}
+
+fn push_stack(stacks: &mut Vec<(ItemStack, i32)>, value: Option<&NbtValue>, data_version: i32) {
+    let Some(value) = value else {
+        return;
+    };
+    if let Some(stack) = ItemStack::from_nbt(value, data_version) {
+        stacks.push((stack, data_version));
+    }
+}
+
+fn dropped_item_stack(value: &NbtValue, data_version: i32) -> Option<ItemStack> {
+    let NbtValue::Compound(compound) = value else {
+        return None;
+    };
+    // The shared stack decoder repairs invalid counts to one for previews. An
+    // dropped item with an empty/invalid saved stack must not become visible.
+    if integer(compound.get("count").or_else(|| compound.get("Count")))
+        .is_none_or(|count| count <= 0)
+    {
+        return None;
+    }
+    let stack = ItemStack::from_nbt(value, data_version)?;
+    (stack.id != "minecraft:air").then_some(stack)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::frame_orientation;
+    use crate::Transform;
+
+    #[test]
+    fn frame_orientations_point_the_local_z_axis_at_each_face() {
+        let cases = [
+            (0, [0.0, -1.0, 0.0]),
+            (1, [0.0, 1.0, 0.0]),
+            (2, [0.0, 0.0, -1.0]),
+            (3, [0.0, 0.0, 1.0]),
+            (4, [-1.0, 0.0, 0.0]),
+            (5, [1.0, 0.0, 0.0]),
+        ];
+        for (facing, expected) in cases {
+            let actual = frame_orientation(facing).apply_vector([0.0, 0.0, 1.0]);
+            for axis in 0..3 {
+                assert!((actual[axis] - expected[axis]).abs() < 1e-9);
+            }
+        }
+        assert!(Transform::IDENTITY.is_identity());
+    }
+}

@@ -2,6 +2,7 @@ use crate::pose::PoseRules;
 use crate::predicate::Predicate;
 use blockscope_mesh::RenderLayer;
 use serde::Deserialize;
+use std::collections::BTreeMap;
 
 /// A reusable entity model family: geometry and static pose rules.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -9,6 +10,9 @@ use serde::Deserialize;
 pub struct ModelFamily {
     pub id: String,
     pub texture_size: [u32; 2],
+    /// Atlas dimensions by texture slot; unlisted slots use `texture_size`.
+    #[serde(default)]
+    pub texture_sizes: BTreeMap<usize, [u32; 2]>,
     #[serde(default)]
     pub translation: [f32; 3],
     pub parts: Vec<ModelPart>,
@@ -38,6 +42,12 @@ pub struct ModelPart {
     pub pivot: [f32; 3],
     #[serde(default)]
     pub rotation: [f32; 3],
+    /// Local scale around the pivot, independent of cuboid UV dimensions.
+    #[serde(
+        default = "unit_part_scale",
+        deserialize_with = "deserialize_part_scale"
+    )]
+    pub scale: [f32; 3],
     #[serde(default)]
     pub children: Vec<ModelPart>,
     #[serde(default)]
@@ -53,6 +63,26 @@ impl ModelPart {
             child.collect_names(names);
         }
     }
+}
+
+fn unit_part_scale() -> [f32; 3] {
+    [1.0; 3]
+}
+
+fn deserialize_part_scale<'de, D>(deserializer: D) -> Result<[f32; 3], D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let scale = <[f32; 3]>::deserialize(deserializer)?;
+    if scale
+        .iter()
+        .any(|value| !value.is_finite() || *value == 0.0)
+    {
+        return Err(serde::de::Error::custom(
+            "part scale components must be finite and nonzero",
+        ));
+    }
+    Ok(scale)
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]

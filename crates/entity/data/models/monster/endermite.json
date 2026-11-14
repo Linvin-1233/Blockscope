@@ -1,0 +1,11 @@
+{
+  "schemaVersion":1,
+  "families":[
+    {"id":"endermite","textureSize":[64,32],"pose":{},"reviewed":false,"sourceVersion":"26.2","notes":"Geometry from local 26.2 ModelLayers.ENDERMITE; baked rest pose, not runtime animation. Independent visual review pending.","parts":[
+      {"name":"segment2","pivot":[0,3,3],"boxes":[{"from":[-1.5,0,2.5],"to":[1.5,3,3.5],"uv":[0,14]}]},
+      {"name":"segment1","pivot":[0,4,0],"boxes":[{"from":[-3,0,-2.5],"to":[3,4,2.5],"uv":[0,5]}]},
+      {"name":"segment0","pivot":[0,3,-3.5],"boxes":[{"from":[-2,0,-4.5],"to":[2,3,-2.5],"uv":[0,0]}]},
+      {"name":"segment3","pivot":[0,2,4],"boxes":[{"from":[-0.5,0,3.5],"to":[0.5,2,4.5],"uv":[0,18]}]}
+    ]}
+  ]
+}

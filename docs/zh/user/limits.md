@@ -7,7 +7,7 @@ title: "限制与安全"
 | 项目                                        | 默认值                                               |
 | ------------------------------------------- | ---------------------------------------------------- |
 | 输入文件                                    | 64 MiB，必须是普通文件                               |
-| 解压后 NBT                                  | 256 MiB                                              |
+| 解压后 NBT                                  | 512 MiB                                              |
 | NBT 深度 / tag 数                           | 64 / 4,000,000                                       |
 | NBT string / list / array                   | 1 MiB / 4,000,000 / 64,000,000                       |
 | NBT 总分配预算                              | 512 MiB                                              |
@@ -29,11 +29,12 @@ title: "限制与安全"
 `--force-limits` 会提高以下上限：
 
 - 输入文件、解压后 NBT 和总 NBT 分配预算
+- NBT tag 数（提高到 100,000,000）
 - 场景/region 体积
-- mesh quads、vertices、pages
+- block 和 entity mesh 的 quads、vertices、pages
 - render 像素上限
 
-它不会绕过线程、纹理、NBT 深度、NBT tag 数和单边 4096 像素等固定限制。该选项可能让进程耗尽内存，只应对可信输入使用。
+它不会绕过线程、纹理、NBT 深度和单边 4096 像素等固定限制。该选项可能让进程耗尽内存，只应对可信输入使用。
 
 ## 安全边界
 
@@ -50,7 +51,8 @@ title: "限制与安全"
 - `INPUT_TOO_LARGE`：输入或资源超限
 - `INVALID_REQUEST`：请求格式错误、相对路径或非普通文件
 - `INVALID_RENDER_OPTIONS`：尺寸、光照、背景或线程数非法
-- `MESH_LIMIT_EXCEEDED` / `PAGE_LIMIT_EXCEEDED`：网格上限
+- `MESH_LIMIT_EXCEEDED` / `PAGE_LIMIT_EXCEEDED`：方块网格上限
+- `ENTITY_MESH_LIMIT`：实体网格的 quad、vertex、page 或实体数量上限
 - `INVALID_NBT` / `INVALID_LITEMATIC`：文件损坏或格式不支持
 - `ASSET_SOURCE_REQUIRED`：`materials` 缺少资源包或客户端 jar
 

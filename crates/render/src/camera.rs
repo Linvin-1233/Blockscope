@@ -65,6 +65,7 @@ impl GpuCamera {
 
 impl Camera {
     pub fn new(bounds: &Bounds, options: &RenderOptions) -> Result<Self, RenderError> {
+        let bounds = options.render_bounds.as_ref().unwrap_or(bounds);
         let yaw = f64::from(options.yaw).to_radians();
         let elevation = f64::from(options.elevation).to_radians();
 
@@ -136,6 +137,14 @@ impl Camera {
 
     pub fn forward(&self) -> [f64; 3] {
         self.forward
+    }
+
+    pub fn right(&self) -> [f64; 3] {
+        self.right
+    }
+
+    pub fn up(&self) -> [f64; 3] {
+        self.up
     }
 
     pub fn scale(&self) -> f64 {
@@ -503,5 +512,26 @@ mod tests {
         let second = Camera::new(&bounds, &RenderOptions { yaw: 90.0, ..base }).unwrap();
 
         assert!((first.scale() - second.scale()).abs() > 1.0);
+    }
+
+    #[test]
+    fn render_bounds_override_frames_the_camera_without_mutating_scene_bounds() {
+        let scene_bounds = Bounds {
+            min: [0, 0, 0],
+            max_exclusive: [1, 1, 1],
+        };
+        let render_bounds = Bounds {
+            min: [-4, 0, -4],
+            max_exclusive: [8, 8, 8],
+        };
+        let options = RenderOptions {
+            width: 64,
+            height: 64,
+            render_bounds: Some(render_bounds),
+            ..Default::default()
+        };
+        let camera = Camera::new(&scene_bounds, &options).unwrap();
+        assert_eq!(camera.center, [2.0, 4.0, 2.0]);
+        assert_eq!(scene_bounds.max_exclusive, [1, 1, 1]);
     }
 }

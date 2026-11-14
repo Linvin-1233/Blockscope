@@ -1,0 +1,17 @@
+{
+  "schemaVersion":1,
+  "families":[
+    {"id":"silverfish","textureSize":[64,32],"pose":{},"reviewed":false,"sourceVersion":"26.2","notes":"Geometry from local 26.2 ModelLayers.SILVERFISH; baked rest pose, not runtime animation. Independent visual review pending.","parts":[
+      {"name":"segment2","pivot":[0,4,1],"boxes":[{"from":[-3,0,-0.5],"to":[3,4,2.5],"uv":[0,9]}]},
+      {"name":"segment1","pivot":[0,3,-1.5],"boxes":[{"from":[-2,0,-2.5],"to":[2,3,-0.5],"uv":[0,4]}]},
+      {"name":"segment0","pivot":[0,2,-3.5],"boxes":[{"from":[-1.5,0,-4.5],"to":[1.5,2,-2.5],"uv":[0,0]}]},
+      {"name":"layer0","pivot":[0,8,1],"boxes":[{"from":[-5,0,-0.5],"to":[5,8,2.5],"uv":[20,0]}]},
+      {"name":"layer1","pivot":[0,4,7],"boxes":[{"from":[-3,0,5.5],"to":[3,4,8.5],"uv":[20,11]}]},
+      {"name":"layer2","pivot":[0,5,-1.5],"boxes":[{"from":[-3,0,-3],"to":[3,5,-1],"uv":[20,18]}]},
+      {"name":"segment6","pivot":[0,1,11.5],"boxes":[{"from":[-0.5,0,10.5],"to":[0.5,1,12.5],"uv":[13,4]}]},
+      {"name":"segment5","pivot":[0,1,9.5],"boxes":[{"from":[-1,0,8.5],"to":[1,1,10.5],"uv":[11,0]}]},
+      {"name":"segment4","pivot":[0,2,7],"boxes":[{"from":[-1,0,5.5],"to":[1,2,8.5],"uv":[0,22]}]},
+      {"name":"segment3","pivot":[0,3,4],"boxes":[{"from":[-1.5,0,2.5],"to":[1.5,3,5.5],"uv":[0,16]}]}
+    ]}
+  ]
+}

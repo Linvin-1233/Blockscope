@@ -1,0 +1,203 @@
+use blockscope_material::{ItemDisplayContext, ItemTransform};
+
+/// A row-major affine transform applied to item model points.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Transform {
+    matrix: [[f32; 4]; 4],
+}
+
+impl Default for Transform {
+    fn default() -> Self {
+        Self::IDENTITY
+    }
+}
+
+impl Transform {
+    pub const IDENTITY: Self = Self {
+        matrix: [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ],
+    };
+
+    pub fn from_display(transform: Option<ItemTransform>, context: ItemDisplayContext) -> Self {
+        let transform = transform.unwrap_or(ItemTransform::IDENTITY);
+        let left_hand = matches!(
+            context,
+            ItemDisplayContext::ThirdPersonLeftHand | ItemDisplayContext::FirstPersonLeftHand
+        );
+        let translation = if left_hand {
+            [
+                -transform.translation[0] / 16.0,
+                transform.translation[1] / 16.0,
+                transform.translation[2] / 16.0,
+            ]
+        } else {
+            transform.translation.map(|value| value / 16.0)
+        };
+        let rotation = if left_hand {
+            [
+                transform.rotation[0],
+                -transform.rotation[1],
+                -transform.rotation[2],
+            ]
+        } else {
+            transform.rotation
+        };
+
+        // Item models are authored in 0..16 model units. Normalize them,
+        // center them, then apply the display translation, rotation and scale.
+        Self::scale([1.0 / 16.0; 3])
+            .then(Self::translate([-0.5; 3]))
+            .then(Self::translate(translation))
+            .then(Self::rotate_xyz(rotation))
+            .then(Self::scale(transform.scale))
+    }
+
+    pub fn from_spec(spec: &crate::special::TransformSpec) -> Self {
+        Self::translate(spec.translation)
+            .then(Self::scale(spec.scale))
+            .then(Self::quaternion(spec.left_rotation))
+            .then(Self::quaternion(spec.right_rotation))
+    }
+
+    pub fn then(self, after: Self) -> Self {
+        after.multiply(self)
+    }
+
+    pub fn apply_point(self, point: [f32; 3]) -> [f32; 3] {
+        let x = point[0];
+        let y = point[1];
+        let z = point[2];
+        [
+            self.matrix[0][0] * x
+                + self.matrix[0][1] * y
+                + self.matrix[0][2] * z
+                + self.matrix[0][3],
+            self.matrix[1][0] * x
+                + self.matrix[1][1] * y
+                + self.matrix[1][2] * z
+                + self.matrix[1][3],
+            self.matrix[2][0] * x
+                + self.matrix[2][1] * y
+                + self.matrix[2][2] * z
+                + self.matrix[2][3],
+        ]
+    }
+
+    pub fn apply_vector(self, vector: [f32; 3]) -> [f32; 3] {
+        [
+            self.matrix[0][0] * vector[0]
+                + self.matrix[0][1] * vector[1]
+                + self.matrix[0][2] * vector[2],
+            self.matrix[1][0] * vector[0]
+                + self.matrix[1][1] * vector[1]
+                + self.matrix[1][2] * vector[2],
+            self.matrix[2][0] * vector[0]
+                + self.matrix[2][1] * vector[1]
+                + self.matrix[2][2] * vector[2],
+        ]
+    }
+
+    pub fn is_identity(self) -> bool {
+        self == Self::IDENTITY
+    }
+
+    fn multiply(self, other: Self) -> Self {
+        let mut matrix = [[0.0f32; 4]; 4];
+        for (row, result) in matrix.iter_mut().enumerate() {
+            for (column, value) in result.iter_mut().enumerate() {
+                *value = (0..4)
+                    .map(|index| self.matrix[row][index] * other.matrix[index][column])
+                    .sum();
+            }
+        }
+        Self { matrix }
+    }
+
+    fn translate(translation: [f32; 3]) -> Self {
+        let mut matrix = Self::IDENTITY.matrix;
+        matrix[0][3] = translation[0];
+        matrix[1][3] = translation[1];
+        matrix[2][3] = translation[2];
+        Self { matrix }
+    }
+
+    fn scale(scale: [f32; 3]) -> Self {
+        let mut matrix = Self::IDENTITY.matrix;
+        matrix[0][0] = scale[0];
+        matrix[1][1] = scale[1];
+        matrix[2][2] = scale[2];
+        Self { matrix }
+    }
+
+    fn rotate_xyz(rotation: [f32; 3]) -> Self {
+        Self::rotate_x(rotation[0])
+            .then(Self::rotate_y(rotation[1]))
+            .then(Self::rotate_z(rotation[2]))
+    }
+
+    fn rotate_x(degrees: f32) -> Self {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        let mut matrix = Self::IDENTITY.matrix;
+        matrix[1][1] = cos;
+        matrix[1][2] = -sin;
+        matrix[2][1] = sin;
+        matrix[2][2] = cos;
+        Self { matrix }
+    }
+
+    fn rotate_y(degrees: f32) -> Self {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        let mut matrix = Self::IDENTITY.matrix;
+        matrix[0][0] = cos;
+        matrix[0][2] = sin;
+        matrix[2][0] = -sin;
+        matrix[2][2] = cos;
+        Self { matrix }
+    }
+
+    fn rotate_z(degrees: f32) -> Self {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        let mut matrix = Self::IDENTITY.matrix;
+        matrix[0][0] = cos;
+        matrix[0][1] = -sin;
+        matrix[1][0] = sin;
+        matrix[1][1] = cos;
+        Self { matrix }
+    }
+
+    fn quaternion(quaternion: [f32; 4]) -> Self {
+        let [x, y, z, w] = quaternion;
+        let length = (x * x + y * y + z * z + w * w).sqrt();
+        if length <= f32::EPSILON {
+            return Self::IDENTITY;
+        }
+        let (x, y, z, w) = (x / length, y / length, z / length, w / length);
+        Self {
+            matrix: [
+                [
+                    1.0 - 2.0 * (y * y + z * z),
+                    2.0 * (x * y - z * w),
+                    2.0 * (x * z + y * w),
+                    0.0,
+                ],
+                [
+                    2.0 * (x * y + z * w),
+                    1.0 - 2.0 * (x * x + z * z),
+                    2.0 * (y * z - x * w),
+                    0.0,
+                ],
+                [
+                    2.0 * (x * z - y * w),
+                    2.0 * (y * z + x * w),
+                    1.0 - 2.0 * (x * x + y * y),
+                    0.0,
+                ],
+                [0.0, 0.0, 0.0, 1.0],
+            ],
+        }
+    }
+}

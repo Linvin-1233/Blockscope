@@ -3,7 +3,7 @@ use super::geometry::{bounds, dot3};
 use crate::camera::Camera;
 use crate::{LightingProfile, RenderOptions, RenderPrecision};
 use blockscope_mesh::{
-    Mesh, MeshPage, NO_TEXTURE, RenderLayer, ambient_occlusion_level, decode_uv,
+    BillboardMode, Mesh, MeshPage, NO_TEXTURE, RenderLayer, ambient_occlusion_level, decode_uv,
 };
 
 pub(super) fn project_mesh_pages(
@@ -126,7 +126,7 @@ pub(super) fn push_page_quads<P: QuadPoint>(
     translucent: &mut Vec<Triangle>,
 ) {
     for quad in &page.quads {
-        let normal = page.quad_normal(quad);
+        let (world, normal) = quad_world_positions(page, quad, camera);
         if dot3(
             [
                 f64::from(normal[0]),
@@ -140,15 +140,9 @@ pub(super) fn push_page_quads<P: QuadPoint>(
             continue;
         }
 
-        let positions = page.quad_positions(quad);
         let mut projected = [[0.0f64; 3]; 4];
-        for (index, position) in positions.iter().enumerate() {
-            let world = [
-                f64::from(page.origin[0]) + f64::from(position[0]),
-                f64::from(page.origin[1]) + f64::from(position[1]),
-                f64::from(page.origin[2]) + f64::from(position[2]),
-            ];
-            projected[index] = camera.project(world);
+        for (index, position) in world.iter().enumerate() {
+            projected[index] = camera.project(*position);
         }
 
         let shade = if quad.shade {
@@ -236,7 +230,7 @@ pub(super) fn push_page_translucent(
             continue;
         }
 
-        let normal = page.quad_normal(quad);
+        let (world, normal) = quad_world_positions(page, quad, camera);
         if dot3(
             [
                 f64::from(normal[0]),
@@ -250,15 +244,9 @@ pub(super) fn push_page_translucent(
             continue;
         }
 
-        let positions = page.quad_positions(quad);
         let mut projected = [[0.0f64; 3]; 4];
-        for (index, position) in positions.iter().enumerate() {
-            let world = [
-                f64::from(page.origin[0]) + f64::from(position[0]),
-                f64::from(page.origin[1]) + f64::from(position[1]),
-                f64::from(page.origin[2]) + f64::from(position[2]),
-            ];
-            projected[index] = camera.project(world);
+        for (index, position) in world.iter().enumerate() {
+            projected[index] = camera.project(*position);
         }
 
         let shade = if quad.shade {
@@ -301,6 +289,124 @@ pub(super) fn push_page_translucent(
             });
         }
     }
+}
+
+/// World-space positions and normal for one quad. Billboard quads are
+/// re-oriented from the camera basis; all other quads keep their mesh data.
+fn quad_world_positions(
+    page: &MeshPage,
+    quad: &blockscope_mesh::Quad,
+    camera: &Camera,
+) -> ([[f64; 3]; 4], [f32; 3]) {
+    let mut world = page.quad_positions(quad).map(|position| {
+        [
+            f64::from(page.origin[0]) + f64::from(position[0]),
+            f64::from(page.origin[1]) + f64::from(position[1]),
+            f64::from(page.origin[2]) + f64::from(position[2]),
+        ]
+    });
+    if quad.billboard == BillboardMode::None {
+        return (world, page.quad_normal(quad));
+    }
+
+    let width = distance(world[1], world[0]);
+    let height = distance(world[3], world[0]);
+    if !width.is_finite() || !height.is_finite() || width <= 1e-9 || height <= 1e-9 {
+        return (world, page.quad_normal(quad));
+    }
+
+    let center = [
+        (world[0][0] + world[1][0] + world[2][0] + world[3][0]) * 0.25,
+        (world[0][1] + world[1][1] + world[2][1] + world[3][1]) * 0.25,
+        (world[0][2] + world[1][2] + world[2][2] + world[3][2]) * 0.25,
+    ];
+    let (right, up) = billboard_basis(quad.billboard, camera);
+    let half_width = width * 0.5;
+    let half_height = height * 0.5;
+    world = [
+        [
+            center[0] - right[0] * half_width - up[0] * half_height,
+            center[1] - right[1] * half_width - up[1] * half_height,
+            center[2] - right[2] * half_width - up[2] * half_height,
+        ],
+        [
+            center[0] + right[0] * half_width - up[0] * half_height,
+            center[1] + right[1] * half_width - up[1] * half_height,
+            center[2] + right[2] * half_width - up[2] * half_height,
+        ],
+        [
+            center[0] + right[0] * half_width + up[0] * half_height,
+            center[1] + right[1] * half_width + up[1] * half_height,
+            center[2] + right[2] * half_width + up[2] * half_height,
+        ],
+        [
+            center[0] - right[0] * half_width + up[0] * half_height,
+            center[1] - right[1] * half_width + up[1] * half_height,
+            center[2] - right[2] * half_width + up[2] * half_height,
+        ],
+    ];
+    let normal = normalize(cross(right, up));
+    (
+        world,
+        [normal[0] as f32, normal[1] as f32, normal[2] as f32],
+    )
+}
+
+fn billboard_basis(mode: BillboardMode, camera: &Camera) -> ([f64; 3], [f64; 3]) {
+    let forward = camera.forward();
+    let center = (camera.right(), camera.up());
+    match mode {
+        BillboardMode::None | BillboardMode::Center => center,
+        BillboardMode::Vertical => {
+            let normal = normalize([-forward[0], 0.0, -forward[2]]);
+            if !finite3(normal) || length(normal) <= 1e-9 {
+                return center;
+            }
+            let right = normalize(cross([0.0, 1.0, 0.0], normal));
+            if !finite3(right) || length(right) <= 1e-9 {
+                center
+            } else {
+                (right, [0.0, 1.0, 0.0])
+            }
+        }
+        BillboardMode::Horizontal => {
+            let right = normalize(cross(forward, [0.0, 1.0, 0.0]));
+            if !finite3(right) || length(right) <= 1e-9 {
+                return center;
+            }
+            let up = cross([0.0, 1.0, 0.0], right);
+            (right, normalize(up))
+        }
+    }
+}
+
+fn distance(a: [f64; 3], b: [f64; 3]) -> f64 {
+    length([a[0] - b[0], a[1] - b[1], a[2] - b[2]])
+}
+
+fn length(value: [f64; 3]) -> f64 {
+    (value[0] * value[0] + value[1] * value[1] + value[2] * value[2]).sqrt()
+}
+
+fn normalize(value: [f64; 3]) -> [f64; 3] {
+    let length = length(value);
+    if length <= 1e-9 || !length.is_finite() {
+        [0.0; 3]
+    } else {
+        [value[0] / length, value[1] / length, value[2] / length]
+    }
+}
+
+fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+fn finite3(value: [f64; 3]) -> bool {
+    value.iter().all(|component| component.is_finite())
 }
 
 /// A projected screen point stored in the requested precision.
@@ -525,6 +631,90 @@ mod tests {
     fn fast_quad_table_is_compact() {
         assert_eq!(std::mem::size_of::<QuadRender<[f64; 3]>>(), 128);
         assert_eq!(std::mem::size_of::<QuadRender<[f32; 3]>>(), 80);
+    }
+
+    #[test]
+    fn billboard_quads_are_kept_and_face_the_camera() {
+        use crate::{RenderOptions, RenderPrecision};
+        use blockscope_mesh::{BillboardMode, MeshPage, Quad, RenderLayer, Vertex};
+        use blockscope_scene::Bounds;
+
+        let page = MeshPage {
+            origin: [0, 0, 0],
+            quads: vec![
+                Quad::new(
+                    [
+                        Vertex {
+                            position: [-0.5, -0.5, 0.0],
+                            uv: [0, 0],
+                        },
+                        Vertex {
+                            position: [0.5, -0.5, 0.0],
+                            uv: [4096, 0],
+                        },
+                        Vertex {
+                            position: [0.5, 0.5, 0.0],
+                            uv: [4096, 4096],
+                        },
+                        Vertex {
+                            position: [-0.5, 0.5, 0.0],
+                            uv: [0, 4096],
+                        },
+                    ],
+                    [0.0, 0.0, 1.0],
+                    [255; 4],
+                    [3; 4],
+                    blockscope_mesh::NO_TEXTURE,
+                    RenderLayer::Opaque,
+                    false,
+                    &mut Vec::new(),
+                    &mut Vec::new(),
+                )
+                .with_billboard(BillboardMode::Center),
+            ],
+            float_positions: Vec::new(),
+            float_normals: Vec::new(),
+        };
+        let camera = crate::Camera::new(
+            &Bounds {
+                min: [-4, -4, -4],
+                max_exclusive: [4, 4, 4],
+            },
+            &RenderOptions {
+                yaw: 0.0,
+                elevation: 0.0,
+                supersample: 1,
+                width: 64,
+                height: 64,
+                precision: RenderPrecision::Exact,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let mut stats = crate::RenderStatistics::default();
+        let (quads, _) = super::project_pages(
+            &[page],
+            &camera,
+            &RenderOptions {
+                yaw: 0.0,
+                elevation: 0.0,
+                supersample: 1,
+                width: 64,
+                height: 64,
+                precision: RenderPrecision::Exact,
+                ..Default::default()
+            },
+            &mut stats,
+            1,
+        );
+        assert_eq!(
+            match quads {
+                super::QuadTable::Exact(quads) => quads.len(),
+                super::QuadTable::Fast(quads) => quads.len(),
+            },
+            1
+        );
+        assert_eq!(stats.culled_backfaces, 0);
     }
 
     #[cfg(feature = "gpu")]

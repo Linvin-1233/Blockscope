@@ -58,6 +58,16 @@ pub struct Predicate {
     pub in_values: Option<Vec<ScalarValue>>,
     #[serde(default)]
     pub exists: Option<bool>,
+    /// Strict numeric upper bound; missing, nonnumeric, and non-finite NBT do not match.
+    #[serde(default, deserialize_with = "deserialize_lt")]
+    pub lt: Option<f64>,
+}
+
+fn deserialize_lt<'de, D>(deserializer: D) -> Result<Option<f64>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    f64::deserialize(deserializer).map(Some)
 }
 
 impl Predicate {
@@ -91,12 +101,20 @@ impl Predicate {
                 self.eq.is_some(),
                 self.in_values.is_some(),
                 self.exists.is_some(),
+                self.lt.is_some(),
             ];
             if tests.into_iter().filter(|present| *present).count() != 1 {
-                return Err("path predicate needs exactly one of eq, in, or exists".to_string());
+                return Err("path predicate needs exactly one of eq, in, exists, or lt".to_string());
             }
-        } else if self.eq.is_some() || self.in_values.is_some() || self.exists.is_some() {
-            return Err("eq/in/exists require a path".to_string());
+        } else if self.eq.is_some()
+            || self.in_values.is_some()
+            || self.exists.is_some()
+            || self.lt.is_some()
+        {
+            return Err("eq/in/exists/lt require a path".to_string());
+        }
+        if self.lt.is_some_and(|bound| !bound.is_finite()) {
+            return Err("lt requires a finite numeric bound".to_string());
         }
 
         Ok(())
@@ -127,8 +145,35 @@ impl Predicate {
         if let Some(expected) = self.exists {
             return value.is_some() == expected;
         }
+        if let Some(expected) = self.lt {
+            return value.is_some_and(|value| numeric_less_than(value, expected));
+        }
 
         false
+    }
+}
+
+fn numeric_less_than(value: &NbtValue, bound: f64) -> bool {
+    if !bound.is_finite() {
+        return false;
+    }
+    let integer = match value {
+        NbtValue::Byte(value) => i64::from(*value),
+        NbtValue::Short(value) => i64::from(*value),
+        NbtValue::Int(value) => i64::from(*value),
+        NbtValue::Long(value) => *value,
+        NbtValue::Float(value) => return value.is_finite() && f64::from(*value) < bound,
+        NbtValue::Double(value) => return value.is_finite() && *value < bound,
+        _ => return false,
+    };
+    // Compare integers without rounding large longs through f64. For an integer n,
+    // n < bound is equivalent to n < ceil(bound), within the i64 range.
+    if bound <= i64::MIN as f64 {
+        false
+    } else if bound >= -(i64::MIN as f64) {
+        true
+    } else {
+        integer < bound.ceil() as i64
     }
 }
 

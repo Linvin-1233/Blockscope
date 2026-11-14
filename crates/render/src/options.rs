@@ -1,6 +1,7 @@
 use crate::{RenderBackend, RenderError};
 use blockscope_material::TextureFilter;
 use blockscope_mesh::Rgba;
+use blockscope_scene::Bounds;
 use serde::{Deserialize, Serialize};
 
 /// Lighting profile used by the CPU rasterizer.
@@ -100,6 +101,10 @@ pub struct RenderOptions {
     /// yaw-dependent projected silhouette. Keeps orbiting cameras (turntables)
     /// at a constant framing distance. Default `false`.
     pub sphere_fit: bool,
+    /// Optional camera bounds override. Mesh builders that append entities set
+    /// this to the union of block and entity geometry while leaving
+    /// `Scene.bounds` unchanged. Default `None`.
+    pub render_bounds: Option<Bounds>,
     pub tile_size: u32,
     pub padding: f32,
     pub supersample: u32,
@@ -126,6 +131,7 @@ impl Default for RenderOptions {
             background: Background::Transparent,
             lighting: LightingProfile::SimpleAoV1,
             sphere_fit: false,
+            render_bounds: None,
             tile_size: 64,
             padding: 16.0,
             supersample: 2,

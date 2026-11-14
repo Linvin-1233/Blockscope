@@ -91,6 +91,16 @@ pub enum QuadNormal {
     Float(u32),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum BillboardMode {
+    #[default]
+    None,
+    Vertical,
+    Horizontal,
+    Center,
+}
+
 /// A renderable quad with its vertices and uniform material and lighting attributes.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Quad {
@@ -102,6 +112,7 @@ pub struct Quad {
     pub texture: u16,
     pub layer: RenderLayer,
     pub shade: bool,
+    pub billboard: BillboardMode,
 }
 
 impl Quad {
@@ -174,7 +185,15 @@ impl Quad {
             texture,
             layer,
             shade,
+            billboard: BillboardMode::None,
         }
+    }
+
+    /// Mark the quad as camera-facing. Entity billboards are emitted in the
+    /// canonical bottom-left, bottom-right, top-right, top-left order.
+    pub fn with_billboard(mut self, billboard: BillboardMode) -> Self {
+        self.billboard = billboard;
+        self
     }
 
     /// Page-local vertex positions reconstructed exactly.
@@ -316,6 +335,15 @@ pub struct Mesh {
 }
 
 impl Mesh {
+    /// Whether any quad requires camera-facing projection.
+    pub fn has_billboards(&self) -> bool {
+        self.pages.iter().any(|page| {
+            page.quads
+                .iter()
+                .any(|quad| quad.billboard != BillboardMode::None)
+        })
+    }
+
     /// Estimated heap bytes held by page vectors and quad storage.
     pub fn heap_bytes(&self) -> u64 {
         let mut total = self.pages.capacity() as u64 * std::mem::size_of::<MeshPage>() as u64;
@@ -415,7 +443,7 @@ mod tests {
         // visible; the old f32-vertex form was 88 bytes.
         assert_eq!(std::mem::size_of::<QuadPositions>(), 28);
         assert_eq!(std::mem::size_of::<QuadNormal>(), 8);
-        assert_eq!(std::mem::size_of::<Quad>(), 64);
+        assert_eq!(std::mem::size_of::<Quad>(), 68);
     }
 
     #[test]
@@ -444,5 +472,36 @@ mod tests {
         assert_eq!(scale, 1440);
         assert_eq!(positions[0], [288, 1152, 0]);
         assert_eq!(positions[1], [1440, 1152, 0]);
+    }
+
+    #[test]
+    fn mesh_reports_billboard_quads() {
+        use super::{BillboardMode, Mesh, MeshPage, MeshStatistics};
+        use crate::color::RenderLayer;
+
+        let quad = Quad {
+            positions: QuadPositions::Grid {
+                scale: 16,
+                positions: [[0; 3]; 4],
+            },
+            normal: QuadNormal::Axis([0, 0, 1]),
+            uvs: [[0; 2]; 4],
+            color: [255; 4],
+            ao: [3; 4],
+            texture: 0,
+            layer: RenderLayer::Opaque,
+            shade: false,
+            billboard: BillboardMode::Center,
+        };
+        let mesh = Mesh {
+            pages: vec![MeshPage {
+                origin: [0; 3],
+                quads: vec![quad],
+                float_positions: Vec::new(),
+                float_normals: Vec::new(),
+            }],
+            statistics: MeshStatistics::default(),
+        };
+        assert!(mesh.has_billboards());
     }
 }

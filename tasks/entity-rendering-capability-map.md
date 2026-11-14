@@ -56,9 +56,9 @@
 1. `entity-data`: 让 `inspect` / `validate` / `stats` 看到真实实体数据（已完成）。
 2. `entity-catalog`: 注册表、模型 DSL、变体谓词和覆盖率工具（已完成）。
 3. `entity-materials`: 贴图解析、资源包加载、tint 和纯色回退契约（已完成）。
-4. `text-rendering` + `item-models`: 文本和物品两个共享渲染子系统（文本已完成，
-   `item-models` 待做）。
-5. `entity-mesh`: 先用占位盒打通实体从 NBT 到 PNG/OBJ 的端到端渲染，再接入精确模型、方块显示和附件。
+4. `text-rendering` + `item-models`: 文本和物品两个共享渲染子系统（均已完成；
+   物品 special 几何由后续模块注册）。
+5. `entity-mesh`: 先用占位盒打通实体从 NBT 到 PNG/OBJ 的端到端渲染，再接入精确模型、方块显示和附件（已完成管线；精确模型待后续模块）。
 6. `entity-models-*`: 按实体族并行补齐精确模型和变体。
 7. `block-entity-models` + `block-entity-details`: 方块实体几何、文字、图案和皮肤。
 8. `entity-integration`: 协议、文档、golden、性能、100% 实体覆盖和方块实体细节门禁。

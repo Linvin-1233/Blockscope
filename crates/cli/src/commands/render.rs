@@ -230,6 +230,14 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
         RenderBackend::Auto => !matches!(args.stream_mesh, StreamMeshMode::Off),
     };
     let mut stream_mesh = stream_requested;
+    if stream_mesh
+        && scene
+            .regions
+            .iter()
+            .any(|region| !region.entities.is_empty())
+    {
+        stream_mesh = false;
+    }
     let mut effective_backend = backend;
     let mut prepared_snapshot = None;
 
@@ -249,7 +257,7 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
             &view_options[0],
             estimate,
             true,
-            snapshot.as_ref(),
+            snapshot.as_ref().map(|snapshot| snapshot.textures()),
             view_count,
         );
         effective_backend = decision.backend;
@@ -259,13 +267,16 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
         prepared_snapshot = snapshot;
     }
 
-    let (scene, snapshot, mesh, mut mesh_ms_total) = if stream_mesh {
+    let (scene, snapshot, textures, mesh, mut mesh_ms_total) = if stream_mesh {
         let snapshot = prepared_snapshot.or_else(|| {
             materials
                 .as_ref()
                 .map(|materials| crate::material_snapshot(&scene, materials))
         });
-        (scene, snapshot, None, 0.0)
+        let textures = snapshot
+            .as_ref()
+            .map(|snapshot| snapshot.textures().clone());
+        (scene, snapshot, textures, None, 0.0)
     } else {
         let bar = progress.bar("Building mesh");
         let prepared = {
@@ -285,13 +296,19 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
             scene,
             mesh,
             snapshot,
+            textures,
+            render_bounds,
             mesh_ms,
+            ..
         } = prepared;
-        (scene, snapshot, Some(mesh), mesh_ms)
+        for options in &mut view_options {
+            options.render_bounds = render_bounds;
+        }
+        (scene, snapshot, textures, Some(mesh), mesh_ms)
     };
 
     if let Some(mesh) = &mesh {
-        view_options = crate::resolve_view_backends(&scene, mesh, snapshot.as_ref(), &view_options);
+        view_options = crate::resolve_view_backends(&scene, mesh, textures.as_ref(), &view_options);
         effective_backend = view_options[0].backend;
         if effective_backend == RenderBackend::Auto {
             effective_backend = crate::backend_decision(
@@ -299,7 +316,7 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
                 &view_options[0],
                 mesh.statistics.quads,
                 false,
-                snapshot.as_ref(),
+                textures.as_ref(),
                 view_options.len(),
             )
             .backend;
@@ -329,7 +346,7 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
         let result = crate::render_views_with(
             &scene,
             mesh,
-            snapshot.as_ref(),
+            textures.as_ref(),
             &view_options,
             args.threads,
             tile_progress,
@@ -369,7 +386,7 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
                 effective_backend,
                 &scene,
                 options,
-                snapshot.as_ref(),
+                textures.as_ref(),
             ) {
                 Ok(renderer) => renderer,
                 Err(error) if backend == RenderBackend::Auto && error.is_backend_unavailable() => {
@@ -380,7 +397,7 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
                     StreamTarget::Cpu(Box::new(StreamingRenderer::new(
                         &scene,
                         options,
-                        snapshot.as_ref().map(|snapshot| snapshot.textures()),
+                        textures.as_ref(),
                     )?))
                 }
                 Err(error) => return Err(error),

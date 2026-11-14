@@ -133,9 +133,11 @@ pub(crate) fn run(args: BenchArgs) -> Result<(), CliError> {
         scene,
         mesh,
         snapshot,
+        textures,
+        render_bounds,
         mesh_ms,
+        ..
     } = prepared;
-
     let mut options = RenderOptions {
         width: args.width,
         height: args.height,
@@ -151,6 +153,7 @@ pub(crate) fn run(args: BenchArgs) -> Result<(), CliError> {
         precision,
         ..Default::default()
     };
+    options.render_bounds = render_bounds;
     apply_render_limits(args.limits.force_limits, &mut options);
     options.validate().map_err(CliError::from)?;
 
@@ -166,7 +169,7 @@ pub(crate) fn run(args: BenchArgs) -> Result<(), CliError> {
                 &options,
                 mesh.statistics.quads,
                 false,
-                snapshot.as_ref(),
+                textures.as_ref(),
                 1,
             )
             .backend
@@ -194,19 +197,15 @@ pub(crate) fn run(args: BenchArgs) -> Result<(), CliError> {
                     bar.update(done, total);
                 }
             };
-            match (&snapshot, show_tile_progress) {
-                (Some(snapshot), true) => render_mesh_with_textures_and_progress(
-                    &scene,
-                    &mesh,
-                    &options,
-                    snapshot.textures(),
-                    &update,
+            match (&textures, show_tile_progress) {
+                (Some(textures), true) => render_mesh_with_textures_and_progress(
+                    &scene, &mesh, &options, textures, &update,
                 )
                 .map_err(CliError::from)?,
                 (None, true) => render_mesh_with_progress(&scene, &mesh, &options, &update)
                     .map_err(CliError::from)?,
-                (Some(snapshot), false) => {
-                    render_mesh_with_textures(&scene, &mesh, &options, snapshot.textures())
+                (Some(textures), false) => {
+                    render_mesh_with_textures(&scene, &mesh, &options, textures)
                         .map_err(CliError::from)?
                 }
                 (None, false) => render_mesh(&scene, &mesh, &options).map_err(CliError::from)?,

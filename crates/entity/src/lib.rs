@@ -29,5 +29,5 @@ pub use predicate::{Predicate, ScalarValue};
 pub use resolve::{ResolvedEntity, ResolvedModel};
 pub use variant::{
     BillboardVariant, BlockVariant, DisplayKind, DisplayVariant, ItemVariant, PaintingSize,
-    PaintingVariant, PartsVariant, SpecialVariant, Tint, VariantModel,
+    PaintingVariant, PartsVariant, SpecialVariant, TextureSelector, Tint, VariantModel,
 };

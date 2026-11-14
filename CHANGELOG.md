@@ -22,6 +22,51 @@
 - 新增 `blockscope-text` 文本层：`reference`/`space`/`bitmap`/`unihex` 字体、
   JSON 文本组件、legacy `§` 格式码、换行/对齐、阴影/粗体/斜体/下划线/
   删除线、背景，以及无 IO 的 `TextSnapshot`。
+- 新增 `blockscope-item` 物品层：旧版 `tag`/新版 `components` 物品栈、
+  `minecraft:item_model` 查找、1.20–1.21.3 `overrides`、1.21.4+ 模型树、
+  generated/cuboid 几何、display 变换、物品 tint、special 描述符和无 IO 的
+  `ItemSnapshot`。新增 `cargo xtask item-coverage` 覆盖率报告。
+- 新增 `blockscope-entity-mesh` 实体网格层：parts box UV/姿态、block/item/
+  painting/billboard/display/special 七种模型、物品/方块/文本附件、真实
+  `text_display` 文本、相机 billboard、纹理合并、实体 page 合并和渲染包围盒。
+  `render`、`mesh`、`animate`、`bench` 和 `serve` 已接入实体几何。
+- 新增 humanoid 精确模型的第一批数据和本地反射审计工具：标准
+  `humanoid_adult`/`skeleton_adult` family、26.1+ 僵尸接入、条件贴图
+  selector（村民职业/类型/等级）和 `cargo xtask entity-model-dump`。该工具
+  只使用本地 client jar 和库目录，不向仓库写入游戏代码或资产。
+- 从 26.2 client jar 的 baked `ModelLayers` 补齐 humanoid 几何：僵尸/尸壳/
+  溺尸/巨人、骷髅/流浪者/沼泽骷髅/焦骸/凋灵骷髅、村民/流浪商人/僵尸村民、
+  灾厄村民/女巫、猪灵/猪灵蛮兵/僵尸猪灵，以及 wide/slim 假人模型。新增
+  `cargo xtask entity-model-layer`，并修正 Y-up 转换中的部件旋转符号、baked
+  root 缩放/偏移和僵尸手臂静态姿态；村民/僵尸村民的叠加贴图层略微外扩以
+  避免共面深度冲突。村民和僵尸村民按 `VillagerData` 的类型、职业、等级选择
+  贴图层；等级 0 的徽章槽保持可选。新增 `cargo xtask entity-model-audit`，
+  将 baked layer 归一化后逐项比较内置 family；最初 50 个 family 通过原有检查，
+  新增加的严格检查会明确拒绝尚未支持的 scale/UV 情况，不再将其算作验证通过。
+- 新增动物和怪物精确模型：牛、猪、鸡（temperate/cold/warm 及 baby）、
+  羊（剪毛、羊毛层、dye tint）、马（7 种毛色及 baby）、苦力怕（充能外层）、
+  蜘蛛/洞穴蜘蛛（发光眼睛层）和末影人（发光眼睛层）。这些 family 均从
+  26.2 baked `ModelLayers` 生成并纳入审计。
+
+### 修复
+
+- 实体 box 的正负 inflate 不再改变 UV 展开尺寸，零厚度部件保留有效面。
+  已注册动物增加保存的负数 `Age` 幼体选择。
+- 补齐已引用怪物的静态模型，恢复 builtin catalog 加载；ghast/elder 用 renderer
+  scale 保留原始 UV 尺寸，Breeze 支持按纹理槽指定图集尺寸。接入船/竹筏与普通矿车，
+  载荷矿车、完整版本并集和视觉验收仍未完成。
+- 模型审计拒绝额外部件/纹理槽、未支持的部件和 UV scale、family translation
+  以及不一致的 overlay 变换；box 使用容差内一对一匹配。
+- 注册掉落物，接入 ground 模型和确定性数量堆叠；空栈不再修复成伪造物品，
+  特殊物品几何缺失仍有明确诊断。已用 26.2 苹果/石头贴图验证，完整版本和视觉验收待补。
+- `--force-limits` 现在同时提高 entity mesh 的 quad/vertex 上限。96 个 region、
+  196,147 个掉落物的压测 fixture 已成功渲染 550 万个三角形，不再被默认实体上限拒绝。
+
+- 兼容 SlopeCraft 5.x 写出的 `.litematic`：当 `BlockStates` 长度超过 packed
+  word 数且尾部全为零时，截断填充并继续解析，产出
+  `BLOCK_STATE_PADDING_IGNORED` 警告；默认解压后 NBT 上限提高到 512 MiB。
+- `--force-limits` 现在把 NBT tag 上限提高到 100,000,000，便于加载实体密集的
+  压测文件。
 
 ## [0.5.2] - 2026-11-10
 

@@ -1,0 +1,140 @@
+{
+  "schemaVersion": 1,
+  "entities": [
+    {
+      "id": "minecraft:pillager",
+      "versions": {
+        "min": 3463,
+        "max": 5023
+      },
+      "category": "humanoid",
+      "dimensions": {
+        "width": 0.6,
+        "height": 1.95
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "illager_adult",
+            "textures": [
+              "entity/illager/pillager"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:vindicator",
+      "versions": {
+        "min": 3463,
+        "max": 5023
+      },
+      "category": "humanoid",
+      "dimensions": {
+        "width": 0.6,
+        "height": 1.95
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "illager_adult",
+            "textures": [
+              "entity/illager/vindicator"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:evoker",
+      "versions": {
+        "min": 3463,
+        "max": 5023
+      },
+      "category": "humanoid",
+      "dimensions": {
+        "width": 0.6,
+        "height": 1.95
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "illager_adult",
+            "textures": [
+              "entity/illager/evoker"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:illusioner",
+      "versions": {
+        "min": 3463,
+        "max": 5023
+      },
+      "category": "humanoid",
+      "dimensions": {
+        "width": 0.6,
+        "height": 1.95
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "illager_adult",
+            "textures": [
+              "entity/illager/illusioner"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:witch",
+      "versions": {
+        "min": 3463,
+        "max": 5023
+      },
+      "category": "humanoid",
+      "dimensions": {
+        "width": 0.6,
+        "height": 1.95
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "witch_adult",
+            "textures": [
+              "entity/witch/witch"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    }
+  ]
+}

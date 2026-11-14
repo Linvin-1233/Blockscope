@@ -28,10 +28,14 @@ clap.workspace = true
 console.workspace = true
 indicatif.workspace = true
 blockscope-core = { path = "../litematic", version = "0.5.2" }
+blockscope-entity = { path = "../entity", version = "0.5.2" }
+blockscope-entity-mesh = { path = "../entity-mesh", version = "0.5.2" }
+blockscope-item = { path = "../item", version = "0.5.2" }
 blockscope-material = { path = "../material", version = "0.5.2" }
 blockscope-mesh = { path = "../mesh", version = "0.5.2" }
 blockscope-render = { path = "../render", version = "0.5.2" }
 blockscope-scene = { path = "../scene", version = "0.5.2" }
+blockscope-text = { path = "../text", version = "0.5.2" }
 blockscope-video = { path = "../video", version = "0.5.2" }
 serde_json.workspace = true
 serde.workspace = true

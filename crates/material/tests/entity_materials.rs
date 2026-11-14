@@ -1,5 +1,7 @@
 use blockscope_entity::EntityCatalog;
-use blockscope_material::{AssetSource, EntityMaterialKind, EntityMaterialSet, EntitySnapshot};
+use blockscope_material::{
+    AssetSource, EntityMaterialKind, EntityMaterialSet, EntitySnapshot, key_for,
+};
 use blockscope_mesh::Rgba;
 use blockscope_nbt::{NbtCompound, NbtValue};
 use blockscope_scene::{BlockStateKey, Entity, PackedIndices, Region, Scene, SceneMetadata};
@@ -65,6 +67,22 @@ fn catalog() -> &'static EntityCatalog {
                 ],
                 "reviewed": false,
                 "sourceVersion": "1.20"
+            },
+            {
+                "id": "test_selector_model",
+                "textureSize": [16, 16],
+                "parts": [
+                    {
+                        "name": "body",
+                        "boxes": [
+                            { "from": [0, 0, 0], "to": [4, 4, 4], "uv": [0, 0], "texture": 0 },
+                            { "from": [4, 0, 0], "to": [8, 4, 4], "uv": [0, 0], "texture": 1 },
+                            { "from": [8, 0, 0], "to": [12, 4, 4], "uv": [0, 0], "texture": 2 }
+                        ]
+                    }
+                ],
+                "reviewed": false,
+                "sourceVersion": "1.20"
             }
         ]
     })
@@ -103,6 +121,55 @@ fn catalog() -> &'static EntityCatalog {
                         "kind": "parts",
                         "family": "test_model_single",
                         "textures": ["entity/missing"]
+                    },
+                    "reviewed": false,
+                    "sourceVersion": "1.20"
+                }]
+            },
+            {
+                "id": "minecraft:test_selector",
+                "versions": { "min": 0, "max": null },
+                "category": "misc",
+                "dimensions": { "width": 1.0, "height": 1.0 },
+                "defaultVariant": "default",
+                "variants": [{
+                    "id": "default",
+                    "model": {
+                        "kind": "parts",
+                        "family": "test_selector_model",
+                        "textures": [
+                            "entity/selector/plains",
+                            "entity/selector/farmer",
+                            "entity/selector/level_stone"
+                        ],
+                        "textureSelectors": [
+                            {
+                                "slot": 0,
+                                "source": "VillagerData.type",
+                                "cases": {
+                                    "desert": "entity/selector/desert",
+                                    "plains": "entity/selector/plains"
+                                },
+                                "default": "entity/selector/plains"
+                            },
+                            {
+                                "slot": 1,
+                                "source": "VillagerData.profession",
+                                "cases": {
+                                    "farmer": "entity/selector/farmer",
+                                    "librarian": "entity/selector/librarian"
+                                },
+                                "default": "entity/selector/nitwit"
+                            },
+                            {
+                                "slot": 2,
+                                "source": "VillagerData.level",
+                                "cases": {
+                                    "1": "entity/selector/level_stone",
+                                    "2": "entity/selector/level_iron"
+                                }
+                            }
+                        ]
                     },
                     "reviewed": false,
                     "sourceVersion": "1.20"
@@ -220,6 +287,17 @@ fn source() -> (tempfile::TempDir, AssetSource) {
     write_texture(dir.path(), "painting/kebab", [255, 255, 0, 255]);
     write_texture(dir.path(), "painting/wanderer", [255, 128, 0, 255]);
     write_texture(dir.path(), "entity/orb", [255, 0, 255, 255]);
+    for (name, color) in [
+        ("plains", [0, 255, 0, 255]),
+        ("desert", [255, 255, 0, 255]),
+        ("farmer", [0, 0, 255, 255]),
+        ("librarian", [255, 0, 0, 255]),
+        ("nitwit", [128, 128, 128, 255]),
+        ("level_stone", [64, 64, 64, 255]),
+        ("level_iron", [192, 192, 192, 255]),
+    ] {
+        write_texture(dir.path(), &format!("entity/selector/{name}"), color);
+    }
 
     let mut source = AssetSource::new();
     source.add_dir(dir.path()).unwrap();
@@ -445,4 +523,58 @@ fn report_counts_kinds() {
     assert_eq!(report.display, 1);
     assert_eq!(report.special, 1);
     assert_eq!(report.textured, 3);
+}
+
+fn selector_entity(profession: &str, level: i32) -> Entity {
+    let mut villager = NbtCompound::default();
+    villager.insert("type".to_string(), NbtValue::String("plains".to_string()));
+    villager.insert(
+        "profession".to_string(),
+        NbtValue::String(profession.to_string()),
+    );
+    villager.insert("level".to_string(), NbtValue::Int(level));
+    let mut data = NbtCompound::default();
+    data.insert("VillagerData".to_string(), NbtValue::Compound(villager));
+    entity("minecraft:test_selector", data)
+}
+
+#[test]
+fn texture_selectors_resolve_paths_and_optional_slots() {
+    let (_dir, source) = source();
+    let set = EntityMaterialSet::open_with_catalog(source, catalog());
+
+    let farmer = selector_entity("farmer", 1);
+    let material = set.resolve(&farmer, 3700);
+    assert_eq!(material.textures[0].path, "entity/selector/plains");
+    assert_eq!(material.textures[1].path, "entity/selector/farmer");
+    assert_eq!(material.textures[2].path, "entity/selector/level_stone");
+    assert!(
+        material
+            .textures
+            .iter()
+            .all(|texture| texture.texture.is_some())
+    );
+    assert!(!material.textures.iter().any(|texture| texture.optional));
+
+    let librarian = selector_entity("librarian", 2);
+    let material = set.resolve(&librarian, 3700);
+    assert_eq!(material.textures[1].path, "entity/selector/librarian");
+    assert_eq!(material.textures[2].path, "entity/selector/level_iron");
+
+    let level_zero = selector_entity("farmer", 0);
+    let material = set.resolve(&level_zero, 3700);
+    assert_eq!(material.textures[2].path, "");
+    assert!(material.textures[2].texture.is_none());
+    assert!(material.textures[2].optional);
+    assert!(!material.textures[2].missing);
+
+    let unknown = selector_entity("mason", 1);
+    let material = set.resolve(&unknown, 3700);
+    assert_eq!(material.textures[1].path, "entity/selector/nitwit");
+
+    let farmer_key = key_for(&catalog().resolve(&farmer, 3700), &farmer);
+    let librarian_key = key_for(&catalog().resolve(&librarian, 3700), &librarian);
+    let level_key = key_for(&catalog().resolve(&level_zero, 3700), &level_zero);
+    assert_ne!(farmer_key, librarian_key);
+    assert_ne!(farmer_key, level_key);
 }

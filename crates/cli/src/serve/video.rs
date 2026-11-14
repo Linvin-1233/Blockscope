@@ -161,12 +161,14 @@ pub(super) fn process_video(
     let LoadedScene {
         scene,
         mesh,
-        snapshot,
+        textures,
+        render_bounds,
         parse_ms,
         mesh_ms,
         cache_hit,
         input_hash,
     } = load_scene_for_request(request, cache, context, threads)?;
+    options.render_bounds = render_bounds;
 
     let path = request
         .output_dir
@@ -175,7 +177,7 @@ pub(super) fn process_video(
         VideoRender {
             scene: &scene,
             mesh: &mesh,
-            snapshot: snapshot.as_deref(),
+            textures: textures.as_deref(),
             options,
             plan: &plan,
             settings: &settings,
@@ -218,7 +220,7 @@ pub(super) fn process_video(
         "statistics": {
             "triangles": report.statistics.triangles,
             "culledBackfaces": report.statistics.culled_backfaces,
-            "textures": snapshot.as_ref().map(|snapshot| snapshot.textures().len()).unwrap_or(0),
+            "textures": textures.as_ref().map(|value| value.len()).unwrap_or(0),
             "backendUsed": report.statistics.backend_used.as_str(),
         },
     }))

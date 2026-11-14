@@ -4,7 +4,7 @@ use blockscope_core::{
     LitematicError, LitematicErrorCode, LitematicFile, LitematicLimits, RegionData,
 };
 use blockscope_nbt::{DecodeLimits, NbtValue};
-use blockscope_scene::DiagnosticCode;
+use blockscope_scene::{DiagnosticCode, DiagnosticSeverity};
 use support::*;
 
 fn parse_region(
@@ -143,7 +143,34 @@ fn rejects_block_state_length_mismatch() {
         palette_entry("minecraft:air"),
         palette_entry("minecraft:stone"),
     ];
-    let error = parse_region([2, 1, 1], &palette, &[0, 0]).unwrap_err();
+    let error = parse_region([33, 1, 1], &palette, &[0]).unwrap_err();
+
+    assert_eq!(error.code, LitematicErrorCode::BlockStateDataLengthMismatch);
+}
+
+#[test]
+fn accepts_zero_padded_block_states() {
+    let palette = [
+        palette_entry("minecraft:air"),
+        palette_entry("minecraft:stone"),
+    ];
+    let data = parse_region([2, 1, 1], &palette, &[4, 0, 0, 0]).unwrap();
+
+    assert_eq!(data.states.get(0), 0);
+    assert_eq!(data.states.get(1), 1);
+    assert!(data.diagnostics.iter().any(|diagnostic| {
+        diagnostic.code == DiagnosticCode::BlockStatePaddingIgnored
+            && diagnostic.severity == DiagnosticSeverity::Warning
+    }));
+}
+
+#[test]
+fn rejects_nonzero_padded_block_states() {
+    let palette = [
+        palette_entry("minecraft:air"),
+        palette_entry("minecraft:stone"),
+    ];
+    let error = parse_region([2, 1, 1], &palette, &[4, 0, 1]).unwrap_err();
 
     assert_eq!(error.code, LitematicErrorCode::BlockStateDataLengthMismatch);
 }

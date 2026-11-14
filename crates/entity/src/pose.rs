@@ -13,12 +13,17 @@ pub struct PoseRules {
     pub yaw_source: Option<NbtPath>,
     #[serde(default)]
     pub pitch_source: Option<NbtPath>,
+    /// Constant local rotations in degrees, independent of NBT.
+    #[serde(default)]
+    pub fixed_rotations: BTreeMap<String, [f32; 3]>,
     #[serde(default)]
     pub part_bindings: Vec<PartBinding>,
     #[serde(default)]
     pub visibility_bindings: Vec<VisibilityBinding>,
     #[serde(default)]
     pub scale_bindings: Vec<ScaleBinding>,
+    #[serde(default)]
+    pub numeric_scale_bindings: Vec<NumericScaleBinding>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -46,6 +51,18 @@ pub struct ScaleBinding {
     pub source: NbtPath,
     pub equals: ScalarValue,
     pub scale: f32,
+}
+
+/// Integer NBT size conversion, applied as a multiplier after constant scale bindings.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct NumericScaleBinding {
+    pub source: NbtPath,
+    pub default: i64,
+    pub offset: i64,
+    pub clamp: [i64; 2],
+    pub multiplier: f32,
+    pub addend: f32,
 }
 
 fn zero_rotation() -> [f32; 3] {

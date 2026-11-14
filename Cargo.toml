@@ -8,6 +8,8 @@ members = [
   "crates/entity",
   "crates/material",
   "crates/text",
+  "crates/item",
+  "crates/entity-mesh",
   "crates/render",
   "crates/video",
   "crates/cli",

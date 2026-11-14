@@ -192,7 +192,8 @@ impl EntityMaterialSet {
         textures: &mut Vec<EntityTexture>,
         invalid_tints: &mut u64,
     ) {
-        for (index, path) in parts.textures.iter().enumerate() {
+        let selected = selected_texture_paths(parts, entity);
+        for (index, path) in selected.iter().enumerate() {
             let tint = parts
                 .texture_tints
                 .get(index)
@@ -202,7 +203,17 @@ impl EntityMaterialSet {
             if !valid {
                 *invalid_tints += 1;
             }
-            textures.push(self.load_texture(path, tint));
+            match path {
+                Some(path) => textures.push(self.load_texture(path, tint)),
+                None => textures.push(EntityTexture {
+                    path: String::new(),
+                    texture: None,
+                    tint,
+                    transparent: false,
+                    missing: false,
+                    optional: true,
+                }),
+            }
         }
     }
 
@@ -231,7 +242,38 @@ impl EntityMaterialSet {
             tint,
             transparent,
             missing: texture.is_none(),
+            optional: false,
         }
+    }
+}
+
+fn selected_texture_paths(parts: &PartsVariant, entity: &Entity) -> Vec<Option<String>> {
+    let mut selected: Vec<Option<String>> = parts.textures.iter().cloned().map(Some).collect();
+    for selector in &parts.texture_selectors {
+        if let Some(slot) = selected.get_mut(selector.slot) {
+            *slot = selector_value(selector, entity);
+        }
+    }
+    selected
+}
+
+fn selector_value(
+    selector: &blockscope_entity::TextureSelector,
+    entity: &Entity,
+) -> Option<String> {
+    let key = selector.source.get(&entity.data).and_then(scalar_key);
+    key.and_then(|key| selector.cases.get(&key).cloned())
+        .or_else(|| selector.default.clone())
+}
+
+fn scalar_key(value: &NbtValue) -> Option<String> {
+    match value {
+        NbtValue::String(value) => Some(strip_namespace(value).to_string()),
+        NbtValue::Byte(value) => Some(value.to_string()),
+        NbtValue::Short(value) => Some(value.to_string()),
+        NbtValue::Int(value) => Some(value.to_string()),
+        NbtValue::Long(value) => Some(value.to_string()),
+        _ => None,
     }
 }
 
@@ -242,7 +284,11 @@ pub fn key_for(resolved: &ResolvedEntity, entity: &Entity) -> EntityMaterialKey 
     };
     let selection = match &resolved.variant.model {
         VariantModel::Parts(parts) => {
-            let mut selection = parts.textures.join("|");
+            let mut selection = String::new();
+            for path in selected_texture_paths(parts, entity) {
+                selection.push_str(path.as_deref().unwrap_or("-"));
+                selection.push('|');
+            }
             selection.push(';');
             for index in 0..parts.textures.len() {
                 let tint = parts

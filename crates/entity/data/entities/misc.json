@@ -13,9 +13,8 @@
           "when": { "path": "Small", "eq": true },
           "model": {
             "kind": "parts",
-            "family": "armor_stand",
-            "textures": ["entity/armorstand/wood"],
-            "scale": 0.5
+            "family": "armor_stand_small_exact",
+            "textures": ["entity/armorstand/armorstand"]
           },
           "reviewed": false,
           "sourceVersion": "1.20"
@@ -24,8 +23,8 @@
           "id": "default",
           "model": {
             "kind": "parts",
-            "family": "armor_stand",
-            "textures": ["entity/armorstand/wood"],
+            "family": "armor_stand_exact",
+            "textures": ["entity/armorstand/armorstand"],
             "attachments": [
               {
                 "part": "right_arm",
@@ -80,6 +79,22 @@
           },
           "reviewed": false,
           "sourceVersion": "1.20"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:item",
+      "versions": { "min": 3463, "max": null },
+      "category": "misc",
+      "dimensions": { "width": 0.25, "height": 0.25 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": { "kind": "item", "stack": "Item" },
+          "reviewed": false,
+          "sourceVersion": "1.20",
+          "notes": "Static ground-context drop, validated against 26.2; older-version parity and visual approval remain pending."
         }
       ]
     },
@@ -204,6 +219,47 @@
           "model": { "kind": "special", "handler": "leash_knot" },
           "reviewed": false,
           "sourceVersion": "1.20"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:giant",
+      "versions": { "min": 3463, "max": 5023 },
+      "category": "humanoid",
+      "dimensions": { "width": 3.6, "height": 12.0 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "zombie_adult",
+            "textures": ["entity/zombie/zombie"],
+            "scale": 6.0
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "notes": "Uses the 26.2 zombie humanoid layers with the vanilla renderer scale of 6."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:mannequin",
+      "versions": { "min": 4903, "max": 5023 },
+      "category": "humanoid",
+      "dimensions": { "width": 0.6, "height": 1.8 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "mannequin_wide",
+            "textures": ["entity/player/wide/steve"]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "notes": "Wide geometry and the offline Steve skin; slim/profile skin resolution is pending."
         }
       ]
     }

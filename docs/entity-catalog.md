@@ -7,13 +7,30 @@
 
 ```text
 crates/entity/data/versions.json
-crates/entity/data/entities/humanoid.json
+crates/entity/data/entities/humanoid/zombie.json
+crates/entity/data/entities/humanoid/skeleton.json
+crates/entity/data/entities/humanoid/villager.json
+crates/entity/data/entities/humanoid/illager.json
+crates/entity/data/entities/humanoid/piglin.json
 crates/entity/data/entities/animal.json
 crates/entity/data/entities/monster.json
 crates/entity/data/entities/misc.json
 crates/entity/data/models/humanoid.json
-crates/entity/data/models/animal.json
-crates/entity/data/models/monster.json
+crates/entity/data/models/humanoid/humanoid.json
+crates/entity/data/models/humanoid/zombie.json
+crates/entity/data/models/humanoid/skeleton.json
+crates/entity/data/models/humanoid/villager.json
+crates/entity/data/models/humanoid/illager.json
+crates/entity/data/models/humanoid/piglin.json
+crates/entity/data/models/humanoid/mannequin.json
+crates/entity/data/models/animal/cow.json
+crates/entity/data/models/animal/pig.json
+crates/entity/data/models/animal/chicken.json
+crates/entity/data/models/animal/sheep.json
+crates/entity/data/models/animal/horse.json
+crates/entity/data/models/monster/creeper.json
+crates/entity/data/models/monster/spider.json
+crates/entity/data/models/monster/enderman.json
 crates/entity/data/models/misc.json
 ```
 
@@ -89,13 +106,60 @@ crates/entity/data/models/misc.json
 ```
 
 - 坐标单位是 1/16 方块；`pivot` 和 box 都在模型空间。
+- `textureSize` 是默认图集尺寸；可选 `textureSizes` 按纹理槽覆盖，例如 Breeze
+  使用 `"textureSizes": { "2": [128, 128] }`，基础/眼睛仍使用 32×32。
+  覆盖只影响 UV 归一化，不改变 cuboid 尺寸；零尺寸会被拒绝。
+- `translation` 是 root 缩放之后的方块单位偏移。ghast/elder 使用未缩放的 box
+  与变体 `scale` 保留原始 UV 尺寸，再应用 baked root 的残余 Y 偏移。
+- `pose.numericScaleBindings` 对整数 NBT 执行 `clamp(value + offset)` 后的
+  `value * multiplier + addend`，再乘入模型 scale；缺失/错误类型使用 `default`。
+  offset 使用饱和整数加法；clamp 必须有序、区间端点缩放必须为有限正数。
+  slime/magma 使用保存 `Size + 1` 并限制到 1..127；26.2 phantom 使用小写
+  `size`、0..64 和 `1 + 0.15 * size`，旧版大写字段单独分版本注册。
 - `rotation` 是 XYZ 欧拉角，单位度。
+- `scale` 默认 `[1,1,1]`，在部件 pivot 周围缩放并继承到子部件，不改变 box 的
+  UV 展开尺寸。必须有限且非零；负轴用于精确 renderer 反射，网格同步修正顶点/UV
+  绕序和逆转置法线。小盔甲架由真实 head 0.75 / 其他部件 0.5 缩放表示。
 - `texture` 是变体 `textures` 数组的下标。
 - `PartsVariant.textureTints` 可为每个贴图槽覆盖 tint；长度不能超过 `textures`。
-- `inflate` 必须非负；`mirror` 翻转 U。
+- `inflate` 可为负值表示收缩（例如女巫的痣）；`mirror` 翻转 U。
 - `visibleWhen` 使用与变体相同的谓词 DSL。
 - `pose.partBindings` 从 NBT 读取三元素列表作为部件旋转；缺失时使用 `default`。
+- `pose.fixedRotations` 是按部件名固定的静态旋转（度），不依赖 NBT；
+  `partBindings` 同名项会覆盖它。
 - `pose.visibilityBindings` 的 `missingVisible` 决定字段缺失时是否可见。
+
+## Texture Selectors
+
+`PartsVariant.textureSelectors` 可以按 NBT 标量选择某个贴图槽的路径，用于
+村民职业/类型/等级、外层和 overlay，而不必为每个材质复制几何变体：
+
+```json
+{
+  "textures": ["entity/villager/type/plains", "entity/villager/profession/nitwit"],
+  "textureSelectors": [
+    {
+      "slot": 0,
+      "source": "VillagerData.type",
+      "cases": { "desert": "entity/villager/type/desert" },
+      "default": "entity/villager/type/plains"
+    },
+    {
+      "slot": 1,
+      "source": "VillagerData.profession",
+      "cases": { "farmer": "entity/villager/profession/farmer" },
+      "default": "entity/villager/profession/nitwit"
+    }
+  ]
+}
+```
+
+- `slot` 必须小于 `textures` 长度；同一槽只能有一个 selector。
+- `source` 是 NBT path；byte/short/int/long/string 会转成字符串匹配。
+- `default` 省略或为 `null` 时，未匹配的槽在该实体上不存在；引用该槽的
+  box 会被跳过，不产生缺失贴图诊断。
+- selector 结果计入 material key，不同职业/等级不会复用错误材质。
+- `textureTints` 仍按槽位应用。
 
 ## Predicates
 
@@ -103,14 +167,17 @@ crates/entity/data/models/misc.json
 { "path": "Variant", "eq": 0 }
 { "path": "Profession", "in": ["minecraft:farmer", "minecraft:librarian"] }
 { "path": "IsBaby", "exists": true }
+{ "path": "Age", "lt": 0 }
 { "all": [{ "path": "Sheared", "eq": false }, { "path": "Color", "eq": 0 }] }
 { "any": [ ... ] }
 { "not": { ... } }
 ```
 
 - 路径支持 `Rotation[1]`、`Pose.Head`、`HandItems[0].id`。
-- 数值按 `f64` 比较，字符串精确比较，Byte 的 0/1 可比较布尔值。
-- 路径缺失时 `exists` 为 false，`eq`/`in` 不匹配。
+- `eq`/`in` 数值按 `f64` 比较，字符串精确比较，Byte 的 0/1 可比较布尔值。
+- `lt` 是严格数值上界，保留 Long 整数精度；边界必须有限，非数值或非有限 NBT 不匹配。
+- 路径缺失时 `exists` 为 false，`eq`/`in`/`lt` 不匹配。
+- 动物 baby 兼容 `IsBaby=true` 或保存的 `Age<0`；`Age=0` 和繁殖冷却正值仍为成人。
 - 变体按声明顺序匹配，第一个命中生效。
 
 ## Resolution
@@ -130,6 +197,36 @@ crates/entity/data/models/misc.json
 cargo xtask entity-coverage
 cargo xtask entity-coverage --require-complete
 ```
+
+本地精确模型审计使用反射 dumper；需要 `javac`/`java` 和 26.2 的库目录：
+
+```powershell
+cargo xtask entity-model-dump --jar <client.jar> `
+  --class net.minecraft.client.model.HumanoidModel `
+  --method createMesh --width 64 --height 64 --libraries <dir>
+
+cargo xtask entity-model-layer --jar <client.jar> `
+  --layer VILLAGER --libraries <dir>
+
+cargo xtask entity-model-audit --jar <client.jar> --libraries <dir>
+cargo xtask entity-model-audit --jar <client.jar> --libraries <dir> --family villager_adult
+```
+
+`entity-model-audit` 把 baked layer 归一化到 Y-up/脚底 0，与内置 family 逐项比较
+纹理尺寸、部件树、pivot、rotation、box、UV、inflate 和 mirror；不一致时退出码
+非零。映射表包含原有 50 个 family，但这不是全 catalog 或全版本覆盖。
+比较器会拒绝额外部件和未映射的纹理槽，并按容差做一对一 box 匹配。
+normalizer 对非单位子部件 scale、UV scale、多 root 和 root 自带 box 明确报错；
+root 缩放后的 cube 也会报错，直到 DSL 能保留缩放前的 UV 尺寸。此前的 50-family
+通过记录不能替代这些新检查。overlay 共享部件的完整变换等价性仍需最终顶点检查，审计成功不等于
+最终网格、运行时姿态或人工视觉验收成功。非零 family translation 会明确报告不支持；
+overlay rotation 始终比较，有旋转时也要求 pivot 一致，不能把绝对坐标相同视为变换等价。
+
+`entity-model-layer` 读取 `LayerDefinitions.createRoots()` 的 baked layer，包含
+原版的 baby transform、外层和 overlay，适合生成精确模型数据；`entity-model-dump`
+仍用于直接调用单个模型类的 `createBodyLayer`/`createMesh`。
+
+库版本从官方 `26.2.json` 的 `libraries` 列表获取；仓库不提交 jar 或库文件。
 
 报告包含实体数、变体数、模型族数、reviewed 计数、未 reviewed 条目和缺失的
 special handler。`--require-complete` 是发布门禁；开发期允许未完成条目。

@@ -3,7 +3,7 @@ use crate::model::ModelFamily;
 use crate::pose::{PoseRules, ResolvedPose};
 use blockscope_nbt::NbtValue;
 use blockscope_scene::Entity;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -44,7 +44,7 @@ pub(crate) fn resolve_pose(entity: &Entity, rules: &PoseRules, default_scale: f3
         pitch = value;
     }
 
-    let mut part_rotations = BTreeMap::new();
+    let mut part_rotations = rules.fixed_rotations.clone();
     for binding in &rules.part_bindings {
         let rotation = binding
             .source
@@ -75,6 +75,16 @@ pub(crate) fn resolve_pose(entity: &Entity, rules: &PoseRules, default_scale: f3
             scale *= binding.scale;
         }
     }
+    for binding in &rules.numeric_scale_bindings {
+        let value = binding
+            .source
+            .get(&entity.data)
+            .and_then(read_i64)
+            .unwrap_or(binding.default)
+            .saturating_add(binding.offset)
+            .clamp(binding.clamp[0], binding.clamp[1]);
+        scale *= value as f32 * binding.multiplier + binding.addend;
+    }
 
     ResolvedPose {
         yaw,
@@ -83,6 +93,16 @@ pub(crate) fn resolve_pose(entity: &Entity, rules: &PoseRules, default_scale: f3
         part_rotations,
         hidden_parts,
         scale,
+    }
+}
+
+fn read_i64(value: &NbtValue) -> Option<i64> {
+    match value {
+        NbtValue::Byte(value) => Some(i64::from(*value)),
+        NbtValue::Short(value) => Some(i64::from(*value)),
+        NbtValue::Int(value) => Some(i64::from(*value)),
+        NbtValue::Long(value) => Some(*value),
+        _ => None,
     }
 }
 

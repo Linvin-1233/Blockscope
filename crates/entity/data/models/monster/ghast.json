@@ -1,0 +1,17 @@
+{
+  "schemaVersion":1,
+  "families":[
+    {"id":"ghast","textureSize":[64,32],"translation":[0,0.0035,0],"pose":{},"reviewed":false,"sourceVersion":"26.2","notes":"Local 26.2 ModelLayers.GHAST; baked root scale 4.5 must be applied through entity variant scale. Geometry and UV unwrap dimensions stay unscaled. Root translation retained as post-scale world-block translation. Independent final-mesh and visual review pending.","parts":[
+      {"name":"tentacle0","pivot":[-3.75,-0.6,-5],"boxes":[{"from":[-4.75,-8.6,-6],"to":[-2.75,-0.6,-4],"uv":[0,0]}]},
+      {"name":"tentacle1","pivot":[1.25,-0.6,-5],"boxes":[{"from":[0.25,-13.6,-6],"to":[2.25,-0.6,-4],"uv":[0,0]}]},
+      {"name":"tentacle8","pivot":[6.25,-0.6,5],"boxes":[{"from":[5.25,-12.6,4],"to":[7.25,-0.6,6],"uv":[0,0]}]},
+      {"name":"tentacle6","pivot":[-3.75,-0.6,5],"boxes":[{"from":[-4.75,-12.6,4],"to":[-2.75,-0.6,6],"uv":[0,0]}]},
+      {"name":"tentacle7","pivot":[1.25,-0.6,5],"boxes":[{"from":[0.25,-9.6,4],"to":[2.25,-0.6,6],"uv":[0,0]}]},
+      {"name":"body","pivot":[0,6.4,0],"boxes":[{"from":[-8,-1.6,-8],"to":[8,14.4,8],"uv":[0,0]}]},
+      {"name":"tentacle4","pivot":[-1.25,-0.6,0],"boxes":[{"from":[-2.25,-11.6,-1],"to":[-0.25,-0.6,1],"uv":[0,0]}]},
+      {"name":"tentacle5","pivot":[3.75,-0.6,0],"boxes":[{"from":[2.75,-10.6,-1],"to":[4.75,-0.6,1],"uv":[0,0]}]},
+      {"name":"tentacle2","pivot":[6.25,-0.6,-5],"boxes":[{"from":[5.25,-9.6,-6],"to":[7.25,-0.6,-4],"uv":[0,0]}]},
+      {"name":"tentacle3","pivot":[-6.25,-0.6,0],"boxes":[{"from":[-7.25,-11.6,-1],"to":[-5.25,-0.6,1],"uv":[0,0]}]}
+    ]}
+  ]
+}

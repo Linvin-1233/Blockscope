@@ -1,0 +1,485 @@
+{
+  "schemaVersion": 1,
+  "families": [
+    {
+      "id": "cow_adult",
+      "textureSize": [64, 64],
+      "translation": [0.0, 0.0, 0.0],
+      "parts": [
+        {
+          "name": "head",
+          "pivot": [0, 20, -8],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-4, 16, -14], "to": [4, 24, -8], "uv": [0, 0] },
+            { "from": [-3, 16, -15], "to": [3, 19, -14], "uv": [1, 33] },
+            { "from": [-5, 22, -13], "to": [-4, 25, -12], "uv": [22, 0] },
+            { "from": [4, 22, -13], "to": [5, 25, -12], "uv": [22, 0] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "right_front_leg",
+          "pivot": [-4, 12, -5],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-6, 0, -7], "to": [-2, 12, -3], "uv": [0, 16] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "right_hind_leg",
+          "pivot": [-4, 12, 7],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-6, 0, 5], "to": [-2, 12, 9], "uv": [0, 16] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "left_hind_leg",
+          "pivot": [4, 12, 7],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [2, 0, 5], "to": [6, 12, 9], "uv": [0, 16], "mirror": true }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "body",
+          "pivot": [0, 19, 2],
+          "rotation": [-90.000004, 0, 0],
+          "boxes": [
+            { "from": [-6, 11, -5], "to": [6, 29, 5], "uv": [18, 4] },
+            { "from": [-2, 11, -6], "to": [2, 17, -5], "uv": [52, 0] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "left_front_leg",
+          "pivot": [4, 12, -5],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [2, 0, -7], "to": [6, 12, -3], "uv": [0, 16], "mirror": true }
+          ],
+          "children": [
+          ]
+        }
+      ],
+      "pose": {
+        "headPart": "head"
+      },
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "Temperate cow adult geometry from the 26.2 client jar."
+    },
+    {
+      "id": "cow_baby",
+      "textureSize": [64, 64],
+      "translation": [0.0, 0.0, 0.0],
+      "parts": [
+        {
+          "name": "head",
+          "pivot": [0, 10.431, -5.1667],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-3, 9, -10], "to": [3, 15, -5], "uv": [0, 18] },
+            { "from": [3, 14, -9], "to": [4, 16, -8], "uv": [8, 29] },
+            { "from": [-4, 14, -9], "to": [-3, 16, -8], "uv": [4, 29], "mirror": true },
+            { "from": [-2, 9, -11], "to": [2, 12, -10], "uv": [12, 29] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "right_front_leg",
+          "pivot": [-2.5, 6, -3.5],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-4, 0, -5], "to": [-1, 6, -2], "uv": [22, 18] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "right_hind_leg",
+          "pivot": [-2.5, 6, 3.5],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-4, 0, 2], "to": [-1, 6, 5], "uv": [22, 27] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "left_hind_leg",
+          "pivot": [2.5, 6, 3.5],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [1, 0, 2], "to": [4, 6, 5], "uv": [34, 27] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "body",
+          "pivot": [3, 5, -5],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-4, 6, -6], "to": [4, 12, 6], "uv": [0, 0] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "left_front_leg",
+          "pivot": [2.5, 6, -3.5],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [1, 0, -5], "to": [4, 6, -2], "uv": [34, 18] }
+          ],
+          "children": [
+          ]
+        }
+      ],
+      "pose": {
+        "headPart": "head"
+      },
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "Temperate cow baby geometry from the 26.2 client jar."
+    },
+    {
+      "id": "cold_cow_adult",
+      "textureSize": [64, 64],
+      "translation": [0.0, 0.0, 0.0],
+      "parts": [
+        {
+          "name": "head",
+          "pivot": [0, 20, -8],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-4, 16, -14], "to": [4, 24, -8], "uv": [0, 0] },
+            { "from": [-3, 16, -15], "to": [3, 19, -14], "uv": [9, 33] }
+          ],
+          "children": [
+            {
+              "name": "right_horn",
+              "pivot": [-4.5, 22.5, -11.5],
+              "rotation": [-90.00021, 0, 0],
+              "boxes": [
+                { "from": [-6, 21, -12], "to": [-4, 27, -10], "uv": [0, 40] }
+              ],
+              "children": [
+              ]
+            },
+            {
+              "name": "left_horn",
+              "pivot": [5.5, 22.5, -13],
+              "rotation": [-90.00021, 0, 0],
+              "boxes": [
+                { "from": [4, 19.5, -13.5], "to": [6, 25.5, -11.5], "uv": [0, 32] }
+              ],
+              "children": [
+              ]
+            }
+          ]
+        },
+        {
+          "name": "right_front_leg",
+          "pivot": [-4, 12, -5],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-6, 0, -7], "to": [-2, 12, -3], "uv": [0, 16] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "right_hind_leg",
+          "pivot": [-4, 12, 7],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-6, 0, 5], "to": [-2, 12, 9], "uv": [0, 16] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "left_hind_leg",
+          "pivot": [4, 12, 7],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [2, 0, 5], "to": [6, 12, 9], "uv": [0, 16], "mirror": true }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "body",
+          "pivot": [0, 19, 2],
+          "rotation": [-90.000004, 0, 0],
+          "boxes": [
+            { "from": [-6, 11, -5], "to": [6, 29, 5], "uv": [20, 32], "inflate": 0.5 },
+            { "from": [-6, 11, -5], "to": [6, 29, 5], "uv": [18, 4] },
+            { "from": [-2, 11, -6], "to": [2, 17, -5], "uv": [52, 0] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "left_front_leg",
+          "pivot": [4, 12, -5],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [2, 0, -7], "to": [6, 12, -3], "uv": [0, 16], "mirror": true }
+          ],
+          "children": [
+          ]
+        }
+      ],
+      "pose": {
+        "headPart": "head"
+      },
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "Cold cow adult geometry from the 26.2 client jar."
+    },
+    {
+      "id": "cold_cow_baby",
+      "textureSize": [64, 64],
+      "translation": [0.0, 0.0, 0.0],
+      "parts": [
+        {
+          "name": "head",
+          "pivot": [0, 10.431, -5.1667],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-3, 9, -10], "to": [3, 15, -5], "uv": [0, 18] },
+            { "from": [3, 14, -9], "to": [4, 16, -8], "uv": [8, 29] },
+            { "from": [-4, 14, -9], "to": [-3, 16, -8], "uv": [4, 29], "mirror": true },
+            { "from": [-2, 9, -11], "to": [2, 12, -10], "uv": [12, 29] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "right_front_leg",
+          "pivot": [-2.5, 6, -3.5],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-4, 0, -5], "to": [-1, 6, -2], "uv": [22, 18] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "right_hind_leg",
+          "pivot": [-2.5, 6, 3.5],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-4, 0, 2], "to": [-1, 6, 5], "uv": [22, 27] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "left_hind_leg",
+          "pivot": [2.5, 6, 3.5],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [1, 0, 2], "to": [4, 6, 5], "uv": [34, 27] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "body",
+          "pivot": [3, 5, -5],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-4, 6, -6], "to": [4, 12, 6], "uv": [0, 0] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "left_front_leg",
+          "pivot": [2.5, 6, -3.5],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [1, 0, -5], "to": [4, 6, -2], "uv": [34, 18] }
+          ],
+          "children": [
+          ]
+        }
+      ],
+      "pose": {
+        "headPart": "head"
+      },
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "Cold cow baby geometry from the 26.2 client jar."
+    },
+    {
+      "id": "warm_cow_adult",
+      "textureSize": [64, 64],
+      "translation": [0.0, 0.0, 0.0],
+      "parts": [
+        {
+          "name": "head",
+          "pivot": [0, 20, -8],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-4, 16, -14], "to": [4, 24, -8], "uv": [0, 0] },
+            { "from": [-3, 16, -15], "to": [3, 19, -14], "uv": [1, 33] },
+            { "from": [-8, 21, -13], "to": [-4, 23, -11], "uv": [27, 0] },
+            { "from": [-8, 23, -13], "to": [-6, 25, -11], "uv": [39, 0] },
+            { "from": [4, 21, -13], "to": [8, 23, -11], "uv": [27, 0], "mirror": true },
+            { "from": [6, 23, -13], "to": [8, 25, -11], "uv": [39, 0], "mirror": true }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "right_front_leg",
+          "pivot": [-4, 12, -5],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-6, 0, -7], "to": [-2, 12, -3], "uv": [0, 16] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "right_hind_leg",
+          "pivot": [-4, 12, 7],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-6, 0, 5], "to": [-2, 12, 9], "uv": [0, 16] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "left_hind_leg",
+          "pivot": [4, 12, 7],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [2, 0, 5], "to": [6, 12, 9], "uv": [0, 16], "mirror": true }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "body",
+          "pivot": [0, 19, 2],
+          "rotation": [-90.000004, 0, 0],
+          "boxes": [
+            { "from": [-6, 11, -5], "to": [6, 29, 5], "uv": [18, 4] },
+            { "from": [-2, 11, -6], "to": [2, 17, -5], "uv": [52, 0] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "left_front_leg",
+          "pivot": [4, 12, -5],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [2, 0, -7], "to": [6, 12, -3], "uv": [0, 16], "mirror": true }
+          ],
+          "children": [
+          ]
+        }
+      ],
+      "pose": {
+        "headPart": "head"
+      },
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "Warm cow adult geometry from the 26.2 client jar."
+    },
+    {
+      "id": "warm_cow_baby",
+      "textureSize": [64, 64],
+      "translation": [0.0, 0.0, 0.0],
+      "parts": [
+        {
+          "name": "head",
+          "pivot": [0, 10.431, -5.1667],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-3, 9, -10], "to": [3, 15, -5], "uv": [0, 18] },
+            { "from": [3, 14, -9], "to": [4, 16, -8], "uv": [8, 29] },
+            { "from": [-4, 14, -9], "to": [-3, 16, -8], "uv": [4, 29], "mirror": true },
+            { "from": [-2, 9, -11], "to": [2, 12, -10], "uv": [12, 29] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "right_front_leg",
+          "pivot": [-2.5, 6, -3.5],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-4, 0, -5], "to": [-1, 6, -2], "uv": [22, 18] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "right_hind_leg",
+          "pivot": [-2.5, 6, 3.5],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-4, 0, 2], "to": [-1, 6, 5], "uv": [22, 27] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "left_hind_leg",
+          "pivot": [2.5, 6, 3.5],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [1, 0, 2], "to": [4, 6, 5], "uv": [34, 27] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "body",
+          "pivot": [3, 5, -5],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-4, 6, -6], "to": [4, 12, 6], "uv": [0, 0] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "left_front_leg",
+          "pivot": [2.5, 6, -3.5],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [1, 0, -5], "to": [4, 6, -2], "uv": [34, 18] }
+          ],
+          "children": [
+          ]
+        }
+      ],
+      "pose": {
+        "headPart": "head"
+      },
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "Warm cow baby geometry from the 26.2 client jar."
+    }
+  ]
+}
