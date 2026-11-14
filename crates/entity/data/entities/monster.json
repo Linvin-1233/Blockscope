@@ -540,10 +540,26 @@
             "family": "snow_golem",
             "textures": [
               "entity/snow_golem/snow_golem"
+            ],
+            "attachments": [
+              {
+                "kind": "block",
+                "part": "head",
+                "source": "Pumpkin",
+                "defaultState": "minecraft:carved_pumpkin",
+                "when": { "path": "Pumpkin", "eq": true },
+                "centered": true,
+                "transform": {
+                  "translation": [0, 0.5, 0],
+                  "rotation": [0, 180, 0],
+                  "scale": [0.625, 0.625, 0.625]
+                }
+              }
             ]
           },
           "reviewed": false,
-          "sourceVersion": "26.2"
+          "sourceVersion": "26.2",
+          "notes": "Pumpkin is the 26.2 SnowGolemHeadLayer: head transform, +0.34375 block lift, 180-degree Y rotation, 0.625 scale, centered carved-pumpkin block."
         }
       ]
     },

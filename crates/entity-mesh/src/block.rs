@@ -80,9 +80,11 @@ pub(crate) fn block_variant_state(
 }
 
 pub(crate) fn attachment_state(attachment: &Attachment, entity: &Entity) -> Option<BlockStateKey> {
+    // A numeric flag such as snow-golem `Pumpkin` is not a block state; use the
+    // attachment's default state while the predicate decides visibility.
     match attachment.source.get(&entity.data) {
-        Some(value) => block_state_from_nbt(value),
-        None => attachment
+        Some(value @ (NbtValue::String(_) | NbtValue::Compound(_))) => block_state_from_nbt(value),
+        _ => attachment
             .default_state
             .as_deref()
             .and_then(parse_block_state_string),
