@@ -19,7 +19,7 @@ pub fn painting_quads(
     };
     let half_width = width * 0.5;
     let half_height = height * 0.5;
-    let facing = integer(entity.data.get("Facing")).unwrap_or(0);
+    let facing = facing_value(entity);
     let orientation = Transform::rotation_y(180.0 - facing as f64 * 90.0);
     let transform = orientation.then(Transform::translation(world));
 
@@ -81,6 +81,16 @@ pub fn painting_quads(
     quads
 }
 
+fn facing_value(entity: &Entity) -> i64 {
+    integer(
+        entity
+            .data
+            .get("Facing")
+            .or_else(|| entity.data.get("facing")),
+    )
+    .unwrap_or(0)
+}
+
 fn integer(value: Option<&NbtValue>) -> Option<i64> {
     match value? {
         NbtValue::Byte(value) => Some(i64::from(*value)),
@@ -88,5 +98,30 @@ fn integer(value: Option<&NbtValue>) -> Option<i64> {
         NbtValue::Int(value) => Some(i64::from(*value)),
         NbtValue::Long(value) => Some(*value),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use blockscope_nbt::NbtCompound;
+
+    fn entity(data: NbtCompound) -> Entity {
+        Entity {
+            id: "minecraft:painting".to_string(),
+            local_pos: [0.0; 3],
+            rotation: [0.0; 2],
+            motion: None,
+            data,
+        }
+    }
+
+    #[test]
+    fn accepts_uppercase_and_lowercase_facing_tags() {
+        for key in ["Facing", "facing"] {
+            let mut data = NbtCompound::default();
+            data.insert(key.to_string(), NbtValue::Byte(1));
+            assert_eq!(facing_value(&entity(data)), 1);
+        }
     }
 }
