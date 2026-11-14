@@ -163,6 +163,18 @@ impl Transform {
             .then(Self::translation(translation))
     }
 
+    /// Convert a `TransformSpec` with vanilla `PoseStack` matrix order.
+    /// Points rotate, then translate, then scale, matching the renderer's
+    /// `scale` -> `translate` -> `mulPose` calls. Translation is in model units.
+    pub fn from_pose_stack_spec(spec: &TransformSpec) -> Self {
+        let translation = spec.translation.map(|value| f64::from(value) / 16.0);
+        let rotation = spec.rotation.map(f64::from);
+        let scale = spec.scale.map(f64::from);
+        Self::rotation_xyz(rotation)
+            .then(Self::translation(translation))
+            .then(Self::scale(scale))
+    }
+
     fn multiply(self, other: Self) -> Self {
         let mut matrix = [[0.0f64; 4]; 4];
         for (row, result) in matrix.iter_mut().enumerate() {

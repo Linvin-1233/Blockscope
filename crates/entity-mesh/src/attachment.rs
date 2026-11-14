@@ -1,11 +1,12 @@
 use crate::Transform;
-use crate::block::{block_state_from_nbt, quads_for_state};
+use crate::block::{attachment_state, quads_for_state};
 use crate::item::item_attachment_quads;
 use crate::quad::EntityQuad;
 use crate::text::component_quads;
 use blockscope_entity::{Attachment, AttachmentKind, PartsVariant};
 use blockscope_item::ItemSnapshot;
 use blockscope_material::MaterialSnapshot;
+use blockscope_nbt::NbtValue;
 use blockscope_scene::Entity;
 use blockscope_text::{TextComponent, TextOptions, TextSnapshot};
 use std::collections::BTreeMap;
@@ -97,21 +98,112 @@ fn block_attachment(
     materials: Option<&MaterialSnapshot>,
     part_transform: Transform,
 ) -> Option<Vec<EntityQuad>> {
-    let value = attachment.source.get(&entity.data)?;
-    let state = block_state_from_nbt(value)?;
-    let local = Transform::from_model_spec(&attachment.transform)
+    let state = attachment_state(attachment, entity)?;
+    let mut spec = attachment.transform.clone();
+    if let Some(offset) = &attachment.display_offset {
+        let value = offset
+            .source
+            .get(&entity.data)
+            .and_then(integer)
+            .unwrap_or(offset.default);
+        spec.translation[1] += value as f32;
+    }
+    let spec_transform = if attachment.centered {
+        Transform::from_model_spec(&spec)
+    } else {
+        Transform::from_pose_stack_spec(&spec)
+    };
+    let local = spec_transform
         .then(Transform::scale([16.0; 3]))
         .then(part_transform);
-    let (quads, _known) = quads_for_state(&state, materials, local, true);
+    let (quads, _known) = quads_for_state(&state, materials, local, attachment.centered);
     Some(quads)
+}
+
+fn integer(value: &NbtValue) -> Option<i32> {
+    match value {
+        NbtValue::Byte(value) => Some(i32::from(*value)),
+        NbtValue::Short(value) => Some(i32::from(*value)),
+        NbtValue::Int(value) => Some(*value),
+        NbtValue::Long(value) => i32::try_from(*value).ok(),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::build_attachments;
-    use blockscope_entity::{Attachment, AttachmentKind, PartsVariant, TransformSpec};
-    use blockscope_scene::Entity;
+    use blockscope_entity::{
+        Attachment, AttachmentKind, DisplayOffsetSpec, NbtPath, PartsVariant, TransformSpec,
+    };
+    use blockscope_material::{AssetSource, MaterialSet};
+    use blockscope_nbt::{NbtCompound, NbtValue};
+    use blockscope_scene::{BlockStateKey, Entity};
     use std::collections::BTreeMap;
+    use std::fs::{self, File};
+    use std::io::BufWriter;
+    use std::path::Path;
+
+    fn write_test_pack(root: &Path) {
+        fs::create_dir_all(root.join("assets/minecraft/blockstates")).unwrap();
+        fs::write(
+            root.join("assets/minecraft/blockstates/test_block.json"),
+            r#"{"variants":{"":{"model":"minecraft:block/test_block"}}}"#,
+        )
+        .unwrap();
+        fs::create_dir_all(root.join("assets/minecraft/models/block")).unwrap();
+        fs::write(
+            root.join("assets/minecraft/models/block/test_block.json"),
+            r##"{
+                "textures": {"all": "block/test_block"},
+                "elements": [{
+                    "from": [0, 0, 0],
+                    "to": [16, 16, 16],
+                    "faces": {
+                        "down": {"texture": "#all"},
+                        "up": {"texture": "#all"},
+                        "north": {"texture": "#all"},
+                        "south": {"texture": "#all"},
+                        "west": {"texture": "#all"},
+                        "east": {"texture": "#all"}
+                    }
+                }]
+            }"##,
+        )
+        .unwrap();
+        fs::write(
+            root.join("assets/minecraft/blockstates/saved_block.json"),
+            r#"{"variants":{"":{"model":"minecraft:block/saved_block"}}}"#,
+        )
+        .unwrap();
+        fs::write(
+            root.join("assets/minecraft/models/block/saved_block.json"),
+            r##"{
+                "textures": {"all": "block/test_block"},
+                "elements": [{
+                    "from": [0, 0, 0],
+                    "to": [16, 8, 16],
+                    "faces": {
+                        "down": {"texture": "#all"},
+                        "up": {"texture": "#all"},
+                        "north": {"texture": "#all"},
+                        "south": {"texture": "#all"},
+                        "west": {"texture": "#all"},
+                        "east": {"texture": "#all"}
+                    }
+                }]
+            }"##,
+        )
+        .unwrap();
+        fs::create_dir_all(root.join("assets/minecraft/textures/block")).unwrap();
+        let path = root.join("assets/minecraft/textures/block/test_block.png");
+        let mut encoder = png::Encoder::new(BufWriter::new(File::create(path).unwrap()), 16, 16);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header().unwrap();
+        writer.write_image_data(&[255u8; 16 * 16 * 4]).unwrap();
+        writer.finish().unwrap();
+    }
 
     #[test]
     fn missing_part_marks_the_attachment_invalid() {
@@ -136,6 +228,9 @@ mod tests {
                 source: blockscope_entity::NbtPath::parse("Item").unwrap(),
                 when: None,
                 transform: TransformSpec::default(),
+                default_state: None,
+                display_offset: None,
+                centered: true,
             }],
         };
         let output = build_attachments(
@@ -151,5 +246,126 @@ mod tests {
         );
         assert!(output.invalid);
         assert_eq!(output.attachments, 0);
+    }
+
+    #[test]
+    fn block_attachment_uses_the_default_state_and_display_offset() {
+        let dir = tempfile::tempdir().unwrap();
+        write_test_pack(dir.path());
+        let mut source = AssetSource::new();
+        source.add_dir(dir.path()).unwrap();
+        let materials = MaterialSet::open(source).unwrap();
+        let snapshot = materials.snapshot([
+            BlockStateKey::simple("minecraft:test_block"),
+            BlockStateKey::simple("minecraft:saved_block"),
+        ]);
+
+        let mut data = NbtCompound::default();
+        data.insert("DisplayOffset".to_string(), NbtValue::Int(10));
+        let entity = Entity {
+            id: "minecraft:chest_minecart".to_string(),
+            local_pos: [0.0; 3],
+            rotation: [0.0, 0.0],
+            motion: None,
+            data,
+        };
+        let parts = PartsVariant {
+            family: "minecart".to_string(),
+            textures: vec!["entity/minecart/minecart".to_string()],
+            texture_selectors: Vec::new(),
+            texture_tints: Vec::new(),
+            tint: None,
+            scale: 1.0,
+            pose: None,
+            attachments: vec![Attachment {
+                part: None,
+                kind: AttachmentKind::Block,
+                source: NbtPath::parse("DisplayState").unwrap(),
+                when: None,
+                transform: TransformSpec {
+                    translation: [-8.0, -8.0, 8.0],
+                    rotation: [0.0, 90.0, 0.0],
+                    scale: [0.75; 3],
+                },
+                default_state: Some("minecraft:test_block".to_string()),
+                display_offset: Some(DisplayOffsetSpec {
+                    source: NbtPath::parse("DisplayOffset").unwrap(),
+                    default: 8,
+                }),
+                centered: false,
+            }],
+        };
+        let root = crate::Transform::scale([1.0 / 16.0; 3]);
+        let output = build_attachments(
+            &entity,
+            &parts,
+            &BTreeMap::new(),
+            Some(&snapshot),
+            None,
+            None,
+            root,
+            0,
+            4903,
+        );
+        assert_eq!(output.attachments, 1);
+        assert!(!output.missing_block);
+        assert_eq!(output.quads.len(), 6);
+
+        let positions = output
+            .quads
+            .iter()
+            .flat_map(|quad| quad.positions)
+            .collect::<Vec<_>>();
+        let min = |axis: usize| {
+            positions
+                .iter()
+                .map(|position| position[axis])
+                .fold(f64::INFINITY, f64::min)
+        };
+        let max = |axis: usize| {
+            positions
+                .iter()
+                .map(|position| position[axis])
+                .fold(f64::NEG_INFINITY, f64::max)
+        };
+        assert!((min(0) + 0.375).abs() < 1e-9, "min x {}", min(0));
+        assert!((max(0) - 0.375).abs() < 1e-9, "max x {}", max(0));
+        // The saved offset 10 raises the block 2/16 before the 0.75 scale.
+        assert!((min(1) - 0.09375).abs() < 1e-9, "min y {}", min(1));
+        assert!((max(1) - 0.84375).abs() < 1e-9, "max y {}", max(1));
+
+        let mut saved_data = NbtCompound::default();
+        saved_data.insert(
+            "DisplayState".to_string(),
+            NbtValue::String("minecraft:saved_block".to_string()),
+        );
+        saved_data.insert("DisplayOffset".to_string(), NbtValue::Int(10));
+        let saved = Entity {
+            data: saved_data,
+            ..entity
+        };
+        let output = build_attachments(
+            &saved,
+            &parts,
+            &BTreeMap::new(),
+            Some(&snapshot),
+            None,
+            None,
+            root,
+            0,
+            4903,
+        );
+        assert_eq!(output.quads.len(), 6);
+        let saved_max_y = output
+            .quads
+            .iter()
+            .flat_map(|quad| quad.positions)
+            .map(|position| position[1])
+            .fold(f64::NEG_INFINITY, f64::max);
+        // The saved half-height model ends at 0.5 rather than the default cube top.
+        assert!(
+            (saved_max_y - (0.09375 + 0.5 * 0.75)).abs() < 1e-9,
+            "saved max y {saved_max_y}"
+        );
     }
 }

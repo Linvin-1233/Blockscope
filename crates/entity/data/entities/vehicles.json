@@ -147,6 +147,93 @@
       "defaultVariant": "default", "variants": [{ "id": "default",
         "model": { "kind": "parts", "family": "minecart", "textures": ["entity/minecart/minecart"] },
         "reviewed": false, "sourceVersion": "26.2" }]
+    },
+    {
+      "id": "minecraft:chest_minecart", "versions": { "min": 3463, "max": null },
+      "category": "misc", "dimensions": { "width": 0.98, "height": 0.7 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "parts", "family": "minecart", "textures": ["entity/minecart/minecart"],
+          "attachments": [{
+            "kind": "block", "source": "DisplayState",
+            "defaultState": "minecraft:chest[facing=north,type=single,waterlogged=false]",
+            "displayOffset": { "source": "DisplayOffset", "default": 8 },
+            "centered": false,
+            "transform": { "translation": [-8, -8, 8], "rotation": [0, 90, 0], "scale": [0.75, 0.75, 0.75] }
+          }] },
+        "reviewed": false, "sourceVersion": "26.2",
+        "notes": "26.2 AbstractMinecartRenderer payload: scale 0.75, translate (-0.5, (offset-8)/16, 0.5), +90Y; chest default is facing north, offset 8." }]
+    },
+    {
+      "id": "minecraft:furnace_minecart", "versions": { "min": 3463, "max": null },
+      "category": "misc", "dimensions": { "width": 0.98, "height": 0.7 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "parts", "family": "minecart", "textures": ["entity/minecart/minecart"],
+          "attachments": [{
+            "kind": "block", "source": "DisplayState",
+            "defaultState": "minecraft:furnace[facing=north,lit=false]",
+            "displayOffset": { "source": "DisplayOffset", "default": 6 },
+            "centered": false,
+            "transform": { "translation": [-8, -8, 8], "rotation": [0, 90, 0], "scale": [0.75, 0.75, 0.75] }
+          }] },
+        "reviewed": false, "sourceVersion": "26.2",
+        "notes": "Furnace default display state is facing north; lit depends on runtime fuel and is not saved in static NBT." }]
+    },
+    {
+      "id": "minecraft:hopper_minecart", "versions": { "min": 3463, "max": null },
+      "category": "misc", "dimensions": { "width": 0.98, "height": 0.7 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "parts", "family": "minecart", "textures": ["entity/minecart/minecart"],
+          "attachments": [{
+            "kind": "block", "source": "DisplayState",
+            "defaultState": "minecraft:hopper[enabled=true,facing=down]",
+            "displayOffset": { "source": "DisplayOffset", "default": 1 },
+            "centered": false,
+            "transform": { "translation": [-8, -8, 8], "rotation": [0, 90, 0], "scale": [0.75, 0.75, 0.75] }
+          }] },
+        "reviewed": false, "sourceVersion": "26.2",
+        "notes": "Hopper default display offset is 1." }]
+    },
+    {
+      "id": "minecraft:tnt_minecart", "versions": { "min": 3463, "max": null },
+      "category": "misc", "dimensions": { "width": 0.98, "height": 0.7 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "parts", "family": "minecart", "textures": ["entity/minecart/minecart"],
+          "attachments": [{
+            "kind": "block", "source": "DisplayState",
+            "defaultState": "minecraft:tnt[unstable=false]",
+            "displayOffset": { "source": "DisplayOffset", "default": 6 },
+            "centered": false,
+            "transform": { "translation": [-8, -8, 8], "rotation": [0, 90, 0], "scale": [0.75, 0.75, 0.75] }
+          }] },
+        "reviewed": false, "sourceVersion": "26.2" }]
+    },
+    {
+      "id": "minecraft:spawner_minecart", "versions": { "min": 3463, "max": null },
+      "category": "misc", "dimensions": { "width": 0.98, "height": 0.7 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "parts", "family": "minecart", "textures": ["entity/minecart/minecart"],
+          "attachments": [{
+            "kind": "block", "source": "DisplayState",
+            "defaultState": "minecraft:spawner",
+            "displayOffset": { "source": "DisplayOffset", "default": 6 },
+            "centered": false,
+            "transform": { "translation": [-8, -8, 8], "rotation": [0, 90, 0], "scale": [0.75, 0.75, 0.75] }
+          }] },
+        "reviewed": false, "sourceVersion": "26.2" }]
+    },
+    {
+      "id": "minecraft:command_block_minecart", "versions": { "min": 3463, "max": null },
+      "category": "misc", "dimensions": { "width": 0.98, "height": 0.7 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "parts", "family": "minecart", "textures": ["entity/minecart/minecart"],
+          "attachments": [{
+            "kind": "block", "source": "DisplayState",
+            "defaultState": "minecraft:command_block[conditional=false,facing=north]",
+            "displayOffset": { "source": "DisplayOffset", "default": 6 },
+            "centered": false,
+            "transform": { "translation": [-8, -8, 8], "rotation": [0, 90, 0], "scale": [0.75, 0.75, 0.75] }
+          }] },
+        "reviewed": false, "sourceVersion": "26.2" }]
     }
   ]
 }

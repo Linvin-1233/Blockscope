@@ -599,7 +599,18 @@ fn validate_parts_variant(
         )
     })?;
 
-    if parts.textures.is_empty() || parts.textures.iter().any(String::is_empty) {
+    if parts.textures.iter().any(String::is_empty) {
+        return Err(EntityCatalogError::new(
+            EntityCatalogErrorCode::InvalidModel,
+            format!(
+                "entity '{}' variant '{}' has an empty texture path",
+                entity_type.id, variant.id
+            ),
+        ));
+    }
+    // Geometry-free families (markers and other invisible entities) have no
+    // texture slots. A textured family must still declare its textures.
+    if parts.textures.is_empty() && family_has_geometry(family) {
         return Err(EntityCatalogError::new(
             EntityCatalogErrorCode::InvalidModel,
             format!(
@@ -739,6 +750,19 @@ fn validate_block_variant(
             EntityCatalogErrorCode::InvalidModel,
             format!(
                 "entity '{}' variant '{}' has an invalid block transform",
+                entity_type.id, variant.id
+            ),
+        ));
+    }
+    if block
+        .default_state
+        .as_ref()
+        .is_some_and(|state| state.trim().is_empty())
+    {
+        return Err(EntityCatalogError::new(
+            EntityCatalogErrorCode::InvalidModel,
+            format!(
+                "entity '{}' variant '{}' has an empty default block state",
                 entity_type.id, variant.id
             ),
         ));
@@ -1012,7 +1036,37 @@ fn validate_attachment(
             )
         })?;
     }
+    let block_only = attachment.default_state.is_some() || attachment.display_offset.is_some();
+    if block_only && attachment.kind != crate::attachment::AttachmentKind::Block {
+        return Err(EntityCatalogError::new(
+            EntityCatalogErrorCode::InvalidAttachment,
+            format!(
+                "entity '{}' variant '{}' uses block fields on a non-block attachment",
+                entity_type.id, variant.id
+            ),
+        ));
+    }
+    if attachment
+        .default_state
+        .as_ref()
+        .is_some_and(|state| state.trim().is_empty())
+    {
+        return Err(EntityCatalogError::new(
+            EntityCatalogErrorCode::InvalidAttachment,
+            format!(
+                "entity '{}' variant '{}' has an empty default block state",
+                entity_type.id, variant.id
+            ),
+        ));
+    }
     Ok(())
+}
+
+fn family_has_geometry(family: &ModelFamily) -> bool {
+    fn part_has_boxes(part: &ModelPart) -> bool {
+        !part.boxes.is_empty() || part.children.iter().any(part_has_boxes)
+    }
+    family.parts.iter().any(part_has_boxes)
 }
 
 fn validate_part_textures(

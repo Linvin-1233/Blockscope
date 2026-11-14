@@ -15,7 +15,7 @@ mod predicate;
 mod resolve;
 mod variant;
 
-pub use attachment::{Attachment, AttachmentKind, TransformSpec};
+pub use attachment::{Attachment, AttachmentKind, DisplayOffsetSpec, TransformSpec};
 pub use catalog::EntityCatalog;
 pub use coverage::{CoverageGap, CoverageReport};
 pub use entity_type::{

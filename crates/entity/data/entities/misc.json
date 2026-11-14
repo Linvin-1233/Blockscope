@@ -114,6 +114,62 @@
       ]
     },
     {
+      "id": "minecraft:glow_item_frame",
+      "versions": { "min": 3463, "max": null },
+      "category": "misc",
+      "dimensions": { "width": 0.5, "height": 0.5 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": { "kind": "item", "stack": "Item" },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "notes": "26.2 ItemFrameRenderer item stack; frame body uses the glow variant color and keeps the shared item-frame placement."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:tnt",
+      "versions": { "min": 3463, "max": null },
+      "category": "misc",
+      "dimensions": { "width": 0.98, "height": 0.98 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "block",
+            "state": "block_state",
+            "defaultState": "minecraft:tnt"
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "notes": "PrimedTnt defaults to Blocks.TNT.defaultBlockState() when block_state is absent."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:fishing_bobber",
+      "versions": { "min": 3463, "max": null },
+      "category": "misc",
+      "dimensions": { "width": 0.25, "height": 0.25 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "billboard",
+            "texture": "entity/fishing/fishing_hook",
+            "size": [0.5, 0.5]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "notes": "26.2 FishingHookRenderer scales the hook quad by 0.5; the fishing line is not static geometry."
+        }
+      ]
+    },
+    {
       "id": "minecraft:falling_block",
       "versions": { "min": 3463, "max": null },
       "category": "misc",
@@ -219,6 +275,70 @@
           "model": { "kind": "special", "handler": "leash_knot" },
           "reviewed": false,
           "sourceVersion": "1.20"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:lightning_bolt",
+      "versions": { "min": 3463, "max": null },
+      "category": "misc",
+      "dimensions": { "width": 0.0, "height": 0.0 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": { "kind": "parts", "family": "invisible", "textures": [] },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "notes": "26.2 EntityTypes.LIGHTNING_BOLT is sized 0x0; the bolt is procedural client geometry, not a static entity model."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:area_effect_cloud",
+      "versions": { "min": 3463, "max": null },
+      "category": "misc",
+      "dimensions": { "width": 6.0, "height": 0.5 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": { "kind": "parts", "family": "invisible", "textures": [] },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "notes": "26.2 EntityTypes.AREA_EFFECT_CLOUD is sized 6.0x0.5 and renders particles, not an entity model."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:marker",
+      "versions": { "min": 3463, "max": null },
+      "category": "misc",
+      "dimensions": { "width": 0.0, "height": 0.0 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": { "kind": "parts", "family": "invisible", "textures": [] },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "notes": "26.2 EntityTypes.MARKER is sized 0x0 and has no renderer."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:interaction",
+      "versions": { "min": 3463, "max": null },
+      "category": "misc",
+      "dimensions": { "width": 0.0, "height": 0.0 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": { "kind": "parts", "family": "invisible", "textures": [] },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "notes": "26.2 EntityTypes.INTERACTION is sized 0x0 and has no renderer; width/height are saved interaction dimensions."
         }
       ]
     },
