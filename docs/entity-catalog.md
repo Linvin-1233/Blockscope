@@ -200,9 +200,11 @@ cargo xtask entity-coverage
 cargo xtask entity-coverage --require-complete
 ```
 
-当前 26.2 基线：157/157 个非玩家唯一 ID、161 条版本记录、270 个变体、
-167 个 family、0 个缺失 special handler。`reviewed` 仍为 0，因此
+当前 26.2 基线：157/157 个非玩家唯一 ID、164 条版本记录（含 3 个旧版别名）、
+276 个变体、167 个 family、0 个缺失 special handler。`reviewed` 仍为 0，因此
 `--require-complete` 会继续失败；26.2 ID 覆盖不等于视觉、变体或旧版本验收完成。
+1.20-1.21.1 的 `boat`/`chest_boat`/`potion` 旧 ID 已单独注册；其他 26.2-only
+模型在 3465 上仍可能走版本回退，不能视为 1.20.1 几何已逐版本验证。
 
 本地精确模型审计使用反射 dumper；需要 `javac`/`java` 和 26.2 的库目录：
 

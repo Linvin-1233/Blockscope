@@ -165,10 +165,17 @@ Capability map: `tasks/entity-rendering-capability-map.md`
   - [x] Delegate read-only coverage, dropped-item, and verification investigations.
   - [x] Restore builtin catalog consistency: all previously referenced families load.
   - [x] Complete the 26.2 non-player ID set: 157/157 unique IDs registered,
-        161 versioned records, 270 variants, 167 families, 0 missing special handlers.
+        164 versioned records (including 3 legacy aliases), 276 variants, 167 families,
+        0 missing special handlers.
+      - [x] 1.20.1 all-entity fixture: 124 regions, 198,556 entities, 13M+ rendered
+            triangles. Added legacy boat/chest-boat (`Type`, distinct bamboo raft),
+            potion, display-version and painting `variant`/`Motive` support.
+            Opt-in test requires `BLOCKSCOPE_ALL_ENTITIES_LITEMATIC` and
+            `MINECRAFT_CLIENT_JAR`; player remains intentionally unknown.
       - [ ] Visual acceptance: 0 reviewed entities/variants/families; no golden samples.
       - [ ] Target version union: only 26.2 semantics are verified; 1.20-1.21.11
             and 26.1/26.3 still need explicit model/texture/data-version evidence.
+            1.20.1 fixture IDs other than the legacy aliases may still use version fallback.
       - [ ] Variant/details gaps: tropical-fish packed colors, horse markings/armor,
             painting motives, cat baby collar, saved poses, saddles, per-variant hitboxes.
       - [ ] Block entities: 49 types still lack typed geometry/details.

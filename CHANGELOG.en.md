@@ -88,6 +88,11 @@ User-facing changes are recorded here. The format follows
   transform order for minecart payloads; add TNT, glow item frames, fishing
   bobbers and empty geometry for invisible entities. Add inclusive numeric
   `gte` predicates, fixing clamped pufferfish states.
+- Support the legacy 1.20-1.21.1 entity IDs: generic boat/chest-boat with
+  `Type` wood selection and distinct bamboo raft geometry, the legacy potion
+  projectile, display entities back to 1.20, and painting `variant`/legacy
+  `Motive` fields. Add an opt-in 124-region, 198,556-entity 1.20.1 fixture test
+  that renders more than 13 million triangles.
 
 - Accept SlopeCraft 5.x `.litematic` files whose `BlockStates` array is longer
   than the packed word count when the extra longs are zero padding; truncate the
