@@ -2,6 +2,7 @@
 
 mod args;
 mod error;
+mod fixture_audit;
 mod model_audit;
 mod msi;
 mod process;
@@ -24,6 +25,9 @@ commands:
   golden-update             regenerate golden manifests and PNGs
   entity-coverage           report entity registry coverage
                             [--require-complete] fail on unreviewed entries
+  entity-fixture-audit      audit real litematic NBT against the catalog
+                            --litematic <file> [--json] [--force-limits]
+                            [--data-version N]
   item-coverage             report item model coverage from a client jar
                             --jar <file> --version <label>
                             [--require-complete] fail on any gap
@@ -73,6 +77,13 @@ fn run() -> Result<()> {
         "build-static" => tasks::build_static(),
         "golden-update" => tasks::golden_update(),
         "entity-coverage" => tasks::entity_coverage(args.flag("require-complete")),
+        "entity-fixture-audit" => fixture_audit::audit(
+            args.require_option("litematic")?,
+            args.flag("json"),
+            args.flag("force-limits"),
+            args.option("data-version")
+                .and_then(|value| value.parse().ok()),
+        ),
         "item-coverage" => tasks::item_coverage(
             args.require_option("jar")?,
             args.option("version"),

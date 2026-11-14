@@ -5,9 +5,12 @@ edition.workspace = true
 publish = false
 
 [dependencies]
+blockscope-core = { path = "../crates/litematic" }
 blockscope-entity = { path = "../crates/entity" }
 blockscope-item = { path = "../crates/item" }
 blockscope-material = { path = "../crates/material" }
+blockscope-nbt = { path = "../crates/nbt" }
+blockscope-scene = { path = "../crates/scene" }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
