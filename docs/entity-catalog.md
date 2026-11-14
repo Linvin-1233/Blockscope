@@ -168,6 +168,7 @@ crates/entity/data/models/misc.json
 { "path": "Profession", "in": ["minecraft:farmer", "minecraft:librarian"] }
 { "path": "IsBaby", "exists": true }
 { "path": "Age", "lt": 0 }
+{ "path": "PuffState", "gte": 2 }
 { "all": [{ "path": "Sheared", "eq": false }, { "path": "Color", "eq": 0 }] }
 { "any": [ ... ] }
 { "not": { ... } }
@@ -175,8 +176,9 @@ crates/entity/data/models/misc.json
 
 - 路径支持 `Rotation[1]`、`Pose.Head`、`HandItems[0].id`。
 - `eq`/`in` 数值按 `f64` 比较，字符串精确比较，Byte 的 0/1 可比较布尔值。
-- `lt` 是严格数值上界，保留 Long 整数精度；边界必须有限，非数值或非有限 NBT 不匹配。
-- 路径缺失时 `exists` 为 false，`eq`/`in`/`lt` 不匹配。
+- `lt` 是严格数值上界，`gte` 是包含边界的数值下界；边界必须有限，
+  非数值或非有限 NBT 不匹配。
+- 路径缺失时 `exists` 为 false，`eq`/`in`/`lt`/`gte` 不匹配。
 - 动物 baby 兼容 `IsBaby=true` 或保存的 `Age<0`；`Age=0` 和繁殖冷却正值仍为成人。
 - 变体按声明顺序匹配，第一个命中生效。
 

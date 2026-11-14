@@ -92,7 +92,7 @@
       "variants": [
         {
           "id": "big",
-          "when": {"path": "PuffState", "eq": 2},
+          "when": {"path": "PuffState", "gte": 2},
           "model": {"kind": "parts", "family": "pufferfish_big", "textures": ["entity/fish/pufferfish"]},
           "reviewed": false,
           "sourceVersion": "26.2"
@@ -109,7 +109,7 @@
           "model": {"kind": "parts", "family": "pufferfish_small", "textures": ["entity/fish/pufferfish"]},
           "reviewed": false,
           "sourceVersion": "26.2",
-          "notes": "26.2 Pufferfish.readAdditionalSaveData clamps saved PuffState to 0..2; the predicate DSL has no gte/clamp, so values above 2 fall back to this default."
+          "notes": "Missing PuffState uses the saved default 0; values above 2 clamp to the big state through gte 2."
         }
       ]
     },

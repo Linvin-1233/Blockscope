@@ -61,9 +61,19 @@ pub struct Predicate {
     /// Strict numeric upper bound; missing, nonnumeric, and non-finite NBT do not match.
     #[serde(default, deserialize_with = "deserialize_lt")]
     pub lt: Option<f64>,
+    /// Inclusive numeric lower bound; missing, nonnumeric, and non-finite NBT do not match.
+    #[serde(default, deserialize_with = "deserialize_gte")]
+    pub gte: Option<f64>,
 }
 
 fn deserialize_lt<'de, D>(deserializer: D) -> Result<Option<f64>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    f64::deserialize(deserializer).map(Some)
+}
+
+fn deserialize_gte<'de, D>(deserializer: D) -> Result<Option<f64>, D::Error>
 where
     D: serde::Deserializer<'de>,
 {
@@ -102,19 +112,25 @@ impl Predicate {
                 self.in_values.is_some(),
                 self.exists.is_some(),
                 self.lt.is_some(),
+                self.gte.is_some(),
             ];
             if tests.into_iter().filter(|present| *present).count() != 1 {
-                return Err("path predicate needs exactly one of eq, in, exists, or lt".to_string());
+                return Err(
+                    "path predicate needs exactly one of eq, in, exists, lt, or gte".to_string(),
+                );
             }
         } else if self.eq.is_some()
             || self.in_values.is_some()
             || self.exists.is_some()
             || self.lt.is_some()
+            || self.gte.is_some()
         {
-            return Err("eq/in/exists/lt require a path".to_string());
+            return Err("eq/in/exists/lt/gte require a path".to_string());
         }
-        if self.lt.is_some_and(|bound| !bound.is_finite()) {
-            return Err("lt requires a finite numeric bound".to_string());
+        if self.lt.is_some_and(|bound| !bound.is_finite())
+            || self.gte.is_some_and(|bound| !bound.is_finite())
+        {
+            return Err("lt/gte require a finite numeric bound".to_string());
         }
 
         Ok(())
@@ -148,8 +164,36 @@ impl Predicate {
         if let Some(expected) = self.lt {
             return value.is_some_and(|value| numeric_less_than(value, expected));
         }
+        if let Some(expected) = self.gte {
+            return value.is_some_and(|value| numeric_at_least(value, expected));
+        }
 
         false
+    }
+}
+
+fn numeric_at_least(value: &NbtValue, bound: f64) -> bool {
+    if !bound.is_finite() {
+        return false;
+    }
+    let integer = match value {
+        NbtValue::Byte(value) => i64::from(*value),
+        NbtValue::Short(value) => i64::from(*value),
+        NbtValue::Int(value) => i64::from(*value),
+        NbtValue::Long(value) => *value,
+        NbtValue::Float(value) => return value.is_finite() && f64::from(*value) >= bound,
+        NbtValue::Double(value) => return value.is_finite() && *value >= bound,
+        _ => return false,
+    };
+    // For an integer n, n >= bound is equivalent to n >= ceil(bound).
+    // Keep the comparison in i64 space instead of rounding large values through f64.
+    const I64_MAX_PLUS_ONE: f64 = 9_223_372_036_854_775_808.0;
+    if bound <= i64::MIN as f64 {
+        true
+    } else if bound >= I64_MAX_PLUS_ONE {
+        false
+    } else {
+        integer >= bound.ceil() as i64
     }
 }
 
@@ -245,6 +289,44 @@ mod tests {
 
         assert!(!predicate(r#"{"path":"Missing","eq":0}"#).evaluate(&entity));
         assert!(!predicate(r#"{"path":"Missing","in":[0,1]}"#).evaluate(&entity));
+    }
+
+    #[test]
+    fn greater_or_equal_is_strict_at_the_boundary_and_keeps_integer_precision() {
+        let entity = entity();
+        assert!(predicate(r#"{"path":"Variant","gte":2}"#).evaluate(&entity));
+        assert!(!predicate(r#"{"path":"Variant","gte":3}"#).evaluate(&entity));
+        assert!(predicate(r#"{"path":"Variant","gte":1.5}"#).evaluate(&entity));
+
+        let mut large = entity;
+        large
+            .data
+            .insert("Large".to_string(), NbtValue::Long(9_007_199_254_740_993));
+        assert!(
+            predicate(r#"{"path":"Large","gte":9007199254740993}"#).evaluate(&large),
+            "the exact i64 bound must not be rounded through f64"
+        );
+        assert!(!predicate(r#"{"path":"Large","gte":9007199254740994}"#).evaluate(&large));
+    }
+
+    #[test]
+    fn greater_or_equal_rejects_null_and_non_numeric_values() {
+        let entity = entity();
+        assert!(!predicate(r#"{"path":"Profession","gte":0}"#).evaluate(&entity));
+        assert!(!predicate(r#"{"path":"Missing","gte":0}"#).evaluate(&entity));
+        for json in [
+            r#"{"path":"Variant","gte":null}"#,
+            r#"{"path":"Variant","gte":"2"}"#,
+            r#"{"all":[],"gte":null}"#,
+        ] {
+            let parsed: Result<Predicate, _> = serde_json::from_str(json);
+            assert!(
+                parsed
+                    .map(|predicate| predicate.validate().is_err())
+                    .unwrap_or(true),
+                "expected {json} to be rejected"
+            );
+        }
     }
 
     #[test]

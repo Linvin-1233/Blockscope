@@ -565,12 +565,20 @@ fn salmon_saved_type_selects_exact_scale_and_pufferfish_saved_puff_state_selects
         );
         assert_eq!(parts(&resolve(&catalog, &entity)).family, family_id);
     }
-    for fields in [vec![], vec![("PuffState", NbtValue::Int(9))]] {
-        assert_eq!(
-            parts(&resolve(&catalog, &entity("pufferfish", Some(0), &fields))).family,
-            "pufferfish_small"
-        );
-    }
+    assert_eq!(
+        parts(&resolve(&catalog, &entity("pufferfish", Some(0), &[]))).family,
+        "pufferfish_small",
+        "missing PuffState uses the saved default 0"
+    );
+    assert_eq!(
+        parts(&resolve(
+            &catalog,
+            &entity("pufferfish", Some(0), &[("PuffState", NbtValue::Int(9))],),
+        ))
+        .family,
+        "pufferfish_big",
+        "vanilla clamps PuffState values above 2 to the big state"
+    );
 }
 
 const TROPICAL_COMMON: &str = "
