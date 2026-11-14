@@ -370,6 +370,57 @@ fn glow_item_frame_resolves_an_item_material_without_entity_textures() {
 }
 
 #[test]
+fn legacy_boat_and_potion_entities_resolve_at_1_20_1() {
+    let set = set();
+
+    let mut data = NbtCompound::default();
+    data.insert("Type".to_string(), NbtValue::String("spruce".to_string()));
+    let boat = set.resolve(&entity("minecraft:boat", data.clone()), 3465);
+    assert_eq!(boat.textures[0].path, "entity/boat/spruce");
+
+    data.insert("Type".to_string(), NbtValue::String("cherry".to_string()));
+    let chest_boat = set.resolve(&entity("minecraft:chest_boat", data.clone()), 3465);
+    assert_eq!(chest_boat.textures[0].path, "entity/chest_boat/cherry");
+
+    data.insert("Type".to_string(), NbtValue::String("bamboo".to_string()));
+    let raft = set.resolve(&entity("minecraft:boat", data.clone()), 3465);
+    assert_eq!(raft.textures[0].path, "entity/boat/bamboo");
+    let chest_raft = set.resolve(&entity("minecraft:chest_boat", data), 3465);
+    assert_eq!(chest_raft.textures[0].path, "entity/chest_boat/bamboo");
+
+    let mut stack = NbtCompound::default();
+    stack.insert(
+        "id".to_string(),
+        NbtValue::String("minecraft:lingering_potion".to_string()),
+    );
+    stack.insert("Count".to_string(), NbtValue::Byte(1));
+    let mut data = NbtCompound::default();
+    data.insert("Item".to_string(), NbtValue::Compound(stack));
+    let potion = set.resolve(&entity("minecraft:potion", data), 3465);
+    assert_eq!(potion.kind, EntityMaterialKind::Item);
+    assert!(potion.textures.is_empty());
+}
+
+#[test]
+fn painting_variant_selects_motive_and_size_at_1_20_1() {
+    let set = set();
+    let mut data = NbtCompound::default();
+    data.insert(
+        "variant".to_string(),
+        NbtValue::String("minecraft:wanderer".to_string()),
+    );
+    let material = set.resolve(&entity("minecraft:painting", data), 3465);
+    assert_eq!(
+        material.kind,
+        EntityMaterialKind::Painting {
+            width: 1,
+            height: 2
+        }
+    );
+    assert_eq!(material.textures[0].path, "painting/wanderer");
+}
+
+#[test]
 fn thrown_projectiles_have_no_entity_texture_slots() {
     let set = set();
     for entity_id in [

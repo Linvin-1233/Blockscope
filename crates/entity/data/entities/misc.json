@@ -57,28 +57,34 @@
       "defaultVariant": "default",
       "variants": [
         {
-          "id": "default",
+          "id": "legacy_motive",
+          "when": { "path": "Motive", "exists": true },
           "model": {
             "kind": "painting",
             "motive": "Motive",
             "defaultMotive": "kebab",
             "motives": {
-              "kebab": {
-                "texture": "painting/kebab",
-                "width": 1,
-                "height": 1,
-                "reviewed": false
-              },
-              "wanderer": {
-                "texture": "painting/wanderer",
-                "width": 1,
-                "height": 2,
-                "reviewed": false
-              }
+              "kebab": { "texture": "painting/kebab", "width": 1, "height": 1, "reviewed": false },
+              "wanderer": { "texture": "painting/wanderer", "width": 1, "height": 2, "reviewed": false }
             }
           },
           "reviewed": false,
           "sourceVersion": "1.20"
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "painting",
+            "motive": "variant",
+            "defaultMotive": "kebab",
+            "motives": {
+              "kebab": { "texture": "painting/kebab", "width": 1, "height": 1, "reviewed": false },
+              "wanderer": { "texture": "painting/wanderer", "width": 1, "height": 2, "reviewed": false }
+            }
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "notes": "26.2 saves the painting variant under lowercase variant; legacy Motive is kept as a separate selector."
         }
       ]
     },
@@ -205,7 +211,7 @@
     },
     {
       "id": "minecraft:item_display",
-      "versions": { "min": 3953, "max": null },
+      "versions": { "min": 3463, "max": null },
       "category": "misc",
       "dimensions": { "width": 0.0, "height": 0.0 },
       "defaultVariant": "default",
@@ -225,7 +231,7 @@
     },
     {
       "id": "minecraft:block_display",
-      "versions": { "min": 3953, "max": null },
+      "versions": { "min": 3463, "max": null },
       "category": "misc",
       "dimensions": { "width": 0.0, "height": 0.0 },
       "defaultVariant": "default",
@@ -245,7 +251,7 @@
     },
     {
       "id": "minecraft:text_display",
-      "versions": { "min": 3953, "max": null },
+      "versions": { "min": 3463, "max": null },
       "category": "misc",
       "dimensions": { "width": 0.0, "height": 0.0 },
       "defaultVariant": "default",

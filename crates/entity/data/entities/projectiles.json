@@ -92,6 +92,14 @@
         "reviewed": false, "sourceVersion": "26.2" }]
     },
     {
+      "id": "minecraft:potion", "versions": { "min": 3463, "max": 4902 },
+      "category": "misc", "dimensions": { "width": 0.25, "height": 0.25 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "item", "stack": "Item" },
+        "reviewed": false, "sourceVersion": "1.20.1",
+        "notes": "Legacy potion projectile entity; Item selects splash or lingering potion. 26.2 uses separate splash_potion/lingering_potion IDs." }]
+    },
+    {
       "id": "minecraft:fireball", "versions": { "min": 4903, "max": 4903 },
       "category": "misc", "dimensions": { "width": 1.0, "height": 1.0 },
       "defaultVariant": "default", "variants": [{ "id": "default",

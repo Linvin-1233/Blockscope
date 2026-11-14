@@ -142,6 +142,46 @@
         "reviewed": false, "sourceVersion": "26.2" }]
     },
     {
+      "id": "minecraft:boat", "versions": { "min": 3463, "max": 4079 },
+      "category": "misc", "dimensions": { "width": 1.375, "height": 0.5625 },
+      "defaultVariant": "default", "variants": [
+        { "id": "bamboo", "when": { "path": "Type", "eq": "bamboo" },
+          "model": { "kind": "parts", "family": "raft", "textures": ["entity/boat/bamboo"] },
+          "reviewed": false, "sourceVersion": "1.20.1",
+          "notes": "Bamboo Type uses the distinct raft geometry, not the wooden hull." },
+        { "id": "default",
+        "model": { "kind": "parts", "family": "boat", "textures": ["entity/boat/oak"],
+          "textureSelectors": [{ "slot": 0, "source": "Type",
+            "cases": {
+              "oak": "entity/boat/oak", "spruce": "entity/boat/spruce",
+              "birch": "entity/boat/birch", "jungle": "entity/boat/jungle",
+              "acacia": "entity/boat/acacia", "dark_oak": "entity/boat/dark_oak",
+              "mangrove": "entity/boat/mangrove", "cherry": "entity/boat/cherry"
+            }, "default": "entity/boat/oak" }] },
+        "reviewed": false, "sourceVersion": "1.20.1",
+        "notes": "Legacy 1.20-1.21.1 boat entity; Type selects the wood texture. 1.21.2+ uses wood-specific entity IDs." }]
+    },
+    {
+      "id": "minecraft:chest_boat", "versions": { "min": 3463, "max": 4079 },
+      "category": "misc", "dimensions": { "width": 1.375, "height": 0.5625 },
+      "defaultVariant": "default", "variants": [
+        { "id": "bamboo", "when": { "path": "Type", "eq": "bamboo" },
+          "model": { "kind": "parts", "family": "chest_raft", "textures": ["entity/chest_boat/bamboo"] },
+          "reviewed": false, "sourceVersion": "1.20.1",
+          "notes": "Bamboo Type uses the distinct chest raft geometry." },
+        { "id": "default",
+        "model": { "kind": "parts", "family": "chest_boat", "textures": ["entity/chest_boat/oak"],
+          "textureSelectors": [{ "slot": 0, "source": "Type",
+            "cases": {
+              "oak": "entity/chest_boat/oak", "spruce": "entity/chest_boat/spruce",
+              "birch": "entity/chest_boat/birch", "jungle": "entity/chest_boat/jungle",
+              "acacia": "entity/chest_boat/acacia", "dark_oak": "entity/chest_boat/dark_oak",
+              "mangrove": "entity/chest_boat/mangrove", "cherry": "entity/chest_boat/cherry"
+            }, "default": "entity/chest_boat/oak" }] },
+        "reviewed": false, "sourceVersion": "1.20.1",
+        "notes": "Legacy 1.20-1.21.1 chest boat entity; Type selects the wood texture." }]
+    },
+    {
       "id": "minecraft:minecart", "versions": { "min": 3463, "max": null },
       "category": "misc", "dimensions": { "width": 0.98, "height": 0.7 },
       "defaultVariant": "default", "variants": [{ "id": "default",

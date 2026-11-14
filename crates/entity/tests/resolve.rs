@@ -127,7 +127,7 @@ fn variant_predicates_select_horse_textures() {
 fn version_selection_reports_fallback() {
     let catalog = EntityCatalog::builtin().unwrap();
 
-    let old = catalog.resolve(&entity("minecraft:item_display", empty(), [0.0, 0.0]), 3700);
+    let old = catalog.resolve(&entity("minecraft:item_display", empty(), [0.0, 0.0]), 3000);
     assert!(old.version_fallback);
     assert_eq!(old.variant.model_kind(), "display");
 
