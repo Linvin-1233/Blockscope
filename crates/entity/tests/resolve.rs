@@ -159,7 +159,7 @@ fn resolves_every_seed_model_kind() {
         ("minecraft:experience_orb", 3700, "billboard"),
         ("minecraft:painting", 3700, "painting"),
         ("minecraft:item_display", 3953, "display"),
-        ("minecraft:leash_knot", 3700, "special"),
+        ("minecraft:leash_knot", 4903, "parts"),
         ("minecraft:armor_stand", 3700, "parts"),
     ];
 

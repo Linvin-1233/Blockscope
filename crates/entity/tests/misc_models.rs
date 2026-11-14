@@ -636,7 +636,7 @@ fn existing_misc_entries_keep_their_model_kinds() {
         ("minecraft:item_display", "display"),
         ("minecraft:block_display", "display"),
         ("minecraft:text_display", "display"),
-        ("minecraft:leash_knot", "special"),
+        ("minecraft:leash_knot", "parts"),
         ("minecraft:armor_stand", "parts"),
         ("minecraft:giant", "parts"),
         ("minecraft:mannequin", "parts"),

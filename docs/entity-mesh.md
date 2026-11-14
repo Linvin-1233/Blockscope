@@ -153,7 +153,7 @@ offset。实体/物品/文本 quad 在生成时加上对应 offset；方块 quad
   仍使用 seed family。
 - 假人当前只使用 wide 模型和离线 Steve 皮肤；slim/profile 皮肤选择待补。
 - 灾厄村民使用静态交叉手臂，隐藏的帽子/武器手臂部件暂不生成。
-- special handler 注册表为空；`leash_knot` 和其他 special 几何由后续模块注册。
+- special handler 注册表为空；`leash_knot` 已改为真实 parts family，其余特殊几何由后续模块注册。
 - 方块实体类型化几何和细节未实现。
 - `vertical` / `horizontal` billboard 使用相机基向量近似；逐实体校准留给
   模型模块。
