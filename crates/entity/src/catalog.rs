@@ -34,6 +34,7 @@ const ENTITY_FILES: &[&str] = &[
     include_str!("../data/entities/misc.json"),
     include_str!("../data/entities/vehicles.json"),
     include_str!("../data/entities/projectiles.json"),
+    include_str!("../data/entities/misc_extras.json"),
 ];
 const MODEL_FILES: &[&str] = &[
     include_str!("../data/models/humanoid.json"),
@@ -81,6 +82,8 @@ const MODEL_FILES: &[&str] = &[
     include_str!("../data/models/misc/boats.json"),
     include_str!("../data/models/misc/armor_stand.json"),
     include_str!("../data/models/misc/projectiles.json"),
+    include_str!("../data/models/misc/extras_crystal.json"),
+    include_str!("../data/models/misc/extras_projectiles.json"),
     include_str!("../data/models/misc/minecarts.json"),
     include_str!("../data/models/misc.json"),
 ];
