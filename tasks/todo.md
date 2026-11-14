@@ -146,7 +146,13 @@ Capability map: `tasks/entity-rendering-capability-map.md`
         vanilla block-display transform order.
   - [x] Merged `entity/animals-small`: bat resting/flying, bee age/nectar/anger,
         frog variants, parrot variants/sitting. Six focused tests pass; includes added.
-  - [ ] Remaining batch branches: aquatic, land, new26, leash-knot.
+  - [x] Merged `entity/animals-aquatic`: axolotl, cod, dolphin, glow squid,
+        pufferfish, salmon, squid, tadpole, tropical fish, turtle. Twelve focused
+        tests pass; includes added. Remaining exactness limits: tropical fish only
+        common packed variants (DSL has no bitfield extraction), pufferfish PuffState>2
+        falls back to small (no gte/clamp), glow squid fullbright unavailable,
+        per-variant hitbox dimensions unavailable.
+  - [ ] Remaining batch branches: land, new26, leash-knot.
   - [x] Delegate read-only coverage, dropped-item, and verification investigations.
   - [x] Restore builtin catalog consistency: all previously referenced families load.
   - [ ] Complete explicit version registry: 103/157 unique 26.2 non-player IDs registered;
