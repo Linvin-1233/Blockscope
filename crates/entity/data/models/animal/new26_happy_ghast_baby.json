@@ -1,0 +1,377 @@
+{
+  "schemaVersion": 1,
+  "families": [
+    {
+      "id": "happy_ghast_baby",
+      "textureSize": [
+        64,
+        64
+      ],
+      "translation": [
+        0.0,
+        1.840625,
+        0.0
+      ],
+      "parts": [
+        {
+          "name": "body",
+          "pivot": [
+            0.0,
+            -16.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "boxes": [
+            {
+              "from": [
+                -8.0,
+                -24.0,
+                -8.0
+              ],
+              "to": [
+                8.0,
+                -8.0,
+                8.0
+              ],
+              "uv": [
+                0.0,
+                0.0
+              ]
+            }
+          ],
+          "children": [
+            {
+              "name": "tentacle0",
+              "pivot": [
+                -3.75,
+                -23.0,
+                -5.0
+              ],
+              "rotation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "boxes": [
+                {
+                  "from": [
+                    -4.75,
+                    -28.0,
+                    -6.0
+                  ],
+                  "to": [
+                    -2.75,
+                    -23.0,
+                    -4.0
+                  ],
+                  "uv": [
+                    0.0,
+                    0.0
+                  ]
+                }
+              ],
+              "children": []
+            },
+            {
+              "name": "tentacle1",
+              "pivot": [
+                1.25,
+                -23.0,
+                -5.0
+              ],
+              "rotation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "boxes": [
+                {
+                  "from": [
+                    0.25,
+                    -30.0,
+                    -6.0
+                  ],
+                  "to": [
+                    2.25,
+                    -23.0,
+                    -4.0
+                  ],
+                  "uv": [
+                    0.0,
+                    0.0
+                  ]
+                }
+              ],
+              "children": []
+            },
+            {
+              "name": "inner_body",
+              "pivot": [
+                0.0,
+                -24.0,
+                0.0
+              ],
+              "rotation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "boxes": [
+                {
+                  "from": [
+                    -8.0,
+                    -24.0,
+                    -8.0
+                  ],
+                  "to": [
+                    8.0,
+                    -8.0,
+                    8.0
+                  ],
+                  "uv": [
+                    0.0,
+                    32.0
+                  ],
+                  "inflate": -0.5
+                }
+              ],
+              "children": []
+            },
+            {
+              "name": "tentacle8",
+              "pivot": [
+                6.25,
+                -23.0,
+                5.0
+              ],
+              "rotation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "boxes": [
+                {
+                  "from": [
+                    5.25,
+                    -28.0,
+                    4.0
+                  ],
+                  "to": [
+                    7.25,
+                    -23.0,
+                    6.0
+                  ],
+                  "uv": [
+                    0.0,
+                    0.0
+                  ]
+                }
+              ],
+              "children": []
+            },
+            {
+              "name": "tentacle6",
+              "pivot": [
+                -3.75,
+                -23.0,
+                5.0
+              ],
+              "rotation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "boxes": [
+                {
+                  "from": [
+                    -4.75,
+                    -31.0,
+                    4.0
+                  ],
+                  "to": [
+                    -2.75,
+                    -23.0,
+                    6.0
+                  ],
+                  "uv": [
+                    0.0,
+                    0.0
+                  ]
+                }
+              ],
+              "children": []
+            },
+            {
+              "name": "tentacle7",
+              "pivot": [
+                1.25,
+                -23.0,
+                5.0
+              ],
+              "rotation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "boxes": [
+                {
+                  "from": [
+                    0.25,
+                    -31.0,
+                    4.0
+                  ],
+                  "to": [
+                    2.25,
+                    -23.0,
+                    6.0
+                  ],
+                  "uv": [
+                    0.0,
+                    0.0
+                  ]
+                }
+              ],
+              "children": []
+            },
+            {
+              "name": "tentacle4",
+              "pivot": [
+                -1.25,
+                -23.0,
+                0.0
+              ],
+              "rotation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "boxes": [
+                {
+                  "from": [
+                    -2.25,
+                    -28.0,
+                    -1.0
+                  ],
+                  "to": [
+                    -0.25,
+                    -23.0,
+                    1.0
+                  ],
+                  "uv": [
+                    0.0,
+                    0.0
+                  ]
+                }
+              ],
+              "children": []
+            },
+            {
+              "name": "tentacle5",
+              "pivot": [
+                3.75,
+                -23.0,
+                0.0
+              ],
+              "rotation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "boxes": [
+                {
+                  "from": [
+                    2.75,
+                    -30.0,
+                    -1.0
+                  ],
+                  "to": [
+                    4.75,
+                    -23.0,
+                    1.0
+                  ],
+                  "uv": [
+                    0.0,
+                    0.0
+                  ]
+                }
+              ],
+              "children": []
+            },
+            {
+              "name": "tentacle2",
+              "pivot": [
+                6.25,
+                -23.0,
+                -5.0
+              ],
+              "rotation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "boxes": [
+                {
+                  "from": [
+                    5.25,
+                    -27.0,
+                    -6.0
+                  ],
+                  "to": [
+                    7.25,
+                    -23.0,
+                    -4.0
+                  ],
+                  "uv": [
+                    0.0,
+                    0.0
+                  ]
+                }
+              ],
+              "children": []
+            },
+            {
+              "name": "tentacle3",
+              "pivot": [
+                -6.25,
+                -23.0,
+                0.0
+              ],
+              "rotation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "boxes": [
+                {
+                  "from": [
+                    -7.25,
+                    -28.0,
+                    -1.0
+                  ],
+                  "to": [
+                    -5.25,
+                    -23.0,
+                    1.0
+                  ],
+                  "uv": [
+                    0.0,
+                    0.0
+                  ]
+                }
+              ],
+              "children": []
+            }
+          ]
+        }
+      ],
+      "pose": {},
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "Local 26.2 ModelLayers.HAPPY_GHAST_BABY (root scale 0.95, root offset 1.2008). Saved negative Age selects this family. Baby harness layer has a doubly applied BABY_TRANSFORMER in vanilla and is reported as an unsupported layer transform."
+    }
+  ]
+}

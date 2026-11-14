@@ -1,0 +1,412 @@
+{
+  "schemaVersion": 1,
+  "entities": [
+    {
+      "id": "minecraft:camel_husk",
+      "versions": {
+        "min": 4903,
+        "max": 5023
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 1.7,
+        "height": 2.375
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "camel_husk",
+            "textures": [
+              "entity/camel/camel_husk",
+              "entity/equipment/camel_husk_saddle/saddle"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:copper_golem",
+      "versions": {
+        "min": 4903,
+        "max": 5023
+      },
+      "category": "misc",
+      "dimensions": {
+        "width": 0.49,
+        "height": 0.98
+      },
+      "defaultVariant": "unaffected",
+      "variants": [
+        {
+          "id": "exposed",
+          "model": {
+            "kind": "parts",
+            "family": "copper_golem",
+            "textures": [
+              "entity/copper_golem/copper_golem_exposed",
+              "entity/copper_golem/copper_golem_eyes_exposed"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "when": {
+            "path": "weather_state",
+            "eq": "exposed"
+          }
+        },
+        {
+          "id": "weathered",
+          "model": {
+            "kind": "parts",
+            "family": "copper_golem",
+            "textures": [
+              "entity/copper_golem/copper_golem_weathered",
+              "entity/copper_golem/copper_golem_eyes_weathered"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "when": {
+            "path": "weather_state",
+            "eq": "weathered"
+          }
+        },
+        {
+          "id": "oxidized",
+          "model": {
+            "kind": "parts",
+            "family": "copper_golem",
+            "textures": [
+              "entity/copper_golem/copper_golem_oxidized",
+              "entity/copper_golem/copper_golem_eyes_oxidized"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "when": {
+            "path": "weather_state",
+            "eq": "oxidized"
+          }
+        },
+        {
+          "id": "unaffected",
+          "model": {
+            "kind": "parts",
+            "family": "copper_golem",
+            "textures": [
+              "entity/copper_golem/copper_golem",
+              "entity/copper_golem/copper_golem_eyes"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:happy_ghast",
+      "versions": {
+        "min": 4903,
+        "max": 5023
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 4.0,
+        "height": 4.0
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "happy_ghast_baby",
+            "textures": [
+              "entity/ghast/happy_ghast_baby"
+            ],
+            "scale": 0.95
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "when": {
+            "path": "Age",
+            "lt": 0
+          }
+        },
+        {
+          "id": "harnessed",
+          "model": {
+            "kind": "parts",
+            "family": "happy_ghast_harnessed",
+            "textures": [
+              "entity/ghast/happy_ghast",
+              "entity/equipment/happy_ghast_body/black_harness"
+            ],
+            "scale": 4.0,
+            "textureSelectors": [
+              {
+                "slot": 1,
+                "source": "equipment.body.id",
+                "cases": {
+                  "black_harness": "entity/equipment/happy_ghast_body/black_harness",
+                  "blue_harness": "entity/equipment/happy_ghast_body/blue_harness",
+                  "brown_harness": "entity/equipment/happy_ghast_body/brown_harness",
+                  "cyan_harness": "entity/equipment/happy_ghast_body/cyan_harness",
+                  "gray_harness": "entity/equipment/happy_ghast_body/gray_harness",
+                  "green_harness": "entity/equipment/happy_ghast_body/green_harness",
+                  "light_blue_harness": "entity/equipment/happy_ghast_body/light_blue_harness",
+                  "light_gray_harness": "entity/equipment/happy_ghast_body/light_gray_harness",
+                  "lime_harness": "entity/equipment/happy_ghast_body/lime_harness",
+                  "magenta_harness": "entity/equipment/happy_ghast_body/magenta_harness",
+                  "orange_harness": "entity/equipment/happy_ghast_body/orange_harness",
+                  "pink_harness": "entity/equipment/happy_ghast_body/pink_harness",
+                  "purple_harness": "entity/equipment/happy_ghast_body/purple_harness",
+                  "red_harness": "entity/equipment/happy_ghast_body/red_harness",
+                  "white_harness": "entity/equipment/happy_ghast_body/white_harness",
+                  "yellow_harness": "entity/equipment/happy_ghast_body/yellow_harness"
+                },
+                "default": "entity/equipment/happy_ghast_body/black_harness"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "when": {
+            "path": "equipment.body",
+            "exists": true
+          }
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "happy_ghast",
+            "textures": [
+              "entity/ghast/happy_ghast"
+            ],
+            "scale": 4.0
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:nautilus",
+      "versions": {
+        "min": 4903,
+        "max": 5023
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.875,
+        "height": 0.95
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "nautilus_baby",
+            "textures": [
+              "entity/nautilus/nautilus_baby"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "when": {
+            "path": "Age",
+            "lt": 0
+          }
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "nautilus",
+            "textures": [
+              "entity/nautilus/nautilus",
+              "entity/equipment/nautilus_saddle/saddle",
+              "entity/equipment/nautilus_body/copper"
+            ],
+            "textureSelectors": [
+              {
+                "slot": 2,
+                "source": "equipment.body.id",
+                "cases": {
+                  "copper_nautilus_armor": "entity/equipment/nautilus_body/copper",
+                  "golden_nautilus_armor": "entity/equipment/nautilus_body/gold",
+                  "iron_nautilus_armor": "entity/equipment/nautilus_body/iron",
+                  "diamond_nautilus_armor": "entity/equipment/nautilus_body/diamond",
+                  "netherite_nautilus_armor": "entity/equipment/nautilus_body/netherite"
+                },
+                "default": "entity/equipment/nautilus_body/copper"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:zombie_nautilus",
+      "versions": {
+        "min": 4903,
+        "max": 5023
+      },
+      "category": "monster",
+      "dimensions": {
+        "width": 0.875,
+        "height": 0.95
+      },
+      "defaultVariant": "temperate",
+      "variants": [
+        {
+          "id": "warm",
+          "model": {
+            "kind": "parts",
+            "family": "zombie_nautilus_coral",
+            "textures": [
+              "entity/nautilus/zombie_nautilus_coral",
+              "entity/equipment/nautilus_saddle/saddle",
+              "entity/equipment/nautilus_body/copper"
+            ],
+            "textureSelectors": [
+              {
+                "slot": 2,
+                "source": "equipment.body.id",
+                "cases": {
+                  "copper_nautilus_armor": "entity/equipment/nautilus_body/copper",
+                  "golden_nautilus_armor": "entity/equipment/nautilus_body/gold",
+                  "iron_nautilus_armor": "entity/equipment/nautilus_body/iron",
+                  "diamond_nautilus_armor": "entity/equipment/nautilus_body/diamond",
+                  "netherite_nautilus_armor": "entity/equipment/nautilus_body/netherite"
+                },
+                "default": "entity/equipment/nautilus_body/copper"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "when": {
+            "path": "variant",
+            "in": [
+              "minecraft:warm",
+              "warm"
+            ]
+          }
+        },
+        {
+          "id": "temperate",
+          "model": {
+            "kind": "parts",
+            "family": "zombie_nautilus",
+            "textures": [
+              "entity/nautilus/zombie_nautilus",
+              "entity/equipment/nautilus_saddle/saddle",
+              "entity/equipment/nautilus_body/copper"
+            ],
+            "textureSelectors": [
+              {
+                "slot": 2,
+                "source": "equipment.body.id",
+                "cases": {
+                  "copper_nautilus_armor": "entity/equipment/nautilus_body/copper",
+                  "golden_nautilus_armor": "entity/equipment/nautilus_body/gold",
+                  "iron_nautilus_armor": "entity/equipment/nautilus_body/iron",
+                  "diamond_nautilus_armor": "entity/equipment/nautilus_body/diamond",
+                  "netherite_nautilus_armor": "entity/equipment/nautilus_body/netherite"
+                },
+                "default": "entity/equipment/nautilus_body/copper"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:sulfur_cube",
+      "versions": {
+        "min": 4903,
+        "max": 5023
+      },
+      "category": "monster",
+      "dimensions": {
+        "width": 0.49,
+        "height": 0.49
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "when": {
+            "path": "Age",
+            "lt": 0
+          },
+          "model": {
+            "kind": "parts",
+            "family": "sulfur_cube_small",
+            "textures": [
+              "entity/sulfur_cube/sulfur_cube_outer_small",
+              "entity/sulfur_cube/sulfur_cube_inner_small"
+            ],
+            "pose": {
+              "numericScaleBindings": [
+                {
+                  "source": "Size",
+                  "default": 0,
+                  "offset": 1,
+                  "clamp": [
+                    1,
+                    2
+                  ],
+                  "multiplier": 0.999,
+                  "addend": 0.0
+                }
+              ]
+            }
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "sulfur_cube",
+            "textures": [
+              "entity/sulfur_cube/sulfur_cube_outer",
+              "entity/sulfur_cube/sulfur_cube_inner"
+            ],
+            "pose": {
+              "numericScaleBindings": [
+                {
+                  "source": "Size",
+                  "default": 0,
+                  "offset": 1,
+                  "clamp": [
+                    1,
+                    2
+                  ],
+                  "multiplier": 0.4995,
+                  "addend": 0.0
+                }
+              ]
+            }
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    }
+  ]
+}

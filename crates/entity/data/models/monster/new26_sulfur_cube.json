@@ -1,0 +1,185 @@
+{
+  "schemaVersion": 1,
+  "families": [
+    {
+      "id": "sulfur_cube",
+      "textureSize": [
+        128,
+        128
+      ],
+      "translation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "parts": [
+        {
+          "name": "cube",
+          "pivot": [
+            0.0,
+            9.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "boxes": [
+            {
+              "from": [
+                -9.0,
+                0.0,
+                -9.0
+              ],
+              "to": [
+                9.0,
+                18.0,
+                9.0
+              ],
+              "uv": [
+                0.0,
+                0.0
+              ]
+            }
+          ],
+          "children": []
+        },
+        {
+          "name": "inner_cube",
+          "pivot": [
+            0.0,
+            9.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "boxes": [
+            {
+              "from": [
+                -8.0,
+                1.0,
+                -8.0
+              ],
+              "to": [
+                8.0,
+                17.0,
+                8.0
+              ],
+              "uv": [
+                0.0,
+                36.0
+              ],
+              "texture": 1,
+              "layer": "translucent"
+            }
+          ],
+          "children": [],
+          "visibleWhen": {
+            "not": {
+              "path": "equipment.body",
+              "exists": true
+            }
+          }
+        }
+      ],
+      "pose": {},
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "Local 26.2 ModelLayers.SULFUR_CUBE and SULFUR_CUBE_INNER. Outer shell always renders; the translucent inner shell is hidden when saved BODY equipment contains a block. Size is the saved 1..2 cube size. Contained-block geometry needs item-to-block conversion in shared attachment code."
+    },
+    {
+      "id": "sulfur_cube_small",
+      "textureSize": [
+        64,
+        64
+      ],
+      "translation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "parts": [
+        {
+          "name": "cube",
+          "pivot": [
+            0.0,
+            5.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "boxes": [
+            {
+              "from": [
+                -5.0,
+                0.0,
+                -5.0
+              ],
+              "to": [
+                5.0,
+                10.0,
+                5.0
+              ],
+              "uv": [
+                0.0,
+                0.0
+              ]
+            }
+          ],
+          "children": []
+        },
+        {
+          "name": "inner_cube",
+          "pivot": [
+            0.0,
+            5.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "boxes": [
+            {
+              "from": [
+                -4.0,
+                1.0,
+                -4.0
+              ],
+              "to": [
+                4.0,
+                9.0,
+                4.0
+              ],
+              "uv": [
+                0.0,
+                20.0
+              ],
+              "texture": 1,
+              "layer": "translucent"
+            }
+          ],
+          "children": [],
+          "visibleWhen": {
+            "not": {
+              "path": "equipment.body",
+              "exists": true
+            }
+          }
+        }
+      ],
+      "pose": {},
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "Local 26.2 ModelLayers.SULFUR_CUBE_SMALL and SULFUR_CUBE_SMALL_INNER; saved negative Age selects it."
+    }
+  ]
+}
