@@ -105,7 +105,12 @@ User-facing changes are recorded here. The format follows
   vanilla 16px sprite from `Value`, use the 0.3 renderer scale and vertical
   center, and resolve the legacy or 26.2 texture path by version. Saved
   interaction `width`/`height` override the registry 0x0 hitbox with vanilla's
-  1x1 defaults. The fixture audit now reports 8 remaining unhandled keys.
+  1x1 defaults.
+- Render the snow golem's saved `Pumpkin` as the vanilla carved-pumpkin head
+  layer: head part transform, 0.34375-block lift, 180-degree Y rotation and
+  0.625 scale. Numeric attachment sources now fall back to the declared default
+  block state instead of being rejected as malformed block NBT. The fixture
+  audit now reports 7 remaining unhandled keys.
 
 - Accept SlopeCraft 5.x `.litematic` files whose `BlockStates` array is longer
   than the packed word count when the extra longs are zero padding; truncate the

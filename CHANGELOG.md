@@ -82,7 +82,10 @@
 - 新增第一层类型化 `EntityState`：经验球按 `Value` 选择 vanilla 16px sprite，
   使用 0.3 渲染缩放和垂直中心，并按版本解析旧/26.2 贴图路径；interaction
   的保存 `width`/`height` 覆盖 registry 0x0 碰撞箱，缺失时使用 vanilla 1x1。
-  fixture audit 剩余未消费 key 降到 8 个。
+- 雪傀儡保存的 `Pumpkin` 现在渲染为 vanilla 雕刻南瓜头部层：head 部件变换、
+  0.34375 格抬升、180 度 Y 旋转和 0.625 缩放。数值型 attachment source
+  不再被当成损坏的方块 NBT，而是回退到声明的默认方块状态。fixture audit
+  剩余未消费 key 降到 7 个。
 
 - 兼容 SlopeCraft 5.x 写出的 `.litematic`：当 `BlockStates` 长度超过 packed
   word 数且尾部全为零时，截断填充并继续解析，产出

@@ -212,6 +212,9 @@ crates/entity/data/models/misc.json
   1.20-26.1.2，26.2 起使用 `entity/experience/experience_orb`。
 - `entity-fixture-audit` 通过 `EntityState::nbt_paths()` 识别这些字段，
   不会把已解析状态误报为未消费 NBT。
+- block attachment 的 `source` 是数值标记而不是方块状态时，会使用
+  `defaultState`；雪傀儡用该规则在 `Pumpkin=true` 时给 head 部件挂上
+  `minecraft:carved_pumpkin`，变换和缩放来自 vanilla `SnowGolemHeadLayer`。
 
 ## Coverage
 
@@ -231,10 +234,10 @@ cargo xtask entity-fixture-audit --litematic <file> --force-limits --json
 `entity-fixture-audit` 直接读取真实投影实体 NBT，按 region 的 data version 解析，
 并报告未知 ID、版本/变体回退、selector 未覆盖值以及模型没有消费的 NBT key。
 本地 1.20.1 全实体投影结果：198,556 个实体、124 个唯一 ID、1 个 player 未知、
-55 个 ID 走版本回退、0 个 selector 未覆盖值、8 个未消费 key。经验球
-sprite 和 interaction 尺寸已进入 `EntityState`；剩余 key 包括
-`shulker` 朝向/Peek、雪傀儡南瓜、熔炉矿车燃料、烟花 ShotAtAngle、
-区域云状态、唤魔者尖牙 Warmup 和掉落物 Age。
+55 个 ID 走版本回退、0 个 selector 未覆盖值、7 个未消费 key。经验球
+sprite、interaction 尺寸和雪傀儡南瓜已处理；剩余 key 包括
+`shulker` 朝向/Peek、熔炉矿车燃料、烟花 ShotAtAngle、区域云状态、
+唤魔者尖牙 Warmup 和掉落物 Age。
 
 本地精确模型审计使用反射 dumper；需要 `javac`/`java` 和 26.2 的库目录：
 

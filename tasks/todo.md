@@ -181,8 +181,11 @@ Capability map: `tasks/entity-rendering-capability-map.md`
       - [x] First typed `EntityState` slice: experience-orb `Value`/`Age` with the
             vanilla sprite atlas, 0.3 scale/center and versioned texture path;
             interaction saved width/height/response with vanilla 1x1 defaults.
-            Fixture audit now leaves 8 unhandled keys. Rendering still ignores the
-            remaining shulker/snow-golem/furnace/firework/area-cloud/evoker/item state.
+            Fixture audit then left 8 unhandled keys. Remaining rendering work:
+            shulker/furnace/firework/area-cloud/evoker/item state.
+      - [x] Snow golem `Pumpkin` renders the vanilla carved-pumpkin head block layer;
+            numeric block-attachment sources now use the declared default state.
+            Fixture audit leaves 7 unhandled keys.
       - [ ] Continue typed NBT state layer for the remaining visual keys and
             tropical-fish packed variants.
       - [ ] Visual acceptance: 0 reviewed entities/variants/families; no golden samples.
