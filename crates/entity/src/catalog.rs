@@ -719,6 +719,15 @@ fn validate_texture_selectors(
                 ),
             ));
         }
+        if selector.shift >= 64 || selector.mask == Some(0) {
+            return Err(EntityCatalogError::new(
+                EntityCatalogErrorCode::InvalidModel,
+                format!(
+                    "entity '{}' variant '{}' selector for slot {} has an invalid mask or shift",
+                    entity_type.id, variant.id, selector.slot
+                ),
+            ));
+        }
         if selector.cases.is_empty() && selector.default.is_none() {
             return Err(EntityCatalogError::new(
                 EntityCatalogErrorCode::InvalidModel,

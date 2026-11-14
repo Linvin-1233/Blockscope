@@ -43,6 +43,12 @@ fn horse_variant_selects_the_coat_texture() {
     data.insert("Variant".to_string(), NbtValue::Int(4));
     let horse = set.resolve(&entity("minecraft:horse", data), 4903);
     assert_eq!(horse.textures[0].path, "entity/horse/horse_black");
+
+    // 1.20.1 packs the base color in the low byte and markings above it.
+    let mut marked = NbtCompound::default();
+    marked.insert("Variant".to_string(), NbtValue::Int(260));
+    let horse = set.resolve(&entity("minecraft:horse", marked), 3465);
+    assert_eq!(horse.textures[0].path, "entity/horse/horse_black");
 }
 
 #[test]
@@ -62,6 +68,29 @@ fn sheep_wool_uses_the_dye_color_and_sheared_skips_it() {
     let sheared = set.resolve(&entity("minecraft:sheep", sheared), 4903);
     assert_eq!(sheared.textures.len(), 1);
     assert_eq!(sheared.textures[0].path, "entity/sheep/sheep");
+}
+
+#[test]
+fn namespaced_variant_cases_match_stripped_and_bare_selectors() {
+    let set = set();
+
+    let cat = set.resolve(&entity("minecraft:cat", variant("tabby")), 4903);
+    assert_eq!(cat.textures[0].path, "entity/cat/cat_tabby");
+
+    let wolf = set.resolve(&entity("minecraft:wolf", variant("spotted")), 4903);
+    assert_eq!(wolf.textures[0].path, "entity/wolf/wolf_spotted");
+
+    let mut body = NbtCompound::default();
+    body.insert(
+        "id".to_string(),
+        NbtValue::String("minecraft:red_carpet".to_string()),
+    );
+    let mut equipment = NbtCompound::default();
+    equipment.insert("body".to_string(), NbtValue::Compound(body));
+    let mut data = NbtCompound::default();
+    data.insert("equipment".to_string(), NbtValue::Compound(equipment));
+    let llama = set.resolve(&entity("minecraft:llama", data), 4903);
+    assert_eq!(llama.textures[1].path, "entity/equipment/llama_body/red");
 }
 
 #[test]

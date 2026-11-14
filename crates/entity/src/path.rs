@@ -1,5 +1,6 @@
 use blockscope_nbt::{NbtCompound, NbtValue};
 use serde::{Deserialize, Deserializer};
+use std::fmt;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum PathSegment {
@@ -84,6 +85,23 @@ impl NbtPath {
     }
 }
 
+impl fmt::Display for NbtPath {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for (index, segment) in self.segments.iter().enumerate() {
+            match segment {
+                PathSegment::Key(key) => {
+                    if index > 0 {
+                        formatter.write_str(".")?;
+                    }
+                    formatter.write_str(key)?;
+                }
+                PathSegment::Index(index) => write!(formatter, "[{index}]")?,
+            }
+        }
+        Ok(())
+    }
+}
+
 impl<'de> Deserialize<'de> for NbtPath {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
@@ -143,6 +161,13 @@ mod tests {
             NbtPath::parse("HandItems[0].id").unwrap().get(&root),
             Some(&NbtValue::String("minecraft:stone".to_string()))
         );
+    }
+
+    #[test]
+    fn displays_the_original_path_shape() {
+        for raw in ["Variant", "Pose.Head[1]", "HandItems[0].id"] {
+            assert_eq!(NbtPath::parse(raw).unwrap().to_string(), raw);
+        }
     }
 
     #[test]

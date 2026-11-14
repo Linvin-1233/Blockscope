@@ -341,7 +341,7 @@ fn wither_keeps_the_renderer_scale_and_warden_keeps_its_overlays() {
 }
 
 #[test]
-fn shulker_exposes_all_sixteen_dye_textures() {
+fn shulker_exposes_all_sixteen_dye_textures_and_uncolored() {
     let catalog = EntityCatalog::builtin().unwrap();
     let resolved = catalog.resolve(&entity("minecraft:shulker", NbtCompound::default()), 4903);
     match &resolved.variant.model {
@@ -349,10 +349,14 @@ fn shulker_exposes_all_sixteen_dye_textures() {
             assert_eq!(parts.texture_selectors.len(), 1);
             let selector = &parts.texture_selectors[0];
             assert_eq!(selector.slot, 0);
-            assert_eq!(selector.cases.len(), 16);
+            assert_eq!(selector.cases.len(), 17);
             assert_eq!(
                 selector.cases.get("14").map(String::as_str),
                 Some("entity/shulker/shulker_red")
+            );
+            assert_eq!(
+                selector.cases.get("16").map(String::as_str),
+                Some("entity/shulker/shulker")
             );
             assert_eq!(selector.default.as_deref(), Some("entity/shulker/shulker"));
         }

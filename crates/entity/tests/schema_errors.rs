@@ -64,6 +64,24 @@ fn load(entity: &Value, model: &Value) -> Result<EntityCatalog, EntityCatalogErr
 }
 
 #[test]
+fn rejects_invalid_texture_selector_masks_and_shifts() {
+    for (mask, shift) in [(0, 0), (1, 64)] {
+        let mut entity = entity();
+        entity["entities"][0]["variants"][0]["model"]["textureSelectors"] = json!([{
+            "slot": 0,
+            "source": "Variant",
+            "mask": mask,
+            "shift": shift,
+            "cases": { "0": "entity/a" }
+        }]);
+        assert_eq!(
+            load(&entity, &model()).unwrap_err(),
+            EntityCatalogErrorCode::InvalidModel
+        );
+    }
+}
+
+#[test]
 fn rejects_zero_dimensions_in_per_slot_texture_sizes() {
     let mut model = model();
     model["families"][0]["textureSizes"] = json!({ "0": [0, 128] });

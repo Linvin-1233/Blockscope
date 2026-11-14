@@ -461,6 +461,7 @@
               {
                 "slot": 0,
                 "source": "Variant",
+                "mask": 255,
                 "cases": {
                   "0": "entity/horse/horse_white_baby",
                   "1": "entity/horse/horse_creamy_baby",
@@ -490,6 +491,7 @@
               {
                 "slot": 0,
                 "source": "Variant",
+                "mask": 255,
                 "cases": {
                   "0": "entity/horse/horse_white",
                   "1": "entity/horse/horse_creamy",

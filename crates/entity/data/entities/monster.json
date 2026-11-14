@@ -344,7 +344,8 @@
                   "12": "entity/shulker/shulker_brown",
                   "13": "entity/shulker/shulker_green",
                   "14": "entity/shulker/shulker_red",
-                  "15": "entity/shulker/shulker_black"
+                  "15": "entity/shulker/shulker_black",
+                  "16": "entity/shulker/shulker"
                 },
                 "default": "entity/shulker/shulker"
               }

@@ -59,6 +59,11 @@ pub struct TextureSelector {
     pub slot: usize,
     pub source: NbtPath,
     pub cases: BTreeMap<String, String>,
+    /// Optional bit-field extraction applied to integer NBT before case lookup.
+    #[serde(default)]
+    pub mask: Option<u64>,
+    #[serde(default)]
+    pub shift: u32,
     /// `None` (or an omitted field) means the slot is absent when no case
     /// matches.
     #[serde(default)]

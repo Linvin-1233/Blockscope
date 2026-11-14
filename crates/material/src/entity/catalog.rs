@@ -261,20 +261,56 @@ fn selector_value(
     selector: &blockscope_entity::TextureSelector,
     entity: &Entity,
 ) -> Option<String> {
-    let key = selector.source.get(&entity.data).and_then(scalar_key);
-    key.and_then(|key| selector.cases.get(&key).cloned())
+    let key = selector
+        .source
+        .get(&entity.data)
+        .and_then(|value| selector_key(selector, value));
+    key.and_then(|key| selector_case(&selector.cases, &key).cloned())
         .or_else(|| selector.default.clone())
+}
+
+fn selector_key(selector: &blockscope_entity::TextureSelector, value: &NbtValue) -> Option<String> {
+    if let Some(mask) = selector.mask {
+        let value = integer_value(value)? as u64;
+        return Some(((value & mask) >> selector.shift).to_string());
+    }
+    scalar_key(value)
+}
+
+fn integer_value(value: &NbtValue) -> Option<i64> {
+    match value {
+        NbtValue::Byte(value) => Some(i64::from(*value)),
+        NbtValue::Short(value) => Some(i64::from(*value)),
+        NbtValue::Int(value) => Some(i64::from(*value)),
+        NbtValue::Long(value) => Some(*value),
+        _ => None,
+    }
 }
 
 fn scalar_key(value: &NbtValue) -> Option<String> {
     match value {
-        NbtValue::String(value) => Some(strip_namespace(value).to_string()),
+        NbtValue::String(value) => Some(value.clone()),
         NbtValue::Byte(value) => Some(value.to_string()),
         NbtValue::Short(value) => Some(value.to_string()),
         NbtValue::Int(value) => Some(value.to_string()),
         NbtValue::Long(value) => Some(value.to_string()),
         _ => None,
     }
+}
+
+/// Accept both `minecraft:tabby` and `tabby` keys. Entity data has used both
+/// forms across versions and registry generations.
+fn selector_case<'a>(
+    cases: &'a std::collections::BTreeMap<String, String>,
+    key: &str,
+) -> Option<&'a String> {
+    cases
+        .get(key)
+        .or_else(|| cases.get(strip_namespace(key)))
+        .or_else(|| {
+            let namespaced = format!("minecraft:{key}");
+            cases.get(namespaced.as_str())
+        })
 }
 
 pub fn key_for(resolved: &ResolvedEntity, entity: &Entity) -> EntityMaterialKey {
