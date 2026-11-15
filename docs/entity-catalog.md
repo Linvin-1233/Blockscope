@@ -244,7 +244,9 @@ crates/entity/data/models/misc.json
 - `Shulker` 保存 `AttachFace` 和归一化 `Peek`。模型已按 26.2 baked layer
   的 `y_up = 24 - y_down` 重建；lid 使用 vanilla 的
   `8 - 8*sin((0.5+peek)*PI)` 枢轴抬升，`peek>0.3` 时叠加最多 PI/8 的
-  Y 旋转。`AttachFace` 的 root 朝向仍未接入渲染。
+  Y 旋转。`AttachFace` 使用 26.2 的
+  `attachFace.getOpposite().getRotation()` 转换到 Y-up，并绕
+  `(0,0.5,0)` 方块中心铰点旋转。
 
 ## Coverage
 
@@ -264,10 +266,10 @@ cargo xtask entity-fixture-audit --litematic <file> --force-limits --json
 `entity-fixture-audit` 直接读取真实投影实体 NBT，按 region 的 data version 解析，
 并报告未知 ID、版本/变体回退、selector 未覆盖值以及模型没有消费的 NBT key。
 本地 1.20.1 全实体投影结果：198,556 个实体、124 个唯一 ID、1 个 player 未知、
-55 个 ID 走版本回退、0 个 selector 未覆盖值、5 个未消费 key。经验球
+55 个 ID 走版本回退、0 个 selector 未覆盖值、4 个未消费 key。经验球
 sprite、interaction 尺寸、雪傀儡南瓜、熔炉矿车燃料、马匹纹路和 shulker
-Peek 已处理；剩余 key 包括 `shulker` AttachFace、烟花 ShotAtAngle、
-区域云 Color、唤魔者尖牙 Warmup 和掉落物 Age。
+朝向/Peek 已处理；剩余 key 是烟花 ShotAtAngle、区域云 Color、
+唤魔者尖牙 Warmup 和掉落物 Age，均为动态/粒子/相机相关状态。
 
 本地精确模型审计使用反射 dumper；需要 `javac`/`java` 和 26.2 的库目录：
 

@@ -190,8 +190,8 @@ Capability map: `tasks/entity-rendering-capability-map.md`
       - [x] Horse markings use a whole-model texture overlay. Optional selectors
             without defaults are not audit gaps.
       - [x] Shulker model rebuilt from the 26.2 baked layer; saved `Peek` drives
-            lid lift and twist. `AttachFace` root orientation remains pending.
-            Fixture audit leaves 5 unhandled keys.
+            lid lift and twist, and `AttachFace` rotates around the block-center
+            hinge. Fixture audit leaves 4 dynamic/particle/camera-only keys.
       - [ ] Continue typed NBT state layer for the remaining visual keys and
             tropical-fish packed variants.
       - [ ] Visual acceptance: 0 reviewed entities/variants/families; no golden samples.

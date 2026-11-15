@@ -118,8 +118,8 @@ User-facing changes are recorded here. The format follows
   no longer reported as uncovered audit gaps.
 - Rebuild the shulker model from the 26.2 baked layer (`y_up = 24 - y_down`) and
   animate the saved `Peek` byte with vanilla's lid pivot lift and PI/8 lid
-  twist. `AttachFace` is typed but its root orientation is still pending. The
-  fixture audit now reports 5 remaining unhandled keys.
+  twist. `AttachFace` applies the 26.2 opposite-face quaternion around the
+  block-center hinge. The fixture audit now reports 4 remaining unhandled keys.
 
 - Accept SlopeCraft 5.x `.litematic` files whose `BlockStates` array is longer
   than the packed word count when the extra longs are zero padding; truncate the
