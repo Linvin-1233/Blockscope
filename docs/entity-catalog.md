@@ -208,8 +208,24 @@ snapshot 内跨版本复用错误材质。
 - 同一 fixture 强制 data version 4671 + 1.21.11 jar：0 个缺失实体贴图
 - 同一 fixture 强制 data version 4903 + 26.2 jar：0 个缺失实体贴图
 
-这些客户端 jar 是未重映射的官方 jar，只能验证资源和数据版本；实体模型几何
-仍需 remapped jar 和匹配 libraries 才能逐版本提取。
+1.20.1、1.21.11、1.12.2 的 jar 是未重映射的官方 client jar；26.2-Fabric
+已经带可读类名。资源路径和 data version 可以直接验证，但模型反射需要先重映射。
+
+本地重映射流程（产物只放临时目录，不提交）：
+
+```powershell
+# 1. 官方 mappings 的 class 行是 named -> obf，ART 需要 --reverse
+java -jar AutoRenamingTool-all.jar `
+  --input 1.20.1.jar --output 1.20.1-remapped.jar `
+  --map 1.20.1-client.txt --reverse --ann-fix --ids-fix --src-fix
+
+# 2. 从该版本 version.json 的 libraries[].downloads.artifact 下载 matching libs
+cargo xtask entity-model-layer `
+  --jar 1.20.1-remapped.jar --layer SHULKER --libraries <1.20.1-libs>
+```
+
+`ModelDump` 对缺少 `xScale`/`yScale`/`zScale` 的旧 `PartPose` 使用 1.0 默认值。
+1.20.1 的 `SHULKER` 层已验证与当前 26.2 几何一致；其余层仍待逐族比较。
 
 ## Predicates
 

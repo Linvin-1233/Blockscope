@@ -129,6 +129,9 @@ User-facing changes are recorded here. The format follows
   texture verification. The 1.20.1, 1.21.11 and 26.2 client jars report zero
   missing entity textures for the 1.20.1 fixture after applying their version
   paths. Material cache keys now include the data version.
+- Make the local model dumper accept older `PartPose` classes without
+  `xScale`/`yScale`/`zScale`. A locally remapped 1.20.1 client jar now dumps
+  `ModelLayers.SHULKER`, and its geometry matches the 26.2 layer.
 
 - Accept SlopeCraft 5.x `.litematic` files whose `BlockStates` array is longer
   than the packed word count when the extra longs are zero padding; truncate the

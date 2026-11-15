@@ -199,9 +199,13 @@ Capability map: `tasks/entity-rendering-capability-map.md`
             client jars. Added a versioned alias table and audit `--jar`; all three
             report zero missing observed entity textures. 1.20.1 and 1.21.11 jars
             are official, unremapped jars, so geometry extraction is still blocked.
-      - [ ] Target version union: only 26.2 geometry is verified; 1.20-1.21.11
-            and 26.1/26.3 still need remapped jars and matching libraries.
-            1.20.1 fixture IDs other than the legacy aliases may still use version fallback.
+      - [x] Locally remap the supplied 1.20.1 client jar with official mappings and
+            matching libraries. `ModelDump` now tolerates old PartPose fields without
+            scale; the 1.20.1 SHULKER layer matches 26.2.
+      - [ ] Target version union: 1.20.1 geometry extraction is unblocked, but only
+            SHULKER has been compared. 1.21.11 still needs local remapping, and 26.1/26.3
+            jars are not supplied. 55 fixture IDs may still use version fallback.
+      - [ ] 1.12.2 is outside the target union and uses legacy MCP names; not used.
       - [ ] Variant/details gaps: tropical-fish packed colors, horse armor,
             painting motives, cat baby collar, saved poses, saddles, per-variant hitboxes.
             Horse markings now use a second texture slot and whole-model overlay.
