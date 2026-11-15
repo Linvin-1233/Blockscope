@@ -186,7 +186,12 @@ Capability map: `tasks/entity-rendering-capability-map.md`
       - [x] Snow golem `Pumpkin` renders the vanilla carved-pumpkin head block layer;
             numeric block-attachment sources now use the declared default state.
       - [x] Furnace minecart `Fuel` drives the furnace `lit` display state in both
-            block-state collection and meshing. Fixture audit leaves 6 unhandled keys.
+            block-state collection and meshing.
+      - [x] Horse markings use a whole-model texture overlay. Optional selectors
+            without defaults are not audit gaps.
+      - [x] Shulker model rebuilt from the 26.2 baked layer; saved `Peek` drives
+            lid lift and twist. `AttachFace` root orientation remains pending.
+            Fixture audit leaves 5 unhandled keys.
       - [ ] Continue typed NBT state layer for the remaining visual keys and
             tropical-fish packed variants.
       - [ ] Visual acceptance: 0 reviewed entities/variants/families; no golden samples.

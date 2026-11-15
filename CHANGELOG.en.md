@@ -115,8 +115,11 @@ User-facing changes are recorded here. The format follows
 - Add whole-model texture overlays and wire the 1.20.1 horse markings from the
   high byte of packed `Variant`: white, whitefield, whitedots and blackdots,
   with separate baby marking textures. Optional selectors with no default are
-  no longer reported as uncovered audit gaps. The fixture audit now reports 6
-  remaining unhandled keys.
+  no longer reported as uncovered audit gaps.
+- Rebuild the shulker model from the 26.2 baked layer (`y_up = 24 - y_down`) and
+  animate the saved `Peek` byte with vanilla's lid pivot lift and PI/8 lid
+  twist. `AttachFace` is typed but its root orientation is still pending. The
+  fixture audit now reports 5 remaining unhandled keys.
 
 - Accept SlopeCraft 5.x `.litematic` files whose `BlockStates` array is longer
   than the packed word count when the extra longs are zero padding; truncate the
