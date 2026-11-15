@@ -145,6 +145,7 @@ fn main() -> Result<(), String> {
         no_readback_stages.draw_us as f64 / count / 1000.0,
         no_readback_stages.translucent_us as f64 / count / 1000.0,
     );
+    drop(session);
 
     let mut interactive = GpuFrameSession::new_interactive(&scene, &mesh, &frames[0], None)
         .map_err(|error| error.to_string())?;
@@ -172,6 +173,23 @@ fn main() -> Result<(), String> {
         visible_quads as f64 / count,
         drawn_regions as f64 / count,
     );
+    drop(interactive);
+
+    let mut zoom_options = frames[0].clone();
+    zoom_options.camera_zoom = Some(4.0);
+    let mut zoomed = GpuFrameSession::new_interactive(&scene, &mesh, &zoom_options, None)
+        .map_err(|error| error.to_string())?;
+    let zoom_started = Instant::now();
+    let zoom_statistics = zoomed
+        .render_frame_no_readback(&zoom_options)
+        .map_err(|error| error.to_string())?;
+    zoomed.wait_for_gpu().map_err(|error| error.to_string())?;
+    let zoom_ms = zoom_started.elapsed().as_secs_f64() * 1000.0;
+    println!(
+        "zoom4 per_frame_ms={zoom_ms:.1} visible_quads={} total_regions={} drawn_regions={}",
+        zoom_statistics.visible_quads, zoom_statistics.total_regions, zoom_statistics.drawn_regions,
+    );
+    drop(zoomed);
 
     let mut wboit = GpuFrameSession::new_interactive_wboit(&scene, &mesh, &frames[0], None)
         .map_err(|error| error.to_string())?;

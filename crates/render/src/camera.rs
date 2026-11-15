@@ -84,11 +84,11 @@ impl Camera {
             .ok_or_else(|| RenderError::invalid("camera right vector is degenerate"))?;
         let up = cross(right, forward);
 
-        let center = [
+        let center = options.camera_target.unwrap_or([
             (bounds.min[0] as f64 + bounds.max_exclusive[0] as f64) * 0.5,
             (bounds.min[1] as f64 + bounds.max_exclusive[1] as f64) * 0.5,
             (bounds.min[2] as f64 + bounds.max_exclusive[2] as f64) * 0.5,
-        ];
+        ]);
 
         let (min_x, max_x, min_y, max_y) = projected_span(bounds, center, right, up);
 
@@ -110,7 +110,10 @@ impl Camera {
         } else {
             ((max_x - min_x).max(1e-6), (max_y - min_y).max(1e-6))
         };
-        let scale = (available_width / span_x).min(available_height / span_y);
+        let mut scale = (available_width / span_x).min(available_height / span_y);
+        if let Some(zoom) = options.camera_zoom {
+            scale *= zoom;
+        }
         if !scale.is_finite() || scale <= 0.0 {
             return Err(RenderError::invalid("camera scale is invalid"));
         }
@@ -512,6 +515,33 @@ mod tests {
         let second = Camera::new(&bounds, &RenderOptions { yaw: 90.0, ..base }).unwrap();
 
         assert!((first.scale() - second.scale()).abs() > 1.0);
+    }
+
+    #[test]
+    fn camera_target_and_zoom_override_the_default_fit() {
+        let bounds = Bounds {
+            min: [0, 0, 0],
+            max_exclusive: [10, 10, 10],
+        };
+        let base = RenderOptions {
+            width: 100,
+            height: 100,
+            elevation: 0.0,
+            ..Default::default()
+        };
+        let fitted = Camera::new(&bounds, &base).unwrap();
+        let custom = Camera::new(
+            &bounds,
+            &RenderOptions {
+                camera_target: Some([2.0, 3.0, 4.0]),
+                camera_zoom: Some(2.0),
+                ..base
+            },
+        )
+        .unwrap();
+
+        assert_eq!(custom.center, [2.0, 3.0, 4.0]);
+        assert!((custom.scale - fitted.scale * 2.0).abs() < 1e-9);
     }
 
     #[test]

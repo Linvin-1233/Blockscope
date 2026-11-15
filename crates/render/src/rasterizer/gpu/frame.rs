@@ -511,13 +511,9 @@ impl<'a> GpuFrameSession<'a> {
 
         let frame_started = Instant::now();
         let camera = Camera::new(&self.bounds, options).map_err(GpuFailure::Unavailable)?;
-        let (gpu_camera, origin) = super::camera_uniform_for_bounds(&self.bounds, &camera)
-            .map_err(GpuFailure::Unavailable)?;
-        if origin != self.frame_origin {
-            return Err(GpuFailure::Unavailable(RenderError::invalid(
-                "frame camera origin changed; the resident mesh cannot be reused",
-            )));
-        }
+        let gpu_camera =
+            super::camera_uniform_for_bounds_with_origin(&self.bounds, &camera, self.frame_origin)
+                .map_err(GpuFailure::Unavailable)?;
         self.context
             .queue
             .write_buffer(&self.camera_buffer, 0, bytemuck::bytes_of(&gpu_camera));

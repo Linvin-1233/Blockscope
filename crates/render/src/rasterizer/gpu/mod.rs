@@ -161,17 +161,26 @@ pub(super) fn camera_uniform_for_bounds(
     bounds: &blockscope_scene::Bounds,
     camera: &crate::Camera,
 ) -> Result<(crate::camera::GpuCamera, [i32; 3]), RenderError> {
-    let (near, far) = depth_range_bounds(bounds, camera);
     let origin = camera.frame_origin().ok_or_else(|| {
         RenderError::unavailable("scene center does not fit the GPU frame origin")
     })?;
-    let uniform = camera.gpu_camera(origin, near, far).ok_or_else(|| {
+    let uniform = camera_uniform_for_bounds_with_origin(bounds, camera, origin)?;
+    Ok((uniform, origin))
+}
+
+#[cfg(feature = "gpu")]
+pub(super) fn camera_uniform_for_bounds_with_origin(
+    bounds: &blockscope_scene::Bounds,
+    camera: &crate::Camera,
+    origin: [i32; 3],
+) -> Result<crate::camera::GpuCamera, RenderError> {
+    let (near, far) = depth_range_bounds(bounds, camera);
+    camera.gpu_camera(origin, near, far).ok_or_else(|| {
         RenderError::unavailable(format!(
             "scene span exceeds the f32-safe GPU limit of {} blocks",
             crate::camera::GPU_SAFE_SPAN
         ))
-    })?;
-    Ok((uniform, origin))
+    })
 }
 
 #[cfg(feature = "gpu")]

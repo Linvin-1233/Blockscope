@@ -379,6 +379,49 @@ fn gpu_interactive_wboit_stays_visually_close() {
 }
 
 #[test]
+fn gpu_interactive_zoom_culls_regions() {
+    let scene = scene(vec![
+        region(
+            "near",
+            [0, 0, 0],
+            [1, 1, 1],
+            &["minecraft:air", "minecraft:stone"],
+            &[1],
+        ),
+        region(
+            "far",
+            [400, 0, 0],
+            [1, 1, 1],
+            &["minecraft:air", "minecraft:stone"],
+            &[1],
+        ),
+    ]);
+    let mesh = build(&scene);
+    let mut options = options(RenderBackend::Gpu);
+    options.yaw = 0.0;
+    options.elevation = 0.0;
+    options.camera_target = Some([0.5, 0.5, 0.5]);
+    options.camera_zoom = Some(8.0);
+
+    let mut session = match GpuFrameSession::new_interactive(&scene, &mesh, &options, None) {
+        Ok(session) => session,
+        Err(error) if error.code == RenderErrorCode::BackendUnavailable => {
+            eprintln!("skipping GPU zoom culling test: {error}");
+            return;
+        }
+        Err(error) => panic!("GPU frame session failed: {error}"),
+    };
+    let statistics = session.render_frame_no_readback(&options).unwrap();
+
+    assert_eq!(statistics.total_regions, 2);
+    assert_eq!(
+        statistics.drawn_regions, 1,
+        "zoom should cull the far region"
+    );
+    assert!(statistics.visible_quads > 0);
+}
+
+#[test]
 fn gpu_frame_session_reuses_resident_mesh_across_cameras() {
     let scene = stone_scene();
     let mesh = build(&scene);

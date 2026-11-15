@@ -63,8 +63,8 @@ Reference measurements:
 
 | Scene | Regions | Visible quads | 720p | 1080p |
 | --- | ---: | ---: | ---: | ---: |
-| `000002` color | 24 | 1.15M / 2.30M | 7.2 ms, 139 FPS | 8.2 ms, 122 FPS |
-| `2w...` color | 99 | 5.28M / 10.66M | 45.7 ms, 21.9 FPS | not measured |
+| `000002` color | 24 | 1.15M / 2.30M | 7.1 ms, 140 FPS | 8.2 ms, 122 FPS |
+| `2w...` color | 99 | 5.28M / 10.66M | 36-47 ms, 21-27 FPS | not measured |
 
 Frustum culling is implemented but does not reduce region count with the
 current auto-fit camera: the camera always frames the whole scene, so every
@@ -84,9 +84,9 @@ Acceptance: culled and unculled images match; visible draw ranges shrink.
 - [x] Keep offline defaults unchanged; WBOIT is not enabled by default.
 
 Result: instanced WBOIT stays visually close on the parity scene (0 differing
-pixels there) but is slower on the 10.66M-quad stress scene: 100.7 ms/frame
-versus 60.5 ms/frame for the sorted CPU path. On `000002` color it is neutral
-(7.1 ms versus 7.4 ms). WBOIT remains opt-in and is not the default interactive
+pixels there) but is slower on the 10.66M-quad stress scene: 46.2 ms/frame
+versus 36.6 ms/frame for the sorted CPU path. On `000002` color it is neutral
+(7.1 ms versus 7.1 ms). WBOIT remains opt-in and is not the default interactive
 translucency path. A per-page sorted index path is still open.
 
 Acceptance: translucent ordering is accepted on the reference scenes; the frame
@@ -94,11 +94,20 @@ path is no longer dominated by CPU projection; WBOIT is not enabled by default.
 
 ### Task 5: Engine API and subcommand
 
+- [x] Add caller-controlled orthographic camera target and zoom with a stable
+      frame origin.
 - [ ] Extract scene preparation into a shared library path.
 - [ ] Add `EngineSession` and a caller-controlled orthographic camera.
 - [ ] Add `blockscope engine` with a camera script/stdin.
 - [ ] Add variable-size target recreation.
 - [ ] Add headless integration tests.
+
+Result: `RenderOptions.camera_target` and `camera_zoom` now work, and the frame
+session keeps its original GPU frame origin when the camera pans or zooms. A
+synthetic two-region test culls 1 of 2 regions under an 8x zoom. On the `2w...`
+stress scene, 4x zoom reduced drawn regions from 99 to 58 and visible quads from
+5.28M to 3.69M, but the zoomed view was fill/overdraw-bound and slower; culling
+alone is not a speedup for that view.
 
 Acceptance: a caller can open a scene and render requested sizes without a
 window.

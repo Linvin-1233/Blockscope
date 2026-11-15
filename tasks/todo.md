@@ -520,7 +520,9 @@ Plan: `tasks/3d-engine-mvp-plan.md`
 - [ ] Task 4: translucency strategy. Opt-in instanced WBOIT is implemented and
       measured; it is slower than the sorted path on the 10.66M-quad stress
       scene, so it stays opt-in. Per-page sorted translucency remains.
-- [ ] Task 5: engine library and `blockscope engine` subcommand.
+- [ ] Task 5: engine library and `blockscope engine` subcommand. Camera target
+      and zoom already work with a stable frame origin; 8x zoom culls a synthetic
+      two-region scene to one region.
 - [ ] Task 6: independent-process frame transport and `serve` session messages.
 
 Research and scope decisions: `tasks/3d-interactive-engine-feasibility.md`.
