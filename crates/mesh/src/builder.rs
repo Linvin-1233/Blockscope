@@ -334,6 +334,67 @@ where
     Ok(finish(pages, statistics))
 }
 
+/// Builds individual 16x16x16 pages on demand. The residency manager uses this
+/// so it can construct only the pages it needs instead of retaining a full
+/// scene mesh.
+pub struct PageMesher<'a> {
+    scene: &'a Scene,
+    view: SceneBlockView<'a>,
+    tables: PaletteTables,
+    options: MeshBuildOptions,
+    hint: PageCapacityHint,
+}
+
+impl<'a> PageMesher<'a> {
+    pub fn new<C: BlockCatalog>(
+        scene: &'a Scene,
+        catalog: &C,
+        limits: &MeshLimits,
+        options: MeshBuildOptions,
+    ) -> Result<Self, MeshError> {
+        let view = SceneBlockView::new(scene, limits)?;
+        let tables = PaletteTables::new(scene, catalog);
+        Ok(Self {
+            scene,
+            view,
+            tables,
+            options,
+            hint: PageCapacityHint::default(),
+        })
+    }
+
+    /// Every non-air page origin in deterministic order.
+    pub fn page_origins(&self) -> impl Iterator<Item = [i32; 3]> + '_ {
+        self.view
+            .page_keys()
+            .filter_map(|coord| page_origin_of(coord).ok())
+    }
+
+    /// Build one page. `origin` must be aligned to the 16-block page grid.
+    pub fn build_page(&mut self, origin: [i32; 3]) -> Result<MeshPage, MeshError> {
+        if origin.iter().any(|value| value.rem_euclid(16) != 0) {
+            return Err(MeshError::coordinate(
+                "page origin must be aligned to the 16-block grid",
+            ));
+        }
+        let page = build_page(
+            self.scene,
+            &self.view,
+            &self.tables,
+            origin,
+            self.options,
+            &mut self.hint,
+            PageMode::Build,
+        )?;
+        Ok(MeshPage {
+            origin: page.origin,
+            quads: page.quads,
+            float_positions: page.float_positions,
+            float_normals: page.float_normals,
+        })
+    }
+}
+
 struct WorkerBuild {
     pages: Vec<([i32; 3], PageQuads)>,
     statistics: MeshStatistics,

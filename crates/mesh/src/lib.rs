@@ -15,7 +15,7 @@ mod view;
 mod voxel;
 
 pub use builder::{
-    PageProgress, build_mesh, build_mesh_parallel, build_mesh_parallel_with_options,
+    PageMesher, PageProgress, build_mesh, build_mesh_parallel, build_mesh_parallel_with_options,
     build_mesh_parallel_with_options_and_progress, build_mesh_streaming,
     build_mesh_streaming_owned, build_mesh_streaming_owned_with_options,
     build_mesh_streaming_owned_with_options_and_progress, build_mesh_streaming_with_options,

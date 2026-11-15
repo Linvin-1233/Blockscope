@@ -524,5 +524,8 @@ Plan: `tasks/3d-engine-mvp-plan.md`
       and zoom already work with a stable frame origin; 8x zoom culls a synthetic
       two-region scene to one region.
 - [ ] Task 6: independent-process frame transport and `serve` session messages.
+- [ ] Task 7: page residency for jar scenes. `PageMesher` now builds one 16³
+      page on demand; GPU page cache, camera-driven desired set, and async
+      upload remain.
 
 Research and scope decisions: `tasks/3d-interactive-engine-feasibility.md`.

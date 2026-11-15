@@ -1,8 +1,8 @@
 mod support;
 
 use blockscope_mesh::{
-    ColorBlockCatalog, MeshBuildOptions, MeshErrorCode, MeshLimits, build_mesh, count_mesh_quads,
-    estimate_mesh_quads,
+    ColorBlockCatalog, MeshBuildOptions, MeshErrorCode, MeshLimits, PageMesher, build_mesh,
+    count_mesh_quads, estimate_mesh_quads,
 };
 use support::{region as make_region, scene as make_scene};
 
@@ -56,6 +56,32 @@ fn single_cube_emits_six_quads() {
             "quad winding should match its normal"
         );
     }
+}
+
+#[test]
+fn page_mesher_matches_the_full_mesh() {
+    let size = [32u32, 16, 16];
+    let values = vec![1u32; (size[0] * size[1] * size[2]) as usize];
+    let scene = make_scene(vec![make_region(
+        "main",
+        [0, 0, 0],
+        size,
+        &["minecraft:air", "minecraft:stone"],
+        &values,
+    )]);
+    let catalog = ColorBlockCatalog::default();
+    let limits = MeshLimits::default();
+    let full = build_mesh(&scene, &catalog, &limits).unwrap();
+
+    let mut mesher =
+        PageMesher::new(&scene, &catalog, &limits, MeshBuildOptions::default()).unwrap();
+    let origins: Vec<_> = mesher.page_origins().collect();
+    let pages: Vec<_> = origins
+        .into_iter()
+        .map(|origin| mesher.build_page(origin).unwrap())
+        .collect();
+
+    assert_eq!(pages, full.pages);
 }
 
 #[test]

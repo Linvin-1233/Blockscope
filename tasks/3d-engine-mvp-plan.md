@@ -112,6 +112,20 @@ alone is not a speedup for that view.
 Acceptance: a caller can open a scene and render requested sizes without a
 window.
 
+### Task 7: Page residency for jar variants
+
+- [x] Add a public `PageMesher` that builds one 16x16x16 page on demand from
+      the scene and material catalog, without retaining the full mesh.
+- [ ] Add a GPU page cache keyed by page origin with a fixed byte budget.
+- [ ] Build the desired page set from the camera target/zoom, frustum, and
+      visibility; prefetch and evict with an LRU policy.
+- [ ] Build/upload pages asynchronously so a page miss does not stall the
+      render thread.
+- [ ] Draw resident pages with per-page ranges or multi-draw.
+
+Acceptance: a jar scene renders from a bounded page cache instead of a full
+resident mesh, and page misses/evictions are visible in statistics.
+
 ### Task 6: Independent process transport
 
 - [ ] Add latest-only shared-memory frame delivery.
