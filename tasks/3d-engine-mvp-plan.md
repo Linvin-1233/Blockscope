@@ -74,7 +74,20 @@ orbit/zoom camera lands in Task 4.
 
 Acceptance: culled and unculled images match; visible draw ranges shrink.
 
-### Task 4: Engine API and subcommand
+### Task 4: Translucency strategy
+
+- [ ] Build a per-page sorted translucent index path (Sodium-style) before any
+      WBOIT work.
+- [ ] Compare it with the current CPU projection/sort path on water, glass,
+      leaves, and overlapping translucent surfaces.
+- [ ] Only if the sorted path is rejected, evaluate instanced WBOIT behind the
+      visual acceptance gate.
+- [ ] Keep offline defaults unchanged.
+
+Acceptance: translucent ordering is accepted on the reference scenes; the frame
+path is no longer dominated by CPU projection; WBOIT is not enabled by default.
+
+### Task 5: Engine API and subcommand
 
 - [ ] Extract scene preparation into a shared library path.
 - [ ] Add `EngineSession` and a caller-controlled orthographic camera.
@@ -85,7 +98,7 @@ Acceptance: culled and unculled images match; visible draw ranges shrink.
 Acceptance: a caller can open a scene and render requested sizes without a
 window.
 
-### Task 5: Independent process transport
+### Task 6: Independent process transport
 
 - [ ] Add latest-only shared-memory frame delivery.
 - [ ] Add a small client/harness.

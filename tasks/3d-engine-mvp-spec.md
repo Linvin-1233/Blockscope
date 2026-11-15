@@ -38,7 +38,16 @@ commit before the next slice starts.
 - Cull regions/pages by the camera frustum and face direction.
 - Verify the culled image matches the unculled image at the same camera.
 
-### MVP-3: Engine API and subcommand
+### MVP-3: Translucency strategy
+
+- Evaluate a per-page sorted translucent index path (Sodium-style) before any
+  WBOIT work.
+- Compare it with the current CPU projection/sort against water, glass, leaves,
+  and overlapping translucent surfaces.
+- Only fall back to instanced WBOIT if the visual acceptance gate passes.
+- Keep offline defaults unchanged.
+
+### MVP-4: Engine API and subcommand
 
 - Move scene preparation into a reusable library path.
 - Add an in-process `EngineSession` with a caller-controlled orthographic
@@ -47,7 +56,7 @@ commit before the next slice starts.
   callers.
 - Do not add a window, input handling, or preview UI.
 
-### MVP-4: Independent process transport
+### MVP-5: Independent process transport
 
 - Add latest-only frame delivery for an independent process.
 - Start with shared-memory raw RGBA for local 1080p; use an encoded stream for

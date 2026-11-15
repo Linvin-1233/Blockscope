@@ -517,7 +517,9 @@ Plan: `tasks/3d-engine-mvp-plan.md`
       `new_interactive` groups pages into regions, halves submitted quads with
       face groups, and reaches 139 FPS at 720p for `000002` color. Frustum
       culling awaits the caller-controlled camera in Task 4.
-- [ ] Task 4: engine library and `blockscope engine` subcommand.
-- [ ] Task 5: independent-process frame transport and `serve` session messages.
+- [ ] Task 4: translucency strategy. Evaluate per-page sorted translucency before
+      WBOIT; keep offline defaults unchanged.
+- [ ] Task 5: engine library and `blockscope engine` subcommand.
+- [ ] Task 6: independent-process frame transport and `serve` session messages.
 
 Research and scope decisions: `tasks/3d-interactive-engine-feasibility.md`.
