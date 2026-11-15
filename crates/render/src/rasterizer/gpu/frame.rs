@@ -343,6 +343,53 @@ impl<'a> GpuFrameSession<'a> {
         self.resident_quads
     }
 
+    /// Internal output size of the resident session.
+    pub const fn size(&self) -> (u32, u32) {
+        (self.width, self.height)
+    }
+
+    /// Color texture holding the most recent frame. Valid until the next draw.
+    pub fn frame_texture(&self) -> &wgpu::Texture {
+        &self.targets.color
+    }
+
+    /// View of the most recent frame. Valid until the next draw.
+    pub fn frame_view(&self) -> &wgpu::TextureView {
+        &self.targets.color_view
+    }
+
+    /// Draw one frame without reading it back. The result stays in
+    /// [`Self::frame_texture`] until the next frame.
+    pub fn render_frame_no_readback(
+        &mut self,
+        options: &RenderOptions,
+    ) -> Result<RenderStatistics, RenderError> {
+        self.draw_frame_inner(options)
+            .map_err(GpuFailure::into_error)
+    }
+
+    /// Wait for submitted GPU work to finish. This is the conservative timing
+    /// hook for callers that do not have timestamp queries enabled yet.
+    pub fn wait_for_gpu(&self) -> Result<(), RenderError> {
+        self.context
+            .device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .map(|_| ())
+            .map_err(|error| RenderError::gpu(format!("GPU wait failed: {error}")))
+    }
+
+    /// Read back the most recent frame using the session's base options.
+    pub fn readback_frame(&self) -> Result<RenderOutput, RenderError> {
+        self.readback_inner(&self.base_options)
+            .map(|(rgba, _, _)| RenderOutput {
+                width: self.base_options.width,
+                height: self.base_options.height,
+                rgba,
+                statistics: self.base_statistics.clone(),
+            })
+            .map_err(GpuFailure::into_error)
+    }
+
     /// Render one camera frame from the resident mesh.
     pub fn render_frame(&mut self, options: &RenderOptions) -> Result<RenderOutput, RenderError> {
         self.render_frame_inner(options)
@@ -350,6 +397,27 @@ impl<'a> GpuFrameSession<'a> {
     }
 
     fn render_frame_inner(&mut self, options: &RenderOptions) -> Result<RenderOutput, GpuFailure> {
+        let mut statistics = self.draw_frame_inner(options)?;
+        let (rgba, readback_us, resolve_us) = self.readback_inner(options)?;
+        statistics.gpu.readback_us = readback_us;
+        statistics.gpu.resolve_us = resolve_us;
+        statistics.gpu.total_us = statistics
+            .gpu
+            .total_us
+            .saturating_add(readback_us)
+            .saturating_add(resolve_us);
+        Ok(RenderOutput {
+            width: options.width,
+            height: options.height,
+            rgba,
+            statistics,
+        })
+    }
+
+    fn draw_frame_inner(
+        &mut self,
+        options: &RenderOptions,
+    ) -> Result<RenderStatistics, GpuFailure> {
         options.validate().map_err(GpuFailure::Unavailable)?;
         if options.internal_width() != self.width || options.internal_height() != self.height {
             return Err(GpuFailure::Unavailable(RenderError::invalid(
@@ -461,6 +529,26 @@ impl<'a> GpuFrameSession<'a> {
             ))));
         }
 
+        let mut timings = if self.frames_rendered == 0 {
+            self.setup_timings.clone()
+        } else {
+            GpuStageTimings {
+                wboit_used: self.setup_timings.wboit_used,
+                ..Default::default()
+            }
+        };
+        timings.project_us = project_us;
+        timings.draw_us = draw_us;
+        timings.translucent_us = translucent_us;
+        timings.total_us = elapsed_us(frame_started);
+        self.frames_rendered += 1;
+        statistics.gpu = timings;
+        Ok(statistics)
+    }
+
+    fn readback_inner(&self, options: &RenderOptions) -> Result<(Vec<u8>, u64, u64), GpuFailure> {
+        let device = &self.context.device;
+        let queue = &self.context.queue;
         let readback_started = Instant::now();
         let mut resolve_us = 0;
         let rgba = backend::read_back(
@@ -487,30 +575,7 @@ impl<'a> GpuFrameSession<'a> {
             },
         )?;
         let readback_us = elapsed_us(readback_started).saturating_sub(resolve_us);
-
-        let mut timings = if self.frames_rendered == 0 {
-            self.setup_timings.clone()
-        } else {
-            GpuStageTimings {
-                wboit_used: self.setup_timings.wboit_used,
-                ..Default::default()
-            }
-        };
-        timings.project_us = project_us;
-        timings.draw_us = draw_us;
-        timings.translucent_us = translucent_us;
-        timings.readback_us = readback_us;
-        timings.resolve_us = resolve_us;
-        timings.total_us = elapsed_us(frame_started);
-        self.frames_rendered += 1;
-        statistics.gpu = timings;
-
-        Ok(RenderOutput {
-            width: options.width,
-            height: options.height,
-            rgba,
-            statistics,
-        })
+        Ok((rgba, readback_us, resolve_us))
     }
 
     /// Render a sequence of cameras in order. This is the frame loop the video

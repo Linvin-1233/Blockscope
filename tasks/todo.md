@@ -510,7 +510,9 @@ Plan: `tasks/3d-engine-mvp-plan.md`
 - [x] Task 1: fix VRAM budget probe and expose adapter diagnostics. Windows
       DXGI now reports the real adapter memory; the reference 4 GB card moved
       from a 1.29 GB to a 2.47 GB working set.
-- [ ] Task 2: no-readback frame path and GPU timing.
+- [x] Task 2: no-readback frame path and GPU timing. `render_frame_no_readback`
+      and `wait_for_gpu` added; 000002 color reaches 84 FPS at 720p and 70 FPS at
+      1080p without readback.
 - [ ] Task 3: region grouping, face-direction groups, and frustum culling.
 - [ ] Task 4: engine library and `blockscope engine` subcommand.
 - [ ] Task 5: independent-process frame transport and `serve` session messages.

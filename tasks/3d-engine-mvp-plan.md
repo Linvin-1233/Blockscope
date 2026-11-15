@@ -22,11 +22,26 @@ floor; override still wins; CPU goldens unchanged.
 
 ### Task 2: No-readback frame path
 
-- [ ] Factor `GpuFrameSession` frame recording from readback/resolve.
-- [ ] Add a public no-readback frame output.
-- [ ] Add a GPU completion/timing hook.
-- [ ] Add a small GPU test comparing no-readback output with readback output.
-- [ ] Benchmark a 2.3M-quad scene and report GPU time.
+- [x] Factor `GpuFrameSession` frame recording from readback/resolve.
+- [x] Add a public no-readback frame output.
+- [x] Add a GPU completion/timing hook.
+- [x] Add a small GPU test comparing no-readback output with readback output.
+- [x] Benchmark a 2.3M-quad scene and report GPU time.
+
+Result: `GpuFrameSession::render_frame_no_readback` leaves the frame in
+`frame_texture()` and `wait_for_gpu()` waits for completion. The parity test
+matches the readback image byte-for-byte.
+
+Reference measurements, 000002 color-only, 2.30M quads, 12 threads:
+
+| Size | Readback frame | No-readback frame | No-readback FPS |
+| --- | ---: | ---: | ---: |
+| 1280x720 | 17.95 ms | 11.9 ms | 84.1 |
+| 1920x1080 | 20.3 ms | 14.3 ms | 70.1 |
+
+The 10.66M-quad scene measured 51.8 ms/frame (19.3 FPS) at 1280x720 without
+readback; its CPU translucent projection alone is 17.0 ms, which is the next
+target. These are wall-clock completion numbers, not timestamp-query GPU times.
 
 Acceptance: frame loop has no per-frame readback; timing is not derived from
 readback; offline `render_frame` behavior is unchanged.

@@ -112,6 +112,19 @@ fn main() -> Result<(), String> {
     let resident = session.resident_bytes();
     let count = frames.len() as f64;
 
+    let no_readback_started = Instant::now();
+    let mut no_readback_stages = GpuStageTimings::default();
+    for frame in &frames {
+        let statistics = session
+            .render_frame_no_readback(frame)
+            .map_err(|error| error.to_string())?;
+        no_readback_stages.project_us += statistics.gpu.project_us;
+        no_readback_stages.draw_us += statistics.gpu.draw_us;
+        no_readback_stages.translucent_us += statistics.gpu.translucent_us;
+    }
+    session.wait_for_gpu().map_err(|error| error.to_string())?;
+    let no_readback_ms = no_readback_started.elapsed().as_secs_f64() * 1000.0;
+
     println!(
         "frames={} per_frame_ms={per_frame:.1} session_ms={session_ms:.1} speedup={:.2}x resident_mb={:.1} avg_project_ms={:.1} avg_draw_ms={:.1} avg_translucent_ms={:.1} avg_readback_ms={:.1} avg_resolve_ms={:.1}",
         frames.len(),
@@ -122,6 +135,15 @@ fn main() -> Result<(), String> {
         stages.translucent_us as f64 / count / 1000.0,
         stages.readback_us as f64 / count / 1000.0,
         stages.resolve_us as f64 / count / 1000.0,
+    );
+    println!(
+        "no_readback frames={} total_ms={no_readback_ms:.1} per_frame_ms={:.1} fps={:.1} avg_project_ms={:.1} avg_draw_ms={:.1} avg_translucent_ms={:.1}",
+        frames.len(),
+        no_readback_ms / count,
+        count * 1000.0 / no_readback_ms,
+        no_readback_stages.project_us as f64 / count / 1000.0,
+        no_readback_stages.draw_us as f64 / count / 1000.0,
+        no_readback_stages.translucent_us as f64 / count / 1000.0,
     );
     Ok(())
 }

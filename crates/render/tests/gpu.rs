@@ -299,6 +299,36 @@ fn gpu_multiview_matches_single_views() {
 }
 
 #[test]
+fn gpu_frame_session_no_readback_matches_readback() {
+    let scene = stone_scene();
+    let mesh = build(&scene);
+    let mut options = options(RenderBackend::Gpu);
+    options.sphere_fit = true;
+
+    let mut session = match GpuFrameSession::new(&scene, &mesh, &options, None) {
+        Ok(session) => session,
+        Err(error) if error.code == RenderErrorCode::BackendUnavailable => {
+            eprintln!("skipping GPU no-readback test: {error}");
+            return;
+        }
+        Err(error) => panic!("GPU frame session failed: {error}"),
+    };
+
+    let expected = session.render_frame(&options).unwrap();
+    let statistics = session.render_frame_no_readback(&options).unwrap();
+    let actual = session.readback_frame().unwrap();
+
+    assert_eq!(actual.width, expected.width);
+    assert_eq!(actual.height, expected.height);
+    assert_eq!(actual.rgba, expected.rgba);
+    assert!(statistics.triangles > 0);
+    assert_eq!(session.size(), (options.width, options.height));
+    assert_eq!(session.frame_texture().width(), options.width);
+    assert_eq!(session.frame_view().texture().width(), options.width);
+    session.wait_for_gpu().unwrap();
+}
+
+#[test]
 fn gpu_frame_session_reuses_resident_mesh_across_cameras() {
     let scene = stone_scene();
     let mesh = build(&scene);
