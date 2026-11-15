@@ -82,6 +82,16 @@ pub struct RenderStatistics {
     pub textured_triangles: u64,
     pub pixels_tested: u64,
     pub pixels_written: u64,
+    /// Visible opaque/cutout quads after interactive region/face culling.
+    /// Zero for the offline renderers.
+    #[serde(default)]
+    pub visible_quads: u64,
+    /// Regions submitted after frustum culling. Zero for the offline renderers.
+    #[serde(default)]
+    pub drawn_regions: u64,
+    /// Regions in the interactive session before culling. Zero for offline.
+    #[serde(default)]
+    pub total_regions: u64,
     /// Backend that produced the image. `Auto` resolves to `Cpu` or `Gpu`.
     #[serde(default)]
     pub backend_used: RenderBackend,

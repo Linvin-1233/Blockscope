@@ -9,6 +9,7 @@ use crate::{Camera, LightingProfile, RenderError, RenderOptions, RenderOutput};
 use blockscope_material::TextureSet;
 use blockscope_mesh::{Mesh, NO_TEXTURE, RenderLayer};
 use blockscope_scene::{Bounds, Scene};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Instant;
 use wgpu::util::DeviceExt;
@@ -16,9 +17,19 @@ use wgpu::util::DeviceExt;
 const MAX_INSTANCE_BYTES: usize =
     backend::MAX_INSTANCE_BATCH_BYTES as usize / std::mem::size_of::<instance::GpuQuad>();
 
+/// Static scenes can use larger regions than Sodium's dynamic chunk world:
+/// 16 x 4 x 16 pages, or 256 x 64 x 256 blocks.
+const REGION_BLOCKS: [i32; 3] = [256, 64, 256];
+
 struct ResidentBatch {
     buffer: wgpu::Buffer,
     count: u32,
+}
+
+struct ResidentRegion {
+    bounds: Bounds,
+    buffer: wgpu::Buffer,
+    ranges: [(u32, u32); instance::FACE_GROUP_COUNT],
 }
 
 /// Static translucent data copied out of the mesh pages once. Re-projecting a
@@ -165,6 +176,7 @@ pub struct GpuFrameSession<'a> {
     targets: targets::RenderTargets,
     translucent: ResidentTranslucent,
     batches: Vec<ResidentBatch>,
+    regions: Option<Vec<ResidentRegion>>,
     resident_quads: u64,
     resident_bytes: u64,
     base_statistics: RenderStatistics,
@@ -181,7 +193,19 @@ impl<'a> GpuFrameSession<'a> {
         options: &RenderOptions,
         textures: Option<&TextureSet>,
     ) -> Result<Self, RenderError> {
-        Self::new_inner(scene, mesh, options, textures).map_err(GpuFailure::into_error)
+        Self::new_inner(scene, mesh, options, textures, false).map_err(GpuFailure::into_error)
+    }
+
+    /// Create a session with region grouping, face-direction groups, and
+    /// per-frame frustum culling. The offline `new` constructor keeps the
+    /// original flat batch path.
+    pub fn new_interactive(
+        scene: &Scene,
+        mesh: &'a Mesh,
+        options: &RenderOptions,
+        textures: Option<&TextureSet>,
+    ) -> Result<Self, RenderError> {
+        Self::new_inner(scene, mesh, options, textures, true).map_err(GpuFailure::into_error)
     }
 
     fn new_inner(
@@ -189,6 +213,7 @@ impl<'a> GpuFrameSession<'a> {
         mesh: &'a Mesh,
         options: &RenderOptions,
         textures: Option<&TextureSet>,
+        interactive: bool,
     ) -> Result<Self, GpuFailure> {
         let setup_started = Instant::now();
         options.validate().map_err(GpuFailure::Unavailable)?;
@@ -275,9 +300,6 @@ impl<'a> GpuFrameSession<'a> {
         let translucent = ResidentTranslucent::build(mesh, options.lighting);
 
         let encode_started = Instant::now();
-        let mut batches = Vec::new();
-        let mut scratch: Vec<instance::GpuQuad> = Vec::new();
-        let mut resident_quads = 0u64;
         let mut statistics = RenderStatistics {
             width: options.width,
             height: options.height,
@@ -287,17 +309,33 @@ impl<'a> GpuFrameSession<'a> {
             backend_used: crate::RenderBackend::Gpu,
             ..Default::default()
         };
-        for page in &mesh.pages {
-            instance::encode_page(page, None, options, frame_origin, &mut scratch);
-            if scratch.len() >= MAX_INSTANCE_BYTES {
+        let (batches, regions, resident_quads) = if interactive {
+            let (regions, totals) = build_regions(device, queue, mesh, options, frame_origin);
+            statistics.triangles = totals
+                .opaque
+                .saturating_add(totals.cutout)
+                .saturating_mul(2);
+            statistics.opaque_triangles = totals.opaque.saturating_mul(2);
+            statistics.cutout_triangles = totals.cutout.saturating_mul(2);
+            statistics.textured_triangles = totals.textured.saturating_mul(2);
+            (Vec::new(), Some(regions), totals.quads)
+        } else {
+            let mut batches = Vec::new();
+            let mut scratch: Vec<instance::GpuQuad> = Vec::new();
+            let mut resident_quads = 0u64;
+            for page in &mesh.pages {
+                instance::encode_page(page, None, options, frame_origin, &mut scratch);
+                if scratch.len() >= MAX_INSTANCE_BYTES {
+                    upload_batch(device, queue, &mut scratch, &mut batches, &mut statistics)?;
+                    resident_quads += batches.last().map_or(0, |batch| u64::from(batch.count));
+                }
+            }
+            if !scratch.is_empty() {
                 upload_batch(device, queue, &mut scratch, &mut batches, &mut statistics)?;
                 resident_quads += batches.last().map_or(0, |batch| u64::from(batch.count));
             }
-        }
-        if !scratch.is_empty() {
-            upload_batch(device, queue, &mut scratch, &mut batches, &mut statistics)?;
-            resident_quads += batches.last().map_or(0, |batch| u64::from(batch.count));
-        }
+            (batches, None, resident_quads)
+        };
         let encode_us = elapsed_us(encode_started);
 
         let mut setup_timings = GpuStageTimings {
@@ -325,6 +363,7 @@ impl<'a> GpuFrameSession<'a> {
             targets,
             translucent,
             batches,
+            regions,
             resident_quads,
             resident_bytes,
             base_statistics: statistics,
@@ -465,19 +504,24 @@ impl<'a> GpuFrameSession<'a> {
         let viewport = Viewport::new(self.width, self.height, depth_min, depth_max);
 
         let draw_started = Instant::now();
-        for batch in &self.batches {
-            backend::draw_instances(
-                device,
-                queue,
-                &self.targets.color_view,
-                &self.targets.depth_view,
-                &self.context.instance_pipeline,
-                self.atlas.bind_group(options.texture_filter),
-                &self.camera_bind_group,
-                &batch.buffer,
-                batch.count as usize,
-            );
-        }
+        let (visible_quads, drawn_regions) = if self.regions.is_some() {
+            self.draw_regions(&camera, options.texture_filter)
+        } else {
+            for batch in &self.batches {
+                backend::draw_instances(
+                    device,
+                    queue,
+                    &self.targets.color_view,
+                    &self.targets.depth_view,
+                    &self.context.instance_pipeline,
+                    self.atlas.bind_group(options.texture_filter),
+                    &self.camera_bind_group,
+                    &batch.buffer,
+                    batch.count as usize,
+                );
+            }
+            (self.resident_quads, self.batches.len() as u64)
+        };
         let draw_us = elapsed_us(draw_started);
         if let Some(message) = backend::take_error(&self.context.errors) {
             atlas::clear_cache();
@@ -487,6 +531,11 @@ impl<'a> GpuFrameSession<'a> {
         }
 
         let mut statistics = self.base_statistics.clone();
+        if let Some(regions) = &self.regions {
+            statistics.visible_quads = visible_quads;
+            statistics.drawn_regions = drawn_regions;
+            statistics.total_regions = regions.len() as u64;
+        }
         let project_started = Instant::now();
         let mut translucent = Vec::new();
         self.translucent
@@ -546,6 +595,67 @@ impl<'a> GpuFrameSession<'a> {
         Ok(statistics)
     }
 
+    /// Draw only regions inside the orthographic viewport and only face groups
+    /// that can be front-facing. Returns `(visible_quads, drawn_regions)`.
+    fn draw_regions(
+        &self,
+        camera: &Camera,
+        texture_filter: blockscope_material::TextureFilter,
+    ) -> (u64, u64) {
+        let Some(regions) = &self.regions else {
+            return (0, 0);
+        };
+        let forward = camera.forward();
+        let mut visible_quads = 0u64;
+        let mut drawn_regions = 0u64;
+        type RegionDraw<'a> = (
+            &'a wgpu::Buffer,
+            [(u32, u32); instance::FACE_GROUP_COUNT],
+            usize,
+        );
+        let mut draws: Vec<RegionDraw<'_>> = Vec::new();
+        for region in regions {
+            if !region_visible(region, camera, self.width, self.height) {
+                continue;
+            }
+            let mut ranges = [(0u32, 0u32); instance::FACE_GROUP_COUNT];
+            let mut range_count = 0;
+            for (group, &(first, count)) in region.ranges.iter().enumerate() {
+                if count == 0 || !instance::face_visible(group, forward) {
+                    continue;
+                }
+                ranges[range_count] = (first, count);
+                range_count += 1;
+                visible_quads = visible_quads.saturating_add(u64::from(count));
+            }
+            if range_count == 0 {
+                continue;
+            }
+            draws.push((&region.buffer, ranges, range_count));
+            drawn_regions += 1;
+        }
+        if !draws.is_empty() {
+            let batches: Vec<backend::InstanceBatch<'_>> = draws
+                .iter()
+                .map(|(buffer, ranges, count)| backend::InstanceBatch {
+                    buffer,
+                    ranges: &ranges[..*count],
+                })
+                .collect();
+            backend::draw_instance_batches(
+                &self.context.device,
+                &self.context.queue,
+                &self.targets.color_view,
+                &self.targets.depth_view,
+                &self.context.instance_pipeline,
+                self.atlas.bind_group(texture_filter),
+                &self.camera_bind_group,
+                &batches,
+            );
+        }
+        (visible_quads, drawn_regions)
+    }
+
     fn readback_inner(&self, options: &RenderOptions) -> Result<(Vec<u8>, u64, u64), GpuFailure> {
         let device = &self.context.device;
         let queue = &self.context.queue;
@@ -594,6 +704,123 @@ impl<'a> GpuFrameSession<'a> {
         }
         Ok(())
     }
+}
+
+#[derive(Default)]
+struct RegionTotals {
+    quads: u64,
+    opaque: u64,
+    cutout: u64,
+    textured: u64,
+}
+
+fn build_regions(
+    device: &wgpu::Device,
+    _queue: &wgpu::Queue,
+    mesh: &Mesh,
+    options: &RenderOptions,
+    frame_origin: [i32; 3],
+) -> (Vec<ResidentRegion>, RegionTotals) {
+    let mut pages_by_region: BTreeMap<[i32; 3], Vec<&blockscope_mesh::MeshPage>> = BTreeMap::new();
+    for page in &mesh.pages {
+        let key = [
+            page.origin[0].div_euclid(REGION_BLOCKS[0]),
+            page.origin[1].div_euclid(REGION_BLOCKS[1]),
+            page.origin[2].div_euclid(REGION_BLOCKS[2]),
+        ];
+        pages_by_region.entry(key).or_default().push(page);
+    }
+
+    let mut regions = Vec::with_capacity(pages_by_region.len());
+    let mut totals = RegionTotals::default();
+    let mut scratch: Vec<instance::GpuQuad> = Vec::new();
+
+    for pages in pages_by_region.into_values() {
+        let mut groups: [Vec<instance::GpuQuad>; instance::FACE_GROUP_COUNT] =
+            std::array::from_fn(|_| Vec::new());
+        let mut min = [f32::INFINITY; 3];
+        let mut max = [f32::NEG_INFINITY; 3];
+
+        for page in pages {
+            scratch.clear();
+            instance::encode_page(page, None, options, frame_origin, &mut scratch);
+            for quad in scratch.drain(..) {
+                match quad.layer() {
+                    0 => totals.opaque += 1,
+                    1 => totals.cutout += 1,
+                    _ => {}
+                }
+                if quad.texture != NO_TEXTURE {
+                    totals.textured += 1;
+                }
+                totals.quads += 1;
+                for position in quad.positions {
+                    for axis in 0..3 {
+                        let world =
+                            quad.page_offset[axis] + position[axis] + frame_origin[axis] as f32;
+                        min[axis] = min[axis].min(world);
+                        max[axis] = max[axis].max(world);
+                    }
+                }
+                groups[instance::face_group(quad)].push(quad);
+            }
+        }
+
+        let total = groups.iter().map(Vec::len).sum::<usize>();
+        if total == 0 {
+            continue;
+        }
+
+        let min_i = std::array::from_fn(|axis| min[axis].floor() as i64);
+        let mut max_i = std::array::from_fn(|axis| max[axis].ceil() as i64);
+        for axis in 0..3 {
+            max_i[axis] = max_i[axis].max(min_i[axis].saturating_add(1));
+        }
+
+        let mut quads = Vec::with_capacity(total);
+        let mut ranges = [(0u32, 0u32); instance::FACE_GROUP_COUNT];
+        for (group, mut group_quads) in groups.into_iter().enumerate() {
+            let start = quads.len() as u32;
+            quads.append(&mut group_quads);
+            ranges[group] = (start, quads.len() as u32 - start);
+        }
+
+        let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("blockscope gpu region instances"),
+            contents: bytemuck::cast_slice(&quads),
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        });
+        regions.push(ResidentRegion {
+            bounds: Bounds {
+                min: min_i,
+                max_exclusive: max_i,
+            },
+            buffer,
+            ranges,
+        });
+    }
+
+    (regions, totals)
+}
+
+fn region_visible(region: &ResidentRegion, camera: &Camera, width: u32, height: u32) -> bool {
+    let bounds = &region.bounds;
+    let mut min_x = f64::INFINITY;
+    let mut max_x = f64::NEG_INFINITY;
+    let mut min_y = f64::INFINITY;
+    let mut max_y = f64::NEG_INFINITY;
+    for x in [bounds.min[0] as f64, bounds.max_exclusive[0] as f64] {
+        for y in [bounds.min[1] as f64, bounds.max_exclusive[1] as f64] {
+            for z in [bounds.min[2] as f64, bounds.max_exclusive[2] as f64] {
+                let point = camera.project([x, y, z]);
+                min_x = min_x.min(point[0]);
+                max_x = max_x.max(point[0]);
+                min_y = min_y.min(point[1]);
+                max_y = max_y.max(point[1]);
+            }
+        }
+    }
+    max_x >= 0.0 && min_x <= f64::from(width) && max_y >= 0.0 && min_y <= f64::from(height)
 }
 
 fn upload_batch(

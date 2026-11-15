@@ -145,6 +145,33 @@ fn main() -> Result<(), String> {
         no_readback_stages.draw_us as f64 / count / 1000.0,
         no_readback_stages.translucent_us as f64 / count / 1000.0,
     );
+
+    let mut interactive = GpuFrameSession::new_interactive(&scene, &mesh, &frames[0], None)
+        .map_err(|error| error.to_string())?;
+    let interactive_started = Instant::now();
+    let mut visible_quads = 0u64;
+    let mut drawn_regions = 0u64;
+    let mut total_regions = 0u64;
+    for frame in &frames {
+        let statistics = interactive
+            .render_frame_no_readback(frame)
+            .map_err(|error| error.to_string())?;
+        visible_quads += statistics.visible_quads;
+        drawn_regions += statistics.drawn_regions;
+        total_regions = total_regions.max(statistics.total_regions);
+    }
+    interactive
+        .wait_for_gpu()
+        .map_err(|error| error.to_string())?;
+    let interactive_ms = interactive_started.elapsed().as_secs_f64() * 1000.0;
+    println!(
+        "interactive frames={} total_ms={interactive_ms:.1} per_frame_ms={:.1} fps={:.1} avg_visible_quads={:.0} total_regions={total_regions} avg_drawn_regions={:.1}",
+        frames.len(),
+        interactive_ms / count,
+        count * 1000.0 / interactive_ms,
+        visible_quads as f64 / count,
+        drawn_regions as f64 / count,
+    );
     Ok(())
 }
 

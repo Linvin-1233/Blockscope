@@ -48,11 +48,29 @@ readback; offline `render_frame` behavior is unchanged.
 
 ### Task 3: Region and face culling
 
-- [ ] Add per-page AABB and region grouping.
-- [ ] Add per-region draw ranges.
-- [ ] Split opaque/cutout geometry by face direction.
-- [ ] Cull regions/pages by frustum and face direction.
-- [ ] Add a culling parity test.
+- [x] Add per-page AABB and region grouping.
+- [x] Add per-region draw ranges.
+- [x] Split opaque/cutout geometry by face direction.
+- [x] Cull regions/pages by frustum and face direction.
+- [x] Add a culling parity test.
+
+Result: `GpuFrameSession::new_interactive` groups pages into 256 x 64 x 256
+block regions, splits opaque/cutout instances into seven face groups, and draws
+all visible regions in one render pass. The culling parity test matches the flat
+path byte-for-byte.
+
+Reference measurements:
+
+| Scene | Regions | Visible quads | 720p | 1080p |
+| --- | ---: | ---: | ---: | ---: |
+| `000002` color | 24 | 1.15M / 2.30M | 7.2 ms, 139 FPS | 8.2 ms, 122 FPS |
+| `2w...` color | 99 | 5.28M / 10.66M | 45.7 ms, 21.9 FPS | not measured |
+
+Frustum culling is implemented but does not reduce region count with the
+current auto-fit camera: the camera always frames the whole scene, so every
+region is on screen. Face-group culling is active and halves the submitted
+quads. Frustum culling becomes measurable when the caller-controlled
+orbit/zoom camera lands in Task 4.
 
 Acceptance: culled and unculled images match; visible draw ranges shrink.
 

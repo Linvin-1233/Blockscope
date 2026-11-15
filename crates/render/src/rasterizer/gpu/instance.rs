@@ -92,6 +92,53 @@ pub(super) fn encode_page(
 }
 
 /// Match the CPU projection cull rule: `dot(normal, forward) >= 0` is hidden.
+/// Number of draw groups: negative/positive X, Y, Z and unassigned normals.
+pub(super) const FACE_GROUP_COUNT: usize = 7;
+
+/// Group an encoded quad by its dominant face direction. The shader uses the
+/// same packed normal code for its per-vertex backface test, so grouping by the
+/// decoded code cannot disagree with the shader.
+pub(super) fn face_group(quad: GpuQuad) -> usize {
+    let normal = decode_normal((quad.flags >> 2) & 0x3f);
+    if normal[0] < -0.5 {
+        0
+    } else if normal[0] > 0.5 {
+        1
+    } else if normal[1] < -0.5 {
+        2
+    } else if normal[1] > 0.5 {
+        3
+    } else if normal[2] < -0.5 {
+        4
+    } else if normal[2] > 0.5 {
+        5
+    } else {
+        6
+    }
+}
+
+/// Outward normal for a face group. Group 6 is unassigned and has no normal.
+pub(super) fn face_normal(group: usize) -> Option<[f64; 3]> {
+    match group {
+        0 => Some([-1.0, 0.0, 0.0]),
+        1 => Some([1.0, 0.0, 0.0]),
+        2 => Some([0.0, -1.0, 0.0]),
+        3 => Some([0.0, 1.0, 0.0]),
+        4 => Some([0.0, 0.0, -1.0]),
+        5 => Some([0.0, 0.0, 1.0]),
+        _ => None,
+    }
+}
+
+/// Whether a face group can contain a front-facing quad for this camera.
+/// Unassigned normals stay visible because the shader must test them per quad.
+pub(super) fn face_visible(group: usize, forward: [f64; 3]) -> bool {
+    let Some(normal) = face_normal(group) else {
+        return true;
+    };
+    normal[0] * forward[0] + normal[1] * forward[1] + normal[2] * forward[2] < 0.0
+}
+
 pub(super) fn is_backface(normal: [f32; 3], forward: [f64; 3]) -> bool {
     let normal = [
         f64::from(normal[0]),
@@ -155,7 +202,7 @@ fn page_offset(page_origin: [i32; 3], frame_origin: [i32; 3]) -> [f32; 3] {
 
 #[cfg(test)]
 mod tests {
-    use super::{GpuQuad, encode_page, is_backface};
+    use super::{GpuQuad, encode_page, face_group, face_visible, is_backface};
     use crate::{LightingProfile, RenderOptions};
     use blockscope_mesh::{MeshPage, Quad, RenderLayer, Vertex};
 
@@ -257,6 +304,37 @@ mod tests {
         assert_eq!(quad.texture, 7);
         assert_eq!(quad.layer(), RenderLayer::Cutout.index() as u8);
         assert!(quad.shade >= 0.55 && quad.shade <= 1.0);
+    }
+
+    #[test]
+    fn face_groups_follow_packed_normals() {
+        let page = page(
+            [0, 0, 0],
+            &[
+                [-1.0, 0.0, 0.0],
+                [1.0, 0.0, 0.0],
+                [0.0, -1.0, 0.0],
+                [0.0, 1.0, 0.0],
+                [0.0, 0.0, -1.0],
+                [0.0, 0.0, 1.0],
+                [0.0, 0.0, 0.0],
+            ],
+        );
+        let options = RenderOptions::default();
+        let mut encoded = Vec::new();
+        encode_page(&page, None, &options, [0, 0, 0], &mut encoded);
+
+        let groups: Vec<usize> = encoded.iter().map(|quad| face_group(*quad)).collect();
+        assert_eq!(groups, vec![0, 1, 2, 3, 4, 5, 6]);
+    }
+
+    #[test]
+    fn face_visibility_matches_the_camera_rule() {
+        assert!(face_visible(0, [1.0, 0.0, 0.0]));
+        assert!(!face_visible(1, [1.0, 0.0, 0.0]));
+        assert!(face_visible(4, [0.0, 0.0, 1.0]));
+        assert!(!face_visible(5, [0.0, 0.0, 1.0]));
+        assert!(face_visible(6, [0.0, 0.0, 1.0]));
     }
 
     #[test]

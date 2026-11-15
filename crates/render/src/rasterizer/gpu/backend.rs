@@ -570,6 +570,12 @@ fn create_composite_pipeline(
     })
 }
 
+/// One resident buffer and the instance ranges to draw from it.
+pub(super) struct InstanceBatch<'a> {
+    pub(super) buffer: &'a wgpu::Buffer,
+    pub(super) ranges: &'a [(u32, u32)],
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn draw_instances(
     device: &wgpu::Device,
@@ -582,6 +588,44 @@ pub(super) fn draw_instances(
     buffer: &wgpu::Buffer,
     instance_count: usize,
 ) {
+    let count = u32::try_from(instance_count).unwrap_or(u32::MAX);
+    let ranges = [(0, count)];
+    let batch = InstanceBatch {
+        buffer,
+        ranges: &ranges,
+    };
+    draw_instance_batches(
+        device,
+        queue,
+        color,
+        depth,
+        pipeline,
+        atlas_bind_group,
+        camera_bind_group,
+        &[batch],
+    );
+}
+
+/// Draw many region buffers and face-group ranges in one render pass. The
+/// per-region vertex layout is identical, so the pass only switches the vertex
+/// buffer between regions instead of submitting one command buffer per region.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn draw_instance_batches(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    color: &wgpu::TextureView,
+    depth: &wgpu::TextureView,
+    pipeline: &wgpu::RenderPipeline,
+    atlas_bind_group: &wgpu::BindGroup,
+    camera_bind_group: &wgpu::BindGroup,
+    batches: &[InstanceBatch<'_>],
+) {
+    if batches
+        .iter()
+        .all(|batch| batch.ranges.iter().all(|(_, count)| *count == 0))
+    {
+        return;
+    }
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
         label: Some("blockscope gpu instance draw"),
     });
@@ -612,8 +656,15 @@ pub(super) fn draw_instances(
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, atlas_bind_group, &[]);
         pass.set_bind_group(1, camera_bind_group, &[]);
-        pass.set_vertex_buffer(0, buffer.slice(..));
-        pass.draw(0..6, 0..instance_count as u32);
+        for batch in batches {
+            pass.set_vertex_buffer(0, batch.buffer.slice(..));
+            for &(first, count) in batch.ranges {
+                if count == 0 {
+                    continue;
+                }
+                pass.draw(0..6, first..first.saturating_add(count));
+            }
+        }
     }
     queue.submit(Some(encoder.finish()));
 }

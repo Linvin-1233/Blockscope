@@ -329,6 +329,34 @@ fn gpu_frame_session_no_readback_matches_readback() {
 }
 
 #[test]
+fn gpu_interactive_session_culls_without_changing_the_image() {
+    let scene = stone_scene();
+    let mesh = build(&scene);
+    let mut options = options(RenderBackend::Gpu);
+    options.sphere_fit = true;
+
+    let mut flat = match GpuFrameSession::new(&scene, &mesh, &options, None) {
+        Ok(session) => session,
+        Err(error) if error.code == RenderErrorCode::BackendUnavailable => {
+            eprintln!("skipping GPU interactive culling test: {error}");
+            return;
+        }
+        Err(error) => panic!("GPU frame session failed: {error}"),
+    };
+    let mut interactive = GpuFrameSession::new_interactive(&scene, &mesh, &options, None).unwrap();
+
+    let expected = flat.render_frame(&options).unwrap();
+    let statistics = interactive.render_frame_no_readback(&options).unwrap();
+    let actual = interactive.readback_frame().unwrap();
+
+    assert_eq!(actual.rgba, expected.rgba);
+    assert!(statistics.total_regions > 0);
+    assert!(statistics.drawn_regions > 0);
+    assert!(statistics.visible_quads > 0);
+    assert!(statistics.visible_quads <= interactive.resident_quads());
+}
+
+#[test]
 fn gpu_frame_session_reuses_resident_mesh_across_cameras() {
     let scene = stone_scene();
     let mesh = build(&scene);
