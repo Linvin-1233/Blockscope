@@ -100,8 +100,8 @@
   路径后，1.20.1、1.21.11 和 26.2 client jar 对该 fixture 都报告 0 个缺失实体
   贴图。material cache key 现在包含 data version。
 - 本地模型 dumper 兼容旧版没有 `xScale`/`yScale`/`zScale` 的 `PartPose`。
-  本地重映射后的 1.20.1 client jar 已能 dump `ModelLayers.SHULKER`，几何与
-  26.2 层一致。
+  本地重映射后的 1.20.1 和 1.21.11 client jar 均已能 dump
+  `ModelLayers.SHULKER`，几何都与 26.2 层一致。
 
 - 兼容 SlopeCraft 5.x 写出的 `.litematic`：当 `BlockStates` 长度超过 packed
   word 数且尾部全为零时，截断填充并继续解析，产出

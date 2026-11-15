@@ -225,7 +225,8 @@ cargo xtask entity-model-layer `
 ```
 
 `ModelDump` 对缺少 `xScale`/`yScale`/`zScale` 的旧 `PartPose` 使用 1.0 默认值。
-1.20.1 的 `SHULKER` 层已验证与当前 26.2 几何一致；其余层仍待逐族比较。
+本地已用同样流程重映射 1.20.1 和 1.21.11；两者的 `SHULKER` 层都与当前
+26.2 几何一致。其余层仍待逐族比较。
 
 ## Predicates
 
