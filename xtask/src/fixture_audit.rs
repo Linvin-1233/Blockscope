@@ -10,11 +10,13 @@ use blockscope_entity::{
     Attachment, EntityCatalog, ModelFamily, ModelPart, PoseRules, Predicate, ResolvedEntity,
     ResolvedModel, Tint, VariantModel,
 };
+use blockscope_material::{AssetSource, EntityMaterialSet};
 use blockscope_nbt::NbtValue;
 use blockscope_scene::Entity;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::path::Path;
 
 #[derive(Debug, Default, Serialize)]
 pub struct AuditReport {
@@ -26,6 +28,7 @@ pub struct AuditReport {
     by_kind: BTreeMap<String, u64>,
     uncovered_selectors: BTreeMap<String, SelectorGap>,
     unhandled_keys: BTreeMap<String, KeyGap>,
+    missing_textures: BTreeMap<String, TextureGap>,
     ids: BTreeMap<String, IdAudit>,
 }
 
@@ -76,8 +79,22 @@ struct KeyGap {
     count: u64,
 }
 
+#[derive(Debug, Serialize)]
+struct TextureGap {
+    id: String,
+    variant: String,
+    path: String,
+    count: u64,
+}
+
 impl AuditReport {
-    fn record(&mut self, entity: &Entity, resolved: &ResolvedEntity) {
+    fn record(
+        &mut self,
+        entity: &Entity,
+        resolved: &ResolvedEntity,
+        data_version: i32,
+        materials: Option<&EntityMaterialSet>,
+    ) {
         self.entities += 1;
         let id = entity.id.clone();
         let kind = resolved.variant.model_kind().to_string();
@@ -164,6 +181,24 @@ impl AuditReport {
                         path: selector.source.to_string(),
                         value,
                         slot: selector.slot,
+                        count: 1,
+                    });
+            }
+        }
+
+        if resolved.known
+            && let Some(materials) = materials
+        {
+            let material = materials.resolve(entity, data_version);
+            for texture in material.textures.iter().filter(|texture| texture.missing) {
+                let gap_key = format!("{id}|{}|{}", resolved.variant.id, texture.path);
+                self.missing_textures
+                    .entry(gap_key)
+                    .and_modify(|gap| gap.count += 1)
+                    .or_insert(TextureGap {
+                        id: id.clone(),
+                        variant: resolved.variant.id.clone(),
+                        path: texture.path.clone(),
                         count: 1,
                     });
             }
@@ -449,8 +484,14 @@ fn collect_predicate(predicate: &Predicate, paths: &mut BTreeSet<String>) {
     }
 }
 
-pub fn audit(path: &str, json: bool, force_limits: bool, data_version: Option<i32>) -> Result<()> {
-    let report = build_report(path, force_limits, data_version)?;
+pub fn audit(
+    path: &str,
+    json: bool,
+    force_limits: bool,
+    data_version: Option<i32>,
+    jar: Option<&str>,
+) -> Result<()> {
+    let report = build_report(path, force_limits, data_version, jar)?;
 
     if json {
         println!("{}", serde_json::to_string_pretty(&report)?);
@@ -485,6 +526,13 @@ pub fn audit(path: &str, json: bool, force_limits: bool, data_version: Option<i3
     for gap in report.unhandled_keys.values().take(20) {
         println!("  {} {} ({})", gap.id, gap.key, gap.count);
     }
+    println!("missing entity textures: {}", report.missing_textures.len());
+    for gap in report.missing_textures.values().take(30) {
+        println!(
+            "  {} variant={} {} ({})",
+            gap.id, gap.variant, gap.path, gap.count
+        );
+    }
     println!("kind counts:");
     for (kind, count) in &report.by_kind {
         println!("  {kind}: {count}");
@@ -493,7 +541,12 @@ pub fn audit(path: &str, json: bool, force_limits: bool, data_version: Option<i3
     Ok(())
 }
 
-fn build_report(path: &str, force_limits: bool, data_version: Option<i32>) -> Result<AuditReport> {
+fn build_report(
+    path: &str,
+    force_limits: bool,
+    data_version: Option<i32>,
+    jar: Option<&str>,
+) -> Result<AuditReport> {
     let bytes = fs::read(path)?;
     let nbt_limits = if force_limits {
         DecodeLimits {
@@ -512,6 +565,15 @@ fn build_report(path: &str, force_limits: bool, data_version: Option<i32>) -> Re
         .into_scene()
         .map_err(|error| Error::message(format!("failed to build scene: {error}")))?;
     let catalog = EntityCatalog::builtin().map_err(|error| Error::message(error.to_string()))?;
+    let materials = jar
+        .map(|jar| {
+            let mut source = AssetSource::new();
+            source
+                .add_jar(Path::new(jar))
+                .map_err(|error| Error::message(error.to_string()))?;
+            Ok::<_, Error>(EntityMaterialSet::open_with_catalog(source, catalog))
+        })
+        .transpose()?;
     let mut report = AuditReport::default();
 
     for region in &scene.regions {
@@ -522,7 +584,7 @@ fn build_report(path: &str, force_limits: bool, data_version: Option<i32>) -> Re
         });
         for entity in &region.entities {
             let resolved = catalog.resolve(entity, version);
-            report.record(entity, &resolved);
+            report.record(entity, &resolved, version, materials.as_ref());
         }
     }
     report.finish();
@@ -557,7 +619,7 @@ mod tests {
     fn all_entity_fixture_reports_nbt_state_gaps() {
         let path = std::env::var("BLOCKSCOPE_ALL_ENTITIES_LITEMATIC")
             .expect("BLOCKSCOPE_ALL_ENTITIES_LITEMATIC");
-        let report = build_report(&path, true, None).unwrap();
+        let report = build_report(&path, true, None, None).unwrap();
         assert_eq!(report.entities, 198_556);
         assert_eq!(report.unique_ids, 124);
         assert_eq!(report.unknown.get("minecraft:player"), Some(&1));

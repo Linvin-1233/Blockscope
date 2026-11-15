@@ -36,7 +36,9 @@ impl EntitySnapshot {
         data_version: i32,
     ) -> Option<Arc<ResolvedEntityMaterial>> {
         let resolved = self.catalog.resolve(entity, data_version);
-        self.resolved.get(&key_for(&resolved, entity)).cloned()
+        self.resolved
+            .get(&key_for(&resolved, entity, data_version))
+            .cloned()
     }
 
     /// Resolve the full catalog entry for callers that need geometry and pose.

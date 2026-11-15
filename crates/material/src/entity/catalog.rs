@@ -50,13 +50,13 @@ impl EntityMaterialSet {
 
     pub fn resolve(&self, entity: &Entity, data_version: i32) -> Arc<ResolvedEntityMaterial> {
         let resolved = self.catalog.resolve(entity, data_version);
-        let key = key_for(&resolved, entity);
+        let key = key_for(&resolved, entity, data_version);
 
         if let Some(material) = self.resolved.borrow().get(&key) {
             return material.clone();
         }
 
-        let material = Arc::new(self.resolve_uncached(&resolved, entity));
+        let material = Arc::new(self.resolve_uncached(&resolved, entity, data_version));
         self.resolved
             .borrow_mut()
             .insert(key, Arc::clone(&material));
@@ -124,6 +124,7 @@ impl EntityMaterialSet {
         &self,
         resolved: &ResolvedEntity,
         entity: &Entity,
+        data_version: i32,
     ) -> ResolvedEntityMaterial {
         let known = resolved.known;
         let fallback_color = if known { KNOWN_FALLBACK } else { Rgba::MAGENTA };
@@ -132,7 +133,13 @@ impl EntityMaterialSet {
 
         let kind = match &resolved.variant.model {
             VariantModel::Parts(parts) => {
-                self.resolve_parts(parts, entity, &mut textures, &mut invalid_tints);
+                self.resolve_parts(
+                    parts,
+                    entity,
+                    data_version,
+                    &mut textures,
+                    &mut invalid_tints,
+                );
                 EntityMaterialKind::Parts
             }
             VariantModel::Painting(painting) => {
@@ -153,7 +160,8 @@ impl EntityMaterialSet {
                 if !valid {
                     invalid_tints += 1;
                 }
-                textures.push(self.load_texture(&billboard.texture, tint));
+                let path = self.catalog.texture_path(&billboard.texture, data_version);
+                textures.push(self.load_texture(path, tint));
                 EntityMaterialKind::Billboard {
                     width: billboard.size[0],
                     height: billboard.size[1],
@@ -189,6 +197,7 @@ impl EntityMaterialSet {
         &self,
         parts: &PartsVariant,
         entity: &Entity,
+        data_version: i32,
         textures: &mut Vec<EntityTexture>,
         invalid_tints: &mut u64,
     ) {
@@ -204,7 +213,10 @@ impl EntityMaterialSet {
                 *invalid_tints += 1;
             }
             match path {
-                Some(path) => textures.push(self.load_texture(path, tint)),
+                Some(path) => {
+                    let path = self.catalog.texture_path(path, data_version);
+                    textures.push(self.load_texture(path, tint));
+                }
                 None => textures.push(EntityTexture {
                     path: String::new(),
                     texture: None,
@@ -313,7 +325,7 @@ fn selector_case<'a>(
         })
 }
 
-pub fn key_for(resolved: &ResolvedEntity, entity: &Entity) -> EntityMaterialKey {
+pub fn key_for(resolved: &ResolvedEntity, entity: &Entity, data_version: i32) -> EntityMaterialKey {
     let model_id = match &resolved.model {
         ResolvedModel::Parts { family } => family.id.clone(),
         _ => String::new(),
@@ -369,6 +381,7 @@ pub fn key_for(resolved: &ResolvedEntity, entity: &Entity) -> EntityMaterialKey 
         variant_id: resolved.variant.id.clone(),
         model_id,
         selection,
+        data_version,
         known: resolved.known,
     }
 }

@@ -25,6 +25,39 @@ fn set() -> EntityMaterialSet {
 }
 
 #[test]
+fn legacy_entity_texture_paths_follow_the_versioned_alias_table() {
+    let set = set();
+
+    let bat_1_20 = set.resolve(&entity("minecraft:bat", NbtCompound::default()), 3465);
+    assert_eq!(bat_1_20.textures[0].path, "entity/bat");
+    let bat_1_21_11 = set.resolve(&entity("minecraft:bat", NbtCompound::default()), 4671);
+    assert_eq!(bat_1_21_11.textures[0].path, "entity/bat");
+    let bat_26_2 = set.resolve(&entity("minecraft:bat", NbtCompound::default()), 4903);
+    assert_eq!(bat_26_2.textures[0].path, "entity/bat/bat");
+
+    let chicken_1_20 = set.resolve(&entity("minecraft:chicken", NbtCompound::default()), 3465);
+    assert_eq!(chicken_1_20.textures[0].path, "entity/chicken");
+    let chicken_1_21_11 = set.resolve(&entity("minecraft:chicken", NbtCompound::default()), 4671);
+    assert_eq!(
+        chicken_1_21_11.textures[0].path,
+        "entity/chicken/temperate_chicken"
+    );
+
+    let sheep_1_20 = set.resolve(&entity("minecraft:sheep", NbtCompound::default()), 3465);
+    assert_eq!(sheep_1_20.textures[1].path, "entity/sheep/sheep_fur");
+    let sheep_1_21_11 = set.resolve(&entity("minecraft:sheep", NbtCompound::default()), 4671);
+    assert_eq!(sheep_1_21_11.textures[1].path, "entity/sheep/sheep_wool");
+
+    let llama_1_20 = set.resolve(&entity("minecraft:llama", NbtCompound::default()), 3465);
+    assert_eq!(llama_1_20.textures[1].path, "entity/llama/decor/white");
+    let llama_26_2 = set.resolve(&entity("minecraft:llama", NbtCompound::default()), 4903);
+    assert_eq!(
+        llama_26_2.textures[1].path,
+        "entity/equipment/llama_body/white"
+    );
+}
+
+#[test]
 fn experience_orb_texture_path_is_versioned() {
     let set = set();
 

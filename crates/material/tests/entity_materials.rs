@@ -572,9 +572,9 @@ fn texture_selectors_resolve_paths_and_optional_slots() {
     let material = set.resolve(&unknown, 3700);
     assert_eq!(material.textures[1].path, "entity/selector/nitwit");
 
-    let farmer_key = key_for(&catalog().resolve(&farmer, 3700), &farmer);
-    let librarian_key = key_for(&catalog().resolve(&librarian, 3700), &librarian);
-    let level_key = key_for(&catalog().resolve(&level_zero, 3700), &level_zero);
+    let farmer_key = key_for(&catalog().resolve(&farmer, 3700), &farmer, 3700);
+    let librarian_key = key_for(&catalog().resolve(&librarian, 3700), &librarian, 3700);
+    let level_key = key_for(&catalog().resolve(&level_zero, 3700), &level_zero, 3700);
     assert_ne!(farmer_key, librarian_key);
     assert_ne!(farmer_key, level_key);
 }

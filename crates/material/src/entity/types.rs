@@ -7,6 +7,7 @@ pub struct EntityMaterialKey {
     pub variant_id: String,
     pub model_id: String,
     pub selection: String,
+    pub data_version: i32,
     pub known: bool,
 }
 

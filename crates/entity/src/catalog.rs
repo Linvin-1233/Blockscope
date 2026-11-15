@@ -22,6 +22,7 @@ use std::sync::{Arc, OnceLock};
 const SCHEMA_VERSION: u32 = 1;
 
 const VERSIONS_JSON: &str = include_str!("../data/versions.json");
+const TEXTURE_ALIASES_JSON: &str = include_str!("../data/texture_aliases.json");
 const ENTITY_FILES: &[&str] = &[
     include_str!("../data/entities/humanoid/zombie.json"),
     include_str!("../data/entities/humanoid/skeleton.json"),
@@ -126,6 +127,7 @@ static BUILTIN: OnceLock<Result<EntityCatalog, EntityCatalogError>> = OnceLock::
 pub struct EntityCatalog {
     pub(crate) entity_types: BTreeMap<String, Vec<Arc<EntityType>>>,
     pub(crate) families: BTreeMap<String, Arc<ModelFamily>>,
+    pub(crate) texture_aliases: Vec<TextureAliasGroup>,
     pub(crate) versions: Vec<(String, i32)>,
     pub(crate) fallback: Arc<EntityType>,
     pub(crate) fallback_family: Arc<ModelFamily>,
@@ -151,6 +153,27 @@ impl EntityCatalog {
             .into_iter()
             .map(|entry| (entry.label, entry.data_version))
             .collect::<Vec<_>>();
+        let aliases: TextureAliasFile = parse_json(TEXTURE_ALIASES_JSON, "texture aliases")?;
+        check_schema(aliases.schema_version, "texture aliases")?;
+        for group in &aliases.groups {
+            if group.versions.min > group.versions.max.unwrap_or(i32::MAX) {
+                return Err(EntityCatalogError::new(
+                    EntityCatalogErrorCode::InvalidVersionRange,
+                    "texture alias group has an inverted version range",
+                ));
+            }
+            if group
+                .paths
+                .iter()
+                .any(|(from, to)| from.is_empty() || to.is_empty())
+            {
+                return Err(EntityCatalogError::new(
+                    EntityCatalogErrorCode::InvalidModel,
+                    "texture alias paths must not be empty",
+                ));
+            }
+        }
+
         let mut labels = BTreeSet::new();
         let mut data_versions = BTreeSet::new();
         for (label, data_version) in &versions {
@@ -213,10 +236,21 @@ impl EntityCatalog {
         Ok(Self {
             entity_types,
             families,
+            texture_aliases: aliases.groups,
             versions,
             fallback,
             fallback_family,
         })
+    }
+
+    /// Resolve a virtual texture path to the asset path used by a version.
+    pub fn texture_path<'a>(&'a self, path: &'a str, data_version: i32) -> &'a str {
+        self.texture_aliases
+            .iter()
+            .filter(|group| group.versions.contains(data_version))
+            .find_map(|group| group.paths.get(path))
+            .map(String::as_str)
+            .unwrap_or(path)
     }
 
     pub fn resolve(&self, entity: &Entity, data_version: i32) -> ResolvedEntity {
@@ -428,6 +462,20 @@ struct VersionsFile {
 struct VersionEntry {
     label: String,
     data_version: i32,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct TextureAliasFile {
+    schema_version: u32,
+    groups: Vec<TextureAliasGroup>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub(crate) struct TextureAliasGroup {
+    versions: VersionRange,
+    paths: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Deserialize)]

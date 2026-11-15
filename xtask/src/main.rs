@@ -27,7 +27,7 @@ commands:
                             [--require-complete] fail on unreviewed entries
   entity-fixture-audit      audit real litematic NBT against the catalog
                             --litematic <file> [--json] [--force-limits]
-                            [--data-version N]
+                            [--data-version N] [--jar <client.jar>]
   item-coverage             report item model coverage from a client jar
                             --jar <file> --version <label>
                             [--require-complete] fail on any gap
@@ -83,6 +83,7 @@ fn run() -> Result<()> {
             args.flag("force-limits"),
             args.option("data-version")
                 .and_then(|value| value.parse().ok()),
+            args.option("jar"),
         ),
         "item-coverage" => tasks::item_coverage(
             args.require_option("jar")?,
