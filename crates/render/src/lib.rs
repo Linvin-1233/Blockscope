@@ -20,6 +20,8 @@ pub use rasterizer::GpuAdapterInfo;
 pub use rasterizer::GpuFrameSession;
 #[cfg(feature = "gpu")]
 pub use rasterizer::GpuRenderSession;
+#[cfg(feature = "gpu")]
+pub use rasterizer::PageResidencySession;
 pub use rasterizer::{
     BackendDecision, BackendPolicyInput, GpuAdapterKind, GpuStageTimings, RenderOutput,
     RenderStatistics, StreamingRenderer, TileProgress, decide_backend, render_mesh,

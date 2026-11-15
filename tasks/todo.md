@@ -524,8 +524,10 @@ Plan: `tasks/3d-engine-mvp-plan.md`
       and zoom already work with a stable frame origin; 8x zoom culls a synthetic
       two-region scene to one region.
 - [ ] Task 6: independent-process frame transport and `serve` session messages.
-- [ ] Task 7: page residency for jar scenes. `PageMesher` now builds one 16³
-      page on demand; GPU page cache, camera-driven desired set, and async
-      upload remain.
+- [ ] Task 7: page residency for jar scenes. `PageMesher` builds one 16³ page on
+      demand; `PageResidencySession` has a fixed page/byte cache and eviction.
+      The first 000002 jar probe loaded 919 pages in a 256 MB budget, but
+      per-page draws cost about 0.6 s/frame. Arena/multi-draw, async upload, and
+      page occlusion are the remaining work.
 
 Research and scope decisions: `tasks/3d-interactive-engine-feasibility.md`.

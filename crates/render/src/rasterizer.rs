@@ -16,7 +16,7 @@ mod stream;
 mod tile;
 
 #[cfg(feature = "gpu")]
-pub use gpu::{GpuAdapterInfo, GpuFrameSession, GpuRenderSession};
+pub use gpu::{GpuAdapterInfo, GpuFrameSession, GpuRenderSession, PageResidencySession};
 pub use policy::{
     BackendDecision, BackendPolicyInput, GpuAdapterKind, decide_backend, select_backend,
 };
@@ -92,6 +92,18 @@ pub struct RenderStatistics {
     /// Regions in the interactive session before culling. Zero for offline.
     #[serde(default)]
     pub total_regions: u64,
+    /// Pages currently resident in the page-cache session.
+    #[serde(default)]
+    pub resident_pages: u64,
+    /// Pages built and uploaded since the session started.
+    #[serde(default)]
+    pub loaded_pages: u64,
+    /// Pages evicted since the session started.
+    #[serde(default)]
+    pub evicted_pages: u64,
+    /// Desired pages that were not resident for this frame.
+    #[serde(default)]
+    pub missing_pages: u64,
     /// Backend that produced the image. `Auto` resolves to `Cpu` or `Gpu`.
     #[serde(default)]
     pub backend_used: RenderBackend,

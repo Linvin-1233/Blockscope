@@ -3,10 +3,12 @@
 mod support;
 
 use blockscope_material::{AssetSource, MaterialSet, TextureFilter};
-use blockscope_mesh::{ColorBlockCatalog, Mesh, MeshLimits, Rgba, build_mesh};
+use blockscope_mesh::{
+    ColorBlockCatalog, Mesh, MeshBuildOptions, MeshLimits, PageMesher, Rgba, build_mesh,
+};
 use blockscope_render::{
-    Background, GpuFrameSession, GpuRenderSession, RenderBackend, RenderErrorCode, RenderOptions,
-    RenderOutput, render_mesh, render_mesh_with_textures,
+    Background, GpuFrameSession, GpuRenderSession, PageResidencySession, RenderBackend,
+    RenderErrorCode, RenderOptions, RenderOutput, render_mesh, render_mesh_with_textures,
 };
 use blockscope_scene::Scene;
 use support::*;
@@ -376,6 +378,98 @@ fn gpu_interactive_wboit_stays_visually_close() {
     let expected = sorted.render_frame(&options).unwrap();
     let actual = wboit.render_frame(&options).unwrap();
     compare_gpu_visual(&expected, &actual);
+}
+
+fn four_page_scene() -> Scene {
+    scene(vec![
+        region(
+            "a",
+            [0, 0, 0],
+            [1, 1, 1],
+            &["minecraft:air", "minecraft:stone"],
+            &[1],
+        ),
+        region(
+            "b",
+            [16, 0, 0],
+            [1, 1, 1],
+            &["minecraft:air", "minecraft:stone"],
+            &[1],
+        ),
+        region(
+            "c",
+            [0, 0, 16],
+            [1, 1, 1],
+            &["minecraft:air", "minecraft:stone"],
+            &[1],
+        ),
+        region(
+            "d",
+            [16, 0, 16],
+            [1, 1, 1],
+            &["minecraft:air", "minecraft:stone"],
+            &[1],
+        ),
+    ])
+}
+
+#[test]
+fn gpu_page_residency_matches_the_full_mesh() {
+    let scene = four_page_scene();
+    let mesh = build(&scene);
+    let catalog = ColorBlockCatalog::default();
+    let limits = MeshLimits::default();
+    let mut options = options(RenderBackend::Gpu);
+    options.sphere_fit = true;
+
+    let mut flat = match GpuFrameSession::new(&scene, &mesh, &options, None) {
+        Ok(session) => session,
+        Err(error) if error.code == RenderErrorCode::BackendUnavailable => {
+            eprintln!("skipping GPU page residency test: {error}");
+            return;
+        }
+        Err(error) => panic!("GPU frame session failed: {error}"),
+    };
+    let mesher = PageMesher::new(&scene, &catalog, &limits, MeshBuildOptions::default()).unwrap();
+    let mut pages =
+        PageResidencySession::new(mesher, &scene, &options, None, 4, 1 << 20, 4).unwrap();
+
+    let expected = flat.render_frame(&options).unwrap();
+    let actual = pages.render_frame(&options).unwrap();
+    assert_eq!(actual.rgba, expected.rgba);
+    assert_eq!(actual.statistics.resident_pages, 4);
+    assert_eq!(actual.statistics.missing_pages, 0);
+}
+
+#[test]
+fn gpu_page_residency_evicts_outside_the_camera() {
+    let scene = four_page_scene();
+    let catalog = ColorBlockCatalog::default();
+    let limits = MeshLimits::default();
+    let options = options(RenderBackend::Gpu);
+    let mesher = PageMesher::new(&scene, &catalog, &limits, MeshBuildOptions::default()).unwrap();
+    let mut pages =
+        PageResidencySession::new(mesher, &scene, &options, None, 2, 1 << 20, 2).unwrap();
+
+    let statistics = match pages.render_frame_no_readback(&options) {
+        Ok(statistics) => statistics,
+        Err(error) if error.code == RenderErrorCode::BackendUnavailable => {
+            eprintln!("skipping GPU page residency test: {error}");
+            return;
+        }
+        Err(error) => panic!("GPU page residency failed: {error}"),
+    };
+    assert_eq!(statistics.total_regions, 4);
+    assert_eq!(statistics.resident_pages, 2);
+    assert_eq!(statistics.missing_pages, 2);
+
+    let mut zoom = options.clone();
+    zoom.camera_target = Some([0.5, 0.5, 0.5]);
+    zoom.camera_zoom = Some(8.0);
+    let statistics = pages.render_frame_no_readback(&zoom).unwrap();
+    assert!(statistics.resident_pages <= 2);
+    assert!(statistics.evicted_pages > 0);
+    assert_eq!(statistics.missing_pages, 0);
 }
 
 #[test]

@@ -116,15 +116,33 @@ window.
 
 - [x] Add a public `PageMesher` that builds one 16x16x16 page on demand from
       the scene and material catalog, without retaining the full mesh.
-- [ ] Add a GPU page cache keyed by page origin with a fixed byte budget.
-- [ ] Build the desired page set from the camera target/zoom, frustum, and
-      visibility; prefetch and evict with an LRU policy.
+- [x] Add a GPU page cache keyed by page origin with fixed page and byte
+      budgets.
+- [x] Build the desired page set from the camera target/zoom and frustum;
+      evict pages outside the desired set.
+- [x] Draw resident pages with per-page ranges.
 - [ ] Build/upload pages asynchronously so a page miss does not stall the
       render thread.
-- [ ] Draw resident pages with per-page ranges or multi-draw.
+- [ ] Replace per-page draws with an arena or multi-draw path; the current
+      per-page draw cost is too high.
+- [ ] Add page-level occlusion/visibility BFS.
 
-Acceptance: a jar scene renders from a bounded page cache instead of a full
-resident mesh, and page misses/evictions are visible in statistics.
+Result: `PageResidencySession` renders `000002 jar` from a bounded cache without
+buildings the full mesh. At 64x64, 4x zoom, 256 MB budget, 40 frames:
+
+```text
+desiredPages=10666 residentPages=919 loadedPages=919 missingPages=9747
+visibleQuads=1459520 loadMs=24809.6
+```
+
+The page allocator/eviction works, but per-page vertex-buffer switching and
+draw calls dominate: 919 pages take about 0.6 s per frame on the reference card.
+The next requirement is an arena/multi-draw path, not more page budgeting. The
+current resident page path also renders only opaque/cutout geometry; translucent
+page content is not wired yet.
+
+Acceptance is not met for interactive jar rendering until the per-page draw cost
+is removed.
 
 ### Task 6: Independent process transport
 

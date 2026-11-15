@@ -16,6 +16,8 @@ mod frame;
 #[cfg(feature = "gpu")]
 mod instance;
 #[cfg(feature = "gpu")]
+mod residency;
+#[cfg(feature = "gpu")]
 mod resolve;
 #[cfg(feature = "gpu")]
 mod session;
@@ -28,6 +30,8 @@ mod vertex;
 
 #[cfg(feature = "gpu")]
 pub use frame::GpuFrameSession;
+#[cfg(feature = "gpu")]
+pub use residency::PageResidencySession;
 #[cfg(feature = "gpu")]
 pub use session::GpuRenderSession;
 
