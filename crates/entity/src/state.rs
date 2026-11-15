@@ -50,6 +50,25 @@ impl ShulkerState {
         let amount = -1.0 + ((0.5 + self.peek) * std::f32::consts::PI).sin();
         amount.powi(4) * 22.5
     }
+
+    /// Y-up quaternion converted from `attachFace.getOpposite().getRotation()`.
+    /// The local +Y axis maps to the direction the shulker opens toward.
+    pub fn orientation_quaternion(&self) -> [f64; 4] {
+        match self.attach_face {
+            ShulkerAttachFace::Down => [0.0, 0.0, 0.0, 1.0],
+            ShulkerAttachFace::Up => [1.0, 0.0, 0.0, 0.0],
+            ShulkerAttachFace::North => {
+                let value = std::f64::consts::FRAC_1_SQRT_2;
+                [0.0, value, value, 0.0]
+            }
+            ShulkerAttachFace::South => {
+                let value = std::f64::consts::FRAC_1_SQRT_2;
+                [-value, 0.0, 0.0, value]
+            }
+            ShulkerAttachFace::West => [-0.5, -0.5, -0.5, 0.5],
+            ShulkerAttachFace::East => [-0.5, 0.5, 0.5, 0.5],
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -109,8 +128,7 @@ impl EntityState {
             Self::ExperienceOrb(_) => &["Value", "Age"],
             Self::FurnaceMinecart(_) => &["Fuel"],
             Self::Interaction(_) => &["width", "height", "response"],
-            // AttachFace is extracted but its root orientation is still pending.
-            Self::Shulker(_) => &["Peek"],
+            Self::Shulker(_) => &["AttachFace", "Peek"],
         }
     }
 

@@ -22,9 +22,9 @@ fn source(root: &Path) -> AssetSource {
     source
 }
 
-fn scene(peek: i8) -> Scene {
+fn scene(attach_face: i8, peek: i8) -> Scene {
     let mut data = NbtCompound::default();
-    data.insert("AttachFace".to_string(), NbtValue::Byte(0));
+    data.insert("AttachFace".to_string(), NbtValue::Byte(attach_face));
     data.insert("Peek".to_string(), NbtValue::Byte(peek));
     let region = Region {
         name: "main".to_string(),
@@ -56,8 +56,8 @@ fn scene(peek: i8) -> Scene {
     .unwrap()
 }
 
-fn build(peek: i8, root: &Path) -> blockscope_entity_mesh::EntityMesh {
-    let scene = scene(peek);
+fn build(attach_face: i8, peek: i8, root: &Path) -> blockscope_entity_mesh::EntityMesh {
+    let scene = scene(attach_face, peek);
     let materials = EntityMaterialSet::open(source(root)).unwrap();
     let snapshot = materials.snapshot(&scene);
     let specials = SpecialEntityRegistry::default();
@@ -99,15 +99,31 @@ fn shulker_peek_opens_the_lid_from_the_baked_hinge() {
             .join("assets/minecraft/textures/entity/shulker/shulker.png"),
     );
 
-    let closed = build(0, dir.path());
+    let closed = build(0, 0, dir.path());
     let (closed_min, closed_max) = bounds(&closed);
     assert!((closed_min[1] + 0.75).abs() < 1.0e-5, "{closed_min:?}");
     assert!((closed_max[1] - 1.0).abs() < 1.0e-5, "{closed_max:?}");
     assert!((closed_max[0] - 8.5).abs() < 1.0e-5, "{closed_max:?}");
 
-    let open = build(50, dir.path());
+    let open = build(0, 50, dir.path());
     let (open_min, open_max) = bounds(&open);
     assert!((open_min[1] + 0.5).abs() < 1.0e-5, "{open_min:?}");
     assert!((open_max[1] - 1.5).abs() < 1.0e-5, "{open_max:?}");
     assert!((open_max[0] - 8.653291).abs() < 1.0e-4, "{open_max:?}");
+}
+
+#[test]
+fn shulker_attach_face_rotates_around_the_block_center() {
+    let dir = tempfile::tempdir().unwrap();
+    write_png(
+        &dir.path()
+            .join("assets/minecraft/textures/entity/shulker/shulker.png"),
+    );
+
+    let ceiling = build(1, 0, dir.path());
+    let (min, max) = bounds(&ceiling);
+    assert!(min[1].abs() < 1.0e-5, "{min:?}");
+    assert!((max[1] - 1.75).abs() < 1.0e-5, "{max:?}");
+    assert!((min[0] - 7.5).abs() < 1.0e-5, "{min:?}");
+    assert!((max[0] - 8.5).abs() < 1.0e-5, "{max:?}");
 }

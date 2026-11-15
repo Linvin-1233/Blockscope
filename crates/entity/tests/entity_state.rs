@@ -1,4 +1,4 @@
-use blockscope_entity::{EntityCatalog, EntityState, ShulkerAttachFace};
+use blockscope_entity::{EntityCatalog, EntityState, ShulkerAttachFace, ShulkerState};
 use blockscope_nbt::{NbtCompound, NbtValue};
 use blockscope_scene::{BlockStateKey, Entity};
 
@@ -144,6 +144,46 @@ fn shulker_state_extracts_attachment_and_peek_animation() {
     assert_eq!(shulker.attach_face, ShulkerAttachFace::Down);
     assert_eq!(shulker.lid_translation(), 0.0);
     assert_eq!(shulker.lid_yaw(), 0.0);
+}
+
+#[test]
+fn shulker_orientation_points_the_opening_away_from_the_attachment() {
+    fn rotate(quaternion: [f64; 4], vector: [f64; 3]) -> [f64; 3] {
+        let [x, y, z, w] = quaternion;
+        [
+            (1.0 - 2.0 * (y * y + z * z)) * vector[0]
+                + 2.0 * (x * y - z * w) * vector[1]
+                + 2.0 * (x * z + y * w) * vector[2],
+            2.0 * (x * y + z * w) * vector[0]
+                + (1.0 - 2.0 * (x * x + z * z)) * vector[1]
+                + 2.0 * (y * z - x * w) * vector[2],
+            2.0 * (x * z - y * w) * vector[0]
+                + 2.0 * (y * z + x * w) * vector[1]
+                + (1.0 - 2.0 * (x * x + y * y)) * vector[2],
+        ]
+    }
+
+    let cases = [
+        (ShulkerAttachFace::Down, [0.0, 1.0, 0.0]),
+        (ShulkerAttachFace::Up, [0.0, -1.0, 0.0]),
+        (ShulkerAttachFace::North, [0.0, 0.0, 1.0]),
+        (ShulkerAttachFace::South, [0.0, 0.0, -1.0]),
+        (ShulkerAttachFace::West, [1.0, 0.0, 0.0]),
+        (ShulkerAttachFace::East, [-1.0, 0.0, 0.0]),
+    ];
+    for (attach_face, opening) in cases {
+        let state = ShulkerState {
+            attach_face,
+            peek: 0.0,
+        };
+        let up = rotate(state.orientation_quaternion(), [0.0, 1.0, 0.0]);
+        for axis in 0..3 {
+            assert!(
+                (up[axis] - opening[axis]).abs() < 1.0e-6,
+                "{attach_face:?}: {up:?}"
+            );
+        }
+    }
 }
 
 #[test]

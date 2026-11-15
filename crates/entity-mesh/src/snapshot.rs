@@ -10,7 +10,7 @@ use crate::mesh::{
 use crate::parts::{PartsInput, build_parts};
 use crate::special::SpecialEntityRegistry;
 use crate::texture::TextureSources;
-use blockscope_entity::{ModelFamily, ResolvedModel, VariantModel};
+use blockscope_entity::{EntityState, ModelFamily, ResolvedModel, VariantModel};
 use blockscope_item::ItemSnapshot;
 use blockscope_material::{EntitySnapshot, MaterialSnapshot};
 use blockscope_scene::{Bounds, Scene};
@@ -105,7 +105,13 @@ pub fn build_entity_mesh(
                 (ResolvedModel::Parts { family }, VariantModel::Parts(parts)) => {
                     statistics.parts += 1;
                     statistics.by_kind.parts += 1;
-                    let root = root_transform(Some(family), &resolved.pose, world, 1.0 / 16.0);
+                    let root = root_transform(
+                        Some(family),
+                        &resolved.pose,
+                        world,
+                        1.0 / 16.0,
+                        shulker_orientation(&resolved.state),
+                    );
                     let output = build_parts(&PartsInput {
                         entity,
                         state: &resolved.state,
@@ -175,7 +181,7 @@ pub fn build_entity_mesh(
                 }
                 (ResolvedModel::Block, VariantModel::Block(block)) => {
                     statistics.by_kind.block += 1;
-                    let root = root_transform(None, &resolved.pose, world, 1.0);
+                    let root = root_transform(None, &resolved.pose, world, 1.0, None);
                     match crate::block::block_quads(block, entity, inputs.materials, root) {
                         Some((block_quads, known)) => {
                             if !known {
@@ -215,7 +221,7 @@ pub fn build_entity_mesh(
                             world,
                         )
                     } else {
-                        let root = root_transform(None, &resolved.pose, world, 1.0);
+                        let root = root_transform(None, &resolved.pose, world, 1.0, None);
                         crate::item::item_entity_quads(
                             item,
                             entity,
@@ -274,7 +280,7 @@ pub fn build_entity_mesh(
                 }
                 (ResolvedModel::Billboard, VariantModel::Billboard(billboard)) => {
                     statistics.by_kind.billboard += 1;
-                    let root = root_transform(None, &resolved.pose, world, 1.0);
+                    let root = root_transform(None, &resolved.pose, world, 1.0, None);
                     quads.push(crate::billboard::billboard_quads(
                         billboard,
                         &resolved.state,
@@ -358,7 +364,7 @@ pub fn build_entity_mesh(
                 (ResolvedModel::Special, VariantModel::Special(special)) => {
                     statistics.by_kind.special += 1;
                     statistics.special += 1;
-                    let root = root_transform(None, &resolved.pose, world, 1.0 / 16.0);
+                    let root = root_transform(None, &resolved.pose, world, 1.0 / 16.0, None);
                     let output = crate::special::build_special(
                         &crate::special::SpecialEntityContext {
                             entity,
@@ -435,13 +441,30 @@ pub fn build_entity_mesh(
     })
 }
 
+/// Vanilla rotates the shulker around the block-centered hinge `(0,0.5,0)`.
+fn shulker_orientation(state: &EntityState) -> Option<Transform> {
+    let EntityState::Shulker(shulker) = state else {
+        return None;
+    };
+    let pivot = [0.0, 0.5, 0.0];
+    Some(
+        Transform::translation([-pivot[0], -pivot[1], -pivot[2]])
+            .then(Transform::quaternion(shulker.orientation_quaternion()))
+            .then(Transform::translation(pivot)),
+    )
+}
+
 fn root_transform(
     family: Option<&ModelFamily>,
     pose: &blockscope_entity::ResolvedPose,
     world: [f64; 3],
     unit_scale: f64,
+    orientation: Option<Transform>,
 ) -> Transform {
     let mut root = Transform::scale([unit_scale; 3]);
+    if let Some(orientation) = orientation {
+        root = root.then(orientation);
+    }
     root = root.then(Transform::rotation_y(180.0 - f64::from(pose.yaw)));
     root = root.then(Transform::scale([
         f64::from(pose.scale),
