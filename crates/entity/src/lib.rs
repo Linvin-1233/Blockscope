@@ -29,8 +29,8 @@ pub use pose::{PartBinding, PoseRules, ResolvedPose, ScaleBinding, VisibilityBin
 pub use predicate::{Predicate, ScalarValue};
 pub use resolve::{ResolvedEntity, ResolvedModel};
 pub use state::{
-    EntityState, ExperienceOrbState, FurnaceMinecartState, InteractionState, ShulkerAttachFace,
-    ShulkerState,
+    AreaEffectCloudState, EntityState, EvokerFangsState, ExperienceOrbState, FireworkRocketState,
+    FurnaceMinecartState, InteractionState, ItemState, ShulkerAttachFace, ShulkerState,
 };
 pub use variant::{
     BillboardVariant, BlockVariant, DisplayKind, DisplayVariant, ItemVariant, PaintingSize,

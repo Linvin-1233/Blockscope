@@ -15,6 +15,33 @@ pub enum EntityState {
     FurnaceMinecart(FurnaceMinecartState),
     Interaction(InteractionState),
     Shulker(ShulkerState),
+    AreaEffectCloud(AreaEffectCloudState),
+    EvokerFangs(EvokerFangsState),
+    FireworkRocket(FireworkRocketState),
+    Item(ItemState),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct AreaEffectCloudState {
+    pub color: i64,
+    pub duration: i64,
+    pub particle: String,
+    pub radius: f32,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct EvokerFangsState {
+    pub warmup: i64,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct FireworkRocketState {
+    pub shot_at_angle: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ItemState {
+    pub age: i64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -129,6 +156,10 @@ impl EntityState {
             Self::FurnaceMinecart(_) => &["Fuel"],
             Self::Interaction(_) => &["width", "height", "response"],
             Self::Shulker(_) => &["AttachFace", "Peek"],
+            Self::AreaEffectCloud(_) => &["Color", "Duration", "Particle", "Radius"],
+            Self::EvokerFangs(_) => &["Warmup"],
+            Self::FireworkRocket(_) => &["ShotAtAngle"],
+            Self::Item(_) => &["Age"],
         }
     }
 
@@ -175,6 +206,23 @@ pub(crate) fn resolve_state(entity: &Entity, _data_version: i32) -> EntityState 
                 .unwrap_or(ShulkerAttachFace::Down),
             peek: (integer(entity.data.get("Peek")).unwrap_or(0) as f32 * 0.01).clamp(0.0, 1.0),
         }),
+        "minecraft:area_effect_cloud" => EntityState::AreaEffectCloud(AreaEffectCloudState {
+            color: integer(entity.data.get("Color")).unwrap_or(0),
+            duration: integer(entity.data.get("Duration")).unwrap_or(600),
+            particle: string(entity.data.get("Particle"))
+                .unwrap_or("minecraft:entity_effect")
+                .to_string(),
+            radius: finite_f32(entity.data.get("Radius")).unwrap_or(3.0),
+        }),
+        "minecraft:evoker_fangs" => EntityState::EvokerFangs(EvokerFangsState {
+            warmup: integer(entity.data.get("Warmup")).unwrap_or(0),
+        }),
+        "minecraft:firework_rocket" => EntityState::FireworkRocket(FireworkRocketState {
+            shot_at_angle: boolean(entity.data.get("ShotAtAngle")).unwrap_or(false),
+        }),
+        "minecraft:item" => EntityState::Item(ItemState {
+            age: integer(entity.data.get("Age")).unwrap_or(0),
+        }),
         _ => EntityState::Default,
     }
 }
@@ -211,6 +259,13 @@ fn finite_f32(value: Option<&NbtValue>) -> Option<f32> {
         _ => return None,
     };
     (value.is_finite() && value >= 0.0).then_some(value)
+}
+
+fn string(value: Option<&NbtValue>) -> Option<&str> {
+    match value? {
+        NbtValue::String(value) => Some(value),
+        _ => None,
+    }
 }
 
 fn boolean(value: Option<&NbtValue>) -> Option<bool> {

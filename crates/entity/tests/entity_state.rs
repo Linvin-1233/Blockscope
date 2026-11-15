@@ -187,6 +187,48 @@ fn shulker_orientation_points_the_opening_away_from_the_attachment() {
 }
 
 #[test]
+fn dynamic_and_particle_states_keep_their_saved_values() {
+    let mut cloud = NbtCompound::default();
+    cloud.insert("Color".to_string(), NbtValue::Int(0x66CCFF));
+    cloud.insert("Duration".to_string(), NbtValue::Int(6000));
+    cloud.insert(
+        "Particle".to_string(),
+        NbtValue::String("minecraft:entity_effect".to_string()),
+    );
+    cloud.insert("Radius".to_string(), NbtValue::Float(2.0));
+    let EntityState::AreaEffectCloud(state) = resolve("minecraft:area_effect_cloud", cloud, 3465)
+    else {
+        panic!("expected area effect cloud state");
+    };
+    assert_eq!(state.color, 0x66CCFF);
+    assert_eq!(state.duration, 6000);
+    assert_eq!(state.particle, "minecraft:entity_effect");
+    assert_eq!(state.radius, 2.0);
+
+    let mut fangs = NbtCompound::default();
+    fangs.insert("Warmup".to_string(), NbtValue::Int(3));
+    let EntityState::EvokerFangs(state) = resolve("minecraft:evoker_fangs", fangs, 3465) else {
+        panic!("expected evoker fangs state");
+    };
+    assert_eq!(state.warmup, 3);
+
+    let mut firework = NbtCompound::default();
+    firework.insert("ShotAtAngle".to_string(), NbtValue::Byte(1));
+    let EntityState::FireworkRocket(state) = resolve("minecraft:firework_rocket", firework, 3465)
+    else {
+        panic!("expected firework state");
+    };
+    assert!(state.shot_at_angle);
+
+    let mut item = NbtCompound::default();
+    item.insert("Age".to_string(), NbtValue::Short(-32768));
+    let EntityState::Item(state) = resolve("minecraft:item", item, 3465) else {
+        panic!("expected item state");
+    };
+    assert_eq!(state.age, -32768);
+}
+
+#[test]
 fn unrelated_entities_keep_the_default_state() {
     assert_eq!(
         resolve("minecraft:cow", NbtCompound::default(), 4903),
