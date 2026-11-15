@@ -138,7 +138,7 @@ fn small_animals_register_exact_ids_versions_dimensions_and_unreviewed_sources()
         ("minecraft:parrot", 0.5, 0.9),
     ] {
         let entity_type = types.iter().find(|entry| entry.id == id).unwrap();
-        assert_eq!(entity_type.versions.min, 4903);
+        assert_eq!(entity_type.versions.min, 4786);
         assert_eq!(entity_type.versions.max, Some(5023));
         assert_eq!(entity_type.dimensions.width, width, "{id}");
         assert_eq!(entity_type.dimensions.height, height, "{id}");

@@ -115,7 +115,7 @@ fn new26_ids_use_exact_versions_dimensions_and_unreviewed_provenance() {
         for data_version in [4903, 5023] {
             let resolved = resolve(&catalog, id, data_version, NbtCompound::default());
             assert!(resolved.known, "{id} at {data_version}");
-            assert_eq!(resolved.entity_type.versions.min, 4903, "{id}");
+            assert_eq!(resolved.entity_type.versions.min, 4786, "{id}");
             assert_eq!(resolved.entity_type.versions.max, Some(5023), "{id}");
             assert_eq!(resolved.entity_type.category.as_str(), category, "{id}");
             close(resolved.dimensions.width, width);

@@ -181,7 +181,7 @@ fn custom_catalog_covers_exactly_the_fifteen_land_mammal_ids_and_26_2_dimensions
         assert_eq!(
             resolved.entity_type.versions,
             blockscope_entity::VersionRange {
-                min: 4903,
+                min: 4786,
                 max: Some(5023)
             }
         );

@@ -4,8 +4,8 @@
     {
       "id": "minecraft:rabbit",
       "versions": {
-        "min": 4903,
-        "max": 4903
+        "min": 4786,
+        "max": 5023
       },
       "category": "animal",
       "dimensions": {
@@ -79,8 +79,8 @@
     {
       "id": "minecraft:cat",
       "versions": {
-        "min": 4903,
-        "max": 4903
+        "min": 4786,
+        "max": 5023
       },
       "category": "animal",
       "dimensions": {
@@ -171,8 +171,8 @@
     {
       "id": "minecraft:wolf",
       "versions": {
-        "min": 4903,
-        "max": 4903
+        "min": 4786,
+        "max": 5023
       },
       "category": "animal",
       "dimensions": {
@@ -358,8 +358,8 @@
     {
       "id": "minecraft:fox",
       "versions": {
-        "min": 4903,
-        "max": 4903
+        "min": 4786,
+        "max": 5023
       },
       "category": "animal",
       "dimensions": {

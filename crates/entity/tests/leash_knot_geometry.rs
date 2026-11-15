@@ -114,15 +114,15 @@ fn leash_knot_resolves_to_the_26_2_parts_family_and_static_knot_box() {
 #[test]
 fn leash_knot_only_covers_the_inspected_release_window() {
     let catalog = catalog();
-    for data_version in [4903, 5023] {
+    for data_version in [4786, 4903, 5023] {
         assert!(
             !catalog
                 .resolve(&entity("leash_knot"), data_version)
                 .version_fallback,
-            "26.2/26.3 window at {data_version}"
+            "26.1/26.2/26.3 window at {data_version}"
         );
     }
-    for data_version in [4902, 5024] {
+    for data_version in [4785, 5024] {
         assert!(
             catalog
                 .resolve(&entity("leash_knot"), data_version)

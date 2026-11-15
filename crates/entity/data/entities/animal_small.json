@@ -4,7 +4,7 @@
     {
       "id": "minecraft:bat",
       "versions": {
-        "min": 4903,
+        "min": 4786,
         "max": 5023
       },
       "category": "animal",
@@ -47,7 +47,7 @@
     {
       "id": "minecraft:bee",
       "versions": {
-        "min": 4903,
+        "min": 4786,
         "max": 5023
       },
       "category": "animal",
@@ -211,7 +211,7 @@
     {
       "id": "minecraft:frog",
       "versions": {
-        "min": 4903,
+        "min": 4786,
         "max": 5023
       },
       "category": "animal",
@@ -271,7 +271,7 @@
     {
       "id": "minecraft:parrot",
       "versions": {
-        "min": 4903,
+        "min": 4786,
         "max": 5023
       },
       "category": "animal",

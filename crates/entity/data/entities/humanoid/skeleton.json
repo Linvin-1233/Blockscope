@@ -87,7 +87,7 @@
     {
       "id": "minecraft:parched",
       "versions": {
-        "min": 4903,
+        "min": 4786,
         "max": 5023
       },
       "category": "humanoid",

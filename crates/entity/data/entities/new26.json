@@ -4,7 +4,7 @@
     {
       "id": "minecraft:camel_husk",
       "versions": {
-        "min": 4903,
+        "min": 4786,
         "max": 5023
       },
       "category": "animal",
@@ -32,7 +32,7 @@
     {
       "id": "minecraft:copper_golem",
       "versions": {
-        "min": 4903,
+        "min": 4786,
         "max": 5023
       },
       "category": "misc",
@@ -111,7 +111,7 @@
     {
       "id": "minecraft:happy_ghast",
       "versions": {
-        "min": 4903,
+        "min": 4786,
         "max": 5023
       },
       "category": "animal",
@@ -199,7 +199,7 @@
     {
       "id": "minecraft:nautilus",
       "versions": {
-        "min": 4903,
+        "min": 4786,
         "max": 5023
       },
       "category": "animal",
@@ -258,7 +258,7 @@
     {
       "id": "minecraft:zombie_nautilus",
       "versions": {
-        "min": 4903,
+        "min": 4786,
         "max": 5023
       },
       "category": "monster",
@@ -336,7 +336,7 @@
     {
       "id": "minecraft:sulfur_cube",
       "versions": {
-        "min": 4903,
+        "min": 4786,
         "max": 5023
       },
       "category": "monster",

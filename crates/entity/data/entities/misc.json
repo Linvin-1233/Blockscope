@@ -192,7 +192,7 @@
     },
     {
       "id": "minecraft:experience_orb",
-      "versions": { "min": 3463, "max": 4899 },
+      "versions": { "min": 3463, "max": 4785 },
       "category": "misc",
       "dimensions": { "width": 0.5, "height": 0.5 },
       "defaultVariant": "default",
@@ -213,7 +213,7 @@
     },
     {
       "id": "minecraft:experience_orb",
-      "versions": { "min": 4903, "max": null },
+      "versions": { "min": 4786, "max": null },
       "category": "misc",
       "dimensions": { "width": 0.5, "height": 0.5 },
       "defaultVariant": "default",
@@ -294,7 +294,7 @@
     },
     {
       "id": "minecraft:leash_knot",
-      "versions": { "min": 4903, "max": 5023 },
+      "versions": { "min": 4786, "max": 5023 },
       "category": "misc",
       "dimensions": { "width": 0.375, "height": 0.5 },
       "defaultVariant": "default",
@@ -399,7 +399,7 @@
     },
     {
       "id": "minecraft:mannequin",
-      "versions": { "min": 4903, "max": 5023 },
+      "versions": { "min": 4786, "max": 5023 },
       "category": "humanoid",
       "dimensions": { "width": 0.6, "height": 1.8 },
       "defaultVariant": "default",

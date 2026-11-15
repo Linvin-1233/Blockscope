@@ -566,7 +566,7 @@
     {
       "id": "minecraft:hoglin",
       "versions": {
-        "min": 4903,
+        "min": 4786,
         "max": 5023
       },
       "category": "monster",
@@ -611,7 +611,7 @@
     {
       "id": "minecraft:zoglin",
       "versions": {
-        "min": 4903,
+        "min": 4786,
         "max": 5023
       },
       "category": "monster",

@@ -175,7 +175,7 @@ fn dragon_fireball_is_a_verified_quad_and_versions_do_not_claim_unchecked_releas
     ] {
         let entity = entity(id, NbtCompound::default());
         assert!(!catalog.resolve(&entity, 4903).version_fallback, "{id}");
-        assert!(catalog.resolve(&entity, 4902).version_fallback, "{id}");
-        assert!(catalog.resolve(&entity, 4904).version_fallback, "{id}");
+        assert!(catalog.resolve(&entity, 4785).version_fallback, "{id}");
+        assert!(catalog.resolve(&entity, 5024).version_fallback, "{id}");
     }
 }

@@ -302,22 +302,18 @@ fn extras_cover_only_the_inspected_release_window() {
         "breeze_wind_charge",
     ] {
         let entity = entity(id);
-        assert!(
-            !catalog.resolve(&entity, 4903).version_fallback,
-            "{id} at 4903"
-        );
-        assert!(
-            !catalog.resolve(&entity, 5023).version_fallback,
-            "{id} at 5023"
-        );
-        assert!(
-            catalog.resolve(&entity, 4902).version_fallback,
-            "{id} at 4902"
-        );
-        assert!(
-            catalog.resolve(&entity, 5024).version_fallback,
-            "{id} at 5024"
-        );
+        for version in [4786, 4903, 5023] {
+            assert!(
+                !catalog.resolve(&entity, version).version_fallback,
+                "{id} at {version}"
+            );
+        }
+        for version in [4785, 5024] {
+            assert!(
+                catalog.resolve(&entity, version).version_fallback,
+                "{id} at {version}"
+            );
+        }
     }
 
     for family in catalog.families() {

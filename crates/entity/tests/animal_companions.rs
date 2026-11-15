@@ -471,7 +471,7 @@ fn actual_registry_collar_texture_tints_preserve_base_and_baby_cat_blocker() {
 }
 
 #[test]
-fn actual_registry_is_26_2_only_and_does_not_treat_legacy_aliases_as_saved_variant_fields() {
+fn actual_registry_uses_the_26_x_contract_and_ignores_legacy_aliases_as_saved_fields() {
     let text = std::fs::read_to_string(format!(
         "{}/data/entities/animal_companions.json",
         env!("CARGO_MANIFEST_DIR")
@@ -483,7 +483,7 @@ fn actual_registry_is_26_2_only_and_does_not_treat_legacy_aliases_as_saved_varia
     for entry in entries {
         assert_eq!(
             entry["versions"],
-            serde_json::json!({"min": 4903, "max": 4903})
+            serde_json::json!({"min": 4786, "max": 5023})
         );
         assert_eq!(entry["defaultVariant"], "default");
     }

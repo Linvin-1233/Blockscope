@@ -174,7 +174,7 @@ fn catalog_contains_exactly_the_ten_aquatic_entities_and_26_2_dimensions() {
             .filter(|entry| entry.id == id)
             .collect();
         assert_eq!(entries.len(), 1, "{id}");
-        assert_eq!(entries[0].versions.min, 4903);
+        assert_eq!(entries[0].versions.min, 4786);
         assert_eq!(entries[0].versions.max, Some(5023));
         assert_eq!(entries[0].dimensions.width, width, "{id}");
         assert_eq!(entries[0].dimensions.height, height, "{id}");

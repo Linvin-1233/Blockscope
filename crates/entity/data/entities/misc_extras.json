@@ -3,7 +3,7 @@
   "entities": [
     {
       "id": "minecraft:end_crystal",
-      "versions": { "min": 4903, "max": 5023 },
+      "versions": { "min": 4786, "max": 5023 },
       "category": "misc",
       "dimensions": { "width": 2.0, "height": 2.0 },
       "defaultVariant": "default",
@@ -24,7 +24,7 @@
     },
     {
       "id": "minecraft:llama_spit",
-      "versions": { "min": 4903, "max": 5023 },
+      "versions": { "min": 4786, "max": 5023 },
       "category": "misc",
       "dimensions": { "width": 0.25, "height": 0.25 },
       "defaultVariant": "default",
@@ -44,7 +44,7 @@
     },
     {
       "id": "minecraft:ominous_item_spawner",
-      "versions": { "min": 4903, "max": 5023 },
+      "versions": { "min": 4786, "max": 5023 },
       "category": "misc",
       "dimensions": { "width": 0.25, "height": 0.25 },
       "defaultVariant": "default",
@@ -60,7 +60,7 @@
     },
     {
       "id": "minecraft:shulker_bullet",
-      "versions": { "min": 4903, "max": 5023 },
+      "versions": { "min": 4786, "max": 5023 },
       "category": "misc",
       "dimensions": { "width": 0.3125, "height": 0.3125 },
       "defaultVariant": "default",
@@ -81,7 +81,7 @@
     },
     {
       "id": "minecraft:wind_charge",
-      "versions": { "min": 4903, "max": 5023 },
+      "versions": { "min": 4786, "max": 5023 },
       "category": "misc",
       "dimensions": { "width": 0.3125, "height": 0.3125 },
       "defaultVariant": "default",
@@ -101,7 +101,7 @@
     },
     {
       "id": "minecraft:breeze_wind_charge",
-      "versions": { "min": 4903, "max": 5023 },
+      "versions": { "min": 4786, "max": 5023 },
       "category": "misc",
       "dimensions": { "width": 0.3125, "height": 0.3125 },
       "defaultVariant": "default",

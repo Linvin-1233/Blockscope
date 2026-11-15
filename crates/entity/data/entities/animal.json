@@ -4,7 +4,7 @@
     {
       "id": "minecraft:cow",
       "versions": {
-        "min": 4903,
+        "min": 4786,
         "max": 5023
       },
       "category": "animal",
@@ -118,7 +118,7 @@
     {
       "id": "minecraft:pig",
       "versions": {
-        "min": 4903,
+        "min": 4786,
         "max": 5023
       },
       "category": "animal",
@@ -325,7 +325,7 @@
     {
       "id": "minecraft:chicken",
       "versions": {
-        "min": 4903,
+        "min": 4786,
         "max": 5023
       },
       "category": "animal",
