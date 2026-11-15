@@ -2,20 +2,35 @@
 //!
 //! ```text
 //! cargo run --release -p blockscope-cli --features gpu --example frame_session_bench -- \
-//!   fixtures/private/000002.litematic
+//!   fixtures/private/000002.litematic [width] [height] [frames]
 //! ```
 
 #[cfg(feature = "gpu")]
 fn main() -> Result<(), String> {
     use blockscope_core::{DecodeLimits, LitematicFile, LitematicLimits};
     use blockscope_mesh::{ColorBlockCatalog, MeshLimits, build_mesh_parallel};
-    use blockscope_render::{GpuFrameSession, RenderBackend, RenderOptions, render_mesh};
+    use blockscope_render::{
+        GpuFrameSession, GpuStageTimings, RenderBackend, RenderOptions, render_mesh,
+    };
     use std::hint::black_box;
     use std::time::Instant;
 
-    let path = std::env::args()
-        .nth(1)
-        .ok_or_else(|| "usage: frame_session_bench <file.litematic>".to_string())?;
+    let mut args = std::env::args().skip(1);
+    let path = args.next().ok_or_else(|| {
+        "usage: frame_session_bench <file.litematic> [width] [height] [frames]".to_string()
+    })?;
+    let parse_arg = |value: Option<String>, name: &str, default: u32| -> Result<u32, String> {
+        match value {
+            Some(value) => value.parse().map_err(|error| format!("{name}: {error}")),
+            None => Ok(default),
+        }
+    };
+    let width = parse_arg(args.next(), "width", 256)?;
+    let height = parse_arg(args.next(), "height", 256)?;
+    let frame_count = parse_arg(args.next(), "frames", 12)?;
+    if width == 0 || height == 0 || frame_count == 0 {
+        return Err("width, height, and frames must be positive".to_string());
+    }
     let input = std::fs::read(&path).map_err(|error| format!("{path}: {error}"))?;
     let decode_limits = DecodeLimits {
         max_input_bytes: 1 << 40,
@@ -52,45 +67,61 @@ fn main() -> Result<(), String> {
     );
 
     let base = RenderOptions {
-        width: 256,
-        height: 256,
+        width,
+        height,
         supersample: 1,
         threads: 12,
         sphere_fit: true,
         backend: RenderBackend::Gpu,
         ..Default::default()
     };
-    let frames: Vec<RenderOptions> = (0..12)
+    let frames: Vec<RenderOptions> = (0..frame_count)
         .map(|index| RenderOptions {
-            yaw: 45.0 + index as f32 * 30.0,
+            yaw: 45.0 + index as f32 * (360.0 / frame_count as f32),
             ..base.clone()
         })
         .collect();
 
+    // A couple of full renders establish the non-resident comparison without
+    // spending the whole run re-uploading the mesh.
     let per_frame_started = Instant::now();
-    for frame in &frames {
+    for frame in frames.iter().take(2) {
         let output = render_mesh(&scene, &mesh, frame).map_err(|error| error.to_string())?;
         black_box(output);
     }
-    let per_frame = per_frame_started.elapsed().as_secs_f64() * 1000.0;
+    let per_frame = per_frame_started.elapsed().as_secs_f64() * 1000.0 / 2.0;
 
-    let session_started = Instant::now();
     let mut session =
         GpuFrameSession::new(&scene, &mesh, &frames[0], None).map_err(|error| error.to_string())?;
-    session
-        .render_frames(&frames, |_, output| {
-            black_box(output);
-            Ok(())
-        })
-        .map_err(|error| error.to_string())?;
+    let mut stages = GpuStageTimings::default();
+    let mut session_ms = 0.0;
+    for frame in &frames {
+        let frame_started = Instant::now();
+        let output = session
+            .render_frame(frame)
+            .map_err(|error| error.to_string())?;
+        session_ms += frame_started.elapsed().as_secs_f64() * 1000.0;
+        stages.setup_us += output.statistics.gpu.setup_us;
+        stages.project_us += output.statistics.gpu.project_us;
+        stages.draw_us += output.statistics.gpu.draw_us;
+        stages.translucent_us += output.statistics.gpu.translucent_us;
+        stages.readback_us += output.statistics.gpu.readback_us;
+        stages.resolve_us += output.statistics.gpu.resolve_us;
+        black_box(output);
+    }
     let resident = session.resident_bytes();
-    let session_ms = session_started.elapsed().as_secs_f64() * 1000.0;
+    let count = frames.len() as f64;
 
     println!(
-        "frames={} per_frame_ms={per_frame:.1} session_ms={session_ms:.1} speedup={:.2}x resident_mb={:.1}",
+        "frames={} per_frame_ms={per_frame:.1} session_ms={session_ms:.1} speedup={:.2}x resident_mb={:.1} avg_project_ms={:.1} avg_draw_ms={:.1} avg_translucent_ms={:.1} avg_readback_ms={:.1} avg_resolve_ms={:.1}",
         frames.len(),
         per_frame / session_ms,
-        resident as f64 / (1024.0 * 1024.0)
+        resident as f64 / (1024.0 * 1024.0),
+        stages.project_us as f64 / count / 1000.0,
+        stages.draw_us as f64 / count / 1000.0,
+        stages.translucent_us as f64 / count / 1000.0,
+        stages.readback_us as f64 / count / 1000.0,
+        stages.resolve_us as f64 / count / 1000.0,
     );
     Ok(())
 }

@@ -501,3 +501,10 @@ Contract: `tasks/server-preview-contract.md` (design record, do not implement)
 - [x] Defer to a future issue (2026-11-07). Color-only blockout preview is the
       recommended direction; textured preview is opt-in on larger GPUs and
       `000001`-class stays batch `--draft`.
+
+## 3D interactive engine (research)
+
+- [x] Record the feasibility study and resident-session measurements in
+      `tasks/3d-interactive-engine-feasibility.md`.
+- [ ] Answer the open questions and approve the scene/hardware envelope before
+      writing `tasks/3d-interactive-engine-spec.md`.
