@@ -202,9 +202,10 @@ Capability map: `tasks/entity-rendering-capability-map.md`
       - [x] Locally remap the supplied 1.20.1 and 1.21.11 client jars with official
             mappings and matching libraries. `ModelDump` now tolerates old PartPose
             fields without scale; both SHULKER layers match 26.2.
+      - [x] Treat 26.1/26.2/26.3 as one entity contract. All 26.2 non-player IDs
+            resolve without fallback and identically at 4786, 4903 and 5023.
       - [ ] Target version union: 1.20.1/1.21.11 geometry extraction is unblocked,
-            but only SHULKER has been compared. 26.1/26.3 jars are not supplied.
-            55 fixture IDs may still use version fallback.
+            but only SHULKER has been compared. 55 fixture IDs may still use fallback.
       - [ ] 1.12.2 is outside the target union and uses legacy MCP names; not used.
       - [ ] Variant/details gaps: tropical-fish packed colors, horse armor,
             painting motives, cat baby collar, saved poses, saddles, per-variant hitboxes.

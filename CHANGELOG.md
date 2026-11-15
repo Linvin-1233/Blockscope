@@ -102,6 +102,10 @@
 - 本地模型 dumper 兼容旧版没有 `xScale`/`yScale`/`zScale` 的 `PartPose`。
   本地重映射后的 1.20.1 和 1.21.11 client jar 均已能 dump
   `ModelLayers.SHULKER`，几何都与 26.2 层一致。
+- 将 26.1、26.2、26.3 视为同一实体契约：26.2-only 记录下探到 data version
+  4786，26.2 上限记录扩展到 5023。新增回归测试确认所有 26.2 非玩家 ID 在
+  4786、4903、5023 都无版本回退且解析结果一致。旧版经验球和 phantom 记录
+  在 26.1 前拆分。
 
 - 兼容 SlopeCraft 5.x 写出的 `.litematic`：当 `BlockStates` 长度超过 packed
   word 数且尾部全为零时，截断填充并继续解析，产出

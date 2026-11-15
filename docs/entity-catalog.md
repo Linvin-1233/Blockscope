@@ -62,7 +62,8 @@ crates/entity/data/models/misc.json
 ```
 
 - `versions.min` / `versions.max` 是 Minecraft data version，包含端点。
-- 同一 id 可以有多个不重叠的版本范围，用于 26.x 模型变化。
+- 26.1、26.2、26.3 使用同一实体契约：26.2 记录覆盖 4786..5023。
+- 同一 id 可以有多个不重叠的版本范围，用于更早版本的模型变化。
 - `defaultVariant` 必须存在、不能带 `when`，并且必须是变体列表的最后一项。
 - 非默认变体必须带 `when`，否则永远不可达。
 
@@ -273,8 +274,8 @@ cargo xtask entity-model-layer `
 - `Interaction` 保存 `width`、`height`、`response`；解析后的
   `ResolvedEntity.dimensions` 使用保存尺寸，缺失时为 vanilla 的 1x1，
   而不是 registry 中的 0x0。
-- 经验球贴图路径按版本拆分：旧路径 `entity/experience_orb` 用于
-  1.20-26.1.2，26.2 起使用 `entity/experience/experience_orb`。
+- 经验球贴图路径按版本拆分：旧路径 `entity/experience_orb` 用于 1.20-1.21.11，
+  26.1/26.2/26.3 使用 `entity/experience/experience_orb`。
 - `entity-fixture-audit` 通过 `EntityState::nbt_paths()` 识别这些字段，
   不会把已解析状态误报为未消费 NBT。
 - block attachment 的 `source` 是数值标记而不是方块状态时，会使用

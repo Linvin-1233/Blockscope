@@ -132,6 +132,11 @@ User-facing changes are recorded here. The format follows
 - Make the local model dumper accept older `PartPose` classes without
   `xScale`/`yScale`/`zScale`. Locally remapped 1.20.1 and 1.21.11 client jars
   now dump `ModelLayers.SHULKER`, and both geometries match the 26.2 layer.
+- Treat 26.1, 26.2 and 26.3 as one entity contract: extend 26.2-only records
+  down to data version 4786 and 26.2-bounded records through 5023. Add a
+  regression test that all 26.2 non-player IDs resolve without version fallback
+  and identically at 4786, 4903 and 5023. Split the legacy XP-orb and phantom
+  records just before 26.1.
 
 - Accept SlopeCraft 5.x `.litematic` files whose `BlockStates` array is longer
   than the packed word count when the extra longs are zero padding; truncate the
