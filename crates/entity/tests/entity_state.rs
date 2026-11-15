@@ -1,4 +1,4 @@
-use blockscope_entity::{EntityCatalog, EntityState};
+use blockscope_entity::{EntityCatalog, EntityState, ShulkerAttachFace};
 use blockscope_nbt::{NbtCompound, NbtValue};
 use blockscope_scene::{BlockStateKey, Entity};
 
@@ -120,6 +120,30 @@ fn furnace_minecart_fuel_controls_the_lit_display_state() {
         panic!("expected furnace minecart state");
     };
     assert!(!state.lit());
+}
+
+#[test]
+fn shulker_state_extracts_attachment_and_peek_animation() {
+    let mut data = NbtCompound::default();
+    data.insert("AttachFace".to_string(), NbtValue::Byte(2));
+    data.insert("Peek".to_string(), NbtValue::Byte(50));
+    let state = resolve("minecraft:shulker", data, 3465);
+    let EntityState::Shulker(shulker) = &state else {
+        panic!("expected shulker state");
+    };
+    assert_eq!(shulker.attach_face, ShulkerAttachFace::North);
+    assert!((shulker.peek - 0.5).abs() < 1.0e-6);
+    assert!((shulker.lid_translation() - 8.0).abs() < 1.0e-5);
+    assert!((shulker.lid_yaw() - 22.5).abs() < 1.0e-3);
+
+    let mut closed = NbtCompound::default();
+    closed.insert("Peek".to_string(), NbtValue::Byte(0));
+    let EntityState::Shulker(shulker) = resolve("minecraft:shulker", closed, 4903) else {
+        panic!("expected shulker state");
+    };
+    assert_eq!(shulker.attach_face, ShulkerAttachFace::Down);
+    assert_eq!(shulker.lid_translation(), 0.0);
+    assert_eq!(shulker.lid_yaw(), 0.0);
 }
 
 #[test]

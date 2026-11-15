@@ -41,6 +41,7 @@ fn build(parts: Value) -> Vec<EntityQuad> {
     };
     build_parts(&PartsInput {
         entity: &entity,
+        state: &blockscope_entity::EntityState::Default,
         family: &family,
         parts: &variant,
         material: &material,

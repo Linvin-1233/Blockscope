@@ -4,10 +4,10 @@
     "id": "shulker", "textureSize": [64, 64],
     "parts": [
       {"name": "head", "pivot": [0, 12, 0], "boxes": [{"from": [-3, 6, -3], "to": [3, 12, 3], "uv": [0, 52]}]},
-      {"name": "lid", "pivot": [0, 0, 0], "boxes": [{"from": [-8, 4, -8], "to": [8, 16, 8], "uv": [0, 0]}]},
-      {"name": "base", "pivot": [0, 0, 0], "boxes": [{"from": [-8, 0, -8], "to": [8, 8, 8], "uv": [0, 28]}]}
+      {"name": "lid", "pivot": [0, 0, 0], "boxes": [{"from": [-8, -12, -8], "to": [8, 16, 8], "uv": [0, 0]}]},
+      {"name": "base", "pivot": [0, 0, 0], "boxes": [{"from": [-8, -8, -8], "to": [8, 8, 8], "uv": [0, 28]}]}
     ],
     "pose": {"headPart": "head"}, "reviewed": false, "sourceVersion": "26.2",
-    "notes": "Local 26.2 ModelLayers.SHULKER. Closed upright baked rest pose; attachment-face orientation and peek animation are not encoded here. Independent visual review pending."
+    "notes": "Local 26.2 ModelLayers.SHULKER converted with y_up = 24 - y_down. Lid rest and peek offsets are encoded by EntityState::Shulker; attachment-face orientation remains pending. Independent visual review pending."
   }]
 }

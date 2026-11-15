@@ -64,6 +64,7 @@ fn input<'a>(
             motion: None,
             data: Default::default(),
         })),
+        state: Box::leak(Box::new(blockscope_entity::EntityState::Default)),
         family,
         parts: Box::leak(Box::new(PartsVariant {
             family: "test".to_string(),

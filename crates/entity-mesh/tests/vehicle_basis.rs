@@ -51,6 +51,7 @@ fn panel(file: &str, id: &str, name: &str) -> PartsOutput {
     };
     build_parts(&PartsInput {
         entity: &entity,
+        state: &blockscope_entity::EntityState::Default,
         family: &family,
         parts: &parts,
         material: &material,

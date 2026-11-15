@@ -1,7 +1,9 @@
 use crate::Transform;
 use crate::geometry::{BoxSurface, box_quads, texture_layer};
 use crate::quad::EntityQuad;
-use blockscope_entity::{ModelBox, ModelFamily, ModelPart, PartsVariant, Predicate, ResolvedPose};
+use blockscope_entity::{
+    EntityState, ModelBox, ModelFamily, ModelPart, PartsVariant, Predicate, ResolvedPose,
+};
 use blockscope_material::{ResolvedEntityMaterial, TextureSet};
 use blockscope_mesh::{NO_TEXTURE, RenderLayer};
 use blockscope_scene::Entity;
@@ -9,6 +11,7 @@ use std::collections::BTreeMap;
 
 pub struct PartsInput<'a> {
     pub entity: &'a Entity,
+    pub state: &'a EntityState,
     pub family: &'a ModelFamily,
     pub parts: &'a PartsVariant,
     pub material: &'a ResolvedEntityMaterial,
@@ -82,13 +85,20 @@ fn visit_part(
     if input.pose.head_part.as_deref() == Some(part.name.as_str()) {
         rotation[0] -= input.pose.pitch;
     }
+    let mut offset = [0.0f64; 3];
+    if let EntityState::Shulker(shulker) = input.state
+        && part.name == "lid"
+    {
+        offset[1] = f64::from(shulker.lid_translation());
+        rotation[1] += shulker.lid_yaw();
+    }
     let rotation = rotation.map(f64::from);
     let local = Transform::scale(part.scale.map(f64::from))
         .then(Transform::rotation_xyz(rotation))
         .then(Transform::translation([
-            pivot[0] - parent_pivot[0],
-            pivot[1] - parent_pivot[1],
-            pivot[2] - parent_pivot[2],
+            pivot[0] - parent_pivot[0] + offset[0],
+            pivot[1] - parent_pivot[1] + offset[1],
+            pivot[2] - parent_pivot[2] + offset[2],
         ]));
     let part_transform = local.then(parent_transform);
     let box_transform =

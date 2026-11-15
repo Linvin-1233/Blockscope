@@ -63,6 +63,7 @@ fn emitted_with_root(
     };
     build_parts(&PartsInput {
         entity: &entity,
+        state: &blockscope_entity::EntityState::Default,
         family,
         parts: &parts,
         material: &material,

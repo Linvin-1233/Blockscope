@@ -14,6 +14,42 @@ pub enum EntityState {
     ExperienceOrb(ExperienceOrbState),
     FurnaceMinecart(FurnaceMinecartState),
     Interaction(InteractionState),
+    Shulker(ShulkerState),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShulkerAttachFace {
+    Down,
+    Up,
+    North,
+    South,
+    West,
+    East,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ShulkerState {
+    pub attach_face: ShulkerAttachFace,
+    /// Normalized 0..1 peek amount derived from the saved byte (0..100).
+    pub peek: f32,
+}
+
+impl ShulkerState {
+    /// Vanilla sets the lid pivot to `16 + sin((0.5 + peek) * PI) * 8` in
+    /// Y-down model units. Converted to Y-up this is a lift from the rest pivot.
+    pub fn lid_translation(&self) -> f32 {
+        let phase = (0.5 + self.peek) * std::f32::consts::PI;
+        8.0 - 8.0 * phase.sin()
+    }
+
+    /// `ShulkerModel.setupAnim` twists the open lid by up to PI/8 radians.
+    pub fn lid_yaw(&self) -> f32 {
+        if self.peek <= 0.3 {
+            return 0.0;
+        }
+        let amount = -1.0 + ((0.5 + self.peek) * std::f32::consts::PI).sin();
+        amount.powi(4) * 22.5
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -73,6 +109,8 @@ impl EntityState {
             Self::ExperienceOrb(_) => &["Value", "Age"],
             Self::FurnaceMinecart(_) => &["Fuel"],
             Self::Interaction(_) => &["width", "height", "response"],
+            // AttachFace is extracted but its root orientation is still pending.
+            Self::Shulker(_) => &["Peek"],
         }
     }
 
@@ -113,7 +151,24 @@ pub(crate) fn resolve_state(entity: &Entity, _data_version: i32) -> EntityState 
             height: finite_f32(entity.data.get("height")).unwrap_or(1.0),
             response: boolean(entity.data.get("response")).unwrap_or(false),
         }),
+        "minecraft:shulker" => EntityState::Shulker(ShulkerState {
+            attach_face: integer(entity.data.get("AttachFace"))
+                .map(attach_face)
+                .unwrap_or(ShulkerAttachFace::Down),
+            peek: (integer(entity.data.get("Peek")).unwrap_or(0) as f32 * 0.01).clamp(0.0, 1.0),
+        }),
         _ => EntityState::Default,
+    }
+}
+
+fn attach_face(value: i64) -> ShulkerAttachFace {
+    match value {
+        1 => ShulkerAttachFace::Up,
+        2 => ShulkerAttachFace::North,
+        3 => ShulkerAttachFace::South,
+        4 => ShulkerAttachFace::West,
+        5 => ShulkerAttachFace::East,
+        _ => ShulkerAttachFace::Down,
     }
 }
 

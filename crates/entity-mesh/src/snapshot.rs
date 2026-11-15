@@ -108,6 +108,7 @@ pub fn build_entity_mesh(
                     let root = root_transform(Some(family), &resolved.pose, world, 1.0 / 16.0);
                     let output = build_parts(&PartsInput {
                         entity,
+                        state: &resolved.state,
                         family,
                         parts,
                         material: &material,

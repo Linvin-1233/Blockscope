@@ -47,6 +47,14 @@ fn first_monster_batch_has_exact_baked_geometry_and_provenance() {
     assert_eq!(outer.boxes[0].from, [-4.0, 0.0, -4.0]);
     assert_eq!(outer.boxes[0].to, [4.0, 8.0, 4.0]);
     assert_eq!(outer.boxes[0].uv, [0.0, 0.0]);
+
+    let shulker = family("shulker", "shulker");
+    let lid = part(&shulker.parts, "lid");
+    assert_eq!(lid.boxes[0].from, [-8.0, -12.0, -8.0]);
+    assert_eq!(lid.boxes[0].to, [8.0, 16.0, 8.0]);
+    let base = part(&shulker.parts, "base");
+    assert_eq!(base.boxes[0].from, [-8.0, -8.0, -8.0]);
+    assert_eq!(base.boxes[0].to, [8.0, 8.0, 8.0]);
 }
 
 #[test]
