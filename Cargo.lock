@@ -288,6 +288,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "wgpu",
+ "windows",
 ]
 
 [[package]]

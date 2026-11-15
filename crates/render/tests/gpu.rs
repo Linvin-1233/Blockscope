@@ -41,6 +41,26 @@ fn options(backend: RenderBackend) -> RenderOptions {
     }
 }
 
+#[test]
+fn gpu_adapter_info_reports_a_budget_source() {
+    let Some(info) = blockscope_render::gpu_adapter_info() else {
+        eprintln!("skipping adapter info test: no hardware adapter");
+        return;
+    };
+
+    eprintln!("adapter: {info:?}");
+    assert!(!info.name.is_empty());
+    assert!(info.vram_bytes > 0);
+    assert!(info.working_set_bytes > 0);
+    assert!(["override", "linux-sysfs", "windows-dxgi", "floor"].contains(&info.vram_source));
+    if info.device_type == "DiscreteGpu" && info.vram_source == "windows-dxgi" {
+        assert!(
+            info.vram_bytes >= 2 * 1024 * 1024 * 1024,
+            "a discrete DXGI adapter should report at least 2 GiB: {info:?}"
+        );
+    }
+}
+
 struct Differences {
     max_delta: i32,
     differing: u64,

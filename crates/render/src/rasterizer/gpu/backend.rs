@@ -57,18 +57,23 @@ pub(super) fn context_initialized() -> bool {
 /// device or pipelines, so a CPU-only job never pays shader compilation.
 pub(super) fn adapter_profile() -> Option<super::AdapterProfile> {
     static PROFILE: OnceLock<Option<super::AdapterProfile>> = OnceLock::new();
-    *PROFILE.get_or_init(|| {
-        let adapter = request_adapter().ok()?;
-        let info = adapter.get_info();
-        let wboit_supported = wboit_supported(&adapter);
-        Some(super::AdapterProfile {
-            software: info.device_type == wgpu::DeviceType::Cpu,
-            working_set_bytes: budget::working_set_bytes(budget::detect_vram_bytes(
-                info.device_type,
-            )),
-            wboit_supported,
+    PROFILE
+        .get_or_init(|| {
+            let adapter = request_adapter().ok()?;
+            let info = adapter.get_info();
+            let vram = budget::detect_vram_bytes(&info);
+            let wboit_supported = wboit_supported(&adapter);
+            Some(super::AdapterProfile {
+                software: info.device_type == wgpu::DeviceType::Cpu,
+                working_set_bytes: budget::working_set_bytes(vram.bytes),
+                vram_bytes: vram.bytes,
+                vram_source: vram.source,
+                adapter_name: info.name,
+                device_type: info.device_type,
+                wboit_supported,
+            })
         })
-    })
+        .clone()
 }
 
 fn init_context() -> Result<GpuContext, GpuFailure> {
@@ -256,7 +261,8 @@ fn create_device() -> Result<(wgpu::Device, wgpu::Queue, bool, u64, ErrorSlot), 
         )));
     }
     let wboit_supported = wboit_supported(&adapter);
-    let working_set_bytes = budget::working_set_bytes(budget::detect_vram_bytes(info.device_type));
+    let vram = budget::detect_vram_bytes(&info);
+    let working_set_bytes = budget::working_set_bytes(vram.bytes);
 
     let limits = adapter.limits();
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {

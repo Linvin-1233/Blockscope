@@ -16,7 +16,7 @@ mod stream;
 mod tile;
 
 #[cfg(feature = "gpu")]
-pub use gpu::{GpuFrameSession, GpuRenderSession};
+pub use gpu::{GpuAdapterInfo, GpuFrameSession, GpuRenderSession};
 pub use policy::{
     BackendDecision, BackendPolicyInput, GpuAdapterKind, decide_backend, select_backend,
 };
@@ -38,6 +38,12 @@ pub type TileProgress<'a> = &'a (dyn Fn(u64, u64) + Sync);
 #[cfg(feature = "gpu")]
 pub fn gpu_working_set_bytes() -> Option<u64> {
     gpu::working_set_bytes()
+}
+
+/// Adapter name, detected VRAM, working-set budget, and probe source.
+#[cfg(feature = "gpu")]
+pub fn gpu_adapter_info() -> Option<GpuAdapterInfo> {
+    gpu::adapter_info()
 }
 
 /// GPU stage timings in microseconds. All fields are zero on the CPU backend.

@@ -33,16 +33,46 @@ pub use session::GpuRenderSession;
 
 /// Machine-level GPU facts used by the backend policy before a session exists.
 #[cfg(feature = "gpu")]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct AdapterProfile {
     pub(super) software: bool,
     pub(super) working_set_bytes: u64,
+    pub(super) vram_bytes: u64,
+    pub(super) vram_source: budget::VramSource,
+    pub(super) adapter_name: String,
+    pub(super) device_type: wgpu::DeviceType,
     pub(super) wboit_supported: bool,
+}
+
+/// Public, serializable-looking diagnostics for the selected adapter.
+#[cfg(feature = "gpu")]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GpuAdapterInfo {
+    pub name: String,
+    pub device_type: String,
+    pub vram_bytes: u64,
+    pub working_set_bytes: u64,
+    pub vram_source: &'static str,
+    pub wboit_supported: bool,
+    pub software: bool,
 }
 
 #[cfg(feature = "gpu")]
 pub(super) fn adapter_profile() -> Option<AdapterProfile> {
     backend::adapter_profile()
+}
+
+#[cfg(feature = "gpu")]
+pub(super) fn adapter_info() -> Option<GpuAdapterInfo> {
+    adapter_profile().map(|profile| GpuAdapterInfo {
+        name: profile.adapter_name,
+        device_type: format!("{:?}", profile.device_type),
+        vram_bytes: profile.vram_bytes,
+        working_set_bytes: profile.working_set_bytes,
+        vram_source: profile.vram_source.as_str(),
+        wboit_supported: profile.wboit_supported,
+        software: profile.software,
+    })
 }
 
 #[cfg(feature = "gpu")]
