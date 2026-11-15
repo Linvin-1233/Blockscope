@@ -195,8 +195,12 @@ Capability map: `tasks/entity-rendering-capability-map.md`
             audit now reports 0 unhandled keys. This is not visual acceptance.
       - [ ] Continue typed state for tropical-fish packed variants and saved poses.
       - [ ] Visual acceptance: 0 reviewed entities/variants/families; no golden samples.
-      - [ ] Target version union: only 26.2 semantics are verified; 1.20-1.21.11
-            and 26.1/26.3 still need explicit model/texture/data-version evidence.
+      - [x] Verify entity texture paths against supplied 1.20.1, 1.21.11 and 26.2
+            client jars. Added a versioned alias table and audit `--jar`; all three
+            report zero missing observed entity textures. 1.20.1 and 1.21.11 jars
+            are official, unremapped jars, so geometry extraction is still blocked.
+      - [ ] Target version union: only 26.2 geometry is verified; 1.20-1.21.11
+            and 26.1/26.3 still need remapped jars and matching libraries.
             1.20.1 fixture IDs other than the legacy aliases may still use version fallback.
       - [ ] Variant/details gaps: tropical-fish packed colors, horse armor,
             painting motives, cat baby collar, saved poses, saddles, per-variant hitboxes.

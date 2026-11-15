@@ -96,6 +96,9 @@
 - 把剩余观测到的 NBT 状态纳入类型化层：区域云 color/duration/particle/radius、
   唤魔者尖牙 warmup、烟花 `ShotAtAngle` 和掉落物 `Age`。这些是动态、粒子或
   相机相关值，不产生独立静态几何。1.20.1 fixture audit 现在为 0 个未消费 key。
+- 新增版本化实体贴图别名表和 `entity-fixture-audit --jar` 贴图校验。应用各版本
+  路径后，1.20.1、1.21.11 和 26.2 client jar 对该 fixture 都报告 0 个缺失实体
+  贴图。material cache key 现在包含 data version。
 
 - 兼容 SlopeCraft 5.x 写出的 `.litematic`：当 `BlockStates` 长度超过 packed
   word 数且尾部全为零时，截断填充并继续解析，产出

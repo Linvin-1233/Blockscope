@@ -186,6 +186,31 @@ crates/entity/data/models/misc.json
 没有 `default` 的 selector 在未命中时表示该槽位按设计缺失，fixture audit
 不会把这种可选覆盖层视为未覆盖值。
 
+## Versioned Texture Aliases
+
+26.2 的实体贴图目录在旧版本中大量使用扁平路径，例如：
+
+```text
+26.2: entity/bat/bat                 -> 1.20.1/1.21.11: entity/bat
+26.2: entity/sheep/sheep_wool        -> 1.20.1: entity/sheep/sheep_fur
+26.2: entity/chicken/chicken_temperate
+                                      -> 1.21.10+: entity/chicken/temperate_chicken
+```
+
+`data/texture_aliases.json` 按 data version 保存这些别名。material 解析时在
+加载贴图前应用别名，`EntityMaterialKey` 也包含 `data_version`，避免同一
+snapshot 内跨版本复用错误材质。
+
+`entity-fixture-audit --jar` 会用真实 client jar 检查所有已解析实体材质路径，
+并把缺失贴图按 ID/variant/path 报告。当前结果：
+
+- 1.20.1 fixture + 1.20.1 jar：0 个缺失实体贴图
+- 同一 fixture 强制 data version 4671 + 1.21.11 jar：0 个缺失实体贴图
+- 同一 fixture 强制 data version 4903 + 26.2 jar：0 个缺失实体贴图
+
+这些客户端 jar 是未重映射的官方 jar，只能验证资源和数据版本；实体模型几何
+仍需 remapped jar 和匹配 libraries 才能逐版本提取。
+
 ## Predicates
 
 ```json
@@ -258,6 +283,8 @@ cargo xtask entity-coverage
 cargo xtask entity-coverage --require-complete
 cargo xtask entity-fixture-audit --litematic <file> --force-limits
 cargo xtask entity-fixture-audit --litematic <file> --force-limits --json
+cargo xtask entity-fixture-audit --litematic <file> --force-limits --jar <client.jar>
+cargo xtask entity-fixture-audit --litematic <file> --force-limits --data-version 4671 --jar <client.jar>
 ```
 
 当前 26.2 基线：157/157 个非玩家唯一 ID、165 条版本记录（含 3 个旧版别名）、

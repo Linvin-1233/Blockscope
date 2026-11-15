@@ -125,6 +125,10 @@ User-facing changes are recorded here. The format follows
   and dropped-item `Age`. These are dynamic, particle or camera-relative
   values, not standalone static geometry. The 1.20.1 fixture audit now reports
   zero unhandled NBT keys.
+- Add a versioned entity texture alias table and `entity-fixture-audit --jar`
+  texture verification. The 1.20.1, 1.21.11 and 26.2 client jars report zero
+  missing entity textures for the 1.20.1 fixture after applying their version
+  paths. Material cache keys now include the data version.
 
 - Accept SlopeCraft 5.x `.litematic` files whose `BlockStates` array is longer
   than the packed word count when the extra longs are zero padding; truncate the
