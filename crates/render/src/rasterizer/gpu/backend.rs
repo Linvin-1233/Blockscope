@@ -28,6 +28,7 @@ pub(super) struct GpuContext {
     pub(super) camera_layout: wgpu::BindGroupLayout,
     pub(super) wboit_composite_layout: wgpu::BindGroupLayout,
     pub(super) instance_pipeline: wgpu::RenderPipeline,
+    pub(super) instance_wboit_pipeline: Option<wgpu::RenderPipeline>,
     pub(super) translucent_pipeline: wgpu::RenderPipeline,
     pub(super) wboit_pipeline: wgpu::RenderPipeline,
     pub(super) wboit_composite_pipeline: wgpu::RenderPipeline,
@@ -207,6 +208,14 @@ fn init_context() -> Result<GpuContext, GpuFailure> {
     );
     let wboit_pipeline =
         create_wboit_pipeline(&device, &pipeline_layout, &shader, &[vertex::layout()]);
+    let instance_wboit_pipeline = wboit_supported.then(|| {
+        create_wboit_pipeline(
+            &device,
+            &instance_pipeline_layout,
+            &instance_shader,
+            &[super::instance::layout()],
+        )
+    });
     let wboit_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("blockscope gpu wboit composite shader"),
         source: wgpu::ShaderSource::Wgsl(include_str!("wboit.wgsl").into()),
@@ -225,6 +234,7 @@ fn init_context() -> Result<GpuContext, GpuFailure> {
         camera_layout,
         wboit_composite_layout,
         instance_pipeline,
+        instance_wboit_pipeline,
         translucent_pipeline,
         wboit_pipeline,
         wboit_composite_pipeline,
@@ -818,6 +828,69 @@ pub(super) fn draw_wboit(
         pass.set_bind_group(0, bind_group, &[]);
         pass.set_vertex_buffer(0, buffer.slice(..));
         pass.draw(0..vertex_count as u32, 0..1);
+    }
+    queue.submit(Some(encoder.finish()));
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn draw_wboit_instances(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    accum: &wgpu::TextureView,
+    reveal: &wgpu::TextureView,
+    depth: &wgpu::TextureView,
+    pipeline: &wgpu::RenderPipeline,
+    atlas_bind_group: &wgpu::BindGroup,
+    camera_bind_group: &wgpu::BindGroup,
+    buffer: &wgpu::Buffer,
+    instance_count: u32,
+) {
+    if instance_count == 0 {
+        return;
+    }
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+        label: Some("blockscope gpu wboit instance draw"),
+    });
+    {
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("blockscope gpu wboit instance"),
+            color_attachments: &[
+                Some(wgpu::RenderPassColorAttachment {
+                    view: accum,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                }),
+                Some(wgpu::RenderPassColorAttachment {
+                    view: reveal,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                }),
+            ],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: depth,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, atlas_bind_group, &[]);
+        pass.set_bind_group(1, camera_bind_group, &[]);
+        pass.set_vertex_buffer(0, buffer.slice(..));
+        pass.draw(0..6, 0..instance_count);
     }
     queue.submit(Some(encoder.finish()));
 }

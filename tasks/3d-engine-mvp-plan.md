@@ -76,13 +76,18 @@ Acceptance: culled and unculled images match; visible draw ranges shrink.
 
 ### Task 4: Translucency strategy
 
-- [ ] Build a per-page sorted translucent index path (Sodium-style) before any
-      WBOIT work.
-- [ ] Compare it with the current CPU projection/sort path on water, glass,
-      leaves, and overlapping translucent surfaces.
-- [ ] Only if the sorted path is rejected, evaluate instanced WBOIT behind the
-      visual acceptance gate.
-- [ ] Keep offline defaults unchanged.
+- [x] Add an opt-in instanced WBOIT path (`new_interactive_wboit`) and compare
+      it with the sorted CPU path.
+- [ ] Build a per-page sorted translucent index path (Sodium-style).
+- [ ] Compare the per-page path with the current CPU projection/sort on water,
+      glass, leaves, and overlapping translucent surfaces.
+- [x] Keep offline defaults unchanged; WBOIT is not enabled by default.
+
+Result: instanced WBOIT stays visually close on the parity scene (0 differing
+pixels there) but is slower on the 10.66M-quad stress scene: 100.7 ms/frame
+versus 60.5 ms/frame for the sorted CPU path. On `000002` color it is neutral
+(7.1 ms versus 7.4 ms). WBOIT remains opt-in and is not the default interactive
+translucency path. A per-page sorted index path is still open.
 
 Acceptance: translucent ordering is accepted on the reference scenes; the frame
 path is no longer dominated by CPU projection; WBOIT is not enabled by default.

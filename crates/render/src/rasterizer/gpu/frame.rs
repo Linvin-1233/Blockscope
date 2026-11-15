@@ -32,6 +32,15 @@ struct ResidentRegion {
     ranges: [(u32, u32); instance::FACE_GROUP_COUNT],
 }
 
+struct GpuTranslucentResident {
+    buffer: wgpu::Buffer,
+    count: u32,
+}
+
+/// Above this size the CPU sorted path is cheaper than a second large resident
+/// buffer, so the interactive session falls back to CPU projection.
+const MAX_GPU_TRANSLUCENT_BYTES: u64 = 256 * 1024 * 1024;
+
 /// Static translucent data copied out of the mesh pages once. Re-projecting a
 /// video frame then skips opaque quads and repeated page decoding.
 struct ResidentTranslucent {
@@ -174,7 +183,8 @@ pub struct GpuFrameSession<'a> {
     camera_buffer: wgpu::Buffer,
     camera_bind_group: wgpu::BindGroup,
     targets: targets::RenderTargets,
-    translucent: ResidentTranslucent,
+    translucent: Option<ResidentTranslucent>,
+    gpu_translucent: Option<GpuTranslucentResident>,
     batches: Vec<ResidentBatch>,
     regions: Option<Vec<ResidentRegion>>,
     resident_quads: u64,
@@ -193,19 +203,33 @@ impl<'a> GpuFrameSession<'a> {
         options: &RenderOptions,
         textures: Option<&TextureSet>,
     ) -> Result<Self, RenderError> {
-        Self::new_inner(scene, mesh, options, textures, false).map_err(GpuFailure::into_error)
+        Self::new_inner(scene, mesh, options, textures, false, false)
+            .map_err(GpuFailure::into_error)
     }
 
     /// Create a session with region grouping, face-direction groups, and
     /// per-frame frustum culling. The offline `new` constructor keeps the
-    /// original flat batch path.
+    /// original flat batch path. Translucent geometry still uses the CPU sorted
+    /// path.
     pub fn new_interactive(
         scene: &Scene,
         mesh: &'a Mesh,
         options: &RenderOptions,
         textures: Option<&TextureSet>,
     ) -> Result<Self, RenderError> {
-        Self::new_inner(scene, mesh, options, textures, true).map_err(GpuFailure::into_error)
+        Self::new_inner(scene, mesh, options, textures, true, false).map_err(GpuFailure::into_error)
+    }
+
+    /// Interactive session with instanced WBOIT translucency. This is an
+    /// opt-in approximation; compare it with the sorted path before using it
+    /// for final output.
+    pub fn new_interactive_wboit(
+        scene: &Scene,
+        mesh: &'a Mesh,
+        options: &RenderOptions,
+        textures: Option<&TextureSet>,
+    ) -> Result<Self, RenderError> {
+        Self::new_inner(scene, mesh, options, textures, true, true).map_err(GpuFailure::into_error)
     }
 
     fn new_inner(
@@ -214,6 +238,7 @@ impl<'a> GpuFrameSession<'a> {
         options: &RenderOptions,
         textures: Option<&TextureSet>,
         interactive: bool,
+        gpu_translucent: bool,
     ) -> Result<Self, GpuFailure> {
         let setup_started = Instant::now();
         options.validate().map_err(GpuFailure::Unavailable)?;
@@ -297,7 +322,16 @@ impl<'a> GpuFrameSession<'a> {
         }
 
         let targets = targets::create(&context, width, height, options.background)?;
-        let translucent = ResidentTranslucent::build(mesh, options.lighting);
+        let gpu_translucent = if gpu_translucent && context.wboit_supported {
+            build_gpu_translucent(device, mesh, options, frame_origin)
+        } else {
+            None
+        };
+        let translucent = if gpu_translucent.is_some() {
+            None
+        } else {
+            Some(ResidentTranslucent::build(mesh, options.lighting))
+        };
 
         let encode_started = Instant::now();
         let mut statistics = RenderStatistics {
@@ -362,6 +396,7 @@ impl<'a> GpuFrameSession<'a> {
             camera_bind_group,
             targets,
             translucent,
+            gpu_translucent,
             batches,
             regions,
             resident_quads,
@@ -537,31 +572,33 @@ impl<'a> GpuFrameSession<'a> {
             statistics.total_regions = regions.len() as u64;
         }
         let project_started = Instant::now();
-        let mut translucent = Vec::new();
-        self.translucent
-            .project(&camera, &mut statistics, &mut translucent);
-        let mut store = TranslucentStore::new(depth_min, depth_max);
-        if let Err(error) = store.push_many(translucent) {
-            return Err(draw::temp_storage_failure(error));
-        }
-        let parts = match store.finish() {
-            Ok(parts) => parts,
-            Err(error) => return Err(draw::temp_storage_failure(error)),
-        };
-        let project_us = elapsed_us(project_started);
-
-        let translucent_started = Instant::now();
-        draw::draw_parts(
-            &self.context,
-            &self.atlas,
-            &self.targets.color_view,
-            &self.targets.depth_view,
-            self.targets.wboit.as_ref(),
-            &viewport,
-            options.texture_filter,
-            parts,
-        )?;
-        if let Some(wboit) = self.targets.wboit.as_ref() {
+        let project_us;
+        let translucent_us;
+        if let Some(gpu) = &self.gpu_translucent {
+            project_us = elapsed_us(project_started);
+            let translucent_started = Instant::now();
+            let Some(wboit) = self.targets.wboit.as_ref() else {
+                return Err(GpuFailure::Failed(RenderError::gpu(
+                    "instanced WBOIT is unavailable for this adapter",
+                )));
+            };
+            let Some(pipeline) = self.context.instance_wboit_pipeline.as_ref() else {
+                return Err(GpuFailure::Failed(RenderError::gpu(
+                    "instanced WBOIT pipeline is unavailable",
+                )));
+            };
+            backend::draw_wboit_instances(
+                device,
+                queue,
+                &wboit.accum_view,
+                &wboit.reveal_view,
+                &self.targets.depth_view,
+                pipeline,
+                self.atlas.bind_group(options.texture_filter),
+                &self.camera_bind_group,
+                &gpu.buffer,
+                gpu.count,
+            );
             backend::composite_wboit(
                 device,
                 queue,
@@ -569,8 +606,51 @@ impl<'a> GpuFrameSession<'a> {
                 &self.context.wboit_composite_pipeline,
                 &wboit.bind_group,
             );
+            statistics.translucent_triangles = statistics
+                .translucent_triangles
+                .saturating_add(u64::from(gpu.count).saturating_mul(2));
+            statistics.triangles = statistics
+                .triangles
+                .saturating_add(u64::from(gpu.count).saturating_mul(2));
+            translucent_us = elapsed_us(translucent_started);
+        } else if let Some(translucent) = &self.translucent {
+            let mut triangles = Vec::new();
+            translucent.project(&camera, &mut statistics, &mut triangles);
+            let mut store = TranslucentStore::new(depth_min, depth_max);
+            if let Err(error) = store.push_many(triangles) {
+                return Err(draw::temp_storage_failure(error));
+            }
+            let parts = match store.finish() {
+                Ok(parts) => parts,
+                Err(error) => return Err(draw::temp_storage_failure(error)),
+            };
+            project_us = elapsed_us(project_started);
+
+            let translucent_started = Instant::now();
+            draw::draw_parts(
+                &self.context,
+                &self.atlas,
+                &self.targets.color_view,
+                &self.targets.depth_view,
+                self.targets.wboit.as_ref(),
+                &viewport,
+                options.texture_filter,
+                parts,
+            )?;
+            if let Some(wboit) = self.targets.wboit.as_ref() {
+                backend::composite_wboit(
+                    device,
+                    queue,
+                    &self.targets.color_view,
+                    &self.context.wboit_composite_pipeline,
+                    &wboit.bind_group,
+                );
+            }
+            translucent_us = elapsed_us(translucent_started);
+        } else {
+            project_us = 0;
+            translucent_us = 0;
         }
-        let translucent_us = elapsed_us(translucent_started);
         if let Some(message) = backend::take_error(&self.context.errors) {
             atlas::clear_cache();
             return Err(GpuFailure::Failed(RenderError::gpu(format!(
@@ -801,6 +881,39 @@ fn build_regions(
     }
 
     (regions, totals)
+}
+
+fn build_gpu_translucent(
+    device: &wgpu::Device,
+    mesh: &Mesh,
+    options: &RenderOptions,
+    frame_origin: [i32; 3],
+) -> Option<GpuTranslucentResident> {
+    let count = mesh.statistics.translucent_quads;
+    if count == 0 {
+        return None;
+    }
+    let bytes = count.checked_mul(std::mem::size_of::<instance::GpuQuad>() as u64)?;
+    if bytes > MAX_GPU_TRANSLUCENT_BYTES || bytes > device.limits().max_buffer_size {
+        return None;
+    }
+    let capacity = usize::try_from(count).ok()?;
+    let mut quads = Vec::with_capacity(capacity);
+    for page in &mesh.pages {
+        instance::encode_translucent_page(page, options, frame_origin, &mut quads);
+    }
+    if quads.is_empty() {
+        return None;
+    }
+    let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("blockscope gpu translucent instances"),
+        contents: bytemuck::cast_slice(&quads),
+        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+    });
+    Some(GpuTranslucentResident {
+        buffer,
+        count: u32::try_from(quads.len()).ok()?,
+    })
 }
 
 fn region_visible(region: &ResidentRegion, camera: &Camera, width: u32, height: u32) -> bool {

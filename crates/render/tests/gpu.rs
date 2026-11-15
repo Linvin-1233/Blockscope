@@ -357,6 +357,28 @@ fn gpu_interactive_session_culls_without_changing_the_image() {
 }
 
 #[test]
+fn gpu_interactive_wboit_stays_visually_close() {
+    let scene = stone_scene();
+    let mesh = build(&scene);
+    let mut options = options(RenderBackend::Gpu);
+    options.sphere_fit = true;
+
+    let mut sorted = match GpuFrameSession::new_interactive(&scene, &mesh, &options, None) {
+        Ok(session) => session,
+        Err(error) if error.code == RenderErrorCode::BackendUnavailable => {
+            eprintln!("skipping GPU WBOIT test: {error}");
+            return;
+        }
+        Err(error) => panic!("GPU frame session failed: {error}"),
+    };
+    let mut wboit = GpuFrameSession::new_interactive_wboit(&scene, &mesh, &options, None).unwrap();
+
+    let expected = sorted.render_frame(&options).unwrap();
+    let actual = wboit.render_frame(&options).unwrap();
+    compare_gpu_visual(&expected, &actual);
+}
+
+#[test]
 fn gpu_frame_session_reuses_resident_mesh_across_cameras() {
     let scene = stone_scene();
     let mesh = build(&scene);

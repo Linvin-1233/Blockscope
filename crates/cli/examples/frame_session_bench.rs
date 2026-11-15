@@ -172,6 +172,23 @@ fn main() -> Result<(), String> {
         visible_quads as f64 / count,
         drawn_regions as f64 / count,
     );
+
+    let mut wboit = GpuFrameSession::new_interactive_wboit(&scene, &mesh, &frames[0], None)
+        .map_err(|error| error.to_string())?;
+    let wboit_started = Instant::now();
+    for frame in &frames {
+        wboit
+            .render_frame_no_readback(frame)
+            .map_err(|error| error.to_string())?;
+    }
+    wboit.wait_for_gpu().map_err(|error| error.to_string())?;
+    let wboit_ms = wboit_started.elapsed().as_secs_f64() * 1000.0;
+    println!(
+        "wboit frames={} total_ms={wboit_ms:.1} per_frame_ms={:.1} fps={:.1}",
+        frames.len(),
+        wboit_ms / count,
+        count * 1000.0 / wboit_ms,
+    );
     Ok(())
 }
 

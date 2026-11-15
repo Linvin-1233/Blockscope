@@ -517,8 +517,9 @@ Plan: `tasks/3d-engine-mvp-plan.md`
       `new_interactive` groups pages into regions, halves submitted quads with
       face groups, and reaches 139 FPS at 720p for `000002` color. Frustum
       culling awaits the caller-controlled camera in Task 4.
-- [ ] Task 4: translucency strategy. Evaluate per-page sorted translucency before
-      WBOIT; keep offline defaults unchanged.
+- [ ] Task 4: translucency strategy. Opt-in instanced WBOIT is implemented and
+      measured; it is slower than the sorted path on the 10.66M-quad stress
+      scene, so it stays opt-in. Per-page sorted translucency remains.
 - [ ] Task 5: engine library and `blockscope engine` subcommand.
 - [ ] Task 6: independent-process frame transport and `serve` session messages.
 
