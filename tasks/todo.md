@@ -191,9 +191,9 @@ Capability map: `tasks/entity-rendering-capability-map.md`
             without defaults are not audit gaps.
       - [x] Shulker model rebuilt from the 26.2 baked layer; saved `Peek` drives
             lid lift and twist, and `AttachFace` rotates around the block-center
-            hinge. Fixture audit leaves 4 dynamic/particle/camera-only keys.
-      - [ ] Continue typed NBT state layer for the remaining visual keys and
-            tropical-fish packed variants.
+            hinge. Remaining dynamic/particle/camera NBT is typed, so the fixture
+            audit now reports 0 unhandled keys. This is not visual acceptance.
+      - [ ] Continue typed state for tropical-fish packed variants and saved poses.
       - [ ] Visual acceptance: 0 reviewed entities/variants/families; no golden samples.
       - [ ] Target version union: only 26.2 semantics are verified; 1.20-1.21.11
             and 26.1/26.3 still need explicit model/texture/data-version evidence.

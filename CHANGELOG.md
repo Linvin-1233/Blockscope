@@ -92,7 +92,10 @@
   `default` 的可选 selector 不再被 audit 误报为未覆盖值。
 - 按 26.2 baked layer 重建 shulker 模型（`y_up = 24 - y_down`），并用保存的
   `Peek` 实现 vanilla 的 lid 枢轴抬升和 PI/8 旋转。`AttachFace` 使用 26.2
-  的反向面四元数绕方块中心铰点旋转。fixture audit 剩余未消费 key 为 4 个。
+  的反向面四元数绕方块中心铰点旋转。
+- 把剩余观测到的 NBT 状态纳入类型化层：区域云 color/duration/particle/radius、
+  唤魔者尖牙 warmup、烟花 `ShotAtAngle` 和掉落物 `Age`。这些是动态、粒子或
+  相机相关值，不产生独立静态几何。1.20.1 fixture audit 现在为 0 个未消费 key。
 
 - 兼容 SlopeCraft 5.x 写出的 `.litematic`：当 `BlockStates` 长度超过 packed
   word 数且尾部全为零时，截断填充并继续解析，产出
