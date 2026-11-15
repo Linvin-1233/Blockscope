@@ -144,9 +144,9 @@ public final class ModelDump {
         appendFloat(out, "xRot", pose, "xRot");
         appendFloat(out, "yRot", pose, "yRot");
         appendFloat(out, "zRot", pose, "zRot");
-        appendFloat(out, "xScale", pose, "xScale");
-        appendFloat(out, "yScale", pose, "yScale");
-        appendFloat(out, "zScale", pose, "zScale");
+        appendFloatOrDefault(out, "xScale", pose, "xScale", 1.0);
+        appendFloatOrDefault(out, "yScale", pose, "yScale", 1.0);
+        appendFloatOrDefault(out, "zScale", pose, "zScale", 1.0);
 
         @SuppressWarnings("unchecked")
         List<Object> cubes = (List<Object>) read(PartDefinition.class, part, "cubes");
@@ -223,6 +223,18 @@ public final class ModelDump {
     private static void appendFloat(
         StringBuilder out, String key, Object instance, String fieldName) throws Exception {
         out.append(",\"").append(key).append("\":").append(number(instance, fieldName));
+    }
+
+    private static void appendFloatOrDefault(
+        StringBuilder out, String key, Object instance, String fieldName, double fallback)
+        throws Exception {
+        String value;
+        try {
+            value = number(instance, fieldName);
+        } catch (NoSuchFieldException ignored) {
+            value = Double.toString(fallback);
+        }
+        out.append(",\"").append(key).append("\":").append(value);
     }
 
     private static String number(Object instance, String name) throws Exception {
