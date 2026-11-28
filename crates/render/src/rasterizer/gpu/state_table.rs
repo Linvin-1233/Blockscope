@@ -476,10 +476,19 @@ impl InstanceSideTable {
 
 /// Bytes one region's encoded instances need on the GPU, excluding the
 /// shared state table. Each record is expanded to one entry per (block,
-/// quad) pair at upload time, so the byte count reflects that expansion.
+/// visible quad) pair at upload time, so the byte count reflects that
+/// expansion. The fallback arena for unclaimed quads is included because
+/// the state layout uploads it alongside the instances.
 pub(super) fn instance_layout_bytes(table: &StateTable, encoded: &EncodedInstances) -> u64 {
     (expanded_record_count(table, encoded) * std::mem::size_of::<InstanceRecord>()) as u64
         + encoded.side.bytes.len() as u64
+        + fallback_bytes(encoded)
+}
+
+/// Full-record bytes for the quads no instance claims. Translucent quads
+/// are skipped at upload, so they are skipped here too.
+pub(super) fn fallback_bytes(encoded: &EncodedInstances) -> u64 {
+    (encoded.arena_quads.len() * std::mem::size_of::<super::instance::GpuQuad>()) as u64
 }
 
 /// Records after the (block, visible quad) expansion the upload performs.
@@ -506,13 +515,21 @@ pub(super) fn state_layout_bytes(table: &StateTable, encoded: &EncodedInstances)
     table.bytes() + instance_layout_bytes(table, encoded)
 }
 
-/// Choose the smaller resident layout. `arena_bytes` is what the compact
-/// arena would upload for the same mesh; `state_bytes` is the state table
-/// plus instances plus side table plus the arena fallback for unclaimed
-/// quads. Ties go to the arena because it has no indirection.
-pub(super) fn choose_layout(arena_bytes: u64, state_bytes: u64) -> LayoutChoice {
+/// Choose the resident layout.
+///
+/// The state layout saves bytes but costs far more GPU time per vertex: on
+/// the reference card it measured 37.7 ms against the arena's 4.1 ms on a
+/// 2.3M-quad scene, a 9x gap that byte counts do not predict. So the arena
+/// wins whenever it fits the working set, and the state layout is the
+/// fallback that makes a scene renderable at all when the arena does not.
+/// `arena_fits` is whether the arena's bytes fit the budget once targets
+/// and the translucent buffer are accounted for. When the arena does not
+/// fit, the state layout is used regardless of which is smaller: nothing
+/// else can draw the scene, and the caller's budget check refuses if even
+/// the state layout does not fit.
+pub(super) fn choose_layout(arena_bytes: u64, state_bytes: u64, arena_fits: bool) -> LayoutChoice {
     LayoutChoice {
-        state: state_bytes < arena_bytes,
+        state: !arena_fits,
         arena_bytes,
         state_bytes,
     }
@@ -847,15 +864,25 @@ mod tests {
     }
 
     #[test]
-    fn choose_layout_picks_the_smaller_and_ties_go_to_the_arena() {
-        assert!(super::choose_layout(2_411, 150).state);
-        assert!(!super::choose_layout(70, 773).state);
-        assert!(
-            !super::choose_layout(100, 100).state,
-            "tie prefers no indirection"
-        );
-        assert_eq!(super::choose_layout(2_411, 150).arena_bytes, 2_411);
-        assert_eq!(super::choose_layout(2_411, 150).state_bytes, 150);
+    fn choose_layout_prefers_the_arena_when_it_fits() {
+        // The state layout can be smaller in bytes and still lose: it costs
+        // 9x the GPU time. The arena wins whenever it fits the budget.
+        let fits = true;
+        assert!(!super::choose_layout(2_411, 150, fits).state);
+        assert!(!super::choose_layout(70, 773, fits).state);
+        assert!(!super::choose_layout(100, 100, fits).state);
+        assert_eq!(super::choose_layout(2_411, 150, fits).arena_bytes, 2_411);
+        assert_eq!(super::choose_layout(2_411, 150, fits).state_bytes, 150);
+    }
+
+    #[test]
+    fn choose_layout_falls_back_to_state_when_the_arena_does_not_fit() {
+        // The arena over budget: the state layout is what makes the scene
+        // renderable, whatever its size. The caller's budget check refuses
+        // if even the state layout does not fit.
+        let does_not_fit = false;
+        assert!(super::choose_layout(2_411, 150, does_not_fit).state);
+        assert!(super::choose_layout(70, 773, does_not_fit).state);
     }
 
     #[test]

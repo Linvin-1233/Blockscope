@@ -210,6 +210,9 @@ enum SessionMode {
     Offline,
     /// Compact arena with CPU-sorted translucency.
     Arena,
+    /// Compact arena with CPU-sorted translucency, forced even when the
+    /// state layout is the smaller candidate.
+    ArenaForced,
     /// Compact arena with instanced WBOIT translucency.
     ArenaWboit,
     /// Block-state instancing for opaque/cutout with CPU-sorted
@@ -322,6 +325,19 @@ impl<'a> GpuFrameSession<'a> {
         textures: Option<&TextureSet>,
     ) -> Result<Self, RenderError> {
         Self::new_inner(scene, mesh, options, textures, SessionMode::State)
+            .map_err(GpuFailure::into_error)
+    }
+
+    /// Interactive session forced onto the compact arena even when the state
+    /// layout is the smaller candidate. For benchmarks that need the arena's
+    /// cost on a scene admission would otherwise draw through the state path.
+    pub fn new_interactive_arena(
+        scene: &Scene,
+        mesh: &'a Mesh,
+        options: &RenderOptions,
+        textures: Option<&TextureSet>,
+    ) -> Result<Self, RenderError> {
+        Self::new_inner(scene, mesh, options, textures, SessionMode::ArenaForced)
             .map_err(GpuFailure::into_error)
     }
 
@@ -462,13 +478,6 @@ impl<'a> GpuFrameSession<'a> {
                 (table, instances, bytes)
             })
         });
-        let layout_choice = state_candidate
-            .as_ref()
-            .map(|(_, _, state_bytes)| state_table::choose_layout(opaque_bytes, *state_bytes));
-        if let Some(choice) = layout_choice {
-            statistics.arena_candidate_bytes = choice.arena_bytes;
-            statistics.state_candidate_bytes = choice.state_bytes;
-        }
         let translucent_resident = gpu_translucent && context.wboit_supported;
         let translucent_bytes = if translucent_resident {
             mesh.statistics
@@ -477,14 +486,6 @@ impl<'a> GpuFrameSession<'a> {
         } else {
             0
         };
-        let resident_bytes = if layout_choice.is_some_and(|choice| choice.state) {
-            state_candidate
-                .as_ref()
-                .map_or(opaque_bytes, |(_, _, bytes)| *bytes)
-        } else {
-            opaque_bytes
-        }
-        .saturating_add(translucent_bytes);
         let targets_bytes = super::budget::estimate_session_bytes(
             width,
             height,
@@ -494,10 +495,38 @@ impl<'a> GpuFrameSession<'a> {
             0,
             atlas.bytes,
         );
+        // The arena wins whenever it fits; the state layout is the fallback
+        // for scenes the arena cannot hold. See `choose_layout`.
+        let arena_fits = targets_bytes
+            .saturating_add(opaque_bytes)
+            .saturating_add(translucent_bytes)
+            <= context.working_set_bytes;
+        let layout_choice = state_candidate.as_ref().map(|(_, _, state_bytes)| {
+            state_table::choose_layout(opaque_bytes, *state_bytes, arena_fits)
+        });
+        if let Some(choice) = layout_choice {
+            statistics.arena_candidate_bytes = choice.arena_bytes;
+            statistics.state_candidate_bytes = choice.state_bytes;
+        }
+        // The budget check must validate what will actually be uploaded, not
+        // what admission preferred: a forced constructor can override the
+        // choice.
+        let use_state = state_candidate.is_some()
+            && (mode == SessionMode::State
+                || (mode != SessionMode::ArenaForced
+                    && layout_choice.is_some_and(|choice| choice.state)));
+        let state_bytes = state_candidate.as_ref().map_or(0, |(_, _, bytes)| *bytes);
+        let resident_bytes =
+            if use_state { state_bytes } else { opaque_bytes }.saturating_add(translucent_bytes);
         let required = targets_bytes.saturating_add(resident_bytes);
         if required > context.working_set_bytes {
+            let layout = if use_state {
+                "state layout"
+            } else {
+                "compact arena"
+            };
             return Err(GpuFailure::Unavailable(RenderError::unavailable(format!(
-                "resident frame session needs {required} bytes, 60% VRAM budget is {}",
+                "{layout} needs {required} bytes, 60% VRAM budget is {}",
                 context.working_set_bytes
             ))));
         }
@@ -514,15 +543,9 @@ impl<'a> GpuFrameSession<'a> {
             Some(ResidentTranslucent::build(mesh, options.lighting))
         };
 
-        // Pick the resident layout. The state layout needs a structured mesh
-        // with a candidate; `SessionMode::State` forces it for parity tests,
-        // otherwise admission's smaller candidate wins.
-        let use_state = state_candidate.is_some()
-            && (mode == SessionMode::State || layout_choice.is_some_and(|choice| choice.state));
-        let state_bytes = state_candidate.as_ref().map_or(0, |(_, _, bytes)| *bytes);
         // Report what is actually resident, not what admission preferred:
-        // the forced-state constructor uploads the state layout even when the
-        // arena is the smaller candidate.
+        // the forced constructors override the choice. `use_state` was
+        // decided above, before the budget check.
         if layout_choice.is_some() {
             statistics.resident_layout = if use_state { "state" } else { "arena" }.to_string();
         }
@@ -1709,17 +1732,30 @@ fn upload_state(
         fallback_records.append(&mut records);
         fallback_ranges[group] = (start, fallback_records.len() as u32 - start);
     }
-    let fallback = (!fallback_records.is_empty()).then(|| {
+    // A large arena_only population (textured models with float-position
+    // quads) can push the fallback past the device's buffer limit. Refuse
+    // with a diagnostic instead of panicking inside mapped_at_creation.
+    let fallback = if fallback_records.is_empty() {
+        None
+    } else {
+        let bytes: &[u8] = bytemuck::cast_slice(&fallback_records);
+        if bytes.len() as u64 > device.limits().max_buffer_size {
+            return Err(GpuFailure::Unavailable(RenderError::unavailable(format!(
+                "state layout fallback needs {} bytes, GPU buffer limit is {}",
+                bytes.len(),
+                device.limits().max_buffer_size
+            ))));
+        }
         let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("blockscope gpu fallback instances"),
-            contents: bytemuck::cast_slice(&fallback_records),
+            contents: bytes,
             usage: wgpu::BufferUsages::VERTEX,
         });
-        FallbackBatch {
+        Some(FallbackBatch {
             buffer,
             ranges: fallback_ranges,
-        }
-    });
+        })
+    };
 
     let state_buffers = state_table::upload(device, context, table, &mut instances);
     let region_uniforms = build_region_uniforms(device, context, &origins);
