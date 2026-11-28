@@ -65,10 +65,17 @@ pub(crate) struct PaletteBlock {
 pub(crate) struct PaletteTables {
     regions: Vec<Vec<PaletteBlock>>,
     water_style: Option<ResolvedBlock>,
-    /// Every distinct state in canonical id order with its block name and
-    /// model. Populated only when the build is structured; lets the finished
-    /// mesh expose one shared geometry table for GPU instancing.
-    state_models: Option<Vec<(String, std::sync::Arc<crate::model::BlockModel>)>>,
+    /// Every distinct state in canonical id order with its block name, model,
+    /// and palette colour. The colour is what untextured quads render with;
+    /// the model's own tint is only a fallback for textured quads.
+    state_models: Option<Vec<StateModel>>,
+}
+
+/// One resolved state for the structured state table.
+pub(crate) struct StateModel {
+    pub(crate) name: String,
+    pub(crate) model: std::sync::Arc<crate::model::BlockModel>,
+    pub(crate) color: crate::color::Rgba,
 }
 
 impl PaletteTables {
@@ -99,7 +106,11 @@ impl PaletteTables {
                 if let Some(models) = &mut state_models
                     && models.len() == state_id as usize
                 {
-                    models.push((state.name.clone(), std::sync::Arc::clone(&block.model)));
+                    models.push(StateModel {
+                        name: state.name.clone(),
+                        model: std::sync::Arc::clone(&block.model),
+                        color: block.color,
+                    });
                 }
                 let is_air = state.is_air();
                 let occludes = block.occludes();
@@ -153,11 +164,9 @@ impl PaletteTables {
         self.water_style.as_ref()
     }
 
-    /// Every distinct state with its block name and model in canonical id
-    /// order. `None` unless the build is structured.
-    pub(crate) fn state_models(
-        &self,
-    ) -> Option<&[(String, std::sync::Arc<crate::model::BlockModel>)]> {
+    /// Every distinct state with its name, model, and colour in canonical
+    /// id order. `None` unless the build is structured.
+    pub(crate) fn state_models(&self) -> Option<&[StateModel]> {
         self.state_models.as_deref()
     }
 

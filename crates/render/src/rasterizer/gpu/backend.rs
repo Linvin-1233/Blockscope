@@ -29,10 +29,14 @@ pub(super) struct GpuContext {
     pub(super) wboit_composite_layout: wgpu::BindGroupLayout,
     pub(super) region_layout: wgpu::BindGroupLayout,
     pub(super) face_shade_layout: wgpu::BindGroupLayout,
+    /// Read-only storage layout for the state table: records, ranges, side.
+    pub(super) state_table_layout: wgpu::BindGroupLayout,
     pub(super) instance_pipeline: wgpu::RenderPipeline,
     pub(super) instance_wboit_pipeline: Option<wgpu::RenderPipeline>,
     /// One compact pipeline per axis face group (0..=5).
     pub(super) compact_pipelines: [wgpu::RenderPipeline; super::compact::COMPACT_FACE_GROUPS],
+    /// One state-instanced pipeline per axis face group.
+    pub(super) instanced_pipelines: [wgpu::RenderPipeline; super::compact::COMPACT_FACE_GROUPS],
     pub(super) translucent_pipeline: wgpu::RenderPipeline,
     pub(super) wboit_pipeline: wgpu::RenderPipeline,
     pub(super) wboit_composite_pipeline: wgpu::RenderPipeline,
@@ -222,6 +226,55 @@ fn init_context() -> Result<GpuContext, GpuFailure> {
         ],
         immediate_size: 0,
     });
+    // The state table is read-only storage: records (CompactQuad words),
+    // per-state ranges, and the per-instance mask/AO bytes.
+    let state_table_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("blockscope gpu state table layout"),
+        entries: &[
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Storage { read_only: true },
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 1,
+                visibility: wgpu::ShaderStages::VERTEX,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Storage { read_only: true },
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 2,
+                visibility: wgpu::ShaderStages::VERTEX,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Storage { read_only: true },
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+        ],
+    });
+    let instanced_pipeline_layout =
+        device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("blockscope gpu instanced pipeline layout"),
+            bind_group_layouts: &[
+                Some(&bind_group_layout),
+                Some(&camera_layout),
+                Some(&region_layout),
+                Some(&face_shade_layout),
+                Some(&state_table_layout),
+            ],
+            immediate_size: 0,
+        });
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("blockscope gpu shader"),
         source: wgpu::ShaderSource::Wgsl(include_str!("shader.wgsl").into()),
@@ -265,6 +318,15 @@ fn init_context() -> Result<GpuContext, GpuFailure> {
     });
     let compact_pipelines =
         super::compact::create_pipelines(&device, &compact_pipeline_layout, &compact_shader);
+    let instanced_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("blockscope gpu instanced shader"),
+        source: wgpu::ShaderSource::Wgsl(include_str!("instanced.wgsl").into()),
+    });
+    let instanced_pipelines = super::state_table::create_pipelines(
+        &device,
+        &instanced_pipeline_layout,
+        &instanced_shader,
+    );
     let wboit_pipeline =
         create_wboit_pipeline(&device, &pipeline_layout, &shader, &[vertex::layout()]);
     let instance_wboit_pipeline = wboit_supported.then(|| {
@@ -294,9 +356,11 @@ fn init_context() -> Result<GpuContext, GpuFailure> {
         wboit_composite_layout,
         region_layout,
         face_shade_layout,
+        state_table_layout,
         instance_pipeline,
         instance_wboit_pipeline,
         compact_pipelines,
+        instanced_pipelines,
         translucent_pipeline,
         wboit_pipeline,
         wboit_composite_pipeline,
@@ -1020,6 +1084,109 @@ pub(super) fn draw_compact_regions(
             for range in ranges {
                 pass.set_pipeline(&compact_pipelines[range.group]);
                 pass.draw(0..6, range.first..range.first.saturating_add(range.count));
+            }
+        }
+        if let Some(fallback) = fallback {
+            pass.set_pipeline(instance_pipeline);
+            pass.set_vertex_buffer(0, fallback.buffer.slice(..));
+            for (group, &(first, count)) in fallback.ranges.iter().enumerate() {
+                if count == 0 || !super::instance::face_visible(group, forward) {
+                    continue;
+                }
+                pass.draw(0..6, first..first.saturating_add(count));
+            }
+        }
+    }
+    queue.submit(Some(encoder.finish()));
+}
+
+/// One consecutive run of instances sharing a state inside a region.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct StateRun {
+    pub(super) first: u32,
+    pub(super) count: u32,
+    pub(super) quads: u32,
+}
+
+/// Record every state-instanced region draw into one encoder and submit once.
+///
+/// Instances are sorted by state inside each region. Each run becomes one
+/// draw of `instances * quads_per_state` invocations; the shader recovers
+/// the block and the quad from `instance_index` and rejects quads outside
+/// the pipeline's face group. The arena fallback for unclaimed quads is
+/// drawn once after the regions, exactly as in the compact path.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn draw_instanced_regions(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    color: &wgpu::TextureView,
+    depth: &wgpu::TextureView,
+    atlas_bind_group: &wgpu::BindGroup,
+    camera_bind_group: &wgpu::BindGroup,
+    region_bind_group: &wgpu::BindGroup,
+    region_stride: u32,
+    face_shade_bind_group: &wgpu::BindGroup,
+    state_bind_group: &wgpu::BindGroup,
+    regions: &[super::frame::StateRegion],
+    draws: &[(usize, Vec<StateRun>)],
+    instanced_pipelines: &[wgpu::RenderPipeline],
+    instance_pipeline: &wgpu::RenderPipeline,
+    fallback: Option<&super::frame::FallbackBatch>,
+    forward: [f64; 3],
+    timer: Option<&FrameTimer>,
+) {
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+        label: Some("blockscope gpu instanced region draw"),
+    });
+    {
+        let timestamp_writes = timer.map(|timer| {
+            timer.timestamp_writes(Some(TIMESTAMP_OPAQUE_BEGIN), Some(TIMESTAMP_OPAQUE_END))
+        });
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("blockscope gpu instanced regions"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: color,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: depth,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_bind_group(0, atlas_bind_group, &[]);
+        pass.set_bind_group(1, camera_bind_group, &[]);
+        pass.set_bind_group(3, face_shade_bind_group, &[]);
+        pass.set_bind_group(4, state_bind_group, &[]);
+        for (index, runs) in draws {
+            let region = &regions[*index];
+            let offset = *index as u32 * region_stride;
+            pass.set_bind_group(2, region_bind_group, &[offset]);
+            pass.set_vertex_buffer(0, region.instances.slice(..));
+            for run in runs {
+                // The vertex buffer is sliced to the run so `instance_index`
+                // starts at zero and the shader derives block and quad from
+                // it directly. Every pipeline is submitted for the run; the
+                // shader drops quads whose face group differs.
+                let start = u64::from(run.first)
+                    * std::mem::size_of::<super::state_table::InstanceRecord>() as u64;
+                pass.set_vertex_buffer(0, region.instances.slice(start..));
+                let total = run.count * run.quads;
+                for pipeline in instanced_pipelines {
+                    pass.set_pipeline(pipeline);
+                    pass.draw(0..6, 0..total);
+                }
             }
         }
         if let Some(fallback) = fallback {

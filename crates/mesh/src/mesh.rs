@@ -356,15 +356,24 @@ impl MeshPage {
     }
 }
 
+/// One resolved block state for GPU instancing: the shared geometry, the
+/// palette colour untextured quads render with, and the block name.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StateGeometry {
+    pub name: String,
+    pub model: std::sync::Arc<crate::model::BlockModel>,
+    pub color: crate::color::Rgba,
+}
+
 /// A deterministic mesh split into pages.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Mesh {
     pub pages: Vec<MeshPage>,
     pub statistics: MeshStatistics,
-    /// Resolved block models indexed by canonical state id, with the block
-    /// name for each. Populated only by structured builds; both empty
-    /// otherwise.
-    pub states: Vec<std::sync::Arc<crate::model::BlockModel>>,
+    /// Resolved block states indexed by canonical state id. Populated only
+    /// by structured builds; empty otherwise.
+    pub states: Vec<StateGeometry>,
+    /// Block name per canonical state id, parallel to `states`.
     pub state_names: Vec<String>,
 }
 
@@ -373,7 +382,7 @@ impl Mesh {
     pub fn state_model(&self, state_id: u32) -> Option<&crate::model::BlockModel> {
         self.states
             .get(state_id as usize)
-            .map(std::sync::Arc::as_ref)
+            .map(|state| state.model.as_ref())
     }
 
     /// Look up a canonical state id by block name. Structured meshes only.
@@ -390,7 +399,7 @@ impl Mesh {
         self.states
             .iter()
             .enumerate()
-            .map(|(index, model)| (index as u32, model.as_ref()))
+            .map(|(index, state)| (index as u32, state.model.as_ref()))
     }
 
     /// Whether any quad requires camera-facing projection.

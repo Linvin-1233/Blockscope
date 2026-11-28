@@ -16,9 +16,10 @@
 //! [`InstanceSideTable`] holds the two per-instance values that do not fit
 //! in it: the visible-quad mask and the per-corner AO.
 
-use super::compact::{self, CompactQuad};
+use super::compact::{self, COMPACT_FACE_GROUPS, CompactQuad};
 use crate::RenderOptions;
-use blockscope_mesh::{BlockModel, MeshPage, Quad, Vertex};
+use blockscope_mesh::{MeshPage, Quad, StateGeometry, Vertex};
+use wgpu::util::DeviceExt;
 
 /// A state with more quads than fit in the per-instance visibility mask
 /// stays on the arena path.
@@ -47,13 +48,14 @@ pub(super) struct StateTable {
 }
 
 impl StateTable {
-    /// Encode every state's model quads. `models` is indexed by canonical
-    /// state id, matching `Mesh::states`.
-    pub(super) fn build(models: &[std::sync::Arc<BlockModel>], options: &RenderOptions) -> Self {
+    /// Encode every state's model quads. `states` is indexed by canonical
+    /// state id, matching `Mesh::states`. Untextured quads take the state's
+    /// palette colour; the model tint only applies to textured quads.
+    pub(super) fn build(states: &[StateGeometry], options: &RenderOptions) -> Self {
         let mut records = Vec::new();
-        let mut ranges = Vec::with_capacity(models.len());
-        for model in models {
-            ranges.push(encode_state(model, options, &mut records));
+        let mut ranges = Vec::with_capacity(states.len());
+        for state in states {
+            ranges.push(encode_state(state, options, &mut records));
         }
         Self { records, ranges }
     }
@@ -75,10 +77,11 @@ impl StateTable {
 }
 
 fn encode_state(
-    model: &BlockModel,
+    state: &StateGeometry,
     options: &RenderOptions,
     records: &mut Vec<CompactQuad>,
 ) -> StateRange {
+    let model = state.model.as_ref();
     let mut range = StateRange {
         offset: records.len() as u32,
         count: 0,
@@ -102,13 +105,20 @@ fn encode_state(
         // Model vertices are in 1/16 block units, matching the builder's
         // `corner / 16.0` before it emits a page quad.
         let uv = model_quad.uv.map(blockscope_mesh::encode_uv);
+        // Untextured quads use the state's palette colour, as the builder
+        // does; the model tint is only for textured quads.
+        let color = if model_quad.texture == blockscope_mesh::NO_TEXTURE {
+            state.color
+        } else {
+            model_quad.tint
+        };
         page.quads.push(Quad::new_with_packing(
             std::array::from_fn(|index| Vertex {
                 position: std::array::from_fn(|axis| model_quad.vertices[index][axis] / 16.0),
                 uv: uv[index],
             }),
             model_quad.normal,
-            model_quad.tint.to_array(),
+            color.to_array(),
             [3; 4],
             model_quad.texture,
             model_quad
@@ -166,6 +176,166 @@ pub(super) fn instance_layout() -> wgpu::VertexBufferLayout<'static> {
         array_stride: std::mem::size_of::<InstanceRecord>() as wgpu::BufferAddress,
         step_mode: wgpu::VertexStepMode::Instance,
         attributes: &INSTANCE_ATTRIBUTES,
+    }
+}
+
+/// One instanced pipeline per axis face group. The face group is a pipeline
+/// constant so the shader can reject quads outside the current draw's group
+/// without a second vertex-buffer pass.
+pub(super) fn create_pipelines(
+    device: &wgpu::Device,
+    pipeline_layout: &wgpu::PipelineLayout,
+    shader: &wgpu::ShaderModule,
+) -> [wgpu::RenderPipeline; COMPACT_FACE_GROUPS] {
+    std::array::from_fn(|group| {
+        let constants = [("FACE_GROUP", group as f64)];
+        let buffers = [Some(instance_layout())];
+        let targets = [Some(wgpu::ColorTargetState {
+            format: super::backend::COLOR_FORMAT,
+            blend: None,
+            write_mask: wgpu::ColorWrites::ALL,
+        })];
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("blockscope gpu instanced"),
+            layout: Some(pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: shader,
+                entry_point: Some("vs_main"),
+                compilation_options: wgpu::PipelineCompilationOptions {
+                    constants: &constants,
+                    zero_initialize_workgroup_memory: true,
+                },
+                buffers: &buffers,
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                strip_index_format: None,
+                front_face: wgpu::FrontFace::Ccw,
+                cull_mode: None,
+                unclipped_depth: false,
+                polygon_mode: wgpu::PolygonMode::Fill,
+                conservative: false,
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: super::backend::DEPTH_FORMAT,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::Less),
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState {
+                count: 1,
+                mask: !0,
+                alpha_to_coverage_enabled: false,
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: shader,
+                entry_point: Some("fs_main"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &targets,
+            }),
+            multiview_mask: None,
+            cache: None,
+        })
+    })
+}
+
+/// Storage view of `StateRange` for the shader: `offset.x` is the first
+/// record and `offset.y` the count.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+struct GpuStateRange {
+    offset: [u32; 2],
+    _pad: [u32; 2],
+}
+
+/// GPU buffers for the shared state table, bound as one group.
+pub(super) struct StateTableBuffers {
+    pub(super) bind_group: wgpu::BindGroup,
+    _records: wgpu::Buffer,
+    _ranges: wgpu::Buffer,
+    _side: wgpu::Buffer,
+}
+
+/// Upload the state table and the concatenated per-region side tables.
+///
+/// Side table offsets in instance records are region-local, so the regions'
+/// side bytes are concatenated and each region's instance records are
+/// rebased by the running offset before upload.
+pub(super) fn upload(
+    device: &wgpu::Device,
+    context: &super::backend::GpuContext,
+    table: &StateTable,
+    instances: &mut [EncodedInstances],
+) -> StateTableBuffers {
+    // Storage buffers cannot be empty; an all-arena_only table still needs
+    // one valid record and one range slot for the shader to read safely.
+    let mut record_bytes: Vec<u8> = bytemuck::cast_slice(&table.records).to_vec();
+    if record_bytes.is_empty() {
+        record_bytes.resize(std::mem::size_of::<CompactQuad>(), 0);
+    }
+    let records = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("blockscope gpu state records"),
+        contents: &record_bytes,
+        usage: wgpu::BufferUsages::STORAGE,
+    });
+    let ranges: Vec<GpuStateRange> = table
+        .ranges
+        .iter()
+        .map(|range| GpuStateRange {
+            offset: [range.offset, u32::from(range.count)],
+            _pad: [0; 2],
+        })
+        .collect();
+    let range_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("blockscope gpu state ranges"),
+        contents: bytemuck::cast_slice(&ranges),
+        usage: wgpu::BufferUsages::STORAGE,
+    });
+    // Concatenate side tables, padding each region to a whole u32 so the
+    // shader's word reads never straddle a region boundary.
+    let mut side_bytes: Vec<u8> = Vec::new();
+    let mut side_base = 0u32;
+    for encoded in instances.iter_mut() {
+        for record in encoded.records.iter_mut() {
+            record.side_offset += side_base;
+        }
+        side_bytes.extend_from_slice(&encoded.side.bytes);
+        let padded = (encoded.side.bytes.len() + 3) & !3;
+        side_bytes.resize(side_bytes.len() + (padded - encoded.side.bytes.len()), 0);
+        side_base = side_bytes.len() as u32;
+    }
+    if side_bytes.is_empty() {
+        side_bytes.extend_from_slice(&[0; 4]);
+    }
+    let side = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("blockscope gpu state side"),
+        contents: &side_bytes,
+        usage: wgpu::BufferUsages::STORAGE,
+    });
+    let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("blockscope gpu state table bind group"),
+        layout: &context.state_table_layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: records.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: range_buffer.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: side.as_entire_binding(),
+            },
+        ],
+    });
+    StateTableBuffers {
+        bind_group,
+        _records: records,
+        _ranges: range_buffer,
+        _side: side,
     }
 }
 
@@ -258,6 +428,10 @@ pub(super) fn encode_instances(
             }
         }
     }
+    // Group instances by state so the draw loop can submit one draw per
+    // (region, state) and let the shader derive quad and block from
+    // `instance_index`. Stable sort keeps the page order inside a group.
+    encoded.records.sort_by_key(|record| record.state_id);
     encoded
 }
 
@@ -301,16 +475,35 @@ impl InstanceSideTable {
 }
 
 /// Bytes one region's encoded instances need on the GPU, excluding the
-/// shared state table.
-pub(super) fn instance_layout_bytes(encoded: &EncodedInstances) -> u64 {
-    (encoded.records.len() * std::mem::size_of::<InstanceRecord>()) as u64
+/// shared state table. Each record is expanded to one entry per (block,
+/// quad) pair at upload time, so the byte count reflects that expansion.
+pub(super) fn instance_layout_bytes(table: &StateTable, encoded: &EncodedInstances) -> u64 {
+    (expanded_record_count(table, encoded) * std::mem::size_of::<InstanceRecord>()) as u64
         + encoded.side.bytes.len() as u64
+}
+
+/// Records after the (block, visible quad) expansion the upload performs.
+/// Only visible quads get a record, so this is the popcount of every
+/// instance's mask.
+pub(super) fn expanded_record_count(table: &StateTable, encoded: &EncodedInstances) -> usize {
+    encoded
+        .records
+        .iter()
+        .map(|record| {
+            let count = table
+                .range(record.state_id)
+                .map_or(1, |range| u32::from(range.count).max(1));
+            (0..count)
+                .filter(|quad| encoded.side.visible(record.side_offset, *quad as u8))
+                .count()
+        })
+        .sum()
 }
 
 /// Bytes the state layout needs on the GPU for these encoded instances,
 /// including the shared table once.
 pub(super) fn state_layout_bytes(table: &StateTable, encoded: &EncodedInstances) -> u64 {
-    table.bytes() + instance_layout_bytes(encoded)
+    table.bytes() + instance_layout_bytes(table, encoded)
 }
 
 /// Choose the smaller resident layout. `arena_bytes` is what the compact
@@ -329,17 +522,28 @@ pub(super) fn choose_layout(arena_bytes: u64, state_bytes: u64) -> LayoutChoice 
 mod tests {
     use super::{MAX_STATE_QUADS, StateTable};
     use crate::RenderOptions;
-    use blockscope_mesh::{BlockModel, ModelQuad, full_cube_model};
+    use blockscope_mesh::{BlockModel, ModelQuad, StateGeometry, full_cube_model};
     use std::sync::Arc;
 
-    fn model(quads: Vec<ModelQuad>) -> Arc<BlockModel> {
-        Arc::new(BlockModel {
-            quads,
-            is_full_cube: false,
-            ambient_occlusion: false,
-        })
+    fn geometry(quads: Vec<ModelQuad>) -> StateGeometry {
+        StateGeometry {
+            name: "test".to_string(),
+            model: Arc::new(BlockModel {
+                quads,
+                is_full_cube: false,
+                ambient_occlusion: false,
+            }),
+            color: blockscope_mesh::Rgba::new(125, 125, 125, 255),
+        }
     }
 
+    fn cube() -> StateGeometry {
+        StateGeometry {
+            name: "cube".to_string(),
+            model: full_cube_model(),
+            color: blockscope_mesh::Rgba::new(125, 125, 125, 255),
+        }
+    }
     fn face(normal: [f32; 3], min: [f32; 3]) -> ModelQuad {
         let layout = super::super::compact::corner_layout(match normal {
             [-1.0, 0.0, 0.0] => 0,
@@ -374,11 +578,11 @@ mod tests {
 
     #[test]
     fn full_cube_yields_six_records_across_all_face_groups() {
-        let table = StateTable::build(&[full_cube_model()], &RenderOptions::default());
+        let table = StateTable::build(&[cube()], &RenderOptions::default());
         assert!(table.is_instanced(0));
         let range = table.range(0).unwrap();
-        assert_eq!(range.count as usize, full_cube_model().quads.len());
-        assert_eq!(table.records.len(), full_cube_model().quads.len());
+        assert_eq!(range.count as usize, cube().model.quads.len());
+        assert_eq!(table.records.len(), cube().model.quads.len());
         let groups: std::collections::BTreeSet<usize> = table
             .records
             .iter()
@@ -395,10 +599,7 @@ mod tests {
 
     #[test]
     fn ranges_are_contiguous_and_cover_the_records() {
-        let models = vec![
-            full_cube_model(),
-            model(vec![face([0.0, 1.0, 0.0], [0.0; 3])]),
-        ];
+        let models = vec![cube(), geometry(vec![face([0.0, 1.0, 0.0], [0.0; 3])])];
         let table = StateTable::build(&models, &RenderOptions::default());
         let first = table.range(0).unwrap();
         let second = table.range(1).unwrap();
@@ -413,7 +614,7 @@ mod tests {
 
     #[test]
     fn quad_to_record_maps_model_indices_to_records() {
-        let table = StateTable::build(&[full_cube_model()], &RenderOptions::default());
+        let table = StateTable::build(&[cube()], &RenderOptions::default());
         let range = table.range(0).unwrap();
         for (model_index, record) in range.quad_to_record.iter().enumerate() {
             if model_index < range.count as usize {
@@ -428,7 +629,7 @@ mod tests {
     fn off_grid_quad_makes_the_state_arena_only() {
         let mut quad = face([0.0, 1.0, 0.0], [0.0; 3]);
         quad.vertices[0][0] = 0.3;
-        let table = StateTable::build(&[model(vec![quad])], &RenderOptions::default());
+        let table = StateTable::build(&[geometry(vec![quad])], &RenderOptions::default());
         assert!(!table.is_instanced(0));
         assert!(table.range(0).unwrap().arena_only);
         assert_eq!(table.range(0).unwrap().count, 0);
@@ -441,7 +642,7 @@ mod tests {
         let quads = (0..=MAX_STATE_QUADS)
             .map(|_| face([0.0, 1.0, 0.0], [0.0; 3]))
             .collect();
-        let table = StateTable::build(&[model(quads)], &RenderOptions::default());
+        let table = StateTable::build(&[geometry(quads)], &RenderOptions::default());
         assert!(table.range(0).unwrap().arena_only);
         assert!(table.records.is_empty());
     }
@@ -450,7 +651,7 @@ mod tests {
     fn empty_model_is_not_arena_only_but_not_instanced() {
         // Air resolves to the empty model. It is not an error; it simply has
         // nothing to draw and no instance ever references it.
-        let table = StateTable::build(&[model(vec![])], &RenderOptions::default());
+        let table = StateTable::build(&[geometry(vec![])], &RenderOptions::default());
         let range = table.range(0).unwrap();
         assert!(!range.arena_only);
         assert_eq!(range.count, 0);
@@ -459,7 +660,7 @@ mod tests {
 
     #[test]
     fn bytes_equal_records_times_32() {
-        let table = StateTable::build(&[full_cube_model()], &RenderOptions::default());
+        let table = StateTable::build(&[cube()], &RenderOptions::default());
         assert_eq!(table.bytes(), (table.records.len() * 32) as u64);
     }
 
@@ -470,7 +671,7 @@ mod tests {
         let good = face([0.0, 1.0, 0.0], [0.0; 3]);
         let mut bad = face([0.0, -1.0, 0.0], [0.0, 0.0, 0.0]);
         bad.vertices[1][1] = 0.5;
-        let models = vec![model(vec![good.clone(), bad]), full_cube_model()];
+        let models = vec![geometry(vec![good.clone(), bad]), cube()];
         let table = StateTable::build(&models, &RenderOptions::default());
         assert!(table.range(0).unwrap().arena_only);
         assert_eq!(
@@ -478,7 +679,7 @@ mod tests {
             0,
             "second state starts at zero"
         );
-        assert_eq!(table.records.len(), full_cube_model().quads.len());
+        assert_eq!(table.records.len(), cube().model.quads.len());
     }
 
     /// Build a structured mesh from a small block layout and its state table.
@@ -620,18 +821,20 @@ mod tests {
         );
         let mut off_grid = (*full_cube_model()).clone();
         off_grid.quads[0].vertices[0][0] = 0.3;
-        let models: Vec<Arc<BlockModel>> = mesh
+        let states: Vec<StateGeometry> = mesh
             .states
             .iter()
-            .map(|model| {
-                if model.quads.is_empty() {
-                    Arc::clone(model)
+            .map(|state| StateGeometry {
+                name: state.name.clone(),
+                model: if state.model.quads.is_empty() {
+                    std::sync::Arc::clone(&state.model)
                 } else {
                     Arc::new(off_grid.clone())
-                }
+                },
+                color: state.color,
             })
             .collect();
-        let table = StateTable::build(&models, &RenderOptions::default());
+        let table = StateTable::build(&states, &RenderOptions::default());
         let pages: Vec<(usize, &blockscope_mesh::MeshPage)> =
             mesh.pages.iter().enumerate().collect();
         let encoded = super::encode_instances(&table, &pages, [0; 3]);
@@ -666,11 +869,15 @@ mod tests {
         let pages: Vec<(usize, &blockscope_mesh::MeshPage)> =
             mesh.pages.iter().enumerate().collect();
         let encoded = super::encode_instances(&table, &pages, [0; 3]);
-        let expected =
-            table.bytes() + (encoded.records.len() * 16) as u64 + encoded.side.bytes.len() as u64;
+        // table + expanded (visible-quad) records + side bytes
+        let expected = table.bytes()
+            + (super::expanded_record_count(&table, &encoded) * 16) as u64
+            + encoded.side.bytes.len() as u64;
         assert_eq!(super::state_layout_bytes(&table, &encoded), expected);
         // A 6-face state with 4 visible quads costs ceil(6/8)=1 mask byte
-        // + 4 AO bytes = 5 bytes per instance.
+        // + 4 AO bytes = 5 bytes per instance; four floor blocks.
         assert_eq!(encoded.side.bytes.len(), 4 * 5);
+        // 4 blocks x 4 visible faces = 16 expanded records, not 4 x 6.
+        assert_eq!(super::expanded_record_count(&table, &encoded), 16);
     }
 }

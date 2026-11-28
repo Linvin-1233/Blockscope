@@ -767,17 +767,20 @@ fn finish(
             instances: page.instances,
         })
         .collect();
-    let (states, state_names) = match tables.and_then(PaletteTables::state_models) {
-        Some(models) => {
-            let names = models.iter().map(|(name, _)| name.clone()).collect();
-            let states = models
+    let states: Vec<crate::mesh::StateGeometry> = tables
+        .and_then(PaletteTables::state_models)
+        .map(|models| {
+            models
                 .iter()
-                .map(|(_, model)| std::sync::Arc::clone(model))
-                .collect();
-            (states, names)
-        }
-        None => (Vec::new(), Vec::new()),
-    };
+                .map(|state| crate::mesh::StateGeometry {
+                    name: state.name.clone(),
+                    model: std::sync::Arc::clone(&state.model),
+                    color: state.color,
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let state_names: Vec<String> = states.iter().map(|state| state.name.clone()).collect();
     Mesh {
         pages,
         statistics,

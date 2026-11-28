@@ -125,6 +125,42 @@ fn differences(cpu: &RenderOutput, gpu: &RenderOutput) -> Differences {
     }
 }
 
+/// Print a pixel-level summary of a parity failure: counts, the bounding box
+/// of differing pixels, and the first few mismatched pixels. Used by the
+/// layout parity tests so a failure names the fault instead of dumping RGBA.
+fn explain_parity(expected: &RenderOutput, actual: &RenderOutput) {
+    let diff = differences(expected, actual);
+    eprintln!(
+        "PARITY: max_delta={} differing={}/{} cpu_only={} gpu_only={}",
+        diff.max_delta, diff.differing, diff.pixels, diff.cpu_only, diff.gpu_only
+    );
+    let mut min = (u32::MAX, u32::MAX);
+    let mut max = (0u32, 0u32);
+    let mut shown = 0;
+    for (index, (left, right)) in expected
+        .rgba
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(actual.rgba.as_chunks::<4>().0)
+        .enumerate()
+    {
+        if left == right {
+            continue;
+        }
+        let (x, y) = (index as u32 % expected.width, index as u32 / expected.width);
+        min.0 = min.0.min(x);
+        min.1 = min.1.min(y);
+        max.0 = max.0.max(x);
+        max.1 = max.1.max(y);
+        if shown < 6 {
+            eprintln!("  px {index} ({x},{y}): expected={left:?} actual={right:?}");
+            shown += 1;
+        }
+    }
+    eprintln!("PARITY bbox: min={min:?} max={max:?}");
+}
+
 fn compare_gpu_visual(cpu: &RenderOutput, gpu: &RenderOutput) {
     let stats = differences(cpu, gpu);
     assert!(
@@ -541,12 +577,13 @@ fn gpu_interactive_reports_the_layout_choice_on_a_structured_mesh() {
     let choice = structured
         .layout_choice()
         .expect("structured mesh reports a choice");
-    // stone_scene is 2x2x2 with every block exposing ~4 faces, so sharing
-    // the per-state geometry wins. The spike predicted the crossover near
-    // 2 faces per block; this scene is well above it.
+    // With the (block, quad) expansion each quad costs 16 B of record plus
+    // 2 B of side entry, against 32 B in the arena, and the shared table is
+    // a fixed cost. stone_scene has 30 quads over 4 states; the table (24
+    // model quads * 32) dominates and the arena wins on this tiny scene.
     assert!(
-        choice.state_smaller,
-        "exposed faces favour the state layout: {choice:?}"
+        !choice.state_smaller,
+        "a tiny scene cannot amortise the shared table: {choice:?}"
     );
     assert!(choice.arena_bytes > 0);
     assert!(choice.state_bytes > 0);
@@ -564,19 +601,16 @@ fn gpu_interactive_reports_the_layout_choice_on_a_structured_mesh() {
     let statistics = structured.render_frame_no_readback(&options).unwrap();
     let actual = structured.readback_frame().unwrap();
     assert_eq!(actual.rgba, expected.rgba);
-    assert_eq!(statistics.resident_layout, "state");
+    assert_eq!(statistics.resident_layout, "arena");
     assert_eq!(statistics.arena_candidate_bytes, choice.arena_bytes);
     assert_eq!(statistics.state_candidate_bytes, choice.state_bytes);
 }
 
 #[test]
 fn gpu_interactive_solid_cube_still_prefers_the_state_layout() {
-    // A solid 5x5x5 stone cube. The spike predicted the arena wins here
-    // because it charged all 125 blocks a record. But the builder emits no
-    // instance for fully enclosed blocks, so only the 98 surface blocks pay
-    // 17 bytes each (16 + 1 mask byte), against 150 exposed faces at 32
-    // bytes for the arena. The state layout still wins, by a narrower margin
-    // than on an exposed scene. This corrects the spike's 000002 estimate.
+    // A solid 5x5x5 stone cube: 150 exposed faces over 1 state. The state
+    // layout pays 150 * 16 B of expanded records plus 98 mask bytes plus
+    // 150 AO bytes plus a 192 B table, against 150 * 32 B for the arena.
     let scene = scene(vec![region(
         "main",
         [0, 0, 0],
@@ -611,17 +645,119 @@ fn gpu_interactive_solid_cube_still_prefers_the_state_layout() {
     let choice = structured
         .layout_choice()
         .expect("structured mesh reports a choice");
+    // 150 visible-quad records * 16 B + 98 mask bytes + 150 AO bytes + 192 B
+    // table = 2840 B against 150 * 32 B = 4800 B for the arena. Only visible
+    // quads get a record, so the solid cube's interior faces cost nothing.
     assert!(
         choice.state_smaller,
-        "surface-only instances beat per-face records even on a solid cube: {choice:?}"
+        "one state amortises its table on a solid cube: {choice:?}"
     );
-    // Arena: 150 exposed faces * 32 B.
     assert_eq!(choice.arena_bytes, 150 * 32);
-    // State: 6-face table + 98 records + 98 mask bytes + 150 AO bytes.
-    assert_eq!(choice.state_bytes, 6 * 32 + 98 * 16 + 98 + 150);
-    // Narrower margin than stone_scene, as expected for a solid block.
+    assert_eq!(choice.state_bytes, 150 * 16 + 98 + 150 + 6 * 32);
     let ratio = choice.arena_bytes as f64 / choice.state_bytes as f64;
-    assert!(ratio < 2.5 && ratio > 1.5, "solid-cube ratio {ratio}");
+    assert!(ratio < 1.8 && ratio > 1.6, "solid-cube ratio {ratio}");
+}
+
+#[test]
+fn gpu_interactive_state_layout_matches_the_flat_path_byte_for_byte() {
+    // The state layout draws every instanced block through the shared
+    // geometry table and leaves arena_only quads on the fallback arena.
+    // On a structured stone_scene every block is instanced, so this is a
+    // pure test of the instanced shader against the flat offline path.
+    let scene = stone_scene();
+    let mut options = options(RenderBackend::Gpu);
+    options.sphere_fit = true;
+    let mesh = build_mesh_with_options(
+        &scene,
+        &ColorBlockCatalog::default(),
+        &MeshLimits::default(),
+        MeshBuildOptions {
+            structured: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+
+    let mut flat = match GpuFrameSession::new(&scene, &mesh, &options, None) {
+        Ok(session) => session,
+        Err(error) if error.code == RenderErrorCode::BackendUnavailable => {
+            eprintln!("skipping GPU state layout parity test: {error}");
+            return;
+        }
+        Err(error) => panic!("GPU frame session failed: {error}"),
+    };
+    let expected = flat.render_frame(&options).unwrap();
+
+    let mut state = GpuFrameSession::new_interactive_state(&scene, &mesh, &options, None)
+        .expect("state layout session opens");
+    let statistics = state.render_frame_no_readback(&options).unwrap();
+    let actual = state.readback_frame().unwrap();
+    if actual.rgba != expected.rgba {
+        explain_parity(&expected, &actual);
+    }
+    assert_eq!(
+        actual.rgba, expected.rgba,
+        "state layout must match the flat path"
+    );
+    // Forced state upload even though admission preferred the arena here.
+    assert_eq!(statistics.resident_layout, "state");
+
+    // A second camera proves the per-instance placement follows the camera.
+    let mut rotated = options.clone();
+    rotated.yaw = 133.0;
+    rotated.elevation = 20.0;
+    let expected_rotated = flat.render_frame(&rotated).unwrap();
+    state.render_frame_no_readback(&rotated).unwrap();
+    let actual_rotated = state.readback_frame().unwrap();
+    assert_eq!(actual_rotated.rgba, expected_rotated.rgba);
+}
+
+#[test]
+fn gpu_interactive_state_layout_keeps_arena_only_quads_on_the_fallback() {
+    // Make stone arena_only by replacing its model with one off the grid.
+    // The state session must then draw every stone quad through the
+    // fallback arena and still match the flat path.
+    let scene = stone_scene();
+    let mut options = options(RenderBackend::Gpu);
+    options.sphere_fit = true;
+    let mut mesh = build_mesh_with_options(
+        &scene,
+        &ColorBlockCatalog::default(),
+        &MeshLimits::default(),
+        MeshBuildOptions {
+            structured: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let stone = mesh.state_id("minecraft:stone").unwrap() as usize;
+    let mut off_grid = (*mesh.states[stone].model).clone();
+    // 3.5/16 block is off the 1/16 grid, so the quad cannot qualify.
+    off_grid.quads[0].vertices[0][0] = 3.5;
+    mesh.states[stone].model = std::sync::Arc::new(off_grid);
+
+    let mut flat = match GpuFrameSession::new(&scene, &mesh, &options, None) {
+        Ok(session) => session,
+        Err(error) if error.code == RenderErrorCode::BackendUnavailable => {
+            eprintln!("skipping GPU state fallback test: {error}");
+            return;
+        }
+        Err(error) => panic!("GPU frame session failed: {error}"),
+    };
+    let expected = flat.render_frame(&options).unwrap();
+
+    let mut state = GpuFrameSession::new_interactive_state(&scene, &mesh, &options, None)
+        .expect("state layout session opens");
+    state.render_frame_no_readback(&options).unwrap();
+    let actual = state.readback_frame().unwrap();
+    assert_eq!(
+        actual.rgba, expected.rgba,
+        "arena_only quads must still render"
+    );
+    assert!(
+        state.fallback_quads() > 0,
+        "stone quads are on the fallback arena"
+    );
 }
 
 #[test]
@@ -1020,4 +1156,46 @@ fn explicit_gpu_rejects_streaming() {
     options.force_streaming = true;
     let error = render_mesh(&scene, &mesh, &options).unwrap_err();
     assert_eq!(error.code, RenderErrorCode::InvalidOptions);
+}
+
+#[test]
+fn gpu_state_layout_single_block_matches_flat() {
+    // Minimal state-layout parity: one stone block in isolation, six faces,
+    // no culling, no AO variation. If this fails the shader or table is
+    // wrong; if it passes the fault is in multi-block or multi-state paths.
+    let scene = scene(vec![region(
+        "main",
+        [0, 0, 0],
+        [1, 1, 1],
+        &["minecraft:air", "minecraft:stone"],
+        &[1],
+    )]);
+    let mesh = build_mesh_with_options(
+        &scene,
+        &ColorBlockCatalog::default(),
+        &MeshLimits::default(),
+        MeshBuildOptions {
+            structured: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let mut options = options(RenderBackend::Gpu);
+    options.sphere_fit = true;
+    let mut flat = match GpuFrameSession::new(&scene, &mesh, &options, None) {
+        Ok(session) => session,
+        Err(error) if error.code == RenderErrorCode::BackendUnavailable => {
+            eprintln!("skipping: {error}");
+            return;
+        }
+        Err(error) => panic!("GPU frame session failed: {error}"),
+    };
+    let expected = flat.render_frame(&options).unwrap();
+    let mut state = GpuFrameSession::new_interactive_state(&scene, &mesh, &options, None).unwrap();
+    state.render_frame_no_readback(&options).unwrap();
+    let actual = state.readback_frame().unwrap();
+    if actual.rgba != expected.rgba {
+        explain_parity(&expected, &actual);
+    }
+    assert_eq!(actual.rgba, expected.rgba);
 }

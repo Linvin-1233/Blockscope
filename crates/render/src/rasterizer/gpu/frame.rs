@@ -41,6 +41,15 @@ pub(super) struct FallbackBatch {
     pub(super) ranges: [(u32, u32); instance::FACE_GROUP_COUNT],
 }
 
+/// One region's block instances for the state layout, with the runs of
+/// consecutive records that share a state.
+pub(super) struct StateRegion {
+    pub(super) bounds: Bounds,
+    /// `InstanceRecord`s sorted by state id.
+    pub(super) instances: wgpu::Buffer,
+    pub(super) runs: Vec<backend::StateRun>,
+}
+
 /// Uniform buffer holding one `Region` origin per region, addressed with
 /// dynamic offsets. The buffer field is kept alive so the bind group's
 /// backing resource is not dropped while the session lives. `stride` is the
@@ -194,6 +203,21 @@ pub struct LayoutDecision {
     pub state_bytes: u64,
 }
 
+/// Which resident paths an interactive session uses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SessionMode {
+    /// Offline flat batch path.
+    Offline,
+    /// Compact arena with CPU-sorted translucency.
+    Arena,
+    /// Compact arena with instanced WBOIT translucency.
+    ArenaWboit,
+    /// Block-state instancing for opaque/cutout with CPU-sorted
+    /// translucency. Forces the state layout regardless of admission so
+    /// tests can compare it against the arena on the same mesh.
+    State,
+}
+
 /// Reusable GPU session for a fixed mesh and a sequence of cameras.
 ///
 /// Opaque and cutout quads are encoded into resident vertex buffers once, so a
@@ -219,6 +243,10 @@ pub struct GpuFrameSession<'a> {
     gpu_translucent: Option<GpuTranslucentResident>,
     batches: Vec<ResidentBatch>,
     regions: Option<Vec<ResidentRegion>>,
+    /// Present only when the state layout is resident. When set, `regions`
+    /// is `None` and the arena fallback holds only unclaimed quads.
+    state_regions: Option<Vec<StateRegion>>,
+    state_buffers: Option<state_table::StateTableBuffers>,
     fallback: Option<FallbackBatch>,
     region_uniforms: Option<RegionUniforms>,
     face_shade_bind_group: Option<wgpu::BindGroup>,
@@ -250,7 +278,7 @@ impl<'a> GpuFrameSession<'a> {
         options: &RenderOptions,
         textures: Option<&TextureSet>,
     ) -> Result<Self, RenderError> {
-        Self::new_inner(scene, mesh, options, textures, false, false)
+        Self::new_inner(scene, mesh, options, textures, SessionMode::Offline)
             .map_err(GpuFailure::into_error)
     }
 
@@ -267,7 +295,8 @@ impl<'a> GpuFrameSession<'a> {
         options: &RenderOptions,
         textures: Option<&TextureSet>,
     ) -> Result<Self, RenderError> {
-        Self::new_inner(scene, mesh, options, textures, true, false).map_err(GpuFailure::into_error)
+        Self::new_inner(scene, mesh, options, textures, SessionMode::Arena)
+            .map_err(GpuFailure::into_error)
     }
 
     /// Interactive session with instanced WBOIT translucency. This is an
@@ -279,7 +308,21 @@ impl<'a> GpuFrameSession<'a> {
         options: &RenderOptions,
         textures: Option<&TextureSet>,
     ) -> Result<Self, RenderError> {
-        Self::new_inner(scene, mesh, options, textures, true, true).map_err(GpuFailure::into_error)
+        Self::new_inner(scene, mesh, options, textures, SessionMode::ArenaWboit)
+            .map_err(GpuFailure::into_error)
+    }
+
+    /// Interactive session forced onto the block-state layout. Admission
+    /// normally picks the smaller layout; this constructor is for parity
+    /// tests and benchmarks that need both layouts on one mesh.
+    pub fn new_interactive_state(
+        scene: &Scene,
+        mesh: &'a Mesh,
+        options: &RenderOptions,
+        textures: Option<&TextureSet>,
+    ) -> Result<Self, RenderError> {
+        Self::new_inner(scene, mesh, options, textures, SessionMode::State)
+            .map_err(GpuFailure::into_error)
     }
 
     fn new_inner(
@@ -287,9 +330,10 @@ impl<'a> GpuFrameSession<'a> {
         mesh: &'a Mesh,
         options: &RenderOptions,
         textures: Option<&TextureSet>,
-        interactive: bool,
-        gpu_translucent: bool,
+        mode: SessionMode,
     ) -> Result<Self, GpuFailure> {
+        let interactive = mode != SessionMode::Offline;
+        let gpu_translucent = mode == SessionMode::ArenaWboit;
         let setup_started = Instant::now();
         options.validate().map_err(GpuFailure::Unavailable)?;
         if interactive {
@@ -410,7 +454,7 @@ impl<'a> GpuFrameSession<'a> {
                 for (key, pages) in by_region {
                     let origin = region_origin(key);
                     let encoded = state_table::encode_instances(&table, &pages, origin);
-                    instance_bytes += state_table::instance_layout_bytes(&encoded);
+                    instance_bytes += state_table::instance_layout_bytes(&table, &encoded);
                     instances.push(encoded);
                 }
                 // The state table is shared by every region and uploads once.
@@ -422,7 +466,6 @@ impl<'a> GpuFrameSession<'a> {
             .as_ref()
             .map(|(_, _, state_bytes)| state_table::choose_layout(opaque_bytes, *state_bytes));
         if let Some(choice) = layout_choice {
-            statistics.resident_layout = if choice.state { "state" } else { "arena" }.to_string();
             statistics.arena_candidate_bytes = choice.arena_bytes;
             statistics.state_candidate_bytes = choice.state_bytes;
         }
@@ -434,7 +477,14 @@ impl<'a> GpuFrameSession<'a> {
         } else {
             0
         };
-        let resident_bytes = opaque_bytes.saturating_add(translucent_bytes);
+        let resident_bytes = if layout_choice.is_some_and(|choice| choice.state) {
+            state_candidate
+                .as_ref()
+                .map_or(opaque_bytes, |(_, _, bytes)| *bytes)
+        } else {
+            opaque_bytes
+        }
+        .saturating_add(translucent_bytes);
         let targets_bytes = super::budget::estimate_session_bytes(
             width,
             height,
@@ -464,6 +514,18 @@ impl<'a> GpuFrameSession<'a> {
             Some(ResidentTranslucent::build(mesh, options.lighting))
         };
 
+        // Pick the resident layout. The state layout needs a structured mesh
+        // with a candidate; `SessionMode::State` forces it for parity tests,
+        // otherwise admission's smaller candidate wins.
+        let use_state = state_candidate.is_some()
+            && (mode == SessionMode::State || layout_choice.is_some_and(|choice| choice.state));
+        let state_bytes = state_candidate.as_ref().map_or(0, |(_, _, bytes)| *bytes);
+        // Report what is actually resident, not what admission preferred:
+        // the forced-state constructor uploads the state layout even when the
+        // arena is the smaller candidate.
+        if layout_choice.is_some() {
+            statistics.resident_layout = if use_state { "state" } else { "arena" }.to_string();
+        }
         let (
             batches,
             regions,
@@ -473,7 +535,57 @@ impl<'a> GpuFrameSession<'a> {
             compact_quads,
             fallback_quads,
             resident_quads,
-        ) = if let Some(arena) = arena {
+            state_regions,
+            state_buffers,
+        ) = if let (Some((table, instances, _)), true) = (state_candidate, use_state) {
+            let (state_regions, fallback, region_uniforms, state_buffers) = upload_state(
+                device,
+                &context,
+                &table,
+                instances,
+                mesh,
+                options,
+                frame_origin,
+            )?;
+            let instance_count: u64 = state_regions
+                .iter()
+                .map(|region| {
+                    region
+                        .runs
+                        .iter()
+                        .map(|run| u64::from(run.count))
+                        .sum::<u64>()
+                })
+                .sum();
+            let fallback_count = fallback.as_ref().map_or(0, |batch| {
+                batch
+                    .ranges
+                    .iter()
+                    .map(|(_, count)| u64::from(*count))
+                    .sum()
+            });
+            statistics.triangles = arena
+                .as_ref()
+                .map_or(0, |arena| (arena.totals.opaque + arena.totals.cutout) * 2);
+            statistics.opaque_triangles = arena.as_ref().map_or(0, |arena| arena.totals.opaque * 2);
+            statistics.cutout_triangles = arena.as_ref().map_or(0, |arena| arena.totals.cutout * 2);
+            statistics.textured_triangles =
+                arena.as_ref().map_or(0, |arena| arena.totals.textured * 2);
+            let face_shade_bind_group =
+                build_face_shade_bind_group(device, &context, options.lighting);
+            (
+                Vec::new(),
+                None,
+                fallback,
+                Some(region_uniforms),
+                Some(face_shade_bind_group),
+                instance_count,
+                fallback_count,
+                instance_count + fallback_count,
+                Some(state_regions),
+                Some(state_buffers),
+            )
+        } else if let Some(arena) = arena {
             let totals = arena.totals;
             statistics.triangles = totals
                 .opaque
@@ -498,6 +610,8 @@ impl<'a> GpuFrameSession<'a> {
                 compact,
                 fallback_count,
                 quads,
+                None,
+                None,
             )
         } else {
             let mut batches = Vec::new();
@@ -514,7 +628,18 @@ impl<'a> GpuFrameSession<'a> {
                 upload_batch(device, queue, &mut scratch, &mut batches, &mut statistics)?;
                 resident_quads += batches.last().map_or(0, |batch| u64::from(batch.count));
             }
-            (batches, None, None, None, None, 0, 0, resident_quads)
+            (
+                batches,
+                None,
+                None,
+                None,
+                None,
+                0,
+                0,
+                resident_quads,
+                None,
+                None,
+            )
         };
         let encode_us = elapsed_us(encode_started);
 
@@ -554,13 +679,19 @@ impl<'a> GpuFrameSession<'a> {
             gpu_translucent,
             batches,
             regions,
+            state_regions,
+            state_buffers,
             fallback,
             region_uniforms,
             face_shade_bind_group,
             resident_quads,
             compact_quads,
             fallback_quads,
-            resident_bytes: opaque_bytes.saturating_add(uploaded_translucent_bytes),
+            resident_bytes: if use_state {
+                state_bytes.saturating_add(uploaded_translucent_bytes)
+            } else {
+                opaque_bytes.saturating_add(uploaded_translucent_bytes)
+            },
             translucent_bytes: uploaded_translucent_bytes,
             timer,
             layout_choice,
@@ -604,10 +735,12 @@ impl<'a> GpuFrameSession<'a> {
         self.timer.as_ref().map(|timer| timer.period_ns)
     }
 
-    /// Number of compact regions uploaded at construction. Zero for the
-    /// offline flat path.
+    /// Number of regions uploaded at construction, for either resident
+    /// layout. Zero for the offline flat path.
     pub fn regions(&self) -> usize {
-        self.regions.as_ref().map_or(0, Vec::len)
+        self.state_regions
+            .as_ref()
+            .map_or_else(|| self.regions.as_ref().map_or(0, Vec::len), Vec::len)
     }
 
     /// Admission's layout decision for a structured mesh: the arena and
@@ -765,7 +898,9 @@ impl<'a> GpuFrameSession<'a> {
         let viewport = Viewport::new(self.width, self.height, depth_min, depth_max);
 
         let draw_started = Instant::now();
-        let (visible_quads, drawn_regions) = if self.regions.is_some() {
+        let (visible_quads, drawn_regions) = if self.state_regions.is_some() {
+            self.draw_state_regions(&camera, options.texture_filter)
+        } else if self.regions.is_some() {
             self.draw_regions(&camera, options.texture_filter)
         } else {
             for batch in &self.batches {
@@ -792,10 +927,14 @@ impl<'a> GpuFrameSession<'a> {
         }
 
         let mut statistics = self.base_statistics.clone();
-        if let Some(regions) = &self.regions {
+        let region_count = self
+            .state_regions
+            .as_ref()
+            .map_or_else(|| self.regions.as_ref().map_or(0, Vec::len), Vec::len);
+        if region_count > 0 {
             statistics.visible_quads = visible_quads;
             statistics.drawn_regions = drawn_regions;
-            statistics.total_regions = regions.len() as u64;
+            statistics.total_regions = region_count as u64;
         }
         let project_started = Instant::now();
         let project_us;
@@ -968,7 +1107,7 @@ impl<'a> GpuFrameSession<'a> {
         type RegionDraw = (usize, Vec<backend::CompactRange>);
         let mut draws: Vec<RegionDraw> = Vec::new();
         for (index, region) in regions.iter().enumerate() {
-            if !region_visible(region, camera, self.width, self.height) {
+            if !region_visible(&region.bounds, camera, self.width, self.height) {
                 continue;
             }
             let mut ranges = Vec::with_capacity(compact::COMPACT_FACE_GROUPS);
@@ -1018,6 +1157,79 @@ impl<'a> GpuFrameSession<'a> {
             regions,
             &draws,
             self.context.compact_pipelines.as_ref(),
+            &self.context.instance_pipeline,
+            self.fallback.as_ref(),
+            forward,
+            self.timer.as_ref(),
+        );
+        (visible_quads, drawn_regions)
+    }
+
+    /// Draw the block-state layout: visible regions only, one draw per
+    /// (region, state run, face group), then the fallback arena. Returns
+    /// `(visible_quads, drawn_regions)` where visible quads counts every
+    /// quad the runs could emit before the shader's per-quad rejection.
+    fn draw_state_regions(
+        &self,
+        camera: &Camera,
+        texture_filter: blockscope_material::TextureFilter,
+    ) -> (u64, u64) {
+        let Some(regions) = &self.state_regions else {
+            return (0, 0);
+        };
+        let (Some(region_uniforms), Some(face_shade_bind_group), Some(state_buffers)) = (
+            &self.region_uniforms,
+            &self.face_shade_bind_group,
+            &self.state_buffers,
+        ) else {
+            return (0, 0);
+        };
+        let forward = camera.forward();
+        let mut visible_quads = 0u64;
+        let mut drawn_regions = 0u64;
+        let mut draws: Vec<(usize, Vec<backend::StateRun>)> = Vec::new();
+        for (index, region) in regions.iter().enumerate() {
+            if !region_visible(&region.bounds, camera, self.width, self.height) {
+                continue;
+            }
+            // Every run contributes all its quads; the shader rejects the
+            // ones outside the pipeline's face group.
+            for run in &region.runs {
+                visible_quads = visible_quads.saturating_add(u64::from(run.count * run.quads));
+            }
+            draws.push((index, region.runs.clone()));
+            drawn_regions += 1;
+        }
+        let fallback_visible = self.fallback.as_ref().map_or(0u64, |fallback| {
+            fallback
+                .ranges
+                .iter()
+                .enumerate()
+                .filter(|(group, (_, count))| {
+                    *count != 0 && instance::face_visible(*group, forward)
+                })
+                .map(|(_, (_, count))| u64::from(*count))
+                .sum()
+        });
+        visible_quads = visible_quads.saturating_add(fallback_visible);
+        if draws.is_empty() && fallback_visible == 0 {
+            return (visible_quads, drawn_regions);
+        }
+
+        backend::draw_instanced_regions(
+            &self.context.device,
+            &self.context.queue,
+            &self.targets.color_view,
+            &self.targets.depth_view,
+            self.atlas.bind_group(texture_filter),
+            &self.camera_bind_group,
+            &region_uniforms.bind_group,
+            region_uniforms.stride,
+            face_shade_bind_group,
+            &state_buffers.bind_group,
+            regions,
+            &draws,
+            self.context.instanced_pipelines.as_ref(),
             &self.context.instance_pipeline,
             self.fallback.as_ref(),
             forward,
@@ -1128,6 +1340,11 @@ fn region_origin(key: [i32; 3]) -> [i32; 3] {
     ]
 }
 
+/// Encode the mesh into compact region arenas and one fallback arena.
+///
+/// Pages are grouped by region key. Within a region every qualifying quad is
+/// encoded as a 32-byte `CompactQuad` laid out as six contiguous face-group
+/// ranges; non-qualifying quads go to the fallback arena as full `GpuQuad`
 /// records.
 fn encode_arena(mesh: &Mesh, options: &RenderOptions, frame_origin: [i32; 3]) -> EncodedArena {
     let mut pages_by_region: BTreeMap<[i32; 3], Vec<&blockscope_mesh::MeshPage>> = BTreeMap::new();
@@ -1293,7 +1510,22 @@ fn upload_arena(
     });
 
     // Bind at least one slot even when no region qualified, so the bind
+    let region_uniforms = build_region_uniforms(device, context, &origins);
+    (regions, fallback, region_uniforms)
+}
+
+/// Uniform buffer holding one `Region` origin per region, addressed with
+/// dynamic offsets. Each slot is padded to the device's
+/// `min_uniform_buffer_offset_alignment`, which is 64 on D3D12 and 256 on
+/// Vulkan; a 16-byte stride fails validation on the second region.
+fn build_region_uniforms(
+    device: &wgpu::Device,
+    context: &backend::GpuContext,
+    origins: &[[f32; 4]],
+) -> RegionUniforms {
+    // Bind at least one slot even when no region qualified, so the bind
     // group is always valid and the fallback-only path still draws.
+    let mut origins = origins.to_vec();
     if origins.is_empty() {
         origins.push([0.0; 4]);
     }
@@ -1328,15 +1560,170 @@ fn upload_arena(
             }),
         }],
     });
+    RegionUniforms {
+        _buffer: origin_buffer,
+        bind_group,
+        stride,
+    }
+}
+
+/// Upload the block-state layout: one instance buffer per region with its
+/// state runs, the shared state table, region origin uniforms, and the
+/// fallback arena for quads no instance claimed.
+fn upload_state(
+    device: &wgpu::Device,
+    context: &backend::GpuContext,
+    table: &state_table::StateTable,
+    mut instances: Vec<state_table::EncodedInstances>,
+    mesh: &Mesh,
+    options: &RenderOptions,
+    frame_origin: [i32; 3],
+) -> Result<
     (
-        regions,
-        fallback,
-        RegionUniforms {
-            _buffer: origin_buffer,
-            bind_group,
-            stride,
-        },
-    )
+        Vec<StateRegion>,
+        Option<FallbackBatch>,
+        RegionUniforms,
+        state_table::StateTableBuffers,
+    ),
+    GpuFailure,
+> {
+    // Region keys in the same order encode_instances grouped them: sorted
+    // by key, as a BTreeMap would iterate.
+    let mut keys: BTreeMap<[i32; 3], Vec<&blockscope_mesh::MeshPage>> = BTreeMap::new();
+    for page in &mesh.pages {
+        keys.entry(region_key(page.origin)).or_default().push(page);
+    }
+    if keys.len() != instances.len() {
+        return Err(GpuFailure::Failed(RenderError::gpu(format!(
+            "state layout: {} regions but {} instance groups",
+            keys.len(),
+            instances.len()
+        ))));
+    }
+
+    let mut regions = Vec::with_capacity(instances.len());
+    let mut origins: Vec<[f32; 4]> = Vec::with_capacity(instances.len().max(1));
+    let mut fallback_records: Vec<instance::GpuQuad> = Vec::new();
+    let mut fallback_ranges = [(0u32, 0u32); instance::FACE_GROUP_COUNT];
+    let mut fallback_groups: [Vec<instance::GpuQuad>; instance::FACE_GROUP_COUNT] =
+        std::array::from_fn(|_| Vec::new());
+
+    for ((key, pages), encoded) in keys.into_iter().zip(instances.iter_mut()) {
+        let origin = region_origin(key);
+        origins.push([
+            (origin[0] - frame_origin[0]) as f32,
+            (origin[1] - frame_origin[1]) as f32,
+            (origin[2] - frame_origin[2]) as f32,
+            0.0,
+        ]);
+        // Bounds from the instance positions: every instance is a unit cube
+        // at its block position, possibly with model quads extending past
+        // the cell, so pad by one block on each side.
+        let mut min = [f64::INFINITY; 3];
+        let mut max = [f64::NEG_INFINITY; 3];
+        for page in &pages {
+            for instance in &page.instances {
+                for axis in 0..3 {
+                    let block = f64::from(page.origin[axis] + instance.position[axis]);
+                    min[axis] = min[axis].min(block - 1.0);
+                    max[axis] = max[axis].max(block + 2.0);
+                }
+            }
+        }
+        let min_i = std::array::from_fn(|axis| min[axis].floor() as i64);
+        let max_i = std::array::from_fn(|axis| max[axis].ceil() as i64);
+
+        // Runs of consecutive records with the same state become one draw of
+        // `sum(visible quads)` invocations. WebGPU has no per-instance divisor,
+        // so the vertex buffer holds one 16-byte record per (block, visible
+        // quad) pair, with the visible quad's model index stored in the
+        // record's unused `position.w`. Culled faces get no record, which is
+        // what keeps a solid cube from paying for its interior faces.
+        let mut expanded: Vec<state_table::InstanceRecord> = Vec::new();
+        let mut runs: Vec<backend::StateRun> = Vec::new();
+        let mut index = 0u32;
+        while (index as usize) < encoded.records.len() {
+            let state_id = encoded.records[index as usize].state_id;
+            let state_count = table
+                .range(state_id)
+                .map_or(1, |range| u32::from(range.count).max(1));
+            let first = expanded.len() as u32;
+            while (index as usize) < encoded.records.len()
+                && encoded.records[index as usize].state_id == state_id
+            {
+                let mut record = encoded.records[index as usize];
+                for quad in 0..state_count {
+                    if !encoded.side.visible(record.side_offset, quad as u8) {
+                        continue;
+                    }
+                    record.position[3] = quad as i16;
+                    expanded.push(record);
+                }
+                index += 1;
+            }
+            if !expanded[first as usize..].is_empty() {
+                runs.push(backend::StateRun {
+                    first,
+                    count: (expanded.len() as u32) - first,
+                    quads: 1,
+                });
+            }
+        }
+        encoded.records = expanded;
+
+        let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("blockscope gpu region instances"),
+            contents: bytemuck::cast_slice(&encoded.records),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        regions.push(StateRegion {
+            bounds: Bounds {
+                min: min_i,
+                max_exclusive: max_i,
+            },
+            instances: buffer,
+            runs,
+        });
+
+        // Quads no instance claimed go to the fallback arena.
+        for &(page_index, quad_index) in &encoded.arena_quads {
+            let page = &mesh.pages[page_index];
+            let Some(quad) = page.quads.get(quad_index as usize) else {
+                continue;
+            };
+            if quad.layer == RenderLayer::Translucent {
+                continue;
+            }
+            let normal = page.quad_normal(quad);
+            fallback_groups[instance::face_group_from_normal(normal)].push(instance::encode_quad(
+                quad,
+                page,
+                normal,
+                instance::page_offset(page.origin, frame_origin),
+                options,
+            ));
+        }
+    }
+    for (group, mut records) in fallback_groups.into_iter().enumerate() {
+        let start = fallback_records.len() as u32;
+        fallback_records.append(&mut records);
+        fallback_ranges[group] = (start, fallback_records.len() as u32 - start);
+    }
+    let fallback = (!fallback_records.is_empty()).then(|| {
+        let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("blockscope gpu fallback instances"),
+            contents: bytemuck::cast_slice(&fallback_records),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        FallbackBatch {
+            buffer,
+            ranges: fallback_ranges,
+        }
+    });
+
+    let state_buffers = state_table::upload(device, context, table, &mut instances);
+    let region_uniforms = build_region_uniforms(device, context, &origins);
+    Ok((regions, fallback, region_uniforms, state_buffers))
 }
 
 /// Bind the six-entry face shade table for the session's lighting profile.
@@ -1395,8 +1782,7 @@ fn build_gpu_translucent(
     })
 }
 
-fn region_visible(region: &ResidentRegion, camera: &Camera, width: u32, height: u32) -> bool {
-    let bounds = &region.bounds;
+fn region_visible(bounds: &Bounds, camera: &Camera, width: u32, height: u32) -> bool {
     let mut min_x = f64::INFINITY;
     let mut max_x = f64::NEG_INFINITY;
     let mut min_y = f64::INFINITY;
