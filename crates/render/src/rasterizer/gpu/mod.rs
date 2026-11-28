@@ -23,6 +23,11 @@ mod residency;
 mod resolve;
 #[cfg(feature = "gpu")]
 mod session;
+// The table is consumed by the instance encoder and draw loop in the next
+// slices. Until then only the unit tests construct one.
+#[cfg(feature = "gpu")]
+#[allow(dead_code)]
+mod state_table;
 #[cfg(feature = "gpu")]
 mod targets;
 #[cfg(feature = "gpu")]
