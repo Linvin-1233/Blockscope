@@ -1,4 +1,4 @@
-//! Interactive region pipeline benchmark.
+﻿//! Interactive region pipeline benchmark.
 //!
 //! Measures the compact arena path on a real litematic and reports p50/p95
 //! frame time, GPU time per pass from timestamp queries, visible geometry,
@@ -59,10 +59,16 @@ fn run() -> Result<(), String> {
     };
     let mesh_started = Instant::now();
     // Structured so the state layout can be measured next to the arena on
-    // the same mesh. The quad stream is identical to the default build.
-    let structured = blockscope_mesh::MeshBuildOptions {
-        structured: true,
-        ..Default::default()
+    // Greedy is mutually exclusive with structured output, so a greedy run
+    // measures the arena alone: it merges coplanar faces across blocks,
+    // which is exactly what the per-block instance layout cannot express.
+    let structured = if args.greedy {
+        blockscope_mesh::MeshBuildOptions::GREEDY
+    } else {
+        blockscope_mesh::MeshBuildOptions {
+            structured: true,
+            ..Default::default()
+        }
     };
     let (mesh, textures) = match &args.jar {
         Some(jar) => {
@@ -118,6 +124,9 @@ fn run() -> Result<(), String> {
         stats.translucent_quads,
         mesh.states.len()
     );
+    if args.greedy {
+        println!("mesh greedy=true (structured off, arena only)");
+    }
     if let Some(info) = blockscope_render::gpu_adapter_info() {
         println!(
             "adapter name={} vram={:.0}MB working_set={:.0}MB source={}",
@@ -129,15 +138,17 @@ fn run() -> Result<(), String> {
     }
     // How much of the mesh the state layout can instance. A state whose
     // model has float-position or billboard quads, or more than 32 quads,
-    // stays on the arena whatever the layout.
-    let eligibility = mesh.state_instancing_eligibility();
-    println!(
-        "state eligibility instanced_quads={} arena_only_quads={} instanced_states={} arena_only_states={}",
-        eligibility.instanced_quads,
-        eligibility.arena_only_quads,
-        eligibility.instanced_states,
-        eligibility.arena_only_states
-    );
+    // stays on the arena whatever the layout. Empty for a greedy mesh.
+    if !args.greedy {
+        let eligibility = mesh.state_instancing_eligibility();
+        println!(
+            "state eligibility instanced_quads={} arena_only_quads={} instanced_states={} arena_only_states={}",
+            eligibility.instanced_quads,
+            eligibility.arena_only_quads,
+            eligibility.instanced_states,
+            eligibility.arena_only_states
+        );
+    }
 
     let cameras = args.cameras()?;
     println!(
@@ -197,31 +208,35 @@ fn run() -> Result<(), String> {
         }
     };
 
-    println!();
-    println!("interactive_state (block-state instancing, forced):");
-    let state = measure(
-        &scene,
-        &mesh,
-        &cameras,
-        textures.as_ref(),
-        SessionKind::State,
-    )?;
-    state.print("state");
+    // The state layout needs a structured mesh; a greedy mesh has no
+    // per-block instances to instance, so this pass is skipped.
+    if !args.greedy {
+        println!();
+        println!("interactive_state (block-state instancing, forced):");
+        let state = measure(
+            &scene,
+            &mesh,
+            &cameras,
+            textures.as_ref(),
+            SessionKind::State,
+        )?;
+        state.print("state");
 
-    if let Some(arena) = arena {
-        println!();
-        println!(
-            "layout delta (state - arena): frame_p50_ms={:+.2} gpu_frame_p50_us={:+} bytes={:+.1}MB",
-            state.frame_p50_ms - arena.frame_p50_ms,
-            state.gpu_frame_p50_us as i64 - arena.gpu_frame_p50_us as i64,
-            (state.resident_bytes as f64 - arena.resident_bytes as f64) / (1024.0 * 1024.0),
-        );
-    } else {
-        println!();
-        println!(
-            "layout delta: arena refused, state is the only renderable layout at {:.1}MB",
-            state.resident_bytes as f64 / (1024.0 * 1024.0)
-        );
+        if let Some(arena) = arena {
+            println!();
+            println!(
+                "layout delta (state - arena): frame_p50_ms={:+.2} gpu_frame_p50_us={:+} bytes={:+.1}MB",
+                state.frame_p50_ms - arena.frame_p50_ms,
+                state.gpu_frame_p50_us as i64 - arena.gpu_frame_p50_us as i64,
+                (state.resident_bytes as f64 - arena.resident_bytes as f64) / (1024.0 * 1024.0),
+            );
+        } else {
+            println!();
+            println!(
+                "layout delta: arena refused, state is the only renderable layout at {:.1}MB",
+                state.resident_bytes as f64 / (1024.0 * 1024.0)
+            );
+        }
     }
 
     println!();
@@ -253,6 +268,8 @@ struct Args {
     path: std::path::PathBuf,
     jar: Option<String>,
     camera_script: Option<String>,
+    /// Merge coplanar faces; measures the arena without structured output.
+    greedy: bool,
     width: u32,
     height: u32,
     frames: u32,
@@ -270,6 +287,7 @@ impl Args {
             path: std::path::PathBuf::from(path),
             jar: None,
             camera_script: None,
+            greedy: false,
             width: 1920,
             height: 1080,
             frames: 120,
@@ -279,6 +297,7 @@ impl Args {
             match flag.as_str() {
                 "--jar" => parsed.jar = Some(value()?),
                 "--camera-script" => parsed.camera_script = Some(value()?),
+                "--greedy" => parsed.greedy = true,
                 "--width" => parsed.width = parse(value()?, "--width")?,
                 "--height" => parsed.height = parse(value()?, "--height")?,
                 "--frames" => parsed.frames = parse(value()?, "--frames")?,

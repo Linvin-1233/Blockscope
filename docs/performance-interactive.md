@@ -148,6 +148,22 @@ comparison. The budget check validates the layout that will actually be
 uploaded, so a forced-arena session on `000001` is refused with the byte
 count rather than silently uploading more than the budget.
 
+## Greedy meshing, 2026-11-29
+
+`--greedy-mesh` merges coplanar faces with identical material and lighting.
+It predates this work and is off by default. Measured through the arena at
+the same cameras (`--greedy` on the bench; structured output is off):
+
+| Scene | Quads before | Quads after | Resident | Arena opaque p50 | With WBOIT |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `000002` color, 1080p | 2.30M | 1.91M (-17%) | 58.1 MB | 2.3 ms | not run |
+| `2w...` color, 1080p | 10.66M | 5.51M (-48%) | 165.1 MB | 8.0 ms | 7.0 ms, 124 fps |
+| `000001` color, 720p | 87.9M | 87.8M (-0.1%) | 2,506 MB, refused | n/a | n/a |
+
+Greedy is the right tool for terrain and large flat surfaces and does
+nothing for a material catalog where no two neighbouring blocks share a
+state. It does not help `000001`.
+
 ### What this changes
 
 - The compact arena stays the default interactive layout. It is faster
@@ -157,10 +173,14 @@ count rather than silently uploading more than the budget.
   only for color-only or simple-geometry scenes where most states are
   eligible. For textured catalogs most states are ineligible and the
   layout cannot help.
-- Two candidate follow-ups would narrow the GPU gap: precompute the AO
-  byte offset into the instance record to remove the mask walk, and bind
-  the state table as a storage-friendly layout (48-byte records) to replace
-  raw word decoding. Neither has been tried; the 6-9x gap may not close.
+- Greedy meshing halves terrain and should be the default for interactive
+  sessions on flat or repetitive builds. It is a mesh-time option and
+  composes with either resident layout.
+- Two candidate follow-ups would narrow the state layout's GPU gap:
+  precompute the AO byte offset into the instance record to remove the mask
+  walk, and bind the state table as a storage-friendly layout (48-byte
+  records) to replace raw word decoding. Neither has been tried; the 6-9x
+  gap may not close.
 - Instanced WBOIT should become the default interactive translucent path,
   not an opt-in baseline. The spec's "evaluate Sodium-style per-page sorting
   first" was based on the wall-clock comparison and should be revisited: WBOIT
