@@ -541,7 +541,11 @@ Replaces the interactive path inside `GpuFrameSession` with a compact-instance
 region arena. Runs before Task 4 above; translucent compact records are
 deferred until the region sort is decided.
 
-- [ ] Task 1: `CompactQuad` record, `qualify`, CPU corner mirror, unit tests.
+- [x] Task 1: `CompactQuad` record, `qualify`, CPU corner mirror, unit tests.
+      32 bytes, 18 tests. Spec deviations found while implementing: the
+      record uses `[i16; 4]` origin (wgpu has no `Sint16x3`), UV rect is
+      signed `i16` because `face_uv` can emit negative spans, and shade is a
+      1-bit opt-out because face shade has one value per face group.
 - [ ] Task 2: `compact.wgsl`, seven face-group pipelines, GPU parity against
       the flat `new` path byte-for-byte on `stone_scene`.
 - [ ] Task 3: region arena build (compact per region, global fallback buffer),

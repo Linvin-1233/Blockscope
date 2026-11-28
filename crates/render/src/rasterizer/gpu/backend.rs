@@ -27,8 +27,16 @@ pub(super) struct GpuContext {
     pub(super) bind_group_layout: wgpu::BindGroupLayout,
     pub(super) camera_layout: wgpu::BindGroupLayout,
     pub(super) wboit_composite_layout: wgpu::BindGroupLayout,
+    // Read by the compact region draw loop in the next slice.
+    #[allow(dead_code)]
+    pub(super) region_layout: wgpu::BindGroupLayout,
+    #[allow(dead_code)]
+    pub(super) face_shade_layout: wgpu::BindGroupLayout,
     pub(super) instance_pipeline: wgpu::RenderPipeline,
     pub(super) instance_wboit_pipeline: Option<wgpu::RenderPipeline>,
+    /// One compact pipeline per axis face group (0..=5).
+    #[allow(dead_code)]
+    pub(super) compact_pipelines: [wgpu::RenderPipeline; super::compact::COMPACT_FACE_GROUPS],
     pub(super) translucent_pipeline: wgpu::RenderPipeline,
     pub(super) wboit_pipeline: wgpu::RenderPipeline,
     pub(super) wboit_composite_pipeline: wgpu::RenderPipeline,
@@ -169,6 +177,44 @@ fn init_context() -> Result<GpuContext, GpuFailure> {
         bind_group_layouts: &[Some(&bind_group_layout), Some(&camera_layout)],
         immediate_size: 0,
     });
+    // Region origin is addressed with a dynamic offset so one buffer holds
+    // every region and the draw loop never rebinds a buffer per region.
+    let region_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("blockscope gpu region layout"),
+        entries: &[wgpu::BindGroupLayoutEntry {
+            binding: 0,
+            visibility: wgpu::ShaderStages::VERTEX,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Uniform,
+                has_dynamic_offset: true,
+                min_binding_size: Some(super::compact::REGION_UNIFORM_SIZE),
+            },
+            count: None,
+        }],
+    });
+    let face_shade_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("blockscope gpu face shade layout"),
+        entries: &[wgpu::BindGroupLayoutEntry {
+            binding: 0,
+            visibility: wgpu::ShaderStages::VERTEX,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Uniform,
+                has_dynamic_offset: false,
+                min_binding_size: Some(super::compact::FACE_SHADE_UNIFORM_SIZE),
+            },
+            count: None,
+        }],
+    });
+    let compact_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("blockscope gpu compact pipeline layout"),
+        bind_group_layouts: &[
+            Some(&bind_group_layout),
+            Some(&camera_layout),
+            Some(&region_layout),
+            Some(&face_shade_layout),
+        ],
+        immediate_size: 0,
+    });
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("blockscope gpu shader"),
         source: wgpu::ShaderSource::Wgsl(include_str!("shader.wgsl").into()),
@@ -206,6 +252,12 @@ fn init_context() -> Result<GpuContext, GpuFailure> {
         true,
         &[super::instance::layout()],
     );
+    let compact_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("blockscope gpu compact shader"),
+        source: wgpu::ShaderSource::Wgsl(include_str!("compact.wgsl").into()),
+    });
+    let compact_pipelines =
+        super::compact::create_pipelines(&device, &compact_pipeline_layout, &compact_shader);
     let wboit_pipeline =
         create_wboit_pipeline(&device, &pipeline_layout, &shader, &[vertex::layout()]);
     let instance_wboit_pipeline = wboit_supported.then(|| {
@@ -233,8 +285,11 @@ fn init_context() -> Result<GpuContext, GpuFailure> {
         bind_group_layout,
         camera_layout,
         wboit_composite_layout,
+        region_layout,
+        face_shade_layout,
         instance_pipeline,
         instance_wboit_pipeline,
+        compact_pipelines,
         translucent_pipeline,
         wboit_pipeline,
         wboit_composite_pipeline,

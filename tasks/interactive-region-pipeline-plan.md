@@ -84,21 +84,27 @@ T6 is last because every number it records must come from the final pipeline.
 ### Task 2: compact shader and pipelines
 
 **Files:** `crates/render/src/rasterizer/gpu/compact.wgsl` (new),
-`backend.rs`, `instance.rs`
+`backend.rs`, `compact.rs`
 
 - `compact.wgsl`: vertex input is `CompactQuad`; corners come from a
-  `const CORNER_TABLE` indexed by face group constant and `vertex_index`;
-  position = `(region_origin + corner) / 16.0 + page-equivalent offset`;
-  clip position uses the same formula as `instance.wgsl` so the image matches.
-- Seven pipelines created once in `init_context`, each with
-  `constants: face_group = N`. The face group constant selects both the corner
-  table row and the normal used for `facing` rejection (fallback-free).
-- `compact::layout()` with 9 attributes.
-- GPU test: `new_interactive` renders the parity scene; compare against
-  `GpuFrameSession::new` byte-for-byte at the same camera.
+  `corner_index(vertex_index)` helper and a two-term offset; position =
+  `(origin_units + offset * size) / 16 + region_origin`; clip position uses
+  the same operation order as `instance.wgsl` so the image matches.
+- Six pipelines created once in `init_context`, each with
+  `constants: FACE_GROUP = N`. The face group constant selects the tangent
+  axes and normal axis; no per-vertex backface test is needed because face
+  groups are culled on the CPU.
+- Face shade is passed in a 6-entry uniform (`FaceShades`) computed on the
+  CPU with `LightingProfile::face_shade`, not recomputed in the shader. This
+  avoids shader FMA differences changing the last bit of the shade value.
+- Region origin is a uniform with dynamic offsets, one slot per region.
+- `compact::layout()` with 7 attributes.
+- Test: pipeline creation succeeds and the layout stride matches the record.
+  The byte-for-byte parity gate is in Task 3, where the arena first makes a
+  compact draw possible.
 
-**Acceptance:** parity test passes byte-for-byte on `stone_scene`; offline
-`gpu.rs` tests unchanged.
+**Acceptance:** `cargo test -p blockscope-render --features gpu --lib`
+passes with the pipelines built; offline `gpu.rs` tests unchanged.
 
 ### Task 3: region arena and draw loop
 

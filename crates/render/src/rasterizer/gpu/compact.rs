@@ -97,6 +97,98 @@ pub(super) fn layout() -> wgpu::VertexBufferLayout<'static> {
     }
 }
 
+/// Face groups with an axis normal. Group 6 (unassigned) has no compact
+/// pipeline because those quads never qualify.
+pub(super) const COMPACT_FACE_GROUPS: usize = 6;
+
+/// `Region` uniform: one `vec4<f32>` per region.
+pub(super) const REGION_UNIFORM_SIZE: wgpu::BufferSize =
+    wgpu::BufferSize::new(std::mem::size_of::<[f32; 4]>() as u64).expect("region uniform size");
+
+/// `FaceShades` uniform: six `vec4<f32>`.
+pub(super) const FACE_SHADE_UNIFORM_SIZE: wgpu::BufferSize =
+    wgpu::BufferSize::new((std::mem::size_of::<[f32; 4]>() * COMPACT_FACE_GROUPS) as u64)
+        .expect("face shade uniform size");
+
+/// Face shade per face group in the same order as the shader table, computed
+/// with the same `LightingProfile::face_shade` the full record path uses.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+pub(super) struct FaceShades {
+    pub(super) shades: [[f32; 4]; COMPACT_FACE_GROUPS],
+}
+
+impl FaceShades {
+    pub(super) fn new(lighting: crate::LightingProfile) -> Self {
+        Self {
+            shades: std::array::from_fn(|group| {
+                let shade = lighting.face_shade(face_normal(group));
+                [shade, 0.0, 0.0, 0.0]
+            }),
+        }
+    }
+}
+
+/// One pipeline per axis face group. The face group is a pipeline constant so
+/// the shader's tangent-axis and normal-axis selection folds to constants.
+pub(super) fn create_pipelines(
+    device: &wgpu::Device,
+    pipeline_layout: &wgpu::PipelineLayout,
+    shader: &wgpu::ShaderModule,
+) -> [wgpu::RenderPipeline; COMPACT_FACE_GROUPS] {
+    std::array::from_fn(|group| {
+        let constants = [("FACE_GROUP", group as f64)];
+        let buffers = [Some(layout())];
+        let targets = [Some(wgpu::ColorTargetState {
+            format: super::backend::COLOR_FORMAT,
+            blend: None,
+            write_mask: wgpu::ColorWrites::ALL,
+        })];
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("blockscope gpu compact"),
+            layout: Some(pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: shader,
+                entry_point: Some("vs_main"),
+                compilation_options: wgpu::PipelineCompilationOptions {
+                    constants: &constants,
+                    zero_initialize_workgroup_memory: true,
+                },
+                buffers: &buffers,
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                strip_index_format: None,
+                front_face: wgpu::FrontFace::Ccw,
+                cull_mode: None,
+                unclipped_depth: false,
+                polygon_mode: wgpu::PolygonMode::Fill,
+                conservative: false,
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: super::backend::DEPTH_FORMAT,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::Less),
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState {
+                count: 1,
+                mask: !0,
+                alpha_to_coverage_enabled: false,
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: shader,
+                entry_point: Some("fs_main"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &targets,
+            }),
+            multiview_mask: None,
+            cache: None,
+        })
+    })
+}
+
 /// Tangent axis indices for a face group: (u axis, v axis).
 pub(super) const fn tangent_axes(group: usize) -> (usize, usize) {
     match group {
@@ -306,7 +398,10 @@ pub(super) fn shade(record: CompactQuad, lighting: crate::LightingProfile) -> f3
 
 #[cfg(test)]
 mod tests {
-    use super::{CompactQuad, corner_positions, corner_uvs, face_group, layout, qualify, shade};
+    use super::{
+        COMPACT_FACE_GROUPS, CompactQuad, FaceShades, corner_positions, corner_uvs, face_group,
+        face_normal, layout, qualify, shade,
+    };
     use crate::{LightingProfile, RenderOptions};
     use blockscope_mesh::{BillboardMode, MeshPage, Quad, QuadPositions, RenderLayer, Vertex};
 
@@ -657,5 +752,17 @@ mod tests {
         let record = qualify(&page, &page.quads[0], [0, 0, 0], &options).unwrap();
         assert!(!record.is_translucent());
         assert!(!record.is_cutout());
+    }
+
+    #[test]
+    fn face_shades_match_the_lighting_profile_per_group() {
+        let shades = FaceShades::new(LightingProfile::SimpleAoV1);
+        assert_eq!(std::mem::size_of::<FaceShades>(), 96);
+        for group in 0..COMPACT_FACE_GROUPS {
+            let expected = LightingProfile::SimpleAoV1.face_shade(face_normal(group));
+            assert_eq!(shades.shades[group][0], expected, "group {group}");
+        }
+        let flat = FaceShades::new(LightingProfile::FlatV1);
+        assert!(flat.shades.iter().all(|shade| shade[0] == 1.0));
     }
 }
