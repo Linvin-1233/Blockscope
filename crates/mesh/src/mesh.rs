@@ -323,7 +323,10 @@ pub struct MeshPage {
 /// model in the world and decide which of its quads are visible.
 ///
 /// `visible_quads` indexes into the state's `BlockModel::quads` and `ao` is
-/// parallel to it, one ambient-occlusion level per corner. Blocks that the
+/// parallel to it, one ambient-occlusion level per corner. `quad_range` is
+/// the half-open range into `MeshPage::quads` that this block's model quads
+/// occupy, so a consumer that draws the block through shared geometry knows
+/// exactly which page quads to leave out of its own arena. Blocks that the
 /// builder culled entirely (fully enclosed full cubes) emit no instance, and
 /// fluid blocks emit none because their geometry depends on neighbours.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -336,6 +339,9 @@ pub struct BlockInstance {
     pub visible_quads: Vec<u8>,
     /// Per visible quad, four AO levels 0..=3.
     pub ao: Vec<[u8; 4]>,
+    /// `[start, end)` into the page's quad vector for this block's model
+    /// quads, in `visible_quads` order.
+    pub quad_range: (u32, u32),
 }
 
 impl MeshPage {

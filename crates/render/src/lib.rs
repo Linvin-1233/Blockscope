@@ -21,6 +21,8 @@ pub use rasterizer::GpuFrameSession;
 #[cfg(feature = "gpu")]
 pub use rasterizer::GpuRenderSession;
 #[cfg(feature = "gpu")]
+pub use rasterizer::LayoutDecision;
+#[cfg(feature = "gpu")]
 pub use rasterizer::PageResidencySession;
 pub use rasterizer::{
     BackendDecision, BackendPolicyInput, GpuAdapterKind, GpuStageTimings, RenderOutput,

@@ -16,7 +16,9 @@ mod stream;
 mod tile;
 
 #[cfg(feature = "gpu")]
-pub use gpu::{GpuAdapterInfo, GpuFrameSession, GpuRenderSession, PageResidencySession};
+pub use gpu::{
+    GpuAdapterInfo, GpuFrameSession, GpuRenderSession, LayoutDecision, PageResidencySession,
+};
 pub use policy::{
     BackendDecision, BackendPolicyInput, GpuAdapterKind, decide_backend, select_backend,
 };
@@ -147,6 +149,17 @@ pub struct RenderStatistics {
     /// Desired pages that were not resident for this frame.
     #[serde(default)]
     pub missing_pages: u64,
+    /// Resident layout admission chose for an interactive session on a
+    /// structured mesh: `"arena"` or `"state"`. Empty for offline renderers
+    /// and unstructured meshes.
+    #[serde(default)]
+    pub resident_layout: String,
+    /// Bytes the compact arena would upload. Zero when unknown.
+    #[serde(default)]
+    pub arena_candidate_bytes: u64,
+    /// Bytes the state layout would upload. Zero when unknown.
+    #[serde(default)]
+    pub state_candidate_bytes: u64,
     /// Backend that produced the image. `Auto` resolves to `Cpu` or `Gpu`.
     #[serde(default)]
     pub backend_used: RenderBackend,

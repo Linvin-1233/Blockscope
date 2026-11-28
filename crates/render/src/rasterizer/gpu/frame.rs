@@ -4,7 +4,7 @@ use super::super::project::Triangle;
 use super::super::{GpuStageTimings, RenderStatistics};
 use super::translucent::TranslucentStore;
 use super::vertex::Viewport;
-use super::{GpuFailure, atlas, backend, compact, draw, instance, resolve, targets};
+use super::{GpuFailure, atlas, backend, compact, draw, instance, resolve, state_table, targets};
 use crate::{Camera, LightingProfile, RenderError, RenderOptions, RenderOutput};
 use blockscope_material::TextureSet;
 use blockscope_mesh::{Mesh, NO_TEXTURE, RenderLayer};
@@ -182,6 +182,18 @@ impl ResidentTranslucent {
     }
 }
 
+/// Public view of the admission layout decision.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LayoutDecision {
+    /// Whether the state layout is the smaller candidate.
+    pub state_smaller: bool,
+    /// Bytes the compact arena would upload.
+    pub arena_bytes: u64,
+    /// Bytes the state layout would upload: shared table plus instances
+    /// plus side table.
+    pub state_bytes: u64,
+}
+
 /// Reusable GPU session for a fixed mesh and a sequence of cameras.
 ///
 /// Opaque and cutout quads are encoded into resident vertex buffers once, so a
@@ -220,6 +232,10 @@ pub struct GpuFrameSession<'a> {
     /// Timestamp queries for interactive sessions on adapters that support
     /// them. `None` for offline sessions and unsupported adapters.
     timer: Option<backend::FrameTimer>,
+    /// Admission's layout decision for a structured mesh: both candidate
+    /// byte counts and which one is smaller. `None` for unstructured meshes
+    /// and offline sessions.
+    layout_choice: Option<state_table::LayoutChoice>,
     base_statistics: RenderStatistics,
     setup_timings: GpuStageTimings,
     frames_rendered: u64,
@@ -374,6 +390,42 @@ impl<'a> GpuFrameSession<'a> {
                 .saturating_add(mesh.statistics.cutout_quads)
                 .saturating_mul(std::mem::size_of::<instance::GpuQuad>() as u64),
         };
+        // A structured mesh also has a state-instanced candidate: one shared
+        // geometry table, one record per block, one side entry per block,
+        // plus the arena for quads no instance claims. Both byte counts are
+        // known now; the smaller is the chosen layout.
+        let state_candidate = arena.as_ref().and_then(|_| {
+            (!mesh.states.is_empty()).then(|| {
+                let table = state_table::StateTable::build(&mesh.states, options);
+                let mut by_region: BTreeMap<[i32; 3], Vec<(usize, &blockscope_mesh::MeshPage)>> =
+                    BTreeMap::new();
+                for (index, page) in mesh.pages.iter().enumerate() {
+                    by_region
+                        .entry(region_key(page.origin))
+                        .or_default()
+                        .push((index, page));
+                }
+                let mut instances = Vec::new();
+                let mut instance_bytes = 0u64;
+                for (key, pages) in by_region {
+                    let origin = region_origin(key);
+                    let encoded = state_table::encode_instances(&table, &pages, origin);
+                    instance_bytes += state_table::instance_layout_bytes(&encoded);
+                    instances.push(encoded);
+                }
+                // The state table is shared by every region and uploads once.
+                let bytes = table.bytes() + instance_bytes;
+                (table, instances, bytes)
+            })
+        });
+        let layout_choice = state_candidate
+            .as_ref()
+            .map(|(_, _, state_bytes)| state_table::choose_layout(opaque_bytes, *state_bytes));
+        if let Some(choice) = layout_choice {
+            statistics.resident_layout = if choice.state { "state" } else { "arena" }.to_string();
+            statistics.arena_candidate_bytes = choice.arena_bytes;
+            statistics.state_candidate_bytes = choice.state_bytes;
+        }
         let translucent_resident = gpu_translucent && context.wboit_supported;
         let translucent_bytes = if translucent_resident {
             mesh.statistics
@@ -511,6 +563,7 @@ impl<'a> GpuFrameSession<'a> {
             resident_bytes: opaque_bytes.saturating_add(uploaded_translucent_bytes),
             translucent_bytes: uploaded_translucent_bytes,
             timer,
+            layout_choice,
             base_statistics: statistics,
             setup_timings,
             frames_rendered: 0,
@@ -555,6 +608,21 @@ impl<'a> GpuFrameSession<'a> {
     /// offline flat path.
     pub fn regions(&self) -> usize {
         self.regions.as_ref().map_or(0, Vec::len)
+    }
+
+    /// Admission's layout decision for a structured mesh: the arena and
+    /// state-layout candidate byte counts and which is smaller. `None` for
+    /// unstructured meshes and offline sessions.
+    ///
+    /// Until the state draw path lands, the session uploads the arena even
+    /// when the state layout is smaller; the choice is reported so the
+    /// bench can record it.
+    pub fn layout_choice(&self) -> Option<LayoutDecision> {
+        self.layout_choice.map(|choice| LayoutDecision {
+            state_smaller: choice.state,
+            arena_bytes: choice.arena_bytes,
+            state_bytes: choice.state_bytes,
+        })
     }
 
     /// Internal output size of the resident session.
@@ -1041,16 +1109,33 @@ struct EncodedArena {
 /// Pages are grouped by region key. Within a region every qualifying quad is
 /// encoded as a 32-byte `CompactQuad` laid out as six contiguous face-group
 /// ranges; non-qualifying quads go to the fallback arena as full `GpuQuad`
+/// Region key for a page origin. Pages are 16^3 blocks and regions are
+/// `REGION_BLOCKS`, so the key is the page origin in region units.
+fn region_key(page_origin: [i32; 3]) -> [i32; 3] {
+    [
+        page_origin[0].div_euclid(REGION_BLOCKS[0]),
+        page_origin[1].div_euclid(REGION_BLOCKS[1]),
+        page_origin[2].div_euclid(REGION_BLOCKS[2]),
+    ]
+}
+
+/// Block origin of a region.
+fn region_origin(key: [i32; 3]) -> [i32; 3] {
+    [
+        key[0] * REGION_BLOCKS[0],
+        key[1] * REGION_BLOCKS[1],
+        key[2] * REGION_BLOCKS[2],
+    ]
+}
+
 /// records.
 fn encode_arena(mesh: &Mesh, options: &RenderOptions, frame_origin: [i32; 3]) -> EncodedArena {
     let mut pages_by_region: BTreeMap<[i32; 3], Vec<&blockscope_mesh::MeshPage>> = BTreeMap::new();
     for page in &mesh.pages {
-        let key = [
-            page.origin[0].div_euclid(REGION_BLOCKS[0]),
-            page.origin[1].div_euclid(REGION_BLOCKS[1]),
-            page.origin[2].div_euclid(REGION_BLOCKS[2]),
-        ];
-        pages_by_region.entry(key).or_default().push(page);
+        pages_by_region
+            .entry(region_key(page.origin))
+            .or_default()
+            .push(page);
     }
 
     let mut regions = Vec::with_capacity(pages_by_region.len());
@@ -1059,11 +1144,7 @@ fn encode_arena(mesh: &Mesh, options: &RenderOptions, frame_origin: [i32; 3]) ->
         std::array::from_fn(|_| Vec::new());
 
     for (key, pages) in pages_by_region {
-        let region_origin = [
-            key[0] * REGION_BLOCKS[0],
-            key[1] * REGION_BLOCKS[1],
-            key[2] * REGION_BLOCKS[2],
-        ];
+        let region_origin = region_origin(key);
         let mut groups: [Vec<compact::CompactQuad>; compact::COMPACT_FACE_GROUPS] =
             std::array::from_fn(|_| Vec::new());
         let mut min = [f64::INFINITY; 3];

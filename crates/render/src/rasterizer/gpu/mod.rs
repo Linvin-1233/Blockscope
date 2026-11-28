@@ -36,7 +36,7 @@ mod translucent;
 mod vertex;
 
 #[cfg(feature = "gpu")]
-pub use frame::GpuFrameSession;
+pub use frame::{GpuFrameSession, LayoutDecision};
 #[cfg(feature = "gpu")]
 pub use residency::PageResidencySession;
 #[cfg(feature = "gpu")]

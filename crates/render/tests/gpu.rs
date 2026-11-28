@@ -5,6 +5,7 @@ mod support;
 use blockscope_material::{AssetSource, MaterialSet, TextureFilter};
 use blockscope_mesh::{
     ColorBlockCatalog, Mesh, MeshBuildOptions, MeshLimits, PageMesher, Rgba, build_mesh,
+    build_mesh_with_options,
 };
 use blockscope_render::{
     Background, GpuFrameSession, GpuRenderSession, PageResidencySession, RenderBackend,
@@ -499,6 +500,128 @@ fn gpu_interactive_many_regions_respect_dynamic_offset_alignment() {
 
     assert_eq!(actual.rgba, expected.rgba);
     assert_eq!(interactive.regions(), 8);
+}
+
+#[test]
+fn gpu_interactive_reports_the_layout_choice_on_a_structured_mesh() {
+    // Structured builds give admission both candidates. A floor of full
+    // cubes has few exposed faces per block, so the arena must win; the
+    // session still uploads the arena today and renders correctly.
+    let scene = stone_scene();
+    let mut options = options(RenderBackend::Gpu);
+    options.sphere_fit = true;
+    let mesh = build_mesh_with_options(
+        &scene,
+        &ColorBlockCatalog::default(),
+        &MeshLimits::default(),
+        blockscope_mesh::MeshBuildOptions {
+            structured: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert!(!mesh.states.is_empty());
+
+    let unstructured_mesh = build(&scene);
+    let unstructured =
+        match GpuFrameSession::new_interactive(&scene, &unstructured_mesh, &options, None) {
+            Ok(session) => session,
+            Err(error) if error.code == RenderErrorCode::BackendUnavailable => {
+                eprintln!("skipping GPU layout choice test: {error}");
+                return;
+            }
+            Err(error) => panic!("GPU frame session failed: {error}"),
+        };
+    assert!(
+        unstructured.layout_choice().is_none(),
+        "unstructured mesh has no choice"
+    );
+
+    let mut structured = GpuFrameSession::new_interactive(&scene, &mesh, &options, None).unwrap();
+    let choice = structured
+        .layout_choice()
+        .expect("structured mesh reports a choice");
+    // stone_scene is 2x2x2 with every block exposing ~4 faces, so sharing
+    // the per-state geometry wins. The spike predicted the crossover near
+    // 2 faces per block; this scene is well above it.
+    assert!(
+        choice.state_smaller,
+        "exposed faces favour the state layout: {choice:?}"
+    );
+    assert!(choice.arena_bytes > 0);
+    assert!(choice.state_bytes > 0);
+    // Both layouts describe the same quads, so the arena candidate equals
+    // the uploaded resident bytes (no translucent buffer on the sorted path).
+    assert_eq!(choice.arena_bytes, structured.resident_bytes());
+
+    // The image is unchanged: the arena path is what actually draws.
+    let mut flat = match GpuFrameSession::new(&scene, &mesh, &options, None) {
+        Ok(session) => session,
+        Err(error) if error.code == RenderErrorCode::BackendUnavailable => return,
+        Err(error) => panic!("GPU frame session failed: {error}"),
+    };
+    let expected = flat.render_frame(&options).unwrap();
+    let statistics = structured.render_frame_no_readback(&options).unwrap();
+    let actual = structured.readback_frame().unwrap();
+    assert_eq!(actual.rgba, expected.rgba);
+    assert_eq!(statistics.resident_layout, "state");
+    assert_eq!(statistics.arena_candidate_bytes, choice.arena_bytes);
+    assert_eq!(statistics.state_candidate_bytes, choice.state_bytes);
+}
+
+#[test]
+fn gpu_interactive_solid_cube_still_prefers_the_state_layout() {
+    // A solid 5x5x5 stone cube. The spike predicted the arena wins here
+    // because it charged all 125 blocks a record. But the builder emits no
+    // instance for fully enclosed blocks, so only the 98 surface blocks pay
+    // 17 bytes each (16 + 1 mask byte), against 150 exposed faces at 32
+    // bytes for the arena. The state layout still wins, by a narrower margin
+    // than on an exposed scene. This corrects the spike's 000002 estimate.
+    let scene = scene(vec![region(
+        "main",
+        [0, 0, 0],
+        [5, 5, 5],
+        &["minecraft:air", "minecraft:stone"],
+        &[1; 125],
+    )]);
+    let mesh = build_mesh_with_options(
+        &scene,
+        &ColorBlockCatalog::default(),
+        &MeshLimits::default(),
+        MeshBuildOptions {
+            structured: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    // 98 surface blocks got instances; the 27 interior blocks got none.
+    let instances: usize = mesh.pages.iter().map(|page| page.instances.len()).sum();
+    assert_eq!(instances, 98);
+    let mut options = options(RenderBackend::Gpu);
+    options.sphere_fit = true;
+
+    let structured = match GpuFrameSession::new_interactive(&scene, &mesh, &options, None) {
+        Ok(session) => session,
+        Err(error) if error.code == RenderErrorCode::BackendUnavailable => {
+            eprintln!("skipping GPU solid-cube layout test: {error}");
+            return;
+        }
+        Err(error) => panic!("GPU frame session failed: {error}"),
+    };
+    let choice = structured
+        .layout_choice()
+        .expect("structured mesh reports a choice");
+    assert!(
+        choice.state_smaller,
+        "surface-only instances beat per-face records even on a solid cube: {choice:?}"
+    );
+    // Arena: 150 exposed faces * 32 B.
+    assert_eq!(choice.arena_bytes, 150 * 32);
+    // State: 6-face table + 98 records + 98 mask bytes + 150 AO bytes.
+    assert_eq!(choice.state_bytes, 6 * 32 + 98 * 16 + 98 + 150);
+    // Narrower margin than stone_scene, as expected for a solid block.
+    let ratio = choice.arena_bytes as f64 / choice.state_bytes as f64;
+    assert!(ratio < 2.5 && ratio > 1.5, "solid-cube ratio {ratio}");
 }
 
 #[test]

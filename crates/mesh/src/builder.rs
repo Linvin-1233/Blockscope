@@ -564,6 +564,7 @@ fn build_page(
                     let mut visible_quads: Vec<u8> = Vec::new();
                     let mut instance_ao: Vec<[u8; 4]> = Vec::new();
                     let collecting = options.structured && mode == PageMode::Build;
+                    let quad_start = page.quads.len() as u32;
 
                     for (quad_index, (model_quad, cached)) in palette_block
                         .block
@@ -642,6 +643,12 @@ fn build_page(
                     }
 
                     if collecting && !visible_quads.is_empty() {
+                        let quad_end = page.quads.len() as u32;
+                        debug_assert_eq!(
+                            (quad_end - quad_start) as usize,
+                            visible_quads.len(),
+                            "one page quad per visible model quad in structured mode"
+                        );
                         page.instances.push(BlockInstance {
                             position: [
                                 i32::try_from(x - base[0]).expect("page-local x fits i32"),
@@ -651,6 +658,7 @@ fn build_page(
                             state_id: palette_block.state_id,
                             visible_quads,
                             ao: instance_ao,
+                            quad_range: (quad_start, quad_end),
                         });
                     }
                 }

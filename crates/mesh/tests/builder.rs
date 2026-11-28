@@ -874,3 +874,44 @@ fn structured_mode_refuses_greedy_merging() {
     assert_eq!(error.code, MeshErrorCode::InvalidOptions);
     assert_eq!(error.code.as_str(), "INVALID_MESH_OPTIONS");
 }
+
+#[test]
+fn structured_mode_records_the_page_quad_range_per_instance() {
+    // Each instance owns exactly the page quads its visible model quads
+    // produced, in order, so a shared-geometry consumer can subtract them
+    // from its own arena without touching Quad.
+    let region = make_region(
+        "main",
+        [0, 0, 0],
+        [2, 1, 1],
+        &["minecraft:air", "minecraft:stone"],
+        &[1, 1],
+    );
+    let scene = make_scene(vec![region]);
+    let mesh = build_mesh_with_options(
+        &scene,
+        &ColorBlockCatalog::default(),
+        &MeshLimits::default(),
+        MeshBuildOptions {
+            structured: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+
+    let page = &mesh.pages[0];
+    assert_eq!(page.instances.len(), 2);
+    for instance in &page.instances {
+        let (start, end) = instance.quad_range;
+        assert_eq!(
+            (end - start) as usize,
+            instance.visible_quads.len(),
+            "quad range length equals visible model quads"
+        );
+        assert!(end as usize <= page.quads.len());
+    }
+    // The two ranges are disjoint and together cover the page's quads.
+    let (a, b) = (page.instances[0].quad_range, page.instances[1].quad_range);
+    assert_eq!(a.1, b.0, "ranges are consecutive in block order");
+    assert_eq!(b.1 as usize, page.quads.len());
+}
