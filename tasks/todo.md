@@ -520,6 +520,12 @@ Plan: `tasks/3d-engine-mvp-plan.md`
 - [ ] Task 4: translucency strategy. Opt-in instanced WBOIT is implemented and
       measured; it is slower than the sorted path on the 10.66M-quad stress
       scene, so it stays opt-in. Per-page sorted translucency remains.
+      **Superseded 2026-11-28 by the interactive region pipeline:** the
+      "slower" finding was wall-clock including readback. Under timestamp GPU
+      time WBOIT's translucent pass is 31x faster on the same scene. See
+      `docs/performance-interactive.md` and the "Interactive region pipeline"
+      section below. Next step is to make WBOIT the default interactive
+      translucent path and drop the per-page sort from the plan.
 - [ ] Task 5: engine library and `blockscope engine` subcommand. Camera target
       and zoom already work with a stable frame origin; 8x zoom culls a synthetic
       two-region scene to one region.
@@ -576,5 +582,21 @@ deferred until the region sort is decided.
       gains a public variant; the worker's wildcard match maps it to 422.
       Follow-up: `PageResidencySession` builds pages on demand and has no
       constructor-time mesh to inspect, so it still has no billboard guard.
-- [ ] Task 6: bench p50/p95 with camera script, hollow textured fixture,
-      numbers recorded in `docs/performance.md`.
+- [x] Task 6: bench p50/p95 with camera script, hollow textured fixture,
+      numbers recorded in `docs/performance-interactive.md`. The bench loads
+      a client jar via `--jar` and reports GPU time per pass, resident bytes
+      split by arena, and a warm second sorted pass as the honest baseline.
+      Numbers recorded for `000002` and `2w...` color at 720p and 1080p.
+      `000001` is 99.987% non-air and needs 2.61 GB compact, over the 4 GB
+      card's 2.30 GB working set; it is recorded as an 8 GB-card case. A
+      hollow textured build remains unmeasured.
+      **Reversal:** under GPU time, instanced WBOIT's translucent pass on
+      `2w...` is 511 us against 15,938 us for CPU sorting (31x), and wall-clock
+      p95 drops from 47 ms to 15 ms. The feasibility study's "WBOIT is
+      slower" finding was wall-clock including readback. The sorted path's
+      cost is GPU-side per-frame vertex buffer allocation in `draw_batches`,
+      not CPU projection.
+      Bug found by the bench: dynamic uniform offsets used a 16-byte stride
+      and failed D3D12 validation (`min_uniform_buffer_offset_alignment` 64)
+      on the fifth region. Fixed by padding to the device alignment; an
+      eight-region regression test guards it.

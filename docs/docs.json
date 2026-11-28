@@ -70,7 +70,7 @@
               },
               {
                 "group": "Performance",
-                "pages": ["performance", "performance-preview"]
+                "pages": ["performance", "performance-preview", "performance-interactive"]
               }
             ]
           }
