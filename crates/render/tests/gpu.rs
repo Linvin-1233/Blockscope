@@ -418,6 +418,50 @@ fn gpu_interactive_session_reports_gpu_time_with_a_source() {
     assert_eq!(offline.statistics.gpu.gpu_time_source, "wall_clock");
 }
 #[test]
+fn gpu_interactive_session_rejects_billboards_with_a_diagnostic() {
+    // The compact shader cannot orient billboards, so a scene containing
+    // them must be refused with a count instead of rendering wrong.
+    let scene = stone_scene();
+    let mut mesh = build(&scene);
+    let mut billboards = 0usize;
+    for page in mesh.pages.iter_mut() {
+        for quad in page.quads.iter_mut().take(2) {
+            *quad = quad
+                .clone()
+                .with_billboard(blockscope_mesh::BillboardMode::Vertical);
+            billboards += 1;
+        }
+    }
+    assert!(billboards > 0);
+    let mut options = options(RenderBackend::Gpu);
+    options.sphere_fit = true;
+
+    match GpuFrameSession::new_interactive(&scene, &mesh, &options, None) {
+        Err(error) => {
+            assert_eq!(error.code, RenderErrorCode::BillboardUnsupported);
+            assert_eq!(error.code.as_str(), "BILLBOARD_UNSUPPORTED");
+            assert!(
+                error.message.contains(&billboards.to_string()),
+                "message should carry the billboard count: {}",
+                error.message
+            );
+        }
+        Ok(_) => panic!("interactive session must reject billboards"),
+    }
+    // The flat offline path still renders them through the CPU projection.
+    let mut flat = match GpuFrameSession::new(&scene, &mesh, &options, None) {
+        Ok(session) => session,
+        Err(error) if error.code == RenderErrorCode::BackendUnavailable => {
+            eprintln!("skipping GPU billboard offline check: {error}");
+            return;
+        }
+        Err(error) => panic!("flat session must accept billboards: {error}"),
+    };
+    let output = flat.render_frame(&options).unwrap();
+    assert!(output.statistics.triangles > 0);
+}
+
+#[test]
 fn gpu_interactive_wboit_reports_its_translucent_bytes() {
     // The WBOIT baseline keeps translucent quads resident as 92-byte full
     // records. That allocation must be reported separately so an

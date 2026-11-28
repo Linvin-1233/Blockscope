@@ -10,6 +10,9 @@ pub enum RenderErrorCode {
     TranslucentBudgetExceeded,
     BackendUnavailable,
     GpuRenderFailed,
+    /// The scene contains billboard quads that the interactive GPU path
+    /// cannot orient. The offline CPU-projected path still renders them.
+    BillboardUnsupported,
 }
 
 impl RenderErrorCode {
@@ -22,6 +25,7 @@ impl RenderErrorCode {
             Self::TranslucentBudgetExceeded => "TRANSLUCENT_BUDGET_EXCEEDED",
             Self::BackendUnavailable => "BACKEND_UNAVAILABLE",
             Self::GpuRenderFailed => "GPU_RENDER_FAILED",
+            Self::BillboardUnsupported => "BILLBOARD_UNSUPPORTED",
         }
     }
 }
@@ -66,6 +70,15 @@ impl RenderError {
 
     pub fn gpu(message: impl Into<String>) -> Self {
         Self::new(RenderErrorCode::GpuRenderFailed, message)
+    }
+
+    pub fn billboard_unsupported(count: usize) -> Self {
+        Self::new(
+            RenderErrorCode::BillboardUnsupported,
+            format!(
+                "interactive GPU sessions cannot orient {count} billboard quads; use the CPU backend or remove them"
+            ),
+        )
     }
 }
 

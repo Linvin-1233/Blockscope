@@ -240,6 +240,9 @@ impl<'a> GpuFrameSession<'a> {
     /// per-frame frustum culling. The offline `new` constructor keeps the
     /// original flat batch path. Translucent geometry still uses the CPU sorted
     /// path.
+    ///
+    /// Scenes containing billboard quads are rejected with
+    /// `BILLBOARD_UNSUPPORTED`; the compact shader cannot orient them.
     pub fn new_interactive(
         scene: &Scene,
         mesh: &'a Mesh,
@@ -271,6 +274,22 @@ impl<'a> GpuFrameSession<'a> {
     ) -> Result<Self, GpuFailure> {
         let setup_started = Instant::now();
         options.validate().map_err(GpuFailure::Unavailable)?;
+        if interactive {
+            // The compact shader has no per-quad camera-facing mode, so a
+            // billboard would render with a fixed orientation. Refuse the
+            // session with a count instead of drawing it wrong.
+            let billboards = mesh
+                .pages
+                .iter()
+                .flat_map(|page| page.quads.iter())
+                .filter(|quad| quad.billboard != blockscope_mesh::BillboardMode::None)
+                .count();
+            if billboards > 0 {
+                return Err(GpuFailure::Unavailable(RenderError::billboard_unsupported(
+                    billboards,
+                )));
+            }
+        }
         let camera = Camera::new(&scene.bounds, options).map_err(GpuFailure::Unavailable)?;
         let context = backend::shared_context()?;
         let device = &context.device;

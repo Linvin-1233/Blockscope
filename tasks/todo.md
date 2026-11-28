@@ -570,7 +570,11 @@ deferred until the region sort is decided.
       that was invisible under wall-clock timing. Offline sessions stay on
       `"wall_clock"`. Stats report the previous frame's resolve because the
       resolve is submitted at the end of the frame it measures.
-- [ ] Task 5: billboard scenes rejected with `BILLBOARD_UNSUPPORTED` in
-      `new_interactive`; `new` unchanged.
+- [x] Task 5: billboard scenes rejected with `BILLBOARD_UNSUPPORTED` in
+      `new_interactive` / `new_interactive_wboit`, message carries the count.
+      `new` still renders them through the CPU projection. `RenderErrorCode`
+      gains a public variant; the worker's wildcard match maps it to 422.
+      Follow-up: `PageResidencySession` builds pages on demand and has no
+      constructor-time mesh to inspect, so it still has no billboard guard.
 - [ ] Task 6: bench p50/p95 with camera script, hollow textured fixture,
       numbers recorded in `docs/performance.md`.
