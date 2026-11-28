@@ -562,8 +562,14 @@ deferred until the region sort is decided.
       drove the layout: the mesh emits corners in a winding that depends on
       the normal sign (so each face group needs its own corner table), and
       `face_uv` runs v top-down so corner 1 moves along texture v, not u.
-- [ ] Task 4: `TIMESTAMP_QUERY` when supported; `gpu_opaque_us`,
+- [x] Task 4: `TIMESTAMP_QUERY` when supported; `gpu_opaque_us`,
       `gpu_translucent_us`, `gpu_frame_us`, `gpu_time_source` statistics.
+      Confirmed on the reference D3D12 adapter: period 1 ns, and the parity
+      scene measures 8 us opaque versus 1194 us translucent. The translucent
+      figure exposes a per-frame vertex buffer allocation in `draw_batches`
+      that was invisible under wall-clock timing. Offline sessions stay on
+      `"wall_clock"`. Stats report the previous frame's resolve because the
+      resolve is submitted at the end of the frame it measures.
 - [ ] Task 5: billboard scenes rejected with `BILLBOARD_UNSUPPORTED` in
       `new_interactive`; `new` unchanged.
 - [ ] Task 6: bench p50/p95 with camera script, hollow textured fixture,

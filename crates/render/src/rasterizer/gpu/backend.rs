@@ -37,6 +37,11 @@ pub(super) struct GpuContext {
     pub(super) wboit_pipeline: wgpu::RenderPipeline,
     pub(super) wboit_composite_pipeline: wgpu::RenderPipeline,
     pub(super) wboit_supported: bool,
+    /// Whether the adapter supports `TIMESTAMP_QUERY` and the device was
+    /// created with it. Interactive sessions use this to pick a time source.
+    pub(super) timestamp_supported: bool,
+    /// Nanoseconds per timestamp tick, from `Queue::get_timestamp_period`.
+    pub(super) timestamp_period_ns: f32,
     pub(super) working_set_bytes: u64,
     pub(super) errors: ErrorSlot,
 }
@@ -82,7 +87,13 @@ pub(super) fn adapter_profile() -> Option<super::AdapterProfile> {
 }
 
 fn init_context() -> Result<GpuContext, GpuFailure> {
-    let (device, queue, wboit_supported, working_set_bytes, errors) = create_device()?;
+    let (device, queue, wboit_supported, timestamp_supported, working_set_bytes, errors) =
+        create_device()?;
+    let timestamp_period_ns = if timestamp_supported {
+        queue.get_timestamp_period()
+    } else {
+        0.0
+    };
     let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("blockscope gpu bind group layout"),
         entries: &[
@@ -290,6 +301,8 @@ fn init_context() -> Result<GpuContext, GpuFailure> {
         wboit_pipeline,
         wboit_composite_pipeline,
         wboit_supported,
+        timestamp_supported,
+        timestamp_period_ns,
         working_set_bytes,
         errors,
     })
@@ -313,7 +326,7 @@ pub(super) fn take_error(errors: &ErrorSlot) -> Option<String> {
     errors.lock().ok().and_then(|mut slot| slot.take())
 }
 
-fn create_device() -> Result<(wgpu::Device, wgpu::Queue, bool, u64, ErrorSlot), GpuFailure> {
+fn create_device() -> Result<(wgpu::Device, wgpu::Queue, bool, bool, u64, ErrorSlot), GpuFailure> {
     let adapter = request_adapter()?;
     let info = adapter.get_info();
     if info.device_type == wgpu::DeviceType::Cpu {
@@ -325,10 +338,19 @@ fn create_device() -> Result<(wgpu::Device, wgpu::Queue, bool, u64, ErrorSlot), 
     let vram = budget::detect_vram_bytes(&info);
     let working_set_bytes = budget::working_set_bytes(vram.bytes);
 
+    // Timestamp queries are only consumed by interactive sessions, but the
+    // device is process-wide. Offline callers simply never read them.
+    let timestamp_supported = adapter.features().contains(wgpu::Features::TIMESTAMP_QUERY);
+    let required_features = if timestamp_supported {
+        wgpu::Features::TIMESTAMP_QUERY
+    } else {
+        wgpu::Features::empty()
+    };
+
     let limits = adapter.limits();
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
         label: Some("blockscope gpu device"),
-        required_features: wgpu::Features::empty(),
+        required_features,
         required_limits: limits,
         experimental_features: wgpu::ExperimentalFeatures::disabled(),
         memory_hints: wgpu::MemoryHints::Performance,
@@ -350,7 +372,14 @@ fn create_device() -> Result<(wgpu::Device, wgpu::Queue, bool, u64, ErrorSlot), 
         }
     }));
 
-    Ok((device, queue, wboit_supported, working_set_bytes, errors))
+    Ok((
+        device,
+        queue,
+        wboit_supported,
+        timestamp_supported,
+        working_set_bytes,
+        errors,
+    ))
 }
 
 fn request_adapter() -> Result<wgpu::Adapter, GpuFailure> {
@@ -738,6 +767,193 @@ pub(super) struct CompactRange {
     pub(super) group: usize,
 }
 
+/// Timestamp slots written by an interactive frame.
+pub(super) const TIMESTAMP_SLOTS: u32 = 4;
+pub(super) const TIMESTAMP_OPAQUE_BEGIN: u32 = 0;
+pub(super) const TIMESTAMP_OPAQUE_END: u32 = 1;
+pub(super) const TIMESTAMP_TRANSLUCENT_BEGIN: u32 = 2;
+pub(super) const TIMESTAMP_TRANSLUCENT_END: u32 = 3;
+
+/// Per-session timestamp queries and the resolve buffer. One set is reused
+/// every frame; the previous frame's results are read on the next wait.
+///
+/// `read` takes `&self` because the caller only has a shared reference while
+/// waiting on the GPU. The cached results live behind a mutex so that is
+/// sound; the buffer mapping itself only needs `&Device`.
+pub(super) struct FrameTimer {
+    pub(super) query_set: wgpu::QuerySet,
+    pub(super) resolve_buffer: wgpu::Buffer,
+    pub(super) readback_buffer: wgpu::Buffer,
+    pub(super) period_ns: f32,
+    state: Mutex<TimerState>,
+}
+
+#[derive(Default)]
+struct TimerState {
+    /// Raw tick pairs from the most recent resolved frame, or `None` until
+    /// the first resolve completes.
+    resolved: Option<[u64; TIMESTAMP_SLOTS as usize]>,
+    /// A resolve was submitted and not yet read.
+    pending: bool,
+}
+
+impl FrameTimer {
+    pub(super) fn new(device: &wgpu::Device, period_ns: f32) -> Self {
+        let query_set = device.create_query_set(&wgpu::QuerySetDescriptor {
+            label: Some("blockscope gpu frame timestamps"),
+            ty: wgpu::QueryType::Timestamp,
+            count: TIMESTAMP_SLOTS,
+        });
+        let bytes = (wgpu::QUERY_SIZE * TIMESTAMP_SLOTS) as u64;
+        let resolve_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("blockscope gpu timestamp resolve"),
+            size: bytes,
+            usage: wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC,
+            mapped_at_creation: false,
+        });
+        let readback_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("blockscope gpu timestamp readback"),
+            size: bytes,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        Self {
+            query_set,
+            resolve_buffer,
+            readback_buffer,
+            period_ns,
+            state: Mutex::new(TimerState::default()),
+        }
+    }
+
+    pub(super) fn has_pending_resolve(&self) -> bool {
+        self.state.lock().is_ok_and(|state| state.pending)
+    }
+
+    pub(super) fn timestamp_writes(
+        &self,
+        begin: Option<u32>,
+        end: Option<u32>,
+    ) -> wgpu::RenderPassTimestampWrites<'_> {
+        wgpu::RenderPassTimestampWrites {
+            query_set: &self.query_set,
+            beginning_of_pass_write_index: begin,
+            end_of_pass_write_index: end,
+        }
+    }
+
+    /// Resolve the queries and copy them to the readback buffer. Submit this
+    /// after every pass of the frame has been recorded.
+    pub(super) fn resolve(&self, encoder: &mut wgpu::CommandEncoder) {
+        encoder.resolve_query_set(&self.query_set, 0..TIMESTAMP_SLOTS, &self.resolve_buffer, 0);
+        encoder.copy_buffer_to_buffer(
+            &self.resolve_buffer,
+            0,
+            &self.readback_buffer,
+            0,
+            (wgpu::QUERY_SIZE * TIMESTAMP_SLOTS) as u64,
+        );
+        if let Ok(mut state) = self.state.lock() {
+            state.pending = true;
+        }
+    }
+
+    /// Read the resolved ticks. Blocks until the copy completes. Returns the
+    /// previous frame's result because the resolve is submitted at the end of
+    /// the frame it measures.
+    pub(super) fn read(&self, device: &wgpu::Device) -> Result<(), String> {
+        let slot: Arc<Mutex<Option<Result<(), wgpu::BufferAsyncError>>>> =
+            Arc::new(Mutex::new(None));
+        let sender = Arc::clone(&slot);
+        let slice = self.readback_buffer.slice(..);
+        slice.map_async(wgpu::MapMode::Read, move |result| {
+            if let Ok(mut slot) = sender.lock() {
+                *slot = Some(result);
+            }
+        });
+        device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .map_err(|error| format!("timestamp readback wait failed: {error}"))?;
+        let outcome = slot.lock().ok().and_then(|mut slot| slot.take());
+        match outcome {
+            Some(Ok(())) => {}
+            Some(Err(error)) => return Err(format!("timestamp readback failed: {error}")),
+            None => return Err("timestamp readback did not complete".to_string()),
+        }
+        let mut ticks = [0u64; TIMESTAMP_SLOTS as usize];
+        {
+            let view = slice
+                .get_mapped_range()
+                .map_err(|error| format!("timestamp map failed: {error}"))?;
+            for (index, tick) in ticks.iter_mut().enumerate() {
+                let bytes: [u8; 8] = view[index * 8..index * 8 + 8].try_into().unwrap();
+                *tick = u64::from_le_bytes(bytes);
+            }
+        }
+        self.readback_buffer.unmap();
+        if let Ok(mut state) = self.state.lock() {
+            state.resolved = Some(ticks);
+            state.pending = false;
+        }
+        Ok(())
+    }
+
+    /// Microseconds between two resolved slots, clamped at zero.
+    pub(super) fn elapsed_us(&self, begin: u32, end: u32) -> u64 {
+        let Ok(state) = self.state.lock() else {
+            return 0;
+        };
+        let Some(ticks) = state.resolved else {
+            return 0;
+        };
+        let delta = ticks[end as usize].saturating_sub(ticks[begin as usize]);
+        let ns = delta as f64 * f64::from(self.period_ns);
+        (ns / 1000.0) as u64
+    }
+}
+
+/// Submit a pass that only writes one timestamp slot. Used to bracket the
+/// translucent draws, which submit their own encoders and cannot carry the
+/// query writes themselves.
+pub(super) fn write_timestamp_marker(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    color: &wgpu::TextureView,
+    timer: &FrameTimer,
+    slot: u32,
+) {
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+        label: Some("blockscope gpu timestamp marker"),
+    });
+    let timestamp_writes = timer.timestamp_writes(Some(slot), None);
+    encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some("blockscope gpu timestamp marker"),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view: color,
+            depth_slice: None,
+            resolve_target: None,
+            ops: wgpu::Operations {
+                load: wgpu::LoadOp::Load,
+                store: wgpu::StoreOp::Store,
+            },
+        })],
+        depth_stencil_attachment: None,
+        timestamp_writes: Some(timestamp_writes),
+        occlusion_query_set: None,
+        multiview_mask: None,
+    });
+    queue.submit(Some(encoder.finish()));
+}
+
+/// Resolve the frame's timestamps and copy them for readback.
+pub(super) fn resolve_timestamps(device: &wgpu::Device, queue: &wgpu::Queue, timer: &FrameTimer) {
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+        label: Some("blockscope gpu timestamp resolve"),
+    });
+    timer.resolve(&mut encoder);
+    queue.submit(Some(encoder.finish()));
+}
+
 /// Record every compact region draw into one encoder and submit once.
 ///
 /// Compact regions share the atlas, camera, and face-shade bind groups. The
@@ -761,11 +977,15 @@ pub(super) fn draw_compact_regions(
     instance_pipeline: &wgpu::RenderPipeline,
     fallback: Option<&super::frame::FallbackBatch>,
     forward: [f64; 3],
+    timer: Option<&FrameTimer>,
 ) {
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
         label: Some("blockscope gpu compact region draw"),
     });
     {
+        let timestamp_writes = timer.map(|timer| {
+            timer.timestamp_writes(Some(TIMESTAMP_OPAQUE_BEGIN), Some(TIMESTAMP_OPAQUE_END))
+        });
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("blockscope gpu compact regions"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -785,7 +1005,7 @@ pub(super) fn draw_compact_regions(
                 }),
                 stencil_ops: None,
             }),
-            timestamp_writes: None,
+            timestamp_writes,
             occlusion_query_set: None,
             multiview_mask: None,
         });

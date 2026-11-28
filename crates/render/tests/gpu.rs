@@ -371,6 +371,53 @@ fn gpu_interactive_session_culls_without_changing_the_image() {
 }
 
 #[test]
+fn gpu_interactive_session_reports_gpu_time_with_a_source() {
+    let scene = stone_scene();
+    let mesh = build(&scene);
+    let mut options = options(RenderBackend::Gpu);
+    options.sphere_fit = true;
+
+    let mut interactive = match GpuFrameSession::new_interactive(&scene, &mesh, &options, None) {
+        Ok(session) => session,
+        Err(error) if error.code == RenderErrorCode::BackendUnavailable => {
+            eprintln!("skipping GPU timestamp test: {error}");
+            return;
+        }
+        Err(error) => panic!("GPU frame session failed: {error}"),
+    };
+
+    // The first frame resolves nothing because the queries are read on the
+    // following wait; the second frame carries the first frame's timings.
+    interactive.render_frame_no_readback(&options).unwrap();
+    interactive.wait_for_gpu().unwrap();
+    let statistics = interactive.render_frame_no_readback(&options).unwrap();
+    interactive.wait_for_gpu().unwrap();
+
+    let gpu = &statistics.gpu;
+    match gpu.gpu_time_source.as_str() {
+        "timestamp" => {
+            assert!(gpu.gpu_frame_us > 0, "frame: {gpu:?}");
+            assert!(gpu.gpu_opaque_us > 0, "opaque: {gpu:?}");
+            // Translucent pass time is included in the frame total.
+            assert!(gpu.gpu_translucent_us > 0, "translucent: {gpu:?}");
+            assert!(
+                gpu.gpu_opaque_us + gpu.gpu_translucent_us <= gpu.gpu_frame_us,
+                "parts exceed frame: {gpu:?}"
+            );
+        }
+        "wall_clock" => {
+            assert_eq!(gpu.gpu_frame_us, 0);
+            assert_eq!(gpu.gpu_opaque_us, 0);
+            assert_eq!(gpu.gpu_translucent_us, 0);
+        }
+        other => panic!("unexpected gpu time source {other:?}"),
+    }
+    // Offline sessions never opt into timestamp queries.
+    let mut flat = GpuFrameSession::new(&scene, &mesh, &options, None).unwrap();
+    let offline = flat.render_frame(&options).unwrap();
+    assert_eq!(offline.statistics.gpu.gpu_time_source, "wall_clock");
+}
+#[test]
 fn gpu_interactive_wboit_reports_its_translucent_bytes() {
     // The WBOIT baseline keeps translucent quads resident as 92-byte full
     // records. That allocation must be reported separately so an

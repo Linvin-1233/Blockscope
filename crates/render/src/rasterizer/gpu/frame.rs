@@ -215,6 +215,9 @@ pub struct GpuFrameSession<'a> {
     /// Subset of `resident_bytes` held by the instanced WBOIT translucent
     /// buffer. Zero for the sorted translucent path.
     translucent_bytes: u64,
+    /// Timestamp queries for interactive sessions on adapters that support
+    /// them. `None` for offline sessions and unsupported adapters.
+    timer: Option<backend::FrameTimer>,
     base_statistics: RenderStatistics,
     setup_timings: GpuStageTimings,
     frames_rendered: u64,
@@ -452,6 +455,14 @@ impl<'a> GpuFrameSession<'a> {
         setup_timings.setup_us = elapsed_us(setup_started);
 
         let uploaded_translucent_bytes = gpu_translucent.as_ref().map_or(0, |gpu| gpu.bytes);
+        let timer = if interactive && context.timestamp_supported {
+            Some(backend::FrameTimer::new(
+                device,
+                context.timestamp_period_ns,
+            ))
+        } else {
+            None
+        };
         Ok(Self {
             context,
             atlas,
@@ -478,6 +489,7 @@ impl<'a> GpuFrameSession<'a> {
             fallback_quads,
             resident_bytes: opaque_bytes.saturating_add(uploaded_translucent_bytes),
             translucent_bytes: uploaded_translucent_bytes,
+            timer,
             base_statistics: statistics,
             setup_timings,
             frames_rendered: 0,
@@ -512,6 +524,12 @@ impl<'a> GpuFrameSession<'a> {
         self.translucent_bytes
     }
 
+    /// Nanoseconds per timestamp tick, or `None` when timestamp queries are
+    /// unavailable and GPU time is reported as `"wall_clock"`.
+    pub fn timestamp_period_ns(&self) -> Option<f32> {
+        self.timer.as_ref().map(|timer| timer.period_ns)
+    }
+
     /// Internal output size of the resident session.
     pub const fn size(&self) -> (u32, u32) {
         (self.width, self.height)
@@ -538,13 +556,32 @@ impl<'a> GpuFrameSession<'a> {
     }
 
     /// Wait for submitted GPU work to finish. This is the conservative timing
-    /// hook for callers that do not have timestamp queries enabled yet.
+    /// hook for callers that do not have timestamp queries enabled yet. When
+    /// timestamps are active, this also reads the most recent frame's resolve.
     pub fn wait_for_gpu(&self) -> Result<(), RenderError> {
         self.context
             .device
             .poll(wgpu::PollType::wait_indefinitely())
             .map(|_| ())
-            .map_err(|error| RenderError::gpu(format!("GPU wait failed: {error}")))
+            .map_err(|error| RenderError::gpu(format!("GPU wait failed: {error}")))?;
+        self.read_timestamps()
+    }
+
+    /// Read the previous frame's timestamp resolve if one is pending. The
+    /// resolve copy was submitted at the end of the last frame; polling until
+    /// the device is idle guarantees it has completed.
+    fn read_timestamps(&self) -> Result<(), RenderError> {
+        let Some(timer) = &self.timer else {
+            return Ok(());
+        };
+        if !timer.has_pending_resolve() {
+            return Ok(());
+        }
+        self.context
+            .device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .map_err(|error| RenderError::gpu(format!("GPU wait failed: {error}")))?;
+        timer.read(&self.context.device).map_err(RenderError::gpu)
     }
 
     /// Read back the most recent frame using the session's base options.
@@ -603,6 +640,9 @@ impl<'a> GpuFrameSession<'a> {
                 "frame lighting must match the resident session",
             )));
         }
+        // Collect the previous frame's GPU timestamps before this frame
+        // overwrites the query set.
+        self.read_timestamps().map_err(GpuFailure::Failed)?;
 
         let frame_started = Instant::now();
         let camera = Camera::new(&self.bounds, options).map_err(GpuFailure::Unavailable)?;
@@ -665,6 +705,17 @@ impl<'a> GpuFrameSession<'a> {
         let project_started = Instant::now();
         let project_us;
         let translucent_us;
+        // Bracket the translucent work with timestamp markers so the
+        // frame span covers both passes. The markers are no-ops offline.
+        if let Some(timer) = &self.timer {
+            backend::write_timestamp_marker(
+                &self.context.device,
+                &self.context.queue,
+                &self.targets.color_view,
+                timer,
+                backend::TIMESTAMP_TRANSLUCENT_BEGIN,
+            );
+        }
         if let Some(gpu) = &self.gpu_translucent {
             project_us = elapsed_us(project_started);
             let translucent_started = Instant::now();
@@ -742,6 +793,16 @@ impl<'a> GpuFrameSession<'a> {
             project_us = 0;
             translucent_us = 0;
         }
+        if let Some(timer) = &self.timer {
+            backend::write_timestamp_marker(
+                device,
+                queue,
+                &self.targets.color_view,
+                timer,
+                backend::TIMESTAMP_TRANSLUCENT_END,
+            );
+            backend::resolve_timestamps(device, queue, timer);
+        }
         if let Some(message) = backend::take_error(&self.context.errors) {
             atlas::clear_cache();
             return Err(GpuFailure::Failed(RenderError::gpu(format!(
@@ -761,6 +822,23 @@ impl<'a> GpuFrameSession<'a> {
         timings.draw_us = draw_us;
         timings.translucent_us = translucent_us;
         timings.total_us = elapsed_us(frame_started);
+        // GPU time comes from the previous frame's resolve, which was read at
+        // the start of this frame. The first frame has no measurement yet.
+        if let Some(timer) = &self.timer {
+            timings.gpu_time_source = "timestamp".to_string();
+            timings.gpu_opaque_us = timer.elapsed_us(
+                backend::TIMESTAMP_OPAQUE_BEGIN,
+                backend::TIMESTAMP_OPAQUE_END,
+            );
+            timings.gpu_translucent_us = timer.elapsed_us(
+                backend::TIMESTAMP_TRANSLUCENT_BEGIN,
+                backend::TIMESTAMP_TRANSLUCENT_END,
+            );
+            timings.gpu_frame_us = timer.elapsed_us(
+                backend::TIMESTAMP_OPAQUE_BEGIN,
+                backend::TIMESTAMP_TRANSLUCENT_END,
+            );
+        }
         self.frames_rendered += 1;
         statistics.gpu = timings;
         Ok(statistics)
@@ -848,6 +926,7 @@ impl<'a> GpuFrameSession<'a> {
             &self.context.instance_pipeline,
             self.fallback.as_ref(),
             forward,
+            self.timer.as_ref(),
         );
         (visible_quads, drawn_regions)
     }

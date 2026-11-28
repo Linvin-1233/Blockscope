@@ -47,7 +47,7 @@ pub fn gpu_adapter_info() -> Option<GpuAdapterInfo> {
 }
 
 /// GPU stage timings in microseconds. All fields are zero on the CPU backend.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct GpuStageTimings {
     pub setup_us: u64,
@@ -62,6 +62,49 @@ pub struct GpuStageTimings {
     pub readback_us: u64,
     pub resolve_us: u64,
     pub total_us: u64,
+    /// Opaque/cutout pass GPU time from timestamp queries. Zero when the
+    /// adapter does not support them or the session is offline.
+    #[serde(default)]
+    pub gpu_opaque_us: u64,
+    /// Translucent pass GPU time from timestamp queries.
+    #[serde(default)]
+    pub gpu_translucent_us: u64,
+    /// Whole-frame GPU time from timestamp queries, from the first opaque
+    /// pass start to the last translucent pass end.
+    #[serde(default)]
+    pub gpu_frame_us: u64,
+    /// `"timestamp"` when the `gpu_*_us` fields come from timestamp queries,
+    /// `"wall_clock"` when they are unavailable and the `*_us` fields are
+    /// CPU wall-clock stage timings.
+    #[serde(default = "default_gpu_time_source")]
+    pub gpu_time_source: String,
+}
+
+fn default_gpu_time_source() -> String {
+    "wall_clock".to_string()
+}
+
+impl Default for GpuStageTimings {
+    fn default() -> Self {
+        Self {
+            setup_us: 0,
+            atlas_us: 0,
+            atlas_cache_hit: false,
+            wboit_used: false,
+            project_us: 0,
+            encode_us: 0,
+            upload_us: 0,
+            draw_us: 0,
+            translucent_us: 0,
+            readback_us: 0,
+            resolve_us: 0,
+            total_us: 0,
+            gpu_opaque_us: 0,
+            gpu_translucent_us: 0,
+            gpu_frame_us: 0,
+            gpu_time_source: default_gpu_time_source(),
+        }
+    }
 }
 
 /// Render counters and effective output settings.
