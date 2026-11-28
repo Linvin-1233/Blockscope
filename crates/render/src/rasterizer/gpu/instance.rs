@@ -291,6 +291,7 @@ mod tests {
             quads,
             float_positions,
             float_normals,
+            instances: Vec::new(),
         }
     }
 

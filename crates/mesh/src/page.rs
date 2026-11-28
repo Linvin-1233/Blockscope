@@ -65,12 +65,29 @@ pub(crate) struct PaletteBlock {
 pub(crate) struct PaletteTables {
     regions: Vec<Vec<PaletteBlock>>,
     water_style: Option<ResolvedBlock>,
+    /// Every distinct state in canonical id order with its block name and
+    /// model. Populated only when the build is structured; lets the finished
+    /// mesh expose one shared geometry table for GPU instancing.
+    state_models: Option<Vec<(String, std::sync::Arc<crate::model::BlockModel>)>>,
 }
 
 impl PaletteTables {
     pub(crate) fn new<C: BlockCatalog + ?Sized>(scene: &Scene, catalog: &C) -> Self {
+        Self::new_with_mode(scene, catalog, false)
+    }
+
+    pub(crate) fn new_structured<C: BlockCatalog + ?Sized>(scene: &Scene, catalog: &C) -> Self {
+        Self::new_with_mode(scene, catalog, true)
+    }
+
+    fn new_with_mode<C: BlockCatalog + ?Sized>(
+        scene: &Scene,
+        catalog: &C,
+        structured: bool,
+    ) -> Self {
         let mut state_ids: HashMap<&BlockStateKey, u32> = HashMap::new();
         let mut regions = Vec::with_capacity(scene.regions.len());
+        let mut state_models = structured.then(Vec::new);
         let mut needs_water_style = false;
 
         for region in &scene.regions {
@@ -79,6 +96,11 @@ impl PaletteTables {
                 let next_id = state_ids.len() as u32;
                 let state_id = *state_ids.entry(state).or_insert(next_id);
                 let block = catalog.resolve(state);
+                if let Some(models) = &mut state_models
+                    && models.len() == state_id as usize
+                {
+                    models.push((state.name.clone(), std::sync::Arc::clone(&block.model)));
+                }
                 let is_air = state.is_air();
                 let occludes = block.occludes();
                 let all_quads_cullable = !block.model.quads.is_empty()
@@ -123,11 +145,20 @@ impl PaletteTables {
         Self {
             regions,
             water_style,
+            state_models,
         }
     }
 
     pub(crate) fn water_style(&self) -> Option<&ResolvedBlock> {
         self.water_style.as_ref()
+    }
+
+    /// Every distinct state with its block name and model in canonical id
+    /// order. `None` unless the build is structured.
+    pub(crate) fn state_models(
+        &self,
+    ) -> Option<&[(String, std::sync::Arc<crate::model::BlockModel>)]> {
+        self.state_models.as_deref()
     }
 
     pub(crate) fn block(&self, cell: Cell) -> Option<&PaletteBlock> {

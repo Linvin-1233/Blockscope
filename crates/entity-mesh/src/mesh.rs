@@ -236,6 +236,9 @@ impl PageBuilder {
                 quads: page.quads,
                 float_positions: page.float_positions,
                 float_normals: page.float_normals,
+                // Entity geometry is never block-instanced; it stays on the
+                // fallback arena path.
+                instances: Vec::new(),
             })
             .collect()
     }

@@ -313,6 +313,29 @@ pub struct MeshPage {
     pub float_positions: Vec<[[f32; 3]; 4]>,
     /// Normals for quads that are not one of the six axis directions.
     pub float_normals: Vec<[f32; 3]>,
+    /// Per-block instance data, populated only by structured builds. Empty
+    /// for the default quad-only build so every existing consumer is
+    /// unaffected.
+    pub instances: Vec<BlockInstance>,
+}
+
+/// One rendered block in a structured mesh: enough to place a shared block
+/// model in the world and decide which of its quads are visible.
+///
+/// `visible_quads` indexes into the state's `BlockModel::quads` and `ao` is
+/// parallel to it, one ambient-occlusion level per corner. Blocks that the
+/// builder culled entirely (fully enclosed full cubes) emit no instance, and
+/// fluid blocks emit none because their geometry depends on neighbours.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BlockInstance {
+    /// Page-local block position in whole blocks.
+    pub position: [i32; 3],
+    /// Canonical state id shared by equal states across every region.
+    pub state_id: u32,
+    /// Indices into the state's model quads that passed face culling.
+    pub visible_quads: Vec<u8>,
+    /// Per visible quad, four AO levels 0..=3.
+    pub ao: Vec<[u8; 4]>,
 }
 
 impl MeshPage {
@@ -332,9 +355,38 @@ impl MeshPage {
 pub struct Mesh {
     pub pages: Vec<MeshPage>,
     pub statistics: MeshStatistics,
+    /// Resolved block models indexed by canonical state id, with the block
+    /// name for each. Populated only by structured builds; both empty
+    /// otherwise.
+    pub states: Vec<std::sync::Arc<crate::model::BlockModel>>,
+    pub state_names: Vec<String>,
 }
 
 impl Mesh {
+    /// The block model for a canonical state id.
+    pub fn state_model(&self, state_id: u32) -> Option<&crate::model::BlockModel> {
+        self.states
+            .get(state_id as usize)
+            .map(std::sync::Arc::as_ref)
+    }
+
+    /// Look up a canonical state id by block name. Structured meshes only.
+    pub fn state_id(&self, name: &str) -> Option<u32> {
+        self.state_names
+            .iter()
+            .position(|candidate| candidate == name)
+            .map(|index| index as u32)
+    }
+
+    /// Every canonical state with its model, in state-id order. Empty for a
+    /// default build.
+    pub fn states(&self) -> impl Iterator<Item = (u32, &crate::model::BlockModel)> {
+        self.states
+            .iter()
+            .enumerate()
+            .map(|(index, model)| (index as u32, model.as_ref()))
+    }
+
     /// Whether any quad requires camera-facing projection.
     pub fn has_billboards(&self) -> bool {
         self.pages.iter().any(|page| {
@@ -383,6 +435,11 @@ pub struct MeshBuildOptions {
     /// fluid and plant vertices in the page float table. This lowers mesh
     /// memory but can move a small number of edge pixels.
     pub quantize_positions: bool,
+    /// Also emit one [`BlockInstance`] per rendered block and the resolved
+    /// block models on [`Mesh::states`]. The quad stream is unchanged, so
+    /// this is purely additive for consumers that want to instance shared
+    /// block geometry on the GPU.
+    pub structured: bool,
 }
 
 impl MeshBuildOptions {
@@ -390,7 +447,21 @@ impl MeshBuildOptions {
     pub const GREEDY: Self = Self {
         greedy: true,
         quantize_positions: false,
+        structured: false,
     };
+
+    /// Greedy merging collapses quads across neighbouring blocks, which
+    /// breaks the one-instance-per-block contract. Refuse the combination
+    /// rather than emit instances whose visible-quad list no longer matches
+    /// the quad stream.
+    pub fn validate(self) -> Result<(), crate::error::MeshError> {
+        if self.greedy && self.structured {
+            return Err(crate::error::MeshError::invalid_options(
+                "greedy merging and structured output cannot be combined",
+            ));
+        }
+        Ok(())
+    }
 }
 
 /// Hard limits for a single mesh build.
@@ -499,8 +570,11 @@ mod tests {
                 quads: vec![quad],
                 float_positions: Vec::new(),
                 float_normals: Vec::new(),
+                instances: Vec::new(),
             }],
             statistics: MeshStatistics::default(),
+            states: Vec::new(),
+            state_names: Vec::new(),
         };
         assert!(mesh.has_billboards());
     }

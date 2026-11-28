@@ -496,6 +496,7 @@ mod tests {
             quads: vec![quad],
             float_positions,
             float_normals,
+            instances: Vec::new(),
         }
     }
 
@@ -554,6 +555,7 @@ mod tests {
             quads: vec![quad],
             float_positions,
             float_normals,
+            instances: Vec::new(),
         }
     }
 

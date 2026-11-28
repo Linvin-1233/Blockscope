@@ -4,8 +4,8 @@ use crate::model::{ModelQuad, NO_TEXTURE};
 use crate::page::{PageGrid, PaletteBlock, PaletteTables};
 use crate::view::SceneBlockView;
 use crate::{
-    Mesh, MeshBuildOptions, MeshError, MeshLimits, MeshPage, MeshStatistics, PositionPacking, Quad,
-    Vertex,
+    BlockInstance, Mesh, MeshBuildOptions, MeshError, MeshLimits, MeshPage, MeshStatistics,
+    PositionPacking, Quad, Vertex,
 };
 use blockscope_scene::{Scene, worker_count};
 use std::collections::BTreeMap;
@@ -129,7 +129,12 @@ fn build_mesh_with_view<C: BlockCatalog + ?Sized>(
     options: MeshBuildOptions,
     progress: Option<PageProgress<'_>>,
 ) -> Result<Mesh, MeshError> {
-    let tables = PaletteTables::new(scene, catalog);
+    options.validate()?;
+    let tables = if options.structured {
+        PaletteTables::new_structured(scene, catalog)
+    } else {
+        PaletteTables::new(scene, catalog)
+    };
     let mut pages: BTreeMap<[i32; 3], PageQuads> = BTreeMap::new();
     let mut statistics = MeshStatistics::default();
     let mut hint = PageCapacityHint::default();
@@ -155,7 +160,7 @@ fn build_mesh_with_view<C: BlockCatalog + ?Sized>(
         }
     }
 
-    Ok(finish(pages, statistics))
+    Ok(finish(pages, statistics, Some(&tables)))
 }
 
 /// Build the same mesh as [`build_mesh`] with pages spread across threads.
@@ -215,6 +220,7 @@ where
     if workers <= 1 {
         return build_mesh_with_view(scene, &view, catalog, &keys, limits, options, progress);
     }
+    options.validate()?;
 
     let total_pages = keys.len() as u64;
     let completed_pages = AtomicU64::new(0);
@@ -222,7 +228,11 @@ where
         progress(0, total_pages);
     }
 
-    let tables = PaletteTables::new(scene, catalog);
+    let tables = if options.structured {
+        PaletteTables::new_structured(scene, catalog)
+    } else {
+        PaletteTables::new(scene, catalog)
+    };
     let cursor = AtomicUsize::new(0);
     let abort = AtomicBool::new(false);
     let quads = AtomicU64::new(0);
@@ -293,6 +303,7 @@ where
                                     quads: page.quads,
                                     float_positions: page.float_positions,
                                     float_normals: page.float_normals,
+                                    instances: page.instances,
                                 },
                             ));
                         }
@@ -331,7 +342,7 @@ where
         accumulate_statistics(&mut statistics, &worker_build.statistics);
     }
 
-    Ok(finish(pages, statistics))
+    Ok(finish(pages, statistics, Some(&tables)))
 }
 
 /// Builds individual 16x16x16 pages on demand. The residency manager uses this
@@ -391,6 +402,7 @@ impl<'a> PageMesher<'a> {
             quads: page.quads,
             float_positions: page.float_positions,
             float_normals: page.float_normals,
+            instances: page.instances,
         })
     }
 }
@@ -407,12 +419,14 @@ struct PageBuild {
     float_normals: Vec<[f32; 3]>,
     position_packing: PositionPacking,
     statistics: MeshStatistics,
+    instances: Vec<BlockInstance>,
 }
 
 struct PageQuads {
     quads: Vec<Quad>,
     float_positions: Vec<[[f32; 3]; 4]>,
     float_normals: Vec<[f32; 3]>,
+    instances: Vec<BlockInstance>,
 }
 
 fn build_page(
@@ -454,6 +468,7 @@ fn build_page(
         float_normals: Vec::new(),
         position_packing,
         statistics: MeshStatistics::default(),
+        instances: Vec::new(),
     };
     let mut pending: Option<Vec<PendingQuad>> = options.greedy.then(Vec::new);
 
@@ -541,12 +556,22 @@ fn build_page(
                         }
                     }
 
-                    for (model_quad, cached) in palette_block
+                    // Structured builds collect the per-instance view of this
+                    // block alongside the quads: which model quads survived
+                    // face culling and the AO each one received. Fluid blocks
+                    // never reach here because their geometry is synthesised
+                    // from the neighbourhood rather than the shared model.
+                    let mut visible_quads: Vec<u8> = Vec::new();
+                    let mut instance_ao: Vec<[u8; 4]> = Vec::new();
+                    let collecting = options.structured && mode == PageMode::Build;
+
+                    for (quad_index, (model_quad, cached)) in palette_block
                         .block
                         .model
                         .quads
                         .iter()
                         .zip(&palette_block.quad_cache)
+                        .enumerate()
                     {
                         if should_cull(&grid, tables, local_index, palette_block, model_quad) {
                             continue;
@@ -571,6 +596,10 @@ fn build_page(
                         } else {
                             [3, 3, 3, 3]
                         };
+                        if collecting {
+                            visible_quads.push(quad_index as u8);
+                            instance_ao.push(ao);
+                        }
                         let vertices = std::array::from_fn(|index| {
                             let corner = model_quad.vertices[index];
                             Vertex {
@@ -610,6 +639,19 @@ fn build_page(
                                 ),
                             );
                         }
+                    }
+
+                    if collecting && !visible_quads.is_empty() {
+                        page.instances.push(BlockInstance {
+                            position: [
+                                i32::try_from(x - base[0]).expect("page-local x fits i32"),
+                                i32::try_from(y - base[1]).expect("page-local y fits i32"),
+                                i32::try_from(z - base[2]).expect("page-local z fits i32"),
+                            ],
+                            state_id: palette_block.state_id,
+                            visible_quads,
+                            ao: instance_ao,
+                        });
                     }
                 }
             }
@@ -695,12 +737,17 @@ fn merge_page(
                 quads: page.quads,
                 float_positions: page.float_positions,
                 float_normals: page.float_normals,
+                instances: page.instances,
             },
         );
     }
 }
 
-fn finish(pages: BTreeMap<[i32; 3], PageQuads>, mut statistics: MeshStatistics) -> Mesh {
+fn finish(
+    pages: BTreeMap<[i32; 3], PageQuads>,
+    mut statistics: MeshStatistics,
+    tables: Option<&PaletteTables>,
+) -> Mesh {
     statistics.pages = pages.len() as u64;
     let pages = pages
         .into_iter()
@@ -709,9 +756,26 @@ fn finish(pages: BTreeMap<[i32; 3], PageQuads>, mut statistics: MeshStatistics) 
             quads: page.quads,
             float_positions: page.float_positions,
             float_normals: page.float_normals,
+            instances: page.instances,
         })
         .collect();
-    Mesh { pages, statistics }
+    let (states, state_names) = match tables.and_then(PaletteTables::state_models) {
+        Some(models) => {
+            let names = models.iter().map(|(name, _)| name.clone()).collect();
+            let states = models
+                .iter()
+                .map(|(_, model)| std::sync::Arc::clone(model))
+                .collect();
+            (states, names)
+        }
+        None => (Vec::new(), Vec::new()),
+    };
+    Mesh {
+        pages,
+        statistics,
+        states,
+        state_names,
+    }
 }
 fn accumulate_statistics(target: &mut MeshStatistics, source: &MeshStatistics) {
     target.blocks_visited += source.blocks_visited;

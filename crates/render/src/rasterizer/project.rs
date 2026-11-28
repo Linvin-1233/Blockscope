@@ -674,6 +674,7 @@ mod tests {
             ],
             float_positions: Vec::new(),
             float_normals: Vec::new(),
+            instances: Vec::new(),
         };
         let camera = crate::Camera::new(
             &Bounds {

@@ -90,6 +90,7 @@ impl MeshOptionArgs {
         MeshBuildOptions {
             greedy: self.greedy_mesh,
             quantize_positions: self.quantize_mesh,
+            structured: false,
         }
     }
 }
