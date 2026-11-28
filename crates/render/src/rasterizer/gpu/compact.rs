@@ -114,9 +114,10 @@ pub(super) fn layout() -> wgpu::VertexBufferLayout<'static> {
 /// pipeline because those quads never qualify.
 pub(super) const COMPACT_FACE_GROUPS: usize = 6;
 
-/// `Region` uniform: one `vec4<f32>` per region.
-pub(super) const REGION_UNIFORM_SIZE: wgpu::BufferSize =
-    wgpu::BufferSize::new(std::mem::size_of::<[f32; 4]>() as u64).expect("region uniform size");
+/// `Region` uniform: one `vec4<f32>` per region. The per-region stride in
+/// the shared buffer is padded to the device's
+/// `min_uniform_buffer_offset_alignment`; this is only the binding size.
+pub(super) const REGION_UNIFORM_SIZE: u64 = std::mem::size_of::<[f32; 4]>() as u64;
 
 /// `FaceShades` uniform: six `vec4<f32>`.
 pub(super) const FACE_SHADE_UNIFORM_SIZE: wgpu::BufferSize =

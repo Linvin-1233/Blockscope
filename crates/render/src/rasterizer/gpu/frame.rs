@@ -43,10 +43,12 @@ pub(super) struct FallbackBatch {
 
 /// Uniform buffer holding one `Region` origin per region, addressed with
 /// dynamic offsets. The buffer field is kept alive so the bind group's
-/// backing resource is not dropped while the session lives.
-struct RegionUniforms {
-    _buffer: wgpu::Buffer,
-    bind_group: wgpu::BindGroup,
+/// backing resource is not dropped while the session lives. `stride` is the
+/// per-slot byte distance, padded to the device's dynamic offset alignment.
+pub(super) struct RegionUniforms {
+    pub(super) _buffer: wgpu::Buffer,
+    pub(super) bind_group: wgpu::BindGroup,
+    pub(super) stride: u32,
 }
 
 struct GpuTranslucentResident {
@@ -549,6 +551,12 @@ impl<'a> GpuFrameSession<'a> {
         self.timer.as_ref().map(|timer| timer.period_ns)
     }
 
+    /// Number of compact regions uploaded at construction. Zero for the
+    /// offline flat path.
+    pub fn regions(&self) -> usize {
+        self.regions.as_ref().map_or(0, Vec::len)
+    }
+
     /// Internal output size of the resident session.
     pub const fn size(&self) -> (u32, u32) {
         (self.width, self.height)
@@ -937,7 +945,7 @@ impl<'a> GpuFrameSession<'a> {
             &self.targets.depth_view,
             self.atlas.bind_group(texture_filter),
             &self.camera_bind_group,
-            &region_uniforms.bind_group,
+            region_uniforms,
             face_shade_bind_group,
             regions,
             &draws,
@@ -1156,7 +1164,10 @@ fn encode_arena(mesh: &Mesh, options: &RenderOptions, frame_origin: [i32; 3]) ->
 }
 
 /// Upload the encoded arenas. Region origins go into one uniform buffer so
-/// the draw loop can address them with dynamic offsets.
+/// the draw loop can address them with dynamic offsets. Each slot is padded
+/// to the device's `min_uniform_buffer_offset_alignment`, which is 64 on
+/// D3D12 and 256 on Vulkan; a 16-byte stride fails validation on the second
+/// region.
 fn upload_arena(
     device: &wgpu::Device,
     context: &backend::GpuContext,
@@ -1200,16 +1211,30 @@ fn upload_arena(
         }
     });
 
-    // Bind at least one 16-byte slot even when no region qualified, so the
-    // bind group is always valid and the fallback-only path still draws.
+    // Bind at least one slot even when no region qualified, so the bind
+    // group is always valid and the fallback-only path still draws.
     if origins.is_empty() {
         origins.push([0.0; 4]);
     }
+    let slot_bytes = compact::REGION_UNIFORM_SIZE as u32;
+    let alignment = context
+        .device
+        .limits()
+        .min_uniform_buffer_offset_alignment
+        .max(slot_bytes);
+    let stride = slot_bytes.div_ceil(alignment) * alignment;
+    let mut bytes = Vec::with_capacity(origins.len() * stride as usize);
+    for origin in &origins {
+        bytes.extend_from_slice(bytemuck::bytes_of(origin));
+        bytes.resize(bytes.len() + (stride - slot_bytes) as usize, 0);
+    }
     let origin_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("blockscope gpu region origins"),
-        contents: bytemuck::cast_slice(&origins),
+        contents: &bytes,
         usage: wgpu::BufferUsages::UNIFORM,
     });
+    let size =
+        wgpu::BufferSize::new(u64::from(slot_bytes)).expect("region uniform size is a valid size");
     let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("blockscope gpu region bind group"),
         layout: &context.region_layout,
@@ -1218,7 +1243,7 @@ fn upload_arena(
             resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
                 buffer: &origin_buffer,
                 offset: 0,
-                size: Some(compact::REGION_UNIFORM_SIZE),
+                size: Some(size),
             }),
         }],
     });
@@ -1228,6 +1253,7 @@ fn upload_arena(
         RegionUniforms {
             _buffer: origin_buffer,
             bind_group,
+            stride,
         },
     )
 }

@@ -194,7 +194,7 @@ fn init_context() -> Result<GpuContext, GpuFailure> {
             ty: wgpu::BindingType::Buffer {
                 ty: wgpu::BufferBindingType::Uniform,
                 has_dynamic_offset: true,
-                min_binding_size: Some(super::compact::REGION_UNIFORM_SIZE),
+                min_binding_size: wgpu::BufferSize::new(super::compact::REGION_UNIFORM_SIZE),
             },
             count: None,
         }],
@@ -969,7 +969,7 @@ pub(super) fn draw_compact_regions(
     depth: &wgpu::TextureView,
     atlas_bind_group: &wgpu::BindGroup,
     camera_bind_group: &wgpu::BindGroup,
-    region_bind_group: &wgpu::BindGroup,
+    region_uniforms: &super::frame::RegionUniforms,
     face_shade_bind_group: &wgpu::BindGroup,
     regions: &[super::frame::ResidentRegion],
     draws: &[(usize, Vec<CompactRange>)],
@@ -1014,8 +1014,8 @@ pub(super) fn draw_compact_regions(
         pass.set_bind_group(3, face_shade_bind_group, &[]);
         for (index, ranges) in draws {
             let region = &regions[*index];
-            let offset = *index as u32 * super::compact::REGION_UNIFORM_SIZE.get() as u32;
-            pass.set_bind_group(2, region_bind_group, &[offset]);
+            let offset = *index as u32 * region_uniforms.stride;
+            pass.set_bind_group(2, &region_uniforms.bind_group, &[offset]);
             pass.set_vertex_buffer(0, region.compact.slice(..));
             for range in ranges {
                 pass.set_pipeline(&compact_pipelines[range.group]);

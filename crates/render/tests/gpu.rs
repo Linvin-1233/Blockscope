@@ -462,6 +462,46 @@ fn gpu_interactive_session_rejects_billboards_with_a_diagnostic() {
 }
 
 #[test]
+fn gpu_interactive_many_regions_respect_dynamic_offset_alignment() {
+    // Regions are 256x64x256 blocks. Spacing 300 blocks apart puts every
+    // single-block page in its own region, so the dynamic offsets reach
+    // well past the 64-byte D3D12 alignment a 16-byte stride would violate.
+    let mut regions = Vec::new();
+    for index in 0..8 {
+        let base = i64::from(index) * 300;
+        regions.push(region(
+            &format!("r{index}"),
+            [base, 0, 0],
+            [1, 1, 1],
+            &["minecraft:air", "minecraft:stone"],
+            &[1],
+        ));
+    }
+    let scene = scene(regions);
+    let mesh = build(&scene);
+    let mut options = options(RenderBackend::Gpu);
+    options.sphere_fit = true;
+
+    let mut flat = match GpuFrameSession::new(&scene, &mesh, &options, None) {
+        Ok(session) => session,
+        Err(error) if error.code == RenderErrorCode::BackendUnavailable => {
+            eprintln!("skipping GPU many-region test: {error}");
+            return;
+        }
+        Err(error) => panic!("GPU frame session failed: {error}"),
+    };
+    let mut interactive = GpuFrameSession::new_interactive(&scene, &mesh, &options, None)
+        .expect("eight regions must upload with aligned dynamic offsets");
+
+    let expected = flat.render_frame(&options).unwrap();
+    interactive.render_frame_no_readback(&options).unwrap();
+    let actual = interactive.readback_frame().unwrap();
+
+    assert_eq!(actual.rgba, expected.rgba);
+    assert_eq!(interactive.regions(), 8);
+}
+
+#[test]
 fn gpu_interactive_wboit_reports_its_translucent_bytes() {
     // The WBOIT baseline keeps translucent quads resident as 92-byte full
     // records. That allocation must be reported separately so an
