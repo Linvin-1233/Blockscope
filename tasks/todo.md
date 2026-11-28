@@ -531,3 +531,26 @@ Plan: `tasks/3d-engine-mvp-plan.md`
       page occlusion are the remaining work.
 
 Research and scope decisions: `tasks/3d-interactive-engine-feasibility.md`.
+
+## Interactive region pipeline
+
+Spec: `tasks/interactive-region-pipeline-spec.md`
+Plan: `tasks/interactive-region-pipeline-plan.md`
+
+Replaces the interactive path inside `GpuFrameSession` with a compact-instance
+region arena. Runs before Task 4 above; translucent compact records are
+deferred until the region sort is decided.
+
+- [ ] Task 1: `CompactQuad` record, `qualify`, CPU corner mirror, unit tests.
+- [ ] Task 2: `compact.wgsl`, seven face-group pipelines, GPU parity against
+      the flat `new` path byte-for-byte on `stone_scene`.
+- [ ] Task 3: region arena build (compact per region, global fallback buffer),
+      draw loop rewrite. `new_interactive_wboit` is kept as the measurement
+      baseline and rewired onto the compact arena. `resident_bytes` computed
+      from real arenas.
+- [ ] Task 4: `TIMESTAMP_QUERY` when supported; `gpu_opaque_us`,
+      `gpu_translucent_us`, `gpu_frame_us`, `gpu_time_source` statistics.
+- [ ] Task 5: billboard scenes rejected with `BILLBOARD_UNSUPPORTED` in
+      `new_interactive`; `new` unchanged.
+- [ ] Task 6: bench p50/p95 with camera script, hollow textured fixture,
+      numbers recorded in `docs/performance.md`.

@@ -1,0 +1,661 @@
+//! Compact instance record for axis-aligned quads.
+//!
+//! The full [`super::instance::GpuQuad`] record carries four page-local
+//! positions and a Q12 UV per corner so that any quad can be encoded. Block
+//! geometry is axis-aligned on the 1/16 grid, so it only needs an origin, two
+//! extents, and a face code. The shader rebuilds the four corners from those
+//! fields with a constant corner table, which removes the per-vertex corner
+//! selection, normal unpacking, and 92-byte stride of the full record.
+//!
+//! Quads that do not qualify are not an error; the region builder routes them
+//! to the fallback arena with the full record.
+
+use crate::RenderOptions;
+use blockscope_mesh::{MeshPage, Quad, QuadPositions, RenderLayer};
+
+/// Normal axis and sign packed into three bits. Values are also the shader's
+/// face-group constant, so the order must stay stable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub(super) enum NormalCode {
+    NegX = 0,
+    PosX = 1,
+    NegY = 2,
+    PosY = 3,
+    NegZ = 4,
+    PosZ = 5,
+}
+
+/// Compact record for axis-aligned quads on the 1/16 grid inside one region.
+/// The shader rebuilds the four corners from origin, size, and face group.
+///
+/// `packed` holds `normal` in bits 0..=2, `cutout` in bit 3, `translucent`
+/// in bit 4, and `shade_off` in bit 5. Face shade has one value per face
+/// group, so the shader derives it from the face-group constant and only
+/// needs to know whether the quad opted out.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+pub(super) struct CompactQuad {
+    /// Region-local minimum corner in 1/16 block units. `w` is zero.
+    pub(super) origin: [i16; 4],
+    /// Corner 0 UV, then the signed UV span to corner 2, in Q12 units.
+    pub(super) uv_rect: [i16; 4],
+    /// Extent along the face's two tangent axes in 1/16 block units. Axis
+    /// order follows [`tangent_axes`].
+    pub(super) size: [u16; 2],
+    pub(super) color: [u8; 4],
+    pub(super) ao: [u8; 4],
+    pub(super) texture: u16,
+    pub(super) packed: u16,
+}
+
+const PACK_NORMAL: u16 = 0b111;
+const PACK_CUTOUT: u16 = 1 << 3;
+const PACK_TRANSLUCENT: u16 = 1 << 4;
+const PACK_SHADE_OFF: u16 = 1 << 5;
+
+impl CompactQuad {
+    pub(super) const fn normal(self) -> NormalCode {
+        match self.packed & PACK_NORMAL {
+            0 => NormalCode::NegX,
+            1 => NormalCode::PosX,
+            2 => NormalCode::NegY,
+            3 => NormalCode::PosY,
+            4 => NormalCode::NegZ,
+            _ => NormalCode::PosZ,
+        }
+    }
+
+    pub(super) const fn is_cutout(self) -> bool {
+        self.packed & PACK_CUTOUT != 0
+    }
+
+    pub(super) const fn is_translucent(self) -> bool {
+        self.packed & PACK_TRANSLUCENT != 0
+    }
+
+    pub(super) const fn shade_off(self) -> bool {
+        self.packed & PACK_SHADE_OFF != 0
+    }
+}
+
+const ATTRIBUTES: [wgpu::VertexAttribute; 7] = wgpu::vertex_attr_array![
+    0 => Sint16x4,
+    1 => Sint16x4,
+    2 => Uint16x2,
+    3 => Unorm8x4,
+    4 => Uint8x4,
+    5 => Uint16,
+    6 => Uint16
+];
+
+pub(super) fn layout() -> wgpu::VertexBufferLayout<'static> {
+    wgpu::VertexBufferLayout {
+        array_stride: std::mem::size_of::<CompactQuad>() as wgpu::BufferAddress,
+        step_mode: wgpu::VertexStepMode::Instance,
+        attributes: &ATTRIBUTES,
+    }
+}
+
+/// Tangent axis indices for a face group: (u axis, v axis).
+pub(super) const fn tangent_axes(group: usize) -> (usize, usize) {
+    match group {
+        0 | 1 => (2, 1),
+        2 | 3 => (0, 2),
+        _ => (0, 1),
+    }
+}
+
+/// Normal vector for a face group, used for the CPU shade mirror.
+pub(super) const fn face_normal(group: usize) -> [f32; 3] {
+    match group {
+        0 => [-1.0, 0.0, 0.0],
+        1 => [1.0, 0.0, 0.0],
+        2 => [0.0, -1.0, 0.0],
+        3 => [0.0, 1.0, 0.0],
+        4 => [0.0, 0.0, -1.0],
+        _ => [0.0, 0.0, 1.0],
+    }
+}
+
+/// Build a compact record when `quad` is an axis-aligned rectangle on the
+/// 1/16 grid that fits inside the region starting at `region_origin` blocks.
+pub(super) fn qualify(
+    page: &MeshPage,
+    quad: &Quad,
+    region_origin: [i32; 3],
+    options: &RenderOptions,
+) -> Option<CompactQuad> {
+    if quad.billboard != blockscope_mesh::BillboardMode::None {
+        return None;
+    }
+    let QuadPositions::Grid { scale, positions } = quad.positions else {
+        return None;
+    };
+    let normal = page.quad_normal(quad);
+    // Exactly one axis component of magnitude one, the rest zero.
+    let normal_axis = (0..3).find(|index| normal[*index].abs() > 0.5)?;
+    if (normal[normal_axis].abs() - 1.0).abs() > 1e-6
+        || (0..3)
+            .filter(|index| *index != normal_axis)
+            .any(|index| normal[index].abs() > 1e-6)
+    {
+        return None;
+    }
+    let group = match (normal_axis, normal[normal_axis] > 0.0) {
+        (0, false) => NormalCode::NegX,
+        (0, true) => NormalCode::PosX,
+        (1, false) => NormalCode::NegY,
+        (1, true) => NormalCode::PosY,
+        (_, false) => NormalCode::NegZ,
+        (_, true) => NormalCode::PosZ,
+    };
+    let (u_axis, v_axis) = tangent_axes(group as usize);
+
+    // Rescale the grid units to 1/16 block units. Entity models may pack at
+    // other scales; only exact multiples of 1/16 qualify.
+    let to_sixteenths = |value: i16| -> Option<i64> {
+        let scaled = i64::from(value) * 16;
+        if scaled % i64::from(scale) != 0 {
+            return None;
+        }
+        Some(scaled / i64::from(scale))
+    };
+
+    // Every corner must sit on one plane along the normal axis, and the
+    // tangent coordinates must form a rectangle.
+    let mut min = [i64::MAX; 3];
+    let mut max = [i64::MIN; 3];
+    let mut plane: Option<i64> = None;
+    let mut corner_units = [[0i64; 3]; 4];
+    for (corner, position) in positions.iter().enumerate() {
+        for (axis_index, value) in position.iter().enumerate() {
+            let units = to_sixteenths(*value)?;
+            corner_units[corner][axis_index] = units;
+            min[axis_index] = min[axis_index].min(units);
+            max[axis_index] = max[axis_index].max(units);
+        }
+        match plane {
+            None => plane = Some(corner_units[corner][normal_axis]),
+            Some(value) if value != corner_units[corner][normal_axis] => return None,
+            Some(_) => {}
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    for corner in corner_units {
+        if !seen.insert(corner) {
+            return None;
+        }
+        let on_u_edge = corner[u_axis] == min[u_axis] || corner[u_axis] == max[u_axis];
+        let on_v_edge = corner[v_axis] == min[v_axis] || corner[v_axis] == max[v_axis];
+        if !on_u_edge || !on_v_edge {
+            return None;
+        }
+    }
+
+    let mut origin = [0i16; 4];
+    for axis_index in 0..3 {
+        let local = min[axis_index]
+            + (i64::from(page.origin[axis_index]) - i64::from(region_origin[axis_index])) * 16;
+        origin[axis_index] = i16::try_from(local).ok()?;
+    }
+    let extent = |axis_index: usize| u16::try_from(max[axis_index] - min[axis_index]).ok();
+    let size = [extent(u_axis)?, extent(v_axis)?];
+
+    // UVs must be an axis-aligned rectangle in texture space so that two
+    // corners describe all four.
+    let uvs = quad.uvs();
+    let uv_rect = [
+        uvs[0][0],
+        uvs[0][1],
+        uvs[2][0].checked_sub(uvs[0][0])?,
+        uvs[2][1].checked_sub(uvs[0][1])?,
+    ];
+    let probe = CompactQuad {
+        origin,
+        uv_rect,
+        size,
+        color: quad.color,
+        ao: quad.ao,
+        texture: quad.texture,
+        packed: group as u16,
+    };
+    if corner_uvs(probe) != uvs {
+        return None;
+    }
+
+    let mut packed = group as u16;
+    if quad.layer == RenderLayer::Cutout {
+        packed |= PACK_CUTOUT;
+    } else if quad.layer == RenderLayer::Translucent {
+        packed |= PACK_TRANSLUCENT;
+    }
+    if !quad.shade {
+        packed |= PACK_SHADE_OFF;
+    }
+    let ao = match options.lighting {
+        crate::LightingProfile::FlatV1 => [3u8; 4],
+        crate::LightingProfile::SimpleAoV1 => quad.ao,
+    };
+    Some(CompactQuad {
+        packed,
+        origin,
+        uv_rect,
+        size,
+        color: quad.color,
+        ao,
+        texture: quad.texture,
+    })
+}
+
+/// Corner UVs in the same corner order as [`Quad::uvs`].
+///
+/// Corner order is bottom-left, bottom-right, top-right, top-left for every
+/// face group. The `face_uv` derivation in `blockscope-mesh` uses the same
+/// order, so corner 1 differs from corner 0 along u and corner 3 along v.
+pub(super) fn corner_uvs(record: CompactQuad) -> [[i16; 2]; 4] {
+    let [u0, v0, du, dv] = record.uv_rect;
+    [
+        [u0, v0],
+        [u0.saturating_add(du), v0],
+        [u0.saturating_add(du), v0.saturating_add(dv)],
+        [u0, v0.saturating_add(dv)],
+    ]
+}
+
+/// Page-local corner positions in the same corner order as
+/// [`MeshPage::quad_positions`]. This is the CPU mirror of the shader's corner
+/// table and is what the parity tests compare against.
+pub(super) fn corner_positions(record: CompactQuad, page_origin: [i32; 3]) -> [[f32; 3]; 4] {
+    let (u_axis, v_axis) = tangent_axes(record.normal() as usize);
+    let normal_axis = match record.normal() {
+        NormalCode::NegX | NormalCode::PosX => 0,
+        NormalCode::NegY | NormalCode::PosY => 1,
+        NormalCode::NegZ | NormalCode::PosZ => 2,
+    };
+    let mut corners = [[0f32; 3]; 4];
+    for (corner, position) in corners.iter_mut().enumerate() {
+        let on_u_max = corner == 1 || corner == 2;
+        let on_v_max = corner == 2 || corner == 3;
+        let value = |axis_index: usize, extent: u16, use_max: bool| -> f32 {
+            let units =
+                i32::from(record.origin[axis_index]) + if use_max { i32::from(extent) } else { 0 };
+            (f64::from(units) / 16.0 - f64::from(page_origin[axis_index])) as f32
+        };
+        position[normal_axis] = value(normal_axis, 0, false);
+        position[u_axis] = value(u_axis, record.size[0], on_u_max);
+        position[v_axis] = value(v_axis, record.size[1], on_v_max);
+    }
+    corners
+}
+
+/// Face group for a compact record. Mirrors `instance::face_group`.
+pub(super) const fn face_group(record: CompactQuad) -> usize {
+    (record.packed & PACK_NORMAL) as usize
+}
+
+/// CPU mirror of the shader shade: the face shade for the face group unless
+/// the quad opted out, or 1.0 under flat lighting.
+pub(super) fn shade(record: CompactQuad, lighting: crate::LightingProfile) -> f32 {
+    if record.shade_off() {
+        1.0
+    } else {
+        lighting.face_shade(face_normal(face_group(record)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CompactQuad, corner_positions, corner_uvs, face_group, layout, qualify, shade};
+    use crate::{LightingProfile, RenderOptions};
+    use blockscope_mesh::{BillboardMode, MeshPage, Quad, QuadPositions, RenderLayer, Vertex};
+
+    fn face_page(origin: [i32; 3], normal: [f32; 3], positions: [[f32; 3]; 4]) -> MeshPage {
+        let mut float_positions = Vec::new();
+        let mut float_normals = Vec::new();
+        let uvs = [[0, 0], [4096, 0], [4096, 4096], [0, 4096]];
+        let quad = Quad::new(
+            std::array::from_fn(|index| Vertex {
+                position: positions[index],
+                uv: uvs[index],
+            }),
+            normal,
+            [10, 20, 30, 255],
+            [3, 2, 1, 0],
+            7,
+            RenderLayer::Cutout,
+            true,
+            &mut float_positions,
+            &mut float_normals,
+        );
+        MeshPage {
+            origin,
+            quads: vec![quad],
+            float_positions,
+            float_normals,
+        }
+    }
+
+    fn south_face(origin: [i32; 3]) -> MeshPage {
+        face_page(
+            origin,
+            [0.0, 0.0, 1.0],
+            [
+                [0.0, 0.0, 1.0],
+                [1.0, 0.0, 1.0],
+                [1.0, 1.0, 1.0],
+                [0.0, 1.0, 1.0],
+            ],
+        )
+    }
+
+    #[test]
+    fn compact_record_is_32_bytes_without_padding() {
+        assert_eq!(std::mem::size_of::<CompactQuad>(), 32);
+        // All fields are at most 2-byte aligned, so the record itself is too.
+        // wgpu only needs the stride to be a multiple of 4.
+        let align = std::mem::align_of::<CompactQuad>();
+        assert_eq!(32 % align, 0);
+        assert_eq!(32 % 4, 0);
+    }
+
+    #[test]
+    fn compact_layout_offsets_match_the_record() {
+        let layout = layout();
+        assert_eq!(layout.array_stride, 32);
+        assert_eq!(layout.step_mode, wgpu::VertexStepMode::Instance);
+        let offsets: Vec<u64> = layout.attributes.iter().map(|attr| attr.offset).collect();
+        assert_eq!(offsets, vec![0, 8, 16, 20, 24, 28, 30]);
+    }
+
+    #[test]
+    fn qualify_accepts_an_axis_aligned_grid_face() {
+        let page = south_face([0, 0, 0]);
+        let options = RenderOptions::default();
+        let record =
+            qualify(&page, &page.quads[0], [0, 0, 0], &options).expect("unit face qualifies");
+        assert_eq!(face_group(record), 5);
+        assert_eq!(record.origin, [0, 0, 16, 0]);
+        assert_eq!(record.size, [16, 16]);
+        assert_eq!(record.texture, 7);
+        assert_eq!(record.color, [10, 20, 30, 255]);
+        assert_eq!(record.ao, [3, 2, 1, 0]);
+        assert!(record.is_cutout());
+        assert!(!record.is_translucent());
+        assert!(!record.shade_off());
+    }
+
+    #[test]
+    fn qualify_rejects_off_grid_positions() {
+        let page = face_page(
+            [0, 0, 0],
+            [0.0, 0.0, 1.0],
+            [
+                [0.0, 0.0, 1.0],
+                [0.5, 0.0, 1.0],
+                [0.5, 0.3, 1.0],
+                [0.0, 0.3, 1.0],
+            ],
+        );
+        assert!(matches!(page.quads[0].positions, QuadPositions::Float(_)));
+        let options = RenderOptions::default();
+        assert!(qualify(&page, &page.quads[0], [0, 0, 0], &options).is_none());
+    }
+
+    #[test]
+    fn qualify_rejects_float_normals() {
+        let page = face_page(
+            [0, 0, 0],
+            [0.0, 0.6, 0.8],
+            [
+                [0.0, 0.0, 0.0],
+                [1.0, 0.0, 0.0],
+                [1.0, 1.0, 0.0],
+                [0.0, 1.0, 0.0],
+            ],
+        );
+        assert_eq!(page.quad_normal(&page.quads[0]), [0.0, 0.6, 0.8]);
+        let options = RenderOptions::default();
+        assert!(qualify(&page, &page.quads[0], [0, 0, 0], &options).is_none());
+    }
+
+    #[test]
+    fn qualify_rejects_billboards() {
+        let mut page = south_face([0, 0, 0]);
+        page.quads[0] = page.quads[0]
+            .clone()
+            .with_billboard(BillboardMode::Vertical);
+        let options = RenderOptions::default();
+        assert!(qualify(&page, &page.quads[0], [0, 0, 0], &options).is_none());
+    }
+
+    #[test]
+    fn qualify_rejects_non_planar_quads() {
+        // The normal is axis-aligned but the corners are not on one plane
+        // along that axis, so no (origin, size) pair reconstructs it.
+        let page = face_page(
+            [0, 0, 0],
+            [0.0, 0.0, 1.0],
+            [
+                [0.0, 0.0, 0.0],
+                [1.0, 0.0, 1.0],
+                [1.0, 1.0, 1.0],
+                [0.0, 1.0, 0.0],
+            ],
+        );
+        let options = RenderOptions::default();
+        assert!(qualify(&page, &page.quads[0], [0, 0, 0], &options).is_none());
+    }
+
+    #[test]
+    fn qualify_rejects_non_rectangular_quads() {
+        // Planar along Z, but the four corners do not form a rectangle.
+        let page = face_page(
+            [0, 0, 0],
+            [0.0, 0.0, 1.0],
+            [
+                [0.0, 0.0, 0.0],
+                [1.0, 0.0, 0.0],
+                [1.0, 0.5, 0.0],
+                [0.0, 1.0, 0.0],
+            ],
+        );
+        let options = RenderOptions::default();
+        assert!(qualify(&page, &page.quads[0], [0, 0, 0], &options).is_none());
+    }
+
+    #[test]
+    fn qualify_rejects_origins_that_overflow_i16() {
+        // The record stores region-local 1/16 units in i16, so a page more
+        // than 2047 blocks from the region origin cannot be encoded. The
+        // region builder must pass a region origin that keeps pages local.
+        let page = south_face([2048, 0, 0]);
+        let options = RenderOptions::default();
+        assert!(qualify(&page, &page.quads[0], [0, 0, 0], &options).is_none());
+        // The same page qualifies once the region origin is next to it.
+        assert!(qualify(&page, &page.quads[0], [2048, 0, 0], &options).is_some());
+    }
+
+    #[test]
+    fn qualify_accepts_a_page_in_the_same_region_with_region_local_origin() {
+        let page = south_face([16, 16, 16]);
+        let options = RenderOptions::default();
+        let record = qualify(&page, &page.quads[0], [0, 0, 0], &options).expect("qualifies");
+        // Page origin 16 blocks = 256 sixteenths, plus the face offset 16.
+        assert_eq!(record.origin, [256, 256, 272, 0]);
+    }
+
+    #[test]
+    fn qualify_rejects_uvs_that_are_not_a_rectangle() {
+        let mut page = south_face([0, 0, 0]);
+        page.quads[0].uvs = [[0, 0], [4096, 0], [4096, 4096], [100, 4096]];
+        let options = RenderOptions::default();
+        assert!(qualify(&page, &page.quads[0], [0, 0, 0], &options).is_none());
+    }
+
+    #[test]
+    fn corner_positions_round_trip_matches_page_positions() {
+        let page = south_face([5, 7, 3]);
+        let options = RenderOptions::default();
+        let record = qualify(&page, &page.quads[0], [0, 0, 0], &options).expect("qualifies");
+        let reconstructed = corner_positions(record, [5, 7, 3]);
+        assert_eq!(reconstructed, page.quad_positions(&page.quads[0]));
+    }
+
+    #[test]
+    fn corner_positions_match_for_every_face_group() {
+        // A 1x2 face on each axis, so tangent order mistakes show up.
+        let cases: [([f32; 3], [[f32; 3]; 4]); 6] = [
+            (
+                [-1.0, 0.0, 0.0],
+                [
+                    [0.0, 0.0, 0.0],
+                    [0.0, 0.0, 1.0],
+                    [0.0, 2.0, 1.0],
+                    [0.0, 2.0, 0.0],
+                ],
+            ),
+            (
+                [1.0, 0.0, 0.0],
+                [
+                    [1.0, 0.0, 0.0],
+                    [1.0, 0.0, 1.0],
+                    [1.0, 2.0, 1.0],
+                    [1.0, 2.0, 0.0],
+                ],
+            ),
+            (
+                [0.0, -1.0, 0.0],
+                [
+                    [0.0, 0.0, 0.0],
+                    [1.0, 0.0, 0.0],
+                    [1.0, 0.0, 2.0],
+                    [0.0, 0.0, 2.0],
+                ],
+            ),
+            (
+                [0.0, 1.0, 0.0],
+                [
+                    [0.0, 1.0, 0.0],
+                    [1.0, 1.0, 0.0],
+                    [1.0, 1.0, 2.0],
+                    [0.0, 1.0, 2.0],
+                ],
+            ),
+            (
+                [0.0, 0.0, -1.0],
+                [
+                    [0.0, 0.0, 0.0],
+                    [1.0, 0.0, 0.0],
+                    [1.0, 2.0, 0.0],
+                    [0.0, 2.0, 0.0],
+                ],
+            ),
+            (
+                [0.0, 0.0, 1.0],
+                [
+                    [0.0, 0.0, 1.0],
+                    [1.0, 0.0, 1.0],
+                    [1.0, 2.0, 1.0],
+                    [0.0, 2.0, 1.0],
+                ],
+            ),
+        ];
+        let options = RenderOptions::default();
+        for (normal, positions) in cases {
+            let page = face_page([0, 0, 0], normal, positions);
+            let record = qualify(&page, &page.quads[0], [0, 0, 0], &options)
+                .unwrap_or_else(|| panic!("{normal:?} should qualify"));
+            assert_eq!(
+                corner_positions(record, [0, 0, 0]),
+                page.quad_positions(&page.quads[0]),
+                "normal {normal:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn uv_rect_decodes_to_the_original_uvs() {
+        let page = south_face([0, 0, 0]);
+        let options = RenderOptions::default();
+        let record = qualify(&page, &page.quads[0], [0, 0, 0], &options).expect("qualifies");
+        assert_eq!(corner_uvs(record), page.quads[0].uvs());
+    }
+
+    #[test]
+    fn face_group_of_a_record_matches_the_face_group_rule() {
+        // One unit face per axis, each perpendicular to its normal.
+        for (normal, expected) in [
+            ([-1.0, 0.0, 0.0], 0usize),
+            ([1.0, 0.0, 0.0], 1),
+            ([0.0, -1.0, 0.0], 2),
+            ([0.0, 1.0, 0.0], 3),
+            ([0.0, 0.0, -1.0], 4),
+            ([0.0, 0.0, 1.0], 5),
+        ] {
+            let axis = (0..3).find(|index| normal[*index] != 0.0).unwrap();
+            let (u, v) = super::tangent_axes(expected);
+            let mut positions = [[0f32; 3]; 4];
+            for (corner, on_u, on_v) in [
+                (0usize, false, false),
+                (1, true, false),
+                (2, true, true),
+                (3, false, true),
+            ] {
+                positions[corner][u] = if on_u { 1.0 } else { 0.0 };
+                positions[corner][v] = if on_v { 1.0 } else { 0.0 };
+                positions[corner][axis] = if normal[axis] > 0.0 { 1.0 } else { 0.0 };
+            }
+            let page = face_page([0, 0, 0], normal, positions);
+            let options = RenderOptions::default();
+            let record = qualify(&page, &page.quads[0], [0, 0, 0], &options)
+                .unwrap_or_else(|| panic!("{normal:?} should qualify"));
+            assert_eq!(face_group(record), expected, "normal {normal:?}");
+        }
+    }
+
+    #[test]
+    fn shade_follows_lighting_profile_and_quad_shade_flag() {
+        let mut page = south_face([0, 0, 0]);
+        let options = RenderOptions {
+            lighting: LightingProfile::SimpleAoV1,
+            ..Default::default()
+        };
+        let record = qualify(&page, &page.quads[0], [0, 0, 0], &options).unwrap();
+        let expected = options.lighting.face_shade([0.0, 0.0, 1.0]);
+        assert!((shade(record, options.lighting) - expected).abs() < 1e-6);
+
+        page.quads[0].shade = false;
+        let record = qualify(&page, &page.quads[0], [0, 0, 0], &options).unwrap();
+        assert_eq!(shade(record, options.lighting), 1.0);
+
+        let flat = RenderOptions {
+            lighting: LightingProfile::FlatV1,
+            ..Default::default()
+        };
+        page.quads[0].shade = true;
+        let record = qualify(&page, &page.quads[0], [0, 0, 0], &flat).unwrap();
+        assert_eq!(shade(record, flat.lighting), 1.0);
+        assert_eq!(record.ao, [3, 3, 3, 3]);
+    }
+
+    #[test]
+    fn translucent_layer_is_flagged() {
+        let mut page = south_face([0, 0, 0]);
+        page.quads[0].layer = RenderLayer::Translucent;
+        let options = RenderOptions::default();
+        let record = qualify(&page, &page.quads[0], [0, 0, 0], &options).unwrap();
+        assert!(record.is_translucent());
+        assert!(!record.is_cutout());
+    }
+
+    #[test]
+    fn opaque_layer_sets_no_layer_flags() {
+        let mut page = south_face([0, 0, 0]);
+        page.quads[0].layer = RenderLayer::Opaque;
+        let options = RenderOptions::default();
+        let record = qualify(&page, &page.quads[0], [0, 0, 0], &options).unwrap();
+        assert!(!record.is_translucent());
+        assert!(!record.is_cutout());
+    }
+}

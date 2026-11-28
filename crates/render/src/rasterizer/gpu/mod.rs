@@ -9,6 +9,11 @@ mod atlas;
 mod backend;
 #[cfg(feature = "gpu")]
 mod budget;
+// The record is wired into the region builder and the compact shader in the
+// next slices. Until then the encoding helpers only have test callers.
+#[cfg(feature = "gpu")]
+#[allow(dead_code)]
+mod compact;
 #[cfg(feature = "gpu")]
 mod draw;
 #[cfg(feature = "gpu")]
