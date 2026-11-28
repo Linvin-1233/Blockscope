@@ -365,6 +365,42 @@ fn gpu_interactive_session_culls_without_changing_the_image() {
         interactive.resident_bytes(),
         interactive.resident_quads() * std::mem::size_of::<u8>() as u64 * 32
     );
+    // The sorted translucent path keeps nothing on the GPU, so there is no
+    // separate translucent allocation to report.
+    assert_eq!(interactive.translucent_bytes(), 0);
+}
+
+#[test]
+fn gpu_interactive_wboit_reports_its_translucent_bytes() {
+    // The WBOIT baseline keeps translucent quads resident as 92-byte full
+    // records. That allocation must be reported separately so an
+    // apples-to-apples comparison against the sorted path does not have to
+    // subtract opaque bytes from a mixed total.
+    let scene = stone_scene();
+    let mesh = build(&scene);
+    let mut options = options(RenderBackend::Gpu);
+    options.sphere_fit = true;
+
+    let wboit = match GpuFrameSession::new_interactive_wboit(&scene, &mesh, &options, None) {
+        Ok(session) => session,
+        Err(error) if error.code == RenderErrorCode::BackendUnavailable => {
+            eprintln!("skipping GPU WBOIT bytes test: {error}");
+            return;
+        }
+        Err(error) => panic!("GPU frame session failed: {error}"),
+    };
+
+    let translucent_quads = mesh.statistics.translucent_quads;
+    assert!(translucent_quads > 0);
+    assert_eq!(
+        wboit.translucent_bytes(),
+        translucent_quads * std::mem::size_of::<u8>() as u64 * 92
+    );
+    // Opaque/cutout bytes are the compact arena; the mixed total is the sum.
+    assert_eq!(
+        wboit.resident_bytes(),
+        wboit.resident_quads() * 32 + wboit.translucent_bytes()
+    );
 }
 
 #[test]

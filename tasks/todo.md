@@ -554,12 +554,14 @@ deferred until the region sort is decided.
 - [x] Task 3: region arena build (compact per region, global fallback buffer),
       draw loop rewrite. `new_interactive_wboit` is kept as the measurement
       baseline and rewired onto the compact arena. `resident_bytes` computed
-      from real arenas. Byte parity with the flat `new` path holds on
-      `stone_scene`; fallback path verified; 20 GPU tests pass serial and
-      parallel. Two findings drove the layout: the mesh emits corners in a
-      winding that depends on the normal sign (so each face group needs its
-      own corner table), and `face_uv` runs v top-down so corner 1 moves
-      along texture v, not u.
+      from real arenas, now a true total that includes the WBOIT translucent
+      buffer; `translucent_bytes()` reports that subset. Admission counts
+      the translucent bytes too (it previously allocated after the check).
+      Byte parity with the flat `new` path holds on `stone_scene`; fallback
+      path verified; 21 GPU tests pass serial and parallel. Two findings
+      drove the layout: the mesh emits corners in a winding that depends on
+      the normal sign (so each face group needs its own corner table), and
+      `face_uv` runs v top-down so corner 1 moves along texture v, not u.
 - [ ] Task 4: `TIMESTAMP_QUERY` when supported; `gpu_opaque_us`,
       `gpu_translucent_us`, `gpu_frame_us`, `gpu_time_source` statistics.
 - [ ] Task 5: billboard scenes rejected with `BILLBOARD_UNSUPPORTED` in

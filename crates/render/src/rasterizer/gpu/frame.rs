@@ -52,6 +52,7 @@ struct RegionUniforms {
 struct GpuTranslucentResident {
     buffer: wgpu::Buffer,
     count: u32,
+    bytes: u64,
 }
 
 /// Above this size the CPU sorted path is cheaper than a second large resident
@@ -211,6 +212,9 @@ pub struct GpuFrameSession<'a> {
     compact_quads: u64,
     fallback_quads: u64,
     resident_bytes: u64,
+    /// Subset of `resident_bytes` held by the instanced WBOIT translucent
+    /// buffer. Zero for the sorted translucent path.
+    translucent_bytes: u64,
     base_statistics: RenderStatistics,
     setup_timings: GpuStageTimings,
     frames_rendered: u64,
@@ -334,9 +338,11 @@ impl<'a> GpuFrameSession<'a> {
 
         // Encode on the CPU first so admission uses the real arena sizes
         // instead of an estimate. Nothing is uploaded until the budget check
-        // passes.
+        // passes. The instanced WBOIT baseline also keeps translucent quads
+        // resident as full records, so those bytes count against admission
+        // too instead of being allocated after the check.
         let arena = interactive.then(|| encode_arena(mesh, options, frame_origin));
-        let resident_bytes = match &arena {
+        let opaque_bytes = match &arena {
             Some(arena) => arena.totals.compact_bytes + arena.totals.fallback_bytes,
             None => mesh
                 .statistics
@@ -344,6 +350,15 @@ impl<'a> GpuFrameSession<'a> {
                 .saturating_add(mesh.statistics.cutout_quads)
                 .saturating_mul(std::mem::size_of::<instance::GpuQuad>() as u64),
         };
+        let translucent_resident = gpu_translucent && context.wboit_supported;
+        let translucent_bytes = if translucent_resident {
+            mesh.statistics
+                .translucent_quads
+                .saturating_mul(std::mem::size_of::<instance::GpuQuad>() as u64)
+        } else {
+            0
+        };
+        let resident_bytes = opaque_bytes.saturating_add(translucent_bytes);
         let targets_bytes = super::budget::estimate_session_bytes(
             width,
             height,
@@ -362,7 +377,7 @@ impl<'a> GpuFrameSession<'a> {
         }
 
         let targets = targets::create(&context, width, height, options.background)?;
-        let gpu_translucent = if gpu_translucent && context.wboit_supported {
+        let gpu_translucent = if translucent_resident {
             build_gpu_translucent(device, mesh, options, frame_origin)
         } else {
             None
@@ -436,6 +451,7 @@ impl<'a> GpuFrameSession<'a> {
         };
         setup_timings.setup_us = elapsed_us(setup_started);
 
+        let uploaded_translucent_bytes = gpu_translucent.as_ref().map_or(0, |gpu| gpu.bytes);
         Ok(Self {
             context,
             atlas,
@@ -460,7 +476,8 @@ impl<'a> GpuFrameSession<'a> {
             resident_quads,
             compact_quads,
             fallback_quads,
-            resident_bytes,
+            resident_bytes: opaque_bytes.saturating_add(uploaded_translucent_bytes),
+            translucent_bytes: uploaded_translucent_bytes,
             base_statistics: statistics,
             setup_timings,
             frames_rendered: 0,
@@ -486,6 +503,13 @@ impl<'a> GpuFrameSession<'a> {
     /// for the compact record.
     pub const fn fallback_quads(&self) -> u64 {
         self.fallback_quads
+    }
+
+    /// Resident bytes held by the instanced WBOIT translucent buffer, a
+    /// subset of [`Self::resident_bytes`]. Zero when translucent geometry
+    /// is sorted on the CPU.
+    pub const fn translucent_bytes(&self) -> u64 {
+        self.translucent_bytes
     }
 
     /// Internal output size of the resident session.
@@ -1162,6 +1186,7 @@ fn build_gpu_translucent(
     Some(GpuTranslucentResident {
         buffer,
         count: u32::try_from(quads.len()).ok()?,
+        bytes: (quads.len() * std::mem::size_of::<instance::GpuQuad>()) as u64,
     })
 }
 
