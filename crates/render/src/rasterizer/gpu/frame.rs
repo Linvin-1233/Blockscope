@@ -4,7 +4,7 @@ use super::super::project::Triangle;
 use super::super::{GpuStageTimings, RenderStatistics};
 use super::translucent::TranslucentStore;
 use super::vertex::Viewport;
-use super::{GpuFailure, atlas, backend, draw, instance, resolve, targets};
+use super::{GpuFailure, atlas, backend, compact, draw, instance, resolve, targets};
 use crate::{Camera, LightingProfile, RenderError, RenderOptions, RenderOutput};
 use blockscope_material::TextureSet;
 use blockscope_mesh::{Mesh, NO_TEXTURE, RenderLayer};
@@ -26,10 +26,27 @@ struct ResidentBatch {
     count: u32,
 }
 
-struct ResidentRegion {
-    bounds: Bounds,
-    buffer: wgpu::Buffer,
-    ranges: [(u32, u32); instance::FACE_GROUP_COUNT],
+pub(super) struct ResidentRegion {
+    pub(super) bounds: Bounds,
+    /// Compact instances laid out as six contiguous face-group ranges.
+    pub(super) compact: wgpu::Buffer,
+    pub(super) compact_ranges: [(u32, u32); compact::COMPACT_FACE_GROUPS],
+}
+
+/// Full-record instances that did not qualify for the compact record. One
+/// global buffer so entity quads scattered across regions do not cost a
+/// buffer per region. Not frustum-culled per region.
+pub(super) struct FallbackBatch {
+    pub(super) buffer: wgpu::Buffer,
+    pub(super) ranges: [(u32, u32); instance::FACE_GROUP_COUNT],
+}
+
+/// Uniform buffer holding one `Region` origin per region, addressed with
+/// dynamic offsets. The buffer field is kept alive so the bind group's
+/// backing resource is not dropped while the session lives.
+struct RegionUniforms {
+    _buffer: wgpu::Buffer,
+    bind_group: wgpu::BindGroup,
 }
 
 struct GpuTranslucentResident {
@@ -187,7 +204,12 @@ pub struct GpuFrameSession<'a> {
     gpu_translucent: Option<GpuTranslucentResident>,
     batches: Vec<ResidentBatch>,
     regions: Option<Vec<ResidentRegion>>,
+    fallback: Option<FallbackBatch>,
+    region_uniforms: Option<RegionUniforms>,
+    face_shade_bind_group: Option<wgpu::BindGroup>,
     resident_quads: u64,
+    compact_quads: u64,
+    fallback_quads: u64,
     resident_bytes: u64,
     base_statistics: RenderStatistics,
     setup_timings: GpuStageTimings,
@@ -299,11 +321,29 @@ impl<'a> GpuFrameSession<'a> {
         .map_err(GpuFailure::Unavailable)?;
         let atlas_us = elapsed_us(atlas_started);
 
-        let resident_bytes = mesh
-            .statistics
-            .opaque_quads
-            .saturating_add(mesh.statistics.cutout_quads)
-            .saturating_mul(std::mem::size_of::<instance::GpuQuad>() as u64);
+        let encode_started = Instant::now();
+        let mut statistics = RenderStatistics {
+            width: options.width,
+            height: options.height,
+            supersample: options.supersample,
+            internal_width: width,
+            internal_height: height,
+            backend_used: crate::RenderBackend::Gpu,
+            ..Default::default()
+        };
+
+        // Encode on the CPU first so admission uses the real arena sizes
+        // instead of an estimate. Nothing is uploaded until the budget check
+        // passes.
+        let arena = interactive.then(|| encode_arena(mesh, options, frame_origin));
+        let resident_bytes = match &arena {
+            Some(arena) => arena.totals.compact_bytes + arena.totals.fallback_bytes,
+            None => mesh
+                .statistics
+                .opaque_quads
+                .saturating_add(mesh.statistics.cutout_quads)
+                .saturating_mul(std::mem::size_of::<instance::GpuQuad>() as u64),
+        };
         let targets_bytes = super::budget::estimate_session_bytes(
             width,
             height,
@@ -333,18 +373,17 @@ impl<'a> GpuFrameSession<'a> {
             Some(ResidentTranslucent::build(mesh, options.lighting))
         };
 
-        let encode_started = Instant::now();
-        let mut statistics = RenderStatistics {
-            width: options.width,
-            height: options.height,
-            supersample: options.supersample,
-            internal_width: width,
-            internal_height: height,
-            backend_used: crate::RenderBackend::Gpu,
-            ..Default::default()
-        };
-        let (batches, regions, resident_quads) = if interactive {
-            let (regions, totals) = build_regions(device, queue, mesh, options, frame_origin);
+        let (
+            batches,
+            regions,
+            fallback,
+            region_uniforms,
+            face_shade_bind_group,
+            compact_quads,
+            fallback_quads,
+            resident_quads,
+        ) = if let Some(arena) = arena {
+            let totals = arena.totals;
             statistics.triangles = totals
                 .opaque
                 .saturating_add(totals.cutout)
@@ -352,7 +391,23 @@ impl<'a> GpuFrameSession<'a> {
             statistics.opaque_triangles = totals.opaque.saturating_mul(2);
             statistics.cutout_triangles = totals.cutout.saturating_mul(2);
             statistics.textured_triangles = totals.textured.saturating_mul(2);
-            (Vec::new(), Some(regions), totals.quads)
+            let compact = totals.compact;
+            let fallback_count = totals.fallback;
+            let quads = totals.quads;
+            let (regions, fallback, region_uniforms) =
+                upload_arena(device, &context, arena, frame_origin);
+            let face_shade_bind_group =
+                build_face_shade_bind_group(device, &context, options.lighting);
+            (
+                Vec::new(),
+                Some(regions),
+                fallback,
+                Some(region_uniforms),
+                Some(face_shade_bind_group),
+                compact,
+                fallback_count,
+                quads,
+            )
         } else {
             let mut batches = Vec::new();
             let mut scratch: Vec<instance::GpuQuad> = Vec::new();
@@ -368,7 +423,7 @@ impl<'a> GpuFrameSession<'a> {
                 upload_batch(device, queue, &mut scratch, &mut batches, &mut statistics)?;
                 resident_quads += batches.last().map_or(0, |batch| u64::from(batch.count));
             }
-            (batches, None, resident_quads)
+            (batches, None, None, None, None, 0, 0, resident_quads)
         };
         let encode_us = elapsed_us(encode_started);
 
@@ -399,7 +454,12 @@ impl<'a> GpuFrameSession<'a> {
             gpu_translucent,
             batches,
             regions,
+            fallback,
+            region_uniforms,
+            face_shade_bind_group,
             resident_quads,
+            compact_quads,
+            fallback_quads,
             resident_bytes,
             base_statistics: statistics,
             setup_timings,
@@ -415,6 +475,17 @@ impl<'a> GpuFrameSession<'a> {
     /// Number of opaque/cutout quads uploaded at construction.
     pub const fn resident_quads(&self) -> u64 {
         self.resident_quads
+    }
+
+    /// Quads uploaded as 32-byte compact records.
+    pub const fn compact_quads(&self) -> u64 {
+        self.compact_quads
+    }
+
+    /// Quads uploaded as 92-byte full records because they did not qualify
+    /// for the compact record.
+    pub const fn fallback_quads(&self) -> u64 {
+        self.fallback_quads
     }
 
     /// Internal output size of the resident session.
@@ -672,7 +743,10 @@ impl<'a> GpuFrameSession<'a> {
     }
 
     /// Draw only regions inside the orthographic viewport and only face groups
-    /// that can be front-facing. Returns `(visible_quads, drawn_regions)`.
+    /// that can be front-facing. Compact regions use one vertex buffer and
+    /// one dynamic uniform offset per region, then one draw per visible face
+    /// group. The fallback buffer is drawn once after the regions with the
+    /// full-record pipeline. Returns `(visible_quads, drawn_regions)`.
     fn draw_regions(
         &self,
         camera: &Camera,
@@ -681,54 +755,76 @@ impl<'a> GpuFrameSession<'a> {
         let Some(regions) = &self.regions else {
             return (0, 0);
         };
+        let Some(region_uniforms) = &self.region_uniforms else {
+            return (0, 0);
+        };
+        let Some(face_shade_bind_group) = &self.face_shade_bind_group else {
+            return (0, 0);
+        };
         let forward = camera.forward();
         let mut visible_quads = 0u64;
         let mut drawn_regions = 0u64;
-        type RegionDraw<'a> = (
-            &'a wgpu::Buffer,
-            [(u32, u32); instance::FACE_GROUP_COUNT],
-            usize,
-        );
-        let mut draws: Vec<RegionDraw<'_>> = Vec::new();
-        for region in regions {
+
+        // Collect visible ranges first so the pass records every draw into
+        // one encoder. Each range carries its face group so the loop can
+        // select the matching compact pipeline.
+        type RegionDraw = (usize, Vec<backend::CompactRange>);
+        let mut draws: Vec<RegionDraw> = Vec::new();
+        for (index, region) in regions.iter().enumerate() {
             if !region_visible(region, camera, self.width, self.height) {
                 continue;
             }
-            let mut ranges = [(0u32, 0u32); instance::FACE_GROUP_COUNT];
-            let mut range_count = 0;
-            for (group, &(first, count)) in region.ranges.iter().enumerate() {
+            let mut ranges = Vec::with_capacity(compact::COMPACT_FACE_GROUPS);
+            for (group, &(first, count)) in region.compact_ranges.iter().enumerate() {
                 if count == 0 || !instance::face_visible(group, forward) {
                     continue;
                 }
-                ranges[range_count] = (first, count);
-                range_count += 1;
+                ranges.push(backend::CompactRange {
+                    first,
+                    count,
+                    group,
+                });
                 visible_quads = visible_quads.saturating_add(u64::from(count));
             }
-            if range_count == 0 {
+            if ranges.is_empty() {
                 continue;
             }
-            draws.push((&region.buffer, ranges, range_count));
+            draws.push((index, ranges));
             drawn_regions += 1;
         }
-        if !draws.is_empty() {
-            let batches: Vec<backend::InstanceBatch<'_>> = draws
+
+        let fallback_visible = self.fallback.as_ref().map_or(0u64, |fallback| {
+            fallback
+                .ranges
                 .iter()
-                .map(|(buffer, ranges, count)| backend::InstanceBatch {
-                    buffer,
-                    ranges: &ranges[..*count],
+                .enumerate()
+                .filter(|(group, (_, count))| {
+                    *count != 0 && instance::face_visible(*group, forward)
                 })
-                .collect();
-            backend::draw_instance_batches(
-                &self.context.device,
-                &self.context.queue,
-                &self.targets.color_view,
-                &self.targets.depth_view,
-                &self.context.instance_pipeline,
-                self.atlas.bind_group(texture_filter),
-                &self.camera_bind_group,
-                &batches,
-            );
+                .map(|(_, (_, count))| u64::from(*count))
+                .sum()
+        });
+        visible_quads = visible_quads.saturating_add(fallback_visible);
+        if draws.is_empty() && fallback_visible == 0 {
+            return (visible_quads, drawn_regions);
         }
+
+        backend::draw_compact_regions(
+            &self.context.device,
+            &self.context.queue,
+            &self.targets.color_view,
+            &self.targets.depth_view,
+            self.atlas.bind_group(texture_filter),
+            &self.camera_bind_group,
+            &region_uniforms.bind_group,
+            face_shade_bind_group,
+            regions,
+            &draws,
+            self.context.compact_pipelines.as_ref(),
+            &self.context.instance_pipeline,
+            self.fallback.as_ref(),
+            forward,
+        );
         (visible_quads, drawn_regions)
     }
 
@@ -782,21 +878,41 @@ impl<'a> GpuFrameSession<'a> {
     }
 }
 
-#[derive(Default)]
+#[derive(Default, Clone, Copy)]
 struct RegionTotals {
     quads: u64,
     opaque: u64,
     cutout: u64,
     textured: u64,
+    compact: u64,
+    fallback: u64,
+    compact_bytes: u64,
+    fallback_bytes: u64,
 }
 
-fn build_regions(
-    device: &wgpu::Device,
-    _queue: &wgpu::Queue,
-    mesh: &Mesh,
-    options: &RenderOptions,
-    frame_origin: [i32; 3],
-) -> (Vec<ResidentRegion>, RegionTotals) {
+/// CPU-side region encoding before upload. Admission is checked on these
+/// byte counts before any GPU buffer is created.
+struct EncodedRegion {
+    origin: [i32; 3],
+    bounds: Bounds,
+    records: Vec<compact::CompactQuad>,
+    compact_ranges: [(u32, u32); compact::COMPACT_FACE_GROUPS],
+}
+
+struct EncodedArena {
+    regions: Vec<EncodedRegion>,
+    fallback: Vec<instance::GpuQuad>,
+    fallback_ranges: [(u32, u32); instance::FACE_GROUP_COUNT],
+    totals: RegionTotals,
+}
+
+/// Encode the mesh into compact region arenas and one fallback arena.
+///
+/// Pages are grouped by region key. Within a region every qualifying quad is
+/// encoded as a 32-byte `CompactQuad` laid out as six contiguous face-group
+/// ranges; non-qualifying quads go to the fallback arena as full `GpuQuad`
+/// records.
+fn encode_arena(mesh: &Mesh, options: &RenderOptions, frame_origin: [i32; 3]) -> EncodedArena {
     let mut pages_by_region: BTreeMap<[i32; 3], Vec<&blockscope_mesh::MeshPage>> = BTreeMap::new();
     for page in &mesh.pages {
         let key = [
@@ -809,40 +925,64 @@ fn build_regions(
 
     let mut regions = Vec::with_capacity(pages_by_region.len());
     let mut totals = RegionTotals::default();
-    let mut scratch: Vec<instance::GpuQuad> = Vec::new();
+    let mut fallback_groups: [Vec<instance::GpuQuad>; instance::FACE_GROUP_COUNT] =
+        std::array::from_fn(|_| Vec::new());
 
-    for pages in pages_by_region.into_values() {
-        let mut groups: [Vec<instance::GpuQuad>; instance::FACE_GROUP_COUNT] =
+    for (key, pages) in pages_by_region {
+        let region_origin = [
+            key[0] * REGION_BLOCKS[0],
+            key[1] * REGION_BLOCKS[1],
+            key[2] * REGION_BLOCKS[2],
+        ];
+        let mut groups: [Vec<compact::CompactQuad>; compact::COMPACT_FACE_GROUPS] =
             std::array::from_fn(|_| Vec::new());
-        let mut min = [f32::INFINITY; 3];
-        let mut max = [f32::NEG_INFINITY; 3];
+        let mut min = [f64::INFINITY; 3];
+        let mut max = [f64::NEG_INFINITY; 3];
 
         for page in pages {
-            scratch.clear();
-            instance::encode_page(page, None, options, frame_origin, &mut scratch);
-            for quad in scratch.drain(..) {
-                match quad.layer() {
-                    0 => totals.opaque += 1,
-                    1 => totals.cutout += 1,
-                    _ => {}
+            for quad in &page.quads {
+                if quad.layer == RenderLayer::Translucent {
+                    continue;
+                }
+                match quad.layer {
+                    RenderLayer::Opaque => totals.opaque += 1,
+                    RenderLayer::Cutout => totals.cutout += 1,
+                    RenderLayer::Translucent => {}
                 }
                 if quad.texture != NO_TEXTURE {
                     totals.textured += 1;
                 }
                 totals.quads += 1;
-                for position in quad.positions {
+                for position in page.quad_positions(quad) {
                     for axis in 0..3 {
-                        let world =
-                            quad.page_offset[axis] + position[axis] + frame_origin[axis] as f32;
+                        let world = f64::from(page.origin[axis]) + f64::from(position[axis]);
                         min[axis] = min[axis].min(world);
                         max[axis] = max[axis].max(world);
                     }
                 }
-                groups[instance::face_group(quad)].push(quad);
+                match compact::qualify(page, quad, region_origin, options) {
+                    Some(record) => {
+                        groups[compact::face_group(record)].push(record);
+                        totals.compact += 1;
+                    }
+                    None => {
+                        let normal = page.quad_normal(quad);
+                        fallback_groups[instance::face_group_from_normal(normal)].push(
+                            instance::encode_quad(
+                                quad,
+                                page,
+                                normal,
+                                instance::page_offset(page.origin, frame_origin),
+                                options,
+                            ),
+                        );
+                        totals.fallback += 1;
+                    }
+                }
             }
         }
 
-        let total = groups.iter().map(Vec::len).sum::<usize>();
+        let total: usize = groups.iter().map(Vec::len).sum();
         if total == 0 {
             continue;
         }
@@ -853,30 +993,143 @@ fn build_regions(
             max_i[axis] = max_i[axis].max(min_i[axis].saturating_add(1));
         }
 
-        let mut quads = Vec::with_capacity(total);
-        let mut ranges = [(0u32, 0u32); instance::FACE_GROUP_COUNT];
-        for (group, mut group_quads) in groups.into_iter().enumerate() {
-            let start = quads.len() as u32;
-            quads.append(&mut group_quads);
-            ranges[group] = (start, quads.len() as u32 - start);
+        let mut records = Vec::with_capacity(total);
+        let mut compact_ranges = [(0u32, 0u32); compact::COMPACT_FACE_GROUPS];
+        for (group, mut group_records) in groups.into_iter().enumerate() {
+            let start = records.len() as u32;
+            records.append(&mut group_records);
+            compact_ranges[group] = (start, records.len() as u32 - start);
         }
-
-        let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("blockscope gpu region instances"),
-            contents: bytemuck::cast_slice(&quads),
-            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-        });
-        regions.push(ResidentRegion {
+        regions.push(EncodedRegion {
+            origin: region_origin,
             bounds: Bounds {
                 min: min_i,
                 max_exclusive: max_i,
             },
-            buffer,
-            ranges,
+            records,
+            compact_ranges,
         });
     }
 
-    (regions, totals)
+    totals.compact_bytes = regions
+        .iter()
+        .map(|region| region.records.len() * std::mem::size_of::<compact::CompactQuad>())
+        .sum::<usize>() as u64;
+
+    let mut fallback = Vec::new();
+    let mut fallback_ranges = [(0u32, 0u32); instance::FACE_GROUP_COUNT];
+    for (group, mut group_records) in fallback_groups.into_iter().enumerate() {
+        let start = fallback.len() as u32;
+        fallback.append(&mut group_records);
+        fallback_ranges[group] = (start, fallback.len() as u32 - start);
+    }
+    totals.fallback_bytes = (fallback.len() * std::mem::size_of::<instance::GpuQuad>()) as u64;
+
+    EncodedArena {
+        regions,
+        fallback,
+        fallback_ranges,
+        totals,
+    }
+}
+
+/// Upload the encoded arenas. Region origins go into one uniform buffer so
+/// the draw loop can address them with dynamic offsets.
+fn upload_arena(
+    device: &wgpu::Device,
+    context: &backend::GpuContext,
+    arena: EncodedArena,
+    frame_origin: [i32; 3],
+) -> (Vec<ResidentRegion>, Option<FallbackBatch>, RegionUniforms) {
+    let region_count = arena.regions.len();
+    let mut origins: Vec<[f32; 4]> = Vec::with_capacity(region_count.max(1));
+    let regions = arena
+        .regions
+        .into_iter()
+        .map(|encoded| {
+            origins.push([
+                (encoded.origin[0] - frame_origin[0]) as f32,
+                (encoded.origin[1] - frame_origin[1]) as f32,
+                (encoded.origin[2] - frame_origin[2]) as f32,
+                0.0,
+            ]);
+            let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("blockscope gpu region compact instances"),
+                contents: bytemuck::cast_slice(&encoded.records),
+                usage: wgpu::BufferUsages::VERTEX,
+            });
+            ResidentRegion {
+                bounds: encoded.bounds,
+                compact: buffer,
+                compact_ranges: encoded.compact_ranges,
+            }
+        })
+        .collect();
+
+    let fallback = (!arena.fallback.is_empty()).then(|| {
+        let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("blockscope gpu fallback instances"),
+            contents: bytemuck::cast_slice(&arena.fallback),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        FallbackBatch {
+            buffer,
+            ranges: arena.fallback_ranges,
+        }
+    });
+
+    // Bind at least one 16-byte slot even when no region qualified, so the
+    // bind group is always valid and the fallback-only path still draws.
+    if origins.is_empty() {
+        origins.push([0.0; 4]);
+    }
+    let origin_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("blockscope gpu region origins"),
+        contents: bytemuck::cast_slice(&origins),
+        usage: wgpu::BufferUsages::UNIFORM,
+    });
+    let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("blockscope gpu region bind group"),
+        layout: &context.region_layout,
+        entries: &[wgpu::BindGroupEntry {
+            binding: 0,
+            resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                buffer: &origin_buffer,
+                offset: 0,
+                size: Some(compact::REGION_UNIFORM_SIZE),
+            }),
+        }],
+    });
+    (
+        regions,
+        fallback,
+        RegionUniforms {
+            _buffer: origin_buffer,
+            bind_group,
+        },
+    )
+}
+
+/// Bind the six-entry face shade table for the session's lighting profile.
+fn build_face_shade_bind_group(
+    device: &wgpu::Device,
+    context: &backend::GpuContext,
+    lighting: LightingProfile,
+) -> wgpu::BindGroup {
+    let shades = compact::FaceShades::new(lighting);
+    let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("blockscope gpu face shades"),
+        contents: bytemuck::bytes_of(&shades),
+        usage: wgpu::BufferUsages::UNIFORM,
+    });
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("blockscope gpu face shade bind group"),
+        layout: &context.face_shade_layout,
+        entries: &[wgpu::BindGroupEntry {
+            binding: 0,
+            resource: buffer.as_entire_binding(),
+        }],
+    })
 }
 
 fn build_gpu_translucent(

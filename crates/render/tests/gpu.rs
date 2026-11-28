@@ -356,6 +356,60 @@ fn gpu_interactive_session_culls_without_changing_the_image() {
     assert!(statistics.drawn_regions > 0);
     assert!(statistics.visible_quads > 0);
     assert!(statistics.visible_quads <= interactive.resident_quads());
+    // Block geometry is axis-aligned on the 1/16 grid, so every quad takes
+    // the compact record and the fallback buffer stays empty.
+    assert_eq!(interactive.compact_quads(), interactive.resident_quads());
+    assert_eq!(interactive.fallback_quads(), 0);
+    // 32 bytes per quad instead of 92.
+    assert_eq!(
+        interactive.resident_bytes(),
+        interactive.resident_quads() * std::mem::size_of::<u8>() as u64 * 32
+    );
+}
+
+#[test]
+fn gpu_interactive_fallback_buffer_matches_the_flat_path() {
+    // A quad whose positions are not on the 1/16 grid cannot take the compact
+    // record and must render through the fallback buffer with the same image.
+    let scene = stone_scene();
+    let mut mesh = build(&scene);
+    // Rewrite the first quad's positions off-grid and move them to the float
+    // table so the quad encodes as a full record.
+    let positions = {
+        let page = &mesh.pages[0];
+        page.quad_positions(&page.quads[0])
+    };
+    let page = &mut mesh.pages[0];
+    let index = u32::try_from(page.float_positions.len()).unwrap();
+    page.float_positions
+        .push(positions.map(|position| position.map(|value| value + 0.01)));
+    page.quads[0].positions = blockscope_mesh::QuadPositions::Float(index);
+    // Drop the other quads so the fallback buffer holds exactly one.
+    page.quads.truncate(1);
+    for other in mesh.pages.iter_mut().skip(1) {
+        other.quads.clear();
+    }
+
+    let mut options = options(RenderBackend::Gpu);
+    options.sphere_fit = true;
+
+    let mut flat = match GpuFrameSession::new(&scene, &mesh, &options, None) {
+        Ok(session) => session,
+        Err(error) if error.code == RenderErrorCode::BackendUnavailable => {
+            eprintln!("skipping GPU fallback test: {error}");
+            return;
+        }
+        Err(error) => panic!("GPU frame session failed: {error}"),
+    };
+    let mut interactive = GpuFrameSession::new_interactive(&scene, &mesh, &options, None).unwrap();
+
+    let expected = flat.render_frame(&options).unwrap();
+    interactive.render_frame_no_readback(&options).unwrap();
+    let actual = interactive.readback_frame().unwrap();
+
+    assert_eq!(actual.rgba, expected.rgba);
+    assert_eq!(interactive.compact_quads(), 0);
+    assert_eq!(interactive.fallback_quads(), 1);
 }
 
 #[test]

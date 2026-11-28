@@ -546,12 +546,20 @@ deferred until the region sort is decided.
       record uses `[i16; 4]` origin (wgpu has no `Sint16x3`), UV rect is
       signed `i16` because `face_uv` can emit negative spans, and shade is a
       1-bit opt-out because face shade has one value per face group.
-- [ ] Task 2: `compact.wgsl`, seven face-group pipelines, GPU parity against
-      the flat `new` path byte-for-byte on `stone_scene`.
-- [ ] Task 3: region arena build (compact per region, global fallback buffer),
+- [x] Task 2: `compact.wgsl`, six face-group pipelines, GPU parity against
+      the flat `new` path byte-for-byte on `stone_scene`. Shader compiles on
+      D3D12; all 19 GPU tests pass. Byte parity gate moves to Task 3 where
+      the arena first makes a compact draw possible. Face shade is a CPU
+      uniform, not shader math.
+- [x] Task 3: region arena build (compact per region, global fallback buffer),
       draw loop rewrite. `new_interactive_wboit` is kept as the measurement
       baseline and rewired onto the compact arena. `resident_bytes` computed
-      from real arenas.
+      from real arenas. Byte parity with the flat `new` path holds on
+      `stone_scene`; fallback path verified; 20 GPU tests pass serial and
+      parallel. Two findings drove the layout: the mesh emits corners in a
+      winding that depends on the normal sign (so each face group needs its
+      own corner table), and `face_uv` runs v top-down so corner 1 moves
+      along texture v, not u.
 - [ ] Task 4: `TIMESTAMP_QUERY` when supported; `gpu_opaque_us`,
       `gpu_translucent_us`, `gpu_frame_us`, `gpu_time_source` statistics.
 - [ ] Task 5: billboard scenes rejected with `BILLBOARD_UNSUPPORTED` in

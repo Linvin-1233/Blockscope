@@ -27,15 +27,11 @@ pub(super) struct GpuContext {
     pub(super) bind_group_layout: wgpu::BindGroupLayout,
     pub(super) camera_layout: wgpu::BindGroupLayout,
     pub(super) wboit_composite_layout: wgpu::BindGroupLayout,
-    // Read by the compact region draw loop in the next slice.
-    #[allow(dead_code)]
     pub(super) region_layout: wgpu::BindGroupLayout,
-    #[allow(dead_code)]
     pub(super) face_shade_layout: wgpu::BindGroupLayout,
     pub(super) instance_pipeline: wgpu::RenderPipeline,
     pub(super) instance_wboit_pipeline: Option<wgpu::RenderPipeline>,
     /// One compact pipeline per axis face group (0..=5).
-    #[allow(dead_code)]
     pub(super) compact_pipelines: [wgpu::RenderPipeline; super::compact::COMPACT_FACE_GROUPS],
     pub(super) translucent_pipeline: wgpu::RenderPipeline,
     pub(super) wboit_pipeline: wgpu::RenderPipeline,
@@ -725,6 +721,92 @@ pub(super) fn draw_instance_batches(
             pass.set_vertex_buffer(0, batch.buffer.slice(..));
             for &(first, count) in batch.ranges {
                 if count == 0 {
+                    continue;
+                }
+                pass.draw(0..6, first..first.saturating_add(count));
+            }
+        }
+    }
+    queue.submit(Some(encoder.finish()));
+}
+
+/// One visible face-group range of a compact region.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct CompactRange {
+    pub(super) first: u32,
+    pub(super) count: u32,
+    pub(super) group: usize,
+}
+
+/// Record every compact region draw into one encoder and submit once.
+///
+/// Compact regions share the atlas, camera, and face-shade bind groups. The
+/// region origin bind group is rebound per region with a dynamic offset, and
+/// the vertex buffer is rebound per region. Each visible face group is one
+/// draw with its own pipeline. The fallback buffer, when present, is drawn
+/// once after the regions through the full-record instance pipeline.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn draw_compact_regions(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    color: &wgpu::TextureView,
+    depth: &wgpu::TextureView,
+    atlas_bind_group: &wgpu::BindGroup,
+    camera_bind_group: &wgpu::BindGroup,
+    region_bind_group: &wgpu::BindGroup,
+    face_shade_bind_group: &wgpu::BindGroup,
+    regions: &[super::frame::ResidentRegion],
+    draws: &[(usize, Vec<CompactRange>)],
+    compact_pipelines: &[wgpu::RenderPipeline],
+    instance_pipeline: &wgpu::RenderPipeline,
+    fallback: Option<&super::frame::FallbackBatch>,
+    forward: [f64; 3],
+) {
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+        label: Some("blockscope gpu compact region draw"),
+    });
+    {
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("blockscope gpu compact regions"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: color,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: depth,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_bind_group(0, atlas_bind_group, &[]);
+        pass.set_bind_group(1, camera_bind_group, &[]);
+        pass.set_bind_group(3, face_shade_bind_group, &[]);
+        for (index, ranges) in draws {
+            let region = &regions[*index];
+            let offset = *index as u32 * super::compact::REGION_UNIFORM_SIZE.get() as u32;
+            pass.set_bind_group(2, region_bind_group, &[offset]);
+            pass.set_vertex_buffer(0, region.compact.slice(..));
+            for range in ranges {
+                pass.set_pipeline(&compact_pipelines[range.group]);
+                pass.draw(0..6, range.first..range.first.saturating_add(range.count));
+            }
+        }
+        if let Some(fallback) = fallback {
+            pass.set_pipeline(instance_pipeline);
+            pass.set_vertex_buffer(0, fallback.buffer.slice(..));
+            for (group, &(first, count)) in fallback.ranges.iter().enumerate() {
+                if count == 0 || !super::instance::face_visible(group, forward) {
                     continue;
                 }
                 pass.draw(0..6, first..first.saturating_add(count));

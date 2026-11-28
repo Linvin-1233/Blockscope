@@ -70,9 +70,49 @@ const FLAG_CUTOUT: u32 = 1u;
 const PACK_SHADE_OFF: u32 = 1u << 5u;
 const SIXTEENTHS: f32 = 1.0 / 16.0;
 
+// Corner layout per face group, mirroring compact.rs. The mesh emits corners
+// in a winding that depends on the normal sign, so each group needs its own
+// (u axis, v axis) and per-corner (max u, max v) flags.
+fn layout_axes(group: u32) -> vec2<u32> {
+    if (group <= 1u) {
+        return vec2<u32>(1u, 2u);
+    }
+    if (group <= 3u) {
+        return vec2<u32>(2u, 0u);
+    }
+    return vec2<u32>(1u, 0u);
+}
+
+fn layout_signs(group: u32, corner: u32) -> vec2<bool> {
+    // Four corners per group in order 0,1,2,3. Each entry is (max u, max v),
+    // copied from `corner_layout` in compact.rs.
+    var x = false;
+    var y = false;
+    if (group == 0u) {
+        x = corner == 1u || corner == 2u;
+        y = corner == 0u || corner == 1u;
+    } else if (group == 1u) {
+        x = corner == 1u || corner == 2u;
+        y = corner == 2u || corner == 3u;
+    } else if (group == 2u) {
+        x = corner == 0u || corner == 3u;
+        y = corner == 2u || corner == 3u;
+    } else if (group == 3u) {
+        x = corner == 1u || corner == 2u;
+        y = corner == 2u || corner == 3u;
+    } else if (group == 4u) {
+        x = corner == 1u || corner == 2u;
+        y = corner == 2u || corner == 3u;
+    } else {
+        x = corner == 1u || corner == 2u;
+        y = corner == 0u || corner == 1u;
+    }
+    return vec2<bool>(x, y);
+}
+
 // Corner order is bottom-left, bottom-right, top-right, top-left. The two
 // triangles are 0-1-2 and 0-2-3, so the corner index for a vertex index is
-// 0,1,2,0,2,3. Both u and v offsets follow from the corner index.
+// 0,1,2,0,2,3.
 fn corner_index(vertex_index: u32) -> u32 {
     if (vertex_index == 3u) {
         return 0u;
@@ -84,19 +124,6 @@ fn corner_index(vertex_index: u32) -> u32 {
         return 3u;
     }
     return vertex_index;
-}
-
-fn corner_offset(corner: u32) -> vec2<f32> {
-    if (corner == 1u) {
-        return vec2<f32>(1.0, 0.0);
-    }
-    if (corner == 2u) {
-        return vec2<f32>(1.0, 1.0);
-    }
-    if (corner == 3u) {
-        return vec2<f32>(0.0, 1.0);
-    }
-    return vec2<f32>(0.0, 0.0);
 }
 
 // Tangent axes (u, v) for each face group, matching compact.rs.
@@ -126,8 +153,8 @@ fn ao_factor(level: u32) -> f32 {
 @vertex
 fn vs_main(input: VertexInput, @builtin(vertex_index) vertex_index: u32) -> VertexOutput {
     let corner = corner_index(vertex_index);
-    let offset = corner_offset(corner);
-    let axes = tangent_axes(FACE_GROUP);
+    let axes = layout_axes(FACE_GROUP);
+    let signs = layout_signs(FACE_GROUP, corner);
     let normal_axis = FACE_GROUP / 2u;
 
     // Region-local corner in blocks. Each term is an exact f32 (integer or
@@ -135,8 +162,10 @@ fn vs_main(input: VertexInput, @builtin(vertex_index) vertex_index: u32) -> Vert
     // in instance.wgsl exactly.
     var local = vec3<f32>(0.0);
     local[normal_axis] = f32(input.origin[normal_axis]) * SIXTEENTHS;
-    local[axes.x] = (f32(input.origin[axes.x]) + offset.x * f32(input.size.x)) * SIXTEENTHS;
-    local[axes.y] = (f32(input.origin[axes.y]) + offset.y * f32(input.size.y)) * SIXTEENTHS;
+    let u_extent = select(0.0, f32(input.size.x), signs.x);
+    let v_extent = select(0.0, f32(input.size.y), signs.y);
+    local[axes.x] = (f32(input.origin[axes.x]) + u_extent) * SIXTEENTHS;
+    local[axes.y] = (f32(input.origin[axes.y]) + v_extent) * SIXTEENTHS;
 
     let relative = region.origin.xyz + local - camera.center.xyz;
     let x = dot(relative, camera.right.xyz);
@@ -161,7 +190,10 @@ fn vs_main(input: VertexInput, @builtin(vertex_index) vertex_index: u32) -> Vert
     out.clip_position = vec4<f32>(clip_x, clip_y, clamp(clip_z, 0.0, 0.999999), 1.0);
     out.color = vec4<f32>(input.color.rgb * shade * ao, input.color.a);
     // Integer UV arithmetic mirrors the per-corner i32 UVs in instance.wgsl.
-    let uv_i = input.uv_rect.xy + vec2<i32>(offset) * input.uv_rect.zw;
+    // `face_uv` runs v top-down on every face, so the corner that moves along
+    // the layout u axis moves along texture v, and vice versa.
+    let uv_step = vec2<i32>(select(0, input.uv_rect.z, signs.y), select(0, input.uv_rect.w, signs.x));
+    let uv_i = input.uv_rect.xy + uv_step;
     out.uv = vec2<f32>(uv_i) / UV_SCALE;
     out.texture = input.texture;
     out.flags = input.packed & FLAG_CUTOUT;

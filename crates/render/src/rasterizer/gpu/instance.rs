@@ -169,7 +169,30 @@ pub(super) fn is_backface(normal: [f32; 3], forward: [f64; 3]) -> bool {
     normal[0] * forward[0] + normal[1] * forward[1] + normal[2] * forward[2] >= 0.0
 }
 
-fn encode_quad(
+/// Group a normal by its dominant face direction without going through an
+/// encoded record. Used by the fallback arena builder.
+pub(super) fn face_group_from_normal(normal: [f32; 3]) -> usize {
+    if normal[0] < -0.5 {
+        0
+    } else if normal[0] > 0.5 {
+        1
+    } else if normal[1] < -0.5 {
+        2
+    } else if normal[1] > 0.5 {
+        3
+    } else if normal[2] < -0.5 {
+        4
+    } else if normal[2] > 0.5 {
+        5
+    } else {
+        6
+    }
+}
+
+/// Encode a single opaque/cutout quad as a full record. Public to the
+/// fallback arena builder, which encodes quads that did not qualify for the
+/// compact record.
+pub(super) fn encode_quad(
     quad: &Quad,
     page: &MeshPage,
     normal: [f32; 3],
@@ -215,7 +238,7 @@ fn decode_normal(code: u8) -> [f32; 3] {
     std::array::from_fn(|axis| f32::from((code >> (axis * 2)) & 0x3) - 1.0)
 }
 
-fn page_offset(page_origin: [i32; 3], frame_origin: [i32; 3]) -> [f32; 3] {
+pub(super) fn page_offset(page_origin: [i32; 3], frame_origin: [i32; 3]) -> [f32; 3] {
     std::array::from_fn(|axis| {
         (i64::from(page_origin[axis]) - i64::from(frame_origin[axis])) as f32
     })

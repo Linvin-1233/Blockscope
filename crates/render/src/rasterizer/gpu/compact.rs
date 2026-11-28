@@ -41,7 +41,7 @@ pub(super) struct CompactQuad {
     /// Corner 0 UV, then the signed UV span to corner 2, in Q12 units.
     pub(super) uv_rect: [i16; 4],
     /// Extent along the face's two tangent axes in 1/16 block units. Axis
-    /// order follows [`tangent_axes`].
+    /// order follows [`corner_layout`].
     pub(super) size: [u16; 2],
     pub(super) color: [u8; 4],
     pub(super) ao: [u8; 4],
@@ -55,6 +55,16 @@ const PACK_TRANSLUCENT: u16 = 1 << 4;
 const PACK_SHADE_OFF: u16 = 1 << 5;
 
 impl CompactQuad {
+    /// Face group: 0..=5 for -X,+X,-Y,+Y,-Z,+Z. Mirrors
+    /// `instance::face_group` for the six axis groups.
+    pub(super) const fn face_group(self) -> usize {
+        self.normal() as usize
+    }
+
+    // The accessors below are CPU mirrors of the shader's decoding. They are
+    // the executable documentation of the record layout and are exercised by
+    // the unit tests; production code decodes the packed fields in the shader.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(super) const fn normal(self) -> NormalCode {
         match self.packed & PACK_NORMAL {
             0 => NormalCode::NegX,
@@ -66,14 +76,17 @@ impl CompactQuad {
         }
     }
 
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(super) const fn is_cutout(self) -> bool {
         self.packed & PACK_CUTOUT != 0
     }
 
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(super) const fn is_translucent(self) -> bool {
         self.packed & PACK_TRANSLUCENT != 0
     }
 
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(super) const fn shade_off(self) -> bool {
         self.packed & PACK_SHADE_OFF != 0
     }
@@ -189,12 +202,60 @@ pub(super) fn create_pipelines(
     })
 }
 
-/// Tangent axis indices for a face group: (u axis, v axis).
-pub(super) const fn tangent_axes(group: usize) -> (usize, usize) {
+/// Corner layout for a face group: which world axes the two tangent
+/// coordinates use, and for each corner whether it sits at the max (true) or
+/// min (false) extent along each axis.
+///
+/// The mesh emits corners in a winding that depends on the normal sign, so
+/// the corner-to-extent mapping is per face group. Corner 2 is always the
+/// opposite of corner 0.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct CornerLayout {
+    pub(super) u_axis: usize,
+    pub(super) v_axis: usize,
+    /// `(on_u_max, on_v_max)` for corners 0..=3.
+    pub(super) signs: [(bool, bool); 4],
+}
+
+/// Corner layout per face group, derived from the mesh's face emission order.
+pub(super) const fn corner_layout(group: usize) -> CornerLayout {
     match group {
-        0 | 1 => (2, 1),
-        2 | 3 => (0, 2),
-        _ => (0, 1),
+        // -X: corners (y0,z1),(y1,z1),(y1,z0),(y0,z0); u = +Y, v = +Z.
+        0 => CornerLayout {
+            u_axis: 1,
+            v_axis: 2,
+            signs: [(false, true), (true, true), (true, false), (false, false)],
+        },
+        // +X: corners (y0,z0),(y1,z0),(y1,z1),(y0,z1); u = +Y, v = +Z.
+        1 => CornerLayout {
+            u_axis: 1,
+            v_axis: 2,
+            signs: [(false, false), (true, false), (true, true), (false, true)],
+        },
+        // -Y: corners (x0,z1),(x0,z0),(x1,z0),(x1,z1); u = +Z, v = +X.
+        2 => CornerLayout {
+            u_axis: 2,
+            v_axis: 0,
+            signs: [(true, false), (false, false), (false, true), (true, true)],
+        },
+        // +Y: corners (x0,z0),(x0,z1),(x1,z1),(x1,z0); u = +Z, v = +X.
+        3 => CornerLayout {
+            u_axis: 2,
+            v_axis: 0,
+            signs: [(false, false), (true, false), (true, true), (false, true)],
+        },
+        // -Z: corners (x0,y0),(x0,y1),(x1,y1),(x1,y0); u = +Y, v = +X.
+        4 => CornerLayout {
+            u_axis: 1,
+            v_axis: 0,
+            signs: [(false, false), (true, false), (true, true), (false, true)],
+        },
+        // +Z: corners (x1,y0),(x1,y1),(x0,y1),(x0,y0); u = +Y, v = +X.
+        _ => CornerLayout {
+            u_axis: 1,
+            v_axis: 0,
+            signs: [(false, true), (true, true), (true, false), (false, false)],
+        },
     }
 }
 
@@ -242,7 +303,8 @@ pub(super) fn qualify(
         (_, false) => NormalCode::NegZ,
         (_, true) => NormalCode::PosZ,
     };
-    let (u_axis, v_axis) = tangent_axes(group as usize);
+    let layout = corner_layout(group as usize);
+    let (u_axis, v_axis) = (layout.u_axis, layout.v_axis);
 
     // Rescale the grid units to 1/16 block units. Entity models may pack at
     // other scales; only exact multiples of 1/16 qualify.
@@ -273,16 +335,19 @@ pub(super) fn qualify(
             Some(_) => {}
         }
     }
-    let mut seen = std::collections::HashSet::new();
-    for corner in corner_units {
-        if !seen.insert(corner) {
+    // Each corner must sit exactly where the face group's corner layout says
+    // it does, so the shader's table rebuilds the same winding.
+    for (corner, (on_u_max, on_v_max)) in layout.signs.iter().enumerate() {
+        let u = corner_units[corner][u_axis];
+        let v = corner_units[corner][v_axis];
+        let u_expected = if *on_u_max { max[u_axis] } else { min[u_axis] };
+        let v_expected = if *on_v_max { max[v_axis] } else { min[v_axis] };
+        if u != u_expected || v != v_expected {
             return None;
         }
-        let on_u_edge = corner[u_axis] == min[u_axis] || corner[u_axis] == max[u_axis];
-        let on_v_edge = corner[v_axis] == min[v_axis] || corner[v_axis] == max[v_axis];
-        if !on_u_edge || !on_v_edge {
-            return None;
-        }
+    }
+    if max[u_axis] == min[u_axis] || max[v_axis] == min[v_axis] {
+        return None;
     }
 
     let mut origin = [0i16; 4];
@@ -342,24 +407,25 @@ pub(super) fn qualify(
 
 /// Corner UVs in the same corner order as [`Quad::uvs`].
 ///
-/// Corner order is bottom-left, bottom-right, top-right, top-left for every
-/// face group. The `face_uv` derivation in `blockscope-mesh` uses the same
-/// order, so corner 1 differs from corner 0 along u and corner 3 along v.
+/// `face_uv` in `blockscope-mesh` derives UVs from position with v running
+/// top-down on every face, so for every face group corner 1 differs from
+/// corner 0 along v only and corner 3 along u only. Corner 2 is the diagonal.
 pub(super) fn corner_uvs(record: CompactQuad) -> [[i16; 2]; 4] {
     let [u0, v0, du, dv] = record.uv_rect;
     [
         [u0, v0],
-        [u0.saturating_add(du), v0],
-        [u0.saturating_add(du), v0.saturating_add(dv)],
         [u0, v0.saturating_add(dv)],
+        [u0.saturating_add(du), v0.saturating_add(dv)],
+        [u0.saturating_add(du), v0],
     ]
 }
 
 /// Page-local corner positions in the same corner order as
 /// [`MeshPage::quad_positions`]. This is the CPU mirror of the shader's corner
 /// table and is what the parity tests compare against.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn corner_positions(record: CompactQuad, page_origin: [i32; 3]) -> [[f32; 3]; 4] {
-    let (u_axis, v_axis) = tangent_axes(record.normal() as usize);
+    let layout = corner_layout(record.face_group());
     let normal_axis = match record.normal() {
         NormalCode::NegX | NormalCode::PosX => 0,
         NormalCode::NegY | NormalCode::PosY => 1,
@@ -367,16 +433,15 @@ pub(super) fn corner_positions(record: CompactQuad, page_origin: [i32; 3]) -> [[
     };
     let mut corners = [[0f32; 3]; 4];
     for (corner, position) in corners.iter_mut().enumerate() {
-        let on_u_max = corner == 1 || corner == 2;
-        let on_v_max = corner == 2 || corner == 3;
+        let (on_u_max, on_v_max) = layout.signs[corner];
         let value = |axis_index: usize, extent: u16, use_max: bool| -> f32 {
             let units =
                 i32::from(record.origin[axis_index]) + if use_max { i32::from(extent) } else { 0 };
             (f64::from(units) / 16.0 - f64::from(page_origin[axis_index])) as f32
         };
         position[normal_axis] = value(normal_axis, 0, false);
-        position[u_axis] = value(u_axis, record.size[0], on_u_max);
-        position[v_axis] = value(v_axis, record.size[1], on_v_max);
+        position[layout.u_axis] = value(layout.u_axis, record.size[0], on_u_max);
+        position[layout.v_axis] = value(layout.v_axis, record.size[1], on_v_max);
     }
     corners
 }
@@ -388,6 +453,7 @@ pub(super) const fn face_group(record: CompactQuad) -> usize {
 
 /// CPU mirror of the shader shade: the face shade for the face group unless
 /// the quad opted out, or 1.0 under flat lighting.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn shade(record: CompactQuad, lighting: crate::LightingProfile) -> f32 {
     if record.shade_off() {
         1.0
@@ -403,6 +469,7 @@ mod tests {
         face_normal, layout, qualify, shade,
     };
     use crate::{LightingProfile, RenderOptions};
+    use blockscope_mesh::FaceDirection;
     use blockscope_mesh::{BillboardMode, MeshPage, Quad, QuadPositions, RenderLayer, Vertex};
 
     fn face_page(origin: [i32; 3], normal: [f32; 3], positions: [[f32; 3]; 4]) -> MeshPage {
@@ -431,17 +498,66 @@ mod tests {
         }
     }
 
-    fn south_face(origin: [i32; 3]) -> MeshPage {
-        face_page(
+    /// Emit one face exactly as `blockscope-mesh` does: corners follow the
+    /// face group's layout and UVs follow `face_uv` for that direction.
+    fn mesh_face(origin: [i32; 3], group: usize, min: [f32; 3], extent: [f32; 2]) -> MeshPage {
+        let layout = super::corner_layout(group);
+        let normal_axis = match group {
+            0 | 1 => 0,
+            2 | 3 => 1,
+            _ => 2,
+        };
+        let mut positions = [[0f32; 3]; 4];
+        for (corner, (on_u, on_v)) in layout.signs.iter().enumerate() {
+            positions[corner][normal_axis] = min[normal_axis];
+            positions[corner][layout.u_axis] =
+                min[layout.u_axis] + if *on_u { extent[0] } else { 0.0 };
+            positions[corner][layout.v_axis] =
+                min[layout.v_axis] + if *on_v { extent[1] } else { 0.0 };
+        }
+        // UVs come from the same face_uv derivation the mesh uses, scaled to
+        // Q12 like the mesh does.
+        let direction = match group {
+            0 => FaceDirection::West,
+            1 => FaceDirection::East,
+            2 => FaceDirection::Down,
+            3 => FaceDirection::Up,
+            4 => FaceDirection::North,
+            _ => FaceDirection::South,
+        };
+        let uv_float = blockscope_mesh::face_uv(
+            direction,
+            positions.map(|position| position.map(|value| value * 16.0)),
+        );
+        let uvs = uv_float.map(blockscope_mesh::encode_uv);
+        let mut float_positions = Vec::new();
+        let mut float_normals = Vec::new();
+        let mut normal = [0.0f32; 3];
+        normal[normal_axis] = if group.is_multiple_of(2) { -1.0 } else { 1.0 };
+        let quad = Quad::new(
+            std::array::from_fn(|index| Vertex {
+                position: positions[index],
+                uv: uvs[index],
+            }),
+            normal,
+            [10, 20, 30, 255],
+            [3, 2, 1, 0],
+            7,
+            RenderLayer::Cutout,
+            true,
+            &mut float_positions,
+            &mut float_normals,
+        );
+        MeshPage {
             origin,
-            [0.0, 0.0, 1.0],
-            [
-                [0.0, 0.0, 1.0],
-                [1.0, 0.0, 1.0],
-                [1.0, 1.0, 1.0],
-                [0.0, 1.0, 1.0],
-            ],
-        )
+            quads: vec![quad],
+            float_positions,
+            float_normals,
+        }
+    }
+
+    fn south_face(origin: [i32; 3]) -> MeshPage {
+        mesh_face(origin, 5, [0.0, 0.0, 1.0], [1.0, 1.0])
     }
 
     #[test]
@@ -450,8 +566,11 @@ mod tests {
         // All fields are at most 2-byte aligned, so the record itself is too.
         // wgpu only needs the stride to be a multiple of 4.
         let align = std::mem::align_of::<CompactQuad>();
-        assert_eq!(32 % align, 0);
-        assert_eq!(32 % 4, 0);
+        assert!(
+            32u32.is_multiple_of(align as u32),
+            "size must be a multiple of alignment"
+        );
+        assert!(32u32.is_multiple_of(4));
     }
 
     #[test]
@@ -599,73 +718,28 @@ mod tests {
 
     #[test]
     fn corner_positions_match_for_every_face_group() {
-        // A 1x2 face on each axis, so tangent order mistakes show up.
-        let cases: [([f32; 3], [[f32; 3]; 4]); 6] = [
-            (
-                [-1.0, 0.0, 0.0],
-                [
-                    [0.0, 0.0, 0.0],
-                    [0.0, 0.0, 1.0],
-                    [0.0, 2.0, 1.0],
-                    [0.0, 2.0, 0.0],
-                ],
-            ),
-            (
-                [1.0, 0.0, 0.0],
-                [
-                    [1.0, 0.0, 0.0],
-                    [1.0, 0.0, 1.0],
-                    [1.0, 2.0, 1.0],
-                    [1.0, 2.0, 0.0],
-                ],
-            ),
-            (
-                [0.0, -1.0, 0.0],
-                [
-                    [0.0, 0.0, 0.0],
-                    [1.0, 0.0, 0.0],
-                    [1.0, 0.0, 2.0],
-                    [0.0, 0.0, 2.0],
-                ],
-            ),
-            (
-                [0.0, 1.0, 0.0],
-                [
-                    [0.0, 1.0, 0.0],
-                    [1.0, 1.0, 0.0],
-                    [1.0, 1.0, 2.0],
-                    [0.0, 1.0, 2.0],
-                ],
-            ),
-            (
-                [0.0, 0.0, -1.0],
-                [
-                    [0.0, 0.0, 0.0],
-                    [1.0, 0.0, 0.0],
-                    [1.0, 2.0, 0.0],
-                    [0.0, 2.0, 0.0],
-                ],
-            ),
-            (
-                [0.0, 0.0, 1.0],
-                [
-                    [0.0, 0.0, 1.0],
-                    [1.0, 0.0, 1.0],
-                    [1.0, 2.0, 1.0],
-                    [0.0, 2.0, 1.0],
-                ],
-            ),
+        // Asymmetric min and extent per axis, so a swapped tangent axis or a
+        // flipped sign shows up as a position mismatch.
+        let mins: [[f32; 3]; 6] = [
+            [1.0, 2.0, 3.0],
+            [1.0, 2.0, 3.0],
+            [3.0, 1.0, 2.0],
+            [3.0, 1.0, 2.0],
+            [2.0, 3.0, 1.0],
+            [2.0, 3.0, 1.0],
         ];
         let options = RenderOptions::default();
-        for (normal, positions) in cases {
-            let page = face_page([0, 0, 0], normal, positions);
+        for (group, min) in mins.into_iter().enumerate() {
+            let page = mesh_face([0, 0, 0], group, min, [1.0, 2.0]);
             let record = qualify(&page, &page.quads[0], [0, 0, 0], &options)
-                .unwrap_or_else(|| panic!("{normal:?} should qualify"));
+                .unwrap_or_else(|| panic!("group {group} should qualify"));
+            assert_eq!(face_group(record), group, "group {group}");
             assert_eq!(
                 corner_positions(record, [0, 0, 0]),
                 page.quad_positions(&page.quads[0]),
-                "normal {normal:?}"
+                "group {group}"
             );
+            assert_eq!(corner_uvs(record), page.quads[0].uvs(), "group {group}");
         }
     }
 
@@ -679,33 +753,23 @@ mod tests {
 
     #[test]
     fn face_group_of_a_record_matches_the_face_group_rule() {
-        // One unit face per axis, each perpendicular to its normal.
-        for (normal, expected) in [
-            ([-1.0, 0.0, 0.0], 0usize),
-            ([1.0, 0.0, 0.0], 1),
-            ([0.0, -1.0, 0.0], 2),
-            ([0.0, 1.0, 0.0], 3),
-            ([0.0, 0.0, -1.0], 4),
-            ([0.0, 0.0, 1.0], 5),
+        // One unit face per axis through the mesh emitter helper, so the
+        // normal sign maps to the same face group the full record path uses.
+        for (group, normal) in [
+            (0usize, [-1.0, 0.0, 0.0]),
+            (1, [1.0, 0.0, 0.0]),
+            (2, [0.0, -1.0, 0.0]),
+            (3, [0.0, 1.0, 0.0]),
+            (4, [0.0, 0.0, -1.0]),
+            (5, [0.0, 0.0, 1.0]),
         ] {
-            let axis = (0..3).find(|index| normal[*index] != 0.0).unwrap();
-            let (u, v) = super::tangent_axes(expected);
-            let mut positions = [[0f32; 3]; 4];
-            for (corner, on_u, on_v) in [
-                (0usize, false, false),
-                (1, true, false),
-                (2, true, true),
-                (3, false, true),
-            ] {
-                positions[corner][u] = if on_u { 1.0 } else { 0.0 };
-                positions[corner][v] = if on_v { 1.0 } else { 0.0 };
-                positions[corner][axis] = if normal[axis] > 0.0 { 1.0 } else { 0.0 };
-            }
-            let page = face_page([0, 0, 0], normal, positions);
+            let page = mesh_face([0, 0, 0], group, [0.0; 3], [1.0, 1.0]);
+            assert_eq!(page.quad_normal(&page.quads[0]), normal, "group {group}");
             let options = RenderOptions::default();
             let record = qualify(&page, &page.quads[0], [0, 0, 0], &options)
-                .unwrap_or_else(|| panic!("{normal:?} should qualify"));
-            assert_eq!(face_group(record), expected, "normal {normal:?}");
+                .unwrap_or_else(|| panic!("group {group} should qualify"));
+            assert_eq!(face_group(record), group, "group {group}");
+            assert_eq!(face_normal(group), normal, "group {group}");
         }
     }
 
@@ -764,5 +828,95 @@ mod tests {
         }
         let flat = FaceShades::new(LightingProfile::FlatV1);
         assert!(flat.shades.iter().all(|shade| shade[0] == 1.0));
+    }
+
+    #[test]
+    fn every_opaque_and_cutout_block_quad_in_a_real_mesh_qualifies() {
+        // A real mesh mixes stone, leaves (cutout), and water (translucent).
+        // All block faces are axis-aligned on the 1/16 grid, so every
+        // opaque/cutout quad must take the compact record.
+        use blockscope_mesh::{ColorBlockCatalog, MeshLimits, build_mesh};
+        use blockscope_scene::{BlockStateKey, PackedIndices, Region, Scene, SceneMetadata};
+        let palette: Vec<BlockStateKey> = [
+            "minecraft:air",
+            "minecraft:stone",
+            "minecraft:oak_leaves",
+            "minecraft:water",
+        ]
+        .iter()
+        .map(|name| BlockStateKey::simple(*name))
+        .collect();
+        let states = PackedIndices::from_values(
+            PackedIndices::bits_for_palette(palette.len()),
+            &[1, 2, 3, 1, 2, 3, 1, 2],
+        )
+        .unwrap();
+        let region = Region {
+            name: "main".to_string(),
+            origin: [0, 0, 0],
+            size: [2, 2, 2],
+            data_version: 3700,
+            palette,
+            states,
+            block_entities: Vec::new(),
+            entities: Vec::new(),
+            pending_block_tick_count: 0,
+            pending_fluid_tick_count: 0,
+        };
+        let scene = Scene::new(
+            SceneMetadata {
+                litematic_version: 7,
+                minecraft_data_version: 3700,
+                ..Default::default()
+            },
+            vec![region],
+            Vec::new(),
+        )
+        .unwrap();
+        let mesh = build_mesh(
+            &scene,
+            &ColorBlockCatalog::default(),
+            &MeshLimits::default(),
+        )
+        .unwrap();
+        eprintln!(
+            "stats: opaque={} cutout={} translucent={} pages={}",
+            mesh.statistics.opaque_quads,
+            mesh.statistics.cutout_quads,
+            mesh.statistics.translucent_quads,
+            mesh.pages.len()
+        );
+        for page in &mesh.pages {
+            eprintln!("page origin={:?} quads={}", page.origin, page.quads.len());
+        }
+        let options = RenderOptions::default();
+        let mut rejected = Vec::new();
+        let mut accepted = 0;
+        for page in &mesh.pages {
+            for quad in &page.quads {
+                if quad.layer == RenderLayer::Translucent {
+                    continue;
+                }
+                match qualify(page, quad, [0, 0, 0], &options) {
+                    Some(_) => accepted += 1,
+                    None => rejected.push(format!(
+                        "layer={:?} positions={:?} normal={:?} corners={:?} uv0={:?} uv2={:?}",
+                        quad.layer,
+                        std::mem::discriminant(&quad.positions),
+                        page.quad_normal(quad),
+                        page.quad_positions(quad),
+                        quad.uvs()[0],
+                        quad.uvs()[2],
+                    )),
+                }
+            }
+        }
+        assert!(!rejected.is_empty() || accepted > 0, "no quads found");
+        assert!(
+            rejected.is_empty(),
+            "rejected {} quads:\n{}",
+            rejected.len(),
+            rejected.join("\n")
+        );
     }
 }
