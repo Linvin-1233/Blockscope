@@ -365,6 +365,15 @@ pub struct StateGeometry {
     pub color: crate::color::Rgba,
 }
 
+/// How much of a structured mesh a block-state instancing layout can take.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct StateInstancingEligibility {
+    pub instanced_states: u64,
+    pub arena_only_states: u64,
+    pub instanced_quads: u64,
+    pub arena_only_quads: u64,
+}
+
 /// A deterministic mesh split into pages.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Mesh {
@@ -400,6 +409,50 @@ impl Mesh {
             .iter()
             .enumerate()
             .map(|(index, state)| (index as u32, state.model.as_ref()))
+    }
+
+    /// How much of a structured mesh a block-state instancing layout can
+    /// take. A state is eligible when every model quad is axis-aligned on
+    /// the 1/16 grid, is not a billboard, and the model has at most 32
+    /// quads; everything else stays on a per-quad arena. This mirrors the
+    /// renderer's rule but is an estimate: the GPU state table decides.
+    pub fn state_instancing_eligibility(&self) -> StateInstancingEligibility {
+        const MAX_STATE_QUADS: usize = 32;
+        let eligible: Vec<bool> = self
+            .states
+            .iter()
+            .map(|state| {
+                state.model.quads.len() <= MAX_STATE_QUADS
+                    && state.model.quads.iter().all(|quad| {
+                        quad.vertices.iter().all(|position| {
+                            position.iter().all(|value| (value * 16.0).fract() == 0.0)
+                        })
+                    })
+            })
+            .collect();
+        let mut result = StateInstancingEligibility::default();
+        for is_eligible in &eligible {
+            if *is_eligible {
+                result.instanced_states += 1;
+            } else {
+                result.arena_only_states += 1;
+            }
+        }
+        for page in &self.pages {
+            for instance in &page.instances {
+                let quads = (instance.quad_range.1 - instance.quad_range.0) as u64;
+                if eligible
+                    .get(instance.state_id as usize)
+                    .copied()
+                    .unwrap_or(false)
+                {
+                    result.instanced_quads += quads;
+                } else {
+                    result.arena_only_quads += quads;
+                }
+            }
+        }
+        result
     }
 
     /// Whether any quad requires camera-facing projection.

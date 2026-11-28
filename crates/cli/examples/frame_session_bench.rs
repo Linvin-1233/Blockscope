@@ -30,7 +30,7 @@ fn main() {
 fn run() -> Result<(), String> {
     use blockscope_core::{DecodeLimits, LitematicFile, LitematicLimits};
     use blockscope_material::{AssetSource, MaterialSet};
-    use blockscope_mesh::{MeshLimits, build_mesh_parallel};
+    use blockscope_mesh::{MeshLimits, build_mesh_parallel_with_options};
     use std::time::Instant;
 
     let args = Args::parse(std::env::args().skip(1))?;
@@ -58,6 +58,12 @@ fn run() -> Result<(), String> {
         max_vertices: usize::MAX,
     };
     let mesh_started = Instant::now();
+    // Structured so the state layout can be measured next to the arena on
+    // the same mesh. The quad stream is identical to the default build.
+    let structured = blockscope_mesh::MeshBuildOptions {
+        structured: true,
+        ..Default::default()
+    };
     let (mesh, textures) = match &args.jar {
         Some(jar) => {
             let mut source = AssetSource::new();
@@ -70,8 +76,9 @@ fn run() -> Result<(), String> {
                 .iter()
                 .flat_map(|region| region.palette.iter().cloned());
             let snapshot = materials.snapshot(states);
-            let mesh = build_mesh_parallel(&scene, &snapshot, &mesh_limits, 12)
-                .map_err(|error| error.to_string())?;
+            let mesh =
+                build_mesh_parallel_with_options(&scene, &snapshot, &mesh_limits, 12, structured)
+                    .map_err(|error| error.to_string())?;
             (mesh, Some(snapshot))
         }
         None => {
@@ -82,8 +89,9 @@ fn run() -> Result<(), String> {
                 .iter()
                 .flat_map(|region| region.palette.iter().cloned());
             let snapshot = catalog.snapshot(states);
-            let mesh = build_mesh_parallel(&scene, &snapshot, &mesh_limits, 12)
-                .map_err(|error| error.to_string())?;
+            let mesh =
+                build_mesh_parallel_with_options(&scene, &snapshot, &mesh_limits, 12, structured)
+                    .map_err(|error| error.to_string())?;
             (mesh, None)
         }
     };
@@ -102,8 +110,33 @@ fn run() -> Result<(), String> {
         scene.bounds.max_exclusive[2] - scene.bounds.min[2],
     );
     println!(
-        "mesh pages={} quads={} opaque={} cutout={} translucent={} mesh_ms={mesh_ms:.0}",
-        stats.pages, stats.quads, stats.opaque_quads, stats.cutout_quads, stats.translucent_quads
+        "mesh pages={} quads={} opaque={} cutout={} translucent={} states={} mesh_ms={mesh_ms:.0}",
+        stats.pages,
+        stats.quads,
+        stats.opaque_quads,
+        stats.cutout_quads,
+        stats.translucent_quads,
+        mesh.states.len()
+    );
+    if let Some(info) = blockscope_render::gpu_adapter_info() {
+        println!(
+            "adapter name={} vram={:.0}MB working_set={:.0}MB source={}",
+            info.name,
+            info.vram_bytes as f64 / (1024.0 * 1024.0),
+            info.working_set_bytes as f64 / (1024.0 * 1024.0),
+            info.vram_source,
+        );
+    }
+    // How much of the mesh the state layout can instance. A state whose
+    // model has float-position or billboard quads, or more than 32 quads,
+    // stays on the arena whatever the layout.
+    let eligibility = mesh.state_instancing_eligibility();
+    println!(
+        "state eligibility instanced_quads={} arena_only_quads={} instanced_states={} arena_only_states={}",
+        eligibility.instanced_quads,
+        eligibility.arena_only_quads,
+        eligibility.instanced_states,
+        eligibility.arena_only_states
     );
 
     let cameras = args.cameras()?;
@@ -120,47 +153,98 @@ fn run() -> Result<(), String> {
     );
 
     println!();
-    println!("interactive (sorted translucent, compact arena):");
-    let sorted = measure(
+    // One throwaway session pays atlas construction, shader compilation,
+    // and pipeline warm-up that would otherwise land on whichever pass
+    // runs first. Every measured pass below starts with hot pipelines.
+    let warm = measure(
+        &scene,
+        &mesh,
+        &cameras[..2],
+        textures.as_ref(),
+        SessionKind::Interactive,
+    )?;
+    drop(warm);
+
+    println!("interactive (admission's choice, sorted translucent):");
+    let auto = measure(
         &scene,
         &mesh,
         &cameras,
         textures.as_ref(),
         SessionKind::Interactive,
     )?;
-    sorted.print("sorted");
+    auto.print("auto");
 
     println!();
-    println!("interactive_wboit (instanced WBOIT baseline, compact arena):");
+    println!("interactive_arena (compact arena, forced):");
+    // On scenes the arena cannot hold this is refused with the byte count,
+    // which is itself the measurement: the arena is not an option there.
+    let arena = measure(
+        &scene,
+        &mesh,
+        &cameras,
+        textures.as_ref(),
+        SessionKind::Arena,
+    );
+    let arena = match arena {
+        Ok(measurement) => {
+            measurement.print("arena");
+            Some(measurement)
+        }
+        Err(error) => {
+            println!("arena refused: {error}");
+            None
+        }
+    };
+
+    println!();
+    println!("interactive_state (block-state instancing, forced):");
+    let state = measure(
+        &scene,
+        &mesh,
+        &cameras,
+        textures.as_ref(),
+        SessionKind::State,
+    )?;
+    state.print("state");
+
+    if let Some(arena) = arena {
+        println!();
+        println!(
+            "layout delta (state - arena): frame_p50_ms={:+.2} gpu_frame_p50_us={:+} bytes={:+.1}MB",
+            state.frame_p50_ms - arena.frame_p50_ms,
+            state.gpu_frame_p50_us as i64 - arena.gpu_frame_p50_us as i64,
+            (state.resident_bytes as f64 - arena.resident_bytes as f64) / (1024.0 * 1024.0),
+        );
+    } else {
+        println!();
+        println!(
+            "layout delta: arena refused, state is the only renderable layout at {:.1}MB",
+            state.resident_bytes as f64 / (1024.0 * 1024.0)
+        );
+    }
+
+    println!();
+    println!("interactive_wboit (instanced WBOIT baseline):");
     let wboit = measure(
         &scene,
         &mesh,
         &cameras,
         textures.as_ref(),
         SessionKind::Wboit,
-    )?;
-    wboit.print("wboit");
-
-    // The first session pays atlas construction and pipeline warm-up that
-    // can leak into GPU timing even after a warm-up frame. A second sorted
-    // pass, with every pipeline already hot, is the honest comparison.
-    println!();
-    println!("interactive (sorted, second pass with all pipelines warm):");
-    let sorted_warm = measure(
-        &scene,
-        &mesh,
-        &cameras,
-        textures.as_ref(),
-        SessionKind::Interactive,
-    )?;
-    sorted_warm.print("sorted2");
-
-    println!();
-    println!(
-        "translucent strategy delta (wboit - sorted2): frame_p50_ms={:+.2} gpu_frame_p50_us={:+}",
-        wboit.frame_p50_ms - sorted_warm.frame_p50_ms,
-        wboit.gpu_frame_p50_us as i64 - sorted_warm.gpu_frame_p50_us as i64,
     );
+    match wboit {
+        Ok(wboit) => {
+            wboit.print("wboit");
+            println!();
+            println!(
+                "translucent strategy delta (wboit - auto): frame_p50_ms={:+.2} gpu_frame_p50_us={:+}",
+                wboit.frame_p50_ms - auto.frame_p50_ms,
+                wboit.gpu_frame_p50_us as i64 - auto.gpu_frame_p50_us as i64,
+            );
+        }
+        Err(error) => println!("wboit refused: {error}"),
+    }
     Ok(())
 }
 
@@ -278,6 +362,10 @@ fn parse(value: String, name: &str) -> Result<u32, String> {
 enum SessionKind {
     Interactive,
     Wboit,
+    State,
+    /// Arena layout forced, for benches on scenes where admission picks the
+    /// state layout and the arena's cost is still wanted.
+    Arena,
 }
 
 #[cfg(feature = "gpu")]
@@ -297,6 +385,10 @@ struct Measurement {
     fallback_quads: u64,
     resident_bytes: u64,
     translucent_bytes: u64,
+    /// Admission's view: which candidate is smaller and both sizes.
+    state_smaller: Option<bool>,
+    arena_candidate_bytes: u64,
+    state_candidate_bytes: u64,
     setup_ms: f64,
 }
 
@@ -331,6 +423,13 @@ impl Measurement {
             mb(self.resident_bytes),
             mb(self.translucent_bytes),
         );
+        if let Some(state_smaller) = self.state_smaller {
+            println!(
+                "{label} admission state_smaller={state_smaller} arena_candidate={:.1}MB state_candidate={:.1}MB",
+                mb(self.arena_candidate_bytes),
+                mb(self.state_candidate_bytes),
+            );
+        }
     }
 }
 
@@ -359,6 +458,18 @@ fn measure(
             &cameras[0],
             textures.map(|s| s.textures()),
         ),
+        SessionKind::State => GpuFrameSession::new_interactive_state(
+            scene,
+            mesh,
+            &cameras[0],
+            textures.map(|s| s.textures()),
+        ),
+        SessionKind::Arena => GpuFrameSession::new_interactive_arena(
+            scene,
+            mesh,
+            &cameras[0],
+            textures.map(|s| s.textures()),
+        ),
     }
     .map_err(|error| error.to_string())?;
     let setup_ms = open.elapsed().as_secs_f64() * 1000.0;
@@ -369,6 +480,7 @@ fn measure(
         session.resident_bytes(),
         session.translucent_bytes(),
     );
+    let choice = session.layout_choice();
 
     // One warm-up frame so shader compilation and the first resolve do not
     // land in the measured window.
@@ -441,6 +553,9 @@ fn measure(
         fallback_quads,
         resident_bytes,
         translucent_bytes,
+        state_smaller: choice.map(|c| c.state_smaller),
+        arena_candidate_bytes: choice.map_or(0, |c| c.arena_bytes),
+        state_candidate_bytes: choice.map_or(0, |c| c.state_bytes),
         setup_ms,
     })
 }

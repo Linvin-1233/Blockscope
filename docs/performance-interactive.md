@@ -19,14 +19,15 @@ Every frame is `render_frame_no_readback` followed by `wait_for_gpu`. GPU time
 comes from four timestamp slots: opaque pass begin/end, translucent pass
 begin/end. Results are resolved at the end of the frame and read at the start
 of the next, so each row reports the previous frame's GPU time. p50 and p95
-are over all frames. The bench runs the sorted-translucent session, then the
-instanced WBOIT baseline, then the sorted session again; the **second** sorted
-pass is the honest comparison because the first session pays atlas
-construction and pipeline warm-up that leaks into GPU timing even after a
-warm-up frame.
+are over all frames. The bench opens one throwaway session first so atlas
+construction and shader compilation never land on a measured pass, then runs
+`auto` (whatever admission picks), the compact arena forced, the block-state
+layout forced, and instanced WBOIT. A forced layout that exceeds the budget is
+refused with its byte count, which is itself the measurement.
 
-Reference host: Windows 11, Ryzen 5 5500, NVIDIA GTX 1650 SUPER 4 GB, D3D12,
-1 ns timestamp granularity, 12 mesh threads, release build. The adapter's
+Reference host: Windows 11, Ryzen 5 5500, NVIDIA GTX 1650 SUPER 4 GB (DXGI
+reports 3,930 MB, 60% working set 2,358 MB), D3D12, 1 ns timestamp
+granularity, 12 mesh threads, release build. The adapter's
 `min_uniform_buffer_offset_alignment` is 64.
 
 ## Compact arena
@@ -87,10 +88,79 @@ sorted path is therefore not "CPU-bound"; it is allocation-bound on the GPU
 side. The same effect appears at small scale on the parity scene, where 10
 translucent quads cost 1,194 us against 8 us for 30 opaque quads.
 
-## What this changes
+## Block-state layout, 2026-11-28
 
-- The compact arena meets its byte target on every scene: 2.85-2.89x under
-  the full record, with zero fallback.
+The block-state instancing layout (`tasks/block-state-instancing-spec.md`)
+shares one geometry table per block state and places blocks with a 16-byte
+record per visible quad. It was motivated by a spike that predicted 2,411 MB
+of compact arena against 150 MB for state plus instances on `000001`. The
+measured result is different in two ways that matter.
+
+### Bytes: the state candidate is larger than the spike said
+
+The spike charged every block 16 bytes and assumed every state could be
+instanced. Neither holds. WebGPU has no per-instance divisor, so the vertex
+buffer must hold one record per (block, visible quad) pair, not per block.
+And only states whose model quads are all axis-aligned on the 1/16 grid can
+be instanced; everything else stays on the arena as a full record.
+
+| Scene | Eligible states | Arena-only states | Instanced quads | Arena-only quads |
+| --- | ---: | ---: | ---: | ---: |
+| `000001` color | 23,695 / 23,815 | 120 | 77.0M | 2.0M |
+| `000001` textured (26.2 jar) | 8,532 / 23,815 | 15,283 | 31.5M | 87.2M |
+| `2w...` color | 63 / 63 | 0 | 10.7M | 0 |
+
+With textured models, 73% of `000001`'s states have quads off the 1/16
+grid (fluid shapes, plants, rotated models) and cannot be instanced. The
+state layout then falls back to the arena for most of the mesh and needs
+11.2 GB; it is refused. The spike's 150 MB figure was a color-only result.
+
+| Scene | Arena candidate | State candidate | Budget | Admission |
+| --- | ---: | ---: | ---: | --- |
+| `000002` color | 70.2 MB | 39.7 MB | 2,358 MB | arena |
+| `2w...` color | 322.4 MB | 178.4 MB | 2,358 MB | arena |
+| `000001` color | 2,482.6 MB | 2,308.5 MB | 2,358 MB | state (only fit) |
+| `000001` textured | n/a | 11,173.7 MB | 2,358 MB | refused |
+
+### GPU time: the state layout is 6-9x slower than the arena
+
+Byte counts do not predict this. The instanced shader reads its record
+through raw `u32` storage words and walks the per-instance visibility mask
+to find the AO byte, roughly 14 storage reads per vertex. The arena reads a
+`CompactQuad` through native vertex attributes.
+
+| Scene, 1920x1080 | Arena opaque p50 | State opaque p50 | Arena GPU frame | State GPU frame |
+| --- | ---: | ---: | ---: | ---: |
+| `2w...` color, 100% instanced | 12.3 ms | 71.6 ms | 28.7 ms | 71.9 ms |
+| `000002` color, 720p | 2.7 ms | 37.6 ms | 2.7 ms | 37.7 ms |
+| `000001` color, 720p | refused | 857 ms | n/a | 4,065 ms |
+
+On `000001` the frame is dominated by 8.9M translucent quads on the CPU
+sort path (3.2 s), not by the opaque layout; neither layout makes that
+scene interactive without changing translucency.
+
+### Admission rule
+
+The arena wins whenever it fits the working set. The state layout is
+chosen only when the arena does not fit, because it is the only way the
+scene renders at all. `choose_layout` encodes this; it is not a byte
+comparison. The budget check validates the layout that will actually be
+uploaded, so a forced-arena session on `000001` is refused with the byte
+count rather than silently uploading more than the budget.
+
+### What this changes
+
+- The compact arena stays the default interactive layout. It is faster
+  than the state layout on every measured scene and its byte cost is 1.7x
+  the state layout's, not 16x.
+- The state layout is a fallback for scenes the arena cannot hold, and
+  only for color-only or simple-geometry scenes where most states are
+  eligible. For textured catalogs most states are ineligible and the
+  layout cannot help.
+- Two candidate follow-ups would narrow the GPU gap: precompute the AO
+  byte offset into the instance record to remove the mask walk, and bind
+  the state table as a storage-friendly layout (48-byte records) to replace
+  raw word decoding. Neither has been tried; the 6-9x gap may not close.
 - Instanced WBOIT should become the default interactive translucent path,
   not an opt-in baseline. The spec's "evaluate Sodium-style per-page sorting
   first" was based on the wall-clock comparison and should be revisited: WBOIT

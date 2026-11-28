@@ -66,12 +66,19 @@ blocks that expose no face, and a per-block record charges all of them.
 
 - After encoding, compute both candidate sizes:
   `arena_bytes = quads * 32` and
-  `state_bytes = shared_quads * 32 + visible_blocks * 16`.
-- Upload the smaller one. Report which was chosen and both sizes in
-  statistics (`resident_layout`, `arena_candidate_bytes`,
-  `state_candidate_bytes`).
-- If neither fits the working set, refuse with the smaller candidate's byte
-  count in the message, as today.
+  `state_bytes = shared_quads * 32 + visible_quads * 16 + side + fallback`.
+- **The arena wins whenever it fits the working set.** The state layout is
+  chosen only when the arena does not fit. This is not a byte comparison:
+  measured GPU time for the state layout is 6-9x the arena's because of
+  per-vertex record decoding, and byte savings do not pay for it. See
+  `docs/performance-interactive.md`.
+- Report both candidate sizes in statistics (`arenaCandidateBytes`,
+  `stateCandidateBytes`) and the layout actually uploaded
+  (`residentLayout`).
+- The budget check must validate the layout that will be uploaded. A forced
+  constructor that overrides admission is refused with the byte count if its
+  layout does not fit.
+- If neither fits the working set, refuse with the byte count, as today.
 
 ### S5: Measurement
 
@@ -138,10 +145,28 @@ intent, files under 800 lines, English identifiers.
 ## Success Criteria
 
 - S1-S3: a partial-block scene renders byte-identically through both layouts.
-- S4: admission picks the smaller layout on every fixture, and `000001`
-  uploads under 200 MB on the reference host.
+  **Met.** Parity holds on `stone_scene` at two cameras, a single block, and
+  with `arena_only` fallback; 29 GPU tests.
+- S4: admission uploads a layout that fits the working set, reports both
+  candidate sizes, and `000001` color uploads on the reference 4 GB card.
+  **Met, with the rule changed.** The arena wins whenever it fits; state is
+  the fallback. `000001` color is 2,308 MB through the state layout and
+  renders where the arena (2,483 MB) is refused. The earlier criterion
+  "under 200 MB" came from the spike and was wrong by 15x.
 - S5: `docs/performance-interactive.md` records GPU time for both layouts on
-  `000001`, `000002`, and `2w...`, with the chosen layout marked.
+  `000001`, `000002`, and `2w...`, with the chosen layout marked. **Met.**
+  Textured `000001` is also recorded: 73% of states are ineligible and the
+  layout needs 11.2 GB, refused.
+
+## Measured outcome, 2026-11-28
+
+The layout works and is byte-exact, but it does not deliver what the spike
+promised. It is 6-9x slower per frame than the compact arena on every
+measured scene, its byte advantage is 1.7x rather than 16x, and with
+textured models most states are ineligible so it cannot help at all. It is
+kept as the fallback for scenes the arena cannot hold, which on the
+reference card is color-only `000001`. The compact arena remains the
+default interactive layout.
 
 ## Open Questions
 

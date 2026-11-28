@@ -31,8 +31,8 @@ pub use error::{MeshError, MeshErrorCode};
 pub use export::{write_obj, write_ply};
 pub use mesh::{
     AO_LEVELS, BillboardMode, BlockInstance, Mesh, MeshBuildOptions, MeshLimits, MeshPage,
-    MeshStatistics, PositionPacking, Quad, QuadPositions, StateGeometry, UV_SCALE, Vertex,
-    ambient_occlusion_level, decode_uv, encode_uv,
+    MeshStatistics, PositionPacking, Quad, QuadPositions, StateGeometry,
+    StateInstancingEligibility, UV_SCALE, Vertex, ambient_occlusion_level, decode_uv, encode_uv,
 };
 pub use model::{
     BlockModel, FaceDirection, ModelBox, ModelQuad, NO_TEXTURE, empty_model, face_uv,

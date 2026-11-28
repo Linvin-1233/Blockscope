@@ -613,14 +613,50 @@ smaller of this and the compact arena. Motivated by the spike
 state + instances, while `000002` is the reverse (70 MB vs 773 MB) because
 its 49M interior blocks expose no face.
 
-- [ ] Task 1: builder structured mode in `blockscope-mesh`
+- [x] Task 1: builder structured mode in `blockscope-mesh`
       (`BlockInstance` with visible-quad indices and per-quad AO; quad path
-      unchanged; goldens byte-identical).
-- [ ] Task 2: `StateTable` from `ResolvedBlock` models; `arena_only` for
-      states that do not qualify or exceed 32 quads.
-- [ ] Task 3: 16-byte `InstanceRecord`, AO side table, admission choice,
+      unchanged; goldens byte-identical). `Mesh::states` exposes the resolved
+      `BlockModel` per canonical state id. Fluids and fully enclosed blocks
+      emit no instance. Greedy + structured is refused with the new
+      `INVALID_MESH_OPTIONS`. 6 new mesh tests; 31 total; all CPU goldens
+      and 24 GPU tests unchanged.
+- [x] Task 2: `StateTable` from `ResolvedBlock` models; `arena_only` for
+      states that do not qualify or exceed 32 quads. Routes each `ModelQuad`
+      through a one-block page into the same `compact::qualify`, so corner
+      and UV rules have one implementation. Rejected states roll back
+      committed records. 8 unit tests. Found: `ModelQuad` vertices are in
+      1/16 block units and must be divided by 16 before qualify.
+- [x] Task 3: 16-byte `InstanceRecord`, AO side table, admission choice,
       `resident_layout` / `candidate_bytes` accessors and statistics.
-- [ ] Task 4: `instanced.wgsl`, six pipelines, draw loop, byte parity on a
-      partial-block scene through both layouts.
-- [ ] Task 5: bench both layouts; record `000001` (first upload on the 4 GB
+      `BlockInstance.quad_range` lets the encoder subtract instanced quads
+      from the arena without touching `Quad`. Session still uploads the
+      arena until Task 4. **Spike correction:** fully enclosed blocks emit
+      no instance, so a solid 5x5x5 cube is 4800 B arena vs 2008 B state;
+      the state layout wins on every scene measured so far, and the
+      crossover is higher than the spike predicted.
+- [x] Task 4: `instanced.wgsl`, six pipelines, draw loop, byte parity on a
+      partial-block scene through both layouts. WebGPU has no per-instance
+      divisor, so the vertex buffer holds one record per (block, visible
+      quad) with the quad index in `position.w`. Two bugs caught by parity:
+      the state table used the model tint instead of the state's palette
+      colour (every pixel rendered white), and every record read quad
+      zero's model record. `Mesh::states` now carries `StateGeometry`
+      (name, model, colour). 29 GPU tests; parity holds on `stone_scene`
+      at two cameras, a single block, and `arena_only` fallback.
+- [x] Task 5: bench both layouts; record `000001` (first upload on the 4 GB
       card, first textured interactive measurement), `000002`, `2w...`.
+      **The spike was wrong twice.** (1) WebGPU has no per-instance divisor,
+      so the vertex buffer needs one record per (block, visible quad), not
+      per block. (2) Only states whose model quads are all on the 1/16 grid
+      can be instanced; with the 26.2 jar, 73% of `000001`'s states are
+      ineligible and the state layout needs 11.2 GB (refused). Color-only
+      `000001` is 2,308 MB (not 150) and is the only scene the state layout
+      renders that the arena cannot. **GPU time: the state layout is 6-9x
+      slower than the arena** (71.6 vs 12.3 ms opaque on `2w...`; 37.6 vs
+      2.7 ms on `000002`) because of raw-word decoding and the AO mask walk
+      per vertex. Admission now picks the arena whenever it fits; state is
+      the fallback for scenes the arena cannot hold. Also fixed: the budget
+      check validated the admission choice but uploaded the forced layout,
+      so a forced arena on `000001` silently exceeded the budget; and the
+      state candidate did not count its fallback arena.
+      Numbers in `docs/performance-interactive.md`.

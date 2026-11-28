@@ -1,6 +1,14 @@
 //! Spike: estimate a block-state-instanced GPU representation against the
 //! current per-face compact arena.
 //!
+//! Superseded by `frame_session_bench`, which measures both layouts. The
+//! spike's prediction was wrong in two ways that the bench corrected: it
+//! charged one record per block, but WebGPU needs one per visible quad; and
+//! it assumed every state can be instanced, but textured catalogs leave most
+//! states on the arena because their models have quads off the 1/16 grid.
+//! See `docs/performance-interactive.md`. Kept as the record of the
+//! reasoning that led to the layout.
+//!
 //! The current arena stores one 32-byte record per exposed quad. Minecraft
 //! instead stores one baked geometry per block *state* and one small record
 //! per block *instance*. This spike measures both on a real litematic:
