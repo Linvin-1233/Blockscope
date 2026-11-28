@@ -600,3 +600,27 @@ deferred until the region sort is decided.
       and failed D3D12 validation (`min_uniform_buffer_offset_alignment` 64)
       on the fifth region. Fixed by padding to the device alignment; an
       eight-region regression test guards it.
+
+## Block-state instancing
+
+Spec: `tasks/block-state-instancing-spec.md`
+Plan: `tasks/block-state-instancing-plan.md`
+
+Second resident layout: one shared geometry table per block state plus one
+16-byte record per block instance, AO in a side table. Admission uploads the
+smaller of this and the compact arena. Motivated by the spike
+(`state_instancing_spike`): `000001` is 2,411 MB as an arena and 150 MB as
+state + instances, while `000002` is the reverse (70 MB vs 773 MB) because
+its 49M interior blocks expose no face.
+
+- [ ] Task 1: builder structured mode in `blockscope-mesh`
+      (`BlockInstance` with visible-quad indices and per-quad AO; quad path
+      unchanged; goldens byte-identical).
+- [ ] Task 2: `StateTable` from `ResolvedBlock` models; `arena_only` for
+      states that do not qualify or exceed 32 quads.
+- [ ] Task 3: 16-byte `InstanceRecord`, AO side table, admission choice,
+      `resident_layout` / `candidate_bytes` accessors and statistics.
+- [ ] Task 4: `instanced.wgsl`, six pipelines, draw loop, byte parity on a
+      partial-block scene through both layouts.
+- [ ] Task 5: bench both layouts; record `000001` (first upload on the 4 GB
+      card, first textured interactive measurement), `000002`, `2w...`.
