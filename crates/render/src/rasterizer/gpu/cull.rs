@@ -1,0 +1,618 @@
+//! Page-level occlusion culling over a static scene.
+//!
+//! The scene is partitioned into 16^3 pages. A page graph records, for every
+//! occupied page, which of its six faces are solid walls of opaque full cubes.
+//! A parallel ray cannot cross such a face, so a breadth-first search from the
+//! pages a ray enters through, stepping only across open faces, reaches every
+//! page a ray can reach first. Pages it does not reach are hidden behind
+//! opaque geometry and are not drawn.
+//!
+//! This is the section-graph traversal the Sodium renderer uses, reimplemented
+//! from its described behavior; no code is copied.
+
+use blockscope_mesh::BlockCatalog;
+use blockscope_scene::{BlockStateKey, Bounds, Region, Scene};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+
+/// Blocks along one page edge.
+const PAGE: i32 = 16;
+
+/// Face order shared by the closed-face bitmask: -x, +x, -y, +y, -z, +z.
+/// The opposite of face `d` is `d ^ 1`.
+const OFFSETS: [[i32; 3]; 6] = [
+    [-1, 0, 0],
+    [1, 0, 0],
+    [0, -1, 0],
+    [0, 1, 0],
+    [0, 0, -1],
+    [0, 0, 1],
+];
+
+/// Bitmask with every face closed.
+const ALL_CLOSED: u8 = 0b11_1111;
+
+/// Block bounds of one page.
+pub(super) fn page_bounds(page: [i32; 3]) -> Bounds {
+    let origin = page.map(|value| i64::from(value) * i64::from(PAGE));
+    Bounds {
+        min: origin,
+        max_exclusive: origin.map(|value| value + i64::from(PAGE)),
+    }
+}
+
+/// Page containing a block position.
+pub(super) fn page_of(position: [i64; 3]) -> [i32; 3] {
+    [
+        i32::try_from(position[0].div_euclid(i64::from(PAGE))).unwrap_or(i32::MAX),
+        i32::try_from(position[1].div_euclid(i64::from(PAGE))).unwrap_or(i32::MAX),
+        i32::try_from(position[2].div_euclid(i64::from(PAGE))).unwrap_or(i32::MAX),
+    ]
+}
+
+/// Whether a block state is an opaque full cube, which is what lets the mesh
+/// builder cull a neighbour's face. Resolved once per distinct state through
+/// the color catalog; the resolve is cached inside the catalog.
+pub(super) fn opaque_full_cube_predicate() -> impl Fn(&BlockStateKey) -> bool + use<> {
+    let catalog = blockscope_mesh::ColorBlockCatalog::default();
+    move |state: &BlockStateKey| catalog.resolve(state).occludes()
+}
+
+/// Page graph for one scene: the occupied pages and their closed faces.
+pub(super) struct PageGraph {
+    /// Closed-face bitmask per occupied page. Absent pages are air, which is
+    /// open on every face and never drawn.
+    closed: BTreeMap<[i32; 3], u8>,
+    /// Breadth-first search region in page coordinates, inclusive. The
+    /// scene's page range plus one air page on every side so the region's
+    /// boundary is always open.
+    min: [i32; 3],
+    max: [i32; 3],
+}
+
+impl PageGraph {
+    /// Build the graph with one pass over every region palette and one pass
+    /// over every block.
+    pub(super) fn new(scene: &Scene, is_opaque_full_cube: impl Fn(&BlockStateKey) -> bool) -> Self {
+        let mut closed = BTreeMap::new();
+        for region in &scene.regions {
+            // Palette flags first so the block loop only indexes a table.
+            let mut flags = Vec::with_capacity(region.palette.len());
+            for state in &region.palette {
+                let non_air = !state.is_air();
+                let opaque = non_air && is_opaque_full_cube(state);
+                flags.push(u8::from(non_air) | (u8::from(opaque) << 1));
+            }
+            collect_region(region, &flags, &mut closed);
+        }
+        let (min, max) = region_extent(scene);
+        Self { closed, min, max }
+    }
+
+    /// Occupied pages in the graph.
+    pub(super) fn len(&self) -> usize {
+        self.closed.len()
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.closed.is_empty()
+    }
+
+    /// Whether `page` holds blocks. Pages outside the graph are never culled.
+    pub(super) fn is_occupied(&self, page: [i32; 3]) -> bool {
+        self.closed.contains_key(&page)
+    }
+
+    /// Whether every block on every face of `page` is an opaque full cube.
+    pub(super) fn is_solid(&self, page: [i32; 3]) -> bool {
+        self.closed
+            .get(&page)
+            .is_some_and(|mask| *mask == ALL_CLOSED)
+    }
+
+    /// Occupied pages that pass `frustum`, in page order.
+    pub(super) fn frustum_pages(&self, frustum: &dyn Fn([i32; 3]) -> bool) -> BTreeSet<[i32; 3]> {
+        self.closed
+            // The frustum test projects the page box, so pages outside the
+            // search region are still tested; the region only bounds travel.
+            .keys()
+            .copied()
+            .filter(|page| frustum(*page))
+            .collect()
+    }
+
+    /// Pages a parallel ray can enter the search region through: the region
+    /// boundary faces the camera looks into, restricted to the frustum.
+    pub(super) fn entry_pages(
+        &self,
+        forward: [f64; 3],
+        frustum: &dyn Fn([i32; 3]) -> bool,
+    ) -> Vec<[i32; 3]> {
+        // A ray travelling along `forward` leaves the region through a face
+        // whose outward normal points against `forward`; those are the faces
+        // it enters through when traced backwards from the scene.
+        let mut pages = Vec::new();
+        for (axis, &component) in forward.iter().enumerate() {
+            if component == 0.0 {
+                continue;
+            }
+            // Looking toward +axis: a ray enters through the low face.
+            let enter_low = component > 0.0;
+            pages.extend(
+                self.boundary_slices(axis, enter_low)
+                    .filter(|page| frustum(*page)),
+            );
+        }
+        pages.sort_unstable();
+        pages.dedup();
+        pages
+    }
+
+    /// Every page on the region face at `axis`: the low face when
+    /// `enter_low`, else the high face.
+    fn boundary_slices(&self, axis: usize, enter_low: bool) -> impl Iterator<Item = [i32; 3]> + '_ {
+        let fixed = if enter_low {
+            self.min[axis]
+        } else {
+            self.max[axis]
+        };
+        let (a, b) = other_axes(axis);
+        let (min_a, max_a) = (self.min[a], self.max[a]);
+        let (min_b, max_b) = (self.min[b], self.max[b]);
+        (min_a..=max_a).flat_map(move |value_a| {
+            (min_b..=max_b).map(move |value_b| {
+                let mut page = [0; 3];
+                page[axis] = fixed;
+                page[a] = value_a;
+                page[b] = value_b;
+                page
+            })
+        })
+    }
+
+    /// Pages reached from `roots` across open faces, restricted to `frustum`.
+    /// Air pages are travelled through but not reported.
+    ///
+    /// `frustum` must be an intersects-viewport test on the page box: every
+    /// page a visible ray passes through contains a point that projects into
+    /// the viewport, so such a test never removes travel paths that a visible
+    /// page depends on. A stricter filter can.
+    pub(super) fn visible_pages(
+        &self,
+        roots: &[[i32; 3]],
+        frustum: &dyn Fn([i32; 3]) -> bool,
+    ) -> BTreeSet<[i32; 3]> {
+        let mut seen = BTreeSet::new();
+        let mut entered = BTreeSet::new();
+        let mut queue = VecDeque::new();
+        for &root in roots {
+            if !self.in_region(root) || !frustum(root) {
+                continue;
+            }
+            seen.insert(root);
+            if entered.insert(root) {
+                queue.push_back(root);
+            }
+        }
+        while let Some(page) = queue.pop_front() {
+            let closed = self.closed_mask(page);
+            for (face, offset) in OFFSETS.iter().enumerate() {
+                // A closed face is a wall: nothing behind it is visible
+                // from this page.
+                if closed & (1 << face) != 0 {
+                    continue;
+                }
+                let next = [
+                    page[0] + offset[0],
+                    page[1] + offset[1],
+                    page[2] + offset[2],
+                ];
+                if !self.in_region(next) || !frustum(next) {
+                    continue;
+                }
+                // The neighbour's near face is seen from here.
+                seen.insert(next);
+                // Travel through it only when its face toward us is open.
+                if self.closed_mask(next) & (1 << (face ^ 1)) != 0 {
+                    continue;
+                }
+                if entered.insert(next) {
+                    queue.push_back(next);
+                }
+            }
+        }
+        seen.retain(|page| self.closed.contains_key(page));
+        seen
+    }
+
+    fn closed_mask(&self, page: [i32; 3]) -> u8 {
+        self.closed.get(&page).copied().unwrap_or(0)
+    }
+
+    fn in_region(&self, page: [i32; 3]) -> bool {
+        (0..3).all(|axis| page[axis] >= self.min[axis] && page[axis] <= self.max[axis])
+    }
+}
+
+/// Search region: the scene's page range widened by one page per side.
+fn region_extent(scene: &Scene) -> ([i32; 3], [i32; 3]) {
+    let min = page_of(scene.bounds.min).map(|value| value.saturating_sub(1));
+    let last = scene.bounds.max_exclusive.map(|value| value - 1);
+    let max = page_of(last).map(|value| value.saturating_add(1));
+    (min, max)
+}
+
+fn other_axes(axis: usize) -> (usize, usize) {
+    match axis {
+        0 => (1, 2),
+        1 => (0, 2),
+        _ => (0, 1),
+    }
+}
+
+/// Per-region palette flag bits.
+const NON_AIR: u8 = 1;
+const OPAQUE: u8 = 2;
+
+/// Decode one region sequentially and fold its pages into `closed`.
+///
+/// Packed indices run x fastest, then z, then y, matching the mesh builder's
+/// `region_palette_id`. The region's pages are accumulated in a dense array
+/// so the block loop pays no per-block map lookup, then merged.
+fn collect_region(region: &Region, flags: &[u8], closed: &mut BTreeMap<[i32; 3], u8>) {
+    let [size_x, size_y, size_z] = region.size;
+    if size_x == 0 || size_y == 0 || size_z == 0 {
+        return;
+    }
+    let origin = region.origin;
+    // Per block coordinate: the page cell it belongs to inside the region's
+    // page grid and the page faces it touches. Per cell: the world page.
+    // Tables keep the block loop free of divisions and map lookups.
+    let (cells_x, faces_x, pages_x) = axis_tables(0, origin[0], size_x);
+    let (cells_y, faces_y, pages_y) = axis_tables(1, origin[1], size_y);
+    let (cells_z, faces_z, pages_z) = axis_tables(2, origin[2], size_z);
+    let count_x = pages_x.len();
+    let count_z = pages_z.len();
+    let count_y = pages_y.len();
+    let cell_count = count_x * count_z * count_y;
+    let mut dense = vec![ALL_CLOSED; cell_count];
+    let mut occupied = vec![false; cell_count];
+    let mut values = region.states.iter();
+    for (local_y, cell_y) in cells_y.iter().enumerate() {
+        for (local_z, cell_z) in cells_z.iter().enumerate() {
+            for (local_x, cell_x) in cells_x.iter().enumerate() {
+                let Some(value) = values.next() else {
+                    break;
+                };
+                let Some(flag) = flags.get(value as usize) else {
+                    continue;
+                };
+                let index = cell_y * count_x * count_z + cell_z * count_x + cell_x;
+                if flag & NON_AIR != 0 {
+                    occupied[index] = true;
+                }
+                // Anything that is not an opaque full cube, air included,
+                // opens the faces it touches.
+                if flag & OPAQUE == 0 {
+                    let open = faces_x[local_x] | faces_y[local_y] | faces_z[local_z];
+                    dense[index] &= !open;
+                }
+            }
+        }
+    }
+    for (index, mask) in dense.iter().enumerate() {
+        if !occupied[index] {
+            continue;
+        }
+        let cell_y = index / (count_x * count_z);
+        let cell_z = (index / count_x) % count_z;
+        let cell_x = index % count_x;
+        let key = [pages_x[cell_x], pages_y[cell_y], pages_z[cell_z]];
+        // Overlapping regions merge conservatively: a face is closed only
+        // when every region covering the page closes it.
+        closed
+            .entry(key)
+            .and_modify(|existing| *existing &= mask)
+            .or_insert(*mask);
+    }
+}
+
+/// Per block coordinate along one axis: the page cell inside the region, the
+/// page faces the block touches, and the world page per cell. A region may
+/// start mid-page. Face bits follow the `OFFSETS` order: axis 0 uses bits
+/// 0/1, axis 1 bits 2/3, axis 2 bits 4/5.
+fn axis_tables(axis: usize, origin: i64, size: u32) -> (Vec<usize>, Vec<u8>, Vec<i32>) {
+    let mut cells = Vec::with_capacity(size as usize);
+    let mut faces = Vec::with_capacity(size as usize);
+    let mut pages = Vec::new();
+    for local in 0..size {
+        let world = origin + i64::from(local);
+        let page = i32::try_from(world.div_euclid(i64::from(PAGE))).unwrap_or(i32::MAX);
+        if pages.last() != Some(&page) {
+            pages.push(page);
+        }
+        cells.push(pages.len() - 1);
+        let in_page = world.rem_euclid(i64::from(PAGE));
+        let mut bits = 0u8;
+        if in_page == 0 {
+            bits |= 1 << (axis * 2);
+        }
+        if in_page == i64::from(PAGE) - 1 {
+            bits |= 1 << (axis * 2 + 1);
+        }
+        faces.push(bits);
+    }
+    (cells, faces, pages)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const AIR: u32 = 0;
+    const STONE: u32 = 1;
+    const GLASS: u32 = 2;
+
+    fn palette() -> Vec<BlockStateKey> {
+        vec![
+            BlockStateKey::simple("minecraft:air"),
+            BlockStateKey::simple("minecraft:stone"),
+            BlockStateKey::simple("minecraft:glass"),
+        ]
+    }
+
+    /// One region spanning `pages` pages per axis; `fill` returns the palette
+    /// id for each block by local position.
+    fn cube(pages: i32, fill: impl Fn([i64; 3]) -> u32) -> Scene {
+        let size = i64::from(pages) * i64::from(PAGE);
+        let mut values = Vec::with_capacity((size * size * size) as usize);
+        for y in 0..size {
+            for z in 0..size {
+                for x in 0..size {
+                    values.push(fill([x, y, z]));
+                }
+            }
+        }
+        let region = blockscope_scene::Region {
+            name: "cube".to_string(),
+            origin: [0, 0, 0],
+            size: [size as u32; 3],
+            data_version: 3700,
+            palette: palette(),
+            states: blockscope_scene::PackedIndices::from_values(2, &values).unwrap(),
+            block_entities: Vec::new(),
+            entities: Vec::new(),
+            pending_block_tick_count: 0,
+            pending_fluid_tick_count: 0,
+        };
+        Scene::new(Default::default(), vec![region], Vec::new()).unwrap()
+    }
+
+    fn always(_: [i32; 3]) -> bool {
+        true
+    }
+
+    fn graph(scene: &Scene) -> PageGraph {
+        PageGraph::new(scene, opaque_full_cube_predicate())
+    }
+
+    /// Entry pages for a camera looking from the -x,+y,+z corner.
+    fn entries(graph: &PageGraph) -> Vec<[i32; 3]> {
+        graph.entry_pages([1.0, -1.0, -1.0], &always)
+    }
+
+    #[test]
+    fn solid_cube_reaches_only_its_surface_pages() {
+        let scene = cube(3, |_| STONE);
+        let graph = graph(&scene);
+        assert_eq!(graph.len(), 27);
+        let visible = graph.visible_pages(&entries(&graph), &always);
+        assert_eq!(visible.len(), 26, "interior page must be occluded");
+        assert!(!visible.contains(&[1, 1, 1]));
+        assert!(visible.contains(&[0, 0, 0]));
+        assert!(visible.contains(&[2, 2, 2]));
+    }
+
+    #[test]
+    fn solid_cube_from_a_camera_page_outside_the_scene() {
+        let scene = cube(3, |_| STONE);
+        let graph = graph(&scene);
+        // The camera page is air one page west of the cube.
+        let visible = graph.visible_pages(&[[-1, 1, 1]], &always);
+        assert_eq!(visible.len(), 26);
+        assert!(!visible.contains(&[1, 1, 1]));
+    }
+
+    #[test]
+    fn hollow_shell_reaches_interior_through_an_opening() {
+        // A 3x3x3-page stone cube with the centre page hollowed out except
+        // for a single block, reached through a one-block tunnel from the
+        // west face along x at the centre row.
+        let centre = i64::from(PAGE) + 8;
+        let fill = |[x, y, z]: [i64; 3]| -> u32 {
+            let in_centre_page = (x / 16 == 1) && (y / 16 == 1) && (z / 16 == 1);
+            let in_tunnel = y == centre && z == centre && x < i64::from(PAGE);
+            if in_tunnel {
+                return AIR;
+            }
+            if in_centre_page {
+                // One block in the middle of the hollow page.
+                return if x == 24 && y == 24 && z == 24 {
+                    STONE
+                } else {
+                    AIR
+                };
+            }
+            STONE
+        };
+        let scene = cube(3, fill);
+        let graph = graph(&scene);
+        assert!(graph.is_occupied([1, 1, 1]));
+        assert!(!graph.is_solid([0, 1, 1]), "the tunnel page must be open");
+        let visible = graph.visible_pages(&entries(&graph), &always);
+        assert!(
+            visible.contains(&[1, 1, 1]),
+            "the hollow page is visible through the tunnel"
+        );
+        assert_eq!(visible.len(), 27);
+    }
+
+    #[test]
+    fn sealed_shell_hides_its_interior() {
+        let fill = |[x, y, z]: [i64; 3]| -> u32 {
+            let in_centre_page = (x / 16 == 1) && (y / 16 == 1) && (z / 16 == 1);
+            if in_centre_page {
+                if x == 24 && y == 24 && z == 24 {
+                    STONE
+                } else {
+                    AIR
+                }
+            } else {
+                STONE
+            }
+        };
+        let scene = cube(3, fill);
+        let graph = graph(&scene);
+        let visible = graph.visible_pages(&entries(&graph), &always);
+        assert!(!visible.contains(&[1, 1, 1]));
+        assert_eq!(visible.len(), 26);
+    }
+
+    #[test]
+    fn a_page_with_air_is_not_a_wall() {
+        // A 16x16x16 page of stone with one air block on its west face must
+        // not be treated as solid: a ray can pass through the gap.
+        let fill = |[x, y, z]: [i64; 3]| -> u32 {
+            if x == 0 && y == 0 && z == 0 {
+                AIR
+            } else {
+                STONE
+            }
+        };
+        let scene = cube(1, fill);
+        let graph = graph(&scene);
+        assert!(graph.is_occupied([0, 0, 0]));
+        assert!(!graph.is_solid([0, 0, 0]));
+    }
+
+    #[test]
+    fn glass_pages_are_open_and_the_page_behind_is_visible() {
+        // glass | stone: the stone page is seen through the glass.
+        let size = i64::from(PAGE);
+        let mut values = Vec::new();
+        for _y in 0..size {
+            for _z in 0..size {
+                for x in 0..2 * size {
+                    values.push(if x < size { GLASS } else { STONE });
+                }
+            }
+        }
+        let region = blockscope_scene::Region {
+            name: "wall".to_string(),
+            origin: [0, 0, 0],
+            size: [2 * PAGE as u32, PAGE as u32, PAGE as u32],
+            data_version: 3700,
+            palette: palette(),
+            states: blockscope_scene::PackedIndices::from_values(2, &values).unwrap(),
+            block_entities: Vec::new(),
+            entities: Vec::new(),
+            pending_block_tick_count: 0,
+            pending_fluid_tick_count: 0,
+        };
+        let scene = Scene::new(Default::default(), vec![region], Vec::new()).unwrap();
+        let graph = graph(&scene);
+        assert!(graph.is_solid([1, 0, 0]), "stone page is solid");
+        assert!(!graph.is_solid([0, 0, 0]), "glass page is open");
+        let visible = graph.visible_pages(&[[-1, 0, 0]], &always);
+        assert!(visible.contains(&[1, 0, 0]));
+    }
+
+    #[test]
+    fn isolated_page_reaches_itself() {
+        let scene = cube(1, |_| STONE);
+        let graph = graph(&scene);
+        let visible = graph.visible_pages(&[[-1, 0, 0]], &always);
+        assert_eq!(visible, BTreeSet::from([[0, 0, 0]]));
+    }
+
+    #[test]
+    fn frustum_filter_excludes_far_pages_before_the_search() {
+        let scene = cube(3, |_| STONE);
+        let graph = graph(&scene);
+        // The east column of pages is off screen.
+        let frustum = |page: [i32; 3]| page[0] < 2;
+        assert_eq!(graph.frustum_pages(&frustum).len(), 18);
+        let visible = graph.visible_pages(&entries(&graph), &frustum);
+        assert_eq!(visible.len(), 17, "the interior page stays occluded");
+        assert!(visible.iter().all(|page| page[0] < 2));
+        // Without the filter every surface page is reached.
+        assert_eq!(graph.visible_pages(&entries(&graph), &always).len(), 26);
+    }
+
+    #[test]
+    fn a_filter_that_removes_air_on_the_path_also_removes_what_it_shields() {
+        // The frustum predicate must be an intersects-viewport test: every
+        // page a visible ray passes through contains a point projecting into
+        // the viewport. A stricter filter can cut the air the search travels
+        // through, which is what this test pins down.
+        let scene = cube(3, |_| STONE);
+        let graph = graph(&scene);
+        let visible = graph.visible_pages(&entries(&graph), &|page: [i32; 3]| page[0] == 0);
+        assert_eq!(visible.len(), 8);
+        assert!(visible.iter().all(|page| page[0] == 0));
+    }
+
+    #[test]
+    fn region_extends_one_page_past_the_scene() {
+        let scene = cube(3, |_| STONE);
+        let graph = graph(&scene);
+        assert_eq!(graph.min, [-1, -1, -1]);
+        assert_eq!(graph.max, [3, 3, 3]);
+    }
+
+    #[test]
+    fn entry_pages_are_the_faces_the_camera_looks_into() {
+        let scene = cube(1, |_| STONE);
+        let graph = graph(&scene);
+        // Looking toward +x: every entry page sits on the low x face.
+        let entries = graph.entry_pages([1.0, 0.0, 0.0], &always);
+        assert!(!entries.is_empty());
+        assert!(entries.iter().all(|page| page[0] == -1));
+        assert_eq!(entries.len(), 3 * 3);
+        // Looking down: a ray enters through the top face.
+        let entries = graph.entry_pages([0.0, -1.0, 0.0], &always);
+        assert!(entries.iter().all(|page| page[1] == 1));
+        // Looking up: through the bottom face.
+        let entries = graph.entry_pages([0.0, 1.0, 0.0], &always);
+        assert!(entries.iter().all(|page| page[1] == -1));
+    }
+
+    #[test]
+    fn page_coordinates_follow_block_coordinates_across_zero() {
+        assert_eq!(page_of([0, 15, -1]), [0, 0, -1]);
+        assert_eq!(page_of([-16, 16, 31]), [-1, 1, 1]);
+        let bounds = page_bounds([-1, 0, 2]);
+        assert_eq!(bounds.min, [-16, 0, 32]);
+        assert_eq!(bounds.max_exclusive, [0, 16, 48]);
+    }
+
+    #[test]
+    fn a_region_starting_mid_page_maps_blocks_to_the_right_pages() {
+        // A 1x1x1 stone block at world x=17 lies in page [1,0,0].
+        let region = blockscope_scene::Region {
+            name: "offset".to_string(),
+            origin: [17, 0, 0],
+            size: [1, 1, 1],
+            data_version: 3700,
+            palette: palette(),
+            states: blockscope_scene::PackedIndices::from_values(2, &[STONE]).unwrap(),
+            block_entities: Vec::new(),
+            entities: Vec::new(),
+            pending_block_tick_count: 0,
+            pending_fluid_tick_count: 0,
+        };
+        let scene = Scene::new(Default::default(), vec![region], Vec::new()).unwrap();
+        let graph = graph(&scene);
+        assert!(graph.is_occupied([1, 0, 0]));
+        assert_eq!(graph.len(), 1);
+    }
+}
