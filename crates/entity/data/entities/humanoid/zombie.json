@@ -5,7 +5,7 @@
       "id": "minecraft:zombie",
       "versions": {
         "min": 3463,
-        "max": 4671
+        "max": 3465
       },
       "category": "humanoid",
       "dimensions": {
@@ -18,14 +18,13 @@
           "id": "baby",
           "model": {
             "kind": "parts",
-            "family": "biped_seed",
+            "family": "zombie_baby_legacy",
             "textures": [
               "entity/zombie/zombie"
-            ],
-            "scale": 0.5
+            ]
           },
           "reviewed": false,
-          "sourceVersion": "1.20",
+          "sourceVersion": "1.20.1",
           "when": {
             "path": "IsBaby",
             "eq": true
@@ -92,7 +91,7 @@
       "id": "minecraft:husk",
       "versions": {
         "min": 3463,
-        "max": 4671
+        "max": 3465
       },
       "category": "humanoid",
       "dimensions": {
@@ -105,14 +104,14 @@
           "id": "baby",
           "model": {
             "kind": "parts",
-            "family": "biped_seed",
+            "family": "zombie_baby_legacy",
             "textures": [
               "entity/zombie/husk"
             ],
-            "scale": 0.5
+            "scale": 1.0625
           },
           "reviewed": false,
-          "sourceVersion": "1.20",
+          "sourceVersion": "1.20.1",
           "when": {
             "path": "IsBaby",
             "eq": true
@@ -179,7 +178,7 @@
       "id": "minecraft:drowned",
       "versions": {
         "min": 3463,
-        "max": 4671
+        "max": 3465
       },
       "category": "humanoid",
       "dimensions": {
@@ -192,14 +191,14 @@
           "id": "baby",
           "model": {
             "kind": "parts",
-            "family": "biped_seed",
+            "family": "drowned_baby_legacy",
             "textures": [
-              "entity/zombie/drowned"
-            ],
-            "scale": 0.5
+              "entity/zombie/drowned",
+              "entity/zombie/drowned_outer_layer"
+            ]
           },
           "reviewed": false,
-          "sourceVersion": "1.20",
+          "sourceVersion": "1.20.1",
           "when": {
             "path": "IsBaby",
             "eq": true
@@ -264,7 +263,137 @@
           "sourceVersion": "26.2"
         }
       ]
+    },
+    {
+      "id": "minecraft:zombie",
+      "versions": {
+        "min": 4671,
+        "max": 4671
+      },
+      "category": "humanoid",
+      "dimensions": {
+        "width": 0.6,
+        "height": 1.95
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "zombie_baby",
+            "textures": [
+              "entity/zombie/zombie_baby"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "when": {
+            "path": "IsBaby",
+            "eq": true
+          }
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "zombie_adult",
+            "textures": [
+              "entity/zombie/zombie"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:husk",
+      "versions": {
+        "min": 4671,
+        "max": 4671
+      },
+      "category": "humanoid",
+      "dimensions": {
+        "width": 0.6,
+        "height": 1.95
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "husk_baby",
+            "textures": [
+              "entity/zombie/husk_baby"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "when": {
+            "path": "IsBaby",
+            "eq": true
+          }
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "husk_adult",
+            "textures": [
+              "entity/zombie/husk"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:drowned",
+      "versions": {
+        "min": 4671,
+        "max": 4671
+      },
+      "category": "humanoid",
+      "dimensions": {
+        "width": 0.6,
+        "height": 1.95
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "drowned_baby",
+            "textures": [
+              "entity/zombie/drowned_baby",
+              "entity/zombie/drowned_outer_layer_baby"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "when": {
+            "path": "IsBaby",
+            "eq": true
+          }
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "drowned_adult",
+            "textures": [
+              "entity/zombie/drowned",
+              "entity/zombie/drowned_outer_layer"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
     }
   ]
 }
-

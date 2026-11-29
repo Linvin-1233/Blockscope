@@ -1,0 +1,275 @@
+{
+  "schemaVersion": 1,
+  "families": [
+    {
+      "id": "sheep_adult_sheared_legacy",
+      "textureSize": [64, 32],
+      "translation": [0.0, 0.0, 0.0],
+      "parts": [
+        {
+          "name": "head",
+          "pivot": [0.0, 18.0, -8.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-3.0, 16.0, -14.0], "to": [3.0, 22.0, -6.0], "uv": [0.0, 0.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "right_front_leg",
+          "pivot": [-3.0, 12.0, -5.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-5.0, 0.0, -7.0], "to": [-1.0, 12.0, -3.0], "uv": [0.0, 16.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "right_hind_leg",
+          "pivot": [-3.0, 12.0, 7.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-5.0, 0.0, 5.0], "to": [-1.0, 12.0, 9.0], "uv": [0.0, 16.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "left_hind_leg",
+          "pivot": [3.0, 12.0, 7.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [1.0, 0.0, 5.0], "to": [5.0, 12.0, 9.0], "uv": [0.0, 16.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "body",
+          "pivot": [0.0, 19.0, 2.0],
+          "rotation": [-90.000004, 0.0, 0.0],
+          "boxes": [
+            { "from": [-4.0, 13.0, -5.0], "to": [4.0, 29.0, 1.0], "uv": [28.0, 8.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "left_front_leg",
+          "pivot": [3.0, 12.0, -5.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [1.0, 0.0, -7.0], "to": [5.0, 12.0, -3.0], "uv": [0.0, 16.0] }
+          ],
+          "children": []
+        }
+      ],
+      "reviewed": false,
+      "sourceVersion": "1.20.1",
+      "notes": "1.20.1 SHEEP layer. Right front/hind leg boxes are not mirrored in 1.20.1 (the 26.2 family mirrors them)."
+    },
+    {
+      "id": "sheep_adult_wool_legacy",
+      "textureSize": [64, 32],
+      "translation": [0.0, 0.0, 0.0],
+      "parts": [
+        {
+          "name": "head",
+          "pivot": [0.0, 18.0, -8.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-3.0, 16.0, -14.0], "to": [3.0, 22.0, -6.0], "uv": [0.0, 0.0] },
+            { "from": [-3.0, 16.0, -12.0], "to": [3.0, 22.0, -6.0], "uv": [0.0, 0.0], "texture": 1, "inflate": 0.6 }
+          ],
+          "children": []
+        },
+        {
+          "name": "right_front_leg",
+          "pivot": [-3.0, 12.0, -5.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-5.0, 0.0, -7.0], "to": [-1.0, 12.0, -3.0], "uv": [0.0, 16.0] },
+            { "from": [-5.0, 6.0, -7.0], "to": [-1.0, 12.0, -3.0], "uv": [0.0, 16.0], "texture": 1, "inflate": 0.5 }
+          ],
+          "children": []
+        },
+        {
+          "name": "right_hind_leg",
+          "pivot": [-3.0, 12.0, 7.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-5.0, 0.0, 5.0], "to": [-1.0, 12.0, 9.0], "uv": [0.0, 16.0] },
+            { "from": [-5.0, 6.0, 5.0], "to": [-1.0, 12.0, 9.0], "uv": [0.0, 16.0], "texture": 1, "inflate": 0.5 }
+          ],
+          "children": []
+        },
+        {
+          "name": "left_hind_leg",
+          "pivot": [3.0, 12.0, 7.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [1.0, 0.0, 5.0], "to": [5.0, 12.0, 9.0], "uv": [0.0, 16.0] },
+            { "from": [1.0, 6.0, 5.0], "to": [5.0, 12.0, 9.0], "uv": [0.0, 16.0], "texture": 1, "inflate": 0.5 }
+          ],
+          "children": []
+        },
+        {
+          "name": "body",
+          "pivot": [0.0, 19.0, 2.0],
+          "rotation": [-90.000004, 0.0, 0.0],
+          "boxes": [
+            { "from": [-4.0, 13.0, -5.0], "to": [4.0, 29.0, 1.0], "uv": [28.0, 8.0] },
+            { "from": [-4.0, 13.0, -5.0], "to": [4.0, 29.0, 1.0], "uv": [28.0, 8.0], "texture": 1, "inflate": 1.75 }
+          ],
+          "children": []
+        },
+        {
+          "name": "left_front_leg",
+          "pivot": [3.0, 12.0, -5.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [1.0, 0.0, -7.0], "to": [5.0, 12.0, -3.0], "uv": [0.0, 16.0] },
+            { "from": [1.0, 6.0, -7.0], "to": [5.0, 12.0, -3.0], "uv": [0.0, 16.0], "texture": 1, "inflate": 0.5 }
+          ],
+          "children": []
+        }
+      ],
+      "reviewed": false,
+      "sourceVersion": "1.20.1",
+      "notes": "1.20.1 SHEEP base layer plus SHEEP_FUR overlay in slot 1. Right leg boxes are not mirrored in 1.20.1."
+    },
+    {
+      "id": "sheep_baby_legacy",
+      "textureSize": [64, 32],
+      "translation": [0.0, 0.0, 0.0],
+      "pose": {"headPart": "head"},
+      "parts": [
+        {
+          "name": "head",
+          "pivot": [0.0, 10.0, -4.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-3.0, 8.0, -10.0], "to": [3.0, 14.0, -2.0], "uv": [0.0, 0.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "right_front_leg",
+          "pivot": [-1.5, 6.0, -2.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-2.5, 0.0, -3.5], "to": [-0.5, 6.0, -1.5], "uv": [0.0, 16.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "right_hind_leg",
+          "pivot": [-1.5, 6.0, 3.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-2.5, 0.0, 2.5], "to": [-0.5, 6.0, 4.5], "uv": [0.0, 16.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "left_hind_leg",
+          "pivot": [1.5, 6.0, 3.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [0.5, 0.0, 2.5], "to": [2.5, 6.0, 4.5], "uv": [0.0, 16.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "body",
+          "pivot": [0.0, 9.5, 1.0],
+          "rotation": [-90.000004, 0.0, 0.0],
+          "boxes": [
+            { "from": [-2.0, 6.5, -2.5], "to": [2.0, 14.5, 0.5], "uv": [28.0, 8.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "left_front_leg",
+          "pivot": [1.5, 6.0, -2.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [0.5, 0.0, -3.5], "to": [2.5, 6.0, -1.5], "uv": [0.0, 16.0] }
+          ],
+          "children": []
+        }
+      ],
+      "reviewed": false,
+      "sourceVersion": "1.20.1",
+      "notes": "1.20.1 SHEEP layer with the SheepModel AgeableListModel transform (head offset 8/4, body scale 0.5, bodyYOffset 24). Baby sheep use the adult sheep texture."
+    },
+    {
+      "id": "sheep_baby_wool_legacy",
+      "textureSize": [64, 32],
+      "translation": [0.0, 0.0, 0.0],
+      "pose": {"headPart": "head"},
+      "parts": [
+        {
+          "name": "head",
+          "pivot": [0.0, 10.0, -4.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-3.0, 8.0, -10.0], "to": [3.0, 14.0, -2.0], "uv": [0.0, 0.0] },
+            { "from": [-3.0, 8.0, -8.0], "to": [3.0, 14.0, -2.0], "uv": [0.0, 0.0], "texture": 1, "inflate": 0.6 }
+          ],
+          "children": []
+        },
+        {
+          "name": "right_front_leg",
+          "pivot": [-1.5, 6.0, -2.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-2.5, 0.0, -3.5], "to": [-0.5, 6.0, -1.5], "uv": [0.0, 16.0] },
+            { "from": [-2.5, 3.0, -3.5], "to": [-0.5, 6.0, -1.5], "uv": [0.0, 16.0], "texture": 1, "inflate": 0.25 }
+          ],
+          "children": []
+        },
+        {
+          "name": "right_hind_leg",
+          "pivot": [-1.5, 6.0, 3.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-2.5, 0.0, 2.5], "to": [-0.5, 6.0, 4.5], "uv": [0.0, 16.0] },
+            { "from": [-2.5, 3.0, 2.5], "to": [-0.5, 6.0, 4.5], "uv": [0.0, 16.0], "texture": 1, "inflate": 0.25 }
+          ],
+          "children": []
+        },
+        {
+          "name": "left_hind_leg",
+          "pivot": [1.5, 6.0, 3.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [0.5, 0.0, 2.5], "to": [2.5, 6.0, 4.5], "uv": [0.0, 16.0] },
+            { "from": [0.5, 3.0, 2.5], "to": [2.5, 6.0, 4.5], "uv": [0.0, 16.0], "texture": 1, "inflate": 0.25 }
+          ],
+          "children": []
+        },
+        {
+          "name": "body",
+          "pivot": [0.0, 9.5, 1.0],
+          "rotation": [-90.000004, 0.0, 0.0],
+          "boxes": [
+            { "from": [-2.0, 6.5, -2.5], "to": [2.0, 14.5, 0.5], "uv": [28.0, 8.0] },
+            { "from": [-2.0, 6.5, -2.5], "to": [2.0, 14.5, 0.5], "uv": [28.0, 8.0], "texture": 1, "inflate": 0.875 }
+          ],
+          "children": []
+        },
+        {
+          "name": "left_front_leg",
+          "pivot": [1.5, 6.0, -2.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [0.5, 0.0, -3.5], "to": [2.5, 6.0, -1.5], "uv": [0.0, 16.0] },
+            { "from": [0.5, 3.0, -3.5], "to": [2.5, 6.0, -1.5], "uv": [0.0, 16.0], "texture": 1, "inflate": 0.25 }
+          ],
+          "children": []
+        }
+      ],
+      "reviewed": false,
+      "sourceVersion": "1.20.1",
+      "notes": "1.20.1 SHEEP base layer plus SHEEP_FUR overlay in slot 1 with the baby SheepModel transform. Fur grow 0.6 on the head and 0.5/1.75 on body and legs."
+    }
+  ]
+}

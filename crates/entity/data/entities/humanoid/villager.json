@@ -5,6 +5,259 @@
       "id": "minecraft:villager",
       "versions": {
         "min": 3463,
+        "max": 3465
+      },
+      "category": "humanoid",
+      "dimensions": {
+        "width": 0.6,
+        "height": 1.95
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "villager_baby_legacy",
+            "textures": [
+              "entity/villager/villager",
+              "entity/villager/type/plains"
+            ],
+            "textureSelectors": [
+              {
+                "slot": 1,
+                "source": "VillagerData.type",
+                "cases": {
+                  "plains": "entity/villager/type/plains",
+                  "desert": "entity/villager/type/desert",
+                  "jungle": "entity/villager/type/jungle",
+                  "savanna": "entity/villager/type/savanna",
+                  "snow": "entity/villager/type/snow",
+                  "swamp": "entity/villager/type/swamp",
+                  "taiga": "entity/villager/type/taiga"
+                },
+                "default": "entity/villager/type/plains"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "when": {
+            "path": "IsBaby",
+            "eq": true
+          }
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "villager_adult",
+            "textures": [
+              "entity/villager/villager",
+              "entity/villager/type/plains",
+              "entity/villager/profession/nitwit",
+              "entity/villager/profession_level/stone"
+            ],
+            "textureSelectors": [
+              {
+                "slot": 1,
+                "source": "VillagerData.type",
+                "cases": {
+                  "plains": "entity/villager/type/plains",
+                  "desert": "entity/villager/type/desert",
+                  "jungle": "entity/villager/type/jungle",
+                  "savanna": "entity/villager/type/savanna",
+                  "snow": "entity/villager/type/snow",
+                  "swamp": "entity/villager/type/swamp",
+                  "taiga": "entity/villager/type/taiga"
+                },
+                "default": "entity/villager/type/plains"
+              },
+              {
+                "slot": 2,
+                "source": "VillagerData.profession",
+                "cases": {
+                  "armorer": "entity/villager/profession/armorer",
+                  "butcher": "entity/villager/profession/butcher",
+                  "cartographer": "entity/villager/profession/cartographer",
+                  "cleric": "entity/villager/profession/cleric",
+                  "farmer": "entity/villager/profession/farmer",
+                  "fisherman": "entity/villager/profession/fisherman",
+                  "fletcher": "entity/villager/profession/fletcher",
+                  "leatherworker": "entity/villager/profession/leatherworker",
+                  "librarian": "entity/villager/profession/librarian",
+                  "mason": "entity/villager/profession/mason",
+                  "nitwit": "entity/villager/profession/nitwit",
+                  "shepherd": "entity/villager/profession/shepherd",
+                  "toolsmith": "entity/villager/profession/toolsmith",
+                  "weaponsmith": "entity/villager/profession/weaponsmith",
+                  "none": "entity/villager/profession/nitwit"
+                },
+                "default": "entity/villager/profession/nitwit"
+              },
+              {
+                "slot": 3,
+                "source": "VillagerData.level",
+                "cases": {
+                  "1": "entity/villager/profession_level/stone",
+                  "2": "entity/villager/profession_level/iron",
+                  "3": "entity/villager/profession_level/gold",
+                  "4": "entity/villager/profession_level/emerald",
+                  "5": "entity/villager/profession_level/diamond"
+                },
+                "default": null
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:wandering_trader",
+      "versions": {
+        "min": 3463,
+        "max": 5023
+      },
+      "category": "humanoid",
+      "dimensions": {
+        "width": 0.6,
+        "height": 1.95
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "wandering_trader_adult",
+            "textures": [
+              "entity/wandering_trader/wandering_trader"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:zombie_villager",
+      "versions": {
+        "min": 3463,
+        "max": 3465
+      },
+      "category": "humanoid",
+      "dimensions": {
+        "width": 0.6,
+        "height": 1.95
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "zombie_villager_baby_legacy",
+            "textures": [
+              "entity/zombie_villager/zombie_villager",
+              "entity/zombie_villager/type/plains"
+            ],
+            "textureSelectors": [
+              {
+                "slot": 1,
+                "source": "VillagerData.type",
+                "cases": {
+                  "plains": "entity/zombie_villager/type/plains",
+                  "desert": "entity/zombie_villager/type/desert",
+                  "jungle": "entity/zombie_villager/type/jungle",
+                  "savanna": "entity/zombie_villager/type/savanna",
+                  "snow": "entity/zombie_villager/type/snow",
+                  "swamp": "entity/zombie_villager/type/swamp",
+                  "taiga": "entity/zombie_villager/type/taiga"
+                },
+                "default": "entity/zombie_villager/type/plains"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "when": {
+            "path": "IsBaby",
+            "eq": true
+          }
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "zombie_villager_adult",
+            "textures": [
+              "entity/zombie_villager/zombie_villager",
+              "entity/zombie_villager/type/plains",
+              "entity/zombie_villager/profession/nitwit",
+              "entity/zombie_villager/profession_level/stone"
+            ],
+            "textureSelectors": [
+              {
+                "slot": 1,
+                "source": "VillagerData.type",
+                "cases": {
+                  "plains": "entity/zombie_villager/type/plains",
+                  "desert": "entity/zombie_villager/type/desert",
+                  "jungle": "entity/zombie_villager/type/jungle",
+                  "savanna": "entity/zombie_villager/type/savanna",
+                  "snow": "entity/zombie_villager/type/snow",
+                  "swamp": "entity/zombie_villager/type/swamp",
+                  "taiga": "entity/zombie_villager/type/taiga"
+                },
+                "default": "entity/zombie_villager/type/plains"
+              },
+              {
+                "slot": 2,
+                "source": "VillagerData.profession",
+                "cases": {
+                  "armorer": "entity/zombie_villager/profession/armorer",
+                  "butcher": "entity/zombie_villager/profession/butcher",
+                  "cartographer": "entity/zombie_villager/profession/cartographer",
+                  "cleric": "entity/zombie_villager/profession/cleric",
+                  "farmer": "entity/zombie_villager/profession/farmer",
+                  "fisherman": "entity/zombie_villager/profession/fisherman",
+                  "fletcher": "entity/zombie_villager/profession/fletcher",
+                  "leatherworker": "entity/zombie_villager/profession/leatherworker",
+                  "librarian": "entity/zombie_villager/profession/librarian",
+                  "mason": "entity/zombie_villager/profession/mason",
+                  "nitwit": "entity/zombie_villager/profession/nitwit",
+                  "shepherd": "entity/zombie_villager/profession/shepherd",
+                  "toolsmith": "entity/zombie_villager/profession/toolsmith",
+                  "weaponsmith": "entity/zombie_villager/profession/weaponsmith",
+                  "none": "entity/zombie_villager/profession/nitwit"
+                },
+                "default": "entity/zombie_villager/profession/nitwit"
+              },
+              {
+                "slot": 3,
+                "source": "VillagerData.level",
+                "cases": {
+                  "1": "entity/zombie_villager/profession_level/stone",
+                  "2": "entity/zombie_villager/profession_level/iron",
+                  "3": "entity/zombie_villager/profession_level/gold",
+                  "4": "entity/zombie_villager/profession_level/emerald",
+                  "5": "entity/zombie_villager/profession_level/diamond"
+                },
+                "default": null
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:villager",
+      "versions": {
+        "min": 4671,
         "max": 5023
       },
       "category": "humanoid",
@@ -115,36 +368,9 @@
       ]
     },
     {
-      "id": "minecraft:wandering_trader",
-      "versions": {
-        "min": 3463,
-        "max": 5023
-      },
-      "category": "humanoid",
-      "dimensions": {
-        "width": 0.6,
-        "height": 1.95
-      },
-      "defaultVariant": "default",
-      "variants": [
-        {
-          "id": "default",
-          "model": {
-            "kind": "parts",
-            "family": "wandering_trader_adult",
-            "textures": [
-              "entity/wandering_trader/wandering_trader"
-            ]
-          },
-          "reviewed": false,
-          "sourceVersion": "26.2"
-        }
-      ]
-    },
-    {
       "id": "minecraft:zombie_villager",
       "versions": {
-        "min": 3463,
+        "min": 4671,
         "max": 5023
       },
       "category": "humanoid",

@@ -1,0 +1,429 @@
+{
+  "schemaVersion": 1,
+  "families": [
+    {
+      "id": "donkey_baby_legacy",
+      "textureSize": [64, 64],
+      "translation": [0.0, 0.0, 0.0],
+      "pose": {"headPart": "head_parts"},
+      "parts": [
+        {
+          "name": "right_hind_baby_leg",
+          "pivot": [-1.74, 6.09, 3.045],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-2.175, -0.64815, 2.61], "to": [-0.435, 8.92185, 4.35], "uv": [48.0, 21.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "left_front_baby_leg",
+          "pivot": [1.74, 6.09, -5.22],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [0.435, -0.64815, -6.0465], "to": [2.175, 8.92185, -4.3065], "uv": [48.0, 21.0], "mirror": true }
+          ],
+          "children": []
+        },
+        {
+          "name": "right_front_baby_leg",
+          "pivot": [-1.74, 6.09, -5.22],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-2.175, -0.64815, -6.0465], "to": [-0.435, 8.92185, -4.3065], "uv": [48.0, 21.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "head_parts",
+          "pivot": [0.0, 11.214042, -5.091376],
+          "rotation": [-30.000001, 0.0, 0.0],
+          "boxes": [
+            { "from": [-0.980951, 8.342966, -6.048401], "to": [0.9331, 14.085119, -2.698812], "uv": [0.0, 35.0] }
+          ],
+          "children": [
+            {
+              "name": "head",
+              "pivot": [0.0, 11.214042, -5.091376],
+              "rotation": [0.0, 0.0, 0.0],
+              "boxes": [
+                { "from": [-1.435538, 14.085119, -6.048401], "to": [1.435538, 16.477683, -2.698812], "uv": [0.0, 13.0] }
+              ],
+              "children": [
+                {
+                  "name": "right_ear",
+                  "pivot": [-0.598141, 15.99917, -3.177325],
+                  "rotation": [-15.000001, 0.0, 15.000001],
+                  "boxes": [
+                    { "from": [-1.076654, 15.99917, -3.177325], "to": [-0.119628, 19.348759, -2.698812], "uv": [0.0, 12.0] }
+                  ],
+                  "children": []
+                },
+                {
+                  "name": "left_ear",
+                  "pivot": [0.598141, 15.99917, -3.177325],
+                  "rotation": [-15.000001, 0.0, -15.000001],
+                  "boxes": [
+                    { "from": [0.119628, 15.99917, -3.177325], "to": [1.076654, 19.348759, -2.698812], "uv": [0.0, 12.0] }
+                  ],
+                  "children": []
+                }
+              ]
+            },
+            {
+              "name": "left_saddle_mouth",
+              "pivot": [0.0, 11.214042, -5.091376],
+              "rotation": [0.0, 0.0, 0.0],
+              "visibleWhen": {"path": "SaddleItem", "exists": true},
+              "boxes": [
+                { "from": [0.957026, 14.563632, -7.962452], "to": [1.435538, 15.520657, -7.005427], "uv": [29.0, 5.0] }
+              ],
+              "children": []
+            },
+            {
+              "name": "mouth_saddle_wrap",
+              "pivot": [0.0, 11.214042, -5.091376],
+              "rotation": [0.0, 0.0, 0.0],
+              "visibleWhen": {"path": "SaddleItem", "exists": true},
+              "boxes": [
+                { "from": [-0.957026, 14.085119, -7.005427], "to": [0.957026, 16.477683, -6.048401], "uv": [19.0, 0.0], "inflate": 0.095703 }
+              ],
+              "children": []
+            },
+            {
+              "name": "right_saddle_line",
+              "pivot": [0.0, 11.214042, -5.091376],
+              "rotation": [30.000001, 0.0, 0.0],
+              "visibleWhen": {"all": [{"path": "Passengers", "exists": true}, {"path": "SaddleItem", "exists": true}]},
+              "boxes": [
+                { "from": [-1.48339, 12.649581, -8.919478], "to": [-1.48339, 14.085119, -1.263274], "uv": [32.0, 2.0] }
+              ],
+              "children": []
+            },
+            {
+              "name": "mane",
+              "pivot": [0.0, 11.214042, -5.091376],
+              "rotation": [0.0, 0.0, 0.0],
+              "boxes": [
+                { "from": [-0.478513, 8.821478, -2.694027], "to": [0.478513, 16.477683, -1.737001], "uv": [56.0, 36.0] }
+              ],
+              "children": []
+            },
+            {
+              "name": "right_saddle_mouth",
+              "pivot": [0.0, 11.214042, -5.091376],
+              "rotation": [0.0, 0.0, 0.0],
+              "visibleWhen": {"path": "SaddleItem", "exists": true},
+              "boxes": [
+                { "from": [-1.435538, 14.563632, -7.962452], "to": [-0.957026, 15.520657, -7.005427], "uv": [29.0, 5.0] }
+              ],
+              "children": []
+            },
+            {
+              "name": "left_saddle_line",
+              "pivot": [0.0, 11.214042, -5.091376],
+              "rotation": [30.000001, 0.0, 0.0],
+              "visibleWhen": {"all": [{"path": "Passengers", "exists": true}, {"path": "SaddleItem", "exists": true}]},
+              "boxes": [
+                { "from": [1.48339, 12.649581, -8.919478], "to": [1.48339, 14.085119, -1.263274], "uv": [32.0, 2.0] }
+              ],
+              "children": []
+            },
+            {
+              "name": "upper_mouth",
+              "pivot": [0.0, 11.214042, -5.091376],
+              "rotation": [0.0, 0.0, 0.0],
+              "boxes": [
+                { "from": [-0.957026, 14.085119, -8.440965], "to": [0.957026, 16.477683, -6.048401], "uv": [0.0, 25.0] }
+              ],
+              "children": []
+            },
+            {
+              "name": "head_saddle",
+              "pivot": [0.0, 11.214042, -5.091376],
+              "rotation": [0.0, 0.0, 0.0],
+              "visibleWhen": {"path": "SaddleItem", "exists": true},
+              "boxes": [
+                { "from": [-1.435538, 14.085119, -6.00055], "to": [1.435538, 16.477683, -3.129473], "uv": [1.0, 1.0], "inflate": 0.105273 }
+              ],
+              "children": []
+            }
+          ]
+        },
+        {
+          "name": "body",
+          "pivot": [0.0, 7.395, 2.175],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-2.175, 6.525, -5.22], "to": [2.175, 10.875, 4.35], "uv": [0.0, 32.0], "inflate": 0.02175 }
+          ],
+          "children": [
+            {
+              "name": "right_chest",
+              "pivot": [-2.61, 10.875, 2.175],
+              "rotation": [0.0, 90.000004, 0.0],
+              "visibleWhen": {"path": "ChestedHorse", "eq": true},
+              "boxes": [
+                { "from": [-4.35, 7.395, 1.305], "to": [-0.87, 10.875, 2.61], "uv": [26.0, 21.0] }
+              ],
+              "children": []
+            },
+            {
+              "name": "saddle",
+              "pivot": [0.0, 7.395, 2.175],
+              "rotation": [0.0, 0.0, 0.0],
+              "visibleWhen": {"path": "SaddleItem", "exists": true},
+              "boxes": [
+                { "from": [-2.175, 6.96, -1.74], "to": [2.175, 10.875, 2.175], "uv": [26.0, 0.0], "inflate": 0.2175 }
+              ],
+              "children": []
+            },
+            {
+              "name": "tail",
+              "pivot": [0.0, 9.57, 3.045],
+              "rotation": [-30.000001, 0.0, 0.0],
+              "boxes": [
+                { "from": [-0.6525, 3.48, 3.045], "to": [0.6525, 9.57, 4.785], "uv": [42.0, 36.0] }
+              ],
+              "children": []
+            },
+            {
+              "name": "left_chest",
+              "pivot": [2.61, 10.875, 2.175],
+              "rotation": [0.0, -90.000004, 0.0],
+              "visibleWhen": {"path": "ChestedHorse", "eq": true},
+              "boxes": [
+                { "from": [0.87, 7.395, 1.305], "to": [4.35, 10.875, 2.61], "uv": [26.0, 21.0] }
+              ],
+              "children": []
+            }
+          ]
+        },
+        {
+          "name": "left_hind_baby_leg",
+          "pivot": [1.74, 6.09, 3.045],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [0.435, -0.64815, 2.61], "to": [2.175, 8.92185, 4.35], "uv": [48.0, 21.0], "mirror": true }
+          ],
+          "children": []
+        }
+      ],
+      "reviewed": false,
+      "sourceVersion": "1.20.1",
+      "notes": "1.20.1 DONKEY layer at ChestedHorseRenderer scale 0.87 with the HorseModel baby transform. Baby legs keep growY 5.5. Chests follow ChestedHorse with no age check; saddle parts follow SaddleItem."
+    },
+    {
+      "id": "mule_baby_legacy",
+      "textureSize": [64, 64],
+      "translation": [0.0, 0.0, 0.0],
+      "pose": {"headPart": "head_parts"},
+      "parts": [
+        {
+          "name": "right_hind_baby_leg",
+          "pivot": [-1.84, 6.44, 3.22],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-2.3, -0.6854, 2.76], "to": [-0.46, 9.4346, 4.6], "uv": [48.0, 21.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "left_front_baby_leg",
+          "pivot": [1.84, 6.44, -5.52],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [0.46, -0.6854, -6.394], "to": [2.3, 9.4346, -4.554], "uv": [48.0, 21.0], "mirror": true }
+          ],
+          "children": []
+        },
+        {
+          "name": "right_front_baby_leg",
+          "pivot": [-1.84, 6.44, -5.52],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-2.3, -0.6854, -6.394], "to": [-0.46, 9.4346, -4.554], "uv": [48.0, 21.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "head_parts",
+          "pivot": [0.0, 11.858527, -5.383984],
+          "rotation": [-30.000001, 0.0, 0.0],
+          "boxes": [
+            { "from": [-1.037328, 8.822446, -6.396011], "to": [0.986726, 14.894608, -2.853916], "uv": [0.0, 35.0] }
+          ],
+          "children": [
+            {
+              "name": "head",
+              "pivot": [0.0, 11.858527, -5.383984],
+              "rotation": [0.0, 0.0, 0.0],
+              "boxes": [
+                { "from": [-1.51804, 14.894608, -6.396011], "to": [1.51804, 17.424676, -2.853916], "uv": [0.0, 13.0] }
+              ],
+              "children": [
+                {
+                  "name": "right_ear",
+                  "pivot": [-0.632517, 16.918662, -3.35993],
+                  "rotation": [-15.000001, 0.0, 15.000001],
+                  "boxes": [
+                    { "from": [-1.13853, 16.918662, -3.35993], "to": [-0.126503, 20.460757, -2.853916], "uv": [0.0, 12.0] }
+                  ],
+                  "children": []
+                },
+                {
+                  "name": "left_ear",
+                  "pivot": [0.632517, 16.918662, -3.35993],
+                  "rotation": [-15.000001, 0.0, -15.000001],
+                  "boxes": [
+                    { "from": [0.126503, 16.918662, -3.35993], "to": [1.13853, 20.460757, -2.853916], "uv": [0.0, 12.0] }
+                  ],
+                  "children": []
+                }
+              ]
+            },
+            {
+              "name": "left_saddle_mouth",
+              "pivot": [0.0, 11.858527, -5.383984],
+              "rotation": [0.0, 0.0, 0.0],
+              "visibleWhen": {"path": "SaddleItem", "exists": true},
+              "boxes": [
+                { "from": [1.012027, 15.400622, -8.420065], "to": [1.51804, 16.412649, -7.408038], "uv": [29.0, 5.0] }
+              ],
+              "children": []
+            },
+            {
+              "name": "mouth_saddle_wrap",
+              "pivot": [0.0, 11.858527, -5.383984],
+              "rotation": [0.0, 0.0, 0.0],
+              "visibleWhen": {"path": "SaddleItem", "exists": true},
+              "boxes": [
+                { "from": [-1.012027, 14.894608, -7.408038], "to": [1.012027, 17.424676, -6.396011], "uv": [19.0, 0.0], "inflate": 0.101203 }
+              ],
+              "children": []
+            },
+            {
+              "name": "right_saddle_line",
+              "pivot": [0.0, 11.858527, -5.383984],
+              "rotation": [30.000001, 0.0, 0.0],
+              "visibleWhen": {"all": [{"path": "Passengers", "exists": true}, {"path": "SaddleItem", "exists": true}]},
+              "boxes": [
+                { "from": [-1.568642, 13.376568, -9.432092], "to": [-1.568642, 14.894608, -1.335876], "uv": [32.0, 2.0] }
+              ],
+              "children": []
+            },
+            {
+              "name": "mane",
+              "pivot": [0.0, 11.858527, -5.383984],
+              "rotation": [0.0, 0.0, 0.0],
+              "boxes": [
+                { "from": [-0.506013, 9.32846, -2.848856], "to": [0.506013, 17.424676, -1.836829], "uv": [56.0, 36.0] }
+              ],
+              "children": []
+            },
+            {
+              "name": "right_saddle_mouth",
+              "pivot": [0.0, 11.858527, -5.383984],
+              "rotation": [0.0, 0.0, 0.0],
+              "visibleWhen": {"path": "SaddleItem", "exists": true},
+              "boxes": [
+                { "from": [-1.51804, 15.400622, -8.420065], "to": [-1.012027, 16.412649, -7.408038], "uv": [29.0, 5.0] }
+              ],
+              "children": []
+            },
+            {
+              "name": "left_saddle_line",
+              "pivot": [0.0, 11.858527, -5.383984],
+              "rotation": [30.000001, 0.0, 0.0],
+              "visibleWhen": {"all": [{"path": "Passengers", "exists": true}, {"path": "SaddleItem", "exists": true}]},
+              "boxes": [
+                { "from": [1.568642, 13.376568, -9.432092], "to": [1.568642, 14.894608, -1.335876], "uv": [32.0, 2.0] }
+              ],
+              "children": []
+            },
+            {
+              "name": "upper_mouth",
+              "pivot": [0.0, 11.858527, -5.383984],
+              "rotation": [0.0, 0.0, 0.0],
+              "boxes": [
+                { "from": [-1.012027, 14.894608, -8.926078], "to": [1.012027, 17.424676, -6.396011], "uv": [0.0, 25.0] }
+              ],
+              "children": []
+            },
+            {
+              "name": "head_saddle",
+              "pivot": [0.0, 11.858527, -5.383984],
+              "rotation": [0.0, 0.0, 0.0],
+              "visibleWhen": {"path": "SaddleItem", "exists": true},
+              "boxes": [
+                { "from": [-1.51804, 14.894608, -6.345409], "to": [1.51804, 17.424676, -3.309328], "uv": [1.0, 1.0], "inflate": 0.111323 }
+              ],
+              "children": []
+            }
+          ]
+        },
+        {
+          "name": "body",
+          "pivot": [0.0, 7.82, 2.3],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-2.3, 6.9, -5.52], "to": [2.3, 11.5, 4.6], "uv": [0.0, 32.0], "inflate": 0.023 }
+          ],
+          "children": [
+            {
+              "name": "right_chest",
+              "pivot": [-2.76, 11.5, 2.3],
+              "rotation": [0.0, 90.000004, 0.0],
+              "visibleWhen": {"path": "ChestedHorse", "eq": true},
+              "boxes": [
+                { "from": [-4.6, 7.82, 1.38], "to": [-0.92, 11.5, 2.76], "uv": [26.0, 21.0] }
+              ],
+              "children": []
+            },
+            {
+              "name": "saddle",
+              "pivot": [0.0, 7.82, 2.3],
+              "rotation": [0.0, 0.0, 0.0],
+              "visibleWhen": {"path": "SaddleItem", "exists": true},
+              "boxes": [
+                { "from": [-2.3, 7.36, -1.84], "to": [2.3, 11.5, 2.3], "uv": [26.0, 0.0], "inflate": 0.23 }
+              ],
+              "children": []
+            },
+            {
+              "name": "tail",
+              "pivot": [0.0, 10.12, 3.22],
+              "rotation": [-30.000001, 0.0, 0.0],
+              "boxes": [
+                { "from": [-0.69, 3.68, 3.22], "to": [0.69, 10.12, 5.06], "uv": [42.0, 36.0] }
+              ],
+              "children": []
+            },
+            {
+              "name": "left_chest",
+              "pivot": [2.76, 11.5, 2.3],
+              "rotation": [0.0, -90.000004, 0.0],
+              "visibleWhen": {"path": "ChestedHorse", "eq": true},
+              "boxes": [
+                { "from": [0.92, 7.82, 1.38], "to": [4.6, 11.5, 2.76], "uv": [26.0, 21.0] }
+              ],
+              "children": []
+            }
+          ]
+        },
+        {
+          "name": "left_hind_baby_leg",
+          "pivot": [1.84, 6.44, 3.22],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [0.46, -0.6854, 2.76], "to": [2.3, 9.4346, 4.6], "uv": [48.0, 21.0], "mirror": true }
+          ],
+          "children": []
+        }
+      ],
+      "reviewed": false,
+      "sourceVersion": "1.20.1",
+      "notes": "1.20.1 MULE layer at ChestedHorseRenderer scale 0.92 with the HorseModel baby transform. Baby legs keep growY 5.5. Chests follow ChestedHorse with no age check; saddle parts follow SaddleItem."
+    }
+  ]
+}

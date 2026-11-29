@@ -141,14 +141,16 @@ fn dragon_preserves_zero_height_wings_and_repeated_neck_tail_segments() {
 #[test]
 fn warden_uses_exact_retained_overlay_layers_without_thickening_planes() {
     let warden = family("warden", "warden");
-    assert_eq!(part(&warden.parts, "head").boxes.len(), 2);
-    assert_eq!(part(&warden.parts, "body").boxes.len(), 3);
-    assert_eq!(part(&warden.parts, "right_leg").boxes.len(), 3);
+    assert_eq!(part(&warden.parts, "head").boxes.len(), 4);
+    assert_eq!(part(&warden.parts, "body").boxes.len(), 4);
+    assert_eq!(part(&warden.parts, "right_leg").boxes.len(), 4);
     let tendril = &part(&warden.parts, "right_tendril").boxes;
-    assert_eq!(tendril.len(), 1);
+    assert_eq!(tendril.len(), 2);
     assert_eq!(tendril[0].from[2], tendril[0].to[2]);
     assert_eq!(tendril[0].inflate, 0.0);
+    assert_eq!(tendril[1].texture, 5);
     assert_eq!(part(&warden.parts, "body").boxes[2].texture, 3);
+    assert_eq!(part(&warden.parts, "body").boxes[3].texture, 4);
     assert!(!warden.reviewed);
 }
 

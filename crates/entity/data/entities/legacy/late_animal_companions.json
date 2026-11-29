@@ -1,0 +1,425 @@
+{
+  "schemaVersion": 1,
+  "entities": [
+    {
+      "id": "minecraft:bat",
+      "versions": {
+        "min": 4671,
+        "max": 4671
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.5,
+        "height": 0.9
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "resting",
+          "model": {
+            "kind": "parts",
+            "family": "bat_resting",
+            "textures": [
+              "entity/bat/bat"
+            ],
+            "scale": 0.35
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.11",
+          "when": {
+            "path": "BatFlags",
+            "eq": 1
+          }
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "bat_adult",
+            "textures": [
+              "entity/bat/bat"
+            ],
+            "scale": 0.35
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.11"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:polar_bear",
+      "versions": {
+        "min": 4671,
+        "max": 4671
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 1.4,
+        "height": 1.4
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "polar_bear_baby",
+            "textures": [
+              "entity/bear/polarbear_baby"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.11",
+          "when": {
+            "any": [
+              {
+                "path": "Age",
+                "lt": 0
+              },
+              {
+                "path": "IsBaby",
+                "eq": true
+              }
+            ]
+          }
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "polar_bear_adult",
+            "textures": [
+              "entity/bear/polarbear"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.11"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:rabbit",
+      "versions": {
+        "min": 4671,
+        "max": 4671
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.4,
+        "height": 0.5
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "rabbit_baby_1_21_11",
+            "textures": [
+              "entity/rabbit/rabbit_brown_baby"
+            ],
+            "textureSelectors": [
+              {
+                "slot": 0,
+                "source": "RabbitType",
+                "cases": {
+                  "0": "entity/rabbit/rabbit_brown_baby",
+                  "1": "entity/rabbit/rabbit_white_baby",
+                  "2": "entity/rabbit/rabbit_black_baby",
+                  "3": "entity/rabbit/rabbit_white_splotched_baby",
+                  "4": "entity/rabbit/rabbit_gold_baby",
+                  "5": "entity/rabbit/rabbit_salt_baby",
+                  "99": "entity/rabbit/rabbit_caerbannog_baby"
+                },
+                "default": "entity/rabbit/rabbit_brown_baby"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.11",
+          "when": {
+            "path": "Age",
+            "lt": 0
+          }
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "rabbit_1_21_11",
+            "textures": [
+              "entity/rabbit/rabbit_brown"
+            ],
+            "textureSelectors": [
+              {
+                "slot": 0,
+                "source": "RabbitType",
+                "cases": {
+                  "0": "entity/rabbit/rabbit_brown",
+                  "1": "entity/rabbit/rabbit_white",
+                  "2": "entity/rabbit/rabbit_black",
+                  "3": "entity/rabbit/rabbit_white_splotched",
+                  "4": "entity/rabbit/rabbit_gold",
+                  "5": "entity/rabbit/rabbit_salt",
+                  "99": "entity/rabbit/rabbit_caerbannog"
+                },
+                "default": "entity/rabbit/rabbit_brown"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.11"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:salmon",
+      "versions": {
+        "min": 4671,
+        "max": 4671
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.7,
+        "height": 0.4
+      },
+      "defaultVariant": "medium",
+      "variants": [
+        {
+          "id": "small",
+          "when": {
+            "path": "type",
+            "eq": "small"
+          },
+          "model": {
+            "kind": "parts",
+            "family": "salmon",
+            "textures": [
+              "entity/fish/salmon"
+            ],
+            "scale": 0.5
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.11"
+        },
+        {
+          "id": "large",
+          "when": {
+            "path": "type",
+            "eq": "large"
+          },
+          "model": {
+            "kind": "parts",
+            "family": "salmon",
+            "textures": [
+              "entity/fish/salmon"
+            ],
+            "scale": 1.5
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.11"
+        },
+        {
+          "id": "medium",
+          "model": {
+            "kind": "parts",
+            "family": "salmon",
+            "textures": [
+              "entity/fish/salmon"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.11",
+          "notes": "26.2 Salmon saved type defaults to medium when absent; variant scale reproduces the SALMON/LARGE/SMALL root transform without changing box UVs."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:wolf",
+      "versions": {
+        "min": 4671,
+        "max": 4671
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.6,
+        "height": 0.85
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "tame_baby",
+          "model": {
+            "kind": "parts",
+            "family": "wolf_baby",
+            "textures": [
+              "entity/wolf/wolf_tame_baby",
+              "entity/wolf/wolf_collar_baby"
+            ],
+            "textureSelectors": [
+              {
+                "slot": 0,
+                "source": "variant",
+                "cases": {
+                  "minecraft:pale": "entity/wolf/wolf_tame_baby",
+                  "minecraft:spotted": "entity/wolf/wolf_spotted_tame_baby",
+                  "minecraft:snowy": "entity/wolf/wolf_snowy_tame_baby",
+                  "minecraft:black": "entity/wolf/wolf_black_tame_baby",
+                  "minecraft:ashen": "entity/wolf/wolf_ashen_tame_baby",
+                  "minecraft:rusty": "entity/wolf/wolf_rusty_tame_baby",
+                  "minecraft:woods": "entity/wolf/wolf_woods_tame_baby",
+                  "minecraft:chestnut": "entity/wolf/wolf_chestnut_tame_baby",
+                  "minecraft:striped": "entity/wolf/wolf_striped_tame_baby"
+                },
+                "default": "entity/wolf/wolf_tame_baby"
+              }
+            ],
+            "textureTints": [
+              null,
+              {
+                "kind": "dye",
+                "path": "CollarColor"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.11",
+          "when": {
+            "all": [
+              {
+                "path": "Age",
+                "lt": 0
+              },
+              {
+                "path": "Owner",
+                "exists": true
+              }
+            ]
+          }
+        },
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "wolf_baby",
+            "textures": [
+              "entity/wolf/wolf_baby",
+              "entity/wolf/wolf_collar_baby"
+            ],
+            "textureSelectors": [
+              {
+                "slot": 0,
+                "source": "variant",
+                "cases": {
+                  "minecraft:pale": "entity/wolf/wolf_baby",
+                  "minecraft:spotted": "entity/wolf/wolf_spotted_baby",
+                  "minecraft:snowy": "entity/wolf/wolf_snowy_baby",
+                  "minecraft:black": "entity/wolf/wolf_black_baby",
+                  "minecraft:ashen": "entity/wolf/wolf_ashen_baby",
+                  "minecraft:rusty": "entity/wolf/wolf_rusty_baby",
+                  "minecraft:woods": "entity/wolf/wolf_woods_baby",
+                  "minecraft:chestnut": "entity/wolf/wolf_chestnut_baby",
+                  "minecraft:striped": "entity/wolf/wolf_striped_baby"
+                },
+                "default": "entity/wolf/wolf_baby"
+              }
+            ],
+            "textureTints": [
+              null,
+              {
+                "kind": "dye",
+                "path": "CollarColor"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.11",
+          "when": {
+            "path": "Age",
+            "lt": 0
+          }
+        },
+        {
+          "id": "tame",
+          "model": {
+            "kind": "parts",
+            "family": "wolf_adult",
+            "textures": [
+              "entity/wolf/wolf_tame",
+              "entity/wolf/wolf_collar"
+            ],
+            "textureSelectors": [
+              {
+                "slot": 0,
+                "source": "variant",
+                "cases": {
+                  "minecraft:pale": "entity/wolf/wolf_tame",
+                  "minecraft:spotted": "entity/wolf/wolf_spotted_tame",
+                  "minecraft:snowy": "entity/wolf/wolf_snowy_tame",
+                  "minecraft:black": "entity/wolf/wolf_black_tame",
+                  "minecraft:ashen": "entity/wolf/wolf_ashen_tame",
+                  "minecraft:rusty": "entity/wolf/wolf_rusty_tame",
+                  "minecraft:woods": "entity/wolf/wolf_woods_tame",
+                  "minecraft:chestnut": "entity/wolf/wolf_chestnut_tame",
+                  "minecraft:striped": "entity/wolf/wolf_striped_tame"
+                },
+                "default": "entity/wolf/wolf_tame"
+              }
+            ],
+            "textureTints": [
+              null,
+              {
+                "kind": "dye",
+                "path": "CollarColor"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.11",
+          "when": {
+            "path": "Owner",
+            "exists": true
+          }
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "wolf_adult",
+            "textures": [
+              "entity/wolf/wolf",
+              "entity/wolf/wolf_collar"
+            ],
+            "textureSelectors": [
+              {
+                "slot": 0,
+                "source": "variant",
+                "cases": {
+                  "minecraft:pale": "entity/wolf/wolf",
+                  "minecraft:spotted": "entity/wolf/wolf_spotted",
+                  "minecraft:snowy": "entity/wolf/wolf_snowy",
+                  "minecraft:black": "entity/wolf/wolf_black",
+                  "minecraft:ashen": "entity/wolf/wolf_ashen",
+                  "minecraft:rusty": "entity/wolf/wolf_rusty",
+                  "minecraft:woods": "entity/wolf/wolf_woods",
+                  "minecraft:chestnut": "entity/wolf/wolf_chestnut",
+                  "minecraft:striped": "entity/wolf/wolf_striped"
+                },
+                "default": "entity/wolf/wolf"
+              }
+            ],
+            "textureTints": [
+              null,
+              {
+                "kind": "dye",
+                "path": "CollarColor"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.11"
+        }
+      ]
+    }
+  ]
+}

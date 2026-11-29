@@ -58,6 +58,62 @@ fn legacy_entity_texture_paths_follow_the_versioned_alias_table() {
 }
 
 #[test]
+fn legacy_baby_and_personality_textures_resolve_to_existing_sprites() {
+    let set = set();
+    let baby = |id: &str, version| {
+        let mut data = NbtCompound::default();
+        data.insert("Age".to_string(), NbtValue::Int(-1));
+        set.resolve(&entity(id, data), version)
+    };
+
+    for (id, path_1_20, path_1_21_11) in [
+        (
+            "minecraft:cow",
+            "entity/cow/cow",
+            "entity/cow/temperate_cow",
+        ),
+        (
+            "minecraft:pig",
+            "entity/pig/pig",
+            "entity/pig/temperate_pig",
+        ),
+        (
+            "minecraft:chicken",
+            "entity/chicken",
+            "entity/chicken/temperate_chicken",
+        ),
+        (
+            "minecraft:rabbit",
+            "entity/rabbit/brown",
+            "entity/rabbit/brown",
+        ),
+        ("minecraft:wolf", "entity/wolf/wolf", "entity/wolf/wolf"),
+        ("minecraft:cat", "entity/cat/black", "entity/cat/black"),
+    ] {
+        assert_eq!(baby(id, 3465).textures[0].path, path_1_20, "{id} 1.20.1");
+        assert_eq!(
+            baby(id, 4671).textures[0].path,
+            path_1_21_11,
+            "{id} 1.21.11"
+        );
+    }
+
+    let mut brown = NbtCompound::default();
+    brown.insert(
+        "MainGene".to_string(),
+        NbtValue::String("brown".to_string()),
+    );
+    brown.insert(
+        "HiddenGene".to_string(),
+        NbtValue::String("brown".to_string()),
+    );
+    let panda_1_20 = set.resolve(&entity("minecraft:panda", brown.clone()), 3465);
+    assert_eq!(panda_1_20.textures[0].path, "entity/panda/panda");
+    let panda_1_21_11 = set.resolve(&entity("minecraft:panda", brown), 4671);
+    assert_eq!(panda_1_21_11.textures[0].path, "entity/panda/brown_panda");
+}
+
+#[test]
 fn experience_orb_texture_path_is_versioned() {
     let set = set();
 

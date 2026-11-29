@@ -145,6 +145,18 @@ MINECRAFT_CLIENT_JAR=/path/to/client.jar \
   cargo test -p blockscope-render --test real_materials -- --ignored
 ```
 
+`just check` 还会运行 `entity-version-check`：每个在 1.20.1 被引用的 family
+都必须在 `xtask/data/version_verification.json` 中登记为已验证或显式缺口。
+新增/删除 3465 family 时要同步更新该文件；CI 会因为未登记条目失败。
+真实 layer 对比需要本地重映射 jar：
+
+```bash
+just entity-audit /path/to/1.20.1-remapped.jar /path/to/libraries
+```
+
+self-hosted CI 模板在 `.github/workflows/entity-audit.yml`，通过
+`MINECRAFT_CLIENT_JAR` 和 `MINECRAFT_LIBRARIES` 提供挂载的 jar/库。
+
 Windows 上环境变量语法不同，可以直接传入路径（`just test-real-litematic D:\path\to\fixtures`）：
 
 ```bash

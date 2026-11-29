@@ -59,7 +59,7 @@
     {
       "id": "minecraft:bogged",
       "versions": {
-        "min": 3463,
+        "min": 3953,
         "max": 5023
       },
       "category": "humanoid",

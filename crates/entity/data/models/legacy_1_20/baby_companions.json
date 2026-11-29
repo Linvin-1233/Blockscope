@@ -1,0 +1,393 @@
+{
+  "schemaVersion": 1,
+  "families": [
+    {
+      "id": "cat_baby_legacy",
+      "textureSize": [64, 32],
+      "translation": [0.0, 0.0, 0.0],
+      "parts": [
+        {
+          "name": "head",
+          "pivot": [0.0, 5.25, -3.75],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-1.875, 3.75, -6.0], "to": [1.875, 6.75, -2.25], "uv": [0.0, 0.0] },
+            { "from": [-1.125, 3.7508, -6.75], "to": [1.125, 5.2508, -5.25], "uv": [0.0, 24.0] },
+            { "from": [-1.5, 6.75, -3.75], "to": [-0.75, 7.5, -2.25], "uv": [0.0, 10.0] },
+            { "from": [0.75, 6.75, -3.75], "to": [1.5, 7.5, -2.25], "uv": [6.0, 10.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "tail1",
+          "pivot": [0.0, 4.5, 4.0],
+          "rotation": [-51.5662, 0.0, 0.0],
+          "boxes": [
+            { "from": [-0.25, 0.5, 4.0], "to": [0.25, 4.5, 4.5], "uv": [0.0, 15.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "right_front_leg",
+          "pivot": [-0.6, 4.95, -2.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-1.1, -0.05, -2.5], "to": [-0.1, 4.95, -1.5], "uv": [40.0, 0.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "tail2",
+          "pivot": [0.0, 2.0, 7.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-0.25, -2.0, 7.0], "to": [0.25, 2.0, 7.5], "uv": [4.0, 15.0], "inflate": -0.01 }
+          ],
+          "children": []
+        },
+        {
+          "name": "right_hind_leg",
+          "pivot": [-0.55, 3.0, 2.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-1.05, 0.0, 3.0], "to": [-0.05, 3.0, 4.0], "uv": [8.0, 13.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "left_hind_leg",
+          "pivot": [0.55, 3.0, 2.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [0.05, 0.0, 3.0], "to": [1.05, 3.0, 4.0], "uv": [8.0, 13.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "body",
+          "pivot": [0.0, 6.0, -5.0],
+          "rotation": [-90.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-1.0, -3.5, -9.0], "to": [1.0, 4.5, -6.0], "uv": [20.0, 0.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "left_front_leg",
+          "pivot": [0.6, 4.95, -2.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [0.1, -0.05, -2.5], "to": [1.1, 4.95, -1.5], "uv": [40.0, 0.0] }
+          ],
+          "children": []
+        }
+      ],
+      "pose": { "headPart": "head" },
+      "reviewed": false,
+      "sourceVersion": "1.20.1",
+      "notes": "1.20.1 baby cat from the CAT layer and CatModel AgeableListModel parameters. Predicted pivots and scales match the 1.21.11 CAT_BABY layer; the variant keeps the cat renderer scale 0.8. The collar slot is not included."
+    },
+    {
+      "id": "ocelot_baby_legacy",
+      "textureSize": [64, 32],
+      "translation": [0.0, 0.0, 0.0],
+      "parts": [
+        {
+          "name": "head",
+          "pivot": [0.0, 5.25, -3.75],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-1.875, 3.75, -6.0], "to": [1.875, 6.75, -2.25], "uv": [0.0, 0.0] },
+            { "from": [-1.125, 3.7508, -6.75], "to": [1.125, 5.2508, -5.25], "uv": [0.0, 24.0] },
+            { "from": [-1.5, 6.75, -3.75], "to": [-0.75, 7.5, -2.25], "uv": [0.0, 10.0] },
+            { "from": [0.75, 6.75, -3.75], "to": [1.5, 7.5, -2.25], "uv": [6.0, 10.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "tail1",
+          "pivot": [0.0, 4.5, 4.0],
+          "rotation": [-51.5662, 0.0, 0.0],
+          "boxes": [
+            { "from": [-0.25, 0.5, 4.0], "to": [0.25, 4.5, 4.5], "uv": [0.0, 15.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "right_front_leg",
+          "pivot": [-0.6, 4.95, -2.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-1.1, -0.05, -2.5], "to": [-0.1, 4.95, -1.5], "uv": [40.0, 0.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "tail2",
+          "pivot": [0.0, 2.0, 7.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-0.25, -2.0, 7.0], "to": [0.25, 2.0, 7.5], "uv": [4.0, 15.0], "inflate": -0.01 }
+          ],
+          "children": []
+        },
+        {
+          "name": "right_hind_leg",
+          "pivot": [-0.55, 3.0, 2.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-1.05, 0.0, 3.0], "to": [-0.05, 3.0, 4.0], "uv": [8.0, 13.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "left_hind_leg",
+          "pivot": [0.55, 3.0, 2.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [0.05, 0.0, 3.0], "to": [1.05, 3.0, 4.0], "uv": [8.0, 13.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "body",
+          "pivot": [0.0, 6.0, -5.0],
+          "rotation": [-90.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-1.0, -3.5, -9.0], "to": [1.0, 4.5, -6.0], "uv": [20.0, 0.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "left_front_leg",
+          "pivot": [0.6, 4.95, -2.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [0.1, -0.05, -2.5], "to": [1.1, 4.95, -1.5], "uv": [40.0, 0.0] }
+          ],
+          "children": []
+        }
+      ],
+      "pose": { "headPart": "head" },
+      "reviewed": false,
+      "sourceVersion": "1.20.1",
+      "notes": "1.20.1 baby ocelot from the OCELOT layer and OcelotModel AgeableListModel parameters. Predicted pivots and scales match the 1.21.11 OCELOT_BABY layer."
+    },
+    {
+      "id": "fox_baby_legacy",
+      "textureSize": [48, 32],
+      "translation": [0.0, 0.0, 0.0],
+      "parts": [
+        {
+          "name": "head",
+          "pivot": [-0.75, 5.625, 0.2625],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-3.0, 2.625, -3.4875], "to": [3.0, 7.125, 1.0125], "uv": [1.0, 5.0] }
+          ],
+          "children": [
+            {
+              "name": "nose",
+              "pivot": [-0.75, 5.625, 0.2625],
+              "rotation": [0.0, 0.0, 0.0],
+              "boxes": [
+                { "from": [-1.5, 2.6175, -5.7375], "to": [1.5, 4.1175, -3.4875], "uv": [6.0, 18.0] }
+              ],
+              "children": []
+            },
+            {
+              "name": "right_ear",
+              "pivot": [-0.75, 5.625, 0.2625],
+              "rotation": [0.0, 0.0, 0.0],
+              "boxes": [
+                { "from": [-3.0, 7.125, -2.7375], "to": [-1.5, 8.625, -1.9875], "uv": [8.0, 1.0] }
+              ],
+              "children": []
+            },
+            {
+              "name": "left_ear",
+              "pivot": [-0.75, 5.625, 0.2625],
+              "rotation": [0.0, 0.0, 0.0],
+              "boxes": [
+                { "from": [1.5, 7.125, -2.7375], "to": [3.0, 8.625, -1.9875], "uv": [15.0, 1.0] }
+              ],
+              "children": []
+            }
+          ]
+        },
+        {
+          "name": "right_front_leg",
+          "pivot": [-2.5, 3.25, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-1.5, 0.0, -0.5], "to": [-0.5, 3.0, 0.5], "uv": [13.0, 24.0], "inflate": 0.0005 }
+          ],
+          "children": []
+        },
+        {
+          "name": "right_hind_leg",
+          "pivot": [-2.5, 3.25, 3.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-1.5, 0.0, 3.0], "to": [-0.5, 3.0, 4.0], "uv": [13.0, 24.0], "inflate": 0.0005 }
+          ],
+          "children": []
+        },
+        {
+          "name": "left_hind_leg",
+          "pivot": [-0.5, 3.25, 3.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [0.5, 0.0, 3.0], "to": [1.5, 3.0, 4.0], "uv": [4.0, 24.0], "inflate": 0.0005 }
+          ],
+          "children": []
+        },
+        {
+          "name": "body",
+          "pivot": [0.0, 4.0, -3.0],
+          "rotation": [-90.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-1.5, -3.4995, -4.75], "to": [1.5, 2.0005, -1.75], "uv": [24.0, 15.0] }
+          ],
+          "children": [
+            {
+              "name": "tail",
+              "pivot": [-2.0, -3.5, -3.5],
+              "rotation": [3.0, 0.0, 0.0],
+              "boxes": [
+                { "from": [-1.0, -8.0, -4.0], "to": [1.0, -3.5, -1.5], "uv": [30.0, 0.0] }
+              ],
+              "children": []
+            }
+          ]
+        },
+        {
+          "name": "left_front_leg",
+          "pivot": [-0.5, 3.25, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [0.5, 0.0, -0.5], "to": [1.5, 3.0, 0.5], "uv": [4.0, 24.0], "inflate": 0.0005 }
+          ],
+          "children": []
+        }
+      ],
+      "pose": { "headPart": "head" },
+      "reviewed": false,
+      "sourceVersion": "1.20.1",
+      "notes": "1.20.1 baby fox from the FOX layer and FoxModel AgeableListModel parameters. Predicted pivots and scales match the 1.21.11 FOX_BABY layer."
+    },
+    {
+      "id": "wolf_baby_legacy",
+      "textureSize": [64, 32],
+      "translation": [0.0, 0.0, 0.0],
+      "parts": [
+        {
+          "name": "head",
+          "pivot": [-1.0, 5.5, -5.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [],
+          "children": [
+            {
+              "name": "real_head",
+              "pivot": [-1.0, 5.5, -5.0],
+              "rotation": [0.0, 0.0, 0.0],
+              "boxes": [
+                { "from": [-3.0, 2.5, -7.0], "to": [3.0, 8.5, -3.0], "uv": [0.0, 0.0] },
+                { "from": [-3.0, 2.5, -7.0], "to": [3.0, 8.5, -3.0], "uv": [0.0, 0.0], "texture": 1, "visibleWhen": {"path": "Owner", "exists": true} },
+                { "from": [-3.0, 8.5, -5.0], "to": [-1.0, 10.5, -4.0], "uv": [16.0, 14.0] },
+                { "from": [-3.0, 8.5, -5.0], "to": [-1.0, 10.5, -4.0], "uv": [16.0, 14.0], "texture": 1, "visibleWhen": {"path": "Owner", "exists": true} },
+                { "from": [1.0, 8.5, -5.0], "to": [3.0, 10.5, -4.0], "uv": [16.0, 14.0] },
+                { "from": [1.0, 8.5, -5.0], "to": [3.0, 10.5, -4.0], "uv": [16.0, 14.0], "texture": 1, "visibleWhen": {"path": "Owner", "exists": true} },
+                { "from": [-1.5, 2.501, -10.0], "to": [1.5, 5.501, -6.0], "uv": [0.0, 10.0] },
+                { "from": [-1.5, 2.501, -10.0], "to": [1.5, 5.501, -6.0], "uv": [0.0, 10.0], "texture": 1, "visibleWhen": {"path": "Owner", "exists": true} }
+              ],
+              "children": []
+            }
+          ]
+        },
+        {
+          "name": "right_front_leg",
+          "pivot": [-1.25, 4.0, -2.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-1.25, 0.0, -2.5], "to": [-0.25, 4.0, -1.5], "uv": [0.0, 18.0] },
+            { "from": [-1.25, 0.0, -2.5], "to": [-0.25, 4.0, -1.5], "uv": [0.0, 18.0], "texture": 1, "visibleWhen": {"path": "Owner", "exists": true} }
+          ],
+          "children": []
+        },
+        {
+          "name": "right_hind_leg",
+          "pivot": [-1.25, 4.0, 3.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-1.25, 0.0, 3.0], "to": [-0.25, 4.0, 4.0], "uv": [0.0, 18.0] },
+            { "from": [-1.25, 0.0, 3.0], "to": [-0.25, 4.0, 4.0], "uv": [0.0, 18.0], "texture": 1, "visibleWhen": {"path": "Owner", "exists": true} }
+          ],
+          "children": []
+        },
+        {
+          "name": "upper_body",
+          "pivot": [-0.5, 5.0, -1.5],
+          "rotation": [-90.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-2.0, 3.5, -3.0], "to": [2.0, 6.5, 0.5], "uv": [21.0, 0.0] },
+            { "from": [-2.0, 3.5, -3.0], "to": [2.0, 6.5, 0.5], "uv": [21.0, 0.0], "texture": 1, "visibleWhen": {"path": "Owner", "exists": true} }
+          ],
+          "children": []
+        },
+        {
+          "name": "tail",
+          "pivot": [-0.5, 6.0, 4.0],
+          "rotation": [-36.0, 0.0, 0.0],
+          "boxes": [],
+          "children": [
+            {
+              "name": "real_tail",
+              "pivot": [-0.5, 6.0, 4.0],
+              "rotation": [0.0, 0.0, 0.0],
+              "boxes": [
+                { "from": [-0.5, 2.0, 3.5], "to": [0.5, 6.0, 4.5], "uv": [9.0, 18.0] },
+                { "from": [-0.5, 2.0, 3.5], "to": [0.5, 6.0, 4.5], "uv": [9.0, 18.0], "texture": 1, "visibleWhen": {"path": "Owner", "exists": true} }
+              ],
+              "children": []
+            }
+          ]
+        },
+        {
+          "name": "left_hind_leg",
+          "pivot": [0.25, 4.0, 3.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [0.25, 0.0, 3.0], "to": [1.25, 4.0, 4.0], "uv": [0.0, 18.0] },
+            { "from": [0.25, 0.0, 3.0], "to": [1.25, 4.0, 4.0], "uv": [0.0, 18.0], "texture": 1, "visibleWhen": {"path": "Owner", "exists": true} }
+          ],
+          "children": []
+        },
+        {
+          "name": "body",
+          "pivot": [0.0, 5.0, 1.0],
+          "rotation": [-90.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-1.5, 1.5, -0.5], "to": [1.5, 6.0, 2.5], "uv": [18.0, 14.0] },
+            { "from": [-1.5, 1.5, -0.5], "to": [1.5, 6.0, 2.5], "uv": [18.0, 14.0], "texture": 1, "visibleWhen": {"path": "Owner", "exists": true} }
+          ],
+          "children": []
+        },
+        {
+          "name": "left_front_leg",
+          "pivot": [0.25, 4.0, -2.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [0.25, 0.0, -2.5], "to": [1.25, 4.0, -1.5], "uv": [0.0, 18.0] },
+            { "from": [0.25, 0.0, -2.5], "to": [1.25, 4.0, -1.5], "uv": [0.0, 18.0], "texture": 1, "visibleWhen": {"path": "Owner", "exists": true} }
+          ],
+          "children": []
+        }
+      ],
+      "pose": { "headPart": "head" },
+      "reviewed": false,
+      "sourceVersion": "1.20.1",
+      "notes": "1.20.1 baby wolf from the WOLF layer and WolfModel AgeableListModel parameters. Predicted pivots and scales match the 1.21.11 WOLF_BABY layer. The collar pass duplicates every box into slot 1 and is hidden unless Owner is saved."
+    }
+  ]
+}

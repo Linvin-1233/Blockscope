@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "entities": [
+    {
+      "id": "minecraft:arrow",
+      "versions": {
+        "min": 4671,
+        "max": 4671
+      },
+      "category": "misc",
+      "dimensions": {
+        "width": 0.5,
+        "height": 0.5
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "arrow",
+            "textures": [
+              "entity/projectiles/arrow"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.11",
+          "notes": "26.2 baked layer and texture only; tipped-arrow color and projectile pitch/shake are not reconstructed."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:spectral_arrow",
+      "versions": {
+        "min": 4671,
+        "max": 4671
+      },
+      "category": "misc",
+      "dimensions": {
+        "width": 0.5,
+        "height": 0.5
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "arrow",
+            "textures": [
+              "entity/projectiles/arrow_spectral"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.11"
+        }
+      ]
+    }
+  ]
+}

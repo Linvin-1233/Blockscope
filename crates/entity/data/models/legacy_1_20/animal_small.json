@@ -1,0 +1,618 @@
+{
+  "schemaVersion": 1,
+  "families": [
+    {
+      "id": "axolotl_legacy",
+      "textureSize": [64, 64],
+      "translation": [0.0, 0.0, 0.0],
+      "parts": [
+        {
+          "name": "body",
+          "pivot": [0.0, 4.0, 5.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-4.0, 2.0, -4.0], "to": [4.0, 6.0, 6.0], "uv": [0.0, 11.0] },
+            { "from": [0.0, 2.0, -3.0], "to": [0.0, 7.0, 6.0], "uv": [2.0, 17.0] }
+          ],
+          "children": [
+            {
+              "name": "head",
+              "pivot": [0.0, 4.0, -4.0],
+              "rotation": [0.0, 0.0, 0.0],
+              "boxes": [
+                { "from": [-4.0, 2.0, -9.0], "to": [4.0, 7.0, -4.0], "uv": [0.0, 1.0], "inflate": 0.001 }
+              ],
+              "children": [
+                {
+                  "name": "top_gills",
+                  "pivot": [0.0, 7.0, -5.0],
+                  "rotation": [0.0, 0.0, 0.0],
+                  "boxes": [
+                    { "from": [-4.0, 7.0, -5.0], "to": [4.0, 10.0, -5.0], "uv": [3.0, 37.0], "inflate": 0.001 }
+                  ],
+                  "children": []
+                },
+                {
+                  "name": "left_gills",
+                  "pivot": [-4.0, 4.0, -5.0],
+                  "rotation": [0.0, 0.0, 0.0],
+                  "boxes": [
+                    { "from": [-7.0, 2.0, -5.0], "to": [-4.0, 9.0, -5.0], "uv": [0.0, 40.0], "inflate": 0.001 }
+                  ],
+                  "children": []
+                },
+                {
+                  "name": "right_gills",
+                  "pivot": [4.0, 4.0, -5.0],
+                  "rotation": [0.0, 0.0, 0.0],
+                  "boxes": [
+                    { "from": [4.0, 2.0, -5.0], "to": [7.0, 9.0, -5.0], "uv": [11.0, 40.0], "inflate": 0.001 }
+                  ],
+                  "children": []
+                }
+              ]
+            },
+            {
+              "name": "right_front_leg",
+              "pivot": [-3.5, 3.0, -3.0],
+              "rotation": [0.0, 0.0, 0.0],
+              "boxes": [
+                { "from": [-5.5, -2.0, -3.0], "to": [-2.5, 3.0, -3.0], "uv": [2.0, 13.0], "inflate": 0.001 }
+              ],
+              "children": []
+            },
+            {
+              "name": "right_hind_leg",
+              "pivot": [-3.5, 3.0, 4.0],
+              "rotation": [0.0, 0.0, 0.0],
+              "boxes": [
+                { "from": [-5.5, -2.0, 4.0], "to": [-2.5, 3.0, 4.0], "uv": [2.0, 13.0], "inflate": 0.001 }
+              ],
+              "children": []
+            },
+            {
+              "name": "tail",
+              "pivot": [0.0, 4.0, 6.0],
+              "rotation": [0.0, 0.0, 0.0],
+              "boxes": [
+                { "from": [0.0, 2.0, 6.0], "to": [0.0, 7.0, 18.0], "uv": [2.0, 19.0] }
+              ],
+              "children": []
+            },
+            {
+              "name": "left_hind_leg",
+              "pivot": [3.5, 3.0, 4.0],
+              "rotation": [0.0, 0.0, 0.0],
+              "boxes": [
+                { "from": [2.5, -2.0, 4.0], "to": [5.5, 3.0, 4.0], "uv": [2.0, 13.0], "inflate": 0.001 }
+              ],
+              "children": []
+            },
+            {
+              "name": "left_front_leg",
+              "pivot": [3.5, 3.0, -3.0],
+              "rotation": [0.0, 0.0, 0.0],
+              "boxes": [
+                { "from": [2.5, -2.0, -3.0], "to": [5.5, 3.0, -3.0], "uv": [2.0, 13.0], "inflate": 0.001 }
+              ],
+              "children": []
+            }
+          ]
+        }
+      ],
+      "reviewed": false,
+      "sourceVersion": "1.20.1",
+      "notes": "1.20.1 AXOLOTL baked layer. The 26.2 model moved every pivot up by 0.5; that shift is not valid at 3465. Gills keep the 0.001 inflation."
+    },
+    {
+      "id": "bat_legacy",
+      "textureSize": [64, 64],
+      "translation": [0.0, 0.0, 0.0],
+      "parts": [
+        {
+          "name": "head",
+          "pivot": [0.0, 24.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-3.0, 21.0, -3.0], "to": [3.0, 27.0, 3.0], "uv": [0.0, 0.0] }
+          ],
+          "children": [
+            {
+              "name": "right_ear",
+              "pivot": [0.0, 24.0, 0.0],
+              "rotation": [0.0, 0.0, 0.0],
+              "boxes": [
+                { "from": [-4.0, 26.0, -2.0], "to": [-1.0, 30.0, -1.0], "uv": [24.0, 0.0] }
+              ],
+              "children": []
+            },
+            {
+              "name": "left_ear",
+              "pivot": [0.0, 24.0, 0.0],
+              "rotation": [0.0, 0.0, 0.0],
+              "boxes": [
+                { "from": [1.0, 26.0, -2.0], "to": [4.0, 30.0, -1.0], "uv": [24.0, 0.0], "mirror": true }
+              ],
+              "children": []
+            }
+          ]
+        },
+        {
+          "name": "body",
+          "pivot": [0.0, 24.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-3.0, 8.0, -3.0], "to": [3.0, 20.0, 3.0], "uv": [0.0, 16.0] },
+            { "from": [-5.0, 2.0, 0.0], "to": [5.0, 8.0, 1.0], "uv": [0.0, 34.0] }
+          ],
+          "children": [
+            {
+              "name": "right_wing",
+              "pivot": [0.0, 24.0, 0.0],
+              "rotation": [0.0, 0.0, 0.0],
+              "boxes": [
+                { "from": [-12.0, 7.0, 1.5], "to": [-2.0, 23.0, 2.5], "uv": [42.0, 0.0] }
+              ],
+              "children": [
+                {
+                  "name": "right_wing_tip",
+                  "pivot": [-12.0, 23.0, 1.5],
+                  "rotation": [0.0, 0.0, 0.0],
+                  "boxes": [
+                    { "from": [-20.0, 10.0, 1.5], "to": [-12.0, 22.0, 2.5], "uv": [24.0, 16.0] }
+                  ],
+                  "children": []
+                }
+              ]
+            },
+            {
+              "name": "left_wing",
+              "pivot": [0.0, 24.0, 0.0],
+              "rotation": [0.0, 0.0, 0.0],
+              "boxes": [
+                { "from": [2.0, 7.0, 1.5], "to": [12.0, 23.0, 2.5], "uv": [42.0, 0.0], "mirror": true }
+              ],
+              "children": [
+                {
+                  "name": "left_wing_tip",
+                  "pivot": [12.0, 23.0, 1.5],
+                  "rotation": [0.0, 0.0, 0.0],
+                  "boxes": [
+                    { "from": [12.0, 10.0, 1.5], "to": [20.0, 22.0, 2.5], "uv": [24.0, 16.0], "mirror": true }
+                  ],
+                  "children": []
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "reviewed": false,
+      "sourceVersion": "1.20.1",
+      "notes": "1.20.1 BAT baked layer (64x64 texture). The 26.2 model uses a 32x32 texture with fewer body boxes; renderer scale 0.35 is applied by the entity variant. The resting wing pose is animation driven and not baked."
+    },
+    {
+      "id": "chicken_legacy",
+      "textureSize": [64, 32],
+      "translation": [0.0, 0.0, 0.0],
+      "parts": [
+        {
+          "name": "head",
+          "pivot": [0.0, 9.0, -4.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-2.0, 9.0, -6.0], "to": [2.0, 15.0, -3.0], "uv": [0.0, 0.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "beak",
+          "pivot": [0.0, 9.0, -4.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-2.0, 11.0, -8.0], "to": [2.0, 13.0, -6.0], "uv": [14.0, 0.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "left_leg",
+          "pivot": [1.0, 5.0, 1.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [0.0, 0.0, -2.0], "to": [3.0, 5.0, 1.0], "uv": [26.0, 0.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "right_leg",
+          "pivot": [-2.0, 5.0, 1.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-3.0, 0.0, -2.0], "to": [0.0, 5.0, 1.0], "uv": [26.0, 0.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "right_wing",
+          "pivot": [-4.0, 11.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-4.0, 7.0, -3.0], "to": [-3.0, 11.0, 3.0], "uv": [24.0, 13.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "left_wing",
+          "pivot": [4.0, 11.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [3.0, 7.0, -3.0], "to": [4.0, 11.0, 3.0], "uv": [24.0, 13.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "body",
+          "pivot": [0.0, 8.0, 0.0],
+          "rotation": [-90.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-3.0, 4.0, -3.0], "to": [3.0, 12.0, 3.0], "uv": [0.0, 9.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "red_thing",
+          "pivot": [0.0, 9.0, -4.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-1.0, 9.0, -7.0], "to": [1.0, 11.0, -5.0], "uv": [14.0, 4.0] }
+          ],
+          "children": []
+        }
+      ],
+      "reviewed": false,
+      "sourceVersion": "1.20.1",
+      "notes": "1.20.1 CHICKEN baked layer (64x32 texture) with beak and red_thing as top-level parts. 26.2 reparents them under head and widens the texture."
+    },
+    {
+      "id": "parrot_legacy",
+      "textureSize": [32, 32],
+      "translation": [0.0, 0.0, 0.0],
+      "parts": [
+        {
+          "name": "head",
+          "pivot": [0.0, 8.31, -2.76],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-1.0, 6.81, -3.76], "to": [1.0, 9.81, -1.76], "uv": [2.0, 2.0] }
+          ],
+          "children": [
+            {
+              "name": "beak1",
+              "pivot": [0.0, 8.81, -4.26],
+              "rotation": [0.0, 0.0, 0.0],
+              "boxes": [
+                { "from": [-0.5, 7.81, -4.76], "to": [0.5, 9.81, -3.76], "uv": [11.0, 7.0] }
+              ],
+              "children": []
+            },
+            {
+              "name": "beak2",
+              "pivot": [0.0, 10.06, -5.21],
+              "rotation": [0.0, 0.0, 0.0],
+              "boxes": [
+                { "from": [-0.5, 8.06, -5.71], "to": [0.5, 10.06, -4.71], "uv": [16.0, 7.0] }
+              ],
+              "children": []
+            },
+            {
+              "name": "feather",
+              "pivot": [0.0, 10.46, -2.61],
+              "rotation": [0.0, 0.0, 0.0],
+              "boxes": [
+                { "from": [0.0, 9.46, -4.61], "to": [0.0, 14.46, -0.61], "uv": [2.0, 18.0] }
+              ],
+              "children": []
+            },
+            {
+              "name": "head2",
+              "pivot": [0.0, 10.31, -3.76],
+              "rotation": [0.0, 0.0, 0.0],
+              "boxes": [
+                { "from": [-1.0, 9.81, -5.76], "to": [1.0, 10.81, -1.76], "uv": [10.0, 0.0] }
+              ],
+              "children": []
+            }
+          ]
+        },
+        {
+          "name": "left_leg",
+          "pivot": [1.0, 2.0, -1.05],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [0.5, 0.0, -1.55], "to": [1.5, 2.0, -0.55], "uv": [14.0, 18.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "right_wing",
+          "pivot": [-1.5, 7.06, -2.76],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-2.0, 2.06, -4.26], "to": [-1.0, 7.06, -1.26], "uv": [19.0, 8.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "right_leg",
+          "pivot": [-1.0, 2.0, -1.05],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-1.5, 0.0, -1.55], "to": [-0.5, 2.0, -0.55], "uv": [14.0, 18.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "tail",
+          "pivot": [0.0, 2.93, 1.16],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-1.5, -0.07, 0.16], "to": [1.5, 3.93, 1.16], "uv": [22.0, 1.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "left_wing",
+          "pivot": [1.5, 7.06, -2.76],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [1.0, 2.06, -4.26], "to": [2.0, 7.06, -1.26], "uv": [19.0, 8.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "body",
+          "pivot": [0.0, 7.5, -3.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-1.5, 1.5, -4.5], "to": [1.5, 7.5, -1.5], "uv": [2.0, 8.0] }
+          ],
+          "children": []
+        }
+      ],
+      "reviewed": false,
+      "sourceVersion": "1.20.1",
+      "notes": "1.20.1 PARROT baked layer. The layer is the unrotated bind pose; 26.2 baked a static standing pose into the layer. Standing/sitting animation rotations remain runtime state and are not baked."
+    },
+    {
+      "id": "rabbit_legacy",
+      "textureSize": [64, 32],
+      "translation": [0.0, 0.0, 0.0],
+      "parts": [
+        {
+          "name": "head",
+          "pivot": [0.0, 8.0, -1.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-2.5, 8.0, -6.0], "to": [2.5, 12.0, -1.0], "uv": [32.0, 0.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "nose",
+          "pivot": [0.0, 8.0, -1.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-0.5, 9.5, -6.5], "to": [0.5, 10.5, -5.5], "uv": [32.0, 9.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "right_front_leg",
+          "pivot": [-3.0, 7.0, -1.0],
+          "rotation": [10.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-4.0, 0.0, -2.0], "to": [-2.0, 7.0, 0.0], "uv": [0.0, 15.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "right_hind_foot",
+          "pivot": [-3.0, 6.5, 3.7],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-4.0, 0.0, 0.0], "to": [-2.0, 1.0, 7.0], "uv": [8.0, 24.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "tail",
+          "pivot": [0.0, 4.0, 7.0],
+          "rotation": [20.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-1.5, 2.5, 7.0], "to": [1.5, 5.5, 9.0], "uv": [52.0, 6.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "left_haunch",
+          "pivot": [3.0, 6.5, 3.7],
+          "rotation": [20.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [2.0, 2.5, 3.7], "to": [4.0, 6.5, 8.7], "uv": [30.0, 15.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "right_haunch",
+          "pivot": [-3.0, 6.5, 3.7],
+          "rotation": [20.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-4.0, 2.5, 3.7], "to": [-2.0, 6.5, 8.7], "uv": [16.0, 15.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "body",
+          "pivot": [0.0, 5.0, 8.0],
+          "rotation": [20.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-3.0, 2.0, -2.0], "to": [3.0, 7.0, 8.0], "uv": [0.0, 0.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "right_ear",
+          "pivot": [0.0, 8.0, -1.0],
+          "rotation": [0.0, -15.0, 0.0],
+          "boxes": [
+            { "from": [-2.5, 12.0, -2.0], "to": [-0.5, 17.0, -1.0], "uv": [52.0, 0.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "left_front_leg",
+          "pivot": [3.0, 7.0, -1.0],
+          "rotation": [10.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [2.0, 0.0, -2.0], "to": [4.0, 7.0, 0.0], "uv": [8.0, 15.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "left_hind_foot",
+          "pivot": [3.0, 6.5, 3.7],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [2.0, 0.0, 0.0], "to": [4.0, 1.0, 7.0], "uv": [26.0, 24.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "left_ear",
+          "pivot": [0.0, 8.0, -1.0],
+          "rotation": [0.0, 15.0, 0.0],
+          "boxes": [
+            { "from": [0.5, 12.0, -2.0], "to": [2.5, 17.0, -1.0], "uv": [58.0, 0.0] }
+          ],
+          "children": []
+        }
+      ],
+      "reviewed": false,
+      "sourceVersion": "1.20.1",
+      "notes": "1.20.1 RABBIT baked layer (64x32 texture, flat part tree). 1.21.11 and 26.2 both changed the part tree, so this family only applies to 1.20-1.20.1."
+    },
+    {
+      "id": "wolf_legacy",
+      "textureSize": [64, 32],
+      "translation": [0.0, 0.0, 0.0],
+      "parts": [
+        {
+          "name": "head",
+          "pivot": [-1.0, 10.5, -7.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [],
+          "children": [
+            {
+              "name": "real_head",
+              "pivot": [-1.0, 10.5, -7.0],
+              "rotation": [0.0, 0.0, 0.0],
+              "boxes": [
+                { "from": [-3.0, 7.5, -9.0], "to": [3.0, 13.5, -5.0], "uv": [0.0, 0.0] },
+                { "from": [-3.0, 7.5, -9.0], "to": [3.0, 13.5, -5.0], "uv": [0.0, 0.0], "texture": 1, "visibleWhen": {"path": "Owner", "exists": true} },
+                { "from": [-3.0, 13.5, -7.0], "to": [-1.0, 15.5, -6.0], "uv": [16.0, 14.0] },
+                { "from": [-3.0, 13.5, -7.0], "to": [-1.0, 15.5, -6.0], "uv": [16.0, 14.0], "texture": 1, "visibleWhen": {"path": "Owner", "exists": true} },
+                { "from": [1.0, 13.5, -7.0], "to": [3.0, 15.5, -6.0], "uv": [16.0, 14.0] },
+                { "from": [1.0, 13.5, -7.0], "to": [3.0, 15.5, -6.0], "uv": [16.0, 14.0], "texture": 1, "visibleWhen": {"path": "Owner", "exists": true} },
+                { "from": [-1.5, 7.501, -12.0], "to": [1.5, 10.501, -8.0], "uv": [0.0, 10.0] },
+                { "from": [-1.5, 7.501, -12.0], "to": [1.5, 10.501, -8.0], "uv": [0.0, 10.0], "texture": 1, "visibleWhen": {"path": "Owner", "exists": true} }
+              ],
+              "children": []
+            }
+          ]
+        },
+        {
+          "name": "right_front_leg",
+          "pivot": [-2.5, 8.0, -4.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-2.5, 0.0, -5.0], "to": [-0.5, 8.0, -3.0], "uv": [0.0, 18.0] },
+            { "from": [-2.5, 0.0, -5.0], "to": [-0.5, 8.0, -3.0], "uv": [0.0, 18.0], "texture": 1, "visibleWhen": {"path": "Owner", "exists": true} }
+          ],
+          "children": []
+        },
+        {
+          "name": "right_hind_leg",
+          "pivot": [-2.5, 8.0, 7.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-2.5, 0.0, 6.0], "to": [-0.5, 8.0, 8.0], "uv": [0.0, 18.0] },
+            { "from": [-2.5, 0.0, 6.0], "to": [-0.5, 8.0, 8.0], "uv": [0.0, 18.0], "texture": 1, "visibleWhen": {"path": "Owner", "exists": true} }
+          ],
+          "children": []
+        },
+        {
+          "name": "upper_body",
+          "pivot": [-1.0, 10.0, -3.0],
+          "rotation": [-90.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-4.0, 7.0, -6.0], "to": [4.0, 13.0, 1.0], "uv": [21.0, 0.0] },
+            { "from": [-4.0, 7.0, -6.0], "to": [4.0, 13.0, 1.0], "uv": [21.0, 0.0], "texture": 1, "visibleWhen": {"path": "Owner", "exists": true} }
+          ],
+          "children": []
+        },
+        {
+          "name": "tail",
+          "pivot": [-1.0, 12.0, 8.0],
+          "rotation": [-36.0, 0.0, 0.0],
+          "boxes": [],
+          "children": [
+            {
+              "name": "real_tail",
+              "pivot": [-1.0, 12.0, 8.0],
+              "rotation": [0.0, 0.0, 0.0],
+              "boxes": [
+                { "from": [-1.0, 4.0, 7.0], "to": [1.0, 12.0, 9.0], "uv": [9.0, 18.0] },
+                { "from": [-1.0, 4.0, 7.0], "to": [1.0, 12.0, 9.0], "uv": [9.0, 18.0], "texture": 1, "visibleWhen": {"path": "Owner", "exists": true} }
+              ],
+              "children": []
+            }
+          ]
+        },
+        {
+          "name": "left_hind_leg",
+          "pivot": [0.5, 8.0, 7.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [0.5, 0.0, 6.0], "to": [2.5, 8.0, 8.0], "uv": [0.0, 18.0] },
+            { "from": [0.5, 0.0, 6.0], "to": [2.5, 8.0, 8.0], "uv": [0.0, 18.0], "texture": 1, "visibleWhen": {"path": "Owner", "exists": true} }
+          ],
+          "children": []
+        },
+        {
+          "name": "body",
+          "pivot": [0.0, 10.0, 2.0],
+          "rotation": [-90.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-3.0, 3.0, -1.0], "to": [3.0, 12.0, 5.0], "uv": [18.0, 14.0] },
+            { "from": [-3.0, 3.0, -1.0], "to": [3.0, 12.0, 5.0], "uv": [18.0, 14.0], "texture": 1, "visibleWhen": {"path": "Owner", "exists": true} }
+          ],
+          "children": []
+        },
+        {
+          "name": "left_front_leg",
+          "pivot": [0.5, 8.0, -4.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [0.5, 0.0, -5.0], "to": [2.5, 8.0, -3.0], "uv": [0.0, 18.0] },
+            { "from": [0.5, 0.0, -5.0], "to": [2.5, 8.0, -3.0], "uv": [0.0, 18.0], "texture": 1, "visibleWhen": {"path": "Owner", "exists": true} }
+          ],
+          "children": []
+        }
+      ],
+      "pose": { "headPart": "head" },
+      "reviewed": false,
+      "sourceVersion": "1.20.1",
+      "notes": "1.20.1 WOLF baked layer. The 1.20.1 collar layer redraws this same geometry with the collar texture, so slot 1 duplicates every box. 1.21.11 changed the leg boxes."
+    }
+  ]
+}

@@ -100,7 +100,9 @@ fn layered_monsters_expose_every_texture_slot() {
             "entity/warden/warden",
             "entity/warden/warden_bioluminescent_layer",
             "entity/warden/warden_pulsating_spots_1",
-            "entity/warden/warden_heart"
+            "entity/warden/warden_heart",
+            "entity/warden/warden_pulsating_spots_2",
+            "entity/warden/warden"
         ]
     );
 }

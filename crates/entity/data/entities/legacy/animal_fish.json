@@ -1,0 +1,700 @@
+{
+  "schemaVersion": 1,
+  "entities": [
+    {
+      "id": "minecraft:tropical_fish",
+      "versions": {
+        "min": 3463,
+        "max": 4671
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.5,
+        "height": 0.4
+      },
+      "defaultVariant": "kob_white_white",
+      "variants": [
+        {
+          "id": "stripey_orange_gray",
+          "when": {
+            "path": "Variant",
+            "eq": 117506305
+          },
+          "model": {
+            "kind": "parts",
+            "family": "tropical_fish_large",
+            "textures": [
+              "entity/fish/tropical_b",
+              "entity/fish/tropical_b_pattern_2"
+            ],
+            "textureTints": [
+              {
+                "kind": "fixed",
+                "color": "f9801d"
+              },
+              {
+                "kind": "fixed",
+                "color": "474f52"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11"
+        },
+        {
+          "id": "flopper_gray_gray",
+          "when": {
+            "path": "Variant",
+            "eq": 117899265
+          },
+          "model": {
+            "kind": "parts",
+            "family": "tropical_fish_large",
+            "textures": [
+              "entity/fish/tropical_b",
+              "entity/fish/tropical_b_pattern_1"
+            ],
+            "textureTints": [
+              {
+                "kind": "fixed",
+                "color": "474f52"
+              },
+              {
+                "kind": "fixed",
+                "color": "474f52"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11"
+        },
+        {
+          "id": "flopper_gray_blue",
+          "when": {
+            "path": "Variant",
+            "eq": 185008129
+          },
+          "model": {
+            "kind": "parts",
+            "family": "tropical_fish_large",
+            "textures": [
+              "entity/fish/tropical_b",
+              "entity/fish/tropical_b_pattern_1"
+            ],
+            "textureTints": [
+              {
+                "kind": "fixed",
+                "color": "474f52"
+              },
+              {
+                "kind": "fixed",
+                "color": "3c44aa"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11"
+        },
+        {
+          "id": "clayfish_white_gray",
+          "when": {
+            "path": "Variant",
+            "eq": 117441793
+          },
+          "model": {
+            "kind": "parts",
+            "family": "tropical_fish_large",
+            "textures": [
+              "entity/fish/tropical_b",
+              "entity/fish/tropical_b_pattern_6"
+            ],
+            "textureTints": [
+              {
+                "kind": "fixed",
+                "color": "f9fffe"
+              },
+              {
+                "kind": "fixed",
+                "color": "474f52"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11"
+        },
+        {
+          "id": "sunstreak_blue_gray",
+          "when": {
+            "path": "Variant",
+            "eq": 118161664
+          },
+          "model": {
+            "kind": "parts",
+            "family": "tropical_fish_small",
+            "textures": [
+              "entity/fish/tropical_a",
+              "entity/fish/tropical_a_pattern_2"
+            ],
+            "textureTints": [
+              {
+                "kind": "fixed",
+                "color": "3c44aa"
+              },
+              {
+                "kind": "fixed",
+                "color": "474f52"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11"
+        },
+        {
+          "id": "kob_orange_white",
+          "when": {
+            "path": "Variant",
+            "eq": 65536
+          },
+          "model": {
+            "kind": "parts",
+            "family": "tropical_fish_small",
+            "textures": [
+              "entity/fish/tropical_a",
+              "entity/fish/tropical_a_pattern_1"
+            ],
+            "textureTints": [
+              {
+                "kind": "fixed",
+                "color": "f9801d"
+              },
+              {
+                "kind": "fixed",
+                "color": "f9fffe"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11"
+        },
+        {
+          "id": "spotty_pink_light_blue",
+          "when": {
+            "path": "Variant",
+            "eq": 50726144
+          },
+          "model": {
+            "kind": "parts",
+            "family": "tropical_fish_small",
+            "textures": [
+              "entity/fish/tropical_a",
+              "entity/fish/tropical_a_pattern_6"
+            ],
+            "textureTints": [
+              {
+                "kind": "fixed",
+                "color": "f38baa"
+              },
+              {
+                "kind": "fixed",
+                "color": "3ab3da"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11"
+        },
+        {
+          "id": "blockfish_purple_yellow",
+          "when": {
+            "path": "Variant",
+            "eq": 67764993
+          },
+          "model": {
+            "kind": "parts",
+            "family": "tropical_fish_large",
+            "textures": [
+              "entity/fish/tropical_b",
+              "entity/fish/tropical_b_pattern_4"
+            ],
+            "textureTints": [
+              {
+                "kind": "fixed",
+                "color": "8932b8"
+              },
+              {
+                "kind": "fixed",
+                "color": "fed83d"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11"
+        },
+        {
+          "id": "clayfish_white_red",
+          "when": {
+            "path": "Variant",
+            "eq": 234882305
+          },
+          "model": {
+            "kind": "parts",
+            "family": "tropical_fish_large",
+            "textures": [
+              "entity/fish/tropical_b",
+              "entity/fish/tropical_b_pattern_6"
+            ],
+            "textureTints": [
+              {
+                "kind": "fixed",
+                "color": "f9fffe"
+              },
+              {
+                "kind": "fixed",
+                "color": "b02e26"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11"
+        },
+        {
+          "id": "spotty_white_yellow",
+          "when": {
+            "path": "Variant",
+            "eq": 67110144
+          },
+          "model": {
+            "kind": "parts",
+            "family": "tropical_fish_small",
+            "textures": [
+              "entity/fish/tropical_a",
+              "entity/fish/tropical_a_pattern_6"
+            ],
+            "textureTints": [
+              {
+                "kind": "fixed",
+                "color": "f9fffe"
+              },
+              {
+                "kind": "fixed",
+                "color": "fed83d"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11"
+        },
+        {
+          "id": "glitter_white_gray",
+          "when": {
+            "path": "Variant",
+            "eq": 117441025
+          },
+          "model": {
+            "kind": "parts",
+            "family": "tropical_fish_large",
+            "textures": [
+              "entity/fish/tropical_b",
+              "entity/fish/tropical_b_pattern_3"
+            ],
+            "textureTints": [
+              {
+                "kind": "fixed",
+                "color": "f9fffe"
+              },
+              {
+                "kind": "fixed",
+                "color": "474f52"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11"
+        },
+        {
+          "id": "clayfish_white_orange",
+          "when": {
+            "path": "Variant",
+            "eq": 16778497
+          },
+          "model": {
+            "kind": "parts",
+            "family": "tropical_fish_large",
+            "textures": [
+              "entity/fish/tropical_b",
+              "entity/fish/tropical_b_pattern_6"
+            ],
+            "textureTints": [
+              {
+                "kind": "fixed",
+                "color": "f9fffe"
+              },
+              {
+                "kind": "fixed",
+                "color": "f9801d"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11"
+        },
+        {
+          "id": "dasher_cyan_pink",
+          "when": {
+            "path": "Variant",
+            "eq": 101253888
+          },
+          "model": {
+            "kind": "parts",
+            "family": "tropical_fish_small",
+            "textures": [
+              "entity/fish/tropical_a",
+              "entity/fish/tropical_a_pattern_4"
+            ],
+            "textureTints": [
+              {
+                "kind": "fixed",
+                "color": "169c9c"
+              },
+              {
+                "kind": "fixed",
+                "color": "f38baa"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11"
+        },
+        {
+          "id": "brinely_lime_light_blue",
+          "when": {
+            "path": "Variant",
+            "eq": 50660352
+          },
+          "model": {
+            "kind": "parts",
+            "family": "tropical_fish_small",
+            "textures": [
+              "entity/fish/tropical_a",
+              "entity/fish/tropical_a_pattern_5"
+            ],
+            "textureTints": [
+              {
+                "kind": "fixed",
+                "color": "80c71f"
+              },
+              {
+                "kind": "fixed",
+                "color": "3ab3da"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11"
+        },
+        {
+          "id": "betty_red_white",
+          "when": {
+            "path": "Variant",
+            "eq": 918529
+          },
+          "model": {
+            "kind": "parts",
+            "family": "tropical_fish_large",
+            "textures": [
+              "entity/fish/tropical_b",
+              "entity/fish/tropical_b_pattern_5"
+            ],
+            "textureTints": [
+              {
+                "kind": "fixed",
+                "color": "b02e26"
+              },
+              {
+                "kind": "fixed",
+                "color": "f9fffe"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11"
+        },
+        {
+          "id": "snooper_gray_red",
+          "when": {
+            "path": "Variant",
+            "eq": 235340288
+          },
+          "model": {
+            "kind": "parts",
+            "family": "tropical_fish_small",
+            "textures": [
+              "entity/fish/tropical_a",
+              "entity/fish/tropical_a_pattern_3"
+            ],
+            "textureTints": [
+              {
+                "kind": "fixed",
+                "color": "474f52"
+              },
+              {
+                "kind": "fixed",
+                "color": "b02e26"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11"
+        },
+        {
+          "id": "blockfish_red_white",
+          "when": {
+            "path": "Variant",
+            "eq": 918273
+          },
+          "model": {
+            "kind": "parts",
+            "family": "tropical_fish_large",
+            "textures": [
+              "entity/fish/tropical_b",
+              "entity/fish/tropical_b_pattern_4"
+            ],
+            "textureTints": [
+              {
+                "kind": "fixed",
+                "color": "b02e26"
+              },
+              {
+                "kind": "fixed",
+                "color": "f9fffe"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11"
+        },
+        {
+          "id": "flopper_white_yellow",
+          "when": {
+            "path": "Variant",
+            "eq": 67108865
+          },
+          "model": {
+            "kind": "parts",
+            "family": "tropical_fish_large",
+            "textures": [
+              "entity/fish/tropical_b",
+              "entity/fish/tropical_b_pattern_1"
+            ],
+            "textureTints": [
+              {
+                "kind": "fixed",
+                "color": "f9fffe"
+              },
+              {
+                "kind": "fixed",
+                "color": "fed83d"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11"
+        },
+        {
+          "id": "kob_red_white",
+          "when": {
+            "path": "Variant",
+            "eq": 917504
+          },
+          "model": {
+            "kind": "parts",
+            "family": "tropical_fish_small",
+            "textures": [
+              "entity/fish/tropical_a",
+              "entity/fish/tropical_a_pattern_1"
+            ],
+            "textureTints": [
+              {
+                "kind": "fixed",
+                "color": "b02e26"
+              },
+              {
+                "kind": "fixed",
+                "color": "f9fffe"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11"
+        },
+        {
+          "id": "sunstreak_gray_white",
+          "when": {
+            "path": "Variant",
+            "eq": 459008
+          },
+          "model": {
+            "kind": "parts",
+            "family": "tropical_fish_small",
+            "textures": [
+              "entity/fish/tropical_a",
+              "entity/fish/tropical_a_pattern_2"
+            ],
+            "textureTints": [
+              {
+                "kind": "fixed",
+                "color": "474f52"
+              },
+              {
+                "kind": "fixed",
+                "color": "f9fffe"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11"
+        },
+        {
+          "id": "dasher_cyan_yellow",
+          "when": {
+            "path": "Variant",
+            "eq": 67699456
+          },
+          "model": {
+            "kind": "parts",
+            "family": "tropical_fish_small",
+            "textures": [
+              "entity/fish/tropical_a",
+              "entity/fish/tropical_a_pattern_4"
+            ],
+            "textureTints": [
+              {
+                "kind": "fixed",
+                "color": "169c9c"
+              },
+              {
+                "kind": "fixed",
+                "color": "fed83d"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11"
+        },
+        {
+          "id": "flopper_yellow_yellow",
+          "when": {
+            "path": "Variant",
+            "eq": 67371009
+          },
+          "model": {
+            "kind": "parts",
+            "family": "tropical_fish_large",
+            "textures": [
+              "entity/fish/tropical_b",
+              "entity/fish/tropical_b_pattern_1"
+            ],
+            "textureTints": [
+              {
+                "kind": "fixed",
+                "color": "fed83d"
+              },
+              {
+                "kind": "fixed",
+                "color": "fed83d"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11"
+        },
+        {
+          "id": "kob_white_white",
+          "model": {
+            "kind": "parts",
+            "family": "tropical_fish_small",
+            "textures": [
+              "entity/fish/tropical_a",
+              "entity/fish/tropical_a_pattern_1"
+            ],
+            "textureTints": [
+              {
+                "kind": "fixed",
+                "color": "f9fffe"
+              },
+              {
+                "kind": "fixed",
+                "color": "f9fffe"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11",
+          "notes": "26.2 TropicalFish.DEFAULT_VARIANT (KOB/WHITE/WHITE, packed 0). Only the 22 COMMON_VARIANTS plus this default are enumerated; the saved Variant int packs pattern/base/pattern colour and the DSL cannot mask or shift it, so arbitrary packed colour combinations are not representable exactly."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:salmon",
+      "versions": {
+        "min": 3463,
+        "max": 3465
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.7,
+        "height": 0.4
+      },
+      "defaultVariant": "medium",
+      "variants": [
+        {
+          "id": "small",
+          "when": {
+            "path": "type",
+            "eq": "small"
+          },
+          "model": {
+            "kind": "parts",
+            "family": "salmon_legacy",
+            "textures": [
+              "entity/fish/salmon"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "notes": "1.20.1 SALMON layer. The 1.20.1 renderer does not scale saved sizes; all sizes use the same fish model."
+        },
+        {
+          "id": "large",
+          "when": {
+            "path": "type",
+            "eq": "large"
+          },
+          "model": {
+            "kind": "parts",
+            "family": "salmon_legacy",
+            "textures": [
+              "entity/fish/salmon"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "notes": "1.20.1 SALMON layer. The 1.20.1 renderer does not scale saved sizes; all sizes use the same fish model."
+        },
+        {
+          "id": "medium",
+          "model": {
+            "kind": "parts",
+            "family": "salmon_legacy",
+            "textures": [
+              "entity/fish/salmon"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "notes": "1.20.1 SALMON layer. The 1.20.1 renderer does not scale saved sizes; all sizes use the same fish model."
+        }
+      ]
+    }
+  ]
+}

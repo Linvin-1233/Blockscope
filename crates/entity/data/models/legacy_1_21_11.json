@@ -1,0 +1,247 @@
+{
+  "schemaVersion": 1,
+  "families": [
+    {
+      "id": "rabbit_1_21_11",
+      "textureSize": [64, 32],
+      "translation": [0.0, 0.0, 0.0],
+      "parts": [
+        {
+          "name": "head",
+          "pivot": [0.0, 4.7936, -0.6],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-1.5, 4.7936, -3.6], "to": [1.5, 7.1936, -0.6], "uv": [32.0, 0.0] }
+          ],
+          "children": [
+            {
+              "name": "nose",
+              "pivot": [0.0, 4.7936, -0.6],
+              "rotation": [0.0, 0.0, 0.0],
+              "boxes": [
+                { "from": [-0.3, 5.6936, -3.9], "to": [0.3, 6.2936, -3.3], "uv": [32.0, 9.0] }
+              ],
+              "children": []
+            },
+            {
+              "name": "right_ear",
+              "pivot": [0.0, 4.7936, -0.6],
+              "rotation": [0.0, -15.0, 0.0],
+              "boxes": [
+                { "from": [-1.5, 7.1936, -1.2], "to": [-0.3, 10.1936, -0.6], "uv": [52.0, 0.0] }
+              ],
+              "children": []
+            },
+            {
+              "name": "left_ear",
+              "pivot": [0.0, 4.7936, -0.6],
+              "rotation": [0.0, 15.0, 0.0],
+              "boxes": [
+                { "from": [0.3, 7.1936, -1.2], "to": [1.5, 10.1936, -0.6], "uv": [58.0, 0.0] }
+              ],
+              "children": []
+            }
+          ]
+        },
+        {
+          "name": "right_front_leg",
+          "pivot": [-1.8, 4.1936, -0.6],
+          "rotation": [11.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-2.4, -0.0064, -1.2], "to": [-1.2, 4.1936, 0.0], "uv": [0.0, 15.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "tail",
+          "pivot": [0.0, 2.3936, 4.2],
+          "rotation": [20.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-0.9, 1.4936, 4.2], "to": [0.9, 3.2936, 5.4], "uv": [52.0, 6.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "left_haunch",
+          "pivot": [1.8, 3.8936, 2.22],
+          "rotation": [21.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [1.2, 1.4936, 2.22], "to": [2.4, 3.8936, 5.22], "uv": [30.0, 15.0] }
+          ],
+          "children": [
+            {
+              "name": "left_hind_foot",
+              "pivot": [1.8, 3.8936, 2.22],
+              "rotation": [-21.0, 0.0, 0.0],
+              "boxes": [
+                { "from": [1.2, -0.0064, 0.0], "to": [2.4, 0.5936, 4.2], "uv": [26.0, 24.0] }
+              ],
+              "children": []
+            }
+          ]
+        },
+        {
+          "name": "right_haunch",
+          "pivot": [-1.8, 3.8936, 2.22],
+          "rotation": [21.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-2.4, 1.4936, 2.22], "to": [-1.2, 3.8936, 5.22], "uv": [16.0, 15.0] }
+          ],
+          "children": [
+            {
+              "name": "right_hind_foot",
+              "pivot": [-1.8, 3.8936, 2.22],
+              "rotation": [-21.0, 0.0, 0.0],
+              "boxes": [
+                { "from": [-2.4, -0.0064, 0.0], "to": [-1.2, 0.5936, 4.2], "uv": [8.0, 24.0] }
+              ],
+              "children": []
+            }
+          ]
+        },
+        {
+          "name": "body",
+          "pivot": [0.0, 2.9936, 4.8],
+          "rotation": [20.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-1.8, 1.1936, -1.2], "to": [1.8, 4.1936, 4.8], "uv": [0.0, 0.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "left_front_leg",
+          "pivot": [1.8, 4.1936, -0.6],
+          "rotation": [11.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [1.2, -0.0064, -1.2], "to": [2.4, 4.1936, 0.0], "uv": [8.0, 15.0] }
+          ],
+          "children": []
+        }
+      ],
+      "reviewed": false,
+      "sourceVersion": "1.21.11",
+      "notes": "1.21.11 RABBIT baked layer. The flat part tree and 64x32 texture differ from 1.20.1 and 26.2. The renderer root scale 0.6 and Y offset are baked into the cuboid coordinates, so this family uses variant scale 1."
+    },
+    {
+      "id": "rabbit_baby_1_21_11",
+      "textureSize": [64, 32],
+      "translation": [0.0, 0.0, 0.0],
+      "parts": [
+        {
+          "name": "head",
+          "pivot": [0.0, 2.4906, 0.566],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-2.5, 2.4906, -4.434], "to": [2.5, 6.4906, 0.566], "uv": [32.0, 0.0] }
+          ],
+          "children": [
+            {
+              "name": "nose",
+              "pivot": [0.0, 2.4906, 0.566],
+              "rotation": [0.0, 0.0, 0.0],
+              "boxes": [
+                { "from": [-0.5, 3.9906, -4.934], "to": [0.5, 4.9906, -3.934], "uv": [32.0, 9.0] }
+              ],
+              "children": []
+            },
+            {
+              "name": "right_ear",
+              "pivot": [0.0, 2.4906, 0.566],
+              "rotation": [0.0, -15.0, 0.0],
+              "boxes": [
+                { "from": [-2.5, 6.4906, -0.434], "to": [-0.5, 11.4906, 0.566], "uv": [52.0, 0.0] }
+              ],
+              "children": []
+            },
+            {
+              "name": "left_ear",
+              "pivot": [0.0, 2.4906, 0.566],
+              "rotation": [0.0, 15.0, 0.0],
+              "boxes": [
+                { "from": [0.5, 6.4906, -0.434], "to": [2.5, 11.4906, 0.566], "uv": [58.0, 0.0] }
+              ],
+              "children": []
+            }
+          ]
+        },
+        {
+          "name": "right_front_leg",
+          "pivot": [-1.2, 2.8, -0.4],
+          "rotation": [11.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-2.2, -4.2, -1.4], "to": [-0.2, 2.8, 0.6], "uv": [0.0, 15.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "tail",
+          "pivot": [0.0, 1.6, 2.8],
+          "rotation": [20.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-1.5, 0.1, 2.8], "to": [1.5, 3.1, 4.8], "uv": [52.0, 6.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "left_haunch",
+          "pivot": [1.2, 2.6, 1.48],
+          "rotation": [21.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [0.2, -1.4, 1.48], "to": [2.2, 2.6, 6.48], "uv": [30.0, 15.0] }
+          ],
+          "children": [
+            {
+              "name": "left_hind_foot",
+              "pivot": [1.2, 2.6, 1.48],
+              "rotation": [-21.0, 0.0, 0.0],
+              "boxes": [
+                { "from": [0.2, -3.9, -2.22], "to": [2.2, -2.9, 4.78], "uv": [26.0, 24.0] }
+              ],
+              "children": []
+            }
+          ]
+        },
+        {
+          "name": "right_haunch",
+          "pivot": [-1.2, 2.6, 1.48],
+          "rotation": [21.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-2.2, -1.4, 1.48], "to": [-0.2, 2.6, 6.48], "uv": [16.0, 15.0] }
+          ],
+          "children": [
+            {
+              "name": "right_hind_foot",
+              "pivot": [-1.2, 2.6, 1.48],
+              "rotation": [-21.0, 0.0, 0.0],
+              "boxes": [
+                { "from": [-2.2, -3.9, -2.22], "to": [-0.2, -2.9, 4.78], "uv": [8.0, 24.0] }
+              ],
+              "children": []
+            }
+          ]
+        },
+        {
+          "name": "body",
+          "pivot": [0.0, 2.0, 3.2],
+          "rotation": [20.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-3.0, -1.0, -6.8], "to": [3.0, 4.0, 3.2], "uv": [0.0, 0.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "left_front_leg",
+          "pivot": [1.2, 2.8, -0.4],
+          "rotation": [11.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [0.2, -4.2, -1.4], "to": [2.2, 2.8, 0.6], "uv": [8.0, 15.0] }
+          ],
+          "children": []
+        }
+      ],
+      "reviewed": false,
+      "sourceVersion": "1.21.11",
+      "notes": "1.21.11 RABBIT_BABY baked layer. 26.2 changed the rabbit part tree again."
+    }
+  ]
+}

@@ -174,7 +174,8 @@ Capability map: `tasks/entity-rendering-capability-map.md`
             `MINECRAFT_CLIENT_JAR`; player remains intentionally unknown.
       - [x] Add `cargo xtask entity-fixture-audit`; it resolves real NBT and reports
             unknown IDs, version/variant fallback, uncovered selector values and
-            unconsumed NBT keys. 1.20.1 fixture: 124 IDs, 55 version fallback IDs,
+            unconsumed NBT keys. 1.20.1 fixture: 124 IDs, initially 55 version
+            fallback IDs (now 0 after the 1.20.1 legacy records),
             0 uncovered selectors; fixed namespaced selector keys, horse bit masks,
             and lowercase painting facing. Remaining keys include interaction
             dimensions, shulker orientation/peek, snow-golem pumpkin, furnace fuel.
@@ -204,11 +205,46 @@ Capability map: `tasks/entity-rendering-capability-map.md`
             fields without scale; both SHULKER layers match 26.2.
       - [x] Treat 26.1/26.2/26.3 as one entity contract. All 26.2 non-player IDs
             resolve without fallback and identically at 4786, 4903 and 5023.
-      - [ ] Target version union: 1.20.1/1.21.11 geometry extraction is unblocked,
-            but only SHULKER has been compared. 55 fixture IDs may still use fallback.
+      - [x] Target version union: compared every fixture family against the local
+            1.20.1 and 1.21.11 remapped jars. Added 12 legacy 1.20.1 families,
+            14 baked 1.20.1 baby families, 2 legacy 1.21.11 rabbit families,
+            55 legacy 1.20.1 entity records, and 24 1.21.11 records. The 1.20.1
+            fixture now reports 0 version fallback IDs, 0 variant fallbacks,
+            0 uncovered selectors, 0 unhandled keys and 0 missing textures.
+            `entity-model-audit --version 1.20.1` verifies 30 families against
+            baked layers. Remaining gaps: custom baby transforms (rabbit,
+            llama, camel, strider, squid, dolphin, horse family), 1.21.11 baby
+            families, horse-family saddle/chest overlays, and arrow quad
+            orientation.
+      - [x] 1.20.1/1.21.11 layer comparison: axolotl, camel, chicken, cow,
+            mooshroom, hoglin, zoglin, parrot, pig, pufferfish medium, rabbit,
+            salmon, bat and wolf differ from 26.2; bee, cod, dolphin, fox, frog,
+            glow squid, goat, llama, ocelot, panda, polar bear, squid, strider,
+            tadpole, trader llama, tropical fish, turtle, cat, mounts, end crystal,
+            evoker fangs, leash knot, llama spit, shulker bullet, sniffer, trident
+            and wither skull reuse the existing families. Cow/pig/chicken/
+            mooshroom/hoglin/zoglin 1.20.1 baby transforms are baked from the
+            model `AgeableListModel` parameters.
+      - [x] Add `xtask/data/version_verification.json` and the jar-free
+            `entity-version-check` gate in `cargo xtask check`: every family used
+            at 3465 is explicitly verified or a budgeted `explicit-gap`.
+            `entity-version-audit` reads the same matrix and re-checks every
+            layer-backed family against a local 1.20.1 jar; self-hosted CI
+            template is in `.github/workflows/entity-audit.yml`.
+            Current matrix: 127 families, 127 verified, 0 explicit gaps;
+            `--require-complete` passes.
+      - [x] Reduce the 1.20.1 `gapBudget` from 72 to 0: covered the 56 non-55
+            fixture IDs, humanoid/monster legs and babies, custom animal/horse/
+            llama/rabbit/strider babies, sheep, rafts and the warden/wither/
+            snow-golem overlay records. The matrix now contains 29 match,
+            16 legacy, 81 renderer and 1 no-geometry family.
       - [ ] 1.12.2 is outside the target union and uses legacy MCP names; not used.
       - [ ] Variant/details gaps: tropical-fish packed colors, horse armor,
-            painting motives, cat baby collar, saved poses, saddles, per-variant hitboxes.
+            painting motives, cat baby collar, saved poses, saddles, per-variant hitboxes,
+            custom 1.20.1 baby transforms (rabbit, llama/trader llama, camel,
+            strider, squid/glow squid, dolphin, horse family), 1.21.11 baby
+            families, 1.20.1 horse-family saddle/chest overlays, and 1.20.1 arrow
+            quad orientation.
             Horse markings now use a second texture slot and whole-model overlay.
       - [ ] Block entities: 49 types still lack typed geometry/details.
   - [x] Harden geometry audit against extra parts/slots and unsupported scale/UV semantics.
@@ -216,7 +252,8 @@ Capability map: `tasks/entity-rendering-capability-map.md`
         with independent tests. Scaled-root baked-layer audit remains fail-closed.
   - [ ] Correct real saved-data selection: negative `Age` and packed horse color/
         markings are wired; saved animal poses, wolf armor and wolf anger remain.
-  - [ ] Restore version-specific entries instead of applying 26.2 geometry/textures to older versions.
+  - [ ] Restore version-specific entries for the remaining 1.20-1.21.11 IDs
+        (horse, sheep, villager, block entities); the 55 fixture IDs are done above.
   - [x] Register `minecraft:item` and test its actual registry entry through collect/prepare/mesh.
         Full builtin pipeline still requires catalog repair; visual acceptance remains pending.
   - [ ] Add dropped-item NBT-to-mesh/render tests, deterministic stack-copy layout, and special-item handlers.

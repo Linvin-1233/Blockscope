@@ -209,7 +209,7 @@ snapshot 内跨版本复用错误材质。
 - 同一 fixture 强制 data version 4671 + 1.21.11 jar：0 个缺失实体贴图
 - 同一 fixture 强制 data version 4903 + 26.2 jar：0 个缺失实体贴图
 
-1.20.1、1.21.11、1.12.2 的 jar 是未重映射的官方 client jar；26.2-Fabric
+1.20.1、1.21.11、1.12.2 的原始 jar 是未重映射的官方 client jar；26.2-Fabric
 已经带可读类名。资源路径和 data version 可以直接验证，但模型反射需要先重映射。
 
 本地重映射流程（产物只放临时目录，不提交）：
@@ -226,8 +226,37 @@ cargo xtask entity-model-layer `
 ```
 
 `ModelDump` 对缺少 `xScale`/`yScale`/`zScale` 的旧 `PartPose` 使用 1.0 默认值。
-本地已用同样流程重映射 1.20.1 和 1.21.11；两者的 `SHULKER` 层都与当前
-26.2 几何一致。其余层仍待逐族比较。
+本地已用同样流程重映射 1.20.1 和 1.21.11。1.20.1 与 1.21.11 的层通过
+`entity-model-audit --version 1.20.1` 逐族比较；12 个 1.20.1 专用族和 18 个
+跨版本族在该表中与 baked layer 完全一致。其余依赖 renderer 级 root scale、
+透明包装部件或 renderer 级贴图偏移的族（马/驴/骆驼、北极熊、猫、青蛙、嗅探兽、
+弹射物）改用原始 1.20.1 与 1.21.11 dump 对比，不在该表中强行归一化。
+
+1.20/1.21.11 旧版几何放在 `data/models/legacy_1_20/` 和
+`data/models/legacy_1_21_11.json`，对应实体记录放在
+`data/entities/legacy/`。版本窗口按实测结果切分：
+
+- 1.20.1 与 1.21.11 几何相同、但 26.2 改动的族：3463-4671（axolotl）。
+- 1.20.1 与 1.21.11 也不同的族：3463-3465（arrow/spectral_arrow、bat、camel、
+  chicken、cow/mooshroom、hoglin/zoglin、parrot、pig、pufferfish medium、
+  rabbit、salmon、wolf），并为这些 ID 增加 4671 的 1.21.11 记录。1.21.11
+  rabbit 使用独立的 `rabbit_1_21_11` / `rabbit_baby_1_21_11` family。
+- 其余 1.20-1.21.11 稳定的 ID 直接复用 26.2 族，记录窗口为 3463-4671。
+
+1.20.1 的 cow、pig、chicken、mooshroom、hoglin、zoglin、cat、ocelot、fox、
+goat、panda、polar bear、turtle、axolotl、wolf、sniffer 幼体已经按 1.20.1
+`AgeableListModel` / `AgeableHierarchicalModel` 参数烘焙到
+`legacy_1_20/baby_*.json`：头部/身体分组、缩放和偏移都直接写入 cuboid 坐标，
+不再借用 26.2 baby 几何。cat、ocelot、fox、goat、panda、polar bear、wolf、
+turtle 的预测 pivot/scale 与 1.21.11 对应 `*_BABY` baked layer 完全一致。
+`entity-model-baby` 会从 1.20.1 模型类反射出分组路径和参数，供该转换复现。
+
+已知剩余差异：1.20.1 的 127 个 family 已验证，矩阵缺口为 0；但以下内容不在
+该矩阵范围内：`reviewed` 仍为 0（无视觉验收）；运行时动画、坐/躺姿态、马铠、
+成年 donkey/mule 的鞍/箱覆盖层、warden 的自发光 shader、wither 的加法 shader、
+船的 water patch、部分 1.21.11 baby 仍使用 26.2 几何、箭矢双平面 quad 的精确
+朝向，以及 49 类方块实体。矩阵只证明 1.20.1 基础几何和记录选择，不等于最终
+渲染或视觉验收。
 
 ## Predicates
 
@@ -303,18 +332,19 @@ cargo xtask entity-fixture-audit --litematic <file> --force-limits
 cargo xtask entity-fixture-audit --litematic <file> --force-limits --json
 cargo xtask entity-fixture-audit --litematic <file> --force-limits --jar <client.jar>
 cargo xtask entity-fixture-audit --litematic <file> --force-limits --data-version 4671 --jar <client.jar>
+cargo xtask entity-model-audit --jar <1.20.1-remapped.jar> --libraries <dir> --version 1.20.1
 ```
 
-当前 26.2 基线：157/157 个非玩家唯一 ID、165 条版本记录（含 3 个旧版别名）、
-277 个变体、167 个 family、0 个缺失 special handler。`reviewed` 仍为 0，因此
-`--require-complete` 会继续失败；26.2 ID 覆盖不等于视觉、变体或旧版本验收完成。
-1.20-1.21.1 的 `boat`/`chest_boat`/`potion` 旧 ID 已单独注册；其他 26.2-only
-模型在 3465 上仍可能走版本回退，不能视为 1.20.1 几何已逐版本验证。
+当前 26.2 基线：157/157 个非玩家唯一 ID、269 条版本记录（含 1.20.1/1.21.11
+legacy 记录）、535 个变体、222 个 family、0 个缺失 special handler。`reviewed`
+仍为 0，因此 `entity-coverage --require-complete` 会继续失败；26.2 ID 覆盖不等于
+视觉、变体或旧版本验收完成。1.20-1.21.1 的 `boat`/`chest_boat`/`potion` 旧 ID 已单独注册；
+1.20.1 的 124 个 fixture ID 现在都有 3465 覆盖记录，版本回退为 0。
 
 `entity-fixture-audit` 直接读取真实投影实体 NBT，按 region 的 data version 解析，
 并报告未知 ID、版本/变体回退、selector 未覆盖值以及模型没有消费的 NBT key。
 本地 1.20.1 全实体投影结果：198,556 个实体、124 个唯一 ID、1 个 player 未知、
-55 个 ID 走版本回退、0 个 selector 未覆盖值、0 个未消费 key。经验球
+0 个 ID 走版本回退、0 个 selector 未覆盖值、0 个未消费 key。经验球
 sprite、interaction 尺寸、雪傀儡南瓜、熔炉矿车燃料、马匹纹路、shulker
 朝向/Peek 以及剩余动态/粒子/相机状态都已进入类型化解析。0 个未消费 key
 不等于视觉验收：`reviewed` 仍为 0，且动态动画没有离线逐帧证明。
@@ -329,13 +359,20 @@ cargo xtask entity-model-dump --jar <client.jar> `
 cargo xtask entity-model-layer --jar <client.jar> `
   --layer VILLAGER --libraries <dir>
 
+cargo xtask entity-model-baby --jar <1.20.1-remapped.jar> `
+  --class net.minecraft.client.model.CowModel --layer COW --libraries <dir>
+
 cargo xtask entity-model-audit --jar <client.jar> --libraries <dir>
 cargo xtask entity-model-audit --jar <client.jar> --libraries <dir> --family villager_adult
+cargo xtask entity-model-audit --jar <client.jar> --libraries <dir> --family cow_legacy --layers COW
+cargo xtask entity-model-audit --jar <1.20.1-remapped.jar> --libraries <dir> --version 1.20.1
 ```
 
 `entity-model-audit` 把 baked layer 归一化到 Y-up/脚底 0，与内置 family 逐项比较
 纹理尺寸、部件树、pivot、rotation、box、UV、inflate 和 mirror；不一致时退出码
-非零。映射表包含原有 50 个 family，但这不是全 catalog 或全版本覆盖。
+非零。`--layers` 用于临时比较单个 family；`--version 1.20.1` 运行提交在
+`VERSION_AUDIT_SPECS` 中的 1.20.1 逐族表（12 个 legacy 族和 18 个复用族）。
+映射表不是全 catalog 或全版本覆盖。
 比较器会拒绝额外部件和未映射的纹理槽，并按容差做一对一 box 匹配。
 normalizer 对非单位子部件 scale、UV scale、多 root 和 root 自带 box 明确报错；
 root 缩放后的 cube 也会报错，直到 DSL 能保留缩放前的 UV 尺寸。此前的 50-family
@@ -346,11 +383,49 @@ overlay rotation 始终比较，有旋转时也要求 pivot 一致，不能把�
 `entity-model-layer` 读取 `LayerDefinitions.createRoots()` 的 baked layer，包含
 原版的 baby transform、外层和 overlay，适合生成精确模型数据；`entity-model-dump`
 仍用于直接调用单个模型类的 `createBodyLayer`/`createMesh`。
+`entity-model-baby` 只在 1.20.1 上使用：它反射 `AgeableListModel` /
+`AgeableHierarchicalModel` 的 head/body 分组和缩放参数，输出 JSON 供
+`legacy_1_20/baby.json` 的烘焙脚本复现；它不修改游戏代码或资源。
 
 库版本从官方 `26.2.json` 的 `libraries` 列表获取；仓库不提交 jar 或库文件。
 
 报告包含实体数、变体数、模型族数、reviewed 计数、未 reviewed 条目和缺失的
 special handler。`--require-complete` 是发布门禁；开发期允许未完成条目。
+
+## Version Verification Matrix
+
+`xtask/data/version_verification.json` 记录每个版本实际引用的 family 及其验证状态。
+`version_fallback` 只说明实体有版本记录，不能说明 family 与旧版 baked layer 一致；
+该矩阵补上这一层证据。
+
+状态：
+
+- `verified-match`：family 与该版本 baked layer 完全一致，`layers` 给出可审计层。
+- `verified-legacy`：使用该版本专用 family，`layers` 给出生成来源。
+- `verified-renderer`：通过 raw dump 或 renderer 变换验证，`evidence` 必填。
+- `verified-no-geometry`：无几何实体（marker、interaction 等）。
+- `explicit-gap`：已知未完成，`reason` 必填；计入 `gapBudget`。
+- `unverified`：不允许；CI 直接失败。
+
+```powershell
+cargo xtask entity-version-check --version 1.20.1
+cargo xtask entity-version-check --version 1.20.1 --require-complete
+cargo xtask entity-version-audit --version 1.20.1 `
+  --jar <1.20.1-remapped.jar> --libraries <dir>
+```
+
+`entity-version-check` 不需要 jar，已接入 `cargo xtask check` / `just check`：
+新出现的未登记 family、失效的矩阵条目、缺少 layer/evidence 的条目都会失败。
+`gapBudget` 是已知缺口的棘轮：实际缺口超过预算失败；低于预算会提示调低。
+`--require-complete` 供发布门禁使用，要求 `explicit-gap` 为 0。
+当前 1.20.1 矩阵：127 个 family，29 个 match、16 个 legacy、81 个 renderer、
+1 个 no-geometry，0 个 explicit-gap；`--require-complete` 通过。该门禁只覆盖
+基础几何和记录选择，不覆盖视觉验收、动画、shader 或方块实体。
+
+`entity-version-audit` 读取矩阵中所有带 `layers` 的 `verified-match` /
+`verified-legacy` 条目，对真实 1.20.1 jar 逐族比较。`.github/workflows/entity-audit.yml`
+提供了 self-hosted 运行模板：runner 通过 `MINECRAFT_CLIENT_JAR` 和
+`MINECRAFT_LIBRARIES` 提供本地 jar/库，仓库不提交任何 Minecraft 资产。
 
 ## Model Authoring Checklist
 

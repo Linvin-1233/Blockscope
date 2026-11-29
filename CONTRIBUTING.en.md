@@ -147,6 +147,18 @@ MINECRAFT_CLIENT_JAR=/path/to/client.jar \
   cargo test -p blockscope-render --test real_materials -- --ignored
 ```
 
+`just check` also runs `entity-version-check`: every family referenced at 1.20.1
+must be registered in `xtask/data/version_verification.json` as verified or as an
+explicit gap. Update that file when adding or removing a 3465 family; CI fails on
+unregistered entries. Real layer comparison needs a locally remapped jar:
+
+```bash
+just entity-audit /path/to/1.20.1-remapped.jar /path/to/libraries
+```
+
+The self-hosted CI template is `.github/workflows/entity-audit.yml`; it reads the
+mounted jar and libraries from `MINECRAFT_CLIENT_JAR` and `MINECRAFT_LIBRARIES`.
+
 Windows uses different environment-variable syntax; pass the path as an
 argument instead (`just test-real-litematic D:\path\to\fixtures`):
 

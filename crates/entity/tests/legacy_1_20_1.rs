@@ -183,14 +183,14 @@ fn legacy_boat_ids_select_wood_textures() {
         (
             "minecraft:boat",
             "bamboo",
-            "raft",
+            "raft_legacy",
             "entity/boat/bamboo",
             "bamboo",
         ),
         (
             "minecraft:chest_boat",
             "bamboo",
-            "chest_raft",
+            "chest_raft_legacy",
             "entity/chest_boat/bamboo",
             "bamboo",
         ),
@@ -284,4 +284,279 @@ fn painting_supports_variant_and_legacy_motive_fields() {
         painting.motive,
         blockscope_entity::NbtPath::parse("Motive").unwrap()
     );
+}
+
+const LEGACY_IDS: &[&str] = &[
+    "minecraft:arrow",
+    "minecraft:axolotl",
+    "minecraft:bat",
+    "minecraft:bee",
+    "minecraft:camel",
+    "minecraft:cat",
+    "minecraft:chicken",
+    "minecraft:cod",
+    "minecraft:cow",
+    "minecraft:dolphin",
+    "minecraft:donkey",
+    "minecraft:dragon_fireball",
+    "minecraft:egg",
+    "minecraft:end_crystal",
+    "minecraft:ender_pearl",
+    "minecraft:evoker_fangs",
+    "minecraft:experience_bottle",
+    "minecraft:eye_of_ender",
+    "minecraft:fireball",
+    "minecraft:firework_rocket",
+    "minecraft:fox",
+    "minecraft:frog",
+    "minecraft:glow_squid",
+    "minecraft:goat",
+    "minecraft:hoglin",
+    "minecraft:leash_knot",
+    "minecraft:llama",
+    "minecraft:llama_spit",
+    "minecraft:mooshroom",
+    "minecraft:mule",
+    "minecraft:ocelot",
+    "minecraft:panda",
+    "minecraft:parrot",
+    "minecraft:pig",
+    "minecraft:polar_bear",
+    "minecraft:pufferfish",
+    "minecraft:rabbit",
+    "minecraft:salmon",
+    "minecraft:shulker_bullet",
+    "minecraft:skeleton_horse",
+    "minecraft:small_fireball",
+    "minecraft:sniffer",
+    "minecraft:snowball",
+    "minecraft:spectral_arrow",
+    "minecraft:squid",
+    "minecraft:strider",
+    "minecraft:tadpole",
+    "minecraft:trader_llama",
+    "minecraft:trident",
+    "minecraft:tropical_fish",
+    "minecraft:turtle",
+    "minecraft:wither_skull",
+    "minecraft:wolf",
+    "minecraft:zoglin",
+    "minecraft:zombie_horse",
+];
+
+fn parts_family(resolved: &blockscope_entity::ResolvedEntity) -> &blockscope_entity::ModelFamily {
+    let ResolvedModel::Parts { family } = &resolved.model else {
+        panic!("expected parts model for {}", resolved.entity_type.id);
+    };
+    family.as_ref()
+}
+
+#[test]
+fn every_1_20_1_fixture_id_resolves_without_version_or_variant_fallback() {
+    let catalog = EntityCatalog::builtin().unwrap();
+    for id in LEGACY_IDS {
+        let resolved = catalog.resolve(&entity(id, NbtCompound::default()), 3465);
+        assert!(resolved.known, "{id}");
+        assert!(!resolved.version_fallback, "{id} version fallback");
+        assert!(!resolved.variant_fallback, "{id} variant fallback");
+    }
+
+    let mut puffed = NbtCompound::default();
+    puffed.insert("PuffState".to_string(), NbtValue::Int(1));
+    let pufferfish = catalog.resolve(&entity("minecraft:pufferfish", puffed), 3465);
+    assert_eq!(pufferfish.variant.id, "medium");
+    assert!(!pufferfish.variant_fallback);
+}
+
+#[test]
+fn versioned_families_switch_at_the_verified_release_boundaries() {
+    let catalog = EntityCatalog::builtin().unwrap();
+    for (id, legacy, current) in [
+        ("minecraft:cow", "cow_legacy", "cow_adult"),
+        ("minecraft:mooshroom", "cow_legacy", "mooshroom_adult"),
+        ("minecraft:pig", "pig_legacy", "pig_adult"),
+        ("minecraft:chicken", "chicken_legacy", "chicken_adult"),
+        ("minecraft:hoglin", "hoglin_legacy", "hoglin"),
+        ("minecraft:zoglin", "hoglin_legacy", "zoglin"),
+        ("minecraft:axolotl", "axolotl_legacy", "axolotl_adult"),
+        ("minecraft:camel", "camel_legacy", "camel_adult"),
+        ("minecraft:parrot", "parrot_legacy", "parrot_adult"),
+        ("minecraft:bat", "bat_legacy", "bat_adult"),
+        ("minecraft:rabbit", "rabbit_legacy", "rabbit_adult"),
+        ("minecraft:salmon", "salmon_legacy", "salmon"),
+        ("minecraft:wolf", "wolf_legacy", "wolf_adult"),
+    ] {
+        let at_1_20_1 = catalog.resolve(&entity(id, NbtCompound::default()), 3465);
+        assert_eq!(parts_family(&at_1_20_1).id, legacy, "{id} at 1.20.1");
+        let at_26_2 = catalog.resolve(&entity(id, NbtCompound::default()), 4903);
+        assert_eq!(parts_family(&at_26_2).id, current, "{id} at 26.2");
+        assert!(!at_1_20_1.version_fallback, "{id}");
+        assert!(!at_26_2.version_fallback, "{id}");
+    }
+
+    let mut puffed = NbtCompound::default();
+    puffed.insert("PuffState".to_string(), NbtValue::Int(1));
+    let medium = catalog.resolve(&entity("minecraft:pufferfish", puffed), 3465);
+    assert_eq!(parts_family(&medium).id, "pufferfish_medium_legacy");
+
+    for (id, family) in [
+        ("minecraft:camel", "camel_adult"),
+        ("minecraft:chicken", "chicken_adult"),
+        ("minecraft:cow", "cow_adult"),
+        ("minecraft:hoglin", "hoglin"),
+        ("minecraft:mooshroom", "mooshroom_adult"),
+        ("minecraft:parrot", "parrot_adult"),
+        ("minecraft:pig", "pig_adult"),
+        ("minecraft:zoglin", "zoglin"),
+    ] {
+        let resolved = catalog.resolve(&entity(id, NbtCompound::default()), 4671);
+        assert_eq!(parts_family(&resolved).id, family, "{id} at 1.21.11");
+        assert!(!resolved.version_fallback, "{id} at 1.21.11");
+    }
+    let mut puffed = NbtCompound::default();
+    puffed.insert("PuffState".to_string(), NbtValue::Int(1));
+    let medium = catalog.resolve(&entity("minecraft:pufferfish", puffed), 4671);
+    assert_eq!(parts_family(&medium).id, "pufferfish_medium");
+}
+
+#[test]
+fn late_1_21_11_records_restore_the_current_geometry() {
+    let catalog = EntityCatalog::builtin().unwrap();
+    for (id, family) in [
+        ("minecraft:arrow", "arrow"),
+        ("minecraft:axolotl", "axolotl_legacy"),
+        ("minecraft:bat", "bat_adult"),
+        ("minecraft:camel", "camel_adult"),
+        ("minecraft:cat", "cat_adult"),
+        ("minecraft:chicken", "chicken_adult"),
+        ("minecraft:cow", "cow_adult"),
+        ("minecraft:fox", "fox_adult"),
+        ("minecraft:goat", "goat_adult"),
+        ("minecraft:hoglin", "hoglin"),
+        ("minecraft:mooshroom", "mooshroom_adult"),
+        ("minecraft:ocelot", "ocelot_adult"),
+        ("minecraft:panda", "panda_adult"),
+        ("minecraft:parrot", "parrot_adult"),
+        ("minecraft:pig", "pig_adult"),
+        ("minecraft:polar_bear", "polar_bear_adult"),
+        ("minecraft:rabbit", "rabbit_1_21_11"),
+        ("minecraft:salmon", "salmon"),
+        ("minecraft:sniffer", "sniffer_adult"),
+        ("minecraft:spectral_arrow", "arrow"),
+        ("minecraft:turtle", "turtle_adult"),
+        ("minecraft:wolf", "wolf_adult"),
+        ("minecraft:zoglin", "zoglin"),
+    ] {
+        let resolved = catalog.resolve(&entity(id, NbtCompound::default()), 4671);
+        assert!(!resolved.version_fallback, "{id}");
+        assert_eq!(parts_family(&resolved).id, family, "{id}");
+    }
+    let mut puffed = NbtCompound::default();
+    puffed.insert("PuffState".to_string(), NbtValue::Int(1));
+    let pufferfish = catalog.resolve(&entity("minecraft:pufferfish", puffed), 4671);
+    assert_eq!(parts_family(&pufferfish).id, "pufferfish_medium");
+    let bat = catalog.resolve(&entity("minecraft:bat", NbtCompound::default()), 4671);
+    assert_eq!(parts(&bat).scale, 0.35);
+    let arrow = catalog.resolve(&entity("minecraft:arrow", NbtCompound::default()), 3465);
+    assert_eq!(arrow.variant.model_kind(), "billboard");
+}
+
+#[test]
+fn legacy_baby_transforms_switch_at_the_verified_boundary() {
+    let catalog = EntityCatalog::builtin().unwrap();
+    let baby = |id: &str, version| {
+        let mut data = NbtCompound::default();
+        data.insert("Age".to_string(), NbtValue::Int(-1));
+        data.insert("IsBaby".to_string(), NbtValue::Byte(1));
+        catalog.resolve(&entity(id, data), version)
+    };
+
+    for (id, legacy, current) in [
+        ("minecraft:cow", "cow_baby_legacy", "cow_baby"),
+        ("minecraft:mooshroom", "cow_baby_legacy", "mooshroom_baby"),
+        ("minecraft:pig", "pig_baby_legacy", "pig_baby"),
+        ("minecraft:chicken", "chicken_baby_legacy", "chicken_baby"),
+        ("minecraft:hoglin", "hoglin_baby_legacy", "hoglin_baby"),
+        ("minecraft:zoglin", "hoglin_baby_legacy", "zoglin_baby"),
+        ("minecraft:cat", "cat_baby_legacy", "cat_baby"),
+        ("minecraft:ocelot", "ocelot_baby_legacy", "ocelot_baby"),
+        ("minecraft:fox", "fox_baby_legacy", "fox_baby"),
+        ("minecraft:goat", "goat_baby_legacy", "goat_baby"),
+        ("minecraft:panda", "panda_baby_legacy", "panda_baby"),
+        (
+            "minecraft:polar_bear",
+            "polar_bear_baby_legacy",
+            "polar_bear_baby",
+        ),
+        ("minecraft:turtle", "turtle_baby_legacy", "turtle_baby"),
+        ("minecraft:axolotl", "axolotl_baby_legacy", "axolotl_baby"),
+        ("minecraft:wolf", "wolf_baby_legacy", "wolf_baby"),
+        ("minecraft:sniffer", "sniffer_baby_legacy", "sniffer_baby"),
+    ] {
+        let at_1_20_1 = baby(id, 3465);
+        assert_eq!(parts_family(&at_1_20_1).id, legacy, "{id} at 1.20.1");
+        assert!(!at_1_20_1.variant_fallback, "{id}");
+        let at_1_21_11 = baby(id, 4671);
+        assert_eq!(parts_family(&at_1_21_11).id, current, "{id} at 1.21.11");
+    }
+
+    let cow = catalog
+        .families()
+        .find(|family| family.id == "cow_baby_legacy")
+        .unwrap();
+    assert_eq!(cow.texture_size, [64, 32]);
+    let head = cow.parts.iter().find(|part| part.name == "head").unwrap();
+    assert_eq!(head.pivot, [0.0, 10.0, -4.0]);
+    let body = cow.parts.iter().find(|part| part.name == "body").unwrap();
+    assert_eq!(body.boxes[0].from[1], 5.5);
+    assert_eq!(body.boxes[0].to[1], 14.5);
+}
+
+#[test]
+fn legacy_geometry_keeps_the_release_specific_boxes() {
+    let catalog = EntityCatalog::builtin().unwrap();
+    let family = |id: &str| {
+        catalog
+            .families()
+            .find(|family| family.id == id)
+            .unwrap_or_else(|| panic!("missing family {id}"))
+    };
+
+    let cow = family("cow_legacy");
+    assert_eq!(cow.texture_size, [64, 32]);
+    let head = cow.parts.iter().find(|part| part.name == "head").unwrap();
+    assert_eq!(head.boxes.len(), 3, "1.20.1 cows have no horn boxes");
+
+    let bat = family("bat_legacy");
+    assert_eq!(bat.texture_size, [64, 64]);
+
+    let body_back = family("salmon_legacy")
+        .parts
+        .iter()
+        .find(|part| part.name == "body_back")
+        .unwrap();
+    assert_eq!(body_back.pivot[2], 8.0);
+
+    let wolf = family("wolf_legacy");
+    let leg = wolf
+        .parts
+        .iter()
+        .find(|part| part.name == "right_front_leg")
+        .unwrap();
+    assert_eq!(leg.boxes.len(), 2);
+    assert_eq!(leg.boxes[0].texture, 0);
+    assert_eq!(leg.boxes[1].texture, 1);
+    assert_eq!(leg.boxes[0].from, leg.boxes[1].from);
+    assert_eq!(leg.boxes[0].to, leg.boxes[1].to);
+    assert!(leg.boxes[1].visible_when.is_some());
+
+    let camel = family("camel_legacy");
+    let bridle = camel
+        .parts
+        .iter()
+        .flat_map(|part| part.children.iter())
+        .flat_map(|part| part.children.iter())
+        .find(|part| part.name == "bridle")
+        .expect("camel bridle");
+    assert!(bridle.visible_when.is_some());
 }
