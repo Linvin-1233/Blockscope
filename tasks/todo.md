@@ -660,3 +660,42 @@ its 49M interior blocks expose no face.
       so a forced arena on `000001` silently exceeded the budget; and the
       state candidate did not count its fallback arena.
       Numbers in `docs/performance-interactive.md`.
+
+## Compact WBOIT translucency
+
+Spec: `tasks/compact-wboit-spec.md`
+
+Layer 1 of the translucency plan: move the WBOIT baseline from 92-byte
+full records to 32-byte compact records in per-region arenas, so it fits
+`000001`-class scenes and gains the region and face-group culling the
+opaque pass already has.
+
+- [x] `fs_wboit` in `compact.wgsl` with the same accumulate/reveal math as
+      `instance.wgsl`; six compact WBOIT pipelines built through the same
+      `backend::create_wboit_pipeline` (now parameterised on pipeline
+      constants) so the blend state has one definition. Stored in
+      `GpuContext::compact_wboit_pipelines`, present only when the adapter
+      blends `WBOIT_FORMAT`.
+- [x] Per-region translucent arena: `TranslucentRegion { bounds, buffer,
+      ranges }` encoded with `compact::qualify`, mirroring `encode_arena`.
+      Non-qualifying translucent quads keep `GpuQuad` in a translucent
+      fallback batch. Encoded on the CPU before admission so the budget
+      check counts real compact bytes; `MAX_GPU_TRANSLUCENT_BYTES` is 2 GiB
+      and the budget check is the real limiter.
+- [x] Draw through `backend::draw_compact_regions_wboit`: same
+      `region_visible` + `face_visible` culling as `draw_regions`, one draw
+      per (region, face group), fallback through the full-record WBOIT
+      pipeline, one composite. `visible_quads` / `drawn_regions` /
+      `total_regions` now include the translucent pass.
+- [x] Tests: byte parity with the sorted path on `stone_scene` (fallback)
+      and an ice scene (compact) at several cameras; x32 bytes with zero
+      fallback on the ice scene; zoom culls the far translucent region.
+      32 GPU tests. `instance::encode_translucent_page` and
+      `backend::draw_wboit_instances` removed (single caller each).
+      **Finding:** water never takes the compact record. A resting source
+      surface is at 8/9 of a block and flowing water slopes between corner
+      heights, so the mesh emits float-position quads. Scenes whose only
+      translucent layer is a fluid get no byte saving on that layer; glass
+      and ice do.
+- [ ] Measure `000001` and `2w...`; record under "Compact WBOIT" in
+      `docs/performance-interactive.md`.
