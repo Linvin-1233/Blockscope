@@ -1285,77 +1285,27 @@ impl<'a> GpuFrameSession<'a> {
     /// scene and skips occlusion: every frustum page is drawn.
     fn cull_pages(&self, camera: &Camera, options: &RenderOptions) -> Option<cull::PageCull> {
         let graph = self.page_graph.as_ref()?;
-        let frustum = |page: [i32; 3]| {
+        // An intersects-viewport test on the page box, evaluated for any
+        // page including air: the search travels through air outside the
+        // mesh pages, so this must stay geometric.
+        let intersects_viewport = |page: [i32; 3]| {
             region_visible(&cull::page_bounds(page), camera, self.width, self.height)
         };
-        let frustum_pages: BTreeSet<[i32; 3]> = self
-            .mesh_pages
-            .iter()
-            .copied()
-            .filter(|page| frustum(*page))
-            .collect();
         let auto_fit = options.camera_target.is_none() && options.camera_zoom.is_none();
-        if auto_fit {
-            return Some(cull::PageCull {
-                visible: frustum_pages.clone(),
-                frustum: frustum_pages,
-                total: self.mesh_pages.len() as u64,
-            });
-        }
-        // A parallel ray enters through the region faces the camera looks
-        // into. The camera's own page is added as a conservative root for
-        // cameras inside a build: the orthographic image never shows the
-        // far side of a closed enclosure, but costing one page costs less
-        // than relying on that everywhere.
-        let forward = camera.forward();
-        let mut roots = graph.entry_pages(forward, &frustum);
         let target = options.camera_target.unwrap_or_else(|| {
             std::array::from_fn(|axis| {
                 (self.bounds.min[axis] as f64 + self.bounds.max_exclusive[axis] as f64) * 0.5
             })
         });
-        let distance = self.depth_span(camera).mul_add(0.5, f64::from(cull::PAGE));
-        let camera_page = cull::camera_page(target, forward, distance);
-        if graph.is_occupied(camera_page) && frustum(camera_page) {
-            roots.push(camera_page);
-        }
-        let reachable = graph.visible_pages(&roots, &frustum);
-        // Pages the graph does not know are never culled.
-        let visible = frustum_pages
-            .iter()
-            .copied()
-            .filter(|page| !graph.is_occupied(*page) || reachable.contains(page))
-            .collect();
-        Some(cull::PageCull {
-            frustum: frustum_pages,
-            visible,
-            total: self.mesh_pages.len() as u64,
-        })
-    }
-
-    /// Depth extent of the scene along the camera's view axis.
-    fn depth_span(&self, camera: &Camera) -> f64 {
-        let mut min = f64::INFINITY;
-        let mut max = f64::NEG_INFINITY;
-        for x in [
-            self.bounds.min[0] as f64,
-            self.bounds.max_exclusive[0] as f64,
-        ] {
-            for y in [
-                self.bounds.min[1] as f64,
-                self.bounds.max_exclusive[1] as f64,
-            ] {
-                for z in [
-                    self.bounds.min[2] as f64,
-                    self.bounds.max_exclusive[2] as f64,
-                ] {
-                    let depth = camera.project([x, y, z])[2];
-                    min = min.min(depth);
-                    max = max.max(depth);
-                }
-            }
-        }
-        max - min
+        Some(cull::page_cull(
+            graph,
+            camera,
+            target,
+            &self.bounds,
+            auto_fit,
+            &self.mesh_pages,
+            &intersects_viewport,
+        ))
     }
 
     /// Whether every page of resident region `index` is occluded. A region

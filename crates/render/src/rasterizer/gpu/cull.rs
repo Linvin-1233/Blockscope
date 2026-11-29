@@ -99,6 +99,103 @@ pub(super) fn camera_page(target: [f64; 3], forward: [f64; 3], distance: f64) ->
     page_of(position.map(|value| value.floor() as i64))
 }
 
+/// Depth extent of `bounds` along the camera's view axis.
+pub(super) fn depth_span(bounds: &Bounds, camera: &crate::Camera) -> f64 {
+    let mut min = f64::INFINITY;
+    let mut max = f64::NEG_INFINITY;
+    for x in [bounds.min[0] as f64, bounds.max_exclusive[0] as f64] {
+        for y in [bounds.min[1] as f64, bounds.max_exclusive[1] as f64] {
+            for z in [bounds.min[2] as f64, bounds.max_exclusive[2] as f64] {
+                let depth = camera.project([x, y, z])[2];
+                min = min.min(depth);
+                max = max.max(depth);
+            }
+        }
+    }
+    max - min
+}
+
+/// Occupied pages a parallel ray can reach from the camera.
+///
+/// Roots are the region boundary faces the camera looks into, plus the
+/// camera's own page when it is occupied. The orthographic image never shows
+/// the far side of a closed enclosure, but a camera inside a build would
+/// otherwise hide everything beside it, so the camera page costs one page
+/// and buys that case. `camera_page` is supplied by the caller because the
+/// residency and frame sessions place the camera from different bounds.
+pub(super) fn visible_from(
+    graph: &PageGraph,
+    forward: [f64; 3],
+    camera_page: Option<[i32; 3]>,
+    frustum: &dyn Fn([i32; 3]) -> bool,
+) -> BTreeSet<[i32; 3]> {
+    let mut roots = graph.entry_pages(forward, frustum);
+    if let Some(page) = camera_page
+        && graph.is_occupied(page)
+        && frustum(page)
+    {
+        roots.push(page);
+    }
+    graph.visible_pages(&roots, frustum)
+}
+
+/// Page culling for one frame over `drawable`, the pages the mesh drew
+/// geometry for. `total` is `drawable.len()` in the frustum or not.
+/// `camera` is the frame's camera; `target` is the resolved camera target
+/// (option or scene centre).
+///
+/// `intersects_viewport` must be a geometric intersects-viewport test on the
+/// page box, evaluated for any page including air: the search travels
+/// through air outside `drawable`, so a set-membership test over `drawable`
+/// would cut the paths visible pages depend on. `cull.rs` has a unit test
+/// that pins this.
+///
+/// On an auto-fit camera every frustum page is visible. Otherwise the search
+/// runs and a frustum page the graph knows but the search did not reach is
+/// occluded. A page the graph does not know (entity geometry) is never
+/// occluded.
+pub(super) fn page_cull(
+    graph: &PageGraph,
+    camera: &crate::Camera,
+    target: [f64; 3],
+    bounds: &Bounds,
+    auto_fit: bool,
+    drawable: &BTreeSet<[i32; 3]>,
+    intersects_viewport: &dyn Fn([i32; 3]) -> bool,
+) -> PageCull {
+    let frustum_pages: BTreeSet<[i32; 3]> = drawable
+        .iter()
+        .copied()
+        .filter(|page| intersects_viewport(*page))
+        .collect();
+    let total = drawable.len() as u64;
+    if auto_fit {
+        return PageCull {
+            visible: frustum_pages.clone(),
+            frustum: frustum_pages,
+            total,
+        };
+    }
+    let forward = camera.forward();
+    // The camera sits half the scene's depth plus one page in front of the
+    // target, which is outside every page unless the camera is inside a
+    // build of at least two pages' depth.
+    let distance = depth_span(bounds, camera).mul_add(0.5, f64::from(PAGE));
+    let camera_page = camera_page(target, forward, distance);
+    let reachable = visible_from(graph, forward, Some(camera_page), intersects_viewport);
+    // Pages the graph does not know are never culled.
+    let visible = frustum_pages
+        .iter()
+        .copied()
+        .filter(|page| !graph.is_occupied(*page) || reachable.contains(page))
+        .collect();
+    PageCull {
+        frustum: frustum_pages,
+        visible,
+        total,
+    }
+}
+
 impl PageGraph {
     /// Build the graph with one pass over every region palette and one pass
     /// over every block.
@@ -641,5 +738,131 @@ mod tests {
         let graph = graph(&scene);
         assert!(graph.is_occupied([1, 0, 0]));
         assert_eq!(graph.len(), 1);
+    }
+
+    #[test]
+    fn visible_from_adds_an_occupied_camera_page_as_a_root() {
+        // The camera sits inside the cube's centre page. Without that root
+        // the search starts on the region boundary and the centre page stays
+        // hidden behind the shell; with it, the page the camera is in is
+        // reachable and so is every page it borders.
+        let scene = cube(3, |_| STONE);
+        let graph = graph(&scene);
+        let visible = visible_from(&graph, [1.0, -1.0, -1.0], Some([1, 1, 1]), &always);
+        assert!(visible.contains(&[1, 1, 1]));
+        assert_eq!(visible.len(), 27);
+    }
+
+    #[test]
+    fn visible_from_ignores_an_air_camera_page() {
+        // The camera page is air one page west of the cube: nothing to add,
+        // so the interior page stays occluded exactly as before.
+        let scene = cube(3, |_| STONE);
+        let graph = graph(&scene);
+        let visible = visible_from(&graph, [1.0, -1.0, -1.0], Some([-1, 1, 1]), &always);
+        assert!(!visible.contains(&[1, 1, 1]));
+        assert_eq!(visible.len(), 26);
+    }
+
+    #[test]
+    fn visible_from_without_a_camera_page_matches_entry_pages_alone() {
+        let scene = cube(3, |_| STONE);
+        let graph = graph(&scene);
+        let entries = entries(&graph);
+        let expected = graph.visible_pages(&entries, &always);
+        let visible = visible_from(&graph, [1.0, -1.0, -1.0], None, &always);
+        assert_eq!(visible, expected);
+    }
+
+    #[test]
+    fn page_cull_on_an_auto_fit_camera_keeps_every_frustum_page() {
+        let scene = cube(3, |_| STONE);
+        let graph = graph(&scene);
+        let drawable = graph.frustum_pages(&always);
+        let camera = crate::Camera::new(&scene.bounds, &crate::RenderOptions::default()).unwrap();
+        let cull = page_cull(
+            &graph,
+            &camera,
+            [40.0, 40.0, 40.0],
+            &scene.bounds,
+            true,
+            &drawable,
+            &always,
+        );
+        assert_eq!(cull.visible, drawable);
+        assert_eq!(cull.total, 27);
+        assert!(!cull.is_occluded([1, 1, 1]));
+    }
+
+    #[test]
+    fn page_cull_never_occludes_a_page_the_graph_does_not_know() {
+        // Entity pages are not in the graph. They pass the frustum, so they
+        // must stay visible whatever the search reaches.
+        let scene = cube(3, |_| STONE);
+        let graph = graph(&scene);
+        let mut drawable = graph.frustum_pages(&always);
+        drawable.insert([5, 5, 5]);
+        let camera = crate::Camera::new(&scene.bounds, &crate::RenderOptions::default()).unwrap();
+        let cull = page_cull(
+            &graph,
+            &camera,
+            [40.0, 40.0, 40.0],
+            &scene.bounds,
+            false,
+            &drawable,
+            &always,
+        );
+        assert!(!cull.is_occluded([5, 5, 5]));
+        assert!(cull.is_occluded([1, 1, 1]));
+        assert_eq!(cull.total, 28);
+    }
+
+    #[test]
+    fn page_cull_culls_only_the_interior_of_a_shell_with_an_air_gap() {
+        // stone shell | air page | stone slab. The slab is visible through
+        // the gap. A viewport predicate that only admits drawable pages
+        // would refuse to travel through the air page and hide the slab.
+        let fill =
+            |[x, _y, _z]: [i64; 3]| -> u32 { if (16..32).contains(&x) { AIR } else { STONE } };
+        let scene = cube(3, fill);
+        let graph = graph(&scene);
+        let camera = crate::Camera::new(&scene.bounds, &crate::RenderOptions::default()).unwrap();
+        // Only the drawable pages are "in the frustum" for the set-based
+        // predicate; the geometric one admits every page.
+        let drawable: BTreeSet<[i32; 3]> = graph
+            .closed
+            .keys()
+            .copied()
+            .filter(|page| always(*page))
+            .collect();
+        let set_only = |page: [i32; 3]| drawable.contains(&page);
+        let cull = page_cull(
+            &graph,
+            &camera,
+            [40.0, 40.0, 40.0],
+            &scene.bounds,
+            false,
+            &drawable,
+            &set_only,
+        );
+        let geometric = page_cull(
+            &graph,
+            &camera,
+            [40.0, 40.0, 40.0],
+            &scene.bounds,
+            false,
+            &drawable,
+            &always,
+        );
+        // Looking toward +x from the west: the east slab is reached through
+        // the gap only when the search may travel through the air page.
+        assert!(
+            geometric.visible.contains(&[2, 1, 1]),
+            "geometric predicate reaches the far slab"
+        );
+        assert!(
+            !cull.visible.contains(&[2, 1, 1]),
+            "set-membership predicate cannot cross the air gap"
+        );
     }
 }
