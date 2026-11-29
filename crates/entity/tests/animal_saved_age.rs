@@ -15,6 +15,8 @@ fn saved_negative_age_selects_registered_animal_baby_geometry() {
             include_str!("../data/models/animal/chicken.json"),
             include_str!("../data/models/animal/sheep.json"),
             include_str!("../data/models/animal/horse.json"),
+            include_str!("../data/models/legacy_1_20/sheep_legacy.json"),
+            include_str!("../data/models/legacy_1_20/horse_legacy.json"),
         ],
     )
     .unwrap();

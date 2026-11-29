@@ -1,0 +1,930 @@
+{
+  "schemaVersion": 1,
+  "entities": [
+    {
+      "id": "minecraft:donkey",
+      "versions": {
+        "min": 3463,
+        "max": 3465
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 1.3964844,
+        "height": 1.5
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "donkey_baby_legacy",
+            "textures": [
+              "entity/horse/donkey"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "when": {
+            "any": [
+              {
+                "path": "Age",
+                "lt": 0
+              },
+              {
+                "path": "IsBaby",
+                "eq": true
+              }
+            ]
+          },
+          "notes": "1.20.1 layer with the HorseModel baby transform and the renderer scale; baby uses the adult texture."
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "donkey_adult",
+            "textures": [
+              "entity/horse/donkey"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:llama",
+      "versions": {
+        "min": 3463,
+        "max": 3465
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.9,
+        "height": 1.87
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "llama_baby_legacy",
+            "textures": [
+              "entity/llama/creamy"
+            ],
+            "textureSelectors": [
+              {
+                "slot": 0,
+                "source": "Variant",
+                "cases": {
+                  "0": "entity/llama/creamy",
+                  "1": "entity/llama/white",
+                  "2": "entity/llama/brown",
+                  "3": "entity/llama/gray"
+                },
+                "default": "entity/llama/creamy"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "when": {
+            "any": [
+              {
+                "path": "Age",
+                "lt": 0
+              },
+              {
+                "path": "IsBaby",
+                "eq": true
+              }
+            ]
+          },
+          "notes": "1.20.1 LLAMA layer with the LlamaModel baby transform; babies use the adult llama textures and do not render chests."
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "llama_adult",
+            "textures": [
+              "entity/llama/creamy",
+              "entity/llama/decor/white"
+            ],
+            "textureSelectors": [
+              {
+                "slot": 0,
+                "source": "Variant",
+                "cases": {
+                  "0": "entity/llama/creamy",
+                  "1": "entity/llama/white",
+                  "2": "entity/llama/brown",
+                  "3": "entity/llama/gray"
+                },
+                "default": "entity/llama/creamy"
+              },
+              {
+                "slot": 1,
+                "source": "equipment.body.id",
+                "cases": {
+                  "minecraft:white_carpet": "entity/llama/decor/white",
+                  "minecraft:orange_carpet": "entity/llama/decor/orange",
+                  "minecraft:magenta_carpet": "entity/llama/decor/magenta",
+                  "minecraft:light_blue_carpet": "entity/llama/decor/light_blue",
+                  "minecraft:yellow_carpet": "entity/llama/decor/yellow",
+                  "minecraft:lime_carpet": "entity/llama/decor/lime",
+                  "minecraft:pink_carpet": "entity/llama/decor/pink",
+                  "minecraft:gray_carpet": "entity/llama/decor/gray",
+                  "minecraft:light_gray_carpet": "entity/llama/decor/light_gray",
+                  "minecraft:cyan_carpet": "entity/llama/decor/cyan",
+                  "minecraft:purple_carpet": "entity/llama/decor/purple",
+                  "minecraft:blue_carpet": "entity/llama/decor/blue",
+                  "minecraft:brown_carpet": "entity/llama/decor/brown",
+                  "minecraft:green_carpet": "entity/llama/decor/green",
+                  "minecraft:red_carpet": "entity/llama/decor/red",
+                  "minecraft:black_carpet": "entity/llama/decor/black"
+                },
+                "default": "entity/llama/decor/white"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "notes": "1.20.1 LLAMA layer and llama decor texture paths."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:mule",
+      "versions": {
+        "min": 3463,
+        "max": 3465
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 1.3964844,
+        "height": 1.6
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "mule_baby_legacy",
+            "textures": [
+              "entity/horse/mule"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "when": {
+            "any": [
+              {
+                "path": "Age",
+                "lt": 0
+              },
+              {
+                "path": "IsBaby",
+                "eq": true
+              }
+            ]
+          },
+          "notes": "1.20.1 layer with the HorseModel baby transform and the renderer scale; baby uses the adult texture."
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "mule_adult",
+            "textures": [
+              "entity/horse/mule"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:skeleton_horse",
+      "versions": {
+        "min": 3463,
+        "max": 3465
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 1.3964844,
+        "height": 1.6
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "skeleton_horse_baby_legacy",
+            "textures": [
+              "entity/horse/horse_skeleton"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "when": {
+            "any": [
+              {
+                "path": "Age",
+                "lt": 0
+              },
+              {
+                "path": "IsBaby",
+                "eq": true
+              }
+            ]
+          },
+          "notes": "1.20.1 layer with the HorseModel baby transform and the renderer scale; baby uses the adult texture."
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "skeleton_horse_adult",
+            "textures": [
+              "entity/horse/horse_skeleton"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:trader_llama",
+      "versions": {
+        "min": 3463,
+        "max": 3465
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.9,
+        "height": 1.87
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "trader_llama_baby_legacy",
+            "textures": [
+              "entity/llama/creamy",
+              "entity/llama/decor/trader_llama"
+            ],
+            "textureSelectors": [
+              {
+                "slot": 0,
+                "source": "Variant",
+                "cases": {
+                  "0": "entity/llama/creamy",
+                  "1": "entity/llama/white",
+                  "2": "entity/llama/brown",
+                  "3": "entity/llama/gray"
+                },
+                "default": "entity/llama/creamy"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "when": {
+            "any": [
+              {
+                "path": "Age",
+                "lt": 0
+              },
+              {
+                "path": "IsBaby",
+                "eq": true
+              }
+            ]
+          },
+          "notes": "1.20.1 TRADER_LLAMA layer with the LlamaModel baby transform and the trader llama decor overlay."
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "trader_llama_adult",
+            "textures": [
+              "entity/llama/creamy",
+              "entity/llama/decor/trader_llama"
+            ],
+            "textureSelectors": [
+              {
+                "slot": 0,
+                "source": "Variant",
+                "cases": {
+                  "0": "entity/llama/creamy",
+                  "1": "entity/llama/white",
+                  "2": "entity/llama/brown",
+                  "3": "entity/llama/gray"
+                },
+                "default": "entity/llama/creamy"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "notes": "1.20.1 TRADER_LLAMA layer and trader llama decor texture path."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:zombie_horse",
+      "versions": {
+        "min": 3463,
+        "max": 3465
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 1.3964844,
+        "height": 1.6
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "zombie_horse_baby_legacy",
+            "textures": [
+              "entity/horse/horse_zombie"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "when": {
+            "any": [
+              {
+                "path": "Age",
+                "lt": 0
+              },
+              {
+                "path": "IsBaby",
+                "eq": true
+              }
+            ]
+          },
+          "notes": "1.20.1 layer with the HorseModel baby transform and the renderer scale; baby uses the adult texture."
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "zombie_horse_adult",
+            "textures": [
+              "entity/horse/horse_zombie"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:camel",
+      "versions": {
+        "min": 3463,
+        "max": 3465
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 1.7,
+        "height": 2.375
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "camel_baby_legacy",
+            "textures": [
+              "entity/camel/camel"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "when": {
+            "any": [
+              {
+                "path": "Age",
+                "lt": 0
+              },
+              {
+                "path": "IsBaby",
+                "eq": true
+              }
+            ]
+          },
+          "notes": "1.20.1 CAMEL layer with the CamelModel baby transform; baby camels use the adult camel texture."
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "camel_legacy",
+            "textures": [
+              "entity/camel/camel"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "notes": "1.20.1 CAMEL layer, including saddle/bridle overlays gated on SaddleItem and reins gated on Passengers."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:hoglin",
+      "versions": {
+        "min": 3463,
+        "max": 3465
+      },
+      "category": "monster",
+      "dimensions": {
+        "width": 1.3964844,
+        "height": 1.4
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "hoglin_baby_legacy",
+            "textures": [
+              "entity/hoglin/hoglin_baby"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "when": {
+            "any": [
+              {
+                "path": "IsBaby",
+                "eq": true
+              },
+              {
+                "path": "Age",
+                "lt": 0
+              }
+            ]
+          }
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "hoglin_legacy",
+            "textures": [
+              "entity/hoglin/hoglin"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "notes": "1.20.1 HOGLIN layer mane position; ZOGLIN shares the geometry. The baby transform is baked from the 1.20.1 HoglinModel."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:zoglin",
+      "versions": {
+        "min": 3463,
+        "max": 3465
+      },
+      "category": "monster",
+      "dimensions": {
+        "width": 1.3964844,
+        "height": 1.4
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "hoglin_baby_legacy",
+            "textures": [
+              "entity/hoglin/zoglin_baby"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "when": {
+            "path": "IsBaby",
+            "eq": true
+          }
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "hoglin_legacy",
+            "textures": [
+              "entity/hoglin/zoglin"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "notes": "1.20.1 HOGLIN layer mane position; ZOGLIN shares the geometry. The baby transform is baked from the 1.20.1 HoglinModel."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:donkey",
+      "versions": {
+        "min": 4671,
+        "max": 4671
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 1.3964844,
+        "height": 1.5
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "donkey_baby",
+            "textures": [
+              "entity/horse/donkey_baby"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "when": {
+            "any": [
+              {
+                "path": "Age",
+                "lt": 0
+              },
+              {
+                "path": "IsBaby",
+                "eq": true
+              }
+            ]
+          }
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "donkey_adult",
+            "textures": [
+              "entity/horse/donkey"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:mule",
+      "versions": {
+        "min": 4671,
+        "max": 4671
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 1.3964844,
+        "height": 1.6
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "mule_baby",
+            "textures": [
+              "entity/horse/mule_baby"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "when": {
+            "any": [
+              {
+                "path": "Age",
+                "lt": 0
+              },
+              {
+                "path": "IsBaby",
+                "eq": true
+              }
+            ]
+          }
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "mule_adult",
+            "textures": [
+              "entity/horse/mule"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:skeleton_horse",
+      "versions": {
+        "min": 4671,
+        "max": 4671
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 1.3964844,
+        "height": 1.6
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "skeleton_horse_baby",
+            "textures": [
+              "entity/horse/horse_skeleton_baby"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "when": {
+            "any": [
+              {
+                "path": "Age",
+                "lt": 0
+              },
+              {
+                "path": "IsBaby",
+                "eq": true
+              }
+            ]
+          }
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "skeleton_horse_adult",
+            "textures": [
+              "entity/horse/horse_skeleton"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:zombie_horse",
+      "versions": {
+        "min": 4671,
+        "max": 4671
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 1.3964844,
+        "height": 1.6
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "zombie_horse_baby",
+            "textures": [
+              "entity/horse/horse_zombie_baby"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "when": {
+            "any": [
+              {
+                "path": "Age",
+                "lt": 0
+              },
+              {
+                "path": "IsBaby",
+                "eq": true
+              }
+            ]
+          }
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "zombie_horse_adult",
+            "textures": [
+              "entity/horse/horse_zombie"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:llama",
+      "versions": {
+        "min": 4671,
+        "max": 4671
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.9,
+        "height": 1.87
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "llama_baby",
+            "textures": [
+              "entity/llama/llama_creamy_baby"
+            ],
+            "textureSelectors": [
+              {
+                "slot": 0,
+                "source": "Variant",
+                "cases": {
+                  "0": "entity/llama/llama_creamy_baby",
+                  "1": "entity/llama/llama_white_baby",
+                  "2": "entity/llama/llama_brown_baby",
+                  "3": "entity/llama/llama_gray_baby"
+                },
+                "default": "entity/llama/llama_creamy_baby"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "when": {
+            "any": [
+              {
+                "path": "Age",
+                "lt": 0
+              },
+              {
+                "path": "IsBaby",
+                "eq": true
+              }
+            ]
+          }
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "llama_adult",
+            "textures": [
+              "entity/llama/llama_creamy",
+              "entity/equipment/llama_body/white"
+            ],
+            "textureSelectors": [
+              {
+                "slot": 0,
+                "source": "Variant",
+                "cases": {
+                  "0": "entity/llama/llama_creamy",
+                  "1": "entity/llama/llama_white",
+                  "2": "entity/llama/llama_brown",
+                  "3": "entity/llama/llama_gray"
+                },
+                "default": "entity/llama/llama_creamy"
+              },
+              {
+                "slot": 1,
+                "source": "equipment.body.id",
+                "cases": {
+                  "minecraft:white_carpet": "entity/equipment/llama_body/white",
+                  "minecraft:orange_carpet": "entity/equipment/llama_body/orange",
+                  "minecraft:magenta_carpet": "entity/equipment/llama_body/magenta",
+                  "minecraft:light_blue_carpet": "entity/equipment/llama_body/light_blue",
+                  "minecraft:yellow_carpet": "entity/equipment/llama_body/yellow",
+                  "minecraft:lime_carpet": "entity/equipment/llama_body/lime",
+                  "minecraft:pink_carpet": "entity/equipment/llama_body/pink",
+                  "minecraft:gray_carpet": "entity/equipment/llama_body/gray",
+                  "minecraft:light_gray_carpet": "entity/equipment/llama_body/light_gray",
+                  "minecraft:cyan_carpet": "entity/equipment/llama_body/cyan",
+                  "minecraft:purple_carpet": "entity/equipment/llama_body/purple",
+                  "minecraft:blue_carpet": "entity/equipment/llama_body/blue",
+                  "minecraft:brown_carpet": "entity/equipment/llama_body/brown",
+                  "minecraft:green_carpet": "entity/equipment/llama_body/green",
+                  "minecraft:red_carpet": "entity/equipment/llama_body/red",
+                  "minecraft:black_carpet": "entity/equipment/llama_body/black"
+                },
+                "default": "entity/equipment/llama_body/white"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:trader_llama",
+      "versions": {
+        "min": 4671,
+        "max": 4671
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.9,
+        "height": 1.87
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "trader_llama_baby",
+            "textures": [
+              "entity/llama/llama_creamy_baby",
+              "entity/equipment/llama_body/trader_llama_baby"
+            ],
+            "textureSelectors": [
+              {
+                "slot": 0,
+                "source": "Variant",
+                "cases": {
+                  "0": "entity/llama/llama_creamy_baby",
+                  "1": "entity/llama/llama_white_baby",
+                  "2": "entity/llama/llama_brown_baby",
+                  "3": "entity/llama/llama_gray_baby"
+                },
+                "default": "entity/llama/llama_creamy_baby"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "when": {
+            "any": [
+              {
+                "path": "Age",
+                "lt": 0
+              },
+              {
+                "path": "IsBaby",
+                "eq": true
+              }
+            ]
+          }
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "trader_llama_adult",
+            "textures": [
+              "entity/llama/llama_creamy",
+              "entity/equipment/llama_body/trader_llama"
+            ],
+            "textureSelectors": [
+              {
+                "slot": 0,
+                "source": "Variant",
+                "cases": {
+                  "0": "entity/llama/llama_creamy",
+                  "1": "entity/llama/llama_white",
+                  "2": "entity/llama/llama_brown",
+                  "3": "entity/llama/llama_gray"
+                },
+                "default": "entity/llama/llama_creamy"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    }
+  ]
+}

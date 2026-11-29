@@ -8,6 +8,7 @@ mod msi;
 mod process;
 mod registry;
 mod tasks;
+mod version_check;
 mod worker;
 
 use std::env;
@@ -25,6 +26,8 @@ commands:
   golden-update             regenerate golden manifests and PNGs
   entity-coverage           report entity registry coverage
                             [--require-complete] fail on unreviewed entries
+  entity-version-check      verify every family used by a release is accounted for
+                            [--version <label>] [--require-complete]
   entity-fixture-audit      audit real litematic NBT against the catalog
                             --litematic <file> [--json] [--force-limits]
                             [--data-version N] [--jar <client.jar>]
@@ -37,8 +40,15 @@ commands:
                             [--deformation F]
   entity-model-layer        dump a baked ModelLayers entry as JSON (local only)
                             --jar <file> --layer <FIELD> --libraries <dir>
-  entity-model-audit        compare built-in humanoid families with baked layers
+  entity-model-baby         dump baby group paths and scale parameters (local only)
+                            --jar <file> --class <name> --layer <FIELD> --libraries <dir>
+  entity-model-audit        compare built-in families with baked layers
                             --jar <file> --libraries <dir> [--family <id>]
+                            [--layers <FIELD[:slot[:inflate]],...>]
+                            [--version <label>]
+  entity-version-audit      audit every layer-backed family in the version matrix
+                            --jar <file> --libraries <dir> [--version <label>]
+                            [--family <id>]
   test-real <kind>          ignored tests against local fixtures
                             kind: litematic | jar
                             --path <file>  fixture directory or client jar
@@ -77,6 +87,10 @@ fn run() -> Result<()> {
         "build-static" => tasks::build_static(),
         "golden-update" => tasks::golden_update(),
         "entity-coverage" => tasks::entity_coverage(args.flag("require-complete")),
+        "entity-version-check" => version_check::check(
+            args.option("version").unwrap_or("1.20.1"),
+            args.flag("require-complete"),
+        ),
         "entity-fixture-audit" => fixture_audit::audit(
             args.require_option("litematic")?,
             args.flag("json"),
@@ -110,9 +124,23 @@ fn run() -> Result<()> {
             args.require_option("layer")?,
             args.option("libraries"),
         ),
+        "entity-model-baby" => model_audit::dump_baby(
+            args.require_option("jar")?,
+            args.require_option("class")?,
+            args.require_option("layer")?,
+            args.option("libraries"),
+        ),
         "entity-model-audit" => model_audit::audit(
             args.require_option("jar")?,
             args.option("libraries"),
+            args.option("family"),
+            args.option("layers"),
+            args.option("version"),
+        ),
+        "entity-version-audit" => model_audit::audit_matrix(
+            args.require_option("jar")?,
+            args.option("libraries"),
+            args.option("version").unwrap_or("1.20.1"),
             args.option("family"),
         ),
         "test-real" => {

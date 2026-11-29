@@ -1,0 +1,601 @@
+{
+  "schemaVersion": 1,
+  "entities": [
+    {
+      "id": "minecraft:chicken",
+      "versions": {
+        "min": 3463,
+        "max": 3465
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.4,
+        "height": 0.7
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "cold_baby",
+          "model": {
+            "kind": "parts",
+            "family": "chicken_baby_legacy",
+            "textures": [
+              "entity/chicken/chicken_cold_baby"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "when": {
+            "all": [
+              {
+                "any": [
+                  {
+                    "path": "IsBaby",
+                    "eq": true
+                  },
+                  {
+                    "path": "Age",
+                    "lt": 0
+                  }
+                ]
+              },
+              {
+                "path": "variant",
+                "eq": "minecraft:cold"
+              }
+            ]
+          },
+          "notes": "1.20.1 baby geometry is baked from the model's AgeableListModel parameters; both adult and baby use 1.20.1 layers and textures."
+        },
+        {
+          "id": "warm_baby",
+          "model": {
+            "kind": "parts",
+            "family": "chicken_baby_legacy",
+            "textures": [
+              "entity/chicken/chicken_warm_baby"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "when": {
+            "all": [
+              {
+                "any": [
+                  {
+                    "path": "IsBaby",
+                    "eq": true
+                  },
+                  {
+                    "path": "Age",
+                    "lt": 0
+                  }
+                ]
+              },
+              {
+                "path": "variant",
+                "eq": "minecraft:warm"
+              }
+            ]
+          },
+          "notes": "1.20.1 baby geometry is baked from the model's AgeableListModel parameters; both adult and baby use 1.20.1 layers and textures."
+        },
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "chicken_baby_legacy",
+            "textures": [
+              "entity/chicken/chicken_temperate_baby"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "when": {
+            "any": [
+              {
+                "path": "IsBaby",
+                "eq": true
+              },
+              {
+                "path": "Age",
+                "lt": 0
+              }
+            ]
+          },
+          "notes": "1.20.1 baby geometry is baked from the model's AgeableListModel parameters; both adult and baby use 1.20.1 layers and textures."
+        },
+        {
+          "id": "cold",
+          "model": {
+            "kind": "parts",
+            "family": "chicken_legacy",
+            "textures": [
+              "entity/chicken/chicken_cold"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "when": {
+            "path": "variant",
+            "eq": "minecraft:cold"
+          }
+        },
+        {
+          "id": "warm",
+          "model": {
+            "kind": "parts",
+            "family": "chicken_legacy",
+            "textures": [
+              "entity/chicken/chicken_warm"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "when": {
+            "path": "variant",
+            "eq": "minecraft:warm"
+          }
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "chicken_legacy",
+            "textures": [
+              "entity/chicken/chicken_temperate"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:cow",
+      "versions": {
+        "min": 3463,
+        "max": 3465
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.9,
+        "height": 1.4
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "cold_baby",
+          "model": {
+            "kind": "parts",
+            "family": "cow_baby_legacy",
+            "textures": [
+              "entity/cow/cow_cold_baby"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "when": {
+            "all": [
+              {
+                "any": [
+                  {
+                    "path": "IsBaby",
+                    "eq": true
+                  },
+                  {
+                    "path": "Age",
+                    "lt": 0
+                  }
+                ]
+              },
+              {
+                "path": "variant",
+                "eq": "minecraft:cold"
+              }
+            ]
+          },
+          "notes": "1.20.1 baby geometry is baked from the model's AgeableListModel parameters; both adult and baby use 1.20.1 layers and textures."
+        },
+        {
+          "id": "warm_baby",
+          "model": {
+            "kind": "parts",
+            "family": "cow_baby_legacy",
+            "textures": [
+              "entity/cow/cow_warm_baby"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "when": {
+            "all": [
+              {
+                "any": [
+                  {
+                    "path": "IsBaby",
+                    "eq": true
+                  },
+                  {
+                    "path": "Age",
+                    "lt": 0
+                  }
+                ]
+              },
+              {
+                "path": "variant",
+                "eq": "minecraft:warm"
+              }
+            ]
+          },
+          "notes": "1.20.1 baby geometry is baked from the model's AgeableListModel parameters; both adult and baby use 1.20.1 layers and textures."
+        },
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "cow_baby_legacy",
+            "textures": [
+              "entity/cow/cow_temperate_baby"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "when": {
+            "any": [
+              {
+                "path": "IsBaby",
+                "eq": true
+              },
+              {
+                "path": "Age",
+                "lt": 0
+              }
+            ]
+          },
+          "notes": "1.20.1 baby geometry is baked from the model's AgeableListModel parameters; both adult and baby use 1.20.1 layers and textures."
+        },
+        {
+          "id": "cold",
+          "model": {
+            "kind": "parts",
+            "family": "cow_legacy",
+            "textures": [
+              "entity/cow/cow_cold"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "when": {
+            "path": "variant",
+            "eq": "minecraft:cold"
+          }
+        },
+        {
+          "id": "warm",
+          "model": {
+            "kind": "parts",
+            "family": "cow_legacy",
+            "textures": [
+              "entity/cow/cow_warm"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "when": {
+            "path": "variant",
+            "eq": "minecraft:warm"
+          }
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "cow_legacy",
+            "textures": [
+              "entity/cow/cow_temperate"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:mooshroom",
+      "versions": {
+        "min": 3463,
+        "max": 3465
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.9,
+        "height": 1.4
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "cow_baby_legacy",
+            "textures": [
+              "entity/cow/mooshroom_red_baby"
+            ],
+            "textureSelectors": [
+              {
+                "slot": 0,
+                "source": "Type",
+                "cases": {
+                  "red": "entity/cow/mooshroom_red_baby",
+                  "brown": "entity/cow/mooshroom_brown_baby"
+                },
+                "default": "entity/cow/mooshroom_red_baby"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "when": {
+            "any": [
+              {
+                "path": "Age",
+                "lt": 0
+              },
+              {
+                "path": "IsBaby",
+                "eq": true
+              }
+            ]
+          },
+          "notes": "1.20.1 baby geometry is baked from the model's AgeableListModel parameters; both adult and baby use 1.20.1 layers and textures."
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "cow_legacy",
+            "textures": [
+              "entity/cow/mooshroom_red"
+            ],
+            "textureSelectors": [
+              {
+                "slot": 0,
+                "source": "Type",
+                "cases": {
+                  "red": "entity/cow/mooshroom_red",
+                  "brown": "entity/cow/mooshroom_brown"
+                },
+                "default": "entity/cow/mooshroom_red"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:parrot",
+      "versions": {
+        "min": 3463,
+        "max": 3465
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.5,
+        "height": 0.9
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "sitting",
+          "model": {
+            "kind": "parts",
+            "family": "parrot_sitting",
+            "textures": [
+              "entity/parrot/parrot_red_blue"
+            ],
+            "textureSelectors": [
+              {
+                "slot": 0,
+                "source": "Variant",
+                "cases": {
+                  "0": "entity/parrot/parrot_red_blue",
+                  "1": "entity/parrot/parrot_blue",
+                  "2": "entity/parrot/parrot_green",
+                  "3": "entity/parrot/parrot_yellow_blue",
+                  "4": "entity/parrot/parrot_grey"
+                },
+                "default": "entity/parrot/parrot_red_blue"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "when": {
+            "path": "Sitting",
+            "eq": true
+          }
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "parrot_legacy",
+            "textures": [
+              "entity/parrot/parrot_red_blue"
+            ],
+            "textureSelectors": [
+              {
+                "slot": 0,
+                "source": "Variant",
+                "cases": {
+                  "0": "entity/parrot/parrot_red_blue",
+                  "1": "entity/parrot/parrot_blue",
+                  "2": "entity/parrot/parrot_green",
+                  "3": "entity/parrot/parrot_yellow_blue",
+                  "4": "entity/parrot/parrot_grey"
+                },
+                "default": "entity/parrot/parrot_red_blue"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "notes": "1.20.1 PARROT bind pose (unrotated). Runtime standing animation is not baked. The sitting variant still uses the 26.2 static pose."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:pig",
+      "versions": {
+        "min": 3463,
+        "max": 3465
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.9,
+        "height": 0.9
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "cold_baby",
+          "model": {
+            "kind": "parts",
+            "family": "pig_baby_legacy",
+            "textures": [
+              "entity/pig/pig_cold_baby"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "when": {
+            "all": [
+              {
+                "any": [
+                  {
+                    "path": "IsBaby",
+                    "eq": true
+                  },
+                  {
+                    "path": "Age",
+                    "lt": 0
+                  }
+                ]
+              },
+              {
+                "path": "variant",
+                "eq": "minecraft:cold"
+              }
+            ]
+          },
+          "notes": "1.20.1 baby geometry is baked from the model's AgeableListModel parameters; both adult and baby use 1.20.1 layers and textures."
+        },
+        {
+          "id": "warm_baby",
+          "model": {
+            "kind": "parts",
+            "family": "pig_baby_legacy",
+            "textures": [
+              "entity/pig/pig_warm_baby"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "when": {
+            "all": [
+              {
+                "any": [
+                  {
+                    "path": "IsBaby",
+                    "eq": true
+                  },
+                  {
+                    "path": "Age",
+                    "lt": 0
+                  }
+                ]
+              },
+              {
+                "path": "variant",
+                "eq": "minecraft:warm"
+              }
+            ]
+          },
+          "notes": "1.20.1 baby geometry is baked from the model's AgeableListModel parameters; both adult and baby use 1.20.1 layers and textures."
+        },
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "pig_baby_legacy",
+            "textures": [
+              "entity/pig/pig_temperate_baby"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "when": {
+            "any": [
+              {
+                "path": "IsBaby",
+                "eq": true
+              },
+              {
+                "path": "Age",
+                "lt": 0
+              }
+            ]
+          },
+          "notes": "1.20.1 baby geometry is baked from the model's AgeableListModel parameters; both adult and baby use 1.20.1 layers and textures."
+        },
+        {
+          "id": "cold",
+          "model": {
+            "kind": "parts",
+            "family": "pig_legacy",
+            "textures": [
+              "entity/pig/pig_cold"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "when": {
+            "path": "variant",
+            "eq": "minecraft:cold"
+          }
+        },
+        {
+          "id": "warm",
+          "model": {
+            "kind": "parts",
+            "family": "pig_legacy",
+            "textures": [
+              "entity/pig/pig_warm"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "when": {
+            "path": "variant",
+            "eq": "minecraft:warm"
+          }
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "pig_legacy",
+            "textures": [
+              "entity/pig/pig_temperate"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,512 @@
+{
+  "schemaVersion": 1,
+  "entities": [
+    {
+      "id": "minecraft:dragon_fireball",
+      "versions": {
+        "min": 3463,
+        "max": 4671
+      },
+      "category": "misc",
+      "dimensions": {
+        "width": 1.0,
+        "height": 1.0
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "billboard",
+            "texture": "entity/enderdragon/dragon_fireball",
+            "size": [
+              2,
+              2
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11",
+          "notes": "DragonFireballRenderer verified 2x quad. Generic billboard remains centered: vanilla's camera-local vertical extent is -0.5..1.5 rather than -1..1; fullbright is also unavailable."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:egg",
+      "versions": {
+        "min": 3463,
+        "max": 4671
+      },
+      "category": "misc",
+      "dimensions": {
+        "width": 0.25,
+        "height": 0.25
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "item",
+            "stack": "Item"
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:end_crystal",
+      "versions": {
+        "min": 3463,
+        "max": 4671
+      },
+      "category": "misc",
+      "dimensions": {
+        "width": 2.0,
+        "height": 2.0
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "end_crystal",
+            "textures": [
+              "entity/end_crystal/end_crystal"
+            ],
+            "scale": 2.0
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11",
+          "notes": "26.2 EndCrystalModel with ShowBottom base visibility. Beam target, age bob/spin, and the second beam texture are dynamic and not encoded as static geometry."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:ender_pearl",
+      "versions": {
+        "min": 3463,
+        "max": 4671
+      },
+      "category": "misc",
+      "dimensions": {
+        "width": 0.25,
+        "height": 0.25
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "item",
+            "stack": "Item"
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:evoker_fangs",
+      "versions": {
+        "min": 3463,
+        "max": 4671
+      },
+      "category": "misc",
+      "dimensions": {
+        "width": 0.5,
+        "height": 0.8
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "evoker_fangs",
+            "textures": [
+              "entity/illager/evoker_fangs"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:experience_bottle",
+      "versions": {
+        "min": 3463,
+        "max": 4671
+      },
+      "category": "misc",
+      "dimensions": {
+        "width": 0.25,
+        "height": 0.25
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "item",
+            "stack": "Item"
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:eye_of_ender",
+      "versions": {
+        "min": 3463,
+        "max": 4671
+      },
+      "category": "misc",
+      "dimensions": {
+        "width": 0.25,
+        "height": 0.25
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "item",
+            "stack": "Item"
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:fireball",
+      "versions": {
+        "min": 3463,
+        "max": 4671
+      },
+      "category": "misc",
+      "dimensions": {
+        "width": 1.0,
+        "height": 1.0
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "item",
+            "stack": "Item",
+            "transform": {
+              "scale": [
+                3,
+                3,
+                3
+              ]
+            }
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11",
+          "notes": "EntityRenderers uses ThrownItemRenderer scale 3, not a fixed fire-charge billboard. Preserve saved Item overrides; missing stacks are not fabricated."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:firework_rocket",
+      "versions": {
+        "min": 3463,
+        "max": 4671
+      },
+      "category": "misc",
+      "dimensions": {
+        "width": 0.25,
+        "height": 0.25
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "item",
+            "stack": "FireworksItem"
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11",
+          "notes": "FireworkRocketEntity saves FireworksItem. Flight alignment and ShotAtAngle transforms are not reproduced by the generic item descriptor."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:leash_knot",
+      "versions": {
+        "min": 3463,
+        "max": 4671
+      },
+      "category": "misc",
+      "dimensions": {
+        "width": 0.375,
+        "height": 0.5
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "leash_knot",
+            "textures": [
+              "entity/lead_knot/lead_knot"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11",
+          "notes": "26.2 static knot cube; the rope/leash connection and animation are dynamic and omitted."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:llama_spit",
+      "versions": {
+        "min": 3463,
+        "max": 4671
+      },
+      "category": "misc",
+      "dimensions": {
+        "width": 0.25,
+        "height": 0.25
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "llama_spit",
+            "textures": [
+              "entity/llama/llama_spit"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11",
+          "notes": "26.2 LlamaSpitModel seven-box projectile. Yaw/pitch facing stays a renderer transform."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:shulker_bullet",
+      "versions": {
+        "min": 3463,
+        "max": 4671
+      },
+      "category": "misc",
+      "dimensions": {
+        "width": 0.3125,
+        "height": 0.3125
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "shulker_bullet",
+            "textures": [
+              "entity/shulker/spark"
+            ],
+            "scale": 0.5
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11",
+          "notes": "26.2 ShulkerBulletModel spark cross. Age spin and the second translucent 1.5x pass are dynamic and not encoded."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:small_fireball",
+      "versions": {
+        "min": 3463,
+        "max": 4671
+      },
+      "category": "misc",
+      "dimensions": {
+        "width": 0.3125,
+        "height": 0.3125
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "item",
+            "stack": "Item",
+            "transform": {
+              "scale": [
+                0.75,
+                0.75,
+                0.75
+              ]
+            }
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:snowball",
+      "versions": {
+        "min": 3463,
+        "max": 4671
+      },
+      "category": "misc",
+      "dimensions": {
+        "width": 0.25,
+        "height": 0.25
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "item",
+            "stack": "Item"
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11",
+          "notes": "Saved ThrowableItemProjectile.Item only. Missing-stack vanilla defaults and camera-facing item orientation need public resolver support."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:trident",
+      "versions": {
+        "min": 3463,
+        "max": 4671
+      },
+      "category": "misc",
+      "dimensions": {
+        "width": 0.5,
+        "height": 0.5
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "trident",
+            "textures": [
+              "entity/trident/trident"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:wither_skull",
+      "versions": {
+        "min": 3463,
+        "max": 4671
+      },
+      "category": "misc",
+      "dimensions": {
+        "width": 0.3125,
+        "height": 0.3125
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "dangerous",
+          "when": {
+            "path": "dangerous",
+            "eq": 1
+          },
+          "model": {
+            "kind": "parts",
+            "family": "wither_skull",
+            "textures": [
+              "entity/wither/wither_invulnerable"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11"
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "wither_skull",
+            "textures": [
+              "entity/wither/wither"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:arrow",
+      "versions": {
+        "min": 3463,
+        "max": 3465
+      },
+      "category": "misc",
+      "dimensions": {
+        "width": 0.5,
+        "height": 0.5
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "billboard",
+            "texture": "entity/projectiles/arrow",
+            "size": [
+              0.5,
+              0.5
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "notes": "1.20.1 ArrowRenderer draws two crossed camera-oriented quads at 0.05625 scale. The generic billboard keeps the texture and a 0.5-block silhouette; exact quad orientation and size are not reproduced."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:spectral_arrow",
+      "versions": {
+        "min": 3463,
+        "max": 3465
+      },
+      "category": "misc",
+      "dimensions": {
+        "width": 0.5,
+        "height": 0.5
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "billboard",
+            "texture": "entity/projectiles/arrow_spectral",
+            "size": [
+              0.5,
+              0.5
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "notes": "1.20.1 ArrowRenderer draws two crossed camera-oriented quads at 0.05625 scale. The generic billboard keeps the texture and a 0.5-block silhouette; exact quad orientation and size are not reproduced."
+        }
+      ]
+    }
+  ]
+}

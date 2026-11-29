@@ -232,7 +232,7 @@
     {
       "id": "minecraft:sheep",
       "versions": {
-        "min": 3463,
+        "min": 4671,
         "max": 5023
       },
       "category": "animal",
@@ -439,7 +439,7 @@
     {
       "id": "minecraft:horse",
       "versions": {
-        "min": 3463,
+        "min": 4671,
         "max": 5023
       },
       "category": "animal",
@@ -535,6 +535,248 @@
           },
           "reviewed": false,
           "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:sheep",
+      "versions": {
+        "min": 3463,
+        "max": 3465
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.9,
+        "height": 1.3
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby_sheared",
+          "model": {
+            "kind": "parts",
+            "family": "sheep_baby_legacy",
+            "textures": [
+              "entity/sheep/sheep"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "when": {
+            "all": [
+              {
+                "any": [
+                  {
+                    "path": "IsBaby",
+                    "eq": true
+                  },
+                  {
+                    "path": "Age",
+                    "lt": 0
+                  }
+                ]
+              },
+              {
+                "path": "Sheared",
+                "eq": true
+              }
+            ]
+          },
+          "notes": "1.20.1 baby sheep; uses the adult sheep texture."
+        },
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "sheep_baby_wool_legacy",
+            "textures": [
+              "entity/sheep/sheep",
+              "entity/sheep/sheep_fur"
+            ],
+            "textureTints": [
+              null,
+              {
+                "kind": "dye",
+                "path": "Color"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "when": {
+            "any": [
+              {
+                "path": "IsBaby",
+                "eq": true
+              },
+              {
+                "path": "Age",
+                "lt": 0
+              }
+            ]
+          },
+          "notes": "1.20.1 baby sheep plus SHEEP_FUR overlay; both use the adult sheep textures."
+        },
+        {
+          "id": "sheared",
+          "model": {
+            "kind": "parts",
+            "family": "sheep_adult_sheared_legacy",
+            "textures": [
+              "entity/sheep/sheep"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "when": {
+            "path": "Sheared",
+            "eq": true
+          },
+          "notes": "1.20.1 SHEEP layer; right front/hind legs are not mirrored."
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "sheep_adult_wool_legacy",
+            "textures": [
+              "entity/sheep/sheep",
+              "entity/sheep/sheep_fur"
+            ],
+            "textureTints": [
+              null,
+              {
+                "kind": "dye",
+                "path": "Color"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "notes": "1.20.1 SHEEP + SHEEP_FUR overlay; right front/hind legs are not mirrored."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:horse",
+      "versions": {
+        "min": 3463,
+        "max": 3465
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 1.3965,
+        "height": 1.6
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "horse_baby_legacy",
+            "textures": [
+              "entity/horse/horse_white",
+              "entity/horse/horse_markings_white"
+            ],
+            "textureSelectors": [
+              {
+                "slot": 0,
+                "source": "Variant",
+                "mask": 255,
+                "cases": {
+                  "0": "entity/horse/horse_white",
+                  "1": "entity/horse/horse_creamy",
+                  "2": "entity/horse/horse_chestnut",
+                  "3": "entity/horse/horse_brown",
+                  "4": "entity/horse/horse_black",
+                  "5": "entity/horse/horse_gray",
+                  "6": "entity/horse/horse_darkbrown"
+                },
+                "default": "entity/horse/horse_white"
+              },
+              {
+                "slot": 1,
+                "source": "Variant",
+                "mask": 4294967040,
+                "shift": 8,
+                "cases": {
+                  "1": "entity/horse/horse_markings_white",
+                  "2": "entity/horse/horse_markings_whitefield",
+                  "3": "entity/horse/horse_markings_whitedots",
+                  "4": "entity/horse/horse_markings_blackdots"
+                }
+              }
+            ],
+            "textureOverlays": [
+              {
+                "texture": 1
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "when": {
+            "any": [
+              {
+                "path": "IsBaby",
+                "eq": true
+              },
+              {
+                "path": "Age",
+                "lt": 0
+              }
+            ]
+          },
+          "notes": "1.20.1 horse baby; uses the adult horse textures and the 1.20.1 baby leg geometry."
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "horse_adult_legacy",
+            "textures": [
+              "entity/horse/horse_white",
+              "entity/horse/horse_markings_white"
+            ],
+            "textureSelectors": [
+              {
+                "slot": 0,
+                "source": "Variant",
+                "mask": 255,
+                "cases": {
+                  "0": "entity/horse/horse_white",
+                  "1": "entity/horse/horse_creamy",
+                  "2": "entity/horse/horse_chestnut",
+                  "3": "entity/horse/horse_brown",
+                  "4": "entity/horse/horse_black",
+                  "5": "entity/horse/horse_gray",
+                  "6": "entity/horse/horse_darkbrown"
+                },
+                "default": "entity/horse/horse_white"
+              },
+              {
+                "slot": 1,
+                "source": "Variant",
+                "mask": 4294967040,
+                "shift": 8,
+                "cases": {
+                  "1": "entity/horse/horse_markings_white",
+                  "2": "entity/horse/horse_markings_whitefield",
+                  "3": "entity/horse/horse_markings_whitedots",
+                  "4": "entity/horse/horse_markings_blackdots"
+                }
+              }
+            ],
+            "textureOverlays": [
+              {
+                "texture": 1
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "notes": "1.20.1 HORSE layer at renderer scale 1.1, including saddle/mouth overlays gated on SaddleItem."
         }
       ]
     }

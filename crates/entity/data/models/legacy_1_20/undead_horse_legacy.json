@@ -1,0 +1,389 @@
+{
+  "schemaVersion": 1,
+  "families": [
+    {
+      "id": "skeleton_horse_baby_legacy",
+      "textureSize": [64, 64],
+      "translation": [0.0, 0.0, 0.0],
+      "pose": {"headPart": "head_parts"},
+      "parts": [
+        {
+          "name": "right_hind_baby_leg",
+          "pivot": [-2.0, 7.0, 3.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-2.5, -0.745, 3.0], "to": [-0.5, 10.255, 5.0], "uv": [48.0, 21.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "left_front_baby_leg",
+          "pivot": [2.0, 7.0, -6.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [0.5, -0.745, -6.95], "to": [2.5, 10.255, -4.95], "uv": [48.0, 21.0], "mirror": true }
+          ],
+          "children": []
+        },
+        {
+          "name": "right_front_baby_leg",
+          "pivot": [-2.0, 7.0, -6.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-2.5, -0.745, -6.95], "to": [-0.5, 10.255, -4.95], "uv": [48.0, 21.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "head_parts",
+          "pivot": [0.0, 12.889704, -5.852156],
+          "rotation": [-30.000001, 0.0, 0.0],
+          "boxes": [
+            { "from": [-1.12753, 9.589616, -6.952185], "to": [1.072529, 16.189792, -3.102083], "uv": [0.0, 35.0] }
+          ],
+          "children": [
+            {
+              "name": "head",
+              "pivot": [0.0, 12.889704, -5.852156],
+              "rotation": [0.0, 0.0, 0.0],
+              "boxes": [
+                { "from": [-1.650044, 16.189792, -6.952185], "to": [1.650044, 18.939865, -3.102083], "uv": [0.0, 13.0] }
+              ],
+              "children": [
+                {
+                  "name": "right_ear",
+                  "pivot": [0.0, 12.889704, -5.852156],
+                  "rotation": [0.0, 0.0, 0.0],
+                  "boxes": [
+                    { "from": [-1.402537, 18.38985, -3.652097], "to": [-0.302508, 20.039894, -3.102083], "uv": [19.0, 16.0], "inflate": -0.00055 }
+                  ],
+                  "children": []
+                },
+                {
+                  "name": "left_ear",
+                  "pivot": [0.0, 12.889704, -5.852156],
+                  "rotation": [0.0, 0.0, 0.0],
+                  "boxes": [
+                    { "from": [0.302508, 18.38985, -3.652097], "to": [1.402537, 20.039894, -3.102083], "uv": [19.0, 16.0], "inflate": -0.00055 }
+                  ],
+                  "children": []
+                }
+              ]
+            },
+            {
+              "name": "left_saddle_mouth",
+              "pivot": [0.0, 12.889704, -5.852156],
+              "rotation": [0.0, 0.0, 0.0],
+              "visibleWhen": {"path": "SaddleItem", "exists": true},
+              "boxes": [
+                { "from": [1.100029, 16.739806, -9.152244], "to": [1.650044, 17.839836, -8.052215], "uv": [29.0, 5.0] }
+              ],
+              "children": []
+            },
+            {
+              "name": "mouth_saddle_wrap",
+              "pivot": [0.0, 12.889704, -5.852156],
+              "rotation": [0.0, 0.0, 0.0],
+              "visibleWhen": {"path": "SaddleItem", "exists": true},
+              "boxes": [
+                { "from": [-1.100029, 16.189792, -8.052215], "to": [1.100029, 18.939865, -6.952185], "uv": [19.0, 0.0], "inflate": 0.110003 }
+              ],
+              "children": []
+            },
+            {
+              "name": "right_saddle_line",
+              "pivot": [0.0, 12.889704, -5.852156],
+              "rotation": [30.000001, 0.0, 0.0],
+              "visibleWhen": {"all": [{"path": "Passengers", "exists": true}, {"path": "SaddleItem", "exists": true}]},
+              "boxes": [
+                { "from": [-1.705045, 14.539748, -10.252273], "to": [-1.705045, 16.189792, -1.452039], "uv": [32.0, 2.0] }
+              ],
+              "children": []
+            },
+            {
+              "name": "mane",
+              "pivot": [0.0, 12.889704, -5.852156],
+              "rotation": [0.0, 0.0, 0.0],
+              "boxes": [
+                { "from": [-0.550015, 10.13963, -3.096583], "to": [0.550015, 18.939865, -1.996553], "uv": [56.0, 36.0] }
+              ],
+              "children": []
+            },
+            {
+              "name": "right_saddle_mouth",
+              "pivot": [0.0, 12.889704, -5.852156],
+              "rotation": [0.0, 0.0, 0.0],
+              "visibleWhen": {"path": "SaddleItem", "exists": true},
+              "boxes": [
+                { "from": [-1.650044, 16.739806, -9.152244], "to": [-1.100029, 17.839836, -8.052215], "uv": [29.0, 5.0] }
+              ],
+              "children": []
+            },
+            {
+              "name": "left_saddle_line",
+              "pivot": [0.0, 12.889704, -5.852156],
+              "rotation": [30.000001, 0.0, 0.0],
+              "visibleWhen": {"all": [{"path": "Passengers", "exists": true}, {"path": "SaddleItem", "exists": true}]},
+              "boxes": [
+                { "from": [1.705045, 14.539748, -10.252273], "to": [1.705045, 16.189792, -1.452039], "uv": [32.0, 2.0] }
+              ],
+              "children": []
+            },
+            {
+              "name": "upper_mouth",
+              "pivot": [0.0, 12.889704, -5.852156],
+              "rotation": [0.0, 0.0, 0.0],
+              "boxes": [
+                { "from": [-1.100029, 16.189792, -9.702259], "to": [1.100029, 18.939865, -6.952185], "uv": [0.0, 25.0] }
+              ],
+              "children": []
+            },
+            {
+              "name": "head_saddle",
+              "pivot": [0.0, 12.889704, -5.852156],
+              "rotation": [0.0, 0.0, 0.0],
+              "visibleWhen": {"path": "SaddleItem", "exists": true},
+              "boxes": [
+                { "from": [-1.650044, 16.189792, -6.897184], "to": [1.650044, 18.939865, -3.597096], "uv": [1.0, 1.0], "inflate": 0.121003 }
+              ],
+              "children": []
+            }
+          ]
+        },
+        {
+          "name": "body",
+          "pivot": [0.0, 8.5, 2.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-2.5, 7.5, -6.0], "to": [2.5, 12.5, 5.0], "uv": [0.0, 32.0], "inflate": 0.025 }
+          ],
+          "children": [
+            {
+              "name": "saddle",
+              "pivot": [0.0, 8.5, 2.5],
+              "rotation": [0.0, 0.0, 0.0],
+              "visibleWhen": {"path": "SaddleItem", "exists": true},
+              "boxes": [
+                { "from": [-2.5, 8.0, -2.0], "to": [2.5, 12.5, 2.5], "uv": [26.0, 0.0], "inflate": 0.25 }
+              ],
+              "children": []
+            },
+            {
+              "name": "tail",
+              "pivot": [0.0, 11.0, 3.5],
+              "rotation": [-30.000001, 0.0, 0.0],
+              "boxes": [
+                { "from": [-0.75, 4.0, 3.5], "to": [0.75, 11.0, 5.5], "uv": [42.0, 36.0] }
+              ],
+              "children": []
+            }
+          ]
+        },
+        {
+          "name": "left_hind_baby_leg",
+          "pivot": [2.0, 7.0, 3.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [0.5, -0.745, 3.0], "to": [2.5, 10.255, 5.0], "uv": [48.0, 21.0], "mirror": true }
+          ],
+          "children": []
+        }
+      ],
+      "reviewed": false,
+      "sourceVersion": "1.20.1",
+      "notes": "1.20.1 SKELETON_HORSE layer at UndeadHorseRenderer scale 1.0 with the HorseModel baby transform. Baby legs keep growY 5.5; saddle parts follow SaddleItem."
+    },
+    {
+      "id": "zombie_horse_baby_legacy",
+      "textureSize": [64, 64],
+      "translation": [0.0, 0.0, 0.0],
+      "pose": {"headPart": "head_parts"},
+      "parts": [
+        {
+          "name": "right_hind_baby_leg",
+          "pivot": [-2.0, 7.0, 3.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-2.5, -0.745, 3.0], "to": [-0.5, 10.255, 5.0], "uv": [48.0, 21.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "left_front_baby_leg",
+          "pivot": [2.0, 7.0, -6.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [0.5, -0.745, -6.95], "to": [2.5, 10.255, -4.95], "uv": [48.0, 21.0], "mirror": true }
+          ],
+          "children": []
+        },
+        {
+          "name": "right_front_baby_leg",
+          "pivot": [-2.0, 7.0, -6.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-2.5, -0.745, -6.95], "to": [-0.5, 10.255, -4.95], "uv": [48.0, 21.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "head_parts",
+          "pivot": [0.0, 12.889704, -5.852156],
+          "rotation": [-30.000001, 0.0, 0.0],
+          "boxes": [
+            { "from": [-1.12753, 9.589616, -6.952185], "to": [1.072529, 16.189792, -3.102083], "uv": [0.0, 35.0] }
+          ],
+          "children": [
+            {
+              "name": "head",
+              "pivot": [0.0, 12.889704, -5.852156],
+              "rotation": [0.0, 0.0, 0.0],
+              "boxes": [
+                { "from": [-1.650044, 16.189792, -6.952185], "to": [1.650044, 18.939865, -3.102083], "uv": [0.0, 13.0] }
+              ],
+              "children": [
+                {
+                  "name": "right_ear",
+                  "pivot": [0.0, 12.889704, -5.852156],
+                  "rotation": [0.0, 0.0, 0.0],
+                  "boxes": [
+                    { "from": [-1.402537, 18.38985, -3.652097], "to": [-0.302508, 20.039894, -3.102083], "uv": [19.0, 16.0], "inflate": -0.00055 }
+                  ],
+                  "children": []
+                },
+                {
+                  "name": "left_ear",
+                  "pivot": [0.0, 12.889704, -5.852156],
+                  "rotation": [0.0, 0.0, 0.0],
+                  "boxes": [
+                    { "from": [0.302508, 18.38985, -3.652097], "to": [1.402537, 20.039894, -3.102083], "uv": [19.0, 16.0], "inflate": -0.00055 }
+                  ],
+                  "children": []
+                }
+              ]
+            },
+            {
+              "name": "left_saddle_mouth",
+              "pivot": [0.0, 12.889704, -5.852156],
+              "rotation": [0.0, 0.0, 0.0],
+              "visibleWhen": {"path": "SaddleItem", "exists": true},
+              "boxes": [
+                { "from": [1.100029, 16.739806, -9.152244], "to": [1.650044, 17.839836, -8.052215], "uv": [29.0, 5.0] }
+              ],
+              "children": []
+            },
+            {
+              "name": "mouth_saddle_wrap",
+              "pivot": [0.0, 12.889704, -5.852156],
+              "rotation": [0.0, 0.0, 0.0],
+              "visibleWhen": {"path": "SaddleItem", "exists": true},
+              "boxes": [
+                { "from": [-1.100029, 16.189792, -8.052215], "to": [1.100029, 18.939865, -6.952185], "uv": [19.0, 0.0], "inflate": 0.110003 }
+              ],
+              "children": []
+            },
+            {
+              "name": "right_saddle_line",
+              "pivot": [0.0, 12.889704, -5.852156],
+              "rotation": [30.000001, 0.0, 0.0],
+              "visibleWhen": {"all": [{"path": "Passengers", "exists": true}, {"path": "SaddleItem", "exists": true}]},
+              "boxes": [
+                { "from": [-1.705045, 14.539748, -10.252273], "to": [-1.705045, 16.189792, -1.452039], "uv": [32.0, 2.0] }
+              ],
+              "children": []
+            },
+            {
+              "name": "mane",
+              "pivot": [0.0, 12.889704, -5.852156],
+              "rotation": [0.0, 0.0, 0.0],
+              "boxes": [
+                { "from": [-0.550015, 10.13963, -3.096583], "to": [0.550015, 18.939865, -1.996553], "uv": [56.0, 36.0] }
+              ],
+              "children": []
+            },
+            {
+              "name": "right_saddle_mouth",
+              "pivot": [0.0, 12.889704, -5.852156],
+              "rotation": [0.0, 0.0, 0.0],
+              "visibleWhen": {"path": "SaddleItem", "exists": true},
+              "boxes": [
+                { "from": [-1.650044, 16.739806, -9.152244], "to": [-1.100029, 17.839836, -8.052215], "uv": [29.0, 5.0] }
+              ],
+              "children": []
+            },
+            {
+              "name": "left_saddle_line",
+              "pivot": [0.0, 12.889704, -5.852156],
+              "rotation": [30.000001, 0.0, 0.0],
+              "visibleWhen": {"all": [{"path": "Passengers", "exists": true}, {"path": "SaddleItem", "exists": true}]},
+              "boxes": [
+                { "from": [1.705045, 14.539748, -10.252273], "to": [1.705045, 16.189792, -1.452039], "uv": [32.0, 2.0] }
+              ],
+              "children": []
+            },
+            {
+              "name": "upper_mouth",
+              "pivot": [0.0, 12.889704, -5.852156],
+              "rotation": [0.0, 0.0, 0.0],
+              "boxes": [
+                { "from": [-1.100029, 16.189792, -9.702259], "to": [1.100029, 18.939865, -6.952185], "uv": [0.0, 25.0] }
+              ],
+              "children": []
+            },
+            {
+              "name": "head_saddle",
+              "pivot": [0.0, 12.889704, -5.852156],
+              "rotation": [0.0, 0.0, 0.0],
+              "visibleWhen": {"path": "SaddleItem", "exists": true},
+              "boxes": [
+                { "from": [-1.650044, 16.189792, -6.897184], "to": [1.650044, 18.939865, -3.597096], "uv": [1.0, 1.0], "inflate": 0.121003 }
+              ],
+              "children": []
+            }
+          ]
+        },
+        {
+          "name": "body",
+          "pivot": [0.0, 8.5, 2.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-2.5, 7.5, -6.0], "to": [2.5, 12.5, 5.0], "uv": [0.0, 32.0], "inflate": 0.025 }
+          ],
+          "children": [
+            {
+              "name": "saddle",
+              "pivot": [0.0, 8.5, 2.5],
+              "rotation": [0.0, 0.0, 0.0],
+              "visibleWhen": {"path": "SaddleItem", "exists": true},
+              "boxes": [
+                { "from": [-2.5, 8.0, -2.0], "to": [2.5, 12.5, 2.5], "uv": [26.0, 0.0], "inflate": 0.25 }
+              ],
+              "children": []
+            },
+            {
+              "name": "tail",
+              "pivot": [0.0, 11.0, 3.5],
+              "rotation": [-30.000001, 0.0, 0.0],
+              "boxes": [
+                { "from": [-0.75, 4.0, 3.5], "to": [0.75, 11.0, 5.5], "uv": [42.0, 36.0] }
+              ],
+              "children": []
+            }
+          ]
+        },
+        {
+          "name": "left_hind_baby_leg",
+          "pivot": [2.0, 7.0, 3.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [0.5, -0.745, 3.0], "to": [2.5, 10.255, 5.0], "uv": [48.0, 21.0], "mirror": true }
+          ],
+          "children": []
+        }
+      ],
+      "reviewed": false,
+      "sourceVersion": "1.20.1",
+      "notes": "1.20.1 ZOMBIE_HORSE layer at UndeadHorseRenderer scale 1.0 with the HorseModel baby transform. Baby legs keep growY 5.5; saddle parts follow SaddleItem."
+    }
+  ]
+}

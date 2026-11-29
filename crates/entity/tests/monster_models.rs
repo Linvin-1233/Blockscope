@@ -332,12 +332,12 @@ fn wither_keeps_the_renderer_scale_and_warden_keeps_its_overlays() {
     }
 
     let warden = catalog.resolve(&entity("minecraft:warden", NbtCompound::default()), 4903);
-    assert_eq!(texture_slots(&warden), 4);
+    assert_eq!(texture_slots(&warden), 6);
     let warden_family = family(&warden);
-    assert_eq!(part(&warden_family, "head").boxes.len(), 2);
-    assert_eq!(part(&warden_family, "body").boxes.len(), 3);
-    assert_eq!(part(&warden_family, "right_leg").boxes.len(), 3);
-    assert_eq!(part(&warden_family, "right_tendril").boxes.len(), 1);
+    assert_eq!(part(&warden_family, "head").boxes.len(), 4);
+    assert_eq!(part(&warden_family, "body").boxes.len(), 4);
+    assert_eq!(part(&warden_family, "right_leg").boxes.len(), 4);
+    assert_eq!(part(&warden_family, "right_tendril").boxes.len(), 2);
 }
 
 #[test]

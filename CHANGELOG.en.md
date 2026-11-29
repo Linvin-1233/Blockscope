@@ -102,6 +102,22 @@ User-facing changes are recorded here. The format follows
   `gpu*Us` timing fields; all are `#[serde(default)]` so existing JSON
   still parses.
 - `RenderErrorCode` gains `BillboardUnsupported`. The worker maps it to 422.
+- Add `entity-version-check`, `entity-version-audit` and
+  `xtask/data/version_verification.json`: every family used by 1.20.1 is
+  explicitly marked `verified-match`, `verified-legacy`, `verified-renderer` or
+  `explicit-gap`. The jar-free `entity-version-check` runs in `cargo xtask
+  check` and fails on unknown, undocumented or over-budget entries.
+  `entity-version-audit` reads the matrix and compares every layer-backed family
+  against a real 1.20.1 jar; a self-hosted CI workflow template uses mounted
+  jars. The current matrix covers 127 families: all verified, zero explicit gaps;
+  `--require-complete` passes.
+- Add per-family 1.20.1/1.21.11 layer comparison and 1.20.1 versioned geometry:
+  generate humanoid/monster/animal/horse/sheep/raft legacy and 1.20.1 baby
+  families from the locally remapped client jars, split the corresponding entity
+  records, and add 1.21.11 records. The real 1.20.1 all-entity fixture drops from
+  55 version-fallback IDs to 0 with zero missing textures; the 1.20.1 matrix is
+  127/127. Visual acceptance, animation, shaders and block entities are outside
+  this gate.
 
 ### Fixed
 
@@ -135,9 +151,9 @@ User-facing changes are recorded here. The format follows
   that renders more than 13 million triangles.
 - Add `cargo xtask entity-fixture-audit`, which resolves real litematic NBT and
   reports unknown entities, version/variant fallbacks, uncovered selector values
-  and model-unconsumed NBT keys. The 1.20.1 all-entity fixture now reports 124
-  IDs, 55 version fallback IDs, zero uncovered selector values, and highlights
-  remaining dynamic/attachment gaps.
+  and model-unconsumed NBT keys. The 1.20.1 all-entity fixture initially reported
+  124 IDs and 55 version fallback IDs with zero uncovered selector values; the
+  later per-family 1.20.1 comparison drops the version fallbacks to zero.
 - Add the first typed `EntityState` slice. Experience orbs now select the
   vanilla 16px sprite from `Value`, use the 0.3 renderer scale and vertical
   center, and resolve the legacy or 26.2 texture path by version. Saved

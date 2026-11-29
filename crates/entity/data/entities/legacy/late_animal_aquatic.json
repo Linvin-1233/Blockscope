@@ -1,0 +1,76 @@
+{
+  "schemaVersion": 1,
+  "entities": [
+    {
+      "id": "minecraft:axolotl",
+      "versions": {
+        "min": 4671,
+        "max": 4671
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.75,
+        "height": 0.42
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "when": {
+            "path": "Age",
+            "lt": 0
+          },
+          "model": {
+            "kind": "parts",
+            "family": "axolotl_baby",
+            "textures": [
+              "entity/axolotl/axolotl_lucy_baby"
+            ],
+            "textureSelectors": [
+              {
+                "slot": 0,
+                "source": "Variant",
+                "cases": {
+                  "0": "entity/axolotl/axolotl_lucy_baby",
+                  "1": "entity/axolotl/axolotl_wild_baby",
+                  "2": "entity/axolotl/axolotl_gold_baby",
+                  "3": "entity/axolotl/axolotl_cyan_baby",
+                  "4": "entity/axolotl/axolotl_blue_baby"
+                },
+                "default": "entity/axolotl/axolotl_lucy_baby"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.11"
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "axolotl_legacy",
+            "textures": [
+              "entity/axolotl/axolotl_lucy"
+            ],
+            "textureSelectors": [
+              {
+                "slot": 0,
+                "source": "Variant",
+                "cases": {
+                  "0": "entity/axolotl/axolotl_lucy",
+                  "1": "entity/axolotl/axolotl_wild",
+                  "2": "entity/axolotl/axolotl_gold",
+                  "3": "entity/axolotl/axolotl_cyan",
+                  "4": "entity/axolotl/axolotl_blue"
+                },
+                "default": "entity/axolotl/axolotl_lucy"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.11"
+        }
+      ]
+    }
+  ]
+}

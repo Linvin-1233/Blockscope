@@ -1,17 +1,17 @@
 {
   "schemaVersion":1,
   "families":[
-    {"id":"warden","textureSize":[128,128],"pose":{"headPart":"head"},"reviewed":false,"sourceVersion":"26.2","notes":"Geometry from local 26.2 ModelLayers.WARDEN; baked rest pose, not runtime animation. Exact retained BIOLUMINESCENT, PULSATING_SPOTS, HEART layers in slots 1/2/3; no fabricated inflation. Tendril and ribcage planes need shared plane rendering. Independent visual review pending.","parts":[
+    {"id":"warden","textureSize":[128,128],"pose":{"headPart":"head"},"reviewed":false,"sourceVersion":"26.2","notes":"Geometry from local 26.2 ModelLayers.WARDEN; baked rest pose, not runtime animation. Exact retained BIOLUMINESCENT, PULSATING_SPOTS_1, HEART and PULSATING_SPOTS_2 passes in slots 1/2/3/4 on the 1.20.1 WardenModel part sets; slot 5 repeats warden.png for the tendril emissive pass, which this renderer cannot make emissive. No fabricated inflation. Tendril and ribcage planes need shared plane rendering. Independent visual review pending.","parts":[
       {"name":"bone","pivot":[0,0,0],"children":[
-        {"name":"left_leg","pivot":[5.9,13,0],"boxes":[{"from":[3,0,-3],"to":[9,13,3],"uv":[76,76]},{"from":[3,0,-3],"to":[9,13,3],"uv":[76,76],"texture":1},{"from":[3,0,-3],"to":[9,13,3],"uv":[76,76],"texture":2}]},
-        {"name":"right_leg","pivot":[-5.9,13,0],"boxes":[{"from":[-9,0,-3],"to":[-3,13,3],"uv":[76,48]},{"from":[-9,0,-3],"to":[-3,13,3],"uv":[76,48],"texture":1},{"from":[-9,0,-3],"to":[-3,13,3],"uv":[76,48],"texture":2}]},
-        {"name":"body","pivot":[0,21,0],"boxes":[{"from":[-9,13,-4],"to":[9,34,7],"uv":[0,0]},{"from":[-9,13,-4],"to":[9,34,7],"uv":[0,0],"texture":2},{"from":[-9,13,-4],"to":[9,34,7],"uv":[0,0],"texture":3}],"children":[
-          {"name":"head","pivot":[0,34,0],"boxes":[{"from":[-8,34,-5],"to":[8,50,5],"uv":[0,32]},{"from":[-8,34,-5],"to":[8,50,5],"uv":[0,32],"texture":1}],"children":[
-            {"name":"right_tendril","pivot":[-8,46,0],"boxes":[{"from":[-24,43,0],"to":[-8,59,0],"uv":[52,32]}]},
-            {"name":"left_tendril","pivot":[8,46,0],"boxes":[{"from":[8,43,0],"to":[24,59,0],"uv":[58,0]}]}
+        {"name":"left_leg","pivot":[5.9,13,0],"boxes":[{"from":[3,0,-3],"to":[9,13,3],"uv":[76,76]},{"from":[3,0,-3],"to":[9,13,3],"uv":[76,76],"texture":1},{"from":[3,0,-3],"to":[9,13,3],"uv":[76,76],"texture":2},{"from":[3,0,-3],"to":[9,13,3],"uv":[76,76],"texture":4}]},
+        {"name":"right_leg","pivot":[-5.9,13,0],"boxes":[{"from":[-9,0,-3],"to":[-3,13,3],"uv":[76,48]},{"from":[-9,0,-3],"to":[-3,13,3],"uv":[76,48],"texture":1},{"from":[-9,0,-3],"to":[-3,13,3],"uv":[76,48],"texture":2},{"from":[-9,0,-3],"to":[-3,13,3],"uv":[76,48],"texture":4}]},
+        {"name":"body","pivot":[0,21,0],"boxes":[{"from":[-9,13,-4],"to":[9,34,7],"uv":[0,0]},{"from":[-9,13,-4],"to":[9,34,7],"uv":[0,0],"texture":2},{"from":[-9,13,-4],"to":[9,34,7],"uv":[0,0],"texture":3},{"from":[-9,13,-4],"to":[9,34,7],"uv":[0,0],"texture":4}],"children":[
+          {"name":"head","pivot":[0,34,0],"boxes":[{"from":[-8,34,-5],"to":[8,50,5],"uv":[0,32]},{"from":[-8,34,-5],"to":[8,50,5],"uv":[0,32],"texture":1},{"from":[-8,34,-5],"to":[8,50,5],"uv":[0,32],"texture":2},{"from":[-8,34,-5],"to":[8,50,5],"uv":[0,32],"texture":4}],"children":[
+            {"name":"right_tendril","pivot":[-8,46,0],"boxes":[{"from":[-24,43,0],"to":[-8,59,0],"uv":[52,32]},{"from":[-24,43,0],"to":[-8,59,0],"uv":[52,32],"texture":5}]},
+            {"name":"left_tendril","pivot":[8,46,0],"boxes":[{"from":[8,43,0],"to":[24,59,0],"uv":[58,0]},{"from":[8,43,0],"to":[24,59,0],"uv":[58,0],"texture":5}]}
           ]},
-          {"name":"right_arm","pivot":[-13,34,1],"boxes":[{"from":[-17,6,-3],"to":[-9,34,5],"uv":[44,50]},{"from":[-17,6,-3],"to":[-9,34,5],"uv":[44,50],"texture":1}]},
-          {"name":"left_arm","pivot":[13,34,1],"boxes":[{"from":[9,6,-3],"to":[17,34,5],"uv":[0,58]},{"from":[9,6,-3],"to":[17,34,5],"uv":[0,58],"texture":1}]},
+          {"name":"right_arm","pivot":[-13,34,1],"boxes":[{"from":[-17,6,-3],"to":[-9,34,5],"uv":[44,50]},{"from":[-17,6,-3],"to":[-9,34,5],"uv":[44,50],"texture":1},{"from":[-17,6,-3],"to":[-9,34,5],"uv":[44,50],"texture":2},{"from":[-17,6,-3],"to":[-9,34,5],"uv":[44,50],"texture":4}]},
+          {"name":"left_arm","pivot":[13,34,1],"boxes":[{"from":[9,6,-3],"to":[17,34,5],"uv":[0,58]},{"from":[9,6,-3],"to":[17,34,5],"uv":[0,58],"texture":1},{"from":[9,6,-3],"to":[17,34,5],"uv":[0,58],"texture":2},{"from":[9,6,-3],"to":[17,34,5],"uv":[0,58],"texture":4}]},
           {"name":"left_ribcage","pivot":[7,23,-4],"boxes":[{"from":[0,13,-4.1],"to":[9,34,-4.1],"uv":[90,11],"mirror":true}]},
           {"name":"right_ribcage","pivot":[-7,23,-4],"boxes":[{"from":[-9,13,-4.1],"to":[0,34,-4.1],"uv":[90,11]}]}
         ]}

@@ -1,0 +1,490 @@
+{
+  "schemaVersion": 1,
+  "entities": [
+    {
+      "id": "minecraft:cat",
+      "versions": {
+        "min": 3463,
+        "max": 3465
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.6,
+        "height": 0.7
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "cat_baby_legacy",
+            "textures": [
+              "entity/cat/cat_black_baby"
+            ],
+            "textureSelectors": [
+              {
+                "slot": 0,
+                "source": "variant",
+                "cases": {
+                  "minecraft:tabby": "entity/cat/cat_tabby_baby",
+                  "minecraft:black": "entity/cat/cat_black_baby",
+                  "minecraft:red": "entity/cat/cat_red_baby",
+                  "minecraft:siamese": "entity/cat/cat_siamese_baby",
+                  "minecraft:british_shorthair": "entity/cat/cat_british_shorthair_baby",
+                  "minecraft:calico": "entity/cat/cat_calico_baby",
+                  "minecraft:persian": "entity/cat/cat_persian_baby",
+                  "minecraft:ragdoll": "entity/cat/cat_ragdoll_baby",
+                  "minecraft:white": "entity/cat/cat_white_baby",
+                  "minecraft:jellie": "entity/cat/cat_jellie_baby",
+                  "minecraft:all_black": "entity/cat/cat_all_black_baby"
+                },
+                "default": "entity/cat/cat_black_baby"
+              }
+            ],
+            "scale": 0.8
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "when": {
+            "path": "Age",
+            "lt": 0
+          },
+          "notes": "1.20.1 baby geometry is baked from the model's AgeableListModel/AgeableHierarchicalModel parameters."
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "cat_adult",
+            "textures": [
+              "entity/cat/cat_black",
+              "entity/cat/cat_collar"
+            ],
+            "textureSelectors": [
+              {
+                "slot": 0,
+                "source": "variant",
+                "cases": {
+                  "minecraft:tabby": "entity/cat/cat_tabby",
+                  "minecraft:black": "entity/cat/cat_black",
+                  "minecraft:red": "entity/cat/cat_red",
+                  "minecraft:siamese": "entity/cat/cat_siamese",
+                  "minecraft:british_shorthair": "entity/cat/cat_british_shorthair",
+                  "minecraft:calico": "entity/cat/cat_calico",
+                  "minecraft:persian": "entity/cat/cat_persian",
+                  "minecraft:ragdoll": "entity/cat/cat_ragdoll",
+                  "minecraft:white": "entity/cat/cat_white",
+                  "minecraft:jellie": "entity/cat/cat_jellie",
+                  "minecraft:all_black": "entity/cat/cat_all_black"
+                },
+                "default": "entity/cat/cat_black"
+              }
+            ],
+            "scale": 0.8,
+            "textureTints": [
+              null,
+              {
+                "kind": "dye",
+                "path": "CollarColor"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "notes": "Adult geometry and texture are shared with 1.21.11 and verified against the 1.20.1 baked layer."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:fox",
+      "versions": {
+        "min": 3463,
+        "max": 3465
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.6,
+        "height": 0.7
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "fox_baby_legacy",
+            "textures": [
+              "entity/fox/fox_baby"
+            ],
+            "textureSelectors": [
+              {
+                "slot": 0,
+                "source": "Type",
+                "cases": {
+                  "snow": "entity/fox/fox_snow_baby",
+                  "red": "entity/fox/fox_baby"
+                },
+                "default": "entity/fox/fox_baby"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "when": {
+            "path": "Age",
+            "lt": 0
+          },
+          "notes": "1.20.1 baby geometry is baked from the model's AgeableListModel/AgeableHierarchicalModel parameters."
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "fox_adult",
+            "textures": [
+              "entity/fox/fox"
+            ],
+            "textureSelectors": [
+              {
+                "slot": 0,
+                "source": "Type",
+                "cases": {
+                  "snow": "entity/fox/fox_snow",
+                  "red": "entity/fox/fox"
+                },
+                "default": "entity/fox/fox"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "notes": "Adult geometry and texture are shared with 1.21.11 and verified against the 1.20.1 baked layer."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:goat",
+      "versions": {
+        "min": 3463,
+        "max": 3465
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.9,
+        "height": 1.3
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "goat_baby_legacy",
+            "textures": [
+              "entity/goat/goat_baby"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "when": {
+            "any": [
+              {
+                "path": "Age",
+                "lt": 0
+              },
+              {
+                "path": "IsBaby",
+                "eq": true
+              }
+            ]
+          },
+          "notes": "1.20.1 baby geometry is baked from the model's AgeableListModel/AgeableHierarchicalModel parameters."
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "goat_adult",
+            "textures": [
+              "entity/goat/goat"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "notes": "Adult geometry and texture are shared with 1.21.11 and verified against the 1.20.1 baked layer."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:ocelot",
+      "versions": {
+        "min": 3463,
+        "max": 3465
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.6,
+        "height": 0.7
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "ocelot_baby_legacy",
+            "textures": [
+              "entity/cat/ocelot_baby"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "when": {
+            "any": [
+              {
+                "path": "Age",
+                "lt": 0
+              },
+              {
+                "path": "IsBaby",
+                "eq": true
+              }
+            ]
+          },
+          "notes": "1.20.1 baby geometry is baked from the model's AgeableListModel/AgeableHierarchicalModel parameters."
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "ocelot_adult",
+            "textures": [
+              "entity/cat/ocelot"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "notes": "Adult geometry and texture are shared with 1.21.11 and verified against the 1.20.1 baked layer."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:panda",
+      "versions": {
+        "min": 3463,
+        "max": 3465
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 1.3,
+        "height": 1.25
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby_brown",
+          "model": {
+            "kind": "parts",
+            "family": "panda_baby_legacy",
+            "textures": [
+              "entity/panda/brown_panda_baby"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "when": {
+            "all": [
+              {
+                "any": [
+                  {
+                    "path": "Age",
+                    "lt": 0
+                  },
+                  {
+                    "path": "IsBaby",
+                    "eq": true
+                  }
+                ]
+              },
+              {
+                "all": [
+                  {
+                    "path": "MainGene",
+                    "eq": "brown"
+                  },
+                  {
+                    "path": "HiddenGene",
+                    "eq": "brown"
+                  }
+                ]
+              }
+            ]
+          },
+          "notes": "1.20.1 baby geometry is baked from the model's AgeableListModel/AgeableHierarchicalModel parameters."
+        },
+        {
+          "id": "baby_weak",
+          "model": {
+            "kind": "parts",
+            "family": "panda_baby_legacy",
+            "textures": [
+              "entity/panda/weak_panda_baby"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "when": {
+            "all": [
+              {
+                "any": [
+                  {
+                    "path": "Age",
+                    "lt": 0
+                  },
+                  {
+                    "path": "IsBaby",
+                    "eq": true
+                  }
+                ]
+              },
+              {
+                "all": [
+                  {
+                    "path": "MainGene",
+                    "eq": "weak"
+                  },
+                  {
+                    "path": "HiddenGene",
+                    "eq": "weak"
+                  }
+                ]
+              }
+            ]
+          },
+          "notes": "1.20.1 baby geometry is baked from the model's AgeableListModel/AgeableHierarchicalModel parameters."
+        },
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "panda_baby_legacy",
+            "textures": [
+              "entity/panda/panda_baby"
+            ],
+            "textureSelectors": [
+              {
+                "slot": 0,
+                "source": "MainGene",
+                "cases": {
+                  "normal": "entity/panda/panda_baby",
+                  "lazy": "entity/panda/lazy_panda_baby",
+                  "worried": "entity/panda/worried_panda_baby",
+                  "playful": "entity/panda/playful_panda_baby",
+                  "brown": "entity/panda/panda_baby",
+                  "weak": "entity/panda/panda_baby",
+                  "aggressive": "entity/panda/aggressive_panda_baby"
+                },
+                "default": "entity/panda/panda_baby"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "when": {
+            "any": [
+              {
+                "path": "Age",
+                "lt": 0
+              },
+              {
+                "path": "IsBaby",
+                "eq": true
+              }
+            ]
+          },
+          "notes": "1.20.1 baby geometry is baked from the model's AgeableListModel/AgeableHierarchicalModel parameters."
+        },
+        {
+          "id": "brown",
+          "model": {
+            "kind": "parts",
+            "family": "panda_adult",
+            "textures": [
+              "entity/panda/panda_brown"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "when": {
+            "all": [
+              {
+                "path": "MainGene",
+                "eq": "brown"
+              },
+              {
+                "path": "HiddenGene",
+                "eq": "brown"
+              }
+            ]
+          },
+          "notes": "Adult geometry and texture are shared with 1.21.11 and verified against the 1.20.1 baked layer."
+        },
+        {
+          "id": "weak",
+          "model": {
+            "kind": "parts",
+            "family": "panda_adult",
+            "textures": [
+              "entity/panda/panda_weak"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "when": {
+            "all": [
+              {
+                "path": "MainGene",
+                "eq": "weak"
+              },
+              {
+                "path": "HiddenGene",
+                "eq": "weak"
+              }
+            ]
+          },
+          "notes": "Adult geometry and texture are shared with 1.21.11 and verified against the 1.20.1 baked layer."
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "panda_adult",
+            "textures": [
+              "entity/panda/panda"
+            ],
+            "textureSelectors": [
+              {
+                "slot": 0,
+                "source": "MainGene",
+                "cases": {
+                  "normal": "entity/panda/panda",
+                  "lazy": "entity/panda/panda_lazy",
+                  "worried": "entity/panda/panda_worried",
+                  "playful": "entity/panda/panda_playful",
+                  "brown": "entity/panda/panda",
+                  "weak": "entity/panda/panda",
+                  "aggressive": "entity/panda/panda_aggressive"
+                },
+                "default": "entity/panda/panda"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "notes": "Adult geometry and texture are shared with 1.21.11 and verified against the 1.20.1 baked layer."
+        }
+      ]
+    }
+  ]
+}

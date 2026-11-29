@@ -51,6 +51,13 @@ pub fn dump_layer(jar: &str, layer: &str, libraries: Option<&str>) -> Result<()>
     Ok(())
 }
 
+/// Dump the AgeableListModel/AgeableHierarchicalModel baby groups and parameters.
+pub fn dump_baby(jar: &str, class: &str, layer: &str, libraries: Option<&str>) -> Result<()> {
+    let output = run_dump(jar, &[format!("baby:{class}:{layer}")], libraries)?;
+    print!("{output}");
+    Ok(())
+}
+
 fn dump_layer_json(jar: &str, layer: &str, libraries: Option<&str>) -> Result<String> {
     run_dump(jar, &[format!("layer:{layer}")], libraries)
 }
@@ -422,19 +429,19 @@ fn flatten_target(parts: &[ModelPart], prefix: &str, out: &mut BTreeMap<String, 
     }
 }
 
-struct ExpectedLayer {
-    layer: &'static str,
+struct ExpectedLayer<'a> {
+    layer: &'a str,
     texture: usize,
     inflate_offset: f64,
 }
 
-struct AuditSpec {
-    family: &'static str,
-    layers: &'static [ExpectedLayer],
+struct AuditSpec<'a> {
+    family: &'a str,
+    layers: &'a [ExpectedLayer<'a>],
     ignored_parts: &'static [&'static str],
 }
 
-const AUDIT_SPECS: &[AuditSpec] = &[
+const AUDIT_SPECS: &[AuditSpec<'static>] = &[
     spec("humanoid_adult", &[layer("ZOMBIE", 0)]),
     spec("zombie_adult", &[layer("ZOMBIE", 0)]),
     spec("zombie_baby", &[layer("ZOMBIE_BABY", 0)]),
@@ -558,7 +565,10 @@ const AUDIT_SPECS: &[AuditSpec] = &[
     ),
 ];
 
-const fn spec(family: &'static str, layers: &'static [ExpectedLayer]) -> AuditSpec {
+const fn spec(
+    family: &'static str,
+    layers: &'static [ExpectedLayer<'static>],
+) -> AuditSpec<'static> {
     AuditSpec {
         family,
         layers,
@@ -566,7 +576,79 @@ const fn spec(family: &'static str, layers: &'static [ExpectedLayer]) -> AuditSp
     }
 }
 
-const fn layer(name: &'static str, texture: usize) -> ExpectedLayer {
+/// Families whose geometry was compared against a specific release jar.
+///
+/// The 1.20.1 table only contains families that the layer normalizer can
+/// represent exactly. Families that depend on a renderer-level root scale or a
+/// transparent wrapper (horses, polar bear, cat, frog, sniffer, projectiles)
+/// are compared by their raw 1.20.1 and 1.21.11 dumps and documented in
+/// `docs/entity-catalog.md` instead of being forced through this table.
+struct VersionAuditSpec {
+    version: &'static str,
+    family: &'static str,
+    layers: &'static [ExpectedLayer<'static>],
+}
+
+const VERSION_AUDIT_SPECS: &[VersionAuditSpec] = &[
+    v1_20_1("axolotl_legacy", &[layer("AXOLOTL", 0)]),
+    v1_20_1("bat_legacy", &[layer("BAT", 0)]),
+    v1_20_1("camel_legacy", &[layer("CAMEL", 0)]),
+    v1_20_1("chicken_legacy", &[layer("CHICKEN", 0)]),
+    v1_20_1("cow_legacy", &[layer("COW", 0)]),
+    v1_20_1("hoglin_legacy", &[layer("HOGLIN", 0)]),
+    v1_20_1("parrot_legacy", &[layer("PARROT", 0)]),
+    v1_20_1("pig_legacy", &[layer("PIG", 0)]),
+    v1_20_1("pufferfish_medium_legacy", &[layer("PUFFERFISH_MEDIUM", 0)]),
+    v1_20_1("rabbit_legacy", &[layer("RABBIT", 0)]),
+    v1_20_1("salmon_legacy", &[layer("SALMON", 0)]),
+    v1_20_1("wolf_legacy", &[layer("WOLF", 0), layer("WOLF", 1)]),
+    v1_20_1("bee_adult", &[layer("BEE", 0)]),
+    v1_20_1("cod", &[layer("COD", 0)]),
+    v1_20_1("dolphin_adult", &[layer("DOLPHIN", 0)]),
+    v1_20_1("fox_adult", &[layer("FOX", 0)]),
+    v1_20_1("glow_squid_adult", &[layer("GLOW_SQUID", 0)]),
+    v1_20_1("goat_adult", &[layer("GOAT", 0)]),
+    v1_20_1("llama_adult", &[layer("LLAMA", 0), layer("LLAMA_DECOR", 1)]),
+    v1_20_1("ocelot_adult", &[layer("OCELOT", 0)]),
+    v1_20_1("panda_adult", &[layer("PANDA", 0)]),
+    v1_20_1("pufferfish_small", &[layer("PUFFERFISH_SMALL", 0)]),
+    v1_20_1("pufferfish_big", &[layer("PUFFERFISH_BIG", 0)]),
+    v1_20_1("squid_adult", &[layer("SQUID", 0)]),
+    v1_20_1("strider_adult", &[layer("STRIDER", 0)]),
+    v1_20_1("tadpole", &[layer("TADPOLE", 0)]),
+    v1_20_1(
+        "trader_llama_adult",
+        &[layer("TRADER_LLAMA", 0), layer("LLAMA_DECOR", 1)],
+    ),
+    v1_20_1(
+        "tropical_fish_small",
+        &[
+            layer("TROPICAL_FISH_SMALL", 0),
+            layer("TROPICAL_FISH_SMALL_PATTERN", 1),
+        ],
+    ),
+    v1_20_1(
+        "tropical_fish_large",
+        &[
+            layer("TROPICAL_FISH_LARGE", 0),
+            layer("TROPICAL_FISH_LARGE_PATTERN", 1),
+        ],
+    ),
+    v1_20_1("turtle_adult", &[layer("TURTLE", 0)]),
+];
+
+const fn v1_20_1(
+    family: &'static str,
+    layers: &'static [ExpectedLayer<'static>],
+) -> VersionAuditSpec {
+    VersionAuditSpec {
+        version: "1.20.1",
+        family,
+        layers,
+    }
+}
+
+const fn layer(name: &'static str, texture: usize) -> ExpectedLayer<'static> {
     ExpectedLayer {
         layer: name,
         texture,
@@ -578,7 +660,7 @@ const fn layer_with_offset(
     name: &'static str,
     texture: usize,
     inflate_offset: f64,
-) -> ExpectedLayer {
+) -> ExpectedLayer<'static> {
     ExpectedLayer {
         layer: name,
         texture,
@@ -586,13 +668,105 @@ const fn layer_with_offset(
     }
 }
 
-pub fn audit(jar: &str, libraries: Option<&str>, only_family: Option<&str>) -> Result<()> {
+/// Parse `NAME[:texture[:inflate]][,NAME...]` for the ad-hoc family audit.
+fn parse_layer_list(value: &str) -> Result<Vec<ExpectedLayer<'_>>> {
+    let mut layers = Vec::new();
+    for entry in value.split(',') {
+        let entry = entry.trim();
+        if entry.is_empty() {
+            return Err(Error::message("empty --layers entry"));
+        }
+        let mut fields = entry.split(':');
+        let name = fields.next().unwrap_or_default().trim();
+        if name.is_empty() {
+            return Err(Error::message("missing layer name in --layers"));
+        }
+        let texture = match fields.next() {
+            Some(texture) => texture
+                .trim()
+                .parse()
+                .map_err(|_| Error::message(format!("invalid texture index for layer {name}")))?,
+            None => 0,
+        };
+        let inflate_offset = match fields.next() {
+            Some(inflate) => inflate
+                .trim()
+                .parse()
+                .map_err(|_| Error::message(format!("invalid inflate for layer {name}")))?,
+            None => 0.0,
+        };
+        if fields.next().is_some() {
+            return Err(Error::message(format!(
+                "too many fields for layer {name}; use NAME[:texture[:inflate]]"
+            )));
+        }
+        layers.push(ExpectedLayer {
+            layer: name,
+            texture,
+            inflate_offset,
+        });
+    }
+    Ok(layers)
+}
+
+pub fn audit(
+    jar: &str,
+    libraries: Option<&str>,
+    only_family: Option<&str>,
+    override_layers: Option<&str>,
+    version: Option<&str>,
+) -> Result<()> {
     let catalog = EntityCatalog::builtin().map_err(|error| Error::message(error.to_string()))?;
-    let mut cache: HashMap<&str, RawLayer> = HashMap::new();
+    let mut cache: HashMap<String, RawLayer> = HashMap::new();
     let mut failures = 0usize;
     let mut audited = 0usize;
 
-    for spec in AUDIT_SPECS {
+    if version.is_some() && override_layers.is_some() {
+        return Err(Error::message(
+            "--version selects a built-in layer table; do not combine it with --layers",
+        ));
+    }
+    let version_specs = VERSION_AUDIT_SPECS
+        .iter()
+        .filter(|spec| version.is_some_and(|version| spec.version == version))
+        .map(|spec| AuditSpec {
+            family: spec.family,
+            layers: spec.layers,
+            ignored_parts: &[],
+        })
+        .collect::<Vec<_>>();
+    if let Some(version) = version
+        && version_specs.is_empty()
+    {
+        return Err(Error::message(format!(
+            "no version audit table for {version}"
+        )));
+    }
+
+    let parsed_layers = override_layers.map(parse_layer_list).transpose()?;
+    let override_specs = match (&parsed_layers, only_family) {
+        (Some(layers), Some(family)) => Some(AuditSpec {
+            family,
+            layers,
+            ignored_parts: &[],
+        }),
+        (Some(_), None) => {
+            return Err(Error::message(
+                "--layers requires --family to select the built-in family",
+            ));
+        }
+        (None, _) => None,
+    };
+    let specs: &[AuditSpec<'_>] = if version.is_some() {
+        &version_specs
+    } else {
+        match &override_specs {
+            Some(spec) => std::slice::from_ref(spec),
+            None => AUDIT_SPECS,
+        }
+    };
+
+    for spec in specs {
         if only_family.is_some_and(|filter| filter != spec.family) {
             continue;
         }
@@ -624,7 +798,7 @@ pub fn audit(jar: &str, libraries: Option<&str>, only_family: Option<&str>) -> R
     if audited == 0 {
         return Err(Error::message(format!(
             "no audit family matched {}",
-            only_family.unwrap_or("<all>")
+            only_family.or(version).unwrap_or("<all>")
         )));
     }
     if failures > 0 {
@@ -636,12 +810,75 @@ pub fn audit(jar: &str, libraries: Option<&str>, only_family: Option<&str>) -> R
     Ok(())
 }
 
-fn audit_family(
-    family: &ModelFamily,
-    spec: &AuditSpec,
+/// Audit every layer-backed family declared in the version verification matrix.
+pub fn audit_matrix(
     jar: &str,
     libraries: Option<&str>,
-    cache: &mut HashMap<&str, RawLayer>,
+    label: &str,
+    only_family: Option<&str>,
+) -> Result<()> {
+    let catalog = EntityCatalog::builtin().map_err(|error| Error::message(error.to_string()))?;
+    let entries = crate::version_check::audit_entries(label)?;
+    let mut cache: HashMap<String, RawLayer> = HashMap::new();
+    let mut failures = 0usize;
+    let mut audited = 0usize;
+
+    for (family_name, layers) in entries {
+        if only_family.is_some_and(|filter| filter != family_name.as_str()) {
+            continue;
+        }
+        let Some(family) = catalog.families().find(|family| family.id == family_name) else {
+            println!("{family_name}: missing family");
+            failures += 1;
+            continue;
+        };
+        let joined = layers.join(",");
+        let parsed = parse_layer_list(&joined)?;
+        let spec = AuditSpec {
+            family: &family_name,
+            layers: &parsed,
+            ignored_parts: &[],
+        };
+        audited += 1;
+        match audit_family(family, &spec, jar, libraries, &mut cache) {
+            Ok(mismatches) if mismatches.is_empty() => {
+                println!("{family_name}: ok");
+            }
+            Ok(mismatches) => {
+                println!("{family_name}: {} mismatch(es)", mismatches.len());
+                for mismatch in mismatches {
+                    println!("  {mismatch}");
+                }
+                failures += 1;
+            }
+            Err(error) => {
+                println!("{family_name}: {error}");
+                failures += 1;
+            }
+        }
+    }
+
+    if audited == 0 {
+        return Err(Error::message(format!(
+            "no matrix audit family matched {}",
+            only_family.unwrap_or(label)
+        )));
+    }
+    if failures > 0 {
+        return Err(Error::message(format!(
+            "entity matrix audit failed for {failures} family/families"
+        )));
+    }
+    println!("audited {audited} matrix families for {label}");
+    Ok(())
+}
+
+fn audit_family(
+    family: &ModelFamily,
+    spec: &AuditSpec<'_>,
+    jar: &str,
+    libraries: Option<&str>,
+    cache: &mut HashMap<String, RawLayer>,
 ) -> Result<Vec<String>> {
     let mut mismatches = Vec::new();
     if family.translation != [0.0; 3] {
@@ -667,7 +904,7 @@ fn audit_family(
             let parsed: RawLayer = serde_json::from_str(&json).map_err(|error| {
                 Error::message(format!("invalid dump for {}: {error}", expected.layer))
             })?;
-            cache.insert(expected.layer, parsed);
+            cache.insert(expected.layer.to_string(), parsed);
             cache.get(expected.layer).expect("inserted")
         };
 

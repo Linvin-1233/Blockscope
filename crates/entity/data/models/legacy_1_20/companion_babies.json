@@ -1,0 +1,215 @@
+{
+  "schemaVersion": 1,
+  "families": [
+    {
+      "id": "rabbit_baby_legacy",
+      "textureSize": [64, 32],
+      "translation": [0.0, 0.0, 0.0],
+      "parts": [
+        {
+          "name": "head",
+          "pivot": [0.0, 2.466667, 0.566667],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-1.416667, 2.466667, -2.266667], "to": [1.416667, 4.733334, 0.566667], "uv": [32.0, 0.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "nose",
+          "pivot": [0.0, 2.466667, 0.566667],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-0.283333, 3.316667, -2.55], "to": [0.283333, 3.883334, -1.983333], "uv": [32.0, 9.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "right_front_leg",
+          "pivot": [-1.2, 2.8, -0.4],
+          "rotation": [10.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-1.6, 0.0, -0.8], "to": [-0.8, 2.8, 0.0], "uv": [0.0, 15.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "right_hind_foot",
+          "pivot": [-1.2, 2.6, 1.48],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-1.6, 0.0, 0.0], "to": [-0.8, 0.4, 2.8], "uv": [8.0, 24.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "tail",
+          "pivot": [0.0, 1.6, 2.8],
+          "rotation": [20.000003, 0.0, 0.0],
+          "boxes": [
+            { "from": [-0.6, 1.0, 2.8], "to": [0.6, 2.2, 3.6], "uv": [52.0, 6.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "left_haunch",
+          "pivot": [1.2, 2.6, 1.48],
+          "rotation": [19.999999, 0.0, 0.0],
+          "boxes": [
+            { "from": [0.8, 1.0, 1.48], "to": [1.6, 2.6, 3.48], "uv": [30.0, 15.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "right_haunch",
+          "pivot": [-1.2, 2.6, 1.48],
+          "rotation": [19.999999, 0.0, 0.0],
+          "boxes": [
+            { "from": [-1.6, 1.0, 1.48], "to": [-0.8, 2.6, 3.48], "uv": [16.0, 15.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "body",
+          "pivot": [0.0, 2.0, 3.2],
+          "rotation": [19.999999, 0.0, 0.0],
+          "boxes": [
+            { "from": [-1.2, 0.8, -0.8], "to": [1.2, 2.8, 3.2], "uv": [0.0, 0.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "right_ear",
+          "pivot": [0.0, 2.466667, 0.566667],
+          "rotation": [0.0, -15.000001, 0.0],
+          "boxes": [
+            { "from": [-1.416667, 4.733334, 0.0], "to": [-0.283333, 7.566667, 0.566667], "uv": [52.0, 0.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "left_front_leg",
+          "pivot": [1.2, 2.8, -0.4],
+          "rotation": [10.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [0.8, 0.0, -0.8], "to": [1.6, 2.8, 0.0], "uv": [8.0, 15.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "left_hind_foot",
+          "pivot": [1.2, 2.6, 1.48],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [0.8, 0.0, 0.0], "to": [1.6, 0.4, 2.8], "uv": [26.0, 24.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "left_ear",
+          "pivot": [0.0, 2.466667, 0.566667],
+          "rotation": [0.0, 15.000001, 0.0],
+          "boxes": [
+            { "from": [0.283333, 4.733334, 0.0], "to": [1.416667, 7.566667, 0.566667], "uv": [58.0, 0.0] }
+          ],
+          "children": []
+        }
+      ],
+      "reviewed": false,
+      "sourceVersion": "1.20.1",
+      "notes": "1.20.1 RABBIT layer with RabbitModel head scale 0.56666666 + translate (0,1.375,0.125) and body scale 0.4 + translate (0,2.25,0). Flat 1.20.1 part tree; baby rabbits use the adult rabbit texture."
+    },
+    {
+      "id": "strider_baby_legacy",
+      "textureSize": [64, 128],
+      "translation": [0.0, 0.0, 0.0],
+      "parts": [
+        {
+          "name": "left_leg",
+          "pivot": [2.0, 8.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [1.0, 0.0, -1.0], "to": [3.0, 8.0, 1.0], "uv": [0.0, 55.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "right_leg",
+          "pivot": [-2.0, 8.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-3.0, 0.0, -1.0], "to": [-1.0, 8.0, 1.0], "uv": [0.0, 32.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "body",
+          "pivot": [0.0, 11.5, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-4.0, 7.5, -4.0], "to": [4.0, 14.5, 4.0], "uv": [0.0, 0.0] }
+          ],
+          "children": [
+            {
+              "name": "right_top_bristle",
+              "pivot": [-4.0, 14.0, -4.0],
+              "rotation": [0.0, 0.0, 50.0],
+              "boxes": [
+                { "from": [-10.0, 14.0, -4.0], "to": [-4.0, 14.0, 4.0], "uv": [16.0, 33.0], "mirror": true }
+              ],
+              "children": []
+            },
+            {
+              "name": "right_bottom_bristle",
+              "pivot": [-4.0, 9.5, -4.0],
+              "rotation": [0.0, 0.0, 70.000001],
+              "boxes": [
+                { "from": [-10.0, 9.5, -4.0], "to": [-4.0, 9.5, 4.0], "uv": [16.0, 65.0], "mirror": true }
+              ],
+              "children": []
+            },
+            {
+              "name": "left_top_bristle",
+              "pivot": [4.0, 14.5, -4.0],
+              "rotation": [0.0, 0.0, -50.0],
+              "boxes": [
+                { "from": [4.0, 14.5, -4.0], "to": [10.0, 14.5, 4.0], "uv": [16.0, 33.0] }
+              ],
+              "children": []
+            },
+            {
+              "name": "left_bottom_bristle",
+              "pivot": [4.0, 10.0, -4.0],
+              "rotation": [0.0, 0.0, -70.000001],
+              "boxes": [
+                { "from": [4.0, 10.0, -4.0], "to": [10.0, 10.0, 4.0], "uv": [16.0, 65.0] }
+              ],
+              "children": []
+            },
+            {
+              "name": "right_middle_bristle",
+              "pivot": [-4.0, 12.0, -4.0],
+              "rotation": [0.0, 0.0, 64.999999],
+              "boxes": [
+                { "from": [-10.0, 12.0, -4.0], "to": [-4.0, 12.0, 4.0], "uv": [16.0, 49.0], "mirror": true }
+              ],
+              "children": []
+            },
+            {
+              "name": "left_middle_bristle",
+              "pivot": [4.0, 12.5, -4.0],
+              "rotation": [0.0, 0.0, -64.999999],
+              "boxes": [
+                { "from": [4.0, 12.5, -4.0], "to": [10.0, 12.5, 4.0], "uv": [16.0, 49.0] }
+              ],
+              "children": []
+            }
+          ]
+        }
+      ],
+      "reviewed": false,
+      "sourceVersion": "1.20.1",
+      "notes": "1.20.1 STRIDER layer at the StriderRenderer baby scale 0.5 (no translate). Baby striders use the adult strider texture."
+    }
+  ]
+}

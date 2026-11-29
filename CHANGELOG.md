@@ -81,6 +81,19 @@
   `pagesDrawn` 和四个 `gpu*Us` 计时字段；全部带 `#[serde(default)]`，既有
   JSON 仍可解析。
 - `RenderErrorCode` 新增 `BillboardUnsupported`。worker 将其映射为 422。
+- 新增 `entity-version-check` / `entity-version-audit` 和
+  `xtask/data/version_verification.json`：逐族记录 1.20.1 的
+  `verified-match` / `verified-legacy` / `verified-renderer` / `explicit-gap`
+  状态。`entity-version-check` 不需要 jar，已接入 `cargo xtask check`；
+  未登记、缺证据或超出 `gapBudget` 都会失败。`entity-version-audit` 读取矩阵，
+  用真实 1.20.1 jar 审计所有带 layer 的 family；新增 self-hosted CI 模板。
+  当前 1.20.1 矩阵覆盖 127 个 family：全部已验证，0 个显式缺口，
+  `--require-complete` 通过。
+- 新增 1.20.1/1.21.11 逐族模型层对比和 1.20.1 版本化几何：从本地重映射的
+  1.20.1/1.21.11 client jar 生成 humanoid/monster/animal/horse/sheep/raft 的
+  legacy family 和 1.20.1 baby family，拆分对应实体记录，并补齐 1.21.11 记录。
+  真实 1.20.1 全实体 fixture 的版本回退 ID 从 55 降到 0，0 缺失贴图；1.20.1
+  矩阵 127/127 通过。视觉验收、动画、shader 和方块实体仍不在该门禁内。
 
 ### 修复
 
@@ -107,8 +120,8 @@
   投影 opt-in 测试，渲染超过 1300 万三角形。
 - 新增 `cargo xtask entity-fixture-audit`：直接解析真实 litematic 的实体 NBT，
   报告未知 ID、版本/变体回退、selector 未覆盖值和模型未消费的 NBT key。
-  1.20.1 全实体投影当前报告 124 个 ID、55 个版本回退 ID、0 个 selector 未覆盖值，
-  并列出剩余的动态/附件缺口。
+  1.20.1 全实体投影当时报告 124 个 ID、55 个版本回退 ID、0 个 selector 未覆盖值，
+  并列出剩余的动态/附件缺口；后续 1.20.1 逐族对比把版本回退降为 0。
 - 新增第一层类型化 `EntityState`：经验球按 `Value` 选择 vanilla 16px sprite，
   使用 0.3 渲染缩放和垂直中心，并按版本解析旧/26.2 贴图路径；interaction
   的保存 `width`/`height` 覆盖 registry 0x0 碰撞箱，缺失时使用 vanilla 1x1。

@@ -1,0 +1,248 @@
+{
+  "schemaVersion": 1,
+  "families": [
+    {
+      "id": "bee_baby_legacy",
+      "textureSize": [64, 64],
+      "translation": [0.0, 0.0, 0.0],
+      "parts": [
+        {
+          "name": "bone",
+          "pivot": [0.0, 2.5, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "children": [
+            {
+              "name": "front_legs",
+              "pivot": [0.75, 1.0, -1.0],
+              "rotation": [0.0, 0.0, 0.0],
+              "boxes": [
+                { "from": [-1.75, 0.0, -1.0], "to": [1.75, 1.0, -1.0], "uv": [26.0, 1.0] }
+              ],
+              "children": []
+            },
+            {
+              "name": "right_wing",
+              "pivot": [-0.75, 4.5, -1.5],
+              "rotation": [0.0, -15.000035, 0.0],
+              "boxes": [
+                { "from": [-5.25, 4.5, -1.5], "to": [-0.75, 4.5, 1.5], "uv": [0.0, 18.0], "inflate": 0.0005 }
+              ],
+              "children": []
+            },
+            {
+              "name": "left_wing",
+              "pivot": [0.75, 4.5, -1.5],
+              "rotation": [0.0, 15.000035, 0.0],
+              "boxes": [
+                { "from": [0.75, 4.5, -1.5], "to": [5.25, 4.5, 1.5], "uv": [0.0, 18.0], "inflate": 0.0005, "mirror": true }
+              ],
+              "children": []
+            },
+            {
+              "name": "middle_legs",
+              "pivot": [0.75, 1.0, 0.0],
+              "rotation": [0.0, 0.0, 0.0],
+              "boxes": [
+                { "from": [-1.75, 0.0, 0.0], "to": [1.75, 1.0, 0.0], "uv": [26.0, 3.0] }
+              ],
+              "children": []
+            },
+            {
+              "name": "body",
+              "pivot": [0.0, 2.5, 0.0],
+              "rotation": [0.0, 0.0, 0.0],
+              "boxes": [
+                { "from": [-1.75, 1.0, -2.5], "to": [1.75, 4.5, 2.5], "uv": [0.0, 0.0] }
+              ],
+              "children": [
+                {
+                  "name": "right_antenna",
+                  "pivot": [0.0, 3.5, -2.5],
+                  "rotation": [0.0, 0.0, 0.0],
+                  "boxes": [
+                    { "from": [-1.25, 3.5, -4.0], "to": [-0.75, 4.5, -2.5], "uv": [2.0, 3.0] }
+                  ],
+                  "children": []
+                },
+                {
+                  "name": "stinger",
+                  "pivot": [0.0, 2.5, 0.0],
+                  "rotation": [0.0, 0.0, 0.0],
+                  "visibleWhen": {"not": {"path": "HasStung", "eq": true}},
+                  "boxes": [
+                    { "from": [0.0, 2.5, 2.5], "to": [0.0, 3.0, 3.5], "uv": [26.0, 7.0] }
+                  ],
+                  "children": []
+                },
+                {
+                  "name": "left_antenna",
+                  "pivot": [0.0, 3.5, -2.5],
+                  "rotation": [0.0, 0.0, 0.0],
+                  "boxes": [
+                    { "from": [0.75, 3.5, -4.0], "to": [1.25, 4.5, -2.5], "uv": [2.0, 0.0] }
+                  ],
+                  "children": []
+                }
+              ]
+            },
+            {
+              "name": "back_legs",
+              "pivot": [0.75, 1.0, 1.0],
+              "rotation": [0.0, 0.0, 0.0],
+              "boxes": [
+                { "from": [-1.75, 0.0, 1.0], "to": [1.75, 1.0, 1.0], "uv": [26.0, 5.0] }
+              ],
+              "children": []
+            }
+          ]
+        }
+      ],
+      "reviewed": false,
+      "sourceVersion": "1.20.1",
+      "notes": "1.20.1 BEE layer with the BeeModel AgeableListModel body transform (scale 0.5, bodyYOffset 24). The 1.20.1 model has no head group, so the whole bone is body geometry. The stinger is hidden after HasStung. Baby bees use the adult texture."
+    },
+    {
+      "id": "camel_baby_legacy",
+      "textureSize": [128, 128],
+      "translation": [0.0, 0.0, 0.0],
+      "pose": {"headPart": "head"},
+      "parts": [
+        {
+          "name": "right_front_leg",
+          "pivot": [-2.205, 10.3425, -4.725],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-3.33, -0.0075, -5.85], "to": [-1.08, 9.4425, -3.6], "uv": [0.0, 26.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "right_hind_leg",
+          "pivot": [-2.205, 10.3425, 4.275],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-3.33, -0.0075, 3.15], "to": [-1.08, 9.4425, 5.4], "uv": [94.0, 16.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "left_hind_leg",
+          "pivot": [2.205, 10.3425, 4.275],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [1.08, -0.0075, 3.15], "to": [3.33, 9.4425, 5.4], "uv": [58.0, 16.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "body",
+          "pivot": [0.0, 8.9925, 4.275],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-3.375, 8.9925, -6.3], "to": [3.375, 14.3925, 5.85], "uv": [0.0, 25.0] }
+          ],
+          "children": [
+            {
+              "name": "head",
+              "pivot": [0.0, 10.3425, -4.5],
+              "rotation": [0.0, 0.0, 0.0],
+              "boxes": [
+                { "from": [-1.575, 9.8925, -11.25], "to": [1.575, 13.4925, -2.7], "uv": [60.0, 24.0] },
+                { "from": [-1.575, 13.4925, -11.25], "to": [1.575, 19.7925, -8.1], "uv": [21.0, 0.0] },
+                { "from": [-1.125, 17.5425, -13.95], "to": [1.125, 19.7925, -11.25], "uv": [50.0, 0.0] }
+              ],
+              "children": [
+                {
+                  "name": "bridle",
+                  "pivot": [0.0, 10.3425, -4.5],
+                  "rotation": [0.0, 0.0, 0.0],
+                  "visibleWhen": {"path": "SaddleItem", "exists": true},
+                  "boxes": [
+                    { "from": [-1.575, 9.8925, -11.25], "to": [1.575, 13.4925, -2.7], "uv": [60.0, 87.0], "inflate": 0.045 },
+                    { "from": [-1.575, 13.4925, -11.25], "to": [1.575, 19.7925, -8.1], "uv": [21.0, 64.0], "inflate": 0.045 },
+                    { "from": [-1.125, 17.5425, -13.95], "to": [1.125, 19.7925, -11.25], "uv": [50.0, 64.0], "inflate": 0.045 },
+                    { "from": [1.125, 17.9925, -12.6], "to": [1.575, 18.8925, -11.7], "uv": [74.0, 70.0] },
+                    { "from": [-1.575, 17.9925, -12.6], "to": [-1.125, 18.8925, -11.7], "uv": [74.0, 70.0], "mirror": true }
+                  ],
+                  "children": []
+                },
+                {
+                  "name": "right_ear",
+                  "pivot": [-1.35, 19.7925, -8.775],
+                  "rotation": [0.0, 0.0, 0.0],
+                  "boxes": [
+                    { "from": [-2.475, 19.1175, -9.225], "to": [-1.125, 19.5675, -8.325], "uv": [67.0, 0.0] }
+                  ],
+                  "children": []
+                },
+                {
+                  "name": "reins",
+                  "pivot": [0.0, 10.3425, -4.5],
+                  "rotation": [0.0, 0.0, 0.0],
+                  "visibleWhen": {"path": "Passengers", "exists": true},
+                  "boxes": [
+                    { "from": [1.5795, 15.2925, -12.15], "to": [1.5795, 18.4425, -5.4], "uv": [98.0, 42.0] },
+                    { "from": [-1.575, 15.2925, -5.4], "to": [1.575, 18.4425, -5.4], "uv": [84.0, 57.0] },
+                    { "from": [-1.5795, 15.2925, -12.15], "to": [-1.5795, 18.4425, -5.4], "uv": [98.0, 42.0] }
+                  ],
+                  "children": []
+                },
+                {
+                  "name": "left_ear",
+                  "pivot": [1.35, 19.7925, -8.775],
+                  "rotation": [0.0, 0.0, 0.0],
+                  "boxes": [
+                    { "from": [1.125, 19.1175, -9.225], "to": [2.475, 19.5675, -8.325], "uv": [45.0, 0.0] }
+                  ],
+                  "children": []
+                }
+              ]
+            },
+            {
+              "name": "hump",
+              "pivot": [0.0, 14.3925, -0.225],
+              "rotation": [0.0, 0.0, 0.0],
+              "boxes": [
+                { "from": [-2.025, 14.3925, -2.7], "to": [2.025, 16.6425, 2.25], "uv": [74.0, 0.0] }
+              ],
+              "children": []
+            },
+            {
+              "name": "saddle",
+              "pivot": [0.0, 8.9925, 4.275],
+              "rotation": [0.0, 0.0, 0.0],
+              "visibleWhen": {"path": "SaddleItem", "exists": true},
+              "boxes": [
+                { "from": [-2.025, 14.3925, -2.7], "to": [2.025, 16.6425, 2.25], "uv": [74.0, 64.0], "inflate": 0.045 },
+                { "from": [-1.575, 16.6425, -2.7], "to": [1.575, 17.9925, 2.25], "uv": [92.0, 114.0], "inflate": 0.045 },
+                { "from": [-3.375, 8.9925, -6.3], "to": [3.375, 14.3925, 5.85], "uv": [0.0, 89.0], "inflate": 0.045 }
+              ],
+              "children": []
+            },
+            {
+              "name": "tail",
+              "pivot": [0.0, 13.0425, 5.85],
+              "rotation": [0.0, 0.0, 0.0],
+              "boxes": [
+                { "from": [-0.675, 6.7425, 5.85], "to": [0.675, 13.0425, 5.85], "uv": [122.0, 0.0] }
+              ],
+              "children": []
+            }
+          ]
+        },
+        {
+          "name": "left_front_leg",
+          "pivot": [2.205, 10.3425, -4.725],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [1.08, -0.0075, -5.85], "to": [3.33, 9.4425, -3.6], "uv": [0.0, 0.0] }
+          ],
+          "children": []
+        }
+      ],
+      "reviewed": false,
+      "sourceVersion": "1.20.1",
+      "notes": "1.20.1 CAMEL layer with CamelModel scale 0.45 and translate Y 1.834375 blocks. Includes the saddle/bridle overlays gated on SaddleItem and reins gated on Passengers. Baby camels use the adult camel texture."
+    }
+  ]
+}

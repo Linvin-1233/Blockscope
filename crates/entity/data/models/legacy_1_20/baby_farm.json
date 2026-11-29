@@ -1,0 +1,334 @@
+{
+  "schemaVersion": 1,
+  "families": [
+    {
+      "id": "cow_baby_legacy",
+      "textureSize": [64, 32],
+      "translation": [0.0, 0.0, 0.0],
+      "parts": [
+        {
+          "name": "head",
+          "pivot": [0.0, 10.0, -4.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-4.0, 6.0, -10.0], "to": [4.0, 14.0, -4.0], "uv": [0.0, 0.0] },
+            { "from": [-5.0, 12.0, -8.0], "to": [-4.0, 15.0, -7.0], "uv": [22.0, 0.0] },
+            { "from": [4.0, 12.0, -8.0], "to": [5.0, 15.0, -7.0], "uv": [22.0, 0.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "right_front_leg",
+          "pivot": [-2.0, 6.0, -3.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-3.0, 0.0, -4.0], "to": [-1.0, 6.0, -2.0], "uv": [0.0, 16.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "right_hind_leg",
+          "pivot": [-2.0, 6.0, 3.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-3.0, 0.0, 2.5], "to": [-1.0, 6.0, 4.5], "uv": [0.0, 16.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "left_hind_leg",
+          "pivot": [2.0, 6.0, 3.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [1.0, 0.0, 2.5], "to": [3.0, 6.0, 4.5], "uv": [0.0, 16.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "body",
+          "pivot": [0.0, 9.5, 1.0],
+          "rotation": [-90.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-3.0, 5.5, -2.5], "to": [3.0, 14.5, 2.5], "uv": [18.0, 4.0] },
+            { "from": [-1.0, 5.5, -3.0], "to": [1.0, 8.5, -2.5], "uv": [52.0, 0.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "left_front_leg",
+          "pivot": [2.0, 6.0, -3.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [1.0, 0.0, -4.0], "to": [3.0, 6.0, -2.0], "uv": [0.0, 16.0] }
+          ],
+          "children": []
+        }
+      ],
+      "pose": { "headPart": "head" },
+      "reviewed": false,
+      "sourceVersion": "1.20.1",
+      "notes": "1.20.1 baby cow from the COW layer and CowModel AgeableListModel parameters. Body scale 0.5 and head/body offsets are baked into the cuboids; MOOSHROOM shares this geometry."
+    },
+    {
+      "id": "pig_baby_legacy",
+      "textureSize": [64, 32],
+      "translation": [0.0, 0.0, 0.0],
+      "parts": [
+        {
+          "name": "head",
+          "pivot": [0.0, 8.0, -2.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-4.0, 4.0, -10.0], "to": [4.0, 12.0, -2.0], "uv": [0.0, 0.0] },
+            { "from": [-2.0, 5.0, -11.0], "to": [2.0, 8.0, -10.0], "uv": [16.0, 16.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "right_front_leg",
+          "pivot": [-1.5, 3.0, -2.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-2.5, 0.0, -3.5], "to": [-0.5, 3.0, -1.5], "uv": [0.0, 16.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "right_hind_leg",
+          "pivot": [-1.5, 3.0, 3.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-2.5, 0.0, 2.5], "to": [-0.5, 3.0, 4.5], "uv": [0.0, 16.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "left_hind_leg",
+          "pivot": [1.5, 3.0, 3.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [0.5, 0.0, 2.5], "to": [2.5, 3.0, 4.5], "uv": [0.0, 16.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "body",
+          "pivot": [0.0, 6.5, 1.0],
+          "rotation": [-90.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-2.5, 3.5, -2.5], "to": [2.5, 11.5, 1.5], "uv": [28.0, 8.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "left_front_leg",
+          "pivot": [1.5, 3.0, -2.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [0.5, 0.0, -3.5], "to": [2.5, 3.0, -1.5], "uv": [0.0, 16.0] }
+          ],
+          "children": []
+        }
+      ],
+      "pose": { "headPart": "head" },
+      "reviewed": false,
+      "sourceVersion": "1.20.1",
+      "notes": "1.20.1 baby pig from the PIG layer and PigModel AgeableListModel parameters. Body scale 0.5 and head/body offsets are baked into the cuboids."
+    },
+    {
+      "id": "chicken_baby_legacy",
+      "textureSize": [64, 32],
+      "translation": [0.0, 0.0, 0.0],
+      "parts": [
+        {
+          "name": "head",
+          "pivot": [0.0, 4.0, -2.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-2.0, 4.0, -4.0], "to": [2.0, 10.0, -1.0], "uv": [0.0, 0.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "beak",
+          "pivot": [0.0, 4.0, -2.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-2.0, 6.0, -6.0], "to": [2.0, 8.0, -4.0], "uv": [14.0, 0.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "left_leg",
+          "pivot": [0.5, 2.5, 0.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [0.0, 0.0, -1.0], "to": [1.5, 2.5, 0.5], "uv": [26.0, 0.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "right_leg",
+          "pivot": [-1.0, 2.5, 0.5],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-1.5, 0.0, -1.0], "to": [0.0, 2.5, 0.5], "uv": [26.0, 0.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "right_wing",
+          "pivot": [-2.0, 5.5, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-2.0, 3.5, -1.5], "to": [-1.5, 5.5, 1.5], "uv": [24.0, 13.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "left_wing",
+          "pivot": [2.0, 5.5, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [1.5, 3.5, -1.5], "to": [2.0, 5.5, 1.5], "uv": [24.0, 13.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "body",
+          "pivot": [0.0, 4.0, 0.0],
+          "rotation": [-90.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-1.5, 2.0, -1.5], "to": [1.5, 6.0, 1.5], "uv": [0.0, 9.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "red_thing",
+          "pivot": [0.0, 4.0, -2.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-1.0, 4.0, -5.0], "to": [1.0, 6.0, -3.0], "uv": [14.0, 4.0] }
+          ],
+          "children": []
+        }
+      ],
+      "pose": { "headPart": "head" },
+      "reviewed": false,
+      "sourceVersion": "1.20.1",
+      "notes": "1.20.1 baby chicken from the CHICKEN layer and ChickenModel AgeableListModel parameters. Head parts keep scale 1; only the body group is scaled to 0.5."
+    },
+    {
+      "id": "hoglin_baby_legacy",
+      "textureSize": [128, 64],
+      "translation": [0.0, 0.0, 0.0],
+      "parts": [
+        {
+          "name": "head",
+          "pivot": [0.0, 16.1053, -4.7368],
+          "rotation": [-50.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-5.5263, 13.7368, -19.7368], "to": [5.5263, 18.4737, -4.7368], "uv": [61.0, 1.0] }
+          ],
+          "children": [
+            {
+              "name": "right_horn",
+              "pivot": [-5.5263, 14.5263, -14.2105],
+              "rotation": [0.0, 0.0, 0.0],
+              "boxes": [
+                { "from": [-6.3158, 14.5263, -15.0], "to": [-4.7368, 23.2105, -13.4211], "uv": [10.0, 13.0] }
+              ],
+              "children": []
+            },
+            {
+              "name": "left_horn",
+              "pivot": [5.5263, 14.5263, -14.2105],
+              "rotation": [0.0, 0.0, 0.0],
+              "boxes": [
+                { "from": [4.7368, 14.5263, -15.0], "to": [6.3158, 23.2105, -13.4211], "uv": [1.0, 13.0] }
+              ],
+              "children": []
+            },
+            {
+              "name": "right_ear",
+              "pivot": [-4.7368, 17.6842, -7.1053],
+              "rotation": [0.0, 0.0, 40.0],
+              "boxes": [
+                { "from": [-9.4737, 17.6842, -8.6842], "to": [-4.7368, 18.4737, -5.5263], "uv": [1.0, 1.0] }
+              ],
+              "children": []
+            },
+            {
+              "name": "left_ear",
+              "pivot": [4.7368, 17.6842, -7.1053],
+              "rotation": [0.0, 0.0, -40.0],
+              "boxes": [
+                { "from": [4.7368, 17.6842, -8.6842], "to": [9.4737, 18.4737, -5.5263], "uv": [1.0, 6.0] }
+              ],
+              "children": []
+            }
+          ]
+        },
+        {
+          "name": "right_front_leg",
+          "pivot": [-2.0, 7.0, -4.25],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-3.5, 0.0, -5.75], "to": [-0.5, 7.0, -2.75], "uv": [66.0, 42.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "right_hind_leg",
+          "pivot": [-2.5, 5.5, 5.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-3.75, 0.0, 3.75], "to": [-1.25, 5.5, 6.25], "uv": [21.0, 45.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "left_hind_leg",
+          "pivot": [2.5, 5.5, 5.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [1.25, 0.0, 3.75], "to": [3.75, 5.5, 6.25], "uv": [0.0, 45.0] }
+          ],
+          "children": []
+        },
+        {
+          "name": "body",
+          "pivot": [0.0, 8.5, 0.0],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-4.0, 5.0, -6.5], "to": [4.0, 12.0, 6.5], "uv": [1.0, 1.0] }
+          ],
+          "children": [
+            {
+              "name": "mane",
+              "pivot": [0.0, 15.5, -2.5],
+              "rotation": [0.0, 0.0, 0.0],
+              "boxes": [
+                { "from": [0.0, 10.5, -7.0], "to": [0.0, 15.5, 2.5], "uv": [90.0, 33.0], "inflate": 0.0005 }
+              ],
+              "children": []
+            }
+          ]
+        },
+        {
+          "name": "left_front_leg",
+          "pivot": [2.0, 7.0, -4.25],
+          "rotation": [0.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [0.5, 0.0, -5.75], "to": [3.5, 7.0, -2.75], "uv": [41.0, 42.0] }
+          ],
+          "children": []
+        }
+      ],
+      "pose": { "headPart": "head" },
+      "reviewed": false,
+      "sourceVersion": "1.20.1",
+      "notes": "1.20.1 baby hoglin from the HOGLIN layer and HoglinModel AgeableListModel parameters. ZOGLIN shares this geometry. Head scale is 1.5/1.9 and body scale 0.5."
+    }
+  ]
+}

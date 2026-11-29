@@ -53,6 +53,14 @@ test-real-litematic dir=env_var_or_default("LITEMATIC_FIXTURES_DIR", "") *args:
 test-real-jar jar=env_var_or_default("MINECRAFT_CLIENT_JAR", "") *args:
     cargo xtask test-real jar --path "{{ jar }}" -- {{ args }}
 
+# Audit every layer-backed 1.20.1 family against a local remapped jar
+entity-audit jar=env_var_or_default("MINECRAFT_CLIENT_JAR", "") libs=env_var_or_default("MINECRAFT_LIBRARIES", ""):
+    cargo xtask entity-version-audit --version 1.20.1 --jar "{{ jar }}" --libraries "{{ libs }}"
+
+# Verify the machine-readable entity version verification matrix
+entity-version-check *args:
+    cargo xtask entity-version-check --version 1.20.1 {{ args }}
+
 # Run standard quality gate: format check, clippy, and tests (same as CI)
 check:
     cargo xtask check

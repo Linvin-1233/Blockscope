@@ -8,6 +8,14 @@
       {"name":"left_head","pivot":[10,20,0],"boxes":[{"from":[6,18,-4],"to":[12,24,2],"uv":[32,0]}]},
       {"name":"right_head","pivot":[-8,20,0],"boxes":[{"from":[-12,18,-4],"to":[-6,24,2],"uv":[32,0]}]},
       {"name":"center_head","pivot":[0,24,0],"boxes":[{"from":[-4,20,-4],"to":[4,28,4],"uv":[0,0]}]}
+    ]},
+    {"id":"wither_armor","textureSize":[64,64],"pose":{"headPart":"center_head"},"reviewed":false,"sourceVersion":"1.20.1","notes":"1.20.1 ModelLayers.WITHER_ARMOR: same part tree as WITHER baked with INNER_ARMOR_DEFORMATION (CubeDeformation(0.5)). Slot 1 duplicates every slot-0 box with inflate 0.5 because textureOverlays cannot express the grow. Used only by the powered variant.","parts":[
+      {"name":"shoulders","pivot":[0,24,0],"boxes":[{"from":[-10,17.1,-0.5],"to":[10,20.1,2.5],"uv":[0,16]},{"from":[-10,17.1,-0.5],"to":[10,20.1,2.5],"uv":[0,16],"texture":1,"inflate":0.5}]},
+      {"name":"ribcage","pivot":[-2,17.1,-0.5],"rotation":[-11.7,0,0],"boxes":[{"from":[-2,7.1,-0.5],"to":[1,17.1,2.5],"uv":[0,22]},{"from":[-2,7.1,-0.5],"to":[1,17.1,2.5],"uv":[0,22],"texture":1,"inflate":0.5},{"from":[-6,13.6,0],"to":[5,15.6,2],"uv":[24,22]},{"from":[-6,13.6,0],"to":[5,15.6,2],"uv":[24,22],"texture":1,"inflate":0.5},{"from":[-6,11.1,0],"to":[5,13.1,2],"uv":[24,22]},{"from":[-6,11.1,0],"to":[5,13.1,2],"uv":[24,22],"texture":1,"inflate":0.5},{"from":[-6,8.6,0],"to":[5,10.6,2],"uv":[24,22]},{"from":[-6,8.6,0],"to":[5,10.6,2],"uv":[24,22],"texture":1,"inflate":0.5}]},
+      {"name":"tail","pivot":[-2,7.307592,1.527009],"rotation":[-47.699999,0,0],"boxes":[{"from":[-2,1.307592,1.527009],"to":[1,7.307592,4.527009],"uv":[12,22]},{"from":[-2,1.307592,1.527009],"to":[1,7.307592,4.527009],"uv":[12,22],"texture":1,"inflate":0.5}]},
+      {"name":"left_head","pivot":[10,20,0],"boxes":[{"from":[6,18,-4],"to":[12,24,2],"uv":[32,0]},{"from":[6,18,-4],"to":[12,24,2],"uv":[32,0],"texture":1,"inflate":0.5}]},
+      {"name":"right_head","pivot":[-8,20,0],"boxes":[{"from":[-12,18,-4],"to":[-6,24,2],"uv":[32,0]},{"from":[-12,18,-4],"to":[-6,24,2],"uv":[32,0],"texture":1,"inflate":0.5}]},
+      {"name":"center_head","pivot":[0,24,0],"boxes":[{"from":[-4,20,-4],"to":[4,28,4],"uv":[0,0]},{"from":[-4,20,-4],"to":[4,28,4],"uv":[0,0],"texture":1,"inflate":0.5}]}
     ]}
   ]
 }

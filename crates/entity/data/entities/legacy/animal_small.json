@@ -1,0 +1,754 @@
+{
+  "schemaVersion": 1,
+  "entities": [
+    {
+      "id": "minecraft:bee",
+      "versions": {
+        "min": 3463,
+        "max": 3465
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.55,
+        "height": 0.5
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "angry_nectar_baby",
+          "model": {
+            "kind": "parts",
+            "family": "bee_baby_legacy",
+            "textures": [
+              "entity/bee/bee_angry_nectar"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "when": {
+            "all": [
+              {
+                "any": [
+                  {
+                    "path": "IsBaby",
+                    "eq": true
+                  },
+                  {
+                    "path": "Age",
+                    "lt": 0
+                  }
+                ]
+              },
+              {
+                "any": [
+                  {
+                    "all": [
+                      {
+                        "path": "anger_end_time",
+                        "exists": true
+                      },
+                      {
+                        "not": {
+                          "path": "anger_end_time",
+                          "lt": 1
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "all": [
+                      {
+                        "path": "AngerTime",
+                        "exists": true
+                      },
+                      {
+                        "not": {
+                          "path": "AngerTime",
+                          "lt": 1
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "path": "HasNectar",
+                "eq": true
+              }
+            ]
+          },
+          "notes": "1.20.1 BEE layer with the BeeModel baby transform; baby bees use the adult bee texture."
+        },
+        {
+          "id": "angry_baby",
+          "model": {
+            "kind": "parts",
+            "family": "bee_baby_legacy",
+            "textures": [
+              "entity/bee/bee_angry"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "when": {
+            "all": [
+              {
+                "any": [
+                  {
+                    "path": "IsBaby",
+                    "eq": true
+                  },
+                  {
+                    "path": "Age",
+                    "lt": 0
+                  }
+                ]
+              },
+              {
+                "any": [
+                  {
+                    "all": [
+                      {
+                        "path": "anger_end_time",
+                        "exists": true
+                      },
+                      {
+                        "not": {
+                          "path": "anger_end_time",
+                          "lt": 1
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "all": [
+                      {
+                        "path": "AngerTime",
+                        "exists": true
+                      },
+                      {
+                        "not": {
+                          "path": "AngerTime",
+                          "lt": 1
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          "notes": "1.20.1 BEE layer with the BeeModel baby transform; baby bees use the adult bee texture."
+        },
+        {
+          "id": "nectar_baby",
+          "model": {
+            "kind": "parts",
+            "family": "bee_baby_legacy",
+            "textures": [
+              "entity/bee/bee_nectar"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "when": {
+            "all": [
+              {
+                "any": [
+                  {
+                    "path": "IsBaby",
+                    "eq": true
+                  },
+                  {
+                    "path": "Age",
+                    "lt": 0
+                  }
+                ]
+              },
+              {
+                "path": "HasNectar",
+                "eq": true
+              }
+            ]
+          },
+          "notes": "1.20.1 BEE layer with the BeeModel baby transform; baby bees use the adult bee texture."
+        },
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "bee_baby_legacy",
+            "textures": [
+              "entity/bee/bee"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "when": {
+            "any": [
+              {
+                "path": "IsBaby",
+                "eq": true
+              },
+              {
+                "path": "Age",
+                "lt": 0
+              }
+            ]
+          },
+          "notes": "1.20.1 BEE layer with the BeeModel baby transform; baby bees use the adult bee texture."
+        },
+        {
+          "id": "angry_nectar",
+          "model": {
+            "kind": "parts",
+            "family": "bee_adult",
+            "textures": [
+              "entity/bee/bee_angry_nectar"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "when": {
+            "all": [
+              {
+                "any": [
+                  {
+                    "all": [
+                      {
+                        "path": "anger_end_time",
+                        "exists": true
+                      },
+                      {
+                        "not": {
+                          "path": "anger_end_time",
+                          "lt": 1
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "all": [
+                      {
+                        "path": "AngerTime",
+                        "exists": true
+                      },
+                      {
+                        "not": {
+                          "path": "AngerTime",
+                          "lt": 1
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "path": "HasNectar",
+                "eq": true
+              }
+            ]
+          }
+        },
+        {
+          "id": "angry",
+          "model": {
+            "kind": "parts",
+            "family": "bee_adult",
+            "textures": [
+              "entity/bee/bee_angry"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "when": {
+            "any": [
+              {
+                "all": [
+                  {
+                    "path": "anger_end_time",
+                    "exists": true
+                  },
+                  {
+                    "not": {
+                      "path": "anger_end_time",
+                      "lt": 1
+                    }
+                  }
+                ]
+              },
+              {
+                "all": [
+                  {
+                    "path": "AngerTime",
+                    "exists": true
+                  },
+                  {
+                    "not": {
+                      "path": "AngerTime",
+                      "lt": 1
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "nectar",
+          "model": {
+            "kind": "parts",
+            "family": "bee_adult",
+            "textures": [
+              "entity/bee/bee_nectar"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "when": {
+            "path": "HasNectar",
+            "eq": true
+          }
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "bee_adult",
+            "textures": [
+              "entity/bee/bee"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:frog",
+      "versions": {
+        "min": 3463,
+        "max": 4671
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.5,
+        "height": 0.5
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "cold",
+          "model": {
+            "kind": "parts",
+            "family": "frog_adult",
+            "textures": [
+              "entity/frog/frog_cold"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11",
+          "when": {
+            "path": "variant",
+            "eq": "minecraft:cold"
+          }
+        },
+        {
+          "id": "warm",
+          "model": {
+            "kind": "parts",
+            "family": "frog_adult",
+            "textures": [
+              "entity/frog/frog_warm"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11",
+          "when": {
+            "path": "variant",
+            "eq": "minecraft:warm"
+          }
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "frog_adult",
+            "textures": [
+              "entity/frog/frog_temperate"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11",
+          "notes": "26.2 Frog overrides canBeABaby to false and has no baby model or texture."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:bat",
+      "versions": {
+        "min": 3463,
+        "max": 3465
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.5,
+        "height": 0.9
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "resting",
+          "model": {
+            "kind": "parts",
+            "family": "bat_legacy",
+            "textures": [
+              "entity/bat/bat"
+            ],
+            "scale": 0.35
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "when": {
+            "path": "BatFlags",
+            "eq": 1
+          },
+          "notes": "1.20.1 BAT layer at renderer scale 0.35. The resting wing pose is animation driven; this static variant keeps the bind pose."
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "bat_legacy",
+            "textures": [
+              "entity/bat/bat"
+            ],
+            "scale": 0.35
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "notes": "1.20.1 BAT layer at renderer scale 0.35. The resting wing pose is animation driven; this static variant keeps the bind pose."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:bee",
+      "versions": {
+        "min": 4671,
+        "max": 4671
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.55,
+        "height": 0.5
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "angry_nectar_baby",
+          "model": {
+            "kind": "parts",
+            "family": "bee_baby",
+            "textures": [
+              "entity/bee/bee_angry_nectar_baby"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "when": {
+            "all": [
+              {
+                "any": [
+                  {
+                    "path": "IsBaby",
+                    "eq": true
+                  },
+                  {
+                    "path": "Age",
+                    "lt": 0
+                  }
+                ]
+              },
+              {
+                "any": [
+                  {
+                    "all": [
+                      {
+                        "path": "anger_end_time",
+                        "exists": true
+                      },
+                      {
+                        "not": {
+                          "path": "anger_end_time",
+                          "lt": 1
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "all": [
+                      {
+                        "path": "AngerTime",
+                        "exists": true
+                      },
+                      {
+                        "not": {
+                          "path": "AngerTime",
+                          "lt": 1
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "path": "HasNectar",
+                "eq": true
+              }
+            ]
+          }
+        },
+        {
+          "id": "angry_baby",
+          "model": {
+            "kind": "parts",
+            "family": "bee_baby",
+            "textures": [
+              "entity/bee/bee_angry_baby"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "when": {
+            "all": [
+              {
+                "any": [
+                  {
+                    "path": "IsBaby",
+                    "eq": true
+                  },
+                  {
+                    "path": "Age",
+                    "lt": 0
+                  }
+                ]
+              },
+              {
+                "any": [
+                  {
+                    "all": [
+                      {
+                        "path": "anger_end_time",
+                        "exists": true
+                      },
+                      {
+                        "not": {
+                          "path": "anger_end_time",
+                          "lt": 1
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "all": [
+                      {
+                        "path": "AngerTime",
+                        "exists": true
+                      },
+                      {
+                        "not": {
+                          "path": "AngerTime",
+                          "lt": 1
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "nectar_baby",
+          "model": {
+            "kind": "parts",
+            "family": "bee_baby",
+            "textures": [
+              "entity/bee/bee_nectar_baby"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "when": {
+            "all": [
+              {
+                "any": [
+                  {
+                    "path": "IsBaby",
+                    "eq": true
+                  },
+                  {
+                    "path": "Age",
+                    "lt": 0
+                  }
+                ]
+              },
+              {
+                "path": "HasNectar",
+                "eq": true
+              }
+            ]
+          }
+        },
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "bee_baby",
+            "textures": [
+              "entity/bee/bee_baby"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "when": {
+            "any": [
+              {
+                "path": "IsBaby",
+                "eq": true
+              },
+              {
+                "path": "Age",
+                "lt": 0
+              }
+            ]
+          }
+        },
+        {
+          "id": "angry_nectar",
+          "model": {
+            "kind": "parts",
+            "family": "bee_adult",
+            "textures": [
+              "entity/bee/bee_angry_nectar"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "when": {
+            "all": [
+              {
+                "any": [
+                  {
+                    "all": [
+                      {
+                        "path": "anger_end_time",
+                        "exists": true
+                      },
+                      {
+                        "not": {
+                          "path": "anger_end_time",
+                          "lt": 1
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "all": [
+                      {
+                        "path": "AngerTime",
+                        "exists": true
+                      },
+                      {
+                        "not": {
+                          "path": "AngerTime",
+                          "lt": 1
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "path": "HasNectar",
+                "eq": true
+              }
+            ]
+          }
+        },
+        {
+          "id": "angry",
+          "model": {
+            "kind": "parts",
+            "family": "bee_adult",
+            "textures": [
+              "entity/bee/bee_angry"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "when": {
+            "any": [
+              {
+                "all": [
+                  {
+                    "path": "anger_end_time",
+                    "exists": true
+                  },
+                  {
+                    "not": {
+                      "path": "anger_end_time",
+                      "lt": 1
+                    }
+                  }
+                ]
+              },
+              {
+                "all": [
+                  {
+                    "path": "AngerTime",
+                    "exists": true
+                  },
+                  {
+                    "not": {
+                      "path": "AngerTime",
+                      "lt": 1
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "nectar",
+          "model": {
+            "kind": "parts",
+            "family": "bee_adult",
+            "textures": [
+              "entity/bee/bee_nectar"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "when": {
+            "path": "HasNectar",
+            "eq": true
+          }
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "bee_adult",
+            "textures": [
+              "entity/bee/bee"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    }
+  ]
+}

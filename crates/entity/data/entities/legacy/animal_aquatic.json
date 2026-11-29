@@ -1,0 +1,449 @@
+{
+  "schemaVersion": 1,
+  "entities": [
+    {
+      "id": "minecraft:cod",
+      "versions": {
+        "min": 3463,
+        "max": 4671
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.5,
+        "height": 0.3
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "cod",
+            "textures": [
+              "entity/fish/cod"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:dolphin",
+      "versions": {
+        "min": 3463,
+        "max": 3465
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.9,
+        "height": 0.6
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "dolphin_adult",
+            "textures": [
+              "entity/dolphin/dolphin"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:glow_squid",
+      "versions": {
+        "min": 3463,
+        "max": 3465
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.8,
+        "height": 0.8
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "glow_squid_adult",
+            "textures": [
+              "entity/squid/glow_squid"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11",
+          "notes": "26.2 GlowSquidRenderer raises block light to 15; the current RenderLayer DSL has no emissive/fullbright layer, so only geometry and texture selection are encoded."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:squid",
+      "versions": {
+        "min": 3463,
+        "max": 3465
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.8,
+        "height": 0.8
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "squid_adult",
+            "textures": [
+              "entity/squid/squid"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:tadpole",
+      "versions": {
+        "min": 3463,
+        "max": 4671
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.4,
+        "height": 0.3
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "tadpole",
+            "textures": [
+              "entity/tadpole/tadpole"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:axolotl",
+      "versions": {
+        "min": 3463,
+        "max": 3465
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.75,
+        "height": 0.42
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "when": {
+            "path": "Age",
+            "lt": 0
+          },
+          "model": {
+            "kind": "parts",
+            "family": "axolotl_baby_legacy",
+            "textures": [
+              "entity/axolotl/axolotl_lucy_baby"
+            ],
+            "textureSelectors": [
+              {
+                "slot": 0,
+                "source": "Variant",
+                "cases": {
+                  "0": "entity/axolotl/axolotl_lucy_baby",
+                  "1": "entity/axolotl/axolotl_wild_baby",
+                  "2": "entity/axolotl/axolotl_gold_baby",
+                  "3": "entity/axolotl/axolotl_cyan_baby",
+                  "4": "entity/axolotl/axolotl_blue_baby"
+                },
+                "default": "entity/axolotl/axolotl_lucy_baby"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "notes": "1.20.1 baby geometry is baked from the model's AgeableListModel/AgeableHierarchicalModel parameters."
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "axolotl_legacy",
+            "textures": [
+              "entity/axolotl/axolotl_lucy"
+            ],
+            "textureSelectors": [
+              {
+                "slot": 0,
+                "source": "Variant",
+                "cases": {
+                  "0": "entity/axolotl/axolotl_lucy",
+                  "1": "entity/axolotl/axolotl_wild",
+                  "2": "entity/axolotl/axolotl_gold",
+                  "3": "entity/axolotl/axolotl_cyan",
+                  "4": "entity/axolotl/axolotl_blue"
+                },
+                "default": "entity/axolotl/axolotl_lucy"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "notes": "1.20.1 AXOLOTL layer; the 26.2 model moved every pivot up by 0.5."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:pufferfish",
+      "versions": {
+        "min": 3463,
+        "max": 3465
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.7,
+        "height": 0.7
+      },
+      "defaultVariant": "small",
+      "variants": [
+        {
+          "id": "big",
+          "when": {
+            "path": "PuffState",
+            "gte": 2
+          },
+          "model": {
+            "kind": "parts",
+            "family": "pufferfish_big",
+            "textures": [
+              "entity/fish/pufferfish"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1"
+        },
+        {
+          "id": "medium",
+          "when": {
+            "path": "PuffState",
+            "eq": 1
+          },
+          "model": {
+            "kind": "parts",
+            "family": "pufferfish_medium_legacy",
+            "textures": [
+              "entity/fish/pufferfish"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1"
+        },
+        {
+          "id": "small",
+          "model": {
+            "kind": "parts",
+            "family": "pufferfish_small",
+            "textures": [
+              "entity/fish/pufferfish"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "notes": "Missing PuffState uses the saved default 0; values above 2 clamp to the big state through gte 2."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:turtle",
+      "versions": {
+        "min": 3463,
+        "max": 3465
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 1.2,
+        "height": 0.4
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "when": {
+            "path": "Age",
+            "lt": 0
+          },
+          "model": {
+            "kind": "parts",
+            "family": "turtle_baby_legacy",
+            "textures": [
+              "entity/turtle/turtle_baby"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "notes": "1.20.1 baby geometry is baked from the model's AgeableListModel/AgeableHierarchicalModel parameters."
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "turtle_adult",
+            "textures": [
+              "entity/turtle/turtle"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "notes": "Adult geometry and texture are shared with 1.21.11 and verified against the 1.20.1 baked layer."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:dolphin",
+      "versions": {
+        "min": 4671,
+        "max": 4671
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.9,
+        "height": 0.6
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "when": {
+            "path": "Age",
+            "lt": 0
+          },
+          "model": {
+            "kind": "parts",
+            "family": "dolphin_baby",
+            "textures": [
+              "entity/dolphin/dolphin_baby"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "dolphin_adult",
+            "textures": [
+              "entity/dolphin/dolphin"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:glow_squid",
+      "versions": {
+        "min": 4671,
+        "max": 4671
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.8,
+        "height": 0.8
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "when": {
+            "path": "Age",
+            "lt": 0
+          },
+          "model": {
+            "kind": "parts",
+            "family": "glow_squid_baby",
+            "textures": [
+              "entity/squid/glow_squid_baby"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "glow_squid_adult",
+            "textures": [
+              "entity/squid/glow_squid"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "notes": "26.2 GlowSquidRenderer raises block light to 15; the current RenderLayer DSL has no emissive/fullbright layer, so only geometry and texture selection are encoded."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:squid",
+      "versions": {
+        "min": 4671,
+        "max": 4671
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.8,
+        "height": 0.8
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "when": {
+            "path": "Age",
+            "lt": 0
+          },
+          "model": {
+            "kind": "parts",
+            "family": "squid_baby",
+            "textures": [
+              "entity/squid/squid_baby"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "squid_adult",
+            "textures": [
+              "entity/squid/squid"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    }
+  ]
+}
