@@ -97,6 +97,7 @@ pub(super) const FACE_GROUP_COUNT: usize = 7;
 /// Group an encoded quad by its dominant face direction. The shader uses the
 /// same packed normal code for its per-vertex backface test, so grouping by the
 /// decoded code cannot disagree with the shader.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn face_group(quad: GpuQuad) -> usize {
     let normal = decode_normal((quad.flags >> 2) & 0x3f);
     if normal[0] < -0.5 {

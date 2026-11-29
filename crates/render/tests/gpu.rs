@@ -913,8 +913,16 @@ fn gpu_page_residency_matches_the_full_mesh() {
         Err(error) => panic!("GPU frame session failed: {error}"),
     };
     let mesher = PageMesher::new(&scene, &catalog, &limits, MeshBuildOptions::default()).unwrap();
-    let mut pages =
-        PageResidencySession::new(mesher, &scene, &options, None, 4, 1 << 20, 4).unwrap();
+    let mut pages = PageResidencySession::new(
+        mesher,
+        &scene,
+        &options,
+        None,
+        4,
+        4 * PageResidencySession::slot_bytes(),
+        4,
+    )
+    .unwrap();
 
     let expected = flat.render_frame(&options).unwrap();
     let actual = pages.render_frame(&options).unwrap();
@@ -930,8 +938,16 @@ fn gpu_page_residency_evicts_outside_the_camera() {
     let limits = MeshLimits::default();
     let options = options(RenderBackend::Gpu);
     let mesher = PageMesher::new(&scene, &catalog, &limits, MeshBuildOptions::default()).unwrap();
-    let mut pages =
-        PageResidencySession::new(mesher, &scene, &options, None, 2, 1 << 20, 2).unwrap();
+    let mut pages = PageResidencySession::new(
+        mesher,
+        &scene,
+        &options,
+        None,
+        2,
+        2 * PageResidencySession::slot_bytes(),
+        2,
+    )
+    .unwrap();
 
     let statistics = match pages.render_frame_no_readback(&options) {
         Ok(statistics) => statistics,
@@ -952,6 +968,133 @@ fn gpu_page_residency_evicts_outside_the_camera() {
     assert!(statistics.resident_pages <= 2);
     assert!(statistics.evicted_pages > 0);
     assert_eq!(statistics.missing_pages, 0);
+}
+
+/// A 16^3 checkerboard exposes three faces per block: 12,288 quads, the
+/// maximum any page of full cubes can reach without greedy meshing.
+fn checkerboard_scene() -> Scene {
+    let mut values = Vec::with_capacity(16 * 16 * 16);
+    for y in 0..16 {
+        for z in 0..16 {
+            for x in 0..16 {
+                values.push(((x + y + z) % 2) as u32);
+            }
+        }
+    }
+    scene(vec![region(
+        "main",
+        [0, 0, 0],
+        [16, 16, 16],
+        &["minecraft:air", "minecraft:stone"],
+        &values,
+    )])
+}
+
+#[test]
+fn gpu_page_residency_arena_is_one_buffer() {
+    let scene = four_page_scene();
+    let catalog = ColorBlockCatalog::default();
+    let limits = MeshLimits::default();
+    let options = options(RenderBackend::Gpu);
+    let mesher = PageMesher::new(&scene, &catalog, &limits, MeshBuildOptions::default()).unwrap();
+    let mut pages = PageResidencySession::new(
+        mesher,
+        &scene,
+        &options,
+        None,
+        4,
+        4 * PageResidencySession::slot_bytes(),
+        4,
+    )
+    .unwrap();
+
+    let statistics = match pages.render_frame_no_readback(&options) {
+        Ok(statistics) => statistics,
+        Err(error) if error.code == RenderErrorCode::BackendUnavailable => {
+            eprintln!("skipping GPU page residency test: {error}");
+            return;
+        }
+        Err(error) => panic!("GPU page residency failed: {error}"),
+    };
+    assert_eq!(statistics.resident_pages, 4);
+    // Every resident page shares one arena; nothing else is allocated per page.
+    assert_eq!(pages.arena_buffers(), 1);
+    assert_eq!(pages.vertex_buffer_binds_per_frame(), 1);
+}
+
+#[test]
+fn gpu_page_residency_converges_on_a_static_camera() {
+    let scene = four_page_scene();
+    let catalog = ColorBlockCatalog::default();
+    let limits = MeshLimits::default();
+    let options = options(RenderBackend::Gpu);
+    let mesher = PageMesher::new(&scene, &catalog, &limits, MeshBuildOptions::default()).unwrap();
+    // One page per frame: the first frame cannot satisfy all four pages, so
+    // convergence depends on later frames finishing the work.
+    let mut pages = PageResidencySession::new(
+        mesher,
+        &scene,
+        &options,
+        None,
+        4,
+        4 * PageResidencySession::slot_bytes(),
+        1,
+    )
+    .unwrap();
+
+    let first = match pages.render_frame_no_readback(&options) {
+        Ok(statistics) => statistics,
+        Err(error) if error.code == RenderErrorCode::BackendUnavailable => {
+            eprintln!("skipping GPU page residency test: {error}");
+            return;
+        }
+        Err(error) => panic!("GPU page residency failed: {error}"),
+    };
+    assert_eq!(first.resident_pages, 1);
+    assert_eq!(first.missing_pages, 3);
+
+    let mut last = first;
+    for _ in 0..3 {
+        last = pages.render_frame_no_readback(&options).unwrap();
+    }
+    assert_eq!(last.resident_pages, 4);
+    assert_eq!(last.missing_pages, 0);
+}
+
+#[test]
+fn gpu_page_residency_full_cap_page_matches_the_full_mesh() {
+    // A page at the slot cap must still take the arena and draw identically.
+    let scene = checkerboard_scene();
+    let mesh = build(&scene);
+    let catalog = ColorBlockCatalog::default();
+    let limits = MeshLimits::default();
+    let mut options = options(RenderBackend::Gpu);
+    options.sphere_fit = true;
+
+    let mut flat = match GpuFrameSession::new(&scene, &mesh, &options, None) {
+        Ok(session) => session,
+        Err(error) if error.code == RenderErrorCode::BackendUnavailable => {
+            eprintln!("skipping GPU page residency test: {error}");
+            return;
+        }
+        Err(error) => panic!("GPU frame session failed: {error}"),
+    };
+    let mesher = PageMesher::new(&scene, &catalog, &limits, MeshBuildOptions::default()).unwrap();
+    let mut pages = PageResidencySession::new(
+        mesher,
+        &scene,
+        &options,
+        None,
+        4,
+        4 * PageResidencySession::slot_bytes(),
+        4,
+    )
+    .unwrap();
+
+    let expected = flat.render_frame(&options).unwrap();
+    let actual = pages.render_frame(&options).unwrap();
+    assert_eq!(actual.rgba, expected.rgba);
+    assert_eq!(pages.fallback_pages(), 0);
 }
 
 #[test]

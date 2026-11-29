@@ -1533,7 +1533,8 @@ fn upload_arena(
     });
 
     // Bind at least one slot even when no region qualified, so the bind
-    let region_uniforms = build_region_uniforms(device, context, &origins);
+    let region_uniforms =
+        build_region_uniforms(device, context, &origins, "blockscope gpu region origins");
     (regions, fallback, region_uniforms)
 }
 
@@ -1541,10 +1542,11 @@ fn upload_arena(
 /// dynamic offsets. Each slot is padded to the device's
 /// `min_uniform_buffer_offset_alignment`, which is 64 on D3D12 and 256 on
 /// Vulkan; a 16-byte stride fails validation on the second region.
-fn build_region_uniforms(
+pub(super) fn build_region_uniforms(
     device: &wgpu::Device,
     context: &backend::GpuContext,
     origins: &[[f32; 4]],
+    label: &str,
 ) -> RegionUniforms {
     // Bind at least one slot even when no region qualified, so the bind
     // group is always valid and the fallback-only path still draws.
@@ -1565,7 +1567,7 @@ fn build_region_uniforms(
         bytes.resize(bytes.len() + (stride - slot_bytes) as usize, 0);
     }
     let origin_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: Some("blockscope gpu region origins"),
+        label: Some(label),
         contents: &bytes,
         usage: wgpu::BufferUsages::UNIFORM,
     });
@@ -1758,7 +1760,8 @@ fn upload_state(
     };
 
     let state_buffers = state_table::upload(device, context, table, &mut instances);
-    let region_uniforms = build_region_uniforms(device, context, &origins);
+    let region_uniforms =
+        build_region_uniforms(device, context, &origins, "blockscope gpu region origins");
     Ok((regions, fallback, region_uniforms, state_buffers))
 }
 

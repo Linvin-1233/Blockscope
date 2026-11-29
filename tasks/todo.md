@@ -660,3 +660,27 @@ its 49M interior blocks expose no face.
       so a forced arena on `000001` silently exceeded the budget; and the
       state candidate did not count its fallback arena.
       Numbers in `docs/performance-interactive.md`.
+
+## Residency on the compact arena (Layer 3)
+
+Spec: `tasks/interactive-framerate-layers-spec.md`, section "Layer 3: Residency"
+
+`PageResidencySession` encoded 92-byte records into one `wgpu::Buffer` per
+page and rebound the vertex buffer per page (0.6 s/frame for 919 pages). It
+now encodes `CompactQuad`s into one slotted arena and draws with a single
+`set_vertex_buffer` per frame.
+
+- [ ] Task 1: slotted arena. One buffer of `max_pages * SLOT_QUADS * 32`
+      bytes, free list, `queue.write_buffer` per slot, slot-relative ranges.
+      Budget accounted as `pages * slot_bytes`. Pages over `SLOT_QUADS` go to
+      a per-page fallback buffer.
+- [ ] Task 2: compact draw. `draw_compact_pages` in `backend.rs`: one
+      `set_vertex_buffer(0, arena)`, region uniform per slot with dynamic
+      offsets, one `draw` per (page, visible face group).
+- [ ] Task 3: async build. Page meshing + qualify runs on a scoped worker
+      thread so `prepare_pages` only uploads finished pages.
+- [ ] Task 4: tests. Arena is one buffer; oversize page falls back without
+      panicking; `missing_pages == 0` after three static frames; the two
+      existing residency tests stay byte-identical.
+- [ ] Task 5: measure `000001` at 512 MB / 4x zoom, record under
+      "Residency" in `docs/performance-interactive.md`.
