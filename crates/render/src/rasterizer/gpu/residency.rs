@@ -1,6 +1,7 @@
 use super::super::RenderStatistics;
 use super::super::bin::worker_count;
 use super::compact::COMPACT_FACE_GROUPS;
+use super::cull::{self, PageCull, PageGraph};
 use super::residency_encode::{
     COMPACT_QUAD_BYTES, PageRecords, SLOT_QUADS, encode_page, page_visible, slot_bytes,
 };
@@ -9,7 +10,7 @@ use crate::{Camera, RenderError, RenderOptions, RenderOutput};
 use blockscope_material::TextureSet;
 use blockscope_mesh::PageMesher;
 use blockscope_scene::{Bounds, Scene};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Instant;
 use wgpu::util::DeviceExt;
@@ -79,6 +80,13 @@ pub struct PageResidencySession<'a> {
     region_uniforms: frame::RegionUniforms,
     pages: BTreeMap<[i32; 3], CachedPage>,
     all_pages: Vec<[i32; 3]>,
+    /// Drawable pages as a set, the universe `page_cull` reports over.
+    drawable: BTreeSet<[i32; 3]>,
+    /// Occlusion graph over the scene, so a page hidden behind opaque
+    /// geometry is never requested. Same graph the frame session uses.
+    page_graph: PageGraph,
+    /// The most recent frame's page cull, for the statistics.
+    page_cull: Option<PageCull>,
     max_pages: usize,
     /// Byte budget. Compared against slot counts: a resident page is charged
     /// one full slot (`SLOT_QUADS * 32` bytes) regardless of fill, which is
@@ -193,7 +201,14 @@ impl<'a> PageResidencySession<'a> {
         )?;
         let targets = targets::create(&context, width, height, options.background)
             .map_err(GpuFailure::into_error)?;
-        let all_pages = mesher.page_origins().collect();
+        let all_pages: Vec<[i32; 3]> = mesher.page_origins().collect();
+        // Mesh page origins are block coordinates; the graph is keyed by
+        // page index, so the drawable universe is converted once here.
+        let drawable: BTreeSet<[i32; 3]> = all_pages
+            .iter()
+            .map(|origin| cull::page_of(origin.map(i64::from)))
+            .collect();
+        let page_graph = PageGraph::new(scene, cull::opaque_full_cube_predicate());
 
         // One origin slot per arena slot so a page's slot index is also its
         // dynamic offset index.
@@ -228,6 +243,9 @@ impl<'a> PageResidencySession<'a> {
             region_uniforms,
             pages: BTreeMap::new(),
             all_pages,
+            drawable,
+            page_graph,
+            page_cull: None,
             max_pages,
             max_bytes,
             pages_per_frame,
@@ -493,6 +511,16 @@ impl<'a> PageResidencySession<'a> {
             loaded_pages: self.loaded_pages,
             evicted_pages: self.evicted_pages,
             missing_pages,
+            pages_total: self.page_cull.as_ref().map_or(0, |cull| cull.total),
+            pages_frustum: self
+                .page_cull
+                .as_ref()
+                .map_or(0, |cull| cull.frustum.len() as u64),
+            pages_occluded: self
+                .page_cull
+                .as_ref()
+                .map_or(0, |cull| (cull.frustum.len() - cull.visible.len()) as u64),
+            pages_drawn: drawn_pages,
             backend_used: crate::RenderBackend::Gpu,
             ..Default::default()
         })
@@ -503,7 +531,8 @@ impl<'a> PageResidencySession<'a> {
         camera: &Camera,
         options: &RenderOptions,
     ) -> Result<(usize, u64), RenderError> {
-        let desired = self.desired_pages(camera, options);
+        let (desired, cull) = self.desired_pages(camera, options);
+        self.page_cull = Some(cull);
         let desired_set: std::collections::BTreeSet<[i32; 3]> = desired.iter().copied().collect();
         let stale: Vec<[i32; 3]> = self
             .pages
@@ -629,16 +658,40 @@ impl<'a> PageResidencySession<'a> {
         Ok((desired.len(), missing))
     }
 
-    fn desired_pages(&self, camera: &Camera, options: &RenderOptions) -> Vec<[i32; 3]> {
+    /// Pages the camera wants, nearest to the target first, with the frame's
+    /// page cull. A page the occlusion search rejected is dropped here so it
+    /// is never meshed, uploaded, or charged against the budget. Pages the
+    /// graph does not know stay desired.
+    fn desired_pages(&self, camera: &Camera, options: &RenderOptions) -> (Vec<[i32; 3]>, PageCull) {
         let target = options.camera_target.unwrap_or([
             (self.bounds.min[0] as f64 + self.bounds.max_exclusive[0] as f64) * 0.5,
             (self.bounds.min[1] as f64 + self.bounds.max_exclusive[1] as f64) * 0.5,
             (self.bounds.min[2] as f64 + self.bounds.max_exclusive[2] as f64) * 0.5,
         ]);
+        // An intersects-viewport test on the page box with a margin for
+        // overhanging geometry, keyed by page index like the graph. The
+        // margin only widens the test, which is what the search needs: it
+        // must see every page a visible ray passes through, air included.
+        let intersects_viewport =
+            |page: [i32; 3]| page_visible(cull::page_origin(page), camera, self.width, self.height);
+        let auto_fit = options.camera_target.is_none() && options.camera_zoom.is_none();
+        let cull = cull::page_cull(
+            &self.page_graph,
+            camera,
+            target,
+            &self.bounds,
+            auto_fit,
+            &self.drawable,
+            &intersects_viewport,
+        );
         let mut candidates: Vec<([i32; 3], f64)> = self
             .all_pages
             .iter()
-            .filter(|origin| page_visible(**origin, camera, self.width, self.height))
+            .copied()
+            .filter(|origin| {
+                let page = cull::page_of(origin.map(i64::from));
+                intersects_viewport(page) && !cull.is_occluded(page)
+            })
             .map(|origin| {
                 let center = [
                     origin[0] as f64 + 8.0,
@@ -648,7 +701,7 @@ impl<'a> PageResidencySession<'a> {
                 let dx = center[0] - target[0];
                 let dy = center[1] - target[1];
                 let dz = center[2] - target[2];
-                (*origin, dx * dx + dy * dy + dz * dz)
+                (origin, dx * dx + dy * dy + dz * dz)
             })
             .collect();
         candidates.sort_by(|left, right| {
@@ -656,7 +709,10 @@ impl<'a> PageResidencySession<'a> {
                 .total_cmp(&right.1)
                 .then_with(|| left.0.cmp(&right.0))
         });
-        candidates.into_iter().map(|(origin, _)| origin).collect()
+        (
+            candidates.into_iter().map(|(origin, _)| origin).collect(),
+            cull,
+        )
     }
 
     fn evict_page(&mut self, origin: [i32; 3]) {

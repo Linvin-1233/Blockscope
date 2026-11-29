@@ -33,11 +33,15 @@ const ALL_CLOSED: u8 = 0b11_1111;
 
 /// Block bounds of one page.
 pub(super) fn page_bounds(page: [i32; 3]) -> Bounds {
-    let origin = page.map(|value| i64::from(value) * i64::from(PAGE));
     Bounds {
-        min: origin,
-        max_exclusive: origin.map(|value| value + i64::from(PAGE)),
+        min: page_origin(page).map(i64::from),
+        max_exclusive: page.map(|value| i64::from(value) * i64::from(PAGE) + i64::from(PAGE)),
     }
+}
+
+/// Block origin of one page, the inverse of [`page_of`].
+pub(super) fn page_origin(page: [i32; 3]) -> [i32; 3] {
+    page.map(|value| value * PAGE)
 }
 
 /// Page containing a block position.

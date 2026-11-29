@@ -1504,6 +1504,128 @@ fn gpu_occlusion_culling_auto_fit_draws_every_page() {
     assert_eq!(statistics.pages_frustum, statistics.pages_total);
 }
 
+/// Open a residency session on `scene`, skipping on `BACKEND_UNAVAILABLE`
+/// like the other GPU tests. `max_pages` and the byte budget are generous
+/// enough that every page fits, so what is requested depends only on the
+/// cull.
+fn open_residency<'a>(
+    scene: &'a Scene,
+    options: &RenderOptions,
+    pages: usize,
+) -> Option<PageResidencySession<'a>> {
+    let catalog = ColorBlockCatalog::default();
+    let mesher = PageMesher::new(
+        scene,
+        &catalog,
+        &MeshLimits::default(),
+        MeshBuildOptions::default(),
+    )
+    .unwrap();
+    match PageResidencySession::new(
+        mesher,
+        scene,
+        options,
+        None,
+        pages,
+        pages as u64 * PageResidencySession::slot_bytes(),
+        pages,
+    ) {
+        Ok(session) => Some(session),
+        Err(error) if error.code == RenderErrorCode::BackendUnavailable => {
+            eprintln!("skipping GPU residency occlusion test: {error}");
+            None
+        }
+        Err(error) => panic!("GPU page residency failed: {error}"),
+    }
+}
+
+#[test]
+fn gpu_page_residency_never_requests_occluded_pages() {
+    // Zoomed into the sealed cavity: the 27 interior pages are behind the
+    // shell. The loader must not mesh or upload them, and the session must
+    // converge with nothing missing.
+    let scene = sealed_cavity_scene();
+    let options = cavity_options(Some(4.0), Some([8.0, 72.0, 8.0]));
+    let Some(mut session) = open_residency(&scene, &options, 125) else {
+        return;
+    };
+    let mut statistics = None;
+    for _ in 0..10 {
+        statistics = Some(session.render_frame_no_readback(&options).unwrap());
+        if statistics.as_ref().unwrap().missing_pages == 0 {
+            break;
+        }
+    }
+    let statistics = statistics.unwrap();
+    assert_eq!(statistics.pages_total, 125);
+    assert!(statistics.pages_occluded > 0, "{statistics:?}");
+    assert_eq!(statistics.missing_pages, 0);
+    // Every page the search kept is resident and was requested, and nothing
+    // else was: the loader never meshed an occluded page.
+    let visible = statistics.pages_frustum - statistics.pages_occluded;
+    assert_eq!(statistics.resident_pages, visible);
+    assert_eq!(statistics.total_regions, visible);
+    // Drawn can be below visible: a page whose every front-facing group is
+    // back-face culled at this camera submits nothing.
+    assert!(statistics.pages_drawn <= visible, "{statistics:?}");
+    assert!(statistics.pages_drawn > 0);
+}
+
+#[test]
+fn gpu_page_residency_occlusion_keeps_the_image_byte_identical() {
+    let scene = sealed_cavity_scene();
+    let mesh = build(&scene);
+    let options = cavity_options(Some(4.0), Some([8.0, 72.0, 8.0]));
+    let mut flat = match GpuFrameSession::new(&scene, &mesh, &options, None) {
+        Ok(session) => session,
+        Err(error) if error.code == RenderErrorCode::BackendUnavailable => {
+            eprintln!("skipping GPU residency occlusion parity test: {error}");
+            return;
+        }
+        Err(error) => panic!("GPU frame session failed: {error}"),
+    };
+    let expected = flat.render_frame(&options).unwrap();
+
+    let Some(mut session) = open_residency(&scene, &options, 125) else {
+        return;
+    };
+    for _ in 0..10 {
+        let statistics = session.render_frame_no_readback(&options).unwrap();
+        if statistics.missing_pages == 0 {
+            break;
+        }
+    }
+    let actual = session.readback_frame().unwrap();
+    if actual.rgba != expected.rgba {
+        explain_parity(&expected, &actual);
+    }
+    assert_eq!(
+        actual.rgba, expected.rgba,
+        "occlusion must not change the image"
+    );
+}
+
+#[test]
+fn gpu_page_residency_auto_fit_requests_every_page() {
+    let scene = sealed_cavity_scene();
+    let options = cavity_options(None, None);
+    let Some(mut session) = open_residency(&scene, &options, 125) else {
+        return;
+    };
+    let mut statistics = None;
+    for _ in 0..10 {
+        statistics = Some(session.render_frame_no_readback(&options).unwrap());
+        if statistics.as_ref().unwrap().missing_pages == 0 {
+            break;
+        }
+    }
+    let statistics = statistics.unwrap();
+    assert_eq!(statistics.pages_occluded, 0);
+    assert_eq!(statistics.missing_pages, 0);
+    assert_eq!(statistics.total_regions, 125);
+    assert_eq!(statistics.resident_pages, 125);
+}
+
 #[test]
 fn gpu_interactive_wboit_zoom_culls_translucent_regions() {
     // Two regions of ice 400 blocks apart. A zoomed camera on the near
