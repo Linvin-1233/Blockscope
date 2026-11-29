@@ -608,9 +608,12 @@ mod tests {
         assert_eq!(groups.len(), 6, "every face group present");
         // Model space: every record lies inside the unit cell.
         for record in &table.records {
-            for axis in 0..3 {
-                assert!(record.origin[axis] >= 0 && record.origin[axis] <= 16);
-            }
+            assert!(
+                record
+                    .origin
+                    .iter()
+                    .all(|value| *value >= 0 && *value <= 16)
+            );
         }
     }
 

@@ -486,8 +486,8 @@ pub(super) fn shade(record: CompactQuad, lighting: crate::LightingProfile) -> f3
 #[cfg(test)]
 mod tests {
     use super::{
-        COMPACT_FACE_GROUPS, CompactQuad, FaceShades, corner_positions, corner_uvs, face_group,
-        face_normal, layout, qualify, shade,
+        CompactQuad, FaceShades, corner_positions, corner_uvs, face_group, face_normal, layout,
+        qualify, shade,
     };
     use crate::{LightingProfile, RenderOptions};
     use blockscope_mesh::FaceDirection;
@@ -845,9 +845,9 @@ mod tests {
     fn face_shades_match_the_lighting_profile_per_group() {
         let shades = FaceShades::new(LightingProfile::SimpleAoV1);
         assert_eq!(std::mem::size_of::<FaceShades>(), 96);
-        for group in 0..COMPACT_FACE_GROUPS {
+        for (group, shade) in shades.shades.iter().enumerate() {
             let expected = LightingProfile::SimpleAoV1.face_shade(face_normal(group));
-            assert_eq!(shades.shades[group][0], expected, "group {group}");
+            assert_eq!(shade[0], expected, "group {group}");
         }
         let flat = FaceShades::new(LightingProfile::FlatV1);
         assert!(flat.shades.iter().all(|shade| shade[0] == 1.0));
