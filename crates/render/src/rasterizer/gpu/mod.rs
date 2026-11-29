@@ -20,6 +20,8 @@ mod instance;
 #[cfg(feature = "gpu")]
 mod residency;
 #[cfg(feature = "gpu")]
+mod residency_encode;
+#[cfg(feature = "gpu")]
 mod resolve;
 #[cfg(feature = "gpu")]
 mod session;
