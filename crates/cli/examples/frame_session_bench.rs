@@ -1,4 +1,4 @@
-﻿//! Interactive region pipeline benchmark.
+//! Interactive region pipeline benchmark.
 //!
 //! Measures the compact arena path on a real litematic and reports p50/p95
 //! frame time, GPU time per pass from timestamp queries, visible geometry,
@@ -13,7 +13,9 @@
 //!
 //! `--camera-script <path>` reads `yaw,elevation,zoom` lines, one per frame,
 //! looping to `--frames`. A zoom of `1` keeps the auto fit. Without a script
-//! the camera orbits at a fixed elevation.
+//! the camera orbits at a fixed elevation. An optional `tx,ty,tz` after the
+//! zoom sets the camera target, which is what lets page occlusion run: a
+//! camera with neither target nor zoom frames the whole scene and skips it.
 
 #[cfg(feature = "gpu")]
 use blockscope_render::RenderOptions;
@@ -334,7 +336,7 @@ impl Args {
                 .collect());
         };
         let text = std::fs::read_to_string(script).map_err(|error| format!("{script}: {error}"))?;
-        let mut keys: Vec<(f32, f32, f32)> = Vec::new();
+        let mut keys: Vec<CameraKey> = Vec::new();
         for (number, line) in text.lines().enumerate() {
             let line = line.trim();
             if line.is_empty() || line.starts_with('#') {
@@ -348,19 +350,41 @@ impl Args {
                     .parse()
                     .map_err(|error| format!("{script}:{}: {name}: {error}", number + 1))
             };
-            keys.push((next("yaw")?, next("elevation")?, next("zoom")?));
+            let yaw = next("yaw")?;
+            let elevation = next("elevation")?;
+            let zoom = next("zoom")?;
+            // Target coordinates are optional and may be fractional.
+            let target = match (parts.next(), parts.next(), parts.next()) {
+                (Some(x), Some(y), Some(z)) => {
+                    let parse = |value: &str, name: &str| -> Result<f64, String> {
+                        value
+                            .trim()
+                            .parse()
+                            .map_err(|error| format!("{script}:{}: {name}: {error}", number + 1))
+                    };
+                    Some([parse(x, "tx")?, parse(y, "ty")?, parse(z, "tz")?])
+                }
+                _ => None,
+            };
+            keys.push(CameraKey {
+                yaw,
+                elevation,
+                zoom,
+                target,
+            });
         }
         if keys.is_empty() {
             return Err(format!("{script}: no camera keys"));
         }
         Ok((0..count)
             .map(|index| {
-                let (yaw, elevation, zoom) = keys[index % keys.len()];
+                let key = &keys[index % keys.len()];
                 RenderOptions {
-                    yaw,
-                    elevation,
-                    camera_zoom: if zoom > 0.0 && (zoom - 1.0).abs() > 1e-3 {
-                        Some(f64::from(zoom))
+                    yaw: key.yaw,
+                    elevation: key.elevation,
+                    camera_target: key.target,
+                    camera_zoom: if key.zoom > 0.0 && (key.zoom - 1.0).abs() > 1e-3 {
+                        Some(f64::from(key.zoom))
                     } else {
                         None
                     },
@@ -369,6 +393,14 @@ impl Args {
             })
             .collect())
     }
+}
+
+#[cfg(feature = "gpu")]
+struct CameraKey {
+    yaw: f32,
+    elevation: f32,
+    zoom: f32,
+    target: Option<[f64; 3]>,
 }
 
 #[cfg(feature = "gpu")]
@@ -409,6 +441,12 @@ struct Measurement {
     arena_candidate_bytes: u64,
     state_candidate_bytes: u64,
     setup_ms: f64,
+    /// Page culling: occupied pages, frustum pages, and the frustum pages the
+    /// occlusion search did not reach. The last two are p50 over frames.
+    pages_total: u64,
+    pages_frustum_p50: u64,
+    pages_occluded_p50: u64,
+    pages_drawn_p50: u64,
 }
 
 #[cfg(feature = "gpu")]
@@ -433,6 +471,10 @@ impl Measurement {
         println!(
             "{label} geometry visible_p50={:.0} total_regions={} drawn_p50={:.1}",
             self.visible_p50, self.total_regions, self.drawn_p50,
+        );
+        println!(
+            "{label} pages total={} frustum_p50={} occluded_p50={} drawn_p50={}",
+            self.pages_total, self.pages_frustum_p50, self.pages_occluded_p50, self.pages_drawn_p50,
         );
         println!(
             "{label} resident quads={} compact={} fallback={} bytes_total={:.1}MB translucent={:.1}MB",
@@ -515,6 +557,10 @@ fn measure(
     let mut gpu_opaque = Vec::with_capacity(cameras.len());
     let mut gpu_translucent = Vec::with_capacity(cameras.len());
     let mut total_regions = 0u64;
+    let mut pages_total = 0u64;
+    let mut pages_frustum = Vec::with_capacity(cameras.len());
+    let mut pages_occluded = Vec::with_capacity(cameras.len());
+    let mut pages_drawn = Vec::with_capacity(cameras.len());
     let mut gpu_source = String::from("wall_clock");
     for camera in cameras {
         let started = Instant::now();
@@ -532,6 +578,10 @@ fn measure(
         visible.push(statistics.visible_quads);
         drawn.push(statistics.drawn_regions as f64);
         total_regions = total_regions.max(statistics.total_regions);
+        pages_total = pages_total.max(statistics.pages_total);
+        pages_frustum.push(statistics.pages_frustum);
+        pages_occluded.push(statistics.pages_occluded);
+        pages_drawn.push(statistics.pages_drawn);
     }
     // The last frame's resolve is read by the final wait but not reported by
     // any statistics; one more no-op frame would measure it, so the GPU
@@ -543,6 +593,9 @@ fn measure(
     gpu_translucent.truncate(n);
     visible.truncate(n);
     drawn.truncate(n);
+    pages_frustum.truncate(n);
+    pages_occluded.truncate(n);
+    pages_drawn.truncate(n);
 
     Ok(Measurement {
         frame_p50_ms: percentile_u64(
@@ -576,6 +629,10 @@ fn measure(
         arena_candidate_bytes: choice.map_or(0, |c| c.arena_bytes),
         state_candidate_bytes: choice.map_or(0, |c| c.state_bytes),
         setup_ms,
+        pages_total,
+        pages_frustum_p50: percentile_u64(&pages_frustum),
+        pages_occluded_p50: percentile_u64(&pages_occluded),
+        pages_drawn_p50: percentile_u64(&pages_drawn),
     })
 }
 

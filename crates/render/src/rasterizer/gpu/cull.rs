@@ -69,10 +69,12 @@ pub(super) struct PageGraph {
     max: [i32; 3],
 }
 
-/// Per-frame page culling result: the frustum set and the subset the
-/// occlusion search reached. Both count only occupied pages.
+/// Per-frame page culling result over the pages the mesh drew geometry for:
+/// how many exist, which are in the frustum, and which of those the
+/// occlusion search reached.
 #[derive(Debug, Clone, Default)]
 pub(super) struct PageCull {
+    pub(super) total: u64,
     pub(super) frustum: BTreeSet<[i32; 3]>,
     pub(super) visible: BTreeSet<[i32; 3]>,
 }
@@ -117,6 +119,7 @@ impl PageGraph {
     }
 
     /// Occupied pages in the graph.
+    #[cfg(test)]
     pub(super) fn len(&self) -> usize {
         self.closed.len()
     }
@@ -135,10 +138,9 @@ impl PageGraph {
     }
 
     /// Occupied pages that pass `frustum`, in page order.
+    #[cfg(test)]
     pub(super) fn frustum_pages(&self, frustum: &dyn Fn([i32; 3]) -> bool) -> BTreeSet<[i32; 3]> {
         self.closed
-            // The frustum test projects the page box, so pages outside the
-            // search region are still tested; the region only bounds travel.
             .keys()
             .copied()
             .filter(|page| frustum(*page))

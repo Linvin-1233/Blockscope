@@ -11,7 +11,7 @@ use crate::{Camera, LightingProfile, RenderError, RenderOptions, RenderOutput};
 use blockscope_material::TextureSet;
 use blockscope_mesh::{Mesh, NO_TEXTURE, RenderLayer};
 use blockscope_scene::{Bounds, Scene};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Instant;
 use wgpu::util::DeviceExt;
@@ -275,6 +275,11 @@ pub struct GpuFrameSession<'a> {
     /// Mesh pages per resident region, in resident-region order, so a region
     /// is skipped only when every one of its pages is occluded.
     region_pages: Vec<Vec<[i32; 3]>>,
+    /// Every page the mesh drew geometry for. Page statistics count these,
+    /// not graph pages: a fully enclosed page has no quads after meshing and
+    /// was never going to cost a draw. Pages outside the page graph (entity
+    /// geometry) are never culled.
+    mesh_pages: BTreeSet<[i32; 3]>,
     base_statistics: RenderStatistics,
     setup_timings: GpuStageTimings,
     frames_rendered: u64,
@@ -456,15 +461,21 @@ impl<'a> GpuFrameSession<'a> {
         let page_graph =
             interactive.then(|| cull::PageGraph::new(scene, cull::opaque_full_cube_predicate()));
         let pages_by_key = page_graph.as_ref().map(|_| {
+            // Mesh page origins are block coordinates; the graph is keyed by
+            // page index, so convert once here.
             let mut by_key: BTreeMap<[i32; 3], Vec<[i32; 3]>> = BTreeMap::new();
             for page in &mesh.pages {
                 by_key
                     .entry(region_key(page.origin))
                     .or_default()
-                    .push(page.origin);
+                    .push(cull::page_of(page.origin.map(i64::from)));
             }
             by_key
         });
+        let mesh_pages: BTreeSet<[i32; 3]> =
+            pages_by_key.as_ref().map_or_else(BTreeSet::new, |by_key| {
+                by_key.values().flatten().copied().collect()
+            });
         let opaque_bytes = match &arena {
             Some(arena) => arena.totals.compact_bytes + arena.totals.fallback_bytes,
             None => mesh
@@ -765,6 +776,7 @@ impl<'a> GpuFrameSession<'a> {
             layout_choice,
             page_graph,
             region_pages,
+            mesh_pages,
             base_statistics: statistics,
             setup_timings,
             frames_rendered: 0,
@@ -1007,8 +1019,8 @@ impl<'a> GpuFrameSession<'a> {
             statistics.drawn_regions = drawn_regions;
             statistics.total_regions = region_count as u64;
         }
-        if let (Some(graph), Some(cull)) = (&self.page_graph, &page_cull) {
-            statistics.pages_total = graph.len() as u64;
+        if let Some(cull) = &page_cull {
+            statistics.pages_total = cull.total;
             statistics.pages_frustum = cull.frustum.len() as u64;
             statistics.pages_drawn = cull.visible.len() as u64;
             statistics.pages_occluded = statistics
@@ -1157,7 +1169,8 @@ impl<'a> GpuFrameSession<'a> {
         Ok(statistics)
     }
 
-    /// Page culling for one frame. `None` without a page graph.
+    /// Page culling for one frame over the pages the mesh drew geometry for.
+    /// `None` without a page graph.
     ///
     /// The frustum test is the same projected-box test regions use, applied
     /// to each 16^3 page, so it is an intersects-viewport test as the search
@@ -1168,12 +1181,18 @@ impl<'a> GpuFrameSession<'a> {
         let frustum = |page: [i32; 3]| {
             region_visible(&cull::page_bounds(page), camera, self.width, self.height)
         };
-        let frustum_pages = graph.frustum_pages(&frustum);
+        let frustum_pages: BTreeSet<[i32; 3]> = self
+            .mesh_pages
+            .iter()
+            .copied()
+            .filter(|page| frustum(*page))
+            .collect();
         let auto_fit = options.camera_target.is_none() && options.camera_zoom.is_none();
         if auto_fit {
             return Some(cull::PageCull {
                 visible: frustum_pages.clone(),
                 frustum: frustum_pages,
+                total: self.mesh_pages.len() as u64,
             });
         }
         // A parallel ray enters through the region faces the camera looks
@@ -1193,10 +1212,17 @@ impl<'a> GpuFrameSession<'a> {
         if graph.is_occupied(camera_page) && frustum(camera_page) {
             roots.push(camera_page);
         }
-        let visible = graph.visible_pages(&roots, &frustum);
+        let reachable = graph.visible_pages(&roots, &frustum);
+        // Pages the graph does not know are never culled.
+        let visible = frustum_pages
+            .iter()
+            .copied()
+            .filter(|page| !graph.is_occupied(*page) || reachable.contains(page))
+            .collect();
         Some(cull::PageCull {
             frustum: frustum_pages,
             visible,
+            total: self.mesh_pages.len() as u64,
         })
     }
 
