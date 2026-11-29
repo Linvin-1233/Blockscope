@@ -764,10 +764,12 @@ fn gpu_interactive_state_layout_keeps_arena_only_quads_on_the_fallback() {
 
 #[test]
 fn gpu_interactive_wboit_reports_its_translucent_bytes() {
-    // The WBOIT baseline keeps translucent quads resident as 92-byte full
-    // records. That allocation must be reported separately so an
-    // apples-to-apples comparison against the sorted path does not have to
-    // subtract opaque bytes from a mixed total.
+    // Translucent quads are resident either as 32-byte compact records in
+    // per-region arenas or as 92-byte fallback records. That allocation must
+    // be reported separately so an apples-to-apples comparison against the
+    // sorted path does not have to subtract opaque bytes from a mixed total.
+    // `stone_scene`'s water is a fluid surface off the 1/16 grid, so it is
+    // the fallback case; the ice scene below is the compact case.
     let scene = stone_scene();
     let mesh = build(&scene);
     let mut options = options(RenderBackend::Gpu);
@@ -784,15 +786,115 @@ fn gpu_interactive_wboit_reports_its_translucent_bytes() {
 
     let translucent_quads = mesh.statistics.translucent_quads;
     assert!(translucent_quads > 0);
+    // Every translucent quad is resident as either a 32-byte compact record
+    // or a 92-byte fallback record, and the bytes are the sum of the two.
+    assert_eq!(
+        wboit.translucent_quads() + wboit.translucent_fallback_quads(),
+        translucent_quads
+    );
     assert_eq!(
         wboit.translucent_bytes(),
-        translucent_quads * std::mem::size_of::<u8>() as u64 * 92
+        wboit.translucent_quads() * 32 + wboit.translucent_fallback_quads() * 92
     );
     // Opaque/cutout bytes are the compact arena; the mixed total is the sum.
     assert_eq!(
         wboit.resident_bytes(),
         wboit.resident_quads() * 32 + wboit.translucent_bytes()
     );
+}
+
+fn ice_scene() -> Scene {
+    // Ice is a translucent full cube on the 1/16 grid, so every translucent
+    // quad qualifies for the compact record. Water does not: its surface is
+    // at 8/9 of a block and flowing water has float-corner slopes, so the
+    // `stone_scene` water exercises the fallback instead.
+    scene(vec![region(
+        "main",
+        [0, 0, 0],
+        [2, 2, 2],
+        &["minecraft:air", "minecraft:stone", "minecraft:ice"],
+        &[1, 2, 1, 2, 1, 2, 1, 2],
+    )])
+}
+
+#[test]
+fn gpu_interactive_wboit_encodes_grid_aligned_translucent_as_compact_records() {
+    let scene = ice_scene();
+    let mesh = build(&scene);
+    let mut options = options(RenderBackend::Gpu);
+    options.sphere_fit = true;
+
+    let wboit = match GpuFrameSession::new_interactive_wboit(&scene, &mesh, &options, None) {
+        Ok(session) => session,
+        Err(error) if error.code == RenderErrorCode::BackendUnavailable => {
+            eprintln!("skipping GPU compact translucent bytes test: {error}");
+            return;
+        }
+        Err(error) => panic!("GPU frame session failed: {error}"),
+    };
+
+    let translucent_quads = mesh.statistics.translucent_quads;
+    assert!(translucent_quads > 0);
+    assert_eq!(wboit.translucent_quads(), translucent_quads);
+    assert_eq!(wboit.translucent_fallback_quads(), 0);
+    assert_eq!(
+        wboit.translucent_bytes(),
+        translucent_quads * std::mem::size_of::<u8>() as u64 * 32
+    );
+}
+
+#[test]
+fn gpu_interactive_wboit_compact_translucent_matches_the_sorted_path() {
+    // Ice takes the compact record, so this exercises the per-region
+    // compact WBOIT pipelines (the path 000001-class scenes use) rather
+    // than the fallback. Compare against the CPU-sorted path at two
+    // cameras; WBOIT is order-independent so the only difference is the
+    // blend approximation, which must stay inside the visual tolerance.
+    let scene = ice_scene();
+    let mesh = build(&scene);
+    let mut options = options(RenderBackend::Gpu);
+    options.sphere_fit = true;
+
+    let mut sorted = match GpuFrameSession::new_interactive(&scene, &mesh, &options, None) {
+        Ok(session) => session,
+        Err(error) if error.code == RenderErrorCode::BackendUnavailable => {
+            eprintln!("skipping GPU compact WBOIT parity test: {error}");
+            return;
+        }
+        Err(error) => panic!("GPU frame session failed: {error}"),
+    };
+    let mut wboit = GpuFrameSession::new_interactive_wboit(&scene, &mesh, &options, None).unwrap();
+    assert_eq!(wboit.translucent_fallback_quads(), 0);
+
+    for camera in [
+        options.clone(),
+        RenderOptions {
+            yaw: 133.0,
+            elevation: 20.0,
+            ..options.clone()
+        },
+        RenderOptions {
+            yaw: 250.0,
+            elevation: -35.0,
+            ..options.clone()
+        },
+    ] {
+        let expected = sorted.render_frame(&camera).unwrap();
+        let actual = wboit.render_frame(&camera).unwrap();
+        if actual.rgba != expected.rgba {
+            explain_parity(&expected, &actual);
+        }
+        // One translucent layer per pixel: the weight cancels in the
+        // composite and the result is byte-identical to the sorted blend.
+        // `compare_gpu_visual` documents the tolerance for drivers whose
+        // f16 rounding differs.
+        compare_gpu_visual(&expected, &actual);
+        assert_eq!(
+            actual.rgba, expected.rgba,
+            "compact WBOIT must match the sorted path at yaw {}",
+            camera.yaw
+        );
+    }
 }
 
 #[test]
@@ -859,7 +961,33 @@ fn gpu_interactive_wboit_stays_visually_close() {
 
     let expected = sorted.render_frame(&options).unwrap();
     let actual = wboit.render_frame(&options).unwrap();
+    if actual.rgba != expected.rgba {
+        explain_parity(&expected, &actual);
+    }
+    // WBOIT against the CPU sort is byte-identical on this scene: with one
+    // translucent layer the composite lands on the same u8 as the sorted
+    // blend. Assert the stronger property; `compare_gpu_visual` is the
+    // documented tolerance should a driver's blend rounding differ.
     compare_gpu_visual(&expected, &actual);
+    assert_eq!(
+        actual.rgba, expected.rgba,
+        "WBOIT must match the sorted path"
+    );
+    // A second camera proves the compact translucent records follow the
+    // camera and the face-group culling does not drop a visible face.
+    let mut rotated = options.clone();
+    rotated.yaw = 133.0;
+    rotated.elevation = 20.0;
+    let expected_rotated = sorted.render_frame(&rotated).unwrap();
+    let actual_rotated = wboit.render_frame(&rotated).unwrap();
+    if actual_rotated.rgba != expected_rotated.rgba {
+        explain_parity(&expected_rotated, &actual_rotated);
+    }
+    compare_gpu_visual(&expected_rotated, &actual_rotated);
+    assert_eq!(
+        actual_rotated.rgba, expected_rotated.rgba,
+        "WBOIT must match the sorted path at a second camera"
+    );
 }
 
 fn four_page_scene() -> Scene {
@@ -995,6 +1123,60 @@ fn gpu_interactive_zoom_culls_regions() {
         "zoom should cull the far region"
     );
     assert!(statistics.visible_quads > 0);
+}
+
+#[test]
+fn gpu_interactive_wboit_zoom_culls_translucent_regions() {
+    // Two regions of ice 400 blocks apart. A zoomed camera on the near
+    // region must cull the far one from the translucent pass too: the
+    // compact WBOIT path applies the same region and face-group culling as
+    // the opaque pass, so visible quads drop below the resident count.
+    let mut regions = Vec::new();
+    for (name, base) in [("near", 0), ("far", 400)] {
+        regions.push(region(
+            name,
+            [base, 0, 0],
+            [1, 1, 1],
+            &["minecraft:air", "minecraft:ice"],
+            &[1],
+        ));
+    }
+    let scene = scene(regions);
+    let mesh = build(&scene);
+    let mut options = options(RenderBackend::Gpu);
+    options.yaw = 0.0;
+    options.elevation = 0.0;
+    options.camera_target = Some([0.5, 0.5, 0.5]);
+    options.camera_zoom = Some(8.0);
+
+    let mut session = match GpuFrameSession::new_interactive_wboit(&scene, &mesh, &options, None) {
+        Ok(session) => session,
+        Err(error) if error.code == RenderErrorCode::BackendUnavailable => {
+            eprintln!("skipping GPU WBOIT zoom culling test: {error}");
+            return;
+        }
+        Err(error) => panic!("GPU frame session failed: {error}"),
+    };
+    let statistics = session.render_frame_no_readback(&options).unwrap();
+
+    // The scene is all ice, so every region belongs to the translucent
+    // arena: two resident, and the far one is outside the zoomed view.
+    assert_eq!(statistics.total_regions, 2);
+    assert_eq!(
+        statistics.drawn_regions, 1,
+        "zoom should cull the far translucent region"
+    );
+    // 12 translucent quads are resident (two blocks, six faces each). At
+    // most half the faces of a block can front a camera, so the visible
+    // count is culled below the resident count.
+    let resident = session.translucent_quads() + session.translucent_fallback_quads();
+    assert_eq!(resident, 12);
+    assert!(statistics.visible_quads > 0);
+    assert!(
+        statistics.visible_quads < resident,
+        "visible {} should be culled below resident {resident}",
+        statistics.visible_quads
+    );
 }
 
 #[test]

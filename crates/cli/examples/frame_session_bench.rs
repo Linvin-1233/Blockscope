@@ -2,7 +2,7 @@
 //!
 //! Measures the compact arena path on a real litematic and reports p50/p95
 //! frame time, GPU time per pass from timestamp queries, visible geometry,
-//! and resident bytes split by arena. The instanced WBOIT baseline is run on
+//! and resident bytes split by arena. The compact WBOIT session is run on
 //! the same cameras so the translucent strategy cost is an isolated delta.
 //!
 //! ```text
@@ -240,7 +240,7 @@ fn run() -> Result<(), String> {
     }
 
     println!();
-    println!("interactive_wboit (instanced WBOIT baseline):");
+    println!("interactive_wboit (compact WBOIT translucent):");
     let wboit = measure(
         &scene,
         &mesh,
@@ -404,6 +404,9 @@ struct Measurement {
     fallback_quads: u64,
     resident_bytes: u64,
     translucent_bytes: u64,
+    /// Translucent quads on the compact arenas and on the fallback.
+    translucent_quads: u64,
+    translucent_fallback_quads: u64,
     /// Admission's view: which candidate is smaller and both sizes.
     state_smaller: Option<bool>,
     arena_candidate_bytes: u64,
@@ -435,12 +438,14 @@ impl Measurement {
             self.visible_p50, self.total_regions, self.drawn_p50,
         );
         println!(
-            "{label} resident quads={} compact={} fallback={} bytes_total={:.1}MB translucent={:.1}MB",
+            "{label} resident quads={} compact={} fallback={} bytes_total={:.1}MB translucent={:.1}MB translucent_quads={} translucent_fallback={}",
             self.resident_quads,
             self.compact_quads,
             self.fallback_quads,
             mb(self.resident_bytes),
             mb(self.translucent_bytes),
+            self.translucent_quads,
+            self.translucent_fallback_quads,
         );
         if let Some(state_smaller) = self.state_smaller {
             println!(
@@ -492,12 +497,22 @@ fn measure(
     }
     .map_err(|error| error.to_string())?;
     let setup_ms = open.elapsed().as_secs_f64() * 1000.0;
-    let (resident_quads, compact_quads, fallback_quads, resident_bytes, translucent_bytes) = (
+    let (
+        resident_quads,
+        compact_quads,
+        fallback_quads,
+        resident_bytes,
+        translucent_bytes,
+        translucent_quads,
+        translucent_fallback_quads,
+    ) = (
         session.resident_quads(),
         session.compact_quads(),
         session.fallback_quads(),
         session.resident_bytes(),
         session.translucent_bytes(),
+        session.translucent_quads(),
+        session.translucent_fallback_quads(),
     );
     let choice = session.layout_choice();
 
@@ -572,6 +587,8 @@ fn measure(
         fallback_quads,
         resident_bytes,
         translucent_bytes,
+        translucent_quads,
+        translucent_fallback_quads,
         state_smaller: choice.map(|c| c.state_smaller),
         arena_candidate_bytes: choice.map_or(0, |c| c.arena_bytes),
         state_candidate_bytes: choice.map_or(0, |c| c.state_bytes),
