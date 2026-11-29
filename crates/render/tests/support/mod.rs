@@ -110,6 +110,11 @@ pub fn pack(root: &Path) {
     )
     .unwrap();
 
+    write_test_texture(&assets.join("textures/block/test_texture.png"));
+}
+
+/// Write the four-colour 16x16 test texture the packs share.
+pub fn write_test_texture(path: &Path) {
     let mut rgba = Vec::with_capacity(16 * 16 * 4);
     for y in 0..16 {
         for x in 0..16 {
@@ -122,8 +127,7 @@ pub fn pack(root: &Path) {
             rgba.extend_from_slice(&color);
         }
     }
-
-    let file = File::create(assets.join("textures/block/test_texture.png")).unwrap();
+    let file = File::create(path).unwrap();
     let mut encoder = png::Encoder::new(BufWriter::new(file), 16, 16);
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);

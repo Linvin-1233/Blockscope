@@ -1062,6 +1062,97 @@ fn gpu_page_residency_converges_on_a_static_camera() {
 }
 
 #[test]
+fn gpu_page_residency_draws_a_page_with_an_off_grid_quad_through_the_fallback() {
+    // A model with a vertex off the 1/16 grid cannot take the compact
+    // record. The page must then be drawn entirely through the full-record
+    // fallback and still match the flat path byte for byte. This guards the
+    // admission rule: an empty compact vector alone must not be read as
+    // "fits the arena" when the fallback holds the page's quads.
+    let pack = tempfile::tempdir().unwrap();
+    let assets = pack.path().join("assets/minecraft");
+    std::fs::create_dir_all(assets.join("blockstates")).unwrap();
+    std::fs::create_dir_all(assets.join("models/block")).unwrap();
+    std::fs::create_dir_all(assets.join("textures/block")).unwrap();
+    std::fs::write(
+        assets.join("blockstates/stone.json"),
+        r##"{ "variants": { "": { "model": "block/off_grid" } } }"##,
+    )
+    .unwrap();
+    // Two elements: one on the grid, one starting at 8.5/16 so its quads
+    // fail the compact qualify rule.
+    std::fs::write(
+        assets.join("models/block/off_grid.json"),
+        r##"{
+            "elements": [
+                { "from": [0, 0, 0], "to": [8, 16, 16],
+                  "faces": { "north": { "texture": "#all" }, "south": { "texture": "#all" } } },
+                { "from": [8.5, 0, 0], "to": [16, 16, 16],
+                  "faces": { "north": { "texture": "#all" }, "south": { "texture": "#all" } } }
+            ],
+            "textures": { "all": "block/test_texture" }
+        }"##,
+    )
+    .unwrap();
+    support::write_test_texture(&assets.join("textures/block/test_texture.png"));
+
+    let scene = scene(vec![region(
+        "main",
+        [0, 0, 0],
+        [1, 1, 1],
+        &["minecraft:air", "minecraft:stone"],
+        &[1],
+    )]);
+    let mut source = AssetSource::new();
+    source.add_dir(pack.path()).unwrap();
+    let materials = MaterialSet::open(source).unwrap();
+    let limits = MeshLimits::default();
+    let mesh = build_mesh(&scene, &materials, &limits).unwrap();
+    let textures = materials.textures();
+    let mut options = options(RenderBackend::Gpu);
+    options.sphere_fit = true;
+
+    let mut flat = match GpuFrameSession::new(&scene, &mesh, &options, Some(&textures)) {
+        Ok(session) => session,
+        Err(error) if error.code == RenderErrorCode::BackendUnavailable => {
+            eprintln!("skipping GPU page residency test: {error}");
+            return;
+        }
+        Err(error) => panic!("GPU frame session failed: {error}"),
+    };
+    let mesher = PageMesher::new(&scene, &materials, &limits, MeshBuildOptions::default()).unwrap();
+    let mut pages = PageResidencySession::new(
+        mesher,
+        &scene,
+        &options,
+        Some(&textures),
+        4,
+        4 * PageResidencySession::slot_bytes(),
+        4,
+    )
+    .unwrap();
+
+    let expected = flat.render_frame(&options).unwrap();
+    let actual = pages.render_frame(&options).unwrap();
+    assert_eq!(
+        pages.fallback_pages(),
+        1,
+        "the off-grid quads are on the fallback"
+    );
+    assert_eq!(
+        pages.arena_buffers(),
+        2,
+        "arena plus the shared fallback buffer"
+    );
+    // Both pipelines draw this frame: the on-grid quads from the arena
+    // slot, the off-grid quads from the fallback. One bind each.
+    assert_eq!(pages.vertex_buffer_binds_per_frame(), 2);
+    assert_eq!(
+        actual.rgba, expected.rgba,
+        "split page must render identically"
+    );
+}
+
+#[test]
 fn gpu_page_residency_full_cap_page_matches_the_full_mesh() {
     // A page at the slot cap must still take the arena and draw identically.
     let scene = checkerboard_scene();

@@ -14,33 +14,35 @@ use wgpu::util::DeviceExt;
 const PAGE_MARGIN: i32 = 3;
 
 /// Maximum quads one page may hold in the arena. A 16^3 page of full cubes
-/// exposes at most 3 * 16^3 faces (a checkerboard: every block shows three
-/// faces to its three air neighbours), which is the ceiling for any page of
-/// cubes; greedy meshing only reduces it. Pages above the cap use a
-/// per-page fallback buffer so the image never depends on the cap.
-pub(super) const SLOT_QUADS: usize = 3 * 16 * 16 * 16;
+/// exposes at most 3 * 16^3 faces (a checkerboard), but a material catalog
+/// page has far more: on `000001` the per-page drawable count is p50 34,437
+/// and max 35,568 over a 128-page sample (stairs, fences, plants, and other
+/// partial models emit many quads per block). The cap is 9 * 16^3 = 36,864
+/// so the observed maximum fits; a page above it sends every quad to the
+/// fallback so the image never depends on the cap.
+pub(super) const SLOT_QUADS: usize = 9 * 16 * 16 * 16;
 const COMPACT_QUAD_BYTES: usize = std::mem::size_of::<compact::CompactQuad>();
 
-/// Where a cached page's geometry lives.
-enum CachedPage {
-    /// Compact records in the shared arena at `slot * SLOT_QUADS`. Ranges
-    /// are relative to the slot so they stay valid when slots are reused.
-    Arena {
-        slot: usize,
-        ranges: [(u32, u32); COMPACT_FACE_GROUPS],
-    },
-    /// Full records in a buffer of their own: the page did not fit the slot
-    /// or a quad did not qualify for the compact record.
-    Fallback {
-        buffer: wgpu::Buffer,
-        ranges: [(u32, u32); instance::FACE_GROUP_COUNT],
-        bytes: u64,
-    },
+/// One resident page. Qualifying quads live in the shared arena at
+/// `slot * SLOT_QUADS` with ranges relative to the slot, so they stay valid
+/// when the slot is reused. Quads that did not qualify (off-grid model
+/// vertices, billboards) keep the full record in one shared fallback buffer;
+/// `fallback` is the page's slice of it and `fallback_ranges` are relative
+/// to that slice.
+struct CachedPage {
+    /// Arena slot, or `None` when no quad qualified and the page is drawn
+    /// entirely from the fallback buffer.
+    slot: Option<usize>,
+    ranges: [(u32, u32); COMPACT_FACE_GROUPS],
+    fallback: Vec<instance::GpuQuad>,
+    fallback_ranges: [(u32, u32); instance::FACE_GROUP_COUNT],
 }
 
 impl CachedPage {
-    fn is_fallback(&self) -> bool {
-        matches!(self, CachedPage::Fallback { .. })
+    /// Bytes this page is charged against the budget.
+    fn bytes(&self) -> u64 {
+        self.slot.map_or(0, |_| slot_bytes())
+            + self.fallback.len() as u64 * std::mem::size_of::<instance::GpuQuad>() as u64
     }
 }
 
@@ -78,6 +80,10 @@ pub struct PageResidencySession<'a> {
     targets: targets::RenderTargets,
     /// One buffer of `max_pages * SLOT_QUADS * 32` bytes.
     arena: wgpu::Buffer,
+    /// Every resident page's non-qualifying quads as full records, in page
+    /// order. Rebuilt whenever the resident set changes; the byte count is
+    /// small because block quads almost always qualify.
+    fallback_buffer: Option<wgpu::Buffer>,
     /// Slots not held by a resident page, lowest first.
     free_slots: Vec<usize>,
     /// Page origin per slot relative to `frame_origin`, re-uploaded whenever
@@ -92,7 +98,7 @@ pub struct PageResidencySession<'a> {
     /// what the arena actually reserves.
     max_bytes: u64,
     pages_per_frame: usize,
-    /// Sum of slot bytes and fallback buffer bytes charged to the budget.
+    /// Slot bytes plus fallback record bytes charged to the budget.
     bytes: u64,
     loaded_pages: u64,
     evicted_pages: u64,
@@ -224,6 +230,7 @@ impl<'a> PageResidencySession<'a> {
             face_shade_bind_group,
             targets,
             arena,
+            fallback_buffer: None,
             free_slots,
             region_origins,
             region_uniforms,
@@ -255,21 +262,31 @@ impl<'a> PageResidencySession<'a> {
         self.pages.len()
     }
 
-    /// Number of vertex buffers holding resident page geometry. Always one
-    /// for the arena, plus one per page on the fallback path.
-    pub fn arena_buffers(&self) -> usize {
-        1 + self
-            .pages
+    /// Resident pages whose qualifying quads are in the arena.
+    pub fn arena_pages(&self) -> usize {
+        self.pages
             .values()
-            .filter(|page| page.is_fallback())
+            .filter(|page| page.slot.is_some())
             .count()
     }
 
-    /// Pages drawn from a private buffer instead of the arena.
+    /// Full records in the shared fallback buffer across all resident pages.
+    pub fn fallback_records(&self) -> usize {
+        self.pages.values().map(|page| page.fallback.len()).sum()
+    }
+
+    /// Number of vertex buffers holding resident page geometry: the arena,
+    /// plus the shared fallback buffer when any page has a non-qualifying
+    /// quad.
+    pub fn arena_buffers(&self) -> usize {
+        1 + usize::from(self.fallback_buffer.is_some())
+    }
+
+    /// Resident pages with at least one quad in the fallback buffer.
     pub fn fallback_pages(&self) -> usize {
         self.pages
             .values()
-            .filter(|page| page.is_fallback())
+            .filter(|page| !page.fallback.is_empty())
             .count()
     }
 
@@ -381,52 +398,55 @@ impl<'a> PageResidencySession<'a> {
         // Visible arena pages as (slot, face-group ranges relative to slot).
         type PageDraw = (usize, Vec<backend::CompactRange>);
         let mut draws: Vec<PageDraw> = Vec::new();
-        type FallbackDraw<'b> = (&'b wgpu::Buffer, [(u32, u32); instance::FACE_GROUP_COUNT]);
-        let mut fallbacks: Vec<FallbackDraw<'_>> = Vec::new();
+        // Fallback ranges of every visible page, absolute in the shared
+        // fallback buffer. Pages are visited in map order, the same order
+        // the buffer was built in, so the running total is the page's base.
+        let mut fallback_base = 0usize;
+        let mut fallback_ranges: Vec<(u32, u32)> = Vec::new();
 
         for (origin, page) in &self.pages {
             if !page_visible(*origin, &camera, self.width, self.height) {
+                fallback_base += page.fallback.len();
                 continue;
             }
-            match page {
-                CachedPage::Arena { slot, ranges } => {
-                    let mut page_ranges = Vec::with_capacity(COMPACT_FACE_GROUPS);
-                    for (group, &(first, count)) in ranges.iter().enumerate() {
-                        if count == 0 || !instance::face_visible(group, forward) {
-                            continue;
-                        }
-                        page_ranges.push(backend::CompactRange {
-                            first: (slot * SLOT_QUADS) as u32 + first,
-                            count,
-                            group,
-                        });
-                        visible_quads = visible_quads.saturating_add(u64::from(count));
-                    }
-                    if page_ranges.is_empty() {
+            let mut page_ranges = Vec::with_capacity(COMPACT_FACE_GROUPS);
+            let mut drew_arena = false;
+            if let Some(slot) = page.slot {
+                for (group, &(first, count)) in page.ranges.iter().enumerate() {
+                    if count == 0 || !instance::face_visible(group, forward) {
                         continue;
                     }
-                    draws.push((*slot, page_ranges));
-                    drawn_pages += 1;
+                    page_ranges.push(backend::CompactRange {
+                        first: (slot * SLOT_QUADS) as u32 + first,
+                        count,
+                        group,
+                    });
+                    visible_quads = visible_quads.saturating_add(u64::from(count));
                 }
-                CachedPage::Fallback { buffer, ranges, .. } => {
-                    // The caller already dropped face groups the camera
-                    // cannot see; here every remaining range is drawn.
-                    let mut count = 0;
-                    for &(_, range_count) in ranges.iter() {
-                        count += u64::from(range_count);
-                    }
-                    if count == 0 {
-                        continue;
-                    }
-                    fallbacks.push((buffer, *ranges));
-                    visible_quads = visible_quads.saturating_add(count);
-                    drawn_pages += 1;
+                drew_arena = !page_ranges.is_empty();
+                if drew_arena {
+                    draws.push((slot, page_ranges));
                 }
             }
+            // Full records keep the instance pipeline's seven face groups.
+            let mut drew_fallback = false;
+            for (group, &(first, count)) in page.fallback_ranges.iter().enumerate() {
+                if count == 0 || !instance::face_visible(group, forward) {
+                    continue;
+                }
+                fallback_ranges.push((fallback_base as u32 + first, count));
+                visible_quads = visible_quads.saturating_add(u64::from(count));
+                drew_fallback = true;
+            }
+            if drew_arena || drew_fallback {
+                drawn_pages += 1;
+            }
+            fallback_base += page.fallback.len();
         }
 
-        // One bind for the arena, then one more for each fallback page.
-        self.vertex_buffer_binds = u64::from(!draws.is_empty()) + fallbacks.len() as u64;
+        // One bind for the arena and one for the shared fallback buffer.
+        self.vertex_buffer_binds =
+            u64::from(!draws.is_empty()) + u64::from(!fallback_ranges.is_empty());
         if !draws.is_empty() {
             backend::draw_compact_pages(
                 device,
@@ -442,11 +462,9 @@ impl<'a> PageResidencySession<'a> {
                 self.context.compact_pipelines.as_ref(),
             );
         }
-        if !fallbacks.is_empty() {
-            let batches: Vec<backend::InstanceBatch<'_>> = fallbacks
-                .iter()
-                .map(|(buffer, ranges)| backend::InstanceBatch { buffer, ranges })
-                .collect();
+        if let Some(buffer) = &self.fallback_buffer
+            && !fallback_ranges.is_empty()
+        {
             backend::draw_instance_batches(
                 device,
                 queue,
@@ -455,7 +473,10 @@ impl<'a> PageResidencySession<'a> {
                 &self.context.instance_pipeline,
                 self.atlas.bind_group(options.texture_filter),
                 &self.camera_bind_group,
-                &batches,
+                &[backend::InstanceBatch {
+                    buffer,
+                    ranges: &fallback_ranges,
+                }],
             );
         }
         if let Some(message) = backend::take_error(&self.context.errors) {
@@ -497,6 +518,7 @@ impl<'a> PageResidencySession<'a> {
             .copied()
             .collect();
         let mut origins_dirty = !stale.is_empty();
+        let mut fallback_dirty = !stale.is_empty();
         for origin in stale {
             self.evict_page(origin);
         }
@@ -507,6 +529,12 @@ impl<'a> PageResidencySession<'a> {
                 continue;
             }
             if loaded_this_frame >= self.pages_per_frame || self.pages.len() >= self.max_pages {
+                break;
+            }
+            // The budget is checked against the encoded size below, but once
+            // it is full no later page fits either, so stop instead of
+            // meshing every remaining page only to discard it.
+            if self.bytes >= self.max_bytes || self.free_slots.is_empty() {
                 break;
             }
             // Build and encode on a worker thread so the frame thread only
@@ -526,20 +554,28 @@ impl<'a> PageResidencySession<'a> {
             })
             .map_err(|_| RenderError::gpu("page build worker panicked"))??;
 
-            // A page takes the arena when every drawable quad qualified and
-            // the count fits one slot. `encode_page` routes the whole page
-            // to the fallback otherwise, so the two paths are exclusive.
-            let fits_slot = records.compact.len() <= SLOT_QUADS;
-            let page = if fits_slot {
+            // Qualifying quads go to an arena slot; the rest stay on the
+            // page and are uploaded to the shared fallback buffer below.
+            // A page with no qualifying quads needs no slot.
+            let fallback_bytes =
+                records.fallback.len() as u64 * std::mem::size_of::<instance::GpuQuad>() as u64;
+            if self.bytes.saturating_add(fallback_bytes) > self.max_bytes {
+                break;
+            }
+            let slot = if records.compact.is_empty() {
+                self.bytes += fallback_bytes;
+                None
+            } else {
+                debug_assert!(records.compact.len() <= SLOT_QUADS);
                 let Some(slot) = self.free_slots.pop() else {
                     // No slot left: leave the page missing rather than
                     // evicting a page the camera still wants.
                     break;
                 };
                 let slot_bytes = slot_bytes();
-                if self.bytes.saturating_add(slot_bytes) > self.max_bytes {
+                if self.bytes.saturating_add(slot_bytes + fallback_bytes) > self.max_bytes {
                     self.free_slots.push(slot);
-                    continue;
+                    break;
                 }
                 let first = slot * SLOT_QUADS * COMPACT_QUAD_BYTES;
                 self.context.queue.write_buffer(
@@ -547,7 +583,7 @@ impl<'a> PageResidencySession<'a> {
                     first as u64,
                     bytemuck::cast_slice(&records.compact),
                 );
-                self.bytes += slot_bytes;
+                self.bytes += slot_bytes + fallback_bytes;
                 self.region_origins[slot] = [
                     (origin[0] - self.frame_origin[0]) as f32,
                     (origin[1] - self.frame_origin[1]) as f32,
@@ -555,30 +591,16 @@ impl<'a> PageResidencySession<'a> {
                     0.0,
                 ];
                 origins_dirty = true;
-                CachedPage::Arena {
-                    slot,
-                    ranges: records.compact_ranges,
-                }
-            } else {
-                let bytes =
-                    records.fallback.len() as u64 * std::mem::size_of::<instance::GpuQuad>() as u64;
-                if self.bytes.saturating_add(bytes) > self.max_bytes {
-                    continue;
-                }
-                let buffer =
-                    self.context
-                        .device
-                        .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                            label: Some("blockscope page fallback instances"),
-                            contents: bytemuck::cast_slice(&records.fallback),
-                            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                        });
-                self.bytes += bytes;
-                CachedPage::Fallback {
-                    buffer,
-                    ranges: records.fallback_ranges,
-                    bytes,
-                }
+                Some(slot)
+            };
+            if !records.fallback.is_empty() {
+                fallback_dirty = true;
+            }
+            let page = CachedPage {
+                slot,
+                ranges: records.compact_ranges,
+                fallback: records.fallback,
+                fallback_ranges: records.fallback_ranges,
             };
             self.pages.insert(*origin, page);
             self.loaded_pages += 1;
@@ -592,6 +614,9 @@ impl<'a> PageResidencySession<'a> {
                 &self.region_origins,
                 "blockscope page origins",
             );
+        }
+        if fallback_dirty {
+            self.rebuild_fallback();
         }
 
         let missing = desired
@@ -633,19 +658,38 @@ impl<'a> PageResidencySession<'a> {
 
     fn evict_page(&mut self, origin: [i32; 3]) {
         if let Some(page) = self.pages.remove(&origin) {
-            match page {
-                CachedPage::Arena { slot, .. } => {
-                    self.bytes = self.bytes.saturating_sub(slot_bytes());
-                    // Keep the free list lowest-first so slots pack.
-                    let index = self.free_slots.partition_point(|free| *free < slot);
-                    self.free_slots.insert(index, slot);
-                }
-                CachedPage::Fallback { bytes, .. } => {
-                    self.bytes = self.bytes.saturating_sub(bytes);
-                }
+            self.bytes = self.bytes.saturating_sub(page.bytes());
+            if let Some(slot) = page.slot {
+                // Keep the free list lowest-first so slots pack.
+                let index = self.free_slots.partition_point(|free| *free < slot);
+                self.free_slots.insert(index, slot);
             }
             self.evicted_pages += 1;
         }
+    }
+
+    /// Re-upload every resident page's non-qualifying quads into one buffer.
+    /// Records carry their page offset, so pages are appended in map order
+    /// and the draw loop recomputes the same running base. Called only when
+    /// the resident set changes; the byte count is a small fraction of the
+    /// arena because block quads almost always qualify.
+    fn rebuild_fallback(&mut self) {
+        let total: usize = self.pages.values().map(|page| page.fallback.len()).sum();
+        if total == 0 {
+            self.fallback_buffer = None;
+            return;
+        }
+        let mut records = Vec::with_capacity(total);
+        for page in self.pages.values() {
+            records.extend_from_slice(&page.fallback);
+        }
+        self.fallback_buffer = Some(self.context.device.create_buffer_init(
+            &wgpu::util::BufferInitDescriptor {
+                label: Some("blockscope page fallback instances"),
+                contents: bytemuck::cast_slice(&records),
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            },
+        ));
     }
 
     fn readback_inner(&self, options: &RenderOptions) -> Result<(Vec<u8>, u64, u64), RenderError> {
@@ -745,9 +789,11 @@ fn page_visible(origin: [i32; 3], camera: &Camera, width: u32, height: u32) -> b
 /// page-local (`region_origin` is the page origin) so the page can live in
 /// any arena slot; the slot's region uniform carries the page origin.
 ///
-/// If any quad does not qualify, or the compact count exceeds `slot_quads`,
-/// every drawable quad of the page is re-encoded as a full `GpuQuad` in the
-/// fallback instead, so a page is drawn through exactly one pipeline.
+/// Quads that do not qualify keep the full `GpuQuad` record in the
+/// fallback, grouped by the instance pipeline's seven face groups. The
+/// split is per quad, exactly as the offline arena splits a region. If the
+/// compact count exceeds `slot_quads`, the whole page moves to the
+/// fallback so a page never straddles the cap.
 fn encode_page(
     page: &MeshPage,
     options: &RenderOptions,
@@ -756,30 +802,45 @@ fn encode_page(
 ) -> PageRecords {
     let mut groups: [Vec<compact::CompactQuad>; COMPACT_FACE_GROUPS] =
         std::array::from_fn(|_| Vec::new());
-    let mut drawable = Vec::new();
-    let mut all_qualify = true;
+    let mut fallback_groups: [Vec<instance::GpuQuad>; instance::FACE_GROUP_COUNT] =
+        std::array::from_fn(|_| Vec::new());
+    let page_offset = instance::page_offset(page.origin, frame_origin);
+    let mut compact_count = 0usize;
+    let mut overflow = false;
 
     for quad in &page.quads {
         if quad.layer == RenderLayer::Translucent {
             continue;
         }
-        drawable.push(quad);
-        if all_qualify {
-            match compact::qualify(page, quad, page.origin, options) {
-                Some(record) => groups[compact::face_group(record)].push(record),
-                None => all_qualify = false,
+        match compact::qualify(page, quad, page.origin, options) {
+            Some(record) => {
+                if compact_count < slot_quads {
+                    groups[compact::face_group(record)].push(record);
+                    compact_count += 1;
+                } else {
+                    overflow = true;
+                }
+            }
+            None => {
+                let normal = page.quad_normal(quad);
+                fallback_groups[instance::face_group_from_normal(normal)].push(
+                    instance::encode_quad(quad, page, normal, page_offset, options),
+                );
             }
         }
     }
-    if groups.iter().map(Vec::len).sum::<usize>() > slot_quads {
-        all_qualify = false;
-    }
 
-    if !all_qualify {
-        let page_offset = instance::page_offset(page.origin, frame_origin);
-        let mut fallback_groups: [Vec<instance::GpuQuad>; instance::FACE_GROUP_COUNT] =
-            std::array::from_fn(|_| Vec::new());
-        for quad in drawable {
+    if overflow {
+        // Past the cap: move the compact records back to the fallback so
+        // the page is one contiguous slice of full records.
+        let quads: Vec<_> = page
+            .quads
+            .iter()
+            .filter(|quad| quad.layer != RenderLayer::Translucent)
+            .collect();
+        groups = std::array::from_fn(|_| Vec::new());
+        fallback_groups = std::array::from_fn(|_| Vec::new());
+        for quad in quads {
             let normal = page.quad_normal(quad);
             fallback_groups[instance::face_group_from_normal(normal)].push(instance::encode_quad(
                 quad,
@@ -789,19 +850,6 @@ fn encode_page(
                 options,
             ));
         }
-        let mut fallback = Vec::new();
-        let mut fallback_ranges = [(0u32, 0u32); instance::FACE_GROUP_COUNT];
-        for (group, mut records) in fallback_groups.into_iter().enumerate() {
-            let start = fallback.len() as u32;
-            fallback.append(&mut records);
-            fallback_ranges[group] = (start, fallback.len() as u32 - start);
-        }
-        return PageRecords {
-            compact: Vec::new(),
-            compact_ranges: [(0, 0); COMPACT_FACE_GROUPS],
-            fallback,
-            fallback_ranges,
-        };
     }
 
     let mut compact = Vec::new();
@@ -811,11 +859,18 @@ fn encode_page(
         compact.append(&mut records);
         compact_ranges[group] = (start, compact.len() as u32 - start);
     }
+    let mut fallback = Vec::new();
+    let mut fallback_ranges = [(0u32, 0u32); instance::FACE_GROUP_COUNT];
+    for (group, mut records) in fallback_groups.into_iter().enumerate() {
+        let start = fallback.len() as u32;
+        fallback.append(&mut records);
+        fallback_ranges[group] = (start, fallback.len() as u32 - start);
+    }
     PageRecords {
         compact,
         compact_ranges,
-        fallback: Vec::new(),
-        fallback_ranges: [(0, 0); instance::FACE_GROUP_COUNT],
+        fallback,
+        fallback_ranges,
     }
 }
 
@@ -869,27 +924,28 @@ mod tests {
 
     #[test]
     fn slot_holds_the_worst_case_page_of_cubes() {
-        // 3 * 16^3 faces at 32 bytes each; the arena is sized from this.
-        assert_eq!(SLOT_QUADS, 12_288);
-        assert_eq!(slot_bytes(), 12_288 * COMPACT_QUAD_BYTES as u64);
+        // 9 * 16^3 quads at 32 bytes each; sized from the measured
+        // per-page maximum on 000001 (35,568), not the cube-only worst case.
+        assert_eq!(SLOT_QUADS, 36_864);
+        assert_eq!(slot_bytes(), 36_864 * COMPACT_QUAD_BYTES as u64);
     }
 
     #[test]
     fn a_full_cap_page_takes_the_arena_without_fallback() {
         let page = checkerboard_page();
         let records = encode_page(&page, &RenderOptions::default(), [0, 0, 0], SLOT_QUADS);
-        assert_eq!(records.compact.len(), SLOT_QUADS);
+        assert_eq!(records.compact.len(), 12_288);
         assert!(records.fallback.is_empty());
     }
 
     #[test]
     fn a_page_over_the_cap_moves_every_quad_to_the_fallback() {
-        // One quad short of the cap: the page cannot be split across the two
-        // pipelines, so all of it goes to the fallback as full records.
+        // One quad short of what the page needs: a page cannot straddle the
+        // cap, so all of it goes to the fallback as full records.
         let page = checkerboard_page();
-        let records = encode_page(&page, &RenderOptions::default(), [0, 0, 0], SLOT_QUADS - 1);
+        let records = encode_page(&page, &RenderOptions::default(), [0, 0, 0], 12_288 - 1);
         assert!(records.compact.is_empty());
-        assert_eq!(records.fallback.len(), SLOT_QUADS);
+        assert_eq!(records.fallback.len(), 12_288);
         // Fallback records are page-relative, so the count per group still
         // partitions the whole page.
         let total: u32 = records
@@ -897,7 +953,30 @@ mod tests {
             .iter()
             .map(|(_, count)| *count)
             .sum();
-        assert_eq!(total as usize, SLOT_QUADS);
+        assert_eq!(total as usize, 12_288);
+    }
+
+    #[test]
+    fn an_off_grid_quad_goes_to_the_fallback_and_the_rest_stay_compact() {
+        // The split is per quad, exactly as the offline arena splits a
+        // region, so one non-qualifying quad never pushes a whole page of
+        // qualifying block quads off the compact path.
+        use blockscope_mesh::BillboardMode;
+        let mut page = checkerboard_page();
+        page.quads[0] = page.quads[0]
+            .clone()
+            .with_billboard(BillboardMode::Vertical);
+        let records = encode_page(&page, &RenderOptions::default(), [0, 0, 0], SLOT_QUADS);
+        assert_eq!(records.compact.len(), 12_288 - 1);
+        assert_eq!(records.fallback.len(), 1);
+        assert_eq!(
+            records
+                .fallback_ranges
+                .iter()
+                .map(|(_, count)| *count)
+                .sum::<u32>(),
+            1
+        );
     }
 
     #[test]
