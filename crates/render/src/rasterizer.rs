@@ -149,6 +149,20 @@ pub struct RenderStatistics {
     /// Desired pages that were not resident for this frame.
     #[serde(default)]
     pub missing_pages: u64,
+    /// Occupied 16^3 pages in the interactive session's page graph. Zero
+    /// for offline renderers and sessions without a page graph.
+    #[serde(default)]
+    pub pages_total: u64,
+    /// Page-graph pages whose projected box overlaps the viewport.
+    #[serde(default)]
+    pub pages_frustum: u64,
+    /// Frustum pages the occlusion search did not reach. Zero when the
+    /// camera is auto-fitted, where occlusion is skipped.
+    #[serde(default)]
+    pub pages_occluded: u64,
+    /// Frustum pages the occlusion search reached.
+    #[serde(default)]
+    pub pages_drawn: u64,
     /// Resident layout admission chose for an interactive session on a
     /// structured mesh: `"arena"` or `"state"`. Empty for offline renderers
     /// and unstructured meshes.

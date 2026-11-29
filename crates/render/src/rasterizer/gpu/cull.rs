@@ -15,7 +15,7 @@ use blockscope_scene::{BlockStateKey, Bounds, Region, Scene};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 /// Blocks along one page edge.
-const PAGE: i32 = 16;
+pub(super) const PAGE: i32 = 16;
 
 /// Face order shared by the closed-face bitmask: -x, +x, -y, +y, -z, +z.
 /// The opposite of face `d` is `d ^ 1`.
@@ -69,6 +69,34 @@ pub(super) struct PageGraph {
     max: [i32; 3],
 }
 
+/// Per-frame page culling result: the frustum set and the subset the
+/// occlusion search reached. Both count only occupied pages.
+#[derive(Debug, Clone, Default)]
+pub(super) struct PageCull {
+    pub(super) frustum: BTreeSet<[i32; 3]>,
+    pub(super) visible: BTreeSet<[i32; 3]>,
+}
+
+impl PageCull {
+    /// Whether `page` is occupied, inside the frustum, and not reached. A
+    /// page the graph does not know is never occluded.
+    pub(super) fn is_occluded(&self, page: [i32; 3]) -> bool {
+        self.frustum.contains(&page) && !self.visible.contains(&page)
+    }
+}
+
+/// Page a camera position falls in. The orthographic camera has no position
+/// of its own, so it is placed on the view axis one page in front of the
+/// scene's nearest depth: `target - forward * distance`.
+pub(super) fn camera_page(target: [f64; 3], forward: [f64; 3], distance: f64) -> [i32; 3] {
+    let position = [
+        target[0] - forward[0] * distance,
+        target[1] - forward[1] * distance,
+        target[2] - forward[2] * distance,
+    ];
+    page_of(position.map(|value| value.floor() as i64))
+}
+
 impl PageGraph {
     /// Build the graph with one pass over every region palette and one pass
     /// over every block.
@@ -93,16 +121,13 @@ impl PageGraph {
         self.closed.len()
     }
 
-    pub(super) fn is_empty(&self) -> bool {
-        self.closed.is_empty()
-    }
-
     /// Whether `page` holds blocks. Pages outside the graph are never culled.
     pub(super) fn is_occupied(&self, page: [i32; 3]) -> bool {
         self.closed.contains_key(&page)
     }
 
     /// Whether every block on every face of `page` is an opaque full cube.
+    #[cfg(test)]
     pub(super) fn is_solid(&self, page: [i32; 3]) -> bool {
         self.closed
             .get(&page)

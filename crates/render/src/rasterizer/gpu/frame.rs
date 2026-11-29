@@ -4,7 +4,9 @@ use super::super::project::Triangle;
 use super::super::{GpuStageTimings, RenderStatistics};
 use super::translucent::TranslucentStore;
 use super::vertex::Viewport;
-use super::{GpuFailure, atlas, backend, compact, draw, instance, resolve, state_table, targets};
+use super::{
+    GpuFailure, atlas, backend, compact, cull, draw, instance, resolve, state_table, targets,
+};
 use crate::{Camera, LightingProfile, RenderError, RenderOptions, RenderOutput};
 use blockscope_material::TextureSet;
 use blockscope_mesh::{Mesh, NO_TEXTURE, RenderLayer};
@@ -267,6 +269,12 @@ pub struct GpuFrameSession<'a> {
     /// byte counts and which one is smaller. `None` for unstructured meshes
     /// and offline sessions.
     layout_choice: Option<state_table::LayoutChoice>,
+    /// Page graph for occlusion culling, built once for interactive
+    /// sessions. `None` for the offline flat path.
+    page_graph: Option<cull::PageGraph>,
+    /// Mesh pages per resident region, in resident-region order, so a region
+    /// is skipped only when every one of its pages is occluded.
+    region_pages: Vec<Vec<[i32; 3]>>,
     base_statistics: RenderStatistics,
     setup_timings: GpuStageTimings,
     frames_rendered: u64,
@@ -442,6 +450,21 @@ impl<'a> GpuFrameSession<'a> {
         // resident as full records, so those bytes count against admission
         // too instead of being allocated after the check.
         let arena = interactive.then(|| encode_arena(mesh, options, frame_origin));
+        // Occlusion graph for the interactive layouts, built once from the
+        // scene. The mesh pages are grouped per region key so each resident
+        // region can be matched with the pages it draws.
+        let page_graph =
+            interactive.then(|| cull::PageGraph::new(scene, cull::opaque_full_cube_predicate()));
+        let pages_by_key = page_graph.as_ref().map(|_| {
+            let mut by_key: BTreeMap<[i32; 3], Vec<[i32; 3]>> = BTreeMap::new();
+            for page in &mesh.pages {
+                by_key
+                    .entry(region_key(page.origin))
+                    .or_default()
+                    .push(page.origin);
+            }
+            by_key
+        });
         let opaque_bytes = match &arena {
             Some(arena) => arena.totals.compact_bytes + arena.totals.fallback_bytes,
             None => mesh
@@ -549,6 +572,8 @@ impl<'a> GpuFrameSession<'a> {
         if layout_choice.is_some() {
             statistics.resident_layout = if use_state { "state" } else { "arena" }.to_string();
         }
+        // Filled by whichever layout uploads, in resident-region order.
+        let mut region_pages: Vec<Vec<[i32; 3]>> = Vec::new();
         let (
             batches,
             regions,
@@ -570,6 +595,11 @@ impl<'a> GpuFrameSession<'a> {
                 options,
                 frame_origin,
             )?;
+            // `upload_state` walks the region keys of `mesh.pages` in sorted
+            // order, the same order as `pages_by_key`.
+            if let Some(by_key) = &pages_by_key {
+                region_pages = by_key.values().cloned().collect();
+            }
             let instance_count: u64 = state_regions
                 .iter()
                 .map(|region| {
@@ -610,6 +640,21 @@ impl<'a> GpuFrameSession<'a> {
             )
         } else if let Some(arena) = arena {
             let totals = arena.totals;
+            // Encoded regions carry their block origin; the key is that
+            // origin in region units. Regions with no compact quads were
+            // dropped, so the index order differs from `pages_by_key`.
+            if let Some(by_key) = &pages_by_key {
+                region_pages = arena
+                    .regions
+                    .iter()
+                    .map(|region| {
+                        let key = std::array::from_fn(|axis| {
+                            region.origin[axis].div_euclid(REGION_BLOCKS[axis])
+                        });
+                        by_key.get(&key).cloned().unwrap_or_default()
+                    })
+                    .collect();
+            }
             statistics.triangles = totals
                 .opaque
                 .saturating_add(totals.cutout)
@@ -718,6 +763,8 @@ impl<'a> GpuFrameSession<'a> {
             translucent_bytes: uploaded_translucent_bytes,
             timer,
             layout_choice,
+            page_graph,
+            region_pages,
             base_statistics: statistics,
             setup_timings,
             frames_rendered: 0,
@@ -921,10 +968,11 @@ impl<'a> GpuFrameSession<'a> {
         let viewport = Viewport::new(self.width, self.height, depth_min, depth_max);
 
         let draw_started = Instant::now();
+        let page_cull = self.cull_pages(&camera, options);
         let (visible_quads, drawn_regions) = if self.state_regions.is_some() {
-            self.draw_state_regions(&camera, options.texture_filter)
+            self.draw_state_regions(&camera, options.texture_filter, page_cull.as_ref())
         } else if self.regions.is_some() {
-            self.draw_regions(&camera, options.texture_filter)
+            self.draw_regions(&camera, options.texture_filter, page_cull.as_ref())
         } else {
             for batch in &self.batches {
                 backend::draw_instances(
@@ -958,6 +1006,14 @@ impl<'a> GpuFrameSession<'a> {
             statistics.visible_quads = visible_quads;
             statistics.drawn_regions = drawn_regions;
             statistics.total_regions = region_count as u64;
+        }
+        if let (Some(graph), Some(cull)) = (&self.page_graph, &page_cull) {
+            statistics.pages_total = graph.len() as u64;
+            statistics.pages_frustum = cull.frustum.len() as u64;
+            statistics.pages_drawn = cull.visible.len() as u64;
+            statistics.pages_occluded = statistics
+                .pages_frustum
+                .saturating_sub(statistics.pages_drawn);
         }
         let project_started = Instant::now();
         let project_us;
@@ -1101,8 +1157,89 @@ impl<'a> GpuFrameSession<'a> {
         Ok(statistics)
     }
 
-    /// Draw only regions inside the orthographic viewport and only face groups
-    /// that can be front-facing. Compact regions use one vertex buffer and
+    /// Page culling for one frame. `None` without a page graph.
+    ///
+    /// The frustum test is the same projected-box test regions use, applied
+    /// to each 16^3 page, so it is an intersects-viewport test as the search
+    /// requires. A camera with neither target nor zoom frames the whole
+    /// scene and skips occlusion: every frustum page is drawn.
+    fn cull_pages(&self, camera: &Camera, options: &RenderOptions) -> Option<cull::PageCull> {
+        let graph = self.page_graph.as_ref()?;
+        let frustum = |page: [i32; 3]| {
+            region_visible(&cull::page_bounds(page), camera, self.width, self.height)
+        };
+        let frustum_pages = graph.frustum_pages(&frustum);
+        let auto_fit = options.camera_target.is_none() && options.camera_zoom.is_none();
+        if auto_fit {
+            return Some(cull::PageCull {
+                visible: frustum_pages.clone(),
+                frustum: frustum_pages,
+            });
+        }
+        // A parallel ray enters through the region faces the camera looks
+        // into. The camera's own page is added as a conservative root for
+        // cameras inside a build: the orthographic image never shows the
+        // far side of a closed enclosure, but costing one page costs less
+        // than relying on that everywhere.
+        let forward = camera.forward();
+        let mut roots = graph.entry_pages(forward, &frustum);
+        let target = options.camera_target.unwrap_or_else(|| {
+            std::array::from_fn(|axis| {
+                (self.bounds.min[axis] as f64 + self.bounds.max_exclusive[axis] as f64) * 0.5
+            })
+        });
+        let distance = self.depth_span(camera).mul_add(0.5, f64::from(cull::PAGE));
+        let camera_page = cull::camera_page(target, forward, distance);
+        if graph.is_occupied(camera_page) && frustum(camera_page) {
+            roots.push(camera_page);
+        }
+        let visible = graph.visible_pages(&roots, &frustum);
+        Some(cull::PageCull {
+            frustum: frustum_pages,
+            visible,
+        })
+    }
+
+    /// Depth extent of the scene along the camera's view axis.
+    fn depth_span(&self, camera: &Camera) -> f64 {
+        let mut min = f64::INFINITY;
+        let mut max = f64::NEG_INFINITY;
+        for x in [
+            self.bounds.min[0] as f64,
+            self.bounds.max_exclusive[0] as f64,
+        ] {
+            for y in [
+                self.bounds.min[1] as f64,
+                self.bounds.max_exclusive[1] as f64,
+            ] {
+                for z in [
+                    self.bounds.min[2] as f64,
+                    self.bounds.max_exclusive[2] as f64,
+                ] {
+                    let depth = camera.project([x, y, z])[2];
+                    min = min.min(depth);
+                    max = max.max(depth);
+                }
+            }
+        }
+        max - min
+    }
+
+    /// Whether every page of resident region `index` is occluded. A region
+    /// with no known pages, or any page the graph does not know, is drawn.
+    fn region_occluded(&self, index: usize, cull: Option<&cull::PageCull>) -> bool {
+        let Some(cull) = cull else {
+            return false;
+        };
+        let Some(pages) = self.region_pages.get(index) else {
+            return false;
+        };
+        !pages.is_empty() && pages.iter().all(|page| cull.is_occluded(*page))
+    }
+
+    /// Draw only regions inside the orthographic viewport, only face groups
+    /// that can be front-facing, and skip regions whose every page the
+    /// occlusion search rejected. Compact regions use one vertex buffer and
     /// one dynamic uniform offset per region, then one draw per visible face
     /// group. The fallback buffer is drawn once after the regions with the
     /// full-record pipeline. Returns `(visible_quads, drawn_regions)`.
@@ -1110,6 +1247,7 @@ impl<'a> GpuFrameSession<'a> {
         &self,
         camera: &Camera,
         texture_filter: blockscope_material::TextureFilter,
+        cull: Option<&cull::PageCull>,
     ) -> (u64, u64) {
         let Some(regions) = &self.regions else {
             return (0, 0);
@@ -1131,6 +1269,9 @@ impl<'a> GpuFrameSession<'a> {
         let mut draws: Vec<RegionDraw> = Vec::new();
         for (index, region) in regions.iter().enumerate() {
             if !region_visible(&region.bounds, camera, self.width, self.height) {
+                continue;
+            }
+            if self.region_occluded(index, cull) {
                 continue;
             }
             let mut ranges = Vec::with_capacity(compact::COMPACT_FACE_GROUPS);
@@ -1188,7 +1329,8 @@ impl<'a> GpuFrameSession<'a> {
         (visible_quads, drawn_regions)
     }
 
-    /// Draw the block-state layout: visible regions only, one draw per
+    /// Draw the block-state layout: frustum-visible regions only, skipping
+    /// regions whose every page the occlusion search rejected; one draw per
     /// (region, state run, face group), then the fallback arena. Returns
     /// `(visible_quads, drawn_regions)` where visible quads counts every
     /// quad the runs could emit before the shader's per-quad rejection.
@@ -1196,6 +1338,7 @@ impl<'a> GpuFrameSession<'a> {
         &self,
         camera: &Camera,
         texture_filter: blockscope_material::TextureFilter,
+        cull: Option<&cull::PageCull>,
     ) -> (u64, u64) {
         let Some(regions) = &self.state_regions else {
             return (0, 0);
@@ -1213,6 +1356,9 @@ impl<'a> GpuFrameSession<'a> {
         let mut draws: Vec<(usize, Vec<backend::StateRun>)> = Vec::new();
         for (index, region) in regions.iter().enumerate() {
             if !region_visible(&region.bounds, camera, self.width, self.height) {
+                continue;
+            }
+            if self.region_occluded(index, cull) {
                 continue;
             }
             // Every run contributes all its quads; the shader rejects the

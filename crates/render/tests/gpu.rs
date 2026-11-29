@@ -997,6 +997,136 @@ fn gpu_interactive_zoom_culls_regions() {
     assert!(statistics.visible_quads > 0);
 }
 
+/// A solid stone bar two regions long: 17 x 3 x 3 pages, of which the
+/// middle row inside each x end is enclosed on all six sides.
+fn stone_bar_scene() -> Scene {
+    let [size_x, size_y, size_z] = [272u32, 48, 48];
+    let mut values = Vec::with_capacity((size_x * size_y * size_z) as usize);
+    for _y in 0..size_y {
+        for _z in 0..size_z {
+            for _x in 0..size_x {
+                values.push(1);
+            }
+        }
+    }
+    scene(vec![region(
+        "bar",
+        [0, 0, 0],
+        [size_x, size_y, size_z],
+        &["minecraft:air", "minecraft:stone"],
+        &values,
+    )])
+}
+
+fn zoomed_corner_options() -> RenderOptions {
+    let mut options = options(RenderBackend::Gpu);
+    options.width = 160;
+    options.height = 160;
+    options.yaw = 45.0;
+    options.elevation = 30.0;
+    options.sphere_fit = true;
+    // Four times into the bar's west-top-south corner.
+    options.camera_target = Some([24.0, 40.0, 8.0]);
+    options.camera_zoom = Some(4.0);
+    options
+}
+
+fn open_interactive<'a>(
+    scene: &Scene,
+    mesh: &'a Mesh,
+    options: &RenderOptions,
+) -> Option<GpuFrameSession<'a>> {
+    match GpuFrameSession::new_interactive(scene, mesh, options, None) {
+        Ok(session) => Some(session),
+        Err(error) if error.code == RenderErrorCode::BackendUnavailable => {
+            eprintln!("skipping GPU occlusion test: {error}");
+            None
+        }
+        Err(error) => panic!("GPU frame session failed: {error}"),
+    }
+}
+
+#[test]
+fn gpu_occlusion_culling_keeps_the_image_byte_identical() {
+    let scene = stone_bar_scene();
+    let mesh = build(&scene);
+    let options = zoomed_corner_options();
+
+    let mut flat = match GpuFrameSession::new(&scene, &mesh, &options, None) {
+        Ok(session) => session,
+        Err(error) if error.code == RenderErrorCode::BackendUnavailable => {
+            eprintln!("skipping GPU occlusion parity test: {error}");
+            return;
+        }
+        Err(error) => panic!("GPU frame session failed: {error}"),
+    };
+    let expected = flat.render_frame(&options).unwrap();
+
+    let Some(mut interactive) = open_interactive(&scene, &mesh, &options) else {
+        return;
+    };
+    let statistics = interactive.render_frame_no_readback(&options).unwrap();
+    let actual = interactive.readback_frame().unwrap();
+    if actual.rgba != expected.rgba {
+        explain_parity(&expected, &actual);
+    }
+    assert_eq!(
+        actual.rgba, expected.rgba,
+        "occlusion culling must not change the image"
+    );
+    // 17 x 3 x 3 pages; the enclosed middle row inside the near region is
+    // rejected (measured at 9 pages at this camera) and the far region is
+    // frustum-culled.
+    assert_eq!(statistics.pages_total, 153);
+    assert!(statistics.pages_occluded > 0, "{statistics:?}");
+    assert_eq!(
+        statistics.pages_drawn + statistics.pages_occluded,
+        statistics.pages_frustum
+    );
+    assert!(statistics.drawn_regions > 0);
+}
+
+#[test]
+fn gpu_occlusion_culling_zoom_rejects_enclosed_pages() {
+    let scene = stone_bar_scene();
+    let mesh = build(&scene);
+    let options = zoomed_corner_options();
+    let Some(mut session) = open_interactive(&scene, &mesh, &options) else {
+        return;
+    };
+    let statistics = session.render_frame_no_readback(&options).unwrap();
+    assert!(statistics.pages_total > 0);
+    assert!(statistics.pages_occluded > 0);
+    assert!(
+        statistics.pages_drawn < statistics.pages_total,
+        "zoomed: drawn {} of {}",
+        statistics.pages_drawn,
+        statistics.pages_total
+    );
+    // Everything the frustum kept is either drawn or occluded.
+    assert_eq!(
+        statistics.pages_frustum,
+        statistics.pages_drawn + statistics.pages_occluded
+    );
+}
+
+#[test]
+fn gpu_occlusion_culling_auto_fit_draws_every_page() {
+    let scene = stone_bar_scene();
+    let mesh = build(&scene);
+    let mut options = options(RenderBackend::Gpu);
+    options.width = 160;
+    options.height = 160;
+    options.sphere_fit = true;
+    let Some(mut session) = open_interactive(&scene, &mesh, &options) else {
+        return;
+    };
+    let statistics = session.render_frame_no_readback(&options).unwrap();
+    assert_eq!(statistics.pages_occluded, 0);
+    assert_eq!(statistics.pages_drawn, statistics.pages_frustum);
+    assert_eq!(statistics.pages_frustum, statistics.pages_total);
+}
+
 #[test]
 fn gpu_frame_session_reuses_resident_mesh_across_cameras() {
     let scene = stone_scene();
