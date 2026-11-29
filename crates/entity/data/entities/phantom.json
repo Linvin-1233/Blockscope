@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "entities": [
+    {
+      "id": "minecraft:phantom",
+      "versions": { "min": 3463, "max": 4785 },
+      "category": "monster",
+      "dimensions": { "width": 0.9, "height": 0.5 },
+      "defaultVariant": "default",
+      "variants": [{
+        "id": "default",
+        "model": {
+          "kind": "parts", "family": "phantom",
+          "pose": {
+            "headPart": "head",
+            "numericScaleBindings": [{
+              "source": "Size", "default": 0, "offset": 0,
+              "clamp": [0, 64], "multiplier": 0.15, "addend": 1
+            }]
+          },
+          "textures": ["entity/phantom/phantom", "entity/phantom/phantom_eyes"]
+        },
+        "reviewed": false, "sourceVersion": "26.2",
+        "notes": "Legacy uppercase size field; historical geometry/version parity remains unverified."
+      }]
+    },
+    {
+      "id": "minecraft:phantom",
+      "versions": { "min": 4786, "max": 5023 },
+      "category": "monster",
+      "dimensions": { "width": 0.9, "height": 0.5 },
+      "defaultVariant": "default",
+      "variants": [{
+        "id": "default",
+        "model": {
+          "kind": "parts", "family": "phantom",
+          "pose": {
+            "headPart": "head",
+            "numericScaleBindings": [{
+              "source": "size", "default": 0, "offset": 0,
+              "clamp": [0, 64], "multiplier": 0.15, "addend": 1
+            }]
+          },
+          "textures": ["entity/phantom/phantom", "entity/phantom/phantom_eyes"]
+        },
+        "reviewed": false, "sourceVersion": "26.2",
+        "notes": "26.2 lowercase saved size; renderer translation and visual acceptance remain pending."
+      }]
+    }
+  ]
+}

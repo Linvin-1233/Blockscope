@@ -1,0 +1,421 @@
+{
+  "schemaVersion": 1,
+  "entities": [
+    {
+      "id": "minecraft:armor_stand",
+      "versions": { "min": 3463, "max": null },
+      "category": "misc",
+      "dimensions": { "width": 0.5, "height": 1.975 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "small",
+          "when": { "path": "Small", "eq": true },
+          "model": {
+            "kind": "parts",
+            "family": "armor_stand_small_exact",
+            "textures": ["entity/armorstand/armorstand"]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20"
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "armor_stand_exact",
+            "textures": ["entity/armorstand/armorstand"],
+            "attachments": [
+              {
+                "part": "right_arm",
+                "kind": "item",
+                "source": "HandItems[0]",
+                "when": { "path": "ShowArms", "eq": true }
+              },
+              {
+                "part": "left_arm",
+                "kind": "item",
+                "source": "HandItems[1]",
+                "when": { "path": "ShowArms", "eq": true }
+              },
+              { "part": "head", "kind": "item", "source": "ArmorItems[3]" },
+              { "part": "body", "kind": "item", "source": "ArmorItems[2]" },
+              { "part": "right_leg", "kind": "item", "source": "ArmorItems[1]" },
+              { "part": "left_leg", "kind": "item", "source": "ArmorItems[0]" }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:painting",
+      "versions": { "min": 3463, "max": null },
+      "category": "misc",
+      "dimensions": { "width": 1.0, "height": 1.0 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "legacy_motive",
+          "when": { "path": "Motive", "exists": true },
+          "model": {
+            "kind": "painting",
+            "motive": "Motive",
+            "defaultMotive": "kebab",
+            "motives": {
+              "kebab": { "texture": "painting/kebab", "width": 1, "height": 1, "reviewed": false },
+              "wanderer": { "texture": "painting/wanderer", "width": 1, "height": 2, "reviewed": false }
+            }
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20"
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "painting",
+            "motive": "variant",
+            "defaultMotive": "kebab",
+            "motives": {
+              "kebab": { "texture": "painting/kebab", "width": 1, "height": 1, "reviewed": false },
+              "wanderer": { "texture": "painting/wanderer", "width": 1, "height": 2, "reviewed": false }
+            }
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "notes": "26.2 saves the painting variant under lowercase variant; legacy Motive is kept as a separate selector."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:item",
+      "versions": { "min": 3463, "max": null },
+      "category": "misc",
+      "dimensions": { "width": 0.25, "height": 0.25 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": { "kind": "item", "stack": "Item" },
+          "reviewed": false,
+          "sourceVersion": "1.20",
+          "notes": "Static ground-context drop, validated against 26.2; older-version parity and visual approval remain pending."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:item_frame",
+      "versions": { "min": 3463, "max": null },
+      "category": "misc",
+      "dimensions": { "width": 0.5, "height": 0.5 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": { "kind": "item", "stack": "Item" },
+          "reviewed": false,
+          "sourceVersion": "1.20"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:glow_item_frame",
+      "versions": { "min": 3463, "max": null },
+      "category": "misc",
+      "dimensions": { "width": 0.5, "height": 0.5 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": { "kind": "item", "stack": "Item" },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "notes": "26.2 ItemFrameRenderer item stack; frame body uses the glow variant color and keeps the shared item-frame placement."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:tnt",
+      "versions": { "min": 3463, "max": null },
+      "category": "misc",
+      "dimensions": { "width": 0.98, "height": 0.98 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "block",
+            "state": "block_state",
+            "defaultState": "minecraft:tnt"
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "notes": "PrimedTnt defaults to Blocks.TNT.defaultBlockState() when block_state is absent."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:fishing_bobber",
+      "versions": { "min": 3463, "max": null },
+      "category": "misc",
+      "dimensions": { "width": 0.25, "height": 0.25 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "billboard",
+            "texture": "entity/fishing/fishing_hook",
+            "size": [0.5, 0.5]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "notes": "26.2 FishingHookRenderer scales the hook quad by 0.5; the fishing line is not static geometry."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:falling_block",
+      "versions": { "min": 3463, "max": null },
+      "category": "misc",
+      "dimensions": { "width": 0.98, "height": 0.98 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": { "kind": "block", "state": "BlockState" },
+          "reviewed": false,
+          "sourceVersion": "1.20"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:experience_orb",
+      "versions": { "min": 3463, "max": 4785 },
+      "category": "misc",
+      "dimensions": { "width": 0.5, "height": 0.5 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "billboard",
+            "texture": "entity/experience_orb",
+            "size": [0.3, 0.3],
+            "offset": [0, 0.175, 0]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20",
+          "notes": "Legacy orb sprite path. Renderer plane scale and vertical center match the vanilla 0.3 scale around a 0.25-offset 1x1 quad."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:experience_orb",
+      "versions": { "min": 4786, "max": null },
+      "category": "misc",
+      "dimensions": { "width": 0.5, "height": 0.5 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "billboard",
+            "texture": "entity/experience/experience_orb",
+            "size": [0.3, 0.3],
+            "offset": [0, 0.175, 0]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "notes": "Local 26.2 jar uses textures/entity/experience/experience_orb.png. The rename point before 26.2 is not independently verified."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:item_display",
+      "versions": { "min": 3463, "max": null },
+      "category": "misc",
+      "dimensions": { "width": 0.0, "height": 0.0 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "display",
+            "displayKind": "item",
+            "source": "item",
+            "transform": "transformation"
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:block_display",
+      "versions": { "min": 3463, "max": null },
+      "category": "misc",
+      "dimensions": { "width": 0.0, "height": 0.0 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "display",
+            "displayKind": "block",
+            "source": "block_state",
+            "transform": "transformation"
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:text_display",
+      "versions": { "min": 3463, "max": null },
+      "category": "misc",
+      "dimensions": { "width": 0.0, "height": 0.0 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "display",
+            "displayKind": "text",
+            "source": "text",
+            "transform": "transformation"
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:leash_knot",
+      "versions": { "min": 4786, "max": 5023 },
+      "category": "misc",
+      "dimensions": { "width": 0.375, "height": 0.5 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "leash_knot",
+            "textures": ["entity/lead_knot/lead_knot"]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "notes": "26.2 static knot cube; the rope/leash connection and animation are dynamic and omitted."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:lightning_bolt",
+      "versions": { "min": 3463, "max": null },
+      "category": "misc",
+      "dimensions": { "width": 0.0, "height": 0.0 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": { "kind": "parts", "family": "invisible", "textures": [] },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "notes": "26.2 EntityTypes.LIGHTNING_BOLT is sized 0x0; the bolt is procedural client geometry, not a static entity model."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:area_effect_cloud",
+      "versions": { "min": 3463, "max": null },
+      "category": "misc",
+      "dimensions": { "width": 6.0, "height": 0.5 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": { "kind": "parts", "family": "invisible", "textures": [] },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "notes": "26.2 EntityTypes.AREA_EFFECT_CLOUD is sized 6.0x0.5 and renders particles, not an entity model."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:marker",
+      "versions": { "min": 3463, "max": null },
+      "category": "misc",
+      "dimensions": { "width": 0.0, "height": 0.0 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": { "kind": "parts", "family": "invisible", "textures": [] },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "notes": "26.2 EntityTypes.MARKER is sized 0x0 and has no renderer."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:interaction",
+      "versions": { "min": 3463, "max": null },
+      "category": "misc",
+      "dimensions": { "width": 0.0, "height": 0.0 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": { "kind": "parts", "family": "invisible", "textures": [] },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "notes": "26.2 EntityTypes.INTERACTION is sized 0x0 and has no renderer; width/height are saved interaction dimensions."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:giant",
+      "versions": { "min": 3463, "max": 5023 },
+      "category": "humanoid",
+      "dimensions": { "width": 3.6, "height": 12.0 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "zombie_adult",
+            "textures": ["entity/zombie/zombie"],
+            "scale": 6.0
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "notes": "Uses the 26.2 zombie humanoid layers with the vanilla renderer scale of 6."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:mannequin",
+      "versions": { "min": 4786, "max": 5023 },
+      "category": "humanoid",
+      "dimensions": { "width": 0.6, "height": 1.8 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "mannequin_wide",
+            "textures": ["entity/player/wide/steve"]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "notes": "Wide geometry and the offline Steve skin; slim/profile skin resolution is pending."
+        }
+      ]
+    }
+  ]
+}

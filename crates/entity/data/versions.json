@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "versions": [
+    { "label": "1.20", "dataVersion": 3463 },
+    { "label": "1.20.1", "dataVersion": 3465 },
+    { "label": "1.20.2", "dataVersion": 3578 },
+    { "label": "1.20.3", "dataVersion": 3698 },
+    { "label": "1.20.4", "dataVersion": 3700 },
+    { "label": "1.20.5", "dataVersion": 3837 },
+    { "label": "1.20.6", "dataVersion": 3839 },
+    { "label": "1.21", "dataVersion": 3953 },
+    { "label": "1.21.1", "dataVersion": 3955 },
+    { "label": "1.21.2", "dataVersion": 4080 },
+    { "label": "1.21.3", "dataVersion": 4082 },
+    { "label": "1.21.4", "dataVersion": 4189 },
+    { "label": "1.21.5", "dataVersion": 4325 },
+    { "label": "1.21.6", "dataVersion": 4435 },
+    { "label": "1.21.7", "dataVersion": 4438 },
+    { "label": "1.21.8", "dataVersion": 4440 },
+    { "label": "1.21.9", "dataVersion": 4554 },
+    { "label": "1.21.10", "dataVersion": 4556 },
+    { "label": "1.21.11", "dataVersion": 4671 },
+    { "label": "26.1", "dataVersion": 4786 },
+    { "label": "26.1.1", "dataVersion": 4788 },
+    { "label": "26.1.2", "dataVersion": 4790 },
+    { "label": "26.2", "dataVersion": 4903 },
+    { "label": "26.3", "dataVersion": 5023 }
+  ]
+}

@@ -1,0 +1,192 @@
+use crate::Transform;
+use crate::geometry::{BoxSurface, box_quads, texture_layer};
+use crate::quad::EntityQuad;
+use blockscope_entity::{
+    EntityState, ModelBox, ModelFamily, ModelPart, PartsVariant, Predicate, ResolvedPose,
+};
+use blockscope_material::{ResolvedEntityMaterial, TextureSet};
+use blockscope_mesh::{NO_TEXTURE, RenderLayer};
+use blockscope_scene::Entity;
+use std::collections::BTreeMap;
+
+pub struct PartsInput<'a> {
+    pub entity: &'a Entity,
+    pub state: &'a EntityState,
+    pub family: &'a ModelFamily,
+    pub parts: &'a PartsVariant,
+    pub material: &'a ResolvedEntityMaterial,
+    pub pose: &'a ResolvedPose,
+    pub textures: &'a TextureSet,
+    pub texture_offset: u16,
+    pub root: Transform,
+}
+
+#[derive(Debug, Default)]
+pub struct PartsOutput {
+    pub quads: Vec<EntityQuad>,
+    pub boxes: u64,
+    pub missing_textures: u64,
+    pub part_transforms: BTreeMap<String, Transform>,
+}
+
+pub fn build_parts(input: &PartsInput<'_>) -> PartsOutput {
+    let mut output = PartsOutput::default();
+    for part in &input.family.parts {
+        visit_part(input, part, [0.0; 3], input.root, None, None, &mut output);
+    }
+    for overlay in &input.parts.texture_overlays {
+        let present = input
+            .material
+            .textures
+            .get(overlay.texture)
+            .is_some_and(|texture| texture.texture.is_some());
+        if !present {
+            continue;
+        }
+        for part in &input.family.parts {
+            visit_part(
+                input,
+                part,
+                [0.0; 3],
+                input.root,
+                Some(overlay.texture),
+                overlay.layer,
+                &mut output,
+            );
+        }
+    }
+    output
+}
+
+#[allow(clippy::too_many_arguments)]
+fn visit_part(
+    input: &PartsInput<'_>,
+    part: &ModelPart,
+    parent_pivot: [f64; 3],
+    parent_transform: Transform,
+    texture_override: Option<usize>,
+    layer_override: Option<RenderLayer>,
+    output: &mut PartsOutput,
+) {
+    if input.pose.hidden_parts.contains(&part.name) {
+        return;
+    }
+    if visible(part.visible_when.as_ref(), input.entity) == Some(false) {
+        return;
+    }
+
+    let pivot = part.pivot.map(f64::from);
+    let mut rotation = input
+        .pose
+        .part_rotations
+        .get(&part.name)
+        .copied()
+        .unwrap_or(part.rotation);
+    if input.pose.head_part.as_deref() == Some(part.name.as_str()) {
+        rotation[0] -= input.pose.pitch;
+    }
+    let mut offset = [0.0f64; 3];
+    if let EntityState::Shulker(shulker) = input.state
+        && part.name == "lid"
+    {
+        offset[1] = f64::from(shulker.lid_translation());
+        rotation[1] += shulker.lid_yaw();
+    }
+    let rotation = rotation.map(f64::from);
+    let local = Transform::scale(part.scale.map(f64::from))
+        .then(Transform::rotation_xyz(rotation))
+        .then(Transform::translation([
+            pivot[0] - parent_pivot[0] + offset[0],
+            pivot[1] - parent_pivot[1] + offset[1],
+            pivot[2] - parent_pivot[2] + offset[2],
+        ]));
+    let part_transform = local.then(parent_transform);
+    let box_transform =
+        Transform::translation([-pivot[0], -pivot[1], -pivot[2]]).then(part_transform);
+    output
+        .part_transforms
+        .insert(part.name.clone(), part_transform);
+
+    for model_box in &part.boxes {
+        if visible(model_box.visible_when.as_ref(), input.entity) == Some(false) {
+            continue;
+        }
+        let Some(surface) =
+            surface_for_box(input, model_box, texture_override, layer_override, output)
+        else {
+            continue;
+        };
+        let texture_size = input
+            .family
+            .texture_sizes
+            .get(&model_box.texture)
+            .copied()
+            .unwrap_or(input.family.texture_size);
+        let mut quads = box_quads(model_box, texture_size, surface);
+        for quad in &mut quads {
+            quad.transform(box_transform);
+        }
+        output.quads.extend(quads);
+        output.boxes += 1;
+    }
+
+    for child in &part.children {
+        visit_part(
+            input,
+            child,
+            pivot,
+            part_transform,
+            texture_override,
+            layer_override,
+            output,
+        );
+    }
+}
+
+fn visible(predicate: Option<&Predicate>, entity: &Entity) -> Option<bool> {
+    predicate.map(|predicate| predicate.evaluate(entity))
+}
+
+fn surface_for_box(
+    input: &PartsInput<'_>,
+    model_box: &ModelBox,
+    texture_override: Option<usize>,
+    layer_override: Option<RenderLayer>,
+    output: &mut PartsOutput,
+) -> Option<BoxSurface> {
+    let texture_index = texture_override.unwrap_or(model_box.texture);
+    let fallback = BoxSurface {
+        texture: NO_TEXTURE,
+        color: input.material.fallback_color,
+        layer: layer_override
+            .or(model_box.layer)
+            .unwrap_or(RenderLayer::Opaque),
+    };
+    let Some(entity_texture) = input.material.textures.get(texture_index) else {
+        output.missing_textures += 1;
+        return Some(fallback);
+    };
+    let Some(texture) = entity_texture.texture else {
+        if entity_texture.optional {
+            return None;
+        }
+        output.missing_textures += 1;
+        return Some(fallback);
+    };
+    let Some(texture) = texture.checked_add(input.texture_offset) else {
+        output.missing_textures += 1;
+        return Some(fallback);
+    };
+    let layer = layer_override.or(model_box.layer).unwrap_or_else(|| {
+        input
+            .textures
+            .get(texture)
+            .map(texture_layer)
+            .unwrap_or(RenderLayer::Opaque)
+    });
+    Some(BoxSurface {
+        texture,
+        color: entity_texture.tint,
+        layer,
+    })
+}

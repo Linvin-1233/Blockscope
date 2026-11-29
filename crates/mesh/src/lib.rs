@@ -15,7 +15,7 @@ mod view;
 mod voxel;
 
 pub use builder::{
-    PageProgress, build_mesh, build_mesh_parallel, build_mesh_parallel_with_options,
+    PageMesher, PageProgress, build_mesh, build_mesh_parallel, build_mesh_parallel_with_options,
     build_mesh_parallel_with_options_and_progress, build_mesh_streaming,
     build_mesh_streaming_owned, build_mesh_streaming_owned_with_options,
     build_mesh_streaming_owned_with_options_and_progress, build_mesh_streaming_with_options,
@@ -30,8 +30,9 @@ pub use color::{RenderLayer, Rgba, redstone_color};
 pub use error::{MeshError, MeshErrorCode};
 pub use export::{write_obj, write_ply};
 pub use mesh::{
-    AO_LEVELS, Mesh, MeshBuildOptions, MeshLimits, MeshPage, MeshStatistics, PositionPacking, Quad,
-    QuadPositions, UV_SCALE, Vertex, ambient_occlusion_level, decode_uv, encode_uv,
+    AO_LEVELS, BillboardMode, BlockInstance, Mesh, MeshBuildOptions, MeshLimits, MeshPage,
+    MeshStatistics, PositionPacking, Quad, QuadPositions, StateGeometry,
+    StateInstancingEligibility, UV_SCALE, Vertex, ambient_occlusion_level, decode_uv, encode_uv,
 };
 pub use model::{
     BlockModel, FaceDirection, ModelBox, ModelQuad, NO_TEXTURE, empty_model, face_uv,

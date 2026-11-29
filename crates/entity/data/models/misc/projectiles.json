@@ -1,0 +1,79 @@
+{
+  "schemaVersion": 1,
+  "families": [
+    {
+      "id": "arrow", "textureSize": [32, 32],
+      "reviewed": false, "sourceVersion": "26.2",
+      "notes": "ARROW baked layer, centered at the projectile origin. Root scale 0.9 and back scale 0.8 are preserved. Cross-plane vScale=0.8 is exactly represented by five UV pixels instead of four, with local Y scale 0.8 restoring the original geometry before rotation. Renderer projectile pitch/heading and shake animation require dedicated pose support.",
+      "parts": [
+        { "name": "root", "scale": [0.9, 0.9, 0.9], "children": [
+          { "name": "cross_1", "rotation": [45, 0, 0], "scale": [1, 0.8, 1], "boxes": [
+            { "from": [-12, -2.5, 0], "to": [4, 2.5, 0], "uv": [0, 0] }
+          ] },
+          { "name": "cross_2", "rotation": [135, 0, 0], "scale": [1, 0.8, 1], "boxes": [
+            { "from": [-12, -2.5, 0], "to": [4, 2.5, 0], "uv": [0, 0] }
+          ] },
+          { "name": "back", "pivot": [-11, 0, 0], "rotation": [45, 0, 0], "scale": [0.8, 0.8, 0.8], "boxes": [
+            { "from": [-11, -2.5, -2.5], "to": [-11, 2.5, 2.5], "uv": [0, 0] }
+          ] }
+        ] }
+      ]
+    },
+    {
+      "id": "trident", "textureSize": [32, 32],
+      "reviewed": false, "sourceVersion": "26.2",
+      "notes": "TRIDENT baked layer, including mirrored right spike. Local source Y is retained so the projectile stays centered rather than using the living-model 24-pixel offset. The renderer rotates the pole by pitch+90 about Z and heading-90 about Y; generic entity pose does not reproduce that transform or enchantment glint.",
+      "parts": [
+        { "name": "root", "children": [
+          { "name": "pole", "boxes": [
+            { "from": [-0.5, 2, -0.5], "to": [0.5, 27, 0.5], "uv": [0, 6] }
+          ], "children": [
+            { "name": "base", "boxes": [
+              { "from": [-1.5, 0, -0.5], "to": [1.5, 2, 0.5], "uv": [4, 0] }
+            ] },
+            { "name": "left_spike", "boxes": [
+              { "from": [-2.5, -3, -0.5], "to": [-1.5, 1, 0.5], "uv": [4, 3] }
+            ] },
+            { "name": "middle_spike", "boxes": [
+              { "from": [-0.5, -4, -0.5], "to": [0.5, 0, 0.5], "uv": [0, 0] }
+            ] },
+            { "name": "right_spike", "boxes": [
+              { "from": [1.5, -3, -0.5], "to": [2.5, 1, 0.5], "uv": [4, 3], "mirror": true }
+            ] }
+          ] }
+        ] }
+      ]
+    },
+    {
+      "id": "wither_skull", "textureSize": [64, 64],
+      "reviewed": false, "sourceVersion": "26.2",
+      "notes": "WITHER_SKULL projectile layer from WitherSkullRenderer.createSkullLayer, not the decorative skull layer. Y-up conversion has no living-model ground offset. Fullbright lighting and exact projectile heading/pitch remain renderer limitations.",
+      "parts": [
+        { "name": "root", "children": [
+          { "name": "head", "boxes": [
+            { "from": [-4, 0, -4], "to": [4, 8, 4], "uv": [0, 35] }
+          ] }
+        ] }
+      ]
+    },
+    {
+      "id": "evoker_fangs", "textureSize": [64, 32],
+      "reviewed": false, "sourceVersion": "26.2",
+      "notes": "EVOKER_FANGS baked neutral layer, Y-up with 24-pixel ground offset and exact jaw hierarchy. Transient biteProgress visibility, base motion, jaw animation and renderer's additional 0.001-block translation are not inferred from saved warmup.",
+      "parts": [
+        { "name": "root", "children": [
+          { "name": "base", "pivot": [-5, 0, -5], "boxes": [
+            { "from": [-5, -12, -5], "to": [5, 0, 5], "uv": [0, 0] }
+          ], "children": [
+            { "name": "lower_jaw", "pivot": [-1.5, 0, 4], "rotation": [0, 180, -243], "boxes": [
+              { "from": [-1.5, -14, 4], "to": [2.5, 0, 12], "uv": [40, 0] }
+            ] },
+            { "name": "upper_jaw", "pivot": [1.5, 0, -4], "rotation": [0, 0, -117], "boxes": [
+              { "from": [1.5, -14, -4], "to": [5.5, 0, 4], "uv": [40, 0] }
+            ] }
+          ] }
+        ] }
+      ]
+    }
+  ]
+}

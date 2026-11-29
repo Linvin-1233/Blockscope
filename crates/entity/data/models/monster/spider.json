@@ -1,0 +1,273 @@
+{
+  "schemaVersion": 1,
+  "families": [
+    {
+      "id": "spider",
+      "textureSize": [64, 32],
+      "translation": [0.0, 0.0, 0.0],
+      "parts": [
+        {
+          "name": "head",
+          "pivot": [0, 9, -3],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-4, 5, -11], "to": [4, 13, -3], "uv": [32, 4] },
+            { "from": [-4, 5, -11], "to": [4, 13, -3], "uv": [32, 4], "texture": 1, "inflate": 0.01 }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "right_front_leg",
+          "pivot": [-4, 9, -1],
+          "rotation": [0, -45.000002, 45.000002],
+          "boxes": [
+            { "from": [-19, 8, -2], "to": [-3, 10, 0], "uv": [18, 0] },
+            { "from": [-19, 8, -2], "to": [-3, 10, 0], "uv": [18, 0], "texture": 1, "inflate": 0.01 }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "right_hind_leg",
+          "pivot": [-4, 9, 2],
+          "rotation": [0, 45.000002, 45.000002],
+          "boxes": [
+            { "from": [-19, 8, 1], "to": [-3, 10, 3], "uv": [18, 0] },
+            { "from": [-19, 8, 1], "to": [-3, 10, 3], "uv": [18, 0], "texture": 1, "inflate": 0.01 }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "left_middle_front_leg",
+          "pivot": [4, 9, 0],
+          "rotation": [0, 22.500001, -33.3],
+          "boxes": [
+            { "from": [3, 8, -1], "to": [19, 10, 1], "uv": [18, 0], "mirror": true },
+            { "from": [3, 8, -1], "to": [19, 10, 1], "uv": [18, 0], "texture": 1, "inflate": 0.01, "mirror": true }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "body0",
+          "pivot": [0, 9, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-3, 6, -3], "to": [3, 12, 3], "uv": [0, 0] },
+            { "from": [-3, 6, -3], "to": [3, 12, 3], "uv": [0, 0], "texture": 1, "inflate": 0.01 }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "body1",
+          "pivot": [0, 9, 9],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-5, 5, 3], "to": [5, 13, 15], "uv": [0, 12] },
+            { "from": [-5, 5, 3], "to": [5, 13, 15], "uv": [0, 12], "texture": 1, "inflate": 0.01 }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "left_hind_leg",
+          "pivot": [4, 9, 2],
+          "rotation": [0, -45.000002, -45.000002],
+          "boxes": [
+            { "from": [3, 8, 1], "to": [19, 10, 3], "uv": [18, 0], "mirror": true },
+            { "from": [3, 8, 1], "to": [19, 10, 3], "uv": [18, 0], "texture": 1, "inflate": 0.01, "mirror": true }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "right_middle_hind_leg",
+          "pivot": [-4, 9, 1],
+          "rotation": [0, 22.500001, 33.3],
+          "boxes": [
+            { "from": [-19, 8, 0], "to": [-3, 10, 2], "uv": [18, 0] },
+            { "from": [-19, 8, 0], "to": [-3, 10, 2], "uv": [18, 0], "texture": 1, "inflate": 0.01 }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "right_middle_front_leg",
+          "pivot": [-4, 9, 0],
+          "rotation": [0, -22.500001, 33.3],
+          "boxes": [
+            { "from": [-19, 8, -1], "to": [-3, 10, 1], "uv": [18, 0] },
+            { "from": [-19, 8, -1], "to": [-3, 10, 1], "uv": [18, 0], "texture": 1, "inflate": 0.01 }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "left_middle_hind_leg",
+          "pivot": [4, 9, 1],
+          "rotation": [0, -22.500001, -33.3],
+          "boxes": [
+            { "from": [3, 8, 0], "to": [19, 10, 2], "uv": [18, 0], "mirror": true },
+            { "from": [3, 8, 0], "to": [19, 10, 2], "uv": [18, 0], "texture": 1, "inflate": 0.01, "mirror": true }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "left_front_leg",
+          "pivot": [4, 9, -1],
+          "rotation": [0, 45.000002, -45.000002],
+          "boxes": [
+            { "from": [3, 8, -2], "to": [19, 10, 0], "uv": [18, 0], "mirror": true },
+            { "from": [3, 8, -2], "to": [19, 10, 0], "uv": [18, 0], "texture": 1, "inflate": 0.01, "mirror": true }
+          ],
+          "children": [
+          ]
+        }
+      ],
+      "pose": {
+        "headPart": "head"
+      },
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "Spider base geometry with emissive eye overlay from the 26.2 client jar."
+    },
+    {
+      "id": "cave_spider",
+      "textureSize": [64, 32],
+      "translation": [0.0, 0.0, 0.0],
+      "parts": [
+        {
+          "name": "head",
+          "pivot": [0, 6.3, -2.1],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-2.8, 3.5, -7.7], "to": [2.8, 9.1, -2.1], "uv": [32, 4] },
+            { "from": [-2.8, 3.5, -7.7], "to": [2.8, 9.1, -2.1], "uv": [32, 4], "texture": 1, "inflate": 0.01 }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "right_front_leg",
+          "pivot": [-2.8, 6.3, -0.7],
+          "rotation": [0, -45.000002, 45.000002],
+          "boxes": [
+            { "from": [-13.3, 5.6, -1.4], "to": [-2.1, 7, 0], "uv": [18, 0] },
+            { "from": [-13.3, 5.6, -1.4], "to": [-2.1, 7, 0], "uv": [18, 0], "texture": 1, "inflate": 0.01 }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "right_hind_leg",
+          "pivot": [-2.8, 6.3, 1.4],
+          "rotation": [0, 45.000002, 45.000002],
+          "boxes": [
+            { "from": [-13.3, 5.6, 0.7], "to": [-2.1, 7, 2.1], "uv": [18, 0] },
+            { "from": [-13.3, 5.6, 0.7], "to": [-2.1, 7, 2.1], "uv": [18, 0], "texture": 1, "inflate": 0.01 }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "left_middle_front_leg",
+          "pivot": [2.8, 6.3, 0],
+          "rotation": [0, 22.500001, -33.3],
+          "boxes": [
+            { "from": [2.1, 5.6, -0.7], "to": [13.3, 7, 0.7], "uv": [18, 0], "mirror": true },
+            { "from": [2.1, 5.6, -0.7], "to": [13.3, 7, 0.7], "uv": [18, 0], "texture": 1, "inflate": 0.01, "mirror": true }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "body0",
+          "pivot": [0, 6.3, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-2.1, 4.2, -2.1], "to": [2.1, 8.4, 2.1], "uv": [0, 0] },
+            { "from": [-2.1, 4.2, -2.1], "to": [2.1, 8.4, 2.1], "uv": [0, 0], "texture": 1, "inflate": 0.01 }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "body1",
+          "pivot": [0, 6.3, 6.3],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-3.5, 3.5, 2.1], "to": [3.5, 9.1, 10.5], "uv": [0, 12] },
+            { "from": [-3.5, 3.5, 2.1], "to": [3.5, 9.1, 10.5], "uv": [0, 12], "texture": 1, "inflate": 0.01 }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "left_hind_leg",
+          "pivot": [2.8, 6.3, 1.4],
+          "rotation": [0, -45.000002, -45.000002],
+          "boxes": [
+            { "from": [2.1, 5.6, 0.7], "to": [13.3, 7, 2.1], "uv": [18, 0], "mirror": true },
+            { "from": [2.1, 5.6, 0.7], "to": [13.3, 7, 2.1], "uv": [18, 0], "texture": 1, "inflate": 0.01, "mirror": true }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "right_middle_hind_leg",
+          "pivot": [-2.8, 6.3, 0.7],
+          "rotation": [0, 22.500001, 33.3],
+          "boxes": [
+            { "from": [-13.3, 5.6, 0], "to": [-2.1, 7, 1.4], "uv": [18, 0] },
+            { "from": [-13.3, 5.6, 0], "to": [-2.1, 7, 1.4], "uv": [18, 0], "texture": 1, "inflate": 0.01 }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "right_middle_front_leg",
+          "pivot": [-2.8, 6.3, 0],
+          "rotation": [0, -22.500001, 33.3],
+          "boxes": [
+            { "from": [-13.3, 5.6, -0.7], "to": [-2.1, 7, 0.7], "uv": [18, 0] },
+            { "from": [-13.3, 5.6, -0.7], "to": [-2.1, 7, 0.7], "uv": [18, 0], "texture": 1, "inflate": 0.01 }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "left_middle_hind_leg",
+          "pivot": [2.8, 6.3, 0.7],
+          "rotation": [0, -22.500001, -33.3],
+          "boxes": [
+            { "from": [2.1, 5.6, 0], "to": [13.3, 7, 1.4], "uv": [18, 0], "mirror": true },
+            { "from": [2.1, 5.6, 0], "to": [13.3, 7, 1.4], "uv": [18, 0], "texture": 1, "inflate": 0.01, "mirror": true }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "left_front_leg",
+          "pivot": [2.8, 6.3, -0.7],
+          "rotation": [0, 45.000002, -45.000002],
+          "boxes": [
+            { "from": [2.1, 5.6, -1.4], "to": [13.3, 7, 0], "uv": [18, 0], "mirror": true },
+            { "from": [2.1, 5.6, -1.4], "to": [13.3, 7, 0], "uv": [18, 0], "texture": 1, "inflate": 0.01, "mirror": true }
+          ],
+          "children": [
+          ]
+        }
+      ],
+      "pose": {
+        "headPart": "head"
+      },
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "Cave spider base geometry with emissive eye overlay from the 26.2 client jar."
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "schemaVersion":1,
+  "families":[
+    {"id":"allay","textureSize":[32,32],"pose":{"headPart":"head"},"reviewed":false,"sourceVersion":"26.2","notes":"Local 26.2 ModelLayers.ALLAY baked rest pose. Exact zero-thickness wings require shared plane rendering; they must not be inflated as a workaround. Independent visual review pending.","parts":[
+      {"name":"root","pivot":[0,0.5,0],"children":[
+        {"name":"head","pivot":[0,4.49,0],"boxes":[{"from":[-2.5,4.49,-2.5],"to":[2.5,9.49,2.5],"uv":[0,0]}]},
+        {"name":"body","pivot":[0,4.5,0],"boxes":[{"from":[-1.5,0.5,-1],"to":[1.5,4.5,1],"uv":[0,10]},{"from":[-1.5,-0.5,-1],"to":[1.5,4.5,1],"uv":[0,16],"inflate":-0.2}],"children":[
+          {"name":"right_arm","pivot":[-1.75,4,0],"boxes":[{"from":[-2.5,0.5,-1],"to":[-1.5,4.5,1],"uv":[23,0],"inflate":-0.01}]},
+          {"name":"left_arm","pivot":[1.75,4,0],"boxes":[{"from":[1.5,0.5,-1],"to":[2.5,4.5,1],"uv":[23,6],"inflate":-0.01}]},
+          {"name":"right_wing","pivot":[-0.5,4.5,0.6],"boxes":[{"from":[-0.5,-1.5,0.6],"to":[-0.5,3.5,8.6],"uv":[16,14]}]},
+          {"name":"left_wing","pivot":[0.5,4.5,0.6],"boxes":[{"from":[0.5,-1.5,0.6],"to":[0.5,3.5,8.6],"uv":[16,14]}]}
+        ]}
+      ]}
+    ]}
+  ]
+}

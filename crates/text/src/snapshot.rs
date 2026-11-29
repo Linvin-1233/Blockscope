@@ -1,0 +1,134 @@
+use crate::component::TextComponent;
+use crate::diagnostics::TextDiagnostics;
+use crate::error::{TextError, TextErrorCode};
+use crate::font::{FontOptions, FontSet, load_font};
+use crate::layout::{TextLayout, layout};
+use crate::style::{DEFAULT_FONT, TextOptions};
+use blockscope_material::{AssetSource, TextureSet};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::sync::Arc;
+
+pub struct TextRenderer {
+    source: AssetSource,
+    fonts: HashMap<String, Arc<FontSet>>,
+    textures: RefCell<TextureSet>,
+    white_texture: u16,
+    missing_texture: u16,
+    diagnostics: TextDiagnostics,
+}
+
+impl TextRenderer {
+    pub fn open(source: AssetSource) -> Result<Self, TextError> {
+        let mut textures = TextureSet::new();
+        let white_texture = textures
+            .insert_rgba(1, 1, vec![255, 255, 255, 255])
+            .ok_or_else(|| {
+                TextError::new(
+                    TextErrorCode::FontInvalid,
+                    "cannot create white glyph texture",
+                )
+            })?;
+        let missing_texture = textures
+            .insert_rgba(1, 1, vec![255, 255, 255, 160])
+            .ok_or_else(|| {
+                TextError::new(
+                    TextErrorCode::FontInvalid,
+                    "cannot create missing glyph texture",
+                )
+            })?;
+        let mut diagnostics = TextDiagnostics::default();
+        let default = load_font(
+            DEFAULT_FONT,
+            FontOptions::default(),
+            &source,
+            &mut textures,
+            &mut diagnostics,
+        )?;
+        let mut fonts = HashMap::new();
+        fonts.insert(default.id.clone(), Arc::new(default));
+
+        Ok(Self {
+            source,
+            fonts,
+            textures: RefCell::new(textures),
+            white_texture,
+            missing_texture,
+            diagnostics,
+        })
+    }
+
+    pub fn load_font(&mut self, id: &str) -> Result<(), TextError> {
+        self.load_font_with_options(id, FontOptions::default())
+    }
+
+    pub fn load_font_with_options(
+        &mut self,
+        id: &str,
+        options: FontOptions,
+    ) -> Result<(), TextError> {
+        let id = crate::font::normalize_font_id(id);
+        if self.fonts.contains_key(&id) {
+            return Ok(());
+        }
+        let font = load_font(
+            &id,
+            options,
+            &self.source,
+            &mut self.textures.borrow_mut(),
+            &mut self.diagnostics,
+        )?;
+        self.fonts.insert(id, Arc::new(font));
+        Ok(())
+    }
+
+    pub fn snapshot(&self) -> TextSnapshot {
+        TextSnapshot {
+            fonts: self.fonts.clone(),
+            textures: self.textures.borrow().clone(),
+            white_texture: self.white_texture,
+            missing_texture: self.missing_texture,
+            diagnostics: self.diagnostics(),
+        }
+    }
+
+    pub fn textures(&self) -> std::cell::Ref<'_, TextureSet> {
+        self.textures.borrow()
+    }
+
+    pub fn diagnostics(&self) -> TextDiagnostics {
+        let mut diagnostics = self.diagnostics.clone();
+        diagnostics.missing_textures = diagnostics
+            .missing_textures
+            .saturating_add(self.textures.borrow().missing());
+        diagnostics
+    }
+}
+
+pub struct TextSnapshot {
+    fonts: HashMap<String, Arc<FontSet>>,
+    textures: TextureSet,
+    white_texture: u16,
+    missing_texture: u16,
+    diagnostics: TextDiagnostics,
+}
+
+impl TextSnapshot {
+    pub fn layout(&self, component: &TextComponent, options: &TextOptions) -> TextLayout {
+        layout(
+            &self.fonts,
+            self.white_texture,
+            self.missing_texture,
+            component,
+            options,
+        )
+    }
+
+    pub fn textures(&self) -> &TextureSet {
+        &self.textures
+    }
+
+    pub fn diagnostics(&self) -> &TextDiagnostics {
+        &self.diagnostics
+    }
+}

@@ -1,0 +1,52 @@
+//! Static entity geometry, page placement, and texture merging for Blockscope.
+//!
+//! The crate consumes the catalog, material, item, and text snapshots and emits
+//! page-local `Quad` values. World placement is part of the entity transform;
+//! the block mesh builder remains unchanged.
+
+mod attachment;
+mod billboard;
+mod block;
+mod diagnostics;
+mod display;
+mod error;
+mod geometry;
+mod item;
+mod mesh;
+mod painting;
+mod parts;
+mod quad;
+mod snapshot;
+mod special;
+mod text;
+mod texture;
+mod transform;
+
+pub use attachment::{AttachmentOutput, build_attachments};
+pub use billboard::billboard_quads;
+pub use block::{
+    block_quads, block_state_from_nbt, collect_block_states, parse_block_state_string,
+    quads_for_state,
+};
+pub use diagnostics::{
+    EntityMeshDiagnostic, INVALID_ATTACHMENT, INVALID_DISPLAY, INVALID_TRANSFORM, MISSING_ITEM,
+    MISSING_MODEL, MISSING_SPECIAL, MISSING_TEXT, MISSING_TEXTURE, UNKNOWN_ENTITY,
+};
+pub use display::{DisplayOutput, display_quads};
+pub use error::{EntityMeshError, EntityMeshErrorCode};
+pub use geometry::{BoxSurface, box_quads, texture_layer};
+pub use item::{
+    ItemOutput, collect_item_stacks, item_attachment_quads, item_entity_quads, item_frame_quads,
+};
+pub use mesh::{EntityKindCounts, EntityMesh, EntityMeshLimits, EntityMeshStatistics, PageBuilder};
+pub use painting::painting_quads;
+pub use parts::{PartsInput, PartsOutput, build_parts};
+pub use quad::EntityQuad;
+pub use snapshot::{EntityMeshInputs, build_entity_mesh};
+pub use special::{
+    SpecialEntityContext, SpecialEntityHandler, SpecialEntityRegistry, SpecialOutput, build_special,
+};
+pub use texture::TextureSources;
+pub use transform::Transform;
+
+pub const CRATE_NAME: &str = "blockscope-entity-mesh";

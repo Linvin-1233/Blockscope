@@ -1,0 +1,201 @@
+//! Diagnostic: bounded page residency with a real material snapshot.
+//!
+//! ```text
+//! cargo run --release -p blockscope-cli --features gpu \
+//!   --example page_residency_bench -- \
+//!   fixtures/private/000002.litematic fixtures/private/texture/26.2-Fabric.jar \
+//!   128 128 4 512 400
+//! ```
+
+#[cfg(feature = "gpu")]
+fn main() -> Result<(), String> {
+    use blockscope_core::{DecodeLimits, LitematicFile, LitematicLimits};
+    use blockscope_material::{AssetSource, MaterialSet};
+    use blockscope_mesh::{MeshBuildOptions, MeshLimits, PageMesher};
+    use blockscope_render::{PageResidencySession, RenderBackend, RenderOptions, write_png};
+    use std::time::Instant;
+
+    const USAGE: &str =
+        "usage: page_residency_bench <file> <jar> <width> <height> <zoom> <budget_mb> <max_frames>";
+
+    let mut args = std::env::args().skip(1);
+    let path = args.next().ok_or_else(|| USAGE.to_string())?;
+    let jar = args.next().ok_or_else(|| USAGE.to_string())?;
+    let width: u32 = args
+        .next()
+        .ok_or_else(|| USAGE.to_string())?
+        .parse()
+        .map_err(|error| format!("width: {error}"))?;
+    let height: u32 = args
+        .next()
+        .ok_or_else(|| USAGE.to_string())?
+        .parse()
+        .map_err(|error| format!("height: {error}"))?;
+    let zoom: f64 = args
+        .next()
+        .ok_or_else(|| USAGE.to_string())?
+        .parse()
+        .map_err(|error| format!("zoom: {error}"))?;
+    let budget_mb: u64 = args
+        .next()
+        .ok_or_else(|| USAGE.to_string())?
+        .parse()
+        .map_err(|error| format!("budget: {error}"))?;
+    let max_frames: u32 = args
+        .next()
+        .ok_or_else(|| USAGE.to_string())?
+        .parse()
+        .map_err(|error| format!("frames: {error}"))?;
+
+    let input = std::fs::read(&path).map_err(|error| format!("{path}: {error}"))?;
+    let decode_limits = DecodeLimits {
+        max_input_bytes: 1 << 40,
+        max_decompressed_bytes: 1 << 40,
+        max_total_bytes: 1 << 40,
+        ignore_block_entity_nbt: true,
+        ..Default::default()
+    };
+    let scene_limits = LitematicLimits {
+        max_volume_per_region: 1_000_000_000_000,
+        max_total_volume: 1_000_000_000_000,
+        ..Default::default()
+    };
+    let file = LitematicFile::parse_bytes(&input, &decode_limits, &scene_limits)
+        .map_err(|error| error.to_string())?;
+    let scene = file.into_scene().map_err(|error| error.to_string())?;
+
+    let mut source = AssetSource::new();
+    source
+        .add_jar(std::path::Path::new(&jar))
+        .map_err(|error| error.to_string())?;
+    let materials = MaterialSet::open(source).map_err(|error| error.to_string())?;
+    let states = scene
+        .regions
+        .iter()
+        .flat_map(|region| region.palette.iter().cloned());
+    let snapshot = materials.snapshot(states);
+
+    let limits = MeshLimits {
+        max_pages: usize::MAX,
+        max_quads: usize::MAX,
+        max_vertices: usize::MAX,
+    };
+    let mesher = PageMesher::new(&scene, &snapshot, &limits, MeshBuildOptions::default())
+        .map_err(|error| error.to_string())?;
+    let options = RenderOptions {
+        width,
+        height,
+        supersample: 1,
+        threads: 12,
+        sphere_fit: true,
+        camera_zoom: Some(zoom),
+        backend: RenderBackend::Gpu,
+        ..Default::default()
+    };
+    let max_pages = 16_384;
+    let max_bytes = budget_mb.saturating_mul(1024 * 1024);
+    let mut session = PageResidencySession::new(
+        mesher,
+        &scene,
+        &options,
+        Some(snapshot.textures()),
+        max_pages,
+        max_bytes,
+        32,
+    )
+    .map_err(|error| error.to_string())?;
+
+    let started = Instant::now();
+    let mut statistics = None;
+    let mut last_missing = u64::MAX;
+    let mut stalled = 0;
+    let mut frames = 0u32;
+    // Load until every page is resident or the budget is full and the
+    // missing count stops moving.
+    for _ in 0..max_frames {
+        let frame = session
+            .render_frame_no_readback(&options)
+            .map_err(|error| error.to_string())?;
+        frames += 1;
+        if frame.missing_pages >= last_missing {
+            stalled += 1;
+        } else {
+            stalled = 0;
+        }
+        last_missing = frame.missing_pages;
+        let done = frame.missing_pages == 0;
+        statistics = Some(frame);
+        if done || stalled >= 2 {
+            break;
+        }
+    }
+    session.wait_for_gpu().map_err(|error| error.to_string())?;
+    let load_ms = started.elapsed().as_secs_f64() * 1000.0;
+    let all_resident = statistics
+        .as_ref()
+        .is_some_and(|frame| frame.missing_pages == 0);
+
+    // Steady state: the load has settled (all resident, or budget-bound).
+    // Each frame is submit plus a GPU wait so the number is the real frame
+    // time, not just the CPU encode.
+    let steady_frames = max_frames.clamp(10, 60);
+    let mut steady_ms: Vec<f64> = Vec::with_capacity(steady_frames as usize);
+    for _ in 0..steady_frames {
+        let frame_started = Instant::now();
+        let frame = session
+            .render_frame_no_readback(&options)
+            .map_err(|error| error.to_string())?;
+        session.wait_for_gpu().map_err(|error| error.to_string())?;
+        steady_ms.push(frame_started.elapsed().as_secs_f64() * 1000.0);
+        frames += 1;
+        statistics = Some(frame);
+    }
+    let bind_count = session.vertex_buffer_binds_per_frame();
+    steady_ms.sort_by(|left, right| left.total_cmp(right));
+    let p50 = steady_ms.get(steady_ms.len() / 2).copied().unwrap_or(0.0);
+    let p95_index = (steady_ms.len() * 95).div_ceil(100).saturating_sub(1);
+    let p95 = steady_ms.get(p95_index).copied().unwrap_or(0.0);
+    let output = session
+        .readback_frame()
+        .map_err(|error| error.to_string())?;
+    let mut png = Vec::new();
+    write_png(&output, &mut png).map_err(|error| error.to_string())?;
+    let out_path = std::path::Path::new("out-page-residency.png");
+    std::fs::write(out_path, &png).map_err(|error| error.to_string())?;
+    let statistics = statistics.unwrap_or_default();
+    println!(
+        "{}",
+        serde_json::json!({
+            "width": width,
+            "height": height,
+            "zoom": zoom,
+            "budgetMb": budget_mb,
+            "frames": frames,
+            "steadyFrames": steady_frames,
+            "allResident": all_resident,
+            "loadMs": load_ms,
+            "steadyP50Ms": p50,
+            "steadyP95Ms": p95,
+            "setVertexBufferPerFrame": bind_count,
+            "slotQuads": PageResidencySession::slot_quads(),
+            "slotBytes": PageResidencySession::slot_bytes(),
+            "residentBytes": session.resident_bytes(),
+            "arenaPages": session.arena_pages(),
+            "fallbackPages": session.fallback_pages(),
+            "fallbackRecords": session.fallback_records(),
+            "residentPages": statistics.resident_pages,
+            "loadedPages": statistics.loaded_pages,
+            "evictedPages": statistics.evicted_pages,
+            "desiredPages": statistics.total_regions,
+            "missingPages": statistics.missing_pages,
+            "visibleQuads": statistics.visible_quads,
+            "output": out_path.display().to_string(),
+        })
+    );
+    Ok(())
+}
+
+#[cfg(not(feature = "gpu"))]
+fn main() {
+    eprintln!("build with --features gpu");
+}

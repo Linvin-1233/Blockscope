@@ -1,0 +1,382 @@
+{
+  "schemaVersion": 1,
+  "families": [
+    {
+      "id": "sheep_adult",
+      "textureSize": [64, 32],
+      "translation": [0.0, 0.0, 0.0],
+      "parts": [
+        {
+          "name": "head",
+          "pivot": [0, 18, -8],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-3, 16, -14], "to": [3, 22, -6], "uv": [0, 0] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "right_front_leg",
+          "pivot": [-3, 12, -5],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-5, 0, -7], "to": [-1, 12, -3], "uv": [0, 16], "mirror": true }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "right_hind_leg",
+          "pivot": [-3, 12, 7],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-5, 0, 5], "to": [-1, 12, 9], "uv": [0, 16], "mirror": true }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "left_hind_leg",
+          "pivot": [3, 12, 7],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [1, 0, 5], "to": [5, 12, 9], "uv": [0, 16] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "body",
+          "pivot": [0, 19, 2],
+          "rotation": [-90.000004, 0, 0],
+          "boxes": [
+            { "from": [-4, 13, -5], "to": [4, 29, 1], "uv": [28, 8] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "left_front_leg",
+          "pivot": [3, 12, -5],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [1, 0, -7], "to": [5, 12, -3], "uv": [0, 16] }
+          ],
+          "children": [
+          ]
+        }
+      ],
+      "pose": {
+        "headPart": "head"
+      },
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "Sheep adult base geometry from the 26.2 client jar."
+    },
+    {
+      "id": "sheep_adult_sheared",
+      "textureSize": [64, 32],
+      "translation": [0.0, 0.0, 0.0],
+      "parts": [
+        {
+          "name": "head",
+          "pivot": [0, 18, -8],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-3, 16, -14], "to": [3, 22, -6], "uv": [0, 0] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "right_front_leg",
+          "pivot": [-3, 12, -5],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-5, 0, -7], "to": [-1, 12, -3], "uv": [0, 16], "mirror": true }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "right_hind_leg",
+          "pivot": [-3, 12, 7],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-5, 0, 5], "to": [-1, 12, 9], "uv": [0, 16], "mirror": true }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "left_hind_leg",
+          "pivot": [3, 12, 7],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [1, 0, 5], "to": [5, 12, 9], "uv": [0, 16] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "body",
+          "pivot": [0, 19, 2],
+          "rotation": [-90.000004, 0, 0],
+          "boxes": [
+            { "from": [-4, 13, -5], "to": [4, 29, 1], "uv": [28, 8] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "left_front_leg",
+          "pivot": [3, 12, -5],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [1, 0, -7], "to": [5, 12, -3], "uv": [0, 16] }
+          ],
+          "children": [
+          ]
+        }
+      ],
+      "pose": {
+        "headPart": "head"
+      },
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "Sheep adult sheared geometry from the 26.2 client jar."
+    },
+    {
+      "id": "sheep_adult_wool",
+      "textureSize": [64, 32],
+      "translation": [0.0, 0.0, 0.0],
+      "parts": [
+        {
+          "name": "head",
+          "pivot": [0, 18, -8],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-3, 16, -14], "to": [3, 22, -6], "uv": [0, 0] },
+            { "from": [-3, 16, -12], "to": [3, 22, -6], "uv": [0, 0], "texture": 1, "inflate": 0.6 }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "right_front_leg",
+          "pivot": [-3, 12, -5],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-5, 0, -7], "to": [-1, 12, -3], "uv": [0, 16], "mirror": true },
+            { "from": [-5, 6, -7], "to": [-1, 12, -3], "uv": [0, 16], "texture": 1, "inflate": 0.5 }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "right_hind_leg",
+          "pivot": [-3, 12, 7],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-5, 0, 5], "to": [-1, 12, 9], "uv": [0, 16], "mirror": true },
+            { "from": [-5, 6, 5], "to": [-1, 12, 9], "uv": [0, 16], "texture": 1, "inflate": 0.5 }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "left_hind_leg",
+          "pivot": [3, 12, 7],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [1, 0, 5], "to": [5, 12, 9], "uv": [0, 16] },
+            { "from": [1, 6, 5], "to": [5, 12, 9], "uv": [0, 16], "texture": 1, "inflate": 0.5 }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "body",
+          "pivot": [0, 19, 2],
+          "rotation": [-90.000004, 0, 0],
+          "boxes": [
+            { "from": [-4, 13, -5], "to": [4, 29, 1], "uv": [28, 8] },
+            { "from": [-4, 13, -5], "to": [4, 29, 1], "uv": [28, 8], "texture": 1, "inflate": 1.75 }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "left_front_leg",
+          "pivot": [3, 12, -5],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [1, 0, -7], "to": [5, 12, -3], "uv": [0, 16] },
+            { "from": [1, 6, -7], "to": [5, 12, -3], "uv": [0, 16], "texture": 1, "inflate": 0.5 }
+          ],
+          "children": [
+          ]
+        }
+      ],
+      "pose": {
+        "headPart": "head"
+      },
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "Sheep adult base plus wool layer from the 26.2 client jar."
+    },
+    {
+      "id": "sheep_baby",
+      "textureSize": [64, 32],
+      "translation": [0.0, 0.0, 0.0],
+      "parts": [
+        {
+          "name": "head",
+          "pivot": [0, 8.5, -2.5],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-2.5, 8, -6], "to": [2.5, 13, -1], "uv": [0, 0] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "right_front_leg",
+          "pivot": [-2, 5, -2],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-3, 0, -3], "to": [-1, 5, -1], "uv": [8, 23] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "right_hind_leg",
+          "pivot": [-2, 5, 3],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-3, 0, 2], "to": [-1, 5, 4], "uv": [0, 23] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "left_hind_leg",
+          "pivot": [2, 5, 3],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [1, 0, 2], "to": [3, 5, 4], "uv": [24, 12] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "body",
+          "pivot": [0, 7, 0.5],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-3, 5, -4], "to": [3, 9, 5], "uv": [0, 10] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "left_front_leg",
+          "pivot": [2, 5, -2],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [1, 0, -3], "to": [3, 5, -1], "uv": [24, 5] }
+          ],
+          "children": [
+          ]
+        }
+      ],
+      "pose": {
+        "headPart": "head"
+      },
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "Sheep baby base geometry from the 26.2 client jar."
+    },
+    {
+      "id": "sheep_baby_wool",
+      "textureSize": [64, 32],
+      "translation": [0.0, 0.0, 0.0],
+      "parts": [
+        {
+          "name": "head",
+          "pivot": [0, 8.5, -2.5],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-2.5, 8, -6], "to": [2.5, 13, -1], "uv": [0, 0] },
+            { "from": [-2.5, 8, -6], "to": [2.5, 13, -1], "uv": [0, 0], "texture": 1 }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "right_front_leg",
+          "pivot": [-2, 5, -2],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-3, 0, -3], "to": [-1, 5, -1], "uv": [8, 23] },
+            { "from": [-3, 0, -3], "to": [-1, 5, -1], "uv": [8, 23], "texture": 1 }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "right_hind_leg",
+          "pivot": [-2, 5, 3],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-3, 0, 2], "to": [-1, 5, 4], "uv": [0, 23] },
+            { "from": [-3, 0, 2], "to": [-1, 5, 4], "uv": [0, 23], "texture": 1 }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "left_hind_leg",
+          "pivot": [2, 5, 3],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [1, 0, 2], "to": [3, 5, 4], "uv": [24, 12] },
+            { "from": [1, 0, 2], "to": [3, 5, 4], "uv": [24, 12], "texture": 1 }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "body",
+          "pivot": [0, 7, 0.5],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-3, 5, -4], "to": [3, 9, 5], "uv": [0, 10] },
+            { "from": [-3, 5, -4], "to": [3, 9, 5], "uv": [0, 10], "texture": 1 }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "left_front_leg",
+          "pivot": [2, 5, -2],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [1, 0, -3], "to": [3, 5, -1], "uv": [24, 5] },
+            { "from": [1, 0, -3], "to": [3, 5, -1], "uv": [24, 5], "texture": 1 }
+          ],
+          "children": [
+          ]
+        }
+      ],
+      "pose": {
+        "headPart": "head"
+      },
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "Sheep baby base plus wool layer from the 26.2 client jar."
+    }
+  ]
+}

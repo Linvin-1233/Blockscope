@@ -91,6 +91,16 @@ pub enum QuadNormal {
     Float(u32),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum BillboardMode {
+    #[default]
+    None,
+    Vertical,
+    Horizontal,
+    Center,
+}
+
 /// A renderable quad with its vertices and uniform material and lighting attributes.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Quad {
@@ -102,6 +112,7 @@ pub struct Quad {
     pub texture: u16,
     pub layer: RenderLayer,
     pub shade: bool,
+    pub billboard: BillboardMode,
 }
 
 impl Quad {
@@ -174,7 +185,15 @@ impl Quad {
             texture,
             layer,
             shade,
+            billboard: BillboardMode::None,
         }
+    }
+
+    /// Mark the quad as camera-facing. Entity billboards are emitted in the
+    /// canonical bottom-left, bottom-right, top-right, top-left order.
+    pub fn with_billboard(mut self, billboard: BillboardMode) -> Self {
+        self.billboard = billboard;
+        self
     }
 
     /// Page-local vertex positions reconstructed exactly.
@@ -294,6 +313,35 @@ pub struct MeshPage {
     pub float_positions: Vec<[[f32; 3]; 4]>,
     /// Normals for quads that are not one of the six axis directions.
     pub float_normals: Vec<[f32; 3]>,
+    /// Per-block instance data, populated only by structured builds. Empty
+    /// for the default quad-only build so every existing consumer is
+    /// unaffected.
+    pub instances: Vec<BlockInstance>,
+}
+
+/// One rendered block in a structured mesh: enough to place a shared block
+/// model in the world and decide which of its quads are visible.
+///
+/// `visible_quads` indexes into the state's `BlockModel::quads` and `ao` is
+/// parallel to it, one ambient-occlusion level per corner. `quad_range` is
+/// the half-open range into `MeshPage::quads` that this block's model quads
+/// occupy, so a consumer that draws the block through shared geometry knows
+/// exactly which page quads to leave out of its own arena. Blocks that the
+/// builder culled entirely (fully enclosed full cubes) emit no instance, and
+/// fluid blocks emit none because their geometry depends on neighbours.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BlockInstance {
+    /// Page-local block position in whole blocks.
+    pub position: [i32; 3],
+    /// Canonical state id shared by equal states across every region.
+    pub state_id: u32,
+    /// Indices into the state's model quads that passed face culling.
+    pub visible_quads: Vec<u8>,
+    /// Per visible quad, four AO levels 0..=3.
+    pub ao: Vec<[u8; 4]>,
+    /// `[start, end)` into the page's quad vector for this block's model
+    /// quads, in `visible_quads` order.
+    pub quad_range: (u32, u32),
 }
 
 impl MeshPage {
@@ -308,14 +356,114 @@ impl MeshPage {
     }
 }
 
+/// One resolved block state for GPU instancing: the shared geometry, the
+/// palette colour untextured quads render with, and the block name.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StateGeometry {
+    pub name: String,
+    pub model: std::sync::Arc<crate::model::BlockModel>,
+    pub color: crate::color::Rgba,
+}
+
+/// How much of a structured mesh a block-state instancing layout can take.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct StateInstancingEligibility {
+    pub instanced_states: u64,
+    pub arena_only_states: u64,
+    pub instanced_quads: u64,
+    pub arena_only_quads: u64,
+}
+
 /// A deterministic mesh split into pages.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Mesh {
     pub pages: Vec<MeshPage>,
     pub statistics: MeshStatistics,
+    /// Resolved block states indexed by canonical state id. Populated only
+    /// by structured builds; empty otherwise.
+    pub states: Vec<StateGeometry>,
+    /// Block name per canonical state id, parallel to `states`.
+    pub state_names: Vec<String>,
 }
 
 impl Mesh {
+    /// The block model for a canonical state id.
+    pub fn state_model(&self, state_id: u32) -> Option<&crate::model::BlockModel> {
+        self.states
+            .get(state_id as usize)
+            .map(|state| state.model.as_ref())
+    }
+
+    /// Look up a canonical state id by block name. Structured meshes only.
+    pub fn state_id(&self, name: &str) -> Option<u32> {
+        self.state_names
+            .iter()
+            .position(|candidate| candidate == name)
+            .map(|index| index as u32)
+    }
+
+    /// Every canonical state with its model, in state-id order. Empty for a
+    /// default build.
+    pub fn states(&self) -> impl Iterator<Item = (u32, &crate::model::BlockModel)> {
+        self.states
+            .iter()
+            .enumerate()
+            .map(|(index, state)| (index as u32, state.model.as_ref()))
+    }
+
+    /// How much of a structured mesh a block-state instancing layout can
+    /// take. A state is eligible when every model quad is axis-aligned on
+    /// the 1/16 grid, is not a billboard, and the model has at most 32
+    /// quads; everything else stays on a per-quad arena. This mirrors the
+    /// renderer's rule but is an estimate: the GPU state table decides.
+    pub fn state_instancing_eligibility(&self) -> StateInstancingEligibility {
+        const MAX_STATE_QUADS: usize = 32;
+        let eligible: Vec<bool> = self
+            .states
+            .iter()
+            .map(|state| {
+                state.model.quads.len() <= MAX_STATE_QUADS
+                    && state.model.quads.iter().all(|quad| {
+                        quad.vertices.iter().all(|position| {
+                            position.iter().all(|value| (value * 16.0).fract() == 0.0)
+                        })
+                    })
+            })
+            .collect();
+        let mut result = StateInstancingEligibility::default();
+        for is_eligible in &eligible {
+            if *is_eligible {
+                result.instanced_states += 1;
+            } else {
+                result.arena_only_states += 1;
+            }
+        }
+        for page in &self.pages {
+            for instance in &page.instances {
+                let quads = (instance.quad_range.1 - instance.quad_range.0) as u64;
+                if eligible
+                    .get(instance.state_id as usize)
+                    .copied()
+                    .unwrap_or(false)
+                {
+                    result.instanced_quads += quads;
+                } else {
+                    result.arena_only_quads += quads;
+                }
+            }
+        }
+        result
+    }
+
+    /// Whether any quad requires camera-facing projection.
+    pub fn has_billboards(&self) -> bool {
+        self.pages.iter().any(|page| {
+            page.quads
+                .iter()
+                .any(|quad| quad.billboard != BillboardMode::None)
+        })
+    }
+
     /// Estimated heap bytes held by page vectors and quad storage.
     pub fn heap_bytes(&self) -> u64 {
         let mut total = self.pages.capacity() as u64 * std::mem::size_of::<MeshPage>() as u64;
@@ -355,6 +503,11 @@ pub struct MeshBuildOptions {
     /// fluid and plant vertices in the page float table. This lowers mesh
     /// memory but can move a small number of edge pixels.
     pub quantize_positions: bool,
+    /// Also emit one [`BlockInstance`] per rendered block and the resolved
+    /// block models on [`Mesh::states`]. The quad stream is unchanged, so
+    /// this is purely additive for consumers that want to instance shared
+    /// block geometry on the GPU.
+    pub structured: bool,
 }
 
 impl MeshBuildOptions {
@@ -362,7 +515,21 @@ impl MeshBuildOptions {
     pub const GREEDY: Self = Self {
         greedy: true,
         quantize_positions: false,
+        structured: false,
     };
+
+    /// Greedy merging collapses quads across neighbouring blocks, which
+    /// breaks the one-instance-per-block contract. Refuse the combination
+    /// rather than emit instances whose visible-quad list no longer matches
+    /// the quad stream.
+    pub fn validate(self) -> Result<(), crate::error::MeshError> {
+        if self.greedy && self.structured {
+            return Err(crate::error::MeshError::invalid_options(
+                "greedy merging and structured output cannot be combined",
+            ));
+        }
+        Ok(())
+    }
 }
 
 /// Hard limits for a single mesh build.
@@ -415,7 +582,7 @@ mod tests {
         // visible; the old f32-vertex form was 88 bytes.
         assert_eq!(std::mem::size_of::<QuadPositions>(), 28);
         assert_eq!(std::mem::size_of::<QuadNormal>(), 8);
-        assert_eq!(std::mem::size_of::<Quad>(), 64);
+        assert_eq!(std::mem::size_of::<Quad>(), 68);
     }
 
     #[test]
@@ -444,5 +611,39 @@ mod tests {
         assert_eq!(scale, 1440);
         assert_eq!(positions[0], [288, 1152, 0]);
         assert_eq!(positions[1], [1440, 1152, 0]);
+    }
+
+    #[test]
+    fn mesh_reports_billboard_quads() {
+        use super::{BillboardMode, Mesh, MeshPage, MeshStatistics};
+        use crate::color::RenderLayer;
+
+        let quad = Quad {
+            positions: QuadPositions::Grid {
+                scale: 16,
+                positions: [[0; 3]; 4],
+            },
+            normal: QuadNormal::Axis([0, 0, 1]),
+            uvs: [[0; 2]; 4],
+            color: [255; 4],
+            ao: [3; 4],
+            texture: 0,
+            layer: RenderLayer::Opaque,
+            shade: false,
+            billboard: BillboardMode::Center,
+        };
+        let mesh = Mesh {
+            pages: vec![MeshPage {
+                origin: [0; 3],
+                quads: vec![quad],
+                float_positions: Vec::new(),
+                float_normals: Vec::new(),
+                instances: Vec::new(),
+            }],
+            statistics: MeshStatistics::default(),
+            states: Vec::new(),
+            state_names: Vec::new(),
+        };
+        assert!(mesh.has_billboards());
     }
 }

@@ -10,15 +10,28 @@ mod backend;
 #[cfg(feature = "gpu")]
 mod budget;
 #[cfg(feature = "gpu")]
+mod compact;
+#[cfg(feature = "gpu")]
+mod cull;
+#[cfg(feature = "gpu")]
 mod draw;
 #[cfg(feature = "gpu")]
 mod frame;
 #[cfg(feature = "gpu")]
 mod instance;
 #[cfg(feature = "gpu")]
+mod residency;
+#[cfg(feature = "gpu")]
+mod residency_encode;
+#[cfg(feature = "gpu")]
 mod resolve;
 #[cfg(feature = "gpu")]
 mod session;
+// The table is consumed by the instance encoder and draw loop in the next
+// slices. Until then only the unit tests construct one.
+#[cfg(feature = "gpu")]
+#[allow(dead_code)]
+mod state_table;
 #[cfg(feature = "gpu")]
 mod targets;
 #[cfg(feature = "gpu")]
@@ -27,22 +40,54 @@ mod translucent;
 mod vertex;
 
 #[cfg(feature = "gpu")]
-pub use frame::GpuFrameSession;
+pub use frame::{GpuFrameSession, LayoutDecision};
+#[cfg(feature = "gpu")]
+pub use residency::PageResidencySession;
 #[cfg(feature = "gpu")]
 pub use session::GpuRenderSession;
 
 /// Machine-level GPU facts used by the backend policy before a session exists.
 #[cfg(feature = "gpu")]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct AdapterProfile {
     pub(super) software: bool,
     pub(super) working_set_bytes: u64,
+    pub(super) vram_bytes: u64,
+    pub(super) vram_source: budget::VramSource,
+    pub(super) adapter_name: String,
+    pub(super) device_type: wgpu::DeviceType,
     pub(super) wboit_supported: bool,
+}
+
+/// Public, serializable-looking diagnostics for the selected adapter.
+#[cfg(feature = "gpu")]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GpuAdapterInfo {
+    pub name: String,
+    pub device_type: String,
+    pub vram_bytes: u64,
+    pub working_set_bytes: u64,
+    pub vram_source: &'static str,
+    pub wboit_supported: bool,
+    pub software: bool,
 }
 
 #[cfg(feature = "gpu")]
 pub(super) fn adapter_profile() -> Option<AdapterProfile> {
     backend::adapter_profile()
+}
+
+#[cfg(feature = "gpu")]
+pub(super) fn adapter_info() -> Option<GpuAdapterInfo> {
+    adapter_profile().map(|profile| GpuAdapterInfo {
+        name: profile.adapter_name,
+        device_type: format!("{:?}", profile.device_type),
+        vram_bytes: profile.vram_bytes,
+        working_set_bytes: profile.working_set_bytes,
+        vram_source: profile.vram_source.as_str(),
+        wboit_supported: profile.wboit_supported,
+        software: profile.software,
+    })
 }
 
 #[cfg(feature = "gpu")]
@@ -131,17 +176,26 @@ pub(super) fn camera_uniform_for_bounds(
     bounds: &blockscope_scene::Bounds,
     camera: &crate::Camera,
 ) -> Result<(crate::camera::GpuCamera, [i32; 3]), RenderError> {
-    let (near, far) = depth_range_bounds(bounds, camera);
     let origin = camera.frame_origin().ok_or_else(|| {
         RenderError::unavailable("scene center does not fit the GPU frame origin")
     })?;
-    let uniform = camera.gpu_camera(origin, near, far).ok_or_else(|| {
+    let uniform = camera_uniform_for_bounds_with_origin(bounds, camera, origin)?;
+    Ok((uniform, origin))
+}
+
+#[cfg(feature = "gpu")]
+pub(super) fn camera_uniform_for_bounds_with_origin(
+    bounds: &blockscope_scene::Bounds,
+    camera: &crate::Camera,
+    origin: [i32; 3],
+) -> Result<crate::camera::GpuCamera, RenderError> {
+    let (near, far) = depth_range_bounds(bounds, camera);
+    camera.gpu_camera(origin, near, far).ok_or_else(|| {
         RenderError::unavailable(format!(
             "scene span exceeds the f32-safe GPU limit of {} blocks",
             crate::camera::GPU_SAFE_SPAN
         ))
-    })?;
-    Ok((uniform, origin))
+    })
 }
 
 #[cfg(feature = "gpu")]

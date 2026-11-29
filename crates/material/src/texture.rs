@@ -68,6 +68,7 @@ pub struct TextureSet {
     lookup: HashMap<String, Option<u16>>,
     bytes: u64,
     missing: u64,
+    missing_paths: Vec<String>,
     /// Identity token for process-wide GPU resource caches. A clone gets a new
     /// token because it can be mutated independently of the source set.
     identity: Arc<()>,
@@ -87,6 +88,7 @@ impl Clone for TextureSet {
             lookup: self.lookup.clone(),
             bytes: self.bytes,
             missing: self.missing,
+            missing_paths: self.missing_paths.clone(),
             identity: Arc::new(()),
         }
     }
@@ -100,6 +102,7 @@ impl TextureSet {
             lookup: HashMap::new(),
             bytes: 0,
             missing: 0,
+            missing_paths: Vec::new(),
             identity: Arc::new(()),
         }
     }
@@ -122,6 +125,10 @@ impl TextureSet {
         self.missing
     }
 
+    pub fn missing_paths(&self) -> &[String] {
+        &self.missing_paths
+    }
+
     /// Decoded texture bytes currently held by this set.
     pub const fn bytes(&self) -> u64 {
         self.bytes
@@ -136,10 +143,11 @@ impl TextureSet {
         }
 
         let id = self.load_uncached(source, &path);
-        self.lookup.insert(path, id);
         if id.is_none() {
             self.missing += 1;
+            self.missing_paths.push(path.clone());
         }
+        self.lookup.insert(path, id);
         id
     }
 
@@ -173,6 +181,36 @@ impl TextureSet {
         Some(id)
     }
 
+    /// Insert a decoded RGBA texture. Used for generated glyph textures.
+    pub fn insert_rgba(&mut self, width: u32, height: u32, rgba: Vec<u8>) -> Option<u16> {
+        if width == 0 || height == 0 || width > MAX_TEXTURE_SIZE || height > MAX_TEXTURE_SIZE {
+            return None;
+        }
+        let expected = usize::try_from(width)
+            .ok()?
+            .checked_mul(usize::try_from(height).ok()?)?
+            .checked_mul(4)?;
+        if rgba.len() != expected {
+            return None;
+        }
+        let size = expected as u64;
+        if self.bytes.saturating_add(size) > MAX_TEXTURE_BYTES {
+            return None;
+        }
+
+        let has_alpha = rgba.as_chunks::<4>().0.iter().any(|pixel| pixel[3] < 255);
+        let id = u16::try_from(self.textures.len()).ok()?;
+        self.textures.push(Arc::new(Texture {
+            width,
+            height,
+            rgba,
+        }));
+        self.transparency.push(has_alpha);
+        self.bytes += size;
+        self.identity = Arc::new(());
+        Some(id)
+    }
+
     pub fn get(&self, id: u16) -> Option<&Texture> {
         self.textures.get(usize::from(id)).map(Arc::as_ref)
     }
@@ -187,6 +225,38 @@ impl TextureSet {
     #[inline]
     pub fn sample(&self, id: u16, uv: [f32; 2], filter: TextureFilter) -> Option<[f32; 4]> {
         self.get(id)?.sample(uv, filter)
+    }
+
+    /// Append every texture in `other` and return the ID offset. Texture ids in
+    /// `other` are valid in the merged set after adding `offset`. Existing
+    /// lookup paths keep their original ids.
+    pub fn append(&mut self, other: &TextureSet) -> Option<u16> {
+        let offset = u16::try_from(self.textures.len()).ok()?;
+        let total = self.textures.len().checked_add(other.textures.len())?;
+        if total > usize::from(u16::MAX) {
+            return None;
+        }
+        if self.bytes.saturating_add(other.bytes) > MAX_TEXTURE_BYTES {
+            return None;
+        }
+
+        self.textures.extend(other.textures.iter().cloned());
+        self.transparency.extend_from_slice(&other.transparency);
+        self.bytes = self.bytes.saturating_add(other.bytes);
+
+        for (path, id) in &other.lookup {
+            self.lookup
+                .entry(path.clone())
+                .or_insert_with(|| id.map(|id| offset + id));
+        }
+        for path in &other.missing_paths {
+            if !self.missing_paths.contains(path) {
+                self.missing_paths.push(path.clone());
+            }
+        }
+        self.missing = self.missing_paths.len() as u64;
+        self.identity = Arc::new(());
+        Some(offset)
     }
 }
 
@@ -520,5 +590,107 @@ mod tests {
         let mut textures = TextureSet::new();
         assert!(textures.load(&source, "block/missing").is_none());
         assert_eq!(textures.missing(), 1);
+    }
+
+    #[test]
+    fn append_offsets_texture_ids_and_merges_metadata() {
+        let mut base = TextureSet::new();
+        let base_id = base.insert_rgba(1, 1, vec![255, 0, 0, 255]).unwrap();
+
+        let mut other = TextureSet::new();
+        let other_id = other.insert_rgba(1, 1, vec![0, 255, 0, 128]).unwrap();
+        let before = base.identity();
+
+        let offset = base.append(&other).unwrap();
+        assert_eq!(offset, 1);
+        assert_eq!(base.len(), 2);
+        assert_eq!(base.get(base_id).unwrap().rgba, [255, 0, 0, 255]);
+        assert_eq!(base.get(offset + other_id).unwrap().rgba, [0, 255, 0, 128]);
+        assert!(base.has_transparency(offset + other_id));
+        assert_eq!(base.bytes(), 8);
+        assert!(
+            before.upgrade().is_none(),
+            "appending must invalidate the cache identity"
+        );
+    }
+
+    #[test]
+    fn append_keeps_existing_lookup_ids_and_adds_new_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        write_png(
+            &dir.path().join("assets/minecraft/textures/block/base.png"),
+            1,
+            1,
+            &[255, 0, 0, 255],
+        );
+        write_png(
+            &dir.path().join("assets/minecraft/textures/block/other.png"),
+            1,
+            1,
+            &[0, 255, 0, 255],
+        );
+        let mut source = AssetSource::new();
+        source.add_dir(dir.path()).unwrap();
+
+        let mut base = TextureSet::new();
+        let base_id = base.load(&source, "block/base").unwrap();
+        let mut other = TextureSet::new();
+        let other_id = other.load(&source, "block/other").unwrap();
+
+        let offset = base.append(&other).unwrap();
+        base.load(&source, "block/base").unwrap();
+        base.load(&source, "block/other").unwrap();
+        assert_eq!(base.load(&source, "block/base"), Some(base_id));
+        assert_eq!(base.load(&source, "block/other"), Some(offset + other_id));
+        assert_eq!(base.missing(), 0);
+    }
+
+    #[test]
+    fn append_deduplicates_missing_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut source = AssetSource::new();
+        source.add_dir(dir.path()).unwrap();
+        let mut base = TextureSet::new();
+        assert!(base.load(&source, "block/missing").is_none());
+        let mut other = TextureSet::new();
+        assert!(other.load(&source, "block/missing").is_none());
+
+        base.append(&other).unwrap();
+        assert_eq!(base.missing(), 1);
+        assert_eq!(base.missing_paths(), ["block/missing"]);
+    }
+
+    #[test]
+    fn inserts_raw_rgba_textures_and_updates_identity() {
+        let mut textures = TextureSet::new();
+        let before = textures.identity();
+
+        let id = textures
+            .insert_rgba(1, 1, vec![255, 255, 255, 255])
+            .unwrap();
+        assert_eq!(textures.get(id).unwrap().rgba, [255, 255, 255, 255]);
+        assert!(!textures.has_transparency(id));
+        assert_eq!(textures.bytes(), 4);
+        // The weak identity changes when a texture is inserted.
+        assert!(before.upgrade().is_none());
+        assert!(textures.identity().upgrade().is_some());
+
+        let alpha = textures
+            .insert_rgba(1, 1, vec![255, 255, 255, 128])
+            .unwrap();
+        assert!(textures.has_transparency(alpha));
+        assert_eq!(textures.bytes(), 8);
+    }
+
+    #[test]
+    fn rejects_invalid_raw_rgba_textures() {
+        let mut textures = TextureSet::new();
+        assert!(textures.insert_rgba(0, 1, Vec::new()).is_none());
+        assert!(textures.insert_rgba(1, 1, vec![0; 3]).is_none());
+        assert!(
+            textures
+                .insert_rgba(MAX_TEXTURE_SIZE + 1, 1, vec![0; 4])
+                .is_none()
+        );
     }
 }

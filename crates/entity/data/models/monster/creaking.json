@@ -1,0 +1,17 @@
+{
+  "schemaVersion":1,
+  "families":[
+    {"id":"creaking","textureSize":[64,64],"pose":{"headPart":"head"},"reviewed":false,"sourceVersion":"26.2","notes":"Local 26.2 ModelLayers.CREAKING baked rest pose. Exact coincident head eye pass in slot 1. Head and leg planes require shared plane rendering; no artificial thickness added. Independent visual review pending.","parts":[
+      {"name":"root","pivot":[0,0,0],"children":[
+        {"name":"upper_body","pivot":[-1,19,0],"children":[
+          {"name":"head","pivot":[-4,30,0],"boxes":[{"from":[-7,30,-3],"to":[-1,40,3],"uv":[0,0]},{"from":[-7,40,-3],"to":[-1,43,3],"uv":[28,31]},{"from":[-1,29,0],"to":[8,43,0],"uv":[12,40]},{"from":[-16,30,0],"to":[-7,44,0],"uv":[34,12]},{"from":[-7,30,-3],"to":[-1,40,3],"uv":[0,0],"texture":1},{"from":[-7,40,-3],"to":[-1,43,3],"uv":[28,31],"texture":1},{"from":[-1,29,0],"to":[8,43,0],"uv":[12,40],"texture":1},{"from":[-16,30,0],"to":[-7,44,0],"uv":[34,12],"texture":1}]},
+          {"name":"right_arm","pivot":[-8,28.5,1.5],"boxes":[{"from":[-10,9,0],"to":[-7,30,3],"uv":[22,13]},{"from":[-10,5,0],"to":[-7,9,3],"uv":[46,0]}]},
+          {"name":"left_arm","pivot":[5,28,0.5],"boxes":[{"from":[5,13,-1],"to":[8,29,2],"uv":[30,40]},{"from":[5,29,-1],"to":[8,33,2],"uv":[52,12]},{"from":[5,9,-1],"to":[8,13,2],"uv":[52,19]}]},
+          {"name":"body","pivot":[-1,26,1],"boxes":[{"from":[-1,16,-2],"to":[5,29,3],"uv":[0,16]},{"from":[-7,23,-2],"to":[-1,30,3],"uv":[24,0]}]}
+        ]},
+        {"name":"left_leg","pivot":[1.5,16,0.5],"boxes":[{"from":[0,0,-1],"to":[3,16,2],"uv":[42,40]},{"from":[0,0.3,-4],"to":[5,0.3,5],"uv":[45,55]}]},
+        {"name":"right_leg","pivot":[-1,17.5,0.5],"boxes":[{"from":[-4,0,-1],"to":[-1,19,2],"uv":[0,34]},{"from":[-6,0.3,-4],"to":[-1,0.3,5],"uv":[45,46]},{"from":[-4,19,-1],"to":[-1,22,2],"uv":[12,34]}]}
+      ]}
+    ]}
+  ]
+}

@@ -10,6 +10,7 @@ const MAX_ASSET_BYTES: usize = 8 * 1024 * 1024;
 /// Ordered asset lookup: overlay layers first, then the base source.
 pub struct AssetSource {
     layers: Vec<Layer>,
+    recipes: Vec<Recipe>,
 }
 
 enum Layer {
@@ -18,9 +19,37 @@ enum Layer {
     ZipBytes(RefCell<ZipArchive<Cursor<Vec<u8>>>>),
 }
 
+enum Recipe {
+    Dir(PathBuf),
+    Zip(PathBuf),
+    ZipBytes,
+}
+
 impl AssetSource {
     pub fn new() -> Self {
-        Self { layers: Vec::new() }
+        Self {
+            layers: Vec::new(),
+            recipes: Vec::new(),
+        }
+    }
+
+    /// Recreate a source with the same file-system layers. In-memory ZIPs
+    /// cannot be forked because their bytes are not retained.
+    pub fn fork(&self) -> Result<Self, MaterialError> {
+        let mut source = Self::new();
+        for recipe in &self.recipes {
+            match recipe {
+                Recipe::Dir(path) => source.add_dir(path)?,
+                Recipe::Zip(path) => source.add_jar(path)?,
+                Recipe::ZipBytes => {
+                    return Err(MaterialError::new(
+                        MaterialErrorCode::UnsupportedSource,
+                        "an in-memory ZIP cannot be forked",
+                    ));
+                }
+            }
+        }
+        Ok(source)
     }
 
     /// Append a base layer.
@@ -32,12 +61,14 @@ impl AssetSource {
             )));
         }
         self.layers.push(Layer::Dir(path.to_path_buf()));
+        self.recipes.push(Recipe::Dir(path.to_path_buf()));
         Ok(())
     }
 
     /// Append a base layer.
     pub fn add_jar(&mut self, path: &Path) -> Result<(), MaterialError> {
         self.layers.push(Layer::Zip(open_zip(path)?));
+        self.recipes.push(Recipe::Zip(path.to_path_buf()));
         Ok(())
     }
 
@@ -48,6 +79,7 @@ impl AssetSource {
     /// assets or object-storage binding.
     pub fn add_zip_bytes(&mut self, bytes: Vec<u8>) -> Result<(), MaterialError> {
         self.layers.push(Layer::ZipBytes(open_zip_bytes(bytes)?));
+        self.recipes.push(Recipe::ZipBytes);
         Ok(())
     }
 
@@ -55,6 +87,7 @@ impl AssetSource {
     pub fn add_overlay_zip_bytes(&mut self, bytes: Vec<u8>) -> Result<(), MaterialError> {
         self.layers
             .insert(0, Layer::ZipBytes(open_zip_bytes(bytes)?));
+        self.recipes.insert(0, Recipe::ZipBytes);
         Ok(())
     }
 
@@ -67,12 +100,14 @@ impl AssetSource {
             )));
         }
         self.layers.insert(0, Layer::Dir(path.to_path_buf()));
+        self.recipes.insert(0, Recipe::Dir(path.to_path_buf()));
         Ok(())
     }
 
     /// Add an overlay zip or jar in front of the existing layers.
     pub fn add_overlay_zip(&mut self, path: &Path) -> Result<(), MaterialError> {
         self.layers.insert(0, Layer::Zip(open_zip(path)?));
+        self.recipes.insert(0, Recipe::Zip(path.to_path_buf()));
         Ok(())
     }
 
@@ -93,6 +128,24 @@ impl AssetSource {
         }
         Ok(None)
     }
+
+    /// List normalized asset paths under `prefix`, in deterministic order.
+    pub fn list(&self, prefix: &str) -> Result<Vec<String>, MaterialError> {
+        let prefix = prefix.trim_end_matches('/');
+        let prefix = normalize_asset_path(prefix)
+            .ok_or_else(|| MaterialError::read(format!("unsafe asset prefix '{prefix}'")))?;
+        let prefix = format!("{prefix}/");
+
+        let mut paths = std::collections::BTreeSet::new();
+        for layer in &self.layers {
+            match layer {
+                Layer::Dir(root) => list_dir(root, root, &prefix, &mut paths)?,
+                Layer::Zip(archive) => list_zip(archive, &prefix, &mut paths)?,
+                Layer::ZipBytes(archive) => list_zip(archive, &prefix, &mut paths)?,
+            }
+        }
+        Ok(paths.into_iter().collect())
+    }
 }
 
 impl Default for AssetSource {
@@ -109,6 +162,54 @@ impl Layer {
             Self::ZipBytes(archive) => read_zip(archive, path, max_bytes),
         }
     }
+}
+
+fn list_dir(
+    root: &Path,
+    current: &Path,
+    prefix: &str,
+    paths: &mut std::collections::BTreeSet<String>,
+) -> Result<(), MaterialError> {
+    let entries = fs::read_dir(current).map_err(|error| {
+        MaterialError::read(format!("cannot list {}: {error}", current.display()))
+    })?;
+    for entry in entries {
+        let entry = entry.map_err(|error| {
+            MaterialError::read(format!("cannot list {}: {error}", current.display()))
+        })?;
+        let path = entry.path();
+        let metadata = entry.metadata().map_err(|error| {
+            MaterialError::read(format!("cannot inspect {}: {error}", path.display()))
+        })?;
+        if metadata.is_dir() {
+            list_dir(root, &path, prefix, paths)?;
+        } else if metadata.is_file()
+            && let Ok(relative) = path.strip_prefix(root)
+        {
+            let relative = relative.to_string_lossy().replace('\\', "/");
+            if relative.starts_with(prefix) {
+                paths.insert(relative);
+            }
+        }
+    }
+    Ok(())
+}
+
+fn list_zip<R: Read + Seek>(
+    archive: &RefCell<ZipArchive<R>>,
+    prefix: &str,
+    paths: &mut std::collections::BTreeSet<String>,
+) -> Result<(), MaterialError> {
+    let archive = archive.borrow();
+    for name in archive.file_names() {
+        let Ok(name) = name else {
+            continue;
+        };
+        if name.starts_with(prefix) && !name.ends_with('/') {
+            paths.insert(name.to_string());
+        }
+    }
+    Ok(())
 }
 
 fn read_dir(root: &Path, path: &str, max_bytes: usize) -> Result<Option<Vec<u8>>, MaterialError> {
@@ -353,6 +454,64 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(bytes, b"{\"variants\":{}}");
+    }
+
+    #[test]
+    fn lists_directory_assets_under_a_prefix() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["apple.json", "bow.json"] {
+            let path = dir.path().join("assets/minecraft/items").join(name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, "{}").unwrap();
+        }
+        let ignored = dir.path().join("assets/minecraft/models/item/apple.json");
+        fs::create_dir_all(ignored.parent().unwrap()).unwrap();
+        fs::write(ignored, "{}").unwrap();
+
+        let mut source = AssetSource::new();
+        source.add_dir(dir.path()).unwrap();
+        assert_eq!(
+            source.list("assets/minecraft/items").unwrap(),
+            vec![
+                "assets/minecraft/items/apple.json".to_string(),
+                "assets/minecraft/items/bow.json".to_string()
+            ]
+        );
+    }
+
+    #[test]
+    fn lists_zip_assets_under_a_prefix() {
+        let mut cursor = Cursor::new(Vec::new());
+        {
+            let mut writer = zip::ZipWriter::new(&mut cursor);
+            for name in [
+                "assets/minecraft/items/apple.json",
+                "assets/minecraft/items/bow.json",
+            ] {
+                writer
+                    .start_file(name, zip::write::SimpleFileOptions::default())
+                    .unwrap();
+                writer.write_all(b"{}").unwrap();
+            }
+            writer.finish().unwrap();
+        }
+
+        let mut source = AssetSource::new();
+        source.add_zip_bytes(cursor.into_inner()).unwrap();
+        assert_eq!(
+            source.list("assets/minecraft/items/").unwrap(),
+            vec![
+                "assets/minecraft/items/apple.json".to_string(),
+                "assets/minecraft/items/bow.json".to_string()
+            ]
+        );
+    }
+
+    #[test]
+    fn rejects_unsafe_asset_list_prefixes() {
+        let source = AssetSource::new();
+        assert!(source.list("../assets").is_err());
+        assert!(source.list("assets//minecraft").is_err());
     }
 
     #[test]

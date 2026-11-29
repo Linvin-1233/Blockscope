@@ -221,17 +221,19 @@ pub(crate) fn run(args: AnimateArgs) -> Result<(), CliError> {
     let PreparedScene {
         scene,
         mesh,
-        snapshot,
+        textures,
+        render_bounds,
         mesh_ms,
+        ..
     } = prepared?;
-
+    base_options.render_bounds = render_bounds;
     let encoder_stage = progress.stage("Encoding video");
     let render_stage = progress.stage("Rendering frames");
     let render = crate::video::render_video(
         crate::video::VideoRender {
             scene: &scene,
             mesh: &mesh,
-            snapshot: snapshot.as_ref(),
+            textures: textures.as_ref(),
             options: base_options,
             plan: &plan,
             settings: &video_settings,

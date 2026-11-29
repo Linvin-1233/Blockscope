@@ -16,7 +16,9 @@ mod stream;
 mod tile;
 
 #[cfg(feature = "gpu")]
-pub use gpu::{GpuFrameSession, GpuRenderSession};
+pub use gpu::{
+    GpuAdapterInfo, GpuFrameSession, GpuRenderSession, LayoutDecision, PageResidencySession,
+};
 pub use policy::{
     BackendDecision, BackendPolicyInput, GpuAdapterKind, decide_backend, select_backend,
 };
@@ -40,8 +42,14 @@ pub fn gpu_working_set_bytes() -> Option<u64> {
     gpu::working_set_bytes()
 }
 
+/// Adapter name, detected VRAM, working-set budget, and probe source.
+#[cfg(feature = "gpu")]
+pub fn gpu_adapter_info() -> Option<GpuAdapterInfo> {
+    gpu::adapter_info()
+}
+
 /// GPU stage timings in microseconds. All fields are zero on the CPU backend.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct GpuStageTimings {
     pub setup_us: u64,
@@ -56,6 +64,49 @@ pub struct GpuStageTimings {
     pub readback_us: u64,
     pub resolve_us: u64,
     pub total_us: u64,
+    /// Opaque/cutout pass GPU time from timestamp queries. Zero when the
+    /// adapter does not support them or the session is offline.
+    #[serde(default)]
+    pub gpu_opaque_us: u64,
+    /// Translucent pass GPU time from timestamp queries.
+    #[serde(default)]
+    pub gpu_translucent_us: u64,
+    /// Whole-frame GPU time from timestamp queries, from the first opaque
+    /// pass start to the last translucent pass end.
+    #[serde(default)]
+    pub gpu_frame_us: u64,
+    /// `"timestamp"` when the `gpu_*_us` fields come from timestamp queries,
+    /// `"wall_clock"` when they are unavailable and the `*_us` fields are
+    /// CPU wall-clock stage timings.
+    #[serde(default = "default_gpu_time_source")]
+    pub gpu_time_source: String,
+}
+
+fn default_gpu_time_source() -> String {
+    "wall_clock".to_string()
+}
+
+impl Default for GpuStageTimings {
+    fn default() -> Self {
+        Self {
+            setup_us: 0,
+            atlas_us: 0,
+            atlas_cache_hit: false,
+            wboit_used: false,
+            project_us: 0,
+            encode_us: 0,
+            upload_us: 0,
+            draw_us: 0,
+            translucent_us: 0,
+            readback_us: 0,
+            resolve_us: 0,
+            total_us: 0,
+            gpu_opaque_us: 0,
+            gpu_translucent_us: 0,
+            gpu_frame_us: 0,
+            gpu_time_source: default_gpu_time_source(),
+        }
+    }
 }
 
 /// Render counters and effective output settings.
@@ -76,6 +127,53 @@ pub struct RenderStatistics {
     pub textured_triangles: u64,
     pub pixels_tested: u64,
     pub pixels_written: u64,
+    /// Visible opaque/cutout quads after interactive region/face culling.
+    /// Zero for the offline renderers.
+    #[serde(default)]
+    pub visible_quads: u64,
+    /// Regions submitted after frustum culling. Zero for the offline renderers.
+    #[serde(default)]
+    pub drawn_regions: u64,
+    /// Regions in the interactive session before culling. Zero for offline.
+    #[serde(default)]
+    pub total_regions: u64,
+    /// Pages currently resident in the page-cache session.
+    #[serde(default)]
+    pub resident_pages: u64,
+    /// Pages built and uploaded since the session started.
+    #[serde(default)]
+    pub loaded_pages: u64,
+    /// Pages evicted since the session started.
+    #[serde(default)]
+    pub evicted_pages: u64,
+    /// Desired pages that were not resident for this frame.
+    #[serde(default)]
+    pub missing_pages: u64,
+    /// Occupied 16^3 pages in the interactive session's page graph. Zero
+    /// for offline renderers and sessions without a page graph.
+    #[serde(default)]
+    pub pages_total: u64,
+    /// Page-graph pages whose projected box overlaps the viewport.
+    #[serde(default)]
+    pub pages_frustum: u64,
+    /// Frustum pages the occlusion search did not reach. Zero when the
+    /// camera is auto-fitted, where occlusion is skipped.
+    #[serde(default)]
+    pub pages_occluded: u64,
+    /// Frustum pages the occlusion search reached.
+    #[serde(default)]
+    pub pages_drawn: u64,
+    /// Resident layout admission chose for an interactive session on a
+    /// structured mesh: `"arena"` or `"state"`. Empty for offline renderers
+    /// and unstructured meshes.
+    #[serde(default)]
+    pub resident_layout: String,
+    /// Bytes the compact arena would upload. Zero when unknown.
+    #[serde(default)]
+    pub arena_candidate_bytes: u64,
+    /// Bytes the state layout would upload. Zero when unknown.
+    #[serde(default)]
+    pub state_candidate_bytes: u64,
     /// Backend that produced the image. `Auto` resolves to `Cpu` or `Gpu`.
     #[serde(default)]
     pub backend_used: RenderBackend,
@@ -159,7 +257,8 @@ fn render_mesh_internal(
     // streaming GPU request is handled by the CLI session because the library
     // entry point always receives a complete mesh.
     let backend = options.backend;
-    if backend != RenderBackend::Cpu {
+    let has_billboards = mesh.has_billboards();
+    if backend != RenderBackend::Cpu && !has_billboards {
         if options.force_streaming {
             if backend == RenderBackend::Gpu {
                 return Err(RenderError::invalid(

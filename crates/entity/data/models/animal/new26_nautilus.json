@@ -1,0 +1,606 @@
+{
+  "schemaVersion": 1,
+  "families": [
+    {
+      "id": "nautilus",
+      "textureSize": [
+        128,
+        128
+      ],
+      "translation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "parts": [
+        {
+          "name": "root",
+          "pivot": [
+            0.0,
+            -4.99,
+            -6.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "boxes": [],
+          "children": [
+            {
+              "name": "shell",
+              "pivot": [
+                0.0,
+                8.01,
+                -1.0
+              ],
+              "rotation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "boxes": [
+                {
+                  "from": [
+                    -7.0,
+                    8.01,
+                    -8.0
+                  ],
+                  "to": [
+                    7.0,
+                    18.01,
+                    8.0
+                  ],
+                  "uv": [
+                    0.0,
+                    0.0
+                  ]
+                },
+                {
+                  "from": [
+                    -7.0,
+                    0.01,
+                    -8.0
+                  ],
+                  "to": [
+                    7.0,
+                    8.01,
+                    12.0
+                  ],
+                  "uv": [
+                    0.0,
+                    26.0
+                  ]
+                },
+                {
+                  "from": [
+                    -7.0,
+                    0.01,
+                    5.0
+                  ],
+                  "to": [
+                    7.0,
+                    8.01,
+                    5.0
+                  ],
+                  "uv": [
+                    48.0,
+                    26.0
+                  ]
+                }
+              ],
+              "children": []
+            },
+            {
+              "name": "body",
+              "pivot": [
+                0.0,
+                3.51,
+                6.3
+              ],
+              "rotation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "boxes": [
+                {
+                  "from": [
+                    -5.0,
+                    0.02,
+                    3.3
+                  ],
+                  "to": [
+                    5.0,
+                    8.02,
+                    17.3
+                  ],
+                  "uv": [
+                    0.0,
+                    54.0
+                  ]
+                },
+                {
+                  "from": [
+                    -5.0,
+                    0.02,
+                    13.3
+                  ],
+                  "to": [
+                    5.0,
+                    8.02,
+                    13.3
+                  ],
+                  "uv": [
+                    0.0,
+                    76.0
+                  ]
+                }
+              ],
+              "children": [
+                {
+                  "name": "lower_mouth",
+                  "pivot": [
+                    0.0,
+                    2.02,
+                    13.3
+                  ],
+                  "rotation": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "boxes": [
+                    {
+                      "from": [
+                        -5.0,
+                        0.0,
+                        13.3
+                      ],
+                      "to": [
+                        5.0,
+                        4.0,
+                        17.3
+                      ],
+                      "uv": [
+                        54.0,
+                        62.0
+                      ],
+                      "inflate": -0.001
+                    }
+                  ],
+                  "children": []
+                },
+                {
+                  "name": "upper_mouth",
+                  "pivot": [
+                    0.0,
+                    6.02,
+                    13.3
+                  ],
+                  "rotation": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "boxes": [
+                    {
+                      "from": [
+                        -5.0,
+                        4.02,
+                        13.3
+                      ],
+                      "to": [
+                        5.0,
+                        8.02,
+                        17.3
+                      ],
+                      "uv": [
+                        54.0,
+                        54.0
+                      ],
+                      "inflate": -0.001
+                    }
+                  ],
+                  "children": []
+                },
+                {
+                  "name": "inner_mouth",
+                  "pivot": [
+                    0.0,
+                    4.02,
+                    13.8
+                  ],
+                  "rotation": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "boxes": [
+                    {
+                      "from": [
+                        -3.0,
+                        2.02,
+                        13.3
+                      ],
+                      "to": [
+                        3.0,
+                        6.02,
+                        17.3
+                      ],
+                      "uv": [
+                        54.0,
+                        70.0
+                      ]
+                    }
+                  ],
+                  "children": []
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "saddle_shell",
+          "pivot": [
+            0.0,
+            8.01,
+            -1.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "boxes": [
+            {
+              "from": [
+                -7.0,
+                8.01,
+                -8.0
+              ],
+              "to": [
+                7.0,
+                18.01,
+                8.0
+              ],
+              "uv": [
+                0.0,
+                0.0
+              ],
+              "texture": 1,
+              "inflate": 0.2
+            }
+          ],
+          "children": [],
+          "visibleWhen": {
+            "path": "equipment.saddle",
+            "exists": true
+          }
+        },
+        {
+          "name": "armor_shell",
+          "pivot": [
+            0.0,
+            8.01,
+            -1.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "boxes": [
+            {
+              "from": [
+                -7.0,
+                8.01,
+                -8.0
+              ],
+              "to": [
+                7.0,
+                18.01,
+                8.0
+              ],
+              "uv": [
+                0.0,
+                0.0
+              ],
+              "texture": 2,
+              "inflate": 0.01
+            },
+            {
+              "from": [
+                -7.0,
+                0.01,
+                -8.0
+              ],
+              "to": [
+                7.0,
+                8.01,
+                12.0
+              ],
+              "uv": [
+                0.0,
+                26.0
+              ],
+              "texture": 2,
+              "inflate": 0.01
+            },
+            {
+              "from": [
+                -7.0,
+                0.01,
+                5.0
+              ],
+              "to": [
+                7.0,
+                8.01,
+                5.0
+              ],
+              "uv": [
+                48.0,
+                26.0
+              ],
+              "texture": 2
+            }
+          ],
+          "children": [],
+          "visibleWhen": {
+            "path": "equipment.body",
+            "exists": true
+          }
+        }
+      ],
+      "pose": {},
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "Local 26.2 ModelLayers.NAUTILUS plus NAUTILUS_SADDLE and NAUTILUS_ARMOR. Saved saddle and BODY armor equipment layers are included; baby nautilus does not render those layers in vanilla."
+    },
+    {
+      "id": "nautilus_baby",
+      "textureSize": [
+        64,
+        64
+      ],
+      "translation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "parts": [
+        {
+          "name": "root",
+          "pivot": [
+            -0.5,
+            -4.0,
+            -0.5
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "boxes": [],
+          "children": [
+            {
+              "name": "shell",
+              "pivot": [
+                2.5,
+                4.0,
+                -2.5
+              ],
+              "rotation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "boxes": [
+                {
+                  "from": [
+                    -3.5,
+                    4.0,
+                    -3.5
+                  ],
+                  "to": [
+                    3.5,
+                    8.0,
+                    3.5
+                  ],
+                  "uv": [
+                    0.0,
+                    0.0
+                  ]
+                },
+                {
+                  "from": [
+                    -3.5,
+                    0.0,
+                    -3.5
+                  ],
+                  "to": [
+                    3.5,
+                    4.0,
+                    5.5
+                  ],
+                  "uv": [
+                    0.0,
+                    11.0
+                  ]
+                },
+                {
+                  "from": [
+                    -3.5,
+                    0.0,
+                    2.5
+                  ],
+                  "to": [
+                    3.5,
+                    4.0,
+                    2.5
+                  ],
+                  "uv": [
+                    23.0,
+                    11.0
+                  ]
+                }
+              ],
+              "children": []
+            },
+            {
+              "name": "body",
+              "pivot": [
+                0.0,
+                1.0,
+                2.5
+              ],
+              "rotation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "boxes": [
+                {
+                  "from": [
+                    -2.5,
+                    0.01,
+                    1.5
+                  ],
+                  "to": [
+                    2.5,
+                    4.01,
+                    8.5
+                  ],
+                  "uv": [
+                    0.0,
+                    24.0
+                  ]
+                },
+                {
+                  "from": [
+                    -2.5,
+                    0.01,
+                    6.6
+                  ],
+                  "to": [
+                    2.5,
+                    4.01,
+                    6.6
+                  ],
+                  "uv": [
+                    0.0,
+                    35.0
+                  ]
+                }
+              ],
+              "children": [
+                {
+                  "name": "lower_mouth",
+                  "pivot": [
+                    0.0,
+                    1.01,
+                    6.4
+                  ],
+                  "rotation": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "boxes": [
+                    {
+                      "from": [
+                        -2.5,
+                        0.01,
+                        6.4
+                      ],
+                      "to": [
+                        2.5,
+                        2.01,
+                        8.4
+                      ],
+                      "uv": [
+                        24.0,
+                        28.0
+                      ],
+                      "inflate": -0.001
+                    }
+                  ],
+                  "children": []
+                },
+                {
+                  "name": "upper_mouth",
+                  "pivot": [
+                    0.0,
+                    3.01,
+                    6.4
+                  ],
+                  "rotation": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "boxes": [
+                    {
+                      "from": [
+                        -2.5,
+                        2.01,
+                        6.4
+                      ],
+                      "to": [
+                        2.5,
+                        4.01,
+                        8.4
+                      ],
+                      "uv": [
+                        24.0,
+                        24.0
+                      ],
+                      "inflate": -0.001
+                    }
+                  ],
+                  "children": []
+                },
+                {
+                  "name": "inner_mouth",
+                  "pivot": [
+                    0.0,
+                    2.01,
+                    7.4
+                  ],
+                  "rotation": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "boxes": [
+                    {
+                      "from": [
+                        -1.5,
+                        1.01,
+                        6.4
+                      ],
+                      "to": [
+                        1.5,
+                        3.01,
+                        8.4
+                      ],
+                      "uv": [
+                        24.0,
+                        32.0
+                      ]
+                    }
+                  ],
+                  "children": []
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "pose": {},
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "Local 26.2 ModelLayers.NAUTILUS_BABY; saved negative Age selects it."
+    }
+  ]
+}

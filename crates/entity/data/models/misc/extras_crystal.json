@@ -1,0 +1,58 @@
+{
+  "schemaVersion": 1,
+  "families": [
+    {
+      "id": "end_crystal",
+      "textureSize": [64, 32],
+      "translation": [0.0, -0.5, 0.0],
+      "sourceVersion": "26.2",
+      "reviewed": false,
+      "notes": "EndCrystalModel END_CRYSTAL layer. Variant scale 2 and translation -0.5 mirror EndCrystalRenderer. The 60-degree diagonal quaternion is stored as the equivalent XYZ Euler [39.23152, 14.477512, 39.23152] and inherited by the inner cubes. Age bob/spin and the beam_target beam are dynamic and omitted; ShowBottom defaults to true.",
+      "parts": [
+        {
+          "name": "outer_glass",
+          "pivot": [0.0, 24.0, 0.0],
+          "rotation": [39.23152, 14.477512, 39.23152],
+          "boxes": [
+            { "from": [-4.0, -4.0, -4.0], "to": [4.0, 4.0, 4.0], "uv": [0.0, 0.0] }
+          ],
+          "children": [
+            {
+              "name": "inner_glass",
+              "pivot": [0.0, 24.0, 0.0],
+              "scale": [0.875, 0.875, 0.875],
+              "boxes": [
+                { "from": [-4.0, -4.0, -4.0], "to": [4.0, 4.0, 4.0], "uv": [0.0, 0.0] }
+              ],
+              "children": [
+                {
+                  "name": "cube",
+                  "pivot": [0.0, 24.0, 0.0],
+                  "scale": [0.765625, 0.765625, 0.765625],
+                  "boxes": [
+                    {
+                      "from": [-4.0, -4.0, -4.0],
+                      "to": [4.0, 4.0, 4.0],
+                      "uv": [32.0, 0.0]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "base",
+          "boxes": [
+            { "from": [-6.0, 0.0, -6.0], "to": [6.0, 4.0, 6.0], "uv": [0.0, 16.0] }
+          ]
+        }
+      ],
+      "pose": {
+        "visibilityBindings": [
+          { "part": "base", "source": "ShowBottom", "equals": true, "missingVisible": true }
+        ]
+      }
+    }
+  ]
+}

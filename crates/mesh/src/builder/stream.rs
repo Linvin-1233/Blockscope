@@ -154,13 +154,18 @@ where
     C: BlockCatalog + Sync,
     F: FnMut(Vec<MeshPage>),
 {
+    options.validate()?;
     let view = SceneBlockView::new(scene, limits)?;
     let keys = view.page_keys().collect::<Vec<_>>();
     let total_pages = keys.len() as u64;
     if let Some(progress) = progress {
         progress(0, total_pages);
     }
-    let tables = PaletteTables::new(scene, catalog);
+    let tables = if options.structured {
+        PaletteTables::new_structured(scene, catalog)
+    } else {
+        PaletteTables::new(scene, catalog)
+    };
     let workers = worker_count(threads, keys.len());
     let mut hints = (0..workers)
         .map(|_| PageCapacityHint::default())
@@ -201,6 +206,8 @@ where
                 quads: page.quads,
                 float_positions: page.float_positions,
                 float_normals: page.float_normals,
+                // The streaming path builds pages without a structured mode.
+                instances: page.instances,
             });
         }
 

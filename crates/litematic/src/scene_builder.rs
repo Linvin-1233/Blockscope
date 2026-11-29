@@ -56,7 +56,7 @@ impl LitematicFile {
                 palette: data.palette,
                 states: data.states,
                 block_entities: data.block_entities,
-                entity_count: data.entity_count,
+                entities: data.entities,
                 pending_block_tick_count: data.pending_block_tick_count,
                 pending_fluid_tick_count: data.pending_fluid_tick_count,
             });

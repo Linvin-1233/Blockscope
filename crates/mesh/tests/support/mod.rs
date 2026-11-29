@@ -49,7 +49,7 @@ pub fn region_states(
         palette: palette.to_vec(),
         states,
         block_entities: Vec::new(),
-        entity_count: 0,
+        entities: Vec::new(),
         pending_block_tick_count: 0,
         pending_fluid_tick_count: 0,
     }

@@ -65,6 +65,7 @@ impl GpuCamera {
 
 impl Camera {
     pub fn new(bounds: &Bounds, options: &RenderOptions) -> Result<Self, RenderError> {
+        let bounds = options.render_bounds.as_ref().unwrap_or(bounds);
         let yaw = f64::from(options.yaw).to_radians();
         let elevation = f64::from(options.elevation).to_radians();
 
@@ -83,11 +84,11 @@ impl Camera {
             .ok_or_else(|| RenderError::invalid("camera right vector is degenerate"))?;
         let up = cross(right, forward);
 
-        let center = [
+        let center = options.camera_target.unwrap_or([
             (bounds.min[0] as f64 + bounds.max_exclusive[0] as f64) * 0.5,
             (bounds.min[1] as f64 + bounds.max_exclusive[1] as f64) * 0.5,
             (bounds.min[2] as f64 + bounds.max_exclusive[2] as f64) * 0.5,
-        ];
+        ]);
 
         let (min_x, max_x, min_y, max_y) = projected_span(bounds, center, right, up);
 
@@ -109,7 +110,10 @@ impl Camera {
         } else {
             ((max_x - min_x).max(1e-6), (max_y - min_y).max(1e-6))
         };
-        let scale = (available_width / span_x).min(available_height / span_y);
+        let mut scale = (available_width / span_x).min(available_height / span_y);
+        if let Some(zoom) = options.camera_zoom {
+            scale *= zoom;
+        }
         if !scale.is_finite() || scale <= 0.0 {
             return Err(RenderError::invalid("camera scale is invalid"));
         }
@@ -136,6 +140,14 @@ impl Camera {
 
     pub fn forward(&self) -> [f64; 3] {
         self.forward
+    }
+
+    pub fn right(&self) -> [f64; 3] {
+        self.right
+    }
+
+    pub fn up(&self) -> [f64; 3] {
+        self.up
     }
 
     pub fn scale(&self) -> f64 {
@@ -503,5 +515,53 @@ mod tests {
         let second = Camera::new(&bounds, &RenderOptions { yaw: 90.0, ..base }).unwrap();
 
         assert!((first.scale() - second.scale()).abs() > 1.0);
+    }
+
+    #[test]
+    fn camera_target_and_zoom_override_the_default_fit() {
+        let bounds = Bounds {
+            min: [0, 0, 0],
+            max_exclusive: [10, 10, 10],
+        };
+        let base = RenderOptions {
+            width: 100,
+            height: 100,
+            elevation: 0.0,
+            ..Default::default()
+        };
+        let fitted = Camera::new(&bounds, &base).unwrap();
+        let custom = Camera::new(
+            &bounds,
+            &RenderOptions {
+                camera_target: Some([2.0, 3.0, 4.0]),
+                camera_zoom: Some(2.0),
+                ..base
+            },
+        )
+        .unwrap();
+
+        assert_eq!(custom.center, [2.0, 3.0, 4.0]);
+        assert!((custom.scale - fitted.scale * 2.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn render_bounds_override_frames_the_camera_without_mutating_scene_bounds() {
+        let scene_bounds = Bounds {
+            min: [0, 0, 0],
+            max_exclusive: [1, 1, 1],
+        };
+        let render_bounds = Bounds {
+            min: [-4, 0, -4],
+            max_exclusive: [8, 8, 8],
+        };
+        let options = RenderOptions {
+            width: 64,
+            height: 64,
+            render_bounds: Some(render_bounds),
+            ..Default::default()
+        };
+        let camera = Camera::new(&scene_bounds, &options).unwrap();
+        assert_eq!(camera.center, [2.0, 4.0, 2.0]);
+        assert_eq!(scene_bounds.max_exclusive, [1, 1, 1]);
     }
 }

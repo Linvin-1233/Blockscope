@@ -1,0 +1,796 @@
+{
+  "schemaVersion": 1,
+  "entities": [
+    {
+      "id": "minecraft:creeper",
+      "versions": {
+        "min": 3463,
+        "max": 5023
+      },
+      "category": "monster",
+      "dimensions": {
+        "width": 0.6,
+        "height": 1.7
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "charged",
+          "model": {
+            "kind": "parts",
+            "family": "creeper_charged",
+            "textures": [
+              "entity/creeper/creeper",
+              "entity/creeper/creeper_armor"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "when": {
+            "path": "powered",
+            "eq": true
+          }
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "creeper",
+            "textures": [
+              "entity/creeper/creeper"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:spider",
+      "versions": {
+        "min": 3463,
+        "max": 5023
+      },
+      "category": "monster",
+      "dimensions": {
+        "width": 1.4,
+        "height": 0.9
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "spider",
+            "textures": [
+              "entity/spider/spider",
+              "entity/spider/spider_eyes"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:cave_spider",
+      "versions": {
+        "min": 3463,
+        "max": 5023
+      },
+      "category": "monster",
+      "dimensions": {
+        "width": 0.7,
+        "height": 0.5
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "cave_spider",
+            "textures": [
+              "entity/spider/cave_spider",
+              "entity/spider/spider_eyes"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:enderman",
+      "versions": {
+        "min": 3463,
+        "max": 5023
+      },
+      "category": "monster",
+      "dimensions": {
+        "width": 0.6,
+        "height": 2.9
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "enderman",
+            "textures": [
+              "entity/enderman/enderman",
+              "entity/enderman/enderman_eyes"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:slime",
+      "versions": {
+        "min": 3463,
+        "max": 5023
+      },
+      "category": "monster",
+      "dimensions": {
+        "width": 0.52,
+        "height": 0.52
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "slime",
+            "pose": {
+              "numericScaleBindings": [
+                { "source": "Size", "default": 0, "offset": 1, "clamp": [1, 127], "multiplier": 1, "addend": 0 }
+              ]
+            },
+            "textures": [
+              "entity/slime/slime"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:magma_cube",
+      "versions": {
+        "min": 3463,
+        "max": 5023
+      },
+      "category": "monster",
+      "dimensions": {
+        "width": 0.52,
+        "height": 0.52
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "magma_cube",
+            "pose": {
+              "numericScaleBindings": [
+                { "source": "Size", "default": 0, "offset": 1, "clamp": [1, 127], "multiplier": 1, "addend": 0 }
+              ]
+            },
+            "textures": [
+              "entity/slime/magmacube"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:blaze",
+      "versions": {
+        "min": 3463,
+        "max": 5023
+      },
+      "category": "monster",
+      "dimensions": {
+        "width": 0.6,
+        "height": 1.8
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "blaze",
+            "textures": [
+              "entity/blaze/blaze"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:ghast",
+      "versions": {
+        "min": 3463,
+        "max": 5023
+      },
+      "category": "monster",
+      "dimensions": {
+        "width": 4.0,
+        "height": 4.0
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "ghast",
+            "scale": 4.5,
+            "textures": [
+              "entity/ghast/ghast"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:guardian",
+      "versions": {
+        "min": 3463,
+        "max": 5023
+      },
+      "category": "monster",
+      "dimensions": {
+        "width": 0.85,
+        "height": 0.85
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "guardian",
+            "textures": [
+              "entity/guardian/guardian"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:elder_guardian",
+      "versions": {
+        "min": 3463,
+        "max": 5023
+      },
+      "category": "monster",
+      "dimensions": {
+        "width": 1.9975,
+        "height": 1.9975
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "elder_guardian",
+            "scale": 2.35,
+            "textures": [
+              "entity/guardian/guardian_elder"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:shulker",
+      "versions": {
+        "min": 3463,
+        "max": 5023
+      },
+      "category": "monster",
+      "dimensions": {
+        "width": 1.0,
+        "height": 1.0
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "shulker",
+            "textures": [
+              "entity/shulker/shulker"
+            ],
+            "textureSelectors": [
+              {
+                "slot": 0,
+                "source": "Color",
+                "cases": {
+                  "0": "entity/shulker/shulker_white",
+                  "1": "entity/shulker/shulker_orange",
+                  "2": "entity/shulker/shulker_magenta",
+                  "3": "entity/shulker/shulker_light_blue",
+                  "4": "entity/shulker/shulker_yellow",
+                  "5": "entity/shulker/shulker_lime",
+                  "6": "entity/shulker/shulker_pink",
+                  "7": "entity/shulker/shulker_gray",
+                  "8": "entity/shulker/shulker_light_gray",
+                  "9": "entity/shulker/shulker_cyan",
+                  "10": "entity/shulker/shulker_purple",
+                  "11": "entity/shulker/shulker_blue",
+                  "12": "entity/shulker/shulker_brown",
+                  "13": "entity/shulker/shulker_green",
+                  "14": "entity/shulker/shulker_red",
+                  "15": "entity/shulker/shulker_black",
+                  "16": "entity/shulker/shulker"
+                },
+                "default": "entity/shulker/shulker"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:wither",
+      "versions": {
+        "min": 3463,
+        "max": 5023
+      },
+      "category": "monster",
+      "dimensions": {
+        "width": 0.9,
+        "height": 3.5
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "wither",
+            "textures": [
+              "entity/wither/wither"
+            ],
+            "scale": 2.0
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:ender_dragon",
+      "versions": {
+        "min": 3463,
+        "max": 5023
+      },
+      "category": "monster",
+      "dimensions": {
+        "width": 16.0,
+        "height": 8.0
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "ender_dragon",
+            "textures": [
+              "entity/enderdragon/dragon",
+              "entity/enderdragon/dragon_eyes"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:ravager",
+      "versions": {
+        "min": 3463,
+        "max": 5023
+      },
+      "category": "monster",
+      "dimensions": {
+        "width": 1.95,
+        "height": 2.2
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "ravager",
+            "textures": [
+              "entity/illager/ravager"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:vex",
+      "versions": {
+        "min": 3463,
+        "max": 5023
+      },
+      "category": "monster",
+      "dimensions": {
+        "width": 0.4,
+        "height": 0.8
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "vex",
+            "textures": [
+              "entity/illager/vex"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:allay",
+      "versions": {
+        "min": 3463,
+        "max": 5023
+      },
+      "category": "monster",
+      "dimensions": {
+        "width": 0.35,
+        "height": 0.6
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "allay",
+            "textures": [
+              "entity/allay/allay"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:iron_golem",
+      "versions": {
+        "min": 3463,
+        "max": 5023
+      },
+      "category": "monster",
+      "dimensions": {
+        "width": 1.4,
+        "height": 2.7
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "iron_golem",
+            "textures": [
+              "entity/iron_golem/iron_golem"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:snow_golem",
+      "versions": {
+        "min": 3463,
+        "max": 5023
+      },
+      "category": "monster",
+      "dimensions": {
+        "width": 0.7,
+        "height": 1.9
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "snow_golem",
+            "textures": [
+              "entity/snow_golem/snow_golem"
+            ],
+            "attachments": [
+              {
+                "kind": "block",
+                "part": "head",
+                "source": "Pumpkin",
+                "defaultState": "minecraft:carved_pumpkin",
+                "when": { "path": "Pumpkin", "eq": true },
+                "centered": true,
+                "transform": {
+                  "translation": [0, 0.5, 0],
+                  "rotation": [0, 180, 0],
+                  "scale": [0.625, 0.625, 0.625]
+                }
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "notes": "Pumpkin is the 26.2 SnowGolemHeadLayer: head transform, +0.34375 block lift, 180-degree Y rotation, 0.625 scale, centered carved-pumpkin block."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:hoglin",
+      "versions": {
+        "min": 4786,
+        "max": 5023
+      },
+      "category": "monster",
+      "dimensions": {
+        "width": 1.3964844,
+        "height": 1.4
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "hoglin_baby",
+            "textures": [
+              "entity/hoglin/hoglin_baby"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "when": {
+            "any": [
+              { "path": "IsBaby", "eq": true },
+              { "path": "Age", "lt": 0 }
+            ]
+          }
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "hoglin",
+            "textures": [
+              "entity/hoglin/hoglin"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:zoglin",
+      "versions": {
+        "min": 4786,
+        "max": 5023
+      },
+      "category": "monster",
+      "dimensions": {
+        "width": 1.3964844,
+        "height": 1.4
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "zoglin_baby",
+            "textures": [
+              "entity/hoglin/zoglin_baby"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "when": {
+            "path": "IsBaby",
+            "eq": true
+          }
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "zoglin",
+            "textures": [
+              "entity/hoglin/zoglin"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:silverfish",
+      "versions": {
+        "min": 3463,
+        "max": 5023
+      },
+      "category": "monster",
+      "dimensions": {
+        "width": 0.4,
+        "height": 0.3
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "silverfish",
+            "textures": [
+              "entity/silverfish/silverfish"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:endermite",
+      "versions": {
+        "min": 3463,
+        "max": 5023
+      },
+      "category": "monster",
+      "dimensions": {
+        "width": 0.4,
+        "height": 0.3
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "endermite",
+            "textures": [
+              "entity/endermite/endermite"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:breeze",
+      "versions": {
+        "min": 3463,
+        "max": 5023
+      },
+      "category": "monster",
+      "dimensions": {
+        "width": 0.6,
+        "height": 1.77
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "breeze",
+            "textures": [
+              "entity/breeze/breeze",
+              "entity/breeze/breeze_eyes",
+              "entity/breeze/breeze_wind"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:creaking",
+      "versions": {
+        "min": 3463,
+        "max": 5023
+      },
+      "category": "monster",
+      "dimensions": {
+        "width": 0.9,
+        "height": 2.7
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "creaking",
+            "textures": [
+              "entity/creaking/creaking",
+              "entity/creaking/creaking_eyes"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:warden",
+      "versions": {
+        "min": 3463,
+        "max": 5023
+      },
+      "category": "monster",
+      "dimensions": {
+        "width": 0.9,
+        "height": 2.9
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "warden",
+            "textures": [
+              "entity/warden/warden",
+              "entity/warden/warden_bioluminescent_layer",
+              "entity/warden/warden_pulsating_spots_1",
+              "entity/warden/warden_heart"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    }
+  ]
+}

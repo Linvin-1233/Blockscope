@@ -1,0 +1,142 @@
+{
+  "schemaVersion": 1,
+  "entities": [
+    {
+      "id": "minecraft:skeleton",
+      "versions": {
+        "min": 3463,
+        "max": 5023
+      },
+      "category": "humanoid",
+      "dimensions": {
+        "width": 0.6,
+        "height": 1.99
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "skeleton_adult",
+            "textures": [
+              "entity/skeleton/skeleton"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:stray",
+      "versions": {
+        "min": 3463,
+        "max": 5023
+      },
+      "category": "humanoid",
+      "dimensions": {
+        "width": 0.6,
+        "height": 1.99
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "stray_adult",
+            "textures": [
+              "entity/skeleton/stray",
+              "entity/skeleton/stray_overlay"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:bogged",
+      "versions": {
+        "min": 3463,
+        "max": 5023
+      },
+      "category": "humanoid",
+      "dimensions": {
+        "width": 0.6,
+        "height": 1.99
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "bogged_adult",
+            "textures": [
+              "entity/skeleton/bogged",
+              "entity/skeleton/bogged_overlay"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:parched",
+      "versions": {
+        "min": 4786,
+        "max": 5023
+      },
+      "category": "humanoid",
+      "dimensions": {
+        "width": 0.6,
+        "height": 1.99
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "parched_adult",
+            "textures": [
+              "entity/skeleton/parched"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:wither_skeleton",
+      "versions": {
+        "min": 3463,
+        "max": 5023
+      },
+      "category": "humanoid",
+      "dimensions": {
+        "width": 0.7,
+        "height": 2.4
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "wither_skeleton_adult",
+            "textures": [
+              "entity/skeleton/wither_skeleton"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    }
+  ]
+}

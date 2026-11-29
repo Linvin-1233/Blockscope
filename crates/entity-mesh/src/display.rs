@@ -1,0 +1,324 @@
+use crate::Transform;
+use crate::block::{block_state_from_nbt, quads_for_state};
+use crate::quad::EntityQuad;
+use crate::text::{color_from_argb, layout_quads};
+use blockscope_entity::{DisplayKind, DisplayVariant, NbtPath};
+use blockscope_item::{ItemDisplayContext, ItemRenderContext, ItemSnapshot, ItemStack};
+use blockscope_material::MaterialSnapshot;
+use blockscope_mesh::{BillboardMode, RenderLayer, Rgba};
+use blockscope_nbt::{NbtCompound, NbtValue};
+use blockscope_scene::Entity;
+use blockscope_text::{TextAlignment, TextComponent, TextOptions, TextSnapshot};
+
+#[derive(Debug, Default)]
+pub struct DisplayOutput {
+    pub quads: Vec<EntityQuad>,
+    pub missing_item: bool,
+    pub missing_block: bool,
+    pub missing_text: bool,
+    pub special: bool,
+    pub missing_special_handler: bool,
+    pub invalid_transform: bool,
+    pub invalid_billboard: bool,
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn display_quads(
+    entity: &Entity,
+    variant: &DisplayVariant,
+    materials: Option<&MaterialSnapshot>,
+    items: Option<&ItemSnapshot>,
+    text: Option<&TextSnapshot>,
+    text_offset: u16,
+    data_version: i32,
+    world: [f64; 3],
+) -> DisplayOutput {
+    let mut output = DisplayOutput::default();
+    let (transformation, valid) = transformation(variant.transform.as_ref(), entity);
+    output.invalid_transform = !valid;
+    let (billboard, billboard_valid) = billboard_mode(entity);
+    output.invalid_billboard = !billboard_valid;
+    let orientation = if billboard == BillboardMode::None {
+        fixed_orientation(entity)
+    } else {
+        Transform::IDENTITY
+    };
+
+    match variant.display_kind {
+        DisplayKind::Item => {
+            let Some(value) = variant.source.get(&entity.data) else {
+                output.missing_item = true;
+                return output;
+            };
+            let Some(stack) = ItemStack::from_nbt(value, data_version) else {
+                output.missing_item = true;
+                return output;
+            };
+            let context = ItemRenderContext {
+                display_context: item_context(entity),
+                ..ItemRenderContext::default()
+            };
+            let Some(items) = items else {
+                output.missing_item = true;
+                return output;
+            };
+            let mesh = items.resolve(&stack, data_version, &context);
+            if let Some(special) = &mesh.special {
+                output.special = true;
+                output.missing_special_handler = !items.has_special_handler(&special.kind);
+            }
+            let transform = Transform::rotation_y(180.0)
+                .then(transformation)
+                .then(orientation)
+                .then(Transform::translation(world));
+            for model_quad in &mesh.quads {
+                let mut quad = EntityQuad::from_model_quad(model_quad, 1.0, RenderLayer::Opaque);
+                quad.transform(transform);
+                quad.billboard = billboard;
+                output.quads.push(quad);
+            }
+        }
+        DisplayKind::Block => {
+            let Some(value) = variant.source.get(&entity.data) else {
+                output.missing_block = true;
+                return output;
+            };
+            let Some(state) = block_state_from_nbt(value) else {
+                output.missing_block = true;
+                return output;
+            };
+            let transform = transformation
+                .then(orientation)
+                .then(Transform::translation(world));
+            let (mut quads, known) = quads_for_state(&state, materials, transform, false);
+            output.missing_block = !known;
+            for quad in &mut quads {
+                quad.billboard = billboard;
+            }
+            output.quads = quads;
+        }
+        DisplayKind::Text => {
+            let Some(text_snapshot) = text else {
+                output.missing_text = true;
+                return output;
+            };
+            let component = variant
+                .source
+                .get(&entity.data)
+                .map(TextComponent::from_nbt)
+                .unwrap_or_else(|| TextComponent::literal(""));
+            let options = text_options(entity);
+            let layout = text_snapshot.layout(&component, &options);
+            let transform = transformation
+                .then(orientation)
+                .then(Transform::translation(world));
+            output.quads = layout_quads(&layout, transform, text_offset, billboard);
+        }
+    }
+    output
+}
+
+fn text_options(entity: &Entity) -> TextOptions {
+    let line_width = integer(entity.data.get("line_width"))
+        .filter(|value| *value > 0)
+        .map(|value| value as f32)
+        .unwrap_or(200.0);
+    let alignment = match entity
+        .data
+        .get("alignment")
+        .and_then(string_value)
+        .unwrap_or("left")
+    {
+        "center" => TextAlignment::Center,
+        "right" => TextAlignment::Right,
+        _ => TextAlignment::Left,
+    };
+    let opacity = match entity.data.get("text_opacity") {
+        Some(NbtValue::Byte(value)) => f32::from(*value as u8) / 255.0,
+        value => integer(value)
+            .map(|value| (value.clamp(0, 255) as f32) / 255.0)
+            .unwrap_or(1.0),
+    };
+    let background = if integer(entity.data.get("default_background")).unwrap_or(0) != 0 {
+        Some(Rgba::new(0, 0, 0, 64))
+    } else {
+        integer(entity.data.get("background"))
+            .filter(|value| *value != 0)
+            .map(color_from_argb)
+    };
+    TextOptions {
+        line_width,
+        alignment,
+        shadow: integer(entity.data.get("shadow")).unwrap_or(0) != 0,
+        opacity,
+        font: blockscope_text::DEFAULT_FONT.to_string(),
+        background,
+        see_through: integer(entity.data.get("see_through")).unwrap_or(0) != 0,
+    }
+}
+
+fn transformation(path: Option<&NbtPath>, entity: &Entity) -> (Transform, bool) {
+    let Some(path) = path else {
+        return (Transform::IDENTITY, true);
+    };
+    let Some(value) = path.get(&entity.data) else {
+        return (Transform::IDENTITY, true);
+    };
+    let NbtValue::Compound(compound) = value else {
+        return (Transform::IDENTITY, false);
+    };
+    let translation = vec3(compound, "translation").unwrap_or([0.0; 3]);
+    let scale = vec3(compound, "scale").unwrap_or([1.0; 3]);
+    let left = quaternion(compound, "left_rotation").unwrap_or([0.0, 0.0, 0.0, 1.0]);
+    let right = quaternion(compound, "right_rotation").unwrap_or([0.0, 0.0, 0.0, 1.0]);
+    let valid = translation.iter().all(|value| value.is_finite())
+        && scale.iter().all(|value| value.is_finite())
+        && left.iter().all(|value| value.is_finite())
+        && right.iter().all(|value| value.is_finite());
+    if !valid {
+        return (Transform::IDENTITY, false);
+    }
+    (
+        Transform::scale(scale)
+            .then(Transform::quaternion(right))
+            .then(Transform::quaternion(left))
+            .then(Transform::translation(translation)),
+        true,
+    )
+}
+
+fn fixed_orientation(entity: &Entity) -> Transform {
+    Transform::rotation_x(f64::from(entity.rotation[1]))
+        .then(Transform::rotation_y(-f64::from(entity.rotation[0])))
+}
+
+fn billboard_mode(entity: &Entity) -> (BillboardMode, bool) {
+    let Some(value) = entity.data.get("billboard").and_then(string_value) else {
+        return (BillboardMode::None, true);
+    };
+    match value.strip_prefix("minecraft:").unwrap_or(value) {
+        "fixed" => (BillboardMode::None, true),
+        "vertical" => (BillboardMode::Vertical, true),
+        "horizontal" => (BillboardMode::Horizontal, true),
+        "center" => (BillboardMode::Center, true),
+        _ => (BillboardMode::None, false),
+    }
+}
+
+fn item_context(entity: &Entity) -> ItemDisplayContext {
+    entity
+        .data
+        .get("item_display")
+        .and_then(string_value)
+        .and_then(ItemDisplayContext::parse)
+        .unwrap_or(ItemDisplayContext::Fixed)
+}
+
+fn vec3(compound: &NbtCompound, key: &str) -> Option<[f64; 3]> {
+    let values = list(compound.get(key))?;
+    if values.len() != 3 {
+        return None;
+    }
+    Some([number(values[0])?, number(values[1])?, number(values[2])?])
+}
+
+fn quaternion(compound: &NbtCompound, key: &str) -> Option<[f64; 4]> {
+    let values = list(compound.get(key))?;
+    if values.len() != 4 {
+        return None;
+    }
+    Some([
+        number(values[0])?,
+        number(values[1])?,
+        number(values[2])?,
+        number(values[3])?,
+    ])
+}
+
+fn list(value: Option<&NbtValue>) -> Option<Vec<&NbtValue>> {
+    match value {
+        Some(NbtValue::List(list)) => Some(list.values.iter().collect()),
+        _ => None,
+    }
+}
+
+fn number(value: &NbtValue) -> Option<f64> {
+    match value {
+        NbtValue::Byte(value) => Some(f64::from(*value)),
+        NbtValue::Short(value) => Some(f64::from(*value)),
+        NbtValue::Int(value) => Some(f64::from(*value)),
+        NbtValue::Long(value) => Some(*value as f64),
+        NbtValue::Float(value) => Some(f64::from(*value)),
+        NbtValue::Double(value) => Some(*value),
+        _ => None,
+    }
+}
+
+fn integer(value: Option<&NbtValue>) -> Option<i64> {
+    match value? {
+        NbtValue::Byte(value) => Some(i64::from(*value)),
+        NbtValue::Short(value) => Some(i64::from(*value)),
+        NbtValue::Int(value) => Some(i64::from(*value)),
+        NbtValue::Long(value) => Some(*value),
+        _ => None,
+    }
+}
+
+fn string_value(value: &NbtValue) -> Option<&str> {
+    match value {
+        NbtValue::String(value) => Some(value),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::transformation;
+    use blockscope_entity::NbtPath;
+    use blockscope_nbt::{NbtCompound, NbtList, NbtTagType, NbtValue};
+    use blockscope_scene::Entity;
+
+    fn entity(data: NbtCompound) -> Entity {
+        Entity {
+            id: "minecraft:item_display".to_string(),
+            local_pos: [0.0; 3],
+            rotation: [0.0, 0.0],
+            motion: None,
+            data,
+        }
+    }
+
+    #[test]
+    fn parses_translation_rotation_and_scale() {
+        let mut compound = NbtCompound::default();
+        compound.insert(
+            "translation".to_string(),
+            NbtValue::List(NbtList::new(
+                NbtTagType::Float,
+                vec![
+                    NbtValue::Float(1.0),
+                    NbtValue::Float(2.0),
+                    NbtValue::Float(3.0),
+                ],
+            )),
+        );
+        compound.insert(
+            "scale".to_string(),
+            NbtValue::List(NbtList::new(
+                NbtTagType::Float,
+                vec![
+                    NbtValue::Float(2.0),
+                    NbtValue::Float(2.0),
+                    NbtValue::Float(2.0),
+                ],
+            )),
+        );
+        let mut data = NbtCompound::default();
+        data.insert("transformation".to_string(), NbtValue::Compound(compound));
+        let path = NbtPath::parse("transformation").unwrap();
+        let (transform, valid) = transformation(Some(&path), &entity(data));
+        assert!(valid);
+        let point = transform.apply_point([0.0; 3]);
+        assert_eq!(point, [1.0, 2.0, 3.0]);
+    }
+}

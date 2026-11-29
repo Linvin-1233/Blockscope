@@ -8,6 +8,180 @@ User-facing changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Parse the `.litematic` `Entities` list into the Scene IR: support the v1
+  wrapper and v2+ direct formats, preserve id, position, rotation, motion, and
+  raw NBT, normalize negative-size region positions to the min corner, and
+  report real entity counts in `inspect`, `stats`, and manifests. Scene hashes
+  now cover entity data.
+- Add the `blockscope-entity` registry, model DSL, NBT variant predicates,
+  exact part models, static pose, attachments, seven model kinds, and the
+  `cargo xtask entity-coverage` gate.
+- Add the entity material layer: texture slots, per-texture tints, the 16-color
+  dye table, painting motives, billboards, and an IO-free `EntitySnapshot`.
+  Missing textures fall back to neutral gray for known entities and magenta for
+  unknown entities. Litematica excludes players when saving, so players are not
+  part of the entity scope.
+- Add the `blockscope-text` layer: `reference`/`space`/`bitmap`/`unihex` fonts,
+  JSON text components, legacy `§` formatting, wrapping/alignment, shadow,
+  bold, italic, underline, strikethrough, backgrounds, and an IO-free
+  `TextSnapshot`.
+- Add the `blockscope-item` layer: legacy `tag` and modern `components` item
+  stacks, `minecraft:item_model` lookup, 1.20–1.21.3 `overrides`, 1.21.4+ model
+  definitions, generated and cuboid geometry, display transforms, item tints,
+  special model descriptors, and an IO-free `ItemSnapshot`. Add the
+  `cargo xtask item-coverage` report.
+- Add the `blockscope-entity-mesh` layer: parts box UV/pose, all seven model
+  kinds, item/block/text attachments, real `text_display` text, camera-facing
+  billboards, merged textures, entity page merging, and render bounds.
+  `render`, `mesh`, `animate`, `bench`, and `serve` now include entity
+  geometry.
+- Add the first exact humanoid data and a local reflection audit tool: the
+  standard `humanoid_adult`/`skeleton_adult` families, 26.1+ zombie wiring,
+  conditional texture selectors for villager type/profession/level, and
+  `cargo xtask entity-model-dump`. The tool uses only a local client jar and
+  library directory; it never writes game code or assets into the repository.
+- Add humanoid geometry from the 26.2 client jar's baked `ModelLayers`:
+  zombie/husk/drowned/giant, skeleton/stray/bogged/parched/wither skeleton,
+  villager/wandering trader/zombie villager, illagers/witch,
+  piglin/piglin brute/zombified piglin, and wide/slim mannequin models. Add
+  `cargo xtask entity-model-layer`, fix part-rotation signs, bake root
+  scale/offset into the Y-up conversion, and correct the static zombie arm
+  pose. Villager and zombie villager overlay layers are inflated slightly to
+  avoid coplanar depth conflicts. Their variants select type, profession, and
+  level texture layers from `VillagerData`; the level-0 badge slot stays
+  optional. Add `cargo xtask entity-model-audit`, which normalizes baked layers
+  and compares every part, box, UV, inflate, and mirror against the built-in
+   families. The initial 50-family comparison passed its original checks;
+   stricter checks now reject unsupported scale/UV cases instead of certifying them.
+- Add exact animal and monster models: temperate/cold/warm cows, pigs, and
+  chickens with babies; sheep with sheared, wool, and dye-tinted layers;
+  seven horse coat variants plus babies; charged creeper; spider/cave spider
+  emissive eyes; and enderman emissive eyes. All families are generated from
+  the 26.2 baked `ModelLayers` and covered by the audit.
+- Complete the 26.2 non-player entity inventory: 157/157 unique IDs, 161
+  versioned records, 270 variants and 167 families. Add the remaining aquatic,
+  land, small-animal, 26.x mob, projectile, vehicle, payload-cart and invisible
+  entity models, plus exact leashed-knot geometry and variant selectors.
+  This is 26.2 coverage; older target versions and visual acceptance remain open.
+- Add an interactive GPU session behind `GpuFrameSession::new_interactive`
+  (`blockscope-render` feature `gpu`): opaque and cutout quads are encoded
+  once as 32-byte compact records grouped per 256x64x256 region and per face
+  direction, drawn with frustum and face-group culling, and the frame stays
+  on the GPU until read back. GPU time per pass is reported through timestamp
+  queries (`gpuOpaqueUs`, `gpuTranslucentUs`, `gpuFrameUs`,
+  `gpuTimeSource`). Scenes containing billboards are refused with
+  `BILLBOARD_UNSUPPORTED` instead of rendering wrong.
+- Add compact WBOIT translucency (`new_interactive_wboit`): translucent quads
+  as 32-byte records in per-region arenas with the same culling, 2.9x fewer
+  translucent bytes than the full-record baseline.
+- Add a page-residency session on one shared arena (`PageResidencySession`):
+  resident pages are addressed by slot with two vertex-buffer binds per
+  frame, down from one bind per page.
+- Add page-level occlusion culling: a 6-bit closed-face mask per page and a
+  breadth-first traversal from the camera. It is correct and cheap but
+  changes frame time only once pages, not regions, are the draw unit.
+- Add `MeshBuildOptions::structured`: the mesh builder emits one
+  `BlockInstance` per rendered block (position, canonical state id, visible
+  model-quad indices, per-quad AO, page-quad range) and exposes the resolved
+  `StateGeometry` per state. The quad stream is unchanged. Greedy merging
+  and structured output cannot be combined (`INVALID_MESH_OPTIONS`).
+
+### Changed
+
+- **Breaking (0.x):** `MeshPage` gains `instances: Vec<BlockInstance>` and
+  `Mesh` gains `states: Vec<StateGeometry>` and `state_names: Vec<String>`.
+  Code that builds these with a struct literal must add the fields; they are
+  empty for the default build.
+- **Breaking (0.x):** `MeshBuildOptions` gains `structured: bool`. Code
+  that fills every field with a struct literal must set it; code using
+  `..Default::default()` is unaffected. `RenderStatistics` gains
+  `residentLayout`, `arenaCandidateBytes`, `stateCandidateBytes`,
+  `pagesTotal`, `pagesFrustum`, `pagesOccluded`, `pagesDrawn`, and the four
+  `gpu*Us` timing fields; all are `#[serde(default)]` so existing JSON
+  still parses.
+- `RenderErrorCode` gains `BillboardUnsupported`. The worker maps it to 422.
+
+### Fixed
+
+- Preserve undeformed entity-box UV dimensions when using positive or negative
+  inflate, and retain valid zero-thickness faces. Add saved negative `Age` baby
+  selection for the registered animal families.
+- Restore builtin catalog loading with the referenced monster rest-geometry
+  families; preserve ghast/elder unwrap dimensions through renderer scale and
+  support slot-specific texture atlas sizes for Breeze. Boat/raft, ordinary
+  minecarts and payload minecarts are integrated; visual acceptance remains open.
+- Reject extra audit parts/slots, unsupported part/UV scales, family translations
+  and mismatched overlay transforms; match boxes one-to-one within tolerance.
+- Register dropped items and render ground-context models with deterministic
+  quantity stacks. Empty saved stacks are not repaired into fake items; unsupported
+  special-item geometry stays diagnosed. Verified with 26.2 apple/stone textures;
+  complete version and visual acceptance remain pending.
+- Make `--force-limits` raise the entity-mesh quad and vertex budget as well as
+  block-mesh limits. A 96-region, 196,147-item dropped-item fixture now renders
+  5.5 million triangles instead of failing at the default entity cap.
+- Support saved default block states, `DisplayOffset` and vanilla block-display
+  transform order for minecart payloads; add TNT, glow item frames, fishing
+  bobbers and empty geometry for invisible entities. Add inclusive numeric
+  `gte` predicates, fixing clamped pufferfish states.
+- Match texture-selector cases with or without the `minecraft:` prefix, fixing
+  cat/wolf variants and llama carpet equipment; add selector bit masks/shifts
+  for packed horse colors, and accept both `Facing`/`facing` on paintings.
+- Support the legacy 1.20-1.21.1 entity IDs: generic boat/chest-boat with
+  `Type` wood selection and distinct bamboo raft geometry, the legacy potion
+  projectile, display entities back to 1.20, and painting `variant`/legacy
+  `Motive` fields. Add an opt-in 124-region, 198,556-entity 1.20.1 fixture test
+  that renders more than 13 million triangles.
+- Add `cargo xtask entity-fixture-audit`, which resolves real litematic NBT and
+  reports unknown entities, version/variant fallbacks, uncovered selector values
+  and model-unconsumed NBT keys. The 1.20.1 all-entity fixture now reports 124
+  IDs, 55 version fallback IDs, zero uncovered selector values, and highlights
+  remaining dynamic/attachment gaps.
+- Add the first typed `EntityState` slice. Experience orbs now select the
+  vanilla 16px sprite from `Value`, use the 0.3 renderer scale and vertical
+  center, and resolve the legacy or 26.2 texture path by version. Saved
+  interaction `width`/`height` override the registry 0x0 hitbox with vanilla's
+  1x1 defaults.
+- Render the snow golem's saved `Pumpkin` as the vanilla carved-pumpkin head
+  layer: head part transform, 0.34375-block lift, 180-degree Y rotation and
+  0.625 scale. Numeric attachment sources now fall back to the declared default
+  block state instead of being rejected as malformed block NBT.
+- Furnace minecarts now derive the furnace `lit` display state from saved
+  `Fuel`, and block-state collection includes the lit model before meshing.
+- Add whole-model texture overlays and wire the 1.20.1 horse markings from the
+  high byte of packed `Variant`: white, whitefield, whitedots and blackdots,
+  with separate baby marking textures. Optional selectors with no default are
+  no longer reported as uncovered audit gaps.
+- Rebuild the shulker model from the 26.2 baked layer (`y_up = 24 - y_down`) and
+  animate the saved `Peek` byte with vanilla's lid pivot lift and PI/8 lid
+  twist. `AttachFace` applies the 26.2 opposite-face quaternion around the
+  block-center hinge.
+- Capture the remaining observed NBT state in typed form: area-effect-cloud
+  color/duration/particle/radius, evoker-fangs warmup, firework `ShotAtAngle`
+  and dropped-item `Age`. These are dynamic, particle or camera-relative
+  values, not standalone static geometry. The 1.20.1 fixture audit now reports
+  zero unhandled NBT keys.
+- Add a versioned entity texture alias table and `entity-fixture-audit --jar`
+  texture verification. The 1.20.1, 1.21.11 and 26.2 client jars report zero
+  missing entity textures for the 1.20.1 fixture after applying their version
+  paths. Material cache keys now include the data version.
+- Make the local model dumper accept older `PartPose` classes without
+  `xScale`/`yScale`/`zScale`. Locally remapped 1.20.1 and 1.21.11 client jars
+  now dump `ModelLayers.SHULKER`, and both geometries match the 26.2 layer.
+- Treat 26.1, 26.2 and 26.3 as one entity contract: extend 26.2-only records
+  down to data version 4786 and 26.2-bounded records through 5023. Add a
+  regression test that all 26.2 non-player IDs resolve without version fallback
+  and identically at 4786, 4903 and 5023. Split the legacy XP-orb and phantom
+  records just before 26.1.
+
+- Accept SlopeCraft 5.x `.litematic` files whose `BlockStates` array is longer
+  than the packed word count when the extra longs are zero padding; truncate the
+  padding and emit a `BLOCK_STATE_PADDING_IGNORED` warning. Raise the default
+  decompressed NBT limit to 512 MiB.
+- `--force-limits` now raises the NBT tag limit to 100,000,000 so entity-heavy
+  stress fixtures can be loaded.
+
 ## [0.5.2] - 2026-11-10
 
 ### Changed

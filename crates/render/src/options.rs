@@ -1,6 +1,7 @@
 use crate::{RenderBackend, RenderError};
 use blockscope_material::TextureFilter;
 use blockscope_mesh::Rgba;
+use blockscope_scene::Bounds;
 use serde::{Deserialize, Serialize};
 
 /// Lighting profile used by the CPU rasterizer.
@@ -100,6 +101,16 @@ pub struct RenderOptions {
     /// yaw-dependent projected silhouette. Keeps orbiting cameras (turntables)
     /// at a constant framing distance. Default `false`.
     pub sphere_fit: bool,
+    /// Optional camera bounds override. Mesh builders that append entities set
+    /// this to the union of block and entity geometry while leaving
+    /// `Scene.bounds` unchanged. Default `None`.
+    pub render_bounds: Option<Bounds>,
+    /// Optional world point placed at the center of the frame. Default `None`
+    /// keeps the effective scene bounds center.
+    pub camera_target: Option<[f64; 3]>,
+    /// Optional multiplier on the fitted orthographic scale. Values above 1
+    /// zoom in; values below 1 zoom out. Default `None` keeps the fit.
+    pub camera_zoom: Option<f64>,
     pub tile_size: u32,
     pub padding: f32,
     pub supersample: u32,
@@ -126,6 +137,9 @@ impl Default for RenderOptions {
             background: Background::Transparent,
             lighting: LightingProfile::SimpleAoV1,
             sphere_fit: false,
+            render_bounds: None,
+            camera_target: None,
+            camera_zoom: None,
             tile_size: 64,
             padding: 16.0,
             supersample: 2,
@@ -187,6 +201,20 @@ impl RenderOptions {
         if !self.yaw.is_finite() || !self.elevation.is_finite() {
             return Err(RenderError::invalid("yaw and elevation must be finite"));
         }
+        if let Some(target) = self.camera_target
+            && !target.iter().all(|value| value.is_finite())
+        {
+            return Err(RenderError::invalid(
+                "camera target must contain finite coordinates",
+            ));
+        }
+        if let Some(zoom) = self.camera_zoom
+            && (!zoom.is_finite() || zoom <= 0.0)
+        {
+            return Err(RenderError::invalid(
+                "camera zoom must be a positive finite number",
+            ));
+        }
         if self.elevation.abs() > 89.9 {
             return Err(RenderError::invalid(
                 "elevation must be within -89.9..=89.9 degrees",
@@ -240,6 +268,28 @@ mod tests {
             ..Default::default()
         };
         assert!(options.validate().is_err());
+    }
+
+    #[test]
+    fn camera_zoom_and_target_are_validated() {
+        let options = RenderOptions {
+            camera_zoom: Some(0.0),
+            ..Default::default()
+        };
+        assert!(options.validate().is_err());
+
+        let options = RenderOptions {
+            camera_target: Some([0.0, f64::NAN, 0.0]),
+            ..Default::default()
+        };
+        assert!(options.validate().is_err());
+
+        let options = RenderOptions {
+            camera_target: Some([1.0, 2.0, 3.0]),
+            camera_zoom: Some(2.0),
+            ..Default::default()
+        };
+        assert!(options.validate().is_ok());
     }
 
     #[test]

@@ -6,6 +6,7 @@ pub enum MeshErrorCode {
     MeshLimitExceeded,
     PageLimitExceeded,
     CoordinateOverflow,
+    InvalidOptions,
 }
 
 impl MeshErrorCode {
@@ -14,6 +15,7 @@ impl MeshErrorCode {
             Self::MeshLimitExceeded => "MESH_LIMIT_EXCEEDED",
             Self::PageLimitExceeded => "PAGE_LIMIT_EXCEEDED",
             Self::CoordinateOverflow => "COORDINATE_OVERFLOW",
+            Self::InvalidOptions => "INVALID_MESH_OPTIONS",
         }
     }
 }
@@ -42,6 +44,10 @@ impl MeshError {
 
     pub fn coordinate(message: impl Into<String>) -> Self {
         Self::new(MeshErrorCode::CoordinateOverflow, message)
+    }
+
+    pub fn invalid_options(message: impl Into<String>) -> Self {
+        Self::new(MeshErrorCode::InvalidOptions, message)
     }
 }
 

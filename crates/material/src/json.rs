@@ -1,3 +1,4 @@
+use crate::display::{GuiLight, ItemTransforms};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
@@ -75,6 +76,19 @@ pub struct ModelFile {
     pub elements: Option<Vec<Element>>,
     #[serde(default)]
     pub ambientocclusion: Option<bool>,
+    #[serde(default)]
+    pub display: ItemTransforms,
+    #[serde(default)]
+    pub gui_light: Option<GuiLight>,
+    #[serde(default)]
+    pub overrides: Vec<ModelOverride>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ModelOverride {
+    #[serde(default)]
+    pub predicate: BTreeMap<String, f32>,
+    pub model: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]

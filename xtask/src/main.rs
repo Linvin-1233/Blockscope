@@ -2,6 +2,8 @@
 
 mod args;
 mod error;
+mod fixture_audit;
+mod model_audit;
 mod msi;
 mod process;
 mod registry;
@@ -21,6 +23,22 @@ commands:
   check-linux               clippy against the Linux triple
   build-static              release CLI build with the static C runtime
   golden-update             regenerate golden manifests and PNGs
+  entity-coverage           report entity registry coverage
+                            [--require-complete] fail on unreviewed entries
+  entity-fixture-audit      audit real litematic NBT against the catalog
+                            --litematic <file> [--json] [--force-limits]
+                            [--data-version N] [--jar <client.jar>]
+  item-coverage             report item model coverage from a client jar
+                            --jar <file> --version <label>
+                            [--require-complete] fail on any gap
+  entity-model-dump         dump a vanilla model layer as JSON (local only)
+                            --jar <file> --class <name> --libraries <dir>
+                            [--method <name>] [--width N] [--height N]
+                            [--deformation F]
+  entity-model-layer        dump a baked ModelLayers entry as JSON (local only)
+                            --jar <file> --layer <FIELD> --libraries <dir>
+  entity-model-audit        compare built-in humanoid families with baked layers
+                            --jar <file> --libraries <dir> [--family <id>]
   test-real <kind>          ignored tests against local fixtures
                             kind: litematic | jar
                             --path <file>  fixture directory or client jar
@@ -58,6 +76,45 @@ fn run() -> Result<()> {
         "check-linux" => tasks::check_linux(),
         "build-static" => tasks::build_static(),
         "golden-update" => tasks::golden_update(),
+        "entity-coverage" => tasks::entity_coverage(args.flag("require-complete")),
+        "entity-fixture-audit" => fixture_audit::audit(
+            args.require_option("litematic")?,
+            args.flag("json"),
+            args.flag("force-limits"),
+            args.option("data-version")
+                .and_then(|value| value.parse().ok()),
+            args.option("jar"),
+        ),
+        "item-coverage" => tasks::item_coverage(
+            args.require_option("jar")?,
+            args.option("version"),
+            args.flag("require-complete"),
+        ),
+        "entity-model-dump" => model_audit::dump(
+            args.require_option("jar")?,
+            args.require_option("class")?,
+            args.option("method").unwrap_or("createBodyLayer"),
+            args.option("width")
+                .and_then(|value| value.parse().ok())
+                .unwrap_or(64),
+            args.option("height")
+                .and_then(|value| value.parse().ok())
+                .unwrap_or(64),
+            args.option("deformation")
+                .and_then(|value| value.parse().ok())
+                .unwrap_or(0.0),
+            args.option("libraries"),
+        ),
+        "entity-model-layer" => model_audit::dump_layer(
+            args.require_option("jar")?,
+            args.require_option("layer")?,
+            args.option("libraries"),
+        ),
+        "entity-model-audit" => model_audit::audit(
+            args.require_option("jar")?,
+            args.option("libraries"),
+            args.option("family"),
+        ),
         "test-real" => {
             let kind = args.require_positional(
                 0,

@@ -1,0 +1,157 @@
+{
+  "schemaVersion": 1,
+  "families": [
+    {
+      "id": "creeper",
+      "textureSize": [64, 32],
+      "translation": [0.0, 0.0, 0.0],
+      "parts": [
+        {
+          "name": "head",
+          "pivot": [0, 18, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-4, 18, -4], "to": [4, 26, 4], "uv": [0, 0] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "right_front_leg",
+          "pivot": [-2, 6, -4],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-4, 0, -6], "to": [0, 6, -2], "uv": [0, 16] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "right_hind_leg",
+          "pivot": [-2, 6, 4],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-4, 0, 2], "to": [0, 6, 6], "uv": [0, 16] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "left_hind_leg",
+          "pivot": [2, 6, 4],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [0, 0, 2], "to": [4, 6, 6], "uv": [0, 16] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "body",
+          "pivot": [0, 18, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-4, 6, -2], "to": [4, 18, 2], "uv": [16, 16] }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "left_front_leg",
+          "pivot": [2, 6, -4],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [0, 0, -6], "to": [4, 6, -2], "uv": [0, 16] }
+          ],
+          "children": [
+          ]
+        }
+      ],
+      "pose": {
+        "headPart": "head"
+      },
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "Creeper base geometry from the 26.2 client jar."
+    },
+    {
+      "id": "creeper_charged",
+      "textureSize": [64, 32],
+      "translation": [0.0, 0.0, 0.0],
+      "parts": [
+        {
+          "name": "head",
+          "pivot": [0, 18, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-4, 18, -4], "to": [4, 26, 4], "uv": [0, 0] },
+            { "from": [-4, 18, -4], "to": [4, 26, 4], "uv": [0, 0], "texture": 1, "inflate": 2 }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "right_front_leg",
+          "pivot": [-2, 6, -4],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-4, 0, -6], "to": [0, 6, -2], "uv": [0, 16] },
+            { "from": [-4, 0, -6], "to": [0, 6, -2], "uv": [0, 16], "texture": 1, "inflate": 2 }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "right_hind_leg",
+          "pivot": [-2, 6, 4],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-4, 0, 2], "to": [0, 6, 6], "uv": [0, 16] },
+            { "from": [-4, 0, 2], "to": [0, 6, 6], "uv": [0, 16], "texture": 1, "inflate": 2 }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "left_hind_leg",
+          "pivot": [2, 6, 4],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [0, 0, 2], "to": [4, 6, 6], "uv": [0, 16] },
+            { "from": [0, 0, 2], "to": [4, 6, 6], "uv": [0, 16], "texture": 1, "inflate": 2 }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "body",
+          "pivot": [0, 18, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-4, 6, -2], "to": [4, 18, 2], "uv": [16, 16] },
+            { "from": [-4, 6, -2], "to": [4, 18, 2], "uv": [16, 16], "texture": 1, "inflate": 2 }
+          ],
+          "children": [
+          ]
+        },
+        {
+          "name": "left_front_leg",
+          "pivot": [2, 6, -4],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [0, 0, -6], "to": [4, 6, -2], "uv": [0, 16] },
+            { "from": [0, 0, -6], "to": [4, 6, -2], "uv": [0, 16], "texture": 1, "inflate": 2 }
+          ],
+          "children": [
+          ]
+        }
+      ],
+      "pose": {
+        "headPart": "head"
+      },
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "Creeper base plus armor overlay from the 26.2 client jar."
+    }
+  ]
+}

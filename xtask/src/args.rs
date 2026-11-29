@@ -69,6 +69,10 @@ impl Args {
             .filter(|value| !value.is_empty())
     }
 
+    pub fn flag(&self, name: &str) -> bool {
+        self.options.contains_key(name)
+    }
+
     pub fn require_option(&self, name: &str) -> Result<&str> {
         self.option(name)
             .ok_or_else(|| Error::message(format!("missing --{name}")))

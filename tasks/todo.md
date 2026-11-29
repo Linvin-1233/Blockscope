@@ -1,9 +1,278 @@
-# Outstanding Tasks
+﻿# Outstanding Tasks
 
 **Status:** Active
 
 Only unfinished work is listed here. Completed task details live in
 `CHANGELOG.md` and git history.
+
+## Entity rendering
+
+Capability map: `tasks/entity-rendering-capability-map.md`
+
+- [x] Review and approve the capability map, module boundaries, and build order.
+- [x] `entity-data`: parse `Entities` into Scene IR, diagnostics, hash, manifest.
+  Spec: `tasks/entity-data-spec.md`.
+  Plan: `tasks/entity-data-plan.md`.
+  - [x] Task 1: Add `Entity` IR and `Region.entities`.
+  - [x] Task 2: Move statistics, heap, hash, manifest, and diagnostics to entities.
+  - [x] Task 3: Parse v2+ `Entities` and normalize positions.
+  - [x] Task 4: Parse v1 `Pos` + `EntityData` wrappers.
+  - [x] Task 5: Cover malformed entities, defaults, duplicates, and negative sizes.
+  - [x] Task 6: Remove `entity_count` and migrate all constructors.
+  - [x] Task 7: Add CLI golden fixture and verify `inspect` / `stats`.
+  - [x] Task 8: Update format docs and run the full gate.
+- [x] `entity-catalog`: entity/variant registry, model DSL, coverage gate.
+  Spec: `tasks/entity-catalog-spec.md`.
+  Plan: `tasks/entity-catalog-plan.md`.
+  - [x] Task 1: Scaffold `blockscope-entity` and core entity types.
+  - [x] Task 2: Implement NBT paths and variant predicates.
+  - [x] Task 3: Implement model family, part, box, pose, and attachment types.
+  - [x] Task 4: Add JSON loader, schema validation, and embedded data.
+  - [x] Task 5: Implement version selection, variant resolution, pose, and fallback.
+  - [x] Task 6: Add coverage report and `cargo xtask entity-coverage`.
+  - [x] Task 7: Add seed registries and models for every kind.
+  - [x] Task 8: Add version data, docs, changelog, and full gate.
+  - [ ] Follow-up: replace seed models with the full reviewed registry.
+- [x] `entity-materials`: entity textures, variant tints, resource-pack lookup, color fallback.
+  Spec: `tasks/entity-materials-spec.md`.
+  Plan: `tasks/entity-materials-plan.md`.
+  - [x] Task 1: Add `textureTints` to `PartsVariant`.
+  - [x] Task 2: Add entity material types and tint table.
+  - [x] Task 3: Resolve `parts` texture slots and fallbacks.
+  - [x] Task 4: Resolve painting, player, and billboard materials.
+  - [x] Task 5: Build `EntitySnapshot` and material report.
+  - [x] Task 6: Export, document, and run the full gate.
+  - [ ] Follow-up: connect `materials` CLI output in `entity-integration`.
+- [x] `text-rendering`: font atlas and text layout shared by signs and text displays.
+  Spec: `tasks/text-rendering-spec.md`.
+  Plan: `tasks/text-rendering-plan.md`.
+  - [x] Task 1: Scaffold `blockscope-text` and add `TextureSet::insert_rgba`.
+  - [x] Task 2: Implement text components, style inheritance, and legacy codes.
+  - [x] Task 3: Load reference/space/bitmap providers and measure glyphs.
+  - [x] Task 4: Parse unihex providers and emit pixel-run glyphs.
+  - [x] Task 5: Implement layout, wrapping, alignment, decorations, and quads.
+  - [x] Task 6: Add `TextSnapshot`, diagnostics, and concurrency tests.
+  - [x] Task 7: Export, document, real-jar check, full gate.
+  - [x] Follow-up: wire text quads into `text_display` and entity mesh.
+- [x] `item-models`: item geometry, equipment, and display item attachments.
+  Spec: `tasks/item-models-spec.md`.
+  Plan: `tasks/item-models-plan.md`.
+  - [x] Task 1: Scaffold `blockscope-item`, add `ItemStack`, errors and diagnostics.
+  - [x] Task 2: Extend material model metadata and add the generic item quad builder.
+  - [x] Task 3: Implement legacy model loading, builtin detection and generated geometry.
+  - [x] Task 4: Implement display transforms, contexts and the first snapshot slice.
+  - [x] Task 5: Implement tint sources and legacy item color rules.
+  - [x] Task 6: Implement cuboid/block-item geometry through the material builder.
+  - [x] Task 7: Implement modern definition loading.
+  - [x] Task 8: Implement modern properties and legacy overrides.
+  - [x] Task 9: Implement special descriptors and the handler registry.
+  - [x] Task 10: Finalize snapshot preparation, diagnostics and concurrency.
+  - [x] Task 11: Add `AssetSource::list` and the `ItemCoverage` report.
+  - [x] Task 12: Wire `cargo xtask item-coverage` and real-jar scanning.
+  - [x] Task 13: Export, document, real-jar checks and full gate.
+  - [ ] Follow-up: register special item handlers in `block-entity-models` and later modules.
+  - [ ] Follow-up: synthesize missing trim variant textures or source a complete jar.
+  - [ ] Follow-up: replace fixed plains grass tint with the biome colormap when world data exists.
+  - [ ] Follow-up: wire item meshes into `entity-mesh`, signs and `item_display`.
+- [x] `entity-mesh`: placeholder-box pipeline, then exact model integration, block displays, attachments.
+  Spec: `tasks/entity-mesh-spec.md`.
+  Plan: `tasks/entity-mesh-plan.md`.
+  - [x] Task 1: Add `TextureSet::append` and missing-path merge tests.
+  - [x] Task 2: Add `Quad.billboard`, CPU projection, and GPU fallback.
+  - [x] Task 3: Add `RenderOptions.render_bounds` and effective-bounds camera/policy.
+  - [x] Task 4: Scaffold `blockscope-entity-mesh`, errors, diagnostics, transforms, texture merge, page builder.
+  - [x] Task 5: Implement box UV geometry, mirror, inflate, and render layers.
+  - [x] Task 6: Implement part hierarchy, pose, root transform, entity iteration, statistics, bounds.
+  - [x] Task 7: Implement `block` kind and block-state collection.
+  - [x] Task 8: Implement `item` kind, item-stack collection, and item frames.
+  - [x] Task 9: Implement `painting` and `billboard` kinds.
+  - [x] Task 10: Implement display transformations and item/block displays.
+  - [x] Task 11: Implement `text_display` with real text layout.
+  - [x] Task 12: Implement item/block/text attachments.
+  - [x] Task 13: Implement special handler registry and placeholder fallback.
+  - [x] Task 14: Merge entity pages into the block mesh and wire non-streaming `render`/`mesh`.
+  - [x] Task 15: Wire streaming fallback, combined textures, render bounds, and shared `PreparedScene` consumers.
+  - [x] Task 16: Export, document, goldens, real-jar checks, changelog, full gate.
+  - [ ] Follow-up: replace seed/placeholder entity families with reviewed exact models in `entity-models-*`.
+  - [ ] Follow-up: register special entity and item handlers.
+  - [ ] Follow-up: implement block-entity typed geometry and details.
+  - [ ] Follow-up: calibrate `vertical`/`horizontal` billboards per entity family.
+  - [ ] Follow-up: handle version-renamed texture paths (for example the 26.2 armor-stand texture).
+  - [ ] Follow-up: surface entity statistics and diagnostics in CLI/manifest (`entity-integration`).
+- [ ] `entity-models-*`: humanoid, animal, monster, and misc exact models.
+  Humanoid spec: `tasks/entity-models-humanoid-spec.md`.
+  Humanoid plan: `tasks/entity-models-humanoid-plan.md`.
+  - [x] Task 1: `textureSelectors`, optional texture slots, material key, tests.
+  - [x] Task 3: split humanoid entity and model files, extend includes.
+  - [x] Task 4: `entity-model-dump`, baked `entity-model-layer`, Y-up
+        normalizer, and `entity-model-audit` comparator.
+  - [x] Task 4 audit: 50 mapped humanoid/animal/monster families passed the earlier 26.2 audit.
+        This is historical, limited comparison evidence, not full renderer or visual acceptance.
+  - [x] Task 5: exact `humanoid_adult`, zombie, and giant families from baked layers.
+  - [x] Task 6: exact zombie/husk/drowned/zombified piglin adult and baby families.
+  - [x] Task 7: zombie villager selectors for all types, professions, and levels.
+  - [x] Task 8: exact skeleton/stray/bogged/parched/wither skeleton families.
+  - [x] Task 9: villager, baby villager, and wandering trader families.
+  - [x] Task 10: illager and witch families with static crossed-arm pose.
+  - [x] Task 11: piglin, baby piglin, and piglin brute families.
+  - [x] Task 12: giant family with explicit renderer scale 6.
+  - [x] Task 13 (partial): wide/slim mannequin model families and wide default skin.
+  - [ ] Task 13 (remaining): slim/profile mannequin skin selection and hidden layers.
+  - [ ] Task 14: hand/armor attachments and per-family static pose bindings.
+  - [ ] Tasks 15-18: goldens, real-jar audit matrix, docs, and handoff.
+- [ ] `entity-models-animal`: remaining animal families.
+  Approved spec: `tasks/entity-models-animal-spec.md`.
+  - [x] First slice: cow, pig, chicken, sheep, horse exact families and variants.
+  - [ ] Remaining: rabbit, wolf, cat, fox, llama, panda, polar bear, goat, frog, axolotl, aquatic mobs, and variant/pose coverage.
+- [ ] `entity-models-monster`: remaining monster families.
+  Approved spec: `tasks/entity-models-monster-spec.md`.
+  - [x] First slice: creeper, spider, cave spider, enderman exact families.
+  - [ ] Remaining: slime/magma cube, blaze, ghast, phantom, guardian, shulker, wither, dragon, illager mounts, and special layers.
+- [ ] `entity-models-misc`: vehicles, projectiles, dropped items, displays, and special handlers.
+  Approved spec: `tasks/entity-models-misc-spec.md`.
+- [ ] Parallel completion prerequisites (2026-11-13 investigation).
+  Approved execution plan: `tasks/entity-completion-plan.md`.
+  - [x] Parallel branch batch 1 (2026-11-14, baseline `ad0493c`):
+        `entity/misc-red`, `entity/animals-aquatic`, `entity/animals-land`,
+        `entity/animals-small`, `entity/new26`, `entity/misc-extras`,
+        `entity/leash-knot`. Each branch owned a disjoint slice; parent reviewed,
+        merged, added includes, and ran the full gate plus real-jar tests.
+  - [x] Merged `entity/misc-extras`: end crystal, llama spit, ominous item spawner,
+        shulker bullet, wind charge, breeze wind charge. Six focused tests pass.
+  - [x] Merged `entity/misc-red`: payload minecarts, TNT, glow item frame,
+        fishing bobber and invisible entities. Previously red misc/material tests pass,
+        including the 26.2 payload default-state jar test. Entity/material/mesh suites pass.
+        Attachment DSL now supports default block state, saved DisplayOffset, and
+        vanilla block-display transform order.
+  - [x] Merged `entity/animals-small`: bat resting/flying, bee age/nectar/anger,
+        frog variants, parrot variants/sitting. Six focused tests pass; includes added.
+  - [x] Merged `entity/animals-aquatic`: axolotl, cod, dolphin, glow squid,
+        pufferfish, salmon, squid, tadpole, tropical fish, turtle. Twelve focused
+        tests pass; includes added. Pufferfish `gte 2` now covers clamped states.
+        Remaining exactness limits: tropical fish only common packed variants
+        (DSL has no bitfield extraction), glow squid fullbright unavailable,
+        per-variant hitbox dimensions unavailable.
+  - [x] Merged `entity/animals-land`: 15 land mammals and variants/babies.
+        Eleven focused tests pass; includes added. Armadillo shell/rolled pose,
+        camel sitting, environmental strider cold texture, saddle layers and
+        mooshroom mushroom block overlays remain explicit gaps.
+  - [x] Merged `entity/leash-knot`: real parts family, corrected 0.375x0.5
+        dimensions, no missing special handlers. Rope/swing animation is dynamic.
+  - [x] Merged `entity/new26`: camel husk, copper golem, happy ghast, nautilus,
+        zombie nautilus, sulfur cube. Seven focused tests pass; includes added.
+        Per-variant hitboxes, camel-husk sitting, happy-ghast ropes/baby harness
+        layer, copper-golem antenna/statue and sulfur contained block remain gaps.
+  - [x] Delegate read-only coverage, dropped-item, and verification investigations.
+  - [x] Restore builtin catalog consistency: all previously referenced families load.
+  - [x] Complete the 26.2 non-player ID set: 157/157 unique IDs registered,
+        165 versioned records (including 3 legacy aliases), 277 variants, 167 families,
+        0 missing special handlers.
+      - [x] 1.20.1 all-entity fixture: 124 regions, 198,556 entities, 13M+ rendered
+            triangles. Added legacy boat/chest-boat (`Type`, distinct bamboo raft),
+            potion, display-version and painting `variant`/`Motive` support.
+            Opt-in test requires `BLOCKSCOPE_ALL_ENTITIES_LITEMATIC` and
+            `MINECRAFT_CLIENT_JAR`; player remains intentionally unknown.
+      - [x] Add `cargo xtask entity-fixture-audit`; it resolves real NBT and reports
+            unknown IDs, version/variant fallback, uncovered selector values and
+            unconsumed NBT keys. 1.20.1 fixture: 124 IDs, 55 version fallback IDs,
+            0 uncovered selectors; fixed namespaced selector keys, horse bit masks,
+            and lowercase painting facing. Remaining keys include interaction
+            dimensions, shulker orientation/peek, snow-golem pumpkin, furnace fuel.
+      - [x] First typed `EntityState` slice: experience-orb `Value`/`Age` with the
+            vanilla sprite atlas, 0.3 scale/center and versioned texture path;
+            interaction saved width/height/response with vanilla 1x1 defaults.
+            Fixture audit then left 8 unhandled keys. Remaining rendering work:
+            shulker/furnace/firework/area-cloud/evoker/item state.
+      - [x] Snow golem `Pumpkin` renders the vanilla carved-pumpkin head block layer;
+            numeric block-attachment sources now use the declared default state.
+      - [x] Furnace minecart `Fuel` drives the furnace `lit` display state in both
+            block-state collection and meshing.
+      - [x] Horse markings use a whole-model texture overlay. Optional selectors
+            without defaults are not audit gaps.
+      - [x] Shulker model rebuilt from the 26.2 baked layer; saved `Peek` drives
+            lid lift and twist, and `AttachFace` rotates around the block-center
+            hinge. Remaining dynamic/particle/camera NBT is typed, so the fixture
+            audit now reports 0 unhandled keys. This is not visual acceptance.
+      - [ ] Continue typed state for tropical-fish packed variants and saved poses.
+      - [ ] Visual acceptance: 0 reviewed entities/variants/families; no golden samples.
+      - [x] Verify entity texture paths against supplied 1.20.1, 1.21.11 and 26.2
+            client jars. Added a versioned alias table and audit `--jar`; all three
+            report zero missing observed entity textures. 1.20.1 and 1.21.11 jars
+            are official, unremapped jars, so geometry extraction is still blocked.
+      - [x] Locally remap the supplied 1.20.1 and 1.21.11 client jars with official
+            mappings and matching libraries. `ModelDump` now tolerates old PartPose
+            fields without scale; both SHULKER layers match 26.2.
+      - [x] Treat 26.1/26.2/26.3 as one entity contract. All 26.2 non-player IDs
+            resolve without fallback and identically at 4786, 4903 and 5023.
+      - [ ] Target version union: 1.20.1/1.21.11 geometry extraction is unblocked,
+            but only SHULKER has been compared. 55 fixture IDs may still use fallback.
+      - [ ] 1.12.2 is outside the target union and uses legacy MCP names; not used.
+      - [ ] Variant/details gaps: tropical-fish packed colors, horse armor,
+            painting motives, cat baby collar, saved poses, saddles, per-variant hitboxes.
+            Horse markings now use a second texture slot and whole-model overlay.
+      - [ ] Block entities: 49 types still lack typed geometry/details.
+  - [x] Harden geometry audit against extra parts/slots and unsupported scale/UV semantics.
+  - [x] Validate final mesh UVs, inflated/scaled boxes, zero-thickness parts and part scales
+        with independent tests. Scaled-root baked-layer audit remains fail-closed.
+  - [ ] Correct real saved-data selection: negative `Age` and packed horse color/
+        markings are wired; saved animal poses, wolf armor and wolf anger remain.
+  - [ ] Restore version-specific entries instead of applying 26.2 geometry/textures to older versions.
+  - [x] Register `minecraft:item` and test its actual registry entry through collect/prepare/mesh.
+        Full builtin pipeline still requires catalog repair; visual acceptance remains pending.
+  - [ ] Add dropped-item NBT-to-mesh/render tests, deterministic stack-copy layout, and special-item handlers.
+  - [x] Approve remaining module specs and separate `tasks/entity-completion-plan.md`.
+  - [ ] Keep shared includes, DSL, audit maps, and integration tests parent-owned.
+  - [ ] Re-run ordinary tests, explicit entity real-jar tests, and the full quality gate.
+  - [ ] Active slice: restore referenced monster families from baked layers; parent integrates includes.
+        Verify: schema, monster geometry and material tests; retain reviewed=false.
+  - [x] Active slice: uninflated UV dimensions and finite zero-thickness faces.
+        Verified: 18 mesh library tests and 4 independent box-UV tests; full suite pending catalog repair.
+  - [x] Active slice: dropped-item ground mesh, stack copies, collection and bounds tests.
+        Nine synthetic tests and the explicit 26.2 apple/stone jar test pass.
+        Two actual CLI PNG tests now pass: modern/legacy stacks, deterministic textures,
+        and bounds outside an air-only region. Special-item geometry remains pending.
+  - [x] 10 MB dropped-item stress fixture verified through the CLI: 96 regions,
+        196,147 entities (8 item kinds, count 1), 5,503,166 rendered triangles.
+        `--force-limits` now raises the entity-mesh budget; the opt-in test requires
+        `BLOCKSCOPE_STRESS_LITEMATIC` and `MINECRAFT_CLIENT_JAR`.
+        1024px CPU render took about 27 s; 4096px about 36 s.
+  - [x] Add numeric `lt` predicate and wire saved negative animal Age to baby families.
+        Verified: 7 predicate regressions and animal catalog Age matrix test.
+  - [ ] Animal companions batch: rabbit/wolf/cat/fox adult/baby model files and custom catalog tests.
+        Acceptance: real saved fields, collar/texture states, correct scale/UV or explicit blocker.
+        Eight base families delivered; 26.2-only selector sweep passes. Baby cat collar's
+        independent 1.01 root scale, saved poses, armor and visual review remain incomplete.
+  - [ ] Vehicle batch: boat/raft and minecart geometry, payload gaps and custom catalog tests.
+        Acceptance: baked geometry, no visible water-mask proxy; registry proposals integrated separately.
+        Five model families and 21 actual registry entries integrated; four geometry tests pass.
+        Payload minecarts remain absent rather than empty-frame aliases; visual review pending.
+        Independent review found and corrected missing boat X reflection and a spurious
+        minecart quarter-turn; two renderer-space asymmetric vertex/UV/winding tests pass.
+        Payloads need default blockstate plus saved DisplayOffset attachment support;
+        the existing mandatory-source/fixed-transform DSL cannot represent them faithfully.
+  - [x] Restore builtin catalog initialization with all previously referenced monster data families.
+        Scale/UV separation uses registry scale for ghast/elder and per-slot atlas sizes for Breeze.
+        Schema passes. This is catalog consistency, not completion or visual approval.
+  - [ ] Resolve post-integration red tests: monster size rules, exact armor stands,
+        projectiles/billboards/invisible entries and real payload minecarts.
+        Monster size arithmetic and saved hoglin Age now pass: 12 monster tests,
+        3 numeric-scale regressions and 21 schema tests.
+        Exact adult/small armor geometry and UV-independent part scaling are now integrated;
+        four isolated armor tests, seven mesh scale tests and 13 resolver tests pass.
+        Projectile slice now integrated: 16 registrations and four geometry families;
+        heading/pitch, missing-stack defaults and runtime effects remain incomplete.
+        Latest combined run: misc_models 5 failures (payload carts, fishing bobber,
+        glow frame, TNT, invisible policy); material entity_misc 2 (payload carts/bobber).
+        Mesh suites, monster suites, 27 schema tests and xtask pass. Format and scoped
+        all-target clippy pass. Log: Temp/opencode/entity-completion-integrated.log.
+        Latest `cargo xtask check` passes format/workspace clippy, then stops on the
+        same five misc-model tests. No assertions skipped or unsupported payloads aliased.
+        Check log: Temp/opencode/entity-completion-check.log.
+- [ ] `block-entity-models`: typed block-entity geometry.
+- [ ] `block-entity-details`: sign text, banner patterns, skull skins, items.
+- [ ] `entity-integration`: CLI/serve/worker, protocol, docs, golden corpus.
+- [ ] Full union gate: 1.20鈥?.21.11 and 26.1鈥?6.3, all special kinds, all block-entity details.
+- [ ] Release gate: 100% entity/variant coverage plus all block-entity details.
 
 ## CLI presentation
 
@@ -232,3 +501,269 @@ Contract: `tasks/server-preview-contract.md` (design record, do not implement)
 - [x] Defer to a future issue (2026-11-07). Color-only blockout preview is the
       recommended direction; textured preview is opt-in on larger GPUs and
       `000001`-class stays batch `--draft`.
+
+## 3D interactive engine MVP
+
+Spec: `tasks/3d-engine-mvp-spec.md`
+Plan: `tasks/3d-engine-mvp-plan.md`
+
+- [x] Task 1: fix VRAM budget probe and expose adapter diagnostics. Windows
+      DXGI now reports the real adapter memory; the reference 4 GB card moved
+      from a 1.29 GB to a 2.47 GB working set.
+- [x] Task 2: no-readback frame path and GPU timing. `render_frame_no_readback`
+      and `wait_for_gpu` added; 000002 color reaches 84 FPS at 720p and 70 FPS at
+      1080p without readback.
+- [x] Task 3: region grouping, face-direction groups, and frustum culling.
+      `new_interactive` groups pages into regions, halves submitted quads with
+      face groups, and reaches 139 FPS at 720p for `000002` color. Frustum
+      culling awaits the caller-controlled camera in Task 4.
+- [ ] Task 4: translucency strategy. Opt-in instanced WBOIT is implemented and
+      measured; it is slower than the sorted path on the 10.66M-quad stress
+      scene, so it stays opt-in. Per-page sorted translucency remains.
+      **Superseded 2026-11-28 by the interactive region pipeline:** the
+      "slower" finding was wall-clock including readback. Under timestamp GPU
+      time WBOIT's translucent pass is 31x faster on the same scene. See
+      `docs/performance-interactive.md` and the "Interactive region pipeline"
+      section below. Next step is to make WBOIT the default interactive
+      translucent path and drop the per-page sort from the plan.
+- [ ] Task 5: engine library and `blockscope engine` subcommand. Camera target
+      and zoom already work with a stable frame origin; 8x zoom culls a synthetic
+      two-region scene to one region.
+- [ ] Task 6: independent-process frame transport and `serve` session messages.
+- [ ] Task 7: page residency for jar scenes. `PageMesher` builds one 16鲁 page on
+      demand; `PageResidencySession` has a fixed page/byte cache and eviction.
+      The first 000002 jar probe loaded 919 pages in a 256 MB budget, but
+      per-page draws cost about 0.6 s/frame. Arena/multi-draw, async upload, and
+      page occlusion are the remaining work.
+
+Research and scope decisions: `tasks/3d-interactive-engine-feasibility.md`.
+
+## Interactive region pipeline
+
+Spec: `tasks/interactive-region-pipeline-spec.md`
+Plan: `tasks/interactive-region-pipeline-plan.md`
+
+Replaces the interactive path inside `GpuFrameSession` with a compact-instance
+region arena. Runs before Task 4 above; translucent compact records are
+deferred until the region sort is decided.
+
+- [x] Task 1: `CompactQuad` record, `qualify`, CPU corner mirror, unit tests.
+      32 bytes, 18 tests. Spec deviations found while implementing: the
+      record uses `[i16; 4]` origin (wgpu has no `Sint16x3`), UV rect is
+      signed `i16` because `face_uv` can emit negative spans, and shade is a
+      1-bit opt-out because face shade has one value per face group.
+- [x] Task 2: `compact.wgsl`, six face-group pipelines, GPU parity against
+      the flat `new` path byte-for-byte on `stone_scene`. Shader compiles on
+      D3D12; all 19 GPU tests pass. Byte parity gate moves to Task 3 where
+      the arena first makes a compact draw possible. Face shade is a CPU
+      uniform, not shader math.
+- [x] Task 3: region arena build (compact per region, global fallback buffer),
+      draw loop rewrite. `new_interactive_wboit` is kept as the measurement
+      baseline and rewired onto the compact arena. `resident_bytes` computed
+      from real arenas, now a true total that includes the WBOIT translucent
+      buffer; `translucent_bytes()` reports that subset. Admission counts
+      the translucent bytes too (it previously allocated after the check).
+      Byte parity with the flat `new` path holds on `stone_scene`; fallback
+      path verified; 21 GPU tests pass serial and parallel. Two findings
+      drove the layout: the mesh emits corners in a winding that depends on
+      the normal sign (so each face group needs its own corner table), and
+      `face_uv` runs v top-down so corner 1 moves along texture v, not u.
+- [x] Task 4: `TIMESTAMP_QUERY` when supported; `gpu_opaque_us`,
+      `gpu_translucent_us`, `gpu_frame_us`, `gpu_time_source` statistics.
+      Confirmed on the reference D3D12 adapter: period 1 ns, and the parity
+      scene measures 8 us opaque versus 1194 us translucent. The translucent
+      figure exposes a per-frame vertex buffer allocation in `draw_batches`
+      that was invisible under wall-clock timing. Offline sessions stay on
+      `"wall_clock"`. Stats report the previous frame's resolve because the
+      resolve is submitted at the end of the frame it measures.
+- [x] Task 5: billboard scenes rejected with `BILLBOARD_UNSUPPORTED` in
+      `new_interactive` / `new_interactive_wboit`, message carries the count.
+      `new` still renders them through the CPU projection. `RenderErrorCode`
+      gains a public variant; the worker's wildcard match maps it to 422.
+      Follow-up: `PageResidencySession` builds pages on demand and has no
+      constructor-time mesh to inspect, so it still has no billboard guard.
+- [x] Task 6: bench p50/p95 with camera script, hollow textured fixture,
+      numbers recorded in `docs/performance-interactive.md`. The bench loads
+      a client jar via `--jar` and reports GPU time per pass, resident bytes
+      split by arena, and a warm second sorted pass as the honest baseline.
+      Numbers recorded for `000002` and `2w...` color at 720p and 1080p.
+      `000001` is 99.987% non-air and needs 2.61 GB compact, over the 4 GB
+      card's 2.30 GB working set; it is recorded as an 8 GB-card case. A
+      hollow textured build remains unmeasured.
+      **Reversal:** under GPU time, instanced WBOIT's translucent pass on
+      `2w...` is 511 us against 15,938 us for CPU sorting (31x), and wall-clock
+      p95 drops from 47 ms to 15 ms. The feasibility study's "WBOIT is
+      slower" finding was wall-clock including readback. The sorted path's
+      cost is GPU-side per-frame vertex buffer allocation in `draw_batches`,
+      not CPU projection.
+      Bug found by the bench: dynamic uniform offsets used a 16-byte stride
+      and failed D3D12 validation (`min_uniform_buffer_offset_alignment` 64)
+      on the fifth region. Fixed by padding to the device alignment; an
+      eight-region regression test guards it.
+
+## Block-state instancing
+
+Spec: `tasks/block-state-instancing-spec.md`
+Plan: `tasks/block-state-instancing-plan.md`
+
+Second resident layout: one shared geometry table per block state plus one
+16-byte record per block instance, AO in a side table. Admission uploads the
+smaller of this and the compact arena. Motivated by the spike
+(`state_instancing_spike`): `000001` is 2,411 MB as an arena and 150 MB as
+state + instances, while `000002` is the reverse (70 MB vs 773 MB) because
+its 49M interior blocks expose no face.
+
+- [x] Task 1: builder structured mode in `blockscope-mesh`
+      (`BlockInstance` with visible-quad indices and per-quad AO; quad path
+      unchanged; goldens byte-identical). `Mesh::states` exposes the resolved
+      `BlockModel` per canonical state id. Fluids and fully enclosed blocks
+      emit no instance. Greedy + structured is refused with the new
+      `INVALID_MESH_OPTIONS`. 6 new mesh tests; 31 total; all CPU goldens
+      and 24 GPU tests unchanged.
+- [x] Task 2: `StateTable` from `ResolvedBlock` models; `arena_only` for
+      states that do not qualify or exceed 32 quads. Routes each `ModelQuad`
+      through a one-block page into the same `compact::qualify`, so corner
+      and UV rules have one implementation. Rejected states roll back
+      committed records. 8 unit tests. Found: `ModelQuad` vertices are in
+      1/16 block units and must be divided by 16 before qualify.
+- [x] Task 3: 16-byte `InstanceRecord`, AO side table, admission choice,
+      `resident_layout` / `candidate_bytes` accessors and statistics.
+      `BlockInstance.quad_range` lets the encoder subtract instanced quads
+      from the arena without touching `Quad`. Session still uploads the
+      arena until Task 4. **Spike correction:** fully enclosed blocks emit
+      no instance, so a solid 5x5x5 cube is 4800 B arena vs 2008 B state;
+      the state layout wins on every scene measured so far, and the
+      crossover is higher than the spike predicted.
+- [x] Task 4: `instanced.wgsl`, six pipelines, draw loop, byte parity on a
+      partial-block scene through both layouts. WebGPU has no per-instance
+      divisor, so the vertex buffer holds one record per (block, visible
+      quad) with the quad index in `position.w`. Two bugs caught by parity:
+      the state table used the model tint instead of the state's palette
+      colour (every pixel rendered white), and every record read quad
+      zero's model record. `Mesh::states` now carries `StateGeometry`
+      (name, model, colour). 29 GPU tests; parity holds on `stone_scene`
+      at two cameras, a single block, and `arena_only` fallback.
+- [x] Task 5: bench both layouts; record `000001` (first upload on the 4 GB
+      card, first textured interactive measurement), `000002`, `2w...`.
+      **The spike was wrong twice.** (1) WebGPU has no per-instance divisor,
+      so the vertex buffer needs one record per (block, visible quad), not
+      per block. (2) Only states whose model quads are all on the 1/16 grid
+      can be instanced; with the 26.2 jar, 73% of `000001`'s states are
+      ineligible and the state layout needs 11.2 GB (refused). Color-only
+      `000001` is 2,308 MB (not 150) and is the only scene the state layout
+      renders that the arena cannot. **GPU time: the state layout is 6-9x
+      slower than the arena** (71.6 vs 12.3 ms opaque on `2w...`; 37.6 vs
+      2.7 ms on `000002`) because of raw-word decoding and the AO mask walk
+      per vertex. Admission now picks the arena whenever it fits; state is
+      the fallback for scenes the arena cannot hold. Also fixed: the budget
+      check validated the admission choice but uploaded the forced layout,
+      so a forced arena on `000001` silently exceeded the budget; and the
+      state candidate did not count its fallback arena.
+      Numbers in `docs/performance-interactive.md`.
+
+## Compact WBOIT translucency
+
+Spec: `tasks/compact-wboit-spec.md`
+
+Layer 1 of the translucency plan: move the WBOIT baseline from 92-byte
+full records to 32-byte compact records in per-region arenas, so it fits
+`000001`-class scenes and gains the region and face-group culling the
+opaque pass already has.
+
+- [x] `fs_wboit` in `compact.wgsl` with the same accumulate/reveal math as
+      `instance.wgsl`; six compact WBOIT pipelines built through the same
+      `backend::create_wboit_pipeline` (now parameterised on pipeline
+      constants) so the blend state has one definition. Stored in
+      `GpuContext::compact_wboit_pipelines`, present only when the adapter
+      blends `WBOIT_FORMAT`.
+- [x] Per-region translucent arena: `TranslucentRegion { bounds, buffer,
+      ranges }` encoded with `compact::qualify`, mirroring `encode_arena`.
+      Non-qualifying translucent quads keep `GpuQuad` in a translucent
+      fallback batch. Encoded on the CPU before admission so the budget
+      check counts real compact bytes; `MAX_GPU_TRANSLUCENT_BYTES` is 2 GiB
+      and the budget check is the real limiter.
+- [x] Draw through `backend::draw_compact_regions_wboit`: same
+      `region_visible` + `face_visible` culling as `draw_regions`, one draw
+      per (region, face group), fallback through the full-record WBOIT
+      pipeline, one composite. `visible_quads` / `drawn_regions` /
+      `total_regions` now include the translucent pass.
+- [x] Tests: byte parity with the sorted path on `stone_scene` (fallback)
+      and an ice scene (compact) at several cameras; x32 bytes with zero
+      fallback on the ice scene; zoom culls the far translucent region.
+      32 GPU tests. `instance::encode_translucent_page` and
+      `backend::draw_wboit_instances` removed (single caller each).
+      **Finding:** water never takes the compact record. A resting source
+      surface is at 8/9 of a block and flowing water slopes between corner
+      heights, so the mesh emits float-position quads. Scenes whose only
+      translucent layer is a fluid get no byte saving on that layer; glass
+      and ice do.
+- [ ] Measure `000001` and `2w...`; record under "Compact WBOIT" in
+      `docs/performance-interactive.md`.
+## Culling (interactive layers, layer 2)
+
+Spec: `tasks/interactive-framerate-layers-spec.md`, section "Layer 2".
+
+- [x] Page graph and occlusion BFS (`rasterizer/gpu/cull.rs`). Per
+      occupied 16^3 page a six-bit mask of faces that are solid walls of
+      opaque full cubes; BFS across open faces from the region faces the
+      camera looks into plus the camera page; a page is travelled only
+      when entered through an open face. 14 unit tests. Two deviations
+      from the spec wording, both for byte parity on an orthographic
+      camera: seeded from the region boundary instead of the camera page
+      alone, and per-face openness instead of a whole-page flag (a page
+      with a doorway or glass is not a wall).
+- [x] Session wiring. `GpuFrameSession` builds the graph for every
+      interactive layout, culls per frame, skips a region when every one
+      of its mesh pages is hidden, and reports `pagesTotal`,
+      `pagesFrustum`, `pagesOccluded`, `pagesDrawn` over drawable pages.
+      Auto-fit (no target, no zoom) skips the search. 3 GPU tests on a
+      sealed furnished cavity: byte-identical at zoom 1 and 4x, 27 of 125
+      pages hidden, every page drawn at auto-fit; 29 existing GPU tests
+      unchanged. Found while wiring: mesh page origins are block
+      coordinates and the graph is keyed by page index.
+- [x] Bench and numbers. `frame_session_bench` prints the page counters
+      and its camera script takes an optional target. Recorded in
+      `docs/performance-interactive.md` under "Culling". Result: the
+      culling is correct and the search is cheap, but it does not buy
+      frame time on the private fixtures: the arena draws whole regions,
+      and solid cubes have almost no hidden geometry left after meshing
+      (`000003`: 15-112 of 4,232 drawable pages). `000002` is a material
+      catalog whose 5 non-opaque materials open 13,173 of 13,824 pages.
+- [ ] Follow-ups. Feed the occlusion set into layer 3's `desired_pages`
+      so hidden pages are never requested; derive the opaque-cube
+      predicate from the mesh's own catalog for textured sessions; a
+      hollow or interior fixture to measure what the culling saves when
+      pages are the draw unit.
+## Residency on the compact arena (Layer 3)
+
+Spec: `tasks/interactive-framerate-layers-spec.md`, section "Layer 3: Residency"
+
+`PageResidencySession` encoded 92-byte records into one `wgpu::Buffer` per
+page and rebound the vertex buffer per page (0.6 s/frame for 919 pages). It
+now encodes `CompactQuad`s into one slotted arena and draws with a single
+`set_vertex_buffer` per frame.
+
+- [x] Task 1: slotted arena. One buffer of `max_pages * SLOT_QUADS * 32`
+      bytes, free list, `queue.write_buffer` per slot, slot-relative ranges.
+      Budget accounted as `pages * slot_bytes`. **Measured:** the cube-only
+      cap (12,288) overflowed on every `000001` page (p50 34,437 quads);
+      raised to 9 * 16^3 = 36,864 from the data.
+- [x] Task 2: compact draw. `draw_compact_pages` in `backend.rs`: one
+      `set_vertex_buffer(0, arena)`, region uniform per slot with dynamic
+      offsets, one `draw` per (page, visible face group). **Found:** per-page
+      admission put every catalog page on the fallback; the split is now per
+      quad into one shared fallback buffer. 2 binds per frame.
+- [x] Task 3: async build. Page meshing + qualify runs on a scoped worker.
+      **Found:** a full budget made the loader rebuild every missing page
+      every frame (12 s CPU); it now stops at the first page that cannot
+      fit.
+- [x] Task 4: tests. Arena is one buffer (+ shared fallback); an off-grid
+      page splits across both pipelines byte-identically; `missing_pages ==
+      0` after three static frames; cap and oversize unit tests; the two
+      existing residency tests byte-identical. 33 GPU tests, 0 skipped.
+- [x] Task 5: `000001` textured at 512 MB / 4x zoom: **p50 25.3 ms, p95
+      27.9 ms**, 2 binds, load 2.3 s (was 1.87 s/frame, never converging).
+      `000002`: p50 6.3 ms. Recorded under "Residency" in
+      `docs/performance-interactive.md`.
+- [ ] Follow-up: variable slot sizing. Fixed slots charge a sparse page a
+      full 1.125 MB; 455 of 1,524 desired pages fit in 512 MB.

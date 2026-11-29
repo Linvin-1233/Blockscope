@@ -2,7 +2,8 @@ use crate::container::{RawRegion, number_to_i64};
 use crate::error::{LitematicError, LitematicErrorCode};
 use blockscope_nbt::{NbtCompound, NbtList, NbtValue};
 use blockscope_scene::{
-    BlockEntity, BlockStateKey, Diagnostic, DiagnosticCode, DiagnosticSeverity, PackedIndices,
+    BlockEntity, BlockStateKey, Diagnostic, DiagnosticCode, DiagnosticSeverity, Entity,
+    PackedIndices,
 };
 use std::collections::BTreeMap;
 
@@ -12,7 +13,7 @@ pub struct RegionData {
     pub palette: Vec<BlockStateKey>,
     pub states: PackedIndices,
     pub block_entities: Vec<BlockEntity>,
-    pub entity_count: usize,
+    pub entities: Vec<Entity>,
     pub pending_block_tick_count: usize,
     pub pending_fluid_tick_count: usize,
     pub diagnostics: Vec<Diagnostic>,
@@ -24,10 +25,12 @@ impl RawRegion {
         let RawRegion {
             name,
             format_version,
+            size,
             size_abs,
+            max_coordinate,
             volume,
             palette,
-            block_states,
+            mut block_states,
             block_entities,
             entities,
             pending_block_ticks,
@@ -51,13 +54,37 @@ impl RawRegion {
             )
         })?;
 
-        if actual != expected {
+        if actual < expected {
             return Err(LitematicError::new(
                 LitematicErrorCode::BlockStateDataLengthMismatch,
                 format!(
                     "region '{name}' BlockStates has {actual} longs, expected {expected} for volume {volume} and {bits} bits"
                 ),
             ));
+        }
+
+        // SlopeCraft 5.x writes `volume * bits` longs instead of the packed
+        // word count and leaves the tail zeroed. Litematica ignores the extra
+        // words, so accept them as padding but keep rejecting meaningful data.
+        let mut padding_longs = 0usize;
+        if actual > expected {
+            let expected_len = usize::try_from(expected).map_err(|_| {
+                LitematicError::new(
+                    LitematicErrorCode::ResourceLimit,
+                    format!("region '{name}' expected block state length does not fit in usize"),
+                )
+            })?;
+            if block_states[expected_len..].iter().any(|value| *value != 0) {
+                return Err(LitematicError::new(
+                    LitematicErrorCode::BlockStateDataLengthMismatch,
+                    format!(
+                        "region '{name}' BlockStates has {actual} longs, expected {expected} for volume {volume} and {bits} bits; trailing data is not zero padding"
+                    ),
+                ));
+            }
+            padding_longs = block_states.len() - expected_len;
+            block_states.truncate(expected_len);
+            block_states.shrink_to_fit();
         }
 
         let states = PackedIndices::new(bits, block_states, volume).ok_or_else(|| {
@@ -70,6 +97,18 @@ impl RawRegion {
         validate_indices(&states, palette.len(), size_abs, &name)?;
 
         let mut diagnostics = Vec::new();
+        if padding_longs > 0 {
+            diagnostics.push(
+                Diagnostic::new(
+                    DiagnosticCode::BlockStatePaddingIgnored,
+                    DiagnosticSeverity::Warning,
+                    format!(
+                        "region '{name}' BlockStates has {padding_longs} trailing zero longs beyond the expected {expected}; ignored"
+                    ),
+                )
+                .with_region(&name),
+            );
+        }
         if palette.iter().all(BlockStateKey::is_air) {
             diagnostics.push(
                 Diagnostic::new(
@@ -88,20 +127,17 @@ impl RawRegion {
             &mut diagnostics,
         )?;
 
-        let entity_count = entities.values.len();
+        let entities = parse_entities(
+            format_version,
+            entities,
+            size,
+            size_abs,
+            max_coordinate,
+            &name,
+            &mut diagnostics,
+        );
         let pending_block_tick_count = pending_block_ticks.values.len();
         let pending_fluid_tick_count = pending_fluid_ticks.values.len();
-
-        if entity_count > 0 {
-            diagnostics.push(
-                Diagnostic::new(
-                    DiagnosticCode::EntitiesIgnored,
-                    DiagnosticSeverity::Info,
-                    format!("{entity_count} entities are counted but not rendered"),
-                )
-                .with_region(&name),
-            );
-        }
 
         if pending_block_tick_count > 0 || pending_fluid_tick_count > 0 {
             diagnostics.push(
@@ -121,7 +157,7 @@ impl RawRegion {
             palette,
             states,
             block_entities,
-            entity_count,
+            entities,
             pending_block_tick_count,
             pending_fluid_tick_count,
             diagnostics,
@@ -240,6 +276,21 @@ fn normalize_name(
                 "region '{region_name}' palette entry {entry_index} has an invalid resource location '{name}'"
             ),
         )),
+    }
+}
+
+fn normalize_resource_location(name: &str) -> Option<String> {
+    if name.is_empty() || name.chars().any(char::is_whitespace) {
+        return None;
+    }
+
+    let mut parts = name.split(':');
+    match (parts.next(), parts.next(), parts.next()) {
+        (Some(namespace), Some(path), None) if !namespace.is_empty() && !path.is_empty() => {
+            Some(name.to_string())
+        }
+        (Some(path), None, None) if !path.is_empty() => Some(format!("minecraft:{path}")),
+        _ => None,
     }
 }
 
@@ -384,6 +435,261 @@ fn parse_block_entities(
     }
 
     Ok(by_position.into_values().collect())
+}
+
+fn parse_entities(
+    format_version: i32,
+    entities: NbtList,
+    size: [i32; 3],
+    size_abs: [u32; 3],
+    max_coordinate: i64,
+    region_name: &str,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Vec<Entity> {
+    let mut result = Vec::with_capacity(entities.values.len());
+
+    for (index, value) in entities.values.into_iter().enumerate() {
+        if let Some(entity) = parse_entity(
+            format_version,
+            value,
+            size,
+            size_abs,
+            max_coordinate,
+            region_name,
+            index,
+            diagnostics,
+        ) {
+            result.push(entity);
+        }
+    }
+
+    result
+}
+
+#[allow(clippy::too_many_arguments)]
+fn parse_entity(
+    format_version: i32,
+    value: NbtValue,
+    size: [i32; 3],
+    size_abs: [u32; 3],
+    max_coordinate: i64,
+    region_name: &str,
+    index: usize,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Option<Entity> {
+    let compound = match value {
+        NbtValue::Compound(compound) => compound,
+        other => {
+            invalid_entity(
+                region_name,
+                index,
+                format!("must be a compound, got {}", other.tag_type().as_str()),
+                diagnostics,
+            );
+            return None;
+        }
+    };
+
+    let (raw_position, data, fallback_id) = if format_version == 1 {
+        let mut wrapper = compound;
+        let wrapper_position = read_vec3_f64(&wrapper, "Pos");
+        let fallback_id = extract_id(&wrapper);
+        let data = match wrapper.entries.remove("EntityData") {
+            Some(NbtValue::Compound(data)) => data,
+            Some(other) => {
+                invalid_entity(
+                    region_name,
+                    index,
+                    format!(
+                        "EntityData must be a compound, got {}",
+                        other.tag_type().as_str()
+                    ),
+                    diagnostics,
+                );
+                return None;
+            }
+            None => {
+                invalid_entity(region_name, index, "is missing EntityData", diagnostics);
+                return None;
+            }
+        };
+        (
+            wrapper_position.or_else(|| read_vec3_f64(&data, "Pos")),
+            data,
+            fallback_id,
+        )
+    } else {
+        let position = read_vec3_f64(&compound, "Pos");
+        (position, compound, None)
+    };
+
+    let Some(raw_position) = raw_position else {
+        invalid_entity(region_name, index, "is missing a valid Pos", diagnostics);
+        return None;
+    };
+
+    let Some(local_pos) = normalize_entity_position(raw_position, size, size_abs, max_coordinate)
+    else {
+        invalid_entity(
+            region_name,
+            index,
+            "has a non-finite or out-of-range Pos",
+            diagnostics,
+        );
+        return None;
+    };
+
+    let id = extract_id(&data)
+        .or(fallback_id)
+        .and_then(|id| normalize_resource_location(&id))
+        .unwrap_or_else(|| {
+            diagnostics.push(
+                Diagnostic::new(
+                    DiagnosticCode::MissingEntityId,
+                    DiagnosticSeverity::Warning,
+                    format!(
+                        "entity {index} has a missing or invalid id and was labelled minecraft:unknown"
+                    ),
+                )
+                .with_region(region_name),
+            );
+            "minecraft:unknown".to_string()
+        });
+
+    let rotation = match read_rotation(&data) {
+        Ok(rotation) => rotation,
+        Err(()) => {
+            invalid_entity(
+                region_name,
+                index,
+                "has an invalid Rotation; using [0, 0]",
+                diagnostics,
+            );
+            [0.0, 0.0]
+        }
+    };
+
+    let motion = match read_motion(&data) {
+        Ok(motion) => motion,
+        Err(()) => {
+            invalid_entity(
+                region_name,
+                index,
+                "has an invalid Motion; ignoring it",
+                diagnostics,
+            );
+            None
+        }
+    };
+
+    Some(Entity {
+        id,
+        local_pos,
+        rotation,
+        motion,
+        data,
+    })
+}
+
+fn invalid_entity(
+    region_name: &str,
+    index: usize,
+    message: impl Into<String>,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    diagnostics.push(
+        Diagnostic::new(
+            DiagnosticCode::InvalidEntity,
+            DiagnosticSeverity::Warning,
+            format!("entity {index} {}", message.into()),
+        )
+        .with_region(region_name),
+    );
+}
+
+/// Convert Litematica's `Position`-relative entity coordinates to the
+/// normalized region min-corner coordinates used by `Region.origin`.
+fn normalize_entity_position(
+    raw: [f64; 3],
+    size: [i32; 3],
+    size_abs: [u32; 3],
+    max_coordinate: i64,
+) -> Option<[f64; 3]> {
+    let limit = max_coordinate as f64;
+    let mut result = [0.0; 3];
+
+    for axis in 0..3 {
+        let value = raw[axis];
+        if !value.is_finite() {
+            return None;
+        }
+
+        let offset = if size[axis] < 0 {
+            f64::from(size_abs[axis].checked_sub(1)?)
+        } else {
+            0.0
+        };
+        let value = value + offset;
+        if !value.is_finite() || value.abs() > limit {
+            return None;
+        }
+        result[axis] = value;
+    }
+
+    Some(result)
+}
+
+fn read_vec3_f64(compound: &NbtCompound, key: &str) -> Option<[f64; 3]> {
+    numeric_list::<3>(compound, key)
+}
+
+fn read_rotation(compound: &NbtCompound) -> Result<[f32; 2], ()> {
+    if compound.get("Rotation").is_none() {
+        return Ok([0.0, 0.0]);
+    }
+    let values = numeric_list::<2>(compound, "Rotation").ok_or(())?;
+    let yaw = values[0] as f32;
+    let pitch = values[1] as f32;
+    if yaw.is_finite() && pitch.is_finite() {
+        Ok([yaw, pitch])
+    } else {
+        Err(())
+    }
+}
+
+fn read_motion(compound: &NbtCompound) -> Result<Option<[f64; 3]>, ()> {
+    if compound.get("Motion").is_none() {
+        return Ok(None);
+    }
+    numeric_list::<3>(compound, "Motion").map(Some).ok_or(())
+}
+
+fn numeric_list<const N: usize>(compound: &NbtCompound, key: &str) -> Option<[f64; N]> {
+    let NbtValue::List(list) = compound.get(key)? else {
+        return None;
+    };
+    if list.values.len() != N {
+        return None;
+    }
+
+    let mut result = [0.0; N];
+    for (slot, value) in result.iter_mut().zip(&list.values) {
+        *slot = read_f64(value)?;
+    }
+    Some(result)
+}
+
+fn read_f64(value: &NbtValue) -> Option<f64> {
+    let value = match value {
+        NbtValue::Byte(value) => f64::from(*value),
+        NbtValue::Short(value) => f64::from(*value),
+        NbtValue::Int(value) => f64::from(*value),
+        NbtValue::Long(value) => *value as f64,
+        NbtValue::Float(value) => f64::from(*value),
+        NbtValue::Double(value) => *value,
+        _ => return None,
+    };
+    value.is_finite().then_some(value)
 }
 
 fn read_local_position_raw(compound: &NbtCompound) -> Option<[i64; 3]> {

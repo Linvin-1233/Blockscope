@@ -115,7 +115,7 @@ impl Manifest {
                 data_version: region.data_version,
                 volume: region.states.volume(),
                 block_entities: region.block_entities.len() as u64,
-                entities: region.entity_count as u64,
+                entities: region.entities.len() as u64,
                 pending_block_ticks: region.pending_block_tick_count as u64,
                 pending_fluid_ticks: region.pending_fluid_tick_count as u64,
             })

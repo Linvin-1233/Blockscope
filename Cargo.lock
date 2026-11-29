@@ -170,10 +170,14 @@ dependencies = [
  "anstream",
  "anstyle",
  "blockscope-core",
+ "blockscope-entity",
+ "blockscope-entity-mesh",
+ "blockscope-item",
  "blockscope-material",
  "blockscope-mesh",
  "blockscope-render",
  "blockscope-scene",
+ "blockscope-text",
  "blockscope-video",
  "clap",
  "console",
@@ -195,10 +199,56 @@ dependencies = [
 ]
 
 [[package]]
-name = "blockscope-material"
+name = "blockscope-entity"
 version = "0.5.2"
 dependencies = [
  "blockscope-mesh",
+ "blockscope-nbt",
+ "blockscope-scene",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "blockscope-entity-mesh"
+version = "0.5.2"
+dependencies = [
+ "blockscope-entity",
+ "blockscope-item",
+ "blockscope-material",
+ "blockscope-mesh",
+ "blockscope-nbt",
+ "blockscope-scene",
+ "blockscope-text",
+ "png",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "zip",
+]
+
+[[package]]
+name = "blockscope-item"
+version = "0.5.2"
+dependencies = [
+ "blockscope-material",
+ "blockscope-mesh",
+ "blockscope-nbt",
+ "blockscope-scene",
+ "png",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "zip",
+]
+
+[[package]]
+name = "blockscope-material"
+version = "0.5.2"
+dependencies = [
+ "blockscope-entity",
+ "blockscope-mesh",
+ "blockscope-nbt",
  "blockscope-scene",
  "png",
  "serde",
@@ -238,6 +288,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "wgpu",
+ "windows",
 ]
 
 [[package]]
@@ -249,6 +300,20 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+]
+
+[[package]]
+name = "blockscope-text"
+version = "0.5.2"
+dependencies = [
+ "blockscope-material",
+ "blockscope-mesh",
+ "blockscope-nbt",
+ "png",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "zip",
 ]
 
 [[package]]
@@ -2218,6 +2283,13 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 name = "xtask"
 version = "0.5.2"
 dependencies = [
+ "blockscope-core",
+ "blockscope-entity",
+ "blockscope-item",
+ "blockscope-material",
+ "blockscope-nbt",
+ "blockscope-scene",
+ "serde",
  "serde_json",
  "sha2",
 ]

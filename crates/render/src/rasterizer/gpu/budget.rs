@@ -1,4 +1,5 @@
-use wgpu::DeviceType;
+use std::ffi::OsStr;
+use wgpu::{AdapterInfo, DeviceType};
 
 /// Fraction of adapter VRAM available to this process. Render targets, chunk
 /// staging, readback, and the atlas cache all share it with other applications,
@@ -27,30 +28,156 @@ pub(super) fn working_set_bytes(vram_bytes: u64) -> u64 {
     vram_bytes.saturating_mul(WORKING_SET_PERCENT) / 100
 }
 
+/// Where the adapter memory number came from. Kept in diagnostics so a
+/// deployment can tell a real probe from the conservative floor.
+#[allow(dead_code)] // Platform variants are compiled on every host for diagnostics.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum VramSource {
+    Override,
+    LinuxSysfs,
+    WindowsDxgi,
+    Floor,
+}
+
+impl VramSource {
+    pub(super) const fn as_str(self) -> &'static str {
+        match self {
+            Self::Override => "override",
+            Self::LinuxSysfs => "linux-sysfs",
+            Self::WindowsDxgi => "windows-dxgi",
+            Self::Floor => "floor",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct VramInfo {
+    pub(super) bytes: u64,
+    pub(super) source: VramSource,
+}
+
 /// Best-effort VRAM lower bound for an adapter.
 ///
-/// Linux exposes the value through sysfs for several drivers. Other platforms
-/// use a conservative floor; `BLOCKSCOPE_GPU_VRAM_BYTES` overrides the probe
-/// when an operator knows the real value.
-pub(super) fn detect_vram_bytes(device_type: DeviceType) -> u64 {
-    if let Some(value) = std::env::var_os(VRAM_OVERRIDE)
-        && let Some(value) = value.to_str()
-        && let Ok(bytes) = value.trim().parse::<u64>()
-        && bytes > 0
-    {
-        return bytes;
+/// `BLOCKSCOPE_GPU_VRAM_BYTES` always wins. Linux reads sysfs; Windows asks
+/// DXGI for the adapter's dedicated video memory; other platforms keep the
+/// conservative floor.
+pub(super) fn detect_vram_bytes(adapter: &AdapterInfo) -> VramInfo {
+    if let Some(bytes) = parse_override(std::env::var_os(VRAM_OVERRIDE).as_deref()) {
+        return VramInfo {
+            bytes,
+            source: VramSource::Override,
+        };
     }
 
     #[cfg(target_os = "linux")]
     if let Some(bytes) = linux_vram_bytes() {
-        return bytes;
+        return VramInfo {
+            bytes,
+            source: VramSource::LinuxSysfs,
+        };
     }
 
+    #[cfg(windows)]
+    if let Some(bytes) = windows_vram_bytes(adapter) {
+        return VramInfo {
+            bytes,
+            source: VramSource::WindowsDxgi,
+        };
+    }
+
+    VramInfo {
+        bytes: floor_bytes(adapter.device_type),
+        source: VramSource::Floor,
+    }
+}
+
+fn parse_override(value: Option<&OsStr>) -> Option<u64> {
+    let value = value?.to_str()?;
+    let bytes = value.trim().parse::<u64>().ok()?;
+    (bytes > 0).then_some(bytes)
+}
+
+fn floor_bytes(device_type: DeviceType) -> u64 {
     match device_type {
         DeviceType::DiscreteGpu => DISCRETE_FLOOR_BYTES,
         DeviceType::IntegratedGpu | DeviceType::VirtualGpu => INTEGRATED_FLOOR_BYTES,
         _ => OTHER_FLOOR_BYTES,
     }
+}
+
+// The adapter selection below is only called from the Windows DXGI probe,
+// but its matching rules are unit-tested on every platform.
+#[cfg(any(windows, test))]
+struct AdapterKey {
+    vendor: u32,
+    device: u32,
+    name: String,
+}
+
+#[cfg(any(windows, test))]
+struct MemoryAdapter {
+    vendor: u32,
+    device: u32,
+    name: String,
+    dedicated_video_memory: u64,
+}
+
+/// Pick the memory value for the adapter wgpu selected. Vendor/device is the
+/// strongest signal; an exact name is the fallback for adapters whose IDs are
+/// not populated. An unrelated adapter is rejected rather than guessed.
+#[cfg(any(windows, test))]
+fn select_adapter_vram(key: AdapterKey, adapters: &[MemoryAdapter]) -> Option<u64> {
+    let by_id =
+        |adapter: &&MemoryAdapter| adapter.vendor == key.vendor && adapter.device == key.device;
+    let by_name = |adapter: &&MemoryAdapter| {
+        !key.name.is_empty() && adapter.name.eq_ignore_ascii_case(&key.name)
+    };
+
+    let candidates: Vec<&MemoryAdapter> = if adapters.iter().any(|adapter| by_id(&adapter)) {
+        adapters.iter().filter(by_id).collect()
+    } else if adapters.iter().any(|adapter| by_name(&adapter)) {
+        adapters.iter().filter(by_name).collect()
+    } else {
+        return None;
+    };
+
+    candidates
+        .iter()
+        .map(|adapter| adapter.dedicated_video_memory)
+        .filter(|bytes| *bytes > 0)
+        .max()
+}
+
+#[cfg(windows)]
+fn windows_vram_bytes(adapter: &AdapterInfo) -> Option<u64> {
+    use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1};
+
+    let factory: IDXGIFactory1 = unsafe { CreateDXGIFactory1().ok()? };
+    let mut adapters = Vec::new();
+    for index in 0..32 {
+        let Ok(adapter1) = (unsafe { factory.EnumAdapters1(index) }) else {
+            break;
+        };
+        let Ok(desc) = (unsafe { adapter1.GetDesc1() }) else {
+            continue;
+        };
+        let name = String::from_utf16_lossy(&desc.Description);
+        adapters.push(MemoryAdapter {
+            vendor: desc.VendorId,
+            device: desc.DeviceId,
+            name: name.trim_end_matches('\0').trim().to_string(),
+            dedicated_video_memory: desc.DedicatedVideoMemory as u64,
+        });
+    }
+
+    select_adapter_vram(
+        AdapterKey {
+            vendor: adapter.vendor,
+            device: adapter.device,
+            name: adapter.name.clone(),
+        },
+        &adapters,
+    )
 }
 
 pub(super) fn atlas_cache_budget(working_set_bytes: u64) -> u64 {
@@ -153,5 +280,100 @@ mod tests {
             estimate_session_bytes(1000, 10, 1, false, 0, 0, 1234),
             aligned + 1234
         );
+    }
+
+    #[test]
+    fn vram_source_names_are_stable() {
+        assert_eq!(VramSource::Override.as_str(), "override");
+        assert_eq!(VramSource::LinuxSysfs.as_str(), "linux-sysfs");
+        assert_eq!(VramSource::WindowsDxgi.as_str(), "windows-dxgi");
+        assert_eq!(VramSource::Floor.as_str(), "floor");
+    }
+
+    #[test]
+    fn override_parsing_requires_a_positive_integer() {
+        assert_eq!(
+            parse_override(Some(OsStr::new("8589934592"))),
+            Some(8 << 30)
+        );
+        assert_eq!(parse_override(Some(OsStr::new(" 0 "))), None);
+        assert_eq!(parse_override(Some(OsStr::new("nope"))), None);
+        assert_eq!(parse_override(None), None);
+    }
+
+    #[test]
+    fn adapter_selection_prefers_matching_vendor_and_device() {
+        let adapters = [
+            MemoryAdapter {
+                vendor: 0x10de,
+                device: 0x1f08,
+                name: "NVIDIA GeForce RTX 2060".to_string(),
+                dedicated_video_memory: 6 << 30,
+            },
+            MemoryAdapter {
+                vendor: 0x10de,
+                device: 0x2182,
+                name: "NVIDIA GeForce GTX 1650 SUPER".to_string(),
+                dedicated_video_memory: 4 << 30,
+            },
+        ];
+        let key = AdapterKey {
+            vendor: 0x10de,
+            device: 0x2182,
+            name: "NVIDIA GeForce GTX 1650 SUPER".to_string(),
+        };
+
+        assert_eq!(select_adapter_vram(key, &adapters), Some(4 << 30));
+    }
+
+    #[test]
+    fn adapter_selection_falls_back_to_a_matching_name() {
+        let adapters = [MemoryAdapter {
+            vendor: 0,
+            device: 0,
+            name: "NVIDIA GeForce RTX 4070".to_string(),
+            dedicated_video_memory: 12 << 30,
+        }];
+        let key = AdapterKey {
+            vendor: 0,
+            device: 0,
+            name: "NVIDIA GeForce RTX 4070".to_string(),
+        };
+
+        assert_eq!(select_adapter_vram(key, &adapters), Some(12 << 30));
+    }
+
+    #[test]
+    fn adapter_selection_rejects_an_unrelated_adapter() {
+        let adapters = [MemoryAdapter {
+            vendor: 0x8086,
+            device: 0x46a6,
+            name: "Intel Iris Xe Graphics".to_string(),
+            dedicated_video_memory: 1 << 30,
+        }];
+        let key = AdapterKey {
+            vendor: 0x10de,
+            device: 0x2182,
+            name: "NVIDIA GeForce GTX 1650 SUPER".to_string(),
+        };
+
+        assert_eq!(select_adapter_vram(key, &adapters), None);
+    }
+
+    #[test]
+    fn adapter_selection_ignores_zero_dedicated_memory() {
+        let adapters = [MemoryAdapter {
+            vendor: 0x10de,
+            device: 0x2182,
+            name: "NVIDIA GeForce GTX 1650 SUPER".to_string(),
+            dedicated_video_memory: 0,
+        }];
+        let key = AdapterKey {
+            vendor: 0x10de,
+            device: 0x2182,
+            name: "NVIDIA GeForce GTX 1650 SUPER".to_string(),
+        };
+
+        assert_eq!(select_adapter_vram(key, &adapters), None);
     }
 }

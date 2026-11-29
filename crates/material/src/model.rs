@@ -1,9 +1,12 @@
 use crate::MaterialError;
-use crate::json::{Element, ElementRotation, Face, ModelFile, TextureRef};
+use crate::display::{GuiLight, ItemTransforms};
+use crate::json::{Element, ElementRotation, Face, ModelFile, ModelOverride, TextureRef};
 use crate::source::AssetSource;
 use crate::texture::TextureSet;
 use crate::tint::tint_for;
-use blockscope_mesh::{BlockModel, FaceDirection, ModelQuad, NO_TEXTURE, RenderLayer, face_uv};
+use blockscope_mesh::{
+    BlockModel, FaceDirection, ModelQuad, NO_TEXTURE, RenderLayer, Rgba, face_uv,
+};
 use blockscope_scene::BlockStateKey;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
@@ -16,6 +19,28 @@ pub struct ModelChain {
     pub textures: BTreeMap<String, TextureRef>,
     pub elements: Option<Vec<Element>>,
     pub ambient_occlusion: bool,
+    pub display: ItemTransforms,
+    pub gui_light: GuiLight,
+    pub overrides: Vec<ModelOverride>,
+    pub builtin: BuiltinModel,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum BuiltinModel {
+    #[default]
+    None,
+    Generated,
+    Entity,
+}
+
+impl ModelChain {
+    pub fn is_generated(&self) -> bool {
+        self.builtin == BuiltinModel::Generated
+    }
+
+    pub fn is_entity(&self) -> bool {
+        self.builtin == BuiltinModel::Entity
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -54,12 +79,24 @@ pub fn resolve_model(
 
     stack.push(path.clone());
     let mut chain = if let Some(parent) = &file.parent {
-        resolve_model(source, parent, cache, stack)
-            .map(|parent| (*parent).clone())
-            .unwrap_or_else(|| ModelChain {
+        match normalize_model_path(parent).as_str() {
+            "builtin/generated" => ModelChain {
                 ambient_occlusion: true,
+                builtin: BuiltinModel::Generated,
                 ..Default::default()
-            })
+            },
+            "builtin/entity" => ModelChain {
+                ambient_occlusion: true,
+                builtin: BuiltinModel::Entity,
+                ..Default::default()
+            },
+            _ => resolve_model(source, parent, cache, stack)
+                .map(|parent| (*parent).clone())
+                .unwrap_or_else(|| ModelChain {
+                    ambient_occlusion: true,
+                    ..Default::default()
+                }),
+        }
     } else {
         ModelChain {
             ambient_occlusion: true,
@@ -76,6 +113,13 @@ pub fn resolve_model(
     }
     if let Some(ambient_occlusion) = file.ambientocclusion {
         chain.ambient_occlusion = ambient_occlusion;
+    }
+    chain.display.merge_from(&file.display);
+    if let Some(gui_light) = file.gui_light {
+        chain.gui_light = gui_light;
+    }
+    if !file.overrides.is_empty() {
+        chain.overrides = file.overrides;
     }
 
     let chain = Arc::new(chain);
@@ -125,52 +169,22 @@ pub fn build_model(
             let Some(direction) = face_direction(face_name) else {
                 continue;
             };
-            let Some(texture) = resolve_texture(&face.texture, &chain.textures) else {
-                continue;
-            };
-            let texture_id = textures.load(source, &texture.path).unwrap_or(NO_TEXTURE);
-            let layer = texture
-                .force_translucent
-                .then_some(RenderLayer::Translucent);
-
-            let base_vertices = face_vertices(direction, element.from, element.to);
-            let mut uv = face_uv_for_json(direction, &base_vertices, face);
-
-            let mut vertices = base_vertices;
-            let mut cullface = face.cullface.as_deref().and_then(face_direction);
-
-            if let Some(rotation) = &element.rotation {
-                vertices = vertices.map(|vertex| rotate_element(vertex, rotation));
-                cullface = None;
+            if let Some(quad) = build_face_quad(
+                chain,
+                element,
+                face,
+                direction,
+                x_rotation,
+                y_rotation,
+                uvlock,
+                source,
+                textures,
+                false,
+                element.shade.unwrap_or(true),
+                tint_for(state, face.tintindex),
+            ) {
+                quads.push(quad);
             }
-
-            // Minecraft's blockstate x/y rotations use the opposite sign from
-            // the right-handed rotation used by the mesh helpers.
-            vertices = vertices.map(|vertex| rotate_block(vertex, -x_rotation, -y_rotation));
-            cullface = match cullface {
-                Some(face) => rotate_face(face, -x_rotation, -y_rotation),
-                None => None,
-            };
-
-            if uvlock {
-                rotate_uvs(&mut uv, y_rotation);
-                rotate_uvs(&mut uv, x_rotation);
-            }
-
-            let direction = rotate_face(direction, -x_rotation, -y_rotation).unwrap_or(direction);
-            let normal = geometric_normal(vertices)?;
-
-            quads.push(ModelQuad {
-                vertices,
-                normal,
-                face: direction,
-                cullface,
-                uv,
-                texture: texture_id,
-                tint: tint_for(state, face.tintindex),
-                layer,
-                shade: element.shade.unwrap_or(true),
-            });
         }
     }
 
@@ -182,6 +196,111 @@ pub fn build_model(
         quads,
         is_full_cube: is_full_cube(elements),
         ambient_occlusion: chain.ambient_occlusion,
+    })
+}
+
+/// Build unrotated item cuboid geometry. Item models ignore blockstate
+/// rotations, cullface and block ambient occlusion.
+pub fn build_item_quads(
+    chain: &ModelChain,
+    source: &AssetSource,
+    textures: &mut TextureSet,
+    mut tint: impl FnMut(Option<i32>) -> Rgba,
+) -> Option<Vec<ModelQuad>> {
+    let elements = chain.elements.as_ref()?;
+    if elements.is_empty() {
+        return None;
+    }
+
+    let mut quads = Vec::new();
+    for element in elements {
+        for (face_name, face) in &element.faces {
+            let Some(direction) = face_direction(face_name) else {
+                continue;
+            };
+            if let Some(quad) = build_face_quad(
+                chain,
+                element,
+                face,
+                direction,
+                0,
+                0,
+                false,
+                source,
+                textures,
+                true,
+                false,
+                tint(face.tintindex),
+            ) {
+                quads.push(quad);
+            }
+        }
+    }
+
+    (!quads.is_empty()).then_some(quads)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_face_quad(
+    chain: &ModelChain,
+    element: &Element,
+    face: &Face,
+    direction: FaceDirection,
+    x_rotation: i32,
+    y_rotation: i32,
+    uvlock: bool,
+    source: &AssetSource,
+    textures: &mut TextureSet,
+    clear_cullface: bool,
+    shade: bool,
+    tint: Rgba,
+) -> Option<ModelQuad> {
+    let texture = resolve_texture(&face.texture, &chain.textures)?;
+    let texture_id = textures.load(source, &texture.path).unwrap_or(NO_TEXTURE);
+    let layer = texture
+        .force_translucent
+        .then_some(RenderLayer::Translucent);
+
+    let base_vertices = face_vertices(direction, element.from, element.to);
+    let mut uv = face_uv_for_json(direction, &base_vertices, face);
+
+    let mut vertices = base_vertices;
+    let mut cullface = face.cullface.as_deref().and_then(face_direction);
+
+    if let Some(rotation) = &element.rotation {
+        vertices = vertices.map(|vertex| rotate_element(vertex, rotation));
+        cullface = None;
+    }
+
+    // Minecraft's blockstate x/y rotations use the opposite sign from the
+    // right-handed rotation used by the mesh helpers.
+    vertices = vertices.map(|vertex| rotate_block(vertex, -x_rotation, -y_rotation));
+    cullface = match cullface {
+        Some(face) => rotate_face(face, -x_rotation, -y_rotation),
+        None => None,
+    };
+    if clear_cullface {
+        cullface = None;
+    }
+
+    if uvlock {
+        rotate_uvs(&mut uv, y_rotation);
+        rotate_uvs(&mut uv, x_rotation);
+    }
+
+    let direction = rotate_face(direction, -x_rotation, -y_rotation).unwrap_or(direction);
+    let normal = geometric_normal(vertices)?;
+
+    Some(ModelQuad {
+        vertices,
+        normal,
+        face: direction,
+        cullface,
+        uv,
+        texture: texture_id,
+        tint,
+        layer,
+        shade,
     })
 }
 
@@ -517,14 +636,13 @@ fn resolve_texture_inner(
         return None;
     }
 
-    let Some(variable) = name.strip_prefix('#') else {
-        return Some(ResolvedTexture {
+    let variable = name.strip_prefix('#').unwrap_or(name);
+    let Some(reference) = textures.get(variable) else {
+        return name.strip_prefix('#').is_none().then(|| ResolvedTexture {
             path: normalize_texture_name(name),
             force_translucent: false,
         });
     };
-
-    let reference = textures.get(variable)?;
     match reference {
         TextureRef::Path(path) => {
             if path.starts_with('#') {

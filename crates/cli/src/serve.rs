@@ -3,10 +3,10 @@ use crate::{
     AssetArgs, CliError, MeshOptionArgs, load_materials, parse_background, parse_texture_filter,
 };
 use blockscope_core::LitematicFile;
-use blockscope_material::{MaterialSet, MaterialSnapshot};
+use blockscope_material::{MaterialSet, TextureSet};
 use blockscope_mesh::{Mesh, MeshLimits, MeshPage};
 use blockscope_render::{LightingProfile, RenderBackend, RenderOptions, write_png};
-use blockscope_scene::{Scene, sha256};
+use blockscope_scene::{Bounds, Scene, sha256};
 use blockscope_video::{Ffmpeg, VideoFormat};
 use clap::Args;
 use serde::Deserialize;
@@ -70,7 +70,8 @@ struct CachedScene {
     hash: String,
     scene: Arc<Scene>,
     mesh: Arc<Mesh>,
-    snapshot: Option<Arc<MaterialSnapshot>>,
+    textures: Option<Arc<TextureSet>>,
+    render_bounds: Option<Bounds>,
     bytes: u64,
 }
 
@@ -477,7 +478,8 @@ fn process(
     let LoadedScene {
         scene,
         mesh,
-        snapshot,
+        textures,
+        render_bounds,
         parse_ms,
         mesh_ms,
         cache_hit,
@@ -488,6 +490,10 @@ fn process(
         context,
         request.threads.unwrap_or(context.default_threads),
     )?;
+    let mut view_options = view_options;
+    for options in &mut view_options {
+        options.render_bounds = render_bounds;
+    }
 
     let view_count = view_options.len();
     let mut outputs = Vec::with_capacity(view_count);
@@ -499,7 +505,7 @@ fn process(
     let (_, render_total) = crate::render_views_with(
         &scene,
         &mesh,
-        snapshot.as_deref(),
+        textures.as_deref(),
         &view_options,
         request.threads.unwrap_or(context.default_threads),
         None,
@@ -561,7 +567,7 @@ fn process(
         "statistics": {
             "triangles": statistics.triangles,
             "culledBackfaces": statistics.culled_backfaces,
-            "textures": snapshot.as_ref().map(|value| value.textures().len()).unwrap_or(0),
+            "textures": textures.as_ref().map(|value| value.len()).unwrap_or(0),
             "backendUsed": statistics.backend_used.as_str(),
         },
     }))
@@ -570,7 +576,8 @@ fn process(
 pub(super) struct LoadedScene {
     pub scene: Arc<Scene>,
     pub mesh: Arc<Mesh>,
-    pub snapshot: Option<Arc<MaterialSnapshot>>,
+    pub textures: Option<Arc<TextureSet>>,
+    pub render_bounds: Option<Bounds>,
     pub parse_ms: f64,
     pub mesh_ms: f64,
     pub cache_hit: bool,
@@ -599,12 +606,14 @@ fn load_scene_for_request(
         let input_hash = entry.hash.clone();
         let scene = Arc::clone(&entry.scene);
         let mesh = Arc::clone(&entry.mesh);
-        let snapshot = entry.snapshot.clone();
+        let textures = entry.textures.clone();
+        let render_bounds = entry.render_bounds;
         cache.insert(0, entry);
         return Ok(LoadedScene {
             scene,
             mesh,
-            snapshot,
+            textures,
+            render_bounds,
             parse_ms: 0.0,
             mesh_ms: 0.0,
             cache_hit: true,
@@ -626,12 +635,14 @@ fn load_scene_for_request(
     if let Some(entry) = take_cached(cache, &input_hash) {
         let scene = Arc::clone(&entry.scene);
         let mesh = Arc::clone(&entry.mesh);
-        let snapshot = entry.snapshot.clone();
+        let textures = entry.textures.clone();
+        let render_bounds = entry.render_bounds;
         cache.insert(0, entry);
         return Ok(LoadedScene {
             scene,
             mesh,
-            snapshot,
+            textures,
+            render_bounds,
             parse_ms: 0.0,
             mesh_ms: 0.0,
             cache_hit: true,
@@ -656,26 +667,29 @@ fn load_scene_for_request(
     let crate::PreparedScene {
         scene,
         mesh,
-        snapshot,
+        textures,
+        render_bounds,
         mesh_ms,
+        ..
     } = prepared;
-
     let scene = Arc::new(scene);
     let mesh = Arc::new(mesh);
-    let snapshot = snapshot.map(Arc::new);
+    let textures = textures.map(Arc::new);
     let entry = CachedScene {
         hash: input_hash.clone(),
         scene: Arc::clone(&scene),
         mesh: Arc::clone(&mesh),
-        snapshot: snapshot.clone(),
-        bytes: estimated_cache_bytes(&scene, &mesh, snapshot.as_deref()),
+        textures: textures.clone(),
+        render_bounds,
+        bytes: estimated_cache_bytes(&scene, &mesh, textures.as_deref()),
     };
     cache_insert(cache, entry, context.cache_limit, context.cache_bytes);
 
     Ok(LoadedScene {
         scene,
         mesh,
-        snapshot,
+        textures,
+        render_bounds,
         parse_ms,
         mesh_ms,
         cache_hit: false,
@@ -716,6 +730,15 @@ fn process_streaming(
             .map_err(CliError::from)?;
     let scene = file.into_scene().map_err(CliError::from)?;
     let parse_ms = parse_started.elapsed().as_secs_f64() * 1000.0;
+    if scene
+        .regions
+        .iter()
+        .any(|region| !region.entities.is_empty())
+    {
+        return Err(CliError::input(
+            "streamMesh is not supported for scenes with entities",
+        ));
+    }
 
     let snapshot = context
         .materials
@@ -731,25 +754,41 @@ fn process_streaming(
             threads,
             context.mesh_options,
         )?;
-        options.backend =
-            crate::backend_decision(&scene, &options, estimate, true, snapshot.as_ref(), 1).backend;
+        options.backend = crate::backend_decision(
+            &scene,
+            &options,
+            estimate,
+            true,
+            snapshot.as_ref().map(|snapshot| snapshot.textures()),
+            1,
+        )
+        .backend;
     }
 
-    let mut renderer =
-        match crate::stream_target(options.backend, &scene, &options, snapshot.as_ref()) {
-            Ok(renderer) => renderer,
-            Err(error) if auto_backend && error.is_backend_unavailable() => {
-                crate::ui::errln!(
-                    "{}warning:{:#} GPU setup failed, falling back to CPU streaming: {}",
-                    crate::ui::WARNING,
-                    crate::ui::WARNING,
-                    error.message
-                );
-                options.backend = RenderBackend::Cpu;
-                crate::stream_target(RenderBackend::Cpu, &scene, &options, snapshot.as_ref())?
-            }
-            Err(error) => return Err(error),
-        };
+    let mut renderer = match crate::stream_target(
+        options.backend,
+        &scene,
+        &options,
+        snapshot.as_ref().map(|snapshot| snapshot.textures()),
+    ) {
+        Ok(renderer) => renderer,
+        Err(error) if auto_backend && error.is_backend_unavailable() => {
+            crate::ui::errln!(
+                "{}warning:{:#} GPU setup failed, falling back to CPU streaming: {}",
+                crate::ui::WARNING,
+                crate::ui::WARNING,
+                error.message
+            );
+            options.backend = RenderBackend::Cpu;
+            crate::stream_target(
+                RenderBackend::Cpu,
+                &scene,
+                &options,
+                snapshot.as_ref().map(|snapshot| snapshot.textures()),
+            )?
+        }
+        Err(error) => return Err(error),
+    };
     let batch_stream = renderer.is_cpu();
     let mut render_chunk_ms = 0.0;
     let mut render_error = None;
@@ -850,21 +889,21 @@ fn process_streaming(
         "statistics": {
             "triangles": statistics.triangles,
             "culledBackfaces": statistics.culled_backfaces,
-            "textures": snapshot.as_ref().map(|value| value.textures().len()).unwrap_or(0),
+            "textures": snapshot
+                .as_ref()
+                .map(|snapshot| snapshot.textures().len())
+                .unwrap_or(0),
             "backendUsed": statistics.backend_used.as_str(),
         },
     }))
 }
 
-fn estimated_cache_bytes(scene: &Scene, mesh: &Mesh, snapshot: Option<&MaterialSnapshot>) -> u64 {
+fn estimated_cache_bytes(scene: &Scene, mesh: &Mesh, textures: Option<&TextureSet>) -> u64 {
+    let texture_bytes = textures.map(TextureSet::bytes).unwrap_or(0);
     scene
         .heap_bytes()
         .saturating_add(mesh.heap_bytes())
-        .saturating_add(
-            snapshot
-                .map(|snapshot| snapshot.textures().bytes())
-                .unwrap_or(0),
-        )
+        .saturating_add(texture_bytes)
         .saturating_add(std::mem::size_of::<CachedScene>() as u64)
 }
 

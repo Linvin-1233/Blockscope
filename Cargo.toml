@@ -5,7 +5,11 @@ members = [
   "crates/scene",
   "crates/litematic",
   "crates/mesh",
+  "crates/entity",
   "crates/material",
+  "crates/text",
+  "crates/item",
+  "crates/entity-mesh",
   "crates/render",
   "crates/video",
   "crates/cli",
@@ -34,6 +38,7 @@ futures-util = "0.3"
 indicatif = "0.18"
 png = "0.18"
 pollster = "1"
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common"] }
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console"] }
 proptest = "1"
 serde = { version = "1", features = ["derive"] }

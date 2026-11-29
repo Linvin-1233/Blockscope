@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 1,
+  "families": [
+    {
+      "id": "llama_spit",
+      "textureSize": [64, 32],
+      "translation": [0.0, 0.15, 0.0],
+      "sourceVersion": "26.2",
+      "reviewed": false,
+      "notes": "LlamaSpitModel LLAMA_SPIT layer with the renderer's 0.15-block Y offset. Projectile pitch and heading are renderer transforms, not saved static pose fields.",
+      "parts": [
+        {
+          "name": "main",
+          "boxes": [
+            { "from": [-4.0, 0.0, 0.0], "to": [-2.0, 2.0, 2.0], "uv": [0.0, 0.0] },
+            { "from": [0.0, -4.0, 0.0], "to": [2.0, -2.0, 2.0], "uv": [0.0, 0.0] },
+            { "from": [0.0, 0.0, -4.0], "to": [2.0, 2.0, -2.0], "uv": [0.0, 0.0] },
+            { "from": [0.0, 0.0, 0.0], "to": [2.0, 2.0, 2.0], "uv": [0.0, 0.0] },
+            { "from": [2.0, 0.0, 0.0], "to": [4.0, 2.0, 2.0], "uv": [0.0, 0.0] },
+            { "from": [0.0, 2.0, 0.0], "to": [2.0, 4.0, 2.0], "uv": [0.0, 0.0] },
+            { "from": [0.0, 0.0, 2.0], "to": [2.0, 2.0, 4.0], "uv": [0.0, 0.0] }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "shulker_bullet",
+      "textureSize": [64, 32],
+      "translation": [0.0, 0.15, 0.0],
+      "sourceVersion": "26.2",
+      "reviewed": false,
+      "notes": "ShulkerBulletModel SHULKER_BULLET spark cross with the renderer's 0.15-block Y offset and 0.5 model scale. Age spin and the second 1.5x translucent pass are dynamic and omitted.",
+      "parts": [
+        {
+          "name": "main",
+          "boxes": [
+            { "from": [-4.0, -4.0, -1.0], "to": [4.0, 4.0, 1.0], "uv": [0.0, 0.0] },
+            { "from": [-1.0, -4.0, -4.0], "to": [1.0, 4.0, 4.0], "uv": [0.0, 10.0] },
+            { "from": [-4.0, -1.0, -4.0], "to": [4.0, 1.0, 4.0], "uv": [20.0, 0.0] }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "wind_charge",
+      "textureSize": [64, 32],
+      "sourceVersion": "26.2",
+      "reviewed": false,
+      "notes": "WindChargeModel WIND_CHARGE layer shared by minecraft:wind_charge and minecraft:breeze_wind_charge. The wind shell keeps its -45-degree X rotation; age yaw animation and the scrolling breeze-wind texture frame are frozen at phase 0.",
+      "parts": [
+        {
+          "name": "wind_charge",
+          "boxes": [
+            { "from": [-2.0, -2.0, -2.0], "to": [2.0, 2.0, 2.0], "uv": [0.0, 0.0] }
+          ]
+        },
+        {
+          "name": "wind",
+          "rotation": [-45.0, 0.0, 0.0],
+          "boxes": [
+            { "from": [-4.0, -1.0, -4.0], "to": [4.0, 1.0, 4.0], "uv": [15.0, 20.0] },
+            { "from": [-3.0, -2.0, -3.0], "to": [3.0, 2.0, 3.0], "uv": [0.0, 9.0] }
+          ]
+        }
+      ]
+    }
+  ]
+}

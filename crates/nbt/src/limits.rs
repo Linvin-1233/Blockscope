@@ -20,7 +20,7 @@ impl Default for DecodeLimits {
     fn default() -> Self {
         Self {
             max_input_bytes: 64 * 1024 * 1024,
-            max_decompressed_bytes: 256 * 1024 * 1024,
+            max_decompressed_bytes: 512 * 1024 * 1024,
             max_depth: 64,
             max_tags: 4_000_000,
             max_string_bytes: 1024 * 1024,

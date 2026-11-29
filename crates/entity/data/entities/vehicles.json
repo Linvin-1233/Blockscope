@@ -1,0 +1,279 @@
+{
+  "schemaVersion": 1,
+  "entities": [
+    {
+      "id": "minecraft:acacia_boat", "versions": { "min": 4080, "max": null },
+      "category": "misc", "dimensions": { "width": 1.375, "height": 0.5625 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "parts", "family": "boat", "textures": ["entity/boat/acacia"] },
+        "reviewed": false, "sourceVersion": "26.2" }]
+    },
+    {
+      "id": "minecraft:acacia_chest_boat", "versions": { "min": 4080, "max": null },
+      "category": "misc", "dimensions": { "width": 1.375, "height": 0.5625 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "parts", "family": "chest_boat", "textures": ["entity/chest_boat/acacia"] },
+        "reviewed": false, "sourceVersion": "26.2" }]
+    },
+    {
+      "id": "minecraft:birch_boat", "versions": { "min": 4080, "max": null },
+      "category": "misc", "dimensions": { "width": 1.375, "height": 0.5625 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "parts", "family": "boat", "textures": ["entity/boat/birch"] },
+        "reviewed": false, "sourceVersion": "26.2" }]
+    },
+    {
+      "id": "minecraft:birch_chest_boat", "versions": { "min": 4080, "max": null },
+      "category": "misc", "dimensions": { "width": 1.375, "height": 0.5625 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "parts", "family": "chest_boat", "textures": ["entity/chest_boat/birch"] },
+        "reviewed": false, "sourceVersion": "26.2" }]
+    },
+    {
+      "id": "minecraft:cherry_boat", "versions": { "min": 4080, "max": null },
+      "category": "misc", "dimensions": { "width": 1.375, "height": 0.5625 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "parts", "family": "boat", "textures": ["entity/boat/cherry"] },
+        "reviewed": false, "sourceVersion": "26.2" }]
+    },
+    {
+      "id": "minecraft:cherry_chest_boat", "versions": { "min": 4080, "max": null },
+      "category": "misc", "dimensions": { "width": 1.375, "height": 0.5625 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "parts", "family": "chest_boat", "textures": ["entity/chest_boat/cherry"] },
+        "reviewed": false, "sourceVersion": "26.2" }]
+    },
+    {
+      "id": "minecraft:dark_oak_boat", "versions": { "min": 4080, "max": null },
+      "category": "misc", "dimensions": { "width": 1.375, "height": 0.5625 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "parts", "family": "boat", "textures": ["entity/boat/dark_oak"] },
+        "reviewed": false, "sourceVersion": "26.2" }]
+    },
+    {
+      "id": "minecraft:dark_oak_chest_boat", "versions": { "min": 4080, "max": null },
+      "category": "misc", "dimensions": { "width": 1.375, "height": 0.5625 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "parts", "family": "chest_boat", "textures": ["entity/chest_boat/dark_oak"] },
+        "reviewed": false, "sourceVersion": "26.2" }]
+    },
+    {
+      "id": "minecraft:jungle_boat", "versions": { "min": 4080, "max": null },
+      "category": "misc", "dimensions": { "width": 1.375, "height": 0.5625 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "parts", "family": "boat", "textures": ["entity/boat/jungle"] },
+        "reviewed": false, "sourceVersion": "26.2" }]
+    },
+    {
+      "id": "minecraft:jungle_chest_boat", "versions": { "min": 4080, "max": null },
+      "category": "misc", "dimensions": { "width": 1.375, "height": 0.5625 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "parts", "family": "chest_boat", "textures": ["entity/chest_boat/jungle"] },
+        "reviewed": false, "sourceVersion": "26.2" }]
+    },
+    {
+      "id": "minecraft:mangrove_boat", "versions": { "min": 4080, "max": null },
+      "category": "misc", "dimensions": { "width": 1.375, "height": 0.5625 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "parts", "family": "boat", "textures": ["entity/boat/mangrove"] },
+        "reviewed": false, "sourceVersion": "26.2" }]
+    },
+    {
+      "id": "minecraft:mangrove_chest_boat", "versions": { "min": 4080, "max": null },
+      "category": "misc", "dimensions": { "width": 1.375, "height": 0.5625 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "parts", "family": "chest_boat", "textures": ["entity/chest_boat/mangrove"] },
+        "reviewed": false, "sourceVersion": "26.2" }]
+    },
+    {
+      "id": "minecraft:oak_boat", "versions": { "min": 4080, "max": null },
+      "category": "misc", "dimensions": { "width": 1.375, "height": 0.5625 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "parts", "family": "boat", "textures": ["entity/boat/oak"] },
+        "reviewed": false, "sourceVersion": "26.2" }]
+    },
+    {
+      "id": "minecraft:oak_chest_boat", "versions": { "min": 4080, "max": null },
+      "category": "misc", "dimensions": { "width": 1.375, "height": 0.5625 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "parts", "family": "chest_boat", "textures": ["entity/chest_boat/oak"] },
+        "reviewed": false, "sourceVersion": "26.2" }]
+    },
+    {
+      "id": "minecraft:pale_oak_boat", "versions": { "min": 4189, "max": null },
+      "category": "misc", "dimensions": { "width": 1.375, "height": 0.5625 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "parts", "family": "boat", "textures": ["entity/boat/pale_oak"] },
+        "reviewed": false, "sourceVersion": "26.2" }]
+    },
+    {
+      "id": "minecraft:pale_oak_chest_boat", "versions": { "min": 4189, "max": null },
+      "category": "misc", "dimensions": { "width": 1.375, "height": 0.5625 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "parts", "family": "chest_boat", "textures": ["entity/chest_boat/pale_oak"] },
+        "reviewed": false, "sourceVersion": "26.2" }]
+    },
+    {
+      "id": "minecraft:spruce_boat", "versions": { "min": 4080, "max": null },
+      "category": "misc", "dimensions": { "width": 1.375, "height": 0.5625 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "parts", "family": "boat", "textures": ["entity/boat/spruce"] },
+        "reviewed": false, "sourceVersion": "26.2" }]
+    },
+    {
+      "id": "minecraft:spruce_chest_boat", "versions": { "min": 4080, "max": null },
+      "category": "misc", "dimensions": { "width": 1.375, "height": 0.5625 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "parts", "family": "chest_boat", "textures": ["entity/chest_boat/spruce"] },
+        "reviewed": false, "sourceVersion": "26.2" }]
+    },
+    {
+      "id": "minecraft:bamboo_raft", "versions": { "min": 4080, "max": null },
+      "category": "misc", "dimensions": { "width": 1.375, "height": 0.5625 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "parts", "family": "raft", "textures": ["entity/boat/bamboo"] },
+        "reviewed": false, "sourceVersion": "26.2" }]
+    },
+    {
+      "id": "minecraft:bamboo_chest_raft", "versions": { "min": 4080, "max": null },
+      "category": "misc", "dimensions": { "width": 1.375, "height": 0.5625 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "parts", "family": "chest_raft", "textures": ["entity/chest_boat/bamboo"] },
+        "reviewed": false, "sourceVersion": "26.2" }]
+    },
+    {
+      "id": "minecraft:boat", "versions": { "min": 3463, "max": 4079 },
+      "category": "misc", "dimensions": { "width": 1.375, "height": 0.5625 },
+      "defaultVariant": "default", "variants": [
+        { "id": "bamboo", "when": { "path": "Type", "eq": "bamboo" },
+          "model": { "kind": "parts", "family": "raft", "textures": ["entity/boat/bamboo"] },
+          "reviewed": false, "sourceVersion": "1.20.1",
+          "notes": "Bamboo Type uses the distinct raft geometry, not the wooden hull." },
+        { "id": "default",
+        "model": { "kind": "parts", "family": "boat", "textures": ["entity/boat/oak"],
+          "textureSelectors": [{ "slot": 0, "source": "Type",
+            "cases": {
+              "oak": "entity/boat/oak", "spruce": "entity/boat/spruce",
+              "birch": "entity/boat/birch", "jungle": "entity/boat/jungle",
+              "acacia": "entity/boat/acacia", "dark_oak": "entity/boat/dark_oak",
+              "mangrove": "entity/boat/mangrove", "cherry": "entity/boat/cherry"
+            }, "default": "entity/boat/oak" }] },
+        "reviewed": false, "sourceVersion": "1.20.1",
+        "notes": "Legacy 1.20-1.21.1 boat entity; Type selects the wood texture. 1.21.2+ uses wood-specific entity IDs." }]
+    },
+    {
+      "id": "minecraft:chest_boat", "versions": { "min": 3463, "max": 4079 },
+      "category": "misc", "dimensions": { "width": 1.375, "height": 0.5625 },
+      "defaultVariant": "default", "variants": [
+        { "id": "bamboo", "when": { "path": "Type", "eq": "bamboo" },
+          "model": { "kind": "parts", "family": "chest_raft", "textures": ["entity/chest_boat/bamboo"] },
+          "reviewed": false, "sourceVersion": "1.20.1",
+          "notes": "Bamboo Type uses the distinct chest raft geometry." },
+        { "id": "default",
+        "model": { "kind": "parts", "family": "chest_boat", "textures": ["entity/chest_boat/oak"],
+          "textureSelectors": [{ "slot": 0, "source": "Type",
+            "cases": {
+              "oak": "entity/chest_boat/oak", "spruce": "entity/chest_boat/spruce",
+              "birch": "entity/chest_boat/birch", "jungle": "entity/chest_boat/jungle",
+              "acacia": "entity/chest_boat/acacia", "dark_oak": "entity/chest_boat/dark_oak",
+              "mangrove": "entity/chest_boat/mangrove", "cherry": "entity/chest_boat/cherry"
+            }, "default": "entity/chest_boat/oak" }] },
+        "reviewed": false, "sourceVersion": "1.20.1",
+        "notes": "Legacy 1.20-1.21.1 chest boat entity; Type selects the wood texture." }]
+    },
+    {
+      "id": "minecraft:minecart", "versions": { "min": 3463, "max": null },
+      "category": "misc", "dimensions": { "width": 0.98, "height": 0.7 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "parts", "family": "minecart", "textures": ["entity/minecart/minecart"] },
+        "reviewed": false, "sourceVersion": "26.2" }]
+    },
+    {
+      "id": "minecraft:chest_minecart", "versions": { "min": 3463, "max": null },
+      "category": "misc", "dimensions": { "width": 0.98, "height": 0.7 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "parts", "family": "minecart", "textures": ["entity/minecart/minecart"],
+          "attachments": [{
+            "kind": "block", "source": "DisplayState",
+            "defaultState": "minecraft:chest[facing=north,type=single,waterlogged=false]",
+            "displayOffset": { "source": "DisplayOffset", "default": 8 },
+            "centered": false,
+            "transform": { "translation": [-8, -8, 8], "rotation": [0, 90, 0], "scale": [0.75, 0.75, 0.75] }
+          }] },
+        "reviewed": false, "sourceVersion": "26.2",
+        "notes": "26.2 AbstractMinecartRenderer payload: scale 0.75, translate (-0.5, (offset-8)/16, 0.5), +90Y; chest default is facing north, offset 8." }]
+    },
+    {
+      "id": "minecraft:furnace_minecart", "versions": { "min": 3463, "max": null },
+      "category": "misc", "dimensions": { "width": 0.98, "height": 0.7 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "parts", "family": "minecart", "textures": ["entity/minecart/minecart"],
+          "attachments": [{
+            "kind": "block", "source": "DisplayState",
+            "defaultState": "minecraft:furnace[facing=north,lit=false]",
+            "displayOffset": { "source": "DisplayOffset", "default": 6 },
+            "centered": false,
+            "transform": { "translation": [-8, -8, 8], "rotation": [0, 90, 0], "scale": [0.75, 0.75, 0.75] }
+          }] },
+        "reviewed": false, "sourceVersion": "26.2",
+        "notes": "Furnace default display state is facing north; lit depends on runtime fuel and is not saved in static NBT." }]
+    },
+    {
+      "id": "minecraft:hopper_minecart", "versions": { "min": 3463, "max": null },
+      "category": "misc", "dimensions": { "width": 0.98, "height": 0.7 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "parts", "family": "minecart", "textures": ["entity/minecart/minecart"],
+          "attachments": [{
+            "kind": "block", "source": "DisplayState",
+            "defaultState": "minecraft:hopper[enabled=true,facing=down]",
+            "displayOffset": { "source": "DisplayOffset", "default": 1 },
+            "centered": false,
+            "transform": { "translation": [-8, -8, 8], "rotation": [0, 90, 0], "scale": [0.75, 0.75, 0.75] }
+          }] },
+        "reviewed": false, "sourceVersion": "26.2",
+        "notes": "Hopper default display offset is 1." }]
+    },
+    {
+      "id": "minecraft:tnt_minecart", "versions": { "min": 3463, "max": null },
+      "category": "misc", "dimensions": { "width": 0.98, "height": 0.7 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "parts", "family": "minecart", "textures": ["entity/minecart/minecart"],
+          "attachments": [{
+            "kind": "block", "source": "DisplayState",
+            "defaultState": "minecraft:tnt[unstable=false]",
+            "displayOffset": { "source": "DisplayOffset", "default": 6 },
+            "centered": false,
+            "transform": { "translation": [-8, -8, 8], "rotation": [0, 90, 0], "scale": [0.75, 0.75, 0.75] }
+          }] },
+        "reviewed": false, "sourceVersion": "26.2" }]
+    },
+    {
+      "id": "minecraft:spawner_minecart", "versions": { "min": 3463, "max": null },
+      "category": "misc", "dimensions": { "width": 0.98, "height": 0.7 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "parts", "family": "minecart", "textures": ["entity/minecart/minecart"],
+          "attachments": [{
+            "kind": "block", "source": "DisplayState",
+            "defaultState": "minecraft:spawner",
+            "displayOffset": { "source": "DisplayOffset", "default": 6 },
+            "centered": false,
+            "transform": { "translation": [-8, -8, 8], "rotation": [0, 90, 0], "scale": [0.75, 0.75, 0.75] }
+          }] },
+        "reviewed": false, "sourceVersion": "26.2" }]
+    },
+    {
+      "id": "minecraft:command_block_minecart", "versions": { "min": 3463, "max": null },
+      "category": "misc", "dimensions": { "width": 0.98, "height": 0.7 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "parts", "family": "minecart", "textures": ["entity/minecart/minecart"],
+          "attachments": [{
+            "kind": "block", "source": "DisplayState",
+            "defaultState": "minecraft:command_block[conditional=false,facing=north]",
+            "displayOffset": { "source": "DisplayOffset", "default": 6 },
+            "centered": false,
+            "transform": { "translation": [-8, -8, 8], "rotation": [0, 90, 0], "scale": [0.75, 0.75, 0.75] }
+          }] },
+        "reviewed": false, "sourceVersion": "26.2" }]
+    }
+  ]
+}

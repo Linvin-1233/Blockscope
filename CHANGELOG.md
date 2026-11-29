@@ -7,6 +7,142 @@
 
 ## [Unreleased]
 
+### 新增
+
+- 解析 `.litematic` 的 `Entities` 列表到 Scene IR：支持 v1 wrapper 和 v2+
+  直接格式，保留 id、位置、朝向、Motion 和原始 NBT；负尺寸 region 的位置
+  归一化到最小角点；`inspect`、`stats` 和 manifest 报告真实实体数量，
+  scene hash 覆盖实体数据。
+- 新增 `blockscope-entity` 实体注册表和模型 DSL：版本化 JSON、NBT 变体谓词、
+  精确部件模型、静态姿态、附件、7 种 model kind，以及
+  `cargo xtask entity-coverage` 覆盖率门禁。
+- 新增实体材质层：多贴图槽、per-texture tint、16 色 dye 表、painting motive、
+  billboard，以及无 IO 的 `EntitySnapshot`。实体贴图缺失时已知实体回退中性灰，
+  未知实体回退洋红。Litematica 保存时不包含玩家，因此玩家不在实体范围内。
+- 新增 `blockscope-text` 文本层：`reference`/`space`/`bitmap`/`unihex` 字体、
+  JSON 文本组件、legacy `§` 格式码、换行/对齐、阴影/粗体/斜体/下划线/
+  删除线、背景，以及无 IO 的 `TextSnapshot`。
+- 新增 `blockscope-item` 物品层：旧版 `tag`/新版 `components` 物品栈、
+  `minecraft:item_model` 查找、1.20–1.21.3 `overrides`、1.21.4+ 模型树、
+  generated/cuboid 几何、display 变换、物品 tint、special 描述符和无 IO 的
+  `ItemSnapshot`。新增 `cargo xtask item-coverage` 覆盖率报告。
+- 新增 `blockscope-entity-mesh` 实体网格层：parts box UV/姿态、block/item/
+  painting/billboard/display/special 七种模型、物品/方块/文本附件、真实
+  `text_display` 文本、相机 billboard、纹理合并、实体 page 合并和渲染包围盒。
+  `render`、`mesh`、`animate`、`bench` 和 `serve` 已接入实体几何。
+- 新增 humanoid 精确模型的第一批数据和本地反射审计工具：标准
+  `humanoid_adult`/`skeleton_adult` family、26.1+ 僵尸接入、条件贴图
+  selector（村民职业/类型/等级）和 `cargo xtask entity-model-dump`。该工具
+  只使用本地 client jar 和库目录，不向仓库写入游戏代码或资产。
+- 从 26.2 client jar 的 baked `ModelLayers` 补齐 humanoid 几何：僵尸/尸壳/
+  溺尸/巨人、骷髅/流浪者/沼泽骷髅/焦骸/凋灵骷髅、村民/流浪商人/僵尸村民、
+  灾厄村民/女巫、猪灵/猪灵蛮兵/僵尸猪灵，以及 wide/slim 假人模型。新增
+  `cargo xtask entity-model-layer`，并修正 Y-up 转换中的部件旋转符号、baked
+  root 缩放/偏移和僵尸手臂静态姿态；村民/僵尸村民的叠加贴图层略微外扩以
+  避免共面深度冲突。村民和僵尸村民按 `VillagerData` 的类型、职业、等级选择
+  贴图层；等级 0 的徽章槽保持可选。新增 `cargo xtask entity-model-audit`，
+  将 baked layer 归一化后逐项比较内置 family；最初 50 个 family 通过原有检查，
+  新增加的严格检查会明确拒绝尚未支持的 scale/UV 情况，不再将其算作验证通过。
+- 新增动物和怪物精确模型：牛、猪、鸡（temperate/cold/warm 及 baby）、
+  羊（剪毛、羊毛层、dye tint）、马（7 种毛色及 baby）、苦力怕（充能外层）、
+  蜘蛛/洞穴蜘蛛（发光眼睛层）和末影人（发光眼睛层）。这些 family 均从
+  26.2 baked `ModelLayers` 生成并纳入审计。
+- 完成 26.2 非玩家实体清单：157/157 个唯一 ID、161 条版本记录、270 个变体、
+  167 个 family。补齐剩余水生、陆生、小型动物、26.x 新生物、投射物、载具、
+  载荷矿车和不可见实体模型，并为拴绳结接入真实几何和变体选择。
+  这是 26.2 覆盖；旧目标版本和视觉验收仍未完成。
+- 新增交互式 GPU 会话 `GpuFrameSession::new_interactive`（`blockscope-render`
+  的 `gpu` feature）：不透明和裁切 quad 一次性编码为 32 字节紧凑记录，按
+  256x64x256 区域和面朝向分组，绘制时做视锥和面组剔除，帧留在 GPU 上直到
+  回读。每 pass 的 GPU 时间通过时间戳查询上报（`gpuOpaqueUs`、
+  `gpuTranslucentUs`、`gpuFrameUs`、`gpuTimeSource`）。含公告牌的场景以
+  `BILLBOARD_UNSUPPORTED` 拒绝，而不是渲染错误。
+- 新增紧凑 WBOIT 半透明（`new_interactive_wboit`）：半透明 quad 以 32 字节
+  记录存放在逐区域 arena 中并使用同样的剔除，半透明字节数比完整记录基线
+  少 2.9 倍。
+- 新增基于单一共享 arena 的页面常驻会话（`PageResidencySession`）：常驻页
+  按槽位寻址，每帧两次顶点缓冲绑定，而不再是每页一次。
+- 新增页级遮挡剔除：每页 6 位封闭面掩码，从相机出发广度优先遍历。它正确
+  且便宜，但只有在页面而非区域成为绘制单位后才改变帧时间。
+- 新增 `MeshBuildOptions::structured`：mesh builder 为每个渲染方块输出一条
+  `BlockInstance`（位置、规范状态 id、可见模型 quad 索引、逐 quad AO、
+  页 quad 范围），并暴露每个状态的 `StateGeometry`。quad 流不变。贪心合并
+  与结构化输出不能同时开启（`INVALID_MESH_OPTIONS`）。
+
+### 变更
+
+- **破坏性（0.x）：** `MeshPage` 新增 `instances: Vec<BlockInstance>`，
+  `Mesh` 新增 `states: Vec<StateGeometry>` 和 `state_names: Vec<String>`。
+  用结构体字面量构造它们代码必须补上这些字段；默认构建下它们为空。
+- **破坏性（0.x）：** `MeshBuildOptions` 新增 `structured: bool`。填满每个
+  字段的结构体字面量必须设置它；使用 `..Default::default()` 的代码不受影响。
+  `RenderStatistics` 新增 `residentLayout`、`arenaCandidateBytes`、
+  `stateCandidateBytes`、`pagesTotal`、`pagesFrustum`、`pagesOccluded`、
+  `pagesDrawn` 和四个 `gpu*Us` 计时字段；全部带 `#[serde(default)]`，既有
+  JSON 仍可解析。
+- `RenderErrorCode` 新增 `BillboardUnsupported`。worker 将其映射为 422。
+
+### 修复
+
+- 实体 box 的正负 inflate 不再改变 UV 展开尺寸，零厚度部件保留有效面。
+  已注册动物增加保存的负数 `Age` 幼体选择。
+- 补齐已引用怪物的静态模型，恢复 builtin catalog 加载；ghast/elder 用 renderer
+  scale 保留原始 UV 尺寸，Breeze 支持按纹理槽指定图集尺寸。接入船/竹筏、普通矿车
+  和载荷矿车；完整版本并集和视觉验收仍未完成。
+- 模型审计拒绝额外部件/纹理槽、未支持的部件和 UV scale、family translation
+  以及不一致的 overlay 变换；box 使用容差内一对一匹配。
+- 注册掉落物，接入 ground 模型和确定性数量堆叠；空栈不再修复成伪造物品，
+  特殊物品几何缺失仍有明确诊断。已用 26.2 苹果/石头贴图验证，完整版本和视觉验收待补。
+- `--force-limits` 现在同时提高 entity mesh 的 quad/vertex 上限。96 个 region、
+  196,147 个掉落物的压测 fixture 已成功渲染 550 万个三角形，不再被默认实体上限拒绝。
+- 载荷矿车支持默认方块状态、保存的 `DisplayOffset` 和 vanilla block-display
+  变换顺序；补入 TNT、发光展示框、钓鱼浮标和不可见实体。新增包含边界的
+  数值 `gte` 谓词，修正河豚膨胀状态的钳制。
+- texture selector case 现在同时匹配带/不带 `minecraft:` 前缀，修正猫/狼变体
+  和羊驼地毯装备；selector 支持位域 mask/shift，用于打包的马毛色，并兼容
+  画作的 `Facing`/`facing`。
+- 支持 1.20-1.21.1 旧实体 ID：通用 boat/chest_boat 按 `Type` 选木材并区分
+  竹筏几何，旧版 potion 投射物，display 实体版本下限回到 1.20，以及画作的
+  `variant`/旧版 `Motive` 字段。新增 124 个 region、198,556 个实体的 1.20.1
+  投影 opt-in 测试，渲染超过 1300 万三角形。
+- 新增 `cargo xtask entity-fixture-audit`：直接解析真实 litematic 的实体 NBT，
+  报告未知 ID、版本/变体回退、selector 未覆盖值和模型未消费的 NBT key。
+  1.20.1 全实体投影当前报告 124 个 ID、55 个版本回退 ID、0 个 selector 未覆盖值，
+  并列出剩余的动态/附件缺口。
+- 新增第一层类型化 `EntityState`：经验球按 `Value` 选择 vanilla 16px sprite，
+  使用 0.3 渲染缩放和垂直中心，并按版本解析旧/26.2 贴图路径；interaction
+  的保存 `width`/`height` 覆盖 registry 0x0 碰撞箱，缺失时使用 vanilla 1x1。
+- 雪傀儡保存的 `Pumpkin` 现在渲染为 vanilla 雕刻南瓜头部层：head 部件变换、
+  0.34375 格抬升、180 度 Y 旋转和 0.625 缩放。数值型 attachment source
+  不再被当成损坏的方块 NBT，而是回退到声明的默认方块状态。
+- 熔炉矿车根据保存的 `Fuel` 推导熔炉 `lit` 显示状态，block-state 收集阶段
+  会提前包含点亮模型。
+- 新增整模型贴图 overlay，并接入 1.20.1 马匹打包 `Variant` 高位的纹路：
+  white、whitefield、whitedots、blackdots，baby 使用独立纹路贴图。没有
+  `default` 的可选 selector 不再被 audit 误报为未覆盖值。
+- 按 26.2 baked layer 重建 shulker 模型（`y_up = 24 - y_down`），并用保存的
+  `Peek` 实现 vanilla 的 lid 枢轴抬升和 PI/8 旋转。`AttachFace` 使用 26.2
+  的反向面四元数绕方块中心铰点旋转。
+- 把剩余观测到的 NBT 状态纳入类型化层：区域云 color/duration/particle/radius、
+  唤魔者尖牙 warmup、烟花 `ShotAtAngle` 和掉落物 `Age`。这些是动态、粒子或
+  相机相关值，不产生独立静态几何。1.20.1 fixture audit 现在为 0 个未消费 key。
+- 新增版本化实体贴图别名表和 `entity-fixture-audit --jar` 贴图校验。应用各版本
+  路径后，1.20.1、1.21.11 和 26.2 client jar 对该 fixture 都报告 0 个缺失实体
+  贴图。material cache key 现在包含 data version。
+- 本地模型 dumper 兼容旧版没有 `xScale`/`yScale`/`zScale` 的 `PartPose`。
+  本地重映射后的 1.20.1 和 1.21.11 client jar 均已能 dump
+  `ModelLayers.SHULKER`，几何都与 26.2 层一致。
+- 将 26.1、26.2、26.3 视为同一实体契约：26.2-only 记录下探到 data version
+  4786，26.2 上限记录扩展到 5023。新增回归测试确认所有 26.2 非玩家 ID 在
+  4786、4903、5023 都无版本回退且解析结果一致。旧版经验球和 phantom 记录
+  在 26.1 前拆分。
+
+- 兼容 SlopeCraft 5.x 写出的 `.litematic`：当 `BlockStates` 长度超过 packed
+  word 数且尾部全为零时，截断填充并继续解析，产出
+  `BLOCK_STATE_PADDING_IGNORED` 警告；默认解压后 NBT 上限提高到 512 MiB。
+- `--force-limits` 现在把 NBT tag 上限提高到 100,000,000，便于加载实体密集的
+  压测文件。
+
 ## [0.5.2] - 2026-11-10
 
 ### 变更

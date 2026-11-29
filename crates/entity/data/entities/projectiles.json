@@ -1,0 +1,134 @@
+{
+  "schemaVersion": 1,
+  "entities": [
+    {
+      "id": "minecraft:arrow", "versions": { "min": 4786, "max": 5023 },
+      "category": "misc", "dimensions": { "width": 0.5, "height": 0.5 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "parts", "family": "arrow", "textures": ["entity/projectiles/arrow"] },
+        "reviewed": false, "sourceVersion": "26.2",
+        "notes": "26.2 baked layer and texture only; tipped-arrow color and projectile pitch/shake are not reconstructed." }]
+    },
+    {
+      "id": "minecraft:spectral_arrow", "versions": { "min": 4786, "max": 5023 },
+      "category": "misc", "dimensions": { "width": 0.5, "height": 0.5 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "parts", "family": "arrow", "textures": ["entity/projectiles/arrow_spectral"] },
+        "reviewed": false, "sourceVersion": "26.2" }]
+    },
+    {
+      "id": "minecraft:trident", "versions": { "min": 4786, "max": 5023 },
+      "category": "misc", "dimensions": { "width": 0.5, "height": 0.5 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "parts", "family": "trident", "textures": ["entity/trident/trident"] },
+        "reviewed": false, "sourceVersion": "26.2" }]
+    },
+    {
+      "id": "minecraft:wither_skull", "versions": { "min": 4786, "max": 5023 },
+      "category": "misc", "dimensions": { "width": 0.3125, "height": 0.3125 },
+      "defaultVariant": "default", "variants": [
+        { "id": "dangerous", "when": { "path": "dangerous", "eq": 1 },
+          "model": { "kind": "parts", "family": "wither_skull", "textures": ["entity/wither/wither_invulnerable"] },
+          "reviewed": false, "sourceVersion": "26.2" },
+        { "id": "default", "model": { "kind": "parts", "family": "wither_skull", "textures": ["entity/wither/wither"] },
+          "reviewed": false, "sourceVersion": "26.2" }
+      ]
+    },
+    {
+      "id": "minecraft:evoker_fangs", "versions": { "min": 4786, "max": 5023 },
+      "category": "misc", "dimensions": { "width": 0.5, "height": 0.8 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "parts", "family": "evoker_fangs", "textures": ["entity/illager/evoker_fangs"] },
+        "reviewed": false, "sourceVersion": "26.2" }]
+    },
+    {
+      "id": "minecraft:snowball", "versions": { "min": 4786, "max": 5023 },
+      "category": "misc", "dimensions": { "width": 0.25, "height": 0.25 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "item", "stack": "Item" },
+        "reviewed": false, "sourceVersion": "26.2",
+        "notes": "Saved ThrowableItemProjectile.Item only. Missing-stack vanilla defaults and camera-facing item orientation need public resolver support." }]
+    },
+    {
+      "id": "minecraft:egg", "versions": { "min": 4786, "max": 5023 },
+      "category": "misc", "dimensions": { "width": 0.25, "height": 0.25 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "item", "stack": "Item" },
+        "reviewed": false, "sourceVersion": "26.2" }]
+    },
+    {
+      "id": "minecraft:ender_pearl", "versions": { "min": 4786, "max": 5023 },
+      "category": "misc", "dimensions": { "width": 0.25, "height": 0.25 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "item", "stack": "Item" },
+        "reviewed": false, "sourceVersion": "26.2" }]
+    },
+    {
+      "id": "minecraft:eye_of_ender", "versions": { "min": 4786, "max": 5023 },
+      "category": "misc", "dimensions": { "width": 0.25, "height": 0.25 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "item", "stack": "Item" },
+        "reviewed": false, "sourceVersion": "26.2" }]
+    },
+    {
+      "id": "minecraft:experience_bottle", "versions": { "min": 4786, "max": 5023 },
+      "category": "misc", "dimensions": { "width": 0.25, "height": 0.25 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "item", "stack": "Item" },
+        "reviewed": false, "sourceVersion": "26.2" }]
+    },
+    {
+      "id": "minecraft:splash_potion", "versions": { "min": 4786, "max": 5023 },
+      "category": "misc", "dimensions": { "width": 0.25, "height": 0.25 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "item", "stack": "Item" },
+        "reviewed": false, "sourceVersion": "26.2" }]
+    },
+    {
+      "id": "minecraft:lingering_potion", "versions": { "min": 4786, "max": 5023 },
+      "category": "misc", "dimensions": { "width": 0.25, "height": 0.25 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "item", "stack": "Item" },
+        "reviewed": false, "sourceVersion": "26.2" }]
+    },
+    {
+      "id": "minecraft:potion", "versions": { "min": 3463, "max": 4902 },
+      "category": "misc", "dimensions": { "width": 0.25, "height": 0.25 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "item", "stack": "Item" },
+        "reviewed": false, "sourceVersion": "1.20.1",
+        "notes": "Legacy potion projectile entity; Item selects splash or lingering potion. 26.2 uses separate splash_potion/lingering_potion IDs." }]
+    },
+    {
+      "id": "minecraft:fireball", "versions": { "min": 4786, "max": 5023 },
+      "category": "misc", "dimensions": { "width": 1.0, "height": 1.0 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "item", "stack": "Item", "transform": { "scale": [3, 3, 3] } },
+        "reviewed": false, "sourceVersion": "26.2",
+        "notes": "EntityRenderers uses ThrownItemRenderer scale 3, not a fixed fire-charge billboard. Preserve saved Item overrides; missing stacks are not fabricated." }]
+    },
+    {
+      "id": "minecraft:small_fireball", "versions": { "min": 4786, "max": 5023 },
+      "category": "misc", "dimensions": { "width": 0.3125, "height": 0.3125 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "item", "stack": "Item", "transform": { "scale": [0.75, 0.75, 0.75] } },
+        "reviewed": false, "sourceVersion": "26.2" }]
+    },
+    {
+      "id": "minecraft:firework_rocket", "versions": { "min": 4786, "max": 5023 },
+      "category": "misc", "dimensions": { "width": 0.25, "height": 0.25 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "item", "stack": "FireworksItem" },
+        "reviewed": false, "sourceVersion": "26.2",
+        "notes": "FireworkRocketEntity saves FireworksItem. Flight alignment and ShotAtAngle transforms are not reproduced by the generic item descriptor." }]
+    },
+    {
+      "id": "minecraft:dragon_fireball", "versions": { "min": 4786, "max": 5023 },
+      "category": "misc", "dimensions": { "width": 1.0, "height": 1.0 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "billboard", "texture": "entity/enderdragon/dragon_fireball", "size": [2, 2] },
+        "reviewed": false, "sourceVersion": "26.2",
+        "notes": "DragonFireballRenderer verified 2x quad. Generic billboard remains centered: vanilla's camera-local vertical extent is -0.5..1.5 rather than -1..1; fullbright is also unavailable." }]
+    }
+  ]
+}

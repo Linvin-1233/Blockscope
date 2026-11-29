@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "families": [{
+    "id": "slime", "textureSize": [64, 32],
+    "parts": [
+      {"name": "right_eye", "pivot": [0, 24, 0], "boxes": [{"from": [-3.25, 4, -3.5], "to": [-1.25, 6, -1.5], "uv": [32, 0]}]},
+      {"name": "mouth", "pivot": [0, 24, 0], "boxes": [{"from": [0, 2, -3.5], "to": [1, 3, -2.5], "uv": [32, 8]}]},
+      {"name": "left_eye", "pivot": [0, 24, 0], "boxes": [{"from": [1.25, 4, -3.5], "to": [3.25, 6, -1.5], "uv": [32, 4]}]},
+      {"name": "cube", "pivot": [0, 24, 0], "boxes": [{"from": [-3, 1, -3], "to": [3, 7, 3], "uv": [0, 16]}]},
+      {"name": "outer_cube", "pivot": [0, 24, 0], "boxes": [{"from": [-4, 0, -4], "to": [4, 8, 4], "uv": [0, 0], "layer": "translucent"}]}
+    ],
+    "pose": {}, "reviewed": false, "sourceVersion": "26.2",
+    "notes": "Local 26.2 ModelLayers.SLIME and SLIME_OUTER, including the translucent shell. Baked rest pose; runtime squash and independent visual review remain outstanding."
+  }]
+}

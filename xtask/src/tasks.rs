@@ -1,6 +1,7 @@
 // Commands that wrap cargo and docker for local development and CI.
 
 use std::io::Write;
+use std::path::Path;
 use std::process::{Command, Stdio};
 
 use crate::error::{Error, Result};
@@ -130,6 +131,127 @@ pub fn docker_smoke(tag: &str) -> Result<()> {
     } else {
         Err(Error::Status(status))
     }
+}
+
+pub fn entity_coverage(require_complete: bool) -> Result<()> {
+    let catalog = blockscope_entity::EntityCatalog::builtin()
+        .map_err(|error| Error::message(error.to_string()))?;
+    let report = catalog.coverage();
+
+    println!("entities: {}", report.entity_count);
+    println!("variants: {}", report.variant_count);
+    println!("families: {}", report.family_count);
+    println!(
+        "reviewed: {} entities, {} variants, {} families",
+        report.reviewed_entities, report.reviewed_variants, report.reviewed_families
+    );
+    println!("special handlers: {}", report.special_handlers.len());
+    println!("missing handlers: {}", report.missing_handlers.len());
+
+    for handler in &report.missing_handlers {
+        println!("  handler {handler}");
+    }
+    for gap in &report.unreviewed {
+        match &gap.variant_id {
+            Some(variant) => println!(
+                "  unreviewed {}/{} ({}, {})",
+                gap.entity_id, variant, gap.kind, gap.source_version
+            ),
+            None => println!(
+                "  unreviewed {} ({}, {})",
+                gap.entity_id, gap.kind, gap.source_version
+            ),
+        }
+    }
+
+    if require_complete && !report.is_complete() {
+        return Err(Error::message(
+            "entity catalog is incomplete; see the gaps above",
+        ));
+    }
+
+    Ok(())
+}
+
+pub fn item_coverage(jar: &str, version: Option<&str>, require_complete: bool) -> Result<()> {
+    let catalog = blockscope_entity::EntityCatalog::builtin()
+        .map_err(|error| Error::message(error.to_string()))?;
+    let data_version = match version {
+        Some(version) => catalog
+            .versions()
+            .iter()
+            .find(|(label, _)| label == version)
+            .map(|(_, data_version)| *data_version)
+            .ok_or_else(|| {
+                Error::message(format!(
+                    "unknown Minecraft version '{version}'; use a label from crates/entity/data/versions.json"
+                ))
+            })?,
+        None => {
+            return Err(Error::message(
+                "usage: cargo xtask item-coverage --jar <client.jar> --version <label> [--require-complete]",
+            ));
+        }
+    };
+
+    let mut source = blockscope_material::AssetSource::new();
+    source
+        .add_jar(Path::new(jar))
+        .map_err(|error| Error::message(error.to_string()))?;
+    let handlers = blockscope_item::SpecialItemHandlers::default();
+    let report = blockscope_item::scan_coverage(source, data_version, handlers)
+        .map_err(|error| Error::message(error.to_string()))?;
+
+    println!("items: {}", report.total);
+    println!(
+        "generated: {}, cuboid: {}, composite: {}, special: {}, empty: {}, missing: {}",
+        report.generated,
+        report.cuboid,
+        report.composite,
+        report.special,
+        report.empty,
+        report.missing
+    );
+    println!(
+        "unsupported: definitions {}, namespaces {}, properties {}, tints {}",
+        report.unsupported_definitions,
+        report.unsupported_namespaces,
+        report.unsupported_properties,
+        report.unsupported_tints
+    );
+    println!(
+        "missing textures: {}, missing special handlers: {}",
+        report.missing_textures, report.missing_special_handlers
+    );
+    for path in &report.missing_texture_paths {
+        println!("  texture {path}");
+    }
+    for entry in &report.entries {
+        if entry.kind == "missing" || entry.missing_handler || entry.missing_texture {
+            println!(
+                "  {} ({}{}{})",
+                entry.id,
+                entry.kind,
+                entry
+                    .special
+                    .as_deref()
+                    .map(|kind| format!(", {kind}"))
+                    .unwrap_or_default(),
+                if entry.missing_texture {
+                    ", missing texture"
+                } else {
+                    ""
+                }
+            );
+        }
+    }
+
+    if require_complete && !report.is_complete() {
+        return Err(Error::message(
+            "item model coverage is incomplete; see the gaps above",
+        ));
+    }
+    Ok(())
 }
 
 pub fn verify_tag(tag: &str) -> Result<()> {

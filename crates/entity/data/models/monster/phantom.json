@@ -1,0 +1,19 @@
+{
+  "schemaVersion":1,
+  "families":[
+    {"id":"phantom","textureSize":[64,64],"pose":{"headPart":"head"},"reviewed":false,"sourceVersion":"26.2","notes":"Local 26.2 ModelLayers.PHANTOM baked rest pose. Exact coincident eye pass in slot 1, with no artificial inflation. Runtime animation and independent visual review remain outstanding.","parts":[
+      {"name":"body","pivot":[0,24,0],"rotation":[5.729578,0,0],"boxes":[{"from":[-3,23,-8],"to":[2,26,1],"uv":[0,8]},{"from":[-3,23,-8],"to":[2,26,1],"uv":[0,8],"texture":1}],"children":[
+        {"name":"head","pivot":[0,23,-7],"rotation":[-11.459156,0,0],"boxes":[{"from":[-4,22,-12],"to":[3,25,-7],"uv":[0,0]},{"from":[-4,22,-12],"to":[3,25,-7],"uv":[0,0],"texture":1}]},
+        {"name":"right_wing_base","pivot":[-3,26,-8],"rotation":[0,0,5.729578],"boxes":[{"from":[-9,24,-8],"to":[-3,26,1],"uv":[23,12],"mirror":true},{"from":[-9,24,-8],"to":[-3,26,1],"uv":[23,12],"mirror":true,"texture":1}],"children":[
+          {"name":"right_wing_tip","pivot":[-9,26,-8],"rotation":[0,0,5.729578],"boxes":[{"from":[-22,25,-8],"to":[-9,26,1],"uv":[16,24],"mirror":true},{"from":[-22,25,-8],"to":[-9,26,1],"uv":[16,24],"mirror":true,"texture":1}]}
+        ]},
+        {"name":"tail_base","pivot":[0,26,1],"boxes":[{"from":[-2,24,1],"to":[1,26,7],"uv":[3,20]},{"from":[-2,24,1],"to":[1,26,7],"uv":[3,20],"texture":1}],"children":[
+          {"name":"tail_tip","pivot":[0,25.5,7],"boxes":[{"from":[-1,24.5,7],"to":[0,25.5,13],"uv":[4,29]},{"from":[-1,24.5,7],"to":[0,25.5,13],"uv":[4,29],"texture":1}]}
+        ]},
+        {"name":"left_wing_base","pivot":[2,26,-8],"rotation":[0,0,-5.729578],"boxes":[{"from":[2,24,-8],"to":[8,26,1],"uv":[23,12]},{"from":[2,24,-8],"to":[8,26,1],"uv":[23,12],"texture":1}],"children":[
+          {"name":"left_wing_tip","pivot":[8,26,-8],"rotation":[0,0,-5.729578],"boxes":[{"from":[8,25,-8],"to":[21,26,1],"uv":[16,24]},{"from":[8,25,-8],"to":[21,26,1],"uv":[16,24],"texture":1}]}
+        ]}
+      ]}
+    ]}
+  ]
+}

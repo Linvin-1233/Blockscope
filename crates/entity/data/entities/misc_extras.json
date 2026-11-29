@@ -1,0 +1,123 @@
+{
+  "schemaVersion": 1,
+  "entities": [
+    {
+      "id": "minecraft:end_crystal",
+      "versions": { "min": 4786, "max": 5023 },
+      "category": "misc",
+      "dimensions": { "width": 2.0, "height": 2.0 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "end_crystal",
+            "textures": ["entity/end_crystal/end_crystal"],
+            "scale": 2.0
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "notes": "26.2 EndCrystalModel with ShowBottom base visibility. Beam target, age bob/spin, and the second beam texture are dynamic and not encoded as static geometry."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:llama_spit",
+      "versions": { "min": 4786, "max": 5023 },
+      "category": "misc",
+      "dimensions": { "width": 0.25, "height": 0.25 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "llama_spit",
+            "textures": ["entity/llama/llama_spit"]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "notes": "26.2 LlamaSpitModel seven-box projectile. Yaw/pitch facing stays a renderer transform."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:ominous_item_spawner",
+      "versions": { "min": 4786, "max": 5023 },
+      "category": "misc",
+      "dimensions": { "width": 0.25, "height": 0.25 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": { "kind": "item", "stack": "item" },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "notes": "26.2 OminousItemSpawner saves its ItemStack under lowercase item. The renderer age scale/spin and item-cluster ground placement remain dynamic; no empty geometry."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:shulker_bullet",
+      "versions": { "min": 4786, "max": 5023 },
+      "category": "misc",
+      "dimensions": { "width": 0.3125, "height": 0.3125 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "shulker_bullet",
+            "textures": ["entity/shulker/spark"],
+            "scale": 0.5
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "notes": "26.2 ShulkerBulletModel spark cross. Age spin and the second translucent 1.5x pass are dynamic and not encoded."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:wind_charge",
+      "versions": { "min": 4786, "max": 5023 },
+      "category": "misc",
+      "dimensions": { "width": 0.3125, "height": 0.3125 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "wind_charge",
+            "textures": ["entity/projectiles/wind_charge"]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "notes": "26.2 WindChargeModel shared layer. Age yaw animation and scrolling breeze-wind texture frame are frozen at phase 0."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:breeze_wind_charge",
+      "versions": { "min": 4786, "max": 5023 },
+      "category": "misc",
+      "dimensions": { "width": 0.3125, "height": 0.3125 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "wind_charge",
+            "textures": ["entity/projectiles/wind_charge"]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "notes": "BreezeWindCharge uses the same 26.2 WindChargeRenderer and WIND_CHARGE layer as minecraft:wind_charge."
+        }
+      ]
+    }
+  ]
+}

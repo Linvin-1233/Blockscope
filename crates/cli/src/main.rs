@@ -90,6 +90,7 @@ impl MeshOptionArgs {
         MeshBuildOptions {
             greedy: self.greedy_mesh,
             quantize_positions: self.quantize_mesh,
+            structured: false,
         }
     }
 }
@@ -456,7 +457,7 @@ mod tests {
             palette: vec![BlockStateKey::simple("minecraft:stone")],
             states,
             block_entities: Vec::new(),
-            entity_count: 0,
+            entities: Vec::new(),
             pending_block_tick_count: 0,
             pending_fluid_tick_count: 0,
         };

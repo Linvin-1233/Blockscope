@@ -1,0 +1,249 @@
+use crate::diagnostics::EntityMeshDiagnostic;
+use crate::error::EntityMeshError;
+use crate::quad::EntityQuad;
+use blockscope_material::TextureSet;
+use blockscope_mesh::{BillboardMode, Mesh, MeshPage, Quad, RenderLayer, Vertex, encode_uv};
+use blockscope_scene::Bounds;
+use serde::Serialize;
+use std::collections::BTreeMap;
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EntityKindCounts {
+    pub parts: u64,
+    pub block: u64,
+    pub item: u64,
+    pub painting: u64,
+    pub billboard: u64,
+    pub display: u64,
+    pub special: u64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EntityMeshStatistics {
+    pub entities: u64,
+    pub rendered: u64,
+    pub unknown: u64,
+    pub parts: u64,
+    pub boxes: u64,
+    pub quads: u64,
+    pub vertices: u64,
+    pub pages: u64,
+    pub opaque_quads: u64,
+    pub cutout_quads: u64,
+    pub translucent_quads: u64,
+    pub attachments: u64,
+    pub special: u64,
+    pub billboards: u64,
+    pub missing_models: u64,
+    pub missing_textures: u64,
+    pub missing_special_handlers: u64,
+    pub unsupported_displays: u64,
+    pub malformed: u64,
+    pub by_kind: EntityKindCounts,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EntityMeshLimits {
+    pub max_entities: usize,
+    pub max_quads: usize,
+    pub max_vertices: usize,
+    pub max_pages: usize,
+}
+
+impl Default for EntityMeshLimits {
+    fn default() -> Self {
+        Self {
+            max_entities: 1_000_000,
+            max_quads: 5_000_000,
+            max_vertices: 20_000_000,
+            max_pages: 65_536,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct EntityMesh {
+    pub pages: Vec<MeshPage>,
+    pub textures: TextureSet,
+    pub statistics: EntityMeshStatistics,
+    pub bounds: Bounds,
+    pub diagnostics: Vec<EntityMeshDiagnostic>,
+}
+
+impl EntityMesh {
+    /// Append entity pages to a block mesh and update page/quad/vertex/layer
+    /// statistics. Texture ids already reference `self.textures`.
+    pub fn append_to(&mut self, mesh: &mut Mesh) {
+        let mut opaque = 0u64;
+        let mut cutout = 0u64;
+        let mut translucent = 0u64;
+        for page in &self.pages {
+            for quad in &page.quads {
+                match quad.layer {
+                    RenderLayer::Opaque => opaque += 1,
+                    RenderLayer::Cutout => cutout += 1,
+                    RenderLayer::Translucent => translucent += 1,
+                }
+            }
+        }
+        mesh.pages.append(&mut self.pages);
+        mesh.statistics.pages = mesh.pages.len() as u64;
+        mesh.statistics.quads = mesh.statistics.quads.saturating_add(self.statistics.quads);
+        mesh.statistics.vertices = mesh
+            .statistics
+            .vertices
+            .saturating_add(self.statistics.vertices);
+        mesh.statistics.opaque_quads = mesh.statistics.opaque_quads.saturating_add(opaque);
+        mesh.statistics.cutout_quads = mesh.statistics.cutout_quads.saturating_add(cutout);
+        mesh.statistics.translucent_quads = mesh
+            .statistics
+            .translucent_quads
+            .saturating_add(translucent);
+    }
+}
+
+/// Accumulates quads by page origin.
+pub struct PageBuilder {
+    limits: EntityMeshLimits,
+    pages: BTreeMap<[i32; 3], PageBuffer>,
+    quads: usize,
+    vertices: usize,
+}
+
+struct PageBuffer {
+    quads: Vec<Quad>,
+    float_positions: Vec<[[f32; 3]; 4]>,
+    float_normals: Vec<[f32; 3]>,
+}
+
+impl PageBuilder {
+    pub fn new(limits: EntityMeshLimits) -> Self {
+        Self {
+            limits,
+            pages: BTreeMap::new(),
+            quads: 0,
+            vertices: 0,
+        }
+    }
+
+    pub fn page_origin(&self, world: [f64; 3]) -> Result<[i32; 3], EntityMeshError> {
+        let mut origin = [0i32; 3];
+        for (axis, value) in world.iter().enumerate() {
+            let page = (value / 16.0).floor() * 16.0;
+            if !page.is_finite() {
+                return Err(EntityMeshError::coordinate(
+                    "entity geometry has a non-finite coordinate",
+                ));
+            }
+            origin[axis] = i32::try_from(page as i64).map_err(|_| {
+                EntityMeshError::coordinate(format!(
+                    "entity page origin {page} does not fit in i32"
+                ))
+            })?;
+        }
+        Ok(origin)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn push(
+        &mut self,
+        origin: [i32; 3],
+        positions: [[f64; 3]; 4],
+        normal: [f64; 3],
+        uv: [[f32; 2]; 4],
+        texture: u16,
+        color: [u8; 4],
+        layer: RenderLayer,
+        shade: bool,
+        billboard: BillboardMode,
+    ) -> Result<(), EntityMeshError> {
+        if self.quads + 1 > self.limits.max_quads {
+            return Err(EntityMeshError::limit(format!(
+                "entity mesh exceeds {} quads",
+                self.limits.max_quads
+            )));
+        }
+        if self.vertices + 4 > self.limits.max_vertices {
+            return Err(EntityMeshError::limit(format!(
+                "entity mesh exceeds {} vertices",
+                self.limits.max_vertices
+            )));
+        }
+        if !self.pages.contains_key(&origin) && self.pages.len() >= self.limits.max_pages {
+            return Err(EntityMeshError::limit(format!(
+                "entity mesh exceeds {} pages",
+                self.limits.max_pages
+            )));
+        }
+
+        let page = self.pages.entry(origin).or_insert_with(|| PageBuffer {
+            quads: Vec::new(),
+            float_positions: Vec::new(),
+            float_normals: Vec::new(),
+        });
+        let vertices = std::array::from_fn(|index| Vertex {
+            position: [
+                (positions[index][0] - f64::from(origin[0])) as f32,
+                (positions[index][1] - f64::from(origin[1])) as f32,
+                (positions[index][2] - f64::from(origin[2])) as f32,
+            ],
+            uv: encode_uv(uv[index]),
+        });
+        let quad = Quad::new(
+            vertices,
+            [normal[0] as f32, normal[1] as f32, normal[2] as f32],
+            color,
+            [3; 4],
+            texture,
+            layer,
+            shade,
+            &mut page.float_positions,
+            &mut page.float_normals,
+        )
+        .with_billboard(billboard);
+        page.quads.push(quad);
+        self.quads += 1;
+        self.vertices += 4;
+        Ok(())
+    }
+
+    pub fn push_entity(
+        &mut self,
+        origin: [i32; 3],
+        quad: &EntityQuad,
+    ) -> Result<(), EntityMeshError> {
+        self.push(
+            origin,
+            quad.positions,
+            quad.normal,
+            quad.uv,
+            quad.texture,
+            quad.color,
+            quad.layer,
+            quad.shade,
+            quad.billboard,
+        )
+    }
+
+    pub fn finish(mut self) -> Vec<MeshPage> {
+        let pages = std::mem::take(&mut self.pages);
+        pages
+            .into_iter()
+            .map(|(origin, page)| MeshPage {
+                origin,
+                quads: page.quads,
+                float_positions: page.float_positions,
+                float_normals: page.float_normals,
+                // Entity geometry is never block-instanced; it stays on the
+                // fallback arena path.
+                instances: Vec::new(),
+            })
+            .collect()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.pages.is_empty()
+    }
+}

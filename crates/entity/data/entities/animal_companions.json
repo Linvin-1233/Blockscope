@@ -1,0 +1,424 @@
+{
+  "schemaVersion": 1,
+  "entities": [
+    {
+      "id": "minecraft:rabbit",
+      "versions": {
+        "min": 4786,
+        "max": 5023
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.4,
+        "height": 0.5
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "rabbit_baby",
+            "textures": [
+              "entity/rabbit/rabbit_brown_baby"
+            ],
+            "textureSelectors": [
+              {
+                "slot": 0,
+                "source": "RabbitType",
+                "cases": {
+                  "0": "entity/rabbit/rabbit_brown_baby",
+                  "1": "entity/rabbit/rabbit_white_baby",
+                  "2": "entity/rabbit/rabbit_black_baby",
+                  "3": "entity/rabbit/rabbit_white_splotched_baby",
+                  "4": "entity/rabbit/rabbit_gold_baby",
+                  "5": "entity/rabbit/rabbit_salt_baby",
+                  "99": "entity/rabbit/rabbit_caerbannog_baby"
+                },
+                "default": "entity/rabbit/rabbit_brown_baby"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "when": {
+            "path": "Age",
+            "lt": 0
+          }
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "rabbit_adult",
+            "textures": [
+              "entity/rabbit/rabbit_brown"
+            ],
+            "textureSelectors": [
+              {
+                "slot": 0,
+                "source": "RabbitType",
+                "cases": {
+                  "0": "entity/rabbit/rabbit_brown",
+                  "1": "entity/rabbit/rabbit_white",
+                  "2": "entity/rabbit/rabbit_black",
+                  "3": "entity/rabbit/rabbit_white_splotched",
+                  "4": "entity/rabbit/rabbit_gold",
+                  "5": "entity/rabbit/rabbit_salt",
+                  "99": "entity/rabbit/rabbit_caerbannog"
+                },
+                "default": "entity/rabbit/rabbit_brown"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:cat",
+      "versions": {
+        "min": 4786,
+        "max": 5023
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.6,
+        "height": 0.7
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "cat_baby",
+            "textures": [
+              "entity/cat/cat_black_baby"
+            ],
+            "textureSelectors": [
+              {
+                "slot": 0,
+                "source": "variant",
+                "cases": {
+                  "minecraft:tabby": "entity/cat/cat_tabby_baby",
+                  "minecraft:black": "entity/cat/cat_black_baby",
+                  "minecraft:red": "entity/cat/cat_red_baby",
+                  "minecraft:siamese": "entity/cat/cat_siamese_baby",
+                  "minecraft:british_shorthair": "entity/cat/cat_british_shorthair_baby",
+                  "minecraft:calico": "entity/cat/cat_calico_baby",
+                  "minecraft:persian": "entity/cat/cat_persian_baby",
+                  "minecraft:ragdoll": "entity/cat/cat_ragdoll_baby",
+                  "minecraft:white": "entity/cat/cat_white_baby",
+                  "minecraft:jellie": "entity/cat/cat_jellie_baby",
+                  "minecraft:all_black": "entity/cat/cat_all_black_baby"
+                },
+                "default": "entity/cat/cat_black_baby"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "when": {
+            "path": "Age",
+            "lt": 0
+          }
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "cat_adult",
+            "textures": [
+              "entity/cat/cat_black",
+              "entity/cat/cat_collar"
+            ],
+            "textureSelectors": [
+              {
+                "slot": 0,
+                "source": "variant",
+                "cases": {
+                  "minecraft:tabby": "entity/cat/cat_tabby",
+                  "minecraft:black": "entity/cat/cat_black",
+                  "minecraft:red": "entity/cat/cat_red",
+                  "minecraft:siamese": "entity/cat/cat_siamese",
+                  "minecraft:british_shorthair": "entity/cat/cat_british_shorthair",
+                  "minecraft:calico": "entity/cat/cat_calico",
+                  "minecraft:persian": "entity/cat/cat_persian",
+                  "minecraft:ragdoll": "entity/cat/cat_ragdoll",
+                  "minecraft:white": "entity/cat/cat_white",
+                  "minecraft:jellie": "entity/cat/cat_jellie",
+                  "minecraft:all_black": "entity/cat/cat_all_black"
+                },
+                "default": "entity/cat/cat_black"
+              }
+            ],
+            "scale": 0.8,
+            "textureTints": [
+              null,
+              {
+                "kind": "dye",
+                "path": "CollarColor"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:wolf",
+      "versions": {
+        "min": 4786,
+        "max": 5023
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.6,
+        "height": 0.85
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "tame_baby",
+          "model": {
+            "kind": "parts",
+            "family": "wolf_baby",
+            "textures": [
+              "entity/wolf/wolf_tame_baby",
+              "entity/wolf/wolf_collar_baby"
+            ],
+            "textureSelectors": [
+              {
+                "slot": 0,
+                "source": "variant",
+                "cases": {
+                  "minecraft:pale": "entity/wolf/wolf_tame_baby",
+                  "minecraft:spotted": "entity/wolf/wolf_spotted_tame_baby",
+                  "minecraft:snowy": "entity/wolf/wolf_snowy_tame_baby",
+                  "minecraft:black": "entity/wolf/wolf_black_tame_baby",
+                  "minecraft:ashen": "entity/wolf/wolf_ashen_tame_baby",
+                  "minecraft:rusty": "entity/wolf/wolf_rusty_tame_baby",
+                  "minecraft:woods": "entity/wolf/wolf_woods_tame_baby",
+                  "minecraft:chestnut": "entity/wolf/wolf_chestnut_tame_baby",
+                  "minecraft:striped": "entity/wolf/wolf_striped_tame_baby"
+                },
+                "default": "entity/wolf/wolf_tame_baby"
+              }
+            ],
+            "textureTints": [
+              null,
+              {
+                "kind": "dye",
+                "path": "CollarColor"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "when": {
+            "all": [
+              {
+                "path": "Age",
+                "lt": 0
+              },
+              {
+                "path": "Owner",
+                "exists": true
+              }
+            ]
+          }
+        },
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "wolf_baby",
+            "textures": [
+              "entity/wolf/wolf_baby",
+              "entity/wolf/wolf_collar_baby"
+            ],
+            "textureSelectors": [
+              {
+                "slot": 0,
+                "source": "variant",
+                "cases": {
+                  "minecraft:pale": "entity/wolf/wolf_baby",
+                  "minecraft:spotted": "entity/wolf/wolf_spotted_baby",
+                  "minecraft:snowy": "entity/wolf/wolf_snowy_baby",
+                  "minecraft:black": "entity/wolf/wolf_black_baby",
+                  "minecraft:ashen": "entity/wolf/wolf_ashen_baby",
+                  "minecraft:rusty": "entity/wolf/wolf_rusty_baby",
+                  "minecraft:woods": "entity/wolf/wolf_woods_baby",
+                  "minecraft:chestnut": "entity/wolf/wolf_chestnut_baby",
+                  "minecraft:striped": "entity/wolf/wolf_striped_baby"
+                },
+                "default": "entity/wolf/wolf_baby"
+              }
+            ],
+            "textureTints": [
+              null,
+              {
+                "kind": "dye",
+                "path": "CollarColor"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "when": {
+            "path": "Age",
+            "lt": 0
+          }
+        },
+        {
+          "id": "tame",
+          "model": {
+            "kind": "parts",
+            "family": "wolf_adult",
+            "textures": [
+              "entity/wolf/wolf_tame",
+              "entity/wolf/wolf_collar"
+            ],
+            "textureSelectors": [
+              {
+                "slot": 0,
+                "source": "variant",
+                "cases": {
+                  "minecraft:pale": "entity/wolf/wolf_tame",
+                  "minecraft:spotted": "entity/wolf/wolf_spotted_tame",
+                  "minecraft:snowy": "entity/wolf/wolf_snowy_tame",
+                  "minecraft:black": "entity/wolf/wolf_black_tame",
+                  "minecraft:ashen": "entity/wolf/wolf_ashen_tame",
+                  "minecraft:rusty": "entity/wolf/wolf_rusty_tame",
+                  "minecraft:woods": "entity/wolf/wolf_woods_tame",
+                  "minecraft:chestnut": "entity/wolf/wolf_chestnut_tame",
+                  "minecraft:striped": "entity/wolf/wolf_striped_tame"
+                },
+                "default": "entity/wolf/wolf_tame"
+              }
+            ],
+            "textureTints": [
+              null,
+              {
+                "kind": "dye",
+                "path": "CollarColor"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "when": {
+            "path": "Owner",
+            "exists": true
+          }
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "wolf_adult",
+            "textures": [
+              "entity/wolf/wolf",
+              "entity/wolf/wolf_collar"
+            ],
+            "textureSelectors": [
+              {
+                "slot": 0,
+                "source": "variant",
+                "cases": {
+                  "minecraft:pale": "entity/wolf/wolf",
+                  "minecraft:spotted": "entity/wolf/wolf_spotted",
+                  "minecraft:snowy": "entity/wolf/wolf_snowy",
+                  "minecraft:black": "entity/wolf/wolf_black",
+                  "minecraft:ashen": "entity/wolf/wolf_ashen",
+                  "minecraft:rusty": "entity/wolf/wolf_rusty",
+                  "minecraft:woods": "entity/wolf/wolf_woods",
+                  "minecraft:chestnut": "entity/wolf/wolf_chestnut",
+                  "minecraft:striped": "entity/wolf/wolf_striped"
+                },
+                "default": "entity/wolf/wolf"
+              }
+            ],
+            "textureTints": [
+              null,
+              {
+                "kind": "dye",
+                "path": "CollarColor"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:fox",
+      "versions": {
+        "min": 4786,
+        "max": 5023
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.6,
+        "height": 0.7
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "fox_baby",
+            "textures": [
+              "entity/fox/fox_baby"
+            ],
+            "textureSelectors": [
+              {
+                "slot": 0,
+                "source": "Type",
+                "cases": {
+                  "snow": "entity/fox/fox_snow_baby",
+                  "red": "entity/fox/fox_baby"
+                },
+                "default": "entity/fox/fox_baby"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "when": {
+            "path": "Age",
+            "lt": 0
+          }
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "fox_adult",
+            "textures": [
+              "entity/fox/fox"
+            ],
+            "textureSelectors": [
+              {
+                "slot": 0,
+                "source": "Type",
+                "cases": {
+                  "snow": "entity/fox/fox_snow",
+                  "red": "entity/fox/fox"
+                },
+                "default": "entity/fox/fox"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        }
+      ]
+    }
+  ]
+}

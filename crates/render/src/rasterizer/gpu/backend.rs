@@ -1,4 +1,4 @@
-use super::GpuFailure;
+﻿use super::GpuFailure;
 use super::budget;
 use super::vertex::{self, GpuVertex};
 use crate::{Camera, RenderError, RenderOptions, RenderOutput};
@@ -27,11 +27,29 @@ pub(super) struct GpuContext {
     pub(super) bind_group_layout: wgpu::BindGroupLayout,
     pub(super) camera_layout: wgpu::BindGroupLayout,
     pub(super) wboit_composite_layout: wgpu::BindGroupLayout,
+    pub(super) region_layout: wgpu::BindGroupLayout,
+    pub(super) face_shade_layout: wgpu::BindGroupLayout,
+    /// Read-only storage layout for the state table: records, ranges, side.
+    pub(super) state_table_layout: wgpu::BindGroupLayout,
     pub(super) instance_pipeline: wgpu::RenderPipeline,
+    pub(super) instance_wboit_pipeline: Option<wgpu::RenderPipeline>,
+    /// One compact pipeline per axis face group (0..=5).
+    pub(super) compact_pipelines: [wgpu::RenderPipeline; super::compact::COMPACT_FACE_GROUPS],
+    /// One compact WBOIT pipeline per axis face group for the translucent
+    /// layer. `None` when the adapter cannot blend `WBOIT_FORMAT`.
+    pub(super) compact_wboit_pipelines:
+        Option<[wgpu::RenderPipeline; super::compact::COMPACT_FACE_GROUPS]>,
+    /// One state-instanced pipeline per axis face group.
+    pub(super) instanced_pipelines: [wgpu::RenderPipeline; super::compact::COMPACT_FACE_GROUPS],
     pub(super) translucent_pipeline: wgpu::RenderPipeline,
     pub(super) wboit_pipeline: wgpu::RenderPipeline,
     pub(super) wboit_composite_pipeline: wgpu::RenderPipeline,
     pub(super) wboit_supported: bool,
+    /// Whether the adapter supports `TIMESTAMP_QUERY` and the device was
+    /// created with it. Interactive sessions use this to pick a time source.
+    pub(super) timestamp_supported: bool,
+    /// Nanoseconds per timestamp tick, from `Queue::get_timestamp_period`.
+    pub(super) timestamp_period_ns: f32,
     pub(super) working_set_bytes: u64,
     pub(super) errors: ErrorSlot,
 }
@@ -57,22 +75,33 @@ pub(super) fn context_initialized() -> bool {
 /// device or pipelines, so a CPU-only job never pays shader compilation.
 pub(super) fn adapter_profile() -> Option<super::AdapterProfile> {
     static PROFILE: OnceLock<Option<super::AdapterProfile>> = OnceLock::new();
-    *PROFILE.get_or_init(|| {
-        let adapter = request_adapter().ok()?;
-        let info = adapter.get_info();
-        let wboit_supported = wboit_supported(&adapter);
-        Some(super::AdapterProfile {
-            software: info.device_type == wgpu::DeviceType::Cpu,
-            working_set_bytes: budget::working_set_bytes(budget::detect_vram_bytes(
-                info.device_type,
-            )),
-            wboit_supported,
+    PROFILE
+        .get_or_init(|| {
+            let adapter = request_adapter().ok()?;
+            let info = adapter.get_info();
+            let vram = budget::detect_vram_bytes(&info);
+            let wboit_supported = wboit_supported(&adapter);
+            Some(super::AdapterProfile {
+                software: info.device_type == wgpu::DeviceType::Cpu,
+                working_set_bytes: budget::working_set_bytes(vram.bytes),
+                vram_bytes: vram.bytes,
+                vram_source: vram.source,
+                adapter_name: info.name,
+                device_type: info.device_type,
+                wboit_supported,
+            })
         })
-    })
+        .clone()
 }
 
 fn init_context() -> Result<GpuContext, GpuFailure> {
-    let (device, queue, wboit_supported, working_set_bytes, errors) = create_device()?;
+    let (device, queue, wboit_supported, timestamp_supported, working_set_bytes, errors) =
+        create_device()?;
+    let timestamp_period_ns = if timestamp_supported {
+        queue.get_timestamp_period()
+    } else {
+        0.0
+    };
     let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("blockscope gpu bind group layout"),
         entries: &[
@@ -163,6 +192,93 @@ fn init_context() -> Result<GpuContext, GpuFailure> {
         bind_group_layouts: &[Some(&bind_group_layout), Some(&camera_layout)],
         immediate_size: 0,
     });
+    // Region origin is addressed with a dynamic offset so one buffer holds
+    // every region and the draw loop never rebinds a buffer per region.
+    let region_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("blockscope gpu region layout"),
+        entries: &[wgpu::BindGroupLayoutEntry {
+            binding: 0,
+            visibility: wgpu::ShaderStages::VERTEX,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Uniform,
+                has_dynamic_offset: true,
+                min_binding_size: wgpu::BufferSize::new(super::compact::REGION_UNIFORM_SIZE),
+            },
+            count: None,
+        }],
+    });
+    let face_shade_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("blockscope gpu face shade layout"),
+        entries: &[wgpu::BindGroupLayoutEntry {
+            binding: 0,
+            visibility: wgpu::ShaderStages::VERTEX,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Uniform,
+                has_dynamic_offset: false,
+                min_binding_size: Some(super::compact::FACE_SHADE_UNIFORM_SIZE),
+            },
+            count: None,
+        }],
+    });
+    let compact_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("blockscope gpu compact pipeline layout"),
+        bind_group_layouts: &[
+            Some(&bind_group_layout),
+            Some(&camera_layout),
+            Some(&region_layout),
+            Some(&face_shade_layout),
+        ],
+        immediate_size: 0,
+    });
+    // The state table is read-only storage: records (CompactQuad words),
+    // per-state ranges, and the per-instance mask/AO bytes.
+    let state_table_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("blockscope gpu state table layout"),
+        entries: &[
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Storage { read_only: true },
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 1,
+                visibility: wgpu::ShaderStages::VERTEX,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Storage { read_only: true },
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 2,
+                visibility: wgpu::ShaderStages::VERTEX,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Storage { read_only: true },
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+        ],
+    });
+    let instanced_pipeline_layout =
+        device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("blockscope gpu instanced pipeline layout"),
+            bind_group_layouts: &[
+                Some(&bind_group_layout),
+                Some(&camera_layout),
+                Some(&region_layout),
+                Some(&face_shade_layout),
+                Some(&state_table_layout),
+            ],
+            immediate_size: 0,
+        });
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("blockscope gpu shader"),
         source: wgpu::ShaderSource::Wgsl(include_str!("shader.wgsl").into()),
@@ -201,7 +317,34 @@ fn init_context() -> Result<GpuContext, GpuFailure> {
         &[super::instance::layout()],
     );
     let wboit_pipeline =
-        create_wboit_pipeline(&device, &pipeline_layout, &shader, &[vertex::layout()]);
+        create_wboit_pipeline(&device, &pipeline_layout, &shader, &[vertex::layout()], &[]);
+    let instance_wboit_pipeline = wboit_supported.then(|| {
+        create_wboit_pipeline(
+            &device,
+            &instance_pipeline_layout,
+            &instance_shader,
+            &[super::instance::layout()],
+            &[],
+        )
+    });
+    let compact_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("blockscope gpu compact shader"),
+        source: wgpu::ShaderSource::Wgsl(include_str!("compact.wgsl").into()),
+    });
+    let compact_pipelines =
+        super::compact::create_pipelines(&device, &compact_pipeline_layout, &compact_shader);
+    let compact_wboit_pipelines = wboit_supported.then(|| {
+        super::compact::create_wboit_pipelines(&device, &compact_pipeline_layout, &compact_shader)
+    });
+    let instanced_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("blockscope gpu instanced shader"),
+        source: wgpu::ShaderSource::Wgsl(include_str!("instanced.wgsl").into()),
+    });
+    let instanced_pipelines = super::state_table::create_pipelines(
+        &device,
+        &instanced_pipeline_layout,
+        &instanced_shader,
+    );
     let wboit_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("blockscope gpu wboit composite shader"),
         source: wgpu::ShaderSource::Wgsl(include_str!("wboit.wgsl").into()),
@@ -219,11 +362,20 @@ fn init_context() -> Result<GpuContext, GpuFailure> {
         bind_group_layout,
         camera_layout,
         wboit_composite_layout,
+        region_layout,
+        face_shade_layout,
+        state_table_layout,
         instance_pipeline,
+        instance_wboit_pipeline,
+        compact_pipelines,
+        compact_wboit_pipelines,
+        instanced_pipelines,
         translucent_pipeline,
         wboit_pipeline,
         wboit_composite_pipeline,
         wboit_supported,
+        timestamp_supported,
+        timestamp_period_ns,
         working_set_bytes,
         errors,
     })
@@ -247,7 +399,7 @@ pub(super) fn take_error(errors: &ErrorSlot) -> Option<String> {
     errors.lock().ok().and_then(|mut slot| slot.take())
 }
 
-fn create_device() -> Result<(wgpu::Device, wgpu::Queue, bool, u64, ErrorSlot), GpuFailure> {
+fn create_device() -> Result<(wgpu::Device, wgpu::Queue, bool, bool, u64, ErrorSlot), GpuFailure> {
     let adapter = request_adapter()?;
     let info = adapter.get_info();
     if info.device_type == wgpu::DeviceType::Cpu {
@@ -256,12 +408,22 @@ fn create_device() -> Result<(wgpu::Device, wgpu::Queue, bool, u64, ErrorSlot), 
         )));
     }
     let wboit_supported = wboit_supported(&adapter);
-    let working_set_bytes = budget::working_set_bytes(budget::detect_vram_bytes(info.device_type));
+    let vram = budget::detect_vram_bytes(&info);
+    let working_set_bytes = budget::working_set_bytes(vram.bytes);
+
+    // Timestamp queries are only consumed by interactive sessions, but the
+    // device is process-wide. Offline callers simply never read them.
+    let timestamp_supported = adapter.features().contains(wgpu::Features::TIMESTAMP_QUERY);
+    let required_features = if timestamp_supported {
+        wgpu::Features::TIMESTAMP_QUERY
+    } else {
+        wgpu::Features::empty()
+    };
 
     let limits = adapter.limits();
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
         label: Some("blockscope gpu device"),
-        required_features: wgpu::Features::empty(),
+        required_features,
         required_limits: limits,
         experimental_features: wgpu::ExperimentalFeatures::disabled(),
         memory_hints: wgpu::MemoryHints::Performance,
@@ -283,7 +445,14 @@ fn create_device() -> Result<(wgpu::Device, wgpu::Queue, bool, u64, ErrorSlot), 
         }
     }));
 
-    Ok((device, queue, wboit_supported, working_set_bytes, errors))
+    Ok((
+        device,
+        queue,
+        wboit_supported,
+        timestamp_supported,
+        working_set_bytes,
+        errors,
+    ))
 }
 
 fn request_adapter() -> Result<wgpu::Adapter, GpuFailure> {
@@ -436,11 +605,12 @@ pub(super) fn vertex_buffer(
     )
 }
 
-fn create_wboit_pipeline(
+pub(super) fn create_wboit_pipeline(
     device: &wgpu::Device,
     layout: &wgpu::PipelineLayout,
     shader: &wgpu::ShaderModule,
     buffers: &[wgpu::VertexBufferLayout<'static>],
+    constants: &[(&str, f64)],
 ) -> wgpu::RenderPipeline {
     let buffers: Vec<Option<wgpu::VertexBufferLayout<'static>>> =
         buffers.iter().cloned().map(Some).collect();
@@ -484,7 +654,12 @@ fn create_wboit_pipeline(
         vertex: wgpu::VertexState {
             module: shader,
             entry_point: Some("vs_main"),
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            // Pipeline constants select the face group on the compact
+            // layout; the full-record layout passes none.
+            compilation_options: wgpu::PipelineCompilationOptions {
+                constants,
+                zero_initialize_workgroup_memory: true,
+            },
             buffers: &buffers,
         },
         primitive: wgpu::PrimitiveState {
@@ -564,6 +739,12 @@ fn create_composite_pipeline(
     })
 }
 
+/// One resident buffer and the instance ranges to draw from it.
+pub(super) struct InstanceBatch<'a> {
+    pub(super) buffer: &'a wgpu::Buffer,
+    pub(super) ranges: &'a [(u32, u32)],
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn draw_instances(
     device: &wgpu::Device,
@@ -576,6 +757,44 @@ pub(super) fn draw_instances(
     buffer: &wgpu::Buffer,
     instance_count: usize,
 ) {
+    let count = u32::try_from(instance_count).unwrap_or(u32::MAX);
+    let ranges = [(0, count)];
+    let batch = InstanceBatch {
+        buffer,
+        ranges: &ranges,
+    };
+    draw_instance_batches(
+        device,
+        queue,
+        color,
+        depth,
+        pipeline,
+        atlas_bind_group,
+        camera_bind_group,
+        &[batch],
+    );
+}
+
+/// Draw many region buffers and face-group ranges in one render pass. The
+/// per-region vertex layout is identical, so the pass only switches the vertex
+/// buffer between regions instead of submitting one command buffer per region.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn draw_instance_batches(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    color: &wgpu::TextureView,
+    depth: &wgpu::TextureView,
+    pipeline: &wgpu::RenderPipeline,
+    atlas_bind_group: &wgpu::BindGroup,
+    camera_bind_group: &wgpu::BindGroup,
+    batches: &[InstanceBatch<'_>],
+) {
+    if batches
+        .iter()
+        .all(|batch| batch.ranges.iter().all(|(_, count)| *count == 0))
+    {
+        return;
+    }
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
         label: Some("blockscope gpu instance draw"),
     });
@@ -606,8 +825,566 @@ pub(super) fn draw_instances(
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, atlas_bind_group, &[]);
         pass.set_bind_group(1, camera_bind_group, &[]);
-        pass.set_vertex_buffer(0, buffer.slice(..));
-        pass.draw(0..6, 0..instance_count as u32);
+        for batch in batches {
+            pass.set_vertex_buffer(0, batch.buffer.slice(..));
+            for &(first, count) in batch.ranges {
+                if count == 0 {
+                    continue;
+                }
+                pass.draw(0..6, first..first.saturating_add(count));
+            }
+        }
+    }
+    queue.submit(Some(encoder.finish()));
+}
+
+/// One visible face-group range of a compact region.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct CompactRange {
+    pub(super) first: u32,
+    pub(super) count: u32,
+    pub(super) group: usize,
+}
+
+/// Timestamp slots written by an interactive frame.
+pub(super) const TIMESTAMP_SLOTS: u32 = 4;
+pub(super) const TIMESTAMP_OPAQUE_BEGIN: u32 = 0;
+pub(super) const TIMESTAMP_OPAQUE_END: u32 = 1;
+pub(super) const TIMESTAMP_TRANSLUCENT_BEGIN: u32 = 2;
+pub(super) const TIMESTAMP_TRANSLUCENT_END: u32 = 3;
+
+/// Per-session timestamp queries and the resolve buffer. One set is reused
+/// every frame; the previous frame's results are read on the next wait.
+///
+/// `read` takes `&self` because the caller only has a shared reference while
+/// waiting on the GPU. The cached results live behind a mutex so that is
+/// sound; the buffer mapping itself only needs `&Device`.
+pub(super) struct FrameTimer {
+    pub(super) query_set: wgpu::QuerySet,
+    pub(super) resolve_buffer: wgpu::Buffer,
+    pub(super) readback_buffer: wgpu::Buffer,
+    pub(super) period_ns: f32,
+    state: Mutex<TimerState>,
+}
+
+#[derive(Default)]
+struct TimerState {
+    /// Raw tick pairs from the most recent resolved frame, or `None` until
+    /// the first resolve completes.
+    resolved: Option<[u64; TIMESTAMP_SLOTS as usize]>,
+    /// A resolve was submitted and not yet read.
+    pending: bool,
+}
+
+impl FrameTimer {
+    pub(super) fn new(device: &wgpu::Device, period_ns: f32) -> Self {
+        let query_set = device.create_query_set(&wgpu::QuerySetDescriptor {
+            label: Some("blockscope gpu frame timestamps"),
+            ty: wgpu::QueryType::Timestamp,
+            count: TIMESTAMP_SLOTS,
+        });
+        let bytes = (wgpu::QUERY_SIZE * TIMESTAMP_SLOTS) as u64;
+        let resolve_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("blockscope gpu timestamp resolve"),
+            size: bytes,
+            usage: wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC,
+            mapped_at_creation: false,
+        });
+        let readback_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("blockscope gpu timestamp readback"),
+            size: bytes,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        Self {
+            query_set,
+            resolve_buffer,
+            readback_buffer,
+            period_ns,
+            state: Mutex::new(TimerState::default()),
+        }
+    }
+
+    pub(super) fn has_pending_resolve(&self) -> bool {
+        self.state.lock().is_ok_and(|state| state.pending)
+    }
+
+    pub(super) fn timestamp_writes(
+        &self,
+        begin: Option<u32>,
+        end: Option<u32>,
+    ) -> wgpu::RenderPassTimestampWrites<'_> {
+        wgpu::RenderPassTimestampWrites {
+            query_set: &self.query_set,
+            beginning_of_pass_write_index: begin,
+            end_of_pass_write_index: end,
+        }
+    }
+
+    /// Resolve the queries and copy them to the readback buffer. Submit this
+    /// after every pass of the frame has been recorded.
+    pub(super) fn resolve(&self, encoder: &mut wgpu::CommandEncoder) {
+        encoder.resolve_query_set(&self.query_set, 0..TIMESTAMP_SLOTS, &self.resolve_buffer, 0);
+        encoder.copy_buffer_to_buffer(
+            &self.resolve_buffer,
+            0,
+            &self.readback_buffer,
+            0,
+            (wgpu::QUERY_SIZE * TIMESTAMP_SLOTS) as u64,
+        );
+        if let Ok(mut state) = self.state.lock() {
+            state.pending = true;
+        }
+    }
+
+    /// Read the resolved ticks. Blocks until the copy completes. Returns the
+    /// previous frame's result because the resolve is submitted at the end of
+    /// the frame it measures.
+    pub(super) fn read(&self, device: &wgpu::Device) -> Result<(), String> {
+        let slot: Arc<Mutex<Option<Result<(), wgpu::BufferAsyncError>>>> =
+            Arc::new(Mutex::new(None));
+        let sender = Arc::clone(&slot);
+        let slice = self.readback_buffer.slice(..);
+        slice.map_async(wgpu::MapMode::Read, move |result| {
+            if let Ok(mut slot) = sender.lock() {
+                *slot = Some(result);
+            }
+        });
+        device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .map_err(|error| format!("timestamp readback wait failed: {error}"))?;
+        let outcome = slot.lock().ok().and_then(|mut slot| slot.take());
+        match outcome {
+            Some(Ok(())) => {}
+            Some(Err(error)) => return Err(format!("timestamp readback failed: {error}")),
+            None => return Err("timestamp readback did not complete".to_string()),
+        }
+        let mut ticks = [0u64; TIMESTAMP_SLOTS as usize];
+        {
+            let view = slice
+                .get_mapped_range()
+                .map_err(|error| format!("timestamp map failed: {error}"))?;
+            for (index, tick) in ticks.iter_mut().enumerate() {
+                let bytes: [u8; 8] = view[index * 8..index * 8 + 8].try_into().unwrap();
+                *tick = u64::from_le_bytes(bytes);
+            }
+        }
+        self.readback_buffer.unmap();
+        if let Ok(mut state) = self.state.lock() {
+            state.resolved = Some(ticks);
+            state.pending = false;
+        }
+        Ok(())
+    }
+
+    /// Microseconds between two resolved slots, clamped at zero.
+    pub(super) fn elapsed_us(&self, begin: u32, end: u32) -> u64 {
+        let Ok(state) = self.state.lock() else {
+            return 0;
+        };
+        let Some(ticks) = state.resolved else {
+            return 0;
+        };
+        let delta = ticks[end as usize].saturating_sub(ticks[begin as usize]);
+        let ns = delta as f64 * f64::from(self.period_ns);
+        (ns / 1000.0) as u64
+    }
+}
+
+/// Submit a pass that only writes one timestamp slot. Used to bracket the
+/// translucent draws, which submit their own encoders and cannot carry the
+/// query writes themselves.
+pub(super) fn write_timestamp_marker(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    color: &wgpu::TextureView,
+    timer: &FrameTimer,
+    slot: u32,
+) {
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+        label: Some("blockscope gpu timestamp marker"),
+    });
+    let timestamp_writes = timer.timestamp_writes(Some(slot), None);
+    encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some("blockscope gpu timestamp marker"),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view: color,
+            depth_slice: None,
+            resolve_target: None,
+            ops: wgpu::Operations {
+                load: wgpu::LoadOp::Load,
+                store: wgpu::StoreOp::Store,
+            },
+        })],
+        depth_stencil_attachment: None,
+        timestamp_writes: Some(timestamp_writes),
+        occlusion_query_set: None,
+        multiview_mask: None,
+    });
+    queue.submit(Some(encoder.finish()));
+}
+
+/// Resolve the frame's timestamps and copy them for readback.
+pub(super) fn resolve_timestamps(device: &wgpu::Device, queue: &wgpu::Queue, timer: &FrameTimer) {
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+        label: Some("blockscope gpu timestamp resolve"),
+    });
+    timer.resolve(&mut encoder);
+    queue.submit(Some(encoder.finish()));
+}
+
+/// Record every compact region draw into one encoder and submit once.
+///
+/// Compact regions share the atlas, camera, and face-shade bind groups. The
+/// region origin bind group is rebound per region with a dynamic offset, and
+/// the vertex buffer is rebound per region. Each visible face group is one
+/// draw with its own pipeline. The fallback buffer, when present, is drawn
+/// once after the regions through the full-record instance pipeline.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn draw_compact_regions(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    color: &wgpu::TextureView,
+    depth: &wgpu::TextureView,
+    atlas_bind_group: &wgpu::BindGroup,
+    camera_bind_group: &wgpu::BindGroup,
+    region_uniforms: &super::frame::RegionUniforms,
+    face_shade_bind_group: &wgpu::BindGroup,
+    regions: &[super::frame::ResidentRegion],
+    draws: &[(usize, Vec<CompactRange>)],
+    compact_pipelines: &[wgpu::RenderPipeline],
+    instance_pipeline: &wgpu::RenderPipeline,
+    fallback: Option<&super::frame::FallbackBatch>,
+    forward: [f64; 3],
+    timer: Option<&FrameTimer>,
+) {
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+        label: Some("blockscope gpu compact region draw"),
+    });
+    {
+        let timestamp_writes = timer.map(|timer| {
+            timer.timestamp_writes(Some(TIMESTAMP_OPAQUE_BEGIN), Some(TIMESTAMP_OPAQUE_END))
+        });
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("blockscope gpu compact regions"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: color,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: depth,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_bind_group(0, atlas_bind_group, &[]);
+        pass.set_bind_group(1, camera_bind_group, &[]);
+        pass.set_bind_group(3, face_shade_bind_group, &[]);
+        for (index, ranges) in draws {
+            let region = &regions[*index];
+            let offset = *index as u32 * region_uniforms.stride;
+            pass.set_bind_group(2, &region_uniforms.bind_group, &[offset]);
+            pass.set_vertex_buffer(0, region.compact.slice(..));
+            for range in ranges {
+                pass.set_pipeline(&compact_pipelines[range.group]);
+                pass.draw(0..6, range.first..range.first.saturating_add(range.count));
+            }
+        }
+        if let Some(fallback) = fallback {
+            pass.set_pipeline(instance_pipeline);
+            pass.set_vertex_buffer(0, fallback.buffer.slice(..));
+            for (group, &(first, count)) in fallback.ranges.iter().enumerate() {
+                if count == 0 || !super::instance::face_visible(group, forward) {
+                    continue;
+                }
+                pass.draw(0..6, first..first.saturating_add(count));
+            }
+        }
+    }
+    queue.submit(Some(encoder.finish()));
+}
+
+/// Record every translucent compact region draw into the WBOIT accumulate
+/// and reveal targets and submit once.
+///
+/// Same loop as [`draw_compact_regions`]: atlas, camera, and face-shade bind
+/// groups are shared, the region origin is rebound per region with a dynamic
+/// offset, and each visible face group is one draw through its compact WBOIT
+/// pipeline. The translucent fallback buffer, when present, is drawn after
+/// the regions through the full-record WBOIT pipeline. Depth is tested but
+/// not written, so opaque geometry occludes translucent quads and translucent
+/// quads never occlude each other.
+///
+/// Draw resident pages out of one shared arena in a single render pass.
+///
+/// The arena is bound once. Each page is addressed through its region
+/// uniform slot (dynamic offset) and each visible face group is one draw
+/// with its own pipeline; `CompactRange::first` is already absolute in the
+/// arena so no vertex buffer is rebound between pages. Returns the number
+/// of `set_vertex_buffer` calls recorded, which is always 1.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn draw_compact_pages(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    color: &wgpu::TextureView,
+    depth: &wgpu::TextureView,
+    atlas_bind_group: &wgpu::BindGroup,
+    camera_bind_group: &wgpu::BindGroup,
+    region_uniforms: &super::frame::RegionUniforms,
+    face_shade_bind_group: &wgpu::BindGroup,
+    arena: &wgpu::Buffer,
+    draws: &[(usize, Vec<CompactRange>)],
+    compact_pipelines: &[wgpu::RenderPipeline],
+) -> u64 {
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+        label: Some("blockscope gpu compact page draw"),
+    });
+    {
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("blockscope gpu compact pages"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: color,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: depth,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_bind_group(0, atlas_bind_group, &[]);
+        pass.set_bind_group(1, camera_bind_group, &[]);
+        pass.set_bind_group(3, face_shade_bind_group, &[]);
+        pass.set_vertex_buffer(0, arena.slice(..));
+        for (slot, ranges) in draws {
+            let offset = *slot as u32 * region_uniforms.stride;
+            pass.set_bind_group(2, &region_uniforms.bind_group, &[offset]);
+            for range in ranges {
+                pass.set_pipeline(&compact_pipelines[range.group]);
+                pass.draw(0..6, range.first..range.first.saturating_add(range.count));
+            }
+        }
+    }
+    queue.submit(Some(encoder.finish()));
+    1
+}
+
+/// Record every translucent compact region draw into the WBOIT accumulate
+/// and reveal targets and submit once.
+///
+/// Same loop as [`draw_compact_regions`]: atlas, camera, and face-shade bind
+/// groups are shared, the region origin is rebound per region with a dynamic
+/// offset, and each visible face group is one draw through its compact WBOIT
+/// pipeline. The translucent fallback buffer, when present, is drawn after
+/// the regions through the full-record WBOIT pipeline. Depth is tested but
+/// not written, so opaque geometry occludes translucent quads and translucent
+/// quads never occlude each other.
+///
+/// The pass carries no timestamp writes: the caller brackets the translucent
+/// span, including the composite, with marker passes.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn draw_compact_regions_wboit(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    accum: &wgpu::TextureView,
+    reveal: &wgpu::TextureView,
+    depth: &wgpu::TextureView,
+    atlas_bind_group: &wgpu::BindGroup,
+    camera_bind_group: &wgpu::BindGroup,
+    region_uniforms: &super::frame::RegionUniforms,
+    face_shade_bind_group: &wgpu::BindGroup,
+    regions: &[super::frame::TranslucentRegion],
+    draws: &[(usize, Vec<CompactRange>)],
+    compact_wboit_pipelines: &[wgpu::RenderPipeline],
+    instance_wboit_pipeline: &wgpu::RenderPipeline,
+    fallback: Option<&super::frame::FallbackBatch>,
+    forward: [f64; 3],
+) {
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+        label: Some("blockscope gpu compact wboit draw"),
+    });
+    {
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("blockscope gpu compact wboit"),
+            color_attachments: &[
+                Some(wgpu::RenderPassColorAttachment {
+                    view: accum,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                }),
+                Some(wgpu::RenderPassColorAttachment {
+                    view: reveal,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                }),
+            ],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: depth,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_bind_group(0, atlas_bind_group, &[]);
+        pass.set_bind_group(1, camera_bind_group, &[]);
+        pass.set_bind_group(3, face_shade_bind_group, &[]);
+        for (index, ranges) in draws {
+            let offset = *index as u32 * region_uniforms.stride;
+            pass.set_bind_group(2, &region_uniforms.bind_group, &[offset]);
+            pass.set_vertex_buffer(0, regions[*index].buffer.slice(..));
+            for range in ranges {
+                pass.set_pipeline(&compact_wboit_pipelines[range.group]);
+                pass.draw(0..6, range.first..range.first.saturating_add(range.count));
+            }
+        }
+        if let Some(fallback) = fallback {
+            pass.set_pipeline(instance_wboit_pipeline);
+            pass.set_vertex_buffer(0, fallback.buffer.slice(..));
+            for (group, &(first, count)) in fallback.ranges.iter().enumerate() {
+                if count == 0 || !super::instance::face_visible(group, forward) {
+                    continue;
+                }
+                pass.draw(0..6, first..first.saturating_add(count));
+            }
+        }
+    }
+    queue.submit(Some(encoder.finish()));
+}
+
+/// One consecutive run of instances sharing a state inside a region.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct StateRun {
+    pub(super) first: u32,
+    pub(super) count: u32,
+    pub(super) quads: u32,
+}
+
+/// Record every state-instanced region draw into one encoder and submit once.
+///
+/// Instances are sorted by state inside each region. Each run becomes one
+/// draw of `instances * quads_per_state` invocations; the shader recovers
+/// the block and the quad from `instance_index` and rejects quads outside
+/// the pipeline's face group. The arena fallback for unclaimed quads is
+/// drawn once after the regions, exactly as in the compact path.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn draw_instanced_regions(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    color: &wgpu::TextureView,
+    depth: &wgpu::TextureView,
+    atlas_bind_group: &wgpu::BindGroup,
+    camera_bind_group: &wgpu::BindGroup,
+    region_bind_group: &wgpu::BindGroup,
+    region_stride: u32,
+    face_shade_bind_group: &wgpu::BindGroup,
+    state_bind_group: &wgpu::BindGroup,
+    regions: &[super::frame::StateRegion],
+    draws: &[(usize, Vec<StateRun>)],
+    instanced_pipelines: &[wgpu::RenderPipeline],
+    instance_pipeline: &wgpu::RenderPipeline,
+    fallback: Option<&super::frame::FallbackBatch>,
+    forward: [f64; 3],
+    timer: Option<&FrameTimer>,
+) {
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+        label: Some("blockscope gpu instanced region draw"),
+    });
+    {
+        let timestamp_writes = timer.map(|timer| {
+            timer.timestamp_writes(Some(TIMESTAMP_OPAQUE_BEGIN), Some(TIMESTAMP_OPAQUE_END))
+        });
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("blockscope gpu instanced regions"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: color,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: depth,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_bind_group(0, atlas_bind_group, &[]);
+        pass.set_bind_group(1, camera_bind_group, &[]);
+        pass.set_bind_group(3, face_shade_bind_group, &[]);
+        pass.set_bind_group(4, state_bind_group, &[]);
+        for (index, runs) in draws {
+            let region = &regions[*index];
+            let offset = *index as u32 * region_stride;
+            pass.set_bind_group(2, region_bind_group, &[offset]);
+            pass.set_vertex_buffer(0, region.instances.slice(..));
+            for run in runs {
+                // The vertex buffer is sliced to the run so `instance_index`
+                // starts at zero and the shader derives block and quad from
+                // it directly. Every pipeline is submitted for the run; the
+                // shader drops quads whose face group differs.
+                let start = u64::from(run.first)
+                    * std::mem::size_of::<super::state_table::InstanceRecord>() as u64;
+                pass.set_vertex_buffer(0, region.instances.slice(start..));
+                let total = run.count * run.quads;
+                for pipeline in instanced_pipelines {
+                    pass.set_pipeline(pipeline);
+                    pass.draw(0..6, 0..total);
+                }
+            }
+        }
+        if let Some(fallback) = fallback {
+            pass.set_pipeline(instance_pipeline);
+            pass.set_vertex_buffer(0, fallback.buffer.slice(..));
+            for (group, &(first, count)) in fallback.ranges.iter().enumerate() {
+                if count == 0 || !super::instance::face_visible(group, forward) {
+                    continue;
+                }
+                pass.draw(0..6, first..first.saturating_add(count));
+            }
+        }
     }
     queue.submit(Some(encoder.finish()));
 }

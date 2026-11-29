@@ -22,12 +22,14 @@ pub enum DiagnosticCode {
     OutOfBoundsBlockEntity,
     DuplicateBlockEntity,
     MissingBlockEntityId,
-    EntitiesIgnored,
+    MissingEntityId,
+    InvalidEntity,
     PendingTicksIgnored,
     RegionOverlap,
     MetadataMismatch,
     EmptyRegion,
     UnsupportedDataVersion,
+    BlockStatePaddingIgnored,
 }
 
 impl DiagnosticCode {
@@ -36,12 +38,14 @@ impl DiagnosticCode {
             Self::OutOfBoundsBlockEntity => "OUT_OF_BOUNDS_BLOCK_ENTITY",
             Self::DuplicateBlockEntity => "DUPLICATE_BLOCK_ENTITY",
             Self::MissingBlockEntityId => "MISSING_BLOCK_ENTITY_ID",
-            Self::EntitiesIgnored => "ENTITIES_IGNORED",
+            Self::MissingEntityId => "MISSING_ENTITY_ID",
+            Self::InvalidEntity => "INVALID_ENTITY",
             Self::PendingTicksIgnored => "PENDING_TICKS_IGNORED",
             Self::RegionOverlap => "REGION_OVERLAP",
             Self::MetadataMismatch => "METADATA_MISMATCH",
             Self::EmptyRegion => "EMPTY_REGION",
             Self::UnsupportedDataVersion => "UNSUPPORTED_DATA_VERSION",
+            Self::BlockStatePaddingIgnored => "BLOCK_STATE_PADDING_IGNORED",
         }
     }
 }

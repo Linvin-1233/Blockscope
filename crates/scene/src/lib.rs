@@ -4,6 +4,7 @@ mod block_entity;
 mod block_state;
 mod bounds;
 mod diagnostic;
+mod entity;
 mod error;
 mod hash;
 mod manifest;
@@ -18,6 +19,7 @@ pub use block_entity::BlockEntity;
 pub use block_state::BlockStateKey;
 pub use bounds::Bounds;
 pub use diagnostic::{Diagnostic, DiagnosticCode, DiagnosticSeverity};
+pub use entity::Entity;
 pub use error::{SceneError, SceneErrorCode};
 pub use hash::{Sha256Digest, sha256};
 pub use manifest::{

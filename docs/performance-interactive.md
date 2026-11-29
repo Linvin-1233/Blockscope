@@ -1,0 +1,519 @@
+﻿# Interactive Pipeline Performance
+
+This page records the interactive GPU path: the compact region arena drawn by
+`GpuFrameSession::new_interactive`, measured with per-pass timestamp queries.
+It is separate from [performance.md](performance.md) because the measurement
+contract is different. Offline numbers are wall-clock including readback;
+interactive numbers here are GPU time from `TIMESTAMP_QUERY`, with a
+`wall_clock` fallback on adapters without it.
+
+## Method
+
+```bash
+cargo run --release -p blockscope-cli --features gpu --example frame_session_bench -- \
+  fixtures/private/<scene>.litematic [--jar <client.jar>] \
+  [--width 1920 --height 1080 --frames 120] [--camera-script <path>]
+```
+
+Every frame is `render_frame_no_readback` followed by `wait_for_gpu`. GPU time
+comes from four timestamp slots: opaque pass begin/end, translucent pass
+begin/end. Results are resolved at the end of the frame and read at the start
+of the next, so each row reports the previous frame's GPU time. p50 and p95
+are over all frames. The bench opens one throwaway session first so atlas
+construction and shader compilation never land on a measured pass, then runs
+`auto` (whatever admission picks), the compact arena forced, the block-state
+layout forced, and instanced WBOIT. A forced layout that exceeds the budget is
+refused with its byte count, which is itself the measurement.
+
+Reference host: Windows 11, Ryzen 5 5500, NVIDIA GTX 1650 SUPER 4 GB (DXGI
+reports 3,930 MB, 60% working set 2,358 MB), D3D12, 1 ns timestamp
+granularity, 12 mesh threads, release build. The adapter's
+`min_uniform_buffer_offset_alignment` is 64.
+
+## Compact arena
+
+Every opaque/cutout quad is encoded once at session construction. Quads that
+are axis-aligned on the 1/16 grid inside one region become a 32-byte
+`CompactQuad`; everything else keeps the 92-byte full record in a global
+fallback buffer. Across every fixture measured so far the fallback count is
+zero: real block geometry always qualifies.
+
+| Scene                |     Quads | Resident before | Resident after | Ratio | Fallback |
+| -------------------- | --------: | --------------: | -------------: | ----: | -------: |
+| `000002` color       | 2,301,567 |         201.9 MB |         70.2 MB |  2.87 |        0 |
+| `2w...` color        | 10,562,942 |         931.2 MB |        322.4 MB |  2.89 |        0 |
+| `000001` color       | 87,884,623 |        ~7,444 MB |      2,609.6 MB |  2.85 |        0 |
+
+`000001` does not fit the 2.30 GB working set of the 4 GB card even after
+compaction. The admission check refuses the session with
+`BACKEND_UNAVAILABLE` and the exact byte count instead of overcommitting. An
+8 GB card fits it.
+
+## Frame time, 2026-11-28
+
+`000002` is a solid `370^3` material cube, color-only, 1,846 translucent
+quads. `2w...` is a `2050 x 2 x 2562` flat terrain, color-only, 100,622
+translucent quads. Both are stress scenes; neither is a typical hollow build.
+
+### `000002` color, 1920x1080, 120 frames, orbit
+
+| Session          | Frame p50 | Frame p95 | GPU frame p50 | GPU opaque p50 | GPU translucent p50 | Visible quads | Regions |
+| ---------------- | --------: | --------: | ------------: | -------------: | ------------------: | ------------: | ------: |
+| sorted (warm)    |   3.10 ms |   4.16 ms |       2747 us |        2675 us |               63 us |     1,150,494 | 24/24   |
+| instanced WBOIT  |   3.16 ms |   4.04 ms |       2752 us |        2681 us |               61 us |     1,150,494 | 24/24   |
+
+720p measures within 1% of 1080p (2761 us vs 2747 us GPU frame). The scene is
+geometry-bound, not fill-bound. With 1,846 translucent quads the two
+strategies are indistinguishable.
+
+### `2w...` color, 1920x1080, 60 frames, orbit
+
+| Session          | Frame p50 | Frame p95 | GPU frame p50 | GPU opaque p50 | GPU translucent p50 | Visible quads | Regions |
+| ---------------- | --------: | --------: | ------------: | -------------: | ------------------: | ------------: | ------: |
+| sorted (warm)    |  31.48 ms |  47.27 ms |      28,840 us |       12,765 us |           15,938 us |     5,281,471 | 99/99   |
+| instanced WBOIT  |  14.12 ms |  15.12 ms |      13,286 us |       12,765 us |              511 us |     5,281,471 | 99/99   |
+
+This is the clearest result so far and it reverses the earlier finding in
+`tasks/3d-interactive-engine-feasibility.md`, which recorded instanced WBOIT
+as slower (46 ms vs 37 ms). That comparison was wall-clock including readback.
+Under GPU time the opaque passes are identical to the microsecond, and the
+translucent pass is **511 us with WBOIT against 15,938 us with CPU sorting**,
+a 31x difference. Wall-clock p95 drops from 47 ms to 15 ms because the CPU
+sort's jitter is gone.
+
+The 15.9 ms is GPU time, not CPU projection. `draw_parts` creates a fresh
+vertex buffer per translucent batch every frame through `create_buffer_init`,
+and the timestamp bracket around it includes those uploads and submits. The
+sorted path is therefore not "CPU-bound"; it is allocation-bound on the GPU
+side. The same effect appears at small scale on the parity scene, where 10
+translucent quads cost 1,194 us against 8 us for 30 opaque quads.
+
+## Block-state layout, 2026-11-28
+
+The block-state instancing layout (`tasks/block-state-instancing-spec.md`)
+shares one geometry table per block state and places blocks with a 16-byte
+record per visible quad. It was motivated by a spike that predicted 2,411 MB
+of compact arena against 150 MB for state plus instances on `000001`. The
+measured result is different in two ways that matter.
+
+### Bytes: the state candidate is larger than the spike said
+
+The spike charged every block 16 bytes and assumed every state could be
+instanced. Neither holds. WebGPU has no per-instance divisor, so the vertex
+buffer must hold one record per (block, visible quad) pair, not per block.
+And only states whose model quads are all axis-aligned on the 1/16 grid can
+be instanced; everything else stays on the arena as a full record.
+
+| Scene | Eligible states | Arena-only states | Instanced quads | Arena-only quads |
+| --- | ---: | ---: | ---: | ---: |
+| `000001` color | 23,695 / 23,815 | 120 | 77.0M | 2.0M |
+| `000001` textured (26.2 jar) | 8,532 / 23,815 | 15,283 | 31.5M | 87.2M |
+| `2w...` color | 63 / 63 | 0 | 10.7M | 0 |
+
+With textured models, 73% of `000001`'s states have quads off the 1/16
+grid (fluid shapes, plants, rotated models) and cannot be instanced. The
+state layout then falls back to the arena for most of the mesh and needs
+11.2 GB; it is refused. The spike's 150 MB figure was a color-only result.
+
+| Scene | Arena candidate | State candidate | Budget | Admission |
+| --- | ---: | ---: | ---: | --- |
+| `000002` color | 70.2 MB | 39.7 MB | 2,358 MB | arena |
+| `2w...` color | 322.4 MB | 178.4 MB | 2,358 MB | arena |
+| `000001` color | 2,482.6 MB | 2,308.5 MB | 2,358 MB | state (only fit) |
+| `000001` textured | n/a | 11,173.7 MB | 2,358 MB | refused |
+
+### GPU time: the state layout is 6-9x slower than the arena
+
+Byte counts do not predict this. The instanced shader reads its record
+through raw `u32` storage words and walks the per-instance visibility mask
+to find the AO byte, roughly 14 storage reads per vertex. The arena reads a
+`CompactQuad` through native vertex attributes.
+
+| Scene, 1920x1080 | Arena opaque p50 | State opaque p50 | Arena GPU frame | State GPU frame |
+| --- | ---: | ---: | ---: | ---: |
+| `2w...` color, 100% instanced | 12.3 ms | 71.6 ms | 28.7 ms | 71.9 ms |
+| `000002` color, 720p | 2.7 ms | 37.6 ms | 2.7 ms | 37.7 ms |
+| `000001` color, 720p | refused | 857 ms | n/a | 4,065 ms |
+
+On `000001` the frame is dominated by 8.9M translucent quads on the CPU
+sort path (3.2 s), not by the opaque layout; neither layout makes that
+scene interactive without changing translucency.
+
+### Admission rule
+
+The arena wins whenever it fits the working set. The state layout is
+chosen only when the arena does not fit, because it is the only way the
+scene renders at all. `choose_layout` encodes this; it is not a byte
+comparison. The budget check validates the layout that will actually be
+uploaded, so a forced-arena session on `000001` is refused with the byte
+count rather than silently uploading more than the budget.
+
+## Greedy meshing, 2026-11-29
+
+`--greedy-mesh` merges coplanar faces with identical material and lighting.
+It predates this work and is off by default. Measured through the arena at
+the same cameras (`--greedy` on the bench; structured output is off):
+
+| Scene | Quads before | Quads after | Resident | Arena opaque p50 | With WBOIT |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `000002` color, 1080p | 2.30M | 1.91M (-17%) | 58.1 MB | 2.3 ms | not run |
+| `2w...` color, 1080p | 10.66M | 5.51M (-48%) | 165.1 MB | 8.0 ms | 7.0 ms, 124 fps |
+| `000001` color, 720p | 87.9M | 87.8M (-0.1%) | 2,506 MB, refused | n/a | n/a |
+
+Greedy is the right tool for terrain and large flat surfaces and does
+nothing for a material catalog where no two neighbouring blocks share a
+state. It does not help `000001`.
+
+### What this changes
+
+- The compact arena stays the default interactive layout. It is faster
+  than the state layout on every measured scene and its byte cost is 1.7x
+  the state layout's, not 16x.
+- The state layout is a fallback for scenes the arena cannot hold, and
+  only for color-only or simple-geometry scenes where most states are
+  eligible. For textured catalogs most states are ineligible and the
+  layout cannot help.
+- Greedy meshing halves terrain and should be the default for interactive
+  sessions on flat or repetitive builds. It is a mesh-time option and
+  composes with either resident layout.
+- Two candidate follow-ups would narrow the state layout's GPU gap:
+  precompute the AO byte offset into the instance record to remove the mask
+  walk, and bind the state table as a storage-friendly layout (48-byte
+  records) to replace raw word decoding. Neither has been tried; the 6-9x
+  gap may not close.
+- Instanced WBOIT should become the default interactive translucent path,
+  not an opt-in baseline. The spec's "evaluate Sodium-style per-page sorting
+  first" was based on the wall-clock comparison and should be revisited: WBOIT
+  is order-independent, needs no per-frame CPU work, and already exists.
+- A hollow textured build has not been measured. `000001` is 99.987% non-air
+  by `inspect` and is treated here as a solid stress cube; the 60 fps claim
+  for typical builds remains unverified until a hollow fixture is benchmarked.
+- Dynamic uniform offsets are padded to the device alignment. A 16-byte
+  stride passes every test with up to four regions and fails D3D12 validation
+  on the fifth; the regression test uses eight regions.
+
+## Compact WBOIT, 2026-11-29
+
+`tasks/compact-wboit-spec.md`. The WBOIT baseline stored translucent quads
+as 92-byte `GpuQuad` records in one global buffer with no culling. It now
+encodes them as 32-byte `CompactQuad`s in per-region arenas through the
+same `qualify` as the opaque layer and draws them through six compact WBOIT
+pipelines with the same region and face-group culling as the opaque pass.
+The `fs_wboit` weight and the composite are unchanged, so the image is the
+same algorithm on a different packing.
+
+| Scene | Translucent quads | Bytes before (92 B) | Bytes after (32 B) | Ratio | Fallback |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `2w...` color | 100,622 | 8.8 MB | 3.2 MB | 2.88 | 0 |
+| `000001` color | 8,876,533 | 778.8 MB | 270.9 MB | 2.88 | 0 |
+
+Both are color-only scenes whose translucent layer is water. Every
+translucent quad qualified: the compact record needs the four corners on
+one plane and on the 1/16 grid, and the fluid quads the mesher emits for
+these scenes are flat (a single water level across the page). Sloped
+flowing-water surfaces with float corners do not qualify and stay on the
+fallback; see "Water and the compact record" below.
+
+### `2w...` color, 1920x1080, 60 frames, orbit
+
+| Session | Frame p50 | Frame p95 | GPU frame p50 | GPU opaque p50 | GPU translucent p50 | Visible quads | Regions |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| sorted (auto)    | 81.14 ms | 123.51 ms | 53,755 us | 13,830 us | 35,194 us | 5,281,471 | 99/99 |
+| compact WBOIT    | 14.74 ms | 16.27 ms | 13,537 us | 13,344 us | 184 us | 5,331,769 | 157/157 |
+
+The spec's criterion was that compact records must not regress the fast
+scene: translucent under 2x of the 92-byte baseline's 511 us, so under
+1,022 us. **Measured 184 us, 0.36x of the baseline.** The compact path is
+faster than the record it replaced, for two reasons: a `CompactQuad` is
+32 bytes of vertex fetch against 92, and the per-region draw loop skips
+back-facing face groups and off-screen regions instead of submitting every
+record. The 184 us bracket includes the fallback pass (empty here) and the
+composite.
+
+`total_regions` is 157 because the translucent arena has its own regions
+(58) indexed separately from the opaque arena's 99; water is present only
+where the terrain holds it. `visible_p50` 5,331,769 is opaque 5,281,471
+plus 50,298 translucent quads after face culling (about half of 100,622,
+as expected for an axis-aligned layer seen from one side).
+
+The sorted row's translucent p50 (35.2 ms) is higher than the 15.9 ms
+recorded on 2026-11-28. That path allocates a fresh vertex buffer per
+batch per frame and its cost is dominated by allocator jitter, which the
+p95 of 90 ms shows. The comparison that matters is against the recorded
+511 us WBOIT baseline, which is a like-for-like change of packing.
+
+### `000001` color, 1280x720: refused on 4 GB
+
+| Candidate | Opaque bytes | + translucent (32 B) | Total | Budget |
+| --- | ---: | ---: | ---: | ---: |
+| state layout | 2,308.5 MB | 270.9 MB | 2,579.4 MB | 2,358 MB |
+| compact arena | 2,507.2 MB | 270.9 MB | 2,778.1 MB | 2,358 MB |
+
+The bench refuses the WBOIT session before the first frame:
+
+```
+wboit refused: BACKEND_UNAVAILABLE: state layout needs 3070329042 bytes,
+60% VRAM budget is 2472542208
+```
+
+Compact translucent records did what the spec asked of them: the
+translucent allocation drops from 778.8 MB to 270.9 MB. But `000001`'s
+opaque geometry alone already exceeds this card's 2,358 MB working set
+under both layouts (recorded above under "Block-state layout"), and no
+221 MB of headroom exists for the translucent layer. The spec's "the
+session fits the 2.35 GB budget" criterion assumed the state layout's
+2,308 MB left room; it does not. `000001` color with WBOIT needs roughly
+2.6 GB of resident geometry and remains an 8 GB-card case, as the opaque
+layer already was. The translucent **pass** time on `000001` was
+therefore not measured; the sorted path's 4.85 s translucent p50 on this
+run (`auto gpu_us translucent_p50=4848765`) is the figure the compact path
+is predicted to replace.
+
+### Water and the compact record
+
+A fluid surface is never on the 1/16 grid: a resting source sits at 8/9
+of a block, and flowing water slopes between corner heights, so the mesher
+emits `QuadPositions::Float` for it. `qualify` rejects those and they stay
+on the fallback as 92-byte records. On the two fixtures above the water
+quads are flat per page and do qualify (fallback 0), but a scene of
+flowing water would get no byte saving on its translucent layer. The
+`stone_scene` parity test is exactly that case: all ten of its water
+quads are fallback, and the WBOIT image is still byte-identical to the
+sorted path. A unit test (`fluid_surface_quads_do_not_qualify_but_full_cube_translucent_quads_do`)
+pins the behaviour for water against glass.
+
+### `000001` on the 4 GB card: refused, and why
+
+The spec's success criterion was "translucent pass under 500 ms on
+`000001` color". That cannot be reached on this card, and not because
+of translucency. The session is admitted through the state layout at
+2,308 MB of a 2,358 MB budget; the opaque layer alone uses 98% of the
+working set. Compact translucent records add 285 MB (8.9M x 32) plus
+220 MB for the 2.4M quads that do not qualify, so the WBOIT session
+needs 3.07 GB and is refused. The 92-byte baseline would have needed
+3.6 GB. Compact packing removed the translucency blocker; the opaque
+layer is the remaining one, and only residency (layer 3) addresses it.
+
+Measured on the same run: the CPU-sorted `auto` path spent 4.9 s of a
+6.4 s frame in translucency. The machine was under load from parallel
+builds, so absolute times are inflated, but the share is consistent
+with the earlier 79%.
+
+### What this changes
+
+- Compact WBOIT is strictly better than the 92-byte baseline on every
+  axis measured: 2.88x fewer translucent bytes, 0.36x the translucent pass
+  time, same image. The old `instance::encode_translucent_page` and
+  `backend::draw_wboit_instances` are removed.
+- `000001` does not become interactive on 4 GB. Its opaque layer is the
+  blocker, not translucency; compact translucent records remove the
+  translucency blocker without touching the opaque one.
+- Byte parity with the CPU-sorted path holds on single-layer translucent
+  scenes (the weight cancels in the composite). It is asserted in the
+  tests rather than only the 15 percent tolerance.
+## Culling, 2026-11-29
+
+Layer 2 of `tasks/interactive-framerate-layers-spec.md`. Interactive
+sessions now build a page graph at open and cull pages per frame on the
+CPU before any region is submitted. The image at a given camera is
+unchanged; the GPU tests compare the culled session against the flat
+offline path byte for byte.
+
+### How it works
+
+- Pages are 16^3 blocks. For every page that holds blocks the graph
+  stores a six-bit mask of the faces that are solid walls of opaque full
+  cubes. A face is closed only when all 256 blocks along it are opaque
+  cubes; any other block, air included, opens it.
+- Per frame, the pages whose projected box overlaps the viewport are the
+  frustum set. A breadth-first search then starts from the region faces
+  the camera looks into (a parallel ray enters through those) plus the
+  camera's own page, steps across open faces only, and marks every page
+  it enters as visible. A page is travelled through only when the face it
+  was entered by is open, so a wall is seen but not crossed.
+- A region is skipped when every one of its mesh pages was rejected.
+  Pages the graph does not know (entity geometry) are never culled.
+- A camera with neither `camera_target` nor `camera_zoom` frames the
+  whole scene and skips the search: every frustum page is drawn and
+  `pagesOccluded` is 0, as the spec requires.
+
+This is the section-graph traversal Sodium uses, reimplemented from its
+described behavior (`tasks/3d-interactive-engine-feasibility.md`). Two
+details differ from a literal port and both exist to keep the image
+byte-identical. First, the search is seeded from the region boundary,
+not only from the camera's page: the renderer is orthographic, so a
+ray does not start at the camera but at the scene's near faces, and a
+camera inside a solid enclosure would otherwise hide everything beside
+it. Second, per-face openness replaces a whole-page "solid" flag: a
+page with a one-block doorway or a layer of glass is not a wall, and a
+page flag would wrongly hide what is seen through it.
+
+### Statistics
+
+`RenderStatistics` reports `pagesTotal`, `pagesFrustum`,
+`pagesOccluded`, and `pagesDrawn`, counted over the pages the mesh drew
+geometry for. A fully enclosed page has no quads after meshing and is
+not counted; counting it would report the mesher's own work as culling.
+
+### Measurements
+
+Same host and method as above; 1920x1080, 60 frames, release build,
+`auto` session (admission picks the arena on both scenes). The zoomed
+runs use `--camera-script` with `45,30,4` (yaw, elevation, zoom) and,
+where noted, a target `45,30,4,24,24,24`.
+
+| Scene, camera | Pages total | Frustum | Occluded | Drawn | Regions drawn | GPU frame p50 | GPU opaque p50 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `000002` color, auto-fit orbit | 13,824 | 13,824 | 0 | 13,824 | 24/24 | 3,493 us | 3,405 us |
+| `000002` color, zoom 4 | 13,824 | 6,330 | 33 | 6,297 | 22/24 | 3,868 us | 3,776 us |
+| `000003` color, auto-fit orbit | 4,232 | 4,232 | 0 | 4,232 | 16/16 | 1,804 us | 1,744 us |
+| `000003` color, zoom 4 | 4,232 | 1,938 | 112 | 1,826 | 16/16 | 1,806 us | 1,746 us |
+| `000003` color, zoom 4, corner target | 4,232 | 2,506 | 15 | 2,491 | 12/16 | 1,225 us | 1,165 us |
+
+`000003` is a 256 x 256 x 1024 column of 17 opaque materials; `000002`
+is the 370^3 material catalog.
+
+### What the numbers say
+
+- **The culling is correct but it does not buy frame time yet.** Every
+  GPU frame above is byte-identical to the unculled path (checked on
+  `000003` at six cameras and in the test suite), and the search
+  rejects pages on every zoomed camera. But the compact arena draws
+  whole regions, and a region is skipped only when all 16 x 4 x 16 of
+  its pages are hidden, which needs a solid mass at least 528 x 192 x
+  528 blocks. Neither fixture has one. The GPU time changes in the
+  table come from the region frustum test that already existed
+  (24 to 22 and 16 to 12 regions). Page culling pays off when pages
+  are the draw unit, which is layer 3.
+- **Solid stress cubes have little to hide.** On `000003` the search
+  rejects 12,152 of 16,384 graph pages at yaw 0, but those pages have
+  no mesh geometry: the mesher already removed every enclosed face.
+  Only 15 to 112 drawable pages are hidden, under 3%. The culling is
+  worth its CPU cost on hollow builds, sealed rooms, and interiors,
+  which the private fixtures do not include.
+- **`000002` is not a solid cube at the page level.** Five of its 1,024
+  materials (`blue_ice`, `dried_kelp_block`, `muddy_mangrove_roots`)
+  are not opaque full cubes, and they are scattered through 13,173 of
+  its 13,824 pages, a median of 20 such blocks per page. Each opens the
+  faces it touches, so the search travels through nearly every page and
+  only 33 are hidden. That is the right answer for that scene.
+- **Zoom makes `000002` fill-bound.** At zoom 4 each quad covers 16
+  times the pixels; the GPU frame rises from 3.5 to 3.9 ms even with
+  two fewer regions. Culling cannot address that.
+- The search itself is cheap: 13,824 pages with a 2D projected-box test
+  each and a BFS over the air around the cube run inside the frame's
+  CPU time with no measurable change to `setup_ms` or frame p50 on this
+  host.
+
+### Known limits
+
+- The opaque-full-cube predicate resolves through `ColorBlockCatalog`.
+  A textured session whose resource pack gives a block a different
+  shape than the color catalog assumes could see the graph disagree
+  with the mesher. Pass a predicate built from the mesh's own catalog
+  when that matters; `PageGraph::new` takes one.
+- The frustum predicate must be an intersects-viewport test on the page
+  box. A stricter filter can remove the air the search travels through
+  and hide a visible page; `cull.rs` documents this and a unit test
+  pins the behavior.
+- Translucent pages are still projected and drawn regardless of the
+  search, so a page counted as occluded may still emit translucent
+  quads. Translucency is layer 1's scope.
+## Residency, 2026-11-29
+
+`PageResidencySession` keeps only the 16^3 pages the camera wants instead
+of the whole mesh, so a scene larger than the working set can still be
+drawn. Spec: `tasks/interactive-framerate-layers-spec.md`, "Layer 3".
+
+```bash
+cargo run --release -p blockscope-cli --features gpu --example page_residency_bench -- \
+  fixtures/private/<scene>.litematic fixtures/private/texture/26.2-Fabric.jar 1280 720 4 512 200
+```
+
+Arguments are `<file> <jar> <width> <height> <zoom> <budget_mb> <max_frames>`.
+The bench loads pages at 32 per frame until every page in the frustum is
+resident or the budget is full, then times 60 steady-state frames. A
+steady-state frame is `render_frame_no_readback` followed by
+`wait_for_gpu`, so the number is the real frame time, not just the CPU
+encode.
+
+### Before and after
+
+Before this layer the session encoded 92-byte records into one buffer per
+page and rebound the vertex buffer for every page.
+
+| `000001` textured, 720p, 4x, 512 MB | Before | After |
+| --- | ---: | ---: |
+| Load, pages resident | 129 pages in 74.7 s, never converged | 152 pages in 2.3 s |
+| Steady-state frame p50 | 1.87 s/frame CPU, no GPU wait | **25.3 ms** (p95 27.9 ms) |
+| `set_vertex_buffer` per frame | 1 per page (129) | **2** (arena + fallback) |
+| Visible quads per frame | 2,913,774 | 3,531,719 |
+
+| `000002` textured, 720p, 4x, 512 MB | Before | After |
+| --- | ---: | ---: |
+| Steady-state frame p50 | not measured | **6.3 ms** (p95 7.0 ms) |
+| Pages resident | n/a | 443 |
+| `set_vertex_buffer` per frame | n/a | 2 |
+
+Color-only `000001` (same camera and budget, measured through a scratch
+harness that differs from the bench only in using `ColorBlockCatalog`):
+436 pages resident, 7.84M visible quads, CPU 9.4 ms, GPU 19.8 ms p50,
+2 binds. The spec's 50 ms gate is met on both.
+
+### What the measurements changed
+
+- **The slot cap had to come from data.** `SLOT_QUADS` started at
+  3 * 16^3 = 12,288, the most quads a page of full cubes can expose. On
+  `000001` the per-page drawable count is **p50 34,437, max 35,568** (a
+  material catalog has stairs, fences, and plants that emit many quads per
+  block), so every page overflowed and none used the arena. The cap is
+  now 9 * 16^3 = 36,864, 1,179,648 B per slot.
+- **Admission is per quad, not per page.** The first version sent a page
+  to a private fallback buffer if any quad failed to qualify. Nearly every
+  page of a catalog has an off-grid model quad, so that rule produced zero
+  compact draws and 172 binds per frame. Qualifying quads now take the
+  arena slot and the rest go to one shared fallback buffer, exactly as the
+  offline arena splits a region. The frame records two binds.
+- **A full budget must stop the loader.** Checking the budget after
+  encoding made the loader mesh and encode every still-missing page every
+  frame and discard it: 1,350 page builds per frame, 12 s of CPU, for a
+  steady image. Pages are ranked, so the loop now stops at the first page
+  that does not fit.
+- **Fixed-size slots waste budget on sparse pages.** Each resident page is
+  charged one slot regardless of fill. With 512 MB and 1.125 MB slots the
+  arena holds 455 pages; the 4x camera on `000001` wants 1,524, so
+  1,372 stay missing and the image is the nearest 455. This is the spec's
+  open question (fixed worst case versus a free list of variable slots)
+  and the numbers say variable sizing is the next lever: color-only
+  `000001` keeps 240k fallback records against 7.84M compact quads, so
+  the compact records are what the budget should track.
+- **Textured catalogs lean on the fallback.** With the 26.2 jar, 3.88M of
+  `000001`'s resident records are full 92-byte fallback records (357 MB of
+  the 536 MB budget), because 73% of its states have quads off the 1/16
+  grid. That is why textured holds 152 pages where color-only holds 436.
+  The compact record cannot help those quads; the residency budget does.
+
+### Budget scaling on the merged tree, 2026-11-29
+
+Measured after all three layers were merged, on an otherwise idle machine,
+`000001` textured, 720p, 4x zoom:
+
+| Budget | Pages resident | Visible quads | Frame p50 | p95 | Binds |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 512 MB | 152 of 1,524 | 3.53M | 25.3 ms | 29.5 ms | 2 |
+| 1024 MB | 304 of 1,524 | 7.06M | 56.8 ms | 62.3 ms | 2 |
+| 2048 MB | out of memory | n/a | n/a | n/a | n/a |
+
+Frame time scales with visible quads (1.5x the pages, 2x the quads, 2.2x
+the time), so the per-page cost the arena removed is gone and what remains
+is pure geometry. The 4 GB card's 2.35 GB working set cannot hold the
+whole 4x frustum of textured `000001` at fixed 1.125 MB slots; 1024 MB is
+the largest budget that fits, and it draws 20% of the wanted pages.
+
+The fallback buffer is now allocated with `create_buffer` plus
+`write_buffer` rather than `mapped_at_creation`: wgpu stages a mapped
+buffer through a size-capped copy that fails well below `max_buffer_size`
+on a 357 MB fallback. The loader also bounds the fallback's combined bytes
+by the device's single-buffer limit and refuses a page rather than failing
+at upload.
+

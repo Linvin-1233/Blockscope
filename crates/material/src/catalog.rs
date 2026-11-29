@@ -111,6 +111,11 @@ impl MaterialSet {
         self.textures.borrow()
     }
 
+    /// Build another renderer over the same base asset layers.
+    pub fn source(&self) -> &AssetSource {
+        &self.source
+    }
+
     pub fn diagnostics(&self) -> MaterialDiagnostics {
         let mut diagnostics = self.diagnostics.borrow().clone();
         diagnostics.missing_textures = self.textures.borrow().missing();
@@ -427,6 +432,12 @@ impl MaterialSnapshot {
 
     pub fn info_for(&self, state: &BlockStateKey) -> Option<MaterialInfo> {
         self.info.get(state).copied()
+    }
+
+    /// Whether `state` was pre-resolved into this snapshot. Air is always
+    /// considered present because it resolves to an empty model.
+    pub fn contains(&self, state: &BlockStateKey) -> bool {
+        state.is_air() || self.resolved.contains_key(state)
     }
 }
 

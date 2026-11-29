@@ -1,0 +1,174 @@
+{
+  "schemaVersion": 1,
+  "entities": [
+    {
+      "id": "minecraft:armadillo",
+      "versions": {"min": 4786, "max": 5023},
+      "category": "animal",
+      "dimensions": {"width": 0.7, "height": 0.65},
+      "defaultVariant": "default",
+      "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "armadillo_baby", "textures": ["entity/armadillo/armadillo_baby"]}, "reviewed": false, "sourceVersion": "26.2", "when": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}},
+        {"id": "default", "model": {"kind": "parts", "family": "armadillo_adult", "textures": ["entity/armadillo/armadillo"]}, "reviewed": false, "sourceVersion": "26.2"}
+      ]
+    },
+    {
+      "id": "minecraft:camel",
+      "versions": {"min": 4786, "max": 5023},
+      "category": "animal",
+      "dimensions": {"width": 1.7, "height": 2.375},
+      "defaultVariant": "default",
+      "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "camel_baby", "textures": ["entity/camel/camel_baby"]}, "reviewed": false, "sourceVersion": "26.2", "when": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}},
+        {"id": "default", "model": {"kind": "parts", "family": "camel_adult", "textures": ["entity/camel/camel"]}, "reviewed": false, "sourceVersion": "26.2"}
+      ]
+    },
+    {
+      "id": "minecraft:donkey",
+      "versions": {"min": 4786, "max": 5023},
+      "category": "animal",
+      "dimensions": {"width": 1.3964844, "height": 1.5},
+      "defaultVariant": "default",
+      "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "donkey_baby", "textures": ["entity/horse/donkey_baby"]}, "reviewed": false, "sourceVersion": "26.2", "when": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}},
+        {"id": "default", "model": {"kind": "parts", "family": "donkey_adult", "textures": ["entity/horse/donkey"]}, "reviewed": false, "sourceVersion": "26.2"}
+      ]
+    },
+    {
+      "id": "minecraft:goat",
+      "versions": {"min": 4786, "max": 5023},
+      "category": "animal",
+      "dimensions": {"width": 0.9, "height": 1.3},
+      "defaultVariant": "default",
+      "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "goat_baby", "textures": ["entity/goat/goat_baby"]}, "reviewed": false, "sourceVersion": "26.2", "when": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}},
+        {"id": "default", "model": {"kind": "parts", "family": "goat_adult", "textures": ["entity/goat/goat"]}, "reviewed": false, "sourceVersion": "26.2"}
+      ]
+    },
+    {
+      "id": "minecraft:llama",
+      "versions": {"min": 4786, "max": 5023},
+      "category": "animal",
+      "dimensions": {"width": 0.9, "height": 1.87},
+      "defaultVariant": "default",
+      "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "llama_baby", "textures": ["entity/llama/llama_creamy_baby"], "textureSelectors": [{"slot": 0, "source": "Variant", "cases": {"0": "entity/llama/llama_creamy_baby", "1": "entity/llama/llama_white_baby", "2": "entity/llama/llama_brown_baby", "3": "entity/llama/llama_gray_baby"}, "default": "entity/llama/llama_creamy_baby"}]}, "reviewed": false, "sourceVersion": "26.2", "when": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}},
+        {"id": "default", "model": {"kind": "parts", "family": "llama_adult", "textures": ["entity/llama/llama_creamy", "entity/equipment/llama_body/white"], "textureSelectors": [{"slot": 0, "source": "Variant", "cases": {"0": "entity/llama/llama_creamy", "1": "entity/llama/llama_white", "2": "entity/llama/llama_brown", "3": "entity/llama/llama_gray"}, "default": "entity/llama/llama_creamy"}, {"slot": 1, "source": "equipment.body.id", "cases": {"minecraft:white_carpet": "entity/equipment/llama_body/white", "minecraft:orange_carpet": "entity/equipment/llama_body/orange", "minecraft:magenta_carpet": "entity/equipment/llama_body/magenta", "minecraft:light_blue_carpet": "entity/equipment/llama_body/light_blue", "minecraft:yellow_carpet": "entity/equipment/llama_body/yellow", "minecraft:lime_carpet": "entity/equipment/llama_body/lime", "minecraft:pink_carpet": "entity/equipment/llama_body/pink", "minecraft:gray_carpet": "entity/equipment/llama_body/gray", "minecraft:light_gray_carpet": "entity/equipment/llama_body/light_gray", "minecraft:cyan_carpet": "entity/equipment/llama_body/cyan", "minecraft:purple_carpet": "entity/equipment/llama_body/purple", "minecraft:blue_carpet": "entity/equipment/llama_body/blue", "minecraft:brown_carpet": "entity/equipment/llama_body/brown", "minecraft:green_carpet": "entity/equipment/llama_body/green", "minecraft:red_carpet": "entity/equipment/llama_body/red", "minecraft:black_carpet": "entity/equipment/llama_body/black"}, "default": "entity/equipment/llama_body/white"}]}, "reviewed": false, "sourceVersion": "26.2"}
+      ]
+    },
+    {
+      "id": "minecraft:mooshroom",
+      "versions": {"min": 4786, "max": 5023},
+      "category": "animal",
+      "dimensions": {"width": 0.9, "height": 1.4},
+      "defaultVariant": "default",
+      "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "mooshroom_baby", "textures": ["entity/cow/mooshroom_red_baby"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"red": "entity/cow/mooshroom_red_baby", "brown": "entity/cow/mooshroom_brown_baby"}, "default": "entity/cow/mooshroom_red_baby"}]}, "reviewed": false, "sourceVersion": "26.2", "when": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}},
+        {"id": "default", "model": {"kind": "parts", "family": "mooshroom_adult", "textures": ["entity/cow/mooshroom_red"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"red": "entity/cow/mooshroom_red", "brown": "entity/cow/mooshroom_brown"}, "default": "entity/cow/mooshroom_red"}]}, "reviewed": false, "sourceVersion": "26.2"}
+      ]
+    },
+    {
+      "id": "minecraft:mule",
+      "versions": {"min": 4786, "max": 5023},
+      "category": "animal",
+      "dimensions": {"width": 1.3964844, "height": 1.6},
+      "defaultVariant": "default",
+      "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "mule_baby", "textures": ["entity/horse/mule_baby"]}, "reviewed": false, "sourceVersion": "26.2", "when": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}},
+        {"id": "default", "model": {"kind": "parts", "family": "mule_adult", "textures": ["entity/horse/mule"]}, "reviewed": false, "sourceVersion": "26.2"}
+      ]
+    },
+    {
+      "id": "minecraft:ocelot",
+      "versions": {"min": 4786, "max": 5023},
+      "category": "animal",
+      "dimensions": {"width": 0.6, "height": 0.7},
+      "defaultVariant": "default",
+      "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "ocelot_baby", "textures": ["entity/cat/ocelot_baby"]}, "reviewed": false, "sourceVersion": "26.2", "when": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}},
+        {"id": "default", "model": {"kind": "parts", "family": "ocelot_adult", "textures": ["entity/cat/ocelot"]}, "reviewed": false, "sourceVersion": "26.2"}
+      ]
+    },
+    {
+      "id": "minecraft:panda",
+      "versions": {"min": 4786, "max": 5023},
+      "category": "animal",
+      "dimensions": {"width": 1.3, "height": 1.25},
+      "defaultVariant": "default",
+      "variants": [
+        {"id": "baby_brown", "model": {"kind": "parts", "family": "panda_baby", "textures": ["entity/panda/brown_panda_baby"]}, "reviewed": false, "sourceVersion": "26.2", "when": {"all": [{"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}, {"all": [{"path": "MainGene", "eq": "brown"}, {"path": "HiddenGene", "eq": "brown"}]}]}},
+        {"id": "baby_weak", "model": {"kind": "parts", "family": "panda_baby", "textures": ["entity/panda/weak_panda_baby"]}, "reviewed": false, "sourceVersion": "26.2", "when": {"all": [{"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}, {"all": [{"path": "MainGene", "eq": "weak"}, {"path": "HiddenGene", "eq": "weak"}]}]}},
+        {"id": "baby", "model": {"kind": "parts", "family": "panda_baby", "textures": ["entity/panda/panda_baby"], "textureSelectors": [{"slot": 0, "source": "MainGene", "cases": {"normal": "entity/panda/panda_baby", "lazy": "entity/panda/lazy_panda_baby", "worried": "entity/panda/worried_panda_baby", "playful": "entity/panda/playful_panda_baby", "brown": "entity/panda/panda_baby", "weak": "entity/panda/panda_baby", "aggressive": "entity/panda/aggressive_panda_baby"}, "default": "entity/panda/panda_baby"}]}, "reviewed": false, "sourceVersion": "26.2", "when": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}},
+        {"id": "brown", "model": {"kind": "parts", "family": "panda_adult", "textures": ["entity/panda/panda_brown"]}, "reviewed": false, "sourceVersion": "26.2", "when": {"all": [{"path": "MainGene", "eq": "brown"}, {"path": "HiddenGene", "eq": "brown"}]}},
+        {"id": "weak", "model": {"kind": "parts", "family": "panda_adult", "textures": ["entity/panda/panda_weak"]}, "reviewed": false, "sourceVersion": "26.2", "when": {"all": [{"path": "MainGene", "eq": "weak"}, {"path": "HiddenGene", "eq": "weak"}]}},
+        {"id": "default", "model": {"kind": "parts", "family": "panda_adult", "textures": ["entity/panda/panda"], "textureSelectors": [{"slot": 0, "source": "MainGene", "cases": {"normal": "entity/panda/panda", "lazy": "entity/panda/panda_lazy", "worried": "entity/panda/panda_worried", "playful": "entity/panda/panda_playful", "brown": "entity/panda/panda", "weak": "entity/panda/panda", "aggressive": "entity/panda/panda_aggressive"}, "default": "entity/panda/panda"}]}, "reviewed": false, "sourceVersion": "26.2"}
+      ]
+    },
+    {
+      "id": "minecraft:polar_bear",
+      "versions": {"min": 4786, "max": 5023},
+      "category": "animal",
+      "dimensions": {"width": 1.4, "height": 1.4},
+      "defaultVariant": "default",
+      "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "polar_bear_baby", "textures": ["entity/bear/polarbear_baby"]}, "reviewed": false, "sourceVersion": "26.2", "when": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}},
+        {"id": "default", "model": {"kind": "parts", "family": "polar_bear_adult", "textures": ["entity/bear/polarbear"]}, "reviewed": false, "sourceVersion": "26.2"}
+      ]
+    },
+    {
+      "id": "minecraft:sniffer",
+      "versions": {"min": 4786, "max": 5023},
+      "category": "animal",
+      "dimensions": {"width": 1.9, "height": 1.75},
+      "defaultVariant": "default",
+      "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "sniffer_baby", "textures": ["entity/sniffer/snifflet"]}, "reviewed": false, "sourceVersion": "26.2", "when": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}},
+        {"id": "default", "model": {"kind": "parts", "family": "sniffer_adult", "textures": ["entity/sniffer/sniffer"]}, "reviewed": false, "sourceVersion": "26.2"}
+      ]
+    },
+    {
+      "id": "minecraft:strider",
+      "versions": {"min": 4786, "max": 5023},
+      "category": "animal",
+      "dimensions": {"width": 0.9, "height": 1.7},
+      "defaultVariant": "default",
+      "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "strider_baby", "textures": ["entity/strider/strider_baby"]}, "reviewed": false, "sourceVersion": "26.2", "when": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}},
+        {"id": "default", "model": {"kind": "parts", "family": "strider_adult", "textures": ["entity/strider/strider"]}, "reviewed": false, "sourceVersion": "26.2"}
+      ]
+    },
+    {
+      "id": "minecraft:trader_llama",
+      "versions": {"min": 4786, "max": 5023},
+      "category": "animal",
+      "dimensions": {"width": 0.9, "height": 1.87},
+      "defaultVariant": "default",
+      "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "trader_llama_baby", "textures": ["entity/llama/llama_creamy_baby", "entity/equipment/llama_body/trader_llama_baby"], "textureSelectors": [{"slot": 0, "source": "Variant", "cases": {"0": "entity/llama/llama_creamy_baby", "1": "entity/llama/llama_white_baby", "2": "entity/llama/llama_brown_baby", "3": "entity/llama/llama_gray_baby"}, "default": "entity/llama/llama_creamy_baby"}]}, "reviewed": false, "sourceVersion": "26.2", "when": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}},
+        {"id": "default", "model": {"kind": "parts", "family": "trader_llama_adult", "textures": ["entity/llama/llama_creamy", "entity/equipment/llama_body/trader_llama"], "textureSelectors": [{"slot": 0, "source": "Variant", "cases": {"0": "entity/llama/llama_creamy", "1": "entity/llama/llama_white", "2": "entity/llama/llama_brown", "3": "entity/llama/llama_gray"}, "default": "entity/llama/llama_creamy"}]}, "reviewed": false, "sourceVersion": "26.2"}
+      ]
+    },
+    {
+      "id": "minecraft:skeleton_horse",
+      "versions": {"min": 4786, "max": 5023},
+      "category": "animal",
+      "dimensions": {"width": 1.3964844, "height": 1.6},
+      "defaultVariant": "default",
+      "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "skeleton_horse_baby", "textures": ["entity/horse/horse_skeleton_baby"]}, "reviewed": false, "sourceVersion": "26.2", "when": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}},
+        {"id": "default", "model": {"kind": "parts", "family": "skeleton_horse_adult", "textures": ["entity/horse/horse_skeleton"]}, "reviewed": false, "sourceVersion": "26.2"}
+      ]
+    },
+    {
+      "id": "minecraft:zombie_horse",
+      "versions": {"min": 4786, "max": 5023},
+      "category": "animal",
+      "dimensions": {"width": 1.3964844, "height": 1.6},
+      "defaultVariant": "default",
+      "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "zombie_horse_baby", "textures": ["entity/horse/horse_zombie_baby"]}, "reviewed": false, "sourceVersion": "26.2", "when": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}},
+        {"id": "default", "model": {"kind": "parts", "family": "zombie_horse_adult", "textures": ["entity/horse/horse_zombie"]}, "reviewed": false, "sourceVersion": "26.2"}
+      ]
+    }
+  ]
+}

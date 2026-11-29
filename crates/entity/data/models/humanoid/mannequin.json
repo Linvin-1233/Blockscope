@@ -1,0 +1,271 @@
+{
+  "schemaVersion": 1,
+  "families": [
+    {
+      "id": "mannequin_wide",
+      "textureSize": [64, 64],
+      "translation": [0.0, 0.0, 0.0],
+      "parts": [
+        {
+          "name": "head",
+          "pivot": [0, 24, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-4, 24, -4], "to": [4, 32, 4], "uv": [0, 0] }
+          ],
+          "children": [
+            {
+              "name": "hat",
+              "pivot": [0, 24, 0],
+              "rotation": [0, 0, 0],
+              "boxes": [
+                { "from": [-4, 24, -4], "to": [4, 32, 4], "uv": [32, 0], "inflate": 0.5 }
+              ],
+              "children": [
+              ]
+            }
+          ]
+        },
+        {
+          "name": "right_arm",
+          "pivot": [-5, 22, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-8, 12, -2], "to": [-4, 24, 2], "uv": [40, 16] }
+          ],
+          "children": [
+            {
+              "name": "right_sleeve",
+              "pivot": [-5, 22, 0],
+              "rotation": [0, 0, 0],
+              "boxes": [
+                { "from": [-8, 12, -2], "to": [-4, 24, 2], "uv": [40, 32], "inflate": 0.25 }
+              ],
+              "children": [
+              ]
+            }
+          ]
+        },
+        {
+          "name": "left_leg",
+          "pivot": [1.9, 12, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-0.1, 0, -2], "to": [3.9, 12, 2], "uv": [16, 48] }
+          ],
+          "children": [
+            {
+              "name": "left_pants",
+              "pivot": [1.9, 12, 0],
+              "rotation": [0, 0, 0],
+              "boxes": [
+                { "from": [-0.1, 0, -2], "to": [3.9, 12, 2], "uv": [0, 48], "inflate": 0.25 }
+              ],
+              "children": [
+              ]
+            }
+          ]
+        },
+        {
+          "name": "left_arm",
+          "pivot": [5, 22, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [4, 12, -2], "to": [8, 24, 2], "uv": [32, 48] }
+          ],
+          "children": [
+            {
+              "name": "left_sleeve",
+              "pivot": [5, 22, 0],
+              "rotation": [0, 0, 0],
+              "boxes": [
+                { "from": [4, 12, -2], "to": [8, 24, 2], "uv": [48, 48], "inflate": 0.25 }
+              ],
+              "children": [
+              ]
+            }
+          ]
+        },
+        {
+          "name": "right_leg",
+          "pivot": [-1.9, 12, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-3.9, 0, -2], "to": [0.1, 12, 2], "uv": [0, 16] }
+          ],
+          "children": [
+            {
+              "name": "right_pants",
+              "pivot": [-1.9, 12, 0],
+              "rotation": [0, 0, 0],
+              "boxes": [
+                { "from": [-3.9, 0, -2], "to": [0.1, 12, 2], "uv": [0, 32], "inflate": 0.25 }
+              ],
+              "children": [
+              ]
+            }
+          ]
+        },
+        {
+          "name": "body",
+          "pivot": [0, 24, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-4, 12, -2], "to": [4, 24, 2], "uv": [16, 16] }
+          ],
+          "children": [
+            {
+              "name": "jacket",
+              "pivot": [0, 24, 0],
+              "rotation": [0, 0, 0],
+              "boxes": [
+                { "from": [-4, 12, -2], "to": [4, 24, 2], "uv": [16, 32], "inflate": 0.25 }
+              ],
+              "children": [
+              ]
+            }
+          ]
+        }
+      ],
+      "pose": {
+        "headPart": "head"
+      },
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "Player-style wide mannequin geometry from the 26.2 client jar."
+    },
+    {
+      "id": "mannequin_slim",
+      "textureSize": [64, 64],
+      "translation": [0.0, 0.0, 0.0],
+      "parts": [
+        {
+          "name": "head",
+          "pivot": [0, 24, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-4, 24, -4], "to": [4, 32, 4], "uv": [0, 0] }
+          ],
+          "children": [
+            {
+              "name": "hat",
+              "pivot": [0, 24, 0],
+              "rotation": [0, 0, 0],
+              "boxes": [
+                { "from": [-4, 24, -4], "to": [4, 32, 4], "uv": [32, 0], "inflate": 0.5 }
+              ],
+              "children": [
+              ]
+            }
+          ]
+        },
+        {
+          "name": "right_arm",
+          "pivot": [-5, 22, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-7, 12, -2], "to": [-4, 24, 2], "uv": [40, 16] }
+          ],
+          "children": [
+            {
+              "name": "right_sleeve",
+              "pivot": [-5, 22, 0],
+              "rotation": [0, 0, 0],
+              "boxes": [
+                { "from": [-7, 12, -2], "to": [-4, 24, 2], "uv": [40, 32], "inflate": 0.25 }
+              ],
+              "children": [
+              ]
+            }
+          ]
+        },
+        {
+          "name": "left_leg",
+          "pivot": [1.9, 12, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-0.1, 0, -2], "to": [3.9, 12, 2], "uv": [16, 48] }
+          ],
+          "children": [
+            {
+              "name": "left_pants",
+              "pivot": [1.9, 12, 0],
+              "rotation": [0, 0, 0],
+              "boxes": [
+                { "from": [-0.1, 0, -2], "to": [3.9, 12, 2], "uv": [0, 48], "inflate": 0.25 }
+              ],
+              "children": [
+              ]
+            }
+          ]
+        },
+        {
+          "name": "left_arm",
+          "pivot": [5, 22, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [4, 12, -2], "to": [7, 24, 2], "uv": [32, 48] }
+          ],
+          "children": [
+            {
+              "name": "left_sleeve",
+              "pivot": [5, 22, 0],
+              "rotation": [0, 0, 0],
+              "boxes": [
+                { "from": [4, 12, -2], "to": [7, 24, 2], "uv": [48, 48], "inflate": 0.25 }
+              ],
+              "children": [
+              ]
+            }
+          ]
+        },
+        {
+          "name": "right_leg",
+          "pivot": [-1.9, 12, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-3.9, 0, -2], "to": [0.1, 12, 2], "uv": [0, 16] }
+          ],
+          "children": [
+            {
+              "name": "right_pants",
+              "pivot": [-1.9, 12, 0],
+              "rotation": [0, 0, 0],
+              "boxes": [
+                { "from": [-3.9, 0, -2], "to": [0.1, 12, 2], "uv": [0, 32], "inflate": 0.25 }
+              ],
+              "children": [
+              ]
+            }
+          ]
+        },
+        {
+          "name": "body",
+          "pivot": [0, 24, 0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            { "from": [-4, 12, -2], "to": [4, 24, 2], "uv": [16, 16] }
+          ],
+          "children": [
+            {
+              "name": "jacket",
+              "pivot": [0, 24, 0],
+              "rotation": [0, 0, 0],
+              "boxes": [
+                { "from": [-4, 12, -2], "to": [4, 24, 2], "uv": [16, 32], "inflate": 0.25 }
+              ],
+              "children": [
+              ]
+            }
+          ]
+        }
+      ],
+      "pose": {
+        "headPart": "head"
+      },
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "Player-style slim mannequin geometry from the 26.2 client jar."
+    }
+  ]
+}

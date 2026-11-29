@@ -1,0 +1,488 @@
+use crate::context::ItemRenderContext;
+use crate::definition::load_legacy_model;
+use crate::diagnostics::ItemDiagnostics;
+use crate::error::ItemError;
+use crate::model::{GeometryModel, ItemModel};
+use crate::modern::load_modern_definition;
+use crate::property::legacy_matches;
+use crate::special::{SpecialItemHandlers, SpecialItemModel};
+use crate::tint::legacy_tint;
+use crate::transform::Transform;
+use crate::{ItemMeshKind, ItemStack};
+use blockscope_material::{AssetSource, GuiLight, TextureSet};
+use blockscope_mesh::{FaceDirection, ModelQuad, NO_TEXTURE, RenderLayer, Rgba};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::sync::Arc;
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct ItemModelKey {
+    id: String,
+    item_model: Option<String>,
+    data_version: i32,
+    components: String,
+}
+
+impl ItemModelKey {
+    fn new(stack: &ItemStack, data_version: i32) -> Self {
+        Self {
+            id: stack.id.clone(),
+            item_model: stack.item_model().map(str::to_string),
+            data_version,
+            components: format!("{:?}", stack.components),
+        }
+    }
+}
+
+pub struct ItemRenderer {
+    source: AssetSource,
+    models: HashMap<ItemModelKey, Arc<ItemModel>>,
+    textures: RefCell<TextureSet>,
+    diagnostics: ItemDiagnostics,
+    handlers: SpecialItemHandlers,
+}
+
+impl ItemRenderer {
+    pub fn open(source: AssetSource) -> Result<Self, ItemError> {
+        Ok(Self {
+            source,
+            models: HashMap::new(),
+            textures: RefCell::new(TextureSet::new()),
+            diagnostics: ItemDiagnostics::default(),
+            handlers: SpecialItemHandlers::default(),
+        })
+    }
+
+    pub fn register_special_handler(&mut self, kind: impl Into<String>) {
+        self.handlers.register(kind);
+    }
+
+    pub fn set_special_handlers(&mut self, handlers: SpecialItemHandlers) {
+        self.handlers = handlers;
+    }
+
+    pub fn prepare(&mut self, stack: &ItemStack, data_version: i32) {
+        let key = ItemModelKey::new(stack, data_version);
+        if self.models.contains_key(&key) {
+            return;
+        }
+
+        let model = if stack.id == "minecraft:air" {
+            self.diagnostics.empty_models += 1;
+            ItemModel::Empty
+        } else if data_version >= 4189 {
+            let definition = stack.item_model().unwrap_or(&stack.id);
+            let namespace = definition
+                .split_once(':')
+                .map(|(namespace, _)| namespace)
+                .unwrap_or("minecraft");
+            if namespace != "minecraft" {
+                self.diagnostics.unsupported_namespaces += 1;
+                ItemModel::Missing
+            } else {
+                let mut textures = self.textures.borrow_mut();
+                load_modern_definition(
+                    &self.source,
+                    &stack.id,
+                    stack,
+                    definition,
+                    &mut textures,
+                    &mut self.diagnostics,
+                )
+                .unwrap_or(ItemModel::Missing)
+            }
+        } else {
+            let path = format!(
+                "item/{}",
+                stack.id.strip_prefix("minecraft:").unwrap_or(&stack.id)
+            );
+            let mut textures = self.textures.borrow_mut();
+            let loaded = load_legacy_model(
+                &self.source,
+                &stack.id,
+                &path,
+                &mut textures,
+                &mut |index| legacy_tint(stack, index),
+                &mut self.diagnostics,
+            );
+            loaded.unwrap_or(ItemModel::Missing)
+        };
+        self.diagnostics.items_loaded += 1;
+        if matches!(model, ItemModel::Missing) {
+            self.diagnostics.unknown_items += 1;
+        }
+        self.models.insert(key, Arc::new(model));
+    }
+
+    pub fn snapshot(&self) -> ItemSnapshot {
+        ItemSnapshot {
+            models: self.models.clone(),
+            textures: self.textures.borrow().clone(),
+            diagnostics: self.diagnostics(),
+            handlers: self.handlers.clone(),
+        }
+    }
+
+    pub fn textures(&self) -> std::cell::Ref<'_, TextureSet> {
+        self.textures.borrow()
+    }
+
+    pub fn diagnostics(&self) -> ItemDiagnostics {
+        let mut diagnostics = self.diagnostics.clone();
+        diagnostics.missing_textures = diagnostics
+            .missing_textures
+            .saturating_add(self.textures.borrow().missing());
+        diagnostics
+    }
+}
+
+pub struct ItemSnapshot {
+    models: HashMap<ItemModelKey, Arc<ItemModel>>,
+    textures: TextureSet,
+    diagnostics: ItemDiagnostics,
+    handlers: SpecialItemHandlers,
+}
+
+impl ItemSnapshot {
+    pub fn resolve(
+        &self,
+        stack: &ItemStack,
+        data_version: i32,
+        context: &ItemRenderContext,
+    ) -> ItemMesh {
+        let key = ItemModelKey::new(stack, data_version);
+        let Some(model) = self.models.get(&key) else {
+            return self.missing_mesh(context);
+        };
+
+        let mut quads = Vec::new();
+        let mut special = None;
+        let mut kind = ItemMeshKind::Empty;
+        let mut gui_light = GuiLight::Side;
+        resolve_model(
+            model,
+            stack,
+            context,
+            Transform::IDENTITY,
+            &self.textures,
+            &mut quads,
+            &mut special,
+            &mut kind,
+            &mut gui_light,
+        );
+
+        let mut diagnostics = self.diagnostics.clone();
+        if let Some(special) = &special
+            && !self.handlers.is_registered(&special.kind)
+        {
+            diagnostics.missing_special_handlers += 1;
+        }
+
+        if quads.is_empty() && special.is_none() {
+            return match **model {
+                ItemModel::Missing => self.missing_mesh(context),
+                _ => ItemMesh {
+                    quads,
+                    special,
+                    gui_light,
+                    kind: ItemMeshKind::Empty,
+                    bounds: [0.0; 6],
+                    diagnostics,
+                },
+            };
+        }
+
+        for quad in &mut quads {
+            if quad.texture == NO_TEXTURE {
+                quad.tint = Rgba::rgb(0x9E, 0x9E, 0x9E);
+                quad.layer = Some(RenderLayer::Opaque);
+            } else if quad.layer.is_none() {
+                quad.layer = Some(if self.textures.has_transparency(quad.texture) {
+                    RenderLayer::Cutout
+                } else {
+                    RenderLayer::Opaque
+                });
+            }
+        }
+
+        let bounds = bounds(&quads);
+        ItemMesh {
+            quads,
+            special,
+            gui_light,
+            kind,
+            bounds,
+            diagnostics,
+        }
+    }
+
+    pub fn textures(&self) -> &TextureSet {
+        &self.textures
+    }
+
+    pub fn diagnostics(&self) -> &ItemDiagnostics {
+        &self.diagnostics
+    }
+
+    pub fn has_special_handler(&self, kind: &str) -> bool {
+        self.handlers.is_registered(kind)
+    }
+
+    fn missing_mesh(&self, context: &ItemRenderContext) -> ItemMesh {
+        let transform = Transform::from_display(None, context.display_context);
+        let mut quads = board_quads(Rgba::rgb(0xFF, 0x00, 0xFF));
+        for quad in &mut quads {
+            transform_quad(quad, transform);
+        }
+        ItemMesh {
+            bounds: bounds(&quads),
+            quads,
+            special: None,
+            gui_light: GuiLight::Side,
+            kind: ItemMeshKind::Missing,
+            diagnostics: self.diagnostics.clone(),
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn resolve_model(
+    model: &ItemModel,
+    stack: &ItemStack,
+    context: &ItemRenderContext,
+    parent: Transform,
+    textures: &TextureSet,
+    quads: &mut Vec<ModelQuad>,
+    special: &mut Option<SpecialItemModel>,
+    kind: &mut ItemMeshKind,
+    gui_light: &mut GuiLight,
+) {
+    match model {
+        ItemModel::Geometry(geometry) => {
+            resolve_geometry(geometry, context, parent, textures, quads, kind, gui_light)
+        }
+        ItemModel::Composite(composite) => {
+            let parent = parent.then(composite.transformation);
+            for child in &composite.children {
+                resolve_model(
+                    child, stack, context, parent, textures, quads, special, kind, gui_light,
+                );
+            }
+        }
+        ItemModel::LegacySelect(select) => {
+            let selected = select
+                .overrides
+                .iter()
+                .rev()
+                .find(|entry| legacy_matches(&entry.predicate, stack, context))
+                .map(|entry| entry.model.as_ref())
+                .unwrap_or(select.base.as_ref());
+            resolve_model(
+                selected, stack, context, parent, textures, quads, special, kind, gui_light,
+            );
+        }
+        ItemModel::Select(select) => {
+            let value = select.property.select_value(stack, context);
+            let selected = value
+                .as_deref()
+                .and_then(|value| {
+                    select
+                        .cases
+                        .iter()
+                        .find(|case| case.when.iter().any(|candidate| candidate == value))
+                        .map(|case| case.model.as_ref())
+                })
+                .or(select.fallback.as_deref());
+            if let Some(selected) = selected {
+                let parent = parent.then(select.transformation);
+                resolve_model(
+                    selected, stack, context, parent, textures, quads, special, kind, gui_light,
+                );
+            } else if quads.is_empty() && special.is_none() {
+                *kind = ItemMeshKind::Missing;
+            }
+        }
+        ItemModel::Range(range) => {
+            let value = range
+                .property
+                .range_value(stack, context)
+                .map(|value| value * range.scale);
+            let selected = value
+                .and_then(|value| {
+                    range
+                        .entries
+                        .iter()
+                        .rev()
+                        .find(|entry| entry.threshold <= value)
+                        .map(|entry| entry.model.as_ref())
+                })
+                .or(range.fallback.as_deref());
+            if let Some(selected) = selected {
+                let parent = parent.then(range.transformation);
+                resolve_model(
+                    selected, stack, context, parent, textures, quads, special, kind, gui_light,
+                );
+            } else if quads.is_empty() && special.is_none() {
+                *kind = ItemMeshKind::Missing;
+            }
+        }
+        ItemModel::Condition(condition) => {
+            let value = condition
+                .property
+                .condition_value(stack, context)
+                .unwrap_or(false);
+            let selected = if value {
+                condition.on_true.as_ref()
+            } else {
+                condition.on_false.as_ref()
+            };
+            let parent = parent.then(condition.transformation);
+            resolve_model(
+                selected, stack, context, parent, textures, quads, special, kind, gui_light,
+            );
+        }
+        ItemModel::Special(value) => {
+            if special.is_none() {
+                let mut value = value.clone();
+                value.transformation = value.transformation.then(parent);
+                *gui_light = value.gui_light;
+                *special = Some(value);
+                if quads.is_empty() {
+                    *kind = ItemMeshKind::Special;
+                }
+            }
+        }
+        ItemModel::Empty => {
+            if quads.is_empty() && special.is_none() {
+                *kind = ItemMeshKind::Empty;
+            }
+        }
+        ItemModel::Missing => {
+            if quads.is_empty() && special.is_none() {
+                *kind = ItemMeshKind::Missing;
+            }
+        }
+    }
+}
+
+fn resolve_geometry(
+    geometry: &GeometryModel,
+    context: &ItemRenderContext,
+    parent: Transform,
+    textures: &TextureSet,
+    quads: &mut Vec<ModelQuad>,
+    kind: &mut ItemMeshKind,
+    gui_light: &mut GuiLight,
+) {
+    if geometry.quads.is_empty() {
+        return;
+    }
+    let display = Transform::from_display(
+        geometry.display.get(context.display_context),
+        context.display_context,
+    );
+    let transform = display.then(geometry.transformation).then(parent);
+    let had_quads = !quads.is_empty();
+    for quad in &geometry.quads {
+        let mut quad = quad.clone();
+        transform_quad(&mut quad, transform);
+        if quad.texture == NO_TEXTURE {
+            quad.tint = Rgba::rgb(0x9E, 0x9E, 0x9E);
+            quad.layer = Some(RenderLayer::Opaque);
+        } else if quad.layer.is_none() {
+            quad.layer = Some(if textures.has_transparency(quad.texture) {
+                RenderLayer::Cutout
+            } else {
+                RenderLayer::Opaque
+            });
+        }
+        quads.push(quad);
+    }
+    *kind = if had_quads {
+        ItemMeshKind::Composite
+    } else {
+        geometry.kind
+    };
+    *gui_light = geometry.gui_light;
+}
+
+fn transform_quad(quad: &mut ModelQuad, transform: Transform) {
+    for vertex in &mut quad.vertices {
+        *vertex = transform.apply_point(*vertex);
+    }
+    let normal = transform.apply_vector(quad.normal);
+    let length = (normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]).sqrt();
+    if length > f32::EPSILON {
+        quad.normal = [normal[0] / length, normal[1] / length, normal[2] / length];
+    }
+}
+
+fn board_quads(tint: Rgba) -> Vec<ModelQuad> {
+    vec![
+        ModelQuad {
+            vertices: [
+                [0.0, 0.0, 8.5],
+                [16.0, 0.0, 8.5],
+                [16.0, 16.0, 8.5],
+                [0.0, 16.0, 8.5],
+            ],
+            normal: [0.0, 0.0, 1.0],
+            face: FaceDirection::South,
+            cullface: None,
+            uv: [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]],
+            texture: NO_TEXTURE,
+            tint,
+            layer: Some(RenderLayer::Opaque),
+            shade: false,
+        },
+        ModelQuad {
+            vertices: [
+                [0.0, 0.0, 7.5],
+                [0.0, 16.0, 7.5],
+                [16.0, 16.0, 7.5],
+                [16.0, 0.0, 7.5],
+            ],
+            normal: [0.0, 0.0, -1.0],
+            face: FaceDirection::North,
+            cullface: None,
+            uv: [[1.0, 1.0], [1.0, 0.0], [0.0, 0.0], [0.0, 1.0]],
+            texture: NO_TEXTURE,
+            tint,
+            layer: Some(RenderLayer::Opaque),
+            shade: false,
+        },
+    ]
+}
+
+fn bounds(quads: &[ModelQuad]) -> [f32; 6] {
+    if quads.is_empty() {
+        return [0.0; 6];
+    }
+    let mut min = [f32::INFINITY; 3];
+    let mut max = [f32::NEG_INFINITY; 3];
+    for quad in quads {
+        for vertex in quad.vertices {
+            for index in 0..3 {
+                min[index] = min[index].min(vertex[index]);
+                max[index] = max[index].max(vertex[index]);
+            }
+        }
+    }
+    [min[0], min[1], min[2], max[0], max[1], max[2]]
+}
+
+#[derive(Debug, Clone)]
+pub struct ItemMesh {
+    pub quads: Vec<ModelQuad>,
+    pub special: Option<SpecialItemModel>,
+    pub gui_light: GuiLight,
+    pub kind: ItemMeshKind,
+    pub bounds: [f32; 6],
+    pub diagnostics: ItemDiagnostics,
+}
+
+impl ItemMesh {
+    pub fn is_empty(&self) -> bool {
+        self.quads.is_empty() && self.special.is_none()
+    }
+}

@@ -1,5 +1,5 @@
 use crate::CliError;
-use blockscope_material::MaterialSnapshot;
+use blockscope_material::TextureSet;
 use blockscope_mesh::Mesh;
 use blockscope_render::{
     GpuStageTimings, RenderBackend, RenderOptions, RenderOutput, RenderStatistics, render_mesh,
@@ -13,7 +13,7 @@ use std::time::Instant;
 pub(crate) struct VideoRender<'a> {
     pub scene: &'a Scene,
     pub mesh: &'a Mesh,
-    pub snapshot: Option<&'a MaterialSnapshot>,
+    pub textures: Option<&'a TextureSet>,
     pub options: RenderOptions,
     pub plan: &'a FramePlan,
     pub settings: &'a VideoSettings,
@@ -48,7 +48,7 @@ pub(crate) fn render_video(
         .map_err(video_error)?;
 
     #[cfg(feature = "gpu")]
-    let textures = job.snapshot.map(|snapshot| snapshot.textures());
+    let textures = job.textures;
     #[cfg(feature = "gpu")]
     let mut gpu_session: Option<blockscope_render::GpuFrameSession<'_>> = None;
     #[cfg(feature = "gpu")]
@@ -107,10 +107,10 @@ pub(crate) fn render_video(
         let output = if let Some(session) = gpu_session.as_mut() {
             session.render_frame(&options).map_err(CliError::from)?
         } else {
-            render_cpu(job.scene, job.mesh, job.snapshot, &options)?
+            render_cpu(job.scene, job.mesh, job.textures, &options)?
         };
         #[cfg(not(feature = "gpu"))]
-        let output = render_cpu(job.scene, job.mesh, job.snapshot, &options)?;
+        let output = render_cpu(job.scene, job.mesh, job.textures, &options)?;
         render_ms += render_started.elapsed().as_secs_f64() * 1000.0;
         if statistics.is_none() {
             statistics = Some(output.statistics.clone());
@@ -166,12 +166,13 @@ pub(crate) fn frame_options(
 fn render_cpu(
     scene: &Scene,
     mesh: &Mesh,
-    snapshot: Option<&MaterialSnapshot>,
+    textures: Option<&TextureSet>,
     options: &RenderOptions,
 ) -> Result<RenderOutput, CliError> {
-    match snapshot {
-        Some(snapshot) => render_mesh_with_textures(scene, mesh, options, snapshot.textures())
-            .map_err(CliError::from),
+    match textures {
+        Some(textures) => {
+            render_mesh_with_textures(scene, mesh, options, textures).map_err(CliError::from)
+        }
         None => render_mesh(scene, mesh, options).map_err(CliError::from),
     }
 }

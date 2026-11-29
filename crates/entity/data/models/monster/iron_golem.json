@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "families": [{
+    "id": "iron_golem", "textureSize": [128, 128],
+    "parts": [
+      {"name": "head", "pivot": [0, 31, -2], "boxes": [
+        {"from": [-4, 33, -7.5], "to": [4, 43, 0.5], "uv": [0, 0]},
+        {"from": [-1, 32, -9.5], "to": [1, 36, -7.5], "uv": [24, 0]}
+      ]},
+      {"name": "right_arm", "pivot": [0, 31, 0], "boxes": [{"from": [-13, 3.5, -3], "to": [-9, 33.5, 3], "uv": [60, 21]}]},
+      {"name": "left_arm", "pivot": [0, 31, 0], "boxes": [{"from": [9, 3.5, -3], "to": [13, 33.5, 3], "uv": [60, 58]}]},
+      {"name": "left_leg", "pivot": [5, 13, 0], "boxes": [{"from": [1.5, 0, -3], "to": [7.5, 16, 2], "uv": [60, 0], "mirror": true}]},
+      {"name": "right_leg", "pivot": [-4, 13, 0], "boxes": [{"from": [-7.5, 0, -3], "to": [-1.5, 16, 2], "uv": [37, 0]}]},
+      {"name": "body", "pivot": [0, 31, 0], "boxes": [
+        {"from": [-9, 21, -6], "to": [9, 33, 5], "uv": [0, 40]},
+        {"from": [-4.5, 16, -3], "to": [4.5, 21, 3], "uv": [0, 70], "inflate": 0.5}
+      ]}
+    ],
+    "pose": {"headPart": "head"}, "reviewed": false, "sourceVersion": "26.2",
+    "notes": "Local 26.2 ModelLayers.IRON_GOLEM. Exact baked rest pose; damage crack material overlays remain a separate integration task. Independent visual review pending."
+  }]
+}

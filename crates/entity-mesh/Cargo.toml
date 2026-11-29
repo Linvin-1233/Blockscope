@@ -1,0 +1,28 @@
+[package]
+name = "blockscope-entity-mesh"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme.workspace = true
+description = "Static entity geometry and mesh placement for Blockscope."
+keywords = ["minecraft", "litematic", "entity", "renderer"]
+categories = ["games", "graphics"]
+
+[dependencies]
+blockscope-entity = { path = "../entity", version = "0.5.2" }
+blockscope-item = { path = "../item", version = "0.5.2" }
+blockscope-material = { path = "../material", version = "0.5.2" }
+blockscope-mesh = { path = "../mesh", version = "0.5.2" }
+blockscope-nbt = { path = "../nbt", version = "0.5.2" }
+blockscope-scene = { path = "../scene", version = "0.5.2" }
+blockscope-text = { path = "../text", version = "0.5.2" }
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+png.workspace = true
+tempfile.workspace = true
+zip.workspace = true

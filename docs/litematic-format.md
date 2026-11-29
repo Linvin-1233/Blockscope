@@ -131,13 +131,18 @@ end_array    = ((index + 1) * bits - 1) / 64
 
 同一 long 内直接右移取值；跨 long 时把下一个 long 左移 `64 - start_bit` 后拼接。`bits` 最大为 32，mask 为 `(1 << bits) - 1`。
 
-`LongArray` 长度必须等于：
+`LongArray` 长度必须至少等于：
 
 ```text
 ceil(volume * bits / 64)
 ```
 
-否则返回 `BLOCK_STATE_DATA_LENGTH_MISMATCH`。每个索引必须小于 palette 长度，否则返回 `INVALID_PALETTE_INDEX`，错误信息包含局部坐标。
+短于该长度时返回 `BLOCK_STATE_DATA_LENGTH_MISMATCH`。SlopeCraft 5.x 会多写
+`volume * bits` 个 long，并把超出部分全部留为 0；为兼容这些文件，只接受
+**尾部全为零**的多余 long，截断后继续解析并产出
+`BLOCK_STATE_PADDING_IGNORED` 警告。尾部包含非零数据时仍返回
+`BLOCK_STATE_DATA_LENGTH_MISMATCH`。每个索引必须小于 palette 长度，否则返回
+`INVALID_PALETTE_INDEX`，错误信息包含局部坐标。
 
 示例：`bits = 2`，值 `[0,1,2]`，打包结果为 `0b10_01_00 = 36`。
 
@@ -174,13 +179,54 @@ x, y, z     Int，region 局部坐标
 
 ## 6. Entities 与 Pending Ticks
 
-Phase 1 只计数，不执行、不渲染：
+### 6.1 实体格式
 
-- `entity_count`
-- `pending_block_tick_count`
-- `pending_fluid_tick_count`
+- **v1:** `Entities` 元素是 wrapper：
 
-非零时产出 `ENTITIES_IGNORED` / `PENDING_TICKS_IGNORED` 信息诊断。清单中保留计数，后续渲染阶段再决定是否支持实体或 tick 状态。region 的 palette 只包含空气状态时产出 `EMPTY_REGION` 信息诊断。
+  ```text
+  Pos          List<Double>[3]，相对 region 的 Position 角点
+  EntityData   Compound，完整实体 NBT
+  id           String，可选，作为 EntityData.id 的回退
+  ```
+
+- **v2+:** `Entities` 元素直接是实体 NBT compound：
+
+  ```text
+  id           String
+  Pos          List<Double>[3]，相对 region 的 Position 角点
+  Rotation     List<Float>[2]，yaw/pitch，单位度，可选
+  Motion       List<Double>[3]，可选
+  ...          其余实体字段
+  ```
+
+解析结果保存到 `Region.entities`。`Entity` 字段：
+
+- `id`：规范化资源位置；无命名空间的 id 补 `minecraft:`。
+- `local_pos`：归一化到 `Region.origin`（最小角点）的 region-local 坐标。
+- `rotation`：`[yaw, pitch]`，缺失或非法时使用 `[0, 0]`。
+- `motion`：可选速度向量，缺失或非法时为 `None`。
+- `data`：实体 payload 原始 NBT；v1 为 `EntityData`，v2+ 为整个 compound。
+
+### 6.2 坐标归一化
+
+Litematica 的 `Pos` 相对 region 的 `Position` 角点，而 Scene IR 的 `origin` 是最小角点。逐轴换算：
+
+```text
+local = raw_pos                              if Size > 0
+local = raw_pos + (abs(Size) - 1)            if Size < 0
+```
+
+实体允许位于方块 region 之外（例如画、物品展示框）；只要求位置有限且绝对值不超过 `max_coordinate`。
+
+### 6.3 诊断
+
+- 缺少或非法 `id`：使用 `minecraft:unknown`，产出 `MISSING_ENTITY_ID` 警告。
+- 元素不是 compound、缺少/非法 `Pos`、非有限位置或超出坐标限制：跳过该实体，产出 `INVALID_ENTITY` 警告。
+- 非法 `Rotation` / `Motion`：保留实体，使用默认值/`None`，产出 `INVALID_ENTITY` 警告。
+- 单个实体损坏不会中止整个文件；`Entities` 列表类型错误仍由容器层返回硬错误。
+- `PENDING_TICKS_IGNORED` 仍用于 pending block/fluid ticks；`ENTITIES_IGNORED` 已删除。
+
+region 的 palette 只包含空气状态时产出 `EMPTY_REGION` 信息诊断。
 
 ## 7. Region 顺序与重叠
 
@@ -197,7 +243,7 @@ Phase 1 只计数，不执行、不渲染：
 | 限制            | 默认值      |
 | --------------- | ----------- |
 | 原始输入        | 64 MiB      |
-| 解压后 NBT      | 256 MiB     |
+| 解压后 NBT      | 512 MiB     |
 | NBT 深度        | 64          |
 | NBT tag 数      | 4,000,000   |
 | region 数       | 1024        |
