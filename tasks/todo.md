@@ -818,3 +818,60 @@ now encodes `CompactQuad`s into one slotted arena and draws with a single
       `docs/performance-interactive.md`.
 - [ ] Follow-up: variable slot sizing. Fixed slots charge a sparse page a
       full 1.125 MB; 455 of 1,524 desired pages fit in 512 MB.
+- [ ] Follow-up: parallel page meshing. `prepare_pages` meshes one page per
+      scoped thread and joins before the next; the streaming builder's
+      cursor-chunk pattern is not reused because `PageMesher::build_page`
+      takes `&mut self`.
+
+## Residency occlusion-guided page requests
+
+Spec: `tasks/residency-occlusion-requests-spec.md`
+Plan: `tasks/residency-occlusion-requests-plan.md`
+
+Closes the layer 2 follow-up "feed the occlusion set into layer 3's
+`desired_pages`". `PageResidencySession` builds the `PageGraph` and filters
+`desired_pages` through the same search `GpuFrameSession` runs, so hidden
+pages are never meshed, uploaded, or charged.
+
+- [ ] Task 1: shared root selection in `cull.rs`.
+      `cull::page_cull(graph, camera, forward, target, bounds, frustum_pages,
+      total) -> PageCull` owns the auto-fit short-circuit, entry pages, camera
+      page root, and `visible_pages`; `depth_span` moves with it.
+      `GpuFrameSession::cull_pages` builds its frustum set and delegates.
+      - Acceptance: `gpu_occlusion_culling_*` counters unchanged (125/125/27/98
+        at zoom 1); byte parity holds; new unit test: a camera inside an
+        occupied page adds it as a root, a camera outside every page adds none.
+      - Verify: `cargo test -p blockscope-render --lib cull` and
+        `cargo test -p blockscope-render --features gpu --test gpu gpu_occlusion`.
+      - Files: `cull.rs`, `frame.rs`, `crates/render/tests/gpu.rs` (no change
+        expected).
+- [ ] Task 2: residency filter and counters.
+      `page_graph: Option<PageGraph>` built in `new`; `desired_pages` returns
+      the cull alongside the ranked list and `retain`s occluded pages;
+      `prepare_pages` stores it; `draw_frame` reports `pages_total` over
+      `all_pages`, `pages_frustum`, `pages_occluded`, `pages_drawn`.
+      `missing_pages` counts only pages the search kept.
+      - Acceptance: `sealed_cavity_scene` at 4x zoom converges with
+        `pages_occluded == 27`, `missing_pages == 0`, image byte-identical to
+        the flat session; auto-fit reports `pages_occluded == 0` and every
+        frustum page desired; `gpu_page_residency_matches_the_full_mesh`
+        unchanged.
+      - Verify: `cargo test -p blockscope-render --features gpu --test gpu gpu_page_residency`
+        and the full `--test gpu`.
+      - Files: `residency.rs`, `crates/render/tests/gpu.rs`.
+- [ ] Task 3: bench output and measurement.
+      `page_residency_bench` prints the four page counters; run on `000001`
+      textured 720p 4x 512 MB before and after; record `desiredPages`,
+      `missingPages`, `loadMs`, and the counters under "Residency" in
+      `docs/performance-interactive.md`.
+      - Acceptance: `desiredPages` on `000001` is lower than the 1,524 recorded
+        on 2026-11-29, with the numbers and command in the doc; `tasks/todo.md`
+        ticked with what was measured.
+      - Verify: the bench command in the spec; `cargo fmt --all --check`;
+        `cargo clippy --workspace --all-targets --features blockscope-render/gpu,blockscope-cli/gpu -- -D warnings`.
+      - Files: `crates/cli/examples/page_residency_bench.rs`,
+        `docs/performance-interactive.md`, `tasks/todo.md`.
+
+Checkpoint: all 33 existing GPU tests plus the new ones pass without
+`BACKEND_UNAVAILABLE`; the residency image is byte-identical at every tested
+camera; the `000001` row is recorded before the slice is called done.
