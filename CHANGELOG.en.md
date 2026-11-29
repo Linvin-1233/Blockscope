@@ -65,6 +65,43 @@ User-facing changes are recorded here. The format follows
   land, small-animal, 26.x mob, projectile, vehicle, payload-cart and invisible
   entity models, plus exact leashed-knot geometry and variant selectors.
   This is 26.2 coverage; older target versions and visual acceptance remain open.
+- Add an interactive GPU session behind `GpuFrameSession::new_interactive`
+  (`blockscope-render` feature `gpu`): opaque and cutout quads are encoded
+  once as 32-byte compact records grouped per 256x64x256 region and per face
+  direction, drawn with frustum and face-group culling, and the frame stays
+  on the GPU until read back. GPU time per pass is reported through timestamp
+  queries (`gpuOpaqueUs`, `gpuTranslucentUs`, `gpuFrameUs`,
+  `gpuTimeSource`). Scenes containing billboards are refused with
+  `BILLBOARD_UNSUPPORTED` instead of rendering wrong.
+- Add compact WBOIT translucency (`new_interactive_wboit`): translucent quads
+  as 32-byte records in per-region arenas with the same culling, 2.9x fewer
+  translucent bytes than the full-record baseline.
+- Add a page-residency session on one shared arena (`PageResidencySession`):
+  resident pages are addressed by slot with two vertex-buffer binds per
+  frame, down from one bind per page.
+- Add page-level occlusion culling: a 6-bit closed-face mask per page and a
+  breadth-first traversal from the camera. It is correct and cheap but
+  changes frame time only once pages, not regions, are the draw unit.
+- Add `MeshBuildOptions::structured`: the mesh builder emits one
+  `BlockInstance` per rendered block (position, canonical state id, visible
+  model-quad indices, per-quad AO, page-quad range) and exposes the resolved
+  `StateGeometry` per state. The quad stream is unchanged. Greedy merging
+  and structured output cannot be combined (`INVALID_MESH_OPTIONS`).
+
+### Changed
+
+- **Breaking (0.x):** `MeshPage` gains `instances: Vec<BlockInstance>` and
+  `Mesh` gains `states: Vec<StateGeometry>` and `state_names: Vec<String>`.
+  Code that builds these with a struct literal must add the fields; they are
+  empty for the default build.
+- **Breaking (0.x):** `MeshBuildOptions` gains `structured: bool`. Code
+  that fills every field with a struct literal must set it; code using
+  `..Default::default()` is unaffected. `RenderStatistics` gains
+  `residentLayout`, `arenaCandidateBytes`, `stateCandidateBytes`,
+  `pagesTotal`, `pagesFrustum`, `pagesOccluded`, `pagesDrawn`, and the four
+  `gpu*Us` timing fields; all are `#[serde(default)]` so existing JSON
+  still parses.
+- `RenderErrorCode` gains `BillboardUnsupported`. The worker maps it to 422.
 
 ### Fixed
 

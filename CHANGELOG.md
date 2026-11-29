@@ -51,6 +51,36 @@
   167 个 family。补齐剩余水生、陆生、小型动物、26.x 新生物、投射物、载具、
   载荷矿车和不可见实体模型，并为拴绳结接入真实几何和变体选择。
   这是 26.2 覆盖；旧目标版本和视觉验收仍未完成。
+- 新增交互式 GPU 会话 `GpuFrameSession::new_interactive`（`blockscope-render`
+  的 `gpu` feature）：不透明和裁切 quad 一次性编码为 32 字节紧凑记录，按
+  256x64x256 区域和面朝向分组，绘制时做视锥和面组剔除，帧留在 GPU 上直到
+  回读。每 pass 的 GPU 时间通过时间戳查询上报（`gpuOpaqueUs`、
+  `gpuTranslucentUs`、`gpuFrameUs`、`gpuTimeSource`）。含公告牌的场景以
+  `BILLBOARD_UNSUPPORTED` 拒绝，而不是渲染错误。
+- 新增紧凑 WBOIT 半透明（`new_interactive_wboit`）：半透明 quad 以 32 字节
+  记录存放在逐区域 arena 中并使用同样的剔除，半透明字节数比完整记录基线
+  少 2.9 倍。
+- 新增基于单一共享 arena 的页面常驻会话（`PageResidencySession`）：常驻页
+  按槽位寻址，每帧两次顶点缓冲绑定，而不再是每页一次。
+- 新增页级遮挡剔除：每页 6 位封闭面掩码，从相机出发广度优先遍历。它正确
+  且便宜，但只有在页面而非区域成为绘制单位后才改变帧时间。
+- 新增 `MeshBuildOptions::structured`：mesh builder 为每个渲染方块输出一条
+  `BlockInstance`（位置、规范状态 id、可见模型 quad 索引、逐 quad AO、
+  页 quad 范围），并暴露每个状态的 `StateGeometry`。quad 流不变。贪心合并
+  与结构化输出不能同时开启（`INVALID_MESH_OPTIONS`）。
+
+### 变更
+
+- **破坏性（0.x）：** `MeshPage` 新增 `instances: Vec<BlockInstance>`，
+  `Mesh` 新增 `states: Vec<StateGeometry>` 和 `state_names: Vec<String>`。
+  用结构体字面量构造它们代码必须补上这些字段；默认构建下它们为空。
+- **破坏性（0.x）：** `MeshBuildOptions` 新增 `structured: bool`。填满每个
+  字段的结构体字面量必须设置它；使用 `..Default::default()` 的代码不受影响。
+  `RenderStatistics` 新增 `residentLayout`、`arenaCandidateBytes`、
+  `stateCandidateBytes`、`pagesTotal`、`pagesFrustum`、`pagesOccluded`、
+  `pagesDrawn` 和四个 `gpu*Us` 计时字段；全部带 `#[serde(default)]`，既有
+  JSON 仍可解析。
+- `RenderErrorCode` 新增 `BillboardUnsupported`。worker 将其映射为 422。
 
 ### 修复
 
