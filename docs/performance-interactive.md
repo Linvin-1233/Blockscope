@@ -493,3 +493,27 @@ harness that differs from the bench only in using `ColorBlockCatalog`):
   grid. That is why textured holds 152 pages where color-only holds 436.
   The compact record cannot help those quads; the residency budget does.
 
+### Budget scaling on the merged tree, 2026-11-29
+
+Measured after all three layers were merged, on an otherwise idle machine,
+`000001` textured, 720p, 4x zoom:
+
+| Budget | Pages resident | Visible quads | Frame p50 | p95 | Binds |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 512 MB | 152 of 1,524 | 3.53M | 25.3 ms | 29.5 ms | 2 |
+| 1024 MB | 304 of 1,524 | 7.06M | 56.8 ms | 62.3 ms | 2 |
+| 2048 MB | out of memory | n/a | n/a | n/a | n/a |
+
+Frame time scales with visible quads (1.5x the pages, 2x the quads, 2.2x
+the time), so the per-page cost the arena removed is gone and what remains
+is pure geometry. The 4 GB card's 2.35 GB working set cannot hold the
+whole 4x frustum of textured `000001` at fixed 1.125 MB slots; 1024 MB is
+the largest budget that fits, and it draws 20% of the wanted pages.
+
+The fallback buffer is now allocated with `create_buffer` plus
+`write_buffer` rather than `mapped_at_creation`: wgpu stages a mapped
+buffer through a size-capped copy that fails well below `max_buffer_size`
+on a 357 MB fallback. The loader also bounds the fallback's combined bytes
+by the device's single-buffer limit and refuses a page rather than failing
+at upload.
+

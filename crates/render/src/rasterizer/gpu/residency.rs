@@ -687,13 +687,19 @@ impl<'a> PageResidencySession<'a> {
         for page in self.pages.values() {
             records.extend_from_slice(&page.fallback);
         }
-        self.fallback_buffer = Some(self.context.device.create_buffer_init(
-            &wgpu::util::BufferInitDescriptor {
-                label: Some("blockscope page fallback instances"),
-                contents: bytemuck::cast_slice(&records),
-                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-            },
-        ));
+        // Allocate and write rather than `mapped_at_creation`: wgpu stages a
+        // mapped buffer through a size-capped staging copy that fails well
+        // below `max_buffer_size` on large fallbacks. The arena is written
+        // the same way and handles hundreds of megabytes.
+        let bytes: &[u8] = bytemuck::cast_slice(&records);
+        let buffer = self.context.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("blockscope page fallback instances"),
+            size: bytes.len() as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        self.context.queue.write_buffer(&buffer, 0, bytes);
+        self.fallback_buffer = Some(buffer);
     }
 
     fn readback_inner(&self, options: &RenderOptions) -> Result<(Vec<u8>, u64, u64), RenderError> {
