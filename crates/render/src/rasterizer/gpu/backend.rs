@@ -1115,6 +1115,101 @@ pub(super) fn draw_compact_regions(
     queue.submit(Some(encoder.finish()));
 }
 
+/// Record every translucent compact region draw into the WBOIT accumulate
+/// and reveal targets and submit once.
+///
+/// Same loop as [`draw_compact_regions`]: atlas, camera, and face-shade bind
+/// groups are shared, the region origin is rebound per region with a dynamic
+/// offset, and each visible face group is one draw through its compact WBOIT
+/// pipeline. The translucent fallback buffer, when present, is drawn after
+/// the regions through the full-record WBOIT pipeline. Depth is tested but
+/// not written, so opaque geometry occludes translucent quads and translucent
+/// quads never occlude each other.
+///
+/// The pass carries no timestamp writes: the caller brackets the translucent
+/// span, including the composite, with marker passes.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn draw_compact_regions_wboit(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    accum: &wgpu::TextureView,
+    reveal: &wgpu::TextureView,
+    depth: &wgpu::TextureView,
+    atlas_bind_group: &wgpu::BindGroup,
+    camera_bind_group: &wgpu::BindGroup,
+    region_uniforms: &super::frame::RegionUniforms,
+    face_shade_bind_group: &wgpu::BindGroup,
+    regions: &[super::frame::TranslucentRegion],
+    draws: &[(usize, Vec<CompactRange>)],
+    compact_wboit_pipelines: &[wgpu::RenderPipeline],
+    instance_wboit_pipeline: &wgpu::RenderPipeline,
+    fallback: Option<&super::frame::FallbackBatch>,
+    forward: [f64; 3],
+) {
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+        label: Some("blockscope gpu compact wboit draw"),
+    });
+    {
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("blockscope gpu compact wboit"),
+            color_attachments: &[
+                Some(wgpu::RenderPassColorAttachment {
+                    view: accum,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                }),
+                Some(wgpu::RenderPassColorAttachment {
+                    view: reveal,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                }),
+            ],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: depth,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_bind_group(0, atlas_bind_group, &[]);
+        pass.set_bind_group(1, camera_bind_group, &[]);
+        pass.set_bind_group(3, face_shade_bind_group, &[]);
+        for (index, ranges) in draws {
+            let offset = *index as u32 * region_uniforms.stride;
+            pass.set_bind_group(2, &region_uniforms.bind_group, &[offset]);
+            pass.set_vertex_buffer(0, regions[*index].buffer.slice(..));
+            for range in ranges {
+                pass.set_pipeline(&compact_wboit_pipelines[range.group]);
+                pass.draw(0..6, range.first..range.first.saturating_add(range.count));
+            }
+        }
+        if let Some(fallback) = fallback {
+            pass.set_pipeline(instance_wboit_pipeline);
+            pass.set_vertex_buffer(0, fallback.buffer.slice(..));
+            for (group, &(first, count)) in fallback.ranges.iter().enumerate() {
+                if count == 0 || !super::instance::face_visible(group, forward) {
+                    continue;
+                }
+                pass.draw(0..6, first..first.saturating_add(count));
+            }
+        }
+    }
+    queue.submit(Some(encoder.finish()));
+}
+
 /// One consecutive run of instances sharing a state inside a region.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct StateRun {
@@ -1367,69 +1462,6 @@ pub(super) fn draw_wboit(
         pass.set_bind_group(0, bind_group, &[]);
         pass.set_vertex_buffer(0, buffer.slice(..));
         pass.draw(0..vertex_count as u32, 0..1);
-    }
-    queue.submit(Some(encoder.finish()));
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(super) fn draw_wboit_instances(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    accum: &wgpu::TextureView,
-    reveal: &wgpu::TextureView,
-    depth: &wgpu::TextureView,
-    pipeline: &wgpu::RenderPipeline,
-    atlas_bind_group: &wgpu::BindGroup,
-    camera_bind_group: &wgpu::BindGroup,
-    buffer: &wgpu::Buffer,
-    instance_count: u32,
-) {
-    if instance_count == 0 {
-        return;
-    }
-    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-        label: Some("blockscope gpu wboit instance draw"),
-    });
-    {
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("blockscope gpu wboit instance"),
-            color_attachments: &[
-                Some(wgpu::RenderPassColorAttachment {
-                    view: accum,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Store,
-                    },
-                }),
-                Some(wgpu::RenderPassColorAttachment {
-                    view: reveal,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Store,
-                    },
-                }),
-            ],
-            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                view: depth,
-                depth_ops: Some(wgpu::Operations {
-                    load: wgpu::LoadOp::Load,
-                    store: wgpu::StoreOp::Store,
-                }),
-                stencil_ops: None,
-            }),
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
-        pass.set_pipeline(pipeline);
-        pass.set_bind_group(0, atlas_bind_group, &[]);
-        pass.set_bind_group(1, camera_bind_group, &[]);
-        pass.set_vertex_buffer(0, buffer.slice(..));
-        pass.draw(0..6, 0..instance_count);
     }
     queue.submit(Some(encoder.finish()));
 }

@@ -854,6 +854,89 @@ mod tests {
     }
 
     #[test]
+    fn fluid_surface_quads_do_not_qualify_but_full_cube_translucent_quads_do() {
+        use blockscope_mesh::{ColorBlockCatalog, Mesh, MeshLimits, build_mesh};
+        use blockscope_scene::{BlockStateKey, PackedIndices, Region, Scene, SceneMetadata};
+        let build = |palette: Vec<BlockStateKey>, cells: &[u32]| -> Mesh {
+            let states =
+                PackedIndices::from_values(PackedIndices::bits_for_palette(palette.len()), cells)
+                    .unwrap();
+            let region = Region {
+                name: "main".to_string(),
+                origin: [0, 0, 0],
+                size: [2, 2, 2],
+                data_version: 3700,
+                palette,
+                states,
+                block_entities: Vec::new(),
+                entities: Vec::new(),
+                pending_block_tick_count: 0,
+                pending_fluid_tick_count: 0,
+            };
+            let scene = Scene::new(
+                SceneMetadata {
+                    litematic_version: 7,
+                    minecraft_data_version: 3700,
+                    ..Default::default()
+                },
+                vec![region],
+                Vec::new(),
+            )
+            .unwrap();
+            build_mesh(
+                &scene,
+                &ColorBlockCatalog::default(),
+                &MeshLimits::default(),
+            )
+            .unwrap()
+        };
+        let options = RenderOptions::default();
+        let count = |mesh: &Mesh| -> (usize, usize) {
+            let mut accepted = 0;
+            let mut rejected = 0;
+            for page in &mesh.pages {
+                for quad in &page.quads {
+                    if quad.layer != RenderLayer::Translucent {
+                        continue;
+                    }
+                    if qualify(page, quad, [0, 0, 0], &options).is_some() {
+                        accepted += 1;
+                    } else {
+                        rejected += 1;
+                    }
+                }
+            }
+            (accepted, rejected)
+        };
+
+        // Ice and glass are translucent full cubes on the 1/16 grid, so every
+        // quad takes the compact record.
+        let cubes = build(
+            ["minecraft:air", "minecraft:ice", "minecraft:glass"]
+                .iter()
+                .map(|name| BlockStateKey::simple(*name))
+                .collect(),
+            &[1, 1, 1, 1, 2, 2, 2, 2],
+        );
+        assert_eq!(count(&cubes), (32, 0));
+
+        // Water is never on the grid: a resting source surface sits at 8/9 of
+        // a block and flowing water slopes between corner heights, so the mesh
+        // emits float-position quads. These go to the fallback as full records
+        // and the translucent session must still draw them there.
+        let water = build(
+            ["minecraft:air", "minecraft:stone", "minecraft:water"]
+                .iter()
+                .map(|name| BlockStateKey::simple(*name))
+                .collect(),
+            &[1, 1, 1, 1, 2, 2, 2, 2],
+        );
+        let (accepted, rejected) = count(&water);
+        assert_eq!(accepted, 0);
+        assert!(rejected > 0);
+    }
+
+    #[test]
     fn every_opaque_and_cutout_block_quad_in_a_real_mesh_qualifies() {
         // A real mesh mixes stone, leaves (cutout), and water (translucent).
         // All block faces are axis-aligned on the 1/16 grid, so every

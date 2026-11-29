@@ -138,27 +138,6 @@ pub(super) fn face_visible(group: usize, forward: [f64; 3]) -> bool {
     normal[0] * forward[0] + normal[1] * forward[1] + normal[2] * forward[2] < 0.0
 }
 
-/// Encode only translucent quads for the instanced WBOIT path. WBOIT is
-/// order-independent, so the CPU does not need a per-frame projection or sort.
-pub(super) fn encode_translucent_page(
-    page: &MeshPage,
-    options: &RenderOptions,
-    frame_origin: [i32; 3],
-    out: &mut Vec<GpuQuad>,
-) -> u64 {
-    let page_offset = page_offset(page.origin, frame_origin);
-    let mut encoded = 0u64;
-    for quad in &page.quads {
-        if quad.layer != blockscope_mesh::RenderLayer::Translucent {
-            continue;
-        }
-        let normal = page.quad_normal(quad);
-        out.push(encode_quad(quad, page, normal, page_offset, options));
-        encoded += 1;
-    }
-    encoded
-}
-
 /// Match the CPU projection cull rule: `dot(normal, forward) >= 0` is hidden.
 pub(super) fn is_backface(normal: [f32; 3], forward: [f64; 3]) -> bool {
     let normal = [

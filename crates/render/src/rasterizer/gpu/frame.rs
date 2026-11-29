@@ -41,6 +41,16 @@ pub(super) struct FallbackBatch {
     pub(super) ranges: [(u32, u32); instance::FACE_GROUP_COUNT],
 }
 
+/// One region's translucent quads as compact records, drawn after the opaque
+/// pass through the WBOIT pipelines. Same shape as [`ResidentRegion`] minus
+/// the opaque face-group semantics.
+pub(super) struct TranslucentRegion {
+    pub(super) bounds: Bounds,
+    /// `CompactQuad`s laid out as six contiguous face-group ranges.
+    pub(super) buffer: wgpu::Buffer,
+    pub(super) ranges: [(u32, u32); compact::COMPACT_FACE_GROUPS],
+}
+
 /// One region's block instances for the state layout, with the runs of
 /// consecutive records that share a state.
 pub(super) struct StateRegion {
@@ -60,15 +70,24 @@ pub(super) struct RegionUniforms {
     pub(super) stride: u32,
 }
 
+/// Resident translucent geometry for the WBOIT session: compact records per
+/// region, plus full records for the quads that did not qualify.
 struct GpuTranslucentResident {
-    buffer: wgpu::Buffer,
-    count: u32,
+    regions: Vec<TranslucentRegion>,
+    region_uniforms: RegionUniforms,
+    fallback: Option<FallbackBatch>,
+    quads: u64,
+    fallback_quads: u64,
+    /// Bytes actually uploaded: compact regions plus the fallback records.
     bytes: u64,
 }
 
-/// Above this size the CPU sorted path is cheaper than a second large resident
-/// buffer, so the interactive session falls back to CPU projection.
-const MAX_GPU_TRANSLUCENT_BYTES: u64 = 256 * 1024 * 1024;
+/// Upper bound for the resident translucent arenas. The budget check in
+/// `new_inner` is the real limiter; this cap only exists so an absurd
+/// request fails with a clear message instead of an allocation. The old
+/// 256 MiB cap assumed the CPU sorted path was cheaper for large buffers;
+/// measurement reversed that (see `docs/performance-interactive.md`).
+const MAX_GPU_TRANSLUCENT_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 
 /// Static translucent data copied out of the mesh pages once. Re-projecting a
 /// video frame then skips opaque quads and repeated page decoding.
@@ -213,7 +232,7 @@ enum SessionMode {
     /// Compact arena with CPU-sorted translucency, forced even when the
     /// state layout is the smaller candidate.
     ArenaForced,
-    /// Compact arena with instanced WBOIT translucency.
+    /// Compact arena with compact WBOIT translucency.
     ArenaWboit,
     /// Block-state instancing for opaque/cutout with CPU-sorted
     /// translucency. Forces the state layout regardless of admission so
@@ -257,9 +276,14 @@ pub struct GpuFrameSession<'a> {
     compact_quads: u64,
     fallback_quads: u64,
     resident_bytes: u64,
-    /// Subset of `resident_bytes` held by the instanced WBOIT translucent
-    /// buffer. Zero for the sorted translucent path.
+    /// Subset of `resident_bytes` held by the WBOIT translucent arenas.
+    /// Zero for the sorted translucent path.
     translucent_bytes: u64,
+    /// Translucent quads uploaded as 32-byte compact records, and those
+    /// kept as 92-byte full records because they did not qualify. Zero for
+    /// the sorted translucent path.
+    translucent_quads: u64,
+    translucent_fallback_quads: u64,
     /// Timestamp queries for interactive sessions on adapters that support
     /// them. `None` for offline sessions and unsupported adapters.
     timer: Option<backend::FrameTimer>,
@@ -302,9 +326,11 @@ impl<'a> GpuFrameSession<'a> {
             .map_err(GpuFailure::into_error)
     }
 
-    /// Interactive session with instanced WBOIT translucency. This is an
-    /// opt-in approximation; compare it with the sorted path before using it
-    /// for final output.
+    /// Interactive session with compact WBOIT translucency: translucent quads
+    /// are resident as 32-byte records in per-region arenas and drawn through
+    /// the WBOIT pipelines after the opaque pass. This is an opt-in
+    /// approximation; compare it with the sorted path before using it for
+    /// final output.
     pub fn new_interactive_wboit(
         scene: &Scene,
         mesh: &'a Mesh,
@@ -479,13 +505,11 @@ impl<'a> GpuFrameSession<'a> {
             })
         });
         let translucent_resident = gpu_translucent && context.wboit_supported;
-        let translucent_bytes = if translucent_resident {
-            mesh.statistics
-                .translucent_quads
-                .saturating_mul(std::mem::size_of::<instance::GpuQuad>() as u64)
-        } else {
-            0
-        };
+        // Encode the translucent layer on the CPU first as well, so admission
+        // counts the real compact bytes instead of a 92-byte estimate.
+        let translucent_arena =
+            translucent_resident.then(|| encode_translucent_arena(mesh, options, frame_origin));
+        let translucent_bytes = translucent_arena.as_ref().map_or(0, |arena| arena.bytes());
         let targets_bytes = super::budget::estimate_session_bytes(
             width,
             height,
@@ -532,10 +556,23 @@ impl<'a> GpuFrameSession<'a> {
         }
 
         let targets = targets::create(&context, width, height, options.background)?;
-        let gpu_translucent = if translucent_resident {
-            build_gpu_translucent(device, mesh, options, frame_origin)
-        } else {
-            None
+        let gpu_translucent = match translucent_arena {
+            Some(arena) => {
+                if arena.bytes() > MAX_GPU_TRANSLUCENT_BYTES {
+                    return Err(GpuFailure::Unavailable(RenderError::unavailable(format!(
+                        "translucent arenas need {} bytes, over the {} byte resident limit",
+                        arena.bytes(),
+                        MAX_GPU_TRANSLUCENT_BYTES
+                    ))));
+                }
+                Some(upload_translucent_arena(
+                    device,
+                    &context,
+                    arena,
+                    frame_origin,
+                ))
+            }
+            None => None,
         };
         let translucent = if gpu_translucent.is_some() {
             None
@@ -676,6 +713,9 @@ impl<'a> GpuFrameSession<'a> {
         setup_timings.setup_us = elapsed_us(setup_started);
 
         let uploaded_translucent_bytes = gpu_translucent.as_ref().map_or(0, |gpu| gpu.bytes);
+        let (translucent_quads, translucent_fallback_quads) = gpu_translucent
+            .as_ref()
+            .map_or((0, 0), |gpu| (gpu.quads, gpu.fallback_quads));
         let timer = if interactive && context.timestamp_supported {
             Some(backend::FrameTimer::new(
                 device,
@@ -716,6 +756,8 @@ impl<'a> GpuFrameSession<'a> {
                 opaque_bytes.saturating_add(uploaded_translucent_bytes)
             },
             translucent_bytes: uploaded_translucent_bytes,
+            translucent_quads,
+            translucent_fallback_quads,
             timer,
             layout_choice,
             base_statistics: statistics,
@@ -745,11 +787,23 @@ impl<'a> GpuFrameSession<'a> {
         self.fallback_quads
     }
 
-    /// Resident bytes held by the instanced WBOIT translucent buffer, a
-    /// subset of [`Self::resident_bytes`]. Zero when translucent geometry
-    /// is sorted on the CPU.
+    /// Resident bytes held by the WBOIT translucent arenas, a subset of
+    /// [`Self::resident_bytes`]. Zero when translucent geometry is sorted on
+    /// the CPU.
     pub const fn translucent_bytes(&self) -> u64 {
         self.translucent_bytes
+    }
+
+    /// Translucent quads uploaded as 32-byte compact records into per-region
+    /// arenas. Zero when translucent geometry is sorted on the CPU.
+    pub const fn translucent_quads(&self) -> u64 {
+        self.translucent_quads
+    }
+
+    /// Translucent quads uploaded as 92-byte full records because they did
+    /// not qualify for the compact record.
+    pub const fn translucent_fallback_quads(&self) -> u64 {
+        self.translucent_fallback_quads
     }
 
     /// Nanoseconds per timestamp tick, or `None` when timestamp queries are
@@ -981,22 +1035,75 @@ impl<'a> GpuFrameSession<'a> {
                     "instanced WBOIT is unavailable for this adapter",
                 )));
             };
-            let Some(pipeline) = self.context.instance_wboit_pipeline.as_ref() else {
+            let (Some(pipelines), Some(fallback_pipeline), Some(face_shade_bind_group)) = (
+                self.context.compact_wboit_pipelines.as_ref(),
+                self.context.instance_wboit_pipeline.as_ref(),
+                self.face_shade_bind_group.as_ref(),
+            ) else {
                 return Err(GpuFailure::Failed(RenderError::gpu(
-                    "instanced WBOIT pipeline is unavailable",
+                    "compact WBOIT pipelines are unavailable",
                 )));
             };
-            backend::draw_wboit_instances(
+            let forward = camera.forward();
+            let mut draws: Vec<(usize, Vec<backend::CompactRange>)> = Vec::new();
+            let mut visible_translucent = 0u64;
+            for (index, region) in gpu.regions.iter().enumerate() {
+                if !region_visible(&region.bounds, &camera, self.width, self.height) {
+                    continue;
+                }
+                let mut ranges = Vec::with_capacity(compact::COMPACT_FACE_GROUPS);
+                for (group, &(first, count)) in region.ranges.iter().enumerate() {
+                    if count == 0 || !instance::face_visible(group, forward) {
+                        continue;
+                    }
+                    ranges.push(backend::CompactRange {
+                        first,
+                        count,
+                        group,
+                    });
+                    visible_translucent = visible_translucent.saturating_add(u64::from(count));
+                }
+                if ranges.is_empty() {
+                    continue;
+                }
+                draws.push((index, ranges));
+            }
+            let fallback_visible = gpu.fallback.as_ref().map_or(0u64, |fallback| {
+                fallback
+                    .ranges
+                    .iter()
+                    .enumerate()
+                    .filter(|(group, (_, count))| {
+                        *count != 0 && instance::face_visible(*group, forward)
+                    })
+                    .map(|(_, (_, count))| u64::from(*count))
+                    .sum()
+            });
+            visible_translucent = visible_translucent.saturating_add(fallback_visible);
+            // Translucent regions are counted alongside the opaque ones in
+            // `visible_quads` and `drawn_regions` so the culling statistics
+            // describe the whole frame, as the sorted path's do.
+            statistics.visible_quads = statistics.visible_quads.saturating_add(visible_translucent);
+            statistics.drawn_regions = statistics.drawn_regions.saturating_add(draws.len() as u64);
+            statistics.total_regions = statistics
+                .total_regions
+                .saturating_add(gpu.regions.len() as u64);
+            backend::draw_compact_regions_wboit(
                 device,
                 queue,
                 &wboit.accum_view,
                 &wboit.reveal_view,
                 &self.targets.depth_view,
-                pipeline,
                 self.atlas.bind_group(options.texture_filter),
                 &self.camera_bind_group,
-                &gpu.buffer,
-                gpu.count,
+                &gpu.region_uniforms,
+                face_shade_bind_group,
+                &gpu.regions,
+                &draws,
+                pipelines,
+                fallback_pipeline,
+                gpu.fallback.as_ref(),
+                forward,
             );
             backend::composite_wboit(
                 device,
@@ -1007,10 +1114,10 @@ impl<'a> GpuFrameSession<'a> {
             );
             statistics.translucent_triangles = statistics
                 .translucent_triangles
-                .saturating_add(u64::from(gpu.count).saturating_mul(2));
+                .saturating_add(visible_translucent.saturating_mul(2));
             statistics.triangles = statistics
                 .triangles
-                .saturating_add(u64::from(gpu.count).saturating_mul(2));
+                .saturating_add(visible_translucent.saturating_mul(2));
             translucent_us = elapsed_us(translucent_started);
         } else if let Some(translucent) = &self.translucent {
             let mut triangles = Vec::new();
@@ -1784,38 +1891,189 @@ fn build_face_shade_bind_group(
     })
 }
 
-fn build_gpu_translucent(
-    device: &wgpu::Device,
+/// CPU-side translucent encoding before upload, mirroring [`EncodedArena`]
+/// for the translucent layer only.
+struct EncodedTranslucentArena {
+    regions: Vec<EncodedRegion>,
+    fallback: Vec<instance::GpuQuad>,
+    fallback_ranges: [(u32, u32); instance::FACE_GROUP_COUNT],
+    quads: u64,
+    fallback_quads: u64,
+}
+
+impl EncodedTranslucentArena {
+    fn bytes(&self) -> u64 {
+        self.quads * std::mem::size_of::<compact::CompactQuad>() as u64
+            + self.fallback_quads * std::mem::size_of::<instance::GpuQuad>() as u64
+    }
+}
+
+/// Encode the translucent layer into compact region arenas and one fallback
+/// arena, with the same grouping as [`encode_arena`].
+///
+/// Region keys and origins are shared with the opaque arena so both passes
+/// address the same spatial grouping. Only translucent quads are visited;
+/// the region bounds therefore describe the translucent geometry alone.
+fn encode_translucent_arena(
     mesh: &Mesh,
     options: &RenderOptions,
     frame_origin: [i32; 3],
-) -> Option<GpuTranslucentResident> {
-    let count = mesh.statistics.translucent_quads;
-    if count == 0 {
-        return None;
-    }
-    let bytes = count.checked_mul(std::mem::size_of::<instance::GpuQuad>() as u64)?;
-    if bytes > MAX_GPU_TRANSLUCENT_BYTES || bytes > device.limits().max_buffer_size {
-        return None;
-    }
-    let capacity = usize::try_from(count).ok()?;
-    let mut quads = Vec::with_capacity(capacity);
+) -> EncodedTranslucentArena {
+    let mut pages_by_region: BTreeMap<[i32; 3], Vec<&blockscope_mesh::MeshPage>> = BTreeMap::new();
     for page in &mesh.pages {
-        instance::encode_translucent_page(page, options, frame_origin, &mut quads);
+        pages_by_region
+            .entry(region_key(page.origin))
+            .or_default()
+            .push(page);
     }
-    if quads.is_empty() {
-        return None;
+
+    let mut regions = Vec::new();
+    let mut quads = 0u64;
+    let mut fallback_groups: [Vec<instance::GpuQuad>; instance::FACE_GROUP_COUNT] =
+        std::array::from_fn(|_| Vec::new());
+
+    for (key, pages) in pages_by_region {
+        let region_origin = region_origin(key);
+        let mut groups: [Vec<compact::CompactQuad>; compact::COMPACT_FACE_GROUPS] =
+            std::array::from_fn(|_| Vec::new());
+        let mut min = [f64::INFINITY; 3];
+        let mut max = [f64::NEG_INFINITY; 3];
+
+        for page in pages {
+            for quad in &page.quads {
+                if quad.layer != RenderLayer::Translucent {
+                    continue;
+                }
+                for position in page.quad_positions(quad) {
+                    for axis in 0..3 {
+                        let world = f64::from(page.origin[axis]) + f64::from(position[axis]);
+                        min[axis] = min[axis].min(world);
+                        max[axis] = max[axis].max(world);
+                    }
+                }
+                match compact::qualify(page, quad, region_origin, options) {
+                    Some(record) => {
+                        groups[compact::face_group(record)].push(record);
+                    }
+                    None => {
+                        let normal = page.quad_normal(quad);
+                        fallback_groups[instance::face_group_from_normal(normal)].push(
+                            instance::encode_quad(
+                                quad,
+                                page,
+                                normal,
+                                instance::page_offset(page.origin, frame_origin),
+                                options,
+                            ),
+                        );
+                    }
+                }
+            }
+        }
+
+        let total: usize = groups.iter().map(Vec::len).sum();
+        if total == 0 {
+            continue;
+        }
+
+        let min_i = std::array::from_fn(|axis| min[axis].floor() as i64);
+        let mut max_i = std::array::from_fn(|axis| max[axis].ceil() as i64);
+        for axis in 0..3 {
+            max_i[axis] = max_i[axis].max(min_i[axis].saturating_add(1));
+        }
+
+        let mut records = Vec::with_capacity(total);
+        let mut compact_ranges = [(0u32, 0u32); compact::COMPACT_FACE_GROUPS];
+        for (group, mut group_records) in groups.into_iter().enumerate() {
+            let start = records.len() as u32;
+            records.append(&mut group_records);
+            compact_ranges[group] = (start, records.len() as u32 - start);
+        }
+        quads += total as u64;
+        regions.push(EncodedRegion {
+            origin: region_origin,
+            bounds: Bounds {
+                min: min_i,
+                max_exclusive: max_i,
+            },
+            records,
+            compact_ranges,
+        });
     }
-    let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: Some("blockscope gpu translucent instances"),
-        contents: bytemuck::cast_slice(&quads),
-        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+
+    let mut fallback = Vec::new();
+    let mut fallback_ranges = [(0u32, 0u32); instance::FACE_GROUP_COUNT];
+    for (group, mut group_records) in fallback_groups.into_iter().enumerate() {
+        let start = fallback.len() as u32;
+        fallback.append(&mut group_records);
+        fallback_ranges[group] = (start, fallback.len() as u32 - start);
+    }
+
+    EncodedTranslucentArena {
+        regions,
+        fallback_quads: fallback.len() as u64,
+        fallback,
+        fallback_ranges,
+        quads,
+    }
+}
+
+/// Upload the encoded translucent arenas. The region origins get their own
+/// uniform buffer because the dynamic offset is indexed by translucent
+/// region, not by opaque region.
+fn upload_translucent_arena(
+    device: &wgpu::Device,
+    context: &backend::GpuContext,
+    arena: EncodedTranslucentArena,
+    frame_origin: [i32; 3],
+) -> GpuTranslucentResident {
+    // Read the totals before the regions are moved into buffers.
+    let bytes = arena.bytes();
+    let mut origins: Vec<[f32; 4]> = Vec::with_capacity(arena.regions.len().max(1));
+    let regions = arena
+        .regions
+        .into_iter()
+        .map(|encoded| {
+            origins.push([
+                (encoded.origin[0] - frame_origin[0]) as f32,
+                (encoded.origin[1] - frame_origin[1]) as f32,
+                (encoded.origin[2] - frame_origin[2]) as f32,
+                0.0,
+            ]);
+            let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("blockscope gpu translucent compact instances"),
+                contents: bytemuck::cast_slice(&encoded.records),
+                usage: wgpu::BufferUsages::VERTEX,
+            });
+            TranslucentRegion {
+                bounds: encoded.bounds,
+                buffer,
+                ranges: encoded.compact_ranges,
+            }
+        })
+        .collect();
+
+    let fallback = (!arena.fallback.is_empty()).then(|| {
+        let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("blockscope gpu translucent fallback instances"),
+            contents: bytemuck::cast_slice(&arena.fallback),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        FallbackBatch {
+            buffer,
+            ranges: arena.fallback_ranges,
+        }
     });
-    Some(GpuTranslucentResident {
-        buffer,
-        count: u32::try_from(quads.len()).ok()?,
-        bytes: (quads.len() * std::mem::size_of::<instance::GpuQuad>()) as u64,
-    })
+
+    let region_uniforms = build_region_uniforms(device, context, &origins);
+    GpuTranslucentResident {
+        region_uniforms,
+        regions,
+        fallback,
+        quads: arena.quads,
+        fallback_quads: arena.fallback_quads,
+        bytes,
+    }
 }
 
 fn region_visible(bounds: &Bounds, camera: &Camera, width: u32, height: u32) -> bool {
