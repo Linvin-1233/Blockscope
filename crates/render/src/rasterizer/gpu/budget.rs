@@ -105,12 +105,16 @@ fn floor_bytes(device_type: DeviceType) -> u64 {
     }
 }
 
+// The adapter selection below is only called from the Windows DXGI probe,
+// but its matching rules are unit-tested on every platform.
+#[cfg(any(windows, test))]
 struct AdapterKey {
     vendor: u32,
     device: u32,
     name: String,
 }
 
+#[cfg(any(windows, test))]
 struct MemoryAdapter {
     vendor: u32,
     device: u32,
@@ -121,6 +125,7 @@ struct MemoryAdapter {
 /// Pick the memory value for the adapter wgpu selected. Vendor/device is the
 /// strongest signal; an exact name is the fallback for adapters whose IDs are
 /// not populated. An unrelated adapter is rejected rather than guessed.
+#[cfg(any(windows, test))]
 fn select_adapter_vram(key: AdapterKey, adapters: &[MemoryAdapter]) -> Option<u64> {
     let by_id =
         |adapter: &&MemoryAdapter| adapter.vendor == key.vendor && adapter.device == key.device;
