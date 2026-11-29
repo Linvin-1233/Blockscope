@@ -734,3 +734,36 @@ Spec: `tasks/interactive-framerate-layers-spec.md`, section "Layer 2".
       predicate from the mesh's own catalog for textured sessions; a
       hollow or interior fixture to measure what the culling saves when
       pages are the draw unit.
+## Residency on the compact arena (Layer 3)
+
+Spec: `tasks/interactive-framerate-layers-spec.md`, section "Layer 3: Residency"
+
+`PageResidencySession` encoded 92-byte records into one `wgpu::Buffer` per
+page and rebound the vertex buffer per page (0.6 s/frame for 919 pages). It
+now encodes `CompactQuad`s into one slotted arena and draws with a single
+`set_vertex_buffer` per frame.
+
+- [x] Task 1: slotted arena. One buffer of `max_pages * SLOT_QUADS * 32`
+      bytes, free list, `queue.write_buffer` per slot, slot-relative ranges.
+      Budget accounted as `pages * slot_bytes`. **Measured:** the cube-only
+      cap (12,288) overflowed on every `000001` page (p50 34,437 quads);
+      raised to 9 * 16^3 = 36,864 from the data.
+- [x] Task 2: compact draw. `draw_compact_pages` in `backend.rs`: one
+      `set_vertex_buffer(0, arena)`, region uniform per slot with dynamic
+      offsets, one `draw` per (page, visible face group). **Found:** per-page
+      admission put every catalog page on the fallback; the split is now per
+      quad into one shared fallback buffer. 2 binds per frame.
+- [x] Task 3: async build. Page meshing + qualify runs on a scoped worker.
+      **Found:** a full budget made the loader rebuild every missing page
+      every frame (12 s CPU); it now stops at the first page that cannot
+      fit.
+- [x] Task 4: tests. Arena is one buffer (+ shared fallback); an off-grid
+      page splits across both pipelines byte-identically; `missing_pages ==
+      0` after three static frames; cap and oversize unit tests; the two
+      existing residency tests byte-identical. 33 GPU tests, 0 skipped.
+- [x] Task 5: `000001` textured at 512 MB / 4x zoom: **p50 25.3 ms, p95
+      27.9 ms**, 2 binds, load 2.3 s (was 1.87 s/frame, never converging).
+      `000002`: p50 6.3 ms. Recorded under "Residency" in
+      `docs/performance-interactive.md`.
+- [ ] Follow-up: variable slot sizing. Fixed slots charge a sparse page a
+      full 1.125 MB; 455 of 1,524 desired pages fit in 512 MB.

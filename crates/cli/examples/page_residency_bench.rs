@@ -109,17 +109,21 @@ fn main() -> Result<(), String> {
     let mut statistics = None;
     let mut last_missing = u64::MAX;
     let mut stalled = 0;
+    let mut frames = 0u32;
+    // Load until every page is resident or the budget is full and the
+    // missing count stops moving.
     for _ in 0..max_frames {
         let frame = session
             .render_frame_no_readback(&options)
             .map_err(|error| error.to_string())?;
-        let done = frame.missing_pages == 0;
+        frames += 1;
         if frame.missing_pages >= last_missing {
             stalled += 1;
         } else {
             stalled = 0;
         }
         last_missing = frame.missing_pages;
+        let done = frame.missing_pages == 0;
         statistics = Some(frame);
         if done || stalled >= 2 {
             break;
@@ -127,6 +131,30 @@ fn main() -> Result<(), String> {
     }
     session.wait_for_gpu().map_err(|error| error.to_string())?;
     let load_ms = started.elapsed().as_secs_f64() * 1000.0;
+    let all_resident = statistics
+        .as_ref()
+        .is_some_and(|frame| frame.missing_pages == 0);
+
+    // Steady state: the load has settled (all resident, or budget-bound).
+    // Each frame is submit plus a GPU wait so the number is the real frame
+    // time, not just the CPU encode.
+    let steady_frames = max_frames.clamp(10, 60);
+    let mut steady_ms: Vec<f64> = Vec::with_capacity(steady_frames as usize);
+    for _ in 0..steady_frames {
+        let frame_started = Instant::now();
+        let frame = session
+            .render_frame_no_readback(&options)
+            .map_err(|error| error.to_string())?;
+        session.wait_for_gpu().map_err(|error| error.to_string())?;
+        steady_ms.push(frame_started.elapsed().as_secs_f64() * 1000.0);
+        frames += 1;
+        statistics = Some(frame);
+    }
+    let bind_count = session.vertex_buffer_binds_per_frame();
+    steady_ms.sort_by(|left, right| left.total_cmp(right));
+    let p50 = steady_ms.get(steady_ms.len() / 2).copied().unwrap_or(0.0);
+    let p95_index = (steady_ms.len() * 95).div_ceil(100).saturating_sub(1);
+    let p95 = steady_ms.get(p95_index).copied().unwrap_or(0.0);
     let output = session
         .readback_frame()
         .map_err(|error| error.to_string())?;
@@ -142,7 +170,19 @@ fn main() -> Result<(), String> {
             "height": height,
             "zoom": zoom,
             "budgetMb": budget_mb,
+            "frames": frames,
+            "steadyFrames": steady_frames,
+            "allResident": all_resident,
             "loadMs": load_ms,
+            "steadyP50Ms": p50,
+            "steadyP95Ms": p95,
+            "setVertexBufferPerFrame": bind_count,
+            "slotQuads": PageResidencySession::slot_quads(),
+            "slotBytes": PageResidencySession::slot_bytes(),
+            "residentBytes": session.resident_bytes(),
+            "arenaPages": session.arena_pages(),
+            "fallbackPages": session.fallback_pages(),
+            "fallbackRecords": session.fallback_records(),
             "residentPages": statistics.resident_pages,
             "loadedPages": statistics.loaded_pages,
             "evictedPages": statistics.evicted_pages,

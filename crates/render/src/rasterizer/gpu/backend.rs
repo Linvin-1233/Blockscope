@@ -1,4 +1,4 @@
-use super::GpuFailure;
+﻿use super::GpuFailure;
 use super::budget;
 use super::vertex::{self, GpuVertex};
 use crate::{Camera, RenderError, RenderOptions, RenderOutput};
@@ -1113,6 +1113,82 @@ pub(super) fn draw_compact_regions(
         }
     }
     queue.submit(Some(encoder.finish()));
+}
+
+/// Record every translucent compact region draw into the WBOIT accumulate
+/// and reveal targets and submit once.
+///
+/// Same loop as [`draw_compact_regions`]: atlas, camera, and face-shade bind
+/// groups are shared, the region origin is rebound per region with a dynamic
+/// offset, and each visible face group is one draw through its compact WBOIT
+/// pipeline. The translucent fallback buffer, when present, is drawn after
+/// the regions through the full-record WBOIT pipeline. Depth is tested but
+/// not written, so opaque geometry occludes translucent quads and translucent
+/// quads never occlude each other.
+///
+/// Draw resident pages out of one shared arena in a single render pass.
+///
+/// The arena is bound once. Each page is addressed through its region
+/// uniform slot (dynamic offset) and each visible face group is one draw
+/// with its own pipeline; `CompactRange::first` is already absolute in the
+/// arena so no vertex buffer is rebound between pages. Returns the number
+/// of `set_vertex_buffer` calls recorded, which is always 1.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn draw_compact_pages(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    color: &wgpu::TextureView,
+    depth: &wgpu::TextureView,
+    atlas_bind_group: &wgpu::BindGroup,
+    camera_bind_group: &wgpu::BindGroup,
+    region_uniforms: &super::frame::RegionUniforms,
+    face_shade_bind_group: &wgpu::BindGroup,
+    arena: &wgpu::Buffer,
+    draws: &[(usize, Vec<CompactRange>)],
+    compact_pipelines: &[wgpu::RenderPipeline],
+) -> u64 {
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+        label: Some("blockscope gpu compact page draw"),
+    });
+    {
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("blockscope gpu compact pages"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: color,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: depth,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_bind_group(0, atlas_bind_group, &[]);
+        pass.set_bind_group(1, camera_bind_group, &[]);
+        pass.set_bind_group(3, face_shade_bind_group, &[]);
+        pass.set_vertex_buffer(0, arena.slice(..));
+        for (slot, ranges) in draws {
+            let offset = *slot as u32 * region_uniforms.stride;
+            pass.set_bind_group(2, &region_uniforms.bind_group, &[offset]);
+            for range in ranges {
+                pass.set_pipeline(&compact_pipelines[range.group]);
+                pass.draw(0..6, range.first..range.first.saturating_add(range.count));
+            }
+        }
+    }
+    queue.submit(Some(encoder.finish()));
+    1
 }
 
 /// Record every translucent compact region draw into the WBOIT accumulate
