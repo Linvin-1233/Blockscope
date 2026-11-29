@@ -191,3 +191,78 @@ state. It does not help `000001`.
 - Dynamic uniform offsets are padded to the device alignment. A 16-byte
   stride passes every test with up to four regions and fails D3D12 validation
   on the fifth; the regression test uses eight regions.
+
+## Residency, 2026-11-29
+
+`PageResidencySession` keeps only the 16^3 pages the camera wants instead
+of the whole mesh, so a scene larger than the working set can still be
+drawn. Spec: `tasks/interactive-framerate-layers-spec.md`, "Layer 3".
+
+```bash
+cargo run --release -p blockscope-cli --features gpu --example page_residency_bench -- \
+  fixtures/private/<scene>.litematic fixtures/private/texture/26.2-Fabric.jar 1280 720 4 512 200
+```
+
+Arguments are `<file> <jar> <width> <height> <zoom> <budget_mb> <max_frames>`.
+The bench loads pages at 32 per frame until every page in the frustum is
+resident or the budget is full, then times 60 steady-state frames. A
+steady-state frame is `render_frame_no_readback` followed by
+`wait_for_gpu`, so the number is the real frame time, not just the CPU
+encode.
+
+### Before and after
+
+Before this layer the session encoded 92-byte records into one buffer per
+page and rebound the vertex buffer for every page.
+
+| `000001` textured, 720p, 4x, 512 MB | Before | After |
+| --- | ---: | ---: |
+| Load, pages resident | 129 pages in 74.7 s, never converged | 152 pages in 2.3 s |
+| Steady-state frame p50 | 1.87 s/frame CPU, no GPU wait | **25.3 ms** (p95 27.9 ms) |
+| `set_vertex_buffer` per frame | 1 per page (129) | **2** (arena + fallback) |
+| Visible quads per frame | 2,913,774 | 3,531,719 |
+
+| `000002` textured, 720p, 4x, 512 MB | Before | After |
+| --- | ---: | ---: |
+| Steady-state frame p50 | not measured | **6.3 ms** (p95 7.0 ms) |
+| Pages resident | n/a | 443 |
+| `set_vertex_buffer` per frame | n/a | 2 |
+
+Color-only `000001` (same camera and budget, measured through a scratch
+harness that differs from the bench only in using `ColorBlockCatalog`):
+436 pages resident, 7.84M visible quads, CPU 9.4 ms, GPU 19.8 ms p50,
+2 binds. The spec's 50 ms gate is met on both.
+
+### What the measurements changed
+
+- **The slot cap had to come from data.** `SLOT_QUADS` started at
+  3 * 16^3 = 12,288, the most quads a page of full cubes can expose. On
+  `000001` the per-page drawable count is **p50 34,437, max 35,568** (a
+  material catalog has stairs, fences, and plants that emit many quads per
+  block), so every page overflowed and none used the arena. The cap is
+  now 9 * 16^3 = 36,864, 1,179,648 B per slot.
+- **Admission is per quad, not per page.** The first version sent a page
+  to a private fallback buffer if any quad failed to qualify. Nearly every
+  page of a catalog has an off-grid model quad, so that rule produced zero
+  compact draws and 172 binds per frame. Qualifying quads now take the
+  arena slot and the rest go to one shared fallback buffer, exactly as the
+  offline arena splits a region. The frame records two binds.
+- **A full budget must stop the loader.** Checking the budget after
+  encoding made the loader mesh and encode every still-missing page every
+  frame and discard it: 1,350 page builds per frame, 12 s of CPU, for a
+  steady image. Pages are ranked, so the loop now stops at the first page
+  that does not fit.
+- **Fixed-size slots waste budget on sparse pages.** Each resident page is
+  charged one slot regardless of fill. With 512 MB and 1.125 MB slots the
+  arena holds 455 pages; the 4x camera on `000001` wants 1,524, so
+  1,372 stay missing and the image is the nearest 455. This is the spec's
+  open question (fixed worst case versus a free list of variable slots)
+  and the numbers say variable sizing is the next lever: color-only
+  `000001` keeps 240k fallback records against 7.84M compact quads, so
+  the compact records are what the budget should track.
+- **Textured catalogs lean on the fallback.** With the 26.2 jar, 3.88M of
+  `000001`'s resident records are full 92-byte fallback records (357 MB of
+  the 536 MB budget), because 73% of its states have quads off the 1/16
+  grid. That is why textured holds 152 pages where color-only holds 436.
+  The compact record cannot help those quads; the residency budget does.
+

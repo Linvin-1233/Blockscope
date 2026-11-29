@@ -4,14 +4,14 @@ Spec: `tasks/interactive-framerate-layers-spec.md`, "Layer 3: Residency".
 
 ## Components
 
-| Component | File | Change |
-| --- | --- | --- |
-| Slotted arena | `crates/render/src/rasterizer/gpu/residency.rs` | Replace per-page `wgpu::Buffer` with one arena buffer, `Slot` free list, slot-relative `[(u32, u32); 6]` ranges |
-| Compact page draw | `crates/render/src/rasterizer/gpu/backend.rs` | New `draw_compact_pages` (one `set_vertex_buffer`, dynamic-offset region uniform per slot) |
-| Region uniforms | `crates/render/src/rasterizer/gpu/frame.rs` | `RegionUniforms`, `build_region_uniforms` become `pub(super)` |
-| Async build | `residency.rs` | Scoped worker thread meshes + qualifies the frame's page budget |
-| Tests | `crates/render/tests/gpu.rs` | Arena buffer count, oversize fallback, static-camera convergence |
-| Bench | `crates/cli/examples/page_residency_bench.rs` | Report p50 ms/frame and `set_vertex_buffer` per frame |
+| Component         | File                                            | Change                                                                                                          |
+| ----------------- | ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Slotted arena     | `crates/render/src/rasterizer/gpu/residency.rs` | Replace per-page `wgpu::Buffer` with one arena buffer, `Slot` free list, slot-relative `[(u32, u32); 6]` ranges |
+| Compact page draw | `crates/render/src/rasterizer/gpu/backend.rs`   | New `draw_compact_pages` (one `set_vertex_buffer`, dynamic-offset region uniform per slot)                      |
+| Region uniforms   | `crates/render/src/rasterizer/gpu/frame.rs`     | `RegionUniforms`, `build_region_uniforms` become `pub(super)`                                                   |
+| Async build       | `residency.rs`                                  | Scoped worker thread meshes + qualifies the frame's page budget                                                 |
+| Tests             | `crates/render/tests/gpu.rs`                    | Arena buffer count, oversize fallback, static-camera convergence                                                |
+| Bench             | `crates/cli/examples/page_residency_bench.rs`   | Report p50 ms/frame and `set_vertex_buffer` per frame                                                           |
 
 ## Order
 
