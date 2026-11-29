@@ -111,8 +111,8 @@ fn family() -> ModelFamily {
 }
 
 fn compare(family: &ModelFamily) -> Vec<String> {
-    let mut cache = HashMap::from([("TEST", layer())]);
-    const SPEC: AuditSpec = spec("test", &[super::layer("TEST", 0)]);
+    let mut cache = HashMap::from([("TEST".to_string(), layer())]);
+    const SPEC: AuditSpec<'static> = spec("test", &[super::layer("TEST", 0)]);
     audit_family(family, &SPEC, "unused", None, &mut cache).unwrap()
 }
 
@@ -172,8 +172,8 @@ fn comparator_matches_near_equal_boxes_without_order_dependence() {
     second.origin[0] = 0.001;
     second.dimensions[0] -= 0.001;
     dump.parts[0].children[0].boxes.push(second);
-    let mut cache = HashMap::from([("TEST", dump)]);
-    const SPEC: AuditSpec = spec("test", &[super::layer("TEST", 0)]);
+    let mut cache = HashMap::from([("TEST".to_string(), dump)]);
+    const SPEC: AuditSpec<'static> = spec("test", &[super::layer("TEST", 0)]);
     assert!(
         audit_family(&family, &SPEC, "unused", None, &mut cache)
             .unwrap()
@@ -205,8 +205,9 @@ fn comparator_uses_each_texture_slots_own_atlas_dimensions() {
     let mut wind = layer();
     wind.texture_width = 128;
     wind.texture_height = 128;
-    let mut cache = HashMap::from([("BASE", layer()), ("WIND", wind)]);
-    const SPEC: AuditSpec = spec("test", &[super::layer("BASE", 0), super::layer("WIND", 1)]);
+    let mut cache = HashMap::from([("BASE".to_string(), layer()), ("WIND".to_string(), wind)]);
+    const SPEC: AuditSpec<'static> =
+        spec("test", &[super::layer("BASE", 0), super::layer("WIND", 1)]);
     assert!(
         audit_family(&family, &SPEC, "unused", None, &mut cache)
             .unwrap()
@@ -228,8 +229,11 @@ fn comparator_rejects_overlay_only_rotations_and_rotated_pivots() {
     family.parts[0].boxes.push(overlay);
     let mut rotated = layer();
     rotated.parts[0].children[0].x_rot = std::f64::consts::FRAC_PI_2;
-    let mut cache = HashMap::from([("BASE", layer()), ("OVERLAY", rotated)]);
-    const SPEC: AuditSpec = spec(
+    let mut cache = HashMap::from([
+        ("BASE".to_string(), layer()),
+        ("OVERLAY".to_string(), rotated),
+    ]);
+    const SPEC: AuditSpec<'static> = spec(
         "test",
         &[super::layer("BASE", 0), super::layer("OVERLAY", 1)],
     );

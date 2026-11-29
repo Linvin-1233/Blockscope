@@ -1,0 +1,619 @@
+{
+  "schemaVersion": 1,
+  "versions": [
+    {
+      "label": "1.20.1",
+      "dataVersion": 3465,
+      "gapBudget": 0,
+      "families": {
+        "allay": {
+          "status": "verified-match",
+          "layers": [
+            "ALLAY:0"
+          ]
+        },
+        "armor_stand_exact": {
+          "status": "verified-renderer",
+          "evidence": "1.20.1 ARMOR_STAND exact after renaming base_plate to base and ignoring the constructor-hidden hat; the audit CLI cannot rename/ignore."
+        },
+        "armor_stand_small_exact": {
+          "status": "verified-renderer",
+          "evidence": "1.20.1 ARMOR_STAND + ArmorStandModel AgeableListModel small transform (head 0.75/16, body 0.5/24); the family keeps per-part scales."
+        },
+        "axolotl_baby_legacy": {
+          "status": "verified-renderer",
+          "evidence": "entity-model-baby parameters; geometry baked from the 1.20.1 model"
+        },
+        "axolotl_legacy": {
+          "status": "verified-legacy",
+          "layers": [
+            "AXOLOTL"
+          ]
+        },
+        "bat_legacy": {
+          "status": "verified-legacy",
+          "layers": [
+            "BAT"
+          ]
+        },
+        "bee_adult": {
+          "status": "verified-match",
+          "layers": [
+            "BEE"
+          ]
+        },
+        "blaze": {
+          "status": "verified-match",
+          "layers": [
+            "BLAZE:0"
+          ]
+        },
+        "boat": {
+          "status": "verified-renderer",
+          "evidence": "1.20.1 BoatModel.createBodyModel() is exact after the BoatRenderer transform; the water_patch mask is omitted."
+        },
+        "camel_legacy": {
+          "status": "verified-legacy",
+          "layers": [
+            "CAMEL"
+          ]
+        },
+        "cat_adult": {
+          "status": "verified-renderer",
+          "evidence": "raw 1.20.1 CAT/CAT_COLLAR dump matches the family with scale 0.8"
+        },
+        "cat_baby_legacy": {
+          "status": "verified-renderer",
+          "evidence": "entity-model-baby parameters; geometry baked from the 1.20.1 model"
+        },
+        "cave_spider": {
+          "status": "verified-renderer",
+          "evidence": "Pivots/boxes/UV equal CAVE_SPIDER x 0.7 renderer scale; 1.20.1 default leg pose is baked; slot 1 eyes carry +0.01."
+        },
+        "chest_boat": {
+          "status": "verified-renderer",
+          "evidence": "1.20.1 ChestBoatModel.createBodyModel() is exact after the BoatRenderer transform; the water_patch mask is omitted."
+        },
+        "chicken_baby_legacy": {
+          "status": "verified-renderer",
+          "evidence": "entity-model-baby parameters; geometry baked from the 1.20.1 model"
+        },
+        "chicken_legacy": {
+          "status": "verified-legacy",
+          "layers": [
+            "CHICKEN"
+          ]
+        },
+        "cod": {
+          "status": "verified-match",
+          "layers": [
+            "COD"
+          ]
+        },
+        "cow_baby_legacy": {
+          "status": "verified-renderer",
+          "evidence": "entity-model-baby parameters; geometry baked from the 1.20.1 model"
+        },
+        "cow_legacy": {
+          "status": "verified-legacy",
+          "layers": [
+            "COW"
+          ]
+        },
+        "creeper": {
+          "status": "verified-match",
+          "layers": [
+            "CREEPER:0"
+          ]
+        },
+        "creeper_charged": {
+          "status": "verified-match",
+          "layers": [
+            "CREEPER:0",
+            "CREEPER_ARMOR:1"
+          ]
+        },
+        "dolphin_adult": {
+          "status": "verified-match",
+          "layers": [
+            "DOLPHIN"
+          ]
+        },
+        "donkey_adult": {
+          "status": "verified-renderer",
+          "evidence": "raw 1.20.1 DONKEY base parts match 1.21.11; saddle/chest overlays remain a gap"
+        },
+        "drowned_adult": {
+          "status": "verified-renderer",
+          "evidence": "1.20.1 DROWNED + DROWNED_OUTER_LAYER exact; only the hat nesting differs."
+        },
+        "elder_guardian": {
+          "status": "verified-renderer",
+          "evidence": "1.20.1 ELDER_GUARDIAN equals GUARDIAN; family translation [0,0.00135,0] is a 1.21.11 baked-root residual; renderer scale 2.35."
+        },
+        "end_crystal": {
+          "status": "verified-renderer",
+          "evidence": "raw 1.20.1 END_CRYSTAL render passes match the family with scale 2 and translation -0.5"
+        },
+        "enderman": {
+          "status": "verified-renderer",
+          "evidence": "Non-hat geometry exact; 1.20.1 hat is a root part and the family nests it under head; slot 1 eyes carry +0.01."
+        },
+        "endermite": {
+          "status": "verified-match",
+          "layers": [
+            "ENDERMITE:0"
+          ]
+        },
+        "evoker_fangs": {
+          "status": "verified-renderer",
+          "evidence": "raw 1.20.1 EVOKER_FANGS matches after flattening the identity root wrapper"
+        },
+        "fox_adult": {
+          "status": "verified-match",
+          "layers": [
+            "FOX"
+          ]
+        },
+        "fox_baby_legacy": {
+          "status": "verified-renderer",
+          "evidence": "entity-model-baby parameters; geometry baked from the 1.20.1 model"
+        },
+        "frog_adult": {
+          "status": "verified-renderer",
+          "evidence": "raw 1.20.1 FROG matches after flattening the translated root wrapper"
+        },
+        "ghast": {
+          "status": "verified-renderer",
+          "evidence": "1.20.1 GHAST child geometry is exact; family translation [0,0.0035,0] is a 1.21.11 baked-root residual; GhastRenderer scale 4.5."
+        },
+        "glow_squid_adult": {
+          "status": "verified-match",
+          "layers": [
+            "GLOW_SQUID"
+          ]
+        },
+        "goat_adult": {
+          "status": "verified-match",
+          "layers": [
+            "GOAT"
+          ]
+        },
+        "goat_baby_legacy": {
+          "status": "verified-renderer",
+          "evidence": "entity-model-baby parameters; geometry baked from the 1.20.1 model"
+        },
+        "guardian": {
+          "status": "verified-match",
+          "layers": [
+            "GUARDIAN:0"
+          ]
+        },
+        "hoglin_baby_legacy": {
+          "status": "verified-renderer",
+          "evidence": "entity-model-baby parameters; geometry baked from the 1.20.1 model"
+        },
+        "hoglin_legacy": {
+          "status": "verified-legacy",
+          "layers": [
+            "HOGLIN"
+          ]
+        },
+        "husk_adult": {
+          "status": "verified-renderer",
+          "evidence": "1.20.1 HUSK equals ZOMBIE; the family bakes HuskRenderer scale 1.0625; only the hat nesting differs."
+        },
+        "illager_adult": {
+          "status": "verified-renderer",
+          "evidence": "1.20.1 PILLAGER/EVOKER/VINDICATOR/ILLUSIONER are byte-identical; the family bakes scale 0.9375 and omits hidden weapon arms; runtime hides the hat."
+        },
+        "invisible": {
+          "status": "verified-no-geometry",
+          "reason": "the entity has no rendered geometry"
+        },
+        "iron_golem": {
+          "status": "verified-match",
+          "layers": [
+            "IRON_GOLEM:0"
+          ]
+        },
+        "leash_knot": {
+          "status": "verified-renderer",
+          "evidence": "raw 1.20.1 LEASH_KNOT matches; the family carries the renderer reflection scale"
+        },
+        "llama_adult": {
+          "status": "verified-match",
+          "layers": [
+            "LLAMA:0",
+            "LLAMA_DECOR:1"
+          ]
+        },
+        "llama_spit": {
+          "status": "verified-renderer",
+          "evidence": "raw 1.20.1 LLAMA_SPIT matches; the family carries the 0.15-block offset"
+        },
+        "minecart": {
+          "status": "verified-renderer",
+          "evidence": "1.20.1 MINECART is exact after the MinecartRenderer transform; the family root carries scale [-1,1,1]."
+        },
+        "mule_adult": {
+          "status": "verified-renderer",
+          "evidence": "raw 1.20.1 MULE base parts match 1.21.11; saddle/chest overlays remain a gap"
+        },
+        "ocelot_adult": {
+          "status": "verified-match",
+          "layers": [
+            "OCELOT"
+          ]
+        },
+        "ocelot_baby_legacy": {
+          "status": "verified-renderer",
+          "evidence": "entity-model-baby parameters; geometry baked from the 1.20.1 model"
+        },
+        "panda_adult": {
+          "status": "verified-match",
+          "layers": [
+            "PANDA"
+          ]
+        },
+        "panda_baby_legacy": {
+          "status": "verified-renderer",
+          "evidence": "entity-model-baby parameters; geometry baked from the 1.20.1 model"
+        },
+        "parrot_legacy": {
+          "status": "verified-legacy",
+          "layers": [
+            "PARROT"
+          ]
+        },
+        "parrot_sitting": {
+          "status": "verified-renderer",
+          "evidence": "1.20.1 PARROT + ParrotModel.prepare(SITTING); only the tail X rotation differs by 0.0172 degrees."
+        },
+        "phantom": {
+          "status": "verified-match",
+          "layers": [
+            "PHANTOM:0",
+            "PHANTOM:1"
+          ]
+        },
+        "pig_baby_legacy": {
+          "status": "verified-renderer",
+          "evidence": "entity-model-baby parameters; geometry baked from the 1.20.1 model"
+        },
+        "pig_legacy": {
+          "status": "verified-legacy",
+          "layers": [
+            "PIG"
+          ]
+        },
+        "piglin_adult": {
+          "status": "verified-renderer",
+          "evidence": "1.20.1 PIGLIN 14 parts/16 boxes exact; cloak/ear are hidden; sleeves/pants/jacket root-sibling copies are nested in the family."
+        },
+        "piglin_brute_adult": {
+          "status": "verified-renderer",
+          "evidence": "1.20.1 PIGLIN_BRUTE equals PIGLIN; same hidden/nesting equivalences."
+        },
+        "polar_bear_adult": {
+          "status": "verified-renderer",
+          "evidence": "raw 1.20.1 POLAR_BEAR dump matches the family; renderer scale 1.2 is baked"
+        },
+        "polar_bear_baby_legacy": {
+          "status": "verified-renderer",
+          "evidence": "entity-model-baby parameters; geometry baked from the 1.20.1 model"
+        },
+        "pufferfish_big": {
+          "status": "verified-match",
+          "layers": [
+            "PUFFERFISH_BIG"
+          ]
+        },
+        "pufferfish_medium_legacy": {
+          "status": "verified-legacy",
+          "layers": [
+            "PUFFERFISH_MEDIUM"
+          ]
+        },
+        "pufferfish_small": {
+          "status": "verified-match",
+          "layers": [
+            "PUFFERFISH_SMALL"
+          ]
+        },
+        "rabbit_legacy": {
+          "status": "verified-legacy",
+          "layers": [
+            "RABBIT"
+          ]
+        },
+        "ravager": {
+          "status": "verified-match",
+          "layers": [
+            "RAVAGER:0"
+          ]
+        },
+        "salmon_legacy": {
+          "status": "verified-legacy",
+          "layers": [
+            "SALMON"
+          ]
+        },
+        "shulker_bullet": {
+          "status": "verified-renderer",
+          "evidence": "raw 1.20.1 SHULKER_BULLET matches with scale 0.5 and the 0.15-block offset"
+        },
+        "silverfish": {
+          "status": "verified-match",
+          "layers": [
+            "SILVERFISH:0"
+          ]
+        },
+        "skeleton_adult": {
+          "status": "verified-renderer",
+          "evidence": "1.20.1 SKELETON exact; only the hat nesting differs."
+        },
+        "skeleton_horse_adult": {
+          "status": "verified-renderer",
+          "evidence": "raw 1.20.1 SKELETON_HORSE base parts match 1.21.11"
+        },
+        "slime": {
+          "status": "verified-renderer",
+          "evidence": "SLIME layer exact; SLIME_OUTER is merged as the translucent outer_cube."
+        },
+        "sniffer_adult": {
+          "status": "verified-renderer",
+          "evidence": "raw 1.20.1 SNIFFER matches after flattening the translated root wrapper"
+        },
+        "sniffer_baby_legacy": {
+          "status": "verified-renderer",
+          "evidence": "entity-model-baby parameters; geometry baked from the 1.20.1 model"
+        },
+        "snow_golem": {
+          "status": "verified-renderer",
+          "evidence": "SNOW_GOLEM base exact; pumpkin attachment rotation corrected for the Y-up DSL (vanilla Y180 folds to identity); translation/scale preserved."
+        },
+        "spider": {
+          "status": "verified-renderer",
+          "evidence": "Geometry/UV exact; the family bakes the 1.20.1 default leg rotations; slot 1 eyes carry +0.01."
+        },
+        "squid_adult": {
+          "status": "verified-match",
+          "layers": [
+            "SQUID"
+          ]
+        },
+        "stray_adult": {
+          "status": "verified-renderer",
+          "evidence": "1.20.1 STRAY + STRAY_OUTER_LAYER exact; only the hat nesting differs; unrotated overlay leg pivots differ but boxes match."
+        },
+        "strider_adult": {
+          "status": "verified-match",
+          "layers": [
+            "STRIDER"
+          ]
+        },
+        "tadpole": {
+          "status": "verified-match",
+          "layers": [
+            "TADPOLE"
+          ]
+        },
+        "trader_llama_adult": {
+          "status": "verified-match",
+          "layers": [
+            "TRADER_LLAMA:0",
+            "LLAMA_DECOR:1"
+          ]
+        },
+        "trident": {
+          "status": "verified-renderer",
+          "evidence": "raw 1.20.1 TRIDENT matches after flattening the identity root wrapper"
+        },
+        "tropical_fish_large": {
+          "status": "verified-match",
+          "layers": [
+            "TROPICAL_FISH_LARGE:0",
+            "TROPICAL_FISH_LARGE_PATTERN:1"
+          ]
+        },
+        "tropical_fish_small": {
+          "status": "verified-match",
+          "layers": [
+            "TROPICAL_FISH_SMALL:0",
+            "TROPICAL_FISH_SMALL_PATTERN:1"
+          ]
+        },
+        "turtle_adult": {
+          "status": "verified-match",
+          "layers": [
+            "TURTLE"
+          ]
+        },
+        "turtle_baby_legacy": {
+          "status": "verified-renderer",
+          "evidence": "entity-model-baby parameters; geometry baked from the 1.20.1 model"
+        },
+        "vex": {
+          "status": "verified-match",
+          "layers": [
+            "VEX:0"
+          ]
+        },
+        "villager_adult": {
+          "status": "verified-renderer",
+          "evidence": "1.20.1 VILLAGER x0.9375 exact; slots 1-3 are renderer profession/type/level passes, not baked layers."
+        },
+        "wandering_trader_adult": {
+          "status": "verified-renderer",
+          "evidence": "1.20.1 WANDERING_TRADER equals VILLAGER x0.9375."
+        },
+        "warden": {
+          "status": "verified-renderer",
+          "evidence": "WARDEN base exact; overlay slots 1-5 added (bioluminescent, spots_1, heart, spots_2, tendrils); emissive shader is not modelled."
+        },
+        "witch_adult": {
+          "status": "verified-renderer",
+          "evidence": "1.20.1 WITCH x0.9375 exact."
+        },
+        "wither": {
+          "status": "verified-renderer",
+          "evidence": "WITHER base exact; WITHER_ARMOR slot 1 with 0.5 grow and a powered predicate; additive shader approximated by textured boxes."
+        },
+        "wither_skeleton_adult": {
+          "status": "verified-renderer",
+          "evidence": "1.20.1 WITHER_SKELETON equals SKELETON; the family bakes renderer scale 1.2; only the hat nesting differs."
+        },
+        "wither_skull": {
+          "status": "verified-renderer",
+          "evidence": "raw 1.20.1 WITHER_SKULL matches after flattening the identity root wrapper"
+        },
+        "wolf_baby_legacy": {
+          "status": "verified-renderer",
+          "evidence": "entity-model-baby parameters; geometry baked from the 1.20.1 model"
+        },
+        "wolf_legacy": {
+          "status": "verified-legacy",
+          "layers": [
+            "WOLF:0",
+            "WOLF:1"
+          ]
+        },
+        "zombie_adult": {
+          "status": "verified-renderer",
+          "evidence": "1.20.1 ZOMBIE geometry exact; 1.20.1 hat is a root sibling and setupAnim copies head to hat, while the family nests it."
+        },
+        "zombie_horse_adult": {
+          "status": "verified-renderer",
+          "evidence": "raw 1.20.1 ZOMBIE_HORSE base parts match 1.21.11"
+        },
+        "zombie_villager_adult": {
+          "status": "verified-renderer",
+          "evidence": "1.20.1 ZOMBIE_VILLAGER exact; hat/hat_rim nesting only; slots 1-3 are renderer passes."
+        },
+        "zombified_piglin_adult": {
+          "status": "verified-renderer",
+          "evidence": "1.20.1 ZOMBIFIED_PIGLIN equals PIGLIN; same hidden/nesting equivalences."
+        },
+        "zombie_baby_legacy": {
+          "status": "verified-renderer",
+          "evidence": "1.20.1 ZOMBIE layer + AgeableListModel transform (head 0.75/-6, body/hat 0.5); shared by husk."
+        },
+        "drowned_baby_legacy": {
+          "status": "verified-renderer",
+          "evidence": "1.20.1 DROWNED + DROWNED_OUTER_LAYER with the humanoid baby transform."
+        },
+        "piglin_baby_legacy": {
+          "status": "verified-renderer",
+          "evidence": "1.20.1 PIGLIN layer + humanoid baby transform; shared by zombified_piglin."
+        },
+        "villager_baby_legacy": {
+          "status": "verified-renderer",
+          "evidence": "1.20.1 VILLAGER x0.46875 (renderer 0.9375 x baby 0.5); slot 1 is the type overlay."
+        },
+        "zombie_villager_baby_legacy": {
+          "status": "verified-renderer",
+          "evidence": "1.20.1 ZOMBIE_VILLAGER layer + humanoid baby transform; slot 1 is the type overlay."
+        },
+        "ender_dragon_legacy": {
+          "status": "verified-legacy",
+          "layers": [
+            "ENDER_DRAGON:0",
+            "ENDER_DRAGON:1"
+          ]
+        },
+        "magma_cube_legacy": {
+          "status": "verified-legacy",
+          "layers": [
+            "MAGMA_CUBE:0"
+          ]
+        },
+        "shulker_legacy": {
+          "status": "verified-legacy",
+          "layers": [
+            "SHULKER:0"
+          ]
+        },
+        "bee_baby_legacy": {
+          "status": "verified-renderer",
+          "evidence": "1.20.1 BEE + BeeModel AgeableListModel; numeric comparison 0 diffs."
+        },
+        "camel_baby_legacy": {
+          "status": "verified-renderer",
+          "evidence": "1.20.1 CAMEL + CamelModel scale 0.45 and Y 1.834375; numeric comparison 0 diffs."
+        },
+        "donkey_baby_legacy": {
+          "status": "verified-renderer",
+          "evidence": "1.20.1 DONKEY + HorseModel baby transform, renderer scale 0.87, baby legs and chests; numeric comparison 0 diffs."
+        },
+        "horse_adult_legacy": {
+          "status": "verified-renderer",
+          "evidence": "1.20.1 HORSE + renderer scale 1.1, corrected front-leg z/body inflate and saddle parts; numeric comparison 0 diffs."
+        },
+        "horse_baby_legacy": {
+          "status": "verified-renderer",
+          "evidence": "1.20.1 HORSE + scale 1.1 + baby transform + baby legs + saddle parts; numeric comparison 0 diffs."
+        },
+        "llama_baby_legacy": {
+          "status": "verified-renderer",
+          "evidence": "1.20.1 LLAMA + LlamaModel non-uniform baby groups; final-vertex max diff 9.2e-7."
+        },
+        "mule_baby_legacy": {
+          "status": "verified-renderer",
+          "evidence": "1.20.1 MULE + HorseModel baby transform, renderer scale 0.92, baby legs and chests; numeric comparison 0 diffs."
+        },
+        "rabbit_baby_legacy": {
+          "status": "verified-renderer",
+          "evidence": "1.20.1 RABBIT + RabbitModel head 0.5667/body 0.4 groups; numeric comparison 0 diffs."
+        },
+        "sheep_adult_sheared_legacy": {
+          "status": "verified-renderer",
+          "evidence": "1.20.1 SHEEP with right-leg mirror cleared; numeric comparison 0 diffs."
+        },
+        "sheep_adult_wool_legacy": {
+          "status": "verified-renderer",
+          "evidence": "1.20.1 SHEEP + SHEEP_FUR with right-leg mirror cleared; numeric comparison 0 diffs."
+        },
+        "sheep_baby_legacy": {
+          "status": "verified-renderer",
+          "evidence": "1.20.1 SHEEP + SheepModel AgeableListModel; numeric comparison 0 diffs."
+        },
+        "sheep_baby_wool_legacy": {
+          "status": "verified-renderer",
+          "evidence": "1.20.1 SHEEP + SHEEP_FUR + SheepModel AgeableListModel; numeric comparison 0 diffs."
+        },
+        "skeleton_horse_baby_legacy": {
+          "status": "verified-renderer",
+          "evidence": "1.20.1 SKELETON_HORSE + baby transform + baby legs + saddle parts; numeric comparison 0 diffs."
+        },
+        "strider_baby_legacy": {
+          "status": "verified-renderer",
+          "evidence": "1.20.1 STRIDER + renderer scale 0.5; numeric comparison 0 diffs."
+        },
+        "trader_llama_baby_legacy": {
+          "status": "verified-renderer",
+          "evidence": "1.20.1 TRADER_LLAMA + LLAMA_DECOR + LlamaModel baby groups; final-vertex max diff 9.2e-7."
+        },
+        "zombie_horse_baby_legacy": {
+          "status": "verified-renderer",
+          "evidence": "1.20.1 ZOMBIE_HORSE + baby transform + baby legs + saddle parts; numeric comparison 0 diffs."
+        },
+        "raft_legacy": {
+          "status": "verified-renderer",
+          "evidence": "1.20.1 RaftModel bottom lowered 0.1 model unit; numeric comparison 0 diffs."
+        },
+        "chest_raft_legacy": {
+          "status": "verified-renderer",
+          "evidence": "1.20.1 ChestRaftModel bottom/chest lowered 0.1 model unit; numeric comparison 0 diffs."
+        },
+        "wither_armor": {
+          "status": "verified-legacy",
+          "layers": [
+            "WITHER:0",
+            "WITHER_ARMOR:1"
+          ]
+        }
+      }
+    }
+  ]
+}

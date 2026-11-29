@@ -19,6 +19,7 @@ pub fn check() -> Result<()> {
         "-D",
         "warnings",
     ]))?;
+    crate::version_check::check("1.20.1", false)?;
     run(cargo().args(["test", "--workspace"]))
 }
 

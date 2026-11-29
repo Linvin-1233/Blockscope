@@ -628,6 +628,20 @@ mod tests {
             "all observed texture selector values should now be covered"
         );
         assert!(
+            report.version_fallback.is_empty(),
+            "1.20.1 fixture ids must not use version fallback: {:?}",
+            report.version_fallback
+        );
+        assert!(
+            report.variant_fallback.is_empty(),
+            "1.20.1 fixture ids must not use variant fallback: {:?}",
+            report.variant_fallback
+        );
+        assert!(
+            report.missing_textures.is_empty(),
+            "the 1.20.1 jar must cover every resolved texture"
+        );
+        assert!(
             report.ids["minecraft:horse"]
                 .observed
                 .get("Variant")

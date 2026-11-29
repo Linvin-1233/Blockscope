@@ -1,0 +1,34 @@
+name: entity-jar-audit
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 4 * * 1"
+
+jobs:
+  audit:
+    # This job compares committed families against a real 1.20.1 client jar.
+    # Jars and Mojang libraries are not committed. Use a self-hosted runner with
+    # MINECRAFT_CLIENT_JAR and MINECRAFT_LIBRARIES exported (or mounted), or
+    # change the labels to a runner that already provides them.
+    runs-on: [self-hosted, linux, x64, minecraft-jars]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Check jar inputs
+        shell: bash
+        run: |
+          test -n "$MINECRAFT_CLIENT_JAR" && test -f "$MINECRAFT_CLIENT_JAR" || {
+            echo "MINECRAFT_CLIENT_JAR is not set or is not a file"
+            exit 1
+          }
+          test -n "$MINECRAFT_LIBRARIES" && test -d "$MINECRAFT_LIBRARIES" || {
+            echo "MINECRAFT_LIBRARIES is not set or is not a directory"
+            exit 1
+          }
+      - name: Audit layer-backed families
+        run: >-
+          cargo xtask entity-version-audit --version 1.20.1
+          --jar "$MINECRAFT_CLIENT_JAR"
+          --libraries "$MINECRAFT_LIBRARIES"
