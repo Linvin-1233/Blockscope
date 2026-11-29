@@ -1,4 +1,4 @@
-﻿# Interactive Pipeline Performance
+# Interactive Pipeline Performance
 
 This page records the interactive GPU path: the compact region arena drawn by
 `GpuFrameSession::new_interactive`, measured with per-pass timestamp queries.
@@ -202,17 +202,19 @@ pipelines with the same region and face-group culling as the opaque pass.
 The `fs_wboit` weight and the composite are unchanged, so the image is the
 same algorithm on a different packing.
 
-| Scene | Translucent quads | Bytes before (92 B) | Bytes after (32 B) | Ratio | Fallback |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| `2w...` color | 100,622 | 8.8 MB | 3.2 MB | 2.88 | 0 |
-| `000001` color | 8,876,533 | 778.8 MB | 270.9 MB | 2.88 | 0 |
+| Scene | Translucent quads | Compact | Fallback | Bytes before (92 B) | Bytes after | Ratio |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `2w...` color | 100,622 | 96,479 (95.9%) | 4,143 (4.1%) | 8.8 MB | 3.3 MB | 2.66 |
+| `000001` color | 8,876,533 | n/a (refused) | n/a | 778.8 MB | 270.9 MB if all compact | 2.88 |
 
-Both are color-only scenes whose translucent layer is water. Every
-translucent quad qualified: the compact record needs the four corners on
-one plane and on the 1/16 grid, and the fluid quads the mesher emits for
-these scenes are flat (a single water level across the page). Sloped
-flowing-water surfaces with float corners do not qualify and stay on the
-fallback; see "Water and the compact record" below.
+`2w...` is a color-only scene whose translucent layer is water. 95.9% of
+its water quads qualify: flat water at one level is an axis-aligned
+rectangle on the 1/16 grid. The 4.1% on the fallback are the sloped quads
+where the level changes between neighbouring cells, which the mesher emits
+with float corners; they keep the 92-byte record and draw through the
+full-record WBOIT pipeline. See "Water and the compact record" below.
+`000001`'s split was not measured because its session is refused before
+upload; the 270.9 MB figure is the all-compact lower bound.
 
 ### `2w...` color, 1920x1080, 60 frames, orbit
 
@@ -223,12 +225,12 @@ fallback; see "Water and the compact record" below.
 
 The spec's criterion was that compact records must not regress the fast
 scene: translucent under 2x of the 92-byte baseline's 511 us, so under
-1,022 us. **Measured 184 us, 0.36x of the baseline.** The compact path is
-faster than the record it replaced, for two reasons: a `CompactQuad` is
-32 bytes of vertex fetch against 92, and the per-region draw loop skips
-back-facing face groups and off-screen regions instead of submitting every
-record. The 184 us bracket includes the fallback pass (empty here) and the
-composite.
+1,022 us. **Measured 184 us, 0.36x of the baseline**, reproduced exactly
+across two runs. The compact path is faster than the record it replaced,
+for two reasons: a `CompactQuad` is 32 bytes of vertex fetch against 92,
+and the per-region draw loop skips back-facing face groups and off-screen
+regions instead of submitting every record. The 184 us bracket includes
+the fallback pass (4,143 records here) and the composite.
 
 `total_regions` is 157 because the translucent arena has its own regions
 (58) indexed separately from the opaque arena's 99; water is present only
@@ -274,37 +276,47 @@ is predicted to replace.
 A fluid surface is never on the 1/16 grid: a resting source sits at 8/9
 of a block, and flowing water slopes between corner heights, so the mesher
 emits `QuadPositions::Float` for it. `qualify` rejects those and they stay
-on the fallback as 92-byte records. On the two fixtures above the water
-quads are flat per page and do qualify (fallback 0), but a scene of
-flowing water would get no byte saving on its translucent layer. The
-`stone_scene` parity test is exactly that case: all ten of its water
+on the fallback as 92-byte records. Flat water at one level across a cell
+does qualify, which is why `2w...` keeps 95.9% compact; the sloped quads
+where the level changes do not, and they are its 4.1% fallback. The
+`stone_scene` parity test is the extreme case: all ten of its water
 quads are fallback, and the WBOIT image is still byte-identical to the
-sorted path. A unit test (`fluid_surface_quads_do_not_qualify_but_full_cube_translucent_quads_do`)
-pins the behaviour for water against glass.
+sorted path. A unit test
+(`fluid_surface_quads_do_not_qualify_but_full_cube_translucent_quads_do`)
+pins the behaviour for water against ice and glass, which are translucent
+full cubes and always qualify.
 
 ### `000001` on the 4 GB card: refused, and why
 
 The spec's success criterion was "translucent pass under 500 ms on
-`000001` color". That cannot be reached on this card, and not because
-of translucency. The session is admitted through the state layout at
-2,308 MB of a 2,358 MB budget; the opaque layer alone uses 98% of the
-working set. Compact translucent records add 285 MB (8.9M x 32) plus
-220 MB for the 2.4M quads that do not qualify, so the WBOIT session
-needs 3.07 GB and is refused. The 92-byte baseline would have needed
-3.6 GB. Compact packing removed the translucency blocker; the opaque
-layer is the remaining one, and only residency (layer 3) addresses it.
+`000001` color". That cannot be measured on this card, and not because of
+translucency. Admission picks the state layout at 2,308.5 MB of a
+2,358 MB working set (`state_smaller=true`); the opaque layer alone uses
+98% of the budget. The compact translucent arena adds 270.9 MB
+(8,876,533 x 32 B), so the WBOIT session needs 3,070,329,042 bytes and is
+refused with that count. The translucent fallback split for `000001` was
+not measured, because the session is refused before upload; the 270.9 MB
+is the all-compact lower bound.
 
-Measured on the same run: the CPU-sorted `auto` path spent 4.9 s of a
-6.4 s frame in translucency. The machine was under load from parallel
-builds, so absolute times are inflated, but the share is consistent
-with the earlier 79%.
+Compact packing removed the translucency blocker. The opaque layer is the
+remaining one: the arena candidate is 2,507 MB and the state candidate
+2,308 MB, both at or over a 2,358 MB budget before any translucent bytes
+are added. That is the same conclusion the "Block-state layout" section
+reached for the sorted path, and it is unchanged by this work.
+
+For reference, on the same run the CPU-sorted `auto` session (the only
+one that opens) reported `translucent_p50=4,848,765 us` of a
+`frame p50=6,666,795 us` GPU frame: 73% of the frame in translucency,
+consistent with the 79% the spec quotes. That is the figure the compact
+WBOIT path is expected to replace once a card can hold the scene.
 
 ### What this changes
 
 - Compact WBOIT is strictly better than the 92-byte baseline on every
-  axis measured: 2.88x fewer translucent bytes, 0.36x the translucent pass
-  time, same image. The old `instance::encode_translucent_page` and
-  `backend::draw_wboit_instances` are removed.
+  axis measured: 2.66x fewer translucent bytes on `2w...` with 4.1% on
+  the fallback, 0.36x the translucent pass time, same image. The old
+  `instance::encode_translucent_page` and `backend::draw_wboit_instances`
+  are removed.
 - `000001` does not become interactive on 4 GB. Its opaque layer is the
   blocker, not translucency; compact translucent records remove the
   translucency blocker without touching the opaque one.

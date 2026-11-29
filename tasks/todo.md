@@ -1,4 +1,4 @@
-﻿# Outstanding Tasks
+# Outstanding Tasks
 
 **Status:** Active
 
@@ -692,13 +692,27 @@ opaque pass already has.
       fallback on the ice scene; zoom culls the far translucent region.
       32 GPU tests. `instance::encode_translucent_page` and
       `backend::draw_wboit_instances` removed (single caller each).
-      **Finding:** water never takes the compact record. A resting source
-      surface is at 8/9 of a block and flowing water slopes between corner
-      heights, so the mesh emits float-position quads. Scenes whose only
-      translucent layer is a fluid get no byte saving on that layer; glass
-      and ice do.
-- [ ] Measure `000001` and `2w...`; record under "Compact WBOIT" in
-      `docs/performance-interactive.md`.
+      **Finding:** sloped fluid surfaces never take the compact record. A
+      resting source is at 8/9 of a block and where the level changes the
+      mesher emits float-position quads. Flat water at one level does
+      qualify (`2w...` keeps 95.9% compact); `stone_scene`'s ten water
+      quads are all sloped and all fallback. Glass and ice always qualify.
+- [x] Measure `000001` and `2w...`; recorded under "Compact WBOIT" in
+      `docs/performance-interactive.md`. `2w...` 1080p 60 frames:
+      translucent p50 **184 us** against the 92-byte baseline's 511 us
+      (0.36x, criterion was under 2x), GPU frame p50 13,477 us, translucent
+      bytes 3.3 MB from 8.8 MB. `000001` at 720p: the WBOIT session is
+      **refused** on the 4 GB card (`state layout needs 3,070,329,042
+      bytes, budget 2,472,542,208`). Compact records cut its translucent
+      bytes from 778.8 MB to 270.9 MB, but the opaque layer alone is at or
+      over budget under both layouts, so the translucent pass time on
+      `000001` was not measured. The spec's "fits the 2.35 GB budget"
+      criterion is not met on this card and is an 8 GB-card case.
+      **Spec deviation:** the brief's "zero fallback on stone_scene" does
+      not hold because that scene's water is sloped; the x32/zero-fallback
+      test uses an ice scene instead, which is what the spec's "grid-aligned
+      scene" wording describes.
+
 ## Culling (interactive layers, layer 2)
 
 Spec: `tasks/interactive-framerate-layers-spec.md`, section "Layer 2".
