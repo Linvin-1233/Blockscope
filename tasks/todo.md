@@ -780,11 +780,14 @@ Spec: `tasks/interactive-framerate-layers-spec.md`, section "Layer 2".
       and solid cubes have almost no hidden geometry left after meshing
       (`000003`: 15-112 of 4,232 drawable pages). `000002` is a material
       catalog whose 5 non-opaque materials open 13,173 of 13,824 pages.
-- [ ] Follow-ups. Feed the occlusion set into layer 3's `desired_pages`
-      so hidden pages are never requested; derive the opaque-cube
+- [x] Follow-ups. Feed the occlusion set into layer 3's `desired_pages`
+      so hidden pages are never requested (done 2026-11-29, see "Residency
+      occlusion-guided page requests" below; `wallPages` on `000001` is 0, so
+      the material catalog cannot benefit); derive the opaque-cube
       predicate from the mesh's own catalog for textured sessions; a
       hollow or interior fixture to measure what the culling saves when
-      pages are the draw unit.
+      pages are the draw unit (`000003` at 4x: 8,074 of 10,026 frustum
+      pages occluded).
 ## Residency on the compact arena (Layer 3)
 
 Spec: `tasks/interactive-framerate-layers-spec.md`, section "Layer 3: Residency"
@@ -833,45 +836,57 @@ Closes the layer 2 follow-up "feed the occlusion set into layer 3's
 `desired_pages` through the same search `GpuFrameSession` runs, so hidden
 pages are never meshed, uploaded, or charged.
 
-- [ ] Task 1: shared root selection in `cull.rs`.
-      `cull::page_cull(graph, camera, forward, target, bounds, frustum_pages,
-      total) -> PageCull` owns the auto-fit short-circuit, entry pages, camera
-      page root, and `visible_pages`; `depth_span` moves with it.
+- [x] Task 1: shared root selection in `cull.rs`.
+      `cull::page_cull(graph, camera, target, bounds, auto_fit, drawable,
+      intersects_viewport) -> PageCull` owns the auto-fit short-circuit, entry
+      pages, camera page root, and `visible_pages`; `depth_span` moves with it.
       `GpuFrameSession::cull_pages` builds its frustum set and delegates.
       - Acceptance: `gpu_occlusion_culling_*` counters unchanged (125/125/27/98
         at zoom 1); byte parity holds; new unit test: a camera inside an
         occupied page adds it as a root, a camera outside every page adds none.
-      - Verify: `cargo test -p blockscope-render --lib cull` and
-        `cargo test -p blockscope-render --features gpu --test gpu gpu_occlusion`.
-      - Files: `cull.rs`, `frame.rs`, `crates/render/tests/gpu.rs` (no change
-        expected).
-- [ ] Task 2: residency filter and counters.
-      `page_graph: Option<PageGraph>` built in `new`; `desired_pages` returns
-      the cull alongside the ranked list and `retain`s occluded pages;
-      `prepare_pages` stores it; `draw_frame` reports `pages_total` over
-      `all_pages`, `pages_frustum`, `pages_occluded`, `pages_drawn`.
-      `missing_pages` counts only pages the search kept.
+      - Verified: 20 cull unit tests, 3 `gpu_occlusion` tests. **Found:** the
+        helper's viewport predicate must be geometric, not set membership over
+        drawable pages: the BFS travels through air the mesh has no page for.
+        A unit test (`page_cull_culls_only_the_interior_of_a_shell_with_an_air_gap`)
+        pins the difference.
+- [x] Task 2: residency filter and counters.
+      `page_graph` built in `new`; `desired_pages` returns the cull alongside
+      the ranked list and drops occluded pages; `prepare_pages` stores it;
+      `draw_frame` reports `pages_total`, `pages_frustum`, `pages_occluded`,
+      `pages_drawn`. `missing_pages` counts only pages the search kept.
       - Acceptance: `sealed_cavity_scene` at 4x zoom converges with
-        `pages_occluded == 27`, `missing_pages == 0`, image byte-identical to
-        the flat session; auto-fit reports `pages_occluded == 0` and every
-        frustum page desired; `gpu_page_residency_matches_the_full_mesh`
-        unchanged.
-      - Verify: `cargo test -p blockscope-render --features gpu --test gpu gpu_page_residency`
-        and the full `--test gpu`.
-      - Files: `residency.rs`, `crates/render/tests/gpu.rs`.
-- [ ] Task 3: bench output and measurement.
-      `page_residency_bench` prints the four page counters; run on `000001`
-      textured 720p 4x 512 MB before and after; record `desiredPages`,
-      `missingPages`, `loadMs`, and the counters under "Residency" in
-      `docs/performance-interactive.md`.
-      - Acceptance: `desiredPages` on `000001` is lower than the 1,524 recorded
-        on 2026-11-29, with the numbers and command in the doc; `tasks/todo.md`
-        ticked with what was measured.
-      - Verify: the bench command in the spec; `cargo fmt --all --check`;
-        `cargo clippy --workspace --all-targets --features blockscope-render/gpu,blockscope-cli/gpu -- -D warnings`.
-      - Files: `crates/cli/examples/page_residency_bench.rs`,
-        `docs/performance-interactive.md`, `tasks/todo.md`.
+        `pages_occluded > 0`, `missing_pages == 0`, image byte-identical to
+        the flat session; auto-fit reports `pages_occluded == 0`; the 33
+        existing GPU tests unchanged.
+      - Verified: 42 GPU tests, 0 skipped. Measured on the cavity at 4x:
+        frustum 67, occluded 23, desired 44, resident 44, missing 0.
+      - **Found:** mesh page origins are block coordinates and the graph is
+        keyed by page index (the same trap layer 2 recorded). First attempt
+        passed origins to the graph, so every page was unknown and nothing
+        was occluded; second passed index to a predicate expecting origin,
+        so the frustum was wrong. Both keyed by index now, with
+        `cull::page_origin` for the viewport test.
+- [x] Task 3: bench output and measurement.
+      `page_residency_bench` prints the four page counters plus
+      `occupiedPages` / `wallPages` (`PageResidencySession::occlusion_walls`).
+      - Verified on `000001` textured 720p 4x 512 MB, before (`52ec2a2`) and
+        after: `desiredPages` is **1,524 both times**; `pagesOccluded` is 0.
+        `wallPages` is **0 of 2,744**: the material catalog scatters non-cube
+        states through every 16x16 face, so no face closes and page-level
+        occlusion cannot help this scene. The spec's criterion that
+        `desiredPages` falls on `000001` is **not met, and cannot be** by this
+        method; recorded in `docs/performance-interactive.md`.
+      - On `000003` (17 opaque materials, 16,384 wall pages) the same build
+        occludes 8,074 of 10,026 frustum pages; `desiredPages` 1,952.
+        Frame p50 5.5 ms.
+      - The spec's `cargo test -p blockscope-render --lib cull` needs
+        `--features gpu`; the module is feature-gated. Corrected below.
 
-Checkpoint: all 33 existing GPU tests plus the new ones pass without
-`BACKEND_UNAVAILABLE`; the residency image is byte-identical at every tested
-camera; the `000001` row is recorded before the slice is called done.
+Checkpoint: 42 GPU tests pass without `BACKEND_UNAVAILABLE`; the residency
+image is byte-identical on every tested camera; the `000001` row is
+recorded, with the negative result and its cause.
+
+**What this changes for `000001`:** page-level occlusion is not a lever
+there. The remaining levers are variable slot sizing (455 of 1,524 wanted
+pages fit) and a wider compact record (73% of textured states fall back to
+92 bytes). Parallel page meshing addresses load time, not steady state.

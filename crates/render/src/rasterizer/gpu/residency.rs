@@ -324,6 +324,14 @@ impl<'a> PageResidencySession<'a> {
         SLOT_QUADS
     }
 
+    /// `(occupied pages, wall pages)`: how many pages the occlusion graph
+    /// knows, and how many of those are opaque full cubes on all six faces.
+    /// A low wall count means page-level occlusion cannot hide much in this
+    /// scene, whatever the camera.
+    pub fn occlusion_walls(&self) -> (usize, usize) {
+        self.page_graph.wall_summary()
+    }
+
     /// Draw one frame without reading it back.
     pub fn render_frame_no_readback(
         &mut self,

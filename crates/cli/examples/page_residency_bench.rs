@@ -105,6 +105,11 @@ fn main() -> Result<(), String> {
     )
     .map_err(|error| error.to_string())?;
 
+    // Diagnostic: how many pages the occlusion graph sees as walls. A page
+    // whose six faces are all 256 opaque full cubes is one the search
+    // cannot cross; a material catalog has few of them.
+    let (occupied_pages, solid_pages) = session.occlusion_walls();
+
     let started = Instant::now();
     let mut statistics = None;
     let mut last_missing = u64::MAX;
@@ -188,6 +193,12 @@ fn main() -> Result<(), String> {
             "evictedPages": statistics.evicted_pages,
             "desiredPages": statistics.total_regions,
             "missingPages": statistics.missing_pages,
+            "pagesTotal": statistics.pages_total,
+            "pagesFrustum": statistics.pages_frustum,
+            "pagesOccluded": statistics.pages_occluded,
+            "pagesDrawn": statistics.pages_drawn,
+            "occupiedPages": occupied_pages,
+            "wallPages": solid_pages,
             "visibleQuads": statistics.visible_quads,
             "output": out_path.display().to_string(),
         })

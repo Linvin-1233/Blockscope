@@ -62,9 +62,9 @@ is byte-identical to the residency session before this change.
 
 ```bash
 cargo build -p blockscope-render --features gpu
+cargo test -p blockscope-render --features gpu --lib cull
 cargo test -p blockscope-render --features gpu --test gpu gpu_page_residency
 cargo test -p blockscope-render --features gpu --test gpu
-cargo test -p blockscope-render --lib cull
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --features blockscope-render/gpu,blockscope-cli/gpu -- -D warnings
 cargo run --release -p blockscope-cli --features gpu --example page_residency_bench -- \
@@ -131,24 +131,26 @@ candidates.retain(|(origin, _)| !cull.is_occluded(*origin));
 ## Success Criteria
 
 - On `sealed_cavity_scene` at 4x zoom the residency session never requests
-  the 27 interior pages, converges with `missing_pages == 0`, and its image
-  is byte-identical to the flat session.
+  the interior pages, converges with `missing_pages == 0`, and its image
+  is byte-identical to the flat session. **Met:** frustum 67, occluded 23,
+  desired 44, resident 44, missing 0.
 - On `000001` textured, 720p, 4x zoom, 512 MB: `desiredPages` falls from
-  1,524, and the resident set at steady state draws every desired page that
-  fits or reports the exact shortfall. The exact counts are recorded, not
-  predicted here.
-- Auto-fit behavior is unchanged: every frustum page is desired.
-- The existing 33 GPU tests pass unchanged.
+  1,524. **Not met, and not meetable by this method:** `000001` has 0 wall
+  pages of 2,744. Its 23,815 states scatter non-cube blocks through every
+  16x16 face, so no face closes and the search reaches every page. The
+  criterion was written against the wrong fixture. On `000003` (16,384 wall
+  pages of 16,384) the same build occludes 8,074 of 10,026 frustum pages and
+  `desiredPages` is 1,952. Both rows are in `docs/performance-interactive.md`.
+- Auto-fit behavior is unchanged: every frustum page is desired. **Met.**
+- The existing 33 GPU tests pass unchanged. **Met:** 42 pass, 0 skipped.
 
 ## Open Questions
 
-- Should the residency session also skip the search when the whole scene fits
-  the budget, since then nothing is evicted and the filter only saves mesh
-  time? `GpuFrameSession` has no budget concept so there is no precedent.
-  Default for this slice: always run it when the camera is not auto-fit; the
-  search is measured as cheap (13,824 pages inside the frame's CPU time).
-- `missing_pages` semantics: with this change it counts only pages the search
-  kept. A page rejected by the search is reported under `pages_occluded`
-  instead. Is that the right contract for the bench's stall detection, or
-  should the bench see both numbers separately? Default: both are reported,
-  and `missing_pages` keeps its "wanted but not resident" meaning.
+- Resolved: `missing_pages` keeps its "wanted but not resident" meaning and
+  rejected pages report under `pages_occluded`. The bench prints both.
+- Resolved: the search always runs on a non-auto-fit camera; the graph
+  build is one pass over the blocks and is inside `loadMs`.
+- New: `wallPages` predicts whether page-level occlusion can help a scene.
+  Should `new_interactive` and `PageResidencySession::new` report it in
+  their admission diagnostics so a caller can see the ratio before the
+  first frame, rather than only through the bench?

@@ -238,6 +238,21 @@ impl PageGraph {
             .is_some_and(|mask| *mask == ALL_CLOSED)
     }
 
+    /// Occupied pages, and how many of them are walls on all six faces.
+    ///
+    /// The ratio says whether page-level occlusion can help a scene at all:
+    /// a material catalog mixes non-cube states through almost every page,
+    /// so each face is open and the search reaches every page. A build has
+    /// solid walls, floors, and roofs, and the ratio is high.
+    pub(super) fn wall_summary(&self) -> (usize, usize) {
+        let walls = self
+            .closed
+            .values()
+            .filter(|mask| **mask == ALL_CLOSED)
+            .count();
+        (self.closed.len(), walls)
+    }
+
     /// Occupied pages that pass `frustum`, in page order.
     #[cfg(test)]
     pub(super) fn frustum_pages(&self, frustum: &dyn Fn([i32; 3]) -> bool) -> BTreeSet<[i32; 3]> {

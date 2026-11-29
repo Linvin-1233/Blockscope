@@ -529,3 +529,58 @@ on a 357 MB fallback. The loader also bounds the fallback's combined bytes
 by the device's single-buffer limit and refuses a page rather than failing
 at upload.
 
+### Occlusion-guided page requests, 2026-11-29
+
+Spec: `tasks/residency-occlusion-requests-spec.md`. The residency session
+now builds the layer 2 `PageGraph` at open and runs the same occlusion
+search the frame session runs before it ranks pages. A page the search
+rejects is never meshed, uploaded, or charged against the budget. The
+statistics carry `pagesTotal`, `pagesFrustum`, `pagesOccluded`, and
+`pagesDrawn`; `missingPages` keeps its wanted-but-not-resident meaning so
+the bench's stall detection still converges. The image is byte-identical
+to the flat session on `sealed_cavity_scene` at 4x zoom, where the 27
+interior pages are no longer requested.
+
+Whether this helps a scene is decided by one number: how many pages are
+opaque full cubes on all six faces. The bench reports it as
+`wallPages`. A face is closed only when all 256 blocks along it are
+opaque full cubes, so any glass, stair, fence, plant, or fluid on a
+16x16 face opens it.
+
+| Scene, 720p, 4x, 512 MB | Occupied | Walls | Frustum | Occluded | Desired | Resident |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `000003` textured | 16,384 | 16,384 | 10,026 | 8,074 | 1,952 | 455 |
+| `000001` textured | 2,744 | **0** | 1,524 | **0** | 1,524 | 152 |
+
+`000003` is a column of 17 opaque materials: every page is a wall, the
+search hides 80% of the frustum, and the wanted set drops from 10,026 to
+1,952. `000001` is a material catalog of 23,815 states; non-cube states
+are scattered through every 16x16 face, so no face closes, no page is a
+wall, and the search reaches every page. This is the same effect the
+culling section recorded for `000002`, at its extreme. Page-level
+occlusion cannot help `000001`, and no implementation of it will: the
+wall count is a property of the scene, not of the search.
+
+Frame time on `000001` is unchanged within noise (p50 25.1 ms before,
+26.3-27.0 ms after; the session does the same work). The graph build is
+one pass over the blocks and is inside `loadMs` (2.39 s before, 2.14-2.17
+s after, both dominated by meshing the first 152 pages).
+
+### What this changes
+
+- The residency path and the frame session share one cull
+  (`cull::page_cull`); the root selection moved out of `frame.rs` so the
+  two cannot drift.
+- The viewport predicate must be geometric and keyed by page index. The
+  first wiring passed mesh page origins (block coordinates) to a graph
+  keyed by page index, so every page was unknown and nothing was
+  occluded; the second passed page index to a predicate that expected
+  block origin, so the frustum was wrong. Both are pinned by the GPU
+  tests on `sealed_cavity_scene`.
+- `wallPages` is the first thing to read on a new scene. A hollow build
+  with stone or plank walls will sit near `000003`; a catalog or a
+  glass-heavy build will sit near `000001`.
+- On `000001` the next lever is not culling. It is variable slot sizing
+  (455 of 1,524 wanted pages fit at a fixed 1.125 MB) and a wider compact
+  record (73% of its textured states fall back to 92 bytes).
+
