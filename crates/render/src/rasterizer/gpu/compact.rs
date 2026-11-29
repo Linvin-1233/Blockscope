@@ -203,6 +203,26 @@ pub(super) fn create_pipelines(
     })
 }
 
+/// One WBOIT pipeline per axis face group for the translucent layer. Same
+/// vertex shader, vertex layout, and pipeline layout as [`create_pipelines`];
+/// only the fragment entry point and blend state differ, both owned by
+/// `backend::create_wboit_pipeline` so the WBOIT math has one definition.
+pub(super) fn create_wboit_pipelines(
+    device: &wgpu::Device,
+    pipeline_layout: &wgpu::PipelineLayout,
+    shader: &wgpu::ShaderModule,
+) -> [wgpu::RenderPipeline; COMPACT_FACE_GROUPS] {
+    std::array::from_fn(|group| {
+        super::backend::create_wboit_pipeline(
+            device,
+            pipeline_layout,
+            shader,
+            &[layout()],
+            &[("FACE_GROUP", group as f64)],
+        )
+    })
+}
+
 /// Corner layout for a face group: which world axes the two tangent
 /// coordinates use, and for each corner whether it sits at the max (true) or
 /// min (false) extent along each axis.

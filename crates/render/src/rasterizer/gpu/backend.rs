@@ -35,6 +35,10 @@ pub(super) struct GpuContext {
     pub(super) instance_wboit_pipeline: Option<wgpu::RenderPipeline>,
     /// One compact pipeline per axis face group (0..=5).
     pub(super) compact_pipelines: [wgpu::RenderPipeline; super::compact::COMPACT_FACE_GROUPS],
+    /// One compact WBOIT pipeline per axis face group for the translucent
+    /// layer. `None` when the adapter cannot blend `WBOIT_FORMAT`.
+    pub(super) compact_wboit_pipelines:
+        Option<[wgpu::RenderPipeline; super::compact::COMPACT_FACE_GROUPS]>,
     /// One state-instanced pipeline per axis face group.
     pub(super) instanced_pipelines: [wgpu::RenderPipeline; super::compact::COMPACT_FACE_GROUPS],
     pub(super) translucent_pipeline: wgpu::RenderPipeline,
@@ -312,12 +316,26 @@ fn init_context() -> Result<GpuContext, GpuFailure> {
         true,
         &[super::instance::layout()],
     );
+    let wboit_pipeline =
+        create_wboit_pipeline(&device, &pipeline_layout, &shader, &[vertex::layout()], &[]);
+    let instance_wboit_pipeline = wboit_supported.then(|| {
+        create_wboit_pipeline(
+            &device,
+            &instance_pipeline_layout,
+            &instance_shader,
+            &[super::instance::layout()],
+            &[],
+        )
+    });
     let compact_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("blockscope gpu compact shader"),
         source: wgpu::ShaderSource::Wgsl(include_str!("compact.wgsl").into()),
     });
     let compact_pipelines =
         super::compact::create_pipelines(&device, &compact_pipeline_layout, &compact_shader);
+    let compact_wboit_pipelines = wboit_supported.then(|| {
+        super::compact::create_wboit_pipelines(&device, &compact_pipeline_layout, &compact_shader)
+    });
     let instanced_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("blockscope gpu instanced shader"),
         source: wgpu::ShaderSource::Wgsl(include_str!("instanced.wgsl").into()),
@@ -327,16 +345,6 @@ fn init_context() -> Result<GpuContext, GpuFailure> {
         &instanced_pipeline_layout,
         &instanced_shader,
     );
-    let wboit_pipeline =
-        create_wboit_pipeline(&device, &pipeline_layout, &shader, &[vertex::layout()]);
-    let instance_wboit_pipeline = wboit_supported.then(|| {
-        create_wboit_pipeline(
-            &device,
-            &instance_pipeline_layout,
-            &instance_shader,
-            &[super::instance::layout()],
-        )
-    });
     let wboit_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("blockscope gpu wboit composite shader"),
         source: wgpu::ShaderSource::Wgsl(include_str!("wboit.wgsl").into()),
@@ -360,6 +368,7 @@ fn init_context() -> Result<GpuContext, GpuFailure> {
         instance_pipeline,
         instance_wboit_pipeline,
         compact_pipelines,
+        compact_wboit_pipelines,
         instanced_pipelines,
         translucent_pipeline,
         wboit_pipeline,
@@ -596,11 +605,12 @@ pub(super) fn vertex_buffer(
     )
 }
 
-fn create_wboit_pipeline(
+pub(super) fn create_wboit_pipeline(
     device: &wgpu::Device,
     layout: &wgpu::PipelineLayout,
     shader: &wgpu::ShaderModule,
     buffers: &[wgpu::VertexBufferLayout<'static>],
+    constants: &[(&str, f64)],
 ) -> wgpu::RenderPipeline {
     let buffers: Vec<Option<wgpu::VertexBufferLayout<'static>>> =
         buffers.iter().cloned().map(Some).collect();
@@ -644,7 +654,12 @@ fn create_wboit_pipeline(
         vertex: wgpu::VertexState {
             module: shader,
             entry_point: Some("vs_main"),
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            // Pipeline constants select the face group on the compact
+            // layout; the full-record layout passes none.
+            compilation_options: wgpu::PipelineCompilationOptions {
+                constants,
+                zero_initialize_workgroup_memory: true,
+            },
             buffers: &buffers,
         },
         primitive: wgpu::PrimitiveState {
