@@ -844,6 +844,60 @@ fn gpu_interactive_wboit_encodes_grid_aligned_translucent_as_compact_records() {
 }
 
 #[test]
+fn gpu_interactive_wboit_compact_translucent_matches_the_sorted_path() {
+    // Ice takes the compact record, so this exercises the per-region
+    // compact WBOIT pipelines (the path 000001-class scenes use) rather
+    // than the fallback. Compare against the CPU-sorted path at two
+    // cameras; WBOIT is order-independent so the only difference is the
+    // blend approximation, which must stay inside the visual tolerance.
+    let scene = ice_scene();
+    let mesh = build(&scene);
+    let mut options = options(RenderBackend::Gpu);
+    options.sphere_fit = true;
+
+    let mut sorted = match GpuFrameSession::new_interactive(&scene, &mesh, &options, None) {
+        Ok(session) => session,
+        Err(error) if error.code == RenderErrorCode::BackendUnavailable => {
+            eprintln!("skipping GPU compact WBOIT parity test: {error}");
+            return;
+        }
+        Err(error) => panic!("GPU frame session failed: {error}"),
+    };
+    let mut wboit = GpuFrameSession::new_interactive_wboit(&scene, &mesh, &options, None).unwrap();
+    assert_eq!(wboit.translucent_fallback_quads(), 0);
+
+    for camera in [
+        options.clone(),
+        RenderOptions {
+            yaw: 133.0,
+            elevation: 20.0,
+            ..options.clone()
+        },
+        RenderOptions {
+            yaw: 250.0,
+            elevation: -35.0,
+            ..options.clone()
+        },
+    ] {
+        let expected = sorted.render_frame(&camera).unwrap();
+        let actual = wboit.render_frame(&camera).unwrap();
+        if actual.rgba != expected.rgba {
+            explain_parity(&expected, &actual);
+        }
+        // One translucent layer per pixel: the weight cancels in the
+        // composite and the result is byte-identical to the sorted blend.
+        // `compare_gpu_visual` documents the tolerance for drivers whose
+        // f16 rounding differs.
+        compare_gpu_visual(&expected, &actual);
+        assert_eq!(
+            actual.rgba, expected.rgba,
+            "compact WBOIT must match the sorted path at yaw {}",
+            camera.yaw
+        );
+    }
+}
+
+#[test]
 fn gpu_interactive_fallback_buffer_matches_the_flat_path() {
     // A quad whose positions are not on the 1/16 grid cannot take the compact
     // record and must render through the fallback buffer with the same image.
@@ -907,7 +961,33 @@ fn gpu_interactive_wboit_stays_visually_close() {
 
     let expected = sorted.render_frame(&options).unwrap();
     let actual = wboit.render_frame(&options).unwrap();
+    if actual.rgba != expected.rgba {
+        explain_parity(&expected, &actual);
+    }
+    // WBOIT against the CPU sort is byte-identical on this scene: with one
+    // translucent layer the composite lands on the same u8 as the sorted
+    // blend. Assert the stronger property; `compare_gpu_visual` is the
+    // documented tolerance should a driver's blend rounding differ.
     compare_gpu_visual(&expected, &actual);
+    assert_eq!(
+        actual.rgba, expected.rgba,
+        "WBOIT must match the sorted path"
+    );
+    // A second camera proves the compact translucent records follow the
+    // camera and the face-group culling does not drop a visible face.
+    let mut rotated = options.clone();
+    rotated.yaw = 133.0;
+    rotated.elevation = 20.0;
+    let expected_rotated = sorted.render_frame(&rotated).unwrap();
+    let actual_rotated = wboit.render_frame(&rotated).unwrap();
+    if actual_rotated.rgba != expected_rotated.rgba {
+        explain_parity(&expected_rotated, &actual_rotated);
+    }
+    compare_gpu_visual(&expected_rotated, &actual_rotated);
+    assert_eq!(
+        actual_rotated.rgba, expected_rotated.rgba,
+        "WBOIT must match the sorted path at a second camera"
+    );
 }
 
 fn four_page_scene() -> Scene {
