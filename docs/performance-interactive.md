@@ -1,4 +1,4 @@
-# Interactive Pipeline Performance
+﻿# Interactive Pipeline Performance
 
 This page records the interactive GPU path: the compact region arena drawn by
 `GpuFrameSession::new_interactive`, measured with per-pass timestamp queries.
@@ -311,3 +311,111 @@ with the earlier 79%.
 - Byte parity with the CPU-sorted path holds on single-layer translucent
   scenes (the weight cancels in the composite). It is asserted in the
   tests rather than only the 15 percent tolerance.
+## Culling, 2026-11-29
+
+Layer 2 of `tasks/interactive-framerate-layers-spec.md`. Interactive
+sessions now build a page graph at open and cull pages per frame on the
+CPU before any region is submitted. The image at a given camera is
+unchanged; the GPU tests compare the culled session against the flat
+offline path byte for byte.
+
+### How it works
+
+- Pages are 16^3 blocks. For every page that holds blocks the graph
+  stores a six-bit mask of the faces that are solid walls of opaque full
+  cubes. A face is closed only when all 256 blocks along it are opaque
+  cubes; any other block, air included, opens it.
+- Per frame, the pages whose projected box overlaps the viewport are the
+  frustum set. A breadth-first search then starts from the region faces
+  the camera looks into (a parallel ray enters through those) plus the
+  camera's own page, steps across open faces only, and marks every page
+  it enters as visible. A page is travelled through only when the face it
+  was entered by is open, so a wall is seen but not crossed.
+- A region is skipped when every one of its mesh pages was rejected.
+  Pages the graph does not know (entity geometry) are never culled.
+- A camera with neither `camera_target` nor `camera_zoom` frames the
+  whole scene and skips the search: every frustum page is drawn and
+  `pagesOccluded` is 0, as the spec requires.
+
+This is the section-graph traversal Sodium uses, reimplemented from its
+described behavior (`tasks/3d-interactive-engine-feasibility.md`). Two
+details differ from a literal port and both exist to keep the image
+byte-identical. First, the search is seeded from the region boundary,
+not only from the camera's page: the renderer is orthographic, so a
+ray does not start at the camera but at the scene's near faces, and a
+camera inside a solid enclosure would otherwise hide everything beside
+it. Second, per-face openness replaces a whole-page "solid" flag: a
+page with a one-block doorway or a layer of glass is not a wall, and a
+page flag would wrongly hide what is seen through it.
+
+### Statistics
+
+`RenderStatistics` reports `pagesTotal`, `pagesFrustum`,
+`pagesOccluded`, and `pagesDrawn`, counted over the pages the mesh drew
+geometry for. A fully enclosed page has no quads after meshing and is
+not counted; counting it would report the mesher's own work as culling.
+
+### Measurements
+
+Same host and method as above; 1920x1080, 60 frames, release build,
+`auto` session (admission picks the arena on both scenes). The zoomed
+runs use `--camera-script` with `45,30,4` (yaw, elevation, zoom) and,
+where noted, a target `45,30,4,24,24,24`.
+
+| Scene, camera | Pages total | Frustum | Occluded | Drawn | Regions drawn | GPU frame p50 | GPU opaque p50 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `000002` color, auto-fit orbit | 13,824 | 13,824 | 0 | 13,824 | 24/24 | 3,493 us | 3,405 us |
+| `000002` color, zoom 4 | 13,824 | 6,330 | 33 | 6,297 | 22/24 | 3,868 us | 3,776 us |
+| `000003` color, auto-fit orbit | 4,232 | 4,232 | 0 | 4,232 | 16/16 | 1,804 us | 1,744 us |
+| `000003` color, zoom 4 | 4,232 | 1,938 | 112 | 1,826 | 16/16 | 1,806 us | 1,746 us |
+| `000003` color, zoom 4, corner target | 4,232 | 2,506 | 15 | 2,491 | 12/16 | 1,225 us | 1,165 us |
+
+`000003` is a 256 x 256 x 1024 column of 17 opaque materials; `000002`
+is the 370^3 material catalog.
+
+### What the numbers say
+
+- **The culling is correct but it does not buy frame time yet.** Every
+  GPU frame above is byte-identical to the unculled path (checked on
+  `000003` at six cameras and in the test suite), and the search
+  rejects pages on every zoomed camera. But the compact arena draws
+  whole regions, and a region is skipped only when all 16 x 4 x 16 of
+  its pages are hidden, which needs a solid mass at least 528 x 192 x
+  528 blocks. Neither fixture has one. The GPU time changes in the
+  table come from the region frustum test that already existed
+  (24 to 22 and 16 to 12 regions). Page culling pays off when pages
+  are the draw unit, which is layer 3.
+- **Solid stress cubes have little to hide.** On `000003` the search
+  rejects 12,152 of 16,384 graph pages at yaw 0, but those pages have
+  no mesh geometry: the mesher already removed every enclosed face.
+  Only 15 to 112 drawable pages are hidden, under 3%. The culling is
+  worth its CPU cost on hollow builds, sealed rooms, and interiors,
+  which the private fixtures do not include.
+- **`000002` is not a solid cube at the page level.** Five of its 1,024
+  materials (`blue_ice`, `dried_kelp_block`, `muddy_mangrove_roots`)
+  are not opaque full cubes, and they are scattered through 13,173 of
+  its 13,824 pages, a median of 20 such blocks per page. Each opens the
+  faces it touches, so the search travels through nearly every page and
+  only 33 are hidden. That is the right answer for that scene.
+- **Zoom makes `000002` fill-bound.** At zoom 4 each quad covers 16
+  times the pixels; the GPU frame rises from 3.5 to 3.9 ms even with
+  two fewer regions. Culling cannot address that.
+- The search itself is cheap: 13,824 pages with a 2D projected-box test
+  each and a BFS over the air around the cube run inside the frame's
+  CPU time with no measurable change to `setup_ms` or frame p50 on this
+  host.
+
+### Known limits
+
+- The opaque-full-cube predicate resolves through `ColorBlockCatalog`.
+  A textured session whose resource pack gives a block a different
+  shape than the color catalog assumes could see the graph disagree
+  with the mesher. Pass a predicate built from the mesh's own catalog
+  when that matters; `PageGraph::new` takes one.
+- The frustum predicate must be an intersects-viewport test on the page
+  box. A stricter filter can remove the air the search travels through
+  and hide a visible page; `cull.rs` documents this and a unit test
+  pins the behavior.
+- Translucent pages are still projected and drawn regardless of the
+  search, so a page counted as occluded may still emit translucent
+  quads. Translucency is layer 1's scope.

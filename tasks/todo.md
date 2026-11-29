@@ -1,4 +1,4 @@
-# Outstanding Tasks
+﻿# Outstanding Tasks
 
 **Status:** Active
 
@@ -271,7 +271,7 @@ Capability map: `tasks/entity-rendering-capability-map.md`
 - [ ] `block-entity-models`: typed block-entity geometry.
 - [ ] `block-entity-details`: sign text, banner patterns, skull skins, items.
 - [ ] `entity-integration`: CLI/serve/worker, protocol, docs, golden corpus.
-- [ ] Full union gate: 1.20–1.21.11 and 26.1–26.3, all special kinds, all block-entity details.
+- [ ] Full union gate: 1.20鈥?.21.11 and 26.1鈥?6.3, all special kinds, all block-entity details.
 - [ ] Release gate: 100% entity/variant coverage plus all block-entity details.
 
 ## CLI presentation
@@ -530,7 +530,7 @@ Plan: `tasks/3d-engine-mvp-plan.md`
       and zoom already work with a stable frame origin; 8x zoom culls a synthetic
       two-region scene to one region.
 - [ ] Task 6: independent-process frame transport and `serve` session messages.
-- [ ] Task 7: page residency for jar scenes. `PageMesher` builds one 16³ page on
+- [ ] Task 7: page residency for jar scenes. `PageMesher` builds one 16鲁 page on
       demand; `PageResidencySession` has a fixed page/byte cache and eviction.
       The first 000002 jar probe loaded 919 pages in a 256 MB budget, but
       per-page draws cost about 0.6 s/frame. Arena/multi-draw, async upload, and
@@ -699,3 +699,38 @@ opaque pass already has.
       and ice do.
 - [ ] Measure `000001` and `2w...`; record under "Compact WBOIT" in
       `docs/performance-interactive.md`.
+## Culling (interactive layers, layer 2)
+
+Spec: `tasks/interactive-framerate-layers-spec.md`, section "Layer 2".
+
+- [x] Page graph and occlusion BFS (`rasterizer/gpu/cull.rs`). Per
+      occupied 16^3 page a six-bit mask of faces that are solid walls of
+      opaque full cubes; BFS across open faces from the region faces the
+      camera looks into plus the camera page; a page is travelled only
+      when entered through an open face. 14 unit tests. Two deviations
+      from the spec wording, both for byte parity on an orthographic
+      camera: seeded from the region boundary instead of the camera page
+      alone, and per-face openness instead of a whole-page flag (a page
+      with a doorway or glass is not a wall).
+- [x] Session wiring. `GpuFrameSession` builds the graph for every
+      interactive layout, culls per frame, skips a region when every one
+      of its mesh pages is hidden, and reports `pagesTotal`,
+      `pagesFrustum`, `pagesOccluded`, `pagesDrawn` over drawable pages.
+      Auto-fit (no target, no zoom) skips the search. 3 GPU tests on a
+      sealed furnished cavity: byte-identical at zoom 1 and 4x, 27 of 125
+      pages hidden, every page drawn at auto-fit; 29 existing GPU tests
+      unchanged. Found while wiring: mesh page origins are block
+      coordinates and the graph is keyed by page index.
+- [x] Bench and numbers. `frame_session_bench` prints the page counters
+      and its camera script takes an optional target. Recorded in
+      `docs/performance-interactive.md` under "Culling". Result: the
+      culling is correct and the search is cheap, but it does not buy
+      frame time on the private fixtures: the arena draws whole regions,
+      and solid cubes have almost no hidden geometry left after meshing
+      (`000003`: 15-112 of 4,232 drawable pages). `000002` is a material
+      catalog whose 5 non-opaque materials open 13,173 of 13,824 pages.
+- [ ] Follow-ups. Feed the occlusion set into layer 3's `desired_pages`
+      so hidden pages are never requested; derive the opaque-cube
+      predicate from the mesh's own catalog for textured sessions; a
+      hollow or interior fixture to measure what the culling saves when
+      pages are the draw unit.

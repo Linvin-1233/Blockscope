@@ -12,6 +12,8 @@ mod budget;
 #[cfg(feature = "gpu")]
 mod compact;
 #[cfg(feature = "gpu")]
+mod cull;
+#[cfg(feature = "gpu")]
 mod draw;
 #[cfg(feature = "gpu")]
 mod frame;
