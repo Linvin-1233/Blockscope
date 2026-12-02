@@ -1004,3 +1004,40 @@ leaves holes that grow the arena 21 times. Both are recorded under "What
 this leaves" in the doc. The real lever for `000001` remains a wider
 compact record (73 percent of its textured states fall back to 92 bytes),
 which changes pixels and needs its own decision.
+
+## Residency host cache
+
+Spec: `tasks/residency-host-cache-spec.md`
+Plan: `tasks/residency-host-cache-plan.md`
+
+Evicted pages keep their encoded records in a bounded LRU on the host,
+sized at 10 percent of physical RAM (4.8 GB on the 48 GB host). A revisit
+uploads from the cache instead of meshing. Decisions: LRU; budget as a
+share of host RAM; `PageResidencyOptions` builder so `new` keeps its
+signature.
+
+- [ ] Task 1: `residency_cache.rs` and `host_memory.rs` with unit tests.
+      `HostCache`: origin-keyed LRU with a byte budget, `take`/`insert`,
+      `bytes`, `len`. `host_ram_bytes()` with a platform `cfg`.
+      - Acceptance: insert/take round-trip; a full budget evicts the
+        lowest stamp; the byte count stays within budget; re-insert
+        replaces and charges once; `bytes` counts record bytes.
+      - Verify: `cargo test -p blockscope-render --features gpu --lib residency_cache`
+        and `--lib host_memory`.
+- [ ] Task 2: session wiring.
+      `PageRecords::record_bytes()`; `Arc<PageRecords>` in `CachedPage`;
+      hit/miss branch in the load loop; insert in `evict_page`;
+      `host_cache_*` on `RenderStatistics`; `#[cfg(test)] mesh_calls`.
+      - Acceptance: every GPU test byte-identical; the revisit test shows
+        100 mesh calls for 100 pages across a zoom away and back.
+      - Verify: `cargo test -p blockscope-render --features gpu --test gpu`.
+- [ ] Task 3: lighting guard and zero-budget control.
+      - Acceptance: a lighting change on a later frame is refused with
+        `INVALID_RENDER_OPTIONS`; a zero-byte cache re-meshes on revisit.
+- [ ] Task 4: `PageResidencyOptions`, bench revisit pass, rows, docs.
+      - Acceptance: `new` unchanged in signature; bench reports
+        `hostCacheHits/Misses/Bytes`, `hostRecordsBytes`, `revisitMs`;
+        `000003` and `000001` rows under "Host cache".
+
+Checkpoint: all GPU tests pass without `BACKEND_UNAVAILABLE`; parity
+holds; the revisit mesh count is 100; the revisit time is recorded.
