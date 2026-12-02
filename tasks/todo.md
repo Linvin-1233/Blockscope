@@ -902,38 +902,46 @@ budgets fail on the 4 GB card before the first frame while 1024 MB uses
 and the budget is capped at what the card can hold after fixed allocations
 plus a 25% driver headroom.
 
-- [ ] Task 1: working-set cap and accessors.
+- [x] Task 1: working-set cap and accessors.
       `page_geometry_cap(working_set, fixed_bytes)` free function with a
       unit test; `effective_budget = min(max_bytes, cap)` computed in `new`;
-      `budget_slots` from it; `effective_budget_bytes()` accessor.
-      - Acceptance: unit test pins `2 GB - 300 MB - 512 MB`; a `u64::MAX`
-        budget opens and clamps; the 512 MB bench row is unchanged.
-      - Verify: `cargo test -p blockscope-render --features gpu --lib residency`
-        and the new GPU clamp test.
-      - Files: `residency.rs`, `crates/render/tests/gpu.rs`.
-- [ ] Task 2: arena growth.
+      `budget_slots` from it; `effective_budget_bytes()` and
+      `requested_budget_bytes()` accessors.
+      - Verified: 3 unit tests; `u64::MAX` clamps to 1,768 MB at 25 percent
+        headroom; the 512 MB bench row is unchanged.
+- [x] Task 2: arena growth.
       `ARENA_INCREMENT_SLOTS = 64`; `new` allocates one increment;
       `grow_arena` creates the larger buffer, copies with
       `copy_buffer_to_buffer`, mints free slots, extends `region_origins`,
-      and marks origins dirty; called before a page takes a slot.
-      `arena_bytes()` / `arena_slots()` accessors.
-      - Acceptance: 100 pages into a 200-slot budget end with
-        `arena_slots() == 128`, 100 resident, image byte-identical to the
-        flat session; `gpu_page_residency_arena_is_one_buffer` still one
-        buffer, one bind; all GPU tests pass.
-      - Verify: `cargo test -p blockscope-render --features gpu --test gpu`.
-      - Files: `residency.rs`, `crates/render/tests/gpu.rs`.
-- [ ] Task 3: bench fields and `000001` rows.
-      `arenaBytes`, `arenaSlots`, `effectiveBudgetBytes` in the JSON; run
-      512 / 1024 / 2048 MB before and after; record `loadMs`,
-      `residentPages`, `steadyP50Ms`, and the clamp under "Arena growth".
-      - Acceptance: 2048 MB opens on the 4 GB card and loads to the cap;
-        512 and 1024 MB rows unchanged within noise; adjust the increment
-        from the `loadMs` delta if the copies show up.
-      - Verify: the bench command; `cargo fmt --all --check`; full
-        workspace clippy with the gpu features.
-      - Files: `crates/cli/examples/page_residency_bench.rs`,
-        `docs/performance-interactive.md`, `tasks/todo.md`.
+      rebuilds the region uniforms; called before a page takes a slot.
+      `arena_bytes()` / `arena_slots()` / `budget_slots()` accessors.
+      - Verified: 100 pages into a 200-slot budget end at 128 slots,
+        100 resident, byte-identical to the flat session; a 4-slot budget
+        never grows past 4; one buffer, one bind. 45 GPU tests, 0 skipped.
+- [x] Task 3: bench fields and `000001` rows.
+      `arenaSlots`, `arenaBytes`, `budgetSlots`, `requestedBudgetBytes`,
+      `effectiveBudgetBytes` in the JSON; `BLOCKSCOPE_RESIDENCY_TRACE=1`
+      prints one line per load frame. Rows at 512 / 1024 / 2048 MB in
+      `docs/performance-interactive.md` under "Arena growth".
+      - **Found and changed:** 25 percent headroom was not enough. At
+        1,768 MB cap the 2048 MB budget still failed at 1,723 MB resident.
+        The trace showed the failure is the load-time peak, not steady
+        state: `rebuild_fallback` holds the new and old fallback buffers
+        for one submit, and on `000001` the fallback is two thirds of the
+        resident bytes. Headroom is now 40 percent; cap 1,403 MB; the
+        2048 MB budget opens and holds 416 pages.
+      - Measured: 512 MB unchanged (152 pages); 1024 MB arena 1024 to
+        360 MB, load 9.1 to 6.4 s, p50 63 to 42 ms at the same 304 pages;
+        2048 MB from Out of Memory to 416 pages, 8.1 s load, 83 ms p50.
+      - The increment stayed at 64: the growth copies did not show in
+        `loadMs` against the fallback rebuild cost.
 
-Checkpoint: all GPU tests pass without `BACKEND_UNAVAILABLE`; parity holds
-at every tested camera; the 2048 MB row is recorded with the clamp value.
+Checkpoint: 45 GPU tests pass without `BACKEND_UNAVAILABLE`; parity holds
+after growth; the 2048 MB row is recorded with the clamp value and the
+reason for 40 percent.
+
+**Next lever:** incremental fallback upload. `rebuild_fallback` is both
+the load-time peak (two fallback buffers for one submit) and the reason
+`loadMs` grows faster than the page count. Removing the duplicate lets the
+headroom drop back toward 25 percent, which is 300 MB more pages on the
+4 GB card.

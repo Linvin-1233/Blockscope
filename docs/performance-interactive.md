@@ -584,3 +584,59 @@ s after, both dominated by meshing the first 152 pages).
   (455 of 1,524 wanted pages fit at a fixed 1.125 MB) and a wider compact
   record (73% of its textured states fall back to 92 bytes).
 
+### Arena growth and the working-set cap, 2026-12-02
+
+Spec: `tasks/residency-arena-growth-spec.md`. Before this the residency
+session reserved the whole byte budget as one arena buffer in `new`, so
+a 1536 MB or 2048 MB budget failed with `Out of Memory` before the first
+frame while a 1024 MB budget used 342 MB of its 1024 MB arena. Two things
+changed. The arena opens at one 64-slot increment (about 72 MB) and grows
+by a GPU-side copy when a page needs a slot. And the page budget is
+clamped to the card: `min(request, working set - fixed - headroom)`,
+where `fixed` is targets, readback, and the atlas, and the headroom is 40
+percent of the working set.
+
+| Budget | Before | After | Arena | Resident | Load | Frame p50 |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| 512 MB | 152 pages | 152 pages | 216 MB | 511 MB | 2.3 s | 30 ms |
+| 1024 MB | 304 pages, 1024 MB arena | 304 pages, 360 MB arena | 360 MB | 1023 MB | 9.1 s to 6.4 s | 63 ms to 42 ms |
+| 2048 MB | Out of Memory | 416 pages | 504 MB | 1,468 MB | 8.1 s | 83 ms |
+
+`000001` textured, 720p, 4x zoom, 4 GB reference card.
+
+#### Why the headroom is 40 percent
+
+The steady-state boundary was measured first: 1024 MB of pages plus a
+256 MB atlas runs, 1536 MB fails, against a 2.36 GB working set, so the
+usable range is 55 to 75 percent. A 25 percent headroom put the cap at
+1,768 MB and the 2048 MB budget still failed, at 1,723 MB resident. The
+trace (`BLOCKSCOPE_RESIDENCY_TRACE=1`) showed why: the failure is not at
+steady state but at the load-time peak. `rebuild_fallback` creates the
+new fallback buffer before the old one is dropped, so for one submit the
+fallback exists twice. On `000001` the fallback is two thirds of the
+resident bytes, so that duplicate is about 1.1 GB. Forty percent keeps
+the steady state near 60 percent of the working set and leaves room for
+the duplicate. The arena growth copy adds only one increment (72 MB) of
+peak, because the new buffer is one increment larger than the old.
+
+The headroom can drop back toward 25 percent once the fallback uploads
+incrementally instead of being rebuilt. That is the next slice. Until
+then this is a single-host measurement; the constant is named so a second
+card can turn it into a range.
+
+#### What this changes
+
+- The arena is no longer a pre-allocation. The 1024 MB budget went from a
+  1024 MB arena to 360 MB, and its frame time from 63 ms to 42 ms with
+  the same 304 pages resident; the gain is consistent with less memory
+  pressure on the card, not with any draw-path change.
+- A 2048 MB budget opens on the 4 GB card and loads 416 pages, 2.7x the
+  512 MB budget, because the cap is 1,403 MB rather than a refusal.
+- `effectiveBudgetBytes` in the bench output is the number to compare
+  against `requestedBudgetBytes`; when they differ the card, not the
+  caller, set the budget.
+- `rebuild_fallback` is now the largest avoidable cost on the load path:
+  it is the load-time peak above, and it is also why `loadMs` grows
+  faster than the page count (304 pages take 6.4 s, 416 take 8.1 s,
+  while 152 take 2.3 s). Incremental fallback upload is the next lever.
+

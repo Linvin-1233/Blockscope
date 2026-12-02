@@ -116,12 +116,26 @@ fn main() -> Result<(), String> {
     let mut stalled = 0;
     let mut frames = 0u32;
     // Load until every page is resident or the budget is full and the
-    // missing count stops moving.
+    // missing count stops moving. `BLOCKSCOPE_RESIDENCY_TRACE=1` prints
+    // one line per load frame so an out-of-memory failure can be placed
+    // against the resident bytes at that point.
+    let trace = std::env::var_os("BLOCKSCOPE_RESIDENCY_TRACE").is_some();
     for _ in 0..max_frames {
         let frame = session
             .render_frame_no_readback(&options)
             .map_err(|error| error.to_string())?;
         frames += 1;
+        if trace {
+            eprintln!(
+                "load frame {}: resident={} arenaSlots={} arenaMB={} residentMB={} missing={}",
+                frames,
+                frame.resident_pages,
+                session.arena_slots(),
+                session.arena_bytes() / (1024 * 1024),
+                session.resident_bytes() / (1024 * 1024),
+                frame.missing_pages,
+            );
+        }
         if frame.missing_pages >= last_missing {
             stalled += 1;
         } else {
@@ -195,6 +209,11 @@ fn main() -> Result<(), String> {
             "setVertexBufferPerFrame": bind_count,
             "slotQuads": PageResidencySession::slot_quads(),
             "slotBytes": PageResidencySession::slot_bytes(),
+            "arenaSlots": session.arena_slots(),
+            "arenaBytes": session.arena_bytes(),
+            "budgetSlots": session.budget_slots(),
+            "requestedBudgetBytes": session.requested_budget_bytes(),
+            "effectiveBudgetBytes": session.effective_budget_bytes(),
             "residentBytes": session.resident_bytes(),
             "arenaPages": session.arena_pages(),
             "fallbackPages": session.fallback_pages(),
