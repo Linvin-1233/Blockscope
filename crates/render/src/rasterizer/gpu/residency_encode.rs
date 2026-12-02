@@ -22,7 +22,9 @@ const PAGE_MARGIN: i32 = 3;
 pub(super) const SLOT_QUADS: usize = 9 * 16 * 16 * 16;
 pub(super) const COMPACT_QUAD_BYTES: usize = std::mem::size_of::<compact::CompactQuad>();
 
-/// Bytes one arena slot reserves.
+/// Bytes one arena slot reserves. Kept for the encode tests; the session
+/// charges size classes now.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(super) const fn slot_bytes() -> u64 {
     (SLOT_QUADS * COMPACT_QUAD_BYTES) as u64
 }

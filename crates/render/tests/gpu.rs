@@ -1672,11 +1672,11 @@ fn converge(session: &mut PageResidencySession<'_>, options: &RenderOptions) -> 
 }
 
 #[test]
-fn gpu_page_residency_arena_grows_in_increments() {
-    // 100 pages into a 200-slot budget: the arena opens at one increment
-    // (64 slots), grows once when the 65th page needs a slot, and ends at
-    // 128 slots for 100 resident pages. The image after growth matches
-    // the flat session, so the copy into the larger buffer lost nothing.
+fn gpu_page_residency_small_pages_fit_many_in_one_increment() {
+    // 100 pages of one stone block each: every page's compact records
+    // round up to the 8 KB class, so 100 pages cost 800 KB and fit the
+    // first 64 MB increment without growing. Under the fixed slot each
+    // page cost 1.125 MB. The image matches the flat session.
     let scene = scattered_pages_scene(100);
     let catalog = ColorBlockCatalog::default();
     let limits = MeshLimits::default();
@@ -1688,28 +1688,38 @@ fn gpu_page_residency_arena_grows_in_increments() {
         &options,
         None,
         200,
-        200 * PageResidencySession::slot_bytes(),
+        200 * PageResidencySession::min_class_bytes(),
         8,
     ) {
         Ok(session) => session,
         Err(error) if error.code == RenderErrorCode::BackendUnavailable => {
-            eprintln!("skipping GPU residency arena growth test: {error}");
+            eprintln!("skipping GPU residency class test: {error}");
             return;
         }
         Err(error) => panic!("GPU page residency failed: {error}"),
     };
     assert_eq!(
-        session.arena_slots(),
-        PageResidencySession::ARENA_INCREMENT_SLOTS,
-        "the arena opens at one increment, not the full budget"
+        session.arena_bytes() / (1024 * 1024),
+        64,
+        "the arena opens at one 64 MB increment, not the full budget"
     );
     let statistics = converge(&mut session, &options);
     assert_eq!(statistics.resident_pages, 100);
     assert_eq!(statistics.missing_pages, 0);
     assert_eq!(
-        session.arena_slots(),
-        2 * PageResidencySession::ARENA_INCREMENT_SLOTS,
-        "100 pages need two increments"
+        session.arena_growths(),
+        1,
+        "the second page grows once and mints 8,192 8 KB classes; the rest never grow"
+    );
+    assert_eq!(
+        session.resident_bytes(),
+        100 * PageResidencySession::min_class_bytes(),
+        "each page is charged its 8 KB class, not a 1.125 MB slot"
+    );
+    let classes = session.compact_classes();
+    assert_eq!(
+        classes.get(&PageResidencySession::min_class_bytes()),
+        Some(&100)
     );
     assert_eq!(session.arena_buffers(), 1);
 
@@ -1717,7 +1727,7 @@ fn gpu_page_residency_arena_grows_in_increments() {
     let mut flat = match GpuFrameSession::new(&scene, &mesh, &options, None) {
         Ok(session) => session,
         Err(error) if error.code == RenderErrorCode::BackendUnavailable => {
-            eprintln!("skipping GPU residency arena growth parity: {error}");
+            eprintln!("skipping GPU residency class parity: {error}");
             return;
         }
         Err(error) => panic!("GPU frame session failed: {error}"),
@@ -1729,14 +1739,14 @@ fn gpu_page_residency_arena_grows_in_increments() {
     }
     assert_eq!(
         actual.rgba, expected.rgba,
-        "growth must not change the image"
+        "class allocation must not change the image"
     );
 }
 
 #[test]
-fn gpu_page_residency_arena_stops_growing_at_the_budget() {
-    // A 4-slot budget on a 100-page scene: the arena opens at
-    // min(4, 64) = 4 slots and never grows past the budget.
+fn gpu_page_residency_budget_is_charged_in_class_bytes() {
+    // A 32 KB budget holds four 8 KB pages and no more, and the arena does
+    // not grow for it.
     let scene = scattered_pages_scene(100);
     let catalog = ColorBlockCatalog::default();
     let limits = MeshLimits::default();
@@ -1747,21 +1757,77 @@ fn gpu_page_residency_arena_stops_growing_at_the_budget() {
         &scene,
         &options,
         None,
-        4,
-        4 * PageResidencySession::slot_bytes(),
+        100,
+        4 * PageResidencySession::min_class_bytes(),
         8,
     ) {
         Ok(session) => session,
         Err(error) if error.code == RenderErrorCode::BackendUnavailable => {
-            eprintln!("skipping GPU residency arena budget test: {error}");
+            eprintln!("skipping GPU residency class budget test: {error}");
             return;
         }
         Err(error) => panic!("GPU page residency failed: {error}"),
     };
-    assert_eq!(session.arena_slots(), 4);
     let statistics = converge(&mut session, &options);
     assert_eq!(statistics.resident_pages, 4);
-    assert_eq!(session.arena_slots(), 4, "the budget bounds growth");
+    assert_eq!(statistics.missing_pages, 96);
+    assert_eq!(
+        session.resident_bytes(),
+        4 * PageResidencySession::min_class_bytes()
+    );
+    // Growth is for the arena's stock, not the page budget: the second
+    // page grows once, the budget then stops the fifth page.
+    assert_eq!(session.arena_growths(), 1);
+}
+
+#[test]
+fn gpu_page_residency_eviction_frees_the_class_for_the_next_page() {
+    // Zoom so only some pages are wanted, load, then zoom elsewhere: the
+    // evicted pages' classes come back and the new pages take them without
+    // growing the arena.
+    let scene = scattered_pages_scene(100);
+    let catalog = ColorBlockCatalog::default();
+    let limits = MeshLimits::default();
+    let mut options = options(RenderBackend::Gpu);
+    options.sphere_fit = true;
+    let mesher = PageMesher::new(&scene, &catalog, &limits, MeshBuildOptions::default()).unwrap();
+    let mut session = match PageResidencySession::new(
+        mesher,
+        &scene,
+        &options,
+        None,
+        100,
+        100 * PageResidencySession::min_class_bytes(),
+        8,
+    ) {
+        Ok(session) => session,
+        Err(error) if error.code == RenderErrorCode::BackendUnavailable => {
+            eprintln!("skipping GPU residency eviction test: {error}");
+            return;
+        }
+        Err(error) => panic!("GPU page residency failed: {error}"),
+    };
+    let before = converge(&mut session, &options);
+    assert_eq!(before.resident_pages, 100);
+    let bytes_before = session.resident_bytes();
+
+    // Zoom 8x onto the first page: the other 99 are outside the viewport
+    // and evicted; their classes return.
+    let mut zoom = options.clone();
+    zoom.camera_target = Some([0.5, 0.5, 0.5]);
+    zoom.camera_zoom = Some(8.0);
+    let zoomed = converge(&mut session, &zoom);
+    assert!(zoomed.resident_pages < 100, "{zoomed:?}");
+    assert!(zoomed.evicted_pages > 0);
+    assert!(session.resident_bytes() < bytes_before);
+
+    // Back to the full view: everything is wanted again and fits in the
+    // classes the eviction returned, so the arena does not grow.
+    let growths = session.arena_growths();
+    let again = converge(&mut session, &options);
+    assert_eq!(again.resident_pages, 100);
+    assert_eq!(again.missing_pages, 0);
+    assert_eq!(session.arena_growths(), growths, "freed classes are reused");
 }
 
 #[test]

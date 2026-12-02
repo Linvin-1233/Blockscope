@@ -2,8 +2,11 @@ use super::super::RenderStatistics;
 use super::super::bin::worker_count;
 use super::compact::COMPACT_FACE_GROUPS;
 use super::cull::{self, PageCull, PageGraph};
+use super::residency_alloc::{
+    Allocation, ByteArena, MAX_CLASS_BYTES, MIN_CLASS_BYTES, class_histogram,
+};
 use super::residency_encode::{
-    COMPACT_QUAD_BYTES, PageRecords, SLOT_QUADS, encode_page, page_visible, slot_bytes,
+    COMPACT_QUAD_BYTES, PageRecords, SLOT_QUADS, encode_page, page_visible,
 };
 use super::{GpuFailure, atlas, backend, compact, frame, instance, resolve, targets};
 use crate::{Camera, RenderError, RenderOptions, RenderOutput};
@@ -15,53 +18,63 @@ use std::sync::Arc;
 use std::time::Instant;
 use wgpu::util::DeviceExt;
 
-/// One resident page. Qualifying quads live in the shared arena at
-/// `slot * SLOT_QUADS` with ranges relative to the slot, so they stay valid
-/// when the slot is reused. Quads that did not qualify (off-grid model
-/// vertices, billboards) keep the full record in one shared fallback buffer;
-/// `fallback` is the page's slice of it and `fallback_ranges` are relative
-/// to that slice.
+/// Bytes one compact record.
+const COMPACT_STRIDE: u64 = COMPACT_QUAD_BYTES as u64;
+/// Bytes one fallback record. Used when the fallback moves onto its own
+/// arena in the next task.
+#[allow(dead_code)]
+const FALLBACK_STRIDE: u64 = std::mem::size_of::<instance::GpuQuad>() as u64;
+/// Region uniform slots the uniform buffer grows by; 16 B each padded to
+/// the device alignment, so a thousand pages cost well under a megabyte.
+const UNIFORM_INCREMENT: usize = 1024;
+
+/// One resident page. Its qualifying quads live in the compact arena in
+/// one size-class allocation, with ranges relative to the allocation, so
+/// they stay valid when the allocation is reused. Quads that did not
+/// qualify (off-grid model vertices, billboards) keep the full record in
+/// one shared fallback buffer; `fallback` is the page's slice of it and
+/// `fallback_ranges` are relative to that slice. `uniform` is the page's
+/// slot in the region uniform buffer, independent of the arena offset.
 struct CachedPage {
-    /// Arena slot, or `None` when no quad qualified and the page is drawn
-    /// entirely from the fallback buffer.
-    slot: Option<usize>,
+    /// Compact arena allocation, or `None` when no quad qualified and the
+    /// page is drawn entirely from the fallback buffer.
+    compact: Option<Allocation>,
+    /// `(first, count)` per compact face group, in records from the start
+    /// of the allocation.
     ranges: [(u32, u32); COMPACT_FACE_GROUPS],
+    /// Region uniform slot: carries this page's origin to the shader.
+    uniform: usize,
     fallback: Vec<instance::GpuQuad>,
     fallback_ranges: [(u32, u32); instance::FACE_GROUP_COUNT],
 }
 
 impl CachedPage {
-    /// Bytes this page is charged against the budget.
+    /// Bytes this page is charged against the budget: its compact class
+    /// plus its fallback records.
     fn bytes(&self) -> u64 {
-        self.slot.map_or(0, |_| slot_bytes())
-            + self.fallback.len() as u64 * std::mem::size_of::<instance::GpuQuad>() as u64
+        self.compact.map_or(0, |allocation| allocation.class) + self.fallback_bytes()
     }
 
     fn fallback_bytes(&self) -> u64 {
         self.fallback.len() as u64 * std::mem::size_of::<instance::GpuQuad>() as u64
     }
 
-    /// Compact quad count when the page has an arena slot.
+    /// Compact quad count when the page has a compact allocation.
     fn compact_len(&self) -> Option<usize> {
-        self.slot?;
+        self.compact?;
         Some(self.ranges.iter().map(|(_, count)| *count as usize).sum())
     }
 }
 
-/// Slots the arena grows by, and the most it holds on `new`. One increment
-/// is 64 x 1,179,648 bytes, about 72 MB. Small enough that a small scene
-/// does not pay for the whole budget up front; large enough that a big
-/// scene copies the arena a handful of times during load, not per frame.
-pub const ARENA_INCREMENT_SLOTS: usize = 64;
-
 /// A bounded page-cache session. It builds and uploads only the 16x16x16 pages
 /// requested by the current camera, instead of retaining the whole scene mesh.
 ///
-/// Resident pages share one arena buffer of fixed-size slots that grows in
-/// `ARENA_INCREMENT_SLOTS` steps as pages arrive. Every frame binds that
-/// buffer once and issues one draw per (visible page, visible face group)
-/// with the page origin supplied through a dynamic uniform offset, so the
-/// frame never rebinds a vertex buffer.
+/// Resident pages share two arena buffers, one per record kind, each
+/// growing in 64 MB increments as pages arrive. A page is charged the
+/// size class its records round up to. Every frame binds each buffer once
+/// and issues one draw per (visible page, visible face group) with the
+/// page origin supplied through a dynamic uniform offset, so the frame
+/// never rebinds a vertex buffer.
 pub struct PageResidencySession<'a> {
     context: Arc<backend::GpuContext>,
     atlas: atlas::CachedAtlas,
@@ -79,21 +92,19 @@ pub struct PageResidencySession<'a> {
     _face_shade_buffer: wgpu::Buffer,
     face_shade_bind_group: wgpu::BindGroup,
     targets: targets::RenderTargets,
-    /// One buffer of `arena_slots * SLOT_QUADS * 32` bytes, grown by copy.
-    arena: wgpu::Buffer,
-    /// Slots the arena holds right now. Slots are dense: `0..arena_slots`.
-    arena_slots: usize,
-    /// Slots the effective budget allows; growth stops here.
-    budget_slots: usize,
+    /// Compact records (`CompactQuad`, 32 B) in size-class allocations.
+    compact_arena: ByteArena,
     /// Every resident page's non-qualifying quads as full records, in page
-    /// order. Rebuilt whenever the resident set changes; the byte count is
-    /// small because block quads almost always qualify.
+    /// order. Rebuilt whenever the resident set changes until the fallback
+    /// moves onto its own arena.
     fallback_buffer: Option<wgpu::Buffer>,
-    /// Slots not held by a resident page, lowest first. Only slots that
-    /// exist: `grow_arena` mints more.
-    free_slots: Vec<usize>,
-    /// Page origin per slot relative to `frame_origin`, re-uploaded whenever
-    /// the resident set changes. Slot `s` reads offset `s * stride`.
+    /// Region uniform slots not held by a resident page. Grown by
+    /// `UNIFORM_INCREMENT` when empty; a slot is independent of any arena
+    /// offset.
+    free_uniforms: Vec<usize>,
+    /// Page origin per uniform slot relative to `frame_origin`, re-uploaded
+    /// whenever a page takes or leaves a slot. Slot `s` reads offset
+    /// `s * stride`.
     region_origins: Vec<[f32; 4]>,
     region_uniforms: frame::RegionUniforms,
     pages: BTreeMap<[i32; 3], CachedPage>,
@@ -107,19 +118,18 @@ pub struct PageResidencySession<'a> {
     page_cull: Option<PageCull>,
     max_pages: usize,
     /// Byte budget after the working-set clamp: `min(max_bytes, cap)`.
-    /// Compared against slot counts: a resident page is charged one full
-    /// slot (`SLOT_QUADS * 32` bytes) regardless of fill, which is what the
-    /// arena actually reserves.
+    /// Compared against the charged class sizes: a resident page is
+    /// charged the power-of-two class its records round up to.
     max_bytes: u64,
     /// The caller's budget before the clamp, for diagnostics.
     requested_bytes: u64,
     pages_per_frame: usize,
-    /// Slot bytes plus fallback record bytes charged to the budget.
+    /// Charged class bytes plus fallback record bytes so far.
     bytes: u64,
     /// Fallback record bytes resident so far, bounded by `fallback_limit`
     /// because they share one buffer.
     fallback_bytes: u64,
-    /// The device's single-buffer limit; the fallback buffer may not exceed it.
+    /// The device's single-buffer limit; no arena may exceed it.
     fallback_limit: u64,
     loaded_pages: u64,
     evicted_pages: u64,
@@ -127,9 +137,6 @@ pub struct PageResidencySession<'a> {
 }
 
 impl<'a> PageResidencySession<'a> {
-    /// Slots the arena grows by, and the most it holds on `new`.
-    pub const ARENA_INCREMENT_SLOTS: usize = ARENA_INCREMENT_SLOTS;
-
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         mesher: PageMesher<'a>,
@@ -208,46 +215,28 @@ impl<'a> PageResidencySession<'a> {
         // buffer and the targets for one view; the residency session has no
         // staging ring. The caller's budget is clamped to the cap, so a
         // budget above the card loads until the card is full instead of
-        // failing before the first frame.
+        // failing before the first frame. One smallest class is the least
+        // the session can do.
         let fixed_bytes =
             super::budget::estimate_session_bytes(width, height, 1, false, 0, 0, atlas.bytes);
         let effective_budget =
             max_bytes.min(page_geometry_cap(context.working_set_bytes, fixed_bytes));
-        if effective_budget < slot_bytes() {
+        if effective_budget < MIN_CLASS_BYTES {
             return Err(RenderError::unavailable(format!(
-                "page geometry cap is {effective_budget} bytes after {fixed_bytes} fixed bytes, one slot needs {}",
-                slot_bytes()
+                "page geometry cap is {effective_budget} bytes after {fixed_bytes} fixed bytes, one class needs {MIN_CLASS_BYTES}"
             )));
         }
 
-        // The arena opens at one increment and grows by copy as pages
-        // arrive, up to the effective budget. Reserving the whole budget
-        // up front is what made a 1536 MB budget fail on a 4 GB card
-        // while a 1024 MB one used a third of its arena.
-        let slot_bytes = slot_bytes();
-        let budget_slots = u64::try_from(max_pages)
-            .unwrap_or(u64::MAX)
-            .min(effective_budget.div_ceil(slot_bytes));
-        let Some(budget_slots) = usize::try_from(budget_slots.max(1)).ok() else {
-            return Err(RenderError::invalid("page cache slot count overflow"));
-        };
-        let slot_count = budget_slots.min(ARENA_INCREMENT_SLOTS);
-        let arena_bytes = slot_bytes.saturating_mul(slot_count as u64);
-        if arena_bytes > limits.max_buffer_size {
-            return Err(RenderError::unavailable(format!(
-                "page arena needs {arena_bytes} bytes, GPU buffer limit is {}",
-                limits.max_buffer_size
-            )));
-        }
-        let arena = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("blockscope page arena"),
-            size: arena_bytes,
-            usage: wgpu::BufferUsages::VERTEX
-                | wgpu::BufferUsages::COPY_SRC
-                | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let free_slots: Vec<usize> = (0..slot_count).rev().collect();
+        // Each arena opens at one 64 MB increment and grows by copy as
+        // pages arrive, up to the effective budget. Reserving the whole
+        // budget up front is what made a 1536 MB budget fail on a 4 GB
+        // card while a 1024 MB one used a third of its arena.
+        let compact_arena = ByteArena::new(
+            device,
+            COMPACT_STRIDE,
+            "blockscope compact arena",
+            limits.max_buffer_size,
+        )?;
 
         let all_pages: Vec<[i32; 3]> = mesher.page_origins().collect();
         // Mesh page origins are block coordinates; the graph is keyed by
@@ -258,9 +247,10 @@ impl<'a> PageResidencySession<'a> {
             .collect();
         let page_graph = PageGraph::new(scene, cull::opaque_full_cube_predicate());
 
-        // One origin slot per arena slot so a page's slot index is also its
-        // dynamic offset index.
-        let region_origins: Vec<[f32; 4]> = vec![[0.0; 4]; slot_count];
+        // Region uniform slots are independent of arena offsets: a page
+        // takes one when it loads, whatever class its records took.
+        let free_uniforms: Vec<usize> = (0..UNIFORM_INCREMENT).rev().collect();
+        let region_origins: Vec<[f32; 4]> = vec![[0.0; 4]; UNIFORM_INCREMENT];
         let region_uniforms = frame::build_region_uniforms(
             device,
             &context,
@@ -284,11 +274,9 @@ impl<'a> PageResidencySession<'a> {
             _face_shade_buffer: face_shade_buffer,
             face_shade_bind_group,
             targets,
-            arena,
-            arena_slots: slot_count,
-            budget_slots,
+            compact_arena,
             fallback_buffer: None,
-            free_slots,
+            free_uniforms,
             region_origins,
             region_uniforms,
             pages: BTreeMap::new(),
@@ -329,7 +317,7 @@ impl<'a> PageResidencySession<'a> {
     pub fn arena_pages(&self) -> usize {
         self.pages
             .values()
-            .filter(|page| page.slot.is_some())
+            .filter(|page| page.compact.is_some())
             .count()
     }
 
@@ -338,9 +326,9 @@ impl<'a> PageResidencySession<'a> {
         self.pages.values().map(|page| page.fallback.len()).sum()
     }
 
-    /// Number of vertex buffers holding resident page geometry: the arena,
-    /// plus the shared fallback buffer when any page has a non-qualifying
-    /// quad.
+    /// Number of vertex buffers holding resident page geometry: the compact
+    /// arena, plus the shared fallback buffer when any page has a
+    /// non-qualifying quad.
     pub fn arena_buffers(&self) -> usize {
         1 + usize::from(self.fallback_buffer.is_some())
     }
@@ -358,8 +346,27 @@ impl<'a> PageResidencySession<'a> {
         self.vertex_buffer_binds
     }
 
+    /// Bytes pages are charged right now: compact class sizes plus fallback
+    /// record bytes.
     pub const fn resident_bytes(&self) -> u64 {
         self.bytes
+    }
+
+    /// Bytes the resident records actually occupy, before class rounding.
+    /// The difference from `resident_bytes` is the arena's internal
+    /// fragmentation.
+    pub fn record_bytes(&self) -> u64 {
+        self.pages
+            .values()
+            .map(|page| {
+                page.compact_len().unwrap_or(0) as u64 * COMPACT_STRIDE + page.fallback_bytes()
+            })
+            .sum()
+    }
+
+    /// Charged compact classes of the resident pages: class size to count.
+    pub fn compact_classes(&self) -> BTreeMap<u64, usize> {
+        class_histogram(self.pages.values().filter_map(|page| page.compact))
     }
 
     /// The byte budget in effect: the caller's `max_bytes` clamped to what
@@ -374,33 +381,37 @@ impl<'a> PageResidencySession<'a> {
         self.requested_bytes
     }
 
-    /// Slots the arena holds right now. Opens at one increment and grows
-    /// in increments up to the budget.
-    pub const fn arena_slots(&self) -> usize {
-        self.arena_slots
-    }
-
-    /// Bytes the arena buffer holds right now: `arena_slots * slot_bytes`.
+    /// Bytes the compact arena buffer holds right now, in 64 MB increments.
     pub fn arena_bytes(&self) -> u64 {
-        self.arena_slots as u64 * slot_bytes()
+        self.compact_arena.capacity()
     }
 
-    /// Slots the effective budget allows; growth stops here.
-    pub const fn budget_slots(&self) -> usize {
-        self.budget_slots
+    /// Compact class bytes pages are charged in the arena.
+    pub fn compact_allocated_bytes(&self) -> u64 {
+        self.compact_arena.allocated_bytes()
     }
 
-    /// Bytes one resident page is charged against `max_bytes`. A page takes
-    /// one arena slot regardless of how full it is, so the budget is in
-    /// slots: `max_bytes / slot_bytes()` pages fit at most.
+    /// Growths the compact arena has done, for the bench.
+    pub const fn arena_growths(&self) -> u64 {
+        self.compact_arena.growths
+    }
+
+    /// Largest size class. Kept under the old name so tests and the bench
+    /// that reason about "one slot" keep compiling; a page is no longer
+    /// charged this, only a page whose records round up to it.
     pub const fn slot_bytes() -> u64 {
-        slot_bytes()
+        MAX_CLASS_BYTES
     }
 
-    /// Quads one arena slot holds. Pages with more quads, or any quad that
-    /// does not qualify for the compact record, use a private buffer.
+    /// Records the largest class holds. Same compatibility note as
+    /// `slot_bytes`.
     pub const fn slot_quads() -> usize {
-        SLOT_QUADS
+        MAX_CLASS_BYTES as usize / COMPACT_QUAD_BYTES
+    }
+
+    /// Smallest size class: the least any page is charged.
+    pub const fn min_class_bytes() -> u64 {
+        MIN_CLASS_BYTES
     }
 
     /// `(occupied pages, wall pages)`: how many pages the occlusion graph
@@ -505,7 +516,8 @@ impl<'a> PageResidencySession<'a> {
         let forward = camera.forward();
         let mut visible_quads = 0u64;
         let mut drawn_pages = 0u64;
-        // Visible arena pages as (slot, face-group ranges relative to slot).
+        // Visible compact pages as (uniform slot, face-group ranges with
+        // instance indices absolute in the arena).
         type PageDraw = (usize, Vec<backend::CompactRange>);
         let mut draws: Vec<PageDraw> = Vec::new();
         // Fallback ranges of every visible page, absolute in the shared
@@ -521,13 +533,16 @@ impl<'a> PageResidencySession<'a> {
             }
             let mut page_ranges = Vec::with_capacity(COMPACT_FACE_GROUPS);
             let mut drew_arena = false;
-            if let Some(slot) = page.slot {
+            if let Some(allocation) = page.compact {
+                // The allocation offset is a multiple of the record stride,
+                // so the first instance index is exact.
+                let base = (allocation.offset / COMPACT_STRIDE) as u32;
                 for (group, &(first, count)) in page.ranges.iter().enumerate() {
                     if count == 0 || !instance::face_visible(group, forward) {
                         continue;
                     }
                     page_ranges.push(backend::CompactRange {
-                        first: (slot * SLOT_QUADS) as u32 + first,
+                        first: base + first,
                         count,
                         group,
                     });
@@ -535,7 +550,7 @@ impl<'a> PageResidencySession<'a> {
                 }
                 drew_arena = !page_ranges.is_empty();
                 if drew_arena {
-                    draws.push((slot, page_ranges));
+                    draws.push((page.uniform, page_ranges));
                 }
             }
             // Full records keep the instance pipeline's seven face groups.
@@ -567,7 +582,7 @@ impl<'a> PageResidencySession<'a> {
                 &self.camera_bind_group,
                 &self.region_uniforms,
                 &self.face_shade_bind_group,
-                &self.arena,
+                self.compact_arena.buffer(),
                 &draws,
                 self.context.compact_pipelines.as_ref(),
             );
@@ -658,14 +673,6 @@ impl<'a> PageResidencySession<'a> {
             if self.bytes >= self.max_bytes {
                 break;
             }
-            // No free slot is not the end while the arena can grow: grow
-            // once here, before meshing, so the page below has a slot.
-            if self.free_slots.is_empty() {
-                if self.arena_slots >= self.budget_slots {
-                    break;
-                }
-                self.grow_arena(self.fallback_limit)?;
-            }
             // Build and encode on a worker thread so the frame thread only
             // uploads. The mesher borrows the scene for `'a`, which a scoped
             // thread can hold for the duration of the build.
@@ -683,14 +690,8 @@ impl<'a> PageResidencySession<'a> {
             })
             .map_err(|_| RenderError::gpu("page build worker panicked"))??;
 
-            // Qualifying quads go to an arena slot; the rest stay on the
-            // page and are uploaded to the shared fallback buffer below.
-            // A page with no qualifying quads needs no slot.
             let fallback_bytes =
                 records.fallback.len() as u64 * std::mem::size_of::<instance::GpuQuad>() as u64;
-            if self.bytes.saturating_add(fallback_bytes) > self.max_bytes {
-                break;
-            }
             // The fallback is one buffer, so its combined size is also
             // bounded by the device's single-buffer limit, which can be
             // below `max_bytes` on a textured catalog with many off-grid
@@ -698,45 +699,74 @@ impl<'a> PageResidencySession<'a> {
             if self.fallback_bytes.saturating_add(fallback_bytes) > self.fallback_limit {
                 break;
             }
-            let slot = if records.compact.is_empty() {
-                self.bytes += fallback_bytes;
-                self.fallback_bytes += fallback_bytes;
+
+            // Qualifying quads take one size-class allocation in the
+            // compact arena; the rest stay on the page for the shared
+            // fallback buffer. A page with no qualifying quads takes no
+            // allocation.
+            let compact_bytes = records.compact.len() as u64 * COMPACT_STRIDE;
+            let compact = if records.compact.is_empty() {
                 None
             } else {
-                debug_assert!(records.compact.len() <= SLOT_QUADS);
-                let Some(slot) = self.free_slots.pop() else {
-                    // No slot left: leave the page missing rather than
-                    // evicting a page the camera still wants.
-                    break;
-                };
-                let slot_bytes = slot_bytes();
-                if self.bytes.saturating_add(slot_bytes + fallback_bytes) > self.max_bytes {
-                    self.free_slots.push(slot);
+                // A class with no stock is not the end while the arena can
+                // grow: grow once and retry, then give up on this page.
+                // A class with no stock is not the end while the arena can
+                // grow: grow once and retry, then give up on this page.
+                // `grow` only runs when the class is out, because `&&`
+                // short-circuits.
+                if !self.compact_arena.can_alloc(compact_bytes)
+                    && (self.compact_arena.allocated_bytes() + self.fallback_bytes
+                        >= self.max_bytes
+                        || !self.compact_arena.grow(
+                            compact_bytes,
+                            &self.context.device,
+                            &self.context.queue,
+                        )?)
+                {
                     break;
                 }
-                let first = slot * SLOT_QUADS * COMPACT_QUAD_BYTES;
+                let Some(allocation) = self.compact_arena.alloc(compact_bytes) else {
+                    break;
+                };
+                let charged = allocation.class + fallback_bytes;
+                if self.bytes.saturating_add(charged) > self.max_bytes {
+                    self.compact_arena.free(allocation);
+                    break;
+                }
                 self.context.queue.write_buffer(
-                    &self.arena,
-                    first as u64,
+                    self.compact_arena.buffer(),
+                    allocation.offset,
                     bytemuck::cast_slice(&records.compact),
                 );
-                self.bytes += slot_bytes + fallback_bytes;
-                self.fallback_bytes += fallback_bytes;
-                self.region_origins[slot] = [
-                    (origin[0] - self.frame_origin[0]) as f32,
-                    (origin[1] - self.frame_origin[1]) as f32,
-                    (origin[2] - self.frame_origin[2]) as f32,
-                    0.0,
-                ];
-                origins_dirty = true;
-                Some(slot)
+                Some(allocation)
             };
+            if compact.is_none() && self.bytes.saturating_add(fallback_bytes) > self.max_bytes {
+                break;
+            }
+
+            // Every resident page takes a uniform slot for its origin,
+            // whatever its records took. Grow the slot list when empty.
+            if self.free_uniforms.is_empty() {
+                self.grow_uniforms()?;
+            }
+            let uniform = self.free_uniforms.pop().expect("free_uniforms non-empty");
+            self.region_origins[uniform] = [
+                (origin[0] - self.frame_origin[0]) as f32,
+                (origin[1] - self.frame_origin[1]) as f32,
+                (origin[2] - self.frame_origin[2]) as f32,
+                0.0,
+            ];
+            origins_dirty = true;
+
+            self.bytes += compact.map_or(0, |allocation| allocation.class) + fallback_bytes;
+            self.fallback_bytes += fallback_bytes;
             if !records.fallback.is_empty() {
                 fallback_dirty = true;
             }
             let page = CachedPage {
-                slot,
+                compact,
                 ranges: records.compact_ranges,
+                uniform,
                 fallback: records.fallback,
                 fallback_ranges: records.fallback_ranges,
             };
@@ -825,69 +855,27 @@ impl<'a> PageResidencySession<'a> {
         if let Some(page) = self.pages.remove(&origin) {
             self.bytes = self.bytes.saturating_sub(page.bytes());
             self.fallback_bytes = self.fallback_bytes.saturating_sub(page.fallback_bytes());
-            if let Some(slot) = page.slot {
-                // Keep the free list lowest-first so slots pack.
-                let index = self.free_slots.partition_point(|free| *free < slot);
-                self.free_slots.insert(index, slot);
+            if let Some(allocation) = page.compact {
+                self.compact_arena.free(allocation);
             }
+            // Keep the free list highest-first so `pop` hands out the lowest.
+            let index = self
+                .free_uniforms
+                .partition_point(|free| *free > page.uniform);
+            self.free_uniforms.insert(index, page.uniform);
             self.evicted_pages += 1;
         }
     }
 
-    /// Grow the arena by one increment, up to the budget and the device's
-    /// buffer limit.
-    ///
-    /// wgpu cannot resize a buffer, so this creates the larger one and
-    /// copies the old one into it on the GPU. The CPU keeps no copy of
-    /// resident compact records, so a GPU-side copy is the only way to
-    /// grow without adding host memory. The copy and the frame's draws go
-    /// through the same queue, and wgpu preserves submission order, so a
-    /// draw after this reads the new buffer. The old buffer is dropped
-    /// here; wgpu keeps it alive until the copy completes.
-    fn grow_arena(&mut self, max_buffer_size: u64) -> Result<(), RenderError> {
-        let new_slots = self
-            .arena_slots
-            .saturating_add(ARENA_INCREMENT_SLOTS)
-            .min(self.budget_slots);
-        if new_slots <= self.arena_slots {
-            return Ok(());
-        }
-        let new_bytes = new_slots as u64 * slot_bytes();
-        if new_bytes > max_buffer_size {
-            // Cannot grow: the budget is effectively what the device allows
-            // for one buffer.
-            self.budget_slots = self.arena_slots;
-            return Ok(());
-        }
-        let device = &self.context.device;
-        let new_arena = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("blockscope page arena"),
-            size: new_bytes,
-            usage: wgpu::BufferUsages::VERTEX
-                | wgpu::BufferUsages::COPY_SRC
-                | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("blockscope page arena grow"),
-        });
-        encoder.copy_buffer_to_buffer(&self.arena, 0, &new_arena, 0, self.arena_bytes());
-        self.context.queue.submit(Some(encoder.finish()));
-        self.arena = new_arena;
-
-        // Mint the new slots, highest first so `pop` hands out the lowest,
-        // and keep the free list sorted overall.
-        let new_free: Vec<usize> = (self.arena_slots..new_slots).rev().collect();
-        for slot in new_free {
-            let index = self.free_slots.partition_point(|free| *free < slot);
-            self.free_slots.insert(index, slot);
-        }
-        self.arena_slots = new_slots;
-        self.region_origins.resize(new_slots, [0.0; 4]);
-        // The region uniform buffer is sized from `region_origins`; it must
-        // be rebuilt before the frame binds the new slots.
+    /// Add `UNIFORM_INCREMENT` region uniform slots and rebuild the uniform
+    /// buffer. Called when every slot is held by a resident page.
+    fn grow_uniforms(&mut self) -> Result<(), RenderError> {
+        let new_count = self.region_origins.len() + UNIFORM_INCREMENT;
+        self.region_origins.resize(new_count, [0.0; 4]);
+        self.free_uniforms
+            .extend((new_count - UNIFORM_INCREMENT..new_count).rev());
         self.region_uniforms = frame::build_region_uniforms(
-            device,
+            &self.context.device,
             &self.context,
             &self.region_origins,
             "blockscope page origins",
