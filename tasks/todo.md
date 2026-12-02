@@ -890,3 +890,50 @@ recorded, with the negative result and its cause.
 there. The remaining levers are variable slot sizing (455 of 1,524 wanted
 pages fit) and a wider compact record (73% of textured states fall back to
 92 bytes). Parallel page meshing addresses load time, not steady state.
+
+## Residency arena grows on demand
+
+Spec: `tasks/residency-arena-growth-spec.md`
+Plan: `tasks/residency-arena-growth-plan.md`
+
+`new` pre-allocates the arena at the full budget, so 1536 MB and 2048 MB
+budgets fail on the 4 GB card before the first frame while 1024 MB uses
+342 MB of its 1024 MB arena. The arena now grows in 64-slot increments
+and the budget is capped at what the card can hold after fixed allocations
+plus a 25% driver headroom.
+
+- [ ] Task 1: working-set cap and accessors.
+      `page_geometry_cap(working_set, fixed_bytes)` free function with a
+      unit test; `effective_budget = min(max_bytes, cap)` computed in `new`;
+      `budget_slots` from it; `effective_budget_bytes()` accessor.
+      - Acceptance: unit test pins `2 GB - 300 MB - 512 MB`; a `u64::MAX`
+        budget opens and clamps; the 512 MB bench row is unchanged.
+      - Verify: `cargo test -p blockscope-render --features gpu --lib residency`
+        and the new GPU clamp test.
+      - Files: `residency.rs`, `crates/render/tests/gpu.rs`.
+- [ ] Task 2: arena growth.
+      `ARENA_INCREMENT_SLOTS = 64`; `new` allocates one increment;
+      `grow_arena` creates the larger buffer, copies with
+      `copy_buffer_to_buffer`, mints free slots, extends `region_origins`,
+      and marks origins dirty; called before a page takes a slot.
+      `arena_bytes()` / `arena_slots()` accessors.
+      - Acceptance: 100 pages into a 200-slot budget end with
+        `arena_slots() == 128`, 100 resident, image byte-identical to the
+        flat session; `gpu_page_residency_arena_is_one_buffer` still one
+        buffer, one bind; all GPU tests pass.
+      - Verify: `cargo test -p blockscope-render --features gpu --test gpu`.
+      - Files: `residency.rs`, `crates/render/tests/gpu.rs`.
+- [ ] Task 3: bench fields and `000001` rows.
+      `arenaBytes`, `arenaSlots`, `effectiveBudgetBytes` in the JSON; run
+      512 / 1024 / 2048 MB before and after; record `loadMs`,
+      `residentPages`, `steadyP50Ms`, and the clamp under "Arena growth".
+      - Acceptance: 2048 MB opens on the 4 GB card and loads to the cap;
+        512 and 1024 MB rows unchanged within noise; adjust the increment
+        from the `loadMs` delta if the copies show up.
+      - Verify: the bench command; `cargo fmt --all --check`; full
+        workspace clippy with the gpu features.
+      - Files: `crates/cli/examples/page_residency_bench.rs`,
+        `docs/performance-interactive.md`, `tasks/todo.md`.
+
+Checkpoint: all GPU tests pass without `BACKEND_UNAVAILABLE`; parity holds
+at every tested camera; the 2048 MB row is recorded with the clamp value.
