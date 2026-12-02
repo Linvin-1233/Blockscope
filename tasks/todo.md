@@ -1015,33 +1015,41 @@ Evicted pages keep their encoded records in a bounded LRU cache in RAM
 revisit uploads instead of meshing. Decisions 2026-12-02: LRU; budget as
 a fraction of RAM; builder `with_host_cache_bytes`, `new` unchanged.
 
-- [ ] Task 1: `residency_cache.rs` with unit tests.
+- [x] Task 1: `residency_cache.rs` with unit tests.
       `HostCache` LRU over `Arc<PageRecords>` with a byte budget and a
       stamp counter; `host_cache_budget(total_ram_bytes)` ten percent
       clamped 64 MiB..8 GiB.
-      - Acceptance: take removes; a full budget evicts the lowest stamp;
-        bytes count records, not classes; zero budget holds nothing.
-      - Verify: `cargo test -p blockscope-render --features gpu --lib residency_cache`.
-- [ ] Task 2: session wiring.
-      `CachedPage.records: Arc<PageRecords>`; hit/miss on the load loop;
-      insert in `evict_page`; `with_host_cache_bytes`; the three
-      statistics fields; `draw_frame` rejects a lighting change.
-      - Acceptance: every GPU test passes byte-identically; a lighting
-        change is refused with `INVALID_RENDER_OPTIONS`.
-      - Verify: `cargo test -p blockscope-render --features gpu --test gpu`.
-- [ ] Task 3: revisit test.
-      100 pages, zoom away, zoom back: `loaded_pages - host_cache_hits`
-      is 100 with the cache and 200 with `with_host_cache_bytes(0)`;
-      image byte-identical to the flat session after the revisit.
-      - Verify: the new tests; the full GPU suite.
-- [ ] Task 4: bench and docs.
-      Detect RAM through `Capacity`, pass the budget, run a second camera
-      pass that returns to the first camera, report `revisitMs` and the
-      cache stats; `000003` and `000001` rows under "Host cache".
-      - Acceptance: `revisitMs` below `loadMs` on `000003` with the
-        numbers recorded; first-load rows unchanged within noise.
-      - Verify: full workspace clippy with the gpu features;
+      - Verified: 9 unit tests: budget bounds, take/insert, LRU order,
+        replace, oversize refusal, disable, shrink, record byte counting.
+- [x] Task 2: session wiring.
+      `CachedPage.records: Arc<PageRecords>` and the draw loop reads the
+      face-group ranges from it, so there is one copy; hit/miss on the
+      load loop; insert in `evict_page`; `with_host_cache_bytes`; the
+      three statistics fields; `draw_frame` rejects a lighting change.
+      - Verified: every GPU test byte-identically; lighting change refused.
+- [x] Task 3: revisit test.
+      Mesh calls are `loaded_pages - host_cache_hits`, so no test hook
+      was needed. 100 pages, zoom 8x (73 leave), zoom back: 100 mesh
+      calls, 73 hits, image byte-identical to the flat session. A
+      zero-byte cache re-meshes all 73. Lighting guard tested.
+      - Verified: 49 GPU tests, 0 skipped.
+- [x] Task 4: bench and docs.
+      Optional 8th argument `host_cache_mb`; without it the session's
+      rule applies to detected RAM. The bench zooms 8x further and back
+      and reports `revisitMs` with the revisit's own hits and misses.
+      - Measured on `000003` 512 MB: revisit 289 ms against an 806 ms
+        first load, 1,919 hits and 0 misses; with the cache off, 776 ms
+        and 1,919 misses. On `000001` 1024 MB: revisit 155 ms, 94 hits
+        and 136 misses, because the 32x zoom evicts pages before all of
+        them are cached. Rows under "Host cache".
+      - Verified: full workspace clippy with the gpu features;
         `cargo fmt --all --check`.
 
-Checkpoint: all GPU tests pass without `BACKEND_UNAVAILABLE`; parity holds
-after a revisit; the revisit row is recorded with the command.
+Checkpoint: 49 GPU tests pass without `BACKEND_UNAVAILABLE`; parity holds
+after a revisit; the revisit rows are recorded with the command.
+
+**What this leaves:** the bench detects RAM itself because the cli's
+`capacity` module is private to the binary; the engine session, when it
+lands, should pass the budget from `Capacity::detect()` rather than
+duplicate the probe. Prefetch (uploading pages the camera is about to
+want) is the next step if revisit latency still matters after this.

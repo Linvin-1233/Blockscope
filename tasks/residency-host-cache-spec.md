@@ -164,12 +164,32 @@ let records = match self.host_cache.take(origin) {
 ## Success Criteria
 
 - A revisit of an evicted page never calls the mesher: 100 pages, zoom
-  away, zoom back, 100 mesh calls in total. **Met or not, measured.**
-- `revisitMs` on `000003` is below `loadMs` for the same pages; the
-  exact ratio is recorded, not predicted.
-- Every existing GPU test passes with unchanged assertions.
+  away, zoom back, 100 mesh calls in total. **Met:** 100 mesh calls, 73
+  hits (73 left at 8x; the viewport margin keeps the other 27 in view).
+  With a zero-byte cache the same revisit makes 73 more mesh calls.
+- `revisitMs` on `000003` is below `loadMs` for the same pages.
+  **Met:** 289 ms against 806 ms, 1,919 hits and 0 misses; with the cache
+  off, 776 ms and 1,919 misses.
+- Every existing GPU test passes with unchanged assertions. **Met:** 49
+  GPU tests.
 - The first-load `loadMs` at every budget is within noise of the
-  previous slice's row.
+  previous slice's row. **Met:** `000003` 512 MB 806 ms against 836 ms;
+  `000001` 1024 MB 3.9 s against 4.0 s.
+
+## Deviations from the Plan
+
+- **The bench detects RAM itself.** The plan had it use
+  `Capacity::detect()`, but the cli's `capacity` module is private to the
+  binary crate and an example cannot reach it. The bench carries a
+  minimal `total_ram_bytes()` (Win32 and `/proc/meminfo`) marked as
+  diagnostic; the render crate still has no probe, and the engine session
+  should pass the budget from `Capacity::detect()` when it lands.
+- **No test hook for the mesh count.** `loaded_pages - host_cache_hits`
+  is the mesh count, so the integration tests read the statistics and no
+  `#[cfg(test)]` counter was added.
+- **Revisit does not evict every page.** The viewport margin keeps 27 of
+  100 pages in view at 8x. The test asserts the evicted count equals the
+  hit count, which is the invariant that matters, rather than 99.
 
 ## Open Questions
 

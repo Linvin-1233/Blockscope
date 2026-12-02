@@ -711,3 +711,44 @@ pages at 8 KB each in 16 MB.
   aliases for `MAX_CLASS_BYTES`; every caller now means the largest class
   by them. Removal is a follow-up.
 
+### Host cache, 2026-12-02
+
+Spec: `tasks/residency-host-cache-spec.md`. A page evicted from the
+arenas keeps its encoded records in a bounded LRU cache in host memory;
+when the camera comes back the page is uploaded from the cache instead of
+meshed. The budget is ten percent of host RAM, clamped to 64 MiB..8 GiB;
+the render crate does not probe RAM, the caller passes the budget through
+`with_host_cache_bytes`. The cache is keyed by page origin alone, which
+is valid because records depend only on the lighting profile and the frame
+origin, both fixed at `new`; `draw_frame` now refuses a lighting change.
+
+| Scene, 720p, 4x | Cache | First load | Revisit | Revisit hits / misses |
+| --- | --- | ---: | ---: | ---: |
+| `000003` textured, 512 MB | on, 4.9 GB budget | 806 ms | **289 ms** | 1,919 / 0 |
+| `000003` textured, 512 MB | off | 784 ms | 776 ms | 0 / 1,919 |
+| `000001` textured, 1024 MB | on | 3,904 ms | 155 ms | 94 / 136 |
+
+Revisit is measured by the bench: it zooms 8x further so pages leave,
+then returns to the original camera and loads until nothing is missing.
+The frame's `loadMs` and `revisitMs` are wall time including the GPU wait.
+
+#### What the numbers say
+
+- **`000003` is the clean case.** Every one of the 1,952 pages leaves on
+  the zoom and every one comes back from the cache; the revisit is 0.36x
+  the first load, and the gap is mesh time. With the cache off the
+  revisit equals the first load within noise, so the ratio is the cache
+  and nothing else.
+- **`000001` revisits faster but not completely.** The 32x zoom loads new
+  pages, which evict the original ones before all of them are cached;
+  on the return 94 come from the cache and 136 are meshed. The budget
+  is not the limit (the cache holds 4.9 GB); the resident set is, and a
+  camera that jumps far enough will always re-mesh some of what it left.
+- **The host cost is visible and bounded.** `hostCacheBytes` in the bench
+  is the cache's charge; resident pages hold their own `Arc` on top, so
+  the host carries at most the VRAM budget plus the cache budget. On
+  `000003` that is 16 MB plus 16 MB.
+- **Lighting is pinned.** Records carry AO bytes from the profile in
+  effect at load; a frame under another profile is refused rather than
+  served the wrong bytes. No caller changes lighting mid-session today.
+

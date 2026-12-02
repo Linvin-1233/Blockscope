@@ -15,11 +15,12 @@ fn main() -> Result<(), String> {
     use blockscope_core::{DecodeLimits, LitematicFile, LitematicLimits};
     use blockscope_material::{AssetSource, MaterialSet};
     use blockscope_mesh::{MeshBuildOptions, MeshLimits, PageMesher};
-    use blockscope_render::{PageResidencySession, RenderBackend, RenderOptions, write_png};
+    use blockscope_render::{
+        PageResidencySession, RenderBackend, RenderOptions, RenderStatistics, write_png,
+    };
     use std::time::Instant;
 
-    const USAGE: &str =
-        "usage: page_residency_bench <file> <jar> <width> <height> <zoom> <budget_mb> <max_frames>";
+    const USAGE: &str = "usage: page_residency_bench <file> <jar> <width> <height> <zoom> <budget_mb> <max_frames> [host_cache_mb]";
 
     let mut args = std::env::args().skip(1);
     let path = args.next().ok_or_else(|| USAGE.to_string())?;
@@ -49,6 +50,20 @@ fn main() -> Result<(), String> {
         .ok_or_else(|| USAGE.to_string())?
         .parse()
         .map_err(|error| format!("frames: {error}"))?;
+    // Optional host cache budget in MB. Without it the session's rule
+    // applies to the detected RAM: ten percent, clamped.
+    let host_cache_mb: Option<u64> = args
+        .next()
+        .map(|value| {
+            value
+                .parse()
+                .map_err(|error| format!("host_cache_mb: {error}"))
+        })
+        .transpose()?;
+    let host_cache_bytes = host_cache_mb.map_or_else(
+        || blockscope_render::host_cache_budget(total_ram_bytes()),
+        |mb| mb.saturating_mul(1024 * 1024),
+    );
 
     let input = std::fs::read(&path).map_err(|error| format!("{path}: {error}"))?;
     let decode_limits = DecodeLimits {
@@ -106,12 +121,14 @@ fn main() -> Result<(), String> {
         max_bytes,
         32,
     )
-    .map_err(|error| error.to_string())?;
+    .map_err(|error| error.to_string())?
+    .with_host_cache_bytes(host_cache_bytes);
 
     // Diagnostic: how many pages the occlusion graph sees as walls. A page
     // whose six faces are all 256 opaque full cubes is one the search
     // cannot cross; a material catalog has few of them.
     let (occupied_pages, solid_pages) = session.occlusion_walls();
+    let host_cache_budget_bytes = session.host_cache_budget_bytes();
 
     let started = Instant::now();
     let mut statistics = None;
@@ -188,6 +205,56 @@ fn main() -> Result<(), String> {
     let p50 = steady_ms.get(steady_ms.len() / 2).copied().unwrap_or(0.0);
     let p95_index = (steady_ms.len() * 95).div_ceil(100).saturating_sub(1);
     let p95 = steady_ms.get(p95_index).copied().unwrap_or(0.0);
+
+    // Revisit: move the camera far enough that pages leave, then bring it
+    // back and time how long the original view takes to be whole again.
+    // With a warm host cache that is upload time; without it, mesh time.
+    // The bench reports both so the ratio is the cache's worth.
+    let revisit_frames = max_frames.clamp(10, 200);
+    let mut away = options.clone();
+    away.camera_zoom = Some(zoom * 8.0);
+    let mut revisit_ms = 0.0f64;
+    let mut revisit_statistics = RenderStatistics::default();
+    if zoom * 8.0 <= 64.0 {
+        let hits_before = statistics.as_ref().map_or(0, |frame| frame.host_cache_hits);
+        let misses_before = statistics
+            .as_ref()
+            .map_or(0, |frame| frame.host_cache_misses);
+        let mut away_frames = 0u32;
+        for _ in 0..revisit_frames {
+            let frame = session
+                .render_frame_no_readback(&away)
+                .map_err(|error| error.to_string())?;
+            away_frames += 1;
+            if frame.missing_pages == 0 || away_frames >= 8 {
+                break;
+            }
+        }
+        let revisit_started = Instant::now();
+        let mut last_missing = u64::MAX;
+        let mut stalled = 0;
+        for _ in 0..revisit_frames {
+            let frame = session
+                .render_frame_no_readback(&options)
+                .map_err(|error| error.to_string())?;
+            if frame.missing_pages >= last_missing {
+                stalled += 1;
+            } else {
+                stalled = 0;
+            }
+            last_missing = frame.missing_pages;
+            let done = frame.missing_pages == 0 || stalled >= 2;
+            revisit_statistics = frame;
+            if done {
+                break;
+            }
+        }
+        session.wait_for_gpu().map_err(|error| error.to_string())?;
+        revisit_ms = revisit_started.elapsed().as_secs_f64() * 1000.0;
+        // Hits and misses during the revisit alone, not the session totals.
+        revisit_statistics.host_cache_hits -= hits_before;
+        revisit_statistics.host_cache_misses -= misses_before;
+    }
     let output = session
         .readback_frame()
         .map_err(|error| error.to_string())?;
@@ -207,6 +274,14 @@ fn main() -> Result<(), String> {
             "steadyFrames": steady_frames,
             "allResident": all_resident,
             "loadMs": load_ms,
+            "revisitMs": revisit_ms,
+            "revisitMissingPages": revisit_statistics.missing_pages,
+            "revisitHostCacheHits": revisit_statistics.host_cache_hits,
+            "revisitHostCacheMisses": revisit_statistics.host_cache_misses,
+            "hostCacheBudgetBytes": host_cache_budget_bytes,
+            "hostCacheBytes": statistics.host_cache_bytes,
+            "hostCacheHits": statistics.host_cache_hits,
+            "hostCacheMisses": statistics.host_cache_misses,
             "steadyP50Ms": p50,
             "steadyP95Ms": p95,
             "setVertexBufferPerFrame": bind_count,
@@ -245,6 +320,60 @@ fn main() -> Result<(), String> {
         })
     );
     Ok(())
+}
+
+/// Total physical memory, for the host cache budget when the caller does
+/// not pass one. Diagnostic code: the production path detects RAM in the
+/// cli's capacity module and passes the budget in.
+#[cfg(feature = "gpu")]
+fn total_ram_bytes() -> u64 {
+    #[cfg(windows)]
+    {
+        #[repr(C)]
+        struct MemoryStatusEx {
+            length: u32,
+            memory_load: u32,
+            total_phys: u64,
+            avail_phys: u64,
+            total_page_file: u64,
+            avail_page_file: u64,
+            total_virtual: u64,
+            avail_virtual: u64,
+            avail_extended_virtual: u64,
+        }
+        // SAFETY: the signature matches the Win32 `GlobalMemoryStatusEx` export.
+        unsafe extern "system" {
+            fn GlobalMemoryStatusEx(buffer: *mut MemoryStatusEx) -> i32;
+        }
+        let mut status = MemoryStatusEx {
+            length: std::mem::size_of::<MemoryStatusEx>() as u32,
+            memory_load: 0,
+            total_phys: 0,
+            avail_phys: 0,
+            total_page_file: 0,
+            avail_page_file: 0,
+            total_virtual: 0,
+            avail_virtual: 0,
+            avail_extended_virtual: 0,
+        };
+        // SAFETY: `status` is a live `MemoryStatusEx` with `length` set.
+        let ok = unsafe { GlobalMemoryStatusEx(&mut status) } != 0;
+        if ok {
+            return status.total_phys;
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(text) = std::fs::read_to_string("/proc/meminfo")
+            && let Some(total) = text.lines().find(|line| line.starts_with("MemTotal:"))
+            && let Some(kb) = total.split_whitespace().nth(1)
+            && let Ok(kb) = kb.parse::<u64>()
+        {
+            return kb * 1024;
+        }
+    }
+    // Unknown: the session's default rule assumes 8 GiB.
+    8 * 1024 * 1024 * 1024
 }
 
 #[cfg(not(feature = "gpu"))]
