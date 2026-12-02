@@ -40,6 +40,12 @@ impl CachedPage {
     fn fallback_bytes(&self) -> u64 {
         self.fallback.len() as u64 * std::mem::size_of::<instance::GpuQuad>() as u64
     }
+
+    /// Compact quad count when the page has an arena slot.
+    fn compact_len(&self) -> Option<usize> {
+        self.slot?;
+        Some(self.ranges.iter().map(|(_, count)| *count as usize).sum())
+    }
 }
 
 /// A bounded page-cache session. It builds and uploads only the 16x16x16 pages
@@ -330,6 +336,17 @@ impl<'a> PageResidencySession<'a> {
     /// scene, whatever the camera.
     pub fn occlusion_walls(&self) -> (usize, usize) {
         self.page_graph.wall_summary()
+    }
+
+    /// Compact quad count of every resident page that has an arena slot,
+    /// unsorted. The distribution across pages is what slot size classes
+    /// must be chosen from: a page is charged a whole slot whatever its
+    /// count.
+    pub fn resident_compact_quads(&self) -> Vec<usize> {
+        self.pages
+            .values()
+            .filter_map(|page| page.compact_len())
+            .collect()
     }
 
     /// Draw one frame without reading it back.

@@ -156,6 +156,17 @@ fn main() -> Result<(), String> {
         statistics = Some(frame);
     }
     let bind_count = session.vertex_buffer_binds_per_frame();
+    // Compact quad counts of the resident pages, as percentiles. A resident
+    // page is charged one full slot whatever its count, so this is the
+    // distribution slot size classes must be chosen from.
+    let mut compact_counts = session.resident_compact_quads();
+    compact_counts.sort_unstable();
+    let percentile = |values: &[usize], percent: usize| -> usize {
+        values
+            .get((values.len().saturating_mul(percent).div_ceil(100)).saturating_sub(1))
+            .copied()
+            .unwrap_or(0)
+    };
     steady_ms.sort_by(|left, right| left.total_cmp(right));
     let p50 = steady_ms.get(steady_ms.len() / 2).copied().unwrap_or(0.0);
     let p95_index = (steady_ms.len() * 95).div_ceil(100).saturating_sub(1);
@@ -199,6 +210,10 @@ fn main() -> Result<(), String> {
             "pagesDrawn": statistics.pages_drawn,
             "occupiedPages": occupied_pages,
             "wallPages": solid_pages,
+            "compactP10": percentile(&compact_counts, 10),
+            "compactP50": percentile(&compact_counts, 50),
+            "compactP90": percentile(&compact_counts, 90),
+            "compactMax": compact_counts.last().copied().unwrap_or(0),
             "visibleQuads": statistics.visible_quads,
             "output": out_path.display().to_string(),
         })
