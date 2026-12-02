@@ -48,13 +48,20 @@ impl CachedPage {
     }
 }
 
+/// Slots the arena grows by, and the most it holds on `new`. One increment
+/// is 64 x 1,179,648 bytes, about 72 MB. Small enough that a small scene
+/// does not pay for the whole budget up front; large enough that a big
+/// scene copies the arena a handful of times during load, not per frame.
+pub const ARENA_INCREMENT_SLOTS: usize = 64;
+
 /// A bounded page-cache session. It builds and uploads only the 16x16x16 pages
 /// requested by the current camera, instead of retaining the whole scene mesh.
 ///
-/// Resident pages share one arena buffer of fixed-size slots. Every frame
-/// binds that buffer once and issues one draw per (visible page, visible face
-/// group) with the page origin supplied through a dynamic uniform offset, so
-/// the frame never rebinds a vertex buffer.
+/// Resident pages share one arena buffer of fixed-size slots that grows in
+/// `ARENA_INCREMENT_SLOTS` steps as pages arrive. Every frame binds that
+/// buffer once and issues one draw per (visible page, visible face group)
+/// with the page origin supplied through a dynamic uniform offset, so the
+/// frame never rebinds a vertex buffer.
 pub struct PageResidencySession<'a> {
     context: Arc<backend::GpuContext>,
     atlas: atlas::CachedAtlas,
@@ -72,13 +79,18 @@ pub struct PageResidencySession<'a> {
     _face_shade_buffer: wgpu::Buffer,
     face_shade_bind_group: wgpu::BindGroup,
     targets: targets::RenderTargets,
-    /// One buffer of `max_pages * SLOT_QUADS * 32` bytes.
+    /// One buffer of `arena_slots * SLOT_QUADS * 32` bytes, grown by copy.
     arena: wgpu::Buffer,
+    /// Slots the arena holds right now. Slots are dense: `0..arena_slots`.
+    arena_slots: usize,
+    /// Slots the effective budget allows; growth stops here.
+    budget_slots: usize,
     /// Every resident page's non-qualifying quads as full records, in page
     /// order. Rebuilt whenever the resident set changes; the byte count is
     /// small because block quads almost always qualify.
     fallback_buffer: Option<wgpu::Buffer>,
-    /// Slots not held by a resident page, lowest first.
+    /// Slots not held by a resident page, lowest first. Only slots that
+    /// exist: `grow_arena` mints more.
     free_slots: Vec<usize>,
     /// Page origin per slot relative to `frame_origin`, re-uploaded whenever
     /// the resident set changes. Slot `s` reads offset `s * stride`.
@@ -115,6 +127,9 @@ pub struct PageResidencySession<'a> {
 }
 
 impl<'a> PageResidencySession<'a> {
+    /// Slots the arena grows by, and the most it holds on `new`.
+    pub const ARENA_INCREMENT_SLOTS: usize = ARENA_INCREMENT_SLOTS;
+
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         mesher: PageMesher<'a>,
@@ -205,20 +220,19 @@ impl<'a> PageResidencySession<'a> {
             )));
         }
 
-        // The arena is charged by slot, so the budget caps how many slots
-        // exist. Never allocate more slots than the effective budget can
-        // hold. The effective budget is the caller's, clamped to what the
-        // card can hold for page geometry after the session's fixed
-        // allocations; the arena itself is sized in Task 2 to grow on
-        // demand rather than reserve this up front.
+        // The arena opens at one increment and grows by copy as pages
+        // arrive, up to the effective budget. Reserving the whole budget
+        // up front is what made a 1536 MB budget fail on a 4 GB card
+        // while a 1024 MB one used a third of its arena.
         let slot_bytes = slot_bytes();
         let budget_slots = u64::try_from(max_pages)
             .unwrap_or(u64::MAX)
             .min(effective_budget.div_ceil(slot_bytes));
-        let Some(slot_count) = usize::try_from(budget_slots.max(1)).ok() else {
+        let Some(budget_slots) = usize::try_from(budget_slots.max(1)).ok() else {
             return Err(RenderError::invalid("page cache slot count overflow"));
         };
-        let arena_bytes = slot_bytes.saturating_mul(u64::try_from(slot_count).unwrap_or(u64::MAX));
+        let slot_count = budget_slots.min(ARENA_INCREMENT_SLOTS);
+        let arena_bytes = slot_bytes.saturating_mul(slot_count as u64);
         if arena_bytes > limits.max_buffer_size {
             return Err(RenderError::unavailable(format!(
                 "page arena needs {arena_bytes} bytes, GPU buffer limit is {}",
@@ -228,7 +242,9 @@ impl<'a> PageResidencySession<'a> {
         let arena = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("blockscope page arena"),
             size: arena_bytes,
-            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            usage: wgpu::BufferUsages::VERTEX
+                | wgpu::BufferUsages::COPY_SRC
+                | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         let free_slots: Vec<usize> = (0..slot_count).rev().collect();
@@ -269,6 +285,8 @@ impl<'a> PageResidencySession<'a> {
             face_shade_bind_group,
             targets,
             arena,
+            arena_slots: slot_count,
+            budget_slots,
             fallback_buffer: None,
             free_slots,
             region_origins,
@@ -354,6 +372,22 @@ impl<'a> PageResidencySession<'a> {
     /// The caller's `max_bytes` before the working-set clamp.
     pub const fn requested_budget_bytes(&self) -> u64 {
         self.requested_bytes
+    }
+
+    /// Slots the arena holds right now. Opens at one increment and grows
+    /// in increments up to the budget.
+    pub const fn arena_slots(&self) -> usize {
+        self.arena_slots
+    }
+
+    /// Bytes the arena buffer holds right now: `arena_slots * slot_bytes`.
+    pub fn arena_bytes(&self) -> u64 {
+        self.arena_slots as u64 * slot_bytes()
+    }
+
+    /// Slots the effective budget allows; growth stops here.
+    pub const fn budget_slots(&self) -> usize {
+        self.budget_slots
     }
 
     /// Bytes one resident page is charged against `max_bytes`. A page takes
@@ -621,8 +655,16 @@ impl<'a> PageResidencySession<'a> {
             // The budget is checked against the encoded size below, but once
             // it is full no later page fits either, so stop instead of
             // meshing every remaining page only to discard it.
-            if self.bytes >= self.max_bytes || self.free_slots.is_empty() {
+            if self.bytes >= self.max_bytes {
                 break;
+            }
+            // No free slot is not the end while the arena can grow: grow
+            // once here, before meshing, so the page below has a slot.
+            if self.free_slots.is_empty() {
+                if self.arena_slots >= self.budget_slots {
+                    break;
+                }
+                self.grow_arena(self.fallback_limit)?;
             }
             // Build and encode on a worker thread so the frame thread only
             // uploads. The mesher borrows the scene for `'a`, which a scoped
@@ -792,6 +834,67 @@ impl<'a> PageResidencySession<'a> {
         }
     }
 
+    /// Grow the arena by one increment, up to the budget and the device's
+    /// buffer limit.
+    ///
+    /// wgpu cannot resize a buffer, so this creates the larger one and
+    /// copies the old one into it on the GPU. The CPU keeps no copy of
+    /// resident compact records, so a GPU-side copy is the only way to
+    /// grow without adding host memory. The copy and the frame's draws go
+    /// through the same queue, and wgpu preserves submission order, so a
+    /// draw after this reads the new buffer. The old buffer is dropped
+    /// here; wgpu keeps it alive until the copy completes.
+    fn grow_arena(&mut self, max_buffer_size: u64) -> Result<(), RenderError> {
+        let new_slots = self
+            .arena_slots
+            .saturating_add(ARENA_INCREMENT_SLOTS)
+            .min(self.budget_slots);
+        if new_slots <= self.arena_slots {
+            return Ok(());
+        }
+        let new_bytes = new_slots as u64 * slot_bytes();
+        if new_bytes > max_buffer_size {
+            // Cannot grow: the budget is effectively what the device allows
+            // for one buffer.
+            self.budget_slots = self.arena_slots;
+            return Ok(());
+        }
+        let device = &self.context.device;
+        let new_arena = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("blockscope page arena"),
+            size: new_bytes,
+            usage: wgpu::BufferUsages::VERTEX
+                | wgpu::BufferUsages::COPY_SRC
+                | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("blockscope page arena grow"),
+        });
+        encoder.copy_buffer_to_buffer(&self.arena, 0, &new_arena, 0, self.arena_bytes());
+        self.context.queue.submit(Some(encoder.finish()));
+        self.arena = new_arena;
+
+        // Mint the new slots, highest first so `pop` hands out the lowest,
+        // and keep the free list sorted overall.
+        let new_free: Vec<usize> = (self.arena_slots..new_slots).rev().collect();
+        for slot in new_free {
+            let index = self.free_slots.partition_point(|free| *free < slot);
+            self.free_slots.insert(index, slot);
+        }
+        self.arena_slots = new_slots;
+        self.region_origins.resize(new_slots, [0.0; 4]);
+        // The region uniform buffer is sized from `region_origins`; it must
+        // be rebuilt before the frame binds the new slots.
+        self.region_uniforms = frame::build_region_uniforms(
+            device,
+            &self.context,
+            &self.region_origins,
+            "blockscope page origins",
+        );
+        Ok(())
+    }
+
     /// Re-upload every resident page's non-qualifying quads into one buffer.
     /// Records carry their page offset, so pages are appended in map order
     /// and the draw loop recomputes the same running base. Called only when
@@ -886,10 +989,19 @@ fn elapsed_us(started: Instant) -> u64 {
 /// counts targets, readback, staging, and the atlas; the D3D12 driver and
 /// wgpu's internal staging are not in that number. On the 4 GB reference
 /// card 1024 MB of pages plus a 256 MB atlas runs and 1536 MB fails against
-/// a 2.36 GB working set, so the usable range is 55 to 75 percent of it.
-/// This is a single-host measurement; the constant is named so a second
-/// card can turn it into a range.
-const DRIVER_HEADROOM_PERCENT: u64 = 25;
+/// a 2.36 GB working set, so the usable steady-state range is 55 to 75
+/// percent of it.
+///
+/// The cap must also cover the load-time peak, not only the steady state:
+/// `rebuild_fallback` creates the new fallback buffer before the old one is
+/// dropped, so for one submit the fallback exists twice. On `000001`
+/// textured that peak is what failed at 1,723 MB resident with a 25
+/// percent headroom. Forty percent keeps the steady state near 60 percent
+/// of the working set and leaves room for the duplicate. This is a
+/// single-host measurement; the constant is named so a second card can
+/// turn it into a range, and it can drop once the fallback uploads
+/// incrementally.
+const DRIVER_HEADROOM_PERCENT: u64 = 40;
 
 /// Bytes the card can hold for page geometry: the working set minus the
 /// session's fixed allocations minus driver headroom. Never negative; a
@@ -910,10 +1022,11 @@ mod tests {
 
     #[test]
     fn cap_subtracts_fixed_bytes_and_headroom_from_the_working_set() {
-        // 2 GB working set, 300 MB fixed, 25 percent headroom (512 MB).
+        // 2 GB working set, 300 MB fixed, 40 percent headroom.
+        let headroom = 2048 * MB * 40 / 100;
         assert_eq!(
             page_geometry_cap(2048 * MB, 300 * MB),
-            2048 * MB - 300 * MB - 512 * MB
+            2048 * MB - 300 * MB - headroom
         );
     }
 

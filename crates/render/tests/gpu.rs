@@ -9,7 +9,8 @@ use blockscope_mesh::{
 };
 use blockscope_render::{
     Background, GpuFrameSession, GpuRenderSession, PageResidencySession, RenderBackend,
-    RenderErrorCode, RenderOptions, RenderOutput, render_mesh, render_mesh_with_textures,
+    RenderErrorCode, RenderOptions, RenderOutput, RenderStatistics, render_mesh,
+    render_mesh_with_textures,
 };
 use blockscope_scene::Scene;
 use support::*;
@@ -1624,6 +1625,143 @@ fn gpu_page_residency_auto_fit_requests_every_page() {
     assert_eq!(statistics.missing_pages, 0);
     assert_eq!(statistics.total_regions, 125);
     assert_eq!(statistics.resident_pages, 125);
+}
+
+/// `count` single stone blocks, each alone in its own 16^3 page, laid out
+/// along x so every page is drawable and none shares a slot's worth of
+/// geometry. Used to drive the arena past one growth increment.
+fn scattered_pages_scene(count: usize) -> Scene {
+    scene(
+        (0..count)
+            .map(|index| {
+                region(
+                    "page",
+                    [16 * index as i64, 0, 0],
+                    [1, 1, 1],
+                    &["minecraft:air", "minecraft:stone"],
+                    &[1],
+                )
+            })
+            .collect(),
+    )
+}
+
+/// Drive the session until every wanted page is resident or the missing
+/// count stops moving, as the bench does.
+fn converge(session: &mut PageResidencySession<'_>, options: &RenderOptions) -> RenderStatistics {
+    let mut last_missing = u64::MAX;
+    let mut stalled = 0;
+    let mut statistics = None;
+    for _ in 0..64 {
+        statistics = Some(session.render_frame_no_readback(options).unwrap());
+        let missing = statistics.as_ref().unwrap().missing_pages;
+        if missing == 0 {
+            break;
+        }
+        stalled = if missing >= last_missing {
+            stalled + 1
+        } else {
+            0
+        };
+        if stalled >= 2 {
+            break;
+        }
+        last_missing = missing;
+    }
+    statistics.unwrap()
+}
+
+#[test]
+fn gpu_page_residency_arena_grows_in_increments() {
+    // 100 pages into a 200-slot budget: the arena opens at one increment
+    // (64 slots), grows once when the 65th page needs a slot, and ends at
+    // 128 slots for 100 resident pages. The image after growth matches
+    // the flat session, so the copy into the larger buffer lost nothing.
+    let scene = scattered_pages_scene(100);
+    let catalog = ColorBlockCatalog::default();
+    let limits = MeshLimits::default();
+    let options = options(RenderBackend::Gpu);
+    let mesher = PageMesher::new(&scene, &catalog, &limits, MeshBuildOptions::default()).unwrap();
+    let mut session = match PageResidencySession::new(
+        mesher,
+        &scene,
+        &options,
+        None,
+        200,
+        200 * PageResidencySession::slot_bytes(),
+        8,
+    ) {
+        Ok(session) => session,
+        Err(error) if error.code == RenderErrorCode::BackendUnavailable => {
+            eprintln!("skipping GPU residency arena growth test: {error}");
+            return;
+        }
+        Err(error) => panic!("GPU page residency failed: {error}"),
+    };
+    assert_eq!(
+        session.arena_slots(),
+        PageResidencySession::ARENA_INCREMENT_SLOTS,
+        "the arena opens at one increment, not the full budget"
+    );
+    let statistics = converge(&mut session, &options);
+    assert_eq!(statistics.resident_pages, 100);
+    assert_eq!(statistics.missing_pages, 0);
+    assert_eq!(
+        session.arena_slots(),
+        2 * PageResidencySession::ARENA_INCREMENT_SLOTS,
+        "100 pages need two increments"
+    );
+    assert_eq!(session.arena_buffers(), 1);
+
+    let mesh = build(&scene);
+    let mut flat = match GpuFrameSession::new(&scene, &mesh, &options, None) {
+        Ok(session) => session,
+        Err(error) if error.code == RenderErrorCode::BackendUnavailable => {
+            eprintln!("skipping GPU residency arena growth parity: {error}");
+            return;
+        }
+        Err(error) => panic!("GPU frame session failed: {error}"),
+    };
+    let expected = flat.render_frame(&options).unwrap();
+    let actual = session.readback_frame().unwrap();
+    if actual.rgba != expected.rgba {
+        explain_parity(&expected, &actual);
+    }
+    assert_eq!(
+        actual.rgba, expected.rgba,
+        "growth must not change the image"
+    );
+}
+
+#[test]
+fn gpu_page_residency_arena_stops_growing_at_the_budget() {
+    // A 4-slot budget on a 100-page scene: the arena opens at
+    // min(4, 64) = 4 slots and never grows past the budget.
+    let scene = scattered_pages_scene(100);
+    let catalog = ColorBlockCatalog::default();
+    let limits = MeshLimits::default();
+    let options = options(RenderBackend::Gpu);
+    let mesher = PageMesher::new(&scene, &catalog, &limits, MeshBuildOptions::default()).unwrap();
+    let mut session = match PageResidencySession::new(
+        mesher,
+        &scene,
+        &options,
+        None,
+        4,
+        4 * PageResidencySession::slot_bytes(),
+        8,
+    ) {
+        Ok(session) => session,
+        Err(error) if error.code == RenderErrorCode::BackendUnavailable => {
+            eprintln!("skipping GPU residency arena budget test: {error}");
+            return;
+        }
+        Err(error) => panic!("GPU page residency failed: {error}"),
+    };
+    assert_eq!(session.arena_slots(), 4);
+    let statistics = converge(&mut session, &options);
+    assert_eq!(statistics.resident_pages, 4);
+    assert_eq!(session.arena_slots(), 4, "the budget bounds growth");
 }
 
 #[test]
