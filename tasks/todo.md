@@ -945,3 +945,61 @@ the load-time peak (two fallback buffers for one submit) and the reason
 `loadMs` grows faster than the page count. Removing the duplicate lets the
 headroom drop back toward 25 percent, which is 300 MB more pages on the
 4 GB card.
+
+## Residency byte arena
+
+Spec: `tasks/residency-byte-arena-spec.md`
+Plan: `tasks/residency-byte-arena-plan.md`
+
+Supersedes "incremental fallback upload" and "variable slot sizing" by
+doing both: size-class allocation over two byte arenas (32 B compact, 92 B
+fallback), pages charged their class size, records written once at load,
+`rebuild_fallback` removed.
+
+- [ ] Task 1: `residency_alloc.rs` with unit tests.
+      `ByteArena`: class table 8 KB to 2 MiB, free list per class,
+      `alloc(bytes) -> Option<Allocation>`, `free(offset)`, `grow`, `bytes`
+      (charged) and `record_bytes` (exact).
+      - Acceptance: class rounding (1 B to 8 KB, 8,193 to 16 KB, 1,048,577
+        to 2 MiB); alloc/free return the same offset; two allocs of one
+        class do not overlap; every offset is a multiple of the stride;
+        a request over the largest class is refused.
+      - Verify: `cargo test -p blockscope-render --features gpu --lib residency_alloc`.
+      - Files: `crates/render/src/rasterizer/gpu/residency_alloc.rs`, `mod.rs`.
+- [ ] Task 2: compact arena in the session.
+      `CachedPage` holds `Vec<Allocation>` and page-relative ranges;
+      `draw_compact_pages` receives absolute instance ranges per
+      allocation; uniform slot free list replaces `slot == uniform index`;
+      `slot_bytes()` / `slot_quads()` kept as aliases for `MAX_CLASS_BYTES`.
+      - Acceptance: every GPU test passes byte-identically with unchanged
+        assertions; `000003` 512 MB holds every wanted page (`missingPages
+        == 0`, was 455 of 1,952).
+      - Verify: `cargo test -p blockscope-render --features gpu --test gpu`;
+        the `000003` bench row.
+      - Files: `residency.rs`, `backend.rs`, `crates/render/tests/gpu.rs`.
+- [ ] Task 3: fallback arena; remove `rebuild_fallback`.
+      Fallback records take allocations in the 92 B arena at load;
+      `fallback_buffer` and `rebuild_fallback` removed; the draw loop
+      walks fallback allocations per page.
+      - Acceptance: off-grid parity tests pass byte-identically; the
+        `BLOCKSCOPE_RESIDENCY_TRACE` output on `000001` shows resident
+        bytes rising without a duplicate; `loadMs` at 1024 MB is lower
+        than the 6.4 s recorded under "Arena growth".
+      - Verify: `cargo test -p blockscope-render --features gpu --test gpu`;
+        the `000001` 1024 MB and 2048 MB bench rows.
+      - Files: `residency.rs`, `crates/render/tests/gpu.rs`.
+- [ ] Task 4: headroom measurement and docs.
+      Run `000001` 2048 MB at 40, 32, and 25 percent; drop
+      `DRIVER_HEADROOM_PERCENT` to the lowest that still opens and record
+      the three rows. Bench prints `recordBytes`, `classBytes`, and the
+      fragmentation ratio per arena.
+      - Acceptance: the chosen percent is justified by a row; the doc has
+        `000001` and `000003` before/after under "Byte arena".
+      - Verify: full workspace clippy with the gpu features;
+        `cargo fmt --all --check`.
+      - Files: `residency.rs`, `crates/cli/examples/page_residency_bench.rs`,
+        `docs/performance-interactive.md`, `tasks/todo.md`.
+
+Checkpoint: all GPU tests pass without `BACKEND_UNAVAILABLE`; parity holds
+at every tested camera; `000003` is all-resident at 512 MB; the headroom
+decision is recorded with the rows that produced it.
