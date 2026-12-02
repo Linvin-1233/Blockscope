@@ -1706,10 +1706,12 @@ fn gpu_page_residency_small_pages_fit_many_in_one_increment() {
     let statistics = converge(&mut session, &options);
     assert_eq!(statistics.resident_pages, 100);
     assert_eq!(statistics.missing_pages, 0);
+    // The opening layout gives every class an equal share of the first
+    // increment: 868 of the 8 KB class, so 100 pages never grow.
     assert_eq!(
         session.arena_growths(),
-        1,
-        "the second page grows once and mints 8,192 8 KB classes; the rest never grow"
+        0,
+        "100 pages of 8 KB fit the opening share of the smallest class"
     );
     assert_eq!(
         session.resident_bytes(),
@@ -1775,9 +1777,9 @@ fn gpu_page_residency_budget_is_charged_in_class_bytes() {
         session.resident_bytes(),
         4 * PageResidencySession::min_class_bytes()
     );
-    // Growth is for the arena's stock, not the page budget: the second
-    // page grows once, the budget then stops the fifth page.
-    assert_eq!(session.arena_growths(), 1);
+    // The budget bounds pages, not the arena: four fit, the fifth is
+    // refused, and the arena never grows for a budget this small.
+    assert_eq!(session.arena_growths(), 0);
 }
 
 #[test]

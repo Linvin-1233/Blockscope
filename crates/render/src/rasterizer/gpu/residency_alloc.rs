@@ -1,4 +1,4 @@
-//! Size-class allocation over one GPU buffer for the residency session.
+﻿//! Size-class allocation over one GPU buffer for the residency session.
 //!
 //! A resident page used to own a fixed 1.125 MB slot whatever its record
 //! count. A page of 256 compact quads is 8 KB, so most real builds paid
@@ -129,19 +129,18 @@ impl ClassTable {
         cursor
     }
 
-    /// Mint one allocation of every class, for the opening round so every
-    /// class has one to start. Returns the layout bytes the buffer must
-    /// hold.
-    pub(super) fn mint_one_of_each(&mut self) -> u64 {
-        let mut cursor = self.minted_until;
+    /// Mint the opening layout: every class gets an equal share of one
+    /// increment, so a scene of any one page size holds dozens of pages
+    /// before the first growth, and a scene of mixed sizes has stock of
+    /// each. Returns the layout bytes the buffer must hold.
+    pub(super) fn mint_opening(&mut self) -> u64 {
+        let share = ARENA_INCREMENT_BYTES / CLASS_COUNT as u64;
         let mut class = MAX_CLASS_BYTES;
         while class >= MIN_CLASS_BYTES {
-            self.insert_free(class_index(class), cursor);
-            cursor += align_to(class, self.stride);
+            self.mint_class(class, share);
             class >>= 1;
         }
-        self.minted_until = cursor;
-        cursor
+        self.minted_until
     }
 
     /// Insert `offset` into class `index`'s list, highest first.
@@ -188,7 +187,7 @@ impl ByteArena {
         max_buffer_size: u64,
     ) -> Result<Self, RenderError> {
         let mut table = ClassTable::new(stride);
-        table.mint_one_of_each();
+        table.mint_opening();
         let capacity = ARENA_INCREMENT_BYTES;
         if capacity > max_buffer_size {
             return Err(RenderError::unavailable(format!(
@@ -335,38 +334,45 @@ mod tests {
     }
 
     #[test]
-    fn mint_gives_every_class_one_offset_per_round() {
+    fn mint_gives_every_class_an_equal_share_of_one_increment() {
         let mut table = ClassTable::new(32);
-        table.mint_one_of_each();
+        let layout = table.mint_opening();
+        // 64 MB / 9 classes = 7,111,392 B per class. 8 KB fits 868 of
+        // them, 2 MiB fits 3. Every class has stock for a scene of its
+        // page size to hold several pages before the first growth.
+        let share = ARENA_INCREMENT_BYTES / CLASS_COUNT as u64;
         for index in 0..CLASS_COUNT {
-            assert_eq!(
-                table.free_count(MIN_CLASS_BYTES << index),
-                1,
-                "class {index}"
+            let class = MIN_CLASS_BYTES << index;
+            let expected = (share / class) as usize;
+            assert!(
+                expected >= 3,
+                "class {class} must hold at least three pages: {expected}"
             );
+            assert_eq!(table.free_count(class), expected, "class {class}");
         }
+        assert!(layout <= ARENA_INCREMENT_BYTES, "layout {layout}");
     }
 
     #[test]
     fn mint_class_fills_an_increment_with_that_class_only() {
-        // The opening round has one of each class. A scene of 8 KB pages
-        // needs thousands; growth must mint thousands of that class, not
-        // one more of every class, or an arena of small pages grows once
-        // per page and runs out of memory.
+        // Growth mints for the class that ran out, and only that class:
+        // one more of every class would make an arena of small pages grow
+        // once per page and run out of memory.
         let mut table = ClassTable::new(32);
-        table.mint_one_of_each();
+        table.mint_opening();
+        let before_small = table.free_count(8 * KB);
+        let before_large = table.free_count(MAX_CLASS_BYTES);
         table.mint_class(8 * KB, ARENA_INCREMENT_BYTES);
-        assert_eq!(table.free_count(8 * KB), 1 + 8192);
-        // Other classes are untouched.
-        assert_eq!(table.free_count(16 * KB), 1);
-        assert_eq!(table.free_count(MAX_CLASS_BYTES), 1);
-        // Every offset is still 8 KB aligned and inside the layout.
+        assert_eq!(table.free_count(8 * KB), before_small + 8192);
+        assert_eq!(table.free_count(16 * KB), before_small / 2);
+        assert_eq!(table.free_count(MAX_CLASS_BYTES), before_large);
+        // Every 8 KB offset is still 8 KB aligned and inside the layout.
         let mut taken = Vec::new();
         while let Some(allocation) = table.alloc(8 * KB) {
             assert_eq!(allocation.offset % (8 * KB), 0);
             taken.push(allocation.offset);
         }
-        assert_eq!(taken.len(), 1 + 8192);
+        assert_eq!(taken.len(), before_small + 8192);
         assert!(taken.iter().all(|offset| *offset < table.minted_until));
     }
 
@@ -385,8 +391,8 @@ mod tests {
         // records 92 B, and every record range must start on a boundary.
         for stride in [32u64, 92] {
             let mut table = ClassTable::new(stride);
-            table.mint_one_of_each();
-            table.mint_one_of_each();
+            table.mint_opening();
+            table.mint_opening();
             for index in 0..CLASS_COUNT {
                 let class = MIN_CLASS_BYTES << index;
                 for _ in 0..2 {
@@ -405,7 +411,7 @@ mod tests {
     #[test]
     fn minted_ranges_do_not_overlap_and_fit_the_increment() {
         let mut table = ClassTable::new(92);
-        let layout = table.mint_one_of_each();
+        let layout = table.mint_opening();
         assert!(layout <= ARENA_INCREMENT_BYTES, "layout {layout}");
         let mut ranges: Vec<(u64, u64)> = Vec::new();
         for index in 0..CLASS_COUNT {
@@ -423,7 +429,7 @@ mod tests {
     #[test]
     fn alloc_then_free_returns_the_same_offset() {
         let mut table = ClassTable::new(32);
-        table.mint_one_of_each();
+        table.mint_opening();
         let first = table.alloc(100).unwrap();
         assert_eq!(first.class, 8 * KB);
         assert_eq!(table.allocated_bytes(), 8 * KB);
@@ -435,8 +441,8 @@ mod tests {
     #[test]
     fn two_allocs_of_one_class_do_not_overlap() {
         let mut table = ClassTable::new(32);
-        table.mint_one_of_each();
-        table.mint_one_of_each();
+        table.mint_opening();
+        table.mint_opening();
         let a = table.alloc(8 * KB).unwrap();
         let b = table.alloc(8 * KB).unwrap();
         assert_ne!(a.offset, b.offset);
@@ -445,8 +451,10 @@ mod tests {
 
     #[test]
     fn a_class_with_no_stock_refuses_and_leaves_the_count_unchanged() {
+        // A table with exactly one 8 KB and one 16 KB offset.
         let mut table = ClassTable::new(32);
-        table.mint_one_of_each();
+        table.mint_class(8 * KB, 8 * KB);
+        table.mint_class(16 * KB, 16 * KB);
         let only = table.alloc(8 * KB).unwrap();
         assert!(table.alloc(8 * KB).is_none());
         assert!(!table.can_alloc(8 * KB));
@@ -459,7 +467,7 @@ mod tests {
     #[test]
     fn a_request_over_the_largest_class_is_refused() {
         let mut table = ClassTable::new(32);
-        table.mint_one_of_each();
+        table.mint_opening();
         assert!(table.alloc(MAX_CLASS_BYTES + 1).is_none());
         assert!(!table.can_alloc(u64::MAX));
         assert_eq!(table.allocated_bytes(), 0);
@@ -468,7 +476,7 @@ mod tests {
     #[test]
     fn allocated_bytes_counts_class_sizes_not_requests() {
         let mut table = ClassTable::new(32);
-        table.mint_one_of_each();
+        table.mint_opening();
         table.alloc(1).unwrap();
         table.alloc(8 * KB + 1).unwrap();
         table.alloc(MAX_CLASS_BYTES).unwrap();
@@ -479,7 +487,7 @@ mod tests {
     fn free_keeps_each_class_list_sorted() {
         let mut table = ClassTable::new(32);
         for _ in 0..3 {
-            table.mint_one_of_each();
+            table.mint_opening();
         }
         let a = table.alloc(8 * KB).unwrap();
         let b = table.alloc(8 * KB).unwrap();
@@ -500,7 +508,7 @@ mod tests {
         // 256 records x 92 B = 23,552 B, two classes up; the offset is a
         // multiple of 92 so the range starts on a record.
         let mut table = ClassTable::new(92);
-        table.mint_one_of_each();
+        table.mint_opening();
         let allocation = table.alloc(256 * 92).unwrap();
         assert_eq!(allocation.class, 32 * KB);
         assert_eq!(allocation.offset % 92, 0);

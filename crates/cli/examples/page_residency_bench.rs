@@ -7,6 +7,9 @@
 //!   128 128 4 512 400
 //! ```
 
+// The JSON report has grown past the macro's default recursion budget.
+#![recursion_limit = "512"]
+
 #[cfg(feature = "gpu")]
 fn main() -> Result<(), String> {
     use blockscope_core::{DecodeLimits, LitematicFile, LitematicLimits};
@@ -210,13 +213,15 @@ fn main() -> Result<(), String> {
             "minClassBytes": PageResidencySession::min_class_bytes(),
             "maxClassBytes": PageResidencySession::slot_bytes(),
             "arenaBytes": session.arena_bytes(),
+            "fallbackArenaBytes": session.fallback_arena_bytes(),
             "arenaGrowths": session.arena_growths(),
-            "compactAllocatedBytes": session.compact_allocated_bytes(),
             "requestedBudgetBytes": session.requested_budget_bytes(),
             "effectiveBudgetBytes": session.effective_budget_bytes(),
             "residentBytes": session.resident_bytes(),
             "recordBytes": session.record_bytes(),
             "compactClasses": session.compact_classes(),
+            "fallbackLargestFree": session.fallback_largest_free(),
+            "fallbackAllocatedBytes": session.fallback_allocated_bytes(),
             "arenaPages": session.arena_pages(),
             "fallbackPages": session.fallback_pages(),
             "fallbackRecords": session.fallback_records(),

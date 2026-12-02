@@ -1,13 +1,14 @@
-use super::super::RenderStatistics;
+﻿use super::super::RenderStatistics;
 use super::super::bin::worker_count;
 use super::compact::COMPACT_FACE_GROUPS;
 use super::cull::{self, PageCull, PageGraph};
 use super::residency_alloc::{
-    Allocation, ByteArena, MAX_CLASS_BYTES, MIN_CLASS_BYTES, class_histogram,
+    ARENA_INCREMENT_BYTES, Allocation, ByteArena, MAX_CLASS_BYTES, MIN_CLASS_BYTES, class_histogram,
 };
 use super::residency_encode::{
     COMPACT_QUAD_BYTES, PageRecords, SLOT_QUADS, encode_page, page_visible,
 };
+use super::residency_fallback::{FallbackAllocation, FallbackArena};
 use super::{GpuFailure, atlas, backend, compact, frame, instance, resolve, targets};
 use crate::{Camera, RenderError, RenderOptions, RenderOutput};
 use blockscope_material::TextureSet;
@@ -20,43 +21,50 @@ use wgpu::util::DeviceExt;
 
 /// Bytes one compact record.
 const COMPACT_STRIDE: u64 = COMPACT_QUAD_BYTES as u64;
-/// Bytes one fallback record. Used when the fallback moves onto its own
-/// arena in the next task.
-#[allow(dead_code)]
+/// Bytes one fallback record.
 const FALLBACK_STRIDE: u64 = std::mem::size_of::<instance::GpuQuad>() as u64;
+/// The fallback arena opens at this and grows by it. Smaller than the
+/// compact arena's 64 MB because a scene with no fallback never touches
+/// it; `000001`'s fallback is 2.4 MB per page so 16 MB holds six pages
+/// before the first growth.
+const FALLBACK_ARENA_INCREMENT: u64 = 16 * 1024 * 1024;
 /// Region uniform slots the uniform buffer grows by; 16 B each padded to
 /// the device alignment, so a thousand pages cost well under a megabyte.
 const UNIFORM_INCREMENT: usize = 1024;
 
 /// One resident page. Its qualifying quads live in the compact arena in
-/// one size-class allocation, with ranges relative to the allocation, so
-/// they stay valid when the allocation is reused. Quads that did not
-/// qualify (off-grid model vertices, billboards) keep the full record in
-/// one shared fallback buffer; `fallback` is the page's slice of it and
-/// `fallback_ranges` are relative to that slice. `uniform` is the page's
-/// slot in the region uniform buffer, independent of the arena offset.
+/// one size-class allocation; its non-qualifying quads (off-grid model
+/// vertices, billboards) live in the fallback arena in one contiguous
+/// range. Ranges are relative to the allocation so they stay valid when it
+/// is reused. `uniform` is the page's slot in the region uniform buffer,
+/// independent of any arena offset.
 struct CachedPage {
-    /// Compact arena allocation, or `None` when no quad qualified and the
-    /// page is drawn entirely from the fallback buffer.
+    /// Compact arena allocation, or `None` when no quad qualified.
     compact: Option<Allocation>,
     /// `(first, count)` per compact face group, in records from the start
     /// of the allocation.
     ranges: [(u32, u32); COMPACT_FACE_GROUPS],
     /// Region uniform slot: carries this page's origin to the shader.
     uniform: usize,
-    fallback: Vec<instance::GpuQuad>,
+    /// Fallback arena range, or `None` when every quad qualified.
+    fallback: Option<FallbackAllocation>,
+    /// `(first, count)` per fallback face group, in records from the start
+    /// of the range.
     fallback_ranges: [(u32, u32); instance::FACE_GROUP_COUNT],
 }
 
 impl CachedPage {
     /// Bytes this page is charged against the budget: its compact class
-    /// plus its fallback records.
+    /// plus its aligned fallback range.
     fn bytes(&self) -> u64 {
-        self.compact.map_or(0, |allocation| allocation.class) + self.fallback_bytes()
+        self.compact.map_or(0, |allocation| allocation.class)
+            + self.fallback.map_or(0, |allocation| allocation.len)
     }
 
-    fn fallback_bytes(&self) -> u64 {
-        self.fallback.len() as u64 * std::mem::size_of::<instance::GpuQuad>() as u64
+    /// Exact bytes the page's records occupy, before class rounding.
+    fn record_bytes(&self) -> u64 {
+        self.compact_len().unwrap_or(0) as u64 * COMPACT_STRIDE
+            + self.fallback_len() as u64 * FALLBACK_STRIDE
     }
 
     /// Compact quad count when the page has a compact allocation.
@@ -64,8 +72,15 @@ impl CachedPage {
         self.compact?;
         Some(self.ranges.iter().map(|(_, count)| *count as usize).sum())
     }
-}
 
+    /// Fallback record count.
+    fn fallback_len(&self) -> usize {
+        self.fallback_ranges
+            .iter()
+            .map(|(_, count)| *count as usize)
+            .sum()
+    }
+}
 /// A bounded page-cache session. It builds and uploads only the 16x16x16 pages
 /// requested by the current camera, instead of retaining the whole scene mesh.
 ///
@@ -94,10 +109,10 @@ pub struct PageResidencySession<'a> {
     targets: targets::RenderTargets,
     /// Compact records (`CompactQuad`, 32 B) in size-class allocations.
     compact_arena: ByteArena,
-    /// Every resident page's non-qualifying quads as full records, in page
-    /// order. Rebuilt whenever the resident set changes until the fallback
-    /// moves onto its own arena.
-    fallback_buffer: Option<wgpu::Buffer>,
+    /// Fallback records (`GpuQuad`, 92 B) in size-class allocations. Each
+    /// page's records are written once at load; nothing is rebuilt when
+    /// the resident set changes.
+    fallback_arena: FallbackArena,
     /// Region uniform slots not held by a resident page. Grown by
     /// `UNIFORM_INCREMENT` when empty; a slot is independent of any arena
     /// offset.
@@ -124,13 +139,13 @@ pub struct PageResidencySession<'a> {
     /// The caller's budget before the clamp, for diagnostics.
     requested_bytes: u64,
     pages_per_frame: usize,
-    /// Charged class bytes plus fallback record bytes so far.
+    /// Charged class bytes in both arenas so far.
     bytes: u64,
-    /// Fallback record bytes resident so far, bounded by `fallback_limit`
-    /// because they share one buffer.
+    /// The two arenas' capacity at `new`: a fixed cost the growth ceiling
+    /// allows on top of the budget.
+    opening_capacity: u64,
+    /// Fallback class bytes charged so far.
     fallback_bytes: u64,
-    /// The device's single-buffer limit; no arena may exceed it.
-    fallback_limit: u64,
     loaded_pages: u64,
     evicted_pages: u64,
     vertex_buffer_binds: u64,
@@ -237,6 +252,12 @@ impl<'a> PageResidencySession<'a> {
             "blockscope compact arena",
             limits.max_buffer_size,
         )?;
+        let fallback_arena = FallbackArena::new(
+            device,
+            "blockscope fallback arena",
+            FALLBACK_ARENA_INCREMENT,
+            limits.max_buffer_size,
+        )?;
 
         let all_pages: Vec<[i32; 3]> = mesher.page_origins().collect();
         // Mesh page origins are block coordinates; the graph is keyed by
@@ -274,8 +295,9 @@ impl<'a> PageResidencySession<'a> {
             _face_shade_buffer: face_shade_buffer,
             face_shade_bind_group,
             targets,
+            opening_capacity: compact_arena.capacity() + fallback_arena.capacity(),
             compact_arena,
-            fallback_buffer: None,
+            fallback_arena,
             free_uniforms,
             region_origins,
             region_uniforms,
@@ -290,7 +312,6 @@ impl<'a> PageResidencySession<'a> {
             pages_per_frame,
             bytes: 0,
             fallback_bytes: 0,
-            fallback_limit: limits.max_buffer_size,
             loaded_pages: 0,
             evicted_pages: 0,
             vertex_buffer_binds: 0,
@@ -321,23 +342,23 @@ impl<'a> PageResidencySession<'a> {
             .count()
     }
 
-    /// Full records in the shared fallback buffer across all resident pages.
+    /// Full records in the fallback arena across all resident pages.
     pub fn fallback_records(&self) -> usize {
-        self.pages.values().map(|page| page.fallback.len()).sum()
+        self.pages.values().map(CachedPage::fallback_len).sum()
     }
 
     /// Number of vertex buffers holding resident page geometry: the compact
-    /// arena, plus the shared fallback buffer when any page has a
-    /// non-qualifying quad.
+    /// arena plus the fallback arena when any page has a non-qualifying
+    /// quad.
     pub fn arena_buffers(&self) -> usize {
-        1 + usize::from(self.fallback_buffer.is_some())
+        1 + usize::from(self.fallback_records() > 0)
     }
 
-    /// Resident pages with at least one quad in the fallback buffer.
+    /// Resident pages with at least one quad in the fallback arena.
     pub fn fallback_pages(&self) -> usize {
         self.pages
             .values()
-            .filter(|page| !page.fallback.is_empty())
+            .filter(|page| page.fallback.is_some())
             .count()
     }
 
@@ -346,27 +367,33 @@ impl<'a> PageResidencySession<'a> {
         self.vertex_buffer_binds
     }
 
-    /// Bytes pages are charged right now: compact class sizes plus fallback
-    /// record bytes.
+    /// Bytes pages are charged right now: compact and fallback class sizes.
     pub const fn resident_bytes(&self) -> u64 {
         self.bytes
     }
 
     /// Bytes the resident records actually occupy, before class rounding.
-    /// The difference from `resident_bytes` is the arena's internal
+    /// The difference from `resident_bytes` is the arenas' internal
     /// fragmentation.
     pub fn record_bytes(&self) -> u64 {
-        self.pages
-            .values()
-            .map(|page| {
-                page.compact_len().unwrap_or(0) as u64 * COMPACT_STRIDE + page.fallback_bytes()
-            })
-            .sum()
+        self.pages.values().map(CachedPage::record_bytes).sum()
     }
 
     /// Charged compact classes of the resident pages: class size to count.
     pub fn compact_classes(&self) -> BTreeMap<u64, usize> {
         class_histogram(self.pages.values().filter_map(|page| page.compact))
+    }
+
+    /// Largest free range in the fallback arena. Below the largest page's
+    /// fallback it means the arena is fragmented and will grow even though
+    /// `fallback_arena_bytes - fallback_bytes` could cover the page.
+    pub fn fallback_largest_free(&self) -> u64 {
+        self.fallback_arena.largest_free()
+    }
+
+    /// Bytes pages hold in the fallback arena.
+    pub fn fallback_allocated_bytes(&self) -> u64 {
+        self.fallback_arena.allocated_bytes()
     }
 
     /// The byte budget in effect: the caller's `max_bytes` clamped to what
@@ -386,14 +413,14 @@ impl<'a> PageResidencySession<'a> {
         self.compact_arena.capacity()
     }
 
-    /// Compact class bytes pages are charged in the arena.
-    pub fn compact_allocated_bytes(&self) -> u64 {
-        self.compact_arena.allocated_bytes()
+    /// Bytes the fallback arena buffer holds right now.
+    pub fn fallback_arena_bytes(&self) -> u64 {
+        self.fallback_arena.capacity()
     }
 
-    /// Growths the compact arena has done, for the bench.
+    /// Growths both arenas have done, for the bench.
     pub const fn arena_growths(&self) -> u64 {
-        self.compact_arena.growths
+        self.compact_arena.growths + self.fallback_arena.growths
     }
 
     /// Largest size class. Kept under the old name so tests and the bench
@@ -520,15 +547,13 @@ impl<'a> PageResidencySession<'a> {
         // instance indices absolute in the arena).
         type PageDraw = (usize, Vec<backend::CompactRange>);
         let mut draws: Vec<PageDraw> = Vec::new();
-        // Fallback ranges of every visible page, absolute in the shared
-        // fallback buffer. Pages are visited in map order, the same order
-        // the buffer was built in, so the running total is the page's base.
-        let mut fallback_base = 0usize;
+        // Fallback ranges of every visible page, absolute in the fallback
+        // arena. A page's records may span allocations, so a face-group
+        // range is split at allocation boundaries.
         let mut fallback_ranges: Vec<(u32, u32)> = Vec::new();
 
         for (origin, page) in &self.pages {
             if !page_visible(*origin, &camera, self.width, self.height) {
-                fallback_base += page.fallback.len();
                 continue;
             }
             let mut page_ranges = Vec::with_capacity(COMPACT_FACE_GROUPS);
@@ -554,22 +579,26 @@ impl<'a> PageResidencySession<'a> {
                 }
             }
             // Full records keep the instance pipeline's seven face groups.
+            // A page's fallback is one range, so the range offset is the
+            // base and every group is relative to it.
             let mut drew_fallback = false;
-            for (group, &(first, count)) in page.fallback_ranges.iter().enumerate() {
-                if count == 0 || !instance::face_visible(group, forward) {
-                    continue;
+            if let Some(allocation) = page.fallback {
+                let base = (allocation.offset / FALLBACK_STRIDE) as u32;
+                for (group, &(first, count)) in page.fallback_ranges.iter().enumerate() {
+                    if count == 0 || !instance::face_visible(group, forward) {
+                        continue;
+                    }
+                    fallback_ranges.push((base + first, count));
+                    visible_quads = visible_quads.saturating_add(u64::from(count));
+                    drew_fallback = true;
                 }
-                fallback_ranges.push((fallback_base as u32 + first, count));
-                visible_quads = visible_quads.saturating_add(u64::from(count));
-                drew_fallback = true;
             }
             if drew_arena || drew_fallback {
                 drawn_pages += 1;
             }
-            fallback_base += page.fallback.len();
         }
 
-        // One bind for the arena and one for the shared fallback buffer.
+        // One bind for each arena that has something to draw.
         self.vertex_buffer_binds =
             u64::from(!draws.is_empty()) + u64::from(!fallback_ranges.is_empty());
         if !draws.is_empty() {
@@ -587,9 +616,7 @@ impl<'a> PageResidencySession<'a> {
                 self.context.compact_pipelines.as_ref(),
             );
         }
-        if let Some(buffer) = &self.fallback_buffer
-            && !fallback_ranges.is_empty()
-        {
+        if !fallback_ranges.is_empty() {
             backend::draw_instance_batches(
                 device,
                 queue,
@@ -599,7 +626,7 @@ impl<'a> PageResidencySession<'a> {
                 self.atlas.bind_group(options.texture_filter),
                 &self.camera_bind_group,
                 &[backend::InstanceBatch {
-                    buffer,
+                    buffer: self.fallback_arena.buffer(),
                     ranges: &fallback_ranges,
                 }],
             );
@@ -654,7 +681,6 @@ impl<'a> PageResidencySession<'a> {
             .copied()
             .collect();
         let mut origins_dirty = !stale.is_empty();
-        let mut fallback_dirty = !stale.is_empty();
         for origin in stale {
             self.evict_page(origin);
         }
@@ -690,33 +716,21 @@ impl<'a> PageResidencySession<'a> {
             })
             .map_err(|_| RenderError::gpu("page build worker panicked"))??;
 
-            let fallback_bytes =
-                records.fallback.len() as u64 * std::mem::size_of::<instance::GpuQuad>() as u64;
-            // The fallback is one buffer, so its combined size is also
-            // bounded by the device's single-buffer limit, which can be
-            // below `max_bytes` on a textured catalog with many off-grid
-            // quads. Refuse the page rather than fail at upload.
-            if self.fallback_bytes.saturating_add(fallback_bytes) > self.fallback_limit {
-                break;
-            }
-
             // Qualifying quads take one size-class allocation in the
-            // compact arena; the rest stay on the page for the shared
-            // fallback buffer. A page with no qualifying quads takes no
-            // allocation.
+            // compact arena; the rest take one or more in the fallback
+            // arena. Both are written once here and never rebuilt.
             let compact_bytes = records.compact.len() as u64 * COMPACT_STRIDE;
+            let charged_before = self.bytes;
+
             let compact = if records.compact.is_empty() {
                 None
             } else {
                 // A class with no stock is not the end while the arena can
                 // grow: grow once and retry, then give up on this page.
-                // A class with no stock is not the end while the arena can
-                // grow: grow once and retry, then give up on this page.
                 // `grow` only runs when the class is out, because `&&`
                 // short-circuits.
                 if !self.compact_arena.can_alloc(compact_bytes)
-                    && (self.compact_arena.allocated_bytes() + self.fallback_bytes
-                        >= self.max_bytes
+                    && (!self.can_grow_arenas()
                         || !self.compact_arena.grow(
                             compact_bytes,
                             &self.context.device,
@@ -728,8 +742,7 @@ impl<'a> PageResidencySession<'a> {
                 let Some(allocation) = self.compact_arena.alloc(compact_bytes) else {
                     break;
                 };
-                let charged = allocation.class + fallback_bytes;
-                if self.bytes.saturating_add(charged) > self.max_bytes {
+                if self.bytes.saturating_add(allocation.class) > self.max_bytes {
                     self.compact_arena.free(allocation);
                     break;
                 }
@@ -738,11 +751,58 @@ impl<'a> PageResidencySession<'a> {
                     allocation.offset,
                     bytemuck::cast_slice(&records.compact),
                 );
+                self.bytes += allocation.class;
                 Some(allocation)
             };
-            if compact.is_none() && self.bytes.saturating_add(fallback_bytes) > self.max_bytes {
-                break;
-            }
+
+            // Fallback records: one contiguous range sized to the records,
+            // rounded up to the 92 B stride. No class rounding, because
+            // the sizes do not cluster and a class would waste up to
+            // half the page on this path. Grow when no free range fits.
+            let fallback = if records.fallback.is_empty() {
+                None
+            } else {
+                let want = records.fallback.len() as u64 * FALLBACK_STRIDE;
+                if self.fallback_arena.largest_free() < want
+                    && (!self.can_grow_arenas()
+                        || !self.fallback_arena.grow(
+                            FALLBACK_ARENA_INCREMENT,
+                            want,
+                            FALLBACK_STRIDE,
+                            &self.context.device,
+                            &self.context.queue,
+                        )?)
+                {
+                    if let Some(allocation) = compact {
+                        self.compact_arena.free(allocation);
+                    }
+                    self.bytes = charged_before;
+                    break;
+                }
+                let Some(allocation) = self.fallback_arena.alloc(want, FALLBACK_STRIDE) else {
+                    if let Some(allocation) = compact {
+                        self.compact_arena.free(allocation);
+                    }
+                    self.bytes = charged_before;
+                    break;
+                };
+                if self.bytes.saturating_add(allocation.len) > self.max_bytes {
+                    self.fallback_arena.free(allocation);
+                    if let Some(allocation) = compact {
+                        self.compact_arena.free(allocation);
+                    }
+                    self.bytes = charged_before;
+                    break;
+                }
+                self.context.queue.write_buffer(
+                    self.fallback_arena.buffer(),
+                    allocation.offset,
+                    bytemuck::cast_slice(&records.fallback),
+                );
+                self.bytes += allocation.len;
+                self.fallback_bytes += allocation.len;
+                Some(allocation)
+            };
 
             // Every resident page takes a uniform slot for its origin,
             // whatever its records took. Grow the slot list when empty.
@@ -758,16 +818,11 @@ impl<'a> PageResidencySession<'a> {
             ];
             origins_dirty = true;
 
-            self.bytes += compact.map_or(0, |allocation| allocation.class) + fallback_bytes;
-            self.fallback_bytes += fallback_bytes;
-            if !records.fallback.is_empty() {
-                fallback_dirty = true;
-            }
             let page = CachedPage {
                 compact,
                 ranges: records.compact_ranges,
                 uniform,
-                fallback: records.fallback,
+                fallback,
                 fallback_ranges: records.fallback_ranges,
             };
             self.pages.insert(*origin, page);
@@ -782,9 +837,6 @@ impl<'a> PageResidencySession<'a> {
                 &self.region_origins,
                 "blockscope page origins",
             );
-        }
-        if fallback_dirty {
-            self.rebuild_fallback();
         }
 
         let missing = desired
@@ -854,9 +906,12 @@ impl<'a> PageResidencySession<'a> {
     fn evict_page(&mut self, origin: [i32; 3]) {
         if let Some(page) = self.pages.remove(&origin) {
             self.bytes = self.bytes.saturating_sub(page.bytes());
-            self.fallback_bytes = self.fallback_bytes.saturating_sub(page.fallback_bytes());
             if let Some(allocation) = page.compact {
                 self.compact_arena.free(allocation);
+            }
+            if let Some(allocation) = page.fallback {
+                self.fallback_bytes = self.fallback_bytes.saturating_sub(allocation.len);
+                self.fallback_arena.free(allocation);
             }
             // Keep the free list highest-first so `pop` hands out the lowest.
             let index = self
@@ -865,6 +920,20 @@ impl<'a> PageResidencySession<'a> {
             self.free_uniforms.insert(index, page.uniform);
             self.evicted_pages += 1;
         }
+    }
+
+    /// Whether either arena may grow by one more increment. The arenas'
+    /// capacity is what the card holds; the charged bytes are what pages
+    /// pay. Capacity runs ahead of charge because a class is larger than
+    /// its records and an increment is minted whole, so the budget must
+    /// bound capacity too or a budget near the cap overflows the card. The
+    /// opening capacity is a fixed cost like the atlas and is allowed on
+    /// top of the budget, so a budget smaller than the opening arenas
+    /// still loads pages into them.
+    fn can_grow_arenas(&self) -> bool {
+        let capacity = self.compact_arena.capacity() + self.fallback_arena.capacity();
+        let ceiling = self.max_bytes.saturating_add(self.opening_capacity);
+        capacity.saturating_add(ARENA_INCREMENT_BYTES) <= ceiling
     }
 
     /// Add `UNIFORM_INCREMENT` region uniform slots and rebuild the uniform
@@ -881,36 +950,6 @@ impl<'a> PageResidencySession<'a> {
             "blockscope page origins",
         );
         Ok(())
-    }
-
-    /// Re-upload every resident page's non-qualifying quads into one buffer.
-    /// Records carry their page offset, so pages are appended in map order
-    /// and the draw loop recomputes the same running base. Called only when
-    /// the resident set changes; the byte count is a small fraction of the
-    /// arena because block quads almost always qualify.
-    fn rebuild_fallback(&mut self) {
-        let total: usize = self.pages.values().map(|page| page.fallback.len()).sum();
-        if total == 0 {
-            self.fallback_buffer = None;
-            return;
-        }
-        let mut records = Vec::with_capacity(total);
-        for page in self.pages.values() {
-            records.extend_from_slice(&page.fallback);
-        }
-        // Allocate and write rather than `mapped_at_creation`: wgpu stages a
-        // mapped buffer through a size-capped staging copy that fails well
-        // below `max_buffer_size` on large fallbacks. The arena is written
-        // the same way and handles hundreds of megabytes.
-        let bytes: &[u8] = bytemuck::cast_slice(&records);
-        let buffer = self.context.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("blockscope page fallback instances"),
-            size: bytes.len() as u64,
-            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        self.context.queue.write_buffer(&buffer, 0, bytes);
-        self.fallback_buffer = Some(buffer);
     }
 
     fn readback_inner(&self, options: &RenderOptions) -> Result<(Vec<u8>, u64, u64), RenderError> {

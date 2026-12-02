@@ -29,6 +29,8 @@ mod residency_alloc;
 #[cfg(feature = "gpu")]
 mod residency_encode;
 #[cfg(feature = "gpu")]
+mod residency_fallback;
+#[cfg(feature = "gpu")]
 mod resolve;
 #[cfg(feature = "gpu")]
 mod session;
