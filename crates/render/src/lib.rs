@@ -24,6 +24,8 @@ pub use rasterizer::GpuRenderSession;
 pub use rasterizer::LayoutDecision;
 #[cfg(feature = "gpu")]
 pub use rasterizer::PageResidencySession;
+#[cfg(feature = "gpu")]
+pub use rasterizer::host_cache_budget;
 pub use rasterizer::{
     BackendDecision, BackendPolicyInput, GpuAdapterKind, GpuStageTimings, RenderOutput,
     RenderStatistics, StreamingRenderer, TileProgress, decide_backend, render_mesh,

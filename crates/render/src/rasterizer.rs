@@ -18,6 +18,7 @@ mod tile;
 #[cfg(feature = "gpu")]
 pub use gpu::{
     GpuAdapterInfo, GpuFrameSession, GpuRenderSession, LayoutDecision, PageResidencySession,
+    host_cache_budget,
 };
 pub use policy::{
     BackendDecision, BackendPolicyInput, GpuAdapterKind, decide_backend, select_backend,

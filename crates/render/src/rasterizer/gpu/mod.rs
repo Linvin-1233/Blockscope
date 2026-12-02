@@ -21,11 +21,13 @@ mod frame;
 mod instance;
 #[cfg(feature = "gpu")]
 mod residency;
+#[cfg(feature = "gpu")]
+mod residency_alloc;
 // Consumed by the residency session in the next task; until then only the
-// unit tests construct a `ByteArena`.
+// unit tests construct a `HostCache`.
 #[cfg(feature = "gpu")]
 #[allow(dead_code)]
-mod residency_alloc;
+mod residency_cache;
 #[cfg(feature = "gpu")]
 mod residency_encode;
 #[cfg(feature = "gpu")]
@@ -50,6 +52,8 @@ mod vertex;
 pub use frame::{GpuFrameSession, LayoutDecision};
 #[cfg(feature = "gpu")]
 pub use residency::PageResidencySession;
+#[cfg(feature = "gpu")]
+pub use residency_cache::host_cache_budget;
 #[cfg(feature = "gpu")]
 pub use session::GpuRenderSession;
 

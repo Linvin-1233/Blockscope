@@ -87,13 +87,9 @@ impl ClassTable {
     }
 
     /// Bytes pages are charged right now.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(super) fn allocated_bytes(&self) -> u64 {
         self.allocated
-    }
-
-    /// Layout bytes minted so far: what the buffer must hold.
-    pub(super) fn layout_bytes(&self) -> u64 {
-        self.minted_until
     }
 
     /// Take the smallest class that holds `bytes`. `None` when the request
@@ -211,11 +207,6 @@ impl ByteArena {
 
     pub(super) fn capacity(&self) -> u64 {
         self.capacity
-    }
-
-    /// Bytes pages are charged in this arena: class sizes, not layout.
-    pub(super) fn allocated_bytes(&self) -> u64 {
-        self.table.allocated_bytes()
     }
 
     pub(super) fn alloc(&mut self, bytes: u64) -> Option<Allocation> {

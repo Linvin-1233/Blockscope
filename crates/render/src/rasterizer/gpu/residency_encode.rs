@@ -41,6 +41,15 @@ pub(super) struct PageRecords {
     pub(super) fallback_ranges: [(u32, u32); instance::FACE_GROUP_COUNT],
 }
 
+impl PageRecords {
+    /// Exact bytes the records occupy, before class or stride rounding.
+    /// This is what the host cache charges.
+    pub(super) fn record_bytes(&self) -> u64 {
+        self.compact.len() as u64 * COMPACT_QUAD_BYTES as u64
+            + self.fallback.len() as u64 * (std::mem::size_of::<instance::GpuQuad>() as u64)
+    }
+}
+
 /// Whether a 16^3 page at `origin` can intersect the viewport.
 pub(super) fn page_visible(origin: [i32; 3], camera: &Camera, width: u32, height: u32) -> bool {
     let min = [
