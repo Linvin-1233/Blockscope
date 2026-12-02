@@ -8,8 +8,8 @@ use blockscope_mesh::{
     build_mesh_with_options,
 };
 use blockscope_render::{
-    Background, GpuFrameSession, GpuRenderSession, PageResidencySession, RenderBackend,
-    RenderErrorCode, RenderOptions, RenderOutput, RenderStatistics, render_mesh,
+    Background, GpuFrameSession, GpuRenderSession, LightingProfile, PageResidencySession,
+    RenderBackend, RenderErrorCode, RenderOptions, RenderOutput, RenderStatistics, render_mesh,
     render_mesh_with_textures,
 };
 use blockscope_scene::Scene;
@@ -1830,6 +1830,160 @@ fn gpu_page_residency_eviction_frees_the_class_for_the_next_page() {
     assert_eq!(again.resident_pages, 100);
     assert_eq!(again.missing_pages, 0);
     assert_eq!(session.arena_growths(), growths, "freed classes are reused");
+}
+
+/// Open a residency session on `scattered_pages_scene(count)` with a
+/// budget that holds every page, skipping on `BACKEND_UNAVAILABLE`.
+fn open_scattered<'a>(
+    scene: &'a Scene,
+    options: &RenderOptions,
+    count: usize,
+    host_cache_bytes: u64,
+) -> Option<PageResidencySession<'a>> {
+    let catalog = ColorBlockCatalog::default();
+    let mesher = PageMesher::new(
+        scene,
+        &catalog,
+        &MeshLimits::default(),
+        MeshBuildOptions::default(),
+    )
+    .unwrap();
+    match PageResidencySession::new(
+        mesher,
+        scene,
+        options,
+        None,
+        count,
+        count as u64 * PageResidencySession::min_class_bytes(),
+        8,
+    ) {
+        Ok(session) => Some(session.with_host_cache_bytes(host_cache_bytes)),
+        Err(error) if error.code == RenderErrorCode::BackendUnavailable => {
+            eprintln!("skipping GPU residency revisit test: {error}");
+            None
+        }
+        Err(error) => panic!("GPU page residency failed: {error}"),
+    }
+}
+
+/// Mesh calls are uploads that did not come from the host cache.
+fn mesh_calls(statistics: &RenderStatistics) -> u64 {
+    statistics.loaded_pages - statistics.host_cache_hits
+}
+
+#[test]
+fn gpu_page_residency_revisit_uploads_from_the_host_cache_instead_of_meshing() {
+    // 100 pages at auto-fit, zoom onto one (99 evicted), zoom back: every
+    // page is resident again, and the mesher ran exactly once per page.
+    let scene = scattered_pages_scene(100);
+    let mut options = options(RenderBackend::Gpu);
+    options.sphere_fit = true;
+    let Some(mut session) = open_scattered(&scene, &options, 100, 1 << 30) else {
+        return;
+    };
+    let first = converge(&mut session, &options);
+    assert_eq!(first.resident_pages, 100);
+    assert_eq!(mesh_calls(&first), 100, "the first load meshes every page");
+    assert_eq!(first.host_cache_hits, 0);
+
+    let mut zoom = options.clone();
+    zoom.camera_target = Some([0.5, 0.5, 0.5]);
+    zoom.camera_zoom = Some(8.0);
+    let zoomed = converge(&mut session, &zoom);
+    // The viewport margin keeps a few pages in view at 8x; most leave.
+    let evicted = zoomed.evicted_pages;
+    assert!(evicted >= 50, "{zoomed:?}");
+    assert!(zoomed.host_cache_bytes > 0, "evicted pages are cached");
+
+    let again = converge(&mut session, &options);
+    assert_eq!(again.resident_pages, 100);
+    assert_eq!(again.missing_pages, 0);
+    assert_eq!(
+        mesh_calls(&again),
+        100,
+        "no page was meshed twice: hits {} loaded {}",
+        again.host_cache_hits,
+        again.loaded_pages
+    );
+    // Every page that left came back from the cache; the ones that stayed
+    // were never unloaded and are neither hits nor misses.
+    assert_eq!(
+        again.host_cache_hits, evicted,
+        "each evicted page is one hit"
+    );
+
+    // The revisit drew the same image as a session that never evicted.
+    let mesh = build(&scene);
+    let mut flat = match GpuFrameSession::new(&scene, &mesh, &options, None) {
+        Ok(session) => session,
+        Err(error) if error.code == RenderErrorCode::BackendUnavailable => {
+            eprintln!("skipping GPU residency revisit parity: {error}");
+            return;
+        }
+        Err(error) => panic!("GPU frame session failed: {error}"),
+    };
+    let expected = flat.render_frame(&options).unwrap();
+    let actual = session.readback_frame().unwrap();
+    if actual.rgba != expected.rgba {
+        explain_parity(&expected, &actual);
+    }
+    assert_eq!(
+        actual.rgba, expected.rgba,
+        "a revisit must not change the image"
+    );
+}
+
+#[test]
+fn gpu_page_residency_without_a_host_cache_remeshes_on_revisit() {
+    // The control for the test above: a zero-byte cache re-meshes every
+    // evicted page, which proves the mesh count measures the cache.
+    let scene = scattered_pages_scene(100);
+    let mut options = options(RenderBackend::Gpu);
+    options.sphere_fit = true;
+    let Some(mut session) = open_scattered(&scene, &options, 100, 0) else {
+        return;
+    };
+    let first = converge(&mut session, &options);
+    assert_eq!(mesh_calls(&first), 100);
+
+    let mut zoom = options.clone();
+    zoom.camera_target = Some([0.5, 0.5, 0.5]);
+    zoom.camera_zoom = Some(8.0);
+    let zoomed = converge(&mut session, &zoom);
+    let evicted = zoomed.evicted_pages;
+    assert!(evicted >= 50, "{zoomed:?}");
+    assert_eq!(zoomed.host_cache_bytes, 0, "nothing is cached");
+
+    let again = converge(&mut session, &options);
+    assert_eq!(again.resident_pages, 100);
+    assert_eq!(again.host_cache_hits, 0);
+    assert_eq!(
+        mesh_calls(&again),
+        100 + evicted,
+        "every evicted page was meshed again"
+    );
+}
+
+#[test]
+fn gpu_page_residency_rejects_a_lighting_change() {
+    // Records are encoded under the session's lighting profile and the
+    // host cache is keyed by origin alone, so a frame under another
+    // profile is refused, as a supersample change is.
+    let scene = scattered_pages_scene(4);
+    let options = options(RenderBackend::Gpu);
+    let Some(mut session) = open_scattered(&scene, &options, 4, 0) else {
+        return;
+    };
+    session.render_frame_no_readback(&options).unwrap();
+    let mut other = options.clone();
+    other.lighting = if options.lighting == LightingProfile::SimpleAoV1 {
+        LightingProfile::FlatV1
+    } else {
+        LightingProfile::SimpleAoV1
+    };
+    let error = session.render_frame_no_readback(&other).unwrap_err();
+    assert_eq!(error.code, RenderErrorCode::InvalidOptions, "{error}");
+    assert!(error.to_string().contains("lighting"), "{error}");
 }
 
 #[test]
