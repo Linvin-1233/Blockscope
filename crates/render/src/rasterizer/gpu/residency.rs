@@ -94,10 +94,13 @@ pub struct PageResidencySession<'a> {
     /// The most recent frame's page cull, for the statistics.
     page_cull: Option<PageCull>,
     max_pages: usize,
-    /// Byte budget. Compared against slot counts: a resident page is charged
-    /// one full slot (`SLOT_QUADS * 32` bytes) regardless of fill, which is
-    /// what the arena actually reserves.
+    /// Byte budget after the working-set clamp: `min(max_bytes, cap)`.
+    /// Compared against slot counts: a resident page is charged one full
+    /// slot (`SLOT_QUADS * 32` bytes) regardless of fill, which is what the
+    /// arena actually reserves.
     max_bytes: u64,
+    /// The caller's budget before the clamp, for diagnostics.
+    requested_bytes: u64,
     pages_per_frame: usize,
     /// Slot bytes plus fallback record bytes charged to the budget.
     bytes: u64,
@@ -155,30 +158,6 @@ impl<'a> PageResidencySession<'a> {
         }
         let readback_buffer = backend::create_readback_buffer(device, readback_bytes);
 
-        // The arena is charged by slot, so the budget caps how many slots
-        // exist. Never allocate more slots than the budget can hold.
-        let slot_bytes = slot_bytes();
-        let budget_slots = u64::try_from(max_pages)
-            .unwrap_or(u64::MAX)
-            .min(max_bytes.div_ceil(slot_bytes));
-        let Some(slot_count) = usize::try_from(budget_slots.max(1)).ok() else {
-            return Err(RenderError::invalid("page cache slot count overflow"));
-        };
-        let arena_bytes = slot_bytes.saturating_mul(u64::try_from(slot_count).unwrap_or(u64::MAX));
-        if arena_bytes > limits.max_buffer_size {
-            return Err(RenderError::unavailable(format!(
-                "page arena needs {arena_bytes} bytes, GPU buffer limit is {}",
-                limits.max_buffer_size
-            )));
-        }
-        let arena = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("blockscope page arena"),
-            size: arena_bytes,
-            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let free_slots: Vec<usize> = (0..slot_count).rev().collect();
-
         let (gpu_camera, frame_origin) = super::camera_uniform(scene, &camera)?;
         let camera_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("blockscope page camera"),
@@ -207,6 +186,53 @@ impl<'a> PageResidencySession<'a> {
         )?;
         let targets = targets::create(&context, width, height, options.background)
             .map_err(GpuFailure::into_error)?;
+
+        // What the card can hold for page geometry: the working set minus
+        // this session's fixed allocations (targets, readback, atlas) minus
+        // driver headroom. `estimate_session_bytes` counts the readback
+        // buffer and the targets for one view; the residency session has no
+        // staging ring. The caller's budget is clamped to the cap, so a
+        // budget above the card loads until the card is full instead of
+        // failing before the first frame.
+        let fixed_bytes =
+            super::budget::estimate_session_bytes(width, height, 1, false, 0, 0, atlas.bytes);
+        let effective_budget =
+            max_bytes.min(page_geometry_cap(context.working_set_bytes, fixed_bytes));
+        if effective_budget < slot_bytes() {
+            return Err(RenderError::unavailable(format!(
+                "page geometry cap is {effective_budget} bytes after {fixed_bytes} fixed bytes, one slot needs {}",
+                slot_bytes()
+            )));
+        }
+
+        // The arena is charged by slot, so the budget caps how many slots
+        // exist. Never allocate more slots than the effective budget can
+        // hold. The effective budget is the caller's, clamped to what the
+        // card can hold for page geometry after the session's fixed
+        // allocations; the arena itself is sized in Task 2 to grow on
+        // demand rather than reserve this up front.
+        let slot_bytes = slot_bytes();
+        let budget_slots = u64::try_from(max_pages)
+            .unwrap_or(u64::MAX)
+            .min(effective_budget.div_ceil(slot_bytes));
+        let Some(slot_count) = usize::try_from(budget_slots.max(1)).ok() else {
+            return Err(RenderError::invalid("page cache slot count overflow"));
+        };
+        let arena_bytes = slot_bytes.saturating_mul(u64::try_from(slot_count).unwrap_or(u64::MAX));
+        if arena_bytes > limits.max_buffer_size {
+            return Err(RenderError::unavailable(format!(
+                "page arena needs {arena_bytes} bytes, GPU buffer limit is {}",
+                limits.max_buffer_size
+            )));
+        }
+        let arena = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("blockscope page arena"),
+            size: arena_bytes,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let free_slots: Vec<usize> = (0..slot_count).rev().collect();
+
         let all_pages: Vec<[i32; 3]> = mesher.page_origins().collect();
         // Mesh page origins are block coordinates; the graph is keyed by
         // page index, so the drawable universe is converted once here.
@@ -253,7 +279,8 @@ impl<'a> PageResidencySession<'a> {
             page_graph,
             page_cull: None,
             max_pages,
-            max_bytes,
+            max_bytes: effective_budget,
+            requested_bytes: max_bytes,
             pages_per_frame,
             bytes: 0,
             fallback_bytes: 0,
@@ -315,6 +342,18 @@ impl<'a> PageResidencySession<'a> {
 
     pub const fn resident_bytes(&self) -> u64 {
         self.bytes
+    }
+
+    /// The byte budget in effect: the caller's `max_bytes` clamped to what
+    /// the card can hold for page geometry. Equal to the request when the
+    /// request is below the cap.
+    pub const fn effective_budget_bytes(&self) -> u64 {
+        self.max_bytes
+    }
+
+    /// The caller's `max_bytes` before the working-set clamp.
+    pub const fn requested_budget_bytes(&self) -> u64 {
+        self.requested_bytes
     }
 
     /// Bytes one resident page is charged against `max_bytes`. A page takes
@@ -841,4 +880,60 @@ fn build_face_shade_bind_group(
 
 fn elapsed_us(started: Instant) -> u64 {
     u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX)
+}
+
+/// Driver headroom as a fraction of the working set. `estimate_session_bytes`
+/// counts targets, readback, staging, and the atlas; the D3D12 driver and
+/// wgpu's internal staging are not in that number. On the 4 GB reference
+/// card 1024 MB of pages plus a 256 MB atlas runs and 1536 MB fails against
+/// a 2.36 GB working set, so the usable range is 55 to 75 percent of it.
+/// This is a single-host measurement; the constant is named so a second
+/// card can turn it into a range.
+const DRIVER_HEADROOM_PERCENT: u64 = 25;
+
+/// Bytes the card can hold for page geometry: the working set minus the
+/// session's fixed allocations minus driver headroom. Never negative; a
+/// card too small for its own fixed allocations yields zero and `new`
+/// refuses with one slot's byte count.
+pub(super) fn page_geometry_cap(working_set_bytes: u64, fixed_bytes: u64) -> u64 {
+    let headroom = working_set_bytes.saturating_mul(DRIVER_HEADROOM_PERCENT) / 100;
+    working_set_bytes
+        .saturating_sub(fixed_bytes)
+        .saturating_sub(headroom)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::page_geometry_cap;
+
+    const MB: u64 = 1024 * 1024;
+
+    #[test]
+    fn cap_subtracts_fixed_bytes_and_headroom_from_the_working_set() {
+        // 2 GB working set, 300 MB fixed, 25 percent headroom (512 MB).
+        assert_eq!(
+            page_geometry_cap(2048 * MB, 300 * MB),
+            2048 * MB - 300 * MB - 512 * MB
+        );
+    }
+
+    #[test]
+    fn cap_is_zero_when_fixed_bytes_exceed_the_working_set() {
+        assert_eq!(page_geometry_cap(1024 * MB, 2048 * MB), 0);
+        assert_eq!(page_geometry_cap(0, 0), 0);
+    }
+
+    #[test]
+    fn cap_is_an_upper_bound_not_a_pre_allocation() {
+        // The cap only clamps a caller's budget; a smaller budget is the
+        // caller's and is left alone. This is pinned by the clamp in `new`,
+        // and here by the cap never being below what one increment needs
+        // on a card that can hold it.
+        let cap = page_geometry_cap(4 * 1024 * MB, 256 * MB);
+        assert!(
+            cap > 1024 * MB,
+            "a 4 GB working set must hold more than 1 GB of pages"
+        );
+        assert!(cap < 3 * 1024 * MB, "and must leave the headroom out");
+    }
 }

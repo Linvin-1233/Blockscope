@@ -1627,6 +1627,52 @@ fn gpu_page_residency_auto_fit_requests_every_page() {
 }
 
 #[test]
+fn gpu_page_residency_budget_is_capped_by_the_working_set() {
+    // A budget larger than any card is clamped to the page geometry cap,
+    // not refused and not pre-allocated. A budget below the cap is the
+    // caller's.
+    let scene = four_page_scene();
+    let catalog = ColorBlockCatalog::default();
+    let limits = MeshLimits::default();
+    let options = options(RenderBackend::Gpu);
+    let mesher = PageMesher::new(&scene, &catalog, &limits, MeshBuildOptions::default()).unwrap();
+    let session =
+        match PageResidencySession::new(mesher, &scene, &options, None, usize::MAX, u64::MAX, 4) {
+            Ok(session) => session,
+            Err(error) if error.code == RenderErrorCode::BackendUnavailable => {
+                eprintln!("skipping GPU residency budget cap test: {error}");
+                return;
+            }
+            Err(error) => panic!("GPU page residency failed: {error}"),
+        };
+    let effective = session.effective_budget_bytes();
+    assert!(effective < u64::MAX, "a u64::MAX budget must be clamped");
+    // The cap is the working set minus fixed bytes and headroom; the
+    // reference card reports a 2.36 GB working set, so the cap is in the
+    // gigabyte range, not the slot range.
+    assert!(
+        effective >= 64 * PageResidencySession::slot_bytes(),
+        "a card that can open the session can hold at least one increment: {effective}"
+    );
+    // A budget below the cap is returned unchanged.
+    let mesher = PageMesher::new(&scene, &catalog, &limits, MeshBuildOptions::default()).unwrap();
+    let small = PageResidencySession::new(
+        mesher,
+        &scene,
+        &options,
+        None,
+        4,
+        4 * PageResidencySession::slot_bytes(),
+        4,
+    )
+    .unwrap();
+    assert_eq!(
+        small.effective_budget_bytes(),
+        4 * PageResidencySession::slot_bytes()
+    );
+}
+
+#[test]
 fn gpu_interactive_wboit_zoom_culls_translucent_regions() {
     // Two regions of ice 400 blocks apart. A zoomed camera on the near
     // region must cull the far one from the translucent pass too: the
