@@ -1019,15 +1019,19 @@ fn elapsed_us(started: Instant) -> u64 {
 /// a 2.36 GB working set, so the usable steady-state range is 55 to 75
 /// percent of it.
 ///
-/// The cap must also cover the load-time peak, not only the steady state:
-/// `rebuild_fallback` creates the new fallback buffer before the old one is
-/// dropped, so for one submit the fallback exists twice. On `000001`
-/// textured that peak is what failed at 1,723 MB resident with a 25
-/// percent headroom. Forty percent keeps the steady state near 60 percent
-/// of the working set and leaves room for the duplicate. This is a
-/// single-host measurement; the constant is named so a second card can
-/// turn it into a range, and it can drop once the fallback uploads
-/// incrementally.
+/// The headroom was raised from 25 to 40 when the fallback buffer was
+/// rebuilt on every load (it existed twice for one submit), with the
+/// expectation that it could drop once that duplicate was gone. It could
+/// not: with the fallback on its own arena, 32 and 25 percent both fail
+/// on `000001` at a 2048 MB budget. The arenas' capacity, not a
+/// duplicate, is what the headroom covers: arena capacity runs ahead of
+/// the charged bytes because the compact classes round up and the
+/// fallback's first-fit holes cannot always be reused, so at a 1,403 MB
+/// charge the arenas hold about 1.4 GB and the atlas another 256 MB.
+/// Forty percent keeps that inside the working set. This is a single-host
+/// measurement; the constant is named so a second card can turn it into a
+/// range, and it can drop when the arenas' capacity tracks their charge
+/// more closely.
 const DRIVER_HEADROOM_PERCENT: u64 = 40;
 
 /// Bytes the card can hold for page geometry: the working set minus the

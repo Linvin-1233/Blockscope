@@ -640,3 +640,74 @@ card can turn it into a range.
   faster than the page count (304 pages take 6.4 s, 416 take 8.1 s,
   while 152 take 2.3 s). Incremental fallback upload is the next lever.
 
+### Byte arenas, 2026-12-02
+
+Spec: `tasks/residency-byte-arena-spec.md`. The fixed 1.125 MB slot and
+the rebuilt fallback buffer are both gone. A page's compact records take
+one size-class allocation (8 KB to 2 MiB, powers of two) in the compact
+arena; its fallback records take one contiguous first-fit range in the
+fallback arena. Both are written once at load. Nothing is rebuilt when the
+resident set changes. Region uniform slots are independent of arena
+offsets.
+
+| Scene, 720p, 4x | Budget | Before | After | Charged | Load | Frame p50 |
+| --- | ---: | --- | --- | ---: | ---: | ---: |
+| `000003` textured | 512 MB | 455 of 1,952 pages, 536 MB | **1,952 of 1,952**, 16 MB | 16 MB | 0.8 s | 5.1 ms |
+| `000001` textured | 512 MB | 152 pages, 511 MB | 135 pages, 437 MB | 437 MB | 1.8 s | 25 ms |
+| `000001` textured | 1024 MB | 304 pages, 6.4 s | 300 pages, 4.0 s | 972 MB | 4.0 s | 39 ms |
+| `000001` textured | 2048 MB | 416 pages, 8.1 s | 406 pages, 6.3 s | 1,316 MB | 6.3 s | 59 ms |
+
+"Before" is the arena-growth slice above, with fixed slots.
+
+#### Why compact and fallback use different allocators
+
+The spec first had both arenas on size classes. On `000001` that halved
+the resident pages: its fallback pages are 2.4 MB, which lands between the
+2 and 4 MiB classes and wastes 40 percent, and the contiguous buffer it
+replaced had no waste at all. Fallback record counts do not cluster, so
+classes are the wrong tool there; first-fit over byte ranges is the right
+one, and a scene of equal pages, which is every stress fixture, never
+fragments it. Compact records do cluster (`000003` at 256 quads, `000001`
+at about 21,000), so classes fit them, and `000003` is the proof: 1,952
+pages at 8 KB each in 16 MB.
+
+#### What the measurements say
+
+- **Small-page builds are the big win.** `000003` holds every wanted page
+  in 512 MB at 16 MB charged. Under fixed slots it held 23 percent of them
+  at 536 MB.
+- **`000001` does not gain, and loses a little at 512 MB.** Its compact
+  class rounds 0.7 MB up to 1 MiB (30 percent waste) and its fallback
+  first-fit leaves holes: at 512 MB the largest free fallback range is
+  1.7 MB against a 2.4 MB page, so the arena grows 21 times and still
+  holds fewer pages than the fixed slot did. At 1024 and 2048 MB it is
+  within noise of the fixed-slot row on pages and ahead on load time
+  (6.4 s to 4.0 s), because `rebuild_fallback` is gone.
+- **The headroom stays at 40 percent, and the reason changed.** It was
+  raised for the fallback duplicate; with that duplicate removed, 32 and
+  25 percent both still fail on `000001` at 2048 MB. What the headroom
+  covers is the gap between arena capacity and charged bytes: compact
+  class rounding, fallback first-fit holes, and increments minted whole.
+  At a 1,316 MB charge the arenas hold about 1.4 GB and the atlas another
+  256 MB. The constant can drop when capacity tracks charge more closely.
+- **The opening layout matters more than growth.** The first design
+  minted one allocation of every class on open. Any scene past a single
+  page then grew once per page, and a budget smaller than the opening
+  arenas could not grow at all. Every class now gets an equal share of the
+  first increment (868 of 8 KB, 3 of 2 MiB), and a scene of any one page
+  size holds dozens of pages before the first growth.
+
+#### What this leaves
+
+- `000001`'s compact class waste: 0.7 MB rounds to 1 MiB. A 768 KB class
+  would halve it; the class table is powers of two for alignment, so this
+  needs either a non-power-of-two class or a finer grid below 1 MiB.
+- `000001`'s fallback holes: first-fit grows 21 times at 512 MB because
+  evicted 2.4 MB ranges do not always rejoin into something a 2.4 MB page
+  fits. A larger fallback increment, or coalescing on growth, would
+  reduce the growths; the page count would not change much because the
+  holes are already counted against the budget.
+- `slot_bytes()` and `slot_quads()` remain on `PageResidencySession` as
+  aliases for `MAX_CLASS_BYTES`; every caller now means the largest class
+  by them. Removal is a follow-up.
+

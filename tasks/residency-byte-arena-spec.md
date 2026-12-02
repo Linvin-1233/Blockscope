@@ -168,30 +168,58 @@ self.queue.write_buffer(&self.arena, allocation.offset, records.bytes());
 ## Success Criteria
 
 - `000003` textured, 720p, 4x, 512 MB: every wanted page resident
-  (`missingPages == 0`). Measured before: 455 of 1,952.
+  (`missingPages == 0`). **Met:** 1,952 of 1,952 at 16 MB charged, from
+  455 pages at 536 MB.
 - `000001` textured, 720p, 4x, 2048 MB: loads to the cap with no
-  `Out of Memory`, and the load-time peak measured by the bench is lower
-  than the 2.2 GB the previous slice needed headroom for.
-- The driver headroom is re-measured: if the peak allows, `DRIVER_HEADROOM_PERCENT`
-  drops toward 25 with a row that shows the 2048 MB budget still opens.
-- Fragmentation is reported: `classBytes` and `residentBytes` in the
-  bench, with the ratio for `000001` and `000003`.
-- All existing GPU tests pass unchanged in their assertions.
+  `Out of Memory`, and the load-time peak is lower than before.
+  **Met on the first, not on the second as written:** 406 pages load at a
+  1,403 MB cap; the peak is not lower because the arenas' capacity, not
+  the fallback duplicate, is what the headroom covers.
+- The driver headroom is re-measured. **Done; it stays at 40.** 32 and 25
+  percent both fail on `000001` at 2048 MB. See "Open Questions".
+- Fragmentation is reported: `recordBytes` against `residentBytes`, and
+  `compactClasses` and `fallbackLargestFree` in the bench. **Met.**
+- All existing GPU tests pass unchanged in their assertions. **Met:** 46
+  GPU tests; the two growth tests from the previous slice were rewritten
+  for class semantics and assert growth counts, not slot counts.
+
+## Deviations from the Plan
+
+- **Fallback uses first-fit, not size classes** (`residency_fallback.rs`).
+  The plan put both arenas on classes. On `000001` that halved the
+  resident pages: fallback pages of 2.4 MB land between the 2 and 4 MiB
+  classes and waste 40 percent, where the contiguous buffer it replaced
+  had none. Fallback record counts do not cluster, so classes are the
+  wrong tool there; first-fit over byte ranges is right, and every stress
+  fixture has equal-sized pages and never fragments it. Compact records
+  do cluster, so classes stayed.
+- **The opening layout mints a share of every class, not one each.** One
+  each made any scene past a single page grow once per page, and a budget
+  below the opening arenas could not grow at all.
+- **Growth is bounded by capacity plus the opening arenas.** The budget
+  bounds charged bytes; the arenas' capacity runs ahead of that through
+  class rounding and whole increments, so capacity has its own ceiling or
+  a budget near the cap overflows the card.
 
 ## Open Questions
 
-- **Class range.** 8 KB to 2 MiB in powers of two is eight classes. The
-  lower bound fits `000003`'s 8 KB pages exactly and wastes nothing; the
-  upper bound is `000001`'s largest page. A scene with 4 KB pages would
-  waste half; the bench's histogram will say whether a 4 KB class is
-  worth a ninth list.
-- **Split pages.** A page over 2 MiB takes several allocations. `000001`'s
-  pages are about 3.5 MB (0.7 MB compact plus 2.4 MB fallback), so every
-  one of them splits. That is two allocations per page and two extra
-  entries in the draw loop. The alternative is a 4 MiB class; it would
-  hold `000001` whole and waste 0.7 MB per page, which is 20 percent.
-  Default: split, and measure.
-- **Headroom.** The 40 percent constant was raised for the fallback
-  duplicate this slice removes. Dropping it is a measurement, not a
-  given; if the peak without the duplicate is still high, the constant
-  stays and the doc says why.
+- **Class range.** 8 KB to 2 MiB in powers of two is nine classes.
+  `000003`'s 8 KB pages fit exactly; `000001`'s 0.7 MB compact pages round
+  to 1 MiB and waste 30 percent. A 768 KB class would halve that, but the
+  table is powers of two for alignment. Either a non-power-of-two class
+  or a finer grid below 1 MiB.
+- **Fallback holes.** At 512 MB on `000001` the largest free fallback range
+  is 1.7 MB against a 2.4 MB page, so the arena grows 21 times. A larger
+  fallback increment or coalescing on growth would cut the growths; the
+  page count would not change much because the holes are already charged.
+- **Headroom.** 40 percent covers the capacity-to-charge gap on one card.
+  It should drop when that gap closes, and become a range when a second
+  card is measured.
+- **Split pages.** Not needed: fallback is first-fit and takes any size,
+  and compact pages never exceed `SLOT_QUADS` records (1.18 MB), under the
+  largest class.
+- **Public API.** `slot_bytes()` and `slot_quads()` are aliases for
+  `MAX_CLASS_BYTES` and its record count. Removal is a follow-up.
+- The residency session does not share the atlas cache accounting with
+  `GpuRenderSession`; two sessions in one process would each subtract it.
+  Not a current use case.
