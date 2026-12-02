@@ -27,14 +27,36 @@ from the host cache and never calls the mesher for it twice; the image is
 byte-identical to the session without the cache at every tested camera;
 the first load is unchanged.
 
+## Decisions (2026-12-02)
+
+- **Eviction order is LRU.** `take` stamps the entry; a full budget
+  evicts the lowest stamp. A camera that pans back and forth keeps the
+  pages nearest the current view.
+- **Budget is a fraction of host RAM**, not a fixed byte count: ten
+  percent of total physical memory, with a floor of 64 MiB and a ceiling
+  of 8 GiB. `blockscope-render` does not detect RAM; `blockscope-cli`
+  already does (`capacity.rs`, three platforms). The render crate exposes
+  `host_cache_budget(total_ram_bytes) -> u64` as a pure function and
+  takes the resulting bytes as a parameter. The caller detects and passes,
+  so the render crate stays free of platform probes and of a dependency
+  on the cli crate.
+- **No change to `new`'s signature.** A builder:
+  `PageResidencySession::new(..)?.with_host_cache_bytes(bytes)`. The
+  default when the builder is not used is the fraction applied to a
+  conservative 8 GiB assumption, so an unmigrated caller gets a sane cache
+  without a probe. The bench detects and passes the real number.
+
 ## Scope
 
-- `HostCache`: `BTreeMap<[i32; 3], Arc<PageRecords>>` plus a byte budget
-  and a FIFO/LRU eviction order. `insert` on page eviction, `take` on
-  page load. Insertion when the budget is full evicts the oldest entry.
+- `HostCache`: `BTreeMap<[i32; 3], (u64 stamp, Arc<PageRecords>)>` plus a
+  byte budget and a monotonic stamp counter. `take` removes and stamps
+  nothing (the entry leaves); `insert` stamps with the next counter value;
+  a full budget evicts the lowest stamp. `peek` is not needed: a hit is
+  always followed by an upload, so `take` is the right primitive and the
+  page's `Arc` moves back into `CachedPage`.
 - `PageRecords` becomes `Arc`-shared. `CachedPage` keeps its `Arc` so
-  eviction can move the records into the cache without cloning.
-  Records are immutable after encode, so sharing is safe.
+  eviction can move the records into the cache without cloning. Records
+  are immutable after encode, so sharing is safe.
 - The load path: on a cache hit, skip `build_page` and `encode_page` and
   upload the cached records. On a miss, mesh as today, then keep the
   `Arc` in the page so eviction can cache it.
@@ -44,30 +66,14 @@ the first load is unchanged.
   frame whose `lighting` differs from the base options, as it does for
   supersample. Without that the cache could serve records encoded under
   another lighting profile.
-- Budget: a fraction of host RAM, `HOST_CACHE_RAM_PERCENT` (10), probed
-  once at `new`. On the 48 GB reference host that is 4.8 GB, which holds
-  every page `000001`'s camera can reach (about 2.6 GB of records) and
-  all of `000003` many times over. A builder, `with_host_cache_bytes`,
-  overrides the fraction; `new`'s signature does not change. When the
-  host's RAM cannot be probed the budget is 1 GiB. Counted as
-  `compact.len() * 32 + fallback.len() * 92`, the record bytes, not the
-  class-aligned charge.
+- Budget: `host_cache_budget(total_ram_bytes)` is ten percent, clamped to
+  64 MiB..8 GiB, with zero meaning "no cache" for tests and for callers
+  that want the old behaviour. Counted as `compact.len() * 32 +
+  fallback.len() * 92`, the record bytes, not the class-aligned charge.
 - Statistics: `host_cache_hits`, `host_cache_misses`, `host_cache_bytes`
   on `RenderStatistics`, and the same in the bench JSON.
 - The cache lives for the session's lifetime. It is not shared between
   sessions; `GpuFrameSession` is unaffected.
-
-### Decisions (2026-12-02)
-
-- **Eviction is LRU.** `take` stamps the entry; a full budget evicts the
-  lowest stamp. A camera that pans back and forth keeps the pages nearest
-  the current view.
-- **The budget is a share of host RAM**, not a fixed byte count, so an
-  8 GB laptop and a 48 GB workstation both get a sensible default.
-- **The builder sets the budget.** `PageResidencySession::new` keeps its
-  seven parameters; `with_host_cache_bytes` returns a session built with
-  the override. Implemented as a `PageResidencyOptions` struct that `new`
-  delegates to, so there is one construction path.
 
 ### Non-goals
 
@@ -167,15 +173,18 @@ let records = match self.host_cache.take(origin) {
 
 ## Open Questions
 
+- Resolved: LRU, via a stamp on insert and the lowest stamp evicted.
+- Resolved: budget is ten percent of host RAM, clamped 64 MiB..8 GiB,
+  detected by the caller and passed in; `host_cache_budget` is the pure
+  function.
+- Resolved: no change to `new`; `with_host_cache_bytes` is the builder.
 - Whether to keep records for pages still resident in the arenas too.
   They are already in `CachedPage`; caching them again doubles host
   memory for them. Default: no, insert only on eviction.
 - Prefetch: with the cache warm, the loader could upload pages the
   camera is about to want before it asks. Out of scope; the revisit
   measurement will say whether the upload alone is fast enough.
-- Host RAM probe. `sysinfo` is not a dependency; the probe is a small
-  `cfg`-gated function per platform (`GlobalMemoryStatusEx` on Windows,
-  `sysconf(_SC_PHYS_PAGES) * sysconf(_SC_PAGE_SIZE)` on Linux) behind
-  one `host_ram_bytes() -> Option<u64>` with a `None` fallback of 1 GiB.
-  If a crate the workspace already depends on exposes it, use that
-  instead.
+- The default budget when the builder is not used assumes 8 GiB of RAM
+  (800 MB cache). A caller that never migrates to the builder gets a
+  sane cache but not a measured one. The bench and the engine session
+  pass the real number.

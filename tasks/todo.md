@@ -1010,34 +1010,38 @@ which changes pixels and needs its own decision.
 Spec: `tasks/residency-host-cache-spec.md`
 Plan: `tasks/residency-host-cache-plan.md`
 
-Evicted pages keep their encoded records in a bounded LRU on the host,
-sized at 10 percent of physical RAM (4.8 GB on the 48 GB host). A revisit
-uploads from the cache instead of meshing. Decisions: LRU; budget as a
-share of host RAM; `PageResidencyOptions` builder so `new` keeps its
-signature.
+Evicted pages keep their encoded records in a bounded LRU cache in RAM
+(ten percent of host RAM, 64 MiB..8 GiB, detected by the caller); a
+revisit uploads instead of meshing. Decisions 2026-12-02: LRU; budget as
+a fraction of RAM; builder `with_host_cache_bytes`, `new` unchanged.
 
-- [ ] Task 1: `residency_cache.rs` and `host_memory.rs` with unit tests.
-      `HostCache`: origin-keyed LRU with a byte budget, `take`/`insert`,
-      `bytes`, `len`. `host_ram_bytes()` with a platform `cfg`.
-      - Acceptance: insert/take round-trip; a full budget evicts the
-        lowest stamp; the byte count stays within budget; re-insert
-        replaces and charges once; `bytes` counts record bytes.
-      - Verify: `cargo test -p blockscope-render --features gpu --lib residency_cache`
-        and `--lib host_memory`.
+- [ ] Task 1: `residency_cache.rs` with unit tests.
+      `HostCache` LRU over `Arc<PageRecords>` with a byte budget and a
+      stamp counter; `host_cache_budget(total_ram_bytes)` ten percent
+      clamped 64 MiB..8 GiB.
+      - Acceptance: take removes; a full budget evicts the lowest stamp;
+        bytes count records, not classes; zero budget holds nothing.
+      - Verify: `cargo test -p blockscope-render --features gpu --lib residency_cache`.
 - [ ] Task 2: session wiring.
-      `PageRecords::record_bytes()`; `Arc<PageRecords>` in `CachedPage`;
-      hit/miss branch in the load loop; insert in `evict_page`;
-      `host_cache_*` on `RenderStatistics`; `#[cfg(test)] mesh_calls`.
-      - Acceptance: every GPU test byte-identical; the revisit test shows
-        100 mesh calls for 100 pages across a zoom away and back.
+      `CachedPage.records: Arc<PageRecords>`; hit/miss on the load loop;
+      insert in `evict_page`; `with_host_cache_bytes`; the three
+      statistics fields; `draw_frame` rejects a lighting change.
+      - Acceptance: every GPU test passes byte-identically; a lighting
+        change is refused with `INVALID_RENDER_OPTIONS`.
       - Verify: `cargo test -p blockscope-render --features gpu --test gpu`.
-- [ ] Task 3: lighting guard and zero-budget control.
-      - Acceptance: a lighting change on a later frame is refused with
-        `INVALID_RENDER_OPTIONS`; a zero-byte cache re-meshes on revisit.
-- [ ] Task 4: `PageResidencyOptions`, bench revisit pass, rows, docs.
-      - Acceptance: `new` unchanged in signature; bench reports
-        `hostCacheHits/Misses/Bytes`, `hostRecordsBytes`, `revisitMs`;
-        `000003` and `000001` rows under "Host cache".
+- [ ] Task 3: revisit test.
+      100 pages, zoom away, zoom back: `loaded_pages - host_cache_hits`
+      is 100 with the cache and 200 with `with_host_cache_bytes(0)`;
+      image byte-identical to the flat session after the revisit.
+      - Verify: the new tests; the full GPU suite.
+- [ ] Task 4: bench and docs.
+      Detect RAM through `Capacity`, pass the budget, run a second camera
+      pass that returns to the first camera, report `revisitMs` and the
+      cache stats; `000003` and `000001` rows under "Host cache".
+      - Acceptance: `revisitMs` below `loadMs` on `000003` with the
+        numbers recorded; first-load rows unchanged within noise.
+      - Verify: full workspace clippy with the gpu features;
+        `cargo fmt --all --check`.
 
-Checkpoint: all GPU tests pass without `BACKEND_UNAVAILABLE`; parity
-holds; the revisit mesh count is 100; the revisit time is recorded.
+Checkpoint: all GPU tests pass without `BACKEND_UNAVAILABLE`; parity holds
+after a revisit; the revisit row is recorded with the command.
