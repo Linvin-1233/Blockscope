@@ -150,6 +150,16 @@ pub struct RenderStatistics {
     /// Desired pages that were not resident for this frame.
     #[serde(default)]
     pub missing_pages: u64,
+    /// Pages uploaded from the host cache instead of meshed, since the
+    /// session started. Zero for sessions without a host cache.
+    #[serde(default)]
+    pub host_cache_hits: u64,
+    /// Page loads that found nothing in the host cache and meshed.
+    #[serde(default)]
+    pub host_cache_misses: u64,
+    /// Record bytes the host cache holds right now.
+    #[serde(default)]
+    pub host_cache_bytes: u64,
     /// Occupied 16^3 pages in the interactive session's page graph. Zero
     /// for offline renderers and sessions without a page graph.
     #[serde(default)]

@@ -23,10 +23,7 @@ mod instance;
 mod residency;
 #[cfg(feature = "gpu")]
 mod residency_alloc;
-// Consumed by the residency session in the next task; until then only the
-// unit tests construct a `HostCache`.
 #[cfg(feature = "gpu")]
-#[allow(dead_code)]
 mod residency_cache;
 #[cfg(feature = "gpu")]
 mod residency_encode;

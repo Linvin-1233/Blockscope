@@ -5,6 +5,7 @@ use super::cull::{self, PageCull, PageGraph};
 use super::residency_alloc::{
     ARENA_INCREMENT_BYTES, Allocation, ByteArena, MAX_CLASS_BYTES, MIN_CLASS_BYTES, class_histogram,
 };
+use super::residency_cache::{HostCache, default_host_cache_budget};
 use super::residency_encode::{
     COMPACT_QUAD_BYTES, PageRecords, SLOT_QUADS, encode_page, page_visible,
 };
@@ -41,16 +42,14 @@ const UNIFORM_INCREMENT: usize = 1024;
 struct CachedPage {
     /// Compact arena allocation, or `None` when no quad qualified.
     compact: Option<Allocation>,
-    /// `(first, count)` per compact face group, in records from the start
-    /// of the allocation.
-    ranges: [(u32, u32); COMPACT_FACE_GROUPS],
     /// Region uniform slot: carries this page's origin to the shader.
     uniform: usize,
     /// Fallback arena range, or `None` when every quad qualified.
     fallback: Option<FallbackAllocation>,
-    /// `(first, count)` per fallback face group, in records from the start
-    /// of the range.
-    fallback_ranges: [(u32, u32); instance::FACE_GROUP_COUNT],
+    /// The encoded records: the face-group ranges the draw loop reads and
+    /// the bytes the host cache keeps on eviction. Shared, never mutated
+    /// after encode.
+    records: Arc<PageRecords>,
 }
 
 impl CachedPage {
@@ -63,19 +62,25 @@ impl CachedPage {
 
     /// Exact bytes the page's records occupy, before class rounding.
     fn record_bytes(&self) -> u64 {
-        self.compact_len().unwrap_or(0) as u64 * COMPACT_STRIDE
-            + self.fallback_len() as u64 * FALLBACK_STRIDE
+        self.records.record_bytes()
     }
 
     /// Compact quad count when the page has a compact allocation.
     fn compact_len(&self) -> Option<usize> {
         self.compact?;
-        Some(self.ranges.iter().map(|(_, count)| *count as usize).sum())
+        Some(
+            self.records
+                .compact_ranges
+                .iter()
+                .map(|(_, count)| *count as usize)
+                .sum(),
+        )
     }
 
     /// Fallback record count.
     fn fallback_len(&self) -> usize {
-        self.fallback_ranges
+        self.records
+            .fallback_ranges
             .iter()
             .map(|(_, count)| *count as usize)
             .sum()
@@ -131,6 +136,9 @@ pub struct PageResidencySession<'a> {
     page_graph: PageGraph,
     /// The most recent frame's page cull, for the statistics.
     page_cull: Option<PageCull>,
+    /// Evicted pages' records in host memory, so a revisit uploads
+    /// instead of meshing. Bounded by a fraction of host RAM.
+    host_cache: HostCache,
     max_pages: usize,
     /// Byte budget after the working-set clamp: `min(max_bytes, cap)`.
     /// Compared against the charged class sizes: a resident page is
@@ -306,6 +314,7 @@ impl<'a> PageResidencySession<'a> {
             drawable,
             page_graph,
             page_cull: None,
+            host_cache: HostCache::new(default_host_cache_budget()),
             max_pages,
             max_bytes: effective_budget,
             requested_bytes: max_bytes,
@@ -449,6 +458,22 @@ impl<'a> PageResidencySession<'a> {
         self.page_graph.wall_summary()
     }
 
+    /// Set the host cache budget in bytes; zero disables the cache.
+    ///
+    /// The default is ten percent of an assumed 8 GiB of RAM. A caller
+    /// that knows the host's memory passes `host_cache_budget(total_ram)`
+    /// here. Entries leave, least recently used first, if the new budget
+    /// is below what the cache holds.
+    pub fn with_host_cache_bytes(mut self, bytes: u64) -> Self {
+        self.host_cache.set_max_bytes(bytes);
+        self
+    }
+
+    /// The host cache budget in effect.
+    pub fn host_cache_budget_bytes(&self) -> u64 {
+        self.host_cache.max_bytes()
+    }
+
     /// Compact quad count of every resident page that has an arena slot,
     /// unsorted. The distribution across pages is what slot size classes
     /// must be chosen from: a page is charged a whole slot whatever its
@@ -521,6 +546,15 @@ impl<'a> PageResidencySession<'a> {
                 "frame supersample must match the page session",
             ));
         }
+        // Records are encoded under the lighting profile in effect when
+        // the page loaded, and the host cache is keyed by origin alone.
+        // A frame under another profile could be served records whose AO
+        // bytes belong to the old one.
+        if options.lighting != self.base_options.lighting {
+            return Err(RenderError::invalid(
+                "frame lighting must match the page session",
+            ));
+        }
 
         let camera = Camera::new(&self.bounds, options)?;
         let (desired_pages, missing_pages) = self.prepare_pages(&camera, options)?;
@@ -562,7 +596,7 @@ impl<'a> PageResidencySession<'a> {
                 // The allocation offset is a multiple of the record stride,
                 // so the first instance index is exact.
                 let base = (allocation.offset / COMPACT_STRIDE) as u32;
-                for (group, &(first, count)) in page.ranges.iter().enumerate() {
+                for (group, &(first, count)) in page.records.compact_ranges.iter().enumerate() {
                     if count == 0 || !instance::face_visible(group, forward) {
                         continue;
                     }
@@ -584,7 +618,7 @@ impl<'a> PageResidencySession<'a> {
             let mut drew_fallback = false;
             if let Some(allocation) = page.fallback {
                 let base = (allocation.offset / FALLBACK_STRIDE) as u32;
-                for (group, &(first, count)) in page.fallback_ranges.iter().enumerate() {
+                for (group, &(first, count)) in page.records.fallback_ranges.iter().enumerate() {
                     if count == 0 || !instance::face_visible(group, forward) {
                         continue;
                     }
@@ -651,6 +685,9 @@ impl<'a> PageResidencySession<'a> {
             loaded_pages: self.loaded_pages,
             evicted_pages: self.evicted_pages,
             missing_pages,
+            host_cache_hits: self.host_cache.hits(),
+            host_cache_misses: self.host_cache.misses(),
+            host_cache_bytes: self.host_cache.bytes(),
             pages_total: self.page_cull.as_ref().map_or(0, |cull| cull.total),
             pages_frustum: self
                 .page_cull
@@ -699,22 +736,30 @@ impl<'a> PageResidencySession<'a> {
             if self.bytes >= self.max_bytes {
                 break;
             }
-            // Build and encode on a worker thread so the frame thread only
-            // uploads. The mesher borrows the scene for `'a`, which a scoped
-            // thread can hold for the duration of the build.
-            let frame_origin = self.frame_origin;
-            let records = std::thread::scope(|scope| {
-                let mesher = &mut self.mesher;
-                scope
-                    .spawn(move || -> Result<PageRecords, RenderError> {
-                        let page = mesher.build_page(*origin).map_err(|error| {
-                            RenderError::invalid(format!("page mesh failed: {error}"))
-                        })?;
-                        Ok(encode_page(&page, options, frame_origin, SLOT_QUADS))
+            // A page the camera has seen before comes from the host cache
+            // as an upload; a new one is meshed and encoded on a worker
+            // thread so the frame thread only uploads. The mesher borrows
+            // the scene for `'a`, which a scoped thread can hold for the
+            // duration of the build.
+            let records: Arc<PageRecords> = match self.host_cache.take(*origin) {
+                Some(records) => records,
+                None => {
+                    let frame_origin = self.frame_origin;
+                    let records = std::thread::scope(|scope| {
+                        let mesher = &mut self.mesher;
+                        scope
+                            .spawn(move || -> Result<PageRecords, RenderError> {
+                                let page = mesher.build_page(*origin).map_err(|error| {
+                                    RenderError::invalid(format!("page mesh failed: {error}"))
+                                })?;
+                                Ok(encode_page(&page, options, frame_origin, SLOT_QUADS))
+                            })
+                            .join()
                     })
-                    .join()
-            })
-            .map_err(|_| RenderError::gpu("page build worker panicked"))??;
+                    .map_err(|_| RenderError::gpu("page build worker panicked"))??;
+                    Arc::new(records)
+                }
+            };
 
             // Qualifying quads take one size-class allocation in the
             // compact arena; the rest take one or more in the fallback
@@ -820,10 +865,9 @@ impl<'a> PageResidencySession<'a> {
 
             let page = CachedPage {
                 compact,
-                ranges: records.compact_ranges,
                 uniform,
                 fallback,
-                fallback_ranges: records.fallback_ranges,
+                records,
             };
             self.pages.insert(*origin, page);
             self.loaded_pages += 1;
@@ -918,6 +962,10 @@ impl<'a> PageResidencySession<'a> {
                 .free_uniforms
                 .partition_point(|free| *free > page.uniform);
             self.free_uniforms.insert(index, page.uniform);
+            // The records outlive the eviction in host memory so a revisit
+            // uploads them instead of meshing. The `Arc` moves; nothing is
+            // copied. A zero-byte cache drops them here, as before.
+            self.host_cache.insert(origin, page.records);
             self.evicted_pages += 1;
         }
     }

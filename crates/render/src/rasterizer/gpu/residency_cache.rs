@@ -89,6 +89,7 @@ impl HostCache {
         self.bytes
     }
 
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(super) fn len(&self) -> usize {
         self.entries.len()
     }
@@ -101,6 +102,7 @@ impl HostCache {
         self.misses
     }
 
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(super) fn evictions(&self) -> u64 {
         self.evictions
     }
