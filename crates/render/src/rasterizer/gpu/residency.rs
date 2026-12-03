@@ -139,6 +139,10 @@ pub struct PageResidencySession<'a> {
     /// Evicted pages' records in host memory, so a revisit uploads
     /// instead of meshing. Bounded by a fraction of host RAM.
     host_cache: HostCache,
+    /// Last frame's CPU time split: page selection, meshing, upload.
+    select_us: u64,
+    mesh_us: u64,
+    upload_us: u64,
     max_pages: usize,
     /// Byte budget after the working-set clamp: `min(max_bytes, cap)`.
     /// Compared against the charged class sizes: a resident page is
@@ -315,6 +319,9 @@ impl<'a> PageResidencySession<'a> {
             page_graph,
             page_cull: None,
             host_cache: HostCache::new(default_host_cache_budget()),
+            select_us: 0,
+            mesh_us: 0,
+            upload_us: 0,
             max_pages,
             max_bytes: effective_budget,
             requested_bytes: max_bytes,
@@ -688,6 +695,9 @@ impl<'a> PageResidencySession<'a> {
             host_cache_hits: self.host_cache.hits(),
             host_cache_misses: self.host_cache.misses(),
             host_cache_bytes: self.host_cache.bytes(),
+            residency_select_us: self.select_us,
+            residency_mesh_us: self.mesh_us,
+            residency_upload_us: self.upload_us,
             pages_total: self.page_cull.as_ref().map_or(0, |cull| cull.total),
             pages_frustum: self
                 .page_cull
@@ -708,6 +718,7 @@ impl<'a> PageResidencySession<'a> {
         camera: &Camera,
         options: &RenderOptions,
     ) -> Result<(usize, u64), RenderError> {
+        let frame_started = Instant::now();
         let (desired, cull) = self.desired_pages(camera, options);
         self.page_cull = Some(cull);
         let desired_set: std::collections::BTreeSet<[i32; 3]> = desired.iter().copied().collect();
@@ -721,6 +732,9 @@ impl<'a> PageResidencySession<'a> {
         for origin in stale {
             self.evict_page(origin);
         }
+        self.select_us = elapsed_us(frame_started);
+        let mut mesh_us = 0u64;
+        let mut upload_us = 0u64;
 
         let mut loaded_this_frame = 0;
         for origin in &desired {
@@ -741,6 +755,7 @@ impl<'a> PageResidencySession<'a> {
             // thread so the frame thread only uploads. The mesher borrows
             // the scene for `'a`, which a scoped thread can hold for the
             // duration of the build.
+            let mesh_started = Instant::now();
             let records: Arc<PageRecords> = match self.host_cache.take(*origin) {
                 Some(records) => records,
                 None => {
@@ -760,6 +775,8 @@ impl<'a> PageResidencySession<'a> {
                     Arc::new(records)
                 }
             };
+            mesh_us += elapsed_us(mesh_started);
+            let upload_started = Instant::now();
 
             // Qualifying quads take one size-class allocation in the
             // compact arena; the rest take one or more in the fallback
@@ -872,7 +889,10 @@ impl<'a> PageResidencySession<'a> {
             self.pages.insert(*origin, page);
             self.loaded_pages += 1;
             loaded_this_frame += 1;
+            upload_us += elapsed_us(upload_started);
         }
+        self.mesh_us = mesh_us;
+        self.upload_us = upload_us;
 
         if origins_dirty {
             self.region_uniforms = frame::build_region_uniforms(

@@ -1074,6 +1074,50 @@ engineering one.
       layers. `四边形大宗` did settle a different question: occlusion is
       inert on it at every cell size down to 2 (0%, 0%, 0%, 7% closed),
       so a finer occlusion graph is retired as a direction.
+      `test-No2/故宫.litematic` is a 477-million-block world, not a
+      building; too large to inspect a door in, and it raised two
+      production issues of its own (below).
+
+## The Forbidden City world: two costs the one-region fixtures hid
+
+`test-No2/故宫.litematic`: 122 regions, 477M blocks, 729,088 pages.
+Occlusion works on it (8,661 pages rejected at zoom 1); the residency
+path holds a camera on it. What it exposed is cost, not correctness.
+Rows in `docs/performance-interactive.md` under the world's section.
+
+Staged timing (`parseMaterialsMs`, `mesherMs`, `sessionNewMs` in the
+bench; `residency_select_us`, `residency_mesh_us`, `residency_upload_us`
+in `RenderStatistics`) split the costs:
+
+| Stage | Time |
+| --- | ---: |
+| parse + materials | 11.1 s |
+| `PageMesher::new` | 8.8 s |
+| `PageGraph::new` + arenas | 11.5 s |
+| per frame: `desired_pages` over 253k pages | **2,800 ms** |
+| per frame: mesh 32 pages | 20 ms |
+| per frame: upload | 3 ms |
+
+- [x] Measure where the time goes. Done; the per-frame cost is page
+      selection, not meshing. The earlier guess that `PageGrid::fill`
+      was 88 ms per page was wrong: meshing is 0.6 ms per page here.
+- [ ] **Selection cache** (next slice): `desired_pages` runs the frustum
+      test three times per page and sorts 244,721 pages every frame, and
+      on a still camera the result is identical every frame. Cache the
+      selection keyed on the camera inputs and recompute only when they
+      change. Spec: `tasks/residency-selection-cache-spec.md`.
+- [ ] Boot cost before the first frame, 31 s. Three parts, each a
+      separate decision: parse (11 s, inherent to a 40 MB litematic),
+      `PageMesher::new` (9 s, `SceneBlockView`'s `BTreeSet` of 729k pages
+      and `PaletteTables` over 122 regions), `PageGraph::new` (11.5 s,
+      one pass over 477M blocks). The graph could be built off the
+      frame thread while the first pages load; the page index could be
+      a sorted `Vec` instead of a `BTreeSet`. Neither helps a still
+      camera; both help time-to-first-frame.
+- [ ] Finer occlusion graph at 8 blocks: 3 to 10 percent closed on this
+      scene, 29 times the absolute count. Worth a slice only after the
+      selection cache, because a 2.8 s frame is not saved by culling
+      7 percent more of it.
 - [ ] Spike: one `000001` page baked into 64x64 with the existing compact
       pipeline, drawn back as a textured quad, pixel-compared with the
       geometry render; then the camera turned 5 degrees without re-baking.

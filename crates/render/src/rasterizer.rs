@@ -160,6 +160,19 @@ pub struct RenderStatistics {
     /// Record bytes the host cache holds right now.
     #[serde(default)]
     pub host_cache_bytes: u64,
+    /// Residency session CPU time for the last frame's page selection:
+    /// the frustum test and occlusion search over every drawable page,
+    /// and the distance sort of the wanted pages. Zero elsewhere.
+    #[serde(default)]
+    pub residency_select_us: u64,
+    /// Residency session CPU time for the last frame's page meshing and
+    /// encoding, summed over the pages loaded that frame.
+    #[serde(default)]
+    pub residency_mesh_us: u64,
+    /// Residency session CPU time for the last frame's uploads and
+    /// bookkeeping: arena allocation, `write_buffer`, uniform updates.
+    #[serde(default)]
+    pub residency_upload_us: u64,
     /// Occupied 16^3 pages in the interactive session's page graph. Zero
     /// for offline renderers and sessions without a page graph.
     #[serde(default)]

@@ -873,3 +873,49 @@ follow-up, not part of this slice; the production graph stays at 16.
 Whether the residency path can hold a camera on this world at all is
 being measured; the row goes here when the bench returns.
 
+#### First residency run, zoom 1, 512 MB, 2026-12-03
+
+| Metric | Value |
+| --- | ---: |
+| Pages with geometry | 253,382 |
+| Frustum (zoom 1 is the whole world) | 253,382 |
+| **Occluded by the page search** | **8,661** |
+| Wanted after the search | 244,721 |
+| Resident | 3,840 (245 MB) |
+| Load to a stalled budget | 201 s |
+| Frame p50 during load | 2,821 ms |
+
+Two findings, one of each kind.
+
+**Occlusion works on a real world.** The search rejects 8,661 pages
+before they are ever requested. On `四边形大宗` it rejected none because
+that build has no walls; here it has 20,473 walls to work with and it
+uses them. The graph built in 785 s in the diagnostic above is the same
+one the session builds at `new`, and it is doing what layer 2 promised.
+
+**The load is bound by page selection, not by meshing or the card.**
+The staged timing splits the first frame's 35 s three ways: parse plus
+materials 11.1 s, `PageMesher::new` 8.8 s (the `SceneBlockView` page
+index over 729,088 pages and `PaletteTables` over 122 regions), and
+`session new` 11.5 s (`PageGraph::new` over 477 million blocks and two
+arena allocations). Then each frame is 2.8 s, and the per-frame split
+is unambiguous:
+
+| Per frame, 32 pages loaded | Time |
+| --- | ---: |
+| `desired_pages`: frustum test, occlusion search, distance sort over 253,382 pages | **2,800 ms** |
+| mesh and encode, 32 pages | 20 ms |
+| upload and bookkeeping | 3 ms |
+
+Meshing is 0.6 ms per page here, faster than `000001` because the pages
+are smaller; the arenas grow once and hold 64 MB; the card is idle.
+Ninety-nine percent of the frame is spent deciding which pages to want,
+and on a still camera that decision is the same every frame. The cost is
+three viewport tests per page (one in `page_cull`, one per BFS step, one
+in the filter) at eight `project` calls each, over a quarter of a
+million pages, then a sort of the 244,721 that pass. On `000001` (2,744
+pages) this was inside the frame's CPU time and was never measured.
+The fix is a slice of its own: cache the selection per camera and
+recompute only when the camera moves. Spec:
+`tasks/residency-selection-cache-spec.md`.
+

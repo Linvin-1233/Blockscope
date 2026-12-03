@@ -1,4 +1,4 @@
-//! Diagnostic: bounded page residency with a real material snapshot.
+﻿//! Diagnostic: bounded page residency with a real material snapshot.
 //!
 //! ```text
 //! cargo run --release -p blockscope-cli --features gpu \
@@ -65,6 +65,7 @@ fn main() -> Result<(), String> {
         |mb| mb.saturating_mul(1024 * 1024),
     );
 
+    let boot = Instant::now();
     let input = std::fs::read(&path).map_err(|error| format!("{path}: {error}"))?;
     let decode_limits = DecodeLimits {
         max_input_bytes: 1 << 40,
@@ -91,6 +92,7 @@ fn main() -> Result<(), String> {
         .regions
         .iter()
         .flat_map(|region| region.palette.iter().cloned());
+    let materials_ms = boot.elapsed().as_secs_f64() * 1000.0;
     let snapshot = materials.snapshot(states);
 
     let limits = MeshLimits {
@@ -112,6 +114,7 @@ fn main() -> Result<(), String> {
     };
     let max_pages = 16_384;
     let max_bytes = budget_mb.saturating_mul(1024 * 1024);
+    let mesher_ms = boot.elapsed().as_secs_f64() * 1000.0;
     let mut session = PageResidencySession::new(
         mesher,
         &scene,
@@ -127,6 +130,7 @@ fn main() -> Result<(), String> {
     // Diagnostic: how many pages the occlusion graph sees as walls. A page
     // whose six faces are all 256 opaque full cubes is one the search
     // cannot cross; a material catalog has few of them.
+    let session_ms = boot.elapsed().as_secs_f64() * 1000.0;
     let (occupied_pages, solid_pages) = session.occlusion_walls();
     let host_cache_budget_bytes = session.host_cache_budget_bytes();
 
@@ -147,13 +151,17 @@ fn main() -> Result<(), String> {
         frames += 1;
         if trace {
             eprintln!(
-                "load frame {}: resident={} arenaMB={} arenaGrowths={} chargedMB={} missing={}",
+                "load frame {} at {:.1}s: resident={} arenaMB={} arenaGrowths={} chargedMB={} missing={} selectMs={:.0} meshMs={:.0} uploadMs={:.0}",
                 frames,
+                boot.elapsed().as_secs_f64(),
                 frame.resident_pages,
                 session.arena_bytes() / (1024 * 1024),
                 session.arena_growths(),
                 session.resident_bytes() / (1024 * 1024),
                 frame.missing_pages,
+                frame.residency_select_us as f64 / 1000.0,
+                frame.residency_mesh_us as f64 / 1000.0,
+                frame.residency_upload_us as f64 / 1000.0,
             );
         }
         if frame.missing_pages >= last_missing {
@@ -273,6 +281,9 @@ fn main() -> Result<(), String> {
             "frames": frames,
             "steadyFrames": steady_frames,
             "allResident": all_resident,
+            "parseMaterialsMs": materials_ms,
+            "mesherMs": mesher_ms - materials_ms,
+            "sessionNewMs": session_ms - mesher_ms,
             "loadMs": load_ms,
             "revisitMs": revisit_ms,
             "revisitMissingPages": revisit_statistics.missing_pages,
