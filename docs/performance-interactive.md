@@ -752,3 +752,63 @@ The frame's `loadMs` and `revisitMs` are wall time including the GPU wait.
   effect at load; a frame under another profile is refused rather than
   served the wrong bytes. No caller changes lighting mid-session today.
 
+### `000001`: what the images show, 2026-12-03
+
+Rendered through the residency session at 720p, 4x zoom, with textures.
+
+| Budget | Resident / wanted | Load | Frame p50 | Edge |
+| --- | ---: | ---: | ---: | --- |
+| 512 MB | 135 / 1,524 (9%) | 1.8 s | 25 ms | pages missing at the corners |
+| 1024 MB | 300 / 1,524 (20%) | 4.3 s | 39 ms | fewer gaps |
+| 2048 MB (cap 1,403) | 406 / 1,524 (27%) | 6.7 s | 59 ms | none visible at this camera |
+
+Every pixel that is drawn is correct: no missing textures, no wrong
+colours, no flicker. The scene is a dense random mix of 23,815 block
+states, so the "noise" is the scene. What the budget changes is how much
+of it is there, not whether it is right. At 512 MB the corners are
+jagged because `desired_pages` ranks by distance to the camera target
+and the budget runs out before the far pages. The frame rate is fine
+(40 fps at 512 MB); what a user would call "stutter" is pages appearing
+in batches of 32 as the camera moves, not a slow frame.
+
+`000003` for contrast, same card, zoom 1: 4,232 of 4,232 pages resident,
+15 ms per frame, 0.8 s load, every edge in place. That is the class of
+scene the residency path was built for, and it is complete.
+
+#### Why FSR-style upscaling does not address `000001`
+
+The idea was: render at low resolution and upscale, as FSR does. It does
+not fit, because `000001` is vertex-bound, not fill-bound.
+
+| Zoom | Quads per screen pixel |
+| --- | ---: |
+| 4x | 6.6 |
+| 1x (auto-fit) | 38 |
+| whole scene, 130M quads on ~260k cube pixels | 500 |
+
+Each page holds about 49,000 quads (23,000 compact, 26,000 fallback) and
+projects to about 7,400 pixels at 4x. The vertex shader transforms all
+of them every frame; the fragment shader runs once per pixel. Rendering
+at half resolution halves the fragment work and leaves the vertex work
+untouched, so the frame time barely moves. FSR is the right tool when
+the fragment stage dominates, which is `000003` at 4K, not here.
+
+#### What the quads-per-pixel number does suggest
+
+A quad that covers 0.08 pixels does not need to be drawn as geometry.
+Downsampling the 4x render to 8 pixels per page and scaling it back up
+with nearest neighbour produces an image that is, for this scene,
+indistinguishable from the full render: a uniform random mix has no
+structure to lose at that scale. That is not true of a build, where 8
+pixels per page erases doors and window frames, so any method built on
+this has to be distance-driven, not global.
+
+The method this points to is a page impostor: bake a page's geometry
+once into a small texture per view direction and draw one quad instead
+of 49,000. Under the orthographic camera an impostor depends only on the
+view direction, not on position, which is a large simplification over
+the perspective case. The cost is the number of direction slices: at 4
+pixels per block a 5 degree turn moves a block 8 deep by about 2.8
+pixels, so slices every few degrees, or a relaxation that accepts
+blur between them. Feasibility spec: `tasks/page-impostor-feasibility.md`.
+

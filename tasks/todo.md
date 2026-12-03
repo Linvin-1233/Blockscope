@@ -1053,3 +1053,25 @@ after a revisit; the revisit rows are recorded with the command.
 lands, should pass the budget from `Capacity::detect()` rather than
 duplicate the probe. Prefetch (uploading pages the camera is about to
 want) is the next step if revisit latency still matters after this.
+
+## Page impostor (feasibility, not approved)
+
+Study: `tasks/page-impostor-feasibility.md`
+
+`000001` is vertex-bound at 6.6 to 500 quads per screen pixel, so FSR-style
+upscaling does not address it (recorded under "`000001`: what the images
+show" in `docs/performance-interactive.md`). A page impostor (bake a
+page's geometry once per view direction into a small texture, draw one
+quad) cuts 49,000 quads to 1 per page and fits the card at 64x64 per
+slice. It changes the image, so it is a product decision before it is an
+engineering one.
+
+- [ ] Maintainer decision: may the interactive preview show far pages as
+      baked textures while the offline render never does?
+- [ ] Prerequisite: a hollow private litematic with doors and windows.
+      `000001` and `000003` cannot show detail loss.
+- [ ] Spike: one `000001` page baked into 64x64 with the existing compact
+      pipeline, drawn back as a textured quad, pixel-compared with the
+      geometry render; then the camera turned 5 degrees without re-baking.
+- [ ] If the spike passes: spec, plan, and a distance rule (impostor
+      when a page's blocks project below the texel size; geometry nearer).
