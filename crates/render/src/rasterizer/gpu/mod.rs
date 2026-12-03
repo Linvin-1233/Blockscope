@@ -29,10 +29,7 @@ mod residency_cache;
 mod residency_encode;
 #[cfg(feature = "gpu")]
 mod residency_fallback;
-// Consumed by the residency session in this slice's wiring task; until
-// then only the unit tests construct a `Selection`.
 #[cfg(feature = "gpu")]
-#[allow(dead_code)]
 mod residency_select;
 #[cfg(feature = "gpu")]
 mod resolve;

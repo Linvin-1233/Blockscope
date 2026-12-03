@@ -1,4 +1,4 @@
-﻿use super::super::RenderStatistics;
+use super::super::RenderStatistics;
 use super::super::bin::worker_count;
 use super::compact::COMPACT_FACE_GROUPS;
 use super::cull::{self, PageCull, PageGraph};
@@ -10,6 +10,7 @@ use super::residency_encode::{
     COMPACT_QUAD_BYTES, PageRecords, SLOT_QUADS, encode_page, page_visible,
 };
 use super::residency_fallback::{FallbackAllocation, FallbackArena};
+use super::residency_select::{SelectionCache, SelectionInputs};
 use super::{GpuFailure, atlas, backend, compact, frame, instance, resolve, targets};
 use crate::{Camera, RenderError, RenderOptions, RenderOutput};
 use blockscope_material::TextureSet;
@@ -134,8 +135,12 @@ pub struct PageResidencySession<'a> {
     /// Occlusion graph over the scene, so a page hidden behind opaque
     /// geometry is never requested. Same graph the frame session uses.
     page_graph: PageGraph,
-    /// The most recent frame's page cull, for the statistics.
-    page_cull: Option<PageCull>,
+    /// The most recent frame's page cull, for the statistics. A second
+    /// handle to data the selection cache holds; `draw_frame` reads the
+    /// page counters from it while the cache is not borrowed.
+    page_cull: Option<Arc<PageCull>>,
+    /// The last selection and the camera it was computed for.
+    selection: SelectionCache,
     /// Evicted pages' records in host memory, so a revisit uploads
     /// instead of meshing. Bounded by a fraction of host RAM.
     host_cache: HostCache,
@@ -318,6 +323,7 @@ impl<'a> PageResidencySession<'a> {
             drawable,
             page_graph,
             page_cull: None,
+            selection: SelectionCache::new(),
             host_cache: HostCache::new(default_host_cache_budget()),
             select_us: 0,
             mesh_us: 0,
@@ -698,6 +704,7 @@ impl<'a> PageResidencySession<'a> {
             residency_select_us: self.select_us,
             residency_mesh_us: self.mesh_us,
             residency_upload_us: self.upload_us,
+            selection_recomputes: self.selection.recomputes(),
             pages_total: self.page_cull.as_ref().map_or(0, |cull| cull.total),
             pages_frustum: self
                 .page_cull
@@ -719,9 +726,29 @@ impl<'a> PageResidencySession<'a> {
         options: &RenderOptions,
     ) -> Result<(usize, u64), RenderError> {
         let frame_started = Instant::now();
-        let (desired, cull) = self.desired_pages(camera, options);
-        self.page_cull = Some(cull);
-        let desired_set: std::collections::BTreeSet<[i32; 3]> = desired.iter().copied().collect();
+        // The selection is cached against the camera; a still camera
+        // gets the same three Arcs back and skips the viewport tests,
+        // the occlusion search, and the sort.
+        let auto_fit = options.camera_target.is_none() && options.camera_zoom.is_none();
+        let selection = self.selection.select(
+            camera,
+            auto_fit,
+            &SelectionInputs {
+                page_graph: &self.page_graph,
+                drawable: &self.drawable,
+                all_pages: &self.all_pages,
+                bounds: &self.bounds,
+                width: self.width,
+                height: self.height,
+            },
+        );
+        self.page_cull = Some(selection.cull.clone());
+        let desired = &selection.desired;
+        let desired_set = &selection.desired_set;
+        // Evict what the camera no longer wants. What stays is wanted by
+        // construction, so after this the resident count is the count of
+        // resident pages that are desired, which the missing count below
+        // needs before the load loop runs.
         let stale: Vec<[i32; 3]> = self
             .pages
             .keys()
@@ -732,16 +759,19 @@ impl<'a> PageResidencySession<'a> {
         for origin in stale {
             self.evict_page(origin);
         }
+        let resident_desired = self.pages.len() as u64;
         self.select_us = elapsed_us(frame_started);
         let mut mesh_us = 0u64;
         let mut upload_us = 0u64;
 
-        let mut loaded_this_frame = 0;
-        for origin in &desired {
+        let mut loaded_this_frame = 0u64;
+        for origin in desired.iter() {
             if self.pages.contains_key(origin) {
                 continue;
             }
-            if loaded_this_frame >= self.pages_per_frame || self.pages.len() >= self.max_pages {
+            if loaded_this_frame >= self.pages_per_frame as u64
+                || self.pages.len() >= self.max_pages
+            {
                 break;
             }
             // The budget is checked against the encoded size below, but once
@@ -903,68 +933,15 @@ impl<'a> PageResidencySession<'a> {
             );
         }
 
-        let missing = desired
-            .iter()
-            .filter(|origin| !self.pages.contains_key(*origin))
-            .count() as u64;
+        // One invariant on every frame, recomputed or cached: what is
+        // wanted minus what was already resident and wanted when the
+        // loop started, minus what the loop loaded. Eviction never
+        // enters it because only pages the camera does not want are
+        // evicted. This replaces a scan of the whole wanted list.
+        let missing = (desired.len() as u64)
+            .saturating_sub(resident_desired)
+            .saturating_sub(loaded_this_frame);
         Ok((desired.len(), missing))
-    }
-
-    /// Pages the camera wants, nearest to the target first, with the frame's
-    /// page cull. A page the occlusion search rejected is dropped here so it
-    /// is never meshed, uploaded, or charged against the budget. Pages the
-    /// graph does not know stay desired.
-    fn desired_pages(&self, camera: &Camera, options: &RenderOptions) -> (Vec<[i32; 3]>, PageCull) {
-        let target = options.camera_target.unwrap_or([
-            (self.bounds.min[0] as f64 + self.bounds.max_exclusive[0] as f64) * 0.5,
-            (self.bounds.min[1] as f64 + self.bounds.max_exclusive[1] as f64) * 0.5,
-            (self.bounds.min[2] as f64 + self.bounds.max_exclusive[2] as f64) * 0.5,
-        ]);
-        // An intersects-viewport test on the page box with a margin for
-        // overhanging geometry, keyed by page index like the graph. The
-        // margin only widens the test, which is what the search needs: it
-        // must see every page a visible ray passes through, air included.
-        let intersects_viewport =
-            |page: [i32; 3]| page_visible(cull::page_origin(page), camera, self.width, self.height);
-        let auto_fit = options.camera_target.is_none() && options.camera_zoom.is_none();
-        let cull = cull::page_cull(
-            &self.page_graph,
-            camera,
-            target,
-            &self.bounds,
-            auto_fit,
-            &self.drawable,
-            &intersects_viewport,
-        );
-        let mut candidates: Vec<([i32; 3], f64)> = self
-            .all_pages
-            .iter()
-            .copied()
-            .filter(|origin| {
-                let page = cull::page_of(origin.map(i64::from));
-                intersects_viewport(page) && !cull.is_occluded(page)
-            })
-            .map(|origin| {
-                let center = [
-                    origin[0] as f64 + 8.0,
-                    origin[1] as f64 + 8.0,
-                    origin[2] as f64 + 8.0,
-                ];
-                let dx = center[0] - target[0];
-                let dy = center[1] - target[1];
-                let dz = center[2] - target[2];
-                (origin, dx * dx + dy * dy + dz * dz)
-            })
-            .collect();
-        candidates.sort_by(|left, right| {
-            left.1
-                .total_cmp(&right.1)
-                .then_with(|| left.0.cmp(&right.0))
-        });
-        (
-            candidates.into_iter().map(|(origin, _)| origin).collect(),
-            cull,
-        )
     }
 
     fn evict_page(&mut self, origin: [i32; 3]) {

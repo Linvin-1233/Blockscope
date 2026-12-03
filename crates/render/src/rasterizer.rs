@@ -173,6 +173,11 @@ pub struct RenderStatistics {
     /// bookkeeping: arena allocation, `write_buffer`, uniform updates.
     #[serde(default)]
     pub residency_upload_us: u64,
+    /// Frames since the residency session opened on which the page
+    /// selection was recomputed: 1 after any number of still frames,
+    /// one per frame while the camera moves. Zero elsewhere.
+    #[serde(default)]
+    pub selection_recomputes: u64,
     /// Occupied 16^3 pages in the interactive session's page graph. Zero
     /// for offline renderers and sessions without a page graph.
     #[serde(default)]
