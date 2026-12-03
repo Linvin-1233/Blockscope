@@ -844,3 +844,32 @@ so an impostor has nothing to solve, and its structure is repeating
 horizontal layers that would survive a coarse bake without showing the
 loss. The spike still needs a hollow build with doors and windows.
 
+### The Forbidden City world: 477 million blocks, 2026-12-03
+
+`test-No2/故宫.litematic` (40 MB, 122 regions, 5120 x 256 x 6656,
+476,584,022 non-air blocks, 12,090 block entities, 1 diagnostic). Not a
+building but a world with terrain; fifty times `000001` by block count
+and 265 times by 16^3 pages (729,088 against 2,744). Nothing in the
+residency path has seen a scene this size.
+
+The closed-cell diagnostic, run in release because the block loop is
+785 seconds at this size:
+
+| Cell | Occupied | Closed on every face | Percent |
+| --- | ---: | ---: | ---: |
+| 16 | 729,088 | 20,467 | 3 |
+| 8 | 5,708,728 | 586,398 | 10 |
+| 4 | 44,908,544 | 5,239,685 | 12 |
+| 2 | 355,991,552 | 49,503,558 | 14 |
+
+Unlike `四边形大宗`, this scene has walls: palace walls, platforms,
+and roofs are solid 16^3 volumes, and 20,467 pages close on every face.
+Page-level occlusion has something to find here. The step from 16 to 8
+is where a finer graph would pay (3 to 10 percent, 29 times the absolute
+count); 8 to 4 and 4 to 2 add little. If the graph is ever made finer,
+8 is the cell, and this is the scene to measure it on. That is a
+follow-up, not part of this slice; the production graph stays at 16.
+
+Whether the residency path can hold a camera on this world at all is
+being measured; the row goes here when the bench returns.
+

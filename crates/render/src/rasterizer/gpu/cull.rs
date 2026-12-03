@@ -901,15 +901,16 @@ mod tests {
         };
         let input = std::fs::read(&path).unwrap();
         let decode = blockscope_core::DecodeLimits {
-            max_input_bytes: 1 << 30,
-            max_decompressed_bytes: 1 << 30,
-            max_total_bytes: 1 << 30,
+            max_input_bytes: 1 << 36,
+            max_decompressed_bytes: 1 << 36,
+            max_total_bytes: 1 << 36,
             ignore_block_entity_nbt: true,
             ..Default::default()
         };
         let scene_limits = blockscope_core::LitematicLimits {
-            max_volume_per_region: 1 << 30,
-            max_total_volume: 1 << 30,
+            max_volume_per_region: 1 << 36,
+            max_total_volume: 1 << 36,
+            max_regions: 4096,
             ..Default::default()
         };
         let file =
