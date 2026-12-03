@@ -73,8 +73,10 @@ selection the uncached path would.
   and counts.
 - The membership set is built from the ordered vector with
   `BTreeSet::from_iter`: a sort plus a bulk build, cheaper than n
-  inserts, and only on a miss. The vector is in distance order and the
-  set in page-index order, so the sort is a full n log n, not a no-op.
+  inserts, and only on a miss. Both hold page origins, because
+  `pages` is keyed by origin and the stale scan looks origins up in
+  the set; the vector is in distance order and the set in origin
+  order, so the sort is a full n log n, not a no-op.
 - `desired_pages`'s body moves here verbatim apart from building the
   set; the viewport test, the occlusion search, and the sort are not
   changed by this slice.

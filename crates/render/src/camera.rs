@@ -150,6 +150,13 @@ impl Camera {
         self.up
     }
 
+    /// The point the camera is centred on: the explicit `camera_target`
+    /// when one was given, the scene centre otherwise. The residency
+    /// selection ranks pages by distance to it.
+    pub fn center(&self) -> [f64; 3] {
+        self.center
+    }
+
     pub fn scale(&self) -> f64 {
         self.scale
     }
