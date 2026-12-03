@@ -1104,8 +1104,18 @@ in `RenderStatistics`) split the costs:
 - [ ] **Selection cache** (next slice): `desired_pages` runs the frustum
       test three times per page and sorts 244,721 pages every frame, and
       on a still camera the result is identical every frame. Cache the
-      selection keyed on the camera inputs and recompute only when they
-      change. Spec: `tasks/residency-selection-cache-spec.md`.
+      selection keyed on the derived camera and the auto-fit flag, with
+      the membership set and the cull, and maintain `missing_pages`
+      incrementally. Spec: `tasks/residency-selection-cache-spec.md`,
+      plan: `tasks/residency-selection-cache-plan.md`.
+      - [ ] Task 1: `residency_select.rs`, `Selection::compute` as a
+            verbatim move, equivalence test against the old body.
+      - [ ] Task 2: `SelectionCache` hit/miss, `Camera: PartialEq`.
+      - [ ] Task 3: session wiring, `Arc<PageCull>`, the invariant,
+            `selection_recomputes`, `desired_pages` deleted.
+      - [ ] Task 4: the three `gpu_page_residency_selection_*` tests.
+      - [ ] Task 5: bench fields, the Forbidden City row before and
+            after with the same command, docs.
 - [ ] Boot cost before the first frame, 31 s. Three parts, each a
       separate decision: parse (11 s, inherent to a 40 MB litematic),
       `PageMesher::new` (9 s, `SceneBlockView`'s `BTreeSet` of 729k pages
