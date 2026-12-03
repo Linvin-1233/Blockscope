@@ -2322,6 +2322,79 @@ fn gpu_textured_matches_cpu() {
 }
 
 #[test]
+fn gpu_compact_cutout_alpha_test_matches_cpu_on_every_face() {
+    // The compact record packs the cutout flag in bit 3 and the shader
+    // masks it; an opaque texture never exercises that, and every other
+    // cutout test is untextured with alpha 255. A texture with
+    // transparent texels makes the material catalog emit cutout quads,
+    // so half of every face must be discarded on both paths.
+    let pack = tempfile::tempdir().unwrap();
+    support::cutout_pack(pack.path());
+    let scene = scene(vec![region(
+        "main",
+        [0, 0, 0],
+        [1, 1, 1],
+        &["minecraft:stone"],
+        &[0],
+    )]);
+    let mut source = AssetSource::new();
+    source.add_dir(pack.path()).unwrap();
+    let materials = MaterialSet::open(source).unwrap();
+    let mesh = build_mesh(&scene, &materials, &MeshLimits::default()).unwrap();
+    let textures = materials.textures();
+    assert!(
+        mesh.statistics.cutout_quads > 0,
+        "the transparent texture must produce cutout quads: {:?}",
+        mesh.statistics
+    );
+
+    // Four yaws at two elevations expose all six faces of a lone block.
+    for yaw in [0.0f32, 90.0, 180.0, 270.0] {
+        for elevation in [30.0f32, -30.0] {
+            let mut cpu_options = options(RenderBackend::Cpu);
+            cpu_options.yaw = yaw;
+            cpu_options.elevation = elevation;
+            let mut gpu_options = cpu_options.clone();
+            gpu_options.backend = RenderBackend::Gpu;
+            let cpu = render_mesh_with_textures(&scene, &mesh, &cpu_options, &textures).unwrap();
+            let mut session = match GpuFrameSession::new_interactive(
+                &scene,
+                &mesh,
+                &gpu_options,
+                Some(&textures),
+            ) {
+                Ok(session) => session,
+                Err(error) if error.code == RenderErrorCode::BackendUnavailable => {
+                    eprintln!("skipping compact cutout parity test: {error}");
+                    return;
+                }
+                Err(error) => panic!("interactive session failed: {error}"),
+            };
+            let gpu = session.render_frame(&gpu_options).unwrap();
+            let stats = differences(&cpu, &gpu);
+            assert_eq!(
+                stats.gpu_only, 0,
+                "yaw {yaw} elevation {elevation}: the compact path drew {} pixels the CPU discarded, so the cutout alpha test did not run on that face",
+                stats.gpu_only
+            );
+            assert_eq!(
+                stats.cpu_only, 0,
+                "yaw {yaw} elevation {elevation}: the compact path dropped {} pixels the CPU kept",
+                stats.cpu_only
+            );
+            // A UV rotation that keeps the coverage but moves the texture
+            // shows up here and nowhere else.
+            assert!(
+                stats.max_delta <= 2,
+                "yaw {yaw} elevation {elevation}: max channel delta {} over {} differing pixels",
+                stats.max_delta,
+                stats.differing
+            );
+        }
+    }
+}
+
+#[test]
 fn gpu_matches_cpu_over_solid_backgrounds() {
     let scene = stone_scene();
     let mesh = build(&scene);

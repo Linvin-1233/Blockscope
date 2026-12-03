@@ -486,12 +486,42 @@ pub(super) fn shade(record: CompactQuad, lighting: crate::LightingProfile) -> f3
 #[cfg(test)]
 mod tests {
     use super::{
-        CompactQuad, FaceShades, corner_positions, corner_uvs, face_group, face_normal, layout,
-        qualify, shade,
+        CompactQuad, FaceShades, PACK_CUTOUT, PACK_SHADE_OFF, corner_positions, corner_uvs,
+        face_group, face_normal, layout, qualify, shade,
     };
     use crate::{LightingProfile, RenderOptions};
     use blockscope_mesh::FaceDirection;
     use blockscope_mesh::{BillboardMode, MeshPage, Quad, QuadPositions, RenderLayer, Vertex};
+
+    /// The shaders select these flags with their own constants. A
+    /// mismatch is invisible in a render test when nothing sits behind
+    /// the quad: a fragment written with alpha 0 looks the same as a
+    /// discarded one. So the constants are compared directly.
+    ///
+    /// The cutout flag was bit 0 in both shaders while the record packs
+    /// it in bit 3, which is inside the face-group code. That made the
+    /// alpha test depend on the face: it never ran on -X/-Y/-Z, so a
+    /// tree's holes wrote depth and hid whatever was behind them.
+    #[test]
+    fn shader_flag_constants_match_the_record_packing() {
+        for (name, shader) in [
+            ("compact.wgsl", include_str!("compact.wgsl")),
+            ("instanced.wgsl", include_str!("instanced.wgsl")),
+        ] {
+            for (constant, packed) in [
+                ("FLAG_CUTOUT", PACK_CUTOUT),
+                ("PACK_SHADE_OFF", PACK_SHADE_OFF),
+            ] {
+                let bit = packed.trailing_zeros();
+                let expected = format!("const {constant}: u32 = 1u << {bit}u;");
+                assert!(
+                    shader.contains(&expected),
+                    "{name} must declare `{expected}` to match the record packing; \
+                     the record holds {constant} in bit {bit}"
+                );
+            }
+        }
+    }
 
     fn face_page(origin: [i32; 3], normal: [f32; 3], positions: [[f32; 3]; 4]) -> MeshPage {
         let mut float_positions = Vec::new();

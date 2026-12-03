@@ -70,7 +70,11 @@ struct VertexOutput {
 //   0: origin.xy   1: origin.zw   2: uv.u0_v0   3: uv.du_dv
 //   4: size        5: color       6: ao         7: texture | packed
 const UV_SCALE: f32 = 4096.0;
-const FLAG_CUTOUT: u32 = 1u;
+// Must match `compact::PACK_CUTOUT` (1 << 3). Bits 0..=2 are the face
+// group, so masking bit 0 made the alpha test depend on which face a
+// quad is on: it never ran on -X/-Y/-Z and ran on every quad of
+// +X/+Y/+Z.
+const FLAG_CUTOUT: u32 = 1u << 3u;
 const PACK_SHADE_OFF: u32 = 1u << 5u;
 const SIXTEENTHS: f32 = 1.0 / 16.0;
 
@@ -254,11 +258,16 @@ fn vs_main(
         record_color(record_base, 3u),
     );
     out.color = vec4<f32>(color.rgb * shade * ao, color.a);
-    // `face_uv` runs v top-down, so the corner that moves along layout u
-    // moves along texture v, as in compact.wgsl.
+    // The UV corner order is `corner_uvs` in compact.rs, which is by corner
+    // index and not by the position layout: corner 0 is (u0, v0), 1 is
+    // (u0, v0 + dv), 2 is (u0 + du, v0 + dv), 3 is (u0 + du, v0). The
+    // position `signs` say which tangent extreme a corner sits at, which is
+    // a different thing; selecting the UV step with them rotated the
+    // texture on every face group whose sign table is not the UV order
+    // (all but -Z).
     let uv_step = vec2<i32>(
-        select(0, record_uv(record_base, 2u), signs.y),
-        select(0, record_uv(record_base, 3u), signs.x),
+        select(0, record_uv(record_base, 2u), corner >= 2u),
+        select(0, record_uv(record_base, 3u), corner == 1u || corner == 2u),
     );
     let uv_i = vec2<i32>(record_uv(record_base, 0u), record_uv(record_base, 1u)) + uv_step;
     out.uv = vec2<f32>(uv_i) / UV_SCALE;

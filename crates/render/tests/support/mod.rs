@@ -135,3 +135,92 @@ pub fn write_test_texture(path: &Path) {
     writer.write_image_data(&rgba).unwrap();
     writer.finish().unwrap();
 }
+
+/// Write a pack like [`pack`] whose texture has transparent texels.
+///
+/// The material catalog turns a quad cutout when its texture has
+/// transparency, so `minecraft:stone` here meshes as cutout quads whose
+/// transparent half the CPU rasterizer discards. That is the only way to
+/// exercise the alpha test on the GPU: an opaque texture never triggers
+/// it, and every existing cutout test is untextured with alpha 255.
+pub fn cutout_pack(root: &Path) {
+    pack_with_texture(root, write_cutout_texture);
+}
+
+/// The same pack as [`pack`] with a caller-chosen 16x16 texture.
+fn pack_with_texture(root: &Path, texture: fn(&Path)) {
+    let assets = root.join("assets/minecraft");
+    fs::create_dir_all(assets.join("blockstates")).unwrap();
+    fs::create_dir_all(assets.join("models/block")).unwrap();
+    fs::create_dir_all(assets.join("textures/block")).unwrap();
+
+    fs::write(
+        assets.join("blockstates/stone.json"),
+        r##"{ "variants": { "": { "model": "block/test_cube" } } }"##,
+    )
+    .unwrap();
+    fs::write(
+        assets.join("models/block/cube.json"),
+        r##"{
+            "elements": [
+                {
+                    "from": [0, 0, 0],
+                    "to": [16, 16, 16],
+                    "faces": {
+                        "down":  { "texture": "#all", "cullface": "down" },
+                        "up":    { "texture": "#all", "cullface": "up" },
+                        "north": { "texture": "#all", "cullface": "north" },
+                        "south": { "texture": "#all", "cullface": "south" },
+                        "west":  { "texture": "#all", "cullface": "west" },
+                        "east":  { "texture": "#all", "cullface": "east" }
+                    }
+                }
+            ]
+        }"##,
+    )
+    .unwrap();
+    fs::write(
+        assets.join("models/block/cube_all.json"),
+        r##"{
+            "parent": "block/cube",
+            "textures": {
+                "down": "#all", "up": "#all", "north": "#all",
+                "south": "#all", "west": "#all", "east": "#all"
+            }
+        }"##,
+    )
+    .unwrap();
+    fs::write(
+        assets.join("models/block/test_cube.json"),
+        r##"{
+            "parent": "block/cube_all",
+            "textures": { "all": "block/test_texture" }
+        }"##,
+    )
+    .unwrap();
+
+    texture(&assets.join("textures/block/test_texture.png"));
+}
+
+/// A 16x16 texture whose left half is opaque and right half fully
+/// transparent, so half of every face must be discarded.
+pub fn write_cutout_texture(path: &Path) {
+    let mut rgba = Vec::with_capacity(16 * 16 * 4);
+    for _y in 0..16 {
+        for x in 0..16 {
+            let color = if x < 8 {
+                [220, 40, 40, 255]
+            } else {
+                [40, 200, 60, 0]
+            };
+            rgba.extend_from_slice(&color);
+        }
+    }
+    let file = File::create(path).unwrap();
+    let mut encoder = png::Encoder::new(BufWriter::new(file), 16, 16);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().unwrap();
+    writer.write_image_data(&rgba).unwrap();
+    writer.finish().unwrap();
+}
