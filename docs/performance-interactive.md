@@ -919,3 +919,43 @@ The fix is a slice of its own: cache the selection per camera and
 recompute only when the camera moves. Spec:
 `tasks/residency-selection-cache-spec.md`.
 
+#### Selection cache, 2026-12-03
+
+Same command on both commits: zoom 1, 512 MB, 6 load frames, trace on.
+
+| Load frame | Select before | Select after | Mesh | Upload |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 2,840 ms | 2,817 ms | 22 ms | 2 ms |
+| 2 | 2,870 ms | **0.01 ms** | 24 ms | 3 ms |
+| 3 | 3,026 ms | **0.01 ms** | 22 ms | 3 ms |
+| 4 | 2,901 ms | **0.02 ms** | 18 ms | 2 ms |
+| 5 | 2,849 ms | **0.02 ms** | 18 ms | 2 ms |
+| 6 | 2,864 ms | **0.03 ms** | 20 ms | 3 ms |
+
+`loadMs` for the six frames: 17,535 ms before, 2,976 ms after. The
+first frame recomputes, as it must; every later frame on the still
+camera is served from the cache, and the selection side of the frame
+goes from 2.8 seconds to tens of microseconds. The spec's criterion was
+under 1 ms; the stale scan it expected to cost 0.2 ms at 3,840 resident
+pages costs almost nothing at 192, which is what six frames hold.
+
+Two things made the cached path this fast, and the review caught the
+first. Caching the ordered vector alone would have left
+`prepare_pages` rebuilding the membership set from it every frame: a
+244,721-key sort that would have put the floor near 10 ms. The set is
+cached with the vector and the cull, as three `Arc`s. The missing count
+is one invariant on every frame, wanted minus resident-and-wanted minus
+loaded, which replaced a scan of the whole wanted list after the load
+loop.
+
+The small scenes do not regress: `000003` at 512 MB loads in 688 ms
+against 836 before, `000001` in 1,843 against 1,644, both within noise
+and both with `selectionRecomputes` 1.
+
+What remains on a converged still frame of this world is the load
+loop's scan over `desired`: 244,721 `contains_key` lookups, estimated
+at 5 to 12 ms, outside the `select_us` window. The bench's steady-state
+pass does not reach a converged frame at 512 MB (the budget holds 192
+of 244,721 pages), so this is not yet measured; it is the follow-up if
+a still frame on a world this size shows any cost above 1 ms.
+

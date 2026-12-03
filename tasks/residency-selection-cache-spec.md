@@ -273,14 +273,37 @@ command above.
 
 - On the Forbidden City world at zoom 1, a still camera's per-frame
   `residencySelectUs` is under 1 ms after the first frame, from
-  2,800 ms. **Measured with the command above on both commits.**
+  2,800 ms. **Measured with the spec's command on both commits: frames
+  2 to 6 went from 2,870 / 3,026 / 2,901 / 2,849 / 2,864 ms to 0.01 /
+  0.01 / 0.02 / 0.02 / 0.03 ms.** Six-frame `loadMs` 17,535 to 2,976.
 - `selectionRecomputes` is 1 after N still frames since open, and
-  N after N moving frames since open.
+  N after N moving frames since open. **Met:** the still-camera GPU
+  test holds 1 over ten frames; the moving test rises by exactly three
+  over three zoom changes and then holds.
 - Every existing GPU test passes with unchanged assertions, and the
   three `gpu_page_residency_selection_*` tests pass with an adapter.
-- The bench's `loadMs` on `000003` and `鍥涜竟褰㈠ぇ瀹梎 does not regress.
-  It may improve: a converged load recomputes the selection once
-  instead of once per frame.
+  **Met:** 52 GPU tests.
+- The bench's `loadMs` on `000003` and `四边形大宗` does not regress.
+  **Met:** `000003` 836 to 688 ms; `000001` 1,644 to 1,843 ms, within
+  run-to-run noise for that scene. Both with `selectionRecomputes` 1.
+
+## What the Review Changed
+
+- Required A: `missing_pages` under one invariant on every frame. The
+  first draft subtracted `loaded_this_frame` only on cached frames, so a
+  converging first frame would have reported every page missing.
+- Required B: `camera_target` left `SelectionInputs`. It reaches the
+  selection through `camera.center` and the flag; the first draft's
+  "every input is session-fixed" was false with it in the list, and its
+  key test could not fail.
+- Consider C: `from_iter` on a distance-ordered vector is a full sort.
+- Consider D: the parity test asserts the compared frame was a hit.
+- Consider E: a hit costs the stale scan; the measured 0.01 ms is lower
+  than the 0.2 ms estimate because six frames hold 192 pages, not
+  3,840.
+- Found while implementing: `pages` is keyed by origin, so the
+  membership set holds origins, not page indices as the first draft
+  said.
 
 ## Open Questions
 

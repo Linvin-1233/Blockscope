@@ -1101,21 +1101,35 @@ in `RenderStatistics`) split the costs:
 - [x] Measure where the time goes. Done; the per-frame cost is page
       selection, not meshing. The earlier guess that `PageGrid::fill`
       was 88 ms per page was wrong: meshing is 0.6 ms per page here.
-- [ ] **Selection cache** (next slice): `desired_pages` runs the frustum
-      test three times per page and sorts 244,721 pages every frame, and
-      on a still camera the result is identical every frame. Cache the
-      selection keyed on the derived camera and the auto-fit flag, with
-      the membership set and the cull, and maintain `missing_pages`
-      incrementally. Spec: `tasks/residency-selection-cache-spec.md`,
-      plan: `tasks/residency-selection-cache-plan.md`.
-      - [ ] Task 1: `residency_select.rs`, `Selection::compute` as a
-            verbatim move, equivalence test against the old body.
-      - [ ] Task 2: `SelectionCache` hit/miss, `Camera: PartialEq`.
-      - [ ] Task 3: session wiring, `Arc<PageCull>`, the invariant,
-            `selection_recomputes`, `desired_pages` deleted.
-      - [ ] Task 4: the three `gpu_page_residency_selection_*` tests.
-      - [ ] Task 5: bench fields, the Forbidden City row before and
-            after with the same command, docs.
+- [x] **Selection cache**: `desired_pages` ran the frustum test three
+      times per page and sorted 244,721 pages every frame; on a still
+      camera the result was identical every frame. The selection is now
+      cached against the derived camera and the auto-fit flag, with the
+      membership set and the cull, and `missing_pages` is one invariant.
+      Spec: `tasks/residency-selection-cache-spec.md`, plan:
+      `tasks/residency-selection-cache-plan.md`.
+      - [x] Task 1: `residency_select.rs`, `Selection::compute` as a
+            verbatim move; four equivalence tests against the old body.
+            Found: `pages` is keyed by origin, so the set holds origins.
+      - [x] Task 2: `SelectionCache` hit/miss; `Camera: PartialEq`;
+            eleven unit tests, seven of them on the cache.
+      - [x] Task 3: session wiring; `Arc<PageCull>`; the invariant;
+            `selectionRecomputes`; `desired_pages` deleted. 49 GPU
+            tests unchanged.
+      - [x] Task 4: three `gpu_page_residency_selection_*` tests;
+            `open_scattered` passes `pages_per_frame = count`. 52 GPU
+            tests.
+      - [x] Task 5: Forbidden City row, same command both sides. Still
+            frame select 2,870 ms to 0.01 ms (criterion was under 1);
+            six-frame `loadMs` 17.5 s to 3.0 s; `000003` 836 to 688 ms
+            and `000001` 1,644 to 1,843 ms, both with one recompute.
+      - [ ] Follow-up: the load loop's scan over `desired` (244,721
+            `contains_key` lookups, 5 to 12 ms) is outside `select_us`
+            and unmeasured on a converged frame. Skip it when the
+            selection was a hit and the resident set did not change.
+      - [ ] Follow-up: `residency.rs` is 1,128 lines against the
+            800-line rule; `CachedPage` and the arenas want their own
+            module.
 - [ ] Boot cost before the first frame, 31 s. Three parts, each a
       separate decision: parse (11 s, inherent to a 40 MB litematic),
       `PageMesher::new` (9 s, `SceneBlockView`'s `BTreeSet` of 729k pages

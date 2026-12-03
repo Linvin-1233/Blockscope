@@ -151,7 +151,7 @@ fn main() -> Result<(), String> {
         frames += 1;
         if trace {
             eprintln!(
-                "load frame {} at {:.1}s: resident={} arenaMB={} arenaGrowths={} chargedMB={} missing={} selectMs={:.0} meshMs={:.0} uploadMs={:.0}",
+                "load frame {} at {:.1}s: resident={} arenaMB={} arenaGrowths={} chargedMB={} missing={} selectMs={:.2} meshMs={:.0} uploadMs={:.0} recomputes={}",
                 frames,
                 boot.elapsed().as_secs_f64(),
                 frame.resident_pages,
@@ -162,6 +162,7 @@ fn main() -> Result<(), String> {
                 frame.residency_select_us as f64 / 1000.0,
                 frame.residency_mesh_us as f64 / 1000.0,
                 frame.residency_upload_us as f64 / 1000.0,
+                frame.selection_recomputes,
             );
         }
         if frame.missing_pages >= last_missing {
@@ -293,6 +294,10 @@ fn main() -> Result<(), String> {
             "hostCacheBytes": statistics.host_cache_bytes,
             "hostCacheHits": statistics.host_cache_hits,
             "hostCacheMisses": statistics.host_cache_misses,
+            "residencySelectUs": statistics.residency_select_us,
+            "residencyMeshUs": statistics.residency_mesh_us,
+            "residencyUploadUs": statistics.residency_upload_us,
+            "selectionRecomputes": statistics.selection_recomputes,
             "steadyP50Ms": p50,
             "steadyP95Ms": p95,
             "setVertexBufferPerFrame": bind_count,
