@@ -278,6 +278,7 @@ dependencies = [
 name = "blockscope-render"
 version = "0.5.2"
 dependencies = [
+ "blockscope-core",
  "blockscope-material",
  "blockscope-mesh",
  "blockscope-scene",
