@@ -1069,7 +1069,11 @@ engineering one.
 - [ ] Maintainer decision: may the interactive preview show far pages as
       baked textures while the offline render never does?
 - [ ] Prerequisite: a hollow private litematic with doors and windows.
-      `000001` and `000003` cannot show detail loss.
+      `000001`, `000003`, and `四边形大宗` cannot show detail loss: the
+      first two are solid, the third renders in 1 ms and is repeating
+      layers. `四边形大宗` did settle a different question: occlusion is
+      inert on it at every cell size down to 2 (0%, 0%, 0%, 7% closed),
+      so a finer occlusion graph is retired as a direction.
 - [ ] Spike: one `000001` page baked into 64x64 with the existing compact
       pipeline, drawn back as a textured quad, pixel-compared with the
       geometry render; then the camera turned 5 degrees without re-baking.

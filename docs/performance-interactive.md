@@ -812,3 +812,35 @@ pixels per block a 5 degree turn moves a block 8 deep by about 2.8
 pixels, so slices every few degrees, or a relaxation that accepts
 blur between them. Feasibility spec: `tasks/page-impostor-feasibility.md`.
 
+### `四边形大宗`: a real redstone machine, 2026-12-03
+
+A 53 x 40 x 31 redstone machine (v7, data 3953, 12,322 block entities,
+37 percent air). The first private fixture that is a built structure
+rather than a solid stress cube.
+
+| Camera | Resident / wanted | Frustum | Occluded | Load | Frame p50 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| zoom 1 | 24 / 24 | 24 | 0 | 65 ms | 1 ms |
+| zoom 4 | 23 / 23 | 23 | 0 | 67 ms | 1 ms |
+| zoom 16 | 18 / 18 | 18 | 0 | n/a | 1 ms |
+
+Eighteen MB charged, every page resident, one millisecond a frame. The
+residency path is complete on this class of scene; nothing on the
+`000001` list applies to it.
+
+**Occlusion is inert here, and that is correct.** `wallPages` is 0 of
+24. The machine is an open frame of redstone dust, glass, repeaters,
+and stairs; a face closes only when all 256 blocks along it are opaque
+full cubes, and no face of this build is. A finer graph does not change
+that: an opt-in diagnostic (`cull::tests::finer_cells_close_faces_on_a_real_build`,
+`BLOCKSCOPE_CULL_SCENE=<file>`) counts closed cells at 16, 8, 4, and 2
+blocks: 0 percent, 0, 0, and 7. The scene has almost no opaque surface
+to hide anything behind, so there is nothing for any page-level search
+to find. This retires "make the occlusion graph finer" as a direction
+for real builds; the graph is already as good as the geometry allows.
+
+**Not a fixture for the impostor spike.** It renders in a millisecond,
+so an impostor has nothing to solve, and its structure is repeating
+horizontal layers that would survive a coarse bake without showing the
+loss. The spike still needs a hollow build with doors and windows.
+

@@ -884,4 +884,100 @@ mod tests {
             "set-membership predicate cannot cross the air gap"
         );
     }
+
+    /// Diagnostic, opt-in through `BLOCKSCOPE_CULL_SCENE=<litematic>`: how
+    /// many occlusion-graph cells close on every face at each cell size.
+    /// The production graph is 16^3 pages; this also tries 8, 4, and 2 so
+    /// a scene can be read as "would a finer graph help" before anyone
+    /// builds one. Measured 2026-12-03 on `四边形大宗`, a redstone machine:
+    /// 0% walls at 16, 8, and 4; 7% at 2. That scene has no opaque faces
+    /// to speak of, so page-level occlusion is correctly inert on it and a
+    /// finer graph would not change that.
+    #[test]
+    fn finer_cells_close_faces_on_a_real_build() {
+        let Ok(path) = std::env::var("BLOCKSCOPE_CULL_SCENE") else {
+            eprintln!("skipping: BLOCKSCOPE_CULL_SCENE not set");
+            return;
+        };
+        let input = std::fs::read(&path).unwrap();
+        let decode = blockscope_core::DecodeLimits {
+            max_input_bytes: 1 << 30,
+            max_decompressed_bytes: 1 << 30,
+            max_total_bytes: 1 << 30,
+            ignore_block_entity_nbt: true,
+            ..Default::default()
+        };
+        let scene_limits = blockscope_core::LitematicLimits {
+            max_volume_per_region: 1 << 30,
+            max_total_volume: 1 << 30,
+            ..Default::default()
+        };
+        let file =
+            blockscope_core::LitematicFile::parse_bytes(&input, &decode, &scene_limits).unwrap();
+        let scene = file.into_scene().unwrap();
+        let predicate = opaque_full_cube_predicate();
+        for cell in [16i64, 8, 4, 2] {
+            let (occupied, walls) = cell_summary(&scene, &predicate, cell);
+            eprintln!(
+                "cell {cell}: occupied {occupied}, walls {walls} ({:.0}%)",
+                100.0 * walls as f64 / occupied.max(1) as f64
+            );
+        }
+    }
+
+    /// Occupied cells and how many are opaque full cubes on every face, at
+    /// an arbitrary cell size. Mirrors `collect_region` with `cell` for
+    /// `PAGE`; an air block opens every face of its cell.
+    fn cell_summary(
+        scene: &Scene,
+        is_opaque: &dyn Fn(&BlockStateKey) -> bool,
+        cell: i64,
+    ) -> (usize, usize) {
+        let mut closed: BTreeMap<[i32; 3], u8> = BTreeMap::new();
+        for region in &scene.regions {
+            let mut flags = Vec::with_capacity(region.palette.len());
+            for state in &region.palette {
+                let non_air = !state.is_air();
+                let opaque = non_air && is_opaque(state);
+                flags.push(u8::from(non_air) | (u8::from(opaque) << 1));
+            }
+            let [sx, sy, sz] = region.size;
+            let origin = region.origin;
+            let cell_of = |world: i64, axis: usize| -> (i32, u8) {
+                let index = (world.div_euclid(cell)) as i32;
+                let in_cell = world.rem_euclid(cell);
+                let mut bits = 0u8;
+                if in_cell == 0 {
+                    bits |= 1 << (axis * 2);
+                }
+                if in_cell == cell - 1 {
+                    bits |= 1 << (axis * 2 + 1);
+                }
+                (index, bits)
+            };
+            let mut values = region.states.iter();
+            for y in origin[1]..origin[1] + sy as i64 {
+                for z in origin[2]..origin[2] + sz as i64 {
+                    for x in origin[0]..origin[0] + sx as i64 {
+                        let Some(value) = values.next() else { break };
+                        let Some(flag) = flags.get(value as usize) else {
+                            continue;
+                        };
+                        let (cx, fx) = cell_of(x, 0);
+                        let (cy, fy) = cell_of(y, 1);
+                        let (cz, fz) = cell_of(z, 2);
+                        let entry = closed.entry([cx, cy, cz]).or_insert(ALL_CLOSED);
+                        if flag & NON_AIR == 0 {
+                            *entry = 0;
+                        } else if flag & OPAQUE == 0 {
+                            *entry &= !(fx | fy | fz);
+                        }
+                    }
+                }
+            }
+        }
+        let occupied = closed.len();
+        let walls = closed.values().filter(|mask| **mask == ALL_CLOSED).count();
+        (occupied, walls)
+    }
 }

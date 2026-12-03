@@ -32,4 +32,5 @@ wgpu = { workspace = true, optional = true }
 windows.workspace = true
 
 [dev-dependencies]
+blockscope-core = { path = "../litematic", version = "0.5.2" }
 serde_json.workspace = true
