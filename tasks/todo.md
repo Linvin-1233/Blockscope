@@ -1054,7 +1054,33 @@ lands, should pass the budget from `Capacity::detect()` rather than
 duplicate the probe. Prefetch (uploading pages the camera is about to
 want) is the next step if revisit latency still matters after this.
 
-## Page impostor (feasibility, not approved)
+## Local debug window (not in the repository)
+
+A throwaway window for watching the residency session: `C:\Users\weizh\
+AppData\Local\Temp\opencode\blockscope-view\`, a standalone crate that
+depends on the workspace crates by path and on `winit 0.30` +
+`softbuffer 0.4`. It opens a 1280x720 window, runs a
+`PageResidencySession` with a 512 MB budget (32 pages per frame), and
+blits every readback to the window. Left-drag orbits, wheel zooms,
+Space pauses, R resets to auto-fit, Esc quits. The title bar shows
+resident / wanted, missing, occluded, select and mesh microseconds,
+recomputes, host cache MB, and a frame counter.
+
+```text
+cd C:\Users\weizh\AppData\Local\Temp\opencode\blockscope-view
+cargo run --release -- <file.litematic> <client.jar> [--budget MB] [--zoom f] [--target x,y,z]
+```
+
+It lives outside git on purpose: the engine's "no winit, no GUI viewer"
+boundary stands, and this is a client of the public API with the same
+standing as the bench. Spec: `tasks/debug-view-spec.md` (recorded for
+the design, not as a commitment to ship anything). If the temp
+directory is cleared, recreate from the spec; the whole thing is one
+`main.rs` and a `Cargo.toml`.
+
+- [ ] Follow-up if it earns its keep: a `--frames N` smoke flag so a
+      scripted run can open, render N frames, and exit with the title
+      counters on stdout.
 
 Study: `tasks/page-impostor-feasibility.md`
 
