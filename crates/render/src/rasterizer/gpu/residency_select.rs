@@ -96,9 +96,11 @@ impl Selection {
                 .then_with(|| left.0.cmp(&right.0))
         });
         let desired: Vec<[i32; 3]> = candidates.into_iter().map(|(origin, _)| origin).collect();
-        // The vector is in distance order and the set in page-index
-        // order, so this is a sort plus a bulk build, not a no-op; it
-        // runs only on a miss.
+        // Both the vector and the set hold page origins: `pages` is keyed
+        // by origin and the stale scan looks origins up in the set. The
+        // vector is in distance order and the set in origin order, so
+        // this is a sort plus a bulk build, not a no-op; it runs only on
+        // a miss.
         let desired_set = BTreeSet::from_iter(desired.iter().copied());
         Self {
             desired: Arc::new(desired),
@@ -108,15 +110,65 @@ impl Selection {
     }
 }
 
+/// A one-entry cache of the last selection, keyed on the camera it was
+/// computed for and the auto-fit flag.
+///
+/// The key is complete because every other input is fixed for the
+/// session: the graph, the drawable set, the page list, the bounds, and
+/// the output size, the last of which `draw_frame` already pins. The
+/// per-frame `camera_target` reaches the selection only through
+/// `camera.center` and the flag, so a changed target is a changed key.
+///
+/// The comparison is exact. A false hit would draw the wrong pages; a
+/// false miss costs only the recompute the uncached path paid anyway.
+#[derive(Debug, Default)]
+pub(super) struct SelectionCache {
+    last: Option<(Camera, bool, Selection)>,
+    /// Frames since the session opened on which the selection was
+    /// recomputed.
+    recomputes: u64,
+}
+
+impl SelectionCache {
+    pub(super) fn new() -> Self {
+        Self::default()
+    }
+
+    /// The selection for `camera`: the cached one when the camera and
+    /// the flag match, a fresh one otherwise. A hit clones three `Arc`s.
+    pub(super) fn select(
+        &mut self,
+        camera: &Camera,
+        auto_fit: bool,
+        inputs: &SelectionInputs<'_>,
+    ) -> Selection {
+        if let Some((last_camera, last_auto_fit, selection)) = &self.last
+            && last_camera == camera
+            && *last_auto_fit == auto_fit
+        {
+            return selection.clone();
+        }
+        let selection = Selection::compute(camera, auto_fit, inputs);
+        self.last = Some((camera.clone(), auto_fit, selection.clone()));
+        self.recomputes += 1;
+        selection
+    }
+
+    pub(super) fn recomputes(&self) -> u64 {
+        self.recomputes
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Selection, SelectionInputs};
+    use super::{Selection, SelectionCache, SelectionInputs};
     use crate::{Camera, RenderOptions};
     use blockscope_mesh::{ColorBlockCatalog, MeshBuildOptions, MeshLimits, PageMesher};
     use blockscope_scene::{BlockStateKey, Bounds, PackedIndices, Region, Scene, SceneMetadata};
     use std::collections::BTreeSet;
 
     use super::super::cull::PageGraph;
+    use std::sync::Arc;
 
     /// A 5x5x5-page scene: a solid shell one page thick around a
     /// furnished cavity whose every page has geometry, so the occlusion
@@ -406,5 +458,133 @@ mod tests {
             assert_eq!(*selection.desired_set, from_vector);
             assert_eq!(selection.desired_set.len(), selection.desired.len());
         }
+    }
+
+    /// A camera from the fixture at `target` and `zoom`; `None` for
+    /// both is auto-fit.
+    fn options_at(target: Option<[f64; 3]>, zoom: Option<f64>, yaw: f32) -> RenderOptions {
+        RenderOptions {
+            width: 160,
+            height: 160,
+            supersample: 1,
+            sphere_fit: true,
+            camera_target: target,
+            camera_zoom: zoom,
+            yaw,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn the_same_camera_twice_is_a_hit_that_shares_the_arc() {
+        let f = fixture();
+        let mut cache = SelectionCache::new();
+        let camera = make_camera(&f, &options_at(None, None, 0.0));
+        let first = cache.select(&camera, true, &inputs(&f, 160, 160));
+        let second = cache.select(&camera, true, &inputs(&f, 160, 160));
+        assert_eq!(cache.recomputes(), 1);
+        assert!(Arc::ptr_eq(&first.desired, &second.desired));
+        assert!(Arc::ptr_eq(&first.desired_set, &second.desired_set));
+        assert!(Arc::ptr_eq(&first.cull, &second.cull));
+    }
+
+    #[test]
+    fn a_hit_does_not_consult_the_inputs() {
+        // The key-completeness argument is that every input is fixed for
+        // the session (see `SelectionInputs`). What this test adds is the
+        // other half: on a hit the cache returns without reading them, so
+        // a fixed input can never be stale. It passes a second set of
+        // inputs from the same fixture and asserts the first's `Arc`s
+        // come back.
+        let f = fixture();
+        let mut cache = SelectionCache::new();
+        let camera = make_camera(&f, &options_at(None, None, 0.0));
+        let first = cache.select(&camera, true, &inputs(&f, 160, 160));
+        let again = inputs(&f, 160, 160);
+        let second = cache.select(&camera, true, &again);
+        assert!(Arc::ptr_eq(&first.desired, &second.desired));
+        assert_eq!(cache.recomputes(), 1);
+    }
+
+    #[test]
+    fn a_yaw_change_of_one_degree_is_a_miss() {
+        let f = fixture();
+        let mut cache = SelectionCache::new();
+        let a = make_camera(&f, &options_at(Some([100.0, 0.0, 0.0]), Some(2.0), 0.0));
+        let b = make_camera(&f, &options_at(Some([100.0, 0.0, 0.0]), Some(2.0), 1.0));
+        cache.select(&a, false, &inputs(&f, 160, 160));
+        cache.select(&b, false, &inputs(&f, 160, 160));
+        assert_eq!(cache.recomputes(), 2);
+    }
+
+    #[test]
+    fn a_zoom_change_of_a_thousandth_is_a_miss() {
+        let f = fixture();
+        let mut cache = SelectionCache::new();
+        let a = make_camera(&f, &options_at(Some([100.0, 0.0, 0.0]), Some(2.0), 0.0));
+        let b = make_camera(&f, &options_at(Some([100.0, 0.0, 0.0]), Some(2.001), 0.0));
+        cache.select(&a, false, &inputs(&f, 160, 160));
+        cache.select(&b, false, &inputs(&f, 160, 160));
+        assert_eq!(cache.recomputes(), 2);
+    }
+
+    #[test]
+    fn a_target_at_the_scene_centre_against_none_is_the_same_camera_and_a_miss() {
+        // `camera_target: Some(centre)` and `None` give the same camera;
+        // only the auto-fit flag separates them, and it must.
+        let f = fixture();
+        let centre = [
+            (f.bounds.min[0] as f64 + f.bounds.max_exclusive[0] as f64) * 0.5,
+            (f.bounds.min[1] as f64 + f.bounds.max_exclusive[1] as f64) * 0.5,
+            (f.bounds.min[2] as f64 + f.bounds.max_exclusive[2] as f64) * 0.5,
+        ];
+        let mut cache = SelectionCache::new();
+        let none = make_camera(&f, &options_at(None, None, 0.0));
+        let some = make_camera(&f, &options_at(Some(centre), None, 0.0));
+        assert_eq!(
+            none, some,
+            "the cameras must be equal for this test to mean anything"
+        );
+        cache.select(&none, true, &inputs(&f, 160, 160));
+        cache.select(&some, false, &inputs(&f, 160, 160));
+        assert_eq!(
+            cache.recomputes(),
+            2,
+            "the flag alone must force a recompute"
+        );
+    }
+
+    #[test]
+    fn a_target_elsewhere_is_a_different_camera_and_a_miss() {
+        let f = fixture();
+        let mut cache = SelectionCache::new();
+        let a = make_camera(&f, &options_at(Some([100.0, 0.0, 0.0]), Some(1.0), 0.0));
+        let b = make_camera(&f, &options_at(Some([200.0, 0.0, 0.0]), Some(1.0), 0.0));
+        assert_ne!(a, b);
+        cache.select(&a, false, &inputs(&f, 160, 160));
+        cache.select(&b, false, &inputs(&f, 160, 160));
+        assert_eq!(cache.recomputes(), 2);
+    }
+
+    #[test]
+    fn a_camera_back_to_a_previous_view_recomputes_and_agrees() {
+        // A, B, A: the second A recomputes, because the one-entry cache
+        // held B. The recomputed selection equals the first A's, which is
+        // what makes a one-entry cache safe where a stale multi-entry one
+        // would not be.
+        let f = fixture();
+        let mut cache = SelectionCache::new();
+        let a = make_camera(&f, &options_at(Some([100.0, 0.0, 0.0]), Some(2.0), 0.0));
+        let b = make_camera(&f, &options_at(Some([100.0, 0.0, 0.0]), Some(2.0), 45.0));
+        let a1 = cache.select(&a, false, &inputs(&f, 160, 160));
+        let _b = cache.select(&b, false, &inputs(&f, 160, 160));
+        let a2 = cache.select(&a, false, &inputs(&f, 160, 160));
+        assert_eq!(cache.recomputes(), 3);
+        assert!(
+            !Arc::ptr_eq(&a1.desired, &a2.desired),
+            "recomputed, not served from the first A"
+        );
+        assert_eq!(a1.desired, a2.desired, "and the same answer");
+        assert_eq!(a1.cull.visible, a2.cull.visible);
     }
 }

@@ -2,7 +2,11 @@ use crate::{RenderError, RenderOptions};
 use blockscope_scene::Bounds;
 
 /// Orthographic camera derived from scene bounds and a yaw/elevation preset.
-#[derive(Debug, Clone)]
+///
+/// `PartialEq` is exact and exists for the residency selection cache:
+/// two cameras from equal options are bit-equal, and the cache would
+/// rather recompute than serve a selection computed for another camera.
+#[derive(Debug, Clone, PartialEq)]
 pub struct Camera {
     center: [f64; 3],
     right: [f64; 3],
@@ -337,6 +341,62 @@ mod tests {
         let camera = camera(0.0);
         assert_close(camera.forward, [0.0, 0.0, -1.0]);
         assert_close(camera.right, [1.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn equal_options_give_equal_cameras_and_any_change_gives_unequal_ones() {
+        // The residency selection cache keys on the camera. Two cameras
+        // from equal options are bit-equal; one degree of yaw, a
+        // thousandth of zoom, or another target makes them unequal. The
+        // comparison is exact, so this is what the cache relies on.
+        let bounds = Bounds {
+            min: [0, 0, 0],
+            max_exclusive: [100, 100, 100],
+        };
+        let base = RenderOptions {
+            width: 64,
+            height: 64,
+            camera_zoom: Some(2.0),
+            camera_target: Some([10.0, 10.0, 10.0]),
+            ..Default::default()
+        };
+        let a = Camera::new(&bounds, &base).unwrap();
+        let b = Camera::new(&bounds, &base).unwrap();
+        assert_eq!(a, b);
+
+        let yawed = RenderOptions {
+            yaw: 1.0,
+            ..base.clone()
+        };
+        assert_ne!(a, Camera::new(&bounds, &yawed).unwrap());
+
+        let zoomed = RenderOptions {
+            camera_zoom: Some(2.001),
+            ..base.clone()
+        };
+        assert_ne!(a, Camera::new(&bounds, &zoomed).unwrap());
+
+        let moved = RenderOptions {
+            camera_target: Some([20.0, 10.0, 10.0]),
+            ..base.clone()
+        };
+        assert_ne!(a, Camera::new(&bounds, &moved).unwrap());
+
+        // A target at the scene centre against no target: the same
+        // camera, which is why the selection cache keeps the auto-fit
+        // flag beside the camera.
+        let centred = RenderOptions {
+            camera_target: Some([50.0, 50.0, 50.0]),
+            ..base.clone()
+        };
+        let untargeted = RenderOptions {
+            camera_target: None,
+            ..base.clone()
+        };
+        assert_eq!(
+            Camera::new(&bounds, &centred).unwrap(),
+            Camera::new(&bounds, &untargeted).unwrap()
+        );
     }
 
     #[test]
