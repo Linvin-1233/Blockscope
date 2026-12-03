@@ -959,3 +959,46 @@ pass does not reach a converged frame at 512 MB (the budget holds 192
 of 244,721 pages), so this is not yet measured; it is the follow-up if
 a still frame on a world this size shows any cost above 1 ms.
 
+### Two shader defects found through the debug window, 2026-12-04
+
+The window showed textured scenes wrong. The first report was a blue
+tint, which was the window's own bug: softbuffer wants one `u32` per
+pixel holding `0x00RRGGBB` as a number, and the blit packed the RGBA
+bytes in order, putting red in the low byte. Fixed in the window, not
+here.
+
+Behind it were two real defects in the compact record's shaders, both
+invisible until a textured cutout quad is drawn. No test did that: the
+textured parity test runs the offline instance path, and the cutout
+parity test is untextured with alpha 255.
+
+**UV corners.** `corner_uvs` in `compact.rs` orders the UV corners by
+index: 0 is (u0, v0), 1 is (u0, v0+dv), 2 is (u0+du, v0+dv), 3 is
+(u0+du, v0). Both shaders instead picked the UV step from the position
+sign table, which says which tangent extreme a corner sits at. The two
+orders agree only on -Z, so the other five face groups drew a rotated
+texture. Measured on a lone block with an opaque asymmetric texture at
+yaw 0, elevation 30: max channel delta 140 over 1,886 pixels before,
+zero after.
+
+**Cutout flag.** The record packs it in bit 3, which is inside the
+face-group code (`PACK_NORMAL` is bits 0..=2), and both shaders masked
+bit 0. So the alpha test never ran on -X/-Y/-Z: a leaf's transparent
+texels wrote depth and hid whatever was behind them. On +X/+Y/+Z it ran
+on every quad. A render test cannot see this when nothing is behind the
+quad, because a fragment written with alpha 0 looks the same as a
+discarded one; the guard is a unit test that compares the shaders' flag
+constants with the record packing.
+
+`compact.wgsl` and `instanced.wgsl` both had both defects, so both
+interactive GPU paths were affected. The offline GPU path and the CPU
+path were not: they use `instance.wgsl`, which carries all four UVs per
+vertex and reads the layer from the low two bits of `flags`.
+
+What this means for the earlier claim that "every pixel that is drawn
+is correct": it held for untextured scenes and for the offline paths.
+On the interactive compact path, textured faces were rotated and
+cutout holes were opaque. Both are fixed and pinned by
+`gpu_compact_cutout_alpha_test_matches_cpu_on_every_face` (eight
+cameras over all six faces) and by the constant guard.
+

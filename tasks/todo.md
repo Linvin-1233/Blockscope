@@ -1055,7 +1055,6 @@ duplicate the probe. Prefetch (uploading pages the camera is about to
 want) is the next step if revisit latency still matters after this.
 
 ## Local debug window (not in the repository)
-
 A throwaway window for watching the residency session: `C:\Users\weizh\
 AppData\Local\Temp\opencode\blockscope-view\`, a standalone crate that
 depends on the workspace crates by path and on `winit 0.30` +
@@ -1081,6 +1080,51 @@ directory is cleared, recreate from the spec; the whole thing is one
 - [ ] Follow-up if it earns its keep: a `--frames N` smoke flag so a
       scripted run can open, render N frames, and exit with the title
       counters on stdout.
+
+### What the window found (2026-12-04)
+
+Three defects, one in the window and two in the engine. The window's was
+its own: softbuffer wants one `u32` per pixel holding `0x00RRGGBB` as a
+number, and the blit packed the RGBA bytes in order, so every red block
+rendered blue. Fixed there with a `pack_xrgb` function and two unit
+tests.
+
+The engine's two were in `compact.wgsl` and `instanced.wgsl`, so both
+interactive GPU paths were affected while the offline GPU and CPU paths
+were not. A textured cutout quad is the only thing that exposes either,
+and no test drew one. Fixed in `354c910` with a parity test over eight
+cameras and a constant guard; details under "Two shader defects found
+through the debug window" in `docs/performance-interactive.md`.
+
+- [ ] Follow-up: the debug window was built before these fixes and its
+      README-level instructions in `tasks/debug-view-spec.md` do not
+      mention the R/B lesson. Worth a line in the spec's non-goals:
+      a blit to a window is a format conversion, not a copy.
+
+- [ ] Follow-up: `quad.shade` is ignored by the fallback encoder
+      (`instance.rs`), so a model with `"shade": false` that lands on
+      the fallback is shaded where the CPU leaves it at 1.0. Found by
+      the same audit; not yet fixed.
+
+- [ ] Follow-up: the occlusion graph's opaque-cube predicate uses
+      `ColorBlockCatalog`, not the session's material snapshot
+      (`cull.rs`). A page face of hoppers, repeaters, pistons or
+      lanterns closes in the graph while the jar renders them as partial
+      models, so pages behind it are never meshed. Affects both
+      interactive paths.
+
+- [ ] Follow-up: the fallback encoder quantizes the normal to two bits
+      per axis for backface culling, so a diagonal normal can be culled
+      with the wrong sign. The CPU uses the true normal.
+
+- [ ] Documented, not fixed: the residency path draws no translucent
+  geometry (`encode_page` skips it) and no entity geometry (`PageMesher`
+  does not read `region.entities`). Both are recorded deferrals in
+  `tasks/3d-engine-mvp-plan.md` and
+  `tasks/interactive-framerate-layers-spec.md`, but a user looking at a
+  scene through the window sees neither water nor mobs, with no hint in
+  the title bar. A `translucent` counter in the title would at least say
+  it.
 
 Study: `tasks/page-impostor-feasibility.md`
 
