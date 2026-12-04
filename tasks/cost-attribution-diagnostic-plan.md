@@ -189,7 +189,7 @@ T1 features, scaffold, Cell
     reconstructed normal from `MeshPage::quad_normal`, which reconstructs axis
     normals exactly.
 
-- [ ] **T6: granularity ladder and drop-reason waterfall (sections 2, 3).**
+- [x] **T6: granularity ladder and drop-reason waterfall (sections 2, 3).**
   The five rungs with all nine columns, and the four-stage waterfall with
   cumulative and incremental CPU time, triangles saved, and the projected-area
   split. Include a minimal example so the slice is runnable end to end.
@@ -200,8 +200,30 @@ T1 features, scaffold, Cell
     --example cost_attribution -- fixtures/private/000001.litematic`.
   - Dependencies: T3, T5.
   - Files: `crates/render/src/visibility/aggregate.rs`,
+    `crates/render/src/visibility/attribution.rs` (face-group mirror, area
+    buckets), `crates/render/src/visibility/grid.rs` (`index_of` visibility),
+    `crates/render/src/visibility/mod.rs` and `lib.rs` (exports),
     `crates/cli/examples/cost_attribution.rs`.
   - Scope: M.
+  - Outcome on `000001`, yaw 45 / elevation 30 / 1280x720 auto-fit: occlusion
+    drops 80,145,290 of 87,884,623 quads, frustum drops none, backface drops
+    3,719,925, and 4,019,408 quads are submitted, 4.57 percent. The ladder shows
+    the trade-off the granularity question turns on: region submits 45.8M quads
+    at 3.23 GB and does not fit the working set, page submits 10.8M, block
+    submits 4.0M but needs 2,144,890 draw calls. Four conservation and
+    consistency checks pass in the report.
+  - Two defects the run exposed and this task fixed. First, 54,280 quads were
+    attributed outside the grid: a quad on the scene's outer face has its
+    centroid exactly on `max_exclusive`, and stepping back along the normal only
+    pulls it inside when the normal points outward, so an inward normal landed
+    outside. Attribution now clamps into the grid. Second, the ladder summed
+    only the visible blocks of each kept unit instead of the whole unit, which
+    made all five rungs report the same quad count and hid the trade-off
+    entirely; a kept unit now submits every record it holds.
+  - `require_complete_coverage` was replaced by `require_a_meshed_scene` plus
+    `coverage_gap`. Refusing on unknown blocks would make the diagnostic
+    unusable on its own target fixture, which has 1,445,946 of them; the gap is
+    now stated prominently instead.
 
 - [ ] **T7: depth distribution and per-page waste (sections 4, 5).**
   - Acceptance: visible and all blocks bucketed by layer index along the

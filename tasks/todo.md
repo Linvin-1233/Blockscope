@@ -1261,8 +1261,13 @@ the two tables that decide the next slice.
       Per-layer sums equal `MeshStatistics` exactly and the face-group total
       equals `statistics.quads`. A lone stone block keeps all six boundary
       faces. Both overflow guards panic rather than saturate.
-- [ ] Task 6: granularity ladder and drop-reason waterfall (sections 2, 3),
-      with a minimal runnable example.
+- [x] Task 6: granularity ladder and drop-reason waterfall (sections 2, 3),
+      with a minimal runnable example. On `000001` occlusion drops 91.2 percent
+      of the quads and 4.57 percent are submitted. The ladder shows region at
+      45.8M quads and 3.23 GB (does not fit), page at 10.8M, block at 4.0M with
+      2,144,890 draw calls. Two defects found and fixed: quads attributed
+      outside the grid, and a ladder that summed visible blocks instead of kept
+      units.
 - [ ] Task 7: depth distribution and per-page waste (sections 4, 5).
 - [ ] Checkpoint: measurement core. The two decisive tables print on
       `000001`; attribution matches `MeshStatistics`.
