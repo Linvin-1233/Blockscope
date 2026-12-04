@@ -111,7 +111,7 @@ impl Grid {
 
     /// Cell index for a world position, or `None` outside the grid. The layout
     /// is x fastest, then z, then y.
-    fn index_of(min: [i64; 3], size: [i64; 3], world: [i64; 3]) -> Option<usize> {
+    pub(crate) fn index_of(min: [i64; 3], size: [i64; 3], world: [i64; 3]) -> Option<usize> {
         let mut local = [0i64; 3];
         for axis in 0..3 {
             local[axis] = world[axis].checked_sub(min[axis])?;

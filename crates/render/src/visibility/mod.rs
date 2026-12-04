@@ -9,10 +9,18 @@
 //! Spec: `tasks/cost-attribution-diagnostic-spec.md`.
 //! Plan: `tasks/cost-attribution-diagnostic-plan.md`.
 
+mod aggregate;
 mod attribution;
 mod coverage;
 mod grid;
 
-pub use attribution::{Cell, FACE_GROUP_COUNT, QuadSlot, attribute};
+pub use aggregate::{
+    Granularity, LadderRow, Visibility, Waterfall, WaterfallStage, coverage_gap, ladder,
+    require_a_meshed_scene, visibility, waterfall, waterfall_submitted, waterfall_total,
+};
+pub use attribution::{
+    AreaBuckets, Cell, FACE_GROUP_COUNT, QuadSlot, attribute, attribute_areas, face_group,
+    face_visible, is_compact_eligible,
+};
 pub use coverage::{Coverage, CoverageOptions, DepthPrecision, ray_box_interval};
 pub use grid::{FLAG_CUTOUT, FLAG_NON_AIR, FLAG_OPAQUE, FLAG_TRANSLUCENT, Grid};

@@ -1,0 +1,266 @@
+//! Minimal cost-attribution driver: load a scene, attribute it, and print the
+//! drop-reason waterfall and the granularity ladder.
+//!
+//! This example exists to verify the diagnostic and to show its numbers. It is
+//! **not** the diagnostic's interface: flags, JSON output, section filtering,
+//! the textured variant, and the resolution sweep belong to a later slice.
+//!
+//! ```text
+//! cargo run --release -p blockscope-cli --features diagnostics \
+//!   --example cost_attribution -- fixtures/private/000001.litematic
+//! ```
+
+use blockscope_core::{DecodeLimits, LitematicFile, LitematicLimits};
+use blockscope_render::{
+    Camera, Coverage, CoverageOptions, Granularity, RenderOptions, attribute, attribute_areas,
+    coverage_gap, ladder, require_a_meshed_scene, visibility, waterfall, waterfall_submitted,
+    waterfall_total,
+};
+use blockscope_scene::Scene;
+
+/// The camera this driver reports on. The resolution sweep and the camera
+/// sweep are later work; one fixed camera keeps the output comparable.
+const YAW: f32 = 45.0;
+const ELEVATION: f32 = 30.0;
+const WIDTH: u32 = 1280;
+const HEIGHT: u32 = 720;
+/// Triangles per second the reference card sustains, from
+/// `tasks/3d-interactive-engine-feasibility.md`. An order of magnitude, not a
+/// promise: the residency rows in `docs/performance-interactive.md` are not
+/// linear in quads.
+const TRIANGLES_PER_SECOND: f64 = 300e6;
+/// The 4 GB reference card's working set.
+const WORKING_SET_BYTES: u64 = 2_358 * 1024 * 1024;
+
+fn main() {
+    if let Err(error) = run() {
+        eprintln!("error: {error}");
+        std::process::exit(1);
+    }
+}
+
+fn run() -> Result<(), String> {
+    let path = std::env::args()
+        .nth(1)
+        .ok_or_else(|| "usage: cost_attribution <file.litematic>".to_string())?;
+
+    let scene = load(&path)?;
+    let mut grid = blockscope_render::Grid::new(&scene)
+        .map_err(|error| format!("cannot build the occluder grid: {error}"))?;
+    let threads = std::thread::available_parallelism()
+        .map(|value| value.get() as u32)
+        .unwrap_or(1);
+    let statistics = attribute(&mut grid, &scene, threads)?;
+    require_a_meshed_scene(&statistics)?;
+
+    let options = RenderOptions {
+        width: WIDTH,
+        height: HEIGHT,
+        yaw: YAW,
+        elevation: ELEVATION,
+        supersample: 1,
+        ..Default::default()
+    };
+    let camera = Camera::new(&scene.bounds, &options).map_err(|error| error.to_string())?;
+    let coverage = Coverage::new(&grid, &camera, CoverageOptions::VALIDATED)?;
+    let areas = attribute_areas(&grid, &scene, &camera, threads)?;
+    let seen = visibility(&grid, &coverage, f64::from(WIDTH), f64::from(HEIGHT));
+    let fall = waterfall(&grid, &seen, &areas, camera.forward());
+    let rows = ladder(&grid, &seen, camera.forward());
+
+    print_rules();
+    if let Some(gap) = coverage_gap(&statistics) {
+        println!("## Known gap");
+        println!("{gap}");
+        println!();
+    }
+    print_census(&scene, &grid, &statistics);
+    print_waterfall(&fall);
+    print_ladder(&rows);
+    print_checks(&fall, &rows, &statistics);
+    Ok(())
+}
+
+fn load(path: &str) -> Result<Scene, String> {
+    let input = std::fs::read(path).map_err(|error| format!("{path}: {error}"))?;
+    let decode_limits = DecodeLimits {
+        max_input_bytes: 1 << 40,
+        max_decompressed_bytes: 1 << 40,
+        max_total_bytes: 1 << 40,
+        ignore_block_entity_nbt: true,
+        ..Default::default()
+    };
+    let scene_limits = LitematicLimits {
+        max_volume_per_region: 1_000_000_000_000,
+        max_total_volume: 1_000_000_000_000,
+        ..Default::default()
+    };
+    let file = LitematicFile::parse_bytes(&input, &decode_limits, &scene_limits)
+        .map_err(|error| error.to_string())?;
+    file.into_scene().map_err(|error| error.to_string())
+}
+
+fn print_rules() {
+    println!("## Rules");
+    println!("Every number below is derived by one rule, stated here.");
+    println!("- Submitted quads: quads in face groups that are non-empty and pass");
+    println!("  face_visible, which is what residency::draw_frame counts as");
+    println!("  visible_quads. Mirrors instance::face_visible and instance::face_group.");
+    println!("- Submitted triangles: twice the submitted quads.");
+    println!("- Draw calls (compact): one per kept unit per non-empty visible group,");
+    println!("  over the six groups draw_compact_pages walks.");
+    println!("- Draw calls (fallback): the same over the seven groups");
+    println!("  draw_instance_batches walks.");
+    println!("- State changes (compact): kept units with a compact draw, plus the");
+    println!("  compact draws, plus the frame's one vertex-buffer bind.");
+    println!("- Resident bytes: 32 per compact-eligible quad plus 92 per fallback");
+    println!("  quad, the two strides in residency.rs.");
+    println!("- Projected-area buckets: a second streaming pass, because screen area");
+    println!("  depends on the camera. Quad counts still come from the first pass.");
+    println!("- Granularity rungs all read the same Cell table, so they cannot");
+    println!("  disagree about how many quads exist.");
+    println!();
+}
+
+fn print_census(
+    scene: &Scene,
+    grid: &blockscope_render::Grid,
+    statistics: &blockscope_mesh::MeshStatistics,
+) {
+    println!("## Census");
+    let min = grid.min();
+    let size = grid.size();
+    println!("grid {}x{}x{} at {:?}", size[0], size[1], size[2], min);
+    println!("regions {}", scene.regions.len());
+    println!(
+        "quads {} (opaque {}, cutout {}, translucent {})",
+        statistics.quads,
+        statistics.opaque_quads,
+        statistics.cutout_quads,
+        statistics.translucent_quads
+    );
+    println!("blocks visited {}", statistics.blocks_visited);
+    println!("unknown blocks {}", statistics.unknown_blocks);
+    println!();
+}
+
+fn print_waterfall(fall: &blockscope_render::Waterfall) {
+    println!("## Drop-reason waterfall (block granularity)");
+    println!(
+        "{:<12} {:>14} {:>14} {:>14} {:>12} {:>12}",
+        "stage", "remaining", "dropped", "tris saved", "cum us", "incr us"
+    );
+    for stage in &fall.stages {
+        println!(
+            "{:<12} {:>14} {:>14} {:>14} {:>12} {:>12}",
+            stage.label,
+            stage.quads_remaining,
+            stage.quads_dropped,
+            stage.triangles_saved,
+            stage.cumulative_micros,
+            stage.incremental_micros
+        );
+    }
+    let total = waterfall_total(fall);
+    let submitted = waterfall_submitted(fall);
+    println!(
+        "submitted {} of {} ({:.2}%)",
+        submitted,
+        total,
+        if total == 0 {
+            0.0
+        } else {
+            100.0 * submitted as f64 / total as f64
+        }
+    );
+    println!(
+        "visible-block quads by projected area (before the backface drop): <0.25px {}  <1px {}  >=1px {}",
+        fall.submitted_by_area[0], fall.submitted_by_area[1], fall.submitted_by_area[2]
+    );
+    println!(
+        "visible-block quads by layer (before the backface drop): opaque {} cutout {} translucent {}",
+        fall.submitted_by_layer[0], fall.submitted_by_layer[1], fall.submitted_by_layer[2]
+    );
+    println!();
+}
+
+fn print_ladder(rows: &[blockscope_render::LadderRow]) {
+    println!("## Granularity ladder");
+    println!(
+        "{:<18} {:>10} {:>14} {:>14} {:>12} {:>12} {:>12} {:>14} {:>10} {:>10}",
+        "granularity",
+        "units",
+        "sub quads",
+        "sub tris",
+        "draws cmp",
+        "draws fb",
+        "state chg",
+        "resident B",
+        "fits",
+        "pred ms"
+    );
+    for row in rows {
+        let predicted = row.submitted_triangles as f64 / TRIANGLES_PER_SECOND * 1000.0;
+        println!(
+            "{:<18} {:>10} {:>14} {:>14} {:>12} {:>12} {:>12} {:>14} {:>10} {:>10.1}",
+            row.granularity.label(),
+            row.visible_units,
+            row.submitted_quads,
+            row.submitted_triangles,
+            row.draw_calls_compact,
+            row.draw_calls_fallback,
+            row.state_changes_compact,
+            row.resident_bytes,
+            if row.resident_bytes <= WORKING_SET_BYTES {
+                "yes"
+            } else {
+                "no"
+            },
+            predicted
+        );
+    }
+    println!();
+}
+
+fn print_checks(
+    fall: &blockscope_render::Waterfall,
+    rows: &[blockscope_render::LadderRow],
+    statistics: &blockscope_mesh::MeshStatistics,
+) {
+    println!("## Conservation and consistency");
+    let total = waterfall_total(fall);
+    let dropped: u64 = fall.stages.iter().map(|stage| stage.quads_dropped).sum();
+    let submitted = waterfall_submitted(fall);
+    report(
+        "dropped plus submitted equals the quad total",
+        dropped + submitted == total,
+        &format!(
+            "{dropped} + {submitted} = {} against {total}",
+            dropped + submitted
+        ),
+    );
+    report(
+        "the quad total equals MeshStatistics",
+        total == statistics.quads,
+        &format!("{total} against {}", statistics.quads),
+    );
+    let block_row = rows
+        .iter()
+        .find(|row| row.granularity == Granularity::Block);
+    if let Some(row) = block_row {
+        report(
+            "the block rung equals the waterfall submitted count",
+            row.submitted_quads == submitted,
+            &format!("{} against {submitted}", row.submitted_quads),
+        );
+    }
+    report(
+        "no rung submits fewer than the block rung",
+        rows.iter().all(|row| row.submitted_quads >= submitted),
+        "a coarser unit submits every record it holds, not only its visible blocks",
+    );
+}
+
+fn report(label: &str, ok: bool, detail: &str) {
+    println!("{} {label}: {detail}", if ok { "ok  " } else { "FAIL" });
+}

@@ -46,8 +46,11 @@ pub use terminal::{
 };
 #[cfg(feature = "diagnostics")]
 pub use visibility::{
-    Cell, Coverage, CoverageOptions, DepthPrecision, FACE_GROUP_COUNT, FLAG_CUTOUT, FLAG_NON_AIR,
-    FLAG_OPAQUE, FLAG_TRANSLUCENT, Grid, QuadSlot, attribute, ray_box_interval,
+    AreaBuckets, Cell, Coverage, CoverageOptions, DepthPrecision, FACE_GROUP_COUNT, FLAG_CUTOUT,
+    FLAG_NON_AIR, FLAG_OPAQUE, FLAG_TRANSLUCENT, Granularity, Grid, LadderRow, QuadSlot,
+    Visibility, Waterfall, WaterfallStage, attribute, attribute_areas, coverage_gap, face_group,
+    face_visible, is_compact_eligible, ladder, ray_box_interval, require_a_meshed_scene,
+    visibility, waterfall, waterfall_submitted, waterfall_total,
 };
 
 pub const CRATE_NAME: &str = "blockscope-render";

@@ -1,6 +1,7 @@
 //! Per-block counters for the cost-attribution diagnostic.
 
 use super::grid::Grid;
+use crate::Camera;
 use blockscope_mesh::{
     ColorBlockCatalog, MeshLimits, MeshPage, MeshStatistics, Quad, QuadPositions, RenderLayer,
     build_mesh_streaming,
@@ -171,6 +172,161 @@ pub fn is_compact_eligible(quad: &Quad, normal: [f32; 3]) -> bool {
     matches!(quad.positions, QuadPositions::Grid { scale: 16, .. }) && is_axis_normal(normal)
 }
 
+/// Outward normal for a face group, mirroring `instance::face_normal`. Group 6
+/// is unassigned and has no normal.
+fn face_normal(group: usize) -> Option<[f64; 3]> {
+    match group {
+        0 => Some([-1.0, 0.0, 0.0]),
+        1 => Some([1.0, 0.0, 0.0]),
+        2 => Some([0.0, -1.0, 0.0]),
+        3 => Some([0.0, 1.0, 0.0]),
+        4 => Some([0.0, 0.0, -1.0]),
+        5 => Some([0.0, 0.0, 1.0]),
+        _ => None,
+    }
+}
+
+/// Whether a face group can contain a front-facing quad for this camera,
+/// mirroring `instance::face_visible`. Unassigned normals stay visible because
+/// the shader tests them per quad.
+pub fn face_visible(group: usize, forward: [f64; 3]) -> bool {
+    let Some(normal) = face_normal(group) else {
+        return true;
+    };
+    normal[0] * forward[0] + normal[1] * forward[1] + normal[2] * forward[2] < 0.0
+}
+
+/// Projected-area buckets, which are camera-dependent and therefore cannot live
+/// in [`Cell`] without breaking its 24-byte layout.
+///
+/// This is a second streaming pass over the same mesh. It adds area buckets and
+/// nothing else: every quad count in the report still comes from the first,
+/// camera-independent pass, so the two can never disagree about how many quads
+/// exist.
+pub struct AreaBuckets {
+    min: [i64; 3],
+    size: [i64; 3],
+    /// Quads whose projected area is below 0.25 pixel, below 1 pixel, and at or
+    /// above 1 pixel.
+    counts: Vec<[u32; 3]>,
+}
+
+impl AreaBuckets {
+    /// Projected-area buckets for one block: `[below 0.25 px, below 1 px, at or
+    /// above 1 px]`.
+    pub fn buckets(&self, block: [i64; 3]) -> [u32; 3] {
+        Grid::index_of(self.min, self.size, block).map_or([0; 3], |index| self.counts[index])
+    }
+}
+
+/// Screen area of a quad, as the absolute shoelace area of its four projected
+/// corners.
+fn projected_area(camera: &Camera, corners: [[f64; 3]; 4]) -> f64 {
+    let points: Vec<[f64; 2]> = corners
+        .iter()
+        .map(|corner| {
+            let screen = camera.project(*corner);
+            [screen[0], screen[1]]
+        })
+        .collect();
+    let mut twice = 0.0;
+    for index in 0..points.len() {
+        let a = points[index];
+        let b = points[(index + 1) % points.len()];
+        twice += a[0] * b[1] - b[0] * a[1];
+    }
+    (twice * 0.5).abs()
+}
+
+/// Fill projected-area buckets for `camera`.
+///
+/// The mesh is streamed a second time because screen area depends on the
+/// camera. `grid`'s quad counters are not touched.
+pub fn attribute_areas(
+    grid: &Grid,
+    scene: &Scene,
+    camera: &Camera,
+    threads: u32,
+) -> Result<AreaBuckets, String> {
+    let min = grid.min();
+    let size = grid.size();
+    let count = (size[0] * size[1] * size[2]) as usize;
+    let mut counts = vec![[0u32; 3]; count];
+
+    let catalog = ColorBlockCatalog::default();
+    let snapshot = catalog.snapshot(
+        scene
+            .regions
+            .iter()
+            .flat_map(|region| region.palette.iter().cloned()),
+    );
+    let limits = MeshLimits {
+        max_pages: usize::MAX,
+        max_quads: usize::MAX,
+        max_vertices: usize::MAX,
+    };
+
+    let mut unattributed = 0u64;
+    build_mesh_streaming(scene, &snapshot, &limits, threads, |pages| {
+        for page in pages {
+            let origin = [
+                f64::from(page.origin[0]),
+                f64::from(page.origin[1]),
+                f64::from(page.origin[2]),
+            ];
+            for quad in &page.quads {
+                let positions = page.quad_positions(quad);
+                let corners: [[f64; 3]; 4] = std::array::from_fn(|index| {
+                    [
+                        origin[0] + f64::from(positions[index][0]),
+                        origin[1] + f64::from(positions[index][1]),
+                        origin[2] + f64::from(positions[index][2]),
+                    ]
+                });
+                let area = projected_area(camera, corners);
+                let bucket = if area < 0.25 {
+                    0
+                } else if area < 1.0 {
+                    1
+                } else {
+                    2
+                };
+                let Some(index) =
+                    Grid::index_of(min, size, clamp_to_grid(owner_block(page, quad), min, size))
+                else {
+                    unattributed += 1;
+                    continue;
+                };
+                counts[index][bucket] += 1;
+            }
+        }
+    })
+    .map_err(|error| error.to_string())?;
+
+    if unattributed > 0 {
+        return Err(format!(
+            "{unattributed} quads attributed outside the grid, so the area buckets are wrong"
+        ));
+    }
+    Ok(AreaBuckets { min, size, counts })
+}
+
+/// Clamp a block position into the grid.
+///
+/// A quad on the scene's outer face has its centroid exactly on `max_exclusive`,
+/// and stepping back along the normal only pulls it inside when the normal
+/// points outward. A quad whose normal points inward, such as a rotated model
+/// element's inner face, would otherwise land outside the grid. Clamping keeps
+/// it with the boundary block that emitted it. Positions already inside are
+/// untouched, so this cannot move a quad into a neighbour.
+fn clamp_to_grid(block: [i64; 3], min: [i64; 3], size: [i64; 3]) -> [i64; 3] {
+    let mut clamped = block;
+    for axis in 0..3 {
+        clamped[axis] = clamped[axis].clamp(min[axis], min[axis] + size[axis] - 1);
+    }
+    clamped
+}
+
 /// The block a quad belongs to: `floor(centroid - 0.5 * normal)` in page-local
 /// coordinates, plus the page origin.
 ///
@@ -209,12 +365,15 @@ pub fn attribute(grid: &mut Grid, scene: &Scene, threads: u32) -> Result<MeshSta
         max_vertices: usize::MAX,
     };
 
+    let min = grid.min();
+    let size = grid.size();
     let mut unattributed = 0u64;
     let statistics = build_mesh_streaming(scene, &snapshot, &limits, threads, |pages| {
         for page in pages {
             for quad in &page.quads {
                 let normal = page.quad_normal(quad);
-                let Some(cell) = grid.cell_mut(owner_block(page, quad)) else {
+                let owner = clamp_to_grid(owner_block(page, quad), min, size);
+                let Some(cell) = grid.cell_mut(owner) else {
                     unattributed += 1;
                     continue;
                 };
