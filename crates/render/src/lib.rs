@@ -46,8 +46,8 @@ pub use terminal::{
 };
 #[cfg(feature = "diagnostics")]
 pub use visibility::{
-    Cell, Coverage, CoverageOptions, DepthPrecision, FLAG_CUTOUT, FLAG_NON_AIR, FLAG_OPAQUE,
-    FLAG_TRANSLUCENT, Grid, ray_box_interval,
+    Cell, Coverage, CoverageOptions, DepthPrecision, FACE_GROUP_COUNT, FLAG_CUTOUT, FLAG_NON_AIR,
+    FLAG_OPAQUE, FLAG_TRANSLUCENT, Grid, QuadSlot, attribute, ray_box_interval,
 };
 
 pub const CRATE_NAME: &str = "blockscope-render";

@@ -13,6 +13,6 @@ mod attribution;
 mod coverage;
 mod grid;
 
-pub use attribution::Cell;
+pub use attribution::{Cell, FACE_GROUP_COUNT, QuadSlot, attribute};
 pub use coverage::{Coverage, CoverageOptions, DepthPrecision, ray_box_interval};
 pub use grid::{FLAG_CUTOUT, FLAG_NON_AIR, FLAG_OPAQUE, FLAG_TRANSLUCENT, Grid};
