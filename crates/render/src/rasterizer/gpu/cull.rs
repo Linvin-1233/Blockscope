@@ -10,7 +10,7 @@
 //! This is the section-graph traversal the Sodium renderer uses, reimplemented
 //! from its described behavior; no code is copied.
 
-use blockscope_mesh::BlockCatalog;
+use blockscope_mesh::ColorBlockCatalog;
 use blockscope_scene::{BlockStateKey, Bounds, Region, Scene};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -53,12 +53,13 @@ pub(super) fn page_of(position: [i64; 3]) -> [i32; 3] {
     ]
 }
 
-/// Whether a block state is an opaque full cube, which is what lets the mesh
-/// builder cull a neighbour's face. Resolved once per distinct state through
-/// the color catalog; the resolve is cached inside the catalog.
+/// The occluder classification lives in `crate::occluder` because the page
+/// graph is behind the `gpu` feature and the diagnostics are behind
+/// `diagnostics`, and neither implies the other. This adapter keeps every call
+/// site unchanged.
 pub(super) fn opaque_full_cube_predicate() -> impl Fn(&BlockStateKey) -> bool + use<> {
-    let catalog = blockscope_mesh::ColorBlockCatalog::default();
-    move |state: &BlockStateKey| catalog.resolve(state).occludes()
+    let catalog = ColorBlockCatalog::default();
+    move |state: &BlockStateKey| crate::occluder::is_opaque_full_cube(&catalog, state)
 }
 
 /// Page graph for one scene: the occupied pages and their closed faces.

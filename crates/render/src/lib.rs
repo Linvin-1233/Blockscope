@@ -3,6 +3,8 @@
 mod backend;
 mod camera;
 mod error;
+#[cfg(any(feature = "gpu", feature = "diagnostics"))]
+mod occluder;
 mod options;
 mod png;
 mod rasterizer;
@@ -42,5 +44,7 @@ pub use terminal::{
     encode_iterm2_png, encode_kitty, encode_kitty_png, encode_sixel, encode_terminal,
     fit_terminal_cells, render_to_terminal,
 };
+#[cfg(feature = "diagnostics")]
+pub use visibility::{Cell, FLAG_CUTOUT, FLAG_NON_AIR, FLAG_OPAQUE, FLAG_TRANSLUCENT, Grid};
 
 pub const CRATE_NAME: &str = "blockscope-render";

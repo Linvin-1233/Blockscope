@@ -8,3 +8,9 @@
 //!
 //! Spec: `tasks/cost-attribution-diagnostic-spec.md`.
 //! Plan: `tasks/cost-attribution-diagnostic-plan.md`.
+
+mod attribution;
+mod grid;
+
+pub use attribution::Cell;
+pub use grid::{FLAG_CUTOUT, FLAG_NON_AIR, FLAG_OPAQUE, FLAG_TRANSLUCENT, Grid};
