@@ -7,6 +7,8 @@ mod options;
 mod png;
 mod rasterizer;
 pub mod terminal;
+#[cfg(feature = "diagnostics")]
+mod visibility;
 
 pub use backend::RenderBackend;
 pub use blockscope_material::TextureFilter;

@@ -20,6 +20,9 @@ default = []
 # Opt-in offscreen wgpu rasterizer (`--backend gpu`). Binaries built with this
 # feature still default to the CPU backend.
 gpu = ["blockscope-render/gpu"]
+# Cost-attribution diagnostics (`cost_attribution` example). Forwards to the
+# render crate so the diagnostic module is not compiled into a normal build.
+diagnostics = ["blockscope-render/diagnostics"]
 
 [dependencies]
 anstream.workspace = true

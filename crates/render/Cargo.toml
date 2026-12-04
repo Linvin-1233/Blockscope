@@ -16,6 +16,9 @@ default = []
 # Offscreen wgpu rasterizer. Disabled by default so deployments that only need
 # the CPU path do not link GPU drivers.
 gpu = ["dep:wgpu", "dep:pollster", "dep:bytemuck"]
+# Cost-attribution diagnostics (`crates/render/src/visibility`). Disabled by
+# default so the crate's public API is unchanged unless a caller asks for it.
+diagnostics = []
 
 [dependencies]
 bytemuck = { workspace = true, optional = true }
