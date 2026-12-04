@@ -1,0 +1,321 @@
+# Implementation Plan: Cost-Attribution Diagnostic
+
+**Status:** Proposed
+**Date:** 2026-12-04
+**Spec:** `tasks/cost-attribution-diagnostic-spec.md` (revision 4)
+**Companion plan:** `tasks/gpu-geometry-cost-calibration-plan.md`, fully
+independent and parallelisable.
+
+## Overview
+
+Build a CPU-only diagnostic that loads a `.litematic`, builds a dense occluder
+grid, runs a conservative ray-occlusion test, attributes every mesh quad to a
+block, and prints ten report sections that kill or confirm twelve hypotheses
+about where `000001`'s interactive cost lives. It changes no rendered image and
+no default of `render`, `animate`, or `serve`.
+
+## Architecture Decisions
+
+- **New module `crates/render/src/visibility/`, six files.** A scene-level
+  analysis beside `camera.rs`, not a rasterizer stage, so it compiles without
+  the `gpu` feature and its tests run in the default gate. Six files keeps each
+  under the 800-line rule.
+- **A `diagnostics` cargo feature gates the whole module and its public entry
+  points.** An example is a separate crate and cannot see `pub(crate)`, so the
+  entry points must be `pub`; the feature keeps the crate's default public API
+  unchanged. `blockscope-cli` forwards it.
+- **The four production internals stay `pub(crate)`.** `compact::qualify`,
+  `cull::page_cull`, `residency_encode::page_visible`, and
+  `instance::face_visible` widen from `pub(super)` and no further. A diagnostic
+  needs to observe production state; that does not make those internals a
+  stable contract.
+- **Tests that need an internal are unit tests inside `src/`.** `tests/*.rs` is
+  a separate crate and cannot see `pub(crate)`; this is why the parity test
+  lives in `visibility/parity.rs`.
+- **One `Cell` array, 24 bytes, `size_of`-pinned.** The occluder flags live in
+  `Cell::flags` rather than a second per-block grid, so the documented budget
+  is the real footprint. `--max-cells` bounds this array only; the process
+  allocation is measured and reported separately.
+- **The mesh is built once and attributed once.** Per-block counter and
+  face-group tables make every camera, spacing, predicate, and granularity
+  combination a pure aggregation, which is what keeps a ten-section report
+  affordable on a 9.39M-cell scene.
+- **`f32` main path, `f64` reference, camera-relative depths, span-scaled
+  `EPS`.** The differential test asserts wrong culls, not agreement.
+- **The highest-risk task is third.** The coverage buffer's conservativeness is
+  the foundation of every number; if the brute-force oracle fails, nothing above
+  it is worth building.
+
+## Dependency Graph
+
+```text
+T1 features, scaffold, Cell
+    |
+    +-- T2 occluder grid, predicate move
+    |       |
+    |       +-- T3 coverage buffer + brute-force oracle   <- highest risk
+    |               |
+    |               +-- T4 f64 reference, wrong-cull differential
+    |               |
+    |               +-- T9 pyramid
+    |
+    +-- T5 attribution tables
+            |
+            +-- T6 ladder + waterfall  --> T7 depth, per-page waste
+            |        |
+            |        +-- T10 memory accounting
+            |        +-- T11 census, predicate sensitivity
+            |
+            +-- T8 record classes
+                     |
+                     +-- T12 parity  --> T13 example, docs
+```
+
+## Task List
+
+### Phase 1: Foundation, fail fast
+
+- [ ] **T1: `diagnostics` feature and `visibility/` scaffold.** Add the feature
+  to both crates and gate the module in `lib.rs`. No types yet: an unused
+  struct would warn under `-D warnings` or need a suppression, so `Cell` lands
+  in T2 where the grid first constructs one.
+  - Acceptance: the crate builds with no features, with `diagnostics`, and with
+    `diagnostics,gpu`; no `pub` item exists outside the feature; the default
+    public API of the crate is unchanged.
+  - Verify: `cargo clippy --workspace --all-targets -- -D warnings`;
+    `cargo clippy --workspace --all-targets --features
+    blockscope-render/diagnostics -- -D warnings`;
+    `cargo test -p blockscope-render`.
+  - Dependencies: none.
+  - Files: `crates/render/Cargo.toml`, `crates/cli/Cargo.toml`,
+    `crates/render/src/lib.rs`, `crates/render/src/visibility/mod.rs`.
+  - Scope: S.
+
+- [ ] **T2: `Cell`, its layout pin, the occluder grid, and the predicate
+  move.** Define `Cell { counts: u64, face_counts: [u16; 7], flags: u8 }` with
+  `#[repr(C)]` and assert `size_of::<Cell>() == 24`. Fill `Cell::flags` from
+  `ColorBlockCatalog` and `BlockModel::occludes`; move
+  `opaque_full_cube_predicate` out of `cull.rs` into `visibility/grid.rs` as
+  `pub(crate)` and have `cull.rs` import it.
+  - Acceptance: `size_of::<Cell>() == 24` is asserted by a test; flags match
+    `occludes()` for full cubes, cutout, translucent, and air; `cull.rs`
+    behaviour is unchanged; every existing GPU test passes.
+  - Verify: `cargo test -p blockscope-render --features diagnostics grid`;
+    `cargo test -p blockscope-render --features gpu --test gpu`.
+  - Dependencies: T1.
+  - Files: `crates/render/src/visibility/attribution.rs`,
+    `crates/render/src/visibility/grid.rs`,
+    `crates/render/src/rasterizer/gpu/cull.rs`.
+  - Scope: M.
+
+- [ ] **T3: coverage buffer and conservative visibility test.** The lattice,
+  the slab test, the sub-sample coverage buffer, `first_block`, the frustum
+  predicate, and the brute-force oracle.
+  - Acceptance: tests 1 to 6 pass at `s` in {2.0, 1.0, 0.5} and `k` in {2, 4};
+    every block the oracle proves visible is visible in the diagnostic;
+    monotonicity holds across spacings.
+  - Verify: `cargo test -p blockscope-render --features diagnostics coverage`.
+  - Dependencies: T2.
+  - Files: `crates/render/src/visibility/coverage.rs`.
+  - Scope: M.
+
+- [ ] **T4: `f64` reference and wrong-cull differential.** Camera-relative
+  depths, `EPS = max(1e-3, depth_span * 1e-6)`, and the `f64` path behind a
+  flag.
+  - Acceptance: no block that `f64` proves visible is hidden by `f32`; overall
+    agreement is reported, not asserted; the band population around `EPS` is
+    reported.
+  - Verify: `cargo test -p blockscope-render --features diagnostics coverage`.
+  - Dependencies: T3.
+  - Files: `crates/render/src/visibility/coverage.rs`.
+  - Scope: S.
+
+### Checkpoint: Foundation
+
+- [ ] The brute-force conservativeness assertion passes at every spacing and
+      sub-sample count.
+- [ ] Monotonicity holds: `visible(0.5)` is a subset of `visible(1.0)` is a
+      subset of `visible(2.0)`.
+- [ ] No existing GPU test changed behaviour.
+- [ ] Three feature combinations compile.
+- [ ] **If T3's conservativeness assertion fails, stop here.** Revisit the
+      sub-sample density or switch to a masked-coverage variant before building
+      any section on an unsound core.
+
+### Phase 2: Measurement core
+
+- [ ] **T5: attribution tables.** Stream the mesh with
+  `build_mesh_streaming_with_options` and unlimited `MeshLimits`; attribute
+  every quad to `floor(centroid - 0.5 * normal) + page.origin`; fill the
+  six-counter table and the face-group table; abort on overflow.
+  - Acceptance: the counter table sums to `MeshStatistics` per layer and the
+    face-group table sums to the same total; a block over 1023 quads in one
+    class and a block over 65535 in one face group both abort loudly, never
+    saturate or truncate.
+  - Verify: `cargo test -p blockscope-render --features diagnostics attribution`.
+  - Dependencies: T1.
+  - Files: `crates/render/src/visibility/attribution.rs`.
+  - Scope: M.
+
+- [ ] **T6: granularity ladder and drop-reason waterfall (sections 2, 3).**
+  The five rungs with all nine columns, and the four-stage waterfall with
+  cumulative and incremental CPU time, triangles saved, and the projected-area
+  split. Include a minimal example so the slice is runnable end to end.
+  - Acceptance: all five rungs print; the waterfall buckets sum to all quads;
+    the CPU columns are present and no ratio column exists; the region rung
+    uses the production `REGION_BLOCKS = [256, 64, 256]`.
+  - Verify: `cargo run --release -p blockscope-cli --features diagnostics
+    --example cost_attribution -- fixtures/private/000001.litematic`.
+  - Dependencies: T3, T5.
+  - Files: `crates/render/src/visibility/aggregate.rs`,
+    `crates/cli/examples/cost_attribution.rs`.
+  - Scope: M.
+
+- [ ] **T7: depth distribution and per-page waste (sections 4, 5).**
+  - Acceptance: visible and all blocks bucketed by layer index along the
+    dominant forward axis; per-page quads-per-visible-block at p10/p50/p90/max;
+    the count and quad total of pages under 1 percent visible.
+  - Verify: same example run; `cargo test -p blockscope-render --features
+    diagnostics aggregate`.
+  - Dependencies: T6.
+  - Files: `crates/render/src/visibility/aggregate.rs`.
+  - Scope: S.
+
+### Checkpoint: Measurement core
+
+- [ ] The two most valuable tables print on `000001`.
+- [ ] Attribution matches `MeshStatistics` exactly.
+- [ ] A first number exists for H2, H3, H5, H8, and H9.
+- [ ] Review with the maintainer before adding the remaining sections.
+
+### Phase 3: Remaining sections
+
+- [ ] **T8: record classes and bytes (section 6).** The `gpu`-less
+  approximation, production `qualify` through `pub(crate)` when the feature is
+  on, and the 32/92-byte split per layer.
+  - Acceptance: without `gpu`, every byte row is labelled an upper bound on
+    eligibility; with `gpu`, classification is production `qualify`; without
+    `--jar` the section prints "not applicable" and the reason.
+  - Verify: `cargo test -p blockscope-render --features diagnostics,gpu
+    attribution`; both example configurations.
+  - Dependencies: T5.
+  - Files: `crates/render/src/visibility/attribution.rs`,
+    `crates/render/src/rasterizer/gpu/compact.rs`.
+  - Scope: M.
+
+- [ ] **T9: pyramid (section 7).** Three visual rules (`majority`,
+  `opaque-majority`, `material-class`), the conservative
+  `all-children-opaque` occluder rule, a real coarse `Scene` meshed by the
+  production mesher, and the coarse occluder fraction per level.
+  - Acceptance: downsampling a uniform scene is idempotent; the padded block
+    count is `ceil(n / 2^L)^3`; a coarse cell with one air child is not an
+    occluder; each level's cell array is freed before the next.
+  - Verify: `cargo test -p blockscope-render --features diagnostics pyramid`.
+  - Dependencies: T3, T5.
+  - Files: `crates/render/src/visibility/pyramid.rs`.
+  - Scope: M.
+
+- [ ] **T10: memory accounting and staged timings (section 8).** Logical size
+  from `capacity() * size_of::<T>()` per structure, measured process peak, the
+  ratio between them, and the five checkpoints.
+  - Acceptance: logical size uses capacity, not length; the cell cap is
+    enforced before allocation and a scene above it is refused rather than
+    allocated; every checkpoint prints both numbers.
+  - Verify: `cargo test -p blockscope-render --features diagnostics memory`.
+  - Dependencies: T1, T6.
+  - Files: `crates/render/src/visibility/memory.rs`,
+    `crates/render/src/visibility/aggregate.rs`.
+  - Scope: S.
+
+- [ ] **T11: census and predicate sensitivity (sections 1, 9).** The
+  `wallPages` equivalent computed from the diagnostic's own data, and sections
+  2 and 3 repeated for the three occluder predicates.
+  - Acceptance: the report shows the closed-face page count from its own grid;
+    all three predicates print; the two non-production predicates are labelled
+    brackets, not candidates.
+  - Verify: `cargo test -p blockscope-render --features diagnostics aggregate`.
+  - Dependencies: T2, T6.
+  - Files: `crates/render/src/visibility/aggregate.rs`,
+    `crates/render/src/visibility/grid.rs`.
+  - Scope: S.
+
+### Checkpoint: All sections
+
+- [ ] All ten sections print for the three default cameras.
+- [ ] The memory report separates logical size from process allocation and
+      never sums them.
+- [ ] No section claims a frame rate.
+
+### Phase 4: Parity and delivery
+
+- [ ] **T12: production parity (section 10).** Widen the four items to
+  `pub(crate)`, write `visibility/parity.rs`, and pin the one-directional
+  assertions in a unit test on the synthetic scene with full cubes, stairs,
+  glass, leaves, water, and plants.
+  - Acceptance: TP, FP, TN, FN, the raw decision difference, and the per-layer
+    breakdown print for all four classifiers; every page production keeps is
+    kept by the diagnostic; every quad production compacts is compact-eligible
+    in the diagnostic; with `gpu` on, record-class false positives are zero.
+  - Verify: `cargo test -p blockscope-render --features diagnostics,gpu
+    parity`; `cargo test -p blockscope-render --features gpu --test gpu`.
+  - Dependencies: T8, T11.
+  - Files: `crates/render/src/visibility/parity.rs`,
+    `crates/render/src/rasterizer/gpu/{compact,cull,instance,residency_encode}.rs`.
+  - Scope: M.
+
+- [ ] **T13: example completion, docs, and task list.** All three default
+  cameras, three spacings, `--predicates`, `--jar`, `--max-cells`,
+  `--section`, `--depth-precision`, JSON output, and the feature gating.
+  - Acceptance: the example compiles under `diagnostics` and under
+    `diagnostics,gpu`, printing "skipped" for section 10 without `gpu`; the
+    rows land in `docs/performance-interactive.md` with the command that
+    produced them.
+  - Verify: `just check`; `just check-gpu`; both example configurations.
+  - Dependencies: T6 to T12.
+  - Files: `crates/cli/examples/cost_attribution.rs`,
+    `docs/performance-interactive.md`, `tasks/todo.md`.
+  - Scope: M.
+
+### Checkpoint: Complete
+
+- [ ] Full gate green: `cargo fmt --all --check`,
+      `cargo clippy --workspace --all-targets -- -D warnings`,
+      `cargo test --workspace`, and the `gpu` equivalents.
+- [ ] Tests 3, 14, 15, 16, and 17 pass; test 8 pins the cell layout.
+- [ ] Every one of the twelve hypotheses has a printed number.
+- [ ] The decision rules in the spec can be evaluated from the report.
+- [ ] Ready for review.
+
+## Parallelisation
+
+- **Safe in parallel:** T4 with T5; T8, T9, T10, and T11 with each other once
+  T3 and T5 are done; the entire companion plan (`G1` to `G5`) with any of
+  this.
+- **Must be sequential:** T1 to T2 to T3 is the foundation chain; T12 needs T8
+  and T11; T13 needs everything.
+- **Needs coordination:** T2 and T12 both touch `cull.rs`. T2 moves the
+  predicate out; T12 widens `page_cull` to `pub(crate)`. Land T2 first.
+
+## Risks and Mitigations
+
+| Risk | Impact | Mitigation |
+| --- | --- | --- |
+| The conservativeness assertion fails at some spacing | The diagnostic's core claim is unsound | T3 is the Phase 1 gate; on failure, raise sub-sample density or switch to a masked-coverage variant before building any section |
+| Quad-to-block attribution mis-assigns faces on block boundaries | Every count in the report is wrong | `centroid - 0.5 * normal`; the attribution invariant pins the total to `MeshStatistics` |
+| `000001`'s mesh is about 6.5 GiB if built whole | Out of memory | Streaming sink from T5; memory checkpoints from T10; `--max-cells` refuses oversized scenes before allocating |
+| A `pub(crate)` widening changes behaviour or breaks a GPU test | Regression in a shipped path | Visibility-only change, no logic; existing GPU parity tests are the gate in T2 and T12 |
+| `size_of::<Cell>()` drifts when a field is added | The documented budget becomes wrong | Test 8 pins 24 bytes |
+| Feature gating breaks the no-feature build | CI failure | Test 17 checks all three combinations |
+| A predicted-milliseconds column is read as a measurement | A wrong decision | The spec forbids frame-rate claims; the column carries its non-linearity caveat; the companion plan replaces it with measurements |
+| The `material-class` rule's class set is wrong | The pyramid conclusion is wrong | Three visual rules bracket the behaviour; the open question has a default |
+
+## Open Questions
+
+1. **Blocking T1.** Is the `diagnostics` cargo feature the right amount of
+   surface, or should the diagnostic take the env-gated unit-test route that
+   `cull.rs` already uses (`BLOCKSCOPE_CULL_SCENE` plus `--nocapture`) and add
+   no public items at all? The feature keeps JSON output and flag parsing; the
+   unit-test route leaves the crate's API completely unchanged.
+2. **Has a default; blocks T9 only if changed.** Should `material-class` use
+   the renderer's existing layer split as its classes, or a finer set that
+   separates fluids from partial models?

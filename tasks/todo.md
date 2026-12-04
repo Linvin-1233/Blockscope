@@ -1227,3 +1227,67 @@ in `RenderStatistics`) split the costs:
       geometry render; then the camera turned 5 degrees without re-baking.
 - [ ] If the spike passes: spec, plan, and a distance rule (impostor
       when a page's blocks project below the texel size; geometry nearer).
+
+## Cost-attribution diagnostic: where `000001`'s interactive cost lives
+
+Spec: `tasks/cost-attribution-diagnostic-spec.md` (revision 4).
+Plan: `tasks/cost-attribution-diagnostic-plan.md`.
+
+CPU only, behind a new `diagnostics` cargo feature, no renderer behaviour
+change. Twelve hypotheses, each with the measurement that kills it. The
+drop-reason waterfall (section 3) and the granularity ladder (section 2) are
+the two tables that decide the next slice.
+
+- [ ] Task 1: `diagnostics` feature and `visibility/` scaffold; three feature
+      combinations compile, no `pub` item outside the feature.
+- [ ] Task 2: `Cell` with its 24-byte layout pin, occluder grid in
+      `Cell::flags`; move `opaque_full_cube_predicate` out of `cull.rs` as
+      `pub(crate)`.
+- [ ] Task 3: coverage buffer and the conservative visibility test, gated by
+      the brute-force oracle. Highest risk: the plan stops here if the
+      conservativeness assertion fails.
+- [ ] Task 4: `f64` reference and the wrong-cull differential.
+- [ ] Checkpoint: foundation. Oracle green at every spacing, monotonicity
+      holds, no GPU test changed, three feature combinations compile.
+- [ ] Task 5: attribution tables; counters and face groups; loud overflow.
+- [ ] Task 6: granularity ladder and drop-reason waterfall (sections 2, 3),
+      with a minimal runnable example.
+- [ ] Task 7: depth distribution and per-page waste (sections 4, 5).
+- [ ] Checkpoint: measurement core. The two decisive tables print on
+      `000001`; attribution matches `MeshStatistics`.
+- [ ] Task 8: record classes and bytes (section 6).
+- [ ] Task 9: pyramid with three visual rules and the conservative
+      `all-children-opaque` occluder rule (section 7).
+- [ ] Task 10: memory accounting and staged timings (section 8). Logical size
+      from `capacity()`, process peak measured, never summed.
+- [ ] Task 11: census and predicate sensitivity (sections 1, 9).
+- [ ] Checkpoint: all sections. Ten sections print for three cameras.
+- [ ] Task 12: production parity (section 10); four `pub(crate)` widenings and
+      the one-directional assertions as a unit test.
+- [ ] Task 13: example completion, docs rows, and this list.
+- [ ] Checkpoint: complete. Full gate green; every hypothesis has a number.
+- [ ] Open: `diagnostics` feature, or the env-gated unit-test route `cull.rs`
+      already uses? Blocks Task 1.
+
+## GPU geometry-cost calibration: what the GPU actually pays
+
+Spec: `tasks/gpu-geometry-cost-calibration-spec.md` (revision 2).
+Plan: `tasks/gpu-geometry-cost-calibration-plan.md`.
+
+Independent of the diagnostic and parallelisable with all of it. Measured
+ranges at each scale, never a single coefficient.
+
+- [ ] Task 1: GPU timestamps in `PageResidencySession`; the session reports
+      CPU stage times only today.
+- [ ] Task 2: draw-call counter in the residency statistics.
+- [ ] Checkpoint: prerequisites. Both fields populate; no image changed.
+- [ ] Task 3: draw-call probe as a `#[cfg(test)]` unit test in
+      `gpu/draw_probe.rs`. It cannot live in `tests/`: an integration test is a
+      separate crate and cannot reach `pub(super)` `shared_context()`.
+- [ ] Task 4: bench columns for the budget and resolution sweeps.
+- [ ] Checkpoint: instrumentation. `just check-gpu` green.
+- [ ] Task 5: run A, B, C, D and the `000003` control; record the rows with
+      their commands.
+- [ ] Checkpoint: complete. "Vertex-bound" is measured, not asserted.
+- [ ] Open: is a host with a larger card available? Without one, everything
+      above about 9.4M submitted quads stays unmeasured.
