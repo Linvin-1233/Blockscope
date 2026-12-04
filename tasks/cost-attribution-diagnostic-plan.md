@@ -165,7 +165,7 @@ T1 features, scaffold, Cell
 
 ### Phase 2: Measurement core
 
-- [ ] **T5: attribution tables.** Stream the mesh with
+- [x] **T5: attribution tables.** Stream the mesh with
   `build_mesh_streaming_with_options` and unlimited `MeshLimits`; attribute
   every quad to `floor(centroid - 0.5 * normal) + page.origin`; fill the
   six-counter table and the face-group table; abort on overflow.
@@ -173,10 +173,21 @@ T1 features, scaffold, Cell
     face-group table sums to the same total; a block over 1023 quads in one
     class and a block over 65535 in one face group both abort loudly, never
     saturate or truncate.
-  - Verify: `cargo test -p blockscope-render --features diagnostics attribution`.
+  - Verify: `cargo test -p blockscope-render --features diagnostics --lib`.
   - Dependencies: T1.
-  - Files: `crates/render/src/visibility/attribution.rs`.
+  - Files: `crates/render/src/visibility/attribution.rs`,
+    `crates/render/src/visibility/grid.rs` (`cell_mut`), and
+    `visibility/mod.rs` plus `lib.rs` for the re-export. Four files against the
+    planned one: the extra three are the mutable accessor and the export that
+    keeps the public entry point from being dead code.
   - Scope: M.
+  - Outcome: per-layer sums equal `MeshStatistics` exactly and the face-group
+    total equals `statistics.quads`, on a scene mixing full cubes, stairs,
+    slabs, fences, glass, leaves, water, and a plant. A lone stone block keeps
+    all six of its boundary faces. Both overflow guards panic. `QuadNormal` is
+    not exported from `blockscope-mesh`, so the axis-normal test reads the
+    reconstructed normal from `MeshPage::quad_normal`, which reconstructs axis
+    normals exactly.
 
 - [ ] **T6: granularity ladder and drop-reason waterfall (sections 2, 3).**
   The five rungs with all nine columns, and the four-stage waterfall with

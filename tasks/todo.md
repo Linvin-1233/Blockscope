@@ -1257,7 +1257,10 @@ the two tables that decide the next slice.
       one coarse false cull pinned as a known error; no monotonicity asserted;
       `f32` never hides what `f64` keeps; 53 GPU tests unchanged; three feature
       combinations compile.
-- [ ] Task 5: attribution tables; counters and face groups; loud overflow.
+- [x] Task 5: attribution tables; counters and face groups; loud overflow.
+      Per-layer sums equal `MeshStatistics` exactly and the face-group total
+      equals `statistics.quads`. A lone stone block keeps all six boundary
+      faces. Both overflow guards panic rather than saturate.
 - [ ] Task 6: granularity ladder and drop-reason waterfall (sections 2, 3),
       with a minimal runnable example.
 - [ ] Task 7: depth distribution and per-page waste (sections 4, 5).
