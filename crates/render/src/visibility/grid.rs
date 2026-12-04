@@ -138,6 +138,23 @@ impl Grid {
     pub fn cell(&self, world: [i64; 3]) -> Option<&Cell> {
         Self::index_of(self.min, self.size, world).map(|index| &self.cells[index])
     }
+
+    /// Every cell with its world position, in x-fastest, then z, then y order.
+    pub fn iter(&self) -> impl Iterator<Item = ([i64; 3], Cell)> + '_ {
+        let [size_x, size_y, size_z] = self.size;
+        let min = self.min;
+        let count = (size_x * size_y * size_z) as usize;
+        (0..count).map(move |index| {
+            let index = index as i64;
+            let x = index % size_x;
+            let z = (index / size_x) % size_z;
+            let y = index / (size_x * size_z);
+            (
+                [min[0] + x, min[1] + y, min[2] + z],
+                self.cells[index as usize],
+            )
+        })
+    }
 }
 
 #[cfg(test)]
