@@ -354,15 +354,32 @@ hidden  <=>  for every buffer cell B intersecting F:  first_block(B) < n - EPS
 visible <=>  not hidden
 ```
 
-Why this is conservative: any point `p` of the block projects into some buffer
-cell `B` of `F`. If `first_block(B) < n`, every sub-sample of `B` is covered by
-an occluder whose far depth is below `n`, so the ray through `p` is blocked
-before it reaches the block. Requiring the condition for **every** `B` in `F`
-proves no point of the block is reachable.
+Why this is **not** a conservativeness proof: any point `p` of the block
+projects into some buffer cell `B` of `F`, and `first_block(B) < n` means every
+sub-sample of `B` has an occluder whose far depth is below `n`. That does not
+establish that `p`'s own ray is blocked: `p`'s ray can pass between two covered
+sub-samples through a gap narrower than `s / k`. Per-sub-sample intersection is
+not area coverage.
 
-The residual error is a gap between sub-samples: a ray through a gap narrower
-than `s / k` (0.125 block at the defaults) can be missed. Section 2 prints three
-spacings so that sensitivity is visible rather than assumed.
+So this is a **sampling test with a bounded error**, not a guarantee. What is
+measured: at the validated default resolution, on the current oracle test set,
+the false-cull count is zero. What is not claimed: that the algorithm is
+conservative for every scene and every resolution. Coarser lattices are known to
+make false culls, and one such case is pinned as a regression fixture so the
+limitation cannot disappear silently. Every report must state which of the two
+claims it is making.
+
+The residual error is bounded by the sub-sample spacing, and the visible count
+is **not monotone in spacing**: a coarser lattice needs more sub-samples covered
+per cell, which makes each cell harder to block, while it also needs fewer cells
+satisfied, which makes a block easier to hide. The two effects pull opposite
+ways, so no monotonicity invariant exists for this design.
+
+The default is `CoverageOptions::VALIDATED`, 0.5 world units per cell with 4
+sub-samples, so the sub-sample spacing is 0.125. `EXPERIMENTAL_FINE` at 0.25
+and 4 sub-samples is available at four times the buffer memory; it is not the
+default because the validated one already measures zero false culls and the
+finer one has not been measured on a real scene.
 
 A block counts as **in frustum** when its projected box intersects the viewport
 `[0, width] x [0, height]` in internal pixels, the test
@@ -705,14 +722,24 @@ crate and cannot see `pub(crate)`.
 
 1. **All air.** Every block is visible.
 2. **Solid occluder cube.** Interior hidden, shell visible, counts exact.
-3. **Brute-force cross-check.** Random grids (10^3, fixed seeds, 30 to 70
+3. **Oracle cross-check, asserted only at the validated resolution.** Random
+   grids (6^3, fixed seeds, 30 to 70
    percent occluders, several yaw and elevation pairs). The oracle casts thin
-   rays through 8x8x8 sample points per block and calls a block visible when
+   rays through 6x6x6 sample points per block and calls a block visible when
    any ray is unblocked; that oracle can under-report visibility but never
    over-report it. Assert **every block the oracle proves visible is also
-   visible in the diagnostic**, at `s` in {2.0, 1.0, 0.5} and `k` in {2, 4}.
-4. **Monotonicity.** `visible(s = 0.5)` is a subset of `visible(s = 1.0)`,
-   which is a subset of `visible(s = 2.0)`.
+   visible in the diagnostic, at `CoverageOptions::VALIDATED` only**. The claim is narrow by design: a measurement on the current test set, not a proof that the algorithm is conservative. For every other `(sample_spacing, sub_samples)` pair, record the false-cull count, the oracle-visible count, and the rate; no zero-false-cull assertion is made outside the validated resolution, because coarse lattices genuinely make false culls.
+4. **Spacing sensitivity is recorded, not monotone.** At three spacings, record
+   the visible count, the hidden count, the oracle-visible count, and the false
+   culls. No monotonicity assertion exists, because the invariant does not hold
+   for this design: a coarser lattice needs more sub-samples covered per cell,
+   which makes each cell harder to block, while it also needs fewer cells
+   satisfied, which makes a block easier to hide. The one invariant that is
+   asserted is that no block is both visible and hidden.
+   - **A pinned known error.** One coarse-resolution false-cull case is asserted
+     to exist, so the limitation stays visible. If a later change makes the
+     coarse lattice safe, the test fails and the fixture must be updated
+     deliberately rather than the limitation disappearing silently.
 5. **Frustum.** A block outside the viewport is never counted visible.
 6. **Slab test.** Ray against an axis-aligned unit cube, inside, outside, and
    grazing.

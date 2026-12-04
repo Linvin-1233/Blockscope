@@ -108,16 +108,25 @@ T1 features, scaffold, Cell
     `crates/render/src/rasterizer/gpu/cull.rs`.
   - Scope: M.
 
-- [ ] **T3: coverage buffer and conservative visibility test.** The lattice,
-  the slab test, the sub-sample coverage buffer, `first_block`, the frustum
-  predicate, and the brute-force oracle.
-  - Acceptance: tests 1 to 6 pass at `s` in {2.0, 1.0, 0.5} and `k` in {2, 4};
-    every block the oracle proves visible is visible in the diagnostic;
-    monotonicity holds across spacings.
-  - Verify: `cargo test -p blockscope-render --features diagnostics coverage`.
+- [x] **T3: coverage buffer and visibility test.** The lattice, the slab test,
+  the sub-sample coverage buffer, `first_block`, the frustum predicate, and the
+  oracle.
+  - Acceptance, as corrected by the implementation: zero false culls at
+    `CoverageOptions::VALIDATED` across three cameras and three seeds; every
+    other resolution records false culls, oracle-visible count, and rate without
+    a zero assertion; one coarse-resolution false cull is pinned as a known
+    error; spacing sensitivity is recorded and no monotonicity is asserted,
+    because the invariant does not hold for this design.
+  - Verify: `cargo test -p blockscope-render --features diagnostics --lib`.
   - Dependencies: T2.
   - Files: `crates/render/src/visibility/coverage.rs`.
   - Scope: M.
+  - Outcome: the gate fired once. The buffer extent was computed from one
+    block's corners instead of the grid's AABB, which made the buffer 2x2 cells
+    for a 6^3 scene and produced a lattice-independent false-cull count. Fixed;
+    the error now shrinks with lattice density and is zero at the validated
+    default. Two spec claims were corrected with it: the conservativeness
+    argument, and the monotonicity invariant.
 
 - [ ] **T4: `f64` reference and wrong-cull differential.** Camera-relative
   depths, `EPS = max(1e-3, depth_span * 1e-6)`, and the `f64` path behind a

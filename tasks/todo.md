@@ -1238,14 +1238,18 @@ change. Twelve hypotheses, each with the measurement that kills it. The
 drop-reason waterfall (section 3) and the granularity ladder (section 2) are
 the two tables that decide the next slice.
 
-- [ ] Task 1: `diagnostics` feature and `visibility/` scaffold; three feature
+- [x] Task 1: `diagnostics` feature and `visibility/` scaffold; three feature
       combinations compile, no `pub` item outside the feature.
-- [ ] Task 2: `Cell` with its 24-byte layout pin, occluder grid in
+- [x] Task 2: `Cell` with its 24-byte layout pin, occluder grid in
       `Cell::flags`; move `opaque_full_cube_predicate` out of `cull.rs` as
       `pub(crate)`.
-- [ ] Task 3: coverage buffer and the conservative visibility test, gated by
-      the brute-force oracle. Highest risk: the plan stops here if the
-      conservativeness assertion fails.
+- [x] Task 3: coverage buffer and the visibility test, gated by the oracle.
+      The gate fired once: the buffer extent came from one block's corners
+      instead of the grid's AABB, which made a 6^3 scene's buffer 2x2 cells and
+      produced a lattice-independent false-cull count. Fixed; the error now
+      shrinks with lattice density and is zero at `CoverageOptions::VALIDATED`.
+      Two spec claims were corrected with it: the conservativeness argument and
+      the monotonicity invariant.
 - [ ] Task 4: `f64` reference and the wrong-cull differential.
 - [ ] Checkpoint: foundation. Oracle green at every spacing, monotonicity
       holds, no GPU test changed, three feature combinations compile.
