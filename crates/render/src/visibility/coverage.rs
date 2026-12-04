@@ -19,6 +19,17 @@
 use super::grid::{FLAG_OPAQUE, Grid};
 use crate::Camera;
 
+/// Depth storage and comparison precision for the coverage buffer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DepthPrecision {
+    /// The main path: sub-sample depths and the hidden comparison round-trip
+    /// through `f32`.
+    F32,
+    /// The reference path: everything stays `f64`. Slower and twice the buffer
+    /// memory; it exists to measure what `f32` costs in wrong culls.
+    F64,
+}
+
 /// Lattice resolution of the coverage buffer.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CoverageOptions {
@@ -26,15 +37,19 @@ pub struct CoverageOptions {
     pub sample_spacing: f64,
     /// Sub-samples per buffer cell edge.
     pub sub_samples: usize,
+    /// Precision of the stored depths and of the hidden comparison.
+    pub depth_precision: DepthPrecision,
 }
 
 impl CoverageOptions {
     /// The validated default: 0.5 world units per cell with 4 sub-samples, so
-    /// the sub-sample spacing is 0.125. This is the resolution the oracle
-    /// measures zero false culls at on the current test set.
+    /// the sub-sample spacing is 0.125, on the `f32` main path. This is the
+    /// resolution the oracle measures zero false culls at on the current test
+    /// set.
     pub const VALIDATED: Self = Self {
         sample_spacing: 0.5,
         sub_samples: 4,
+        depth_precision: DepthPrecision::F32,
     };
 
     /// An optional finer configuration, sub-sample spacing 0.0625, at four times
@@ -44,6 +59,7 @@ impl CoverageOptions {
     pub const EXPERIMENTAL_FINE: Self = Self {
         sample_spacing: 0.25,
         sub_samples: 4,
+        depth_precision: DepthPrecision::F32,
     };
 }
 
@@ -146,8 +162,9 @@ pub struct Coverage {
     spacing: f64,
     cells_u: usize,
     cells_v: usize,
-    first_block: Vec<f32>,
-    eps: f32,
+    first_block: Vec<f64>,
+    precision: DepthPrecision,
+    eps: f64,
 }
 
 impl Coverage {
@@ -209,7 +226,8 @@ impl Coverage {
         // Rasterize every occluder into the sub-sample lattice: a sub-sample
         // records the far depth of the nearest occluder its ray enters.
         let sub_spacing = spacing / sub_samples as f64;
-        let mut depth_min = vec![f32::INFINITY; sample_count];
+        let precision = options.depth_precision;
+        let mut depth_min = vec![f64::INFINITY; sample_count];
         for (position, cell) in grid.iter() {
             if cell.flags & FLAG_OPAQUE == 0 {
                 continue;
@@ -242,7 +260,12 @@ impl Coverage {
                     let origin = add(reference, add(scale(right, u), scale(up, v)));
                     if let Some((_, exit)) = ray_box_interval(origin, forward, box_min, box_max) {
                         let index = j * samples_u + i;
-                        let exit = exit as f32;
+                        // The `f32` path stores a rounded depth, which is where
+                        // its precision loss actually comes from.
+                        let exit = match precision {
+                            DepthPrecision::F32 => f64::from(exit as f32),
+                            DepthPrecision::F64 => exit,
+                        };
                         if exit < depth_min[index] {
                             depth_min[index] = exit;
                         }
@@ -253,10 +276,10 @@ impl Coverage {
 
         // A cell blocks only when every sub-sample is covered; its depth is the
         // worst of them, so an uncovered sub-sample makes it never block.
-        let mut first_block = vec![f32::INFINITY; cells_u * cells_v];
+        let mut first_block = vec![f64::INFINITY; cells_u * cells_v];
         for cv in 0..cells_v {
             for cu in 0..cells_u {
-                let mut worst = f32::NEG_INFINITY;
+                let mut worst = f64::NEG_INFINITY;
                 for sj in 0..sub_samples {
                     for si in 0..sub_samples {
                         let index = (cv * sub_samples + sj) * samples_u + (cu * sub_samples + si);
@@ -268,7 +291,7 @@ impl Coverage {
         }
 
         let depth_span = d_max - d_min;
-        let eps = (1e-3f64).max(depth_span * 1e-6) as f32;
+        let eps = (1e-3f64).max(depth_span * 1e-6);
 
         Ok(Self {
             camera: camera.clone(),
@@ -282,6 +305,7 @@ impl Coverage {
             cells_u,
             cells_v,
             first_block,
+            precision,
             eps,
         })
     }
@@ -307,26 +331,45 @@ impl Coverage {
         extent
     }
 
-    /// Whether every ray through the block's footprint is blocked strictly in
-    /// front of the block's nearest depth.
-    pub fn hidden(&self, block: [i64; 3]) -> bool {
-        let extent = self.extent(block);
-        let near = extent.near as f32;
+    /// Whether one buffer cell blocks a block whose nearest depth is `near`. A
+    /// NaN depth compares false, so a cell with one is treated as not blocking,
+    /// which is the conservative direction.
+    fn cell_blocks(&self, index: usize, near: f64) -> bool {
+        let first = self.first_block[index];
+        match self.precision {
+            DepthPrecision::F32 => {
+                let first = first as f32;
+                let near = near as f32;
+                first < near - self.eps as f32
+            }
+            DepthPrecision::F64 => first < near - self.eps,
+        }
+    }
+
+    /// The buffer cells a block's footprint touches, as an inclusive
+    /// `(cu0, cu1, cv0, cv1)`.
+    fn footprint(&self, extent: &Extent) -> (usize, usize, usize, usize) {
         let cell = |value: f64, origin: f64, count: usize| {
             ((value - origin) / self.spacing)
                 .floor()
                 .clamp(0.0, (count as f64 - 1.0).max(0.0)) as usize
         };
-        let cu0 = cell(extent.u_lo, self.u_min, self.cells_u);
-        let cu1 = cell(extent.u_hi, self.u_min, self.cells_u);
-        let cv0 = cell(extent.v_lo, self.v_min, self.cells_v);
-        let cv1 = cell(extent.v_hi, self.v_min, self.cells_v);
+        (
+            cell(extent.u_lo, self.u_min, self.cells_u),
+            cell(extent.u_hi, self.u_min, self.cells_u),
+            cell(extent.v_lo, self.v_min, self.cells_v),
+            cell(extent.v_hi, self.v_min, self.cells_v),
+        )
+    }
+
+    /// Whether every ray through the block's footprint is blocked strictly in
+    /// front of the block's nearest depth.
+    pub fn hidden(&self, block: [i64; 3]) -> bool {
+        let extent = self.extent(block);
+        let (cu0, cu1, cv0, cv1) = self.footprint(&extent);
         for cv in cv0..=cv1 {
             for cu in cu0..=cu1 {
-                // A NaN depth compares false, so a cell with one is treated as
-                // not blocking, which is the conservative direction.
-                let blocks = self.first_block[cv * self.cells_u + cu] < near - self.eps;
-                if !blocks {
+                if !self.cell_blocks(cv * self.cells_u + cu, extent.near) {
                     return false;
                 }
             }
@@ -526,22 +569,27 @@ mod tests {
             CoverageOptions {
                 sample_spacing: 2.0,
                 sub_samples: 2,
+                ..CoverageOptions::VALIDATED
             },
             CoverageOptions {
                 sample_spacing: 2.0,
                 sub_samples: 4,
+                ..CoverageOptions::VALIDATED
             },
             CoverageOptions {
                 sample_spacing: 1.0,
                 sub_samples: 2,
+                ..CoverageOptions::VALIDATED
             },
             CoverageOptions {
                 sample_spacing: 1.0,
                 sub_samples: 4,
+                ..CoverageOptions::VALIDATED
             },
             CoverageOptions {
                 sample_spacing: 0.5,
                 sub_samples: 2,
+                ..CoverageOptions::VALIDATED
             },
             CoverageOptions::VALIDATED,
             CoverageOptions::EXPERIMENTAL_FINE,
@@ -593,17 +641,17 @@ mod tests {
         }
     }
 
-    fn random_scene(size: u32, density: u64, seed: u64) -> Scene {
-        let volume = (size * size * size) as usize;
+    fn random_box(size: [u32; 3], density: u64, seed: u64) -> Scene {
+        let volume = (size[0] * size[1] * size[2]) as usize;
         let mut rng = Rng(seed);
         let values: Vec<u32> = (0..volume)
             .map(|_| if rng.below(100) < density { 0 } else { 1 })
             .collect();
-        scene_of(
-            [size, size, size],
-            &["minecraft:stone", "minecraft:air"],
-            &values,
-        )
+        scene_of(size, &["minecraft:stone", "minecraft:air"], &values)
+    }
+
+    fn random_scene(size: u32, density: u64, seed: u64) -> Scene {
+        random_box([size, size, size], density, seed)
     }
 
     /// The oracle: a block is visible when a thin ray from the camera reaches
@@ -700,6 +748,78 @@ mod tests {
         );
     }
 
+    /// The `f32` path may keep more geometry than the `f64` reference, but it
+    /// must never hide a block the reference keeps. Overall agreement is
+    /// reported, not asserted: a high agreement rate says nothing about whether
+    /// the disagreements are in the dangerous direction.
+    #[test]
+    fn the_f32_path_never_hides_a_block_the_f64_reference_keeps() {
+        let mut wrong: Vec<String> = Vec::new();
+        for (size, seed, density) in [
+            ([6u32, 6, 6], 0x9E37_79B9_7F4A_7C15u64, 50u64),
+            ([6, 6, 6], 0xDEAD_BEEF_CAFE_F00D, 50),
+            // A long box, so the depth span passes 1000 and the scaled EPS
+            // branch is exercised rather than the constant floor.
+            ([4, 4, 1200], 7, 50),
+        ] {
+            for (yaw, elevation) in [(45.0f32, 30.0f32), (0.0, 0.0)] {
+                let scene = random_box(size, density, seed);
+                let grid = Grid::new(&scene).expect("grid builds");
+                let camera = camera(&scene, yaw, elevation, None);
+                let narrow = Coverage::new(&grid, &camera, CoverageOptions::VALIDATED)
+                    .expect("coverage builds");
+                let wide = Coverage::new(
+                    &grid,
+                    &camera,
+                    CoverageOptions {
+                        depth_precision: DepthPrecision::F64,
+                        ..CoverageOptions::VALIDATED
+                    },
+                )
+                .expect("coverage builds");
+
+                let (mut agree, mut total, mut band) = (0usize, 0usize, 0usize);
+                for (position, _) in grid.iter() {
+                    total += 1;
+                    let hidden_narrow = narrow.hidden(position);
+                    let hidden_wide = wide.hidden(position);
+                    if hidden_narrow == hidden_wide {
+                        agree += 1;
+                    }
+                    if hidden_wide && !hidden_narrow {
+                        wrong.push(format!(
+                            "size {size:?} yaw {yaw} elevation {elevation} seed {seed:#x}: \
+                             f32 hid {position:?} that f64 keeps"
+                        ));
+                    }
+                    // Blocks whose footprint has a cell within EPS of the
+                    // decision threshold are the ones precision can flip.
+                    let extent = wide.extent(position);
+                    let (cu0, cu1, cv0, cv1) = wide.footprint(&extent);
+                    let threshold = extent.near - wide.eps;
+                    let near_threshold = (cv0..=cv1).any(|cv| {
+                        (cu0..=cu1).any(|cu| {
+                            (wide.first_block[cv * wide.cells_u + cu] - threshold).abs() <= wide.eps
+                        })
+                    });
+                    if near_threshold {
+                        band += 1;
+                    }
+                }
+                println!(
+                    "size {size:?} yaw {yaw} elevation {elevation}: \
+                     agreement {agree}/{total} band {band} eps {:.6}",
+                    wide.eps
+                );
+            }
+        }
+        assert!(
+            wrong.is_empty(),
+            "the f32 path hid blocks the f64 reference keeps:\n{}",
+            wrong.join("\n")
+        );
+    }
+
     /// A coarse lattice is a **known error**, not a guarantee. This pins one
     /// case so the limitation stays visible: if a later change makes the coarse
     /// lattice safe, this test fails and the fixture has to be updated
@@ -717,6 +837,7 @@ mod tests {
         let coarse = CoverageOptions {
             sample_spacing: 2.0,
             sub_samples: 2,
+            ..CoverageOptions::VALIDATED
         };
         let (hidden, visible) = false_culls(&grid, &occluders, &camera, coarse);
         assert!(
