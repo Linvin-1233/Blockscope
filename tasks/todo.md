@@ -1125,6 +1125,16 @@ through the debug window" in `docs/performance-interactive.md`.
   scene through the window sees neither water nor mobs, with no hint in
   the title bar. A `translucent` counter in the title would at least say
   it.
+  - [ ] **Residency translucent layer** (spec drafted 2026-12-04):
+        `tasks/residency-translucent-layer-spec.md`. Measured on
+        `四边形大宗`: 13,016 translucent quads (26,032 triangles, 7.3
+        percent of the mesh) are drawn by the CPU path and dropped by
+        the residency path, which removes a red glass wall, a white
+        glass panel, and the glass structure at the front. The frame
+        session already has the machinery (`targets::create` builds the
+        WBOIT pair, `compact_wboit_pipelines`, and
+        `draw_compact_regions_wboit`), and the residency session already
+        calls `targets::create`, so its WBOIT targets exist unused.
 
 Study: `tasks/page-impostor-feasibility.md`
 
