@@ -1250,9 +1250,13 @@ the two tables that decide the next slice.
       shrinks with lattice density and is zero at `CoverageOptions::VALIDATED`.
       Two spec claims were corrected with it: the conservativeness argument and
       the monotonicity invariant.
-- [ ] Task 4: `f64` reference and the wrong-cull differential.
-- [ ] Checkpoint: foundation. Oracle green at every spacing, monotonicity
-      holds, no GPU test changed, three feature combinations compile.
+- [x] Task 4: `f64` reference and the wrong-cull differential. Zero wrong culls;
+      agreement 216/216 and 19200/19200; band 66/63/48; the long box took the
+      scaled EPS branch at 0.001200.
+- [x] Checkpoint: foundation. Zero false culls at `CoverageOptions::VALIDATED`;
+      one coarse false cull pinned as a known error; no monotonicity asserted;
+      `f32` never hides what `f64` keeps; 53 GPU tests unchanged; three feature
+      combinations compile.
 - [ ] Task 5: attribution tables; counters and face groups; loud overflow.
 - [ ] Task 6: granularity ladder and drop-reason waterfall (sections 2, 3),
       with a minimal runnable example.

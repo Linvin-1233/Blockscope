@@ -128,28 +128,40 @@ T1 features, scaffold, Cell
     default. Two spec claims were corrected with it: the conservativeness
     argument, and the monotonicity invariant.
 
-- [ ] **T4: `f64` reference and wrong-cull differential.** Camera-relative
-  depths, `EPS = max(1e-3, depth_span * 1e-6)`, and the `f64` path behind a
-  flag.
-  - Acceptance: no block that `f64` proves visible is hidden by `f32`; overall
-    agreement is reported, not asserted; the band population around `EPS` is
-    reported.
-  - Verify: `cargo test -p blockscope-render --features diagnostics coverage`.
+- [x] **T4: `f64` reference and wrong-cull differential.** Camera-relative
+  depths, `EPS = max(1e-3, depth_span * 1e-6)`, and the `f64` path behind
+  `DepthPrecision`.
+  - Acceptance: no block that `f64` keeps is hidden by `f32`; overall agreement
+    is reported, not asserted; the band population around `EPS` is reported.
+  - Verify: `cargo test -p blockscope-render --features diagnostics --lib`.
   - Dependencies: T3.
   - Files: `crates/render/src/visibility/coverage.rs`.
   - Scope: S.
+  - Outcome: zero wrong culls across 6^3 and 4x4x1200 scenes at two cameras.
+    Agreement was 216/216 and 19200/19200. The band around the threshold held
+    66, 63, and 48 blocks, so precision could have flipped them and did not.
+    The long box reached a depth span past 1000 and took the scaled EPS branch
+    at 0.001200, so the branch is exercised rather than assumed.
 
 ### Checkpoint: Foundation
 
-- [ ] The brute-force conservativeness assertion passes at every spacing and
-      sub-sample count.
-- [ ] Monotonicity holds: `visible(0.5)` is a subset of `visible(1.0)` is a
-      subset of `visible(2.0)`.
-- [ ] No existing GPU test changed behaviour.
-- [ ] Three feature combinations compile.
-- [ ] **If T3's conservativeness assertion fails, stop here.** Revisit the
-      sub-sample density or switch to a masked-coverage variant before building
-      any section on an unsound core.
+- [x] Zero false culls against the oracle at `CoverageOptions::VALIDATED`,
+      across three cameras and three seeds. The earlier criterion, "at every
+      spacing and sub-sample count", was falsified by the implementation: coarse
+      lattices genuinely make false culls.
+- [x] Spacing sensitivity is recorded and no monotonicity is asserted, because
+      the invariant does not exist for this design. The earlier criterion,
+      "monotonicity holds", was falsified the same way.
+- [x] One coarse-resolution false cull is pinned as a known error, so the
+      limitation cannot disappear silently.
+- [x] The `f32` path never hides a block the `f64` reference keeps, and the
+      band around the threshold is reported.
+- [x] No existing GPU test changed behaviour: 53 pass.
+- [x] Three feature combinations compile, with no `pub` item outside
+      `diagnostics`.
+- [x] The T3 gate fired once and was resolved: the buffer extent came from one
+      block's corners instead of the grid's AABB. The error now shrinks with
+      lattice density and is zero at the validated default.
 
 ### Phase 2: Measurement core
 
