@@ -328,17 +328,53 @@ classes, storage representation, and byte cost on their own terms.
     wrapper is gated on `all(gpu, diagnostics)` because the diagnostic is its
     only consumer.
 
-- [ ] **T9: pyramid (section 7).** Three visual rules (`majority`,
+- [x] **T9: pyramid (section 7).** Three visual rules (`majority`,
   `opaque-majority`, `material-class`), the conservative
   `all-children-opaque` occluder rule, a real coarse `Scene` meshed by the
   production mesher, and the coarse occluder fraction per level.
-  - Acceptance: downsampling a uniform scene is idempotent; the padded block
-    count is `ceil(n / 2^L)^3`; a coarse cell with one air child is not an
-    occluder; each level's cell array is freed before the next.
-  - Verify: `cargo test -p blockscope-render --features diagnostics pyramid`.
+  - Acceptance, as corrected by the maintainer: the three visual rules are
+    independent strategies with stated tie-break and air handling; the occluder
+    rule is strictly all-children-opaque and treats a missing, out-of-bounds, or
+    unclassifiable child as non-opaque; every level goes through the production
+    mesher on a real coarse `Scene`; the projected-pixel figure states its
+    projection and aggregation; the source scene is untouched; the result is
+    reproducible on a fixed fixture and camera.
+  - Verify: `cargo test -p blockscope-render --features diagnostics pyramid`;
+    `cargo run --release -p blockscope-cli --features diagnostics --example
+    cost_attribution -- fixtures/private/000001.litematic`.
   - Dependencies: T3, T5.
-  - Files: `crates/render/src/visibility/pyramid.rs`.
+  - Files: `crates/render/src/visibility/pyramid.rs`, `occluder.rs` (a `fluid`
+    and a `known` field on `BlockClass`, and `Clone`), `grid.rs` (`FLAG_UNKNOWN`),
+    `visibility/mod.rs`, `lib.rs`, and the example.
   - Scope: M.
+  - Outcome on `000001`, yaw 45 / elevation 30, levels 1 to 3:
+    - **Coarse occluders are zero at every level under every rule.** The
+      numerator is cells whose every child exists, is known, and is an opaque
+      full cube. With 23,815 states mixed at random, and 15.4 percent of blocks
+      unknown to the colour catalogue, no 2^3 let alone 8^3 window closes. This
+      confirms the plan's prediction and falsifies any hope that coarse
+      occlusion helps a material catalogue.
+    - **The mesh does collapse, by 8x per level**: 87,884,623 source quads fall
+      to 11,675,103 (level 1, majority), 1,439,199 (level 2), and 153,925
+      (level 3), which is 7.5x, 61x, and 571x against the source. The ratio is
+      8x per level rather than 64x because the coarse scene has 1/8 the blocks
+      and quads scale with blocks: about 9.8 quads per coarse block against 9.36
+      per source block.
+    - **The three rules differ only in the near field.** Level 1 quads are
+      11,675,103 / 11,077,792 / 11,419,273 for majority / opaque-majority /
+      material-class, a spread of 5.4 percent. Levels 2 and 3 differ by under
+      9 percent. So on this fixture the rule choice is a second-order question,
+      and no rule is declared the winner.
+    - **Mixed cells are 99.06 percent at level 1 and 100 percent at levels 2
+      and 3.** No coarse cell is uniform at 4 or 8 blocks, which is why the
+      occluder numerator is zero.
+    - Projected pixels are identical for mean and max at every level (38.2,
+      152.9, 611.7) because the scene is a uniform cube and every cell projects
+      to the same AABB. That is a sanity signal, not a measurement of coverage;
+      the figure is an AABB estimate and the report says so.
+  - Cost: building three rules over three levels takes the report run from
+    seconds to about two minutes on `000001`, because each level visits every
+    block. A per-address classification cache keeps it from being much worse.
 
 - [ ] **T10: memory accounting and staged timings (section 8).** Logical size
   from `capacity() * size_of::<T>()` per structure, measured process peak, the

@@ -1292,8 +1292,13 @@ the two tables that decide the next slice.
       fallback quads. Submitted bytes are a bracket, not a figure, because Cell
       cannot split a quad's class from its face group. Two cross-section checks
       added and passing.
-- [ ] Task 9: pyramid with three visual rules and the conservative
-      `all-children-opaque` occluder rule (section 7).
+- [x] Task 9: pyramid with three independent visual rules and the strict
+      `all-children-opaque` occluder rule. On `000001` coarse occluders are
+      **zero at every level**: no 2^3 window of a random 23,815-state mix with
+      15.4 percent unknown blocks closes. The mesh does collapse 8x per level,
+      87.9M to 11.7M, 1.44M, 154k quads. The three rules spread 5.4 percent at
+      level 1 and under 9 percent at levels 2 and 3, so no rule is declared the
+      winner.
 - [ ] Task 10: memory accounting and staged timings (section 8). Logical size
       from `capacity()`, process peak measured, never summed.
 - [ ] Task 11: census and predicate sensitivity (sections 1, 9).
