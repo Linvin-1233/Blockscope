@@ -398,7 +398,10 @@ pub fn attribute(grid: &mut Grid, scene: &Scene, threads: u32) -> Result<MeshSta
 mod tests {
     use super::*;
     use crate::visibility::grid::Grid;
-    use blockscope_mesh::RenderLayer;
+    use blockscope_mesh::{
+        ColorBlockCatalog, MeshBuildOptions, MeshLimits, MeshPage, Quad, RenderLayer, Vertex,
+        build_mesh_streaming_with_options,
+    };
     use blockscope_scene::{BlockStateKey, PackedIndices, Region, Scene, SceneMetadata};
     use std::collections::BTreeMap;
 
@@ -566,5 +569,161 @@ mod tests {
             ..Cell::default()
         };
         cell.add_quad(QuadSlot::OpaqueCompact, 3);
+    }
+
+    /// A unit quad lying on a block's `x` face, built through the public
+    /// constructor so the normal can point any direction.
+    fn page_with(face_x: f32, normal: [f32; 3]) -> MeshPage {
+        let mut float_positions = Vec::new();
+        let mut float_normals = Vec::new();
+        let quad = Quad::new(
+            [
+                Vertex {
+                    position: [face_x, 0.0, 0.0],
+                    uv: [0, 0],
+                },
+                Vertex {
+                    position: [face_x, 1.0, 0.0],
+                    uv: [0, 0],
+                },
+                Vertex {
+                    position: [face_x, 1.0, 1.0],
+                    uv: [0, 0],
+                },
+                Vertex {
+                    position: [face_x, 0.0, 1.0],
+                    uv: [0, 0],
+                },
+            ],
+            normal,
+            [255; 4],
+            [3; 4],
+            0,
+            RenderLayer::Opaque,
+            true,
+            &mut float_positions,
+            &mut float_normals,
+        );
+        MeshPage {
+            origin: [0, 0, 0],
+            quads: vec![quad],
+            float_positions,
+            float_normals,
+            instances: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn an_outward_face_lands_on_the_block_that_emitted_it() {
+        // The +x face of block 5 is at x = 6; stepping back along the outward
+        // normal reaches 5.5, which floors to 5.
+        let page = page_with(6.0, [1.0, 0.0, 0.0]);
+        assert_eq!(owner_block(&page, &page.quads[0]), [5, 0, 0]);
+        // The -x face of block 5 is at x = 5 with an outward normal of -x.
+        let page = page_with(5.0, [-1.0, 0.0, 0.0]);
+        assert_eq!(owner_block(&page, &page.quads[0]), [5, 0, 0]);
+    }
+
+    #[test]
+    fn an_inward_face_on_the_scene_boundary_is_clamped_back_inside() {
+        let min = [0i64, 0, 0];
+        let size = [6i64, 6, 6];
+        // The +x face of the last block with an inward normal steps to 6.5,
+        // which floors outside the grid; clamping has to bring it back.
+        let page = page_with(6.0, [-1.0, 0.0, 0.0]);
+        let raw = owner_block(&page, &page.quads[0]);
+        assert_eq!(raw, [6, 0, 0], "the unclamped owner is outside the grid");
+        assert_eq!(clamp_to_grid(raw, min, size), [5, 0, 0]);
+
+        // The -x face of the first block with an inward normal steps to -0.5.
+        let page = page_with(0.0, [1.0, 0.0, 0.0]);
+        let raw = owner_block(&page, &page.quads[0]);
+        assert_eq!(raw, [-1, 0, 0], "the unclamped owner is outside the grid");
+        assert_eq!(clamp_to_grid(raw, min, size), [0, 0, 0]);
+    }
+
+    #[test]
+    fn clamping_never_moves_a_position_that_is_already_inside() {
+        let min = [0i64, 0, 0];
+        let size = [6i64, 6, 6];
+        for block in [[0, 0, 0], [3, 3, 3], [5, 5, 5], [0, 5, 0], [5, 0, 5]] {
+            assert_eq!(clamp_to_grid(block, min, size), block);
+        }
+    }
+
+    #[test]
+    fn an_inward_face_on_an_interior_boundary_still_lands_on_the_neighbour() {
+        // The known limitation of the centroid-minus-normal rule, asserted so it
+        // cannot be forgotten. Clamping only fixes positions outside the grid;
+        // an inward-facing quad on an interior boundary is attributed to the
+        // neighbouring block, which can move it across a visibility boundary.
+        let page = page_with(3.0, [-1.0, 0.0, 0.0]);
+        let owner = owner_block(&page, &page.quads[0]);
+        assert_eq!(owner, [3, 0, 0], "the +x face of block 2 lands on block 3");
+        assert_eq!(
+            clamp_to_grid(owner, [0, 0, 0], [6, 6, 6]),
+            owner,
+            "clamping does not touch it, because it is already inside"
+        );
+    }
+
+    #[test]
+    fn attribution_matches_the_meshers_own_block_ranges() {
+        // A structured build emits one `BlockInstance` per rendered block with
+        // the quad range it owns, which is ground truth for attribution.
+        let scene = mixed_scene();
+        let catalog = ColorBlockCatalog::default();
+        let snapshot = catalog.snapshot(
+            scene
+                .regions
+                .iter()
+                .flat_map(|region| region.palette.iter().cloned()),
+        );
+        let limits = MeshLimits {
+            max_pages: usize::MAX,
+            max_quads: usize::MAX,
+            max_vertices: usize::MAX,
+        };
+        let options = MeshBuildOptions {
+            structured: true,
+            ..MeshBuildOptions::default()
+        };
+
+        let mut checked = 0u64;
+        let mut mismatched: Vec<String> = Vec::new();
+        build_mesh_streaming_with_options(&scene, &snapshot, &limits, 1, options, |pages| {
+            for page in pages {
+                for instance in &page.instances {
+                    let block = [
+                        i64::from(page.origin[0]) + i64::from(instance.position[0]),
+                        i64::from(page.origin[1]) + i64::from(instance.position[1]),
+                        i64::from(page.origin[2]) + i64::from(instance.position[2]),
+                    ];
+                    let (start, end) = instance.quad_range;
+                    for quad in &page.quads[start as usize..end as usize] {
+                        checked += 1;
+                        let owner = owner_block(page, quad);
+                        if owner != block {
+                            mismatched.push(format!("{owner:?} against the mesher's {block:?}"));
+                        }
+                    }
+                }
+            }
+        })
+        .expect("the structured build runs");
+
+        assert!(checked > 0, "the structured build produced no instances");
+        assert!(
+            mismatched.is_empty(),
+            "{} of {checked} quads attributed to a different block than the mesher's own \
+             quad_range: {}",
+            mismatched.len(),
+            mismatched
+                .iter()
+                .take(5)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join("; ")
+        );
     }
 }
