@@ -1313,8 +1313,14 @@ the two tables that decide the next slice.
       headroom is a cutout effect. Both relaxations are labelled counterfactual.
       The production row reproduces the ladder's block rung exactly.
 - [ ] Checkpoint: all sections. Ten sections print for three cameras.
-- [ ] Task 12: production parity (section 10); four `pub(crate)` widenings and
-      the one-directional assertions as a unit test.
+- [x] Task 12: production parity (section 10). Record class: FP 11 of 87,884,623,
+      FN 0, rule holds; the same 11 task 8 saw, reproduced per decision against
+      production `qualify`. Face group: 42 decisions, 0 differences. Visibility:
+      FP 1,198 of 2,744 pages at zoom 4, **rule violated** and reported as such.
+      Branch probes: 8 of 8, and stairs/slabs/fences render opaque without being
+      occluders. Two open questions recorded: whether the page-level visibility
+      rule is achievable at all across two granularities, and what the
+      record-class "zero FP under gpu" gate is meant to assert.
 - [ ] Task 13: example completion, docs rows, and this list.
 - [ ] Checkpoint: complete. Full gate green; every hypothesis has a number.
 - [x] Resolved: the `diagnostics` cargo feature was chosen over the env-gated

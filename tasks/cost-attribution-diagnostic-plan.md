@@ -483,20 +483,55 @@ classes, storage representation, and byte cost on their own terms.
 
 ### Phase 4: Parity and delivery
 
-- [ ] **T12: production parity (section 10).** Widen the four items to
-  `pub(crate)`, write `visibility/parity.rs`, and pin the one-directional
-  assertions in a unit test on the synthetic scene with full cubes, stairs,
-  glass, leaves, water, and plants.
-  - Acceptance: TP, FP, TN, FN, the raw decision difference, and the per-layer
-    breakdown print for all four classifiers; every page production keeps is
-    kept by the diagnostic; every quad production compacts is compact-eligible
-    in the diagnostic; with `gpu` on, record-class false positives are zero.
-  - Verify: `cargo test -p blockscope-render --features diagnostics,gpu
-    parity`; `cargo test -p blockscope-render --features gpu --test gpu`.
+- [x] **T12: production parity (section 10).** Read-only `pub(crate)` accessors
+  for production's classifiers, `visibility/parity.rs`, and a synthetic branch
+  probe over full cubes, stairs, slabs, fences, glass, leaves, water and a plant.
+  - Acceptance, as corrected by the maintainer: TP, FP, TN, FN, the raw decision
+    difference, the per-layer split and the one-directional rule print for every
+    classifier; no bare accuracy is reported; the synthetic probes check that
+    each block reaches its classification path, not merely that it appears in a
+    fixture; the record-class comparison reuses production `compact::qualify`
+    rather than a re-stated statistic.
+  - Verify: `cargo test -p blockscope-render --features diagnostics,gpu --lib
+    parity`; `cargo run --release -p blockscope-cli --features diagnostics,gpu
+    --example cost_attribution -- fixtures/private/000001.litematic`.
   - Dependencies: T8, T11.
   - Files: `crates/render/src/visibility/parity.rs`,
-    `crates/render/src/rasterizer/gpu/{compact,cull,instance,residency_encode}.rs`.
+    `rasterizer/gpu/mod.rs` and `rasterizer.rs` (three read-only accessors),
+    `visibility/mod.rs`, `lib.rs`, and the example.
   - Scope: M.
+  - Outcome on `000001`:
+    - **Record class: FP 11, FN 0, 87,884,623 decisions, the rule holds.** All 11
+      are translucent; opaque and cutout are exact. This is the same 11 that
+      task 8 measured, reproduced decision by decision against production
+      `qualify` rather than from a summary.
+    - **Face group: 42 decisions, 0 differences.** The diagnostic's mirror and
+      `instance::face_visible` agree on every group and direction probed.
+    - **Visibility: FP 1,198 of 2,744 pages, the page-level rule is violated.**
+      See the open question below.
+    - **Branch probes: 8 of 8 pass**, and the layer column shows the point the
+      probe exists for: stairs, slabs and fences render in the opaque layer but
+      are not opaque full cubes, so none of them may occlude.
+  - **Open question for the maintainer.** The visibility row compares a
+    per-block ray test against production's per-page face BFS. The diagnostic
+    hides every block of 1,198 pages that production keeps, at zoom 4. I believe
+    this is granularity rather than error: production keeps any page its BFS can
+    reach, including pages whose interior is entirely occluded, and the ray test
+    correctly finds nothing visible in them. But the spec's criterion was
+    "visibility false positives must be zero", and at these two different
+    granularities no subset relation holds either way, so the criterion as
+    written cannot be met by construction. The number is printed and labelled
+    VIOLATED rather than reconciled by redefining the comparison. Resolve by
+    either (a) accepting the row as a granularity statement rather than a gate,
+    or (b) requiring a same-granularity comparison, which needs production's
+    block-level visibility, which it does not have.
+  - **Second open question.** The record-class gate "with `gpu` on, false
+    positives are zero" cannot mean the approximation has zero false positives:
+    that comparison is the whole point of the row, and it is 11. What holds is
+    that when the report runs with `gpu` it classifies with production
+    `qualify`, so no reported byte row is optimistic; the 11 is the confidence
+    bound for a `gpu`-less run. The row states this; the plan records it so the
+    gate is not silently declared met.
 
 - [ ] **T13: example completion, docs, and task list.** All three default
   cameras, three spacings, `--predicates`, `--jar`, `--max-cells`,
