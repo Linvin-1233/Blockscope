@@ -52,6 +52,7 @@ pub use visibility::{
     WaterfallStage, attribute, attribute_areas, audit, coverage_gap, depth_distribution,
     face_group, face_visible, is_compact_eligible, ladder, page_waste, ray_box_interval,
     require_a_meshed_scene, visibility, waterfall, waterfall_submitted, waterfall_total,
+    world_axis_distribution,
 };
 
 pub const CRATE_NAME: &str = "blockscope-render";

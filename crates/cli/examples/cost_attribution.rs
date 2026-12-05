@@ -9,12 +9,15 @@
 //! cargo run --release -p blockscope-cli --features diagnostics \
 //!   --example cost_attribution -- fixtures/private/000001.litematic
 //! ```
+//!
+//! Exit codes: 0 when the report is produced, 1 on a load, grid, attribution,
+//! camera, coverage, area, or empty-scene failure.
 
 use blockscope_core::{DecodeLimits, LitematicFile, LitematicLimits};
 use blockscope_render::{
     Camera, Coverage, CoverageOptions, Granularity, RenderOptions, attribute, attribute_areas,
     coverage_gap, depth_distribution, ladder, page_waste, require_a_meshed_scene, visibility,
-    waterfall, waterfall_submitted, waterfall_total,
+    waterfall, waterfall_submitted, waterfall_total, world_axis_distribution,
 };
 use blockscope_scene::Scene;
 
@@ -33,9 +36,18 @@ const TRIANGLES_PER_SECOND: f64 = 300e6;
 const WORKING_SET_BYTES: u64 = 2_358 * 1024 * 1024;
 
 fn main() {
-    if let Err(error) = run() {
-        eprintln!("error: {error}");
-        std::process::exit(1);
+    std::process::exit(exit_code(run()));
+}
+
+/// The example's exit contract: 0 when the report is produced, 1 on any
+/// load, grid, attribution, camera, coverage, area, or empty-scene failure.
+fn exit_code(result: Result<(), String>) -> i32 {
+    match result {
+        Ok(()) => 0,
+        Err(error) => {
+            eprintln!("error: {error}");
+            1
+        }
     }
 }
 
@@ -67,7 +79,8 @@ fn run() -> Result<(), String> {
     let seen = visibility(&grid, &coverage, f64::from(WIDTH), f64::from(HEIGHT));
     let fall = waterfall(&grid, &seen, &areas, camera.forward());
     let rows = ladder(&grid, &seen, camera.forward());
-    let depth = depth_distribution(&grid, &seen, camera.forward(), 16);
+    let depth = depth_distribution(&grid, &seen, &camera, 16);
+    let world = world_axis_distribution(&grid, &seen, &camera, 16, None);
     let waste = page_waste(&grid, &seen, camera.forward());
 
     print_rules();
@@ -80,7 +93,7 @@ fn run() -> Result<(), String> {
     print_census(&scene, &grid, &statistics);
     print_waterfall(&fall);
     print_ladder(&rows);
-    print_depth(&depth);
+    print_depth(&depth, &world);
     print_waste(&waste);
     print_checks(&fall, &rows, &statistics);
     Ok(())
@@ -146,6 +159,9 @@ fn print_rules() {
     println!("  depends on the camera. Quad counts still come from the first pass.");
     println!("- Granularity rungs all read the same Cell table, so they cannot");
     println!("  disagree about how many quads exist.");
+    println!("- The depth distribution is camera-space, `(p - c) . f`; the world-axis");
+    println!("  histogram is reported separately and is not a visibility measurement.");
+    println!("- Per-page percentiles are over pages with at least one drawn block.");
     println!();
 }
 
@@ -249,22 +265,38 @@ fn print_ladder(rows: &[blockscope_render::LadderRow]) {
     println!();
 }
 
-fn print_depth(distribution: &blockscope_render::DepthDistribution) {
-    let axis = ["x", "y", "z"][distribution.axis];
-    println!("## Depth distribution along the {axis} axis");
+fn print_depth(
+    distribution: &blockscope_render::DepthDistribution,
+    world: &blockscope_render::DepthDistribution,
+) {
+    println!("## Depth distribution (camera space)");
+    println!("Camera-space depth is `(p - c) . f`, the mean over each block's eight");
+    println!("corners, from the nearest block to the farthest. This is the axis the");
+    println!("camera actually sees along; world X is not that axis at yaw 45.");
     println!("Three sequences, each answering a different question:");
     println!("- attributed: every quad placed in the bin, which is where the geometry sits");
     println!("- visible: quads in drawn blocks, which is what survives viewport and occlusion");
     println!("- submitted: quads in non-empty face groups passing face_visible");
     println!();
+    print_depth_bins(distribution);
+
+    let axis = ["x", "y", "z"][world.axis];
+    println!("## World-axis distribution (scene histogram, not visibility)");
+    println!("World {axis} coordinates. Kept for comparison; it answers where the");
+    println!("geometry sits along a world axis, not how far it reaches along the view.");
+    println!();
+    print_depth_bins(world);
+}
+
+fn print_depth_bins(distribution: &blockscope_render::DepthDistribution) {
     println!(
-        "{:<14} {:>14} {:>14} {:>14}",
-        "blocks", "attributed", "visible", "submitted"
+        "{:<24} {:>14} {:>14} {:>14}",
+        "range", "attributed", "visible", "submitted"
     );
     for bin in &distribution.bins {
         println!(
-            "{:<14} {:>14} {:>14} {:>14}",
-            format!("{}..={}", bin.lo, bin.hi),
+            "{:<24} {:>14} {:>14} {:>14}",
+            format!("[{:.2}, {:.2})", bin.lo, bin.hi),
             bin.attributed,
             bin.visible,
             bin.submitted
@@ -272,7 +304,7 @@ fn print_depth(distribution: &blockscope_render::DepthDistribution) {
     }
     let (attributed, visible, submitted) = distribution.totals();
     println!(
-        "{:<14} {:>14} {:>14} {:>14}",
+        "{:<24} {:>14} {:>14} {:>14}",
         "total", attributed, visible, submitted
     );
     println!();
@@ -288,6 +320,14 @@ fn print_waste(waste: &blockscope_render::PageWaste) {
     println!("  byte figure would have to assume a split.");
     println!();
     println!("pages {}  drawn pages {}", waste.pages, waste.drawn_pages);
+    println!(
+        "Population of the percentiles: pages with at least one drawn block ({} of {}).",
+        waste.drawn_pages, waste.pages
+    );
+    println!("Pages with no drawn block count as pages but are excluded from the");
+    println!("drawn-fraction and per-drawn-block percentiles. The sparse count uses");
+    println!("every page's own block count, so a boundary page is not measured against");
+    println!("a nominal 4096.");
     println!(
         "sparse pages (under 1% drawn) {} submitting {} quads",
         waste.sparse_pages, waste.sparse_pages_submitted
@@ -310,6 +350,9 @@ fn print_waste(waste: &blockscope_render::PageWaste) {
         "rounding slack (capacity minus occupancy) {} bytes",
         waste.rounding_slack
     );
+    println!("The slack is what fixed size classes cost on this page mix. It is not");
+    println!("reclaimable physical memory and not a GPU saving: reducing it needs a");
+    println!("different allocator or smaller record classes, not a different camera.");
     println!();
 }
 
@@ -361,4 +404,21 @@ fn print_checks(
 
 fn report(label: &str, ok: bool, detail: &str) {
     println!("{} {label}: {detail}", if ok { "ok  " } else { "FAIL" });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::exit_code;
+
+    #[test]
+    fn a_produced_report_exits_zero() {
+        assert_eq!(exit_code(Ok(())), 0);
+    }
+
+    #[test]
+    fn any_failure_exits_one() {
+        // Silent capture of the message: the contract is the code, and the
+        // message still goes to stderr in the real run.
+        assert_eq!(exit_code(Err("a failure".to_string())), 1);
+    }
 }

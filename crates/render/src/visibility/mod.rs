@@ -27,6 +27,6 @@ pub use attribution::{
 };
 pub use audit::{AuditReport, audit};
 pub use coverage::{Coverage, CoverageOptions, DepthPrecision, ray_box_interval};
-pub use depth::{DepthBin, DepthDistribution, depth_distribution};
+pub use depth::{DepthBin, DepthDistribution, depth_distribution, world_axis_distribution};
 pub use grid::{FLAG_CUTOUT, FLAG_NON_AIR, FLAG_OPAQUE, FLAG_TRANSLUCENT, Grid};
 pub use waste::{PageWaste, Spread, page_waste};

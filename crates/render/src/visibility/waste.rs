@@ -58,15 +58,21 @@ impl Spread {
 
 /// Per-page waste for one camera.
 pub struct PageWaste {
-    /// Pages that hold any geometry.
+    /// Pages that hold any geometry. A 16^3 page with no quad is not a page
+    /// of geometry and is not counted.
     pub pages: u64,
     /// Pages with at least one drawn block.
     pub drawn_pages: u64,
     /// Drawn blocks as a fraction of the page's own blocks, in parts per
-    /// million. A boundary page holds fewer than 4,096 blocks, so the
-    /// denominator is the page's actual count and not the nominal size.
+    /// million.
+    ///
+    /// **Population:** only pages with at least one drawn block. Pages with no
+    /// drawn block are excluded, so the `p50` is the median *drawn* page, not the
+    /// median of all pages; `drawn_pages` and `pages` give both denominators.
     pub drawn_fraction_ppm: Spread,
     /// Submitted quads per drawn block.
+    ///
+    /// **Population:** the same drawn pages as `drawn_fraction_ppm`.
     pub submitted_per_drawn_block: Spread,
     /// Pages under one percent drawn, and the quads they submit.
     pub sparse_pages: u64,
@@ -113,6 +119,11 @@ pub fn page_waste(grid: &Grid, visibility: &Visibility, forward: [f64; 3]) -> Pa
     const PAGE: i64 = 16;
     let mut pages: HashMap<[i64; 3], Page> = HashMap::new();
     for (index, (position, cell)) in grid.iter().enumerate() {
+        // A page that holds no quad is not a page of geometry, so it is not
+        // counted at all rather than inflating the denominator.
+        if cell.quads() == 0 {
+            continue;
+        }
         let key = [
             position[0].div_euclid(PAGE),
             position[1].div_euclid(PAGE),
@@ -310,6 +321,22 @@ mod tests {
             waste.drawn_fraction_ppm.p50, 1_000_000,
             "every block in the page is drawn"
         );
+    }
+
+    #[test]
+    fn a_page_with_no_geometry_is_not_counted_as_a_page() {
+        // 32 x 4 x 4 is two pages along x. Only the first has stone, so only
+        // one page holds geometry.
+        let names = ["minecraft:stone", "minecraft:air"];
+        let mut values = vec![1u32; 32 * 4 * 4];
+        for (index, value) in values.iter_mut().enumerate() {
+            if index % 32 < 16 {
+                *value = 0;
+            }
+        }
+        let (grid, seen, camera) = prepared([32, 4, 4], &names, &values, 0.0, 0.0);
+        let waste = page_waste(&grid, &seen, camera.forward());
+        assert_eq!(waste.pages, 1, "only one page holds geometry");
     }
 
     #[test]
