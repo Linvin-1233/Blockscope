@@ -314,6 +314,7 @@ struct Sections {
     waterfall: Outcome<WaterfallSection>,
     ladder: Outcome<Vec<blockscope_render::LadderRow>>,
     sensitivity: Outcome<Vec<SensitivityRow>>,
+    parity: Outcome<ParityValue>,
     checks: Checks,
 }
 
@@ -493,6 +494,225 @@ fn ladder_to_json(rows: &[blockscope_render::LadderRow]) -> serde_json::Value {
     )
 }
 
+/// The reporting-path cross-check, as counts.
+#[cfg(feature = "gpu")]
+#[derive(Debug, Clone)]
+struct ReportingPath {
+    report_compact_quads: u64,
+    production_compact_quads: u64,
+}
+
+/// The parity section as a value. It reuses the render crate's own
+/// `ClassifierParity` and `BranchProbe` rather than copying their fields, and
+/// it holds no grid, no scene and no camera.
+#[cfg(feature = "gpu")]
+#[derive(Debug)]
+struct ParitySection {
+    record: blockscope_render::ClassifierParity,
+    face: blockscope_render::ClassifierParity,
+    visibility: blockscope_render::ClassifierParity,
+    /// The compact-quad count the report's own byte rows were built from.
+    report_compact_quads: u64,
+    /// The same count as production's classifier produced it.
+    production_compact_quads: u64,
+    /// Whether the two counts agree, which is the reporting-path cross-check.
+    reporting_uses_production: bool,
+    /// An independent parity proof for the reporting path. It does not apply
+    /// when the report's own byte rows were classified by production
+    /// `compact::qualify`, because the comparison would be against itself. That
+    /// is the recorded not-applicable result: not a skip, and not an unrun
+    /// section.
+    independent_proof: Outcome<ReportingPath>,
+    /// The zoom the visibility comparison ran at.
+    visibility_zoom: f64,
+    probes: Vec<blockscope_render::BranchProbe>,
+}
+
+/// Without the `gpu` feature there is no production classifier to compare
+/// against, so the section has no value at all and its outcome is
+/// `NotApplicable` rather than `Skipped` or `NotRun`.
+#[cfg(feature = "gpu")]
+type ParityValue = ParitySection;
+#[cfg(not(feature = "gpu"))]
+type ParityValue = ();
+
+/// Execution: every parity comparison, the zoom camera included. The printer
+/// used to run all of this itself, which is why a `--json` run reported the
+/// section as not run.
+#[cfg(feature = "gpu")]
+fn run_parity(
+    grid: &blockscope_render::Grid,
+    scene: &Scene,
+    options: &RenderOptions,
+    records: &blockscope_render::RecordReport,
+    threads: u32,
+) -> Result<ParitySection, String> {
+    use blockscope_render::{face_group_parity, record_class_parity, visibility_parity};
+
+    let record = record_class_parity(scene, options, threads)?;
+    let face = face_group_parity();
+    // Production's page graph culls nothing on an auto-fit camera, so the
+    // visibility comparison uses a zoomed camera where it actually decides.
+    let visibility_zoom = 4.0;
+    let zoom_options = RenderOptions {
+        camera_zoom: Some(visibility_zoom),
+        ..options.clone()
+    };
+    let zoom_camera =
+        Camera::new(&scene.bounds, &zoom_options).map_err(|error| error.to_string())?;
+    let visibility = visibility_parity(grid, scene, &zoom_camera, &scene.bounds, WIDTH, HEIGHT);
+    let production_compact_quads = record.tp + record.false_negatives;
+    let reporting_uses_production = records.compact_quads == production_compact_quads;
+    let independent_proof = if reporting_uses_production {
+        Outcome::NotApplicable(
+            "the report's byte rows were built by production compact::qualify, so a comparison would be against itself",
+        )
+    } else {
+        Outcome::Measured(ReportingPath {
+            report_compact_quads: records.compact_quads,
+            production_compact_quads,
+        })
+    };
+    Ok(ParitySection {
+        report_compact_quads: records.compact_quads,
+        production_compact_quads,
+        reporting_uses_production,
+        independent_proof,
+        record,
+        face,
+        visibility,
+        visibility_zoom,
+        probes: blockscope_render::branch_probes(threads)?,
+    })
+}
+
+/// Execution: the parity outcome for this configuration. Nothing else in the
+/// report reads parity, so an excluded run skips the computation.
+#[cfg(feature = "gpu")]
+fn parity_outcome(
+    config: &Config,
+    grid: &blockscope_render::Grid,
+    scene: &Scene,
+    options: &RenderOptions,
+    records: &blockscope_render::RecordReport,
+    threads: u32,
+) -> Result<Outcome<ParityValue>, String> {
+    if !config.wants("parity") {
+        return Ok(Outcome::Skipped("excluded by --section"));
+    }
+    Ok(Outcome::Measured(run_parity(
+        grid, scene, options, records, threads,
+    )?))
+}
+
+#[cfg(not(feature = "gpu"))]
+fn parity_outcome(
+    _config: &Config,
+    _grid: &blockscope_render::Grid,
+    _scene: &Scene,
+    _options: &RenderOptions,
+    _records: &blockscope_render::RecordReport,
+    _threads: u32,
+) -> Result<Outcome<ParityValue>, String> {
+    Ok(Outcome::NotApplicable("requires the gpu feature"))
+}
+
+/// Reporting: one row, with the classification kept as it was decided. A
+/// `NotComparable` row stays not comparable: it is never flattened into a pass,
+/// a failure, or a not-applicable section.
+#[cfg(feature = "gpu")]
+fn parity_row_to_json(parity: &blockscope_render::ClassifierParity) -> serde_json::Value {
+    use blockscope_render::ParityStatus;
+    let (verdict, reason) = match parity.status {
+        ParityStatus::Holds => ("holds", None),
+        ParityStatus::Violated => ("violated", None),
+        ParityStatus::NotComparable(reason) => ("not-comparable", Some(reason)),
+    };
+    let by_layer = parity.by_layer.map(|layers| {
+        layers
+            .iter()
+            .enumerate()
+            .map(|(index, (tp, fp, tn, false_negatives))| {
+                let layer = ["opaque", "cutout", "translucent"][index];
+                serde_json::json!({
+                    "layer": layer,
+                    "tp": tp,
+                    "fp": fp,
+                    "tn": tn,
+                    "falseNegatives": false_negatives,
+                })
+            })
+            .collect::<Vec<_>>()
+    });
+    serde_json::json!({
+        "classifier": parity.classifier,
+        "positive": parity.positive,
+        "rule": parity.rule,
+        "decisions": parity.decisions,
+        "tp": parity.tp,
+        "fp": parity.fp,
+        "tn": parity.tn,
+        "falseNegatives": parity.false_negatives,
+        "rawDifferences": parity.raw_differences,
+        "byLayer": by_layer,
+        "oneDirectionalOk": parity.one_directional_ok,
+        "verdict": verdict,
+        "verdictReason": reason,
+        "isGate": parity.status.is_gate(),
+    })
+}
+
+#[cfg(feature = "gpu")]
+fn parity_to_json(section: &ParitySection) -> serde_json::Value {
+    serde_json::json!({
+        "rows": {
+            "recordClass": parity_row_to_json(&section.record),
+            "faceGroup": parity_row_to_json(&section.face),
+            "visibility": parity_row_to_json(&section.visibility),
+        },
+        "reportingPath": {
+            "reportCompactQuads": section.report_compact_quads,
+            "productionCompactQuads": section.production_compact_quads,
+            "usesProduction": section.reporting_uses_production,
+        },
+        "independentReportingPathProof": section.independent_proof.to_json(|counts| {
+            serde_json::json!({
+                "reportCompactQuads": counts.report_compact_quads,
+                "productionCompactQuads": counts.production_compact_quads,
+            })
+        }),
+        "visibilityZoom": section.visibility_zoom,
+        "branchProbes": section
+            .probes
+            .iter()
+            .map(|probe| serde_json::json!({
+                "block": probe.block,
+                "opaque": probe.opaque,
+                "expectedOpaque": probe.expected_opaque,
+                "layer": probe.layer,
+                "expectedLayer": probe.expected_layer,
+                "fluid": probe.fluid,
+                "quads": probe.quads,
+                "layers": probe.layers,
+                "ok": probe.ok,
+            }))
+            .collect::<Vec<_>>(),
+    })
+}
+
+#[cfg(not(feature = "gpu"))]
+fn parity_to_json(_: &()) -> serde_json::Value {
+    serde_json::json!({})
+}
+
+/// Reporting: a section that is printed but has no structured execution path
+/// yet. `not-run` is a different fact from `skipped`: nothing decided to skip
+/// these, they simply are not computed into the report value, so a consumer
+/// cannot read a number for them and must not read the absence as a zero.
+fn not_yet_structured() -> serde_json::Value {
+    Outcome::<()>::NotRun.to_json(|_| serde_json::json!({}))
+}
+
 /// Reporting: apply the output scope. A section `--section` excludes is reported
 /// as skipped, exactly as the census is, so a JSON consumer sees the same scope
 /// the Markdown prints. This filters presentation only: the waterfall and the
@@ -660,21 +880,19 @@ fn run() -> Result<(), String> {
         &waste,
         &memory,
     );
+    // Execution: the parity comparison, skipped when `--section` excludes it
+    // because nothing else reads it. Without the gpu feature it does not apply.
+    let parity = parity_outcome(&config, &grid, &scene, &options, &records, threads)?;
     let sections = Sections {
         census,
         waterfall: Outcome::Measured(waterfall_section),
         ladder: Outcome::Measured(ladder_rows),
         sensitivity,
+        parity,
         checks,
     };
 
     if config.json {
-        let parity_section: Outcome<()> = if cfg!(feature = "gpu") {
-            // The parity section is not migrated to the structured report yet.
-            Outcome::NotRun
-        } else {
-            Outcome::NotApplicable("requires the gpu feature")
-        };
         let report = serde_json::json!({
             "config": executed.to_json(),
             "sections": {
@@ -687,13 +905,18 @@ fn run() -> Result<(), String> {
                 "ladder": scoped(config.wants("ladder"), &sections.ladder, |rows| {
                     ladder_to_json(rows)
                 }),
-                "parity": parity_section.to_json(|_| serde_json::json!({})),
+                "parity": sections.parity.to_json(parity_to_json),
                 "sensitivity": sections.sensitivity.to_json(|rows| sensitivity_to_json(rows)),
+                // Printed by the Markdown path, but not computed into the report
+                // value yet, so they are not-run rather than skipped.
+                "records": not_yet_structured(),
+                "pyramid": not_yet_structured(),
+                "depth": not_yet_structured(),
+                "waste": not_yet_structured(),
+                "memory": not_yet_structured(),
             },
             // Named so a consumer cannot mistake absence for a zero result.
-            "notYetInStructuredReport": [
-                "records", "pyramid", "depth", "waste", "memory", "parity",
-            ],
+            "notYetInStructuredReport": ["records", "pyramid", "depth", "waste", "memory"],
         });
         println!(
             "{}",
@@ -738,16 +961,18 @@ fn run() -> Result<(), String> {
     {
         print_sensitivity(sensitivity_rows, statistics.blocks_visited, ladder_rows);
     }
-    if config.wants("parity") {
+    match &sections.parity {
         #[cfg(feature = "gpu")]
-        print_parity(&grid, &scene, &options, &records, &camera, threads)?;
-        #[cfg(not(feature = "gpu"))]
-        {
+        Outcome::Measured(section) => print_parity(section),
+        Outcome::NotApplicable(_) => {
             println!("## Production parity");
             println!("unavailable: the parity comparison needs the gpu feature, because");
             println!("production's classifiers live behind it. Nothing is substituted here.");
             println!();
         }
+        // Skipped by `--section`, so nothing is printed and the JSON reports the
+        // skip. Not run is a different state and this path never produces it.
+        _ => {}
     }
     if config.wants("records") {
         print_records(&records, classes.label());
@@ -1363,17 +1588,11 @@ fn print_pyramids(pyramids: &[blockscope_render::Pyramid]) {
 /// one-directional rule are all printed. A bare accuracy is not: with classes
 /// this imbalanced it would look good while hiding the false positives that
 /// matter.
+/// Reporting: render the section it is given. It holds no grid, no scene, no
+/// camera and no render options, so it cannot run a comparison, build a zoom
+/// camera or re-derive the reporting-path cross-check.
 #[cfg(feature = "gpu")]
-fn print_parity(
-    grid: &blockscope_render::Grid,
-    scene: &Scene,
-    options: &RenderOptions,
-    records: &blockscope_render::RecordReport,
-    camera: &Camera,
-    threads: u32,
-) -> Result<(), String> {
-    use blockscope_render::{face_group_parity, record_class_parity, visibility_parity};
-
+fn print_parity(section: &ParitySection) {
     println!("## Production parity");
     println!("Each classifier is compared decision by decision against production.");
     println!("Positive means the diagnostic's target decision, not a universal");
@@ -1381,16 +1600,13 @@ fn print_parity(
     println!("optimistic than production, which is the direction that costs accuracy.");
     println!();
 
-    let record = record_class_parity(scene, options, threads)?;
-    print_parity_row(&record);
+    print_parity_row(&section.record);
     println!("The row above audits the diagnostic's own approximation as an independent");
     println!("classifier. That is a different question from which implementation produced");
     println!("the byte rows in this report:");
-    let production_compact = record.tp + record.false_negatives;
-    let reporting_uses_production = records.compact_quads == production_compact;
     println!(
         "  report byte rows were built by: {}",
-        if reporting_uses_production {
+        if section.reporting_uses_production {
             "production compact::qualify"
         } else {
             "the approximation"
@@ -1399,9 +1615,9 @@ fn print_parity(
     println!("  count-level cross-check, NOT a per-quad identity proof: the compact-quad count");
     println!(
         "  the report used is {} and production's compact count is {} -> {}",
-        records.compact_quads,
-        production_compact,
-        if reporting_uses_production {
+        section.report_compact_quads,
+        section.production_compact_quads,
+        if section.reporting_uses_production {
             "consistent with the same implementation"
         } else {
             "INCONSISTENT, the paths differ"
@@ -1409,34 +1625,27 @@ fn print_parity(
     );
     println!("  Equal counts would not catch two different quad sets of equal size, so this");
     println!("  checks the reporting path rather than proving the two are identical.");
-    if reporting_uses_production {
+    if section.reporting_uses_production {
         println!("  With GPU enabled, record-class reporting delegates to the production");
         println!("  compact::qualify implementation. The independent approximation audit");
-        println!("  still reports {} false positives.", record.fp);
+        println!("  still reports {} false positives.", section.record.fp);
         println!("  An independent parity proof for the reporting path is not applicable:");
         println!("  it is the same code, so a comparison would be against itself.");
     } else {
         println!("  WARNING: the report used the approximation, so its byte rows inherit");
-        println!("  the {} false positives above.", record.fp);
+        println!("  the {} false positives above.", section.record.fp);
     }
     println!();
 
-    let face = face_group_parity();
-    print_parity_row(&face);
+    print_parity_row(&section.face);
 
-    // Production's page graph culls nothing on an auto-fit camera, so the
-    // visibility comparison uses a zoomed camera where it actually decides.
-    let zoom_options = RenderOptions {
-        camera_zoom: Some(4.0),
-        ..options.clone()
-    };
-    let zoom_camera =
-        Camera::new(&scene.bounds, &zoom_options).map_err(|error| error.to_string())?;
-    println!("visibility is compared at zoom 4: on the auto-fit report camera");
+    println!(
+        "visibility is compared at zoom {}: on the auto-fit report camera",
+        section.visibility_zoom
+    );
     println!("production's graph keeps every frustum page, which would make the");
     println!("comparison vacuous.");
-    let visibility = visibility_parity(grid, scene, &zoom_camera, &scene.bounds, WIDTH, HEIGHT);
-    print_parity_row(&visibility);
+    print_parity_row(&section.visibility);
     println!("Production page visibility and diagnostic block visibility operate at");
     println!("different granularities. Their decisions are not expected to form a subset");
     println!("relationship. The reported confusion matrix describes observed disagreement,");
@@ -1445,7 +1654,6 @@ fn print_parity(
     println!("graph. It says only that the two ask different questions, so the row is");
     println!("reported and not used as a parity gate.");
     println!();
-    let _ = camera;
 
     println!("### Classifier branches");
     println!("A synthetic scene proves behaviour, not just input coverage: each block");
@@ -1455,7 +1663,7 @@ fn print_parity(
         "{:<24} {:>8} {:>8} {:>10} {:>10} {:>8} {:>7}",
         "block", "occlude", "expect", "layer", "expect", "quads", "ok"
     );
-    for probe in blockscope_render::branch_probes(threads)? {
+    for probe in &section.probes {
         println!(
             "{:<24} {:>8} {:>8} {:>10} {:>10} {:>8} {:>7}",
             probe.block,
@@ -1468,7 +1676,6 @@ fn print_parity(
         );
     }
     println!();
-    Ok(())
 }
 
 #[cfg(feature = "gpu")]
@@ -1618,9 +1825,9 @@ fn report(label: &str, ok: bool, detail: &str) {
 mod tests {
     use super::{
         Camera, CensusSection, CheckRow, Checks, Config, Coverage, CoverageOptions, Outcome,
-        ProductionCensus, RenderOptions, Scene, exit_code, ladder, ladder_to_json, print_census,
-        print_checks, run_census, run_checks, run_sensitivity, run_waterfall, scoped,
-        sensitivity_to_json, waterfall_to_json,
+        ProductionCensus, RenderOptions, Scene, exit_code, ladder, ladder_to_json,
+        not_yet_structured, parity_outcome, print_census, print_checks, run_census, run_checks,
+        run_sensitivity, run_waterfall, scoped, sensitivity_to_json, waterfall_to_json,
     };
     use serde_json::json;
 
@@ -1991,6 +2198,138 @@ mod tests {
                 agrees: true,
             }),
         });
+    }
+
+    #[test]
+    fn a_section_without_a_structured_path_is_not_run_and_carries_no_value() {
+        // `not-run` is its own state: nothing decided to skip these sections, they
+        // simply have no structured execution yet.
+        let json = not_yet_structured();
+        assert_eq!(json["status"], "not-run");
+        assert!(json.get("value").is_none());
+    }
+
+    /// The one-block scene with the record report parity reads, under whichever
+    /// classifier this build reaches.
+    fn one_block_records() -> (
+        blockscope_render::Grid,
+        Scene,
+        RenderOptions,
+        blockscope_render::RecordReport,
+    ) {
+        let (grid, camera, _areas, _statistics, seen) = one_block_inputs();
+        let scene = one_block_scene();
+        let options = RenderOptions {
+            width: 1280,
+            height: 720,
+            yaw: 45.0,
+            elevation: 30.0,
+            supersample: 1,
+            ..Default::default()
+        };
+        #[cfg(feature = "gpu")]
+        let classes = blockscope_render::RecordClasses::Production(options.clone());
+        #[cfg(not(feature = "gpu"))]
+        let classes = blockscope_render::RecordClasses::Approximate;
+        let records = blockscope_render::record_report(
+            &grid,
+            &seen,
+            camera.forward(),
+            classes.is_production(),
+        );
+        (grid, scene, options, records)
+    }
+
+    #[test]
+    #[cfg(not(feature = "gpu"))]
+    fn parity_is_not_applicable_without_the_gpu_feature_whatever_the_filter_says() {
+        let (grid, scene, options, records) = one_block_records();
+        // Including the filter that excludes parity: without production's
+        // classifiers the section does not apply, which is neither a skip nor an
+        // unrun section.
+        for arguments in [
+            vec!["s"],
+            vec!["s", "--section", "parity"],
+            vec!["s", "--section", "census"],
+        ] {
+            let config = Config::parse(&args(&arguments)).expect("parses");
+            match parity_outcome(&config, &grid, &scene, &options, &records, 1)
+                .expect("nothing is computed")
+            {
+                Outcome::NotApplicable(reason) => {
+                    assert_eq!(reason, "requires the gpu feature");
+                }
+                other => panic!("expected not-applicable, got {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    #[cfg(feature = "gpu")]
+    fn an_excluded_parity_section_is_skipped_and_never_reported_as_not_run() {
+        let (grid, scene, options, records) = one_block_records();
+        let excluded = Config::parse(&args(&["s", "--section", "census"])).expect("parses");
+        match parity_outcome(&excluded, &grid, &scene, &options, &records, 1)
+            .expect("nothing is computed")
+        {
+            Outcome::Skipped(reason) => assert_eq!(reason, "excluded by --section"),
+            other => panic!("expected skipped, got {other:?}"),
+        }
+        // In scope it is measured, so the three states stay distinct.
+        let in_scope = Config::parse(&args(&["s"])).expect("parses");
+        assert!(matches!(
+            parity_outcome(&in_scope, &grid, &scene, &options, &records, 1).expect("parity runs"),
+            Outcome::Measured(_)
+        ));
+    }
+
+    #[test]
+    #[cfg(feature = "gpu")]
+    fn the_parity_section_preserves_the_not_comparable_row() {
+        use super::{parity_to_json, print_parity, run_parity};
+        let (grid, scene, options, records) = one_block_records();
+        let section = run_parity(&grid, &scene, &options, &records, 1).expect("parity runs");
+
+        // A not-comparable row stays not comparable: it is neither a pass nor a
+        // failure, and it is not a not-applicable section.
+        assert!(matches!(
+            section.visibility.status,
+            blockscope_render::ParityStatus::NotComparable(_)
+        ));
+        assert!(!section.visibility.status.is_gate());
+
+        let json = parity_to_json(&section);
+        assert_eq!(json["rows"]["visibility"]["verdict"], "not-comparable");
+        assert_eq!(json["rows"]["visibility"]["isGate"], false);
+        assert!(json["rows"]["visibility"]["verdictReason"].is_string());
+        // The comparable rows keep their own classification, whatever it is.
+        for key in ["recordClass", "faceGroup"] {
+            let verdict = json["rows"][key]["verdict"]
+                .as_str()
+                .expect("a verdict string");
+            assert!(
+                verdict == "holds" || verdict == "violated",
+                "{key} verdict was {verdict}"
+            );
+        }
+        assert_eq!(json["visibilityZoom"], 4.0);
+        assert_eq!(
+            json["branchProbes"].as_array().expect("probes").len(),
+            section.probes.len()
+        );
+        assert_eq!(
+            json["reportingPath"]["reportCompactQuads"],
+            section.report_compact_quads
+        );
+        // The count cross-check is not a proof, and the independent proof does not
+        // apply when the report itself classified with production `qualify`.
+        match &section.independent_proof {
+            Outcome::NotApplicable(reason) => assert!(reason.contains("against itself")),
+            other => panic!("expected not-applicable, got {other:?}"),
+        }
+        // The printer's whole input is this value: no grid, no scene, no camera,
+        // no render options, and nothing to recompute with.
+        print_parity(&section);
     }
 
     #[test]
