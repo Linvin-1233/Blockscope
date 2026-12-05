@@ -159,6 +159,15 @@ fn run() -> Result<(), String> {
     print_waterfall(&fall);
     print_ladder(&rows);
     print_sensitivity(&grid, &camera, &areas, &statistics, &rows)?;
+    #[cfg(feature = "gpu")]
+    print_parity(&grid, &scene, &options, &camera, threads)?;
+    #[cfg(not(feature = "gpu"))]
+    {
+        println!("## Production parity");
+        println!("unavailable: the parity comparison needs the gpu feature, because");
+        println!("production's classifiers live behind it. Nothing is substituted here.");
+        println!();
+    }
     print_records(&records, classes.label());
     print_pyramids(&pyramids);
     print_depth(&depth, &world);
@@ -715,6 +724,100 @@ fn print_pyramids(pyramids: &[blockscope_render::Pyramid]) {
                 level.projected_pixels_mean,
                 level.projected_pixels_max,
             );
+        }
+    }
+    println!();
+}
+
+/// Production parity: how far the diagnostic's own decisions can be trusted.
+///
+/// TP / FP / TN / FN, the raw decision difference, the per-layer split and the
+/// one-directional rule are all printed. A bare accuracy is not: with classes
+/// this imbalanced it would look good while hiding the false positives that
+/// matter.
+#[cfg(feature = "gpu")]
+fn print_parity(
+    grid: &blockscope_render::Grid,
+    scene: &Scene,
+    options: &RenderOptions,
+    camera: &Camera,
+    threads: u32,
+) -> Result<(), String> {
+    use blockscope_render::{face_group_parity, record_class_parity, visibility_parity};
+
+    println!("## Production parity");
+    println!("Each classifier is compared decision by decision against production.");
+    println!("Positive means the diagnostic's target decision, not a universal");
+    println!("\"visible\": a false positive is always the diagnostic being more");
+    println!("optimistic than production, which is the direction that costs accuracy.");
+    println!();
+
+    let record = record_class_parity(scene, options, threads)?;
+    print_parity_row(&record);
+
+    let face = face_group_parity();
+    print_parity_row(&face);
+
+    // Production's page graph culls nothing on an auto-fit camera, so the
+    // visibility comparison uses a zoomed camera where it actually decides.
+    let zoom_options = RenderOptions {
+        camera_zoom: Some(4.0),
+        ..options.clone()
+    };
+    let zoom_camera =
+        Camera::new(&scene.bounds, &zoom_options).map_err(|error| error.to_string())?;
+    println!("visibility is compared at zoom 4: on the auto-fit report camera");
+    println!("production's graph keeps every frustum page, which would make the");
+    println!("comparison vacuous.");
+    let visibility = visibility_parity(grid, scene, &zoom_camera, &scene.bounds, WIDTH, HEIGHT);
+    print_parity_row(&visibility);
+    let _ = camera;
+
+    println!("### Classifier branches");
+    println!("A synthetic scene proves behaviour, not just input coverage: each block");
+    println!("is classified and meshed alone, and the layer its quads land in is checked.");
+    println!();
+    println!(
+        "{:<24} {:>8} {:>8} {:>10} {:>10} {:>8} {:>7}",
+        "block", "occlude", "expect", "layer", "expect", "quads", "ok"
+    );
+    for probe in blockscope_render::branch_probes(threads)? {
+        println!(
+            "{:<24} {:>8} {:>8} {:>10} {:>10} {:>8} {:>7}",
+            probe.block,
+            probe.opaque,
+            probe.expected_opaque,
+            probe.layer,
+            probe.expected_layer,
+            probe.quads,
+            if probe.ok { "ok" } else { "FAIL" }
+        );
+    }
+    println!();
+    Ok(())
+}
+
+#[cfg(feature = "gpu")]
+fn print_parity_row(parity: &blockscope_render::ClassifierParity) {
+    println!("{} — positive: {}", parity.classifier, parity.positive);
+    println!(
+        "  rule: {}{}",
+        parity.rule,
+        if parity.one_directional_ok {
+            " -> holds"
+        } else {
+            " -> VIOLATED"
+        }
+    );
+    println!("  decisions {}", parity.decisions);
+    println!(
+        "  TP {}  FP {}  TN {}  FN {}  raw differences {}",
+        parity.tp, parity.fp, parity.tn, parity.false_negatives, parity.raw_differences
+    );
+    if let Some(by_layer) = parity.by_layer {
+        for (index, name) in ["opaque", "cutout", "translucent"].iter().enumerate() {
+            let (tp, fp, tn, fneg) = by_layer[index];
+            println!("  {name:<12} TP {tp:>10}  FP {fp:>8}  TN {tn:>10}  FN {fneg:>8}");
         }
     }
     println!();

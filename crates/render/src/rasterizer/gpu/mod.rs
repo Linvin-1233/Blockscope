@@ -63,6 +63,43 @@ pub(crate) fn compact_qualifies(
     compact::qualify(page, quad, region_origin, options).is_some()
 }
 
+/// Whether a face group can contain a front-facing quad, from production's own
+/// rule, so the diagnostic's mirror can be compared against it.
+#[cfg(all(feature = "gpu", feature = "diagnostics"))]
+pub(crate) fn production_face_visible(group: usize, forward: [f64; 3]) -> bool {
+    instance::face_visible(group, forward)
+}
+
+/// The pages production's page graph would cull for `camera`, over the pages
+/// `drawable` names. Returns `(visible, occluded)` page sets.
+///
+/// `auto_fit` is false here on purpose: an auto-fit camera makes production keep
+/// every frustum page, which would make the comparison vacuous.
+#[cfg(all(feature = "gpu", feature = "diagnostics"))]
+pub(crate) fn production_page_cull(
+    scene: &Scene,
+    camera: &crate::Camera,
+    bounds: &blockscope_scene::Bounds,
+    drawable: &std::collections::BTreeSet<[i32; 3]>,
+    width: u32,
+    height: u32,
+) -> (Vec<[i32; 3]>, Vec<[i32; 3]>) {
+    let graph = cull::PageGraph::new(scene, cull::opaque_full_cube_predicate());
+    let target = camera.center();
+    let intersects = |page: [i32; 3]| {
+        residency_encode::page_visible(cull::page_origin(page), camera, width, height)
+    };
+    let result = cull::page_cull(&graph, camera, target, bounds, false, drawable, &intersects);
+    let vis = result.visible.iter().copied().collect();
+    let occluded = result
+        .frustum
+        .iter()
+        .copied()
+        .filter(|page| result.is_occluded(*page))
+        .collect();
+    (vis, occluded)
+}
+
 #[cfg(feature = "gpu")]
 pub use frame::{GpuFrameSession, LayoutDecision};
 #[cfg(feature = "gpu")]

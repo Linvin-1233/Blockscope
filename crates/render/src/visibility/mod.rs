@@ -17,6 +17,7 @@ mod coverage;
 mod depth;
 mod grid;
 mod memory;
+mod parity;
 mod pyramid;
 mod records;
 mod waste;
@@ -40,6 +41,9 @@ pub use memory::{
     Availability, CELL_BYTES, Checkpoint, DEFAULT_MAX_CELLS, DiagnosticMemory, MemoryReport,
     ProcessMemory, logical_bits_bytes, logical_bytes_of, probe_process_memory,
 };
+pub use parity::{BranchProbe, branch_probes};
+#[cfg(feature = "gpu")]
+pub use parity::{ClassifierParity, face_group_parity, record_class_parity, visibility_parity};
 pub use pyramid::{MaterialClass, OPAQUE_PLACEHOLDER, Pyramid, PyramidLevel, VisualRule, pyramid};
 pub use records::{COMPACT_BYTES, FALLBACK_BYTES, RecordReport, record_report};
 pub use waste::{PageWaste, Spread, page_waste};

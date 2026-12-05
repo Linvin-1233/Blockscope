@@ -19,6 +19,12 @@ mod tile;
 /// diagnostic's record-class audit.
 #[cfg(all(feature = "gpu", feature = "diagnostics"))]
 pub(crate) use gpu::compact_qualifies;
+/// Production's face-group visibility rule, for the diagnostic's parity check.
+#[cfg(all(feature = "gpu", feature = "diagnostics"))]
+pub(crate) use gpu::production_face_visible;
+/// Production's page cull, for the diagnostic's parity check.
+#[cfg(all(feature = "gpu", feature = "diagnostics"))]
+pub(crate) use gpu::production_page_cull;
 /// The production page-graph census, for the diagnostic's `wallPages` check.
 #[cfg(all(feature = "gpu", feature = "diagnostics"))]
 pub(crate) use gpu::production_wall_summary;
