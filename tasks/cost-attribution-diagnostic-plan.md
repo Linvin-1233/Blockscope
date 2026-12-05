@@ -274,25 +274,59 @@ T1 features, scaffold, Cell
 
 ### Checkpoint: Measurement core
 
-- [ ] The two most valuable tables print on `000001`.
-- [ ] Attribution matches `MeshStatistics` exactly.
-- [ ] A first number exists for H2, H3, H5, H8, and H9.
-- [ ] Review with the maintainer before adding the remaining sections.
+- [x] The two most valuable tables print on `000001`.
+- [x] Attribution matches `MeshStatistics` exactly.
+- [x] A first number exists for H2, H3, H5, H8, and H9.
+- [x] Review with the maintainer before adding the remaining sections.
+
+**Closed 2026-12-05.** Evidence: 100 lib tests, 2 example tests, 53 gpu
+integration tests, clippy under five configurations, fmt. The attribution
+deviation is measured at -0.164% on the submitted count and recorded in the
+report. The depth distribution is camera-space, not world X. The percentile
+populations are stated. Exit codes are 0 or 1 and tested.
+
+**Boundary carried into T8.** The ladder's 2.69x is the ratio of submitted
+quads between page and block granularity. It is a geometric count ratio, not a
+memory amplification factor, and T8 must not reinterpret it. T8 answers record
+classes, storage representation, and byte cost on their own terms.
 
 ### Phase 3: Remaining sections
 
-- [ ] **T8: record classes and bytes (section 6).** The `gpu`-less
+- [x] **T8: record classes and bytes (section 6).** The `gpu`-less
   approximation, production `qualify` through `pub(crate)` when the feature is
   on, and the 32/92-byte split per layer.
-  - Acceptance: without `gpu`, every byte row is labelled an upper bound on
-    eligibility; with `gpu`, classification is production `qualify`; without
-    `--jar` the section prints "not applicable" and the reason.
-  - Verify: `cargo test -p blockscope-render --features diagnostics,gpu
-    attribution`; both example configurations.
+  - Acceptance, as corrected: without `gpu` every byte row is labelled an upper
+    bound on eligibility; with `gpu` classification is production `qualify`; the
+    section reports record class, representation, and byte cost on their own
+    terms and never reinterprets the ladder's submitted-quad ratios.
+  - Verify: `cargo test -p blockscope-render --features diagnostics,gpu --lib`;
+    both example configurations.
   - Dependencies: T5.
-  - Files: `crates/render/src/visibility/attribution.rs`,
-    `crates/render/src/rasterizer/gpu/compact.rs`.
+  - Files: `crates/render/src/visibility/records.rs`,
+    `crates/render/src/visibility/attribution.rs`,
+    `rasterizer.rs` and `gpu/mod.rs` (the `compact_qualifies` wrapper),
+    `visibility/mod.rs`, `lib.rs`, and the example.
   - Scope: M.
+  - Outcome on `000001`, colour catalogue, both classifiers run:
+    - The approximation over-claims compact eligibility by 11 quads of
+      87,884,623 (0.000013%): 80,972,258 compact against production's
+      80,972,247, and 3,227,049,836 scene bytes against 3,227,050,496. The
+      direction is as documented, so the approximation understates bytes by 660.
+    - Arena fallback quads (opaque plus cutout) are 1,248,382 and translucent
+      fallback quads are 5,663,994. **The planned "without `--jar` the section
+      prints not applicable" clause is falsified:** the colour catalogue does
+      produce fallback quads, in both the arena layers and the translucent one.
+      The section reports the split instead.
+    - Submitted quads are exact at 4,019,408. Submitted bytes are a bracket,
+      [128,621,056, 369,785,536], not a figure: `Cell` carries face groups and
+      record classes as orthogonal counters, so a submitted quad's class cannot
+      be recovered and an exact number would have to assume a split.
+  - Two cross-section checks were added and pass: record scene bytes equal the
+    per-page occupancy total, and the class split partitions the quad total.
+  - `compact::qualify` stays `pub(super)`; a `compact_qualifies` wrapper in
+    `gpu/mod.rs` returns a bool so the private `CompactQuad` never widens. The
+    wrapper is gated on `all(gpu, diagnostics)` because the diagnostic is its
+    only consumer.
 
 - [ ] **T9: pyramid (section 7).** Three visual rules (`majority`,
   `opaque-majority`, `material-class`), the conservative

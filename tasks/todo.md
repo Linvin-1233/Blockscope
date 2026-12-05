@@ -1277,9 +1277,21 @@ the two tables that decide the next slice.
       over-submission at page granularity is whole-page submission. Percentile
       populations are stated, the 2.15 GB slack is allocator cost rather than
       reclaimable memory, and exit codes 0/1 are explicit and tested.
-- [ ] Checkpoint: measurement core. The two decisive tables print on
-      `000001`; attribution matches `MeshStatistics`.
-- [ ] Task 8: record classes and bytes (section 6).
+- [x] Checkpoint: measurement core, closed 2026-12-05. The two decisive tables
+      print on `000001`; attribution matches `MeshStatistics`; H2/H3/H5/H8/H9 all
+      have numbers; the attribution deviation is measured at -0.164% and recorded;
+      depth is camera-space; percentile populations are stated; exit codes are
+      0 or 1 and tested.
+      Boundary carried into T8: the ladder's 2.69x is a submitted-quad ratio
+      between page and block granularity, not a memory amplification factor, and
+      T8 must not reinterpret it.
+- [x] Task 8: record classes and bytes (section 6). Production `qualify` and
+      the approximation differ by 11 compact quads of 87,884,623 and 660 bytes,
+      in the documented direction. The planned "not applicable without --jar"
+      clause is falsified: the colour catalogue produces 1,248,382 arena
+      fallback quads. Submitted bytes are a bracket, not a figure, because Cell
+      cannot split a quad's class from its face group. Two cross-section checks
+      added and passing.
 - [ ] Task 9: pyramid with three visual rules and the conservative
       `all-children-opaque` occluder rule (section 7).
 - [ ] Task 10: memory accounting and staged timings (section 8). Logical size
