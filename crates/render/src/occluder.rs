@@ -33,12 +33,18 @@ pub(crate) fn is_opaque_full_cube(catalog: &ColorBlockCatalog, state: &BlockStat
 
 /// How one block state renders, as far as occlusion is concerned.
 #[cfg(feature = "diagnostics")]
+#[derive(Clone)]
 pub(crate) struct BlockClass {
     pub(crate) non_air: bool,
     /// An opaque full cube, so the block can occlude.
     pub(crate) opaque: bool,
+    /// The catalogue has a model for this state. An unknown state must not be
+    /// treated as opaque, because the diagnostic cannot say what it looks like.
+    pub(crate) known: bool,
     pub(crate) cutout: bool,
     pub(crate) translucent: bool,
+    /// A fluid, which the coarse rules need to tell from a partial model.
+    pub(crate) fluid: bool,
 }
 
 /// Classify one state for the occluder grid.
@@ -48,14 +54,18 @@ pub(crate) fn classify(catalog: &ColorBlockCatalog, state: &BlockStateKey) -> Bl
         return BlockClass {
             non_air: false,
             opaque: false,
+            known: true,
             cutout: false,
             translucent: false,
+            fluid: false,
         };
     };
     BlockClass {
         non_air: true,
         opaque: block.occludes(),
+        known: block.known,
         cutout: block.layer == RenderLayer::Cutout,
         translucent: block.layer == RenderLayer::Translucent,
+        fluid: blockscope_mesh::needs_water_style(state),
     }
 }

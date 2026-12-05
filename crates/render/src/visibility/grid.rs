@@ -13,8 +13,11 @@ pub const FLAG_OPAQUE: u8 = 1 << 1;
 pub const FLAG_CUTOUT: u8 = 1 << 2;
 /// The block renders in the translucent layer.
 pub const FLAG_TRANSLUCENT: u8 = 1 << 3;
+/// The colour catalogue has no model for this state, so the diagnostic cannot
+/// say what the block looks like. Such a block is never an occluder.
+pub const FLAG_UNKNOWN: u8 = 1 << 4;
 /// Internal: a region has already written this cell.
-const FLAG_WRITTEN: u8 = 1 << 4;
+const FLAG_WRITTEN: u8 = 1 << 5;
 
 /// One [`Cell`] per block over the scene's bounds.
 ///
@@ -64,6 +67,9 @@ impl Grid {
                 }
                 if class.translucent {
                     flags |= FLAG_TRANSLUCENT;
+                }
+                if class.non_air && !class.known {
+                    flags |= FLAG_UNKNOWN;
                 }
                 palette_flags.push(flags);
             }

@@ -48,10 +48,11 @@ pub use terminal::{
 pub use visibility::{
     AreaBuckets, AuditReport, COMPACT_BYTES, Cell, Coverage, CoverageOptions, DepthBin,
     DepthDistribution, DepthPrecision, FACE_GROUP_COUNT, FALLBACK_BYTES, FLAG_CUTOUT, FLAG_NON_AIR,
-    FLAG_OPAQUE, FLAG_TRANSLUCENT, Granularity, Grid, LadderRow, PageWaste, QuadSlot,
-    RecordClasses, RecordReport, Spread, Visibility, Waterfall, WaterfallStage, attribute,
-    attribute_areas, attribute_with_classes, audit, coverage_gap, depth_distribution, face_group,
-    face_visible, is_compact_eligible, ladder, page_waste, ray_box_interval, record_report,
+    FLAG_OPAQUE, FLAG_TRANSLUCENT, FLAG_UNKNOWN, Granularity, Grid, LadderRow, MaterialClass,
+    OPAQUE_PLACEHOLDER, PageWaste, Pyramid, PyramidLevel, QuadSlot, RecordClasses, RecordReport,
+    Spread, Visibility, VisualRule, Waterfall, WaterfallStage, attribute, attribute_areas,
+    attribute_with_classes, audit, coverage_gap, depth_distribution, face_group, face_visible,
+    is_compact_eligible, ladder, page_waste, pyramid, ray_box_interval, record_report,
     require_a_meshed_scene, visibility, waterfall, waterfall_submitted, waterfall_total,
     world_axis_distribution,
 };

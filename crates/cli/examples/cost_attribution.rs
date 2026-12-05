@@ -35,6 +35,8 @@ const HEIGHT: u32 = 720;
 const TRIANGLES_PER_SECOND: f64 = 300e6;
 /// The 4 GB reference card's working set.
 const WORKING_SET_BYTES: u64 = 2_358 * 1024 * 1024;
+/// Coarse pyramid levels to build. Level 1 is 2 blocks per cell.
+const PYRAMID_LEVELS: u32 = 3;
 
 fn main() {
     std::process::exit(exit_code(run()));
@@ -91,6 +93,19 @@ fn run() -> Result<(), String> {
     let world = world_axis_distribution(&grid, &seen, &camera, 16, None);
     let waste = page_waste(&grid, &seen, camera.forward());
     let records = record_report(&grid, &seen, camera.forward(), classes.is_production());
+    let pyramids: Vec<blockscope_render::Pyramid> = blockscope_render::VisualRule::ALL
+        .iter()
+        .map(|rule| {
+            blockscope_render::pyramid(
+                &scene,
+                *rule,
+                PYRAMID_LEVELS,
+                &camera,
+                (f64::from(WIDTH), f64::from(HEIGHT)),
+                threads,
+            )
+        })
+        .collect::<Result<_, String>>()?;
 
     print_rules();
     print_attribution_deviation();
@@ -103,6 +118,7 @@ fn run() -> Result<(), String> {
     print_waterfall(&fall);
     print_ladder(&rows);
     print_records(&records, classes.label());
+    print_pyramids(&pyramids);
     print_depth(&depth, &world);
     print_waste(&waste);
     print_checks(&fall, &rows, &statistics, &records, &waste);
@@ -172,6 +188,9 @@ fn print_rules() {
     println!("- The depth distribution is camera-space, `(p - c) . f`; the world-axis");
     println!("  histogram is reported separately and is not a visibility measurement.");
     println!("- Per-page percentiles are over pages with at least one drawn block.");
+    println!("- Pyramid levels are real coarse Scenes meshed by the production mesher.");
+    println!("  The occluder rule is all-children-opaque and is independent of the visual");
+    println!("  rule; projected pixels are an AABB estimate, not visible coverage.");
     println!();
 }
 
@@ -330,6 +349,56 @@ fn print_records(report: &blockscope_render::RecordReport, label: &str) {
     println!("recovered from its face group. The low end is every submitted quad compact");
     println!("and the high end is every submitted quad fallback; the exact figure would");
     println!("need a per-class-per-group counter the 24-byte layout does not hold.");
+    println!();
+}
+
+fn print_pyramids(pyramids: &[blockscope_render::Pyramid]) {
+    println!("## Coarse pyramid");
+    println!("Each level is a real coarse Scene meshed by the production mesher, not a");
+    println!("scaled copy of the source mesh. The three visual rules are independent");
+    println!("strategies; this table does not assume one wins, and the name of a rule is");
+    println!("not evidence for it.");
+    println!();
+    println!("Occluder fraction: numerator = cells where EVERY child exists, is known to");
+    println!("the catalogue, and is an opaque full cube; denominator = every cell of the");
+    println!("coarse grid. A cell a visual rule rendered as an opaque material is not");
+    println!("thereby an occluder.");
+    println!();
+    println!("Projected pixels: an AABB ESTIMATE, the screen-space bounding box of a");
+    println!("cell's eight projected corners, averaged and maximised over cells whose box");
+    println!("touches the viewport. The camera is orthographic, so no cell is clipped by a");
+    println!("near plane. This is not measured visible coverage.");
+    println!();
+    println!(
+        "{:<16} {:>3} {:>14} {:>14} {:>12} {:>10} {:>10} {:>12} {:>12}",
+        "rule", "lvl", "cells", "quads", "occluders", "occ %", "mixed %", "px mean", "px max"
+    );
+    for pyramid in pyramids {
+        for level in &pyramid.levels {
+            let occluder_percent = if level.total_cells == 0 {
+                0.0
+            } else {
+                100.0 * level.occluder_cells as f64 / level.total_cells as f64
+            };
+            let mixed_percent = if level.total_cells == 0 {
+                0.0
+            } else {
+                100.0 * level.mixed_cells as f64 / level.total_cells as f64
+            };
+            println!(
+                "{:<16} {:>3} {:>14} {:>14} {:>12} {:>9.2}% {:>9.2}% {:>12.1} {:>12.1}",
+                pyramid.rule.label(),
+                level.cell_blocks,
+                level.total_cells,
+                level.statistics.quads,
+                level.occluder_cells,
+                occluder_percent,
+                mixed_percent,
+                level.projected_pixels_mean,
+                level.projected_pixels_max,
+            );
+        }
+    }
     println!();
 }
 
