@@ -653,6 +653,47 @@ mod tests {
         );
     }
 
+    /// A baseline whose numbers are known by hand, pinned before the sections
+    /// migrate into the structured report. Any migration that changes a formula
+    /// breaks this, which is the point: a correct-looking format can still carry
+    /// changed arithmetic.
+    ///
+    /// One stone block: 6 quads. The camera looks along -z, so five face groups
+    /// fail `face_visible` and one is submitted. Nothing is culled by the
+    /// frustum or by occlusion, because a single block cannot occlude itself.
+    #[test]
+    fn the_one_block_baseline_is_pinned_for_the_report_migration() {
+        let scene = scene_of([1, 1, 1], &["minecraft:stone"], &[0]);
+        let mut grid = Grid::new(&scene).expect("grid builds");
+        attribute(&mut grid, &scene, 1).expect("attribution runs");
+        let camera = camera(&scene, 0.0, 0.0);
+        let coverage =
+            Coverage::new(&grid, &camera, CoverageOptions::VALIDATED).expect("coverage builds");
+        let areas = attribute_areas(&grid, &scene, &camera, 1).expect("areas run");
+        let seen = visibility(&grid, &coverage, 256.0, 256.0);
+        let fall = waterfall(&grid, &seen, &areas, camera.forward());
+
+        assert_eq!(waterfall_total(&fall), 6, "a lone block has six quads");
+        assert_eq!(fall.stages[1].quads_dropped, 0, "frustum drops nothing");
+        assert_eq!(fall.stages[2].quads_dropped, 0, "occlusion drops nothing");
+        assert_eq!(fall.stages[3].quads_dropped, 5, "five groups face away");
+        assert_eq!(waterfall_submitted(&fall), 1, "one quad is submitted");
+
+        let rows = ladder(&grid, &seen, camera.forward());
+        let block = rows
+            .iter()
+            .find(|row| row.granularity == Granularity::Block)
+            .expect("the block rung exists");
+        assert_eq!(block.visible_units, 1);
+        assert_eq!(block.submitted_quads, 1);
+        // One block is one unit at every rung, so every rung submits the same
+        // single quad. This is the coarse rungs' upper bound too.
+        for row in &rows {
+            assert_eq!(row.visible_units, 1, "{}", row.granularity.label());
+            assert_eq!(row.submitted_quads, 1, "{}", row.granularity.label());
+        }
+    }
+
     #[test]
     fn a_counter_slot_is_counted_once_per_quad() {
         // Guards the compact/fallback split the ladder's resident bytes use.
