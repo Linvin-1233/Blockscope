@@ -249,6 +249,181 @@ impl CensusSection {
     }
 }
 
+/// The waterfall section as a value: the stages plus the two figures that the
+/// Markdown table, the JSON and the checks all read. They are computed once
+/// here, so no formatter derives them a second time.
+struct WaterfallSection {
+    fall: blockscope_render::Waterfall,
+    total: u64,
+    submitted: u64,
+}
+
+/// One conservation or consistency verdict. Decided once in execution, so the
+/// printer renders a verdict it was given instead of deriving one.
+#[derive(Debug, Clone)]
+struct CheckRow {
+    label: &'static str,
+    ok: bool,
+    detail: String,
+}
+
+/// The checks section as a value.
+#[derive(Debug, Clone)]
+struct Checks {
+    rows: Vec<CheckRow>,
+}
+
+/// The single owner of every computed result. Execution fills it once; the
+/// Markdown and the JSON formatter both read this one instance, so no figure is
+/// produced twice and no printer can recompute one.
+struct Sections {
+    waterfall: Outcome<WaterfallSection>,
+    ladder: Outcome<Vec<blockscope_render::LadderRow>>,
+    sensitivity: Outcome<Vec<SensitivityRow>>,
+    checks: Checks,
+}
+
+/// Execution: the waterfall, computed once, with the two figures every reader
+/// needs already resolved.
+fn run_waterfall(
+    grid: &blockscope_render::Grid,
+    seen: &blockscope_render::Visibility,
+    areas: &blockscope_render::AreaBuckets,
+    forward: [f64; 3],
+) -> WaterfallSection {
+    let fall = waterfall(grid, seen, areas, forward);
+    WaterfallSection {
+        total: waterfall_total(&fall),
+        submitted: waterfall_submitted(&fall),
+        fall,
+    }
+}
+
+/// Execution: decide every check once. The comparisons live here rather than in
+/// the printer, so a report cannot be rendered from a verdict that was never
+/// computed against the same results the other sections read.
+fn run_checks(
+    waterfall: &WaterfallSection,
+    ladder: &[blockscope_render::LadderRow],
+    statistics: &blockscope_mesh::MeshStatistics,
+    records: &blockscope_render::RecordReport,
+    waste: &blockscope_render::PageWaste,
+    memory: &blockscope_render::MemoryReport,
+) -> Checks {
+    let mut rows = Vec::new();
+    let total = waterfall.total;
+    let submitted = waterfall.submitted;
+    let dropped: u64 = waterfall
+        .fall
+        .stages
+        .iter()
+        .map(|stage| stage.quads_dropped)
+        .sum();
+    rows.push(CheckRow {
+        label: "dropped plus submitted equals the quad total",
+        ok: dropped + submitted == total,
+        detail: format!(
+            "{dropped} + {submitted} = {} against {total}",
+            dropped + submitted
+        ),
+    });
+    rows.push(CheckRow {
+        label: "the quad total equals MeshStatistics",
+        ok: total == statistics.quads,
+        detail: format!("{total} against {}", statistics.quads),
+    });
+    if let Some(row) = ladder
+        .iter()
+        .find(|row| row.granularity == Granularity::Block)
+    {
+        rows.push(CheckRow {
+            label: "the block rung equals the waterfall submitted count",
+            ok: row.submitted_quads == submitted,
+            detail: format!("{} against {submitted}", row.submitted_quads),
+        });
+    }
+    rows.push(CheckRow {
+        label: "no rung submits fewer than the block rung",
+        ok: ladder.iter().all(|row| row.submitted_quads >= submitted),
+        detail: "a coarser unit submits every record it holds, not only its visible blocks"
+            .to_string(),
+    });
+    rows.push(CheckRow {
+        label: "record scene bytes equal the per-page occupancy total",
+        ok: records.scene_bytes == waste.occupancy.total,
+        detail: format!("{} against {}", records.scene_bytes, waste.occupancy.total),
+    });
+    rows.push(CheckRow {
+        label: "record class split partitions every quad",
+        ok: records.compact_quads + records.fallback_quads == total,
+        detail: format!(
+            "{} + {} = {} against {total}",
+            records.compact_quads,
+            records.fallback_quads,
+            records.compact_quads + records.fallback_quads
+        ),
+    });
+    if let Some(last) = memory.checkpoints.last() {
+        rows.push(CheckRow {
+            label: "the cell array fits its allocation budget",
+            ok: last.diagnostic.cells <= memory.cell_budget_bytes,
+            detail: format!(
+                "{} against {} B",
+                last.diagnostic.cells, memory.cell_budget_bytes
+            ),
+        });
+    }
+    Checks { rows }
+}
+
+fn waterfall_to_json(section: &WaterfallSection) -> serde_json::Value {
+    serde_json::json!({
+        "stages": section
+            .fall
+            .stages
+            .iter()
+            .map(|stage| serde_json::json!({
+                "stage": stage.label,
+                "quadsRemaining": stage.quads_remaining,
+                "quadsDropped": stage.quads_dropped,
+                "trianglesSaved": stage.triangles_saved,
+                "cumulativeMicros": stage.cumulative_micros,
+                "incrementalMicros": stage.incremental_micros,
+            }))
+            .collect::<Vec<_>>(),
+        "totalQuads": section.total,
+        "submittedQuads": section.submitted,
+        "submittedByArea": {
+            "belowQuarterPixel": section.fall.submitted_by_area[0],
+            "belowOnePixel": section.fall.submitted_by_area[1],
+            "atOrAboveOnePixel": section.fall.submitted_by_area[2],
+        },
+        "submittedByLayer": {
+            "opaque": section.fall.submitted_by_layer[0],
+            "cutout": section.fall.submitted_by_layer[1],
+            "translucent": section.fall.submitted_by_layer[2],
+        },
+    })
+}
+
+fn ladder_to_json(rows: &[blockscope_render::LadderRow]) -> serde_json::Value {
+    serde_json::json!(
+        rows.iter()
+            .map(|row| serde_json::json!({
+                "granularity": row.granularity.label(),
+                "visibleUnits": row.visible_units,
+                "submittedQuads": row.submitted_quads,
+                "submittedTriangles": row.submitted_triangles,
+                "drawCallsCompact": row.draw_calls_compact,
+                "drawCallsFallback": row.draw_calls_fallback,
+                "stateChangesCompact": row.state_changes_compact,
+                "residentBytes": row.resident_bytes,
+                "cullingMicros": row.culling_micros,
+            }))
+            .collect::<Vec<_>>()
+    )
+}
+
 fn main() {
     std::process::exit(exit_code(run()));
 }
@@ -322,8 +497,6 @@ fn run() -> Result<(), String> {
         coverage.logical_bytes(),
         seen.logical_bytes(),
     ));
-    let fall = waterfall(&grid, &seen, &areas, camera.forward());
-    let rows = ladder(&grid, &seen, camera.forward());
     let depth = depth_distribution(&grid, &seen, &camera, 16);
     let world = world_axis_distribution(&grid, &seen, &camera, 16, None);
     let waste = page_waste(&grid, &seen, camera.forward());
@@ -373,6 +546,15 @@ fn run() -> Result<(), String> {
         cell_budget_bytes: memory.cell_budget_bytes,
     };
 
+    // Execution: every reported result is computed once, here, and `Sections` is
+    // the only owner the two formatters read.
+    //
+    // The waterfall and the ladder are computed even when `--section` excludes
+    // them: the checks section and the sensitivity cross-check read them, so
+    // skipping the computation would change what another section reports, which
+    // `--section` must never do.
+    let waterfall_section = run_waterfall(&grid, &seen, &areas, camera.forward());
+    let ladder_rows = ladder(&grid, &seen, camera.forward());
     // Execution: the three predicates are computed once, here, and the rows are
     // the only source both formatters read.
     let sensitivity = if config.wants("sensitivity") {
@@ -381,6 +563,20 @@ fn run() -> Result<(), String> {
         Outcome::Measured(rows)
     } else {
         Outcome::Skipped("excluded by --section")
+    };
+    let checks = run_checks(
+        &waterfall_section,
+        &ladder_rows,
+        &statistics,
+        &records,
+        &waste,
+        &memory,
+    );
+    let sections = Sections {
+        waterfall: Outcome::Measured(waterfall_section),
+        ladder: Outcome::Measured(ladder_rows),
+        sensitivity,
+        checks,
     };
 
     if config.json {
@@ -405,13 +601,14 @@ fn run() -> Result<(), String> {
             "config": executed.to_json(),
             "sections": {
                 "census": census_section.to_json(|section| section.to_json()),
+                "waterfall": sections.waterfall.to_json(waterfall_to_json),
+                "ladder": sections.ladder.to_json(|rows| ladder_to_json(rows)),
                 "parity": parity_section.to_json(|_| serde_json::json!({})),
-                "sensitivity": sensitivity.to_json(|rows| sensitivity_to_json(rows)),
+                "sensitivity": sections.sensitivity.to_json(|rows| sensitivity_to_json(rows)),
             },
             // Named so a consumer cannot mistake absence for a zero result.
             "notYetInStructuredReport": [
-                "waterfall", "ladder", "records", "pyramid", "depth", "waste",
-                "memory", "sensitivity", "parity",
+                "records", "pyramid", "depth", "waste", "memory", "parity",
             ],
         });
         println!(
@@ -439,14 +636,20 @@ fn run() -> Result<(), String> {
     if config.wants("census") {
         print_census(&scene, &grid, &statistics, &census, production_census);
     }
-    if config.wants("waterfall") {
-        print_waterfall(&fall);
+    if config.wants("waterfall")
+        && let Outcome::Measured(section) = &sections.waterfall
+    {
+        print_waterfall(section);
     }
-    if config.wants("ladder") {
-        print_ladder(&rows);
+    if config.wants("ladder")
+        && let Outcome::Measured(rows) = &sections.ladder
+    {
+        print_ladder(rows);
     }
-    if let Outcome::Measured(sensitivity_rows) = &sensitivity {
-        print_sensitivity(sensitivity_rows, statistics.blocks_visited, &rows);
+    if let (Outcome::Measured(sensitivity_rows), Outcome::Measured(ladder_rows)) =
+        (&sections.sensitivity, &sections.ladder)
+    {
+        print_sensitivity(sensitivity_rows, statistics.blocks_visited, ladder_rows);
     }
     if config.wants("parity") {
         #[cfg(feature = "gpu")]
@@ -474,7 +677,7 @@ fn run() -> Result<(), String> {
     if config.wants("memory") {
         print_memory(&memory);
     }
-    print_checks(&fall, &rows, &statistics, &records, &waste, &memory);
+    print_checks(&sections.checks);
     Ok(())
 }
 
@@ -880,13 +1083,15 @@ fn print_sensitivity(
     println!();
 }
 
-fn print_waterfall(fall: &blockscope_render::Waterfall) {
+/// Reporting: render the section it is given. It reads the two figures the
+/// execution resolved rather than deriving them, and it holds no grid.
+fn print_waterfall(section: &WaterfallSection) {
     println!("## Drop-reason waterfall (block granularity)");
     println!(
         "{:<12} {:>14} {:>14} {:>14} {:>12} {:>12}",
         "stage", "remaining", "dropped", "tris saved", "cum us", "incr us"
     );
-    for stage in &fall.stages {
+    for stage in &section.fall.stages {
         println!(
             "{:<12} {:>14} {:>14} {:>14} {:>12} {:>12}",
             stage.label,
@@ -897,8 +1102,8 @@ fn print_waterfall(fall: &blockscope_render::Waterfall) {
             stage.incremental_micros
         );
     }
-    let total = waterfall_total(fall);
-    let submitted = waterfall_submitted(fall);
+    let total = section.total;
+    let submitted = section.submitted;
     println!(
         "submitted {} of {} ({:.2}%)",
         submitted,
@@ -911,11 +1116,15 @@ fn print_waterfall(fall: &blockscope_render::Waterfall) {
     );
     println!(
         "visible-block quads by projected area (before the backface drop): <0.25px {}  <1px {}  >=1px {}",
-        fall.submitted_by_area[0], fall.submitted_by_area[1], fall.submitted_by_area[2]
+        section.fall.submitted_by_area[0],
+        section.fall.submitted_by_area[1],
+        section.fall.submitted_by_area[2]
     );
     println!(
         "visible-block quads by layer (before the backface drop): opaque {} cutout {} translucent {}",
-        fall.submitted_by_layer[0], fall.submitted_by_layer[1], fall.submitted_by_layer[2]
+        section.fall.submitted_by_layer[0],
+        section.fall.submitted_by_layer[1],
+        section.fall.submitted_by_layer[2]
     );
     println!();
 }
@@ -1308,70 +1517,14 @@ fn spread_row(label: &str, spread: &blockscope_render::Spread) {
     );
 }
 
-fn print_checks(
-    fall: &blockscope_render::Waterfall,
-    rows: &[blockscope_render::LadderRow],
-    statistics: &blockscope_mesh::MeshStatistics,
-    records: &blockscope_render::RecordReport,
-    waste: &blockscope_render::PageWaste,
-    memory: &blockscope_render::MemoryReport,
-) {
+/// Reporting: render verdicts it was given. Its only parameter is the structured
+/// result, and nothing reachable from that value owns or borrows a grid, a
+/// scene, a camera, a mesh or an attribution input, so it cannot recompute a
+/// check it prints.
+fn print_checks(checks: &Checks) {
     println!("## Conservation and consistency");
-    let total = waterfall_total(fall);
-    let dropped: u64 = fall.stages.iter().map(|stage| stage.quads_dropped).sum();
-    let submitted = waterfall_submitted(fall);
-    report(
-        "dropped plus submitted equals the quad total",
-        dropped + submitted == total,
-        &format!(
-            "{dropped} + {submitted} = {} against {total}",
-            dropped + submitted
-        ),
-    );
-    report(
-        "the quad total equals MeshStatistics",
-        total == statistics.quads,
-        &format!("{total} against {}", statistics.quads),
-    );
-    let block_row = rows
-        .iter()
-        .find(|row| row.granularity == Granularity::Block);
-    if let Some(row) = block_row {
-        report(
-            "the block rung equals the waterfall submitted count",
-            row.submitted_quads == submitted,
-            &format!("{} against {submitted}", row.submitted_quads),
-        );
-    }
-    report(
-        "no rung submits fewer than the block rung",
-        rows.iter().all(|row| row.submitted_quads >= submitted),
-        "a coarser unit submits every record it holds, not only its visible blocks",
-    );
-    report(
-        "record scene bytes equal the per-page occupancy total",
-        records.scene_bytes == waste.occupancy.total,
-        &format!("{} against {}", records.scene_bytes, waste.occupancy.total),
-    );
-    report(
-        "record class split partitions every quad",
-        records.compact_quads + records.fallback_quads == total,
-        &format!(
-            "{} + {} = {} against {total}",
-            records.compact_quads,
-            records.fallback_quads,
-            records.compact_quads + records.fallback_quads
-        ),
-    );
-    if let Some(last) = memory.checkpoints.last() {
-        report(
-            "the cell array fits its allocation budget",
-            last.diagnostic.cells <= memory.cell_budget_bytes,
-            &format!(
-                "{} against {} B",
-                last.diagnostic.cells, memory.cell_budget_bytes
-            ),
-        );
+    for row in &checks.rows {
+        report(row.label, row.ok, &row.detail);
     }
 }
 
@@ -1382,8 +1535,9 @@ fn report(label: &str, ok: bool, detail: &str) {
 #[cfg(test)]
 mod tests {
     use super::{
-        Camera, Config, Outcome, RenderOptions, Scene, exit_code, run_sensitivity,
-        sensitivity_to_json,
+        Camera, CheckRow, Checks, Config, Coverage, CoverageOptions, Outcome, RenderOptions, Scene,
+        exit_code, ladder, ladder_to_json, print_checks, run_checks, run_sensitivity,
+        run_waterfall, sensitivity_to_json, waterfall_to_json,
     };
     use serde_json::json;
 
@@ -1544,6 +1698,141 @@ mod tests {
         let areas =
             blockscope_render::attribute_areas(&grid, &scene, &camera, 1).expect("areas run");
         (grid, camera, areas, statistics)
+    }
+
+    /// The one-block scene plus its visibility pass, so the migrated sections can
+    /// be computed without a file.
+    fn one_block_inputs() -> (
+        blockscope_render::Grid,
+        Camera,
+        blockscope_render::AreaBuckets,
+        blockscope_mesh::MeshStatistics,
+        blockscope_render::Visibility,
+    ) {
+        let (grid, camera, areas, statistics) = one_block();
+        let coverage =
+            Coverage::new(&grid, &camera, CoverageOptions::VALIDATED).expect("coverage builds");
+        let seen = blockscope_render::visibility(&grid, &coverage, 1280.0, 720.0);
+        (grid, camera, areas, statistics, seen)
+    }
+
+    #[test]
+    fn the_waterfall_section_owns_the_figures_both_formatters_read() {
+        let (grid, camera, areas, _statistics, seen) = one_block_inputs();
+        let section = run_waterfall(&grid, &seen, &areas, camera.forward());
+        // The two figures are stored by execution, not derived by a reader.
+        assert_eq!(section.total, section.fall.stages[0].quads_remaining);
+        assert_eq!(
+            section.submitted,
+            section.fall.stages[section.fall.stages.len() - 1].quads_remaining
+        );
+
+        let json = waterfall_to_json(&section);
+        assert_eq!(json["totalQuads"], section.total);
+        assert_eq!(json["submittedQuads"], section.submitted);
+        let stages = json["stages"].as_array().expect("an array of stages");
+        assert_eq!(stages.len(), section.fall.stages.len());
+        for (value, stage) in stages.iter().zip(&section.fall.stages) {
+            assert_eq!(value["stage"], stage.label);
+            assert_eq!(value["quadsRemaining"], stage.quads_remaining);
+            assert_eq!(value["quadsDropped"], stage.quads_dropped);
+            assert_eq!(value["trianglesSaved"], stage.triangles_saved);
+            assert_eq!(value["cumulativeMicros"], stage.cumulative_micros);
+            assert_eq!(value["incrementalMicros"], stage.incremental_micros);
+        }
+        for (name, index) in [
+            ("belowQuarterPixel", 0),
+            ("belowOnePixel", 1),
+            ("atOrAboveOnePixel", 2),
+        ] {
+            assert_eq!(
+                json["submittedByArea"][name],
+                section.fall.submitted_by_area[index]
+            );
+        }
+        for (name, index) in [("opaque", 0), ("cutout", 1), ("translucent", 2)] {
+            assert_eq!(
+                json["submittedByLayer"][name],
+                section.fall.submitted_by_layer[index]
+            );
+        }
+    }
+
+    #[test]
+    fn the_ladder_json_keeps_every_field_of_every_row() {
+        let (grid, camera, _areas, _statistics, seen) = one_block_inputs();
+        let rows = ladder(&grid, &seen, camera.forward());
+        let json = ladder_to_json(&rows);
+        let array = json.as_array().expect("an array of rungs");
+        assert_eq!(array.len(), rows.len());
+        assert_eq!(array.len(), 5, "one rung per granularity, in a fixed order");
+        for (value, row) in array.iter().zip(&rows) {
+            assert_eq!(value["granularity"], row.granularity.label());
+            assert_eq!(value["visibleUnits"], row.visible_units);
+            assert_eq!(value["submittedQuads"], row.submitted_quads);
+            assert_eq!(value["submittedTriangles"], row.submitted_triangles);
+            assert_eq!(value["drawCallsCompact"], row.draw_calls_compact);
+            assert_eq!(value["drawCallsFallback"], row.draw_calls_fallback);
+            assert_eq!(value["stateChangesCompact"], row.state_changes_compact);
+            assert_eq!(value["residentBytes"], row.resident_bytes);
+            assert_eq!(value["cullingMicros"], row.culling_micros);
+        }
+        assert_eq!(array[0]["granularity"], "region 256x64x256");
+        assert_eq!(array[4]["granularity"], "block 1^3");
+    }
+
+    #[test]
+    fn the_checks_are_decided_in_execution_over_the_one_block_scene() {
+        let (grid, camera, areas, statistics, seen) = one_block_inputs();
+        let section = run_waterfall(&grid, &seen, &areas, camera.forward());
+        let rows = ladder(&grid, &seen, camera.forward());
+        #[cfg(feature = "gpu")]
+        let classes = blockscope_render::RecordClasses::Production(RenderOptions {
+            width: 1280,
+            height: 720,
+            yaw: 45.0,
+            elevation: 30.0,
+            supersample: 1,
+            ..Default::default()
+        });
+        #[cfg(not(feature = "gpu"))]
+        let classes = blockscope_render::RecordClasses::Approximate;
+        let records = blockscope_render::record_report(
+            &grid,
+            &seen,
+            camera.forward(),
+            classes.is_production(),
+        );
+        let waste = blockscope_render::page_waste(&grid, &seen, camera.forward());
+        let memory =
+            blockscope_render::MemoryReport::new(blockscope_render::DEFAULT_MAX_CELLS, Vec::new());
+        let checks = run_checks(&section, &rows, &statistics, &records, &waste, &memory);
+        assert_eq!(
+            checks.rows.len(),
+            6,
+            "six checks, and no budget row because this run recorded no checkpoint"
+        );
+        assert!(
+            checks.rows.iter().all(|row| row.ok),
+            "every check must hold on the one-block scene: {:?}",
+            checks.rows
+        );
+        print_checks(&checks);
+    }
+
+    #[test]
+    fn print_checks_takes_only_the_structured_result() {
+        // The review criterion is the signature itself: this call compiles with a
+        // value built from nothing but verdicts and strings, so nothing reachable
+        // from the printer's parameters owns or borrows a grid, a scene, a
+        // camera, a mesh or an attribution input.
+        print_checks(&Checks {
+            rows: vec![CheckRow {
+                label: "a verdict the printer was given",
+                ok: true,
+                detail: "1 against 1".to_string(),
+            }],
+        });
     }
 
     #[test]
