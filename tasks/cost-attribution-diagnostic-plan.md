@@ -588,12 +588,30 @@ Re-verified this way: example tests 0, one-block baseline 0, `000001` baseline 0
 (445 s).
 
 **Migration order, fixed:**
-1. sensitivity into `Sections`;
-2. verify Markdown and JSON read the same rows;
-3. waterfall and ladder into `Sections`;
-4. `print_checks` reads `Sections` and loses every `Grid` access;
+1. sensitivity into `Sections`; **done** (`8af5805`)
+2. verify Markdown and JSON read the same rows; **done** (`8af5805`)
+3. waterfall and ladder into `Sections`; **done** (`3a16a90`)
+4. `print_checks` reads `Sections` and loses every `Grid` access; **done**
+   (`3a16a90`)
 5. remaining sections;
-6. both baselines re-run in full.
+6. both baselines re-run in full; **done for steps 1-4**.
+
+**State after step 4 (`3a16a90`).** `Sections` owns `waterfall`, `ladder`,
+`sensitivity` and `checks`. `print_waterfall` takes `&WaterfallSection`, whose
+`total` and `submitted` execution already resolved; `print_ladder` takes the rows
+of the same instance; `print_checks` takes `&Checks`, the verdicts `run_checks`
+decided in execution. Nothing reachable from those parameters owns or borrows a
+grid, a scene, a camera, a mesh or an attribution input, and the old
+`print_checks` signature no longer compiles.
+
+Waterfall and ladder are computed even when `--section` excludes them: the checks
+section and the sensitivity cross-check read them, so skipping the computation
+would change what another section reports.
+
+Verified with cargo's own exit codes: example tests 0 (16 passed), one-block
+baseline 0, `000001` baseline 0 (450 s), clippy 0 with `diagnostics` and with
+`diagnostics,gpu`, and `cargo fmt --all --check` 0 run against the commit with a
+clean working tree afterwards.
 
 **Two verification rules for step 1, both required:**
 - *Field-by-field consistency*, not "JSON has three numbers": compare predicate
