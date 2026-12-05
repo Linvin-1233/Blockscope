@@ -376,17 +376,51 @@ classes, storage representation, and byte cost on their own terms.
     seconds to about two minutes on `000001`, because each level visits every
     block. A per-address classification cache keeps it from being much worse.
 
-- [ ] **T10: memory accounting and staged timings (section 8).** Logical size
+- [x] **T10: memory accounting and staged timings (section 8).** Logical size
   from `capacity() * size_of::<T>()` per structure, measured process peak, the
-  ratio between them, and the five checkpoints.
-  - Acceptance: logical size uses capacity, not length; the cell cap is
-    enforced before allocation and a scene above it is refused rather than
-    allocated; every checkpoint prints both numbers.
-  - Verify: `cargo test -p blockscope-render --features diagnostics memory`.
+  ratio between them, and the checkpoints.
+  - Acceptance, as corrected by the maintainer: logical capacity uses
+    `capacity()`, not `len()`; the three currencies are never added together;
+    the peak is labelled a high-water mark for the whole process and is never
+    read as a stage allocation; process current and peak are separate columns;
+    the parsed scene and textures are named as process memory the diagnostic
+    does not own; the cap is called a **cell allocation budget** and bounds the
+    `Cell` array only; a platform that cannot answer prints `unavailable`
+    rather than being filled from another currency; the cap is enforced before
+    allocation.
+  - Verify: `cargo test -p blockscope-render --features diagnostics memory`;
+    `cargo test -p blockscope-render --features diagnostics grid`.
   - Dependencies: T1, T6.
-  - Files: `crates/render/src/visibility/memory.rs`,
-    `crates/render/src/visibility/aggregate.rs`.
-  - Scope: S.
+  - Files: `crates/render/src/visibility/memory.rs`, `grid.rs`
+    (`new_with_limit`, `capacity`, `logical_bytes`), `coverage.rs` and
+    `aggregate.rs` (logical bytes), `crates/render/Cargo.toml` (the two Windows
+    features `GetProcessMemoryInfo` needs), `visibility/mod.rs`, `lib.rs`, and
+    the example.
+  - Scope: M.
+  - Outcome on `000001`, Windows, `GetProcessMemoryInfo`:
+    - Checkpoints: after parse 61.8 MB current / 97.3 MB peak; after grid
+      287.8 / 339.5; after attribution 290.9 / 456.3; after visibility 426.1 /
+      574.8; after the three pyramids 442.1 / 686.5 MB. The `Cell` array is
+      225,454,344 B of its 402,653,184 B budget, which is the whole of the first
+      diagnostic column and is exactly the 9,393,931 cells the fixture needs.
+    - Diagnostic-owned logical capacity at the end is 230,974,092 B, so the
+      process peak is 2.97x the diagnostic's own arrays. The remaining memory is
+      the parsed scene, the material snapshot, the mesher's transients and the
+      allocator, which the report names as not owned.
+    - **The accounting found a real defect in T6's code.** The first run peaked
+      at 3.07 GB, 13.29x the diagnostic's arrays, and bisecting by checkpoint
+      placed it in `ladder()`: the block rung built a
+      `HashMap<[i64; 3], Unit>` with one entry per block, about 9.4M entries and
+      well over a gigabyte of transient memory, for a quantity a single pass
+      over the cells computes directly. The block rung now folds each visible
+      cell without a map, both paths share one `fold_unit`, and the existing
+      "block rung equals the waterfall" test still passes. Peak fell from
+      3.07 GB to 686.5 MB and the ratio from 13.29x to 2.97x.
+  - Not measured, and said so in the report: the streaming mesh chunk is
+    transient and not retained, and `Vec<bool>` capacity is reported as bits.
+  - The `--max-cells` cap is a `Cell` array budget: `2^24 * 24 = 384 MiB`, and a
+    scene above it is refused before the allocation with the count and the cap
+    in the message.
 
 - [ ] **T11: census and predicate sensitivity (sections 1, 9).** The
   `wallPages` equivalent computed from the diagnostic's own data, and sections

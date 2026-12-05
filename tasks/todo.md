@@ -1299,16 +1299,22 @@ the two tables that decide the next slice.
       87.9M to 11.7M, 1.44M, 154k quads. The three rules spread 5.4 percent at
       level 1 and under 9 percent at levels 2 and 3, so no rule is declared the
       winner.
-- [ ] Task 10: memory accounting and staged timings (section 8). Logical size
-      from `capacity()`, process peak measured, never summed.
+- [x] Task 10: memory accounting and staged timings (section 8). Logical
+      capacity uses `capacity()`, process current and peak are separate, the cap
+      is a cell allocation budget (384 MiB at the default) that bounds the `Cell`
+      array only, and an unsupported platform prints `unavailable`. The
+      accounting found a real defect: the ladder's block rung allocated a
+      per-block map of about 9.4M entries; the process peak fell from 3.07 GB to
+      687 MB and the peak-to-own-arrays ratio from 13.29x to 2.97x.
 - [ ] Task 11: census and predicate sensitivity (sections 1, 9).
 - [ ] Checkpoint: all sections. Ten sections print for three cameras.
 - [ ] Task 12: production parity (section 10); four `pub(crate)` widenings and
       the one-directional assertions as a unit test.
 - [ ] Task 13: example completion, docs rows, and this list.
 - [ ] Checkpoint: complete. Full gate green; every hypothesis has a number.
-- [ ] Open: `diagnostics` feature, or the env-gated unit-test route `cull.rs`
-      already uses? Blocks Task 1.
+- [x] Resolved: the `diagnostics` cargo feature was chosen over the env-gated
+      unit-test route, so the crate's default public API stays unchanged and the
+      diagnostic gets flags and structured output.
 
 ## GPU geometry-cost calibration: what the GPU actually pays
 
