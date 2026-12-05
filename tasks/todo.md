@@ -1268,7 +1268,12 @@ the two tables that decide the next slice.
       2,144,890 draw calls. Two defects found and fixed: quads attributed
       outside the grid, and a ladder that summed visible blocks instead of kept
       units.
-- [ ] Task 7: depth distribution and per-page waste (sections 4, 5).
+- [x] Task 7: depth distribution (three labelled sequences) and per-page waste
+      (three independent quantities). Visibility is not a thin shell: about
+      320,000 visible quads per 13-layer slab all the way through. Sparse pages
+      are not the problem, 9 of 881; the 2.7x over-submission at page
+      granularity is whole-page submission. The arena charges 66.6 percent more
+      than the records occupy.
 - [ ] Checkpoint: measurement core. The two decisive tables print on
       `000001`; attribution matches `MeshStatistics`.
 - [ ] Task 8: record classes and bytes (section 6).

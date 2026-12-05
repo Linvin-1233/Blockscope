@@ -225,15 +225,40 @@ T1 features, scaffold, Cell
     unusable on its own target fixture, which has 1,445,946 of them; the gap is
     now stated prominently instead.
 
-- [ ] **T7: depth distribution and per-page waste (sections 4, 5).**
-  - Acceptance: visible and all blocks bucketed by layer index along the
-    dominant forward axis; per-page quads-per-visible-block at p10/p50/p90/max;
-    the count and quad total of pages under 1 percent visible.
-  - Verify: same example run; `cargo test -p blockscope-render --features
-    diagnostics aggregate`.
+- [x] **T7: depth distribution and per-page waste (sections 4, 5).**
+  - Acceptance, as corrected by the maintainer: the depth distribution reports
+    three labelled sequences (attributed, visible, submitted) rather than one;
+    per-page waste reports allocation capacity, actual occupancy, and
+    unsubmitted geometry as three independent quantities and never as one waste
+    rate; both read the same `Cell` table and re-derive no geometry.
+  - Verify: `cargo run --release -p blockscope-cli --features diagnostics
+    --example cost_attribution -- fixtures/private/000001.litematic`.
   - Dependencies: T6.
-  - Files: `crates/render/src/visibility/aggregate.rs`.
-  - Scope: S.
+  - Files: `crates/render/src/visibility/depth.rs`,
+    `crates/render/src/visibility/waste.rs`, `visibility/mod.rs`, `lib.rs`, and
+    the example.
+  - Scope: M, against the planned S: two new modules rather than an extension of
+    `aggregate.rs`, which was already near the line limit.
+  - Outcome on `000001`:
+    - Depth: visibility is **not** a thin shell. The front slab x 0..=12 carries
+      2,848,770 of the 7,739,333 visible quads, and every other 13-layer slab
+      carries about 320,000, uniformly, all the way to x 210. Occlusion removes
+      91.2 percent but what remains is spread through the volume, because the
+      occluder set is only opaque full cubes and this catalogue's shell is
+      porous.
+    - Per page: sparse pages are not the problem. 881 drawn pages, 9 under one
+      percent drawn, submitting 470 quads between them. The median drawn page
+      has 41.7 percent of its blocks drawn and 38,074 unsubmitted quads, so
+      page granularity submits 10.8M quads where 4.02M are needed and the 2.7x
+      over-submission is entirely whole-page submission.
+    - The arena's size-class rounding charges 5,378,065,196 bytes for
+      3,227,049,836 bytes of records, a slack of 2,151,015,360 bytes, 66.6
+      percent of occupancy. The ladder's byte column is therefore renamed
+      `occupancy B` and the rules section states that the arena's charge is
+      higher and is reported per page.
+  - Unsubmitted geometry is counted in **quads, not bytes**: `Cell` carries face
+    groups and record classes as orthogonal counters, so a quad's class cannot
+    be recovered from its group and a byte figure would have to assume a split.
 
 ### Checkpoint: Measurement core
 
