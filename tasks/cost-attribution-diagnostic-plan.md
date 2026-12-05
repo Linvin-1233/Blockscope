@@ -563,6 +563,14 @@ silently skip the work that produces them.
 there, and any figure it derives must be derived from `Sections` fields rather
 than re-querying `Grid`.
 
+**Review criterion for `print_checks`, fixed before the migration.** After the
+migration its parameter list must contain **only the structured results it
+displays**: no `Grid`, no `Scene`, no `Camera`, no mesh or attribution input.
+Deriving a ratio from two `Sections` fields is fine; holding a handle that could
+recompute one is not. A function whose numbers happen to come from `Sections`
+today but which still receives a `Grid` has not been migrated, because it retains
+the ability to compute its own.
+
 **Verification method, fixed after a mistake.** Run the test with its output
 redirected to a file, capture `$LASTEXITCODE` immediately, and only then filter
 the file for display. A pipeline such as `cargo test ... | Select-String` reports
