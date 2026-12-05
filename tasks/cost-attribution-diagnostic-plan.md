@@ -530,17 +530,36 @@ classes, storage representation, and byte cost on their own terms.
        kept. The report path is separately verified, at run time, to delegate to
        production: the compact-quad count the byte section used equals
        production's compact count (80,972,247 both), which is checked in the
-       report rather than inferred from the code. An independent parity proof
-       for the reporting path is **not applicable**, because it is the same
-       implementation.
+       report rather than inferred from the code. That check is **count-level,
+       not a per-quad identity proof**: two different quad sets of equal size
+       would pass it. It establishes which implementation ran, not that the
+       result is identical. A stronger check would compare compact eligibility
+       per quad or a stable per-layer summary digest, and is a follow-up rather
+       than a rework. An independent parity proof for the reporting path is
+       **not applicable**, because it is the same implementation.
 
 - [ ] **T13: example completion, docs, and task list.** All three default
   cameras, three spacings, `--predicates`, `--jar`, `--max-cells`,
   `--section`, `--depth-precision`, JSON output, and the feature gating.
+  - **Architecture, fixed before implementation** so the three concerns do not
+    grow into each other:
+    1. **Configuration** parses arguments, validates combinations, and sets
+       defaults. No computation lives here.
+    2. **Execution** runs the configured cameras, spacings, predicates and
+       material source, and produces a **structured report value**.
+    3. **Reporting** takes that value and renders it. Markdown and JSON are two
+       formatters over the same value; **JSON is never parsed out of the
+       Markdown**.
+  - `--section` may only restrict which sections are executed and printed. It
+    must not change the computation or the meaning of any other section, so two
+    runs that both include a section produce the same numbers for it.
+  - The material source (`colour` or `--jar`) is part of configuration and is
+    reported as provenance, since the jar changes the mesh and the record-class
+    split while the occluder predicate stays colour-based.
   - Acceptance: the example compiles under `diagnostics` and under
-    `diagnostics,gpu`, printing "skipped" for section 10 without `gpu`; the
-    rows land in `docs/performance-interactive.md` with the command that
-    produced them.
+    `diagnostics,gpu`, printing "skipped" for parity without `gpu`; the rows
+    land in `docs/performance-interactive.md` with the command that produced
+    each; `--section` is verified not to change a section's numbers.
   - Verify: `just check`; `just check-gpu`; both example configurations.
   - Dependencies: T6 to T12.
   - Files: `crates/cli/examples/cost_attribution.rs`,

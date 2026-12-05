@@ -768,17 +768,19 @@ fn print_parity(
             "the approximation"
         }
     );
+    println!("  count-level cross-check, NOT a per-quad identity proof: the compact-quad count");
     println!(
-        "  check: the compact-quad count the report used is {} and production's compact \
-         count is {} -> {}",
+        "  the report used is {} and production's compact count is {} -> {}",
         records.compact_quads,
         production_compact,
         if reporting_uses_production {
-            "same implementation"
+            "consistent with the same implementation"
         } else {
-            "DIFFERENT implementation"
+            "INCONSISTENT, the paths differ"
         }
     );
+    println!("  Equal counts would not catch two different quad sets of equal size, so this");
+    println!("  checks the reporting path rather than proving the two are identical.");
     if reporting_uses_production {
         println!("  With GPU enabled, record-class reporting delegates to the production");
         println!("  compact::qualify implementation. The independent approximation audit");
