@@ -19,6 +19,9 @@ mod tile;
 /// diagnostic's record-class audit.
 #[cfg(all(feature = "gpu", feature = "diagnostics"))]
 pub(crate) use gpu::compact_qualifies;
+/// The production page-graph census, for the diagnostic's `wallPages` check.
+#[cfg(all(feature = "gpu", feature = "diagnostics"))]
+pub(crate) use gpu::production_wall_summary;
 #[cfg(feature = "gpu")]
 pub use gpu::{
     GpuAdapterInfo, GpuFrameSession, GpuRenderSession, LayoutDecision, PageResidencySession,

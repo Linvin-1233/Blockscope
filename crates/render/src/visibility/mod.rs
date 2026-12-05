@@ -12,6 +12,7 @@
 mod aggregate;
 mod attribution;
 mod audit;
+mod census;
 mod coverage;
 mod depth;
 mod grid;
@@ -29,7 +30,10 @@ pub use attribution::{
     attribute_with_classes, face_group, face_visible, is_compact_eligible,
 };
 pub use audit::{AuditReport, audit};
-pub use coverage::{Coverage, CoverageOptions, DepthPrecision, ray_box_interval};
+#[cfg(feature = "gpu")]
+pub use census::production_census;
+pub use census::{PAGE, WallCensus, wall_census};
+pub use coverage::{Coverage, CoverageOptions, DepthPrecision, OccluderSet, ray_box_interval};
 pub use depth::{DepthBin, DepthDistribution, depth_distribution, world_axis_distribution};
 pub use grid::{FLAG_CUTOUT, FLAG_NON_AIR, FLAG_OPAQUE, FLAG_TRANSLUCENT, FLAG_UNKNOWN, Grid};
 pub use memory::{

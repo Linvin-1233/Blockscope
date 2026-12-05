@@ -62,6 +62,16 @@ pub(super) fn opaque_full_cube_predicate() -> impl Fn(&BlockStateKey) -> bool + 
     move |state: &BlockStateKey| crate::occluder::is_opaque_full_cube(&catalog, state)
 }
 
+/// The production page-graph census, read-only, for the diagnostic to compare
+/// against its own. Returns `(occupied pages, pages closed on all six faces)`
+/// from `PageGraph`, which is the definition `wallPages` in the performance
+/// notes reports.
+#[cfg(all(feature = "gpu", feature = "diagnostics"))]
+pub(crate) fn production_wall_summary(scene: &Scene) -> (usize, usize) {
+    let graph = PageGraph::new(scene, opaque_full_cube_predicate());
+    graph.wall_summary()
+}
+
 /// Page graph for one scene: the occupied pages and their closed faces.
 pub(super) struct PageGraph {
     /// Closed-face bitmask per occupied page. Absent pages are air, which is

@@ -51,6 +51,9 @@ mod vertex;
 /// this crate-internal wrapper, so neither `qualify` nor the private
 /// `CompactQuad` it returns has to widen.
 #[cfg(all(feature = "gpu", feature = "diagnostics"))]
+pub(crate) use cull::production_wall_summary;
+
+#[cfg(all(feature = "gpu", feature = "diagnostics"))]
 pub(crate) fn compact_qualifies(
     page: &blockscope_mesh::MeshPage,
     quad: &blockscope_mesh::Quad,

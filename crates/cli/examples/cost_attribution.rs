@@ -118,6 +118,11 @@ fn run() -> Result<(), String> {
     let world = world_axis_distribution(&grid, &seen, &camera, 16, None);
     let waste = page_waste(&grid, &seen, camera.forward());
     let records = record_report(&grid, &seen, camera.forward(), classes.is_production());
+    let census = blockscope_render::wall_census(&grid);
+    #[cfg(feature = "gpu")]
+    let production_census = Some(blockscope_render::production_census(&scene));
+    #[cfg(not(feature = "gpu"))]
+    let production_census: Option<(u64, u64)> = None;
     let mut pyramids: Vec<blockscope_render::Pyramid> = Vec::new();
     for rule in blockscope_render::VisualRule::ALL {
         pyramids.push(blockscope_render::pyramid(
@@ -150,9 +155,10 @@ fn run() -> Result<(), String> {
         println!("{gap}");
         println!();
     }
-    print_census(&scene, &grid, &statistics);
+    print_census(&scene, &grid, &statistics, &census, production_census);
     print_waterfall(&fall);
     print_ladder(&rows);
+    print_sensitivity(&grid, &camera, &areas, &statistics, &rows)?;
     print_records(&records, classes.label());
     print_pyramids(&pyramids);
     print_depth(&depth, &world);
@@ -326,6 +332,8 @@ fn print_census(
     scene: &Scene,
     grid: &blockscope_render::Grid,
     statistics: &blockscope_mesh::MeshStatistics,
+    census: &blockscope_render::WallCensus,
+    production: Option<(u64, u64)>,
 ) {
     println!("## Census");
     let min = grid.min();
@@ -342,6 +350,188 @@ fn print_census(
     println!("blocks visited {}", statistics.blocks_visited);
     println!("unknown blocks {}", statistics.unknown_blocks);
     println!();
+    println!("### wallPages");
+    println!("Definition, so the number can be checked rather than assumed:");
+    println!("- page: 16 x 16 x 16 blocks, the residency page and the PageGraph key;");
+    println!("- face closed: all 256 blocks on that face are opaque full cubes; any");
+    println!("  other block, air included, opens it;");
+    println!("- wall page: all six faces closed;");
+    println!("- denominator: pages holding at least one non-air block, the same");
+    println!("  denominator PageGraph::wall_summary uses.");
+    println!();
+    println!(
+        "diagnostic census: {} of {} pages closed on all six faces ({:.4}%)",
+        census.walls,
+        census.pages,
+        100.0 * census.wall_fraction()
+    );
+    println!(
+        "opaque blocks {} of {} non-air blocks",
+        census.opaque_blocks, census.non_air_blocks
+    );
+    match production {
+        Some((pages, walls)) => {
+            let agrees = pages == census.pages && walls == census.walls;
+            println!(
+                "production PageGraph::wall_summary: {walls} of {pages} pages ({})",
+                if agrees {
+                    "agrees with the diagnostic census"
+                } else {
+                    "DIVERGES from the diagnostic census"
+                }
+            );
+            if !agrees {
+                println!("  A divergence is reported rather than reconciled: the two");
+                println!("  definitions differ, so neither number replaces the other.");
+            }
+        }
+        None => println!("production comparison: unavailable (built without the gpu feature)"),
+    }
+    println!();
+}
+
+/// Predicate sensitivity: the same scene, mesh, camera, grid attribution and
+/// granularity under three occluder sets.
+///
+/// Only the first is the production predicate. The other two are counterfactual
+/// probes, and the report says so on every row.
+fn print_sensitivity(
+    grid: &blockscope_render::Grid,
+    camera: &Camera,
+    areas: &blockscope_render::AreaBuckets,
+    statistics: &blockscope_mesh::MeshStatistics,
+    ladder_rows: &[blockscope_render::LadderRow],
+) -> Result<(), String> {
+    use blockscope_render::OccluderSet;
+
+    println!("## Occluder predicate sensitivity");
+    println!("These are counterfactual predicate-sensitivity measurements, not claims");
+    println!("that all three predicates are valid production occlusion policies. A cutout");
+    println!("block has alpha holes and a translucent block is see-through, so the last two");
+    println!("can hide geometry a viewer can see. They measure what the conservative");
+    println!("predicate gives up; they are not optimisation advice.");
+    println!();
+    println!("Everything except the occluder set is held fixed: the same scene, mesh,");
+    println!("camera, viewport, grid attribution and block granularity.");
+    println!();
+
+    struct Row {
+        set: OccluderSet,
+        occluder_blocks: u64,
+        visible_blocks: u64,
+        occluded: u64,
+        submitted: u64,
+        conserved: bool,
+    }
+
+    let mut rows = Vec::new();
+    for set in OccluderSet::ALL {
+        let coverage = blockscope_render::Coverage::new_with_occluders(
+            grid,
+            camera,
+            blockscope_render::CoverageOptions::VALIDATED,
+            set,
+        )?;
+        let seen =
+            blockscope_render::visibility(grid, &coverage, f64::from(WIDTH), f64::from(HEIGHT));
+        let fall = blockscope_render::waterfall(grid, &seen, areas, camera.forward());
+
+        let mut occluder_blocks = 0u64;
+        for (_, cell) in grid.iter() {
+            if cell.flags & set.mask() != 0 {
+                occluder_blocks += 1;
+            }
+        }
+        let visible_blocks = seen.visible.iter().filter(|visible| **visible).count() as u64;
+        let occlusion_stage = fall
+            .stages
+            .iter()
+            .find(|stage| stage.label == "occlusion")
+            .map(|stage| stage.quads_dropped)
+            .unwrap_or(0);
+        let dropped: u64 = fall.stages.iter().map(|stage| stage.quads_dropped).sum();
+        let submitted = blockscope_render::waterfall_submitted(&fall);
+        let total = blockscope_render::waterfall_total(&fall);
+
+        rows.push(Row {
+            set,
+            occluder_blocks,
+            visible_blocks,
+            occluded: occlusion_stage,
+            submitted,
+            conserved: dropped + submitted == total && total == statistics.quads,
+        });
+    }
+
+    let baseline = rows[0].submitted;
+    println!(
+        "{:<28} {:>14} {:>12} {:>14} {:>14} {:>10} {:>9}",
+        "occluder set",
+        "occluder blks",
+        "share",
+        "visible blks",
+        "occlusion drop",
+        "submitted",
+        "d-sub"
+    );
+    for row in &rows {
+        let share = if statistics.blocks_visited == 0 {
+            0.0
+        } else {
+            100.0 * row.occluder_blocks as f64 / statistics.blocks_visited as f64
+        };
+        let delta = row.submitted as i64 - baseline as i64;
+        println!(
+            "{:<28} {:>14} {:>11.2}% {:>14} {:>14} {:>10} {:>+9}",
+            format!(
+                "{}{}",
+                row.set.label(),
+                if row.set.is_counterfactual() {
+                    " (counterfactual)"
+                } else {
+                    " (production)"
+                }
+            ),
+            row.occluder_blocks,
+            share,
+            row.visible_blocks,
+            row.occluded,
+            row.submitted,
+            delta
+        );
+    }
+    println!();
+    println!("occluder pages: the wallPage census does not depend on the occluder set,");
+    println!("because its definition is fixed to opaque full cubes. Reported once in the");
+    println!("census section, not repeated per row.");
+    println!(
+        "conservation per row: {}",
+        if rows.iter().all(|row| row.conserved) {
+            "ok, dropped plus submitted equals the quad total under every predicate"
+        } else {
+            "FAIL"
+        }
+    );
+    // The production row must reproduce the ladder's block rung, which is the
+    // same computation over the same table and camera. If it does not, one of
+    // the two sections is using a different scene, camera or attribution.
+    if let Some(block_row) = ladder_rows
+        .iter()
+        .find(|row| row.granularity == Granularity::Block)
+    {
+        let agrees = block_row.visible_units == rows[0].visible_blocks
+            && block_row.submitted_quads == rows[0].submitted;
+        println!(
+            "production row versus the ladder's block rung: {} ({} / {} against {} / {})",
+            if agrees { "agrees" } else { "DIVERGES" },
+            rows[0].visible_blocks,
+            rows[0].submitted,
+            block_row.visible_units,
+            block_row.submitted_quads
+        );
+    }
+    println!();
+    Ok(())
 }
 
 fn print_waterfall(fall: &blockscope_render::Waterfall) {

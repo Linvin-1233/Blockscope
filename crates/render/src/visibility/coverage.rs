@@ -16,8 +16,56 @@
 //! false culls on the current oracle set" and "provably conservative" are
 //! different claims, and every report must say which one it is making.
 
-use super::grid::{FLAG_OPAQUE, Grid};
+use super::grid::{FLAG_CUTOUT, FLAG_OPAQUE, FLAG_TRANSLUCENT, Grid};
 use crate::Camera;
+
+/// Which blocks count as occluders.
+///
+/// Only [`OccluderSet::Opaque`] is the production predicate. The other two are
+/// **counterfactual sensitivity probes**: a cutout block has alpha holes and a
+/// translucent block is see-through, so treating either as an occluder hides
+/// geometry a viewer can genuinely see. They exist to measure how much occlusion
+/// the conservative predicate gives up, not to propose a policy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OccluderSet {
+    /// Opaque full cubes only. The production predicate and the page graph's
+    /// rule.
+    Opaque,
+    /// Opaque plus cutout, as a relaxation probe.
+    OpaqueCutout,
+    /// Opaque plus cutout plus translucent, as the loosest probe.
+    OpaqueCutoutTranslucent,
+}
+
+impl OccluderSet {
+    pub const ALL: [Self; 3] = [
+        Self::Opaque,
+        Self::OpaqueCutout,
+        Self::OpaqueCutoutTranslucent,
+    ];
+
+    pub fn mask(self) -> u8 {
+        match self {
+            Self::Opaque => FLAG_OPAQUE,
+            Self::OpaqueCutout => FLAG_OPAQUE | FLAG_CUTOUT,
+            Self::OpaqueCutoutTranslucent => FLAG_OPAQUE | FLAG_CUTOUT | FLAG_TRANSLUCENT,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Opaque => "opaque",
+            Self::OpaqueCutout => "opaque+cutout",
+            Self::OpaqueCutoutTranslucent => "opaque+cutout+translucent",
+        }
+    }
+
+    /// Whether this set is a counterfactual probe rather than the production
+    /// predicate. The report must say so on every row it prints.
+    pub fn is_counterfactual(self) -> bool {
+        !matches!(self, Self::Opaque)
+    }
+}
 
 /// Depth storage and comparison precision for the coverage buffer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -168,8 +216,22 @@ pub struct Coverage {
 }
 
 impl Coverage {
-    /// Build the buffer for `camera` over `grid`.
+    /// Build the buffer for `camera` over `grid`, with the production occluder
+    /// predicate.
     pub fn new(grid: &Grid, camera: &Camera, options: CoverageOptions) -> Result<Self, String> {
+        Self::new_with_occluders(grid, camera, options, OccluderSet::Opaque)
+    }
+
+    /// Build the buffer with an explicit occluder set.
+    ///
+    /// Anything except [`OccluderSet::Opaque`] is a counterfactual probe; see
+    /// that type.
+    pub fn new_with_occluders(
+        grid: &Grid,
+        camera: &Camera,
+        options: CoverageOptions,
+        occluders: OccluderSet,
+    ) -> Result<Self, String> {
         if !options.sample_spacing.is_finite() || options.sample_spacing <= 0.0 {
             return Err("sample spacing must be a positive finite number".to_string());
         }
@@ -229,7 +291,7 @@ impl Coverage {
         let precision = options.depth_precision;
         let mut depth_min = vec![f64::INFINITY; sample_count];
         for (position, cell) in grid.iter() {
-            if cell.flags & FLAG_OPAQUE == 0 {
+            if cell.flags & occluders.mask() == 0 {
                 continue;
             }
             let box_min = [position[0] as f64, position[1] as f64, position[2] as f64];
