@@ -563,6 +563,28 @@ silently skip the work that produces them.
 there, and any figure it derives must be derived from `Sections` fields rather
 than re-querying `Grid`.
 
+**Migration order, fixed:**
+1. sensitivity into `Sections`;
+2. verify Markdown and JSON read the same rows;
+3. waterfall and ladder into `Sections`;
+4. `print_checks` reads `Sections` and loses every `Grid` access;
+5. remaining sections;
+6. both baselines re-run in full.
+
+**Two verification rules for step 1, both required:**
+- *Field-by-field consistency*, not "JSON has three numbers": compare predicate
+  label, occluder blocks, visible blocks, occlusion dropped and submitted quads
+  between the two formatters.
+- *Execution count*, not only final values: a counter on the per-predicate
+  computation must show exactly three executions for one run. Comparing outputs
+  alone cannot detect two formatters each computing the same numbers
+  independently.
+
+**The failure mode to avoid:** copying the computation from `print_sensitivity`
+into execution and leaving the original in place. That is a third path, not a
+migration. The replacement is wholesale: the printer's signature becomes
+`&[SensitivityRow]`, so the compiler refuses the old shape.
+
 - [ ] **T13: example completion, docs, and task list.** All three default
   cameras, three spacings, `--predicates`, `--jar`, `--max-cells`,
   `--section`, `--depth-precision`, JSON output, and the feature gating.
