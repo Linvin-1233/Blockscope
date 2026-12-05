@@ -563,6 +563,16 @@ silently skip the work that produces them.
 there, and any figure it derives must be derived from `Sections` fields rather
 than re-querying `Grid`.
 
+**Verification method, fixed after a mistake.** Run the test with its output
+redirected to a file, capture `$LASTEXITCODE` immediately, and only then filter
+the file for display. A pipeline such as `cargo test ... | Select-String` reports
+the last command's status, not cargo's, so `test result: ok` inside filtered
+output is evidence of what ran and **not** evidence that the command succeeded.
+A run is recorded as passing only when cargo's own exit code is 0.
+
+Re-verified this way: example tests 0, one-block baseline 0, `000001` baseline 0
+(445 s).
+
 **Migration order, fixed:**
 1. sensitivity into `Sections`;
 2. verify Markdown and JSON read the same rows;
