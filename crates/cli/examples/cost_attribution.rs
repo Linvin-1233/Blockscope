@@ -24,6 +24,105 @@ use blockscope_scene::Scene;
 
 /// The camera this driver reports on. The resolution sweep and the camera
 /// sweep are later work; one fixed camera keeps the output comparable.
+/// The sections the report can produce, in report order.
+const SECTIONS: [&str; 12] = [
+    "census",
+    "waterfall",
+    "ladder",
+    "records",
+    "pyramid",
+    "depth",
+    "waste",
+    "memory",
+    "sensitivity",
+    "parity",
+    "rules",
+    "attribution",
+];
+
+/// Parsed and validated configuration. No computation lives here.
+#[derive(Debug)]
+struct Config {
+    file: String,
+    /// `None` means every section.
+    sections: Option<std::collections::BTreeSet<&'static str>>,
+    max_cells: usize,
+}
+
+impl Config {
+    fn parse(args: &[String]) -> Result<Self, String> {
+        let mut file: Option<String> = None;
+        let mut sections = std::collections::BTreeSet::new();
+        let mut max_cells = blockscope_render::DEFAULT_MAX_CELLS;
+        let mut index = 0;
+        while index < args.len() {
+            let argument = &args[index];
+            match argument.as_str() {
+                "--section" => {
+                    let value = args
+                        .get(index + 1)
+                        .ok_or_else(|| "--section needs a value".to_string())?;
+                    for name in value.split(',') {
+                        let name = name.trim();
+                        let matched =
+                            SECTIONS
+                                .iter()
+                                .find(|known| **known == name)
+                                .ok_or_else(|| {
+                                    format!(
+                                        "unknown section {name:?}; known sections are {SECTIONS:?}"
+                                    )
+                                })?;
+                        sections.insert(*matched);
+                    }
+                    index += 2;
+                }
+                "--max-cells" => {
+                    let value = args
+                        .get(index + 1)
+                        .ok_or_else(|| "--max-cells needs a value".to_string())?;
+                    max_cells = value
+                        .parse::<usize>()
+                        .map_err(|error| format!("--max-cells: {error}"))?;
+                    if max_cells == 0 {
+                        return Err("--max-cells must be positive".to_string());
+                    }
+                    index += 2;
+                }
+                other if other.starts_with("--") => {
+                    return Err(format!("unknown argument {other:?}"));
+                }
+                other => {
+                    if file.is_some() {
+                        return Err(format!("unexpected second path {other:?}"));
+                    }
+                    file = Some(other.to_string());
+                    index += 1;
+                }
+            }
+        }
+        Ok(Self {
+            file: file.ok_or_else(|| {
+                "usage: cost_attribution <file.litematic> [--section a,b] [--max-cells N]"
+                    .to_string()
+            })?,
+            sections: (!sections.is_empty()).then_some(sections),
+            max_cells,
+        })
+    }
+
+    /// Whether a section is in scope. This controls execution and printing only:
+    /// it never changes a section's numbers.
+    fn wants(&self, section: &str) -> bool {
+        match &self.sections {
+            None => true,
+            Some(sections) => sections.contains(section),
+        }
+    }
+}
+
+/// The camera this driver reports on. The camera and resolution sweeps are a
+/// later slice; one fixed camera keeps these rows comparable between runs.
 const YAW: f32 = 45.0;
 const ELEVATION: f32 = 30.0;
 const WIDTH: u32 = 1280;
@@ -58,13 +157,12 @@ fn run() -> Result<(), String> {
     let started = std::time::Instant::now();
     let mut checkpoints: Vec<blockscope_render::Checkpoint> = Vec::new();
 
-    let path = std::env::args()
-        .nth(1)
-        .ok_or_else(|| "usage: cost_attribution <file.litematic>".to_string())?;
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let config = Config::parse(&args)?;
 
-    let scene = load(&path)?;
+    let scene = load(&config.file)?;
     checkpoints.push(checkpoint("after parse", &started, 0, 0, 0));
-    let mut grid = blockscope_render::Grid::new(&scene)
+    let mut grid = blockscope_render::Grid::new_with_limit(&scene, config.max_cells)
         .map_err(|error| format!("cannot build the occluder grid: {error}"))?;
     checkpoints.push(checkpoint(
         "after grid",
@@ -145,34 +243,61 @@ fn run() -> Result<(), String> {
             seen.logical_bytes(),
         ));
     }
-    let memory =
-        blockscope_render::MemoryReport::new(blockscope_render::DEFAULT_MAX_CELLS, checkpoints);
+    let memory = blockscope_render::MemoryReport::new(config.max_cells, checkpoints);
 
-    print_rules();
-    print_attribution_deviation();
-    if let Some(gap) = coverage_gap(&statistics) {
-        println!("## Known gap");
-        println!("{gap}");
+    if config.sections.is_some() {
+        println!("Section filter active. Unlisted sections are not printed. Execution is");
+        println!("not yet skipped, so a filtered run costs the same as a full one; the");
+        println!("plan records that as the remaining half of this contract.");
         println!();
     }
-    print_census(&scene, &grid, &statistics, &census, production_census);
-    print_waterfall(&fall);
-    print_ladder(&rows);
-    print_sensitivity(&grid, &camera, &areas, &statistics, &rows)?;
-    #[cfg(feature = "gpu")]
-    print_parity(&grid, &scene, &options, &records, &camera, threads)?;
-    #[cfg(not(feature = "gpu"))]
-    {
-        println!("## Production parity");
-        println!("unavailable: the parity comparison needs the gpu feature, because");
-        println!("production's classifiers live behind it. Nothing is substituted here.");
-        println!();
+    if config.wants("rules") || config.wants("attribution") {
+        print_rules();
+        print_attribution_deviation();
+        if let Some(gap) = coverage_gap(&statistics) {
+            println!("## Known gap");
+            println!("{gap}");
+            println!();
+        }
     }
-    print_records(&records, classes.label());
-    print_pyramids(&pyramids);
-    print_depth(&depth, &world);
-    print_waste(&waste);
-    print_memory(&memory);
+    if config.wants("census") {
+        print_census(&scene, &grid, &statistics, &census, production_census);
+    }
+    if config.wants("waterfall") {
+        print_waterfall(&fall);
+    }
+    if config.wants("ladder") {
+        print_ladder(&rows);
+    }
+    if config.wants("sensitivity") {
+        print_sensitivity(&grid, &camera, &areas, &statistics, &rows)?;
+    }
+    if config.wants("parity") {
+        #[cfg(feature = "gpu")]
+        print_parity(&grid, &scene, &options, &records, &camera, threads)?;
+        #[cfg(not(feature = "gpu"))]
+        {
+            println!("## Production parity");
+            println!("unavailable: the parity comparison needs the gpu feature, because");
+            println!("production's classifiers live behind it. Nothing is substituted here.");
+            println!();
+        }
+    }
+    if config.wants("records") {
+        print_records(&records, classes.label());
+    }
+    if config.wants("pyramid") {
+        print_pyramids(&pyramids);
+    }
+    if config.wants("depth") {
+        print_depth(&depth, &world);
+    }
+    if config.wants("waste") {
+        print_waste(&waste);
+    }
+    if config.wants("memory") {
+        print_memory(&memory);
+    }
     print_checks(&fall, &rows, &statistics, &records, &waste, &memory);
     Ok(())
 }
@@ -1044,7 +1169,7 @@ fn report(label: &str, ok: bool, detail: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::exit_code;
+    use super::{Config, exit_code};
 
     #[test]
     fn a_produced_report_exits_zero() {
@@ -1053,8 +1178,64 @@ mod tests {
 
     #[test]
     fn any_failure_exits_one() {
-        // Silent capture of the message: the contract is the code, and the
-        // message still goes to stderr in the real run.
         assert_eq!(exit_code(Err("a failure".to_string())), 1);
+    }
+
+    fn args(values: &[&str]) -> Vec<String> {
+        values.iter().map(|value| value.to_string()).collect()
+    }
+
+    #[test]
+    fn a_path_alone_requests_every_section_at_the_default_cap() {
+        let config = Config::parse(&args(&["scene.litematic"])).expect("parses");
+        assert_eq!(config.file, "scene.litematic");
+        assert!(config.sections.is_none(), "no filter means every section");
+        assert_eq!(config.max_cells, blockscope_render::DEFAULT_MAX_CELLS);
+        assert!(config.wants("census"));
+        assert!(config.wants("parity"));
+    }
+
+    #[test]
+    fn a_section_list_restricts_the_scope_and_nothing_else() {
+        let config = Config::parse(&args(&["scene.litematic", "--section", "census,waste"]))
+            .expect("parses");
+        assert!(config.wants("census"));
+        assert!(config.wants("waste"));
+        assert!(!config.wants("ladder"));
+        assert!(!config.wants("parity"));
+        // The cap and the path are untouched by the filter.
+        assert_eq!(config.file, "scene.litematic");
+        assert_eq!(config.max_cells, blockscope_render::DEFAULT_MAX_CELLS);
+    }
+
+    #[test]
+    fn an_unknown_section_names_the_alternatives() {
+        let error = Config::parse(&args(&["s", "--section", "nope"])).expect_err("refused");
+        assert!(error.contains("unknown section"), "{error}");
+        assert!(
+            error.contains("census"),
+            "the error must list what is valid"
+        );
+    }
+
+    #[test]
+    fn a_missing_path_is_refused_with_a_usage_line() {
+        let error = Config::parse(&args(&["--section", "census"])).expect_err("refused");
+        assert!(error.contains("usage"), "{error}");
+    }
+
+    #[test]
+    fn a_second_path_and_an_unknown_flag_are_refused() {
+        assert!(Config::parse(&args(&["a", "b"])).is_err());
+        assert!(Config::parse(&args(&["a", "--wat"])).is_err());
+        assert!(Config::parse(&args(&["a", "--max-cells"])).is_err());
+        assert!(Config::parse(&args(&["a", "--max-cells", "0"])).is_err());
+        assert!(Config::parse(&args(&["a", "--max-cells", "nope"])).is_err());
+    }
+
+    #[test]
+    fn the_cap_is_taken_from_the_flag() {
+        let config = Config::parse(&args(&["s", "--max-cells", "4096"])).expect("parses");
+        assert_eq!(config.max_cells, 4096);
     }
 }
