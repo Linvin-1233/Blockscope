@@ -538,6 +538,31 @@ classes, storage representation, and byte cost on their own terms.
        than a rework. An independent parity proof for the reporting path is
        **not applicable**, because it is the same implementation.
 
+### Constraint for the structured-report migration
+
+`Sections` is the **single owner** of every computed result. Execution fills it
+once; Markdown and JSON both read that one instance.
+
+- Computation happens once per run.
+- No formatter recomputes a statistic.
+- `print_*` may not touch the mesh, the grid, or a production classifier to
+  derive a reported number.
+- `--section` affects presentation and execution scope only, never the numbers a
+  section would produce.
+
+**Known violation to fix during the migration.** `print_sensitivity` builds three
+`Coverage` instances, runs `visibility` three times and calls `waterfall` three
+times *inside the printer*. That is a second computation path by construction:
+the numbers exist only as a side effect of printing. They must move into
+execution as a `sensitivity: Outcome<Vec<SensitivityRow>>` value, so JSON can
+report the same three rows without recomputing them and a `--json` run does not
+silently skip the work that produces them.
+
+`print_checks` reads several locals (`fall`, `rows`, `statistics`, `records`,
+`waste`, `memory`); once those are `Sections` fields it must read them from
+there, and any figure it derives must be derived from `Sections` fields rather
+than re-querying `Grid`.
+
 - [ ] **T13: example completion, docs, and task list.** All three default
   cameras, three spacings, `--predicates`, `--jar`, `--max-cells`,
   `--section`, `--depth-precision`, JSON output, and the feature gating.
