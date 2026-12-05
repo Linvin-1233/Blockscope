@@ -667,6 +667,57 @@ that scene, so the treatment is shared rather than a divergence. Whether a
 partially covered page of opaque blocks should count as a wall page at all is an
 open question for the census definition, not for this migration.
 
+### Parity: audit, then whole-section migration
+
+**Audit before the migration.**
+
+- *Computation entries, all inside the printer*: `record_class_parity(scene,
+  options, threads)`, `face_group_parity()`, `visibility_parity(grid, scene,
+  camera, bounds, width, height)`, `branch_probes(threads)`, plus a zoom
+  `Camera::new` built from `camera_zoom: Some(4.0)`. The report `camera`
+  parameter was dead (`let _ = camera;`).
+- *Result types*: `ClassifierParity` and `BranchProbe` hold only `&'static str`,
+  `u64`, `bool`, `Option<[(u64, u64, u64, u64); 3]>` and `ParityStatus`, so
+  nothing reachable from a structured parity value owns or borrows a grid, a
+  scene or a camera.
+- *Production boundary*: `ClassifierParity`, `ParityStatus`,
+  `face_group_parity`, `record_class_parity` and `visibility_parity` are already
+  exported under `all(gpu, diagnostics)`; `production_face_visible`,
+  `compact_qualifies` and `production_page_cull` stay internal. The migration
+  reuses the existing exports and adds **no** public item.
+- *Dependency*: parity reads `records` for the reporting-path cross-check and is
+  read by nothing, so it is scope-gated: an excluded run skips the computation.
+
+**State after the parity slice (`9f18c4a`).** `Sections` owns `census`,
+`waterfall`, `ladder`, `sensitivity`, `parity` and `checks`. `run_parity` does
+every comparison and builds the zoom camera; `print_parity` takes only
+`&ParitySection`, so it cannot run a comparison or re-derive the cross-check.
+
+**Classification preserved.** `Holds` / `Violated` / `NotComparable` are carried
+through unchanged. The visibility row stays `not-comparable` with its reason and
+`isGate: false`; it is never flattened into a pass, a failure, or a
+not-applicable section.
+
+**Four states, each with its own producer.**
+
+| state | when |
+| --- | --- |
+| measured | gpu build, section in scope |
+| skipped | `--section` excludes parity (nothing else reads it) |
+| not-applicable | no gpu feature, so there is no production classifier to compare against |
+| not-run | the five sections with no structured execution path yet: records, pyramid, depth, waste, memory |
+
+The last state is now explicit in the JSON instead of only a name list, so a
+consumer cannot read absence as a zero. The parity section also records the
+independent reporting-path proof as not applicable when the report itself
+classified with production `compact::qualify`, which is the fact the prose
+already stated.
+
+Verified with cargo's own exit codes: example tests 0 (21 without gpu, 22 with),
+one-block baseline 0, `000001` baseline 0 (446 s), clippy 0 on both feature
+sets, and a real gpu run on `sign_test` whose parity section is byte-identical
+to the previous build's.
+
 **Two verification rules for step 1, both required:**
 - *Field-by-field consistency*, not "JSON has three numbers": compare predicate
   label, occluder blocks, visible blocks, occlusion dropped and submitted quads
