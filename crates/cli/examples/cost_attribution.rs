@@ -15,9 +15,10 @@
 
 use blockscope_core::{DecodeLimits, LitematicFile, LitematicLimits};
 use blockscope_render::{
-    Camera, Coverage, CoverageOptions, Granularity, RenderOptions, attribute, attribute_areas,
-    coverage_gap, depth_distribution, ladder, page_waste, require_a_meshed_scene, visibility,
-    waterfall, waterfall_submitted, waterfall_total, world_axis_distribution,
+    Camera, Coverage, CoverageOptions, Granularity, RenderOptions, attribute_areas,
+    attribute_with_classes, coverage_gap, depth_distribution, ladder, page_waste, record_report,
+    require_a_meshed_scene, visibility, waterfall, waterfall_submitted, waterfall_total,
+    world_axis_distribution,
 };
 use blockscope_scene::Scene;
 
@@ -62,9 +63,6 @@ fn run() -> Result<(), String> {
     let threads = std::thread::available_parallelism()
         .map(|value| value.get() as u32)
         .unwrap_or(1);
-    let statistics = attribute(&mut grid, &scene, threads)?;
-    require_a_meshed_scene(&statistics)?;
-
     let options = RenderOptions {
         width: WIDTH,
         height: HEIGHT,
@@ -73,6 +71,16 @@ fn run() -> Result<(), String> {
         supersample: 1,
         ..Default::default()
     };
+    // Production `compact::qualify` is the authority on the record class, so it
+    // is used whenever the gpu feature makes it reachable.
+    #[cfg(feature = "gpu")]
+    let classes = blockscope_render::RecordClasses::Production(options.clone());
+    #[cfg(not(feature = "gpu"))]
+    let classes = blockscope_render::RecordClasses::Approximate;
+
+    let statistics = attribute_with_classes(&mut grid, &scene, threads, &classes)?;
+    require_a_meshed_scene(&statistics)?;
+
     let camera = Camera::new(&scene.bounds, &options).map_err(|error| error.to_string())?;
     let coverage = Coverage::new(&grid, &camera, CoverageOptions::VALIDATED)?;
     let areas = attribute_areas(&grid, &scene, &camera, threads)?;
@@ -82,6 +90,7 @@ fn run() -> Result<(), String> {
     let depth = depth_distribution(&grid, &seen, &camera, 16);
     let world = world_axis_distribution(&grid, &seen, &camera, 16, None);
     let waste = page_waste(&grid, &seen, camera.forward());
+    let records = record_report(&grid, &seen, camera.forward(), classes.is_production());
 
     print_rules();
     print_attribution_deviation();
@@ -93,9 +102,10 @@ fn run() -> Result<(), String> {
     print_census(&scene, &grid, &statistics);
     print_waterfall(&fall);
     print_ladder(&rows);
+    print_records(&records, classes.label());
     print_depth(&depth, &world);
     print_waste(&waste);
-    print_checks(&fall, &rows, &statistics);
+    print_checks(&fall, &rows, &statistics, &records, &waste);
     Ok(())
 }
 
@@ -265,6 +275,64 @@ fn print_ladder(rows: &[blockscope_render::LadderRow]) {
     println!();
 }
 
+fn print_records(report: &blockscope_render::RecordReport, label: &str) {
+    println!("## Record classes and bytes");
+    println!("classifier: {label}");
+    println!("This section answers record class, storage representation, and byte");
+    println!("cost on their own terms. It is not a memory amplification figure and it");
+    println!("does not reinterpret the ladder's submitted-quad ratios, which are");
+    println!("geometric counts.");
+    println!();
+    println!(
+        "{:<12} {:>14} {:>14} {:>14} {:>14}",
+        "layer", "compact quads", "fallback quads", "compact B", "fallback B"
+    );
+    for (index, name) in ["opaque", "cutout", "translucent"].iter().enumerate() {
+        let (compact, fallback) = report.by_layer[index];
+        println!(
+            "{:<12} {:>14} {:>14} {:>14} {:>14}",
+            name,
+            compact,
+            fallback,
+            blockscope_render::COMPACT_BYTES * compact,
+            blockscope_render::FALLBACK_BYTES * fallback
+        );
+    }
+    println!(
+        "{:<12} {:>14} {:>14} {:>14} {:>14}",
+        "total",
+        report.compact_quads,
+        report.fallback_quads,
+        blockscope_render::COMPACT_BYTES * report.compact_quads,
+        blockscope_render::FALLBACK_BYTES * report.fallback_quads
+    );
+    println!();
+    println!(
+        "scene bytes {} (32 per compact-eligible quad plus 92 per fallback quad)",
+        report.scene_bytes
+    );
+    println!(
+        "arena fallback quads (opaque plus cutout) {}",
+        report.arena_fallback_quads()
+    );
+    println!(
+        "translucent fallback quads (the WBOIT arena, not the opaque one) {}",
+        report.translucent_fallback_quads()
+    );
+    println!();
+    println!("submitted quads {} (exact)", report.submitted_quads);
+    println!(
+        "submitted bytes bracket [{}, {}]",
+        report.submitted_bytes_low, report.submitted_bytes_high
+    );
+    println!("The bracket is not a range of error: Cell carries face groups and record");
+    println!("classes as orthogonal counters, so a submitted quad's class cannot be");
+    println!("recovered from its face group. The low end is every submitted quad compact");
+    println!("and the high end is every submitted quad fallback; the exact figure would");
+    println!("need a per-class-per-group counter the 24-byte layout does not hold.");
+    println!();
+}
+
 fn print_depth(
     distribution: &blockscope_render::DepthDistribution,
     world: &blockscope_render::DepthDistribution,
@@ -367,6 +435,8 @@ fn print_checks(
     fall: &blockscope_render::Waterfall,
     rows: &[blockscope_render::LadderRow],
     statistics: &blockscope_mesh::MeshStatistics,
+    records: &blockscope_render::RecordReport,
+    waste: &blockscope_render::PageWaste,
 ) {
     println!("## Conservation and consistency");
     let total = waterfall_total(fall);
@@ -399,6 +469,21 @@ fn print_checks(
         "no rung submits fewer than the block rung",
         rows.iter().all(|row| row.submitted_quads >= submitted),
         "a coarser unit submits every record it holds, not only its visible blocks",
+    );
+    report(
+        "record scene bytes equal the per-page occupancy total",
+        records.scene_bytes == waste.occupancy.total,
+        &format!("{} against {}", records.scene_bytes, waste.occupancy.total),
+    );
+    report(
+        "record class split partitions every quad",
+        records.compact_quads + records.fallback_quads == total,
+        &format!(
+            "{} + {} = {} against {total}",
+            records.compact_quads,
+            records.fallback_quads,
+            records.compact_quads + records.fallback_quads
+        ),
     );
 }
 

@@ -47,6 +47,19 @@ mod translucent;
 #[cfg(feature = "gpu")]
 mod vertex;
 
+/// The diagnostic's record-class audit reaches production `qualify` through
+/// this crate-internal wrapper, so neither `qualify` nor the private
+/// `CompactQuad` it returns has to widen.
+#[cfg(all(feature = "gpu", feature = "diagnostics"))]
+pub(crate) fn compact_qualifies(
+    page: &blockscope_mesh::MeshPage,
+    quad: &blockscope_mesh::Quad,
+    region_origin: [i32; 3],
+    options: &RenderOptions,
+) -> bool {
+    compact::qualify(page, quad, region_origin, options).is_some()
+}
+
 #[cfg(feature = "gpu")]
 pub use frame::{GpuFrameSession, LayoutDecision};
 #[cfg(feature = "gpu")]

@@ -2,6 +2,8 @@
 
 use super::grid::Grid;
 use crate::Camera;
+#[cfg(feature = "gpu")]
+use crate::RenderOptions;
 use blockscope_mesh::{
     ColorBlockCatalog, MeshLimits, MeshPage, MeshStatistics, Quad, QuadPositions, RenderLayer,
     build_mesh_streaming,
@@ -159,6 +161,51 @@ fn is_axis_normal(normal: [f32; 3]) -> bool {
         }
     }
     axes == 1
+}
+
+/// How a quad's record class is decided.
+///
+/// The two disagree by construction: the approximation omits `qualify`'s
+/// planarity, rectangularity, non-zero-extent, origin-range, and UV checks, so
+/// it is an **upper bound** on compact eligibility and therefore an
+/// **underestimate** of bytes. A byte row built on it must say so.
+pub enum RecordClasses {
+    /// The `gpu`-less approximation: positions on the 1/16 grid with an axis
+    /// normal.
+    Approximate,
+    /// Production `compact::qualify`, which is the authority on the class.
+    #[cfg(feature = "gpu")]
+    Production(RenderOptions),
+}
+
+impl RecordClasses {
+    /// Whether this is the production classifier.
+    pub fn is_production(&self) -> bool {
+        match self {
+            Self::Approximate => false,
+            #[cfg(feature = "gpu")]
+            Self::Production(_) => true,
+        }
+    }
+
+    /// The label a byte row must carry.
+    pub fn label(&self) -> &'static str {
+        match self {
+            Self::Approximate => "approximate (upper bound on eligibility, understates bytes)",
+            #[cfg(feature = "gpu")]
+            Self::Production(_) => "production compact::qualify",
+        }
+    }
+}
+
+fn is_compact(classes: &RecordClasses, page: &MeshPage, quad: &Quad) -> bool {
+    match classes {
+        RecordClasses::Approximate => is_compact_eligible(quad, page.quad_normal(quad)),
+        #[cfg(feature = "gpu")]
+        RecordClasses::Production(options) => {
+            crate::rasterizer::compact_qualifies(page, quad, page.origin, options)
+        }
+    }
 }
 
 /// The `gpu`-less approximation of `compact::qualify`: a quad is
@@ -346,12 +393,22 @@ pub(crate) fn owner_block(page: &MeshPage, quad: &Quad) -> [i64; 3] {
     owner
 }
 
+/// Fill `grid`'s counters from the mesh of `scene`, with the approximation.
+pub fn attribute(grid: &mut Grid, scene: &Scene, threads: u32) -> Result<MeshStatistics, String> {
+    attribute_with_classes(grid, scene, threads, &RecordClasses::Approximate)
+}
+
 /// Fill `grid`'s counters from the mesh of `scene`.
 ///
 /// The mesh is streamed, so a scene whose whole mesh would not fit in memory
 /// still attributes, and it is built once: every camera, spacing, predicate,
 /// and granularity combination is then a pure aggregation over the tables.
-pub fn attribute(grid: &mut Grid, scene: &Scene, threads: u32) -> Result<MeshStatistics, String> {
+pub fn attribute_with_classes(
+    grid: &mut Grid,
+    scene: &Scene,
+    threads: u32,
+    classes: &RecordClasses,
+) -> Result<MeshStatistics, String> {
     let catalog = ColorBlockCatalog::default();
     let snapshot = catalog.snapshot(
         scene
@@ -378,7 +435,7 @@ pub fn attribute(grid: &mut Grid, scene: &Scene, threads: u32) -> Result<MeshSta
                     continue;
                 };
                 cell.add_quad(
-                    QuadSlot::of(quad.layer, is_compact_eligible(quad, normal)),
+                    QuadSlot::of(quad.layer, is_compact(classes, page, quad)),
                     face_group(normal),
                 );
             }
@@ -397,6 +454,8 @@ pub fn attribute(grid: &mut Grid, scene: &Scene, threads: u32) -> Result<MeshSta
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(feature = "gpu")]
+    use crate::RenderOptions;
     use crate::visibility::grid::Grid;
     use blockscope_mesh::{
         ColorBlockCatalog, MeshBuildOptions, MeshLimits, MeshPage, Quad, RenderLayer, Vertex,
@@ -569,6 +628,63 @@ mod tests {
             ..Cell::default()
         };
         cell.add_quad(QuadSlot::OpaqueCompact, 3);
+    }
+
+    /// With the `gpu` feature the production classifier is available, and the
+    /// approximation must not claim more compact eligibility than it does. The
+    /// approximation is an upper bound, so any disagreement has to be in the
+    /// direction of the approximation calling a quad compact when production
+    /// does not.
+    #[cfg(feature = "gpu")]
+    #[test]
+    fn the_approximation_never_claims_less_eligibility_than_production() {
+        let scene = mixed_scene();
+        let options = RenderOptions {
+            width: 256,
+            height: 256,
+            yaw: 45.0,
+            elevation: 30.0,
+            supersample: 1,
+            ..Default::default()
+        };
+        let mut approximate = Grid::new(&scene).expect("grid builds");
+        attribute_with_classes(&mut approximate, &scene, 1, &RecordClasses::Approximate)
+            .expect("approximate attribution runs");
+        let mut production = Grid::new(&scene).expect("grid builds");
+        attribute_with_classes(
+            &mut production,
+            &scene,
+            1,
+            &RecordClasses::Production(options),
+        )
+        .expect("production attribution runs");
+
+        let compact_of = |grid: &Grid| -> u64 {
+            grid.iter()
+                .map(|(_, cell)| {
+                    u64::from(
+                        cell.counter(QuadSlot::OpaqueCompact)
+                            + cell.counter(QuadSlot::CutoutCompact)
+                            + cell.counter(QuadSlot::TranslucentCompact),
+                    )
+                })
+                .sum()
+        };
+        let approximate_compact = compact_of(&approximate);
+        let production_compact = compact_of(&production);
+        assert!(
+            approximate_compact >= production_compact,
+            "the approximation claimed {approximate_compact} compact quads against production's \
+             {production_compact}; it is supposed to be an upper bound"
+        );
+        assert_eq!(
+            approximate
+                .iter()
+                .map(|(_, cell)| cell.quads())
+                .sum::<u32>(),
+            production.iter().map(|(_, cell)| cell.quads()).sum::<u32>(),
+            "both classifiers must conserve the quad total"
+        );
     }
 
     /// A unit quad lying on a block's `x` face, built through the public

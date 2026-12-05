@@ -15,6 +15,7 @@ mod audit;
 mod coverage;
 mod depth;
 mod grid;
+mod records;
 mod waste;
 
 pub use aggregate::{
@@ -22,11 +23,12 @@ pub use aggregate::{
     require_a_meshed_scene, visibility, waterfall, waterfall_submitted, waterfall_total,
 };
 pub use attribution::{
-    AreaBuckets, Cell, FACE_GROUP_COUNT, QuadSlot, attribute, attribute_areas, face_group,
-    face_visible, is_compact_eligible,
+    AreaBuckets, Cell, FACE_GROUP_COUNT, QuadSlot, RecordClasses, attribute, attribute_areas,
+    attribute_with_classes, face_group, face_visible, is_compact_eligible,
 };
 pub use audit::{AuditReport, audit};
 pub use coverage::{Coverage, CoverageOptions, DepthPrecision, ray_box_interval};
 pub use depth::{DepthBin, DepthDistribution, depth_distribution, world_axis_distribution};
 pub use grid::{FLAG_CUTOUT, FLAG_NON_AIR, FLAG_OPAQUE, FLAG_TRANSLUCENT, Grid};
+pub use records::{COMPACT_BYTES, FALLBACK_BYTES, RecordReport, record_report};
 pub use waste::{PageWaste, Spread, page_waste};

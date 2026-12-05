@@ -15,6 +15,10 @@ mod spill;
 mod stream;
 mod tile;
 
+/// Crate-internal wrapper for production `compact::qualify`, used by the
+/// diagnostic's record-class audit.
+#[cfg(all(feature = "gpu", feature = "diagnostics"))]
+pub(crate) use gpu::compact_qualifies;
 #[cfg(feature = "gpu")]
 pub use gpu::{
     GpuAdapterInfo, GpuFrameSession, GpuRenderSession, LayoutDecision, PageResidencySession,
