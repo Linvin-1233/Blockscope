@@ -47,6 +47,7 @@ struct Config {
     /// `None` means every section.
     sections: Option<std::collections::BTreeSet<&'static str>>,
     max_cells: usize,
+    json: bool,
 }
 
 impl Config {
@@ -54,6 +55,7 @@ impl Config {
         let mut file: Option<String> = None;
         let mut sections = std::collections::BTreeSet::new();
         let mut max_cells = blockscope_render::DEFAULT_MAX_CELLS;
+        let mut json = false;
         let mut index = 0;
         while index < args.len() {
             let argument = &args[index];
@@ -89,6 +91,10 @@ impl Config {
                     }
                     index += 2;
                 }
+                "--json" => {
+                    json = true;
+                    index += 1;
+                }
                 other if other.starts_with("--") => {
                     return Err(format!("unknown argument {other:?}"));
                 }
@@ -106,8 +112,9 @@ impl Config {
                 "usage: cost_attribution <file.litematic> [--section a,b] [--max-cells N]"
                     .to_string()
             })?,
-            sections: (!sections.is_empty()).then_some(sections),
             max_cells,
+            json,
+            sections: (!sections.is_empty()).then_some(sections),
         })
     }
 
@@ -136,6 +143,111 @@ const TRIANGLES_PER_SECOND: f64 = 300e6;
 const WORKING_SET_BYTES: u64 = 2_358 * 1024 * 1024;
 /// Coarse pyramid levels to build. Level 1 is 2 blocks per cell.
 const PYRAMID_LEVELS: u32 = 3;
+
+/// A section's result. Four states, because "we did not run it", "it does not
+/// apply", "it was skipped for a reason" and "the number is zero" are different
+/// facts and a bare `0` cannot carry them.
+#[derive(Debug, Clone)]
+enum Outcome<T> {
+    Measured(T),
+    NotApplicable(&'static str),
+    Skipped(&'static str),
+    NotRun,
+}
+
+impl<T> Outcome<T> {
+    /// One JSON shape for every section: a status and, only when measured, a
+    /// value. A reader never has to guess whether `0` means zero or absence.
+    fn to_json(&self, body: impl Fn(&T) -> serde_json::Value) -> serde_json::Value {
+        match self {
+            Self::Measured(value) => serde_json::json!({
+                "status": "measured",
+                "value": body(value),
+            }),
+            Self::NotApplicable(reason) => serde_json::json!({
+                "status": "not-applicable",
+                "reason": reason,
+            }),
+            Self::Skipped(reason) => serde_json::json!({
+                "status": "skipped",
+                "reason": reason,
+            }),
+            Self::NotRun => serde_json::json!({ "status": "not-run" }),
+        }
+    }
+}
+
+/// The configuration that actually ran. Recorded rather than assumed, so a
+/// result can be reproduced from the report alone.
+#[derive(Debug, Clone)]
+struct ExecutedConfig {
+    scene: String,
+    material_source: &'static str,
+    yaw: f32,
+    elevation: f32,
+    camera_fit: &'static str,
+    width: u32,
+    height: u32,
+    sample_spacing: f64,
+    sub_samples: usize,
+    occluder_set: &'static str,
+    depth_precision: &'static str,
+    max_cells: usize,
+    cell_budget_bytes: u64,
+}
+
+impl ExecutedConfig {
+    fn to_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "scene": self.scene,
+            "materialSource": self.material_source,
+            "camera": {
+                "yaw": self.yaw,
+                "elevation": self.elevation,
+                "fit": self.camera_fit,
+                "width": self.width,
+                "height": self.height,
+            },
+            "coverage": {
+                "sampleSpacing": self.sample_spacing,
+                "subSamples": self.sub_samples,
+                "depthPrecision": self.depth_precision,
+            },
+            "occluderSet": self.occluder_set,
+            "cellBudget": {
+                "maxCells": self.max_cells,
+                "bytes": self.cell_budget_bytes,
+            },
+        })
+    }
+}
+
+/// The census section as a value, so both formatters read the same numbers.
+#[derive(Debug, Clone)]
+struct CensusSection {
+    pages: u64,
+    walls: u64,
+    opaque_blocks: u64,
+    non_air_blocks: u64,
+    production: Option<(u64, u64)>,
+}
+
+impl CensusSection {
+    fn to_json(&self) -> serde_json::Value {
+        let production = match self.production {
+            Some((pages, walls)) => serde_json::json!({ "pages": pages, "walls": walls }),
+            None => serde_json::json!({ "status": "unavailable" }),
+        };
+        serde_json::json!({
+            "pages": self.pages,
+            "walls": self.walls,
+            "wallFraction": if self.pages == 0 { 0.0 } else { self.walls as f64 / self.pages as f64 },
+            "opaqueBlocks": self.opaque_blocks,
+            "nonAirBlocks": self.non_air_blocks,
+            "production": production,
+        })
+    }
+}
 
 fn main() {
     std::process::exit(exit_code(run()));
@@ -244,6 +356,59 @@ fn run() -> Result<(), String> {
         ));
     }
     let memory = blockscope_render::MemoryReport::new(config.max_cells, checkpoints);
+
+    let executed = ExecutedConfig {
+        scene: config.file.clone(),
+        material_source: "colour catalogue",
+        yaw: YAW,
+        elevation: ELEVATION,
+        camera_fit: "auto-fit (no target, no zoom)",
+        width: WIDTH,
+        height: HEIGHT,
+        sample_spacing: CoverageOptions::VALIDATED.sample_spacing,
+        sub_samples: CoverageOptions::VALIDATED.sub_samples,
+        occluder_set: "opaque (production predicate)",
+        depth_precision: "f32",
+        max_cells: config.max_cells,
+        cell_budget_bytes: memory.cell_budget_bytes,
+    };
+
+    if config.json {
+        let census_section = if config.wants("census") {
+            Outcome::Measured(CensusSection {
+                pages: census.pages,
+                walls: census.walls,
+                opaque_blocks: census.opaque_blocks,
+                non_air_blocks: census.non_air_blocks,
+                production: production_census,
+            })
+        } else {
+            Outcome::Skipped("excluded by --section")
+        };
+        let parity_section: Outcome<()> = if cfg!(feature = "gpu") {
+            // The parity section is not migrated to the structured report yet.
+            Outcome::NotRun
+        } else {
+            Outcome::NotApplicable("requires the gpu feature")
+        };
+        let report = serde_json::json!({
+            "config": executed.to_json(),
+            "sections": {
+                "census": census_section.to_json(|section| section.to_json()),
+                "parity": parity_section.to_json(|_| serde_json::json!({})),
+            },
+            // Named so a consumer cannot mistake absence for a zero result.
+            "notYetInStructuredReport": [
+                "waterfall", "ladder", "records", "pyramid", "depth", "waste",
+                "memory", "sensitivity", "parity",
+            ],
+        });
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&report).map_err(|error| error.to_string())?
+        );
+        return Ok(());
+    }
 
     if config.sections.is_some() {
         println!("Section filter active. Unlisted sections are not printed. Execution is");
@@ -1169,7 +1334,8 @@ fn report(label: &str, ok: bool, detail: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Config, exit_code};
+    use super::{Config, Outcome, exit_code};
+    use serde_json::json;
 
     #[test]
     fn a_produced_report_exits_zero() {
@@ -1237,5 +1403,47 @@ mod tests {
     fn the_cap_is_taken_from_the_flag() {
         let config = Config::parse(&args(&["s", "--max-cells", "4096"])).expect("parses");
         assert_eq!(config.max_cells, 4096);
+    }
+
+    #[test]
+    fn json_mode_is_a_flag_and_does_not_change_the_scope() {
+        let config = Config::parse(&args(&["s", "--json"])).expect("parses");
+        assert!(config.json);
+        assert!(config.sections.is_none(), "json must not imply a filter");
+        assert_eq!(config.max_cells, blockscope_render::DEFAULT_MAX_CELLS);
+    }
+
+    #[test]
+    fn a_zero_result_and_an_unrun_section_are_different_states() {
+        let measured_zero = Outcome::Measured(0u64);
+        let not_run: Outcome<u64> = Outcome::NotRun;
+        let not_applicable: Outcome<u64> = Outcome::NotApplicable("no client jar");
+        let skipped: Outcome<u64> = Outcome::Skipped("section filter");
+
+        let zero = measured_zero.to_json(|value| json!({ "count": value }));
+        assert_eq!(zero["status"], "measured");
+        assert_eq!(zero["value"]["count"], 0);
+
+        // The other three carry no value at all, which is what makes `0`
+        // unambiguous.
+        for outcome in [&not_run, &not_applicable, &skipped] {
+            let json = outcome.to_json(|value| json!({ "count": value }));
+            assert!(
+                json.get("value").is_none(),
+                "a non-measured outcome must not carry a value"
+            );
+        }
+        assert_eq!(
+            not_run.to_json(|value| json!({ "count": value }))["status"],
+            "not-run"
+        );
+        assert_eq!(
+            not_applicable.to_json(|value| json!({ "count": value }))["reason"],
+            "no client jar"
+        );
+        assert_eq!(
+            skipped.to_json(|value| json!({ "count": value }))["status"],
+            "skipped"
+        );
     }
 }
