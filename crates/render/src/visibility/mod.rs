@@ -11,6 +11,7 @@
 
 mod aggregate;
 mod attribution;
+mod audit;
 mod coverage;
 mod grid;
 
@@ -22,5 +23,6 @@ pub use attribution::{
     AreaBuckets, Cell, FACE_GROUP_COUNT, QuadSlot, attribute, attribute_areas, face_group,
     face_visible, is_compact_eligible,
 };
+pub use audit::{AuditReport, audit};
 pub use coverage::{Coverage, CoverageOptions, DepthPrecision, ray_box_interval};
 pub use grid::{FLAG_CUTOUT, FLAG_NON_AIR, FLAG_OPAQUE, FLAG_TRANSLUCENT, Grid};

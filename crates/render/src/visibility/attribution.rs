@@ -319,7 +319,7 @@ pub fn attribute_areas(
 /// element's inner face, would otherwise land outside the grid. Clamping keeps
 /// it with the boundary block that emitted it. Positions already inside are
 /// untouched, so this cannot move a quad into a neighbour.
-fn clamp_to_grid(block: [i64; 3], min: [i64; 3], size: [i64; 3]) -> [i64; 3] {
+pub(crate) fn clamp_to_grid(block: [i64; 3], min: [i64; 3], size: [i64; 3]) -> [i64; 3] {
     let mut clamped = block;
     for axis in 0..3 {
         clamped[axis] = clamped[axis].clamp(min[axis], min[axis] + size[axis] - 1);
@@ -332,7 +332,7 @@ fn clamp_to_grid(block: [i64; 3], min: [i64; 3], size: [i64; 3]) -> [i64; 3] {
 ///
 /// Stepping back along the normal keeps a face on a block boundary with the
 /// block that owns it rather than with its neighbour.
-fn owner_block(page: &MeshPage, quad: &Quad) -> [i64; 3] {
+pub(crate) fn owner_block(page: &MeshPage, quad: &Quad) -> [i64; 3] {
     let positions = page.quad_positions(quad);
     let normal = page.quad_normal(quad);
     let mut owner = [0i64; 3];
