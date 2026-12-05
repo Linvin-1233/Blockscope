@@ -571,6 +571,12 @@ recompute one is not. A function whose numbers happen to come from `Sections`
 today but which still receives a `Grid` has not been migrated, because it retains
 the ability to compute its own.
 
+**The signature alone is not the test.** A type without a `Grid` field can still
+hold one behind a reference or a wrapper, so the review is: does anything
+reachable from the parameter list own or borrow a `Grid`, `Scene`, `Camera`,
+mesh, or attribution input? Checking that the argument list no longer names
+`Grid` is necessary but not sufficient.
+
 **Verification method, fixed after a mistake.** Run the test with its output
 redirected to a file, capture `$LASTEXITCODE` immediately, and only then filter
 the file for display. A pipeline such as `cargo test ... | Select-String` reports
