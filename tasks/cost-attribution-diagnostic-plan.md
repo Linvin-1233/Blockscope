@@ -608,9 +608,15 @@ Waterfall and ladder are computed even when `--section` excludes them: the check
 section and the sensitivity cross-check read them, so skipping the computation
 would change what another section reports.
 
-Verified with cargo's own exit codes: example tests 0 (16 passed), one-block
-baseline 0, `000001` baseline 0 (450 s), clippy 0 with `diagnostics` and with
-`diagnostics,gpu`, and `cargo fmt --all --check` 0 run against the commit with a
+Because those two sections are computed but may be out of scope, the JSON
+formatter applies the scope itself (`scoped()`): a section `--section` excludes
+is reported as `skipped` with no value, exactly as the census is. Without that,
+adding waterfall and ladder to the JSON report would have leaked their numbers
+into a filtered run (`73f59e2`).
+
+Verified with cargo's own exit codes against the final commit: example tests 0
+(17 passed), one-block baseline 0, `000001` baseline 0, clippy 0 with
+`diagnostics` and with `diagnostics,gpu`, and `cargo fmt --all --check` 0 with a
 clean working tree afterwards.
 
 **Two verification rules for step 1, both required:**
