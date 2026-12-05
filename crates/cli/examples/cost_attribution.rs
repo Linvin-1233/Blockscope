@@ -424,6 +424,22 @@ fn ladder_to_json(rows: &[blockscope_render::LadderRow]) -> serde_json::Value {
     )
 }
 
+/// Reporting: apply the output scope. A section `--section` excludes is reported
+/// as skipped, exactly as the census is, so a JSON consumer sees the same scope
+/// the Markdown prints. This filters presentation only: the waterfall and the
+/// ladder stay computed when excluded, because the checks read them.
+fn scoped<T>(
+    wanted: bool,
+    outcome: &Outcome<T>,
+    body: impl Fn(&T) -> serde_json::Value,
+) -> serde_json::Value {
+    if wanted {
+        outcome.to_json(body)
+    } else {
+        Outcome::<T>::Skipped("excluded by --section").to_json(body)
+    }
+}
+
 fn main() {
     std::process::exit(exit_code(run()));
 }
@@ -601,8 +617,14 @@ fn run() -> Result<(), String> {
             "config": executed.to_json(),
             "sections": {
                 "census": census_section.to_json(|section| section.to_json()),
-                "waterfall": sections.waterfall.to_json(waterfall_to_json),
-                "ladder": sections.ladder.to_json(|rows| ladder_to_json(rows)),
+                "waterfall": scoped(
+                    config.wants("waterfall"),
+                    &sections.waterfall,
+                    waterfall_to_json,
+                ),
+                "ladder": scoped(config.wants("ladder"), &sections.ladder, |rows| {
+                    ladder_to_json(rows)
+                }),
                 "parity": parity_section.to_json(|_| serde_json::json!({})),
                 "sensitivity": sections.sensitivity.to_json(|rows| sensitivity_to_json(rows)),
             },
@@ -1537,7 +1559,7 @@ mod tests {
     use super::{
         Camera, CheckRow, Checks, Config, Coverage, CoverageOptions, Outcome, RenderOptions, Scene,
         exit_code, ladder, ladder_to_json, print_checks, run_checks, run_sensitivity,
-        run_waterfall, sensitivity_to_json, waterfall_to_json,
+        run_waterfall, scoped, sensitivity_to_json, waterfall_to_json,
     };
     use serde_json::json;
 
@@ -1818,6 +1840,21 @@ mod tests {
             checks.rows
         );
         print_checks(&checks);
+    }
+
+    #[test]
+    fn an_excluded_section_is_skipped_in_json_and_keeps_no_value() {
+        let measured: Outcome<u64> = Outcome::Measured(7);
+        let in_scope = scoped(true, &measured, |value| json!({ "count": value }));
+        assert_eq!(in_scope["status"], "measured");
+        assert_eq!(in_scope["value"]["count"], 7);
+
+        // Excluded by the filter: reported as skipped, and carrying no value, so
+        // a consumer cannot read a number the run did not report.
+        let excluded = scoped(false, &measured, |value| json!({ "count": value }));
+        assert_eq!(excluded["status"], "skipped");
+        assert_eq!(excluded["reason"], "excluded by --section");
+        assert!(excluded.get("value").is_none());
     }
 
     #[test]
