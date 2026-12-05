@@ -1306,7 +1306,12 @@ the two tables that decide the next slice.
       accounting found a real defect: the ladder's block rung allocated a
       per-block map of about 9.4M entries; the process peak fell from 3.07 GB to
       687 MB and the peak-to-own-arrays ratio from 13.29x to 2.97x.
-- [ ] Task 11: census and predicate sensitivity (sections 1, 9).
+- [x] Task 11: census and predicate sensitivity (sections 1, 9). The census
+      reproduces 0 of 2,744 walls and the production `PageGraph` agrees from a
+      separate implementation. Sensitivity: cutout takes submitted quads from
+      4,019,408 to 2,869,430 (-28.6%); translucent adds only 12,881 more, so the
+      headroom is a cutout effect. Both relaxations are labelled counterfactual.
+      The production row reproduces the ladder's block rung exactly.
 - [ ] Checkpoint: all sections. Ten sections print for three cameras.
 - [ ] Task 12: production parity (section 10); four `pub(crate)` widenings and
       the one-directional assertions as a unit test.

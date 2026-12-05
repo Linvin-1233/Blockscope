@@ -422,17 +422,57 @@ classes, storage representation, and byte cost on their own terms.
     scene above it is refused before the allocation with the count and the cap
     in the message.
 
-- [ ] **T11: census and predicate sensitivity (sections 1, 9).** The
-  `wallPages` equivalent computed from the diagnostic's own data, and sections
-  2 and 3 repeated for the three occluder predicates.
-  - Acceptance: the report shows the closed-face page count from its own grid;
-    all three predicates print; the two non-production predicates are labelled
-    brackets, not candidates.
-  - Verify: `cargo test -p blockscope-render --features diagnostics aggregate`.
+- [x] **T11: census and predicate sensitivity (sections 1, 9).** The
+  `wallPages` census computed from the diagnostic's own grid, and the waterfall
+  repeated for the three occluder sets.
+  - Acceptance, as corrected by the maintainer: the census states its definition,
+    its denominator and its page granularity, and **compares against the
+    production `PageGraph::wall_summary` rather than declaring agreement from
+    equal-looking numbers**; the three predicates are counterfactual
+    sensitivity probes, labelled as such, with translucent explicitly not
+    presented as a reliable occluder; everything but the occluder set is held
+    fixed; each row reports the occluder block count and share, the visible
+    block count, the occlusion drop and the submitted quads, not just a final
+    rate; the waterfall's conservation still holds under each predicate.
+  - Verify: `cargo test -p blockscope-render --features diagnostics census`;
+    `cargo run --release -p blockscope-cli --features diagnostics,gpu --example
+    cost_attribution -- fixtures/private/000001.litematic`.
   - Dependencies: T2, T6.
-  - Files: `crates/render/src/visibility/aggregate.rs`,
-    `crates/render/src/visibility/grid.rs`.
-  - Scope: S.
+  - Files: `crates/render/src/visibility/census.rs`, `coverage.rs`
+    (`OccluderSet`, `new_with_occluders`), `rasterizer/gpu/cull.rs` and
+    `rasterizer.rs` (the read-only `production_wall_summary` accessor),
+    `visibility/mod.rs`, `lib.rs`, and the example.
+  - Scope: M.
+  - Outcome on `000001`, yaw 45 / elevation 30:
+    - **Census: 0 of 2,744 pages, and the production `PageGraph` says the same
+      thing from a different implementation.** The report prints both numbers
+      and marks them as agreeing or diverging, so the agreement is evidence
+      rather than an assumption. Only 2,064,366 of 9,392,707 non-air blocks are
+      opaque full cubes, 21.98 percent, which is why no 16 x 16 face closes.
+    - **Sensitivity, everything else fixed:**
+
+      | occluder set | occluder blocks | share | visible blocks | occlusion drop | submitted | delta |
+      | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+      | opaque (production) | 2,064,366 | 21.98% | 856,899 | 80,145,290 | 4,019,408 | 0 |
+      | opaque+cutout | 3,053,548 | 32.51% | 621,253 | 82,348,740 | 2,869,430 | -1,149,978 |
+      | opaque+cutout+translucent | 3,070,510 | 32.69% | 618,373 | 82,375,844 | 2,855,349 | -1,164,059 |
+
+    - **The cutout relaxation carries almost all of the headroom.** Adding
+      cutout removes 1,149,978 submitted quads, 28.6 percent of the production
+      figure; adding translucent on top removes only 12,881 more, about one
+      percent of that gain. The theoretical ceiling from relaxing the predicate
+      is therefore about 29 percent of the submitted set, and it is reached by
+      cutout rather than by translucency. Both relaxations are marked
+      counterfactual: a cutout block has alpha holes and a translucent block is
+      see-through, so neither is a valid production occluder and neither is
+      offered as an optimisation.
+    - **The production row reproduces the ladder's block rung exactly**
+      (856,899 visible blocks and 4,019,408 submitted quads), which is the
+      check that both sections use the same scene, camera and attribution.
+    - Conservation holds under all three predicates: dropped plus submitted
+      equals the quad total, which equals `MeshStatistics.quads`.
+  - The census uses one map entry per page, not per block, so it does not
+    reintroduce the defect the memory section found.
 
 ### Checkpoint: All sections
 
