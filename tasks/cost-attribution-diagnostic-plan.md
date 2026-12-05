@@ -619,6 +619,54 @@ Verified with cargo's own exit codes against the final commit: example tests 0
 `diagnostics` and with `diagnostics,gpu`, and `cargo fmt --all --check` 0 with a
 clean working tree afterwards.
 
+### Step 5: per-section audit, then one section at a time
+
+**Audit of every remaining section** (computation entry, what the printer holds,
+who else reads the result). The dependency column decides execution scope: a
+section another section reads must stay computed, a section nothing reads may be
+skipped when `--section` excludes it. Output scope is applied separately, so a
+section can be computed and still reported as `skipped`.
+
+| section | printer holds today | read by | execution scope |
+| --- | --- | --- | --- |
+| census | `Grid`, `Scene`, `MeshStatistics`; derived the production verdict | nothing | scope-gated, **migrated** (`f6aa6fe`) |
+| parity | `Grid`, `Scene`, `Camera`, `RenderOptions`, `threads`; **runs** `record_class_parity`, `face_group_parity`, `visibility_parity`, `branch_probes` and builds a zoom camera inside the printer | nothing | scope-gated, **not migrated: the next slice** |
+| records | `RecordReport` (owned result) | checks | must stay computed |
+| waste | `PageWaste` (owned result) | checks | must stay computed |
+| memory | `MemoryReport` (owned result) | checks | must stay computed |
+| depth + world | two `DepthDistribution` (owned results) | nothing | may be scope-gated |
+| pyramid | `Pyramid` (owned results; holds `MeshStatistics`, no scene or camera) | nothing | may be scope-gated |
+| rules, attribution | nothing; static text | nothing | not applicable |
+
+So the two printers that still hold computation ability are **parity** and
+**census**; census is done, parity is next. The rest already format owned
+results, so their migration is ownership plus a JSON serializer plus the scope
+rule.
+
+**State after the census slice (`f6aa6fe`).** `Sections` owns `census`,
+`waterfall`, `ladder`, `sensitivity` and `checks`. `print_census` takes only
+`&CensusSection`, which carries every figure the section prints and the
+production agreement verdict `run_census` decided; the JSON census previously
+exposed six of the numbers the Markdown printed and now reads the same value.
+Because nothing reads the census, an excluded run skips the computation and
+reports the skip, and the section-filter note says which sections are skipped
+instead of claiming none are.
+
+Verified with cargo's own exit codes: example tests 0 (19 passed), one-block
+baseline 0, `000001` baseline 0 (451 s), clippy 0 with `diagnostics,gpu`, and a
+real run on `sign_test` whose census section is byte-identical to the previous
+build's.
+
+**Definitional edge found by the census test, recorded and not fixed here.**
+`wall_census` opens a page face only for a non-opaque cell the grid holds, so a
+page the scene covers only partly can be counted closed even though "all 256
+blocks on that face" do not exist: the one-block scene reports 1 wall page of 1.
+On `000001` the edge does not arise (0 of 2,744 walls), and under the `gpu`
+feature production's own `PageGraph::wall_summary` reports the same 1 of 1 on
+that scene, so the treatment is shared rather than a divergence. Whether a
+partially covered page of opaque blocks should count as a wall page at all is an
+open question for the census definition, not for this migration.
+
 **Two verification rules for step 1, both required:**
 - *Field-by-field consistency*, not "JSON has three numbers": compare predicate
   label, occluder blocks, visible blocks, occlusion dropped and submitted quads
