@@ -222,26 +222,59 @@ impl ExecutedConfig {
     }
 }
 
-/// The census section as a value, so both formatters read the same numbers.
-#[derive(Debug, Clone)]
-struct CensusSection {
+/// Production's own wall-page census, with the agreement verdict decided once in
+/// execution rather than by whichever formatter renders it.
+#[derive(Debug, Clone, Copy)]
+struct ProductionCensus {
     pages: u64,
     walls: u64,
+    agrees: bool,
+}
+
+/// The census section as a value, so both formatters read the same numbers. It
+/// carries every figure the section reports, so the printer needs no grid, no
+/// scene and no statistics.
+#[derive(Debug, Clone)]
+struct CensusSection {
+    grid_min: [i64; 3],
+    grid_size: [i64; 3],
+    regions: u64,
+    quads: u64,
+    opaque_quads: u64,
+    cutout_quads: u64,
+    translucent_quads: u64,
+    blocks_visited: u64,
+    unknown_blocks: u64,
+    pages: u64,
+    walls: u64,
+    wall_fraction: f64,
     opaque_blocks: u64,
     non_air_blocks: u64,
-    production: Option<(u64, u64)>,
+    production: Option<ProductionCensus>,
 }
 
 impl CensusSection {
     fn to_json(&self) -> serde_json::Value {
         let production = match self.production {
-            Some((pages, walls)) => serde_json::json!({ "pages": pages, "walls": walls }),
+            Some(production) => serde_json::json!({
+                "pages": production.pages,
+                "walls": production.walls,
+                "agrees": production.agrees,
+            }),
             None => serde_json::json!({ "status": "unavailable" }),
         };
         serde_json::json!({
+            "grid": { "min": self.grid_min, "size": self.grid_size },
+            "regions": self.regions,
+            "quads": self.quads,
+            "opaqueQuads": self.opaque_quads,
+            "cutoutQuads": self.cutout_quads,
+            "translucentQuads": self.translucent_quads,
+            "blocksVisited": self.blocks_visited,
+            "unknownBlocks": self.unknown_blocks,
             "pages": self.pages,
             "walls": self.walls,
-            "wallFraction": if self.pages == 0 { 0.0 } else { self.walls as f64 / self.pages as f64 },
+            "wallFraction": self.wall_fraction,
             "opaqueBlocks": self.opaque_blocks,
             "nonAirBlocks": self.non_air_blocks,
             "production": production,
@@ -277,10 +310,46 @@ struct Checks {
 /// Markdown and the JSON formatter both read this one instance, so no figure is
 /// produced twice and no printer can recompute one.
 struct Sections {
+    census: Outcome<CensusSection>,
     waterfall: Outcome<WaterfallSection>,
     ladder: Outcome<Vec<blockscope_render::LadderRow>>,
     sensitivity: Outcome<Vec<SensitivityRow>>,
     checks: Checks,
+}
+
+/// Execution: the census, computed once. Nothing else in the report reads it, so
+/// `--section` may skip this computation without changing another section.
+fn run_census(
+    grid: &blockscope_render::Grid,
+    scene: &Scene,
+    statistics: &blockscope_mesh::MeshStatistics,
+) -> CensusSection {
+    let census = blockscope_render::wall_census(grid);
+    #[cfg(feature = "gpu")]
+    let production_counts = Some(blockscope_render::production_census(scene));
+    #[cfg(not(feature = "gpu"))]
+    let production_counts: Option<(u64, u64)> = None;
+    CensusSection {
+        grid_min: grid.min(),
+        grid_size: grid.size(),
+        regions: scene.regions.len() as u64,
+        quads: statistics.quads,
+        opaque_quads: statistics.opaque_quads,
+        cutout_quads: statistics.cutout_quads,
+        translucent_quads: statistics.translucent_quads,
+        blocks_visited: statistics.blocks_visited,
+        unknown_blocks: statistics.unknown_blocks,
+        pages: census.pages,
+        walls: census.walls,
+        wall_fraction: census.wall_fraction(),
+        opaque_blocks: census.opaque_blocks,
+        non_air_blocks: census.non_air_blocks,
+        production: production_counts.map(|(pages, walls)| ProductionCensus {
+            pages,
+            walls,
+            agrees: pages == census.pages && walls == census.walls,
+        }),
+    }
 }
 
 /// Execution: the waterfall, computed once, with the two figures every reader
@@ -517,11 +586,6 @@ fn run() -> Result<(), String> {
     let world = world_axis_distribution(&grid, &seen, &camera, 16, None);
     let waste = page_waste(&grid, &seen, camera.forward());
     let records = record_report(&grid, &seen, camera.forward(), classes.is_production());
-    let census = blockscope_render::wall_census(&grid);
-    #[cfg(feature = "gpu")]
-    let production_census = Some(blockscope_render::production_census(&scene));
-    #[cfg(not(feature = "gpu"))]
-    let production_census: Option<(u64, u64)> = None;
     let mut pyramids: Vec<blockscope_render::Pyramid> = Vec::new();
     for rule in blockscope_render::VisualRule::ALL {
         pyramids.push(blockscope_render::pyramid(
@@ -569,6 +633,14 @@ fn run() -> Result<(), String> {
     // them: the checks section and the sensitivity cross-check read them, so
     // skipping the computation would change what another section reports, which
     // `--section` must never do.
+    //
+    // The census is read by nothing else, so an excluded run skips it and reports
+    // the skip rather than a number.
+    let census = if config.wants("census") {
+        Outcome::Measured(run_census(&grid, &scene, &statistics))
+    } else {
+        Outcome::Skipped("excluded by --section")
+    };
     let waterfall_section = run_waterfall(&grid, &seen, &areas, camera.forward());
     let ladder_rows = ladder(&grid, &seen, camera.forward());
     // Execution: the three predicates are computed once, here, and the rows are
@@ -589,6 +661,7 @@ fn run() -> Result<(), String> {
         &memory,
     );
     let sections = Sections {
+        census,
         waterfall: Outcome::Measured(waterfall_section),
         ladder: Outcome::Measured(ladder_rows),
         sensitivity,
@@ -596,17 +669,6 @@ fn run() -> Result<(), String> {
     };
 
     if config.json {
-        let census_section = if config.wants("census") {
-            Outcome::Measured(CensusSection {
-                pages: census.pages,
-                walls: census.walls,
-                opaque_blocks: census.opaque_blocks,
-                non_air_blocks: census.non_air_blocks,
-                production: production_census,
-            })
-        } else {
-            Outcome::Skipped("excluded by --section")
-        };
         let parity_section: Outcome<()> = if cfg!(feature = "gpu") {
             // The parity section is not migrated to the structured report yet.
             Outcome::NotRun
@@ -616,7 +678,7 @@ fn run() -> Result<(), String> {
         let report = serde_json::json!({
             "config": executed.to_json(),
             "sections": {
-                "census": census_section.to_json(|section| section.to_json()),
+                "census": sections.census.to_json(|section| section.to_json()),
                 "waterfall": scoped(
                     config.wants("waterfall"),
                     &sections.waterfall,
@@ -641,9 +703,12 @@ fn run() -> Result<(), String> {
     }
 
     if config.sections.is_some() {
-        println!("Section filter active. Unlisted sections are not printed. Execution is");
-        println!("not yet skipped, so a filtered run costs the same as a full one; the");
-        println!("plan records that as the remaining half of this contract.");
+        println!("Section filter active. Unlisted sections are not printed. The census");
+        println!("and the sensitivity rows are not computed either, because no other");
+        println!("section reads them. Every other section is still computed, because the");
+        println!("checks section reads the waterfall, the ladder, the records, the waste");
+        println!("and the memory rows; the plan records that as the remaining half of this");
+        println!("contract.");
         println!();
     }
     if config.wants("rules") || config.wants("attribution") {
@@ -655,8 +720,8 @@ fn run() -> Result<(), String> {
             println!();
         }
     }
-    if config.wants("census") {
-        print_census(&scene, &grid, &statistics, &census, production_census);
+    if let Outcome::Measured(section) = &sections.census {
+        print_census(section);
     }
     if config.wants("waterfall")
         && let Outcome::Measured(section) = &sections.waterfall
@@ -863,27 +928,21 @@ fn print_rules() {
     println!();
 }
 
-fn print_census(
-    scene: &Scene,
-    grid: &blockscope_render::Grid,
-    statistics: &blockscope_mesh::MeshStatistics,
-    census: &blockscope_render::WallCensus,
-    production: Option<(u64, u64)>,
-) {
+/// Reporting: render the section it is given. It holds no grid, no scene and no
+/// statistics, so it cannot re-derive the census or the agreement verdict.
+fn print_census(section: &CensusSection) {
     println!("## Census");
-    let min = grid.min();
-    let size = grid.size();
-    println!("grid {}x{}x{} at {:?}", size[0], size[1], size[2], min);
-    println!("regions {}", scene.regions.len());
+    println!(
+        "grid {}x{}x{} at {:?}",
+        section.grid_size[0], section.grid_size[1], section.grid_size[2], section.grid_min
+    );
+    println!("regions {}", section.regions);
     println!(
         "quads {} (opaque {}, cutout {}, translucent {})",
-        statistics.quads,
-        statistics.opaque_quads,
-        statistics.cutout_quads,
-        statistics.translucent_quads
+        section.quads, section.opaque_quads, section.cutout_quads, section.translucent_quads
     );
-    println!("blocks visited {}", statistics.blocks_visited);
-    println!("unknown blocks {}", statistics.unknown_blocks);
+    println!("blocks visited {}", section.blocks_visited);
+    println!("unknown blocks {}", section.unknown_blocks);
     println!();
     println!("### wallPages");
     println!("Definition, so the number can be checked rather than assumed:");
@@ -896,26 +955,27 @@ fn print_census(
     println!();
     println!(
         "diagnostic census: {} of {} pages closed on all six faces ({:.4}%)",
-        census.walls,
-        census.pages,
-        100.0 * census.wall_fraction()
+        section.walls,
+        section.pages,
+        100.0 * section.wall_fraction
     );
     println!(
         "opaque blocks {} of {} non-air blocks",
-        census.opaque_blocks, census.non_air_blocks
+        section.opaque_blocks, section.non_air_blocks
     );
-    match production {
-        Some((pages, walls)) => {
-            let agrees = pages == census.pages && walls == census.walls;
+    match section.production {
+        Some(production) => {
             println!(
-                "production PageGraph::wall_summary: {walls} of {pages} pages ({})",
-                if agrees {
+                "production PageGraph::wall_summary: {} of {} pages ({})",
+                production.walls,
+                production.pages,
+                if production.agrees {
                     "agrees with the diagnostic census"
                 } else {
                     "DIVERGES from the diagnostic census"
                 }
             );
-            if !agrees {
+            if !production.agrees {
                 println!("  A divergence is reported rather than reconciled: the two");
                 println!("  definitions differ, so neither number replaces the other.");
             }
@@ -1557,9 +1617,10 @@ fn report(label: &str, ok: bool, detail: &str) {
 #[cfg(test)]
 mod tests {
     use super::{
-        Camera, CheckRow, Checks, Config, Coverage, CoverageOptions, Outcome, RenderOptions, Scene,
-        exit_code, ladder, ladder_to_json, print_checks, run_checks, run_sensitivity,
-        run_waterfall, scoped, sensitivity_to_json, waterfall_to_json,
+        Camera, CensusSection, CheckRow, Checks, Config, Coverage, CoverageOptions, Outcome,
+        ProductionCensus, RenderOptions, Scene, exit_code, ladder, ladder_to_json, print_census,
+        print_checks, run_census, run_checks, run_sensitivity, run_waterfall, scoped,
+        sensitivity_to_json, waterfall_to_json,
     };
     use serde_json::json;
 
@@ -1673,13 +1734,8 @@ mod tests {
         );
     }
 
-    /// One stone block, so the sensitivity rows are cheap and known.
-    fn one_block() -> (
-        blockscope_render::Grid,
-        Camera,
-        blockscope_render::AreaBuckets,
-        blockscope_mesh::MeshStatistics,
-    ) {
+    /// One stone block, so the census and the sensitivity rows are cheap and known.
+    fn one_block_scene() -> Scene {
         use blockscope_scene::{BlockStateKey, PackedIndices, Region, SceneMetadata};
         let palette = vec![BlockStateKey::simple("minecraft:stone")];
         let bits = PackedIndices::bits_for_palette(1);
@@ -1696,7 +1752,7 @@ mod tests {
             pending_block_tick_count: 0,
             pending_fluid_tick_count: 0,
         };
-        let scene = Scene::new(
+        Scene::new(
             SceneMetadata {
                 litematic_version: 7,
                 minecraft_data_version: 3700,
@@ -1705,7 +1761,16 @@ mod tests {
             vec![region],
             Vec::new(),
         )
-        .expect("scene builds");
+        .expect("scene builds")
+    }
+
+    fn one_block() -> (
+        blockscope_render::Grid,
+        Camera,
+        blockscope_render::AreaBuckets,
+        blockscope_mesh::MeshStatistics,
+    ) {
+        let scene = one_block_scene();
         let mut grid = blockscope_render::Grid::new(&scene).expect("grid builds");
         let statistics = blockscope_render::attribute(&mut grid, &scene, 1).expect("attributes");
         let options = RenderOptions {
@@ -1840,6 +1905,92 @@ mod tests {
             checks.rows
         );
         print_checks(&checks);
+    }
+
+    #[test]
+    fn the_census_json_keeps_every_field_of_the_section() {
+        let (grid, _camera, _areas, statistics, _seen) = one_block_inputs();
+        let scene = one_block_scene();
+        let section = run_census(&grid, &scene, &statistics);
+        let json = section.to_json();
+        assert_eq!(json["grid"]["min"], json!(section.grid_min));
+        assert_eq!(json["grid"]["size"], json!(section.grid_size));
+        assert_eq!(json["regions"], section.regions);
+        assert_eq!(json["quads"], section.quads);
+        assert_eq!(json["opaqueQuads"], section.opaque_quads);
+        assert_eq!(json["cutoutQuads"], section.cutout_quads);
+        assert_eq!(json["translucentQuads"], section.translucent_quads);
+        assert_eq!(json["blocksVisited"], section.blocks_visited);
+        assert_eq!(json["unknownBlocks"], section.unknown_blocks);
+        assert_eq!(json["pages"], section.pages);
+        assert_eq!(json["walls"], section.walls);
+        assert_eq!(json["wallFraction"], section.wall_fraction);
+        assert_eq!(json["opaqueBlocks"], section.opaque_blocks);
+        assert_eq!(json["nonAirBlocks"], section.non_air_blocks);
+        match section.production {
+            Some(production) => {
+                assert_eq!(json["production"]["pages"], production.pages);
+                assert_eq!(json["production"]["walls"], production.walls);
+                assert_eq!(json["production"]["agrees"], production.agrees);
+            }
+            None => assert_eq!(json["production"]["status"], "unavailable"),
+        }
+
+        // A lone stone block: one cell, one region, six quads, one page.
+        assert_eq!(section.grid_size, [1, 1, 1]);
+        assert_eq!(section.regions, 1);
+        assert_eq!(section.quads, 6);
+        assert_eq!(section.blocks_visited, 1);
+        assert_eq!(section.pages, 1);
+        assert_eq!(section.opaque_blocks, 1);
+        assert_eq!(section.non_air_blocks, 1);
+        // The diagnostic counts this page as a wall page, and the reason is a
+        // definitional edge rather than an accident of this test: `wall_census`
+        // opens a page face only for a non-opaque cell the grid holds, and this
+        // scene's grid holds exactly one opaque cell, so no face is ever opened.
+        // A page the scene covers only partly can therefore be counted closed
+        // even though "all 256 blocks on that face" do not exist. On `000001`
+        // the edge does not arise (0 of 2,744 walls). It is pinned here and
+        // reported rather than assumed away; under the gpu feature production's
+        // own `PageGraph::wall_summary` reports the same 1 of 1 on this scene,
+        // so the two implementations share the treatment instead of diverging.
+        assert_eq!(section.walls, 1);
+        if cfg!(feature = "gpu") {
+            assert!(
+                section.production.is_some(),
+                "the gpu build reaches production's own census"
+            );
+        } else {
+            assert!(section.production.is_none());
+        }
+    }
+
+    #[test]
+    fn print_census_takes_only_the_structured_result() {
+        // The review criterion is the signature: this compiles with a value built
+        // from nothing but numbers, so the printer holds no grid, no scene and no
+        // statistics, and cannot recompute the census or the agreement verdict.
+        print_census(&CensusSection {
+            grid_min: [0, 0, 0],
+            grid_size: [1, 1, 1],
+            regions: 1,
+            quads: 6,
+            opaque_quads: 6,
+            cutout_quads: 0,
+            translucent_quads: 0,
+            blocks_visited: 1,
+            unknown_blocks: 0,
+            pages: 1,
+            walls: 0,
+            wall_fraction: 0.0,
+            opaque_blocks: 1,
+            non_air_blocks: 1,
+            production: Some(ProductionCensus {
+                pages: 1,
+                walls: 0,
+                agrees: true,
+            }),
+        });
     }
 
     #[test]
