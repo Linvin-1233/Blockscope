@@ -13,7 +13,9 @@ mod aggregate;
 mod attribution;
 mod audit;
 mod coverage;
+mod depth;
 mod grid;
+mod waste;
 
 pub use aggregate::{
     Granularity, LadderRow, Visibility, Waterfall, WaterfallStage, coverage_gap, ladder,
@@ -25,4 +27,6 @@ pub use attribution::{
 };
 pub use audit::{AuditReport, audit};
 pub use coverage::{Coverage, CoverageOptions, DepthPrecision, ray_box_interval};
+pub use depth::{DepthBin, DepthDistribution, depth_distribution};
 pub use grid::{FLAG_CUTOUT, FLAG_NON_AIR, FLAG_OPAQUE, FLAG_TRANSLUCENT, Grid};
+pub use waste::{PageWaste, Spread, page_waste};

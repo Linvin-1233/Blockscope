@@ -46,10 +46,11 @@ pub use terminal::{
 };
 #[cfg(feature = "diagnostics")]
 pub use visibility::{
-    AreaBuckets, AuditReport, Cell, Coverage, CoverageOptions, DepthPrecision, FACE_GROUP_COUNT,
-    FLAG_CUTOUT, FLAG_NON_AIR, FLAG_OPAQUE, FLAG_TRANSLUCENT, Granularity, Grid, LadderRow,
-    QuadSlot, Visibility, Waterfall, WaterfallStage, attribute, attribute_areas, audit,
-    coverage_gap, face_group, face_visible, is_compact_eligible, ladder, ray_box_interval,
+    AreaBuckets, AuditReport, Cell, Coverage, CoverageOptions, DepthBin, DepthDistribution,
+    DepthPrecision, FACE_GROUP_COUNT, FLAG_CUTOUT, FLAG_NON_AIR, FLAG_OPAQUE, FLAG_TRANSLUCENT,
+    Granularity, Grid, LadderRow, PageWaste, QuadSlot, Spread, Visibility, Waterfall,
+    WaterfallStage, attribute, attribute_areas, audit, coverage_gap, depth_distribution,
+    face_group, face_visible, is_compact_eligible, ladder, page_waste, ray_box_interval,
     require_a_meshed_scene, visibility, waterfall, waterfall_submitted, waterfall_total,
 };
 

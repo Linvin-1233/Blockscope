@@ -13,8 +13,8 @@
 use blockscope_core::{DecodeLimits, LitematicFile, LitematicLimits};
 use blockscope_render::{
     Camera, Coverage, CoverageOptions, Granularity, RenderOptions, attribute, attribute_areas,
-    coverage_gap, ladder, require_a_meshed_scene, visibility, waterfall, waterfall_submitted,
-    waterfall_total,
+    coverage_gap, depth_distribution, ladder, page_waste, require_a_meshed_scene, visibility,
+    waterfall, waterfall_submitted, waterfall_total,
 };
 use blockscope_scene::Scene;
 
@@ -67,8 +67,11 @@ fn run() -> Result<(), String> {
     let seen = visibility(&grid, &coverage, f64::from(WIDTH), f64::from(HEIGHT));
     let fall = waterfall(&grid, &seen, &areas, camera.forward());
     let rows = ladder(&grid, &seen, camera.forward());
+    let depth = depth_distribution(&grid, &seen, camera.forward(), 16);
+    let waste = page_waste(&grid, &seen, camera.forward());
 
     print_rules();
+    print_attribution_deviation();
     if let Some(gap) = coverage_gap(&statistics) {
         println!("## Known gap");
         println!("{gap}");
@@ -77,8 +80,30 @@ fn run() -> Result<(), String> {
     print_census(&scene, &grid, &statistics);
     print_waterfall(&fall);
     print_ladder(&rows);
+    print_depth(&depth);
+    print_waste(&waste);
     print_checks(&fall, &rows, &statistics);
     Ok(())
+}
+
+/// The attribution rule's measured deviation, recorded rather than hidden.
+///
+/// These numbers were measured on `000001` at yaw 45 / elevation 30 by
+/// `attribution_audit`, which compares attribution against the mesher's own
+/// `BlockInstance` quad ranges. They are a measurement for that fixture and
+/// camera, not a general bound; another scene needs the audit re-run.
+fn print_attribution_deviation() {
+    println!("## Known attribution deviation");
+    println!("A quad is attributed to floor(centroid - 0.5 * normal) plus the page");
+    println!("origin. For an inward-facing quad on an interior block boundary that");
+    println!("lands on the neighbouring block. Measured on 000001 at this camera:");
+    println!("- 3,401,011 of 79,025,645 covered quads attributed to a neighbour (4.30%)");
+    println!("- every one of them one axis by one block; none involved clamping");
+    println!("- 58,396 of them cross a visibility boundary");
+    println!("- submitted quads move by -5,916 of 3,615,968, which is -0.164%");
+    println!("The direction is conservative: the report understates the submitted work.");
+    println!("Re-measure with `attribution_audit` for another scene.");
+    println!();
 }
 
 fn load(path: &str) -> Result<Scene, String> {
@@ -114,7 +139,9 @@ fn print_rules() {
     println!("- State changes (compact): kept units with a compact draw, plus the");
     println!("  compact draws, plus the frame's one vertex-buffer bind.");
     println!("- Resident bytes: 32 per compact-eligible quad plus 92 per fallback");
-    println!("  quad, the two strides in residency.rs.");
+    println!("  quad, the two strides in residency.rs. This is record occupancy, not the");
+    println!("  arena's charge: the size-class rounding the arena applies is reported per");
+    println!("  page below and is larger.");
     println!("- Projected-area buckets: a second streaming pass, because screen area");
     println!("  depends on the camera. Quad counts still come from the first pass.");
     println!("- Granularity rungs all read the same Cell table, so they cannot");
@@ -195,7 +222,7 @@ fn print_ladder(rows: &[blockscope_render::LadderRow]) {
         "draws cmp",
         "draws fb",
         "state chg",
-        "resident B",
+        "occupancy B",
         "fits",
         "pred ms"
     );
@@ -220,6 +247,77 @@ fn print_ladder(rows: &[blockscope_render::LadderRow]) {
         );
     }
     println!();
+}
+
+fn print_depth(distribution: &blockscope_render::DepthDistribution) {
+    let axis = ["x", "y", "z"][distribution.axis];
+    println!("## Depth distribution along the {axis} axis");
+    println!("Three sequences, each answering a different question:");
+    println!("- attributed: every quad placed in the bin, which is where the geometry sits");
+    println!("- visible: quads in drawn blocks, which is what survives viewport and occlusion");
+    println!("- submitted: quads in non-empty face groups passing face_visible");
+    println!();
+    println!(
+        "{:<14} {:>14} {:>14} {:>14}",
+        "blocks", "attributed", "visible", "submitted"
+    );
+    for bin in &distribution.bins {
+        println!(
+            "{:<14} {:>14} {:>14} {:>14}",
+            format!("{}..={}", bin.lo, bin.hi),
+            bin.attributed,
+            bin.visible,
+            bin.submitted
+        );
+    }
+    let (attributed, visible, submitted) = distribution.totals();
+    println!(
+        "{:<14} {:>14} {:>14} {:>14}",
+        "total", attributed, visible, submitted
+    );
+    println!();
+}
+
+fn print_waste(waste: &blockscope_render::PageWaste) {
+    println!("## Per-page waste");
+    println!("Three independent quantities, never one waste rate:");
+    println!("- allocation capacity: bytes the arena charges, size-class rounding included");
+    println!("- actual occupancy: record bytes, 32 per compact and 92 per fallback quad");
+    println!("- unsubmitted quads: what culling removes. Counted in quads because Cell");
+    println!("  carries face groups and record classes as orthogonal counters, so a");
+    println!("  byte figure would have to assume a split.");
+    println!();
+    println!("pages {}  drawn pages {}", waste.pages, waste.drawn_pages);
+    println!(
+        "sparse pages (under 1% drawn) {} submitting {} quads",
+        waste.sparse_pages, waste.sparse_pages_submitted
+    );
+    println!(
+        "oversize pages (no size class fits) {}",
+        waste.oversize_pages
+    );
+    println!();
+    println!(
+        "{:<24} {:>14} {:>14} {:>14} {:>14} {:>16}",
+        "quantity", "p10", "p50", "p90", "max", "total"
+    );
+    spread_row("capacity bytes", &waste.capacity);
+    spread_row("occupancy bytes", &waste.occupancy);
+    spread_row("unsubmitted quads", &waste.unsubmitted_quads);
+    spread_row("drawn fraction ppm", &waste.drawn_fraction_ppm);
+    spread_row("submitted/drawn block", &waste.submitted_per_drawn_block);
+    println!(
+        "rounding slack (capacity minus occupancy) {} bytes",
+        waste.rounding_slack
+    );
+    println!();
+}
+
+fn spread_row(label: &str, spread: &blockscope_render::Spread) {
+    println!(
+        "{:<24} {:>14} {:>14} {:>14} {:>14} {:>16}",
+        label, spread.p10, spread.p50, spread.p90, spread.max, spread.total
+    );
 }
 
 fn print_checks(
