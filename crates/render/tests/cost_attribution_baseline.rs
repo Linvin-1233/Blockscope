@@ -68,7 +68,10 @@ fn the_000001_waterfall_and_ladder_match_the_recorded_baseline() {
     // The waterfall, stage by stage. A formula change anywhere in the pipeline
     // lands here.
     assert_eq!(waterfall_total(&fall), 87_884_623, "total quads");
-    assert_eq!(fall.stages[1].quads_dropped, 0, "frustum drops nothing on auto-fit");
+    assert_eq!(
+        fall.stages[1].quads_dropped, 0,
+        "frustum drops nothing on auto-fit"
+    );
     assert_eq!(fall.stages[2].quads_dropped, 80_145_290, "occlusion drops");
     assert_eq!(fall.stages[3].quads_dropped, 3_719_925, "backface drops");
     assert_eq!(waterfall_submitted(&fall), 4_019_408, "submitted quads");
@@ -93,12 +96,14 @@ fn the_000001_waterfall_and_ladder_match_the_recorded_baseline() {
             .find(|row| row.granularity == granularity)
             .unwrap_or_else(|| panic!("{} rung is missing", granularity.label()));
         assert_eq!(
-            row.visible_units, units,
+            row.visible_units,
+            units,
             "{} visible units",
             granularity.label()
         );
         assert_eq!(
-            row.submitted_quads, submitted,
+            row.submitted_quads,
+            submitted,
             "{} submitted quads",
             granularity.label()
         );
