@@ -43,7 +43,9 @@ pub use memory::{
 };
 pub use parity::{BranchProbe, branch_probes};
 #[cfg(feature = "gpu")]
-pub use parity::{ClassifierParity, face_group_parity, record_class_parity, visibility_parity};
+pub use parity::{
+    ClassifierParity, ParityStatus, face_group_parity, record_class_parity, visibility_parity,
+};
 pub use pyramid::{MaterialClass, OPAQUE_PLACEHOLDER, Pyramid, PyramidLevel, VisualRule, pyramid};
 pub use records::{COMPACT_BYTES, FALLBACK_BYTES, RecordReport, record_report};
 pub use waste::{PageWaste, Spread, page_waste};

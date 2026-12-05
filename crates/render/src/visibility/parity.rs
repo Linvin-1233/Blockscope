@@ -31,6 +31,35 @@ use blockscope_scene::Scene;
 #[cfg(feature = "gpu")]
 use std::collections::BTreeSet;
 
+/// How a comparison's one-directional rule should be read.
+#[cfg(feature = "gpu")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ParityStatus {
+    /// The rule held on this data.
+    Holds,
+    /// The rule was violated on this data, and the classifier is comparable.
+    Violated,
+    /// The two implementations make decisions at different granularities, so no
+    /// subset relation is expected and this row is **not** a gate. The reason is
+    /// printed with the row.
+    NotComparable(&'static str),
+}
+
+#[cfg(feature = "gpu")]
+impl ParityStatus {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Holds => "HOLDS",
+            Self::Violated => "VIOLATED",
+            Self::NotComparable(reason) => reason,
+        }
+    }
+
+    pub fn is_gate(self) -> bool {
+        !matches!(self, Self::NotComparable(_))
+    }
+}
+
 /// One classifier's confusion matrix and the direction that matters.
 #[cfg(feature = "gpu")]
 #[derive(Debug, Clone)]
@@ -51,6 +80,8 @@ pub struct ClassifierParity {
     /// `TP / FP / TN / FN` per layer, for the classifiers where a layer applies.
     pub by_layer: Option<[(u64, u64, u64, u64); 3]>,
     pub one_directional_ok: bool,
+    /// What this row may be read as.
+    pub status: ParityStatus,
 }
 
 #[cfg(feature = "gpu")]
@@ -73,6 +104,7 @@ impl ClassifierParity {
             raw_differences: 0,
             by_layer: None,
             one_directional_ok: true,
+            status: ParityStatus::Holds,
         }
     }
 }
@@ -130,6 +162,11 @@ pub fn face_group_parity() -> ClassifierParity {
     }
     parity.raw_differences = parity.fp + parity.false_negatives;
     parity.one_directional_ok = parity.fp == 0;
+    parity.status = if parity.one_directional_ok {
+        ParityStatus::Holds
+    } else {
+        ParityStatus::Violated
+    };
     parity
 }
 
@@ -217,6 +254,11 @@ pub fn record_class_parity(
     parity.by_layer = Some(by_layer);
     parity.raw_differences = parity.fp + parity.false_negatives;
     parity.one_directional_ok = parity.false_negatives == 0;
+    parity.status = if parity.one_directional_ok {
+        ParityStatus::Holds
+    } else {
+        ParityStatus::Violated
+    };
     Ok(parity)
 }
 
@@ -252,6 +294,7 @@ pub fn visibility_parity(
                 0,
             );
             parity.one_directional_ok = false;
+            parity.status = ParityStatus::NotComparable("UNAVAILABLE - coverage build failed");
             return parity;
         }
     };
@@ -307,6 +350,11 @@ pub fn visibility_parity(
     // count them as kept so the denominator is every page with geometry.
     parity.raw_differences = parity.fp + parity.false_negatives;
     parity.one_directional_ok = parity.fp == 0;
+    // Production asks "is this page connected to the reachable region"; the
+    // diagnostic asks "is any block in this page visible". Those are different
+    // questions at different granularities, so no subset relation is expected
+    // and the confusion matrix describes disagreement, not correctness.
+    parity.status = ParityStatus::NotComparable("NOT COMPARABLE - GRANULARITY MISMATCH");
     let _ = (fp_pages, fn_pages, production_occluded);
     parity
 }

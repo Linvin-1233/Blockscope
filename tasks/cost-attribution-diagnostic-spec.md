@@ -851,12 +851,21 @@ reads `fixtures/private`, and it prints its own numbers.
   - **H11, CPU.** If milliseconds per page or the graph build dominates the
     frame budget, the next slice is CPU-side and this whole diagnostic was
     measuring the wrong thing.
-  - **H12, parity.** Visibility and frustum false positives must be zero; a
-    non-zero count means the diagnostic is wrong and is fixed before anything
-    else is read. Record-class false positives must be zero when the `gpu`
-    feature is on, because the classification is production `qualify`; without
-    the feature, the approximation's false-positive rate is reported and every
-    byte row is labelled an upper bound on eligibility.
+  - **H12, parity.** Two different questions, kept apart.
+    - *Classifier gate.* Record class and face group must satisfy their
+      one-directional rules, and both do: 11 approximation false positives, none
+      of them in a direction that hides a produced compact quad, and zero
+      face-group differences.
+    - *Cross-granularity report.* Production's page visibility and the
+      diagnostic's block visibility answer different questions, so no subset
+      relationship is expected between them. The confusion matrix is reported as
+      observed disagreement and marked `NOT COMPARABLE - GRANULARITY MISMATCH`;
+      it is **not** a gate, and no claim is made that visibility parity passes.
+    - *Report path.* With the `gpu` feature the byte rows are produced by
+      production `compact::qualify`; the report verifies this at run time by
+      checking that its compact-quad count equals production's, and records that
+      an independent parity proof for that path is not applicable because it is
+      the same implementation.
 
 ## Open Questions
 

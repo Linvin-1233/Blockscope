@@ -512,26 +512,27 @@ classes, storage representation, and byte cost on their own terms.
     - **Branch probes: 8 of 8 pass**, and the layer column shows the point the
       probe exists for: stairs, slabs and fences render in the opaque layer but
       are not opaque full cubes, so none of them may occlude.
-  - **Open question for the maintainer.** The visibility row compares a
-    per-block ray test against production's per-page face BFS. The diagnostic
-    hides every block of 1,198 pages that production keeps, at zoom 4. I believe
-    this is granularity rather than error: production keeps any page its BFS can
-    reach, including pages whose interior is entirely occluded, and the ray test
-    correctly finds nothing visible in them. But the spec's criterion was
-    "visibility false positives must be zero", and at these two different
-    granularities no subset relation holds either way, so the criterion as
-    written cannot be met by construction. The number is printed and labelled
-    VIOLATED rather than reconciled by redefining the comparison. Resolve by
-    either (a) accepting the row as a granularity statement rather than a gate,
-    or (b) requiring a same-granularity comparison, which needs production's
-    block-level visibility, which it does not have.
-  - **Second open question.** The record-class gate "with `gpu` on, false
-    positives are zero" cannot mean the approximation has zero false positives:
-    that comparison is the whole point of the row, and it is 11. What holds is
-    that when the report runs with `gpu` it classifies with production
-    `qualify`, so no reported byte row is optimistic; the 11 is the confidence
-    bound for a `gpu`-less run. The row states this; the plan records it so the
-    gate is not silently declared met.
+  - **Status: PASS WITH DOCUMENTED DEVIATION, not a full pass.** Two deviations
+    from the original acceptance criteria are recorded rather than absorbed:
+    1. *Visibility.* The criterion "visibility false positives must be zero" is
+       **not met** and is **not achievable across these granularities**. The row
+       is reported as `NOT COMPARABLE - GRANULARITY MISMATCH` and is not used as
+       a parity gate. FP 1,198 of 2,744 is kept as a measured number. The report
+       states: production page visibility and diagnostic block visibility
+       operate at different granularities, their decisions are not expected to
+       form a subset relationship, and the confusion matrix describes observed
+       disagreement rather than classifier correctness. The result is **not**
+       evidence that the diagnostic is more accurate than production's graph.
+    2. *Record class.* The criterion "with `gpu` on, record-class false
+       positives are zero" is split into two different questions, because read
+       literally it would make the row a comparison of production with itself.
+       The independent approximation audit reports **11 false positives** and is
+       kept. The report path is separately verified, at run time, to delegate to
+       production: the compact-quad count the byte section used equals
+       production's compact count (80,972,247 both), which is checked in the
+       report rather than inferred from the code. An independent parity proof
+       for the reporting path is **not applicable**, because it is the same
+       implementation.
 
 - [ ] **T13: example completion, docs, and task list.** All three default
   cameras, three spacings, `--predicates`, `--jar`, `--max-cells`,

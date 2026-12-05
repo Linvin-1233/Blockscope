@@ -45,8 +45,6 @@ pub use terminal::{
     fit_terminal_cells, render_to_terminal,
 };
 #[cfg(all(feature = "gpu", feature = "diagnostics"))]
-pub use visibility::ClassifierParity;
-#[cfg(all(feature = "gpu", feature = "diagnostics"))]
 pub use visibility::production_census;
 #[cfg(feature = "diagnostics")]
 pub use visibility::{
@@ -64,6 +62,8 @@ pub use visibility::{
     world_axis_distribution,
 };
 #[cfg(all(feature = "gpu", feature = "diagnostics"))]
-pub use visibility::{face_group_parity, record_class_parity, visibility_parity};
+pub use visibility::{
+    ClassifierParity, ParityStatus, face_group_parity, record_class_parity, visibility_parity,
+};
 
 pub const CRATE_NAME: &str = "blockscope-render";

@@ -160,7 +160,7 @@ fn run() -> Result<(), String> {
     print_ladder(&rows);
     print_sensitivity(&grid, &camera, &areas, &statistics, &rows)?;
     #[cfg(feature = "gpu")]
-    print_parity(&grid, &scene, &options, &camera, threads)?;
+    print_parity(&grid, &scene, &options, &records, &camera, threads)?;
     #[cfg(not(feature = "gpu"))]
     {
         println!("## Production parity");
@@ -740,6 +740,7 @@ fn print_parity(
     grid: &blockscope_render::Grid,
     scene: &Scene,
     options: &RenderOptions,
+    records: &blockscope_render::RecordReport,
     camera: &Camera,
     threads: u32,
 ) -> Result<(), String> {
@@ -754,6 +755,41 @@ fn print_parity(
 
     let record = record_class_parity(scene, options, threads)?;
     print_parity_row(&record);
+    println!("The row above audits the diagnostic's own approximation as an independent");
+    println!("classifier. That is a different question from which implementation produced");
+    println!("the byte rows in this report:");
+    let production_compact = record.tp + record.false_negatives;
+    let reporting_uses_production = records.compact_quads == production_compact;
+    println!(
+        "  report byte rows were built by: {}",
+        if reporting_uses_production {
+            "production compact::qualify"
+        } else {
+            "the approximation"
+        }
+    );
+    println!(
+        "  check: the compact-quad count the report used is {} and production's compact \
+         count is {} -> {}",
+        records.compact_quads,
+        production_compact,
+        if reporting_uses_production {
+            "same implementation"
+        } else {
+            "DIFFERENT implementation"
+        }
+    );
+    if reporting_uses_production {
+        println!("  With GPU enabled, record-class reporting delegates to the production");
+        println!("  compact::qualify implementation. The independent approximation audit");
+        println!("  still reports {} false positives.", record.fp);
+        println!("  An independent parity proof for the reporting path is not applicable:");
+        println!("  it is the same code, so a comparison would be against itself.");
+    } else {
+        println!("  WARNING: the report used the approximation, so its byte rows inherit");
+        println!("  the {} false positives above.", record.fp);
+    }
+    println!();
 
     let face = face_group_parity();
     print_parity_row(&face);
@@ -771,6 +807,14 @@ fn print_parity(
     println!("comparison vacuous.");
     let visibility = visibility_parity(grid, scene, &zoom_camera, &scene.bounds, WIDTH, HEIGHT);
     print_parity_row(&visibility);
+    println!("Production page visibility and diagnostic block visibility operate at");
+    println!("different granularities. Their decisions are not expected to form a subset");
+    println!("relationship. The reported confusion matrix describes observed disagreement,");
+    println!("not classifier correctness.");
+    println!("This is not evidence that the diagnostic is more accurate than production's");
+    println!("graph. It says only that the two ask different questions, so the row is");
+    println!("reported and not used as a parity gate.");
+    println!();
     let _ = camera;
 
     println!("### Classifier branches");
@@ -799,16 +843,20 @@ fn print_parity(
 
 #[cfg(feature = "gpu")]
 fn print_parity_row(parity: &blockscope_render::ClassifierParity) {
+    use blockscope_render::ParityStatus;
     println!("{} — positive: {}", parity.classifier, parity.positive);
-    println!(
-        "  rule: {}{}",
-        parity.rule,
-        if parity.one_directional_ok {
-            " -> holds"
-        } else {
-            " -> VIOLATED"
+    match parity.status {
+        ParityStatus::Holds => println!("  rule: {} -> {}", parity.rule, parity.status.label()),
+        ParityStatus::Violated => println!(
+            "  rule: {} -> {} (comparable, and the rule failed on this data)",
+            parity.rule,
+            parity.status.label()
+        ),
+        ParityStatus::NotComparable(reason) => {
+            println!("  rule: {} -> {reason}", parity.rule);
+            println!("  this row is not a parity gate");
         }
-    );
+    }
     println!("  decisions {}", parity.decisions);
     println!(
         "  TP {}  FP {}  TN {}  FN {}  raw differences {}",

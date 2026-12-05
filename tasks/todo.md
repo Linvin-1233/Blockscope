@@ -1313,14 +1313,15 @@ the two tables that decide the next slice.
       headroom is a cutout effect. Both relaxations are labelled counterfactual.
       The production row reproduces the ladder's block rung exactly.
 - [ ] Checkpoint: all sections. Ten sections print for three cameras.
-- [x] Task 12: production parity (section 10). Record class: FP 11 of 87,884,623,
-      FN 0, rule holds; the same 11 task 8 saw, reproduced per decision against
-      production `qualify`. Face group: 42 decisions, 0 differences. Visibility:
-      FP 1,198 of 2,744 pages at zoom 4, **rule violated** and reported as such.
-      Branch probes: 8 of 8, and stairs/slabs/fences render opaque without being
-      occluders. Two open questions recorded: whether the page-level visibility
-      rule is achievable at all across two granularities, and what the
-      record-class "zero FP under gpu" gate is meant to assert.
+- [x] Task 12: production parity (section 10). **PASS WITH DOCUMENTED
+      DEVIATION.** Record class: FP 11 of 87,884,623, FN 0, rule HOLDS; the same
+      11 task 8 saw, reproduced per decision. Face group: 42 decisions, 0
+      differences, HOLDS. Visibility: FP 1,198 of 2,744 marked `NOT COMPARABLE -
+      GRANULARITY MISMATCH`, not a parity gate, and no claim that production
+      visibility parity passes. Branch probes: 8 of 8, with stairs/slabs/fences
+      rendering opaque without being occluders. The report path is verified at
+      run time to use production `qualify` (80,972,247 compact quads both), and
+      an independent parity proof for that path is recorded as not applicable.
 - [ ] Task 13: example completion, docs rows, and this list.
 - [ ] Checkpoint: complete. Full gate green; every hypothesis has a number.
 - [x] Resolved: the `diagnostics` cargo feature was chosen over the env-gated
