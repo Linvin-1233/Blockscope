@@ -1269,11 +1269,14 @@ the two tables that decide the next slice.
       outside the grid, and a ladder that summed visible blocks instead of kept
       units.
 - [x] Task 7: depth distribution (three labelled sequences) and per-page waste
-      (three independent quantities). Visibility is not a thin shell: about
-      320,000 visible quads per 13-layer slab all the way through. Sparse pages
-      are not the problem, 9 of 881; the 2.7x over-submission at page
-      granularity is whole-page submission. The arena charges 66.6 percent more
-      than the records occupy.
+      (three independent quantities). The first version bucketed world X and was
+      corrected: at yaw 45 / elevation 30 world X is not the view direction.
+      Camera-space depth is front-loaded, 1,327,627 visible quads at -67.91 down
+      to zero beyond 90.55, so occlusion is a real lever but the visible set is
+      not a thin shell. Sparse pages are not the problem, 9 of 881; the 2.7x
+      over-submission at page granularity is whole-page submission. Percentile
+      populations are stated, the 2.15 GB slack is allocator cost rather than
+      reclaimable memory, and exit codes 0/1 are explicit and tested.
 - [ ] Checkpoint: measurement core. The two decisive tables print on
       `000001`; attribution matches `MeshStatistics`.
 - [ ] Task 8: record classes and bytes (section 6).

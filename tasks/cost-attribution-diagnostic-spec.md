@@ -601,10 +601,16 @@ most optimistic rung. Section 2 shows what each coarser rung actually realises.
 
 ### 4. Depth distribution (H8)
 
-Visible blocks and all blocks, bucketed by layer index along the dominant axis
-of `camera.forward()`. If the visible blocks are a thin shell near the front,
-occlusion is a real lever; if they are spread through the volume, no occlusion
-test can help and only a coarser representation or a raymarcher can.
+Three sequences (attributed, visible, submitted) bucketed by **camera-space
+depth**, the mean of a block's eight corners' `(p - c) · f`. A world-axis
+histogram is printed alongside it for comparison and is explicitly not a
+visibility measurement: at yaw 45 / elevation 30 no world axis is the view
+direction, so a world-X histogram cannot answer a depth question.
+
+If visible quads are concentrated near the camera and fall away with depth,
+occlusion is doing real work and a finer cull unit is worth its cost. If they
+are flat across the depth range, the visible set is volumetric and no occlusion
+test can thin it much.
 
 ### 5. Per-page waste (H9)
 
@@ -829,10 +835,11 @@ reads `fixtures/private`, and it prints its own numbers.
   - **H4, predicate.** If adding cutout to the occluder set changes the
     occluded count by more than 2x, the predicate is a real lever and worth a
     fix on its own.
-  - **H8, depth.** If more than 90 percent of visible blocks lie in the front
-    tenth of the depth range, occlusion is a thin-shell win. If they are spread
-    through the volume, occlusion is dead for this scene and only a coarser
-    representation or a raymarcher remains.
+  - **H8, depth.** The histogram is camera-space, not a world axis. If more
+    than 90 percent of visible quads lie in the front half of the camera-space
+    depth range, occlusion is a strong lever. If they are flat across the range,
+    the visible set is volumetric and only a coarser representation or a
+    raymarcher remains.
   - **H10, pyramid.** If level 1 or level 2 total quads are at most 5M at a
     projected coarse cell of 16 pixels or less, the mip branch is viable and
     needs the maintainer decision the impostor study is already waiting on. If

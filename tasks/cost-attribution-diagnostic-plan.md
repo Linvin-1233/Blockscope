@@ -240,25 +240,37 @@ T1 features, scaffold, Cell
   - Scope: M, against the planned S: two new modules rather than an extension of
     `aggregate.rs`, which was already near the line limit.
   - Outcome on `000001`:
-    - Depth: visibility is **not** a thin shell. The front slab x 0..=12 carries
-      2,848,770 of the 7,739,333 visible quads, and every other 13-layer slab
-      carries about 320,000, uniformly, all the way to x 210. Occlusion removes
-      91.2 percent but what remains is spread through the volume, because the
-      occluder set is only opaque full cubes and this catalogue's shell is
-      porous.
+    - **H8 is answered in camera space, not world X.** A world-axis histogram
+      was implemented first and does not answer the question: at yaw 45 /
+      elevation 30 no world axis is the view direction. The camera-space
+      distribution is the mean of each block's eight corners' `(p - c) · f`.
+      Visible quads fall monotonically from 1,327,627 at depth -67.91 to 9,560
+      at 67.91, and are zero in the last three bins beyond 90.55 of a
+      -181..181 range. So the visible set is **front-loaded but not a thin
+      shell**: it reaches about half the depth range, and the far third is
+      entirely culled. Occlusion is a real lever on this scene. The world-axis
+      table is retained beside it as a scene histogram, not as evidence.
     - Per page: sparse pages are not the problem. 881 drawn pages, 9 under one
       percent drawn, submitting 470 quads between them. The median drawn page
       has 41.7 percent of its blocks drawn and 38,074 unsubmitted quads, so
       page granularity submits 10.8M quads where 4.02M are needed and the 2.7x
       over-submission is entirely whole-page submission.
+    - The percentile population is stated in the report: drawn-fraction and
+      per-drawn-block percentiles are over pages with at least one drawn block
+      (881 of 2744), not over every page. `p50 = 41.7%` is the median drawn
+      page.
     - The arena's size-class rounding charges 5,378,065,196 bytes for
       3,227,049,836 bytes of records, a slack of 2,151,015,360 bytes, 66.6
       percent of occupancy. The ladder's byte column is therefore renamed
-      `occupancy B` and the rules section states that the arena's charge is
-      higher and is reported per page.
+      `occupancy B`, and the report states that the slack is allocator cost on
+      this page mix, not reclaimable memory or a GPU saving.
   - Unsubmitted geometry is counted in **quads, not bytes**: `Cell` carries face
     groups and record classes as orthogonal counters, so a quad's class cannot
     be recovered from its group and a byte figure would have to assume a split.
+  - Exit codes are explicit and tested: 0 when the report is produced, 1 on a
+    load, grid, attribution, camera, coverage, area, or empty-scene failure.
+    The earlier `Exited with code 1` in the transcript was the shell reporting a
+    truncated pipeline, not the program.
 
 ### Checkpoint: Measurement core
 
