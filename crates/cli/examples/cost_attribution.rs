@@ -55,13 +55,24 @@ fn exit_code(result: Result<(), String>) -> i32 {
 }
 
 fn run() -> Result<(), String> {
+    let started = std::time::Instant::now();
+    let mut checkpoints: Vec<blockscope_render::Checkpoint> = Vec::new();
+
     let path = std::env::args()
         .nth(1)
         .ok_or_else(|| "usage: cost_attribution <file.litematic>".to_string())?;
 
     let scene = load(&path)?;
+    checkpoints.push(checkpoint("after parse", &started, 0, 0, 0));
     let mut grid = blockscope_render::Grid::new(&scene)
         .map_err(|error| format!("cannot build the occluder grid: {error}"))?;
+    checkpoints.push(checkpoint(
+        "after grid",
+        &started,
+        grid.logical_bytes(),
+        0,
+        0,
+    ));
     let threads = std::thread::available_parallelism()
         .map(|value| value.get() as u32)
         .unwrap_or(1);
@@ -82,30 +93,55 @@ fn run() -> Result<(), String> {
 
     let statistics = attribute_with_classes(&mut grid, &scene, threads, &classes)?;
     require_a_meshed_scene(&statistics)?;
+    checkpoints.push(checkpoint(
+        "after attribution",
+        &started,
+        grid.logical_bytes(),
+        0,
+        0,
+    ));
 
     let camera = Camera::new(&scene.bounds, &options).map_err(|error| error.to_string())?;
     let coverage = Coverage::new(&grid, &camera, CoverageOptions::VALIDATED)?;
     let areas = attribute_areas(&grid, &scene, &camera, threads)?;
     let seen = visibility(&grid, &coverage, f64::from(WIDTH), f64::from(HEIGHT));
+    checkpoints.push(checkpoint(
+        "after visibility",
+        &started,
+        grid.logical_bytes(),
+        coverage.logical_bytes(),
+        seen.logical_bytes(),
+    ));
     let fall = waterfall(&grid, &seen, &areas, camera.forward());
     let rows = ladder(&grid, &seen, camera.forward());
     let depth = depth_distribution(&grid, &seen, &camera, 16);
     let world = world_axis_distribution(&grid, &seen, &camera, 16, None);
     let waste = page_waste(&grid, &seen, camera.forward());
     let records = record_report(&grid, &seen, camera.forward(), classes.is_production());
-    let pyramids: Vec<blockscope_render::Pyramid> = blockscope_render::VisualRule::ALL
-        .iter()
-        .map(|rule| {
-            blockscope_render::pyramid(
-                &scene,
-                *rule,
-                PYRAMID_LEVELS,
-                &camera,
-                (f64::from(WIDTH), f64::from(HEIGHT)),
-                threads,
-            )
-        })
-        .collect::<Result<_, String>>()?;
+    let mut pyramids: Vec<blockscope_render::Pyramid> = Vec::new();
+    for rule in blockscope_render::VisualRule::ALL {
+        pyramids.push(blockscope_render::pyramid(
+            &scene,
+            rule,
+            PYRAMID_LEVELS,
+            &camera,
+            (f64::from(WIDTH), f64::from(HEIGHT)),
+            threads,
+        )?);
+        checkpoints.push(checkpoint(
+            match rule {
+                blockscope_render::VisualRule::Majority => "after pyramid majority",
+                blockscope_render::VisualRule::OpaqueMajority => "after pyramid opaque-maj",
+                blockscope_render::VisualRule::MaterialClass => "after pyramid material",
+            },
+            &started,
+            grid.logical_bytes(),
+            coverage.logical_bytes(),
+            seen.logical_bytes(),
+        ));
+    }
+    let memory =
+        blockscope_render::MemoryReport::new(blockscope_render::DEFAULT_MAX_CELLS, checkpoints);
 
     print_rules();
     print_attribution_deviation();
@@ -121,8 +157,98 @@ fn run() -> Result<(), String> {
     print_pyramids(&pyramids);
     print_depth(&depth, &world);
     print_waste(&waste);
-    print_checks(&fall, &rows, &statistics, &records, &waste);
+    print_memory(&memory);
+    print_checks(&fall, &rows, &statistics, &records, &waste, &memory);
     Ok(())
+}
+
+/// One observation of the diagnostic's own containers and the process.
+fn checkpoint(
+    name: &'static str,
+    started: &std::time::Instant,
+    cells: u64,
+    coverage: u64,
+    visibility_bytes: u64,
+) -> blockscope_render::Checkpoint {
+    blockscope_render::Checkpoint {
+        name,
+        diagnostic: blockscope_render::DiagnosticMemory {
+            cells,
+            coverage,
+            visibility: visibility_bytes,
+        },
+        process: blockscope_render::probe_process_memory(),
+        elapsed_ms: started.elapsed().as_millis() as u64,
+    }
+}
+
+fn print_memory(memory: &blockscope_render::MemoryReport) {
+    println!("## Memory");
+    println!("Three currencies, kept apart and never added together:");
+    println!("- container logical capacity: capacity() x size_of, not resident memory;");
+    println!("- process memory: what the OS reports. Current and peak are different, and");
+    println!("  the peak is a high-water mark for the whole process since it started, not");
+    println!("  the allocation of any one stage;");
+    println!("- the cell allocation budget: the --max-cells cap times 24 bytes. It bounds");
+    println!("  the Cell array and nothing else.");
+    println!();
+    println!(
+        "cell allocation budget: {} cells x {} B = {} B ({} MiB), Cell array only",
+        memory.max_cells,
+        blockscope_render::CELL_BYTES,
+        memory.cell_budget_bytes,
+        memory.cell_budget_bytes / (1024 * 1024)
+    );
+    println!();
+    println!(
+        "{:<20} {:>8} {:>14} {:>14} {:>14} {:>16} {:>16}",
+        "checkpoint", "ms", "cells", "coverage", "visibility", "proc current", "proc peak"
+    );
+    for point in &memory.checkpoints {
+        let cell = |value: Option<u64>| match value {
+            Some(bytes) => format!("{bytes}"),
+            None => "unavailable".to_string(),
+        };
+        println!(
+            "{:<20} {:>8} {:>14} {:>14} {:>14} {:>16} {:>16}",
+            point.name,
+            point.elapsed_ms,
+            point.diagnostic.cells,
+            point.diagnostic.coverage,
+            point.diagnostic.visibility,
+            cell(point.process.current_bytes),
+            cell(point.process.peak_bytes),
+        );
+    }
+    println!();
+    if let Some(last) = memory.checkpoints.last() {
+        println!(
+            "diagnostic-owned logical capacity at the last checkpoint: {} B",
+            last.diagnostic.total()
+        );
+        println!(
+            "process memory source: {} ({})",
+            last.process.source,
+            last.process.availability.label()
+        );
+        match last.process.private_bytes {
+            Some(bytes) => println!("process private bytes: {bytes}"),
+            None => println!("process private bytes: unavailable"),
+        }
+        match memory.peak_to_diagnostic_ratio() {
+            Some(ratio) => println!("process peak / diagnostic logical capacity: {ratio:.2}x"),
+            None => println!("process peak / diagnostic logical capacity: unavailable"),
+        }
+    }
+    println!();
+    println!("The parsed scene, the material snapshot, and decoded textures are part of");
+    println!("process memory but are not owned by the diagnostic, so they appear in the");
+    println!("process columns and in neither diagnostic column.");
+    println!("The streaming mesh chunk is transient: it is dropped as pages are consumed");
+    println!("and is not retained, so it is absent from every column rather than guessed.");
+    println!("A peak change between two checkpoints is not an allocation made by that");
+    println!("stage; only the checkpoint columns are.");
+    println!();
 }
 
 /// The attribution rule's measured deviation, recorded rather than hidden.
@@ -191,6 +317,8 @@ fn print_rules() {
     println!("- Pyramid levels are real coarse Scenes meshed by the production mesher.");
     println!("  The occluder rule is all-children-opaque and is independent of the visual");
     println!("  rule; projected pixels are an AABB estimate, not visible coverage.");
+    println!("- Memory keeps three currencies apart: container logical capacity, process");
+    println!("  memory (current and peak separately), and the cell allocation budget.");
     println!();
 }
 
@@ -506,6 +634,7 @@ fn print_checks(
     statistics: &blockscope_mesh::MeshStatistics,
     records: &blockscope_render::RecordReport,
     waste: &blockscope_render::PageWaste,
+    memory: &blockscope_render::MemoryReport,
 ) {
     println!("## Conservation and consistency");
     let total = waterfall_total(fall);
@@ -554,6 +683,16 @@ fn print_checks(
             records.compact_quads + records.fallback_quads
         ),
     );
+    if let Some(last) = memory.checkpoints.last() {
+        report(
+            "the cell array fits its allocation budget",
+            last.diagnostic.cells <= memory.cell_budget_bytes,
+            &format!(
+                "{} against {} B",
+                last.diagnostic.cells, memory.cell_budget_bytes
+            ),
+        );
+    }
 }
 
 fn report(label: &str, ok: bool, detail: &str) {

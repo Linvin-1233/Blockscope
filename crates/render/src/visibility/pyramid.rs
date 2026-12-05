@@ -274,6 +274,10 @@ fn build_level(
     // state's address identifies it. Classifying once per address keeps the
     // per-child cost to one lookup: the states are only the palette entries, and
     // a level visits every block.
+    //
+    // This cache is local to one level, which is what makes the address key
+    // sound: `view` borrows `source` for the whole function, the map dies with
+    // it, and no level ever sees another level's or another scene's addresses.
     let mut class_cache: std::collections::HashMap<usize, BlockClass> =
         std::collections::HashMap::new();
 

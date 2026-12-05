@@ -31,9 +31,17 @@ pub struct Grid {
 }
 
 impl Grid {
-    /// Build the grid with one pass over every region palette and one pass
-    /// over every block.
+    /// Build the grid with the default cell allocation budget.
     pub fn new(scene: &Scene) -> Result<Self, String> {
+        Self::new_with_limit(scene, super::memory::DEFAULT_MAX_CELLS)
+    }
+
+    /// Build the grid, refusing before allocation when it would exceed
+    /// `max_cells`.
+    ///
+    /// The limit bounds the `Cell` array only: it is a cell allocation budget,
+    /// not a cap on the process or on the diagnostic's other containers.
+    pub fn new_with_limit(scene: &Scene, max_cells: usize) -> Result<Self, String> {
         let min = scene.bounds.min;
         let max_exclusive = scene.bounds.max_exclusive;
         let mut size = [0i64; 3];
@@ -51,6 +59,13 @@ impl Grid {
             .ok_or_else(|| "scene cell count overflows i64".to_string())?;
         let count =
             usize::try_from(count).map_err(|_| "scene cell count exceeds usize".to_string())?;
+        // Checked before the allocation, so an oversized scene is a refusal
+        // rather than a failed allocation.
+        if count > max_cells {
+            return Err(format!(
+                "scene needs {count} cells, above the {max_cells} cell allocation budget"
+            ));
+        }
         let mut cells = vec![Cell::default(); count];
 
         let catalog = ColorBlockCatalog::default();
@@ -139,6 +154,16 @@ impl Grid {
 
     pub fn cell_count(&self) -> usize {
         self.cells.len()
+    }
+
+    /// Capacity of the cell array, which is what memory accounting charges.
+    pub fn capacity(&self) -> usize {
+        self.cells.capacity()
+    }
+
+    /// Logical capacity of the cell array: `capacity * size_of::<Cell>()`.
+    pub fn logical_bytes(&self) -> u64 {
+        crate::visibility::memory::logical_bytes_of::<Cell>(self.cells.capacity())
     }
 
     pub fn cell(&self, world: [i64; 3]) -> Option<&Cell> {
@@ -252,6 +277,29 @@ mod tests {
                 "translucent flag for {name}"
             );
         }
+    }
+
+    #[test]
+    fn a_scene_above_the_cell_budget_is_refused_before_allocating() {
+        let scene = scene_of([0, 0, 0], [11, 1, 1], &["minecraft:stone"], &[0; 11]);
+        let error = match Grid::new_with_limit(&scene, 10) {
+            Ok(_) => panic!("ten cells cannot hold eleven"),
+            Err(error) => error,
+        };
+        assert!(error.contains("11 cells"), "{error}");
+        assert!(error.contains("10 cell allocation budget"), "{error}");
+        // The same scene fits once the budget covers it.
+        assert!(Grid::new_with_limit(&scene, 11).is_ok());
+    }
+
+    #[test]
+    fn the_default_budget_admits_a_two_hundred_eleven_cube() {
+        // 211^3 is the size class the diagnostic targets, so the default cap has
+        // to admit it.
+        assert!(
+            (211usize).pow(3) <= crate::visibility::memory::DEFAULT_MAX_CELLS,
+            "the default cap must admit 211^3 cells"
+        );
     }
 
     #[test]

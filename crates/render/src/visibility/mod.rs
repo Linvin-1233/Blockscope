@@ -15,6 +15,7 @@ mod audit;
 mod coverage;
 mod depth;
 mod grid;
+mod memory;
 mod pyramid;
 mod records;
 mod waste;
@@ -31,6 +32,10 @@ pub use audit::{AuditReport, audit};
 pub use coverage::{Coverage, CoverageOptions, DepthPrecision, ray_box_interval};
 pub use depth::{DepthBin, DepthDistribution, depth_distribution, world_axis_distribution};
 pub use grid::{FLAG_CUTOUT, FLAG_NON_AIR, FLAG_OPAQUE, FLAG_TRANSLUCENT, FLAG_UNKNOWN, Grid};
+pub use memory::{
+    Availability, CELL_BYTES, Checkpoint, DEFAULT_MAX_CELLS, DiagnosticMemory, MemoryReport,
+    ProcessMemory, logical_bits_bytes, logical_bytes_of, probe_process_memory,
+};
 pub use pyramid::{MaterialClass, OPAQUE_PLACEHOLDER, Pyramid, PyramidLevel, VisualRule, pyramid};
 pub use records::{COMPACT_BYTES, FALLBACK_BYTES, RecordReport, record_report};
 pub use waste::{PageWaste, Spread, page_waste};

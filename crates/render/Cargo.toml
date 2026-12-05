@@ -32,7 +32,12 @@ tempfile.workspace = true
 wgpu = { workspace = true, optional = true }
 
 [target.'cfg(windows)'.dependencies]
-windows.workspace = true
+windows = { workspace = true, features = [
+    # Process memory for the diagnostic's memory section. `GetProcessMemoryInfo`
+    # lives in ProcessStatus and its handle comes from Threading.
+    "Win32_System_ProcessStatus",
+    "Win32_System_Threading",
+] }
 
 [dev-dependencies]
 blockscope-core = { path = "../litematic", version = "0.5.2" }

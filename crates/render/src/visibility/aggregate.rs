@@ -6,7 +6,7 @@
 //! how many quads exist, and the block rung of the ladder and the waterfall's
 //! submitted count are the same quantity computed two ways.
 
-use super::attribution::{AreaBuckets, FACE_GROUP_COUNT, face_visible};
+use super::attribution::{AreaBuckets, Cell, FACE_GROUP_COUNT, face_visible};
 use super::coverage::Coverage;
 use super::grid::Grid;
 use blockscope_mesh::{MeshStatistics, RenderLayer};
@@ -76,6 +76,15 @@ pub struct Visibility {
     pub occlusion_micros: u64,
 }
 
+impl Visibility {
+    /// Logical capacity of the two bit vectors. `Vec<bool>` stores bits, so its
+    /// capacity is a bit count.
+    pub fn logical_bytes(&self) -> u64 {
+        crate::visibility::memory::logical_bits_bytes(self.in_frustum.capacity())
+            + crate::visibility::memory::logical_bits_bytes(self.visible.capacity())
+    }
+}
+
 /// Classify every block. Two passes, so the two stages are timed separately and
 /// the occlusion pass only visits blocks the viewport kept.
 pub fn visibility(grid: &Grid, coverage: &Coverage, width: f64, height: f64) -> Visibility {
@@ -143,6 +152,48 @@ struct Unit {
 }
 
 impl Unit {
+    /// The unit holding exactly one block, used by the finest rung so it needs
+    /// no map over every block in the scene.
+    fn of_cell(cell: &Cell, kept: bool) -> Self {
+        let mut unit = Self {
+            compact_quads: u64::from(
+                cell.counter(super::attribution::QuadSlot::OpaqueCompact)
+                    + cell.counter(super::attribution::QuadSlot::CutoutCompact)
+                    + cell.counter(super::attribution::QuadSlot::TranslucentCompact),
+            ),
+            fallback_quads: u64::from(
+                cell.counter(super::attribution::QuadSlot::OpaqueFallback)
+                    + cell.counter(super::attribution::QuadSlot::CutoutFallback)
+                    + cell.counter(super::attribution::QuadSlot::TranslucentFallback),
+            ),
+            kept,
+            ..Self::default()
+        };
+        for (group, count) in unit.face_counts.iter_mut().enumerate() {
+            *count = u64::from(cell.face_quads_in(group));
+        }
+        unit
+    }
+
+    fn add_cell(&mut self, cell: &Cell, visible: bool) {
+        for (group, count) in self.face_counts.iter_mut().enumerate() {
+            *count += u64::from(cell.face_quads_in(group));
+        }
+        self.compact_quads += u64::from(
+            cell.counter(super::attribution::QuadSlot::OpaqueCompact)
+                + cell.counter(super::attribution::QuadSlot::CutoutCompact)
+                + cell.counter(super::attribution::QuadSlot::TranslucentCompact),
+        );
+        self.fallback_quads += u64::from(
+            cell.counter(super::attribution::QuadSlot::OpaqueFallback)
+                + cell.counter(super::attribution::QuadSlot::CutoutFallback)
+                + cell.counter(super::attribution::QuadSlot::TranslucentFallback),
+        );
+        if visible {
+            self.kept = true;
+        }
+    }
+
     /// Quads in non-empty groups that survive `face_visible`, over `groups`.
     fn submitted(&self, groups: usize, forward: [f64; 3]) -> u64 {
         self.face_counts[..groups]
@@ -162,32 +213,37 @@ impl Unit {
     }
 }
 
+/// Add one kept unit to a row. Both the map path and the single-block path use
+/// this, so the two cannot apply different formulas.
+fn fold_unit(
+    row: &mut LadderRow,
+    units_with_compact_draws: &mut u64,
+    unit: &Unit,
+    forward: [f64; 3],
+) {
+    row.submitted_quads += unit.submitted(FACE_GROUP_COUNT, forward);
+    let compact_draws = unit.draws(6, forward);
+    row.draw_calls_compact += compact_draws;
+    row.draw_calls_fallback += unit.draws(FACE_GROUP_COUNT, forward);
+    if compact_draws > 0 {
+        *units_with_compact_draws += 1;
+    }
+    row.resident_bytes += 32 * unit.compact_quads + 92 * unit.fallback_quads;
+    row.visible_units += 1;
+}
+
 /// Build all five rungs from one visibility pass and one attribution table.
+///
+/// The four coarse rungs group blocks into units, which needs a map; their unit
+/// counts are small (4, 881, 4,520 and 23,482 on the 211^3 fixture). The block
+/// rung needs no map at all: a unit holding one block **is** the block, so each
+/// visible cell is folded directly. A per-block map would hold about 9.4M
+/// entries, which measured above a gigabyte of transient memory for a number
+/// this rung can compute in one pass.
 pub fn ladder(grid: &Grid, visibility: &Visibility, forward: [f64; 3]) -> Vec<LadderRow> {
     let mut rows = Vec::with_capacity(Granularity::ALL.len());
     for granularity in Granularity::ALL {
         let started = std::time::Instant::now();
-        let mut units: HashMap<[i64; 3], Unit> = HashMap::new();
-        for (index, (position, cell)) in grid.iter().enumerate() {
-            let unit = units.entry(granularity.unit_of(position)).or_default();
-            for group in 0..FACE_GROUP_COUNT {
-                unit.face_counts[group] += u64::from(cell.face_quads_in(group));
-            }
-            unit.compact_quads += u64::from(
-                cell.counter(super::attribution::QuadSlot::OpaqueCompact)
-                    + cell.counter(super::attribution::QuadSlot::CutoutCompact)
-                    + cell.counter(super::attribution::QuadSlot::TranslucentCompact),
-            );
-            unit.fallback_quads += u64::from(
-                cell.counter(super::attribution::QuadSlot::OpaqueFallback)
-                    + cell.counter(super::attribution::QuadSlot::CutoutFallback)
-                    + cell.counter(super::attribution::QuadSlot::TranslucentFallback),
-            );
-            if visibility.visible[index] {
-                unit.kept = true;
-            }
-        }
-
         let mut row = LadderRow {
             granularity,
             visible_units: 0,
@@ -200,17 +256,28 @@ pub fn ladder(grid: &Grid, visibility: &Visibility, forward: [f64; 3]) -> Vec<La
             culling_micros: 0,
         };
         let mut units_with_compact_draws = 0u64;
-        for unit in units.values().filter(|unit| unit.kept) {
-            row.submitted_quads += unit.submitted(FACE_GROUP_COUNT, forward);
-            let compact_draws = unit.draws(6, forward);
-            row.draw_calls_compact += compact_draws;
-            row.draw_calls_fallback += unit.draws(FACE_GROUP_COUNT, forward);
-            if compact_draws > 0 {
-                units_with_compact_draws += 1;
+
+        if granularity == Granularity::Block {
+            for (index, (_, cell)) in grid.iter().enumerate() {
+                if !visibility.visible[index] {
+                    continue;
+                }
+                let unit = Unit::of_cell(&cell, true);
+                fold_unit(&mut row, &mut units_with_compact_draws, &unit, forward);
             }
-            row.resident_bytes += 32 * unit.compact_quads + 92 * unit.fallback_quads;
-            row.visible_units += 1;
+        } else {
+            let mut units: HashMap<[i64; 3], Unit> = HashMap::new();
+            for (index, (position, cell)) in grid.iter().enumerate() {
+                units
+                    .entry(granularity.unit_of(position))
+                    .or_default()
+                    .add_cell(&cell, visibility.visible[index]);
+            }
+            for unit in units.values().filter(|unit| unit.kept) {
+                fold_unit(&mut row, &mut units_with_compact_draws, unit, forward);
+            }
         }
+
         row.submitted_triangles = 2 * row.submitted_quads;
         row.state_changes_compact = units_with_compact_draws + row.draw_calls_compact + 1;
         row.culling_micros = started.elapsed().as_micros() as u64;

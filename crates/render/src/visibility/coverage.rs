@@ -395,6 +395,11 @@ impl Coverage {
     pub fn visible(&self, block: [i64; 3], width: f64, height: f64) -> bool {
         self.in_frustum(block, width, height) && !self.hidden(block)
     }
+
+    /// Logical capacity of the coverage buffer.
+    pub fn logical_bytes(&self) -> u64 {
+        crate::visibility::memory::logical_bytes_of::<f64>(self.first_block.capacity())
+    }
 }
 
 #[cfg(test)]
