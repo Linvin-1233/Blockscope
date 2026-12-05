@@ -373,6 +373,16 @@ fn run() -> Result<(), String> {
         cell_budget_bytes: memory.cell_budget_bytes,
     };
 
+    // Execution: the three predicates are computed once, here, and the rows are
+    // the only source both formatters read.
+    let sensitivity = if config.wants("sensitivity") {
+        let (rows, executions) = run_sensitivity(&grid, &camera, &areas, &statistics)?;
+        debug_assert_eq!(executions, rows.len(), "one execution per predicate");
+        Outcome::Measured(rows)
+    } else {
+        Outcome::Skipped("excluded by --section")
+    };
+
     if config.json {
         let census_section = if config.wants("census") {
             Outcome::Measured(CensusSection {
@@ -396,6 +406,7 @@ fn run() -> Result<(), String> {
             "sections": {
                 "census": census_section.to_json(|section| section.to_json()),
                 "parity": parity_section.to_json(|_| serde_json::json!({})),
+                "sensitivity": sensitivity.to_json(|rows| sensitivity_to_json(rows)),
             },
             // Named so a consumer cannot mistake absence for a zero result.
             "notYetInStructuredReport": [
@@ -434,8 +445,8 @@ fn run() -> Result<(), String> {
     if config.wants("ladder") {
         print_ladder(&rows);
     }
-    if config.wants("sensitivity") {
-        print_sensitivity(&grid, &camera, &areas, &statistics, &rows)?;
+    if let Outcome::Measured(sensitivity_rows) = &sensitivity {
+        print_sensitivity(sensitivity_rows, statistics.blocks_visited, &rows);
     }
     if config.wants("parity") {
         #[cfg(feature = "gpu")]
@@ -694,37 +705,35 @@ fn print_census(
 ///
 /// Only the first is the production predicate. The other two are counterfactual
 /// probes, and the report says so on every row.
-fn print_sensitivity(
+/// One predicate's sensitivity result. This is data, produced once by execution
+/// and consumed by both formatters; the `Waterfall` fields are not copied
+/// because the summary below is all the section reports.
+#[derive(Debug, Clone)]
+struct SensitivityRow {
+    predicate: &'static str,
+    counterfactual: bool,
+    occluder_blocks: u64,
+    visible_blocks: u64,
+    occlusion_dropped: u64,
+    submitted: u64,
+    conserved: bool,
+}
+
+/// Execution: compute the three predicates once.
+///
+/// Returns the rows and the number of per-predicate computations performed, so a
+/// test can assert that the count is three for one run. Comparing outputs alone
+/// would not catch two formatters each computing the same numbers.
+fn run_sensitivity(
     grid: &blockscope_render::Grid,
     camera: &Camera,
     areas: &blockscope_render::AreaBuckets,
     statistics: &blockscope_mesh::MeshStatistics,
-    ladder_rows: &[blockscope_render::LadderRow],
-) -> Result<(), String> {
-    use blockscope_render::OccluderSet;
-
-    println!("## Occluder predicate sensitivity");
-    println!("These are counterfactual predicate-sensitivity measurements, not claims");
-    println!("that all three predicates are valid production occlusion policies. A cutout");
-    println!("block has alpha holes and a translucent block is see-through, so the last two");
-    println!("can hide geometry a viewer can see. They measure what the conservative");
-    println!("predicate gives up; they are not optimisation advice.");
-    println!();
-    println!("Everything except the occluder set is held fixed: the same scene, mesh,");
-    println!("camera, viewport, grid attribution and block granularity.");
-    println!();
-
-    struct Row {
-        set: OccluderSet,
-        occluder_blocks: u64,
-        visible_blocks: u64,
-        occluded: u64,
-        submitted: u64,
-        conserved: bool,
-    }
-
-    let mut rows = Vec::new();
-    for set in OccluderSet::ALL {
+) -> Result<(Vec<SensitivityRow>, usize), String> {
+    let mut rows = Vec::with_capacity(blockscope_render::OccluderSet::ALL.len());
+    let mut executions = 0usize;
+    for set in blockscope_render::OccluderSet::ALL {
+        executions += 1;
         let coverage = blockscope_render::Coverage::new_with_occluders(
             grid,
             camera,
@@ -742,7 +751,7 @@ fn print_sensitivity(
             }
         }
         let visible_blocks = seen.visible.iter().filter(|visible| **visible).count() as u64;
-        let occlusion_stage = fall
+        let occlusion_dropped = fall
             .stages
             .iter()
             .find(|stage| stage.label == "occlusion")
@@ -752,17 +761,54 @@ fn print_sensitivity(
         let submitted = blockscope_render::waterfall_submitted(&fall);
         let total = blockscope_render::waterfall_total(&fall);
 
-        rows.push(Row {
-            set,
+        rows.push(SensitivityRow {
+            predicate: set.label(),
+            counterfactual: set.is_counterfactual(),
             occluder_blocks,
             visible_blocks,
-            occluded: occlusion_stage,
+            occlusion_dropped,
             submitted,
             conserved: dropped + submitted == total && total == statistics.quads,
         });
     }
+    Ok((rows, executions))
+}
 
-    let baseline = rows[0].submitted;
+fn sensitivity_to_json(rows: &[SensitivityRow]) -> serde_json::Value {
+    serde_json::json!(
+        rows.iter()
+            .map(|row| serde_json::json!({
+                "predicate": row.predicate,
+                "counterfactual": row.counterfactual,
+                "occluderBlocks": row.occluder_blocks,
+                "visibleBlocks": row.visible_blocks,
+                "occlusionDropped": row.occlusion_dropped,
+                "submittedQuads": row.submitted,
+                "conserved": row.conserved,
+            }))
+            .collect::<Vec<_>>()
+    )
+}
+
+/// Reporting: render rows it is given. It cannot recompute, because it holds no
+/// grid, no scene and no camera.
+fn print_sensitivity(
+    rows: &[SensitivityRow],
+    blocks_visited: u64,
+    ladder_rows: &[blockscope_render::LadderRow],
+) {
+    println!("## Occluder predicate sensitivity");
+    println!("These are counterfactual predicate-sensitivity measurements, not claims");
+    println!("that all three predicates are valid production occlusion policies. A cutout");
+    println!("block has alpha holes and a translucent block is see-through, so the last two");
+    println!("can hide geometry a viewer can see. They measure what the conservative");
+    println!("predicate gives up; they are not optimisation advice.");
+    println!();
+    println!("Everything except the occluder set is held fixed: the same scene, mesh,");
+    println!("camera, viewport, grid attribution and block granularity.");
+    println!();
+
+    let baseline = rows.first().map(|row| row.submitted).unwrap_or(0);
     println!(
         "{:<28} {:>14} {:>12} {:>14} {:>14} {:>10} {:>9}",
         "occluder set",
@@ -773,19 +819,19 @@ fn print_sensitivity(
         "submitted",
         "d-sub"
     );
-    for row in &rows {
-        let share = if statistics.blocks_visited == 0 {
+    for row in rows {
+        let share = if blocks_visited == 0 {
             0.0
         } else {
-            100.0 * row.occluder_blocks as f64 / statistics.blocks_visited as f64
+            100.0 * row.occluder_blocks as f64 / blocks_visited as f64
         };
         let delta = row.submitted as i64 - baseline as i64;
         println!(
             "{:<28} {:>14} {:>11.2}% {:>14} {:>14} {:>10} {:>+9}",
             format!(
                 "{}{}",
-                row.set.label(),
-                if row.set.is_counterfactual() {
+                row.predicate,
+                if row.counterfactual {
                     " (counterfactual)"
                 } else {
                     " (production)"
@@ -794,7 +840,7 @@ fn print_sensitivity(
             row.occluder_blocks,
             share,
             row.visible_blocks,
-            row.occluded,
+            row.occlusion_dropped,
             row.submitted,
             delta
         );
@@ -813,24 +859,25 @@ fn print_sensitivity(
     );
     // The production row must reproduce the ladder's block rung, which is the
     // same computation over the same table and camera. If it does not, one of
-    // the two sections is using a different scene, camera or attribution.
-    if let Some(block_row) = ladder_rows
-        .iter()
-        .find(|row| row.granularity == Granularity::Block)
-    {
-        let agrees = block_row.visible_units == rows[0].visible_blocks
-            && block_row.submitted_quads == rows[0].submitted;
+    // the two sections used a different scene, camera or attribution.
+    if let (Some(first), Some(block_row)) = (
+        rows.first(),
+        ladder_rows
+            .iter()
+            .find(|row| row.granularity == Granularity::Block),
+    ) {
+        let agrees = block_row.visible_units == first.visible_blocks
+            && block_row.submitted_quads == first.submitted;
         println!(
             "production row versus the ladder's block rung: {} ({} / {} against {} / {})",
             if agrees { "agrees" } else { "DIVERGES" },
-            rows[0].visible_blocks,
-            rows[0].submitted,
+            first.visible_blocks,
+            first.submitted,
             block_row.visible_units,
             block_row.submitted_quads
         );
     }
     println!();
-    Ok(())
 }
 
 fn print_waterfall(fall: &blockscope_render::Waterfall) {
@@ -1334,7 +1381,10 @@ fn report(label: &str, ok: bool, detail: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Config, Outcome, exit_code};
+    use super::{
+        Camera, Config, Outcome, RenderOptions, Scene, exit_code, run_sensitivity,
+        sensitivity_to_json,
+    };
     use serde_json::json;
 
     #[test]
@@ -1445,5 +1495,105 @@ mod tests {
             skipped.to_json(|value| json!({ "count": value }))["status"],
             "skipped"
         );
+    }
+
+    /// One stone block, so the sensitivity rows are cheap and known.
+    fn one_block() -> (
+        blockscope_render::Grid,
+        Camera,
+        blockscope_render::AreaBuckets,
+        blockscope_mesh::MeshStatistics,
+    ) {
+        use blockscope_scene::{BlockStateKey, PackedIndices, Region, SceneMetadata};
+        let palette = vec![BlockStateKey::simple("minecraft:stone")];
+        let bits = PackedIndices::bits_for_palette(1);
+        let states = PackedIndices::from_values(bits, &[0]).expect("one index fits");
+        let region = Region {
+            name: "t".to_string(),
+            origin: [0, 0, 0],
+            size: [1, 1, 1],
+            data_version: 3700,
+            palette,
+            states,
+            block_entities: Vec::new(),
+            entities: Vec::new(),
+            pending_block_tick_count: 0,
+            pending_fluid_tick_count: 0,
+        };
+        let scene = Scene::new(
+            SceneMetadata {
+                litematic_version: 7,
+                minecraft_data_version: 3700,
+                ..Default::default()
+            },
+            vec![region],
+            Vec::new(),
+        )
+        .expect("scene builds");
+        let mut grid = blockscope_render::Grid::new(&scene).expect("grid builds");
+        let statistics = blockscope_render::attribute(&mut grid, &scene, 1).expect("attributes");
+        let options = RenderOptions {
+            width: 1280,
+            height: 720,
+            yaw: 45.0,
+            elevation: 30.0,
+            supersample: 1,
+            ..Default::default()
+        };
+        let camera = Camera::new(&scene.bounds, &options).expect("camera builds");
+        let areas =
+            blockscope_render::attribute_areas(&grid, &scene, &camera, 1).expect("areas run");
+        (grid, camera, areas, statistics)
+    }
+
+    #[test]
+    fn sensitivity_runs_each_predicate_exactly_once() {
+        let (grid, camera, areas, statistics) = one_block();
+        let (rows, executions) =
+            run_sensitivity(&grid, &camera, &areas, &statistics).expect("sensitivity runs");
+        assert_eq!(
+            executions, 3,
+            "one execution per predicate, not one per reader"
+        );
+        assert_eq!(rows.len(), 3);
+        assert_eq!(executions, rows.len());
+        assert!(
+            rows.iter().all(|row| row.conserved),
+            "every predicate must conserve the quad total"
+        );
+        // Fixed order, so a consumer can rely on index 0 being production.
+        assert_eq!(rows[0].predicate, "opaque");
+        assert!(!rows[0].counterfactual);
+        assert!(rows[1].counterfactual);
+        assert!(rows[2].counterfactual);
+    }
+
+    #[test]
+    fn the_sensitivity_json_keeps_every_field_of_every_row() {
+        let (grid, camera, areas, statistics) = one_block();
+        let (rows, _) =
+            run_sensitivity(&grid, &camera, &areas, &statistics).expect("sensitivity runs");
+        let json = sensitivity_to_json(&rows);
+        let array = json.as_array().expect("an array of rows");
+        assert_eq!(array.len(), rows.len());
+        for (value, row) in array.iter().zip(&rows) {
+            assert_eq!(value["predicate"], row.predicate);
+            assert_eq!(value["counterfactual"], row.counterfactual);
+            assert_eq!(value["occluderBlocks"], row.occluder_blocks);
+            assert_eq!(value["visibleBlocks"], row.visible_blocks);
+            assert_eq!(value["occlusionDropped"], row.occlusion_dropped);
+            assert_eq!(value["submittedQuads"], row.submitted);
+            assert_eq!(value["conserved"], row.conserved);
+        }
+        // A lone stone block under this diagonal camera: one occluder under
+        // every predicate, one visible block, and three submitted quads because
+        // the 45/30 view turns three of the six face groups toward the camera.
+        // (The axis-aligned unit test submits one; the two baselines protect
+        // different things and must not share an expectation.)
+        for value in array {
+            assert_eq!(value["occluderBlocks"], 1);
+            assert_eq!(value["visibleBlocks"], 1);
+            assert_eq!(value["submittedQuads"], 3);
+        }
     }
 }
