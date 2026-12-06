@@ -42,6 +42,18 @@ pub(crate) const STREAM_RENDER_QUADS: usize = 150_000;
 /// Keep one batch of rendered views under this much output memory.
 const MAX_VIEW_BATCH_BYTES: u64 = 256 * 1024 * 1024;
 
+/// Join one view worker. A panic inside a view must fail that batch with an
+/// error instead of propagating out of the scope and aborting the process,
+/// which would take a long-lived `serve` session and every other request with
+/// it.
+fn join_view(
+    handle: std::thread::ScopedJoinHandle<'_, Result<(RenderOutput, f64), CliError>>,
+) -> Result<(RenderOutput, f64), CliError> {
+    handle
+        .join()
+        .unwrap_or_else(|_| Err(CliError::internal("view render worker panicked")))
+}
+
 fn build_scene_mesh_with_progress(
     scene: &Scene,
     snapshot: Option<&MaterialSnapshot>,
@@ -392,10 +404,7 @@ where
                             })
                         })
                         .collect();
-                    handles
-                        .into_iter()
-                        .map(|handle| handle.join().expect("view render worker panicked"))
-                        .collect()
+                    handles.into_iter().map(join_view).collect()
                 });
 
             for (index, result) in batch_results.into_iter().enumerate() {
@@ -789,6 +798,23 @@ mod tests {
     #[test]
     fn force_limits_raise_the_nbt_tag_budget() {
         assert!(decode_limits(true, false).max_tags > decode_limits(false, false).max_tags);
+    }
+
+    #[test]
+    fn a_panicking_view_worker_becomes_an_error_instead_of_aborting() {
+        let result = std::thread::scope(|scope| {
+            let handle = scope.spawn(|| -> Result<(RenderOutput, f64), CliError> {
+                panic!("view render worker panicked");
+            });
+            join_view(handle)
+        });
+
+        let error = result.expect_err("a panicking worker must not abort the process");
+        assert!(
+            error.message.contains("panicked"),
+            "unexpected message: {}",
+            error.message
+        );
     }
 
     #[test]
