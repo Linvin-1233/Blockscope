@@ -1,11 +1,19 @@
 # Spec: Residency Translucent Layer
 
-**Status:** draft for review
+**Status:** implemented 2026-12-05 for the reported preview defect; performance matrix pending
 **Date:** 2026-12-04
 **Parent:** `tasks/interactive-framerate-layers-spec.md`, "Layer 3: Residency".
 Follows `tasks/residency-selection-cache-spec.md`.
 
 ## Objective
+
+Implementation and local measurements: `docs/performance-interactive.md`,
+"Residency transparency and incomplete previews, 2026-12-05". Synthetic CPU
+coverage, atomic budget admission, host-cache revisit, overflow, and layer
+counter regressions are in `gpu_residency_translucent.rs` and the encoder
+unit tests. The complete before/after performance matrix below remains a
+follow-up; full residency is not possible for `000002` under the measured
+512/1024 MiB budgets.
 
 `PageResidencySession` draws no translucent geometry. `encode_page`
 skips every quad whose layer is `Translucent`, and `draw_frame` has no

@@ -10,6 +10,14 @@ User-facing changes are recorded here. The format follows
 
 ### Added
 
+- Add opt-in GPU queue timestamps, CPU stage timings and the complete-frame
+  `residency_profile` benchmark for page residency sessions. Timing is disabled
+  by default to preserve asynchronous window presentation.
+- Add GPU surface presentation for page residency sessions, with GPU
+  supersample resolve and opaque window composition; image capture keeps its
+  explicit readback path. Add optional background RAM geometry preparation
+  with bounded result delivery, cancellation and event-loop wakeups. The local
+  debug window uses both paths to reduce display overhead and input-thread work.
 - Parse the `.litematic` `Entities` list into the Scene IR: support the v1
   wrapper and v2+ direct formats, preserve id, position, rotation, motion, and
   raw NBT, normalize negative-size region positions to the min corner, and
@@ -90,6 +98,23 @@ User-facing changes are recorded here. The format follows
 
 ### Changed
 
+- Change the streamed opaque path's depth band count from 12 to 16 and the
+  staging backlog wait threshold from 32 MiB to 128 MiB. Both defaults come
+  from a 2-24 band and 32/64/128 MiB sweep; three alternating `000001` runs at
+  720p in one measurement set move the median frame time from 189.9 ms to
+  185.8 ms and the p95 from 217.1 ms to 204.3 ms, with byte-identical exported
+  PNGs against the previous defaults. See
+  `docs/depth-bands-sweep-results.md`. Both environment knobs stay as
+  diagnostic switches.
+- Assemble streamed RAM geometry directly in wgpu staging memory, removing an
+  intermediate byte-array allocation/copy while retaining transfer/backlog
+  bounds. Two complete `000001` runs at 720p on the same reference hardware
+  reduce median frame time from 339-363 ms to 197-207 ms with identical upload
+  traffic and byte-identical exported PNGs.
+- Reuse resident compact opaque page commands while preserving geometry and draw
+  order, invalidating on visible-range, binding or page-upload changes. Two
+  complete `vss` runs on the GTX 1650 SUPER at 720p reduce median frame time
+  from about 16.1 ms to 13.2-13.7 ms. See `docs/residency-framerate-results.md`.
 - **Breaking (0.x):** `MeshPage` gains `instances: Vec<BlockInstance>` and
   `Mesh` gains `states: Vec<StateGeometry>` and `state_names: Vec<String>`.
   Code that builds these with a struct literal must add the fields; they are
@@ -121,6 +146,10 @@ User-facing changes are recorded here. The format follows
 
 ### Fixed
 
+- Restore glass, water, ice, and other translucent blocks in page-resident
+  interactive previews through WBOIT. Both layers share the residency budget
+  and survive eviction and host-cache revisits. A page that cannot fit remains
+  missing in full instead of displaying only its opaque layer.
 - Preserve undeformed entity-box UV dimensions when using positive or negative
   inflate, and retain valid zero-thickness faces. Add saved negative `Age` baby
   selection for the registered animal families.

@@ -1,5 +1,14 @@
 # Interactive Pipeline Performance
 
+For the local window's GPU surface presentation and background preparation
+upgrade, including before/after frame and event scheduling measurements, see
+[interactive latency results](interactive-latency-results.md). The historical
+measurements below retain their original GPU/offline timing contracts.
+
+For the subsequent complete-frame `vss` and `000001` experiments, command reuse,
+geometry upload copying and discarded depth reduction, see
+[residency frame-time results](residency-framerate-results.md).
+
 This page records the interactive GPU path: the compact region arena drawn by
 `GpuFrameSession::new_interactive`, measured with per-pass timestamp queries.
 It is separate from [performance.md](performance.md) because the measurement
@@ -824,9 +833,11 @@ rather than a solid stress cube.
 | zoom 4 | 23 / 23 | 23 | 0 | 67 ms | 1 ms |
 | zoom 16 | 18 / 18 | 18 | 0 | n/a | 1 ms |
 
-Eighteen MB charged, every page resident, one millisecond a frame. The
-residency path is complete on this class of scene; nothing on the
-`000001` list applies to it.
+Eighteen MB charged, every page resident, one millisecond a frame. These
+historical numbers covered the opaque/cutout layers only: residency still
+dropped translucent geometry at that date. Full page residency alone did
+not establish image completeness. The translucent layer was connected on
+2026-12-05, as recorded below.
 
 **Occlusion is inert here, and that is correct.** `wallPages` is 0 of
 24. The machine is an open frame of redstone dust, glass, repeaters,
@@ -843,6 +854,75 @@ for real builds; the graph is already as good as the geometry allows.
 so an impostor has nothing to solve, and its structure is repeating
 horizontal layers that would survive a coarse bake without showing the
 loss. The spike still needs a hollow build with doors and windows.
+
+### Residency transparency and incomplete previews, 2026-12-05
+
+The residency encoder previously skipped every translucent quad. It now
+encodes compact and fallback translucent records separately, uploads them
+under the same budget as opaque records, draws against opaque depth using
+the existing WBOIT pipelines, and composites once. Opaque-only scenes do
+not allocate translucent arenas or composite. Admission covers both layers
+atomically; eviction and the host cache retain both layers. An adapter
+without WBOIT refuses a translucent page explicitly.
+
+The local `blockscope-view` window had a second defect: it loaded at most
+32 pages per frame but requested no next redraw after presenting. A still
+window could remain partly loaded until another input event. It now
+requests another frame while loading progresses, stops when ready or
+resource-limited, and labels the title `loading`, `ready`, or `budget limited`.
+Its `--png` waits for loading to settle; `--frames N` caps a smoke run and
+exits when loading settles, using the same redraw scheduling as normal use.
+
+From the local window directory, using the 26.2 client jar:
+
+```powershell
+cargo run --release -- D:/vscodeProj/Blockscope/fixtures/private/四边形大宗.litematic D:/vscodeProj/Blockscope/fixtures/private/texture/26.2-Fabric.jar --frames 40 --png C:/Users/weizh/AppData/Local/Temp/opencode/residency-fixed.png
+cargo run --release -- D:/vscodeProj/Blockscope/fixtures/private/000002.litematic D:/vscodeProj/Blockscope/fixtures/private/texture/26.2-Fabric.jar --frames 500 --png C:/Users/weizh/AppData/Local/Temp/opencode/residency-000002-fixed.png
+```
+
+Both runs use 1280x720, supersample 1, sphere fit, default yaw/elevation,
+and the default 512 MiB page budget. An initial small-scene run rendered
+40 identical complete frames; the final rebuilt window exits after its
+first complete frame with the smoke flag.
+
+| Scene | Resident / desired | Missing | Translucent triangles | Result |
+| --- | ---: | ---: | ---: | --- |
+| 四边形大宗 | 24 / 24 | 0 | 26,032 | Glass walls and panels restored |
+| 000002 | 2,756 / 13,824 | 11,068 | 8,470 | Settles at frame 88; budget limited |
+| 000002, `--budget 1024` | 6,200 / 13,824 | 7,624 | 18,726 | Settles at frame 195; budget limited |
+
+The large sample still cannot show a complete scene under this budget.
+Its partial height is missing resident pages, not evidence that decoding
+discarded vertical coordinates. Raising `--budget` is bounded by the GPU
+working-set cap and arena capacity limits; `missing == 0` is the completeness check. The redraw fix
+does not make an oversized scene fit in memory.
+
+Four synthetic yaws preserve CPU coverage for glass, ice, and off-grid
+fluid surfaces; regressions also cover both-layer admission, eviction,
+host-cache revisits, per-layer triangle totals, and compact overflow.
+The existing opaque residency parity assertions remain unchanged. These
+checks do not establish exact sorted-alpha color parity for overlapping
+translucent surfaces; the residency path uses WBOIT.
+
+A CPU reference was also generated with the CLI (`render`, `--client-jar`,
+`--backend cpu --sphere-fit --width 1280 --height 720 --supersample 1`).
+On `四边形大宗`, alpha coverage comparison found **0 CPU-only pixels** and
+**2 GPU-only pixels** at (849, 173) and (851, 174); 41,455 of 921,600 pixels
+had any RGBA difference. The real scene therefore restores all CPU-visible
+coverage but does not meet the spec's strict zero-extra-pixel criterion.
+The two extra opaque edge pixels and the full performance matrix remain
+follow-ups, not a claim of exact CPU image parity.
+
+Validation: workspace library/binary/integration tests with the GPU feature,
+all 53 existing GPU tests, four new residency GPU regressions, CPU goldens,
+and four local-window unit tests pass. Strict workspace all-target clippy
+passes with `blockscope-cli/gpu,blockscope-cli/diagnostics`. The unmodified
+`cargo xtask check` stops because `examples/cost_attribution.rs` references
+diagnostic-only render exports without requiring the diagnostic feature;
+this is outside the residency fix. The workspace suite with
+`blockscope-cli/gpu,blockscope-cli/diagnostics` also passes: 1,180 tests,
+0 failures, 13 existing ignored tests, including the expensive private
+`000001` attribution baseline with its original assertions.
 
 ### The Forbidden City world: 477 million blocks, 2026-12-03
 
@@ -1001,4 +1081,117 @@ On the interactive compact path, textured faces were rotated and
 cutout holes were opaque. Both are fixed and pinned by
 `gpu_compact_cutout_alpha_test_matches_cpu_on_every_face` (eight
 cameras over all six faces) and by the constant guard.
+
+### Preview revisits, incomplete stills and camera movement, 2026-12-05
+
+The debug window keeps off-screen pages resident until a wanted page needs
+space. The eviction counter measures allocation pressure. Missing pages count
+only the current selection, so the resident count can exceed the wanted count.
+The window allows 8 ms of page building per update, checked between pages.
+One expensive page can exceed that time. A full exterior orbit with the same
+pivot reuses the selection while the entire traversal volume stays on screen.
+
+When a still exceeds the cache, the window retains the last displayed image
+and renders every selected page in batches. The first pass fills opaque color
+and depth. The second draws the pages containing translucent geometry against
+the completed depth and composites once. Moving the camera cancels that still.
+This costs additional meshing time and one 736 KiB GPU upload buffer. It leaves
+the resident working set available for the next camera move.
+
+For the release bench use `1280 720 1 512 200` after the scene and jar paths
+for `vss`, and `1280 720 1 512 4` for the two large scenes. The jar used here
+was `26.2-Fabric.jar` on a GTX 1650 SUPER. `BLOCKSCOPE_RESIDENCY_ORBIT=1`
+adds 24 frames with two degrees of yaw per frame including readback.
+`BLOCKSCOPE_RESIDENCY_REFINE=1` writes the full still to `out-full-preview.png`.
+The four-frame run measures early loading, so its orbit is a partial view.
+
+At 512 MiB `000001` stopped at 121 of 2,744 wanted pages. A full still finished
+all 2,744 in about one minute using the same resident set. `vss` fits all 4,894
+pages and the zoom return uploads zero. The Forbidden City startup now reuses
+the mesher's occupied-page index and samples boundary faces for the occlusion
+graph. On this host its first selection fell from 3,959 to 184 ms and its
+first 32-page frame from 38.3 to 19.4 s, including parsing and materials.
+The page index plus palette setup fell from 9.02 to 1.69 s, and session
+creation from 11.84 to 1.76 s.
+
+| Scene | Camera orbit p50 | Camera orbit p95 | Coverage during orbit |
+| --- | ---: | ---: | --- |
+| `vss` | 20.1 ms | 23.9 ms | Fully resident |
+| `vss`, 4x zoom | 27.2 ms | 31.0 ms | Cropped viewport, 3,606 pages at starting yaw |
+| `000001` | 28.8 ms | 31.8 ms | Budget limited |
+| Forbidden City | 17.7 ms | 23.2 ms | Early page loading |
+
+The final `000001` refinement took 51.3 s. The Forbidden City refinement
+took 122.4 s for 244,721 wanted pages and finished with zero missing.
+The separated-layer regression
+removes the stone, ice and stained glass in turn and checks that each changes
+the same output pixel. The local softbuffer display composites straight-alpha
+readback over black. PNGs retain their alpha channel.
+
+Forcing both draw paths on the fully resident `vss` camera gave identical
+alpha at all 921,600 pixels. Eight pixels differed by more than five RGB
+levels between the compact resident draw and the streamed full-record draw.
+The fresh window capture and the resident image after zooming away and back
+were byte-identical in all four channels.
+
+### RAM-backed geometry during camera movement
+
+The local window now builds encoded opaque, cutout and translucent page
+records once in host memory. The GPU keeps pages within its geometry budget.
+Each camera frame draws resident geometry directly and uploads visible ranges
+from the remaining host pages through a reusable vertex buffer. Opaque depth
+from both sources is complete before translucent accumulation and compositing.
+During initial preparation the window accepts camera moves and can draw the
+pages built so far. Once prepared, a camera change requires zero mesh builds.
+
+For frames with at least 128 MiB of opaque records outside the cache, the
+renderer draws depth bands front to back. An 8-pixel tile stores the farthest
+depth of **every** pixel. The current-frame depth may reject an entire page
+only when every tile across its projected geometry bounds hides its nearest
+point. An uncovered pixel or an equal depth keeps that page. The previous
+frame's occlusion results guide cache replacement. A new view always tests
+visibility again. The stream buffer and its origin uniforms reserve up to
+8 MiB of the geometry budget. Queue staging is throttled across submissions,
+including initial cache promotion. Cache growth accounts for both the old
+and new buffers during a copy and retires earlier copies before growing again.
+
+Set `BLOCKSCOPE_RAM_GEOMETRY_MB=16384` to benchmark this path with
+`page_residency_bench`. After the file and jar paths pass `1280 720 1 512 12`
+for 12 moving frames and a 512 MiB requested budget. Each frame advances yaw
+by three degrees and includes a full readback. The bench fails if a prepared
+frame omits wanted geometry or calls the mesher. The upload counter measures
+submitted vertex payload. Driver copies, uniforms and framebuffer readback
+are outside that figure.
+
+GTX 1650 SUPER, 1280x720, `26.2-Fabric.jar`, zoom 1. The automatic geometry
+cache ceiling on this machine was approximately 1.35 GiB after reserving the
+stream buffer. The bench prepared all pages before starting its orbit timer.
+
+| Scene | Host geometry | Initial geometry build | Moving frames | Upload/frame p50 | Full frame p50 / p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `vss` | 140 MiB | 0.9 s | 24 | 0 | 18 / 19 ms |
+| `000001` | 8.09 GiB | 31.5 s | 12 | 1.03 GiB | 326 / 428 ms |
+| Forbidden City | 10.74 GiB | 81.1 s | 6 | 5.33 GiB | 2,468 / 2,537 ms |
+
+The current native-window comparison is recorded in
+[interactive latency results](interactive-latency-results.md#large-scene-extension-2026-12-06).
+In that run `vss` is fully resident under the default working-set cap, while
+an explicit 512 MiB request retains only part of it because arena capacities
+and growth-copy peaks exceed the resident record charge. The historical
+zero-upload row above must not be applied to that smaller-cache window run.
+
+Every measured camera completed with zero missing pages and zero meshing.
+With a 512 MiB requested cache, the final `000001` run took 377 ms p50 and
+uploaded 1.25 GiB/frame. In the same 512 MiB orbit, streaming all candidate
+pages without the depth probes or hot-page hints took 1,231 ms p50 and
+uploaded 3.90 GiB/frame. A 32 MiB native-window drag on `vss` retained 922
+of 4,894 pages in GPU cache and uploaded 57.8 MiB for the new camera.
+
+The first and last camera captures had identical alpha to the reference
+captures. For `000001` two pixels at the first camera differed by more than
+five RGB levels from the 512 MiB run without depth probes, and zero at the last
+camera. The corresponding Forbidden City comparison against the 512 MiB
+depth-banded run differed at one pixel at each camera. These are full-scene
+frame timings. They include selection, depth probes, staging, drawing and
+readback, so they cannot isolate PCIe link time.
 

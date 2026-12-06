@@ -408,6 +408,44 @@ Spec: `tasks/video-export-spec.md`
 
 ## Pending verification
 
+- [x] Measured frame-time optimization for `000001` and `test-No2/vss.litematic`.
+      Authorized 2026-12-06; spec and plan: `tasks/residency-framerate-spec.md`.
+      - [x] Opt-in residency GPU timestamps and CPU stage measurements.
+      - [x] Repeated complete-frame baselines and one-cost-at-a-time experiments:
+            `vss` median -15-18%; `000001` -42% with identical PNGs. GPU depth
+            reduction was slower and discarded. Results: `docs/residency-framerate-results.md`.
+      - [x] Image parity, 1,195 workspace tests, strict all-target clippy, format,
+            CPU-only check, viewer release build and actual-window benchmark.
+- [ ] Interactive profiling follow-ups after the GPU presentation and background
+      preparation fixes. Original diagnosis: `docs/interactive-gpu-diagnosis.md`.
+      Implementation and measured results: `docs/interactive-latency-results.md`.
+      Choryx source assessment: `docs/choryx-interactive-reference.md`.
+      Implementation authorized; spec: `tasks/interactive-latency-spec.md`,
+      plan: `tasks/interactive-latency-plan.md`.
+      - [x] Present through a compatible GPU surface; small-scene p50 is
+            1.087-1.117 ms versus 5.775-5.806 ms through readback, two repeats.
+            Acquisition, submission and presentation call intervals are separate.
+      - [x] Move RAM meshing/encoding off the event thread with bounded pending
+            bytes, cancellation and measured input scheduling latency under load.
+            `000003` event-to-presentation-call p50 is 9.827-10.107 ms versus
+            19.199-19.352 ms synchronous; loading time falls about 17%.
+      - [x] Add opt-in residency GPU queue timestamps and CPU stage timings;
+            presentation intervals remain CPU wall time. Overflow traffic is
+            reported separately. See `docs/residency-framerate-results.md`.
+      - [x] Extend the current latency matrix to `000001` and `vss.litematic`,
+            including residency, RAM bytes and per-frame geometry traffic.
+            Default-cache p50: `vss` 14.084 ms surface / 25.329 ms readback;
+            `000001` 319.128 / 337.462 ms with about 1.08 GiB uploaded per frame.
+            The `000001` pair does not establish a stable 5.4% speedup. The
+            benchmark now finishes warmup when cache growth stops even if pages
+            keep being replaced; regression tests cover both cases.
+      - [ ] Measure duplicate-page rate and fingerprint cost before introducing
+            geometry sharing; account for borders, block entities and fallback
+            placement. Choryx supplies CPU chunk streaming, not GPU presentation.
+- [ ] Fix the existing `cost_attribution` example's feature gating: default
+      `cargo xtask check` fails all-target clippy because diagnostic-only
+      render exports are unavailable. GPU + diagnostics all-target clippy
+      passes for the preview fix.
 - [ ] Run the real-file smoke tests with
       `LITEMATIC_FIXTURES_DIR=... cargo test --workspace -- --ignored`.
 - [ ] Review `docs/litematic-format.md` with a human.
@@ -1055,6 +1093,32 @@ duplicate the probe. Prefetch (uploading pages the camera is about to
 want) is the next step if revisit latency still matters after this.
 
 ## Local debug window (not in the repository)
+- [x] Interactive RAM geometry. The window keeps encoded pages across camera
+      changes and draws GPU cache misses from RAM within the same frame. The
+      moving-camera and oversized-page tests check depth, translucency, image
+      parity and zero remeshing. Release orbit runs on `vss`, `000001` and
+      Forbidden City report RAM bytes, per-frame uploads and complete images
+      including readback. See `docs/performance-interactive.md`.
+- [x] Retain off-screen pages until another page needs their allocation. The
+      fully resident `vss` zoom-away/return run needs zero uploads. Draw only
+      pages selected for the current view, including both transparency layers.
+- [x] Complete budget-limited stills using incremental opaque/depth and
+      translucent passes. `000001` at 720p and 512 MiB finishes all 2,744
+      wanted pages with 121 resident. The window yields between page builds
+      and shows progress while the full-detail image is being rendered.
+- [x] Check the glass/air/ice/stone sightline in both resident and streamed
+      images. Address fallback glass alpha, stained panes and the window's
+      straight-alpha blit. Record fixture timings in `docs/performance-interactive.md`.
+- [x] Preview fix (2026-12-05): keep requesting frames while pages load;
+      connect budgeted residency WBOIT and rebuild the local window. Glass/ice/
+      fluid coverage, atomic admission, eviction/revisit, and layer counters
+      have regressions. `四边形大宗`: 24/24 pages, 26,032 translucent triangles.
+      `000002` at 512 MiB remains budget limited: 2,756/13,824 pages, 11,068
+      missing; the window now distinguishes loading, ready, and budget limited.
+      Verification: GPU + diagnostics workspace suite passes 1,180 tests,
+      including the private `000001` attribution baseline; strict all-target
+      clippy passes with the same features.
+
 A throwaway window for watching the residency session: `C:\Users\weizh\
 AppData\Local\Temp\opencode\blockscope-view\`, a standalone crate that
 depends on the workspace crates by path and on `winit 0.30` +
@@ -1077,7 +1141,7 @@ the design, not as a commitment to ship anything). If the temp
 directory is cleared, recreate from the spec; the whole thing is one
 `main.rs` and a `Cargo.toml`.
 
-- [ ] Follow-up if it earns its keep: a `--frames N` smoke flag so a
+- [x] Add a `--frames N` smoke flag so a
       scripted run can open, render N frames, and exit with the title
       counters on stdout.
 
@@ -1117,24 +1181,27 @@ through the debug window" in `docs/performance-interactive.md`.
       per axis for backface culling, so a diagonal normal can be culled
       with the wrong sign. The CPU uses the true normal.
 
-- [ ] Documented, not fixed: the residency path draws no translucent
-  geometry (`encode_page` skips it) and no entity geometry (`PageMesher`
-  does not read `region.entities`). Both are recorded deferrals in
+- [ ] Documented, not fixed: the residency path draws no entity geometry
+  (`PageMesher` does not read `region.entities`). Entity geometry remains deferred in
   `tasks/3d-engine-mvp-plan.md` and
   `tasks/interactive-framerate-layers-spec.md`, but a user looking at a
-  scene through the window sees neither water nor mobs, with no hint in
-  the title bar. A `translucent` counter in the title would at least say
-  it.
-  - [ ] **Residency translucent layer** (spec drafted 2026-12-04):
+  scene through the window still sees no mobs, with no hint in
+  the title bar. Translucency was separately fixed on 2026-12-05.
+  - [x] **Residency translucent layer** (spec drafted 2026-12-04):
         `tasks/residency-translucent-layer-spec.md`. Measured on
         `四边形大宗`: 13,016 translucent quads (26,032 triangles, 7.3
-        percent of the mesh) are drawn by the CPU path and dropped by
-        the residency path, which removes a red glass wall, a white
+        percent of the mesh) were drawn by the CPU path and dropped by
+        the former residency path, which removed a red glass wall, a white
         glass panel, and the glass structure at the front. The frame
         session already has the machinery (`targets::create` builds the
         WBOIT pair, `compact_wboit_pipelines`, and
         `draw_compact_regions_wboit`), and the residency session already
-        calls `targets::create`, so its WBOIT targets exist unused.
+        calls `targets::create`; these WBOIT targets are now used. Compact and
+        fallback translucent records share the page budget and host cache,
+        and the window title reports translucent triangle counts.
+        - [ ] Follow-up: strict real-scene CPU coverage parity (0 missing,
+              2 extra opaque edge pixels measured), and the complete
+              before/after performance matrix from the spec.
 
 Study: `tasks/page-impostor-feasibility.md`
 
@@ -1207,9 +1274,9 @@ in `RenderStatistics`) split the costs:
             `contains_key` lookups, 5 to 12 ms) is outside `select_us`
             and unmeasured on a converged frame. Skip it when the
             selection was a hit and the resident set did not change.
-      - [ ] Follow-up: `residency.rs` is 1,128 lines against the
-            800-line rule; `CachedPage` and the arenas want their own
-            module.
+      - [x] Split `residency.rs` below 800 lines while connecting translucency:
+            cached pages/allocation, frame drawing, WBOIT, and setup now have
+            separate modules.
 - [ ] Boot cost before the first frame, 31 s. Three parts, each a
       separate decision: parse (11 s, inherent to a 40 MB litematic),
       `PageMesher::new` (9 s, `SceneBlockView`'s `BTreeSet` of 729k pages
@@ -1350,3 +1417,222 @@ ranges at each scale, never a single coefficient.
 - [ ] Checkpoint: complete. "Vertex-bound" is measured, not asserted.
 - [ ] Open: is a host with a larger card available? Without one, everything
       above about 9.4M submitted quads stays unmeasured.
+
+## Residency CPU-path attribution, 2026-12-06
+
+Measurement only; no rendering algorithm changed. Instrumentation is opt-in
+(`BLOCKSCOPE_RESIDENCY_TRACE=1` counters in `residency_stream.rs`,
+`residency_depth.rs`, `residency_frame.rs`; `BLOCKSCOPE_RESIDENCY_PROBES=0`
+bypasses the depth probes; `gpu/upload_probe.rs` is an `#[ignore]`d unit test
+pricing transfers). Render-crate GPU suite and strict all-target clippy pass.
+
+`000001`, 1280x720, supersample one, 60 samples, GPU timestamps on:
+
+| Component | p50 | Share of 207.6 ms |
+| --- | --- | --- |
+| CPU staging memcpy into wgpu staging | 105.7 ms | 50.9% |
+| Depth probes, 13 per frame | 32.9 ms | 15.9% |
+| - of which waiting for the GPU queue | 25.8 ms | 12.4% |
+| - of which CPU tile reduction | 6.8 ms | 3.3% |
+| Backlog blocking waits (22) | 15.7 ms | 7.5% |
+| Cache promotion upload | 15.1 ms | 7.3% |
+| Draw encode and submit (105 flushes) | 14.4 ms | 6.9% |
+| Resident opaque submission | 1.2 ms | 0.6% |
+| Selection and draw list | 0.7 ms | 0.3% |
+
+- The staging rate is 1.06 GiB in 105.7 ms (about 9.3 GiB/s), matching the
+  isolated probe's 9.08 GiB/s for the same 8 MiB window pattern. The isolated
+  probe attributes 103.8 of 110.1 ms per GiB to the CPU copy, so the transfer
+  is copy-bound rather than PCIe-bound. It cannot price pure PCIe, because the
+  copy and the DMA overlap.
+- A single 720p depth readback costs 0.376 ms in isolation, so the 13 probes'
+  payload is about 4.9 ms of the 32.9 ms. The first probe alone is about
+  17.3 ms: it waits for the resident draws and this frame's promotion uploads.
+- Visibility is already consumed before upload for 11 of 12 depth bands:
+  6.30 GB candidate, 4.74 GB rejected by probes, 781 MB staged. Band 0 stages
+  205 MB (28% of staged bytes) with only resident-depth knowledge.
+- Probes off: 612.3 ms and 3.99 GiB per frame. That run also loses the cold
+  hints, so nothing is evicted or promoted (`cacheUploadUs` 0, 214 resident
+  against 223); it is an upper bound for streaming everything, not a clean
+  probe-cost A/B.
+- Cross-process variance is about 9% (uninstrumented 226.3 ms against
+  instrumented 207.6 ms), so instrumentation overhead is below the noise and
+  the two runs cannot be differenced.
+
+- [ ] Next measurement, still no production change: price `copy_buffer_to_buffer`
+      from an already-mapped `MAP_WRITE` source, and multi-threaded staging into
+      several windows, in `upload_probe.rs`. The first decides whether the
+      105.7 ms CPU copy can be removed by keeping RAM geometry in GPU-visible
+      host memory; the second decides whether it can be cut by parallel copies.
+      **Measured 2026-12-06, 1 GiB per run, 8 MiB windows, 5 repeats, every
+      row byte-verified:**
+      - Reference `write_buffer_with`, one thread: total p50 114.8 ms, CPU
+        staging copy 106.3 ms, 8.71 GiB/s.
+      - Route A, host-visible `MAP_WRITE` chunks plus `copy_buffer_to_buffer`:
+        total p50 88.9 ms, CPU encode 8.4 ms, GPU copy wait 81.5 ms,
+        11.25 GiB/s. Chunk size (32 or 128 MiB) does not matter; `unmap` is
+        5-30 us; one-time fill is 101-115 ms per GiB; `max_buffer_size` is
+        4 GiB. The 12.9 GiB/s copy is at PCIe 3.0 x16 saturation, so route A
+        removes the CPU copy but leaves a link floor of about 80 ms per GiB.
+      - Route B, parallel staging: 1 thread 156.6 ms, 2 threads 176.8 ms with
+        115-192 ms spread, 4 threads 107.5 ms, 6 threads 104.2 ms. Aggregate
+        CPU copy time grows from 148 ms to 520 ms, and the best route B row is
+        only 9% faster than the single-threaded reference. The one-thread row
+        is 36% slower than the reference for identical work, so route B's
+        absolute numbers are not comparable and its scaling is unreliable.
+      - Neither route is a frame time. Route A's benefit depends on the copy
+        overlapping the draws, which the 13 depth probes currently prevent
+        across bands.
+      - **Overlap probe (`gpu/overlap_probe.rs`, 2026-12-06):** on this card a
+        host-to-device copy does **not** overlap a draw. 1 GiB copy plus a
+        calibrated draw workload, five repeats, three submission structures:
+        `O` from wall clock is 0.055 / -0.054 / 0.001 and from GPU timestamps
+        0.043 / -0.039 / -0.015. The GPU intervals are additive: copy 80.7 ms
+        plus draw 13.2 ms equals the interleaved 93.4 ms. `batch8` lowers the
+        copy from 81.4 to 80.1 ms and CPU encode from 4.0 to 0.9 ms, while
+        `batch1_split` raises CPU encode to 19.4 ms. Encoder-level
+        `write_timestamp` returns zeros on this D3D12 configuration; pass-level
+        markers work (period 1 ns).
+      - Route A therefore does not change the GPU timeline: the same copies and
+        draws stay serialized. It only removes CPU work (staging memcpy, the
+        staging-backlog waits, most of the encode time). Its frame gain is the
+        part of that CPU time currently on the critical path, which is not
+        measured yet: the opaque streaming phase costs 119 ms for 781 MB
+        (152 ms per GiB) against a 106 ms per GiB CPU rate and an 80 ms per GiB
+        GPU rate, so the phase also carries serialization that route A would
+        remove.
+- [ ] Decide route A with one more measurement, still without touching the
+      production path's behaviour: per-segment GPU timestamps inside the
+      streaming loop (copy segment against draw segment) next to the CPU wall,
+      so the CPU staging time on the critical path can be separated from the
+      part that already overlaps GPU work.
+      **Measured 2026-12-06** (`gpu/residency_segments.rs`, pass-level markers,
+      one flush in eight, no wait inserted, read outside the frame):
+      - Instrumentation cost is not detectable: probes on 196.97 ms against
+        207.6 ms without segments, probes off 622.4 ms against 612.3 ms.
+      - Per sampled opaque flush: CPU staging 845 us, CPU encode 84 us, GPU
+        `begin` to `mid` (copy plus submit latency) 712 us, GPU `mid` to `end`
+        (draw) 431 us, 7.43 MB. The GPU chain is 1,143 us against 929 us of
+        CPU work, so the CPU is about 19% ahead and staging is **not** on the
+        critical path. The probes-off run agrees: 1,258 us GPU against
+        1,040 us CPU.
+      - Consequence: the 105.7 ms of CPU staging overlaps GPU work and must not
+        be added to the GPU chain. The frame is GPU-bound.
+      - Copy is roughly half the streaming GPU chain (about 563 us of 1,143 us
+        at the measured 12.9 GiB/s), draw about 38%, submit latency the rest.
+      - Route A is therefore not justified by measurement: it removes CPU work
+        that is already off the critical path.
+- [ ] Priorities after the segment measurement: reduce transferred bytes
+      first (copy is about 44% of the frame at 12.9 GiB/s, so every MB is
+      about 0.0756 ms), then cut submission and wait overhead (backlog waits
+      14.4 ms, encode 11.1 ms, about 150 us of submit latency per flush),
+      then reduce draw work. Larger submission batches lowered both copy time
+      and CPU encode in the overlap probe.
+      **Submission and wait parameter sweep, 2026-12-06** (`BLOCKSCOPE_STREAM_WINDOWS`,
+      `BLOCKSCOPE_STREAM_BACKLOG_MB`, fixed 128 MiB in-flight cap; the page
+      budget still pays for one window, so residency, upload bytes and the
+      image are unchanged). Nine configurations plus two repeats of the two
+      best, 60 samples each, every PNG byte-identical
+      (`2922F58C6D6E613EDB1A1EC529553924B2F85AFD4CA321D36576F13081147613`),
+      upload bytes 1,060,599,604 and 20,149,455 quads in every run:
+      - Batching **hurts** in production: 1/4/8/16 windows at the current
+        32 MiB threshold give 208.2 / 232.1 / 246.7 / 254.6 ms p50. Encode time
+        falls (12.8 to 6.3 ms) but every synchronization point drains a larger
+        queue: probe GPU wait rises 26.3 to 33.4 ms and backlog waits 15.5 to
+        53.6 ms.
+      - The best configuration is the smallest batch with the largest
+        threshold: 1 window, 128 MiB, 197.3 ms p50 against 208.2 ms, with
+        waits 22 to 7 and wait time 15.4 to 4.8 ms. No batch size beat it at
+        128 MiB (232.8 / 221.5 / 259.9 ms).
+      - Three runs each: 32 MiB p50 208.0 / 208.2 / 211.1 ms, 128 MiB
+        195.0 / 197.3 / 207.9 ms, so all three 128 MiB runs beat all three
+        32 MiB runs, but the 128 MiB range (13 ms) is wider than the 32 MiB
+        range (3 ms). Median gain is 10.9 ms p50 and 11.0 ms p95.
+      - Cost: observed in-flight staging grows from 41.8 MB to 135.1 MB, one
+        batch over the 128 MiB cap. That is host memory, not device memory.
+      - Fence-based flow control is not worth its complexity now: at the best
+        configuration the remaining blocking waits are 4.8 ms, about 2.5% of
+        the frame. The larger synchronization cost is the 13 depth-probe
+        drains at 27.9 ms, which fence flow control cannot reach.
+- [ ] Maintainer decision: should the 128 MiB backlog threshold become the
+      default? It is a parameter change with a measured 5% p50 gain on
+      `000001`, a wider run-to-run range, and a deeper GPU queue that may
+      matter for interactive latency.
+- [x] Depth band sweep (`BLOCKSCOPE_RESIDENCY_DEPTH_BANDS`), 2 to 24 bands,
+      results in `docs/depth-bands-sweep-results.md`.
+      - 16 bands is the optimum in the sweep: 176.2 ms p50 against 192.0 ms at
+        12 bands in the same run, and a median of 176.2 ms against 185.5 ms
+        over three alternating runs each. 24 bands is worse (207.1 ms).
+      - The trade is consistent: 12 to 16 bands spends 3.5 ms more on probes
+        and saves 82 MB of upload; 16 to 24 bands spends 14.9 ms more and saves
+        only 62 MB.
+      - 16 bands is byte-identical to the 12-band default
+        (`2922F58C...`). The 2 to 8 band images differ from it at one pixel of
+        921,600 by one channel level, so the depth-tile culling is conservative
+        to within one pixel and one level.
+      - The 16-band advantage is 9.3 ms of median, about 5%, and one of the
+        three 16-band runs (210.1 ms) was worse than every 12-band run.
+- [x] Both defaults changed on 2026-12-06, as the maintainer approved:
+      `DEPTH_BANDS` 12 to 16 and the stream backlog threshold 32 MiB to
+      128 MiB. Both env knobs stay as diagnostic switches. Workspace format
+      check, strict all-target clippy and the render GPU suite pass.
+      - Combined verification in one measurement set, three alternating runs
+        each: baseline (12 bands, 32 MiB) median 189.9 ms p50 and 217.1 ms
+        p95; combination (16 bands, 128 MiB) median 185.8 ms p50 and 204.3 ms
+        p95. Both export the same PNG hash.
+      - The combined median gain is 4.1 ms, smaller than the sum of the two
+        levers measured separately (10.9 and 9.3 ms). The p95 gain is 12.9 ms.
+        Every deterministic counter favours the combination: 82 MB less upload,
+        waits 22 to 6 (14.4 to 3.4 ms), flushes 105 to 104.
+      - The same configuration drifted 9.6 ms between measurement sets, so the
+        4.1 ms median difference is smaller than the set-to-set drift.
+- [x] Block-level visibility diagnostic (`gpu/block_visibility.rs`, spec
+      `tasks/block-visibility-diagnostic-spec.md`, plan
+      `tasks/block-visibility-diagnostic-plan.md`). 36 cameras, 12 yaw values
+      at three elevations, 64 blocks sampled per page, results in
+      `docs/block-visibility-results.md`. Diagnostic cost p50 15.3 ms, p95
+      24.9 ms per frame.
+      - Streamed bands keep 63.3% of their quads: a **1.58x** reduction, not the
+        5.2x the synthetic probe assumed.
+      - Resident pages keep 35.6% (2.81x), but they are drawn first with
+        nothing in front of them, so that ratio needs a reordering or the
+        previous frame's tiles to be usable.
+      - Band 0 keeps 99.6%: the nearest band cannot be culled.
+      - Net estimate for the streamed path: about 10 ms of a 197 ms frame after
+        compaction, the 12 band passes and the unmeasured page-origin cost.
+- [ ] Decide whether the GPU cull and compaction work proceeds. The measured
+      ratio is 1.58x on the streamed path, so the conservative variant's payoff
+      is roughly 5% of the frame, not the 30% the synthetic probe suggested.
+      The other open questions in `tasks/gpu-cull-compaction-spec.md` stay
+      undecided until this is settled.
+- [ ] Next single-variable sweep, if approved: `DEPTH_BANDS` (12 today)
+      against the 128 MiB threshold. Each band costs one queue drain of about
+      2.1 ms, so fewer bands trade culling for fewer drains; upload bytes must
+      be recorded because they will rise.
+- [ ] Compute and draw-call pricing, measured 2026-12-06 (`gpu/draw_call_probe.rs`,
+      `gpu/compute_probe.rs`, both measurement-only):
+      - A plain draw call costs 0.077 us of GPU time and about 0.087 us of CPU
+        encoding at 10^6 draws; re-setting a dynamic-offset bind group before
+        every draw costs 0.204 us GPU and 0.214 us CPU. The block-granularity
+        ladder's 2,144,890 draw calls would therefore need 165-438 ms of GPU
+        time and 187-459 ms of CPU encoding to replace about 76 ms of drawing,
+        so block granularity is only viable as compute culling plus compaction
+        into a few indirect draws.
+      - Compute expansion of 16-byte source records into 32-byte records costs
+        18.47 ms per GiB of output (54.1 GiB/s, five repeats, kernel verified
+        against Rust). Copying the same output costs 77 ms per GiB, so
+        expansion is about four times cheaper per output byte even before a
+        realistic unpacking kernel is priced. Device limits: `max_buffer_size`
+        4 GiB, `max_storage_buffer_binding_size` about 2 GiB,
+        `max_compute_workgroups_per_dimension` 65,535.
+      - The expansion figure is an upper bound on throughput: the kernel is
+        trivial arithmetic. A real kernel that decodes packed fields will be
+        slower, and the gain depends on the compression ratio, which is
+        unmeasured. The 92-byte fallback records are the largest opportunity.
+      - Full compressed residency does not obviously fit: 87.9M quads at 16
+        bytes is about 1.41 GB before the expanded arena, against a 1.35 GiB
+        budget.
+- [ ] GPU execution time is still not separated from queue starvation: the
+      frame's GPU markers (191.1 of 207.6 ms) include starvation. Timestamps
+      around the copy and draw segments, or a resident-only control, are needed
+      before any GPU-side occlusion design is costed.

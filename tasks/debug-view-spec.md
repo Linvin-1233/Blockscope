@@ -4,6 +4,36 @@
 **Date:** 2026-12-03
 **Parent:** none. A diagnostic example, like `page_residency_bench`.
 
+The actual local implementation lives outside git at
+`C:/Users/weizh/AppData/Local/Temp/opencode/blockscope-view`. The original
+in-repository example proposal below remains historical. On 2026-12-05 the
+local window gained automatic redraws while pages load, explicit loading/
+ready/budget-limited titles, translucent triangle counts, a settled-frame
+`--png PATH`, and `--frames N` (a maximum frame count, with early exit when
+loading settles). See `docs/performance-interactive.md` for measured results.
+
+The maintainer authorized the GPU presentation and background preparation
+upgrade on 2026-12-05; its current contract supersedes the historical rendering
+and engine-boundary proposal below. See `tasks/interactive-latency-spec.md`
+and `tasks/interactive-latency-plan.md`.
+
+The local viewer now presents through a GPU surface. Camera-independent RAM
+geometry is built on a background worker with bounded result delivery and
+event-loop wakeups. The window consumes ready results and caps cache upload
+batches; normal display frames do not read color pixels back to the CPU.
+`--readback` and `--sync-geometry` retain explicit diagnostic comparisons.
+`--benchmark N` times a warmed orbit after cache loading settles;
+`--input-probe` measures synthetic event scheduling during loading. Neither
+reports physical input-to-photon latency.
+
+Dragging or zooming draws the current camera from prepared geometry. A
+completed model stays available across all views. The title reports RAM
+preparation, resident GPU pages and per-frame geometry uploads. `--budget MB`
+caps the GPU cache and `--ram MB` caps host geometry. Defaults use the adapter
+working-set calculation and, on Windows, 75% of available physical RAM at
+session start. The older synchronous preparation and still-refinement APIs
+continue to serve borrowed scenes and offline benches.
+
 ## Objective
 
 Every check on the residency path so far has been a PNG or a JSON row.
