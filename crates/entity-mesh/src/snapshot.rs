@@ -148,6 +148,7 @@ pub fn build_entity_mesh(
                         inputs.items,
                         inputs.text,
                         root,
+                        texture_sources.item_offset,
                         texture_sources.text_offset,
                         data_version,
                     );
@@ -217,6 +218,7 @@ pub fn build_entity_mesh(
                             entity,
                             item,
                             inputs.items,
+                            texture_sources.item_offset,
                             data_version,
                             world,
                         )
@@ -226,6 +228,7 @@ pub fn build_entity_mesh(
                             item,
                             entity,
                             inputs.items,
+                            texture_sources.item_offset,
                             data_version,
                             root,
                         )
@@ -309,6 +312,7 @@ pub fn build_entity_mesh(
                         inputs.materials,
                         inputs.items,
                         inputs.text,
+                        texture_sources.item_offset,
                         texture_sources.text_offset,
                         data_version,
                         world,

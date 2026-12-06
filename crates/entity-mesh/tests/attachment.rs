@@ -113,6 +113,7 @@ fn block_attachment_translation_uses_model_units_once() {
         None,
         root,
         0,
+        0,
         3700,
     );
 

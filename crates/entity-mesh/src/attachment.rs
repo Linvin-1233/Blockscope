@@ -32,6 +32,7 @@ pub fn build_attachments(
     items: Option<&ItemSnapshot>,
     text: Option<&TextSnapshot>,
     root: Transform,
+    item_offset: u16,
     text_offset: u16,
     data_version: i32,
 ) -> AttachmentOutput {
@@ -57,8 +58,14 @@ pub fn build_attachments(
         output.attachments += 1;
         match attachment.kind {
             AttachmentKind::Item => {
-                let item =
-                    item_attachment_quads(attachment, entity, items, data_version, part_transform);
+                let item = item_attachment_quads(
+                    attachment,
+                    entity,
+                    items,
+                    item_offset,
+                    data_version,
+                    part_transform,
+                );
                 output.quads.extend(item.quads);
                 output.missing_item |= item.missing_item;
                 output.missing_special_handler |= item.missing_special_handler;
@@ -248,6 +255,7 @@ mod tests {
             None,
             crate::Transform::IDENTITY,
             0,
+            0,
             3700,
         );
         assert!(output.invalid);
@@ -313,6 +321,7 @@ mod tests {
             None,
             root,
             0,
+            0,
             4903,
         );
         assert_eq!(output.attachments, 1);
@@ -361,6 +370,7 @@ mod tests {
             None,
             None,
             root,
+            0,
             0,
             4903,
         );

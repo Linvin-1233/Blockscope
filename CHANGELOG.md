@@ -114,6 +114,8 @@
 
 ### 修复
 
+- 修复物品 quad 采样合并贴图集时未加 `item_offset`：带方块或实体贴图时，掉落物、
+  物品展示框、物品附件和物品展示实体都会采样到错误的贴图。
 - 修复 state 实例化布局在多 region 场景下除首个 region 外全部读错 side table
   （可见性 mask 与 AO 都取自第一个 region）：逐 region 顶点缓冲改为在 side
   offset 重定位之后创建。新增跨两个 region key 的字节一致性测试。

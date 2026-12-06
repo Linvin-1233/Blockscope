@@ -1,11 +1,13 @@
 use blockscope_entity::EntityCatalog;
 use blockscope_entity_mesh::{
-    EntityMeshInputs, SpecialEntityRegistry, build_entity_mesh, collect_item_stacks,
+    EntityMeshInputs, SpecialEntityRegistry, TextureSources, build_entity_mesh, collect_item_stacks,
 };
 use blockscope_item::{ItemRenderer, ItemStack};
-use blockscope_material::{AssetSource, EntityMaterialSet};
+use blockscope_material::{AssetSource, EntityMaterialSet, MaterialSet};
+use blockscope_mesh::NO_TEXTURE;
 use blockscope_nbt::{NbtCompound, NbtValue};
 use blockscope_scene::{BlockStateKey, Entity, PackedIndices, Region, Scene, SceneMetadata};
+use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::io::BufWriter;
 use std::path::Path;
@@ -132,4 +134,94 @@ fn item_frame_renders_a_body_and_the_item() {
     let collected = collect_item_stacks(&scene, EntityCatalog::builtin().unwrap());
     assert_eq!(collected.len(), 1);
     assert_eq!(collected[0].0.id, "minecraft:apple");
+}
+
+/// The item pack plus one textured block, so the merged atlas has block
+/// textures ahead of the item textures.
+fn pack_with_block(root: &Path) {
+    pack(root);
+    write(
+        &root.join("assets/minecraft/blockstates/stone.json"),
+        r#"{"variants":{"":{"model":"minecraft:block/stone"}}}"#,
+    );
+    write(
+        &root.join("assets/minecraft/models/block/stone.json"),
+        r##"{
+            "textures": {"all": "block/stone"},
+            "elements": [{
+                "from": [0, 0, 0],
+                "to": [16, 16, 16],
+                "faces": {
+                    "down": {"texture": "#all"},
+                    "up": {"texture": "#all"},
+                    "north": {"texture": "#all"},
+                    "south": {"texture": "#all"},
+                    "west": {"texture": "#all"},
+                    "east": {"texture": "#all"}
+                }
+            }]
+        }"##,
+    );
+    write_png(&root.join("assets/minecraft/textures/block/stone.png"));
+}
+
+#[test]
+fn item_quads_sample_the_merged_atlas_through_the_item_offset() {
+    let dir = tempfile::tempdir().unwrap();
+    pack_with_block(dir.path());
+    let scene = scene();
+    let materials = MaterialSet::open(source(dir.path())).unwrap();
+    let block_snapshot = materials.snapshot([BlockStateKey::simple("minecraft:stone")]);
+    let entity_materials =
+        EntityMaterialSet::open_with_catalog(source(dir.path()), EntityCatalog::builtin().unwrap());
+    let entity_snapshot = entity_materials.snapshot(&scene);
+
+    let stack = item_stack();
+    let mut item_renderer = ItemRenderer::open(source(dir.path())).unwrap();
+    item_renderer.prepare(&stack, 3700);
+    let item_snapshot = item_renderer.snapshot();
+
+    // The block snapshot contributes textures, so the item textures do not
+    // start at id 0 in the merged set.
+    let merged = TextureSources::merge_snapshots(
+        Some(&block_snapshot),
+        &entity_snapshot,
+        Some(&item_snapshot),
+        None,
+    )
+    .unwrap();
+    assert!(
+        merged.item_offset > 0,
+        "block textures must precede the item textures"
+    );
+    let item_texture_count = item_snapshot.textures().len();
+    assert!(item_texture_count > 0, "the apple model must be textured");
+
+    let specials = SpecialEntityRegistry::default();
+    let mesh = build_entity_mesh(
+        &scene,
+        &EntityMeshInputs {
+            materials: Some(&block_snapshot),
+            entities: &entity_snapshot,
+            items: Some(&item_snapshot),
+            text: None,
+            specials: &specials,
+            limits: Default::default(),
+        },
+    )
+    .unwrap();
+
+    let sampled_in_item_range: BTreeSet<u16> = mesh
+        .pages
+        .iter()
+        .flat_map(|page| page.quads.iter())
+        .map(|quad| quad.texture)
+        .filter(|texture| *texture != NO_TEXTURE && *texture >= merged.item_offset)
+        .collect();
+    assert_eq!(
+        sampled_in_item_range.len(),
+        item_texture_count,
+        "item quads must sample the merged atlas at item_offset + their item-local id, \
+         not the item-local id alone"
+    );
 }

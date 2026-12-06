@@ -189,16 +189,28 @@ fn dropped_stack_quantity_uses_vanilla_thresholds_and_distinct_static_copies() {
                     ..Default::default()
                 },
             );
-            let output =
-                item_entity_quads(variant, entity, Some(&snapshot), 3700, Transform::IDENTITY);
+            let output = item_entity_quads(
+                variant,
+                entity,
+                Some(&snapshot),
+                0,
+                3700,
+                Transform::IDENTITY,
+            );
             assert_eq!(
                 output.quads.len(),
                 base.quads.len() * copies,
                 "{id} count {count}"
             );
             assert!(!output.missing_item);
-            let again =
-                item_entity_quads(variant, entity, Some(&snapshot), 3700, Transform::IDENTITY);
+            let again = item_entity_quads(
+                variant,
+                entity,
+                Some(&snapshot),
+                0,
+                3700,
+                Transform::IDENTITY,
+            );
             for (a, b) in output.quads.iter().zip(&again.quads) {
                 assert_eq!(a.positions, b.positions);
             }
@@ -342,7 +354,7 @@ fn invalid_or_empty_dropped_stacks_never_create_a_fake_item() {
         let VariantModel::Item(variant) = &resolved.variant.model else {
             panic!("not item")
         };
-        let output = item_entity_quads(variant, entity, None, 4189, Transform::IDENTITY);
+        let output = item_entity_quads(variant, entity, None, 0, 4189, Transform::IDENTITY);
         assert!(output.missing_item);
         assert!(output.quads.is_empty());
     }
@@ -361,7 +373,14 @@ fn empty_models_and_unsupported_specials_have_explicit_outcomes() {
         let VariantModel::Item(variant) = &resolved.variant.model else {
             panic!("not item")
         };
-        let output = item_entity_quads(variant, entity, Some(&snapshot), 4189, Transform::IDENTITY);
+        let output = item_entity_quads(
+            variant,
+            entity,
+            Some(&snapshot),
+            0,
+            4189,
+            Transform::IDENTITY,
+        );
         assert!(output.quads.is_empty());
         assert!(!output.missing_item);
         assert_eq!(output.special, id == "special");
@@ -480,8 +499,14 @@ fn dropped_items_require_an_explicit_positive_integer_count() {
             let VariantModel::Item(variant) = &resolved.variant.model else {
                 panic!("not item")
             };
-            let output =
-                item_entity_quads(variant, entity, Some(&snapshot), 4189, Transform::IDENTITY);
+            let output = item_entity_quads(
+                variant,
+                entity,
+                Some(&snapshot),
+                0,
+                4189,
+                Transform::IDENTITY,
+            );
             assert!(output.missing_item);
             assert!(output.quads.is_empty());
         }
@@ -577,7 +602,14 @@ fn a_registered_special_name_without_an_entity_mesh_implementation_is_still_unsu
     let VariantModel::Item(variant) = &resolved.variant.model else {
         panic!("not item")
     };
-    let output = item_entity_quads(variant, entity, Some(&snapshot), 4189, Transform::IDENTITY);
+    let output = item_entity_quads(
+        variant,
+        entity,
+        Some(&snapshot),
+        0,
+        4189,
+        Transform::IDENTITY,
+    );
     assert!(output.special);
     assert!(output.missing_special_handler);
     assert!(output.quads.is_empty());

@@ -146,6 +146,9 @@ User-facing changes are recorded here. The format follows
 
 ### Fixed
 
+- Fix item quads sampling the merged atlas without the `item_offset`, so dropped
+  items, item frames, item attachments and item displays used the wrong texture
+  whenever block or entity textures were present.
 - Fix the state-instanced layout reading the first region's side table in every
   region after the first, so both the visibility mask and ambient occlusion were
   wrong: the per-region vertex buffers are now created after the side offsets

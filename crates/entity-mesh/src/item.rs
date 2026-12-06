@@ -21,6 +21,7 @@ pub fn item_entity_quads(
     variant: &ItemVariant,
     entity: &Entity,
     items: Option<&ItemSnapshot>,
+    item_offset: u16,
     data_version: i32,
     root: Transform,
 ) -> ItemOutput {
@@ -74,7 +75,7 @@ pub fn item_entity_quads(
         let copy_transform = stack_copy_transform(&mesh, copy, copies)
             .then(hover)
             .then(transform);
-        let item = item_quads_for_mesh(&mesh, items, copy_transform);
+        let item = item_quads_for_mesh(&mesh, items, item_offset, copy_transform);
         output.quads.extend(item.quads);
         output.special |= item.special;
         // A registered item handler name is not a callable entity-mesh handler.
@@ -112,6 +113,7 @@ pub fn item_attachment_quads(
     attachment: &Attachment,
     entity: &Entity,
     items: Option<&ItemSnapshot>,
+    item_offset: u16,
     data_version: i32,
     part_transform: Transform,
 ) -> ItemOutput {
@@ -142,13 +144,21 @@ pub fn item_attachment_quads(
     let transform = attach
         .then(Transform::scale([16.0; 3]))
         .then(part_transform);
-    item_quads_for_stack(&stack, items, data_version, &context, transform)
+    item_quads_for_stack(
+        &stack,
+        items,
+        item_offset,
+        data_version,
+        &context,
+        transform,
+    )
 }
 
 pub fn item_frame_quads(
     entity: &Entity,
     variant: &ItemVariant,
     items: Option<&ItemSnapshot>,
+    item_offset: u16,
     data_version: i32,
     world: [f64; 3],
 ) -> ItemOutput {
@@ -205,7 +215,14 @@ pub fn item_frame_quads(
         .then(Transform::rotation_z(rotation as f64 * 45.0))
         .then(Transform::translation([0.0, 0.0, 0.4375]));
     let item_transform = local.then(frame_root);
-    let item_output = item_quads_for_stack(&stack, items, data_version, &context, item_transform);
+    let item_output = item_quads_for_stack(
+        &stack,
+        items,
+        item_offset,
+        data_version,
+        &context,
+        item_transform,
+    );
     output.quads.extend(item_output.quads);
     output.special |= item_output.special;
     output.missing_special_handler |= item_output.missing_special_handler;
@@ -215,6 +232,7 @@ pub fn item_frame_quads(
 fn item_quads_for_stack(
     stack: &ItemStack,
     items: Option<&ItemSnapshot>,
+    item_offset: u16,
     data_version: i32,
     context: &ItemRenderContext,
     transform: Transform,
@@ -226,10 +244,15 @@ fn item_quads_for_stack(
         };
     };
     let mesh = items.resolve(stack, data_version, context);
-    item_quads_for_mesh(&mesh, items, transform)
+    item_quads_for_mesh(&mesh, items, item_offset, transform)
 }
 
-fn item_quads_for_mesh(mesh: &ItemMesh, items: &ItemSnapshot, transform: Transform) -> ItemOutput {
+fn item_quads_for_mesh(
+    mesh: &ItemMesh,
+    items: &ItemSnapshot,
+    item_offset: u16,
+    transform: Transform,
+) -> ItemOutput {
     let mut output = ItemOutput::default();
     if let Some(special) = &mesh.special {
         output.special = true;
@@ -240,6 +263,9 @@ fn item_quads_for_mesh(mesh: &ItemMesh, items: &ItemSnapshot, transform: Transfo
     }
     for model_quad in &mesh.quads {
         let mut quad = EntityQuad::from_model_quad(model_quad, 1.0, RenderLayer::Opaque);
+        // `ItemMesh` texture ids are local to the item texture set; the merged
+        // atlas appends material, entity, item and text textures in that order.
+        quad.texture = quad.texture.checked_add(item_offset).unwrap_or(NO_TEXTURE);
         quad.transform(transform);
         output.quads.push(quad);
     }

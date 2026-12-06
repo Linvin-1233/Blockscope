@@ -5,7 +5,7 @@ use crate::text::{color_from_argb, layout_quads};
 use blockscope_entity::{DisplayKind, DisplayVariant, NbtPath};
 use blockscope_item::{ItemDisplayContext, ItemRenderContext, ItemSnapshot, ItemStack};
 use blockscope_material::MaterialSnapshot;
-use blockscope_mesh::{BillboardMode, RenderLayer, Rgba};
+use blockscope_mesh::{BillboardMode, NO_TEXTURE, RenderLayer, Rgba};
 use blockscope_nbt::{NbtCompound, NbtValue};
 use blockscope_scene::Entity;
 use blockscope_text::{TextAlignment, TextComponent, TextOptions, TextSnapshot};
@@ -29,6 +29,7 @@ pub fn display_quads(
     materials: Option<&MaterialSnapshot>,
     items: Option<&ItemSnapshot>,
     text: Option<&TextSnapshot>,
+    item_offset: u16,
     text_offset: u16,
     data_version: i32,
     world: [f64; 3],
@@ -73,6 +74,8 @@ pub fn display_quads(
                 .then(Transform::translation(world));
             for model_quad in &mesh.quads {
                 let mut quad = EntityQuad::from_model_quad(model_quad, 1.0, RenderLayer::Opaque);
+                // Item texture ids are local to the item texture set.
+                quad.texture = quad.texture.checked_add(item_offset).unwrap_or(NO_TEXTURE);
                 quad.transform(transform);
                 quad.billboard = billboard;
                 output.quads.push(quad);
