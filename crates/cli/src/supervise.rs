@@ -18,6 +18,10 @@ mod rss;
 use self::rss::process_rss_bytes;
 
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(10);
+/// A worker that never writes `hello` must not stall the supervisor: the
+/// reader thread hands the line over through a channel and the event loop waits
+/// with a deadline.
+const WORKER_HELLO_TIMEOUT: Duration = Duration::from_secs(30);
 const MIB: u64 = 1024 * 1024;
 /// Upper bound for worker processes; each worker also owns threads and a cache.
 const MAX_SUPERVISOR_WORKERS: u32 = 256;
@@ -336,10 +340,20 @@ pub fn run(args: SuperviseArgs) -> Result<(), CliError> {
                     continue;
                 }
                 if shutdown_at.is_some() {
+                    fail_busy_jobs(
+                        pool.iter_mut().filter_map(|worker| worker.busy.take()),
+                        &mut out,
+                        "SHUTDOWN",
+                        "worker is shutting down",
+                    )?;
                     continue;
                 }
 
                 let job = pool.get_mut(index).and_then(|worker| worker.busy.take());
+                // A worker that closed stdout may still be running. A blocking
+                // wait here would stall the loop that enforces timeouts and the
+                // memory ceiling, so reap it by killing it first.
+                let _ = pool[index].child.kill();
                 let _ = pool[index].child.wait();
 
                 if let Some(job) = job {
@@ -412,6 +426,12 @@ pub fn run(args: SuperviseArgs) -> Result<(), CliError> {
                 break;
             }
             if Instant::now() >= deadline {
+                fail_busy_jobs(
+                    pool.iter_mut().filter_map(|worker| worker.busy.take()),
+                    &mut out,
+                    "SHUTDOWN",
+                    "worker is shutting down",
+                )?;
                 for worker in &mut pool {
                     let _ = worker.child.kill();
                     let _ = worker.child.wait();
@@ -533,6 +553,17 @@ fn dispatch(
     }
 }
 
+/// Whether a render request produces video. The worker lowercases `format`
+/// before matching it, so the supervisor has to classify it the same way or a
+/// legal `"MP4"` job would be given the image deadline instead of the video one.
+fn is_video_request(value: &Value) -> bool {
+    value
+        .get("format")
+        .and_then(Value::as_str)
+        .map(str::to_ascii_lowercase)
+        .is_some_and(|format| matches!(format.as_str(), "mp4" | "gif"))
+}
+
 fn job_timeout(
     video: bool,
     video_timeout: Option<Duration>,
@@ -604,6 +635,23 @@ fn cache_budget(requested: u64, memory_limit: Option<u64>) -> u64 {
     memory_limit.map(|limit| limit / 2).unwrap_or(0)
 }
 
+/// Wait for the worker's `hello` line with a deadline. A blocking read here
+/// would freeze the event loop that enforces job timeouts and the memory
+/// ceiling, so the line arrives through a channel instead.
+fn await_hello(
+    rx: Receiver<std::io::Result<String>>,
+    timeout: Duration,
+) -> Result<String, CliError> {
+    match rx.recv_timeout(timeout) {
+        Ok(Ok(hello)) => Ok(hello),
+        Ok(Err(error)) => Err(CliError::internal(format!("read worker hello: {error}"))),
+        Err(_) => Err(CliError::internal(format!(
+            "worker did not send hello within {} seconds",
+            timeout.as_secs()
+        ))),
+    }
+}
+
 fn spawn_worker(
     index: usize,
     generation: u64,
@@ -654,21 +702,21 @@ fn spawn_worker(
         .take()
         .ok_or_else(|| CliError::internal("worker has no stdout"))?;
 
+    // One reader thread owns stdout for the worker's whole life: it hands the
+    // `hello` line over a channel so the caller can wait with a deadline, then
+    // streams the remaining lines as events.
     let mut reader = BufReader::new(stdout);
-    let mut hello = String::new();
-    reader
-        .read_line(&mut hello)
-        .map_err(|error| CliError::internal(format!("read worker hello: {error}")))?;
-    if !hello.contains("\"hello\"") {
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err(CliError::internal("worker did not send hello"));
-    }
-
+    let (hello_tx, hello_rx) = mpsc::channel();
+    let lines_tx = tx.clone();
     thread::spawn(move || {
+        let mut hello = String::new();
+        let result = reader.read_line(&mut hello).map(|_| hello);
+        if hello_tx.send(result).is_err() {
+            return;
+        }
         for line in reader.lines() {
             let Ok(line) = line else { break };
-            if tx
+            if lines_tx
                 .send(Event::WorkerLine {
                     index,
                     generation,
@@ -679,8 +727,24 @@ fn spawn_worker(
                 return;
             }
         }
-        let _ = tx.send(Event::WorkerClosed { index, generation });
+        let _ = lines_tx.send(Event::WorkerClosed { index, generation });
     });
+
+    let hello = match await_hello(hello_rx, WORKER_HELLO_TIMEOUT) {
+        Ok(hello) => hello,
+        Err(error) => {
+            // Killing the child closes stdout, which releases the reader
+            // thread that is still blocked on the first line.
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(error);
+        }
+    };
+    if !hello.contains("\"hello\"") {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(CliError::internal("worker did not send hello"));
+    }
 
     Ok(Worker {
         child,
@@ -770,10 +834,7 @@ fn read_stdin(tx: SyncSender<Event>) {
                     .filter(|hash| !hash.is_empty())
                     .map(|hash| hash.to_ascii_lowercase())
                     .unwrap_or_default();
-                let video = matches!(
-                    value.get("format").and_then(Value::as_str),
-                    Some("mp4" | "gif")
-                );
+                let video = is_video_request(&value);
                 if tx
                     .send(Event::Request(Job {
                         id,
@@ -820,6 +881,21 @@ fn route_key(line: &str) -> String {
         })
         .map(|bytes| blockscope_scene::sha256(&bytes).to_hex())
         .unwrap_or_default()
+}
+
+/// Answer every job a worker still holds. A client that never receives a
+/// response for an accepted request cannot tell it apart from a lost
+/// connection, so shutdown answers the in-flight jobs instead of dropping them.
+fn fail_busy_jobs(
+    jobs: impl Iterator<Item = Job>,
+    out: &mut impl Write,
+    code: &str,
+    message: &str,
+) -> Result<(), CliError> {
+    for job in jobs {
+        write_error(out, &job.id, code, message)?;
+    }
+    Ok(())
 }
 
 fn write_error(out: &mut impl Write, id: &str, code: &str, message: &str) -> Result<(), CliError> {

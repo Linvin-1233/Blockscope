@@ -115,6 +115,99 @@ fn video_jobs_use_the_video_timeout() {
 }
 
 #[test]
+fn video_requests_are_detected_as_case_insensitively_as_the_worker_accepts_them() {
+    for format in ["mp4", "gif", "MP4", "Gif", "mP4"] {
+        let value = json!({ "type": "render", "format": format });
+        assert!(is_video_request(&value), "{format} must be a video job");
+    }
+    for format in ["png", "PNG", "webp"] {
+        let value = json!({ "type": "render", "format": format });
+        assert!(
+            !is_video_request(&value),
+            "{format} must not be a video job"
+        );
+    }
+    assert!(!is_video_request(&json!({ "type": "render" })));
+}
+
+#[test]
+fn a_worker_that_never_sends_hello_times_out() {
+    let (tx, rx) = mpsc::channel();
+    let started = Instant::now();
+
+    let error = await_hello(rx, Duration::from_millis(50)).expect_err("must not block forever");
+
+    assert!(error.message.contains("hello"), "{}", error.message);
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "the wait must end at the deadline"
+    );
+    drop(tx);
+}
+
+#[test]
+fn a_hello_that_arrives_in_time_is_returned() {
+    let (tx, rx) = mpsc::channel();
+    tx.send(Ok("{\"type\":\"hello\"}\n".to_string())).unwrap();
+
+    assert_eq!(
+        await_hello(rx, Duration::from_secs(5)).unwrap(),
+        "{\"type\":\"hello\"}\n"
+    );
+}
+
+#[test]
+fn a_failed_hello_read_is_reported() {
+    let (tx, rx) = mpsc::channel();
+    tx.send(Err(std::io::Error::other("pipe closed"))).unwrap();
+
+    let error = await_hello(rx, Duration::from_secs(5)).expect_err("read failure must surface");
+    assert!(error.message.contains("hello"), "{}", error.message);
+}
+
+#[test]
+fn every_in_flight_job_is_answered_when_the_pool_shuts_down() {
+    let jobs = vec![
+        Job {
+            id: "first".to_string(),
+            hash: String::new(),
+            line: "{}".to_string(),
+            attempts: 0,
+            video: false,
+        },
+        Job {
+            id: "second".to_string(),
+            hash: String::new(),
+            line: "{}".to_string(),
+            attempts: 1,
+            video: true,
+        },
+    ];
+
+    let mut out = Vec::new();
+    fail_busy_jobs(
+        jobs.into_iter(),
+        &mut out,
+        "SHUTDOWN",
+        "worker is shutting down",
+    )
+    .unwrap();
+
+    let written = String::from_utf8(out).unwrap();
+    let lines: Vec<Value> = written
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(lines.len(), 2, "one response per in-flight job: {written}");
+    assert_eq!(lines[0]["id"], "first");
+    assert_eq!(lines[1]["id"], "second");
+    for line in &lines {
+        assert_eq!(line["ok"], false);
+        assert_eq!(line["error"]["code"], "SHUTDOWN");
+    }
+}
+
+#[test]
 fn route_key_returns_empty_hash_for_unreadable_paths() {
     let line = json!({
         "type": "render",
