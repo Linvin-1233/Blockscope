@@ -1855,7 +1855,12 @@ fn upload_state(
         ))));
     }
 
-    let mut regions = Vec::with_capacity(instances.len());
+    // Region metadata is collected first and the vertex buffers are created
+    // after `state_table::upload`, because that call rebases every record's
+    // region-local side offset into the concatenated side buffer. Creating the
+    // buffers inside the loop would upload the region-local offsets and make
+    // every region after the first read the first region's mask and AO bytes.
+    let mut pending: Vec<(Bounds, Vec<backend::StateRun>)> = Vec::with_capacity(instances.len());
     let mut origins: Vec<[f32; 4]> = Vec::with_capacity(instances.len().max(1));
     let mut fallback_records: Vec<instance::GpuQuad> = Vec::new();
     let mut fallback_ranges = [(0u32, 0u32); instance::FACE_GROUP_COUNT];
@@ -1925,19 +1930,13 @@ fn upload_state(
         }
         encoded.records = expanded;
 
-        let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("blockscope gpu region instances"),
-            contents: bytemuck::cast_slice(&encoded.records),
-            usage: wgpu::BufferUsages::VERTEX,
-        });
-        regions.push(StateRegion {
-            bounds: Bounds {
+        pending.push((
+            Bounds {
                 min: min_i,
                 max_exclusive: max_i,
             },
-            instances: buffer,
             runs,
-        });
+        ));
 
         // Quads no instance claimed go to the fallback arena.
         for &(page_index, quad_index) in &encoded.arena_quads {
@@ -1989,6 +1988,21 @@ fn upload_state(
     };
 
     let state_buffers = state_table::upload(device, context, table, &mut instances);
+    // The records now carry rebased side offsets, so the vertex buffers can be
+    // created in the same region order the loop walked.
+    let mut regions = Vec::with_capacity(pending.len());
+    for ((bounds, runs), encoded) in pending.into_iter().zip(instances.iter()) {
+        let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("blockscope gpu region instances"),
+            contents: bytemuck::cast_slice(&encoded.records),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        regions.push(StateRegion {
+            bounds,
+            instances: buffer,
+            runs,
+        });
+    }
     let region_uniforms =
         build_region_uniforms(device, context, &origins, "blockscope gpu region origins");
     Ok((regions, fallback, region_uniforms, state_buffers))

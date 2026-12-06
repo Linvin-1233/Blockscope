@@ -146,6 +146,10 @@ User-facing changes are recorded here. The format follows
 
 ### Fixed
 
+- Fix the state-instanced layout reading the first region's side table in every
+  region after the first, so both the visibility mask and ambient occlusion were
+  wrong: the per-region vertex buffers are now created after the side offsets
+  are rebased. Adds a byte-parity test across two region keys.
 - Restore glass, water, ice, and other translucent blocks in page-resident
   interactive previews through WBOIT. Both layers share the residency budget
   and survive eviction and host-cache revisits. A page that cannot fit remains
