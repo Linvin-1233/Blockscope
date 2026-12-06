@@ -1636,3 +1636,65 @@ pricing transfers). Render-crate GPU suite and strict all-target clippy pass.
       frame's GPU markers (191.1 of 207.6 ms) include starvation. Timestamps
       around the copy and draw segments, or a resident-only control, are needed
       before any GPU-side occlusion design is costed.
+
+## Code review (2026-12-06)
+
+Full-project review. Fixed in this pass (details in `CHANGELOG.md` and git
+history): the state layout's un-rebased side offsets, the missing item texture
+offset, the crates.io publish list, the supervisor handshake/reaping/shutdown
+responses, the case-sensitive video classification, and the view-render panic
+that aborted `serve`.
+
+Still open, ordered by severity:
+
+- [ ] `camera.rs` / `policy.rs`: the f32-safety check bounds the scene span but
+      not the camera-centre offset, so a far `camera_target` silently loses
+      precision instead of falling back to the CPU path.
+- [ ] `gpu/session.rs`: the multi-view opaque buffer is encoded from view 0's
+      `frame_origin` and options while each view's camera uniform uses its own
+      origin. Reject batches whose views differ, or encode per view.
+- [ ] `mesh/src/builder.rs`: `PageMesher::new` does not call
+      `MeshBuildOptions::validate()`, so `greedy + structured` emits a
+      `BlockInstance` with an empty `quad_range` (debug panic, silent in
+      release).
+- [ ] `material/src/entity/catalog.rs`: the entity snapshot resolves with the
+      scene data version while the mesh build uses the per-region one, so a
+      region carrying its own `DataVersion` loses every entity.
+- [ ] `item/src/transform.rs`: `Transform::from_spec` composes
+      `translate.then(scale).then(left).then(right)`, which contradicts
+      `entity-mesh/src/display.rs` and the documented `T * L * R * S`.
+- [ ] `text/src/layout.rs`: `Center`/`Right` align against the wrap width
+      instead of the maximum line width.
+- [ ] `entity-mesh/src/geometry.rs` and `snapshot.rs`: the `Up` face is
+      v-flipped against vanilla, and `root_transform` omits vanilla's X mirror
+      while `face_u` compensates only on North/South. Both need a vanilla
+      cross-check and must land together.
+- [ ] `material/src/model.rs`: the chest side-face UVs sample the texture rect
+      upside-down.
+- [ ] `video/src/encoder.rs`: `remove_stale_output_temps` ignores the PID in the
+      temp name, so a second process writing the same output path deletes a live
+      job's temp; the real encode has no timeout.
+- [ ] `xtask/src/args.rs`: unknown flags are accepted and `flag()` only tests key
+      presence, so `--require-complet` or `--require-complete=false` passes the
+      coverage gates vacuously.
+- [ ] `xtask/src/model_audit.rs`: the entity-model dump uses a fixed
+      world-writable temp directory and skips `javac` when `ModelDump.class`
+      already exists there.
+- [ ] CI never executes the GPU tests: they are feature-gated and `just
+      check-gpu` only runs clippy, and without a hardware adapter they skip
+      silently. Needs a self-hosted GPU job.
+- [ ] Split the files over the 800-line limit in `AGENTS.md` (`gpu/frame.rs`,
+      `gpu/backend.rs`, `entity/catalog.rs`, `gpu/compact.rs`, `gpu/cull.rs`,
+      `xtask/model_audit.rs`, `cli/serve.rs`, `visibility/pyramid.rs`,
+      `gpu/state_table.rs`, `visibility/coverage.rs`, `mesh/builder.rs`).
+- [ ] Remove the committed `out-page-residency.png` benchmark artifact and
+      ignore it.
+- [ ] Optional items from the same review: `state_table.rs` `fallback_bytes`
+      counts translucent quads its comment says it skips; `backend.rs` leaves a
+      readback buffer map-pending on early returns; `frame.rs` counts regions
+      with no state runs as drawn; `cull.rs` lets a partially covering all-air
+      region clear a whole page's wall mask; `supervise.rs` `--memory`
+      multiplication can overflow and `route_key` ignores `--force-limits`;
+      PNG/OBJ/PLY writes are not atomic; duplicate view yaws overwrite each
+      other; the worker validates options after parsing and has no panic
+      barrier.

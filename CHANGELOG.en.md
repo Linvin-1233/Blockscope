@@ -146,6 +146,14 @@ User-facing changes are recorded here. The format follows
 
 ### Fixed
 
+- Fix a panic in one multi-view render aborting the whole `serve` process: the
+  view now only fails its own batch with `INTERNAL_ERROR`.
+- Fix the supervisor's worker handshake and reaping stalling the event loop: the
+  `hello` wait now has a 30 second deadline and a worker that closed stdout is
+  killed before it is reaped. In-flight jobs are no longer dropped on shutdown;
+  every one is answered with `SHUTDOWN`. `format` is now classified
+  case-insensitively like the worker accepts it, so `"MP4"` no longer gets the
+  image deadline.
 - Fix item quads sampling the merged atlas without the `item_offset`, so dropped
   items, item frames, item attachments and item displays used the wrong texture
   whenever block or entity textures were present.

@@ -114,6 +114,12 @@
 
 ### 修复
 
+- 修复多视图渲染中某个视角 panic 会直接终止 `serve` 进程：该视角现在只让
+  本批次返回 `INTERNAL_ERROR`。
+- 修复 `supervise` 的 worker 握手与回收会卡死事件循环：等待 `hello` 现在有
+  30 秒上限，worker 关闭 stdout 后先 kill 再回收；关停时在途任务不再被静默
+  丢弃，全部返回 `SHUTDOWN`。`format` 判定改为与 worker 一致的大小写不敏感，
+  `"MP4"` 不会再拿到图片超时。
 - 修复物品 quad 采样合并贴图集时未加 `item_offset`：带方块或实体贴图时，掉落物、
   物品展示框、物品附件和物品展示实体都会采样到错误的贴图。
 - 修复 state 实例化布局在多 region 场景下除首个 region 外全部读错 side table
