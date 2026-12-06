@@ -151,8 +151,8 @@ fn region_page_bounds(region: &Region) -> Result<([i32; 3], [i32; 3]), MeshError
 
 /// Pages containing at least one non-air block in `region`.
 ///
-/// The scan decodes the packed stream sequentially and only divides once per
-/// y/z row, so sparse regions do not pay for every page in their bounding box.
+/// Stop examining a page at its first non-air block. Empty runs in the common
+/// zero-air encoding can be tested word-wise without decoding their indices.
 fn region_occupied_pages(
     region: &Region,
     bounds: ([i32; 3], [i32; 3]),
@@ -186,36 +186,41 @@ fn region_occupied_pages(
         return Ok(pages);
     }
 
-    let origin_page_x = page_coord(region.origin[0])?;
-    let x_offset = region.origin[0].rem_euclid(16) as u32;
-    let mut last_page = None;
-    let mut values = region.states.iter();
-    for local_y in 0..size_y {
-        let page_y = page_coord(region.origin[1] + local_y as i64)?;
-        for local_z in 0..size_z {
-            let page_z = page_coord(region.origin[2] + local_z as i64)?;
-            let mut page_x = origin_page_x;
-            let mut x_in_page = x_offset;
-            for _ in 0..size_x {
-                let Some(value) = values.next() else {
-                    return Ok(pages);
-                };
-                let is_air = air.get(value as usize).copied().unwrap_or(true);
-                if !is_air {
-                    let page = [page_x, page_y, page_z];
-                    if last_page != Some(page) {
-                        pages.insert(page);
-                        if pages.len() > max_pages {
-                            return Err(page_limit(max_pages));
+    let (min, max) = bounds;
+    let local = |p, axis: usize| {
+        let start = i64::from(p) * 16 - region.origin[axis];
+        start.max(0) as u64..(start + 16).min(i64::from(region.size[axis])) as u64
+    };
+    let bits = u64::from(region.states.bits());
+    let words = region.states.longs();
+    for py in min[1]..=max[1] {
+        for pz in min[2]..=max[2] {
+            for px in min[0]..=max[0] {
+                let x = local(px, 0);
+                let occupied = local(py, 1).any(|y| {
+                    local(pz, 2).any(|z| {
+                        let row = (y * size_z as u64 + z) * size_x as u64;
+                        let start = row + x.start;
+                        let end = (row + x.end).min(region.states.volume());
+                        if start >= end {
+                            return false;
                         }
-                        last_page = Some(page);
+                        if air[0]
+                            && words
+                                [(start * bits / 64) as usize..((end * bits).div_ceil(64)) as usize]
+                                .iter()
+                                .all(|&word| word == 0)
+                        {
+                            return false;
+                        }
+                        (start..end).any(|i| air.get(region.states.get(i) as usize) == Some(&false))
+                    })
+                });
+                if occupied {
+                    pages.insert([px, py, pz]);
+                    if pages.len() > max_pages {
+                        return Err(page_limit(max_pages));
                     }
-                }
-
-                x_in_page += 1;
-                if x_in_page == 16 {
-                    x_in_page = 0;
-                    page_x += 1;
                 }
             }
         }

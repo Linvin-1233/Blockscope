@@ -388,6 +388,9 @@ fn family_color(name: &str, catalog: &ColorBlockCatalog) -> Option<Rgba> {
                     | "glazed_terracotta"
             )
         {
+            if suffix.starts_with("stained_glass") {
+                return Some(Rgba { a: 128, ..*color });
+            }
             return Some(*color);
         }
     }
@@ -508,8 +511,7 @@ fn palette_color(name: &str, catalog: &ColorBlockCatalog) -> Option<Rgba> {
 fn layer_for_name(name: &str) -> RenderLayer {
     let path = strip_namespace(name);
 
-    if path.contains("glass_pane")
-        || path.contains("stained_glass_pane")
+    if path == "glass_pane"
         || path.contains("iron_bars")
         || path == "chain"
         || path.contains("leaves")

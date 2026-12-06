@@ -15,6 +15,14 @@ categories = ["command-line-utilities", "games"]
 name = "blockscope"
 path = "src/main.rs"
 
+[[example]]
+name = "attribution_audit"
+required-features = ["diagnostics"]
+
+[[example]]
+name = "cost_attribution"
+required-features = ["diagnostics"]
+
 [features]
 default = []
 # Opt-in offscreen wgpu rasterizer (`--backend gpu`). Binaries built with this

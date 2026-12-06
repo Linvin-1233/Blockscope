@@ -67,7 +67,7 @@ fn classifies_render_layers() {
     );
     assert_eq!(
         resolve(&catalog, "minecraft:white_stained_glass_pane").layer,
-        RenderLayer::Cutout
+        RenderLayer::Translucent
     );
 }
 

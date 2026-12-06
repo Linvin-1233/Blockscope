@@ -1798,7 +1798,7 @@ pub(super) fn build_region_uniforms(
     let origin_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some(label),
         contents: &bytes,
-        usage: wgpu::BufferUsages::UNIFORM,
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
     });
     let size =
         wgpu::BufferSize::new(u64::from(slot_bytes)).expect("region uniform size is a valid size");

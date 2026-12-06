@@ -175,7 +175,11 @@ impl FallbackArena {
         if new_capacity > self.max_buffer_size {
             return Ok(false);
         }
+        let memory = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
         let new_buffer = create_buffer(device, new_capacity, self.label);
+        if pollster::block_on(memory.pop()).is_some() {
+            return Ok(false);
+        }
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("blockscope fallback arena grow"),
         });

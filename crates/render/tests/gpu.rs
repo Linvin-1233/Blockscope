@@ -1061,7 +1061,7 @@ fn gpu_page_residency_matches_the_full_mesh() {
 }
 
 #[test]
-fn gpu_page_residency_evicts_outside_the_camera() {
+fn gpu_page_residency_keeps_offscreen_pages_when_the_view_needs_no_upload() {
     let scene = four_page_scene();
     let catalog = ColorBlockCatalog::default();
     let limits = MeshLimits::default();
@@ -1094,8 +1094,8 @@ fn gpu_page_residency_evicts_outside_the_camera() {
     zoom.camera_target = Some([0.5, 0.5, 0.5]);
     zoom.camera_zoom = Some(8.0);
     let statistics = pages.render_frame_no_readback(&zoom).unwrap();
-    assert!(statistics.resident_pages <= 2);
-    assert!(statistics.evicted_pages > 0);
+    assert_eq!(statistics.resident_pages, 2);
+    assert_eq!(statistics.evicted_pages, 0);
     assert_eq!(statistics.missing_pages, 0);
 }
 
@@ -1783,10 +1783,7 @@ fn gpu_page_residency_budget_is_charged_in_class_bytes() {
 }
 
 #[test]
-fn gpu_page_residency_eviction_frees_the_class_for_the_next_page() {
-    // Zoom so only some pages are wanted, load, then zoom elsewhere: the
-    // evicted pages' classes come back and the new pages take them without
-    // growing the arena.
+fn gpu_page_residency_revisits_without_reloading_when_every_page_fits() {
     let scene = scattered_pages_scene(100);
     let catalog = ColorBlockCatalog::default();
     let limits = MeshLimits::default();
@@ -1813,20 +1810,20 @@ fn gpu_page_residency_eviction_frees_the_class_for_the_next_page() {
     assert_eq!(before.resident_pages, 100);
     let bytes_before = session.resident_bytes();
 
-    // Zoom 8x onto the first page: the other 99 are outside the viewport
-    // and evicted; their classes return.
+    // A narrower viewport changes draw submission without freeing allocations.
     let mut zoom = options.clone();
     zoom.camera_target = Some([0.5, 0.5, 0.5]);
     zoom.camera_zoom = Some(8.0);
     let zoomed = converge(&mut session, &zoom);
-    assert!(zoomed.resident_pages < 100, "{zoomed:?}");
-    assert!(zoomed.evicted_pages > 0);
-    assert!(session.resident_bytes() < bytes_before);
+    assert!(zoomed.pages_drawn < 100, "{zoomed:?}");
+    assert_eq!(zoomed.resident_pages, 100);
+    assert_eq!(zoomed.evicted_pages, 0);
+    assert_eq!(session.resident_bytes(), bytes_before);
 
-    // Back to the full view: everything is wanted again and fits in the
-    // classes the eviction returned, so the arena does not grow.
+    // Every page is immediately available again in its original allocation.
     let growths = session.arena_growths();
-    let again = converge(&mut session, &options);
+    let again = session.render_frame_no_readback(&options).unwrap();
+    assert_eq!(again.loaded_pages, before.loaded_pages);
     assert_eq!(again.resident_pages, 100);
     assert_eq!(again.missing_pages, 0);
     assert_eq!(session.arena_growths(), growths, "freed classes are reused");
@@ -1912,7 +1909,7 @@ fn gpu_page_residency_selection_recomputes_on_each_moving_frame() {
     moving.camera_target = Some([0.5, 0.5, 0.5]);
     let mut last = first;
     for step in 1..=3u64 {
-        moving.camera_zoom = Some(1.0 + step as f64 * 0.1);
+        moving.camera_zoom = Some(8.0 + step as f64 * 0.1);
         last = session.render_frame_no_readback(&moving).unwrap();
         assert_eq!(
             last.selection_recomputes,
@@ -1985,34 +1982,33 @@ fn gpu_page_residency_selection_parity_after_a_move_and_a_still_run() {
 
 #[test]
 fn gpu_page_residency_revisit_uploads_from_the_host_cache_instead_of_meshing() {
-    // 100 pages at auto-fit, zoom onto one (99 evicted), zoom back: every
-    // page is resident again, and the mesher ran exactly once per page.
     let scene = scattered_pages_scene(100);
     let mut options = options(RenderBackend::Gpu);
     options.sphere_fit = true;
-    let Some(mut session) = open_scattered(&scene, &options, 100, 1 << 30) else {
+    options.camera_target = Some([0.5, 0.5, 0.5]);
+    options.camera_zoom = Some(8.0);
+    let Some(mut session) = open_scattered(&scene, &options, 32, 1 << 30) else {
         return;
     };
     let first = converge(&mut session, &options);
-    assert_eq!(first.resident_pages, 100);
-    assert_eq!(mesh_calls(&first), 100, "the first load meshes every page");
+    assert_eq!(first.missing_pages, 0);
+    assert_eq!(mesh_calls(&first), first.resident_pages);
     assert_eq!(first.host_cache_hits, 0);
 
     let mut zoom = options.clone();
-    zoom.camera_target = Some([0.5, 0.5, 0.5]);
-    zoom.camera_zoom = Some(8.0);
+    zoom.camera_target = Some([1584.5, 0.5, 0.5]);
     let zoomed = converge(&mut session, &zoom);
     // The viewport margin keeps a few pages in view at 8x; most leave.
     let evicted = zoomed.evicted_pages;
-    assert!(evicted >= 50, "{zoomed:?}");
+    assert!(evicted > 0, "{zoomed:?}");
     assert!(zoomed.host_cache_bytes > 0, "evicted pages are cached");
 
     let again = converge(&mut session, &options);
-    assert_eq!(again.resident_pages, 100);
+    assert_eq!(again.resident_pages, 32);
     assert_eq!(again.missing_pages, 0);
     assert_eq!(
         mesh_calls(&again),
-        100,
+        mesh_calls(&zoomed),
         "no page was meshed twice: hits {} loaded {}",
         again.host_cache_hits,
         again.loaded_pages
@@ -2052,26 +2048,27 @@ fn gpu_page_residency_without_a_host_cache_remeshes_on_revisit() {
     let scene = scattered_pages_scene(100);
     let mut options = options(RenderBackend::Gpu);
     options.sphere_fit = true;
-    let Some(mut session) = open_scattered(&scene, &options, 100, 0) else {
+    options.camera_target = Some([0.5, 0.5, 0.5]);
+    options.camera_zoom = Some(8.0);
+    let Some(mut session) = open_scattered(&scene, &options, 32, 0) else {
         return;
     };
     let first = converge(&mut session, &options);
-    assert_eq!(mesh_calls(&first), 100);
+    assert_eq!(first.missing_pages, 0);
 
     let mut zoom = options.clone();
-    zoom.camera_target = Some([0.5, 0.5, 0.5]);
-    zoom.camera_zoom = Some(8.0);
+    zoom.camera_target = Some([1584.5, 0.5, 0.5]);
     let zoomed = converge(&mut session, &zoom);
     let evicted = zoomed.evicted_pages;
-    assert!(evicted >= 50, "{zoomed:?}");
+    assert!(evicted > 0, "{zoomed:?}");
     assert_eq!(zoomed.host_cache_bytes, 0, "nothing is cached");
 
     let again = converge(&mut session, &options);
-    assert_eq!(again.resident_pages, 100);
+    assert_eq!(again.resident_pages, 32);
     assert_eq!(again.host_cache_hits, 0);
     assert_eq!(
         mesh_calls(&again),
-        100 + evicted,
+        mesh_calls(&zoomed) + evicted,
         "every evicted page was meshed again"
     );
 }

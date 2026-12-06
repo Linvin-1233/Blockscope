@@ -2,16 +2,18 @@ use super::super::RenderStatistics;
 use super::super::bin::worker_count;
 use super::compact::COMPACT_FACE_GROUPS;
 use super::cull::{self, PageCull, PageGraph};
-use super::residency_alloc::{
-    ARENA_INCREMENT_BYTES, Allocation, ByteArena, MAX_CLASS_BYTES, MIN_CLASS_BYTES, class_histogram,
-};
+use super::residency_alloc::{ByteArena, MAX_CLASS_BYTES, MIN_CLASS_BYTES, class_histogram};
 use super::residency_cache::{HostCache, default_host_cache_budget};
-use super::residency_encode::{
-    COMPACT_QUAD_BYTES, PageRecords, SLOT_QUADS, encode_page, page_visible,
-};
-use super::residency_fallback::{FallbackAllocation, FallbackArena};
+use super::residency_encode::{COMPACT_QUAD_BYTES, PageRecords, SLOT_QUADS, encode_page};
+use super::residency_fallback::FallbackArena;
+use super::residency_segments::Segments;
 use super::residency_select::{SelectionCache, SelectionInputs};
-use super::{GpuFailure, atlas, backend, compact, frame, instance, resolve, targets};
+use super::residency_setup::{build_face_shade_bind_group, page_geometry_cap};
+use super::residency_storage::{
+    COMPACT_STRIDE, CachedPage, LayerAllocation, LayerArenas, charged_bytes, free_layer,
+    require_wboit, upload_layer,
+};
+use super::{GpuFailure, atlas, backend, frame, resolve, targets};
 use crate::{Camera, RenderError, RenderOptions, RenderOutput};
 use blockscope_material::TextureSet;
 use blockscope_mesh::PageMesher;
@@ -21,10 +23,22 @@ use std::sync::Arc;
 use std::time::Instant;
 use wgpu::util::DeviceExt;
 
-/// Bytes one compact record.
-const COMPACT_STRIDE: u64 = COMPACT_QUAD_BYTES as u64;
-/// Bytes one fallback record.
-const FALLBACK_STRIDE: u64 = std::mem::size_of::<instance::GpuQuad>() as u64;
+#[path = "residency_bundle.rs"]
+mod bundle;
+#[path = "residency_depth.rs"]
+mod depth;
+pub(super) use depth::{DepthTiles, Footprint};
+#[path = "residency_frame.rs"]
+mod drawing;
+#[path = "residency_ram.rs"]
+mod ram;
+#[path = "residency_refine.rs"]
+mod refine;
+#[path = "residency_stream.rs"]
+mod stream;
+#[path = "residency_worker.rs"]
+mod worker;
+
 /// The fallback arena opens at this and grows by it. Smaller than the
 /// compact arena's 64 MB because a scene with no fallback never touches
 /// it; `000001`'s fallback is 2.4 MB per page so 16 MB holds six pages
@@ -34,74 +48,21 @@ const FALLBACK_ARENA_INCREMENT: u64 = 16 * 1024 * 1024;
 /// the device alignment, so a thousand pages cost well under a megabyte.
 const UNIFORM_INCREMENT: usize = 1024;
 
-/// One resident page. Its qualifying quads live in the compact arena in
-/// one size-class allocation; its non-qualifying quads (off-grid model
-/// vertices, billboards) live in the fallback arena in one contiguous
-/// range. Ranges are relative to the allocation so they stay valid when it
-/// is reused. `uniform` is the page's slot in the region uniform buffer,
-/// independent of any arena offset.
-struct CachedPage {
-    /// Compact arena allocation, or `None` when no quad qualified.
-    compact: Option<Allocation>,
-    /// Region uniform slot: carries this page's origin to the shader.
-    uniform: usize,
-    /// Fallback arena range, or `None` when every quad qualified.
-    fallback: Option<FallbackAllocation>,
-    /// The encoded records: the face-group ranges the draw loop reads and
-    /// the bytes the host cache keeps on eviction. Shared, never mutated
-    /// after encode.
-    records: Arc<PageRecords>,
-}
-
-impl CachedPage {
-    /// Bytes this page is charged against the budget: its compact class
-    /// plus its aligned fallback range.
-    fn bytes(&self) -> u64 {
-        self.compact.map_or(0, |allocation| allocation.class)
-            + self.fallback.map_or(0, |allocation| allocation.len)
-    }
-
-    /// Exact bytes the page's records occupy, before class rounding.
-    fn record_bytes(&self) -> u64 {
-        self.records.record_bytes()
-    }
-
-    /// Compact quad count when the page has a compact allocation.
-    fn compact_len(&self) -> Option<usize> {
-        self.compact?;
-        Some(
-            self.records
-                .compact_ranges
-                .iter()
-                .map(|(_, count)| *count as usize)
-                .sum(),
-        )
-    }
-
-    /// Fallback record count.
-    fn fallback_len(&self) -> usize {
-        self.records
-            .fallback_ranges
-            .iter()
-            .map(|(_, count)| *count as usize)
-            .sum()
-    }
-}
-/// A bounded page-cache session. It builds and uploads only the 16x16x16 pages
-/// requested by the current camera, instead of retaining the whole scene mesh.
+/// A bounded GPU page cache with on-demand meshing by default. RAM-backed
+/// mode keeps encoded geometry across cameras and streams visible cache misses.
 ///
-/// Resident pages share two arena buffers, one per record kind, each
-/// growing in 64 MB increments as pages arrive. A page is charged the
-/// size class its records round up to. Every frame binds each buffer once
+/// Resident pages share compact and fallback arenas for each render layer.
+/// Translucent arenas are created on demand. A page is charged both layers'
+/// allocations under one budget. Every frame binds each drawn arena once
 /// and issues one draw per (visible page, visible face group) with the
 /// page origin supplied through a dynamic uniform offset, so the frame
 /// never rebinds a vertex buffer.
 pub struct PageResidencySession<'a> {
-    context: Arc<backend::GpuContext>,
+    pub(super) context: Arc<backend::GpuContext>,
     atlas: atlas::CachedAtlas,
     mesher: PageMesher<'a>,
     bounds: Bounds,
-    base_options: RenderOptions,
+    pub(super) base_options: RenderOptions,
     width: u32,
     height: u32,
     row_stride: u32,
@@ -119,6 +80,8 @@ pub struct PageResidencySession<'a> {
     /// page's records are written once at load; nothing is rebuilt when
     /// the resident set changes.
     fallback_arena: FallbackArena,
+    // Created only when a loaded page contains translucent geometry.
+    translucent_arenas: Option<LayerArenas>,
     /// Region uniform slots not held by a resident page. Grown by
     /// `UNIFORM_INCREMENT` when empty; a slot is independent of any arena
     /// offset.
@@ -129,7 +92,6 @@ pub struct PageResidencySession<'a> {
     region_origins: Vec<[f32; 4]>,
     region_uniforms: frame::RegionUniforms,
     pages: BTreeMap<[i32; 3], CachedPage>,
-    all_pages: Vec<[i32; 3]>,
     /// Drawable pages as a set, the universe `page_cull` reports over.
     drawable: BTreeSet<[i32; 3]>,
     /// Occlusion graph over the scene, so a page hidden behind opaque
@@ -141,6 +103,7 @@ pub struct PageResidencySession<'a> {
     page_cull: Option<Arc<PageCull>>,
     /// The last selection and the camera it was computed for.
     selection: SelectionCache,
+    blocked_at: Option<u64>,
     /// Evicted pages' records in host memory, so a revisit uploads
     /// instead of meshing. Bounded by a fraction of host RAM.
     host_cache: HostCache,
@@ -156,6 +119,11 @@ pub struct PageResidencySession<'a> {
     /// The caller's budget before the clamp, for diagnostics.
     requested_bytes: u64,
     pages_per_frame: usize,
+    load_time: Option<std::time::Duration>,
+    refinement: Option<refine::Refinement>,
+    ram: Option<ram::RamGeometry>,
+    stream: Option<stream::StreamBuffer>,
+    cache_upload_bytes: u64,
     /// Charged class bytes in both arenas so far.
     bytes: u64,
     /// The two arenas' capacity at `new`: a fixed cost the growth ceiling
@@ -166,6 +134,10 @@ pub struct PageResidencySession<'a> {
     loaded_pages: u64,
     evicted_pages: u64,
     vertex_buffer_binds: u64,
+    timer: Option<backend::FrameTimer>,
+    draw_bundles_enabled: bool,
+    opaque_bundle: bundle::CompactBundle,
+    direct_geometry_upload: bool,
 }
 
 impl<'a> PageResidencySession<'a> {
@@ -249,8 +221,15 @@ impl<'a> PageResidencySession<'a> {
         // budget above the card loads until the card is full instead of
         // failing before the first frame. One smallest class is the least
         // the session can do.
-        let fixed_bytes =
-            super::budget::estimate_session_bytes(width, height, 1, false, 0, 0, atlas.bytes);
+        let fixed_bytes = super::budget::estimate_session_bytes(
+            width,
+            height,
+            1,
+            context.wboit_supported,
+            0,
+            0,
+            atlas.bytes,
+        );
         let effective_budget =
             max_bytes.min(page_geometry_cap(context.working_set_bytes, fixed_bytes));
         if effective_budget < MIN_CLASS_BYTES {
@@ -276,14 +255,13 @@ impl<'a> PageResidencySession<'a> {
             limits.max_buffer_size,
         )?;
 
-        let all_pages: Vec<[i32; 3]> = mesher.page_origins().collect();
         // Mesh page origins are block coordinates; the graph is keyed by
         // page index, so the drawable universe is converted once here.
-        let drawable: BTreeSet<[i32; 3]> = all_pages
-            .iter()
+        let drawable: BTreeSet<[i32; 3]> = mesher
+            .page_origins()
             .map(|origin| cull::page_of(origin.map(i64::from)))
             .collect();
-        let page_graph = PageGraph::new(scene, cull::opaque_full_cube_predicate());
+        let page_graph = PageGraph::from_drawable(scene, &drawable);
 
         // Region uniform slots are independent of arena offsets: a page
         // takes one when it loads, whatever class its records took.
@@ -315,15 +293,16 @@ impl<'a> PageResidencySession<'a> {
             opening_capacity: compact_arena.capacity() + fallback_arena.capacity(),
             compact_arena,
             fallback_arena,
+            translucent_arenas: None,
             free_uniforms,
             region_origins,
             region_uniforms,
             pages: BTreeMap::new(),
-            all_pages,
             drawable,
             page_graph,
             page_cull: None,
             selection: SelectionCache::new(),
+            blocked_at: None,
             host_cache: HostCache::new(default_host_cache_budget()),
             select_us: 0,
             mesh_us: 0,
@@ -332,16 +311,62 @@ impl<'a> PageResidencySession<'a> {
             max_bytes: effective_budget,
             requested_bytes: max_bytes,
             pages_per_frame,
+            load_time: None,
+            refinement: None,
+            ram: None,
+            stream: None,
+            cache_upload_bytes: 0,
             bytes: 0,
             fallback_bytes: 0,
             loaded_pages: 0,
             evicted_pages: 0,
             vertex_buffer_binds: 0,
+            timer: None,
+            draw_bundles_enabled: true,
+            opaque_bundle: bundle::CompactBundle::default(),
+            direct_geometry_upload: true,
         })
     }
 
     pub const fn size(&self) -> (u32, u32) {
         (self.width, self.height)
+    }
+
+    /// Enable diagnostic GPU queue intervals on supported adapters.
+    ///
+    /// Disabled by default. Timing waits for each frame's query resolve; use it
+    /// for profiling, not asynchronous presentation. The opaque/translucent
+    /// intervals include queue starvation and overflow synchronization between
+    /// draws, rather than measuring only active shader execution. CPU `draw_us`
+    /// measures resident opaque submission; `upload_us` measures opaque overflow
+    /// work (including depth probes/waits), and `translucent_us` the full WBOIT
+    /// submission. Unsupported adapters retain these CPU intervals. Returns
+    /// whether GPU query timing is enabled on this adapter.
+    pub fn set_gpu_timing_enabled(&mut self, enabled: bool) -> bool {
+        self.timer = (enabled && self.context.timestamp_supported).then(|| {
+            backend::FrameTimer::new(&self.context.device, self.context.timestamp_period_ns)
+        });
+        self.timer.is_some()
+    }
+
+    /// Reuse compact opaque draw commands when their resources and visible
+    /// ranges match. Enabled by default; disable for diagnostic comparisons.
+    pub fn set_draw_bundles_enabled(&mut self, enabled: bool) {
+        self.draw_bundles_enabled = enabled;
+        self.opaque_bundle.clear();
+    }
+
+    /// Assemble streamed geometry directly in wgpu staging memory, avoiding
+    /// an intermediate batch copy. Enabled by default; disable for profiling.
+    pub fn set_direct_geometry_upload_enabled(&mut self, enabled: bool) {
+        self.direct_geometry_upload = enabled;
+    }
+
+    /// Yield to input between page builds after this much time in a load batch.
+    /// One page may take longer, and always gets to finish.
+    pub fn with_page_load_time(mut self, duration: std::time::Duration) -> Self {
+        self.load_time = Some(duration);
+        self
     }
 
     pub fn frame_texture(&self) -> &wgpu::Texture {
@@ -360,7 +385,7 @@ impl<'a> PageResidencySession<'a> {
     pub fn arena_pages(&self) -> usize {
         self.pages
             .values()
-            .filter(|page| page.compact.is_some())
+            .filter(|page| page.compact.is_some() || page.translucent.compact.is_some())
             .count()
     }
 
@@ -373,14 +398,20 @@ impl<'a> PageResidencySession<'a> {
     /// arena plus the fallback arena when any page has a non-qualifying
     /// quad.
     pub fn arena_buffers(&self) -> usize {
-        1 + usize::from(self.fallback_records() > 0)
+        1 + usize::from(self.pages.values().any(|p| p.fallback.is_some()))
+            + usize::from(self.pages.values().any(|p| p.translucent.compact.is_some()))
+            + usize::from(
+                self.pages
+                    .values()
+                    .any(|p| p.translucent.fallback.is_some()),
+            )
     }
 
     /// Resident pages with at least one quad in the fallback arena.
     pub fn fallback_pages(&self) -> usize {
         self.pages
             .values()
-            .filter(|page| page.fallback.is_some())
+            .filter(|page| page.fallback.is_some() || page.translucent.fallback.is_some())
             .count()
     }
 
@@ -403,7 +434,12 @@ impl<'a> PageResidencySession<'a> {
 
     /// Charged compact classes of the resident pages: class size to count.
     pub fn compact_classes(&self) -> BTreeMap<u64, usize> {
-        class_histogram(self.pages.values().filter_map(|page| page.compact))
+        class_histogram(
+            self.pages
+                .values()
+                .flat_map(|page| [page.compact, page.translucent.compact])
+                .flatten(),
+        )
     }
 
     /// Largest free range in the fallback arena. Below the largest page's
@@ -416,6 +452,10 @@ impl<'a> PageResidencySession<'a> {
     /// Bytes pages hold in the fallback arena.
     pub fn fallback_allocated_bytes(&self) -> u64 {
         self.fallback_arena.allocated_bytes()
+            + self
+                .translucent_arenas
+                .as_ref()
+                .map_or(0, |a| a.fallback.allocated_bytes())
     }
 
     /// The byte budget in effect: the caller's `max_bytes` clamped to what
@@ -433,16 +473,29 @@ impl<'a> PageResidencySession<'a> {
     /// Bytes the compact arena buffer holds right now, in 64 MB increments.
     pub fn arena_bytes(&self) -> u64 {
         self.compact_arena.capacity()
+            + self
+                .translucent_arenas
+                .as_ref()
+                .map_or(0, |a| a.compact.capacity())
     }
 
     /// Bytes the fallback arena buffer holds right now.
     pub fn fallback_arena_bytes(&self) -> u64 {
         self.fallback_arena.capacity()
+            + self
+                .translucent_arenas
+                .as_ref()
+                .map_or(0, |a| a.fallback.capacity())
     }
 
     /// Growths both arenas have done, for the bench.
     pub const fn arena_growths(&self) -> u64 {
-        self.compact_arena.growths + self.fallback_arena.growths
+        self.compact_arena.growths
+            + self.fallback_arena.growths
+            + match &self.translucent_arenas {
+                Some(a) => a.compact.growths + a.fallback.growths,
+                None => 0,
+            }
     }
 
     /// Largest size class. Kept under the old name so tests and the bench
@@ -547,177 +600,11 @@ impl<'a> PageResidencySession<'a> {
             .map_err(|error| RenderError::gpu(format!("GPU wait failed: {error}")))
     }
 
-    fn draw_frame(&mut self, options: &RenderOptions) -> Result<RenderStatistics, RenderError> {
-        options.validate()?;
-        if options.internal_width() != self.width || options.internal_height() != self.height {
-            return Err(RenderError::invalid(
-                "frame size must match the page session",
-            ));
-        }
-        if options.supersample != self.base_options.supersample {
-            return Err(RenderError::invalid(
-                "frame supersample must match the page session",
-            ));
-        }
-        // Records are encoded under the lighting profile in effect when
-        // the page loaded, and the host cache is keyed by origin alone.
-        // A frame under another profile could be served records whose AO
-        // bytes belong to the old one.
-        if options.lighting != self.base_options.lighting {
-            return Err(RenderError::invalid(
-                "frame lighting must match the page session",
-            ));
-        }
-
-        let camera = Camera::new(&self.bounds, options)?;
-        let (desired_pages, missing_pages) = self.prepare_pages(&camera, options)?;
-        let gpu_camera =
-            super::camera_uniform_for_bounds_with_origin(&self.bounds, &camera, self.frame_origin)?;
-        self.context
-            .queue
-            .write_buffer(&self.camera_buffer, 0, bytemuck::bytes_of(&gpu_camera));
-
-        let device = &self.context.device;
-        let queue = &self.context.queue;
-        backend::clear_targets(
-            device,
-            queue,
-            &self.targets.color_view,
-            &self.targets.depth_view,
-            options.background,
-        );
-
-        let forward = camera.forward();
-        let mut visible_quads = 0u64;
-        let mut drawn_pages = 0u64;
-        // Visible compact pages as (uniform slot, face-group ranges with
-        // instance indices absolute in the arena).
-        type PageDraw = (usize, Vec<backend::CompactRange>);
-        let mut draws: Vec<PageDraw> = Vec::new();
-        // Fallback ranges of every visible page, absolute in the fallback
-        // arena. A page's records may span allocations, so a face-group
-        // range is split at allocation boundaries.
-        let mut fallback_ranges: Vec<(u32, u32)> = Vec::new();
-
-        for (origin, page) in &self.pages {
-            if !page_visible(*origin, &camera, self.width, self.height) {
-                continue;
-            }
-            let mut page_ranges = Vec::with_capacity(COMPACT_FACE_GROUPS);
-            let mut drew_arena = false;
-            if let Some(allocation) = page.compact {
-                // The allocation offset is a multiple of the record stride,
-                // so the first instance index is exact.
-                let base = (allocation.offset / COMPACT_STRIDE) as u32;
-                for (group, &(first, count)) in page.records.compact_ranges.iter().enumerate() {
-                    if count == 0 || !instance::face_visible(group, forward) {
-                        continue;
-                    }
-                    page_ranges.push(backend::CompactRange {
-                        first: base + first,
-                        count,
-                        group,
-                    });
-                    visible_quads = visible_quads.saturating_add(u64::from(count));
-                }
-                drew_arena = !page_ranges.is_empty();
-                if drew_arena {
-                    draws.push((page.uniform, page_ranges));
-                }
-            }
-            // Full records keep the instance pipeline's seven face groups.
-            // A page's fallback is one range, so the range offset is the
-            // base and every group is relative to it.
-            let mut drew_fallback = false;
-            if let Some(allocation) = page.fallback {
-                let base = (allocation.offset / FALLBACK_STRIDE) as u32;
-                for (group, &(first, count)) in page.records.fallback_ranges.iter().enumerate() {
-                    if count == 0 || !instance::face_visible(group, forward) {
-                        continue;
-                    }
-                    fallback_ranges.push((base + first, count));
-                    visible_quads = visible_quads.saturating_add(u64::from(count));
-                    drew_fallback = true;
-                }
-            }
-            if drew_arena || drew_fallback {
-                drawn_pages += 1;
-            }
-        }
-
-        // One bind for each arena that has something to draw.
-        self.vertex_buffer_binds =
-            u64::from(!draws.is_empty()) + u64::from(!fallback_ranges.is_empty());
-        if !draws.is_empty() {
-            backend::draw_compact_pages(
-                device,
-                queue,
-                &self.targets.color_view,
-                &self.targets.depth_view,
-                self.atlas.bind_group(options.texture_filter),
-                &self.camera_bind_group,
-                &self.region_uniforms,
-                &self.face_shade_bind_group,
-                self.compact_arena.buffer(),
-                &draws,
-                self.context.compact_pipelines.as_ref(),
-            );
-        }
-        if !fallback_ranges.is_empty() {
-            backend::draw_instance_batches(
-                device,
-                queue,
-                &self.targets.color_view,
-                &self.targets.depth_view,
-                &self.context.instance_pipeline,
-                self.atlas.bind_group(options.texture_filter),
-                &self.camera_bind_group,
-                &[backend::InstanceBatch {
-                    buffer: self.fallback_arena.buffer(),
-                    ranges: &fallback_ranges,
-                }],
-            );
-        }
-        if let Some(message) = backend::take_error(&self.context.errors) {
-            atlas::clear_cache();
-            return Err(RenderError::gpu(format!("GPU page draw failed: {message}")));
-        }
-
-        Ok(RenderStatistics {
-            width: options.width,
-            height: options.height,
-            supersample: options.supersample,
-            internal_width: self.width,
-            internal_height: self.height,
-            triangles: visible_quads.saturating_mul(2),
-            opaque_triangles: visible_quads.saturating_mul(2),
-            visible_quads,
-            drawn_regions: drawn_pages,
-            total_regions: desired_pages as u64,
-            resident_pages: self.pages.len() as u64,
-            loaded_pages: self.loaded_pages,
-            evicted_pages: self.evicted_pages,
-            missing_pages,
-            host_cache_hits: self.host_cache.hits(),
-            host_cache_misses: self.host_cache.misses(),
-            host_cache_bytes: self.host_cache.bytes(),
-            residency_select_us: self.select_us,
-            residency_mesh_us: self.mesh_us,
-            residency_upload_us: self.upload_us,
-            selection_recomputes: self.selection.recomputes(),
-            pages_total: self.page_cull.as_ref().map_or(0, |cull| cull.total),
-            pages_frustum: self
-                .page_cull
-                .as_ref()
-                .map_or(0, |cull| cull.frustum.len() as u64),
-            pages_occluded: self
-                .page_cull
-                .as_ref()
-                .map_or(0, |cull| (cull.frustum.len() - cull.visible.len()) as u64),
-            pages_drawn: drawn_pages,
-            backend_used: crate::RenderBackend::Gpu,
-            ..Default::default()
-        })
+    /// The previous frame's sampled streaming segments, when
+    /// `BLOCKSCOPE_RESIDENCY_SEGMENTS` enabled them. Reading blocks until the
+    /// resolve has landed, so call it outside the frame being measured.
+    pub fn read_stream_segments(&self) -> Option<super::StreamSegments> {
+        self.stream.as_ref()?.segments()?.read(&self.context.device)
     }
 
     fn prepare_pages(
@@ -726,17 +613,15 @@ impl<'a> PageResidencySession<'a> {
         options: &RenderOptions,
     ) -> Result<(usize, u64), RenderError> {
         let frame_started = Instant::now();
-        // The selection is cached against the camera; a still camera
-        // gets the same three Arcs back and skips the viewport tests,
-        // the occlusion search, and the sort.
+        self.cache_upload_bytes = 0;
         let auto_fit = options.camera_target.is_none() && options.camera_zoom.is_none();
+        let previous = self.selection.recomputes();
         let selection = self.selection.select(
             camera,
             auto_fit,
             &SelectionInputs {
                 page_graph: &self.page_graph,
                 drawable: &self.drawable,
-                all_pages: &self.all_pages,
                 bounds: &self.bounds,
                 width: self.width,
                 height: self.height,
@@ -745,156 +630,121 @@ impl<'a> PageResidencySession<'a> {
         self.page_cull = Some(selection.cull.clone());
         let desired = &selection.desired;
         let desired_set = &selection.desired_set;
-        // Evict what the camera no longer wants. What stays is wanted by
-        // construction, so after this the resident count is the count of
-        // resident pages that are desired, which the missing count below
-        // needs before the load loop runs.
-        let stale: Vec<[i32; 3]> = self
-            .pages
-            .keys()
-            .filter(|origin| !desired_set.contains(*origin))
-            .copied()
-            .collect();
-        let mut origins_dirty = !stale.is_empty();
-        for origin in stale {
-            self.evict_page(origin);
+        let stamp = self.selection.recomputes();
+        let mut stale = Vec::new();
+        let mut resident_desired = 0;
+        for (origin, page) in &mut self.pages {
+            if previous != stamp && desired_set.contains(origin) {
+                page.last_wanted = stamp;
+            }
+            resident_desired += u64::from(page.last_wanted == stamp);
+            if page.last_wanted != stamp
+                || self
+                    .ram
+                    .as_ref()
+                    .is_some_and(|ram| ram.cold.contains(origin))
+            {
+                stale.push((page.last_wanted, *origin));
+            }
         }
-        let resident_desired = self.pages.len() as u64;
+        stale.sort_unstable_by(|a, b| b.cmp(a));
+        let mut origins_dirty = false;
         self.select_us = elapsed_us(frame_started);
+        let missing = desired.len() as u64 - resident_desired;
+        if missing == 0 || self.blocked_at == Some(stamp) {
+            self.mesh_us = 0;
+            self.upload_us = 0;
+            return Ok((desired.len(), missing));
+        }
         let mut mesh_us = 0u64;
         let mut upload_us = 0u64;
 
         let mut loaded_this_frame = 0u64;
-        for origin in desired.iter() {
-            if self.pages.contains_key(origin) {
+        let batch_started = Instant::now();
+        'load: for origin in desired.iter() {
+            if self.pages.contains_key(origin)
+                || self
+                    .ram
+                    .as_ref()
+                    .is_some_and(|ram| ram.cold.contains(origin))
+            {
                 continue;
             }
             if loaded_this_frame >= self.pages_per_frame as u64
-                || self.pages.len() >= self.max_pages
+                || (loaded_this_frame > 0
+                    && self
+                        .load_time
+                        .is_some_and(|limit| batch_started.elapsed() >= limit))
             {
                 break;
             }
-            // The budget is checked against the encoded size below, but once
-            // it is full no later page fits either, so stop instead of
-            // meshing every remaining page only to discard it.
-            if self.bytes >= self.max_bytes {
+            if stale.is_empty()
+                && (self.bytes >= self.max_bytes || self.pages.len() >= self.max_pages)
+            {
                 break;
             }
-            // A page the camera has seen before comes from the host cache
-            // as an upload; a new one is meshed and encoded on a worker
-            // thread so the frame thread only uploads. The mesher borrows
-            // the scene for `'a`, which a scoped thread can hold for the
-            // duration of the build.
             let mesh_started = Instant::now();
-            let records: Arc<PageRecords> = match self.host_cache.take(*origin) {
-                Some(records) => records,
-                None => {
-                    let frame_origin = self.frame_origin;
-                    let records = std::thread::scope(|scope| {
-                        let mesher = &mut self.mesher;
-                        scope
-                            .spawn(move || -> Result<PageRecords, RenderError> {
-                                let page = mesher.build_page(*origin).map_err(|error| {
-                                    RenderError::invalid(format!("page mesh failed: {error}"))
-                                })?;
-                                Ok(encode_page(&page, options, frame_origin, SLOT_QUADS))
-                            })
-                            .join()
-                    })
-                    .map_err(|_| RenderError::gpu("page build worker panicked"))??;
-                    Arc::new(records)
-                }
+            let records = if let Some(ram) = &self.ram {
+                let Some(records) = ram.get(origin) else {
+                    continue;
+                };
+                Arc::clone(&records.records)
+            } else if let Some(records) = self.host_cache.take(*origin) {
+                records
+            } else {
+                let page = self
+                    .mesher
+                    .build_page(*origin)
+                    .map_err(|error| RenderError::invalid(format!("page mesh failed: {error}")))?;
+                let records = Arc::new(encode_page(&page, options, self.frame_origin, SLOT_QUADS));
+                mesh_us += elapsed_us(mesh_started);
+                records
             };
-            mesh_us += elapsed_us(mesh_started);
             let upload_started = Instant::now();
 
-            // Qualifying quads take one size-class allocation in the
-            // compact arena; the rest take one or more in the fallback
-            // arena. Both are written once here and never rebuilt.
-            let compact_bytes = records.compact.len() as u64 * COMPACT_STRIDE;
-            let charged_before = self.bytes;
-
-            let compact = if records.compact.is_empty() {
-                None
-            } else {
-                // A class with no stock is not the end while the arena can
-                // grow: grow once and retry, then give up on this page.
-                // `grow` only runs when the class is out, because `&&`
-                // short-circuits.
-                if !self.compact_arena.can_alloc(compact_bytes)
-                    && (!self.can_grow_arenas()
-                        || !self.compact_arena.grow(
-                            compact_bytes,
-                            &self.context.device,
-                            &self.context.queue,
-                        )?)
-                {
-                    break;
-                }
-                let Some(allocation) = self.compact_arena.alloc(compact_bytes) else {
+            let has_translucent = records.translucent.record_bytes() > 0;
+            if has_translucent && !self.context.wboit_supported {
+                let adapter = super::adapter_info()
+                    .map_or_else(|| "unknown adapter".to_string(), |info| info.name);
+                require_wboit(has_translucent, self.context.wboit_supported, &adapter)?;
+            }
+            let Some(charge) = charged_bytes(&records.opaque)
+                .zip(charged_bytes(&records.translucent))
+                .map(|(opaque, translucent)| opaque + translucent)
+            else {
+                break;
+            };
+            if charge > self.max_bytes {
+                break;
+            }
+            while self.pages.len() >= self.max_pages || charge > self.max_bytes - self.bytes {
+                let Some((_, victim)) = stale.pop() else {
                     break;
                 };
-                if self.bytes.saturating_add(allocation.class) > self.max_bytes {
-                    self.compact_arena.free(allocation);
-                    break;
+                self.evict_page(victim);
+            }
+            if self.pages.len() >= self.max_pages || charge > self.max_bytes - self.bytes {
+                break;
+            }
+            if has_translucent && self.translucent_arenas.is_none() {
+                let arenas = LayerArenas::new(&self.context)?;
+                self.opening_capacity += arenas.capacity();
+                self.translucent_arenas = Some(arenas);
+            }
+            let (opaque, translucent) = loop {
+                if let Some(layers) = self.try_upload(&records)? {
+                    break layers;
                 }
-                self.context.queue.write_buffer(
-                    self.compact_arena.buffer(),
-                    allocation.offset,
-                    bytemuck::cast_slice(&records.compact),
-                );
-                self.bytes += allocation.class;
-                Some(allocation)
-            };
-
-            // Fallback records: one contiguous range sized to the records,
-            // rounded up to the 92 B stride. No class rounding, because
-            // the sizes do not cluster and a class would waste up to
-            // half the page on this path. Grow when no free range fits.
-            let fallback = if records.fallback.is_empty() {
-                None
-            } else {
-                let want = records.fallback.len() as u64 * FALLBACK_STRIDE;
-                if self.fallback_arena.largest_free() < want
-                    && (!self.can_grow_arenas()
-                        || !self.fallback_arena.grow(
-                            FALLBACK_ARENA_INCREMENT,
-                            want,
-                            FALLBACK_STRIDE,
-                            &self.context.device,
-                            &self.context.queue,
-                        )?)
-                {
-                    if let Some(allocation) = compact {
-                        self.compact_arena.free(allocation);
-                    }
-                    self.bytes = charged_before;
-                    break;
-                }
-                let Some(allocation) = self.fallback_arena.alloc(want, FALLBACK_STRIDE) else {
-                    if let Some(allocation) = compact {
-                        self.compact_arena.free(allocation);
-                    }
-                    self.bytes = charged_before;
-                    break;
+                // A free byte count alone does not guarantee a contiguous
+                // fallback range or an available compact size class.
+                let Some((_, victim)) = stale.pop() else {
+                    break 'load;
                 };
-                if self.bytes.saturating_add(allocation.len) > self.max_bytes {
-                    self.fallback_arena.free(allocation);
-                    if let Some(allocation) = compact {
-                        self.compact_arena.free(allocation);
-                    }
-                    self.bytes = charged_before;
-                    break;
-                }
-                self.context.queue.write_buffer(
-                    self.fallback_arena.buffer(),
-                    allocation.offset,
-                    bytemuck::cast_slice(&records.fallback),
-                );
-                self.bytes += allocation.len;
-                self.fallback_bytes += allocation.len;
-                Some(allocation)
+                self.evict_page(victim);
             };
+            self.bytes += opaque.bytes() + translucent.bytes();
+            self.fallback_bytes += opaque.fallback.map_or(0, |a| a.len);
+            let LayerAllocation { compact, fallback } = opaque;
 
             // Every resident page takes a uniform slot for its origin,
             // whatever its records took. Grow the slot list when empty.
@@ -902,18 +752,16 @@ impl<'a> PageResidencySession<'a> {
                 self.grow_uniforms()?;
             }
             let uniform = self.free_uniforms.pop().expect("free_uniforms non-empty");
-            self.region_origins[uniform] = [
-                (origin[0] - self.frame_origin[0]) as f32,
-                (origin[1] - self.frame_origin[1]) as f32,
-                (origin[2] - self.frame_origin[2]) as f32,
-                0.0,
-            ];
+            let [x, y, z] = super::instance::page_offset(*origin, self.frame_origin);
+            self.region_origins[uniform] = [x, y, z, 0.0];
             origins_dirty = true;
 
             let page = CachedPage {
+                last_wanted: stamp,
                 compact,
                 uniform,
                 fallback,
+                translucent,
                 records,
             };
             self.pages.insert(*origin, page);
@@ -923,6 +771,9 @@ impl<'a> PageResidencySession<'a> {
         }
         self.mesh_us = mesh_us;
         self.upload_us = upload_us;
+        if loaded_this_frame == 0 {
+            self.blocked_at = Some(stamp);
+        }
 
         if origins_dirty {
             self.region_uniforms = frame::build_region_uniforms(
@@ -933,14 +784,19 @@ impl<'a> PageResidencySession<'a> {
             );
         }
 
-        // One invariant on every frame, recomputed or cached: what is
-        // wanted minus what was already resident and wanted when the
-        // loop started, minus what the loop loaded. Eviction never
-        // enters it because only pages the camera does not want are
-        // evicted. This replaces a scan of the whole wanted list.
-        let missing = (desired.len() as u64)
-            .saturating_sub(resident_desired)
-            .saturating_sub(loaded_this_frame);
+        // RAM-backed cache admissions can evict a wanted but hidden page.
+        let missing = if self.ram.is_some() {
+            desired.len() as u64
+                - self
+                    .pages
+                    .values()
+                    .filter(|page| page.last_wanted == stamp)
+                    .count() as u64
+        } else {
+            (desired.len() as u64)
+                .saturating_sub(resident_desired)
+                .saturating_sub(loaded_this_frame)
+        };
         Ok((desired.len(), missing))
     }
 
@@ -954,6 +810,9 @@ impl<'a> PageResidencySession<'a> {
                 self.fallback_bytes = self.fallback_bytes.saturating_sub(allocation.len);
                 self.fallback_arena.free(allocation);
             }
+            if let Some(arenas) = &mut self.translucent_arenas {
+                arenas.free(page.translucent);
+            }
             // Keep the free list highest-first so `pop` hands out the lowest.
             let index = self
                 .free_uniforms
@@ -962,23 +821,11 @@ impl<'a> PageResidencySession<'a> {
             // The records outlive the eviction in host memory so a revisit
             // uploads them instead of meshing. The `Arc` moves; nothing is
             // copied. A zero-byte cache drops them here, as before.
-            self.host_cache.insert(origin, page.records);
+            if self.ram.is_none() {
+                self.host_cache.insert(origin, page.records);
+            }
             self.evicted_pages += 1;
         }
-    }
-
-    /// Whether either arena may grow by one more increment. The arenas'
-    /// capacity is what the card holds; the charged bytes are what pages
-    /// pay. Capacity runs ahead of charge because a class is larger than
-    /// its records and an increment is minted whole, so the budget must
-    /// bound capacity too or a budget near the cap overflows the card. The
-    /// opening capacity is a fixed cost like the atlas and is allowed on
-    /// top of the budget, so a budget smaller than the opening arenas
-    /// still loads pages into them.
-    fn can_grow_arenas(&self) -> bool {
-        let capacity = self.compact_arena.capacity() + self.fallback_arena.capacity();
-        let ceiling = self.max_bytes.saturating_add(self.opening_capacity);
-        capacity.saturating_add(ARENA_INCREMENT_BYTES) <= ceiling
     }
 
     /// Add `UNIFORM_INCREMENT` region uniform slots and rebuild the uniform
@@ -996,133 +843,8 @@ impl<'a> PageResidencySession<'a> {
         );
         Ok(())
     }
-
-    fn readback_inner(&self, options: &RenderOptions) -> Result<(Vec<u8>, u64, u64), RenderError> {
-        let device = &self.context.device;
-        let queue = &self.context.queue;
-        let readback_started = Instant::now();
-        let mut resolve_us = 0;
-        let rgba = backend::read_back(
-            device,
-            queue,
-            &self.targets.color,
-            &self.readback_buffer,
-            self.width,
-            self.height,
-            self.row_stride,
-            |readback| {
-                let resolve_started = Instant::now();
-                let rgba = resolve::resolve(
-                    readback,
-                    self.row_stride as usize,
-                    self.width,
-                    options.width,
-                    options.height,
-                    options.supersample,
-                    worker_count(options.threads, options.height as usize),
-                );
-                resolve_us = elapsed_us(resolve_started);
-                rgba
-            },
-        )
-        .map_err(GpuFailure::into_error)?;
-        let readback_us = elapsed_us(readback_started).saturating_sub(resolve_us);
-        Ok((rgba, readback_us, resolve_us))
-    }
-}
-
-fn build_face_shade_bind_group(
-    device: &wgpu::Device,
-    context: &backend::GpuContext,
-    lighting: crate::LightingProfile,
-) -> (wgpu::Buffer, wgpu::BindGroup) {
-    let shades = compact::FaceShades::new(lighting);
-    let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: Some("blockscope gpu page face shades"),
-        contents: bytemuck::bytes_of(&shades),
-        usage: wgpu::BufferUsages::UNIFORM,
-    });
-    let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("blockscope gpu page face shade bind group"),
-        layout: &context.face_shade_layout,
-        entries: &[wgpu::BindGroupEntry {
-            binding: 0,
-            resource: buffer.as_entire_binding(),
-        }],
-    });
-    (buffer, bind_group)
 }
 
 fn elapsed_us(started: Instant) -> u64 {
     u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX)
-}
-
-/// Driver headroom as a fraction of the working set. `estimate_session_bytes`
-/// counts targets, readback, staging, and the atlas; the D3D12 driver and
-/// wgpu's internal staging are not in that number. On the 4 GB reference
-/// card 1024 MB of pages plus a 256 MB atlas runs and 1536 MB fails against
-/// a 2.36 GB working set, so the usable steady-state range is 55 to 75
-/// percent of it.
-///
-/// The headroom was raised from 25 to 40 when the fallback buffer was
-/// rebuilt on every load (it existed twice for one submit), with the
-/// expectation that it could drop once that duplicate was gone. It could
-/// not: with the fallback on its own arena, 32 and 25 percent both fail
-/// on `000001` at a 2048 MB budget. The arenas' capacity, not a
-/// duplicate, is what the headroom covers: arena capacity runs ahead of
-/// the charged bytes because the compact classes round up and the
-/// fallback's first-fit holes cannot always be reused, so at a 1,403 MB
-/// charge the arenas hold about 1.4 GB and the atlas another 256 MB.
-/// Forty percent keeps that inside the working set. This is a single-host
-/// measurement; the constant is named so a second card can turn it into a
-/// range, and it can drop when the arenas' capacity tracks their charge
-/// more closely.
-const DRIVER_HEADROOM_PERCENT: u64 = 40;
-
-/// Bytes the card can hold for page geometry: the working set minus the
-/// session's fixed allocations minus driver headroom. Never negative; a
-/// card too small for its own fixed allocations yields zero and `new`
-/// refuses with one slot's byte count.
-pub(super) fn page_geometry_cap(working_set_bytes: u64, fixed_bytes: u64) -> u64 {
-    let headroom = working_set_bytes.saturating_mul(DRIVER_HEADROOM_PERCENT) / 100;
-    working_set_bytes
-        .saturating_sub(fixed_bytes)
-        .saturating_sub(headroom)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::page_geometry_cap;
-
-    const MB: u64 = 1024 * 1024;
-
-    #[test]
-    fn cap_subtracts_fixed_bytes_and_headroom_from_the_working_set() {
-        // 2 GB working set, 300 MB fixed, 40 percent headroom.
-        let headroom = 2048 * MB * 40 / 100;
-        assert_eq!(
-            page_geometry_cap(2048 * MB, 300 * MB),
-            2048 * MB - 300 * MB - headroom
-        );
-    }
-
-    #[test]
-    fn cap_is_zero_when_fixed_bytes_exceed_the_working_set() {
-        assert_eq!(page_geometry_cap(1024 * MB, 2048 * MB), 0);
-        assert_eq!(page_geometry_cap(0, 0), 0);
-    }
-
-    #[test]
-    fn cap_is_an_upper_bound_not_a_pre_allocation() {
-        // The cap only clamps a caller's budget; a smaller budget is the
-        // caller's and is left alone. This is pinned by the clamp in `new`,
-        // and here by the cap never being below what one increment needs
-        // on a card that can hold it.
-        let cap = page_geometry_cap(4 * 1024 * MB, 256 * MB);
-        assert!(
-            cap > 1024 * MB,
-            "a 4 GB working set must hold more than 1 GB of pages"
-        );
-        assert!(cap < 3 * 1024 * MB, "and must leave the headroom out");
-    }
 }

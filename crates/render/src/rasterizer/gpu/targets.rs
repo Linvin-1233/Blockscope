@@ -16,6 +16,7 @@ pub(super) struct RenderTargets {
     pub(super) color: wgpu::Texture,
     pub(super) color_view: wgpu::TextureView,
     pub(super) depth_view: wgpu::TextureView,
+    pub(super) depth: wgpu::Texture,
     pub(super) wboit: Option<WboitTargets>,
 }
 
@@ -38,7 +39,9 @@ pub(super) fn create(
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format: backend::COLOR_FORMAT,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+            | wgpu::TextureUsages::COPY_SRC
+            | wgpu::TextureUsages::TEXTURE_BINDING,
         view_formats: &[],
     });
     let depth = device.create_texture(&wgpu::TextureDescriptor {
@@ -52,7 +55,7 @@ pub(super) fn create(
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format: backend::DEPTH_FORMAT,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
     });
     let color_view = color.create_view(&wgpu::TextureViewDescriptor::default());
@@ -67,6 +70,7 @@ pub(super) fn create(
         color,
         color_view,
         depth_view,
+        depth,
         wboit,
     })
 }

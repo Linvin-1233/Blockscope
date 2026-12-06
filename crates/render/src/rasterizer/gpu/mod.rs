@@ -8,17 +8,39 @@ mod atlas;
 #[cfg(feature = "gpu")]
 mod backend;
 #[cfg(feature = "gpu")]
+mod block_visibility;
+#[cfg(feature = "gpu")]
 mod budget;
 #[cfg(feature = "gpu")]
 mod compact;
+#[cfg(all(feature = "gpu", test))]
+#[path = "compute_probe.rs"]
+mod compute_probe;
 #[cfg(feature = "gpu")]
 mod cull;
+#[cfg(all(feature = "gpu", test))]
+#[path = "cull_probe.rs"]
+mod cull_probe;
 #[cfg(feature = "gpu")]
 mod draw;
+#[cfg(all(feature = "gpu", test))]
+#[path = "draw_call_probe.rs"]
+mod draw_call_probe;
 #[cfg(feature = "gpu")]
 mod frame;
 #[cfg(feature = "gpu")]
 mod instance;
+#[cfg(all(feature = "gpu", test))]
+#[path = "occlusion_probe.rs"]
+mod occlusion_probe;
+#[cfg(all(feature = "gpu", test))]
+#[path = "overlap_probe.rs"]
+mod overlap_probe;
+#[cfg(feature = "gpu")]
+mod present;
+#[cfg(all(feature = "gpu", test))]
+#[path = "record_compress_probe.rs"]
+mod record_compress_probe;
 #[cfg(feature = "gpu")]
 mod residency;
 #[cfg(feature = "gpu")]
@@ -30,7 +52,15 @@ mod residency_encode;
 #[cfg(feature = "gpu")]
 mod residency_fallback;
 #[cfg(feature = "gpu")]
+mod residency_segments;
+#[cfg(feature = "gpu")]
 mod residency_select;
+#[cfg(feature = "gpu")]
+mod residency_setup;
+#[cfg(feature = "gpu")]
+mod residency_storage;
+#[cfg(feature = "gpu")]
+mod residency_wboit;
 #[cfg(feature = "gpu")]
 mod resolve;
 #[cfg(feature = "gpu")]
@@ -44,6 +74,12 @@ mod state_table;
 mod targets;
 #[cfg(feature = "gpu")]
 mod translucent;
+#[cfg(all(feature = "gpu", test))]
+#[path = "unpack_probe.rs"]
+mod unpack_probe;
+#[cfg(all(feature = "gpu", test))]
+#[path = "upload_probe.rs"]
+mod upload_probe;
 #[cfg(feature = "gpu")]
 mod vertex;
 
@@ -103,9 +139,13 @@ pub(crate) fn production_page_cull(
 #[cfg(feature = "gpu")]
 pub use frame::{GpuFrameSession, LayoutDecision};
 #[cfg(feature = "gpu")]
+pub use present::{GpuPresenter, PresentationTimings};
+#[cfg(feature = "gpu")]
 pub use residency::PageResidencySession;
 #[cfg(feature = "gpu")]
 pub use residency_cache::host_cache_budget;
+#[cfg(feature = "gpu")]
+pub use residency_segments::{StreamSegmentLayer, StreamSegments};
 #[cfg(feature = "gpu")]
 pub use session::GpuRenderSession;
 

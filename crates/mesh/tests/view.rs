@@ -96,3 +96,36 @@ fn counts_pages_and_enforces_page_limit() {
     let error = SceneBlockView::new(&scene, &MeshLimits::small()).unwrap_err();
     assert_eq!(error.code, MeshErrorCode::PageLimitExceeded);
 }
+
+#[test]
+fn sparse_page_index_handles_clipped_pages_and_nonzero_air_indices() {
+    let size = [39, 19, 21];
+    for (palette, air, stone) in [
+        (["minecraft:air", "minecraft:stone"], 0, 1),
+        (["minecraft:stone", "minecraft:air"], 1, 0),
+    ] {
+        let mut values = vec![air; 39 * 19 * 21];
+        let positions = [[0, 0, 0], [16, 16, 16], [38, 18, 20]];
+        let mut expected = std::collections::BTreeSet::new();
+        for [x, y, z] in positions {
+            values[(y * 21 + z) * 39 + x] = stone;
+            expected.insert([
+                (x as i32 - 3).div_euclid(16),
+                (y as i32 - 2).div_euclid(16),
+                (z as i32 + 7).div_euclid(16),
+            ]);
+        }
+        let scene = make_scene(vec![make_region(
+            "clipped",
+            [-3, -2, 7],
+            size,
+            &palette,
+            &values,
+        )]);
+        let view = SceneBlockView::new(&scene, &MeshLimits::default()).unwrap();
+        assert_eq!(
+            view.page_keys().collect::<std::collections::BTreeSet<_>>(),
+            expected
+        );
+    }
+}

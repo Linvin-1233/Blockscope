@@ -30,7 +30,8 @@ pub(crate) use gpu::production_page_cull;
 pub(crate) use gpu::production_wall_summary;
 #[cfg(feature = "gpu")]
 pub use gpu::{
-    GpuAdapterInfo, GpuFrameSession, GpuRenderSession, LayoutDecision, PageResidencySession,
+    GpuAdapterInfo, GpuFrameSession, GpuPresenter, GpuRenderSession, LayoutDecision,
+    PageResidencySession, PresentationTimings, StreamSegmentLayer, StreamSegments,
     host_cache_budget,
 };
 pub use policy::{
@@ -160,7 +161,8 @@ pub struct RenderStatistics {
     /// Pages evicted since the session started.
     #[serde(default)]
     pub evicted_pages: u64,
-    /// Desired pages that were not resident for this frame.
+    /// Desired pages unavailable to draw in this frame. RAM streaming can
+    /// satisfy a page without a persistent GPU allocation.
     #[serde(default)]
     pub missing_pages: u64,
     /// Pages uploaded from the host cache instead of meshed, since the
@@ -173,6 +175,18 @@ pub struct RenderStatistics {
     /// Record bytes the host cache holds right now.
     #[serde(default)]
     pub host_cache_bytes: u64,
+    /// Encoded world pages available for drawing directly from RAM.
+    #[serde(default)]
+    pub ram_geometry_pages: u64,
+    /// Charged host geometry storage, including the page index.
+    #[serde(default)]
+    pub ram_geometry_bytes: u64,
+    /// Vertex bytes uploaded for visible geometry outside the GPU cache this frame.
+    #[serde(default)]
+    pub streamed_geometry_bytes: u64,
+    /// Vertex bytes uploaded to persistent GPU cache allocations this frame.
+    #[serde(default)]
+    pub cache_upload_bytes: u64,
     /// Residency session CPU time for the last frame's page selection:
     /// the frustum test and occlusion search over every drawable page,
     /// and the distance sort of the wanted pages. Zero elsewhere.

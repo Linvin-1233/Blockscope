@@ -1,4 +1,4 @@
-﻿use super::GpuFailure;
+use super::GpuFailure;
 use super::budget;
 use super::vertex::{self, GpuVertex};
 use crate::{Camera, RenderError, RenderOptions, RenderOutput};
@@ -22,6 +22,8 @@ pub(super) const MAX_INSTANCE_BATCH_BYTES: u64 = 32 * 1024 * 1024;
 /// time until the first readback. Caching them once per process makes repeated
 /// renders (multi-view jobs, `serve`, tests) pay that cost once.
 pub(super) struct GpuContext {
+    pub(super) instance: wgpu::Instance,
+    pub(super) adapter: wgpu::Adapter,
     pub(super) device: wgpu::Device,
     pub(super) queue: wgpu::Queue,
     pub(super) bind_group_layout: wgpu::BindGroupLayout,
@@ -95,8 +97,10 @@ pub(super) fn adapter_profile() -> Option<super::AdapterProfile> {
 }
 
 fn init_context() -> Result<GpuContext, GpuFailure> {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let adapter = request_adapter_from(&instance)?;
     let (device, queue, wboit_supported, timestamp_supported, working_set_bytes, errors) =
-        create_device()?;
+        create_device(&adapter)?;
     let timestamp_period_ns = if timestamp_supported {
         queue.get_timestamp_period()
     } else {
@@ -357,6 +361,8 @@ fn init_context() -> Result<GpuContext, GpuFailure> {
         ))));
     }
     Ok(GpuContext {
+        instance,
+        adapter,
         device,
         queue,
         bind_group_layout,
@@ -399,15 +405,16 @@ pub(super) fn take_error(errors: &ErrorSlot) -> Option<String> {
     errors.lock().ok().and_then(|mut slot| slot.take())
 }
 
-fn create_device() -> Result<(wgpu::Device, wgpu::Queue, bool, bool, u64, ErrorSlot), GpuFailure> {
-    let adapter = request_adapter()?;
+fn create_device(
+    adapter: &wgpu::Adapter,
+) -> Result<(wgpu::Device, wgpu::Queue, bool, bool, u64, ErrorSlot), GpuFailure> {
     let info = adapter.get_info();
     if info.device_type == wgpu::DeviceType::Cpu {
         return Err(GpuFailure::Unavailable(RenderError::unavailable(
             "only a software GPU adapter is available",
         )));
     }
-    let wboit_supported = wboit_supported(&adapter);
+    let wboit_supported = wboit_supported(adapter);
     let vram = budget::detect_vram_bytes(&info);
     let working_set_bytes = budget::working_set_bytes(vram.bytes);
 
@@ -457,6 +464,10 @@ fn create_device() -> Result<(wgpu::Device, wgpu::Queue, bool, bool, u64, ErrorS
 
 fn request_adapter() -> Result<wgpu::Adapter, GpuFailure> {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    request_adapter_from(&instance)
+}
+
+fn request_adapter_from(instance: &wgpu::Instance) -> Result<wgpu::Adapter, GpuFailure> {
     pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
         power_preference: wgpu::PowerPreference::HighPerformance,
         force_fallback_adapter: false,
@@ -839,7 +850,7 @@ pub(super) fn draw_instance_batches(
 }
 
 /// One visible face-group range of a compact region.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct CompactRange {
     pub(super) first: u32,
     pub(super) count: u32,
@@ -941,24 +952,19 @@ impl FrameTimer {
     /// previous frame's result because the resolve is submitted at the end of
     /// the frame it measures.
     pub(super) fn read(&self, device: &wgpu::Device) -> Result<(), String> {
-        let slot: Arc<Mutex<Option<Result<(), wgpu::BufferAsyncError>>>> =
-            Arc::new(Mutex::new(None));
-        let sender = Arc::clone(&slot);
+        let (sender, receiver) = mpsc::channel();
         let slice = self.readback_buffer.slice(..);
         slice.map_async(wgpu::MapMode::Read, move |result| {
-            if let Ok(mut slot) = sender.lock() {
-                *slot = Some(result);
-            }
+            let _ = sender.send(result);
         });
         device
             .poll(wgpu::PollType::wait_indefinitely())
             .map_err(|error| format!("timestamp readback wait failed: {error}"))?;
-        let outcome = slot.lock().ok().and_then(|mut slot| slot.take());
-        match outcome {
-            Some(Ok(())) => {}
-            Some(Err(error)) => return Err(format!("timestamp readback failed: {error}")),
-            None => return Err("timestamp readback did not complete".to_string()),
-        }
+        // Another thread polling the shared device can own this callback.
+        receiver
+            .recv()
+            .map_err(|e| format!("timestamp callback failed: {e}"))?
+            .map_err(|e| format!("timestamp readback failed: {e}"))?;
         let mut ticks = [0u64; TIMESTAMP_SLOTS as usize];
         {
             let view = slice

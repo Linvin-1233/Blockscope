@@ -326,8 +326,8 @@ mod tests {
         let records = records_at([0, 0, 0]);
         // One stone block alone: six quads, every one on the grid, so all
         // compact at 32 B and none in the fallback.
-        assert_eq!(records.compact.len(), 6);
-        assert!(records.fallback.is_empty());
+        assert_eq!(records.opaque.compact.len(), 6);
+        assert!(records.opaque.fallback.is_empty());
         assert_eq!(records.record_bytes(), 6 * 32);
         let mut cache = HostCache::new(1024 * MB);
         cache.insert([0, 0, 0], records);

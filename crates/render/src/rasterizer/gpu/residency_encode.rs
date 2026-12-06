@@ -30,18 +30,20 @@ pub(super) const fn slot_bytes() -> u64 {
 }
 
 /// One page's encoded geometry, before it is placed in the arena.
-pub(super) struct PageRecords {
+pub(super) struct LayerRecords {
     /// Qualifying quads as compact records, grouped by face group.
     pub(super) compact: Vec<compact::CompactQuad>,
     /// `(first, count)` per compact face group, relative to the page.
     pub(super) compact_ranges: [(u32, u32); compact::COMPACT_FACE_GROUPS],
+    pub(super) compact_cutout: [u32; compact::COMPACT_FACE_GROUPS],
     /// Quads that did not qualify, as full records in page-relative space.
     pub(super) fallback: Vec<instance::GpuQuad>,
     /// `(first, count)` per instance face group, relative to the page.
     pub(super) fallback_ranges: [(u32, u32); instance::FACE_GROUP_COUNT],
+    pub(super) fallback_cutout: [u32; instance::FACE_GROUP_COUNT],
 }
 
-impl PageRecords {
+impl LayerRecords {
     /// Exact bytes the records occupy, before class or stride rounding.
     /// This is what the host cache charges.
     pub(super) fn record_bytes(&self) -> u64 {
@@ -50,34 +52,29 @@ impl PageRecords {
     }
 }
 
+pub(super) struct PageRecords {
+    pub(super) opaque: LayerRecords,
+    pub(super) translucent: LayerRecords,
+}
+
+impl PageRecords {
+    pub(super) fn record_bytes(&self) -> u64 {
+        self.opaque.record_bytes() + self.translucent.record_bytes()
+    }
+}
+
 /// Whether a 16^3 page at `origin` can intersect the viewport.
 pub(super) fn page_visible(origin: [i32; 3], camera: &Camera, width: u32, height: u32) -> bool {
-    let min = [
-        origin[0] - PAGE_MARGIN,
-        origin[1] - PAGE_MARGIN,
-        origin[2] - PAGE_MARGIN,
-    ];
-    let max = [
-        origin[0] + 16 + PAGE_MARGIN,
-        origin[1] + 16 + PAGE_MARGIN,
-        origin[2] + 16 + PAGE_MARGIN,
-    ];
-    let mut min_x = f64::INFINITY;
-    let mut max_x = f64::NEG_INFINITY;
-    let mut min_y = f64::INFINITY;
-    let mut max_y = f64::NEG_INFINITY;
-    for x in [min[0] as f64, max[0] as f64] {
-        for y in [min[1] as f64, max[1] as f64] {
-            for z in [min[2] as f64, max[2] as f64] {
-                let point = camera.project([x, y, z]);
-                min_x = min_x.min(point[0]);
-                max_x = max_x.max(point[0]);
-                min_y = min_y.min(point[1]);
-                max_y = max_y.max(point[1]);
-            }
-        }
-    }
-    max_x >= 0.0 && min_x <= f64::from(width) && max_y >= 0.0 && min_y <= f64::from(height)
+    let center = camera.project(origin.map(|x| f64::from(x) + 8.0));
+    let extent = |axis: [f64; 3]| {
+        (8.0 + f64::from(PAGE_MARGIN)) * camera.scale() * axis.iter().map(|v| v.abs()).sum::<f64>()
+    };
+    let x = extent(camera.right());
+    let y = extent(camera.up());
+    center[0] >= -x
+        && center[0] <= f64::from(width) + x
+        && center[1] >= -y
+        && center[1] <= f64::from(height) + y
 }
 
 /// Encode one page as compact records grouped by face group. Records are
@@ -95,6 +92,19 @@ pub(super) fn encode_page(
     frame_origin: [i32; 3],
     slot_quads: usize,
 ) -> PageRecords {
+    PageRecords {
+        opaque: encode_layer(page, options, frame_origin, slot_quads, false),
+        translucent: encode_layer(page, options, frame_origin, slot_quads, true),
+    }
+}
+
+fn encode_layer(
+    page: &MeshPage,
+    options: &RenderOptions,
+    frame_origin: [i32; 3],
+    slot_quads: usize,
+    translucent: bool,
+) -> LayerRecords {
     let mut groups: [Vec<compact::CompactQuad>; compact::COMPACT_FACE_GROUPS] =
         std::array::from_fn(|_| Vec::new());
     let mut fallback_groups: [Vec<instance::GpuQuad>; instance::FACE_GROUP_COUNT] =
@@ -104,7 +114,7 @@ pub(super) fn encode_page(
     let mut overflow = false;
 
     for quad in &page.quads {
-        if quad.layer == RenderLayer::Translucent {
+        if (quad.layer == RenderLayer::Translucent) != translucent {
             continue;
         }
         match compact::qualify(page, quad, page.origin, options) {
@@ -133,7 +143,7 @@ pub(super) fn encode_page(
         for quad in page
             .quads
             .iter()
-            .filter(|quad| quad.layer != RenderLayer::Translucent)
+            .filter(|quad| (quad.layer == RenderLayer::Translucent) == translucent)
         {
             let normal = page.quad_normal(quad);
             fallback_groups[instance::face_group_from_normal(normal)].push(instance::encode_quad(
@@ -148,23 +158,32 @@ pub(super) fn encode_page(
 
     let mut compact = Vec::new();
     let mut compact_ranges = [(0u32, 0u32); compact::COMPACT_FACE_GROUPS];
+    let mut compact_cutout = [0; compact::COMPACT_FACE_GROUPS];
     for (group, mut records) in groups.into_iter().enumerate() {
+        compact_cutout[group] = records.iter().filter(|record| record.is_cutout()).count() as u32;
         let start = compact.len() as u32;
         compact.append(&mut records);
         compact_ranges[group] = (start, compact.len() as u32 - start);
     }
     let mut fallback = Vec::new();
     let mut fallback_ranges = [(0u32, 0u32); instance::FACE_GROUP_COUNT];
+    let mut fallback_cutout = [0; instance::FACE_GROUP_COUNT];
     for (group, mut records) in fallback_groups.into_iter().enumerate() {
+        fallback_cutout[group] = records
+            .iter()
+            .filter(|record| record.layer() == RenderLayer::Cutout.index() as u8)
+            .count() as u32;
         let start = fallback.len() as u32;
         fallback.append(&mut records);
         fallback_ranges[group] = (start, fallback.len() as u32 - start);
     }
-    PageRecords {
+    LayerRecords {
         compact,
         compact_ranges,
+        compact_cutout,
         fallback,
         fallback_ranges,
+        fallback_cutout,
     }
 }
 
@@ -228,6 +247,7 @@ mod tests {
     fn a_full_cap_page_takes_the_arena_without_fallback() {
         let page = checkerboard_page();
         let records = encode_page(&page, &RenderOptions::default(), [0, 0, 0], SLOT_QUADS);
+        let records = records.opaque;
         assert_eq!(records.compact.len(), 12_288);
         assert!(records.fallback.is_empty());
     }
@@ -238,6 +258,7 @@ mod tests {
         // cap, so all of it goes to the fallback as full records.
         let page = checkerboard_page();
         let records = encode_page(&page, &RenderOptions::default(), [0, 0, 0], 12_288 - 1);
+        let records = records.opaque;
         assert!(records.compact.is_empty());
         assert_eq!(records.fallback.len(), 12_288);
         // Fallback records are page-relative, so the count per group still
@@ -261,6 +282,7 @@ mod tests {
             .clone()
             .with_billboard(BillboardMode::Vertical);
         let records = encode_page(&page, &RenderOptions::default(), [0, 0, 0], SLOT_QUADS);
+        let records = records.opaque;
         assert_eq!(records.compact.len(), 12_288 - 1);
         assert_eq!(records.fallback.len(), 1);
         assert_eq!(
@@ -277,11 +299,29 @@ mod tests {
     fn compact_ranges_are_contiguous_and_partition_the_records() {
         let page = checkerboard_page();
         let records = encode_page(&page, &RenderOptions::default(), [0, 0, 0], SLOT_QUADS);
+        let records = records.opaque;
         let mut expected_first = 0;
         for (first, count) in records.compact_ranges {
             assert_eq!(first, expected_first);
             expected_first += count;
         }
         assert_eq!(expected_first as usize, records.compact.len());
+    }
+
+    #[test]
+    fn translucent_overflow_falls_back_without_changing_the_opaque_layer() {
+        let mut page = checkerboard_page();
+        for quad in &mut page.quads[1..] {
+            quad.layer = blockscope_mesh::RenderLayer::Translucent;
+        }
+        let records = encode_page(&page, &RenderOptions::default(), [0, 0, 0], 1);
+        assert_eq!(records.opaque.compact.len(), 1);
+        assert!(records.opaque.fallback.is_empty());
+        assert!(records.translucent.compact.is_empty());
+        assert_eq!(records.translucent.fallback.len(), page.quads.len() - 1);
+        assert_eq!(
+            records.record_bytes(),
+            32 + (page.quads.len() as u64 - 1) * 92
+        );
     }
 }

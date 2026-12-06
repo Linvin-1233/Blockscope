@@ -243,7 +243,12 @@ impl ByteArena {
         if new_capacity > self.max_buffer_size {
             return Ok(false);
         }
+        let memory = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
         let new_buffer = create_arena_buffer(device, new_capacity, self.label);
+        if pollster::block_on(memory.pop()).is_some() {
+            // Keep every old allocation valid when the driver declines growth.
+            return Ok(false);
+        }
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("blockscope residency arena grow"),
         });

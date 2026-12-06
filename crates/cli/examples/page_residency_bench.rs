@@ -1,4 +1,4 @@
-﻿//! Diagnostic: bounded page residency with a real material snapshot.
+//! Diagnostic: bounded page residency with a real material snapshot.
 //!
 //! ```text
 //! cargo run --release -p blockscope-cli --features gpu \
@@ -114,6 +114,10 @@ fn main() -> Result<(), String> {
     };
     let max_pages = 16_384;
     let max_bytes = budget_mb.saturating_mul(1024 * 1024);
+    let ram_budget = std::env::var("BLOCKSCOPE_RAM_GEOMETRY_MB")
+        .ok()
+        .map(|v| v.parse::<u64>().map_err(|e| e.to_string()))
+        .transpose()?;
     let mesher_ms = boot.elapsed().as_secs_f64() * 1000.0;
     let mut session = PageResidencySession::new(
         mesher,
@@ -122,10 +126,64 @@ fn main() -> Result<(), String> {
         Some(snapshot.textures()),
         max_pages,
         max_bytes,
-        32,
+        if ram_budget.is_some() { usize::MAX } else { 32 },
     )
     .map_err(|error| error.to_string())?
     .with_host_cache_bytes(host_cache_bytes);
+
+    if let Some(mb) = ram_budget {
+        session
+            .enable_ram_geometry(mb.saturating_mul(1 << 20))
+            .map_err(|e| e.to_string())?;
+        let start = Instant::now();
+        while !session
+            .prepare_ram_geometry(std::time::Duration::from_secs(1))
+            .map_err(|e| e.to_string())?
+        {}
+        let build_ms = start.elapsed().as_secs_f64() * 1000.0;
+        let mut camera = options.clone();
+        let mut times = Vec::new();
+        let mut traffic = Vec::new();
+        let mut last = RenderStatistics::default();
+        for step in 0..=max_frames.max(1) {
+            camera.yaw = (options.yaw + step as f32 * 3.0) % 360.0;
+            let t = Instant::now();
+            let frame = session.render_frame(&camera).map_err(|e| e.to_string())?;
+            let ms = t.elapsed().as_secs_f64() * 1000.0;
+            last = frame.statistics.clone();
+            if last.missing_pages != 0 || last.residency_mesh_us != 0 {
+                return Err(format!("incomplete RAM frame at {} degrees", camera.yaw));
+            }
+            if step != 0 {
+                times.push(ms);
+                traffic.push(last.streamed_geometry_bytes + last.cache_upload_bytes);
+            }
+            if step == 0 || step == max_frames.max(1) {
+                let mut png = Vec::new();
+                write_png(&frame, &mut png).map_err(|e| e.to_string())?;
+                std::fs::write(format!("ram-orbit-{step}.png"), png).map_err(|e| e.to_string())?;
+            }
+        }
+        times.sort_by(f64::total_cmp);
+        traffic.sort_unstable();
+        println!(
+            "{}",
+            serde_json::json!({
+                "meshBuildMs": build_ms,
+                "ramPages": last.ram_geometry_pages,
+                "ramBytes": last.ram_geometry_bytes,
+                "cacheBudgetBytes": session.effective_budget_bytes(),
+                "residentPages": last.resident_pages,
+                "desiredPages": last.total_regions,
+                "missingPages": last.missing_pages,
+                "orbitFrames": times.len(),
+                "p50Ms": times[times.len()/2],
+                "p95Ms": times[(times.len()*95).div_ceil(100)-1],
+                "uploadBytesP50": traffic[traffic.len()/2],
+            })
+        );
+        return Ok(());
+    }
 
     // Diagnostic: how many pages the occlusion graph sees as walls. A page
     // whose six faces are all 256 opaque full cubes is one the search
@@ -332,9 +390,53 @@ fn main() -> Result<(), String> {
             "compactP90": percentile(&compact_counts, 90),
             "compactMax": compact_counts.last().copied().unwrap_or(0),
             "visibleQuads": statistics.visible_quads,
+            "opaqueTriangles": statistics.opaque_triangles,
+            "cutoutTriangles": statistics.cutout_triangles,
+            "translucentTriangles": statistics.translucent_triangles,
             "output": out_path.display().to_string(),
         })
     );
+    if std::env::var_os("BLOCKSCOPE_RESIDENCY_ORBIT").is_some() {
+        let mut orbit = options.clone();
+        let mut times = Vec::with_capacity(24);
+        let mut selects = Vec::with_capacity(24);
+        for step in 1..=24 {
+            orbit.yaw = options.yaw + step as f32 * 2.0;
+            let start = Instant::now();
+            let frame = session
+                .render_frame(&orbit)
+                .map_err(|error| error.to_string())?;
+            times.push(start.elapsed().as_secs_f64() * 1000.0);
+            selects.push(frame.statistics.residency_select_us);
+        }
+        times.sort_by(f64::total_cmp);
+        selects.sort_unstable();
+        eprintln!(
+            "24 orbit frames including readback: p50 {:.2} ms, p95 {:.2} ms, select p50 {} us",
+            times[12], times[22], selects[12]
+        );
+    }
+    if std::env::var_os("BLOCKSCOPE_RESIDENCY_REFINE").is_some() {
+        let start = Instant::now();
+        let complete = loop {
+            if let Some(output) = session
+                .refine_preview_frame(&options)
+                .map_err(|error| error.to_string())?
+            {
+                break output;
+            }
+        };
+        let mut png = Vec::new();
+        write_png(&complete, &mut png).map_err(|error| error.to_string())?;
+        std::fs::write("out-full-preview.png", png).map_err(|error| error.to_string())?;
+        eprintln!(
+            "full still in {:.2} s: {} wanted, {} resident, {} missing",
+            start.elapsed().as_secs_f64(),
+            complete.statistics.total_regions,
+            complete.statistics.resident_pages,
+            complete.statistics.missing_pages
+        );
+    }
     Ok(())
 }
 

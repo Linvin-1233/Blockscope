@@ -9,6 +9,7 @@ use crate::{
 };
 use blockscope_scene::{Scene, worker_count};
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::thread;
 
@@ -42,6 +43,7 @@ pub type PageProgress<'a> = &'a (dyn Fn(u64, u64) + Sync);
 /// Tracking quads per non-air block and taking the median of the last few pages
 /// keeps the estimate local without following a single outlier. The small
 /// margin and the growth policy in [`push_quad`] avoid Vec's doubling.
+#[derive(Clone)]
 struct PageCapacityHint {
     recent: [f32; 8],
     len: u8,
@@ -348,10 +350,13 @@ where
 /// Builds individual 16x16x16 pages on demand. The residency manager uses this
 /// so it can construct only the pages it needs instead of retaining a full
 /// scene mesh.
+/// Clones share immutable scene indices and palette tables, with independent
+/// per-worker capacity hints for background preparation.
+#[derive(Clone)]
 pub struct PageMesher<'a> {
     scene: &'a Scene,
-    view: SceneBlockView<'a>,
-    tables: PaletteTables,
+    view: Arc<SceneBlockView<'a>>,
+    tables: Arc<PaletteTables>,
     options: MeshBuildOptions,
     hint: PageCapacityHint,
 }
@@ -367,8 +372,8 @@ impl<'a> PageMesher<'a> {
         let tables = PaletteTables::new(scene, catalog);
         Ok(Self {
             scene,
-            view,
-            tables,
+            view: Arc::new(view),
+            tables: Arc::new(tables),
             options,
             hint: PageCapacityHint::default(),
         })

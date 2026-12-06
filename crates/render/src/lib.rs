@@ -23,11 +23,15 @@ pub use rasterizer::GpuAdapterInfo;
 #[cfg(feature = "gpu")]
 pub use rasterizer::GpuFrameSession;
 #[cfg(feature = "gpu")]
+pub use rasterizer::GpuPresenter;
+#[cfg(feature = "gpu")]
 pub use rasterizer::GpuRenderSession;
 #[cfg(feature = "gpu")]
 pub use rasterizer::LayoutDecision;
 #[cfg(feature = "gpu")]
 pub use rasterizer::PageResidencySession;
+#[cfg(feature = "gpu")]
+pub use rasterizer::PresentationTimings;
 #[cfg(feature = "gpu")]
 pub use rasterizer::host_cache_budget;
 pub use rasterizer::{
@@ -36,6 +40,8 @@ pub use rasterizer::{
     render_mesh_with_progress, render_mesh_with_textures, render_mesh_with_textures_and_progress,
     select_backend, will_stream,
 };
+#[cfg(feature = "gpu")]
+pub use rasterizer::{StreamSegmentLayer, StreamSegments};
 #[cfg(feature = "gpu")]
 pub use rasterizer::{gpu_adapter_info, gpu_working_set_bytes};
 pub use terminal::{

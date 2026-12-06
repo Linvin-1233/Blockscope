@@ -13,6 +13,10 @@
 use blockscope_mesh::ColorBlockCatalog;
 use blockscope_scene::{BlockStateKey, Bounds, Region, Scene};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+#[path = "cull_dense.rs"]
+mod dense;
+#[path = "cull_faces.rs"]
+mod faces;
 
 /// Blocks along one page edge.
 pub(super) const PAGE: i32 = 16;
@@ -74,6 +78,7 @@ pub(crate) fn production_wall_summary(scene: &Scene) -> (usize, usize) {
 
 /// Page graph for one scene: the occupied pages and their closed faces.
 pub(super) struct PageGraph {
+    dense: std::sync::OnceLock<Option<dense::DenseFaces>>,
     /// Closed-face bitmask per occupied page. Absent pages are air, which is
     /// open on every face and never drawn.
     closed: BTreeMap<[i32; 3], u8>,
@@ -197,13 +202,25 @@ pub(super) fn page_cull(
     // build of at least two pages' depth.
     let distance = depth_span(bounds, camera).mul_add(0.5, f64::from(PAGE));
     let camera_page = camera_page(target, forward, distance);
-    let reachable = visible_from(graph, forward, Some(camera_page), intersects_viewport);
-    // Pages the graph does not know are never culled.
-    let visible = frustum_pages
-        .iter()
-        .copied()
-        .filter(|page| !graph.is_occupied(*page) || reachable.contains(page))
-        .collect();
+    let visible = if let Some(grid) = graph.dense.get_or_init(|| dense::DenseFaces::new(graph)) {
+        let mut roots = graph.entry_pages(forward, intersects_viewport);
+        if graph.is_occupied(camera_page) && intersects_viewport(camera_page) {
+            roots.push(camera_page);
+        }
+        let state = grid.search(graph, &roots, intersects_viewport);
+        frustum_pages
+            .iter()
+            .copied()
+            .filter(|&p| !graph.is_occupied(p) || state[grid.index(p)] >= 2)
+            .collect()
+    } else {
+        let reachable = visible_from(graph, forward, Some(camera_page), intersects_viewport);
+        frustum_pages
+            .iter()
+            .copied()
+            .filter(|page| !graph.is_occupied(*page) || reachable.contains(page))
+            .collect()
+    };
     PageCull {
         frustum: frustum_pages,
         visible,
@@ -212,6 +229,19 @@ pub(super) fn page_cull(
 }
 
 impl PageGraph {
+    pub(super) fn entirely_in_view(&self, camera: &crate::Camera, width: u32, height: u32) -> bool {
+        let low = self.min.map(|p| f64::from(p) * 16.0);
+        let high = self.max.map(|p| f64::from(p + 1) * 16.0);
+        [low[0], high[0]].into_iter().all(|x| {
+            [low[1], high[1]].into_iter().all(|y| {
+                [low[2], high[2]].into_iter().all(|z| {
+                    let [sx, sy, _] = camera.project([x, y, z]);
+                    (0.0..=f64::from(width)).contains(&sx)
+                        && (0.0..=f64::from(height)).contains(&sy)
+                })
+            })
+        })
+    }
     /// Build the graph with one pass over every region palette and one pass
     /// over every block.
     pub(super) fn new(scene: &Scene, is_opaque_full_cube: impl Fn(&BlockStateKey) -> bool) -> Self {
@@ -227,7 +257,12 @@ impl PageGraph {
             collect_region(region, &flags, &mut closed);
         }
         let (min, max) = region_extent(scene);
-        Self { closed, min, max }
+        Self {
+            closed,
+            min,
+            max,
+            dense: Default::default(),
+        }
     }
 
     /// Occupied pages in the graph.
@@ -454,19 +489,38 @@ fn collect_region(region: &Region, flags: &[u8], closed: &mut BTreeMap<[i32; 3],
         }
     }
     for (index, mask) in dense.iter().enumerate() {
-        if !occupied[index] {
-            continue;
-        }
         let cell_y = index / (count_x * count_z);
         let cell_z = (index / count_x) % count_z;
         let cell_x = index % count_x;
         let key = [pages_x[cell_x], pages_y[cell_y], pages_z[cell_z]];
+        if !occupied[index] {
+            // A later air region can open an earlier region's wall.
+            if let Some(existing) = closed.get_mut(&key) {
+                *existing = 0;
+            }
+            continue;
+        }
+        let mut mask = *mask;
+        // A face is a wall only if this region covers its entire 16x16 area.
+        let low = page_origin(key).map(i64::from);
+        for axis in 0..3 {
+            let end = origin[axis] + i64::from(region.size[axis]);
+            if origin[axis] > low[axis] || end < low[axis] + i64::from(PAGE) {
+                mask &= 3 << (axis * 2);
+                if origin[axis] > low[axis] {
+                    mask &= !(1 << (axis * 2));
+                }
+                if end < low[axis] + i64::from(PAGE) {
+                    mask &= !(2 << (axis * 2));
+                }
+            }
+        }
         // Overlapping regions merge conservatively: a face is closed only
         // when every region covering the page closes it.
         closed
             .entry(key)
             .and_modify(|existing| *existing &= mask)
-            .or_insert(*mask);
+            .or_insert(mask);
     }
 }
 
@@ -767,6 +821,13 @@ mod tests {
         let scene = Scene::new(Default::default(), vec![region], Vec::new()).unwrap();
         let graph = graph(&scene);
         assert!(graph.is_occupied([1, 0, 0]));
+        let sampled = PageGraph::from_drawable(&scene, &graph.closed.keys().copied().collect());
+        assert_eq!(sampled.closed, graph.closed);
+        assert_eq!(
+            graph.closed_mask([1, 0, 0]),
+            0,
+            "one stone cannot seal a page face"
+        );
         assert_eq!(graph.len(), 1);
     }
 

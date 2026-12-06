@@ -29,8 +29,6 @@ pub(super) struct SelectionInputs<'a> {
     pub(super) page_graph: &'a PageGraph,
     /// Drawable pages by page index.
     pub(super) drawable: &'a BTreeSet<[i32; 3]>,
-    /// Drawable page origins in block coordinates, in mesh order.
-    pub(super) all_pages: &'a [[i32; 3]],
     pub(super) bounds: &'a Bounds,
     pub(super) width: u32,
     pub(super) height: u32,
@@ -46,9 +44,7 @@ pub(super) struct Selection {
 }
 
 impl Selection {
-    /// Run the selection for `camera`. The former body of
-    /// `PageResidencySession::desired_pages`, verbatim apart from
-    /// building the set.
+    /// Rank the drawable pages the viewport and occlusion search kept.
     pub(super) fn compute(camera: &Camera, auto_fit: bool, inputs: &SelectionInputs<'_>) -> Self {
         // The pages are ranked by distance to the camera's centre: the
         // explicit target when one was given, the scene centre when the
@@ -70,14 +66,11 @@ impl Selection {
             inputs.drawable,
             &intersects_viewport,
         );
-        let mut candidates: Vec<([i32; 3], f64)> = inputs
-            .all_pages
+        let mut candidates: Vec<([i32; 3], f64)> = cull
+            .visible
             .iter()
             .copied()
-            .filter(|origin| {
-                let page = cull::page_of(origin.map(i64::from));
-                intersects_viewport(page) && !cull.is_occluded(page)
-            })
+            .map(cull::page_origin)
             .map(|origin| {
                 let center = [
                     origin[0] as f64 + 8.0,
@@ -119,11 +112,11 @@ impl Selection {
 /// per-frame `camera_target` reaches the selection only through
 /// `camera.center` and the flag, so a changed target is a changed key.
 ///
-/// The comparison is exact. A false hit would draw the wrong pages; a
-/// false miss costs only the recompute the uncached path paid anyway.
+/// A moving camera can also reuse a complete exterior view about the same target.
 #[derive(Debug, Default)]
 pub(super) struct SelectionCache {
     last: Option<(Camera, bool, Selection)>,
+    whole_view: bool,
     /// Frames since the session opened on which the selection was
     /// recomputed.
     recomputes: u64,
@@ -148,7 +141,30 @@ impl SelectionCache {
         {
             return selection.clone();
         }
+        // With every search cell on screen the one-page air shell connects all
+        // entry faces. An orbit about the same target changes neither the
+        // reachable set nor the distance order, unless the camera seeds an
+        // occupied interior cell.
+        let whole_view = inputs
+            .page_graph
+            .entirely_in_view(camera, inputs.width, inputs.height)
+            && (auto_fit
+                || !inputs.page_graph.is_occupied(cull::camera_page(
+                    camera.center(),
+                    camera.forward(),
+                    cull::depth_span(inputs.bounds, camera) * 0.5 + 16.0,
+                )));
+        if whole_view
+            && self.whole_view
+            && let Some((previous, fit, selection)) = &mut self.last
+            && *fit == auto_fit
+            && previous.center() == camera.center()
+        {
+            *previous = camera.clone();
+            return selection.clone();
+        }
         let selection = Selection::compute(camera, auto_fit, inputs);
+        self.whole_view = whole_view;
         self.last = Some((camera.clone(), auto_fit, selection.clone()));
         self.recomputes += 1;
         selection
@@ -329,7 +345,6 @@ mod tests {
         SelectionInputs {
             page_graph: &f.graph,
             drawable: &f.drawable,
-            all_pages: &f.all_pages,
             bounds: &f.bounds,
             width,
             height,
@@ -526,6 +541,20 @@ mod tests {
         cache.select(&a, false, &inputs(&f, 160, 160));
         cache.select(&b, false, &inputs(&f, 160, 160));
         assert_eq!(cache.recomputes(), 2);
+    }
+
+    #[test]
+    fn orbit_reuses_the_selection_when_the_whole_search_volume_fits() {
+        let f = fixture();
+        let mut cache = SelectionCache::new();
+        let inputs = inputs(&f, 160, 160);
+        for yaw in [0.0, 25.0, 91.0, 180.0] {
+            let camera = make_camera(&f, &options_at(None, Some(0.4), yaw));
+            let cached = cache.select(&camera, false, &inputs);
+            let exact = Selection::compute(&camera, false, &inputs);
+            assert_eq!(cached.desired, exact.desired);
+            assert_eq!(cache.recomputes(), 1);
+        }
     }
 
     #[test]

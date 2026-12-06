@@ -77,6 +77,23 @@ fn resolve_rows(
         let out_start = local_y as usize * row_bytes;
         let out_row = &mut out[out_start..out_start + row_bytes];
 
+        if factor == 1 {
+            let first = output_y as usize * row_stride;
+            out_row.copy_from_slice(&premultiplied[first..first + row_bytes]);
+            for pixel in out_row.as_chunks_mut::<4>().0 {
+                match pixel[3] {
+                    255 => (),
+                    0 => *pixel = [0; 4],
+                    alpha => {
+                        for channel in &mut pixel[..3] {
+                            *channel = round_div(u64::from(*channel) * 255, u64::from(alpha)) as u8;
+                        }
+                    }
+                }
+            }
+            continue;
+        }
+
         for output_x in 0..output_width {
             let mut alpha_sum = 0u64;
             let mut premultiplied_sum = [0u64; 3];
