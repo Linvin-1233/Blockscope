@@ -8,7 +8,7 @@ and the first publish under the new namespace.
 
 - Publish only from a `v*` tag whose commit is on `origin/main`, with a clean
   checkout and a passing `just check`.
-- Publish the eight current crates in dependency order with
+- Publish the twelve current crates in dependency order with
   `cargo publish --locked`.
 - Keep the publish list explicit so a new workspace member cannot be uploaded
   accidentally.
@@ -33,7 +33,7 @@ and the first publish under the new namespace.
 - [x] Rename the library crates to `blockscope-*` for `0.5.2`.
 - [ ] Merge the rename branch to `main`.
 - [ ] Cut and push the `v0.5.2` tag.
-- [ ] Confirm all eight `blockscope-*` crates appear on crates.io.
+- [ ] Confirm all twelve `blockscope-*` crates appear on crates.io.
 - [ ] Yank the `litematic-*` `0.5.1` versions.
 - [ ] Configure trusted publishing for each crate and remove the long-lived
   token.
