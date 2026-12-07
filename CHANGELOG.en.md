@@ -146,6 +146,20 @@ User-facing changes are recorded here. The format follows
 
 ### Fixed
 
+- Validate `MeshBuildOptions` in `PageMesher::new`: `greedy + structured` now
+  returns `INVALID_MESH_OPTIONS` instead of instances with an empty quad range.
+- Compose item-model `transformation` in vanilla's `T * L * R * S` order.
+- Align text `center`/`right` against the widest line instead of the wrap width.
+- Use vanilla's box-unwrap UV direction for entity up faces.
+- Bound the camera-centre offset for f32 precision, not just the scene span, so
+  a far `camera_target` falls back to the CPU path.
+- Reject multi-view sessions whose views cannot share the encoded buffer
+  (different frame origin or lighting) instead of rendering misaligned geometry.
+- Bound every ffmpeg wait, kill an encoder that stops reading, and only sweep
+  temporary outputs older than an hour.
+- Reject unknown `xtask` options and honour `--flag=false`, so the coverage gates
+  cannot pass vacuously; compile the entity-model dumper in a private per-run
+  temporary directory.
 - Fix a panic in one multi-view render aborting the whole `serve` process: the
   view now only fails its own batch with `INTERNAL_ERROR`.
 - Fix the supervisor's worker handshake and reaping stalling the event loop: the

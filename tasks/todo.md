@@ -1642,59 +1642,36 @@ pricing transfers). Render-crate GPU suite and strict all-target clippy pass.
 Full-project review. Fixed in this pass (details in `CHANGELOG.md` and git
 history): the state layout's un-rebased side offsets, the missing item texture
 offset, the crates.io publish list, the supervisor handshake/reaping/shutdown
-responses, the case-sensitive video classification, and the view-render panic
-that aborted `serve`.
+responses, the case-sensitive video classification, the view-render panic that
+aborted `serve`, `PageMesher` option validation, the item transformation order,
+the text alignment width, the camera-centre precision bound, the multi-view
+encoding mismatch, the bound-entity material data version, the bind-entity up
+and chest UVs, video temp sweeping and encode timeouts, xtask option validation
+and temp directories, the committed benchmark image, and the missing GPU CI job.
 
-Still open, ordered by severity:
+Still open:
 
-- [ ] `camera.rs` / `policy.rs`: the f32-safety check bounds the scene span but
-      not the camera-centre offset, so a far `camera_target` silently loses
-      precision instead of falling back to the CPU path.
-- [ ] `gpu/session.rs`: the multi-view opaque buffer is encoded from view 0's
-      `frame_origin` and options while each view's camera uniform uses its own
-      origin. Reject batches whose views differ, or encode per view.
-- [ ] `mesh/src/builder.rs`: `PageMesher::new` does not call
-      `MeshBuildOptions::validate()`, so `greedy + structured` emits a
-      `BlockInstance` with an empty `quad_range` (debug panic, silent in
-      release).
-- [ ] `material/src/entity/catalog.rs`: the entity snapshot resolves with the
-      scene data version while the mesh build uses the per-region one, so a
-      region carrying its own `DataVersion` loses every entity.
-- [ ] `item/src/transform.rs`: `Transform::from_spec` composes
-      `translate.then(scale).then(left).then(right)`, which contradicts
-      `entity-mesh/src/display.rs` and the documented `T * L * R * S`.
-- [ ] `text/src/layout.rs`: `Center`/`Right` align against the wrap width
-      instead of the maximum line width.
-- [ ] `entity-mesh/src/geometry.rs` and `snapshot.rs`: the `Up` face is
-      v-flipped against vanilla, and `root_transform` omits vanilla's X mirror
-      while `face_u` compensates only on North/South. Both need a vanilla
-      cross-check and must land together.
-- [ ] `material/src/model.rs`: the chest side-face UVs sample the texture rect
-      upside-down.
-- [ ] `video/src/encoder.rs`: `remove_stale_output_temps` ignores the PID in the
-      temp name, so a second process writing the same output path deletes a live
-      job's temp; the real encode has no timeout.
-- [ ] `xtask/src/args.rs`: unknown flags are accepted and `flag()` only tests key
-      presence, so `--require-complet` or `--require-complete=false` passes the
-      coverage gates vacuously.
-- [ ] `xtask/src/model_audit.rs`: the entity-model dump uses a fixed
-      world-writable temp directory and skips `javac` when `ModelDump.class`
-      already exists there.
-- [ ] CI never executes the GPU tests: they are feature-gated and `just
-      check-gpu` only runs clippy, and without a hardware adapter they skip
-      silently. Needs a self-hosted GPU job.
 - [ ] Split the files over the 800-line limit in `AGENTS.md` (`gpu/frame.rs`,
       `gpu/backend.rs`, `entity/catalog.rs`, `gpu/compact.rs`, `gpu/cull.rs`,
-      `xtask/model_audit.rs`, `cli/serve.rs`, `visibility/pyramid.rs`,
-      `gpu/state_table.rs`, `visibility/coverage.rs`, `mesh/builder.rs`).
-- [ ] Remove the committed `out-page-residency.png` benchmark artifact and
-      ignore it.
-- [ ] Optional items from the same review: `state_table.rs` `fallback_bytes`
-      counts translucent quads its comment says it skips; `backend.rs` leaves a
-      readback buffer map-pending on early returns; `frame.rs` counts regions
-      with no state runs as drawn; `cull.rs` lets a partially covering all-air
-      region clear a whole page's wall mask; `supervise.rs` `--memory`
-      multiplication can overflow and `route_key` ignores `--force-limits`;
-      PNG/OBJ/PLY writes are not atomic; duplicate view yaws overwrite each
-      other; the worker validates options after parsing and has no panic
-      barrier.
+      `cli/serve.rs`, `visibility/pyramid.rs`, `gpu/state_table.rs`,
+      `visibility/coverage.rs`, `mesh/builder.rs`). Structural only; keep it as
+      a separate change so a behaviour fix is never mixed with a move.
+- [ ] `entity-mesh/src/snapshot.rs`: `root_transform` omits vanilla's X mirror
+      while `face_u` compensates only on North/South. Confirm against a vanilla
+      reference render before changing it; a blind change mirrors every entity
+      world-wide and no local test can catch it.
+- [ ] `material/src/model.rs`: the review claims the four chest side faces run v
+      upside-down against 26.3 `ModelPart.Cube`, but flipping them changes the
+      `textured-materials.png` golden and there is no local vanilla render to
+      confirm which order is right. Check against a client render first; a
+      revert commit records the attempt.
+- [ ] `supervise.rs`: a request still being hashed when the shutdown grace
+      deadline expires is not answered. Track the pending hashes for shutdown.
+- [ ] Optional items: `state_table.rs` `fallback_bytes` counts translucent quads
+      its comment says it skips; `backend.rs` leaves a readback buffer
+      map-pending on early returns; `frame.rs` counts regions with no state runs
+      as drawn; `cull.rs` lets a partially covering all-air region clear a
+      whole page's wall mask; `supervise.rs` `--memory` multiplication can
+      overflow and `route_key` ignores `--force-limits`; PNG/OBJ/PLY writes are
+      not atomic; duplicate view yaws overwrite each other; the worker validates
+      options after parsing and has no panic barrier.

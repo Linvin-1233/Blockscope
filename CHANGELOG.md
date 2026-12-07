@@ -114,6 +114,19 @@
 
 ### 修复
 
+- 修复 `PageMesher` 未校验构建选项：`greedy + structured` 现在返回
+  `INVALID_MESH_OPTIONS`，不再产生 quad range 为空的实例。
+- 修复物品模型 `transformation` 的组合顺序为 vanilla 的 `T * L * R * S`。
+- 修复文本 `center`/`right` 对齐改为按最宽行计算，而不是换行宽度。
+- 修复实体上表面的 UV 方向：按 vanilla 的 box-unwrap 映射。
+- 修复 GPU f32 安全检查只限制场景跨度：相机中心到场景的距离同样受限，
+  远处 `camera_target` 回退到 CPU。
+- 修复多视图会话接受无法共享编码缓冲的视图组合：frame origin 或光照
+  不一致时拒绝，而不是静默错位。
+- 修复视频编码没有超时：所有 ffmpeg 等待都有截止时间，停止读取的编码器
+  会被看门狗终止；临时文件只在超过一小时后才作为残留清理。
+- 修复 `xtask` 接受未知参数并忽略 `--flag=false`，覆盖率门禁不再可能空跑；
+  实体模型转储改用每次运行独立的临时目录并始终重新编译。
 - 修复多视图渲染中某个视角 panic 会直接终止 `serve` 进程：该视角现在只让
   本批次返回 `INTERNAL_ERROR`。
 - 修复 `supervise` 的 worker 握手与回收会卡死事件循环：等待 `hello` 现在有
