@@ -38,7 +38,9 @@ fn all_six_uv_rectangles_use_undeformed_dimensions_for_either_inflate_sign() {
         ),
         (
             FaceDirection::Up,
-            [[11., 5.], [11., 11.], [13., 11.], [13., 5.]],
+            // Vanilla's up polygon swaps its v parameters, so minZ samples the
+            // bottom of the rect and maxZ the top.
+            [[11., 11.], [11., 5.], [13., 5.], [13., 11.]],
         ),
         (
             FaceDirection::North,

@@ -129,8 +129,9 @@ fn face_u(face: FaceDirection, vertex: [f64; 3], from: [f64; 3], to: [f64; 3]) -
 
 fn face_v(face: FaceDirection, vertex: [f64; 3], from: [f64; 3], to: [f64; 3]) -> f64 {
     match face {
-        FaceDirection::Down => (to[2] - vertex[2]) / (to[2] - from[2]),
-        FaceDirection::Up => (vertex[2] - from[2]) / (to[2] - from[2]),
+        // Vanilla's down and up polygons both run v from the max-Z edge at the
+        // top of the rect to the min-Z edge at the bottom.
+        FaceDirection::Down | FaceDirection::Up => (to[2] - vertex[2]) / (to[2] - from[2]),
         FaceDirection::North | FaceDirection::South | FaceDirection::West | FaceDirection::East => {
             (to[1] - vertex[1]) / (to[1] - from[1])
         }
@@ -193,9 +194,11 @@ mod tests {
             .find(|quad| quad.normal == [0.0, 1.0, 0.0])
             .unwrap();
         assert_eq!(up.positions[0], [0.0, 4.0, 0.0]);
-        assert_eq!(up.uv[0], [8.0 / 64.0, 0.0]);
-        assert_eq!(up.uv[1], [8.0 / 64.0, 6.0 / 64.0]);
-        assert_eq!(up.uv[2], [10.0 / 64.0, 6.0 / 64.0]);
+        // Vanilla's up polygon runs v from the rect bottom at minZ to the top
+        // at maxZ, the opposite of the naive mapping.
+        assert_eq!(up.uv[0], [8.0 / 64.0, 6.0 / 64.0]);
+        assert_eq!(up.uv[1], [8.0 / 64.0, 0.0]);
+        assert_eq!(up.uv[2], [10.0 / 64.0, 0.0]);
 
         let north = quads
             .iter()
