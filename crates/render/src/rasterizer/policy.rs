@@ -203,6 +203,7 @@ pub fn select_backend(
             },
             safe_precision: precision_is_safe(
                 options.render_bounds.as_ref().unwrap_or(&scene.bounds),
+                options.camera_target,
             ),
             threads,
             quads,
@@ -225,12 +226,20 @@ pub fn select_backend(
 }
 
 #[cfg(feature = "gpu")]
-fn precision_is_safe(bounds: &blockscope_scene::Bounds) -> bool {
-    let min = bounds.min;
-    let max = bounds.max_exclusive;
+fn precision_is_safe(bounds: &blockscope_scene::Bounds, camera_target: Option<[f64; 3]>) -> bool {
+    // The GPU shader works relative to the rounded camera centre, so both the
+    // span and the distance from the centre to the scene must fit f32.
+    let center = camera_target.unwrap_or([
+        (bounds.min[0] as f64 + bounds.max_exclusive[0] as f64) * 0.5,
+        (bounds.min[1] as f64 + bounds.max_exclusive[1] as f64) * 0.5,
+        (bounds.min[2] as f64 + bounds.max_exclusive[2] as f64) * 0.5,
+    ]);
     (0..3).all(|axis| {
-        let span = (max[axis] - min[axis]) as f64;
-        span <= crate::camera::GPU_SAFE_SPAN
+        let span = (bounds.max_exclusive[axis] - bounds.min[axis]) as f64;
+        let offset = (center[axis] - bounds.min[axis] as f64)
+            .abs()
+            .max((bounds.max_exclusive[axis] as f64 - center[axis]).abs());
+        span <= crate::camera::GPU_SAFE_SPAN && offset <= crate::camera::GPU_SAFE_SPAN
     })
 }
 
@@ -297,6 +306,20 @@ mod tests {
         let mut unsafe_input = input();
         unsafe_input.safe_precision = false;
         assert_eq!(decide_backend(&unsafe_input).reason, "unsafe-f32-precision");
+    }
+
+    #[cfg(feature = "gpu")]
+    #[test]
+    fn a_far_camera_target_is_not_f32_safe() {
+        use blockscope_scene::Bounds;
+
+        let bounds = Bounds {
+            min: [0, 0, 0],
+            max_exclusive: [16, 16, 16],
+        };
+        assert!(precision_is_safe(&bounds, None));
+        assert!(precision_is_safe(&bounds, Some([8.0, 8.0, 8.0])));
+        assert!(!precision_is_safe(&bounds, Some([1.0e8, 0.0, 0.0])));
     }
 
     #[test]

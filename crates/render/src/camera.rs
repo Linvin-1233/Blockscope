@@ -17,6 +17,11 @@ pub struct Camera {
     height: f64,
     #[cfg(feature = "gpu")]
     scene_span: [f64; 3],
+    /// Largest distance from `center` to the scene bounds on each axis. The
+    /// shader subtracts the rounded centre from every page origin, so this is
+    /// the coordinate magnitude f32 has to resolve, not the span.
+    #[cfg(feature = "gpu")]
+    center_offset: [f64; 3],
 }
 
 /// Largest scene span for which f32 camera-relative coordinates keep at least
@@ -128,6 +133,12 @@ impl Camera {
             (bounds.max_exclusive[1] - bounds.min[1]) as f64,
             (bounds.max_exclusive[2] - bounds.min[2]) as f64,
         ];
+        #[cfg(feature = "gpu")]
+        let center_offset = std::array::from_fn(|axis| {
+            let low = (center[axis] - bounds.min[axis] as f64).abs();
+            let high = (bounds.max_exclusive[axis] as f64 - center[axis]).abs();
+            low.max(high)
+        });
 
         Ok(Self {
             center,
@@ -139,6 +150,8 @@ impl Camera {
             height,
             #[cfg(feature = "gpu")]
             scene_span,
+            #[cfg(feature = "gpu")]
+            center_offset,
         })
     }
 
@@ -197,9 +210,9 @@ impl Camera {
 
     /// Camera-relative uniform for the GPU vertex shader.
     ///
-    /// Returns `None` when the scene span exceeds the measured f32-safe limit;
-    /// callers fall back to the CPU path rather than rendering a silently
-    /// inaccurate image.
+    /// Returns `None` when the scene span or the camera-centre offset exceeds
+    /// the measured f32-safe limit; callers fall back to the CPU path rather
+    /// than rendering a silently inaccurate image.
     #[cfg(feature = "gpu")]
     pub(crate) fn gpu_camera(
         &self,
@@ -207,7 +220,12 @@ impl Camera {
         depth_min: f64,
         depth_max: f64,
     ) -> Option<GpuCamera> {
-        if self.scene_span.iter().any(|span| *span > GPU_SAFE_SPAN) {
+        if self.scene_span.iter().any(|span| *span > GPU_SAFE_SPAN)
+            || self
+                .center_offset
+                .iter()
+                .any(|offset| *offset > GPU_SAFE_SPAN)
+        {
             return None;
         }
 
@@ -529,6 +547,38 @@ mod tests {
 
         assert!(safe_camera.gpu_camera(origin, -1.0, 1.0).is_some());
         assert!(unsafe_camera.gpu_camera(origin, -1.0, 1.0).is_none());
+    }
+
+    #[cfg(feature = "gpu")]
+    #[test]
+    fn gpu_camera_rejects_a_far_camera_target() {
+        // The shader subtracts the frame origin from every page origin, so a
+        // camera target far from the scene loses precision even when the scene
+        // span is tiny. These must fall back to the CPU path instead.
+        let bounds = Bounds {
+            min: [0, 0, 0],
+            max_exclusive: [16, 16, 16],
+        };
+        let far = RenderOptions {
+            width: 64,
+            height: 64,
+            camera_target: Some([1.0e8, 0.0, 0.0]),
+            ..Default::default()
+        };
+        let near = RenderOptions {
+            width: 64,
+            height: 64,
+            camera_target: Some([8.0, 8.0, 8.0]),
+            ..Default::default()
+        };
+
+        let far_camera = Camera::new(&bounds, &far).unwrap();
+        let near_camera = Camera::new(&bounds, &near).unwrap();
+        let far_origin = far_camera.frame_origin().unwrap();
+        let near_origin = near_camera.frame_origin().unwrap();
+
+        assert!(far_camera.gpu_camera(far_origin, -1.0, 1.0).is_none());
+        assert!(near_camera.gpu_camera(near_origin, -1.0, 1.0).is_some());
     }
 
     #[test]
