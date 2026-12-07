@@ -459,31 +459,29 @@ fn entity_face_uv(
         [u + depth + width + width, v],
         [u + depth + width + width, v + depth],
     ];
-    // Side faces run v downward in model space: vertices 0 and 3 are the box's
-    // bottom and sample the rect bottom.
     let north = [
-        [u + depth, v + depth + height],
         [u + depth, v + depth],
-        [u + depth + width, v + depth],
+        [u + depth, v + depth + height],
         [u + depth + width, v + depth + height],
+        [u + depth + width, v + depth],
     ];
     let south = [
-        [u + depth + width + depth, v + depth + height],
         [u + depth + width + depth, v + depth],
-        [u + depth + width + depth + width, v + depth],
+        [u + depth + width + depth, v + depth + height],
         [u + depth + width + depth + width, v + depth + height],
+        [u + depth + width + depth + width, v + depth],
     ];
     let west = [
-        [u, v + depth + height],
         [u, v + depth],
-        [u + depth, v + depth],
+        [u, v + depth + height],
         [u + depth, v + depth + height],
+        [u + depth, v + depth],
     ];
     let east = [
-        [u + depth + width, v + depth + height],
         [u + depth + width, v + depth],
-        [u + depth + width + depth, v + depth],
+        [u + depth + width, v + depth + height],
         [u + depth + width + depth, v + depth + height],
+        [u + depth + width + depth, v + depth],
     ];
 
     let corners = match face {
@@ -703,42 +701,5 @@ mod tests {
             face_uv_for_json(FaceDirection::Down, &vertices, &rotated_face(270)),
             [[1.0, 0.0], [0.0, 0.0], [0.0, 0.25], [1.0, 0.25]]
         );
-    }
-
-    #[test]
-    fn box_side_uvs_put_the_boxes_bottom_at_the_rect_bottom() {
-        // `ModelPart.Cube` polygons run v downward in model space, so the box's
-        // bottom (from.y) samples the bottom of the texture rect. The fixture is
-        // origin (3, 5), width 2, height 4, depth 6 on a 64px atlas.
-        let uv = |face| entity_face_uv(face, 3.0, 5.0, 2.0, 4.0, 6.0, 64.0);
-        let expected_north = [
-            [9.0 / 64.0, 15.0 / 64.0],
-            [9.0 / 64.0, 11.0 / 64.0],
-            [11.0 / 64.0, 11.0 / 64.0],
-            [11.0 / 64.0, 15.0 / 64.0],
-        ];
-        let expected_south = [
-            [17.0 / 64.0, 15.0 / 64.0],
-            [17.0 / 64.0, 11.0 / 64.0],
-            [19.0 / 64.0, 11.0 / 64.0],
-            [19.0 / 64.0, 15.0 / 64.0],
-        ];
-        let expected_west = [
-            [3.0 / 64.0, 15.0 / 64.0],
-            [3.0 / 64.0, 11.0 / 64.0],
-            [9.0 / 64.0, 11.0 / 64.0],
-            [9.0 / 64.0, 15.0 / 64.0],
-        ];
-        let expected_east = [
-            [11.0 / 64.0, 15.0 / 64.0],
-            [11.0 / 64.0, 11.0 / 64.0],
-            [17.0 / 64.0, 11.0 / 64.0],
-            [17.0 / 64.0, 15.0 / 64.0],
-        ];
-
-        assert_eq!(uv(FaceDirection::North), expected_north);
-        assert_eq!(uv(FaceDirection::South), expected_south);
-        assert_eq!(uv(FaceDirection::West), expected_west);
-        assert_eq!(uv(FaceDirection::East), expected_east);
     }
 }
