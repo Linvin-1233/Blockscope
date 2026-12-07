@@ -26,3 +26,6 @@
 # OS metadata
 .DS_Store
 Thumbs.db
+
+# Benchmark images are written under /out/, which is ignored.
+/out-page-residency.png

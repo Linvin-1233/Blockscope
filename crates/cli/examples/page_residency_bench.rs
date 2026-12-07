@@ -327,8 +327,12 @@ fn main() -> Result<(), String> {
         .map_err(|error| error.to_string())?;
     let mut png = Vec::new();
     write_png(&output, &mut png).map_err(|error| error.to_string())?;
-    let out_path = std::path::Path::new("out-page-residency.png");
-    std::fs::write(out_path, &png).map_err(|error| error.to_string())?;
+    // `out/` is gitignored; writing a benchmark image at the repository root
+    // put an artifact in version control.
+    let out_dir = std::path::Path::new("out");
+    std::fs::create_dir_all(out_dir).map_err(|error| error.to_string())?;
+    let out_path = out_dir.join("page-residency.png");
+    std::fs::write(&out_path, &png).map_err(|error| error.to_string())?;
     let statistics = statistics.unwrap_or_default();
     println!(
         "{}",
