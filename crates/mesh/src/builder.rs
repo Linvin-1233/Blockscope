@@ -368,6 +368,10 @@ impl<'a> PageMesher<'a> {
         limits: &MeshLimits,
         options: MeshBuildOptions,
     ) -> Result<Self, MeshError> {
+        // The full builders validate before they build anything; a page mesher
+        // that skipped it would emit instances whose quad_range is empty when
+        // greedy merging keeps every quad in the pending list.
+        options.validate()?;
         let view = SceneBlockView::new(scene, limits)?;
         let tables = PaletteTables::new(scene, catalog);
         Ok(Self {

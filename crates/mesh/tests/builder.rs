@@ -876,6 +876,35 @@ fn structured_mode_refuses_greedy_merging() {
 }
 
 #[test]
+fn page_mesher_refuses_greedy_merging_with_structured_output() {
+    // PageMesher builds one page at a time for the residency session. It has to
+    // refuse the same combination the full builders refuse: with greedy on,
+    // every model quad goes into the pending merge list, so the page quads stay
+    // empty and an instance would record a zero-length quad_range.
+    let region = make_region(
+        "main",
+        [0, 0, 0],
+        [2, 1, 2],
+        &["minecraft:air", "minecraft:stone"],
+        &[1, 1, 1, 1],
+    );
+    let scene = make_scene(vec![region]);
+    let error = PageMesher::new(
+        &scene,
+        &ColorBlockCatalog::default(),
+        &MeshLimits::default(),
+        MeshBuildOptions {
+            greedy: true,
+            structured: true,
+            ..Default::default()
+        },
+    )
+    .err()
+    .expect("greedy merging with structured output must be refused");
+    assert_eq!(error.code, MeshErrorCode::InvalidOptions);
+}
+
+#[test]
 fn structured_mode_records_the_page_quad_range_per_instance() {
     // Each instance owns exactly the page quads its visible model quads
     // produced, in order, so a shared-geometry consumer can subtract them
