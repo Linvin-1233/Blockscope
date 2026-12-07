@@ -254,3 +254,17 @@ fn comparator_rejects_overlay_only_rotations_and_rotated_pivots() {
             .is_empty()
     );
 }
+
+#[test]
+fn model_dump_work_dirs_are_unique_and_cleaned_up() {
+    // A fixed, world-writable directory let another local user plant the class
+    // that `java -cp` executes. Every run gets its own directory now.
+    let first = TempWorkDir::new().unwrap();
+    let second = TempWorkDir::new().unwrap();
+    assert_ne!(first.path(), second.path());
+    assert!(first.path().is_dir());
+
+    let path = first.path().to_path_buf();
+    drop(first);
+    assert!(!path.exists(), "the work directory is removed on drop");
+}

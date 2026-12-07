@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 const SOURCE: &str = include_str!("../tools/ModelDump.java");
 const CLASS_NAME: &str = "ModelDump";
@@ -86,18 +87,18 @@ fn run_dump(jar: &str, args: &[String], libraries: Option<&str>) -> Result<Strin
         )));
     }
 
-    let work = std::env::temp_dir().join("blockscope-model-dump");
-    fs::create_dir_all(&work).map_err(|error| Error::message(error.to_string()))?;
-    let source = work.join("ModelDump.java");
-    let compiled = work.join(format!("{CLASS_NAME}.class"));
-    if fs::read_to_string(&source).ok().as_deref() != Some(SOURCE) || !compiled.is_file() {
-        fs::write(&source, SOURCE).map_err(|error| Error::message(error.to_string()))?;
+    // A unique directory per run: a fixed, world-writable path lets another
+    // local user plant `ModelDump.class`, which `java -cp` would then execute.
+    let work = TempWorkDir::new()?;
+    let source = work.path().join("ModelDump.java");
+    fs::write(&source, SOURCE).map_err(|error| Error::message(error.to_string()))?;
+    {
         let classpath = classpath(jar, &libraries);
         let output = Command::new("javac")
             .arg("-cp")
             .arg(&classpath)
             .arg("-d")
-            .arg(&work)
+            .arg(work.path())
             .arg(&source)
             .output()
             .map_err(|error| Error::message(format!("javac: {error}")))?;
@@ -111,7 +112,7 @@ fn run_dump(jar: &str, args: &[String], libraries: Option<&str>) -> Result<Strin
 
     let classpath = format!(
         "{}{}{}",
-        work.display(),
+        work.path().display(),
         path_separator(),
         classpath(jar, &libraries)
     );
@@ -129,6 +130,36 @@ fn run_dump(jar: &str, args: &[String], libraries: Option<&str>) -> Result<Strin
         )));
     }
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// A unique temporary directory that is removed when the dump finishes.
+struct TempWorkDir(PathBuf);
+
+impl TempWorkDir {
+    fn new() -> Result<Self> {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|elapsed| elapsed.as_nanos())
+            .unwrap_or_default();
+        let path = std::env::temp_dir().join(format!(
+            "blockscope-model-dump-{}-{nanos}-{id}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&path).map_err(|error| Error::message(error.to_string()))?;
+        Ok(Self(path))
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for TempWorkDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
 }
 
 fn classpath(jar: &Path, libraries: &Path) -> String {
