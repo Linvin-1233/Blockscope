@@ -107,6 +107,9 @@ impl GpuRenderSession {
                 )));
             }
         }
+        if let Some(message) = shared_encoding_error(views) {
+            return Err(GpuFailure::Unavailable(RenderError::invalid(message)));
+        }
 
         let total_started = Instant::now();
         let mut timings = GpuStageTimings::default();
@@ -543,4 +546,90 @@ impl StagingRing {
 
 fn elapsed_us(started: Instant) -> u64 {
     u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX)
+}
+
+/// The opaque instance buffer is encoded once per chunk for the whole batch,
+/// so every view must agree on the two inputs that encoding reads: the frame
+/// origin the offsets are relative to, and the lighting profile that becomes
+/// the per-quad shade. Translucent geometry is projected per view and the
+/// camera uniform is per view, so only these two matter.
+fn shared_encoding_error(views: &[(Camera, RenderOptions)]) -> Option<&'static str> {
+    let (first_camera, first_options) = views.first()?;
+    let origin = first_camera.frame_origin()?;
+    for (camera, options) in views {
+        if camera.frame_origin() != Some(origin) {
+            return Some("all views must share the same frame origin");
+        }
+        if options.lighting != first_options.lighting {
+            return Some("all views must share the same lighting profile");
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shared_encoding_error;
+    use crate::{Camera, LightingProfile, RenderOptions};
+    use blockscope_scene::Bounds;
+
+    fn view(
+        bounds: &Bounds,
+        target: [f64; 3],
+        lighting: LightingProfile,
+    ) -> (Camera, RenderOptions) {
+        let options = RenderOptions {
+            width: 64,
+            height: 64,
+            camera_target: Some(target),
+            lighting,
+            ..Default::default()
+        };
+        (Camera::new(bounds, &options).unwrap(), options)
+    }
+
+    #[test]
+    fn views_that_share_the_encoding_can_share_the_buffer() {
+        let bounds = Bounds {
+            min: [0, 0, 0],
+            max_exclusive: [16, 16, 16],
+        };
+        let views = vec![
+            view(&bounds, [8.0, 8.0, 8.0], LightingProfile::SimpleAoV1),
+            view(&bounds, [8.4, 8.2, 7.9], LightingProfile::SimpleAoV1),
+        ];
+        assert_eq!(shared_encoding_error(&views), None);
+    }
+
+    #[test]
+    fn a_different_frame_origin_is_rejected() {
+        let bounds = Bounds {
+            min: [0, 0, 0],
+            max_exclusive: [16, 16, 16],
+        };
+        let views = vec![
+            view(&bounds, [8.0, 8.0, 8.0], LightingProfile::SimpleAoV1),
+            view(&bounds, [100.0, 8.0, 8.0], LightingProfile::SimpleAoV1),
+        ];
+        assert_eq!(
+            shared_encoding_error(&views),
+            Some("all views must share the same frame origin")
+        );
+    }
+
+    #[test]
+    fn a_different_lighting_profile_is_rejected() {
+        let bounds = Bounds {
+            min: [0, 0, 0],
+            max_exclusive: [16, 16, 16],
+        };
+        let views = vec![
+            view(&bounds, [8.0, 8.0, 8.0], LightingProfile::SimpleAoV1),
+            view(&bounds, [8.0, 8.0, 8.0], LightingProfile::FlatV1),
+        ];
+        assert_eq!(
+            shared_encoding_error(&views),
+            Some("all views must share the same lighting profile")
+        );
+    }
 }
