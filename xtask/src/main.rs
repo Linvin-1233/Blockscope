@@ -80,6 +80,9 @@ fn run() -> Result<()> {
 
     let command = argv.remove(0);
     let args = Args::parse(argv)?;
+    if let Some(allowed) = allowed_options(&command) {
+        args.ensure_known(allowed)?;
+    }
 
     match command.as_str() {
         "check" => tasks::check(),
@@ -178,4 +181,38 @@ fn run() -> Result<()> {
             "unknown command: {other}\n\n{USAGE}"
         ))),
     }
+}
+
+/// Options each command understands. Anything else is rejected so a misspelled
+/// flag cannot silently turn a gate into a no-op.
+fn allowed_options(command: &str) -> Option<&'static [&'static str]> {
+    Some(match command {
+        "check" | "check-linux" | "build-static" | "golden-update" | "worker" | "pack-worker" => {
+            &[]
+        }
+        "entity-coverage" => &["require-complete"],
+        "entity-version-check" => &["version", "require-complete"],
+        "entity-fixture-audit" => &["litematic", "json", "force-limits", "data-version", "jar"],
+        "item-coverage" => &["jar", "version", "require-complete"],
+        "entity-model-dump" => &[
+            "jar",
+            "class",
+            "method",
+            "width",
+            "height",
+            "deformation",
+            "libraries",
+        ],
+        "entity-model-layer" | "entity-model-baby" => &["jar", "layer", "libraries"],
+        "entity-model-audit" => &["jar", "libraries", "family", "layers", "version"],
+        "entity-version-audit" => &["jar", "libraries", "version", "family"],
+        "test-real" => &["path"],
+        "docker-smoke" => &["tag"],
+        "verify-tag" => &["tag"],
+        "build-msi" => &["output", "bin-dir", "version"],
+        "test-msi" => &["msi", "log-dir"],
+        "release-msi" => &["tag", "triple"],
+        "help" | "--help" | "-h" => &[],
+        _ => return None,
+    })
 }

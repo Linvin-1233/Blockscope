@@ -70,7 +70,37 @@ impl Args {
     }
 
     pub fn flag(&self, name: &str) -> bool {
-        self.options.contains_key(name)
+        match self.options.get(name) {
+            // `--flag=false` must not enable the flag: the coverage gates rely
+            // on an explicit opt-in.
+            Some(value) => !value.eq_ignore_ascii_case("false"),
+            None => false,
+        }
+    }
+
+    /// Reject options the command does not understand. A typo such as
+    /// `--require-complet` used to be accepted and the gate then passed without
+    /// checking completeness.
+    pub fn ensure_known(&self, allowed: &[&str]) -> Result<()> {
+        if let Some(unknown) = self
+            .options
+            .keys()
+            .find(|name| !allowed.contains(&name.as_str()))
+        {
+            return Err(Error::message(format!(
+                "unknown option --{unknown}; this command accepts {}",
+                if allowed.is_empty() {
+                    "no options".to_string()
+                } else {
+                    allowed
+                        .iter()
+                        .map(|name| format!("--{name}"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                }
+            )));
+        }
+        Ok(())
     }
 
     pub fn require_option(&self, name: &str) -> Result<&str> {
@@ -119,5 +149,26 @@ mod tests {
 
         assert_eq!(args.option("msi"), None);
         assert_eq!(args.positional(0), None);
+    }
+
+    #[test]
+    fn an_explicit_false_disables_a_flag() {
+        assert!(parse(&["--require-complete"]).flag("require-complete"));
+        assert!(parse(&["--require-complete=true"]).flag("require-complete"));
+        assert!(!parse(&["--require-complete=false"]).flag("require-complete"));
+        assert!(!parse(&[]).flag("require-complete"));
+    }
+
+    #[test]
+    fn unknown_options_are_rejected() {
+        let args = parse(&["--require-complet"]);
+        let error = args
+            .ensure_known(&["require-complete"])
+            .expect_err("a misspelled option must not pass");
+        assert!(error.to_string().contains("require-complet"), "{error}");
+
+        parse(&["--require-complete"])
+            .ensure_known(&["require-complete"])
+            .expect("a known option is accepted");
     }
 }
