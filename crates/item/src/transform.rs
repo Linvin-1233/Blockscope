@@ -56,11 +56,14 @@ impl Transform {
             .then(Self::scale(transform.scale))
     }
 
+    /// Vanilla's `Transformation.getMatrix()` is `T * L * R * S`, so a point is
+    /// scaled first, then rotated right, then left, then translated. This
+    /// matches `block-display` composition in `entity-mesh/src/display.rs`.
     pub fn from_spec(spec: &crate::special::TransformSpec) -> Self {
-        Self::translate(spec.translation)
-            .then(Self::scale(spec.scale))
-            .then(Self::quaternion(spec.left_rotation))
+        Self::scale(spec.scale)
             .then(Self::quaternion(spec.right_rotation))
+            .then(Self::quaternion(spec.left_rotation))
+            .then(Self::translate(spec.translation))
     }
 
     pub fn then(self, after: Self) -> Self {
@@ -199,5 +202,60 @@ impl Transform {
                 [0.0, 0.0, 0.0, 1.0],
             ],
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Transform;
+    use crate::special::TransformSpec;
+
+    fn assert_near(actual: [f32; 3], expected: [f32; 3]) {
+        for axis in 0..3 {
+            assert!(
+                (actual[axis] - expected[axis]).abs() < 1e-5,
+                "axis {axis}: {actual:?} != {expected:?}"
+            );
+        }
+    }
+
+    fn quaternion_z(degrees: f32) -> [f32; 4] {
+        let half = degrees.to_radians() / 2.0;
+        [0.0, 0.0, half.sin(), half.cos()]
+    }
+
+    fn quaternion_x(degrees: f32) -> [f32; 4] {
+        let half = degrees.to_radians() / 2.0;
+        [half.sin(), 0.0, 0.0, half.cos()]
+    }
+
+    #[test]
+    fn spec_translation_is_applied_after_scale() {
+        // Vanilla's Transformation matrix is T * L * R * S, so the translation
+        // places the scaled model instead of being scaled itself.
+        let spec = TransformSpec {
+            scale: [2.0, 2.0, 2.0],
+            translation: [1.0, 3.0, -2.0],
+            ..TransformSpec::default()
+        };
+        let transform = Transform::from_spec(&spec);
+
+        assert_near(transform.apply_point([0.0, 0.0, 0.0]), [1.0, 3.0, -2.0]);
+        assert_near(transform.apply_point([1.0, 0.0, 0.0]), [3.0, 3.0, -2.0]);
+    }
+
+    #[test]
+    fn spec_applies_the_right_rotation_before_the_left_rotation() {
+        // With a right X rotation and a left Z rotation, the X axis first stays
+        // on X (X rotation) and then moves to Y (Z rotation). The swapped order
+        // would send it to Z.
+        let spec = TransformSpec {
+            left_rotation: quaternion_z(90.0),
+            right_rotation: quaternion_x(90.0),
+            ..TransformSpec::default()
+        };
+        let transform = Transform::from_spec(&spec);
+
+        assert_near(transform.apply_point([1.0, 0.0, 0.0]), [0.0, 1.0, 0.0]);
     }
 }
