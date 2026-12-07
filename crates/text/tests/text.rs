@@ -142,12 +142,34 @@ fn aligns_lines() {
         alignment: TextAlignment::Center,
         ..TextOptions::default()
     };
+    // Vanilla aligns against the widest line, not the wrap width, so a single
+    // line is flush left at every alignment.
     let layout = layout_text(&renderer, TextComponent::literal("A"), options.clone());
-    assert_eq!(layout.lines[0].x, 7.5);
+    assert_eq!(layout.lines[0].x, 0.0);
 
     options.alignment = TextAlignment::Right;
     let layout = layout_text(&renderer, TextComponent::literal("A"), options);
-    assert_eq!(layout.lines[0].x, 15.0);
+    assert_eq!(layout.lines[0].x, 0.0);
+}
+
+#[test]
+fn aligns_shorter_lines_against_the_widest_line() {
+    let (_dir, renderer) = renderer();
+    let mut options = TextOptions {
+        line_width: 200.0,
+        alignment: TextAlignment::Right,
+        ..TextOptions::default()
+    };
+    // "AB" is 10 px wide and "A" is 5 px wide; the block is 10 px wide.
+    let layout = layout_text(&renderer, TextComponent::literal("AB\nA"), options.clone());
+    assert_eq!(layout.width, 10.0);
+    assert_eq!(layout.lines[0].x, 0.0);
+    assert_eq!(layout.lines[1].x, 5.0);
+
+    options.alignment = TextAlignment::Center;
+    let layout = layout_text(&renderer, TextComponent::literal("AB\nA"), options);
+    assert_eq!(layout.lines[0].x, 0.0);
+    assert_eq!(layout.lines[1].x, 2.5);
 }
 
 #[test]
@@ -265,8 +287,10 @@ fn background_covers_text_bounds() {
         ..TextOptions::default()
     };
     let layout = layout_text(&renderer, TextComponent::literal("A"), centered);
-    assert_eq!(layout.quads[0].vertices[0], [6.5, -1.0]);
-    assert_eq!(layout.quads[0].vertices[2], [13.5, 9.0]);
+    // A single line is the widest line, so centering leaves it at zero and the
+    // background hugs the glyph bounds.
+    assert_eq!(layout.quads[0].vertices[0], [-1.0, -1.0]);
+    assert_eq!(layout.quads[0].vertices[2], [6.0, 9.0]);
 }
 
 #[test]

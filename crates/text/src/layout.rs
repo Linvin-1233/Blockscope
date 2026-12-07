@@ -47,17 +47,21 @@ pub(crate) fn layout(
 
     let placements = build_placements(fonts, missing_texture, &runs, options, &mut diagnostics);
     let wrapped = wrap(placements, options.line_width);
+    // Vanilla aligns each line against the widest line of the block, not the
+    // wrap width, so the widths are measured before any line is placed.
+    let widths: Vec<f32> = wrapped
+        .iter()
+        .map(|placements| line_width(placements))
+        .collect();
+    let max_width = widths.iter().copied().fold(0.0f32, f32::max);
     let mut lines = Vec::new();
     let mut quads = Vec::new();
-    let mut max_width = 0.0f32;
 
-    for (line_index, placements) in wrapped.iter().enumerate() {
-        let width = line_width(placements);
-        max_width = max_width.max(width);
+    for (line_index, (placements, &width)) in wrapped.iter().zip(&widths).enumerate() {
         let line_x = match options.alignment {
             TextAlignment::Left => 0.0,
-            TextAlignment::Center => (options.line_width - width).max(0.0) / 2.0,
-            TextAlignment::Right => (options.line_width - width).max(0.0),
+            TextAlignment::Center => (max_width - width).max(0.0) / 2.0,
+            TextAlignment::Right => (max_width - width).max(0.0),
         };
         let line_y = line_index as f32 * LINE_HEIGHT;
         lines.push(TextLine {
