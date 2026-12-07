@@ -13,13 +13,24 @@ use blockscope_entity::{
 };
 use blockscope_mesh::Rgba;
 use blockscope_nbt::NbtValue;
-use blockscope_scene::{Entity, Scene};
+use blockscope_scene::{Entity, Region, Scene};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fmt::Write;
 use std::sync::Arc;
 
 const KNOWN_FALLBACK: Rgba = Rgba::rgb(0x9E, 0x9E, 0x9E);
+
+/// The data version an entity in `region` resolves with: the region's own
+/// `DataVersion` when the file carries one, otherwise the scene metadata. This
+/// mirrors the rule `blockscope-entity-mesh` uses to look materials up.
+fn region_data_version(scene: &Scene, region: &Region) -> i32 {
+    if region.data_version != 0 {
+        region.data_version
+    } else {
+        scene.metadata.minecraft_data_version
+    }
+}
 
 /// A mutable entity material set that loads textures from an asset source.
 pub struct EntityMaterialSet {
@@ -64,8 +75,11 @@ impl EntityMaterialSet {
     }
 
     pub fn snapshot(&self, scene: &Scene) -> EntitySnapshot {
-        let data_version = scene.metadata.minecraft_data_version;
         for region in &scene.regions {
+            // The mesh builder resolves entities with the region's own
+            // `DataVersion` when it has one, so the snapshot has to be keyed the
+            // same way or the lookup misses and the entity is dropped.
+            let data_version = region_data_version(scene, region);
             for entity in &region.entities {
                 self.resolve(entity, data_version);
             }
@@ -88,10 +102,10 @@ impl EntityMaterialSet {
     }
 
     pub fn report(&self, scene: &Scene) -> EntityMaterialReport {
-        let data_version = scene.metadata.minecraft_data_version;
         let mut report = EntityMaterialReport::default();
 
         for region in &scene.regions {
+            let data_version = region_data_version(scene, region);
             for entity in &region.entities {
                 let material = self.resolve(entity, data_version);
                 report.total_entities += 1;

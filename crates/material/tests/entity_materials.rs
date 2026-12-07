@@ -499,6 +499,25 @@ fn snapshot_is_send_sync_and_reusable() {
 }
 
 #[test]
+fn snapshot_resolves_with_the_per_region_data_version() {
+    let (_dir, source) = source();
+    let set = EntityMaterialSet::open_with_catalog(source, catalog());
+    let test_entity = entity("minecraft:test_parts", NbtCompound::default());
+    let mut scene = scene(vec![test_entity.clone()]);
+    // A region may carry its own `DataVersion`, and the mesh builder resolves
+    // entities with that version. The snapshot has to be keyed the same way or
+    // every entity in the region disappears from the mesh.
+    scene.regions[0].data_version = 4903;
+
+    let snapshot = set.snapshot(&scene);
+
+    assert!(
+        snapshot.resolve(&test_entity, 4903).is_some(),
+        "the snapshot must answer for the version the mesh builder asks with"
+    );
+}
+
+#[test]
 fn report_counts_kinds() {
     let (_dir, source) = source();
     let set = EntityMaterialSet::open_with_catalog(source, catalog());
