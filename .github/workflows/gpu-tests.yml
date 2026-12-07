@@ -1,0 +1,41 @@
+name: gpu-tests
+
+# The GPU suite is feature-gated and every test that needs an adapter skips
+# when none is present, so the hosted `just check-gpu` only proves the code
+# compiles. This job runs the suite on a machine with a real adapter and fails
+# when it sees a skip, so a missing GPU cannot masquerade as a green run.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 5 * * 1"
+
+jobs:
+  gpu:
+    # Use a self-hosted runner with a hardware adapter. Change the labels to
+    # match the machine that provides one.
+    runs-on: [self-hosted, gpu]
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: just
+      - name: Run the GPU suite
+        shell: bash
+        run: |
+          set -o pipefail
+          just test-gpu 2>&1 | tee gpu-tests.log
+      - name: Fail when the suite skipped for lack of an adapter
+        shell: bash
+        run: |
+          if grep -Eq "no hardware adapter|skipping (GPU|adapter|.*GPU)" gpu-tests.log; then
+            echo "::error::the GPU suite skipped; this runner has no hardware adapter"
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: gpu-tests-log
+          path: gpu-tests.log

@@ -21,6 +21,10 @@ clippy:
 check-gpu:
     cargo clippy --workspace --all-targets --features blockscope-render/gpu,blockscope-cli/gpu -- -D warnings
 
+# Run the GPU feature test suite; needs a hardware adapter or the tests skip
+test-gpu:
+    cargo test --workspace --features blockscope-render/gpu,blockscope-cli/gpu
+
 # Check the Worker crate for the wasm runtime target
 check-wasm:
     cargo clippy -p blockscope-worker --target wasm32-unknown-unknown -- -D warnings
