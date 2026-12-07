@@ -9,6 +9,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread::{self, JoinHandle};
+use std::time::{Duration, SystemTime};
+
+/// Temp files younger than this belong to a job that may still be writing.
+const STALE_TEMP_AGE: Duration = Duration::from_secs(60 * 60);
 
 const STDERR_LIMIT: usize = 1_048_576;
 const GIF_TEMP_LIMIT: u64 = 4 * 1024 * 1024 * 1024;
@@ -514,8 +518,18 @@ fn stderr_suffix(bytes: &[u8]) -> String {
 }
 
 /// Remove sibling temp files left by a killed encoder for this output stem.
-/// Callers must not run two jobs for the same output path concurrently.
+///
+/// Only files older than [`STALE_TEMP_AGE`] are removed. Two jobs must still not
+/// target the same output path, but a job that is running right now keeps its
+/// temp file even if another job for the same stem starts.
 fn remove_stale_output_temps(output: &Path, extension: &str) {
+    let Some(cutoff) = std::time::SystemTime::now().checked_sub(STALE_TEMP_AGE) else {
+        return;
+    };
+    remove_stale_output_temps_before(output, extension, cutoff);
+}
+
+fn remove_stale_output_temps_before(output: &Path, extension: &str, cutoff: SystemTime) {
     let parent = output.parent().unwrap_or_else(|| Path::new("."));
     let stem = output
         .file_stem()
@@ -531,7 +545,16 @@ fn remove_stale_output_temps(output: &Path, extension: &str) {
         let Some(name) = name.to_str() else {
             continue;
         };
-        if name.starts_with(&prefix) && name.ends_with(&suffix) {
+        if !name.starts_with(&prefix) || !name.ends_with(&suffix) {
+            continue;
+        }
+        // An unreadable timestamp is treated as live so a failed stat can never
+        // delete a running job's output.
+        let stale = entry
+            .metadata()
+            .and_then(|metadata| metadata.modified())
+            .is_ok_and(|modified| modified < cutoff);
+        if stale {
             let _ = fs::remove_file(entry.path());
         }
     }
@@ -582,10 +605,14 @@ fn file_size(path: &Path) -> Result<u64, VideoError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{gif_encode_args, gif_palette_args, mp4_args, remove_stale_output_temps};
+    use super::{
+        gif_encode_args, gif_palette_args, mp4_args, remove_stale_output_temps,
+        remove_stale_output_temps_before,
+    };
     use crate::encoder::VideoSettings;
     use crate::ffmpeg::{Encoder, Quality, ResolvedEncoder, VideoFormat};
     use std::path::Path;
+    use std::time::{Duration, SystemTime};
 
     fn settings(format: VideoFormat, transparent: bool, looped: bool) -> VideoSettings {
         VideoSettings {
@@ -716,17 +743,32 @@ mod tests {
         let stale = dir.path().join(".clip.blockscope-42-0.mp4");
         let stale_gif = dir.path().join(".clip.blockscope-42-1.gif");
         let unrelated = dir.path().join(".other.blockscope-42-0.mp4");
+        let old = SystemTime::now() - Duration::from_secs(2 * 60 * 60);
         for path in [&stale, &stale_gif, &unrelated] {
-            std::fs::write(path, b"x").unwrap();
+            let file = std::fs::File::create(path).unwrap();
+            file.set_modified(old).unwrap();
         }
 
-        remove_stale_output_temps(&output, "mp4");
+        remove_stale_output_temps_before(&output, "mp4", SystemTime::now());
         assert!(!stale.exists());
         assert!(stale_gif.exists());
         assert!(unrelated.exists());
 
-        remove_stale_output_temps(&output, "gif");
+        remove_stale_output_temps_before(&output, "gif", SystemTime::now());
         assert!(!stale_gif.exists());
+    }
+
+    #[test]
+    fn a_running_jobs_fresh_temp_file_is_never_removed() {
+        // Two jobs for the same stem must not delete each other's temp file,
+        // even though the final output path is still unsupported concurrently.
+        let dir = tempfile::tempdir().unwrap();
+        let output = dir.path().join("clip.mp4");
+        let live = dir.path().join(".clip.blockscope-43-0.mp4");
+        std::fs::write(&live, b"x").unwrap();
+
+        remove_stale_output_temps(&output, "mp4");
+        assert!(live.exists());
     }
 
     #[test]
