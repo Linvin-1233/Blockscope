@@ -7,12 +7,19 @@ use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 /// Temp files younger than this belong to a job that may still be writing.
 const STALE_TEMP_AGE: Duration = Duration::from_secs(60 * 60);
+/// Upper bound for one ffmpeg pass, or for ffmpeg to exit after stdin closes.
+const ENCODE_TIMEOUT: Duration = Duration::from_secs(600);
+/// How often the write watchdog checks for a stalled ffmpeg.
+const WATCHDOG_TICK: Duration = Duration::from_millis(250);
+/// Poll granularity while waiting for ffmpeg to exit.
+const WAIT_POLL: Duration = Duration::from_millis(25);
 
 const STDERR_LIMIT: usize = 1_048_576;
 const GIF_TEMP_LIMIT: u64 = 4 * 1024 * 1024 * 1024;
@@ -132,7 +139,7 @@ impl VideoEncoder {
 }
 
 pub struct Mp4Encoder {
-    child: Option<Child>,
+    watchdog: Option<(Arc<EncodeWatchdog>, JoinHandle<()>)>,
     stdin: Option<ChildStdin>,
     stderr_thread: Option<JoinHandle<Vec<u8>>>,
     temp: Option<PathBuf>,
@@ -167,8 +174,11 @@ impl Mp4Encoder {
             })?;
         let stdin = child.stdin.take();
         let stderr_thread = child.stderr.take().map(drain_stderr);
+        // ffmpeg runs on its own thread; the watchdog kills it when a write
+        // stalls so `write_frame` cannot block the caller forever.
+        let (watchdog, watchdog_thread) = EncodeWatchdog::start(child, ENCODE_TIMEOUT);
         Ok(Self {
-            child: Some(child),
+            watchdog: Some((watchdog, watchdog_thread)),
             stdin,
             stderr_thread,
             temp: Some(temp),
@@ -198,6 +208,9 @@ impl Mp4Encoder {
             ))
         })?;
         self.frames += 1;
+        if let Some((watchdog, _)) = &self.watchdog {
+            watchdog.touch();
+        }
         Ok(())
     }
 
@@ -205,12 +218,29 @@ impl Mp4Encoder {
         if let Some(stdin) = self.stdin.take() {
             drop(stdin);
         }
-        let Some(mut child) = self.child.take() else {
+        let Some((watchdog, watchdog_thread)) = self.watchdog.take() else {
             return Err(VideoError::ffmpeg("ffmpeg process is already gone"));
         };
-        let status = child
-            .wait()
-            .map_err(|error| VideoError::ffmpeg(format!("cannot wait for ffmpeg: {error}")))?;
+        watchdog.stop();
+        let Some(mut child) = watchdog.take_child() else {
+            let _ = watchdog_thread.join();
+            return Err(if watchdog.was_killed() {
+                VideoError::ffmpeg("ffmpeg stopped reading frames and was killed")
+            } else {
+                VideoError::ffmpeg("ffmpeg process is already gone")
+            });
+        };
+        let status = match wait_with_timeout(&mut child, ENCODE_TIMEOUT) {
+            Ok(status) => status,
+            Err(error) => {
+                let _ = watchdog_thread.join();
+                if let Some(temp) = self.temp.take() {
+                    let _ = fs::remove_file(temp);
+                }
+                return Err(error);
+            }
+        };
+        let _ = watchdog_thread.join();
         let stderr = self
             .stderr_thread
             .take()
@@ -235,9 +265,13 @@ impl Mp4Encoder {
 
 impl Drop for Mp4Encoder {
     fn drop(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
+        if let Some((watchdog, thread)) = self.watchdog.take() {
+            watchdog.stop();
+            if let Some(mut child) = watchdog.take_child() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+            let _ = thread.join();
         }
         self.stdin.take();
         if let Some(thread) = self.stderr_thread.take() {
@@ -470,9 +504,12 @@ fn raw_input_args(settings: &VideoSettings, input: &str) -> Vec<OsString> {
 }
 
 fn run_ffmpeg(ffmpeg: &Path, args: Vec<OsString>) -> Result<(), VideoError> {
-    let output = Command::new(ffmpeg)
+    let mut child = Command::new(ffmpeg)
         .args(&args)
-        .output()
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
         .map_err(|error| match error.kind() {
             std::io::ErrorKind::NotFound => VideoError::ffmpeg_missing(format!(
                 "ffmpeg was not found at '{}'",
@@ -480,14 +517,116 @@ fn run_ffmpeg(ffmpeg: &Path, args: Vec<OsString>) -> Result<(), VideoError> {
             )),
             _ => VideoError::ffmpeg(format!("cannot start ffmpeg: {error}")),
         })?;
-    if output.status.success() {
+    let stderr_thread = child.stderr.take().map(drain_stderr);
+    let status = wait_with_timeout(&mut child, ENCODE_TIMEOUT)?;
+    let stderr = stderr_thread
+        .and_then(|thread| thread.join().ok())
+        .unwrap_or_default();
+    if status.success() {
         Ok(())
     } else {
         Err(VideoError::ffmpeg(format!(
-            "ffmpeg exited with {}{}",
-            output.status,
-            stderr_suffix(&output.stderr)
+            "ffmpeg exited with {status}{}",
+            stderr_suffix(&stderr)
         )))
+    }
+}
+
+/// Wait for a child with a deadline, killing it on expiry. A blocked ffmpeg
+/// must surface as an error instead of stalling `serve`, `animate` or a cache
+/// eviction path forever.
+fn wait_with_timeout(
+    child: &mut Child,
+    timeout: Duration,
+) -> Result<std::process::ExitStatus, VideoError> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return Ok(status),
+            Ok(None) => {}
+            Err(error) => {
+                return Err(VideoError::ffmpeg(format!(
+                    "cannot wait for ffmpeg: {error}"
+                )));
+            }
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(VideoError::ffmpeg(format!(
+                "ffmpeg did not finish within {} seconds",
+                timeout.as_secs()
+            )));
+        }
+        thread::sleep(WAIT_POLL);
+    }
+}
+
+/// Kills an ffmpeg child that stops consuming frames.
+///
+/// `write_frame` blocks on the child's stdin, so a child that stops reading
+/// would pin the calling thread with no way to reach `finish`. The watchdog
+/// observes the last successful frame and kills the child once it has been idle
+/// for the encode budget; the dying pipe then unblocks the write.
+struct EncodeWatchdog {
+    activity: Mutex<Instant>,
+    child: Mutex<Option<Child>>,
+    stop: AtomicBool,
+    killed: AtomicBool,
+}
+
+impl EncodeWatchdog {
+    fn start(child: Child, timeout: Duration) -> (Arc<Self>, JoinHandle<()>) {
+        let watchdog = Arc::new(Self {
+            activity: Mutex::new(Instant::now()),
+            child: Mutex::new(Some(child)),
+            stop: AtomicBool::new(false),
+            killed: AtomicBool::new(false),
+        });
+        let worker = Arc::clone(&watchdog);
+        let thread = thread::spawn(move || {
+            while !worker.stop.load(Ordering::Relaxed) {
+                thread::sleep(WATCHDOG_TICK);
+                if worker.stop.load(Ordering::Relaxed) {
+                    break;
+                }
+                let idle = worker
+                    .activity
+                    .lock()
+                    .map(|last| last.elapsed())
+                    .unwrap_or_default();
+                if idle < timeout {
+                    continue;
+                }
+                if let Ok(mut slot) = worker.child.lock()
+                    && let Some(mut child) = slot.take()
+                {
+                    worker.killed.store(true, Ordering::Relaxed);
+                    let _ = child.kill();
+                    let _ = child.wait();
+                }
+                break;
+            }
+        });
+        (watchdog, thread)
+    }
+
+    fn touch(&self) {
+        if let Ok(mut last) = self.activity.lock() {
+            *last = Instant::now();
+        }
+    }
+
+    fn stop(&self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+
+    fn take_child(&self) -> Option<Child> {
+        self.child.lock().ok().and_then(|mut slot| slot.take())
+    }
+
+    fn was_killed(&self) -> bool {
+        self.killed.load(Ordering::Relaxed)
     }
 }
 
@@ -779,5 +918,80 @@ mod tests {
         settings.width = 64;
         settings.transparent = true;
         assert!(settings.validate().is_err());
+    }
+
+    fn quick_child() -> std::process::Child {
+        #[cfg(windows)]
+        let mut command = {
+            let mut command = std::process::Command::new("cmd");
+            command.args(["/c", "exit", "0"]);
+            command
+        };
+        #[cfg(not(windows))]
+        let mut command = std::process::Command::new("true");
+        command
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap()
+    }
+
+    fn sleeping_child() -> std::process::Child {
+        #[cfg(windows)]
+        let mut command = {
+            let mut command = std::process::Command::new("cmd");
+            command.args(["/c", "ping", "-n", "60", "127.0.0.1"]);
+            command
+        };
+        #[cfg(not(windows))]
+        let mut command = {
+            let mut command = std::process::Command::new("sleep");
+            command.arg("60");
+            command
+        };
+        command
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap()
+    }
+
+    #[test]
+    fn wait_with_timeout_returns_a_finished_child() {
+        let mut child = quick_child();
+        let status = super::wait_with_timeout(&mut child, Duration::from_secs(10)).unwrap();
+        assert!(status.success());
+    }
+
+    #[test]
+    fn wait_with_timeout_kills_a_stalled_child() {
+        let mut child = sleeping_child();
+        let error = super::wait_with_timeout(&mut child, Duration::from_millis(150)).unwrap_err();
+        assert!(
+            error.to_string().contains("did not finish"),
+            "unexpected error: {error}"
+        );
+    }
+
+    #[test]
+    fn the_watchdog_kills_a_child_that_stops_consuming_frames() {
+        use std::sync::Arc;
+
+        let (watchdog, thread) =
+            super::EncodeWatchdog::start(sleeping_child(), Duration::from_millis(100));
+        std::thread::sleep(Duration::from_millis(700));
+        assert!(
+            watchdog.was_killed(),
+            "the idle child must be killed by the watchdog"
+        );
+        assert!(
+            watchdog.take_child().is_none(),
+            "the child handle is reaped"
+        );
+        watchdog.stop();
+        let _ = thread.join();
+        let _: Arc<super::EncodeWatchdog> = watchdog;
     }
 }
