@@ -111,6 +111,9 @@ pub(crate) fn model_for(state: &BlockStateKey) -> Option<BlockModel> {
     if path == "barrel" || path.ends_with("_shulker_box") {
         return Some(single_box([1, 0, 1], [15, 16, 15]));
     }
+    if let Some(sign) = crate::SignGeometry::from_state(state) {
+        return Some(sign.model());
+    }
     if path.ends_with("_sign") {
         return Some(single_box([7, 0, 0], [9, 16, 16]));
     }

@@ -52,6 +52,11 @@ pub struct Predicate {
     pub not: Option<Box<Predicate>>,
     #[serde(default)]
     pub path: Option<NbtPath>,
+    /// Extract integer bits before comparing packed saved state.
+    #[serde(default)]
+    pub mask: Option<u64>,
+    #[serde(default)]
+    pub shift: u32,
     #[serde(default)]
     pub eq: Option<ScalarValue>,
     #[serde(default, rename = "in")]
@@ -82,6 +87,13 @@ where
 
 impl Predicate {
     pub fn validate(&self) -> Result<(), String> {
+        if self.mask == Some(0)
+            || self.shift >= 64
+            || (self.shift != 0 && self.mask.is_none())
+            || (self.mask.is_some() && (self.path.is_none() || self.exists.is_some()))
+        {
+            return Err("mask/shift require a nonempty integer mask and a path comparison".into());
+        }
         let forms = [
             self.all.is_some(),
             self.any.is_some(),
@@ -150,7 +162,21 @@ impl Predicate {
         let Some(path) = &self.path else {
             return false;
         };
-        let value = path.get(&entity.data);
+        let extracted;
+        let mut value = path.get(&entity.data);
+        if let Some(mask) = self.mask {
+            let Some(integer) = value.and_then(integer_value) else {
+                return false;
+            };
+            let Some(bits) = (integer as u64 & mask).checked_shr(self.shift) else {
+                return false;
+            };
+            let Ok(bits) = i64::try_from(bits) else {
+                return false;
+            };
+            extracted = NbtValue::Long(bits);
+            value = Some(&extracted);
+        }
 
         if let Some(expected) = &self.eq {
             return value.is_some_and(|value| expected.matches(value));
@@ -169,6 +195,16 @@ impl Predicate {
         }
 
         false
+    }
+}
+
+fn integer_value(value: &NbtValue) -> Option<i64> {
+    match value {
+        NbtValue::Byte(value) => Some(i64::from(*value)),
+        NbtValue::Short(value) => Some(i64::from(*value)),
+        NbtValue::Int(value) => Some(i64::from(*value)),
+        NbtValue::Long(value) => Some(*value),
+        _ => None,
     }
 }
 

@@ -46,6 +46,7 @@ fn panel(file: &str, id: &str, name: &str) -> PartsOutput {
         pitch: 0.0,
         head_part: None,
         part_rotations: Default::default(),
+        part_translations: Default::default(),
         hidden_parts: Default::default(),
         scale: 1.0,
     };

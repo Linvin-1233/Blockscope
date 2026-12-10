@@ -19,6 +19,7 @@
           "model": {
             "kind": "parts",
             "family": "illager_adult",
+            "scale": 0.9375,
             "textures": [
               "entity/illager/pillager"
             ]
@@ -46,6 +47,7 @@
           "model": {
             "kind": "parts",
             "family": "illager_adult",
+            "scale": 0.9375,
             "textures": [
               "entity/illager/vindicator"
             ]
@@ -73,6 +75,7 @@
           "model": {
             "kind": "parts",
             "family": "illager_adult",
+            "scale": 0.9375,
             "textures": [
               "entity/illager/evoker"
             ]
@@ -100,9 +103,11 @@
           "model": {
             "kind": "parts",
             "family": "illager_adult",
+            "scale": 0.9375,
             "textures": [
               "entity/illager/illusioner"
-            ]
+            ],
+            "pose": { "headPart": "head", "hiddenParts": ["right_arm", "left_arm"] }
           },
           "reviewed": false,
           "sourceVersion": "26.2"

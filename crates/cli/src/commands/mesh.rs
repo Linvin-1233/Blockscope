@@ -1,8 +1,7 @@
 use crate::ui::progress::Progress;
 use crate::ui::{self, ACCENT, MUTED};
 use crate::{
-    CliError, GEOMETRY_IGNORES_BLOCK_ENTITY_NBT, LimitArgs, MeshOptionArgs, PreparedScene,
-    load_scene, mesh_limits, warn_forced,
+    CliError, LimitArgs, MeshOptionArgs, PreparedScene, load_scene, mesh_limits, warn_forced,
 };
 use blockscope_mesh::{MeshStatistics, write_obj, write_ply};
 use clap::Args;
@@ -43,7 +42,7 @@ pub(crate) fn run(args: MeshArgs) -> Result<(), CliError> {
     let (_, scene) = load_scene(
         &args.file,
         args.limits.force_limits,
-        GEOMETRY_IGNORES_BLOCK_ENTITY_NBT,
+        args.limits.ignore_block_entity_nbt,
     )?;
     parse_stage.finish();
     let bar = progress.bar("Building mesh");

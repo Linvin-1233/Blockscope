@@ -1,0 +1,196 @@
+use crate::quad::EntityQuad;
+use blockscope_mesh::{NO_TEXTURE, Rgba, SignGeometry};
+use blockscope_nbt::{NbtCompound, NbtValue};
+use blockscope_scene::{BlockStateKey, Scene};
+use blockscope_text::{TextComponent, TextOptions, TextRenderer, TextSnapshot, TextStyle};
+use std::collections::BTreeSet;
+
+pub fn has_sign_text(scene: &Scene) -> bool {
+    scene.regions.iter().any(|r| {
+        r.block_entities.iter().any(|b| {
+            b.data.get("front_text").is_some()
+                || b.data.get("back_text").is_some()
+                || b.data.get("Text1").is_some()
+        })
+    })
+}
+
+pub fn prepare_sign_fonts(scene: &Scene, renderer: &mut TextRenderer) {
+    fn fonts(c: &TextComponent, ids: &mut BTreeSet<String>) {
+        ids.insert(c.style.font.clone());
+        for child in &c.extra {
+            fonts(child, ids);
+        }
+    }
+    let mut ids = BTreeSet::new();
+    for r in &scene.regions {
+        for b in &r.block_entities {
+            for back in [false, true] {
+                for component in components(&b.data, back).0 {
+                    fonts(&component, &mut ids);
+                }
+            }
+        }
+    }
+    for id in ids {
+        let _ = renderer.load_font(&id);
+    }
+}
+
+fn components(data: &NbtCompound, back: bool) -> (Vec<TextComponent>, bool, u32) {
+    let side = match data.get(if back { "back_text" } else { "front_text" }) {
+        Some(NbtValue::Compound(side)) => Some(side),
+        _ => None,
+    };
+    if back && side.is_none() {
+        return (Vec::new(), false, 0);
+    }
+    let (color, glowing) = if let Some(side) = side {
+        (
+            side.get("color"),
+            matches!(
+                side.get("has_glowing_text"),
+                Some(NbtValue::Byte(1)) | Some(NbtValue::Int(1))
+            ),
+        )
+    } else {
+        (
+            data.get("Color"),
+            matches!(
+                data.get("GlowingText"),
+                Some(NbtValue::Byte(1)) | Some(NbtValue::Int(1))
+            ),
+        )
+    };
+    let name = match color {
+        Some(NbtValue::String(name)) => name.as_str(),
+        _ => "black",
+    };
+    let rgb = dye_text_color(name);
+    let c = rgb_color(rgb);
+    let dark = if name == "black" && glowing {
+        0xF0EBCC
+    } else {
+        ((u32::from(c.r) * 2 / 5) << 16)
+            | ((u32::from(c.g) * 2 / 5) << 8)
+            | (u32::from(c.b) * 2 / 5)
+    };
+    let style = TextStyle {
+        color: rgb_color(if glowing { rgb } else { dark }),
+        ..Default::default()
+    };
+    let empty = NbtValue::String(String::new());
+    let values: Vec<_> = if let Some(side) = side {
+        match side.get("messages") {
+            Some(NbtValue::List(list)) => list.values.iter().take(4).collect(),
+            _ => Vec::new(),
+        }
+    } else {
+        (1..=4)
+            .map(|i| data.get(&format!("Text{i}")).unwrap_or(&empty))
+            .collect()
+    };
+    (
+        values
+            .into_iter()
+            .map(|v| TextComponent::from_nbt_with_style(v, &style))
+            .collect(),
+        glowing,
+        dark,
+    )
+}
+
+fn rgb_color(rgb: u32) -> Rgba {
+    Rgba::rgb((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8)
+}
+fn dye_text_color(name: &str) -> u32 {
+    match name {
+        "white" => 0xFFFFFF,
+        "orange" => 0xFF681F,
+        "magenta" => 0xFF00FF,
+        "light_blue" => 0x9AC0CD,
+        "yellow" => 0xFFFF00,
+        "lime" => 0xBFFF00,
+        "pink" => 0xFF69B4,
+        "gray" => 0x808080,
+        "light_gray" => 0xD3D3D3,
+        "cyan" => 0x00FFFF,
+        "purple" => 0xA020F0,
+        "blue" => 0x0000FF,
+        "brown" => 0x8B4513,
+        "green" => 0x00FF00,
+        "red" => 0xFF0000,
+        _ => 0,
+    }
+}
+
+pub(crate) fn sign_quads(
+    state: &BlockStateKey,
+    data: &NbtCompound,
+    text: &TextSnapshot,
+    offset: u16,
+) -> Vec<EntityQuad> {
+    let Some(geometry) = SignGeometry::from_state(state) else {
+        return Vec::new();
+    };
+    let mut result = Vec::new();
+    for back in [false, true] {
+        let (lines, glowing, dark) = components(data, back);
+        for (row, line) in lines.iter().enumerate() {
+            let layout = text.layout_first_line(
+                line,
+                &TextOptions {
+                    line_width: 90.0,
+                    ..Default::default()
+                },
+            );
+            let width = layout.lines.first().map_or(0.0, |l| l.width);
+            // A sign displays only the first wrapped fragment of each saved line.
+            for quad in &layout.quads {
+                let order = [3, 2, 1, 0];
+                let make = |dx: f32, dy: f32, depth: f32, color: Rgba| {
+                    let positions = order.map(|i| {
+                        let [x, y] = quad.vertices[i];
+                        let x = (x - width / 2.0 + dx) / 6.0;
+                        let y = 16.0 / 3.0 - (y + row as f32 * 10.0 - 20.0 + dy) / 6.0;
+                        let z = 16.0 * 0.046666667 + depth;
+                        geometry
+                            .transform_point([
+                                if back { -x } else { x },
+                                y,
+                                if back { -z } else { z },
+                            ])
+                            .map(|v| f64::from(v) / 16.0)
+                    });
+                    EntityQuad::new(
+                        positions,
+                        geometry
+                            .model_normal([0.0, 0.0, if back { 1.0 } else { -1.0 }])
+                            .map(f64::from),
+                        order.map(|i| quad.uv[i]),
+                        quad.texture.checked_add(offset).unwrap_or(NO_TEXTURE),
+                        color,
+                        quad.layer,
+                        false,
+                    )
+                };
+                if glowing {
+                    for (x, y) in [
+                        (-1., -1.),
+                        (-1., 0.),
+                        (-1., 1.),
+                        (0., -1.),
+                        (0., 1.),
+                        (1., -1.),
+                        (1., 0.),
+                        (1., 1.),
+                    ] {
+                        result.push(make(x, y, -0.002, rgb_color(dark)));
+                    }
+                }
+                result.push(make(0.0, 0.0, 0.0, quad.tint));
+            }
+        }
+    }
+    result
+}

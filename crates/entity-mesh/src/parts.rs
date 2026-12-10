@@ -85,11 +85,17 @@ fn visit_part(
     if input.pose.head_part.as_deref() == Some(part.name.as_str()) {
         rotation[0] -= input.pose.pitch;
     }
-    let mut offset = [0.0f64; 3];
+    let mut offset = input
+        .pose
+        .part_translations
+        .get(&part.name)
+        .copied()
+        .unwrap_or([0.0; 3])
+        .map(f64::from);
     if let EntityState::Shulker(shulker) = input.state
         && part.name == "lid"
     {
-        offset[1] = f64::from(shulker.lid_translation());
+        offset[1] += f64::from(shulker.lid_translation());
         rotation[1] += shulker.lid_yaw();
     }
     let rotation = rotation.map(f64::from);

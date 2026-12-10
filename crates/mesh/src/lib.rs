@@ -10,6 +10,7 @@ mod mesh;
 mod model;
 mod page;
 mod shape;
+mod sign;
 mod util;
 mod view;
 mod voxel;
@@ -38,6 +39,7 @@ pub use model::{
     BlockModel, FaceDirection, ModelBox, ModelQuad, NO_TEXTURE, empty_model, face_uv,
     full_cube_model,
 };
+pub use sign::{SignGeometry, SignPart};
 pub use view::{ResolvedBlockRef, SceneBlockView};
 
 pub const CRATE_NAME: &str = "blockscope-mesh";

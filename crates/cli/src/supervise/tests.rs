@@ -19,7 +19,7 @@ fn capacity_with_memory(available: u64) -> Capacity {
 #[test]
 fn memory_limit_keeps_headroom() {
     let capacity = capacity_with_memory(8 * 1024 * MIB);
-    let limit = memory_limit(&capacity, 2, 0).unwrap();
+    let limit = memory_limit(&capacity, 2, 0).unwrap().unwrap();
     // 4 GiB per worker minus 15 percent headroom.
     assert!(limit > 3 * 1024 * MIB && limit < 4 * 1024 * MIB, "{limit}");
 }
@@ -27,13 +27,13 @@ fn memory_limit_keeps_headroom() {
 #[test]
 fn memory_limit_override_wins() {
     let capacity = capacity_with_memory(8 * 1024 * MIB);
-    assert_eq!(memory_limit(&capacity, 2, 512), Some(512 * MIB));
+    assert_eq!(memory_limit(&capacity, 2, 512).unwrap(), Some(512 * MIB));
 }
 
 #[test]
 fn unknown_memory_disables_the_limit() {
     let capacity = capacity_with_memory(0);
-    assert_eq!(memory_limit(&capacity, 2, 0), None);
+    assert_eq!(memory_limit(&capacity, 2, 0).unwrap(), None);
 }
 
 #[test]
@@ -216,4 +216,82 @@ fn route_key_returns_empty_hash_for_unreadable_paths() {
     .to_string();
 
     assert_eq!(route_key(&line), "");
+}
+
+#[test]
+fn exited_workers_must_deliver_their_pending_result_before_bye() {
+    let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+        .arg("--list")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let stdin = child.stdin.take().unwrap();
+    assert!(child.wait().unwrap().success());
+    let mut pool = [Worker {
+        child,
+        stdin,
+        busy: Some(Job {
+            id: "waiting-for-reader".to_string(),
+            hash: String::new(),
+            line: "{}".to_string(),
+            attempts: 0,
+            video: false,
+        }),
+        deadline: None,
+        generation: 0,
+        rss_bytes: None,
+    }];
+
+    // OS exit can precede the stdout reader enqueueing the result event.
+    assert!(!shutdown_complete(&mut pool));
+    pool[0].busy.take();
+    assert!(shutdown_complete(&mut pool));
+}
+
+#[test]
+fn shutdown_settles_queued_and_hashing_requests_without_workers() {
+    let mut pending = VecDeque::from(["hashing".to_string()]);
+    let mut queue = VecDeque::from([Job {
+        id: "queued".to_string(),
+        hash: String::new(),
+        line: "{}".to_string(),
+        attempts: 0,
+        video: false,
+    }]);
+    let mut out = Vec::new();
+    begin_shutdown(&mut [], &mut queue, &mut pending, &mut out).unwrap();
+    assert!(pending.is_empty());
+    assert!(queue.is_empty());
+    let written = String::from_utf8(out).unwrap();
+    let results: Vec<Value> = written
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(results.len(), 2);
+    assert_eq!(results[0]["id"], "hashing");
+    assert_eq!(results[1]["id"], "queued");
+    for result in results {
+        assert_eq!(result["error"]["code"], "SHUTDOWN");
+    }
+}
+
+#[test]
+fn memory_override_accepts_the_largest_representable_mib_value() {
+    let capacity = capacity_with_memory(0);
+    let largest = u64::MAX / MIB;
+    assert_eq!(
+        memory_limit(&capacity, 1, largest).unwrap(),
+        Some(largest * MIB)
+    );
+    assert!(memory_limit(&capacity, 1, largest + 1).is_err());
+}
+
+#[test]
+fn timeout_validation_preserves_disabled_and_ordinary_timeouts() {
+    assert!(checked_timeout(0, "timeout").unwrap().is_none());
+    assert_eq!(
+        checked_timeout(60, "timeout").unwrap(),
+        Some(Duration::from_secs(60))
+    );
 }

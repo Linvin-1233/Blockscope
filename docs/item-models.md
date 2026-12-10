@@ -1,5 +1,15 @@
 # Item Models
 
+`ItemRenderContext::for_stack(stack, display_context)` derives saved crossbow
+charge state from legacy `Charged` / `ChargedProjectiles` or normalized
+`minecraft:charged_projectiles`, including the firework model branch. It leaves
+use/charge animation inputs at their static defaults. Item attachments use this
+context and supply their holder type.
+
+Item display transforms follow vanilla `T * RX * RY * RZ * S * T(-0.5)`:
+translation stays outside rotation/scale; left-hand X translation and Y/Z angles
+are mirrored. This differs from part-pose Euler composition.
+
 `blockscope-item` 把物品栈解析为静态物品几何，供实体附件、物品展示框、`item_display`
 和方块实体物品共用。模块输出方块单位的 `ModelQuad`，世界放置留给 mesh 层。
 

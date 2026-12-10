@@ -119,7 +119,8 @@ fn generated_display_transform_matches_ground_translation() {
     };
     let applied = Transform::from_display(Some(transform), ItemDisplayContext::Ground)
         .apply_point([8.0, 8.0, 8.5]);
-    assert!((applied[1] - 0.0625).abs() < 1e-6);
+    // Display translation follows rotation/scale and is not scaled itself.
+    assert!((applied[1] - 0.125).abs() < 1e-6);
     assert!((applied[0] - 0.0).abs() < 1e-6);
     assert!((applied[2] - 0.015625).abs() < 1e-6);
 }

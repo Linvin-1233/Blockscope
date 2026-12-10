@@ -34,6 +34,7 @@ const ENTITY_FILES: &[&str] = &[
     include_str!("../data/entities/monster.json"),
     include_str!("../data/entities/phantom.json"),
     include_str!("../data/entities/misc.json"),
+    include_str!("../data/entities/misc/paintings.json"),
     include_str!("../data/entities/vehicles.json"),
     include_str!("../data/entities/projectiles.json"),
     include_str!("../data/entities/misc_extras.json"),
@@ -288,7 +289,7 @@ impl EntityCatalog {
         };
 
         let (entity_type, version_fallback) = self.select_version(candidates, data_version);
-        let (variant, variant_fallback) = self.select_variant(&entity_type, entity);
+        let (mut variant, variant_fallback) = self.select_variant(&entity_type, entity);
 
         let parts = match &variant.model {
             VariantModel::Parts(parts) => Some(parts),
@@ -296,7 +297,7 @@ impl EntityCatalog {
         };
         let family = parts.and_then(|parts| self.families.get(&parts.family).cloned());
         let model_fallback = parts.is_some() && family.is_none();
-        let family = family.unwrap_or_else(|| self.fallback_family.clone());
+        let mut family = family.unwrap_or_else(|| self.fallback_family.clone());
         let pose_rules = parts
             .and_then(|parts| parts.pose.as_ref())
             .unwrap_or(&family.pose);
@@ -304,9 +305,18 @@ impl EntityCatalog {
             VariantModel::Parts(parts) => parts.scale,
             _ => 1.0,
         };
-        let pose = resolve_pose(entity, pose_rules, default_scale);
+        let mut pose = resolve_pose(entity, pose_rules, default_scale);
         let state = resolve_state(entity, data_version);
+        if let crate::EntityState::Pillager(pillager) = &state {
+            pillager.apply_pose(&mut pose);
+        }
+        crate::equipment::apply_hands(entity, &mut variant, &mut pose);
+        crate::armor::apply_armor(entity, data_version, &mut variant, &mut family, &mut pose);
+        crate::animal_state::apply(entity, data_version, &mut family, &mut variant, &mut pose);
+        crate::monster_state::apply(entity, data_version, &mut family, &mut variant, &mut pose);
+        crate::humanoid_state::apply(entity, data_version, &mut family, &mut variant, &mut pose);
         let dimensions = state.dimensions().unwrap_or(entity_type.dimensions);
+        let code_paths = code_paths(entity);
 
         let model = match &variant.model {
             VariantModel::Parts(_) => ResolvedModel::Parts {
@@ -330,6 +340,7 @@ impl EntityCatalog {
             known: true,
             version_fallback,
             variant_fallback: variant_fallback || model_fallback,
+            code_paths,
         }
     }
 
@@ -475,8 +486,24 @@ impl EntityCatalog {
             known: false,
             version_fallback: false,
             variant_fallback: false,
+            code_paths: BTreeSet::new(),
         }
     }
+}
+
+/// Top-level NBT keys read by the code-driven state modules.
+fn code_paths(entity: &Entity) -> BTreeSet<&'static str> {
+    let mut paths = BTreeSet::new();
+    for source in [
+        crate::equipment::consumed_paths(entity),
+        crate::armor::consumed_paths(entity),
+        crate::animal_state::consumed_paths(entity),
+        crate::monster_state::consumed_paths(entity),
+        crate::humanoid_state::consumed_paths(entity),
+    ] {
+        paths.extend(source.iter().copied());
+    }
+    paths
 }
 
 #[derive(Debug, Deserialize)]
@@ -862,6 +889,15 @@ fn validate_tint(
     entity_type: &EntityType,
     variant: &EntityVariant,
 ) -> Result<(), EntityCatalogError> {
+    if matches!(tint, Tint::PackedDye { shift, .. } if *shift >= 64) {
+        return Err(EntityCatalogError::new(
+            EntityCatalogErrorCode::InvalidModel,
+            format!(
+                "entity '{}' variant '{}' has an invalid packed dye shift",
+                entity_type.id, variant.id
+            ),
+        ));
+    }
     if let Tint::Fixed { color } = tint
         && Rgba::from_hex(color).is_err()
     {
@@ -1009,6 +1045,17 @@ fn validate_pose(
     variant: &EntityVariant,
 ) -> Result<(), EntityCatalogError> {
     let contains = |name: &str| part_names.contains(&name);
+    for part in &pose.hidden_parts {
+        if !contains(part) {
+            return Err(EntityCatalogError::new(
+                EntityCatalogErrorCode::InvalidPose,
+                format!(
+                    "entity '{}' variant '{}' hidden part '{}' does not exist",
+                    entity_type.id, variant.id, part
+                ),
+            ));
+        }
+    }
     if let Some(head) = &pose.head_part
         && !contains(head)
     {
@@ -1271,6 +1318,17 @@ fn validate_family(family: &ModelFamily) -> Result<(), EntityCatalogError> {
                 family.id, head
             ),
         ));
+    }
+    for part in &family.pose.hidden_parts {
+        if !names.contains(part.as_str()) {
+            return Err(EntityCatalogError::new(
+                EntityCatalogErrorCode::InvalidPose,
+                format!(
+                    "model family '{}' hidden part '{}' does not exist",
+                    family.id, part
+                ),
+            ));
+        }
     }
     for binding in &family.pose.part_bindings {
         if !names.contains(binding.part.as_str()) {

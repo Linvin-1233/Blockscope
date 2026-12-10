@@ -31,6 +31,7 @@ supervisor                          worker
 - The worker prints exactly one `hello` line after its material set is ready. The supervisor must not send jobs before `hello`.
 - One job at a time. The worker processes lines sequentially; the supervisor owns the queue and the concurrency policy.
 - Closing stdin is equivalent to `shutdown`. The worker finishes the current job, prints `bye`, and exits 0.
+- During supervisor shutdown, queued and hashing requests receive `SHUTDOWN`; active jobs may finish within the 10-second grace period. Every accepted request receives one terminal result before `bye`, including when a worker exits before its stdout reader delivers the result.
 
 ### Messages
 
@@ -64,7 +65,7 @@ supervisor                          worker
 | `id`            | string   | required       | 1-64 characters of `[A-Za-z0-9_-]`, echoed in the result                                                                                               |
 | `input.path`    | string   | required       | Absolute path to a `.litematic`                                                                                                                        |
 | `input.hash`    | string   | optional       | Caller-asserted SHA-256 identity; on a cache hit the worker trusts it and does not read the path, on a miss it verifies the file and fails on mismatch |
-| `views`         | number[] | `[45]`         | Yaw angles in degrees, finite, `0..=360`; at most 64 entries                                                                                           |
+| `views`         | number[] | `[45]`         | Unique yaw angles in degrees, finite, `0..=360`; at most 64 entries                                                                                           |
 | `width`         | integer  | `1024`         | `1..=4096`                                                                                                                                             |
 | `height`        | integer  | `1024`         | `1..=4096`                                                                                                                                             |
 | `supersample`   | integer  | `2`            | `1..=4`; internal pixels must stay under the limit                                                                                                     |
@@ -209,7 +210,7 @@ Paths must be absolute. The worker rejects relative paths with `INVALID_REQUEST`
 ```
 
 - `outputs` preserves `views` order, one entry per view.
-- Output files are `{id}.png` for a single view and `{id}-{yaw}.png` for multiple views. Callers must use a unique `id` (and `outputDir`) per job; duplicate ids or duplicate yaw values intentionally overwrite the same path.
+- Output files are `{id}.png` for a single view and `{id}-{yaw}.png` for multiple views. Callers must use a unique `id` (and `outputDir`) per job; duplicate ids overwrite the same path. Duplicate yaw values within a request are rejected with `INVALID_RENDER_OPTIONS`, including distinct JSON numbers that parse to the same `f32` angle.
 - `cacheHit` is `true` when the worker reused a parsed scene and mesh for the same `inputHash`; `parseMs` and `meshMs` are then `0`. When the request includes `input.hash`, a cache hit is resolved before reading the file. The supervisor fills `input.hash` with the hash it computed for routing when the caller omitted it.
 - `sceneHash` describes the scene that was rendered.
 - `timings` are wall-clock aggregates for the whole job.
@@ -356,6 +357,7 @@ Parser errors also pass through their stable `LitematicErrorCode` names, such as
 - A job that exceeds `--timeout` (default 60 seconds, `0` disables) is killed, retried once on a fresh worker, then answered with `TIMEOUT`. Requests with `format` `mp4` or `gif` use `--video-timeout` instead (default 600 seconds).
 - `--ffmpeg PATH` is resolved once by the supervisor, reported in `hello.video`, and passed to every worker. Requests cannot override the executable path.
 - A worker that exceeds its memory ceiling (85 percent of the available memory divided by the pool size, or `--memory` in MiB) is killed the same way with `MEMORY_LIMIT`.
+- Memory and timeout options that cannot be represented safely are rejected with `INVALID_RENDER_OPTIONS` before workers start.
 - Results may arrive out of order because workers run in parallel; match them by `id`.
 - Killed workers are reaped before replacement, so the pool does not accumulate zombies. A supervisor that dies closes the worker pipes, which makes the workers exit on stdin EOF.
 

@@ -121,6 +121,23 @@ impl TextSnapshot {
             self.missing_texture,
             component,
             options,
+            None,
+        )
+    }
+
+    /// Layout only the first wrapped fragment, as used by each saved sign line.
+    pub fn layout_first_line(
+        &self,
+        component: &TextComponent,
+        options: &TextOptions,
+    ) -> TextLayout {
+        layout(
+            &self.fonts,
+            self.white_texture,
+            self.missing_texture,
+            component,
+            options,
+            Some(1),
         )
     }
 

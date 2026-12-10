@@ -402,6 +402,8 @@ fn process(
         }
     }
 
+    crate::view_angles::validate_unique(&views)?;
+
     let lighting = LightingProfile::parse(request.lighting.as_deref().unwrap_or("simple-ao-v1"))
         .ok_or_else(|| {
             CliError::input(format!(
@@ -730,13 +732,14 @@ fn process_streaming(
             .map_err(CliError::from)?;
     let scene = file.into_scene().map_err(CliError::from)?;
     let parse_ms = parse_started.elapsed().as_secs_f64() * 1000.0;
-    if scene
-        .regions
-        .iter()
-        .any(|region| !region.entities.is_empty())
+    if blockscope_entity_mesh::has_sign_text(&scene)
+        || scene
+            .regions
+            .iter()
+            .any(|region| !region.entities.is_empty())
     {
         return Err(CliError::input(
-            "streamMesh is not supported for scenes with entities",
+            "streamMesh is not supported for scenes with entities or sign text",
         ));
     }
 

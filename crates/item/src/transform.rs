@@ -51,9 +51,9 @@ impl Transform {
         // center them, then apply the display translation, rotation and scale.
         Self::scale([1.0 / 16.0; 3])
             .then(Self::translate([-0.5; 3]))
-            .then(Self::translate(translation))
-            .then(Self::rotate_xyz(rotation))
             .then(Self::scale(transform.scale))
+            .then(Self::rotate_xyz(rotation))
+            .then(Self::translate(translation))
     }
 
     /// Vanilla's `Transformation.getMatrix()` is `T * L * R * S`, so a point is
@@ -137,9 +137,10 @@ impl Transform {
     }
 
     fn rotate_xyz(rotation: [f32; 3]) -> Self {
-        Self::rotate_x(rotation[0])
+        // ItemTransform uses Quaternion.rotationXYZ: points rotate Z, Y, X.
+        Self::rotate_z(rotation[2])
             .then(Self::rotate_y(rotation[1]))
-            .then(Self::rotate_z(rotation[2]))
+            .then(Self::rotate_x(rotation[0]))
     }
 
     fn rotate_x(degrees: f32) -> Self {
@@ -209,6 +210,33 @@ impl Transform {
 mod tests {
     use super::Transform;
     use crate::special::TransformSpec;
+    use blockscope_material::{ItemDisplayContext, ItemTransform};
+
+    #[test]
+    fn display_translation_places_the_scaled_rotated_item_for_both_hands() {
+        let display = ItemTransform {
+            translation: [4.0, 8.0, 12.0],
+            rotation: [90.0, 0.0, 90.0],
+            scale: [2.0, 3.0, 4.0],
+        };
+        for (context, center, point) in [
+            (
+                ItemDisplayContext::ThirdPersonRightHand,
+                [0.25, 0.5, 0.75],
+                [0.25, 0.5, 1.75],
+            ),
+            (
+                ItemDisplayContext::ThirdPersonLeftHand,
+                [-0.25, 0.5, 0.75],
+                [-0.25, 0.5, -0.25],
+            ),
+        ] {
+            let transform = Transform::from_display(Some(display), context);
+            assert_near(transform.apply_point([8.0; 3]), center);
+            // Quaternion.rotationXYZ applies Z before X: scaled +X becomes +/-Z.
+            assert_near(transform.apply_point([16.0, 8.0, 8.0]), point);
+        }
+    }
 
     fn assert_near(actual: [f32; 3], expected: [f32; 3]) {
         for axis in 0..3 {

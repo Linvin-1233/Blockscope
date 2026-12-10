@@ -66,11 +66,21 @@ impl TextComponent {
     }
 
     pub fn from_nbt(value: &NbtValue) -> Self {
+        Self::from_nbt_with_style(value, &TextStyle::default())
+    }
+
+    pub fn from_nbt_with_style(value: &NbtValue, parent: &TextStyle) -> Self {
         match value {
-            NbtValue::String(text) => Self::from_json(text),
+            NbtValue::String(text) => match serde_json::from_str::<Value>(text) {
+                Ok(value) => Self::from_value(&value, parent),
+                Err(_) => Self {
+                    style: parent.clone(),
+                    ..Self::literal(text)
+                },
+            },
             NbtValue::Compound(compound) => {
                 let value = nbt_compound_to_json(compound);
-                Self::from_value(&value, &TextStyle::default())
+                Self::from_value(&value, parent)
             }
             _ => Self::literal(String::new()),
         }

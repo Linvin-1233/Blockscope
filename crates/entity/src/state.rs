@@ -1,4 +1,5 @@
 use crate::entity_type::EntityDimensions;
+use crate::{NbtPath, ResolvedPose};
 use blockscope_nbt::NbtValue;
 use blockscope_scene::{BlockStateKey, Entity};
 
@@ -19,6 +20,34 @@ pub enum EntityState {
     EvokerFangs(EvokerFangsState),
     FireworkRocket(FireworkRocketState),
     Item(ItemState),
+    Pillager(PillagerState),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PillagerState {
+    pub holding_crossbow: bool,
+}
+
+impl PillagerState {
+    pub(crate) fn apply_pose(&self, pose: &mut ResolvedPose) {
+        // Pillager.getArmPose never returns CROSSED, including when empty-handed.
+        pose.hidden_parts.insert("arms".into());
+        for name in ["right_arm", "left_arm"] {
+            pose.hidden_parts.remove(name);
+        }
+        if self.holding_crossbow {
+            // IllagerModel uses right-handed animateCrossbowHold for either held hand.
+            for (name, x, y) in [
+                ("right_arm", -std::f32::consts::FRAC_PI_2 + 0.1, -0.3f32),
+                ("left_arm", -1.5, 0.6f32),
+            ] {
+                pose.part_rotations.insert(
+                    name.into(),
+                    [-x.to_degrees() - pose.pitch, y.to_degrees(), 0.0],
+                );
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -160,6 +189,7 @@ impl EntityState {
             Self::EvokerFangs(_) => &["Warmup"],
             Self::FireworkRocket(_) => &["ShotAtAngle"],
             Self::Item(_) => &["Age"],
+            Self::Pillager(_) => &["HandItems", "equipment"],
         }
     }
 
@@ -222,6 +252,23 @@ pub(crate) fn resolve_state(entity: &Entity, _data_version: i32) -> EntityState 
         }),
         "minecraft:item" => EntityState::Item(ItemState {
             age: integer(entity.data.get("Age")).unwrap_or(0),
+        }),
+        "minecraft:pillager" => EntityState::Pillager(PillagerState {
+            holding_crossbow: if entity.data.get("equipment").is_some() {
+                ["equipment.mainhand", "equipment.offhand"]
+            } else {
+                ["HandItems[0]", "HandItems[1]"]
+            }
+            .iter()
+            .any(|path| {
+                let path = NbtPath::parse(path).expect("fixed equipment path");
+                let Some(NbtValue::Compound(stack)) = path.get(&entity.data) else {
+                    return false;
+                };
+                string(stack.get("id")) == Some("minecraft:crossbow")
+                    && integer(stack.get("count").or_else(|| stack.get("Count")))
+                        .is_none_or(|count| count > 0)
+            }),
         }),
         _ => EntityState::Default,
     }

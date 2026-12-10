@@ -91,6 +91,7 @@ fn pose(part_rotations: BTreeMap<String, [f32; 3]>) -> ResolvedPose {
         pitch: 0.0,
         head_part: None,
         part_rotations,
+        part_translations: Default::default(),
         hidden_parts: BTreeSet::new(),
         scale: 1.0,
     }
@@ -100,6 +101,36 @@ fn textures() -> TextureSet {
     let mut textures = TextureSet::new();
     textures.insert_rgba(1, 1, vec![255; 4]).unwrap();
     textures
+}
+
+#[test]
+fn saved_translation_moves_box_vertices_and_attachment_basis_after_rotation() {
+    let family = family(vec![ModelPart {
+        name: "body".into(),
+        pivot: [8.0, 8.0, 8.0],
+        rotation: [0.0, 0.0, 90.0],
+        scale: [1.0; 3],
+        children: Vec::new(),
+        boxes: vec![model_box([8.0, 8.0, 8.0], [16.0, 16.0, 16.0])],
+        visible_when: None,
+    }]);
+    let material = material();
+    let textures = textures();
+    let mut pose = pose(BTreeMap::new());
+    pose.part_translations
+        .insert("body".into(), [16.0, -8.0, 4.0]);
+    let output = build_parts(&input(&family, &material, &textures, &pose));
+    let basis = output.part_transforms["body"].apply_point([0.0; 3]);
+    assert_eq!(basis, [1.5, 0.0, 0.75]);
+    assert!(
+        output
+            .quads
+            .iter()
+            .flat_map(|quad| quad.positions)
+            .any(|p| {
+                (p[0] - 1.5).abs() < 1e-6 && (p[1] - 0.5).abs() < 1e-6 && (p[2] - 0.75).abs() < 1e-6
+            })
+    );
 }
 
 #[test]

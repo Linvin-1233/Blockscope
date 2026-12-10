@@ -1,9 +1,9 @@
 use crate::ui::progress::Progress;
 use crate::ui::{self, ACCENT, HEADER, MUTED, WARNING};
 use crate::{
-    AssetArgs, CliError, GEOMETRY_IGNORES_BLOCK_ENTITY_NBT, LimitArgs, MeshOptionArgs,
-    PreparedScene, STREAM_RENDER_QUADS, StreamTarget, apply_render_limits, load_materials,
-    load_scene, mesh_limits, parse_background, parse_texture_filter, stream_target, warn_forced,
+    AssetArgs, CliError, LimitArgs, MeshOptionArgs, PreparedScene, STREAM_RENDER_QUADS,
+    StreamTarget, apply_render_limits, load_materials, load_scene, mesh_limits, parse_background,
+    parse_texture_filter, stream_target, warn_forced,
 };
 use blockscope_mesh::MeshPage;
 use blockscope_render::terminal::enable_windows_virtual_terminal;
@@ -210,7 +210,7 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
     let (_, scene) = load_scene(
         &args.file,
         args.limits.force_limits,
-        GEOMETRY_IGNORES_BLOCK_ENTITY_NBT,
+        args.limits.ignore_block_entity_nbt,
     )?;
     parse_stage.finish();
     let parse_ms = parse_started.elapsed().as_secs_f64() * 1000.0;
@@ -231,10 +231,11 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
     };
     let mut stream_mesh = stream_requested;
     if stream_mesh
-        && scene
-            .regions
-            .iter()
-            .any(|region| !region.entities.is_empty())
+        && (blockscope_entity_mesh::has_sign_text(&scene)
+            || scene
+                .regions
+                .iter()
+                .any(|region| !region.entities.is_empty()))
     {
         stream_mesh = false;
     }
@@ -759,6 +760,7 @@ fn parse_views(args: &RenderArgs) -> Result<Vec<f32>, CliError> {
         ));
     }
 
+    crate::view_angles::validate_unique(&views)?;
     Ok(views)
 }
 

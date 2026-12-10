@@ -128,6 +128,8 @@ crates/entity/data/models/misc.json
 - `pose.partBindings` 从 NBT 读取三元素列表作为部件旋转；缺失时使用 `default`。
 - `pose.fixedRotations` 是按部件名固定的静态旋转（度），不依赖 NBT；
   `partBindings` 同名项会覆盖它。
+- `pose.hiddenParts` 固定隐藏指定部件；名字必须存在于模型族中，默认空集。
+  类型化实体状态可在解析后选择可见部件，例如掠夺者启用独立手臂。
 - `pose.visibilityBindings` 的 `missingVisible` 决定字段缺失时是否可见。
 
 ## Texture Selectors
@@ -260,6 +262,11 @@ turtle 的预测 pivot/scale 与 1.21.11 对应 `*_BABY` baked layer 完全一�
 
 ## Predicates
 
+物品附件可设置 `itemContext` 为 `fixed`（默认）、`third_person_right_hand`
+或 `third_person_left_hand`。手持上下文包含原版手持层放置；`TransformSpec`
+是其额外局部变换，不能再次手动添加同一手持偏移。解析后的 humanoid 装备
+附件选择旧版 `HandItems` 或新版 `equipment`，存在后者时优先使用后者。
+
 ```json
 { "path": "Variant", "eq": 0 }
 { "path": "Profession", "in": ["minecraft:farmer", "minecraft:librarian"] }
@@ -303,6 +310,9 @@ turtle 的预测 pivot/scale 与 1.21.11 对应 `*_BABY` baked layer 完全一�
 - `Interaction` 保存 `width`、`height`、`response`；解析后的
   `ResolvedEntity.dimensions` 使用保存尺寸，缺失时为 vanilla 的 1x1，
   而不是 registry 中的 0x0。
+- `Pillager` 从旧版 `HandItems` 或新版 `equipment.mainhand/offhand` 判断
+  是否持有非空弩；隐藏抱臂部件，使用独立垂臂或静态持弩角度，并跟随头部
+  pitch。不重建瞬时攻击/装填动画；读取装备来选择姿态不代表已渲染手持物。
 - 经验球贴图路径按版本拆分：旧路径 `entity/experience_orb` 用于 1.20-1.21.11，
   26.1/26.2/26.3 使用 `entity/experience/experience_orb`。
 - `entity-fixture-audit` 通过 `EntityState::nbt_paths()` 识别这些字段，

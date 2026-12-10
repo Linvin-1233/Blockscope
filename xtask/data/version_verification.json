@@ -205,7 +205,7 @@
         },
         "illager_adult": {
           "status": "verified-renderer",
-          "evidence": "1.20.1 PILLAGER/EVOKER/VINDICATOR/ILLUSIONER are byte-identical; the family bakes scale 0.9375 and omits hidden weapon arms; runtime hides the hat."
+          "evidence": "1.20.1 PILLAGER/EVOKER/VINDICATOR/ILLUSIONER layers are identical. The family retains unscaled model pixels for exact UVs; variants apply renderer scale 0.9375. Crossed/independent arm final vertices and UVs match the raw joint transforms. Pillagers use neutral or crossbow-hold arms from legacy/modern equipment, not crossed arms. Default poses hide the hat; illusioner enables it. Generic Y-up caps retain the original top/bottom vertex UVs. Transient attack/charge animations and held item attachments remain separate."
         },
         "invisible": {
           "status": "verified-no-geometry",

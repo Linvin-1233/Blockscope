@@ -94,7 +94,7 @@ blockscope preview model.litematic -t
 | `--texture-filter nearest\|linear`                             | 纹理采样方式，默认 `nearest`                                          |
 | `--width` / `--height`                                         | 输出尺寸，默认 `1024x1024`，单边最大 4096                             |
 | `--supersample <1-4>`                                          | 超采样倍数，默认 `2`                                                  |
-| `--views <LIST>`                                               | 逗号分隔的 yaw 角度，例如 `45,225`，最多 64 个                        |
+| `--views <LIST>`                                               | 逗号分隔的不重复 yaw 角度，例如 `45,225`，最多 64 个                        |
 | `--yaw` / `--elevation`                                        | 单视角水平/俯仰角                                                     |
 | `--sphere-fit`                                                 | 按旋转不变的包围球取景，而不是随 yaw 变化的投影轮廓；适合转台动画     |
 | `--background transparent\|#RRGGBB[AA]`                        | 背景，默认透明                                                        |
@@ -106,7 +106,7 @@ blockscope preview model.litematic -t
 | `--greedy-mesh`                                                | 合并同材质、同光照的共面单位面；适合大平面和重复结构，默认关闭        |
 | `--quantize-mesh`                                             | 将流体和植物顶点量化到 1/1440 方块网格；降低 mesh 内存，代价是少量像素差异，默认关闭 |
 | `--force-limits`                                               | 提高输入、场景、网格和像素上限；可能耗尽内存                          |
-| `--ignore-block-entity-nbt`                                    | 跳过容器 NBT；`mesh`/`render`/`bench` 默认开启                        |
+| `--ignore-block-entity-nbt`                                    | 显式跳过方块实体 NBT（包括告示牌文字）；渲染默认保留                 |
 | `-t, --terminal`                                               | 在终端中直接渲染并显示图像                                            |
 | `--terminal-protocol <auto\|kitty\|iterm2\|sixel\|halfblocks>` | 指定终端图像协议，默认自动检测                                        |
 | `--terminal-width <COLS>` / `--terminal-height <ROWS>`         | 指定终端显示字符列数与行数                                            |

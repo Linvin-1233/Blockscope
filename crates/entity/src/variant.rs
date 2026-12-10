@@ -165,8 +165,17 @@ pub struct SpecialVariant {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Tint {
-    Fixed { color: String },
-    Dye { path: NbtPath },
+    Fixed {
+        color: String,
+    },
+    Dye {
+        path: NbtPath,
+    },
+    /// One packed dye byte, using vanilla's texture diffuse RGB palette.
+    PackedDye {
+        path: NbtPath,
+        shift: u32,
+    },
     Grass,
     Foliage,
     Water,

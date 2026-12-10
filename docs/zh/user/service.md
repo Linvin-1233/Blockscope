@@ -16,7 +16,7 @@ blockscope serve --client-jar client.jar --threads 4 --cache 2
 - `--greedy-mesh`：合并同材质、同光照的共面单位面；默认关闭
 - `--ffmpeg`：MP4/GIF 任务使用的外部 ffmpeg 可执行文件；默认为 `PATH` 中的 `ffmpeg`
 - `--force-limits`：提高资源上限；只应对可信输入使用
-- `--ignore-block-entity-nbt`：跳过容器 NBT
+- `--ignore-block-entity-nbt`：跳过方块实体 NBT，包括可见的告示牌文字
 
 worker 在资源包准备完成后输出一行 `hello`，之后才接受 job。`hello.backends`
 列出 `cpu`、`auto`，以及编译了 `gpu` 特性时的 `gpu`。请求默认使用 `auto`：
@@ -46,7 +46,7 @@ worker 在资源包准备完成后输出一行 `hello`，之后才接受 job。`
 - 输入必须是普通文件
 - `input.hash` 可选，是调用方声明的 SHA-256 身份；命中缓存时 worker 信任该值并不再读取文件，未命中时才重新计算并校验
 - `supervise` 会把为路由计算出的 hash 注入请求，因此经 supervisor 的重复输入也能走免读缓存路径
-- `views` 为空时默认 `[45]`，最多 64 个角度；有完整 mesh 时多视角并行渲染
+- `views` 为空时默认 `[45]`，最多 64 个不重复角度；有完整 mesh 时多视角并行渲染。解析后重复的角度返回 `INVALID_RENDER_OPTIONS`。
 - `backend` 为 `cpu`、`gpu` 或 `auto`，默认 `auto`。`cpu` 逐字节精确；`gpu` 在无可用硬件适配器时返回 `BACKEND_UNAVAILABLE`；`auto` 可能返回近似 GPU 输出，需要精确结果时请检查 `statistics.backendUsed`
 - `streamMesh` 为 `off`（默认）、`on` 或 `auto`，按页构建并渲染且不保留完整 mesh，每个请求只支持一个视角。`off` 保留可缓存的完整 mesh 路径；流式请求不会写入 scene/mesh 缓存
 - `auto` 下的 GPU 分配、驱动、精度或显存预算失败会在写出任何输出前回退到 CPU；第一次 GPU draw 之后的失败是致命错误，不会留下部分 PNG
@@ -114,6 +114,10 @@ blockscope supervise \
 | `--cache`       | 每个 worker 缓存的 scene/mesh 条数上限                               |
 | `--cache-bytes` | 每个 worker 的缓存预算（估算字节）；`0` 使用该 worker 内存上限的一半 |
 | `--greedy-mesh` | 在每个 worker 中启用贪心网格合并；默认关闭                           |
+
+关机或 stdin EOF 时，排队和待哈希请求会收到 `SHUTDOWN`；正在执行的任务有
+10 秒宽限期。每个已接收请求都会在 `bye` 前收到一次结果。无法安全表示的内存
+或超时参数会在启动 worker 前被拒绝。
 
 ## 安全边界
 

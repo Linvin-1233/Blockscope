@@ -94,7 +94,7 @@ Terminal images are fitted to the visible grid: when the rendered pixel size wou
 | `--texture-filter nearest\|linear`                             | Texture sampling; default `nearest`                                                                                               |
 | `--width` / `--height`                                         | Output size; default `1024x1024`, maximum 4096 per side                                                                           |
 | `--supersample <1-4>`                                          | Supersampling factor; default `2`                                                                                                 |
-| `--views <LIST>`                                               | Comma-separated yaw angles, e.g. `45,225`; at most 64                                                                             |
+| `--views <LIST>`                                               | Comma-separated unique yaw angles, e.g. `45,225`; at most 64                                                                             |
 | `--yaw` / `--elevation`                                        | Single-view horizontal/elevation angles                                                                                           |
 | `--sphere-fit`                                                 | Fit a rotation-invariant bounding sphere instead of the yaw-dependent silhouette; keeps turntable framing stable                 |
 | `--background transparent\|#RRGGBB[AA]`                        | Background; default transparent                                                                                                   |
@@ -106,7 +106,7 @@ Terminal images are fitted to the visible grid: when the rendered pixel size wou
 | `--greedy-mesh`                                                | Merge coplanar unit faces with identical material and lighting; useful for large flat or repetitive surfaces, disabled by default |
 | `--quantize-mesh`                                             | Round fluid and plant vertices to a 1/1440 block grid; lowers mesh memory at the cost of a small pixel difference, disabled by default |
 | `--force-limits`                                               | Raises input, scene, mesh, and pixel caps; can exhaust memory                                                                     |
-| `--ignore-block-entity-nbt`                                    | Skip container NBT; always on for `mesh`/`render`/`bench`                                                                         |
+| `--ignore-block-entity-nbt`                                    | Skip block-entity NBT, including sign text; opt-in for geometry commands                                                         |
 | `-t, --terminal`                                               | Render and display the image directly in the terminal                                                                             |
 | `--terminal-protocol <auto\|kitty\|iterm2\|sixel\|halfblocks>` | Specify terminal graphics protocol; defaults to auto-detection                                                                    |
 | `--terminal-width <COLS>` / `--terminal-height <ROWS>`         | Target display width in columns and height in rows                                                                                |

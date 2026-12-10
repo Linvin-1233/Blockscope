@@ -1,0 +1,134 @@
+name: entity-sync
+
+# Discovery generates review input only. Nothing here commits, approves or merges
+# a generated model: candidates keep reviewed=false and stay in an artifact.
+
+on:
+  pull_request:
+    paths:
+      - "xtask/**"
+      - "crates/entity/**"
+      - ".github/workflows/entity-sync.yml"
+  push:
+    branches: [main]
+    paths:
+      - "xtask/**"
+      - "crates/entity/**"
+      - ".github/workflows/entity-sync.yml"
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Official unobfuscated release ID, or latest"
+        default: "latest"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: entity-sync-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Test discovery, geometry conversion and input validation
+        run: python3 -m unittest discover -s xtask/tools -p "test_entity_*.py"
+      - name: Run repository quality gates
+        run: cargo xtask check
+
+  discover:
+    needs: quality
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Resolve official release and Java requirement
+        id: release
+        env:
+          REQUESTED_VERSION: ${{ inputs.version || 'latest' }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import sys
+          sys.path.insert(0, 'xtask/tools')
+          from entity_sync_fetch import resolve_version
+          metadata = resolve_version(os.environ['REQUESTED_VERSION'])
+          java = metadata.get('javaVersion', {}).get('majorVersion', 21)
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
+              output.write(f"version={metadata['id']}\n")
+              output.write(f"java={int(java)}\n")
+          PY
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: ${{ steps.release.outputs.java }}
+      - name: Discover registry and write model configurations
+        env:
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+        run: cargo xtask entity-sync --version "$RELEASE_VERSION" --output out/entity-sync
+      - name: Reject game assets in the candidate output
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import sys
+          from pathlib import Path
+          root = Path('out/entity-sync')
+          allowed = {'.json', '.md'}
+          unexpected = sorted(
+              str(path) for path in root.rglob('*')
+              if path.is_file() and path.suffix.lower() not in allowed)
+          if unexpected:
+              print('unexpected files in candidate output:', *unexpected, sep='\n')
+              sys.exit(1)
+          PY
+      - name: Summarize generated configurations
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          path = Path('out/entity-sync/report.json')
+          if path.exists():
+              r = json.loads(path.read_text(encoding='utf-8'))
+              with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as out:
+                  out.write(f"## Entity discovery: {r['version']} (data version {r['dataVersion']})\n\n")
+                  out.write(f"Registry IDs: {len(r['entityIds'])}; new IDs: {len(r['newEntityIds'])}; "
+                            f"new candidates: {len(r.get('newCandidateEntityIds', []))}.\n\n")
+                  out.write(f"Generated models: {r['generatedModelCount']} of {r['modelLayerCount']} layers; "
+                            f"entity candidates: {r['candidateEntityCount']}.\n\n")
+                  out.write(f"Unsupported layers: {len(r['unsupportedLayers'])}; "
+                            f"unresolved associations: {len(r['unresolved'])}; "
+                            f"renderer review required: {len(r['rendererReviewRequired'])}.\n\n")
+                  out.write('Download the configuration artifact and review report.json. '
+                            'All candidates remain unreviewed.\n\n')
+                  for id in r['newEntityIds'][:100]:
+                      out.write(f'- New entity: `{id}`\n')
+                  if len(r['newEntityIds']) > 100:
+                      out.write(f"- ... and {len(r['newEntityIds']) - 100} more in report.json\n")
+          PY
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: entity-config-candidates-${{ steps.release.outputs.version }}
+          path: out/entity-sync/
+          if-no-files-found: error
+          retention-days: 14

@@ -16,6 +16,9 @@ pub struct PoseRules {
     /// Constant local rotations in degrees, independent of NBT.
     #[serde(default)]
     pub fixed_rotations: BTreeMap<String, [f32; 3]>,
+    /// Parts always hidden by this renderer pose, independent of saved NBT.
+    #[serde(default)]
+    pub hidden_parts: BTreeSet<String>,
     #[serde(default)]
     pub part_bindings: Vec<PartBinding>,
     #[serde(default)]
@@ -76,6 +79,8 @@ pub struct ResolvedPose {
     pub pitch: f32,
     pub head_part: Option<String>,
     pub part_rotations: BTreeMap<String, [f32; 3]>,
+    /// Saved-pose offsets in the part's parent space, in Y-up model units.
+    pub part_translations: BTreeMap<String, [f32; 3]>,
     pub hidden_parts: BTreeSet<String>,
     pub scale: f32,
 }

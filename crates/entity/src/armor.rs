@@ -1,0 +1,275 @@
+use crate::equipment::nonempty_stack;
+use crate::{EntityVariant, ModelFamily, ModelPart, NbtPath, ResolvedPose, Tint, VariantModel};
+use blockscope_nbt::{NbtCompound, NbtValue};
+use blockscope_scene::Entity;
+use serde::Deserialize;
+use std::collections::BTreeMap;
+use std::sync::{Arc, OnceLock};
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ArmorLayer {
+    texture_size: [u32; 2],
+    parts: Vec<ModelPart>,
+}
+
+fn layers() -> &'static BTreeMap<String, ArmorLayer> {
+    static LAYERS: OnceLock<BTreeMap<String, ArmorLayer>> = OnceLock::new();
+    LAYERS.get_or_init(|| {
+        let mut layers: BTreeMap<String, ArmorLayer> =
+            serde_json::from_str(include_str!("../data/models/humanoid/armor_adult.json"))
+                .expect("embedded adult armor");
+        layers.extend(
+            serde_json::from_str::<BTreeMap<String, ArmorLayer>>(include_str!(
+                "../data/models/humanoid/armor_baby.json"
+            ))
+            .expect("embedded baby armor"),
+        );
+        layers
+    })
+}
+
+// ModelLayer slot meshes are independent of body textures and never display inventory item icons.
+pub(crate) fn apply_armor(
+    entity: &Entity,
+    data_version: i32,
+    variant: &mut Arc<EntityVariant>,
+    family: &mut Arc<ModelFamily>,
+    pose: &mut ResolvedPose,
+) {
+    let Some(base) = armor_base(entity) else {
+        return;
+    };
+    let baby = entity
+        .data
+        .get("IsBaby")
+        .and_then(integer)
+        .is_some_and(|v| v != 0)
+        || entity
+            .data
+            .get("Age")
+            .and_then(integer)
+            .is_some_and(|v| v < 0);
+    let small = entity.id == "minecraft:armor_stand"
+        && entity
+            .data
+            .get("Small")
+            .and_then(integer)
+            .is_some_and(|v| v != 0);
+    let model = if small {
+        "ARMOR_STAND_SMALL".into()
+    } else if baby && data_version >= 4786 {
+        format!("{base}_BABY")
+    } else {
+        base.to_string()
+    };
+    let modern = entity.data.get("equipment").is_some();
+    for (slot, index, suffix) in [
+        ("head", 3, "helmet"),
+        ("chest", 2, "chestplate"),
+        ("legs", 1, "leggings"),
+        ("feet", 0, "boots"),
+    ] {
+        let source = if modern {
+            format!("equipment.{slot}")
+        } else {
+            format!("ArmorItems[{index}]")
+        };
+        let path = NbtPath::parse(&source).expect("fixed armor path");
+        let Some(value) = path.get(&entity.data).filter(|v| nonempty_stack(v)) else {
+            continue;
+        };
+        let NbtValue::Compound(stack) = value else {
+            continue;
+        };
+        let Some(NbtValue::String(id)) = stack.get("id") else {
+            continue;
+        };
+        let id = id.strip_prefix("minecraft:").unwrap_or(id);
+        let material = if slot == "head" && id == "turtle_helmet" {
+            "turtle_scute"
+        } else {
+            let Some(name) = id.strip_suffix(&format!("_{suffix}")) else {
+                continue;
+            };
+            match name {
+                "golden" => "gold",
+                "leather" | "chainmail" | "iron" | "diamond" | "netherite" | "copper" => name,
+                _ => continue,
+            }
+        };
+        let key = format!("{model}_ARMOR.{slot}");
+        let Some(layer) = layers().get(&key) else {
+            continue;
+        };
+        let layer_type = if baby && data_version >= 4786 {
+            "humanoid_baby"
+        } else if slot == "legs" {
+            "humanoid_leggings"
+        } else {
+            "humanoid"
+        };
+        let texture = if data_version >= 4080 {
+            format!("entity/equipment/{layer_type}/{material}")
+        } else {
+            let name = if material == "turtle_scute" {
+                "turtle"
+            } else {
+                material
+            };
+            format!(
+                "models/armor/{name}_layer_{}",
+                if slot == "legs" { 2 } else { 1 }
+            )
+        };
+        let VariantModel::Parts(parts) = &mut Arc::make_mut(variant).model else {
+            return;
+        };
+        for overlay in 0..if material == "leather" { 2 } else { 1 } {
+            let slot_index = parts.textures.len();
+            parts.textures.push(if overlay == 0 {
+                texture.clone()
+            } else {
+                format!("{texture}_overlay")
+            });
+            parts.texture_tints.resize(slot_index, None);
+            parts
+                .texture_tints
+                .push(if material == "leather" && overlay == 0 {
+                    Some(Tint::Fixed {
+                        color: format!("#{:06x}", dyed_color(stack)),
+                    })
+                } else {
+                    None
+                });
+            let family = Arc::make_mut(family);
+            family.texture_sizes.insert(slot_index, layer.texture_size);
+            let prefix = format!("armor_{slot}_{overlay}_");
+            for source in &layer.parts {
+                let mut part = source.clone();
+                rename_part(&mut part, &prefix, slot_index, pose);
+                // Pre-26.1 babies use AgeableListModel group scales, independently of UVs.
+                if baby && data_version < 4786 {
+                    legacy_baby(&mut part);
+                }
+                family.parts.push(part);
+            }
+        }
+    }
+}
+
+/// Top-level NBT keys this module reads for the given entity.
+pub(crate) fn consumed_paths(entity: &Entity) -> &'static [&'static str] {
+    if armor_base(entity).is_some() {
+        &["ArmorItems", "equipment", "Age", "IsBaby", "Small"]
+    } else {
+        &[]
+    }
+}
+
+fn armor_base(entity: &Entity) -> Option<&'static str> {
+    Some(match entity.id.as_str() {
+        "minecraft:zombie" => "ZOMBIE",
+        "minecraft:husk" => "HUSK",
+        "minecraft:drowned" => "DROWNED",
+        "minecraft:zombie_villager" => "ZOMBIE_VILLAGER",
+        "minecraft:zombified_piglin" => "ZOMBIFIED_PIGLIN",
+        "minecraft:skeleton" => "SKELETON",
+        "minecraft:stray" => "STRAY",
+        "minecraft:bogged" => "BOGGED",
+        "minecraft:parched" => "PARCHED",
+        "minecraft:wither_skeleton" => "WITHER_SKELETON",
+        "minecraft:piglin" => "PIGLIN",
+        "minecraft:piglin_brute" => "PIGLIN_BRUTE",
+        "minecraft:giant" => "GIANT",
+        "minecraft:armor_stand" => "ARMOR_STAND",
+        "minecraft:mannequin" => "PLAYER",
+        _ => return None,
+    })
+}
+
+fn rename_part(part: &mut ModelPart, prefix: &str, texture: usize, pose: &mut ResolvedPose) {
+    let original = part.name.clone();
+    part.name = format!("{prefix}{original}");
+    let mut rotation = pose
+        .part_rotations
+        .get(&original)
+        .copied()
+        .unwrap_or(part.rotation);
+    if pose.head_part.as_deref() == Some(original.as_str()) {
+        rotation[0] -= pose.pitch;
+    }
+    pose.part_rotations.insert(part.name.clone(), rotation);
+    for b in &mut part.boxes {
+        b.texture = texture;
+    }
+    for child in &mut part.children {
+        rename_part(child, prefix, texture, pose);
+    }
+}
+
+fn legacy_baby(root: &mut ModelPart) {
+    for part in &mut root.children {
+        let head = part.name.ends_with("_head");
+        let scale = if head { 0.75 } else { 0.5 };
+        let pivot = part.pivot;
+        let target = [
+            pivot[0] * scale,
+            if head {
+                pivot[1] * scale - 6.0
+            } else {
+                pivot[1] * scale
+            },
+            pivot[2] * scale,
+        ];
+        // Move global authoring coordinates together; local per-part scaling keeps atlas dimensions intact.
+        translate_part(
+            part,
+            [
+                target[0] - pivot[0],
+                target[1] - pivot[1],
+                target[2] - pivot[2],
+            ],
+        );
+        part.scale = part.scale.map(|v| v * scale);
+    }
+}
+fn translate_part(part: &mut ModelPart, delta: [f32; 3]) {
+    for (p, d) in part.pivot.iter_mut().zip(delta) {
+        *p += d;
+    }
+    for b in &mut part.boxes {
+        for (axis, value) in delta.iter().enumerate() {
+            b.from[axis] += value;
+            b.to[axis] += value;
+        }
+    }
+    for child in &mut part.children {
+        translate_part(child, delta);
+    }
+}
+fn integer(value: &NbtValue) -> Option<i64> {
+    match value {
+        NbtValue::Byte(v) => Some(i64::from(*v)),
+        NbtValue::Short(v) => Some(i64::from(*v)),
+        NbtValue::Int(v) => Some(i64::from(*v)),
+        NbtValue::Long(v) => Some(*v),
+        _ => None,
+    }
+}
+fn dyed_color(stack: &NbtCompound) -> u32 {
+    for path in [
+        "components.minecraft:dyed_color",
+        "components.minecraft:dyed_color.rgb",
+        "tag.display.color",
+    ] {
+        if let Some(color) = NbtPath::parse(path)
+            .expect("fixed dye path")
+            .get(stack)
+            .and_then(integer)
+        {
+            return color as u32 & 0xffffff;
+        }
+    }
+    0xa06540
+}

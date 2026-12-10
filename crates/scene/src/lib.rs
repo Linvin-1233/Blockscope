@@ -1,5 +1,7 @@
 //! Canonical scene representation shared by the parser and renderer.
 
+#[cfg(test)]
+mod bench;
 mod block_entity;
 mod block_state;
 mod bounds;

@@ -40,13 +40,17 @@ pub(crate) fn layout(
     missing_texture: u16,
     component: &TextComponent,
     options: &TextOptions,
+    line_limit: Option<usize>,
 ) -> TextLayout {
     let mut diagnostics = TextDiagnostics::default();
     let mut runs = Vec::new();
     flatten(component, &mut runs, &mut diagnostics);
 
     let placements = build_placements(fonts, missing_texture, &runs, options, &mut diagnostics);
-    let wrapped = wrap(placements, options.line_width);
+    let mut wrapped = wrap(placements, options.line_width);
+    if let Some(limit) = line_limit {
+        wrapped.truncate(limit);
+    }
     // Vanilla aligns each line against the widest line of the block, not the
     // wrap width, so the widths are measured before any line is placed.
     let widths: Vec<f32> = wrapped

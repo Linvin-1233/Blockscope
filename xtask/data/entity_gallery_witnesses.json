@@ -1,0 +1,7 @@
+{
+  "minecraft:bee/angry": { "AngerTime": 20 },
+  "minecraft:bee/angry_baby": { "AngerTime": 20, "Age": -1 },
+  "minecraft:bee/angry_nectar": { "AngerTime": 20, "HasNectar": true },
+  "minecraft:bee/angry_nectar_baby": { "AngerTime": 20, "HasNectar": true, "Age": -1 },
+  "minecraft:tropical_fish/kob_packed": { "Variant": 131072 }
+}

@@ -368,11 +368,8 @@ impl<'a> Decoder<'a> {
         self.ensure_available(size, offset, "int array")?;
         self.add_allocation(size, offset)?;
 
-        let mut values = Vec::with_capacity(len);
-        for _ in 0..len {
-            values.push(self.read_i32()?);
-        }
-        Ok(NbtValue::IntArray(values))
+        let bytes = self.read_exact(size)?;
+        Ok(NbtValue::IntArray(crate::endian::read_i32s(bytes)))
     }
 
     fn read_long_array(&mut self) -> Result<NbtValue, NbtError> {
@@ -384,11 +381,8 @@ impl<'a> Decoder<'a> {
         self.ensure_available(size, offset, "long array")?;
         self.add_allocation(size, offset)?;
 
-        let mut values = Vec::with_capacity(len);
-        for _ in 0..len {
-            values.push(self.read_i64()?);
-        }
-        Ok(NbtValue::LongArray(values))
+        let bytes = self.read_exact(size)?;
+        Ok(NbtValue::LongArray(crate::endian::read_i64s(bytes)))
     }
 
     fn read_string(&mut self) -> Result<String, NbtError> {
@@ -610,6 +604,8 @@ fn decode_java_utf8(bytes: &[u8]) -> Result<String, String> {
             units.push(code_point as u16);
         }
     }
-
     String::from_utf16(&units).map_err(|_| "unpaired UTF-16 surrogate".to_string())
 }
+
+#[cfg(test)]
+mod bench;

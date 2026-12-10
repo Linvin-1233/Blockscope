@@ -42,6 +42,8 @@ let textures = entity_mesh.textures; // material + entity + item + text
 - box 使用 vanilla box-unwrap UV；`mirror` 面内翻转 U；`inflate` 扩张六面，
   负值表示收缩。UV 展开使用膨胀前的尺寸，不随 inflate 拉伸；零厚度平面保留
   两个相反朝向的有效面，线、点和非有限/反向边界不生成无效 quad。
+  Y-up 转换同时交换原始 DOWN/UP 面与顶面/底面的对应关系，UV 跟随原始顶点。
+  整体渲染缩放应放在 `PartsVariant.scale`，避免改变 box 尺寸所决定的 UV 展开。
 - 每 box 可指定 `layer`；否则按贴图 alpha 选择 Opaque/Cutout/Translucent。
 - 根变换：
 
@@ -109,9 +111,16 @@ CLI 的合成 air-only litematic 测试同时覆盖旧/新栈格式、真实 bui
 
 `PartsVariant.attachments` 在部件变换后应用：
 
-- item：`ItemDisplayContext::Fixed` + `TransformSpec`
+- item：默认 `ItemDisplayContext::Fixed` + `TransformSpec`；可选
+  `itemContext: "third_person_right_hand"` / `"third_person_left_hand"` 使用
+  对应的第三人称物品显示变换和原版手持层偏移，再跟随手臂部件。
 - block：居中到 attachment 原点
 - text：`TextSnapshot` 布局和 0.025 比例
+
+物品 display 变换按 `T * RX * RY * RZ * S * T(-0.5)` 组合，平移不被缩放，
+左手按原版翻转 X 平移和 Y/Z 旋转。`ItemRenderContext::for_stack` 从保存的
+`Charged` / `charged_projectiles` 派生已装填箭/烟花模型，不启动使用动画。
+附件会设置 holder type；缺失 snapshot 或物品模型时跳过并诊断。
 
 附件 quad 使用合并后的纹理 offset；缺失 snapshot 只跳过该附件并诊断。
 
@@ -140,8 +149,8 @@ offset。实体/物品/文本 quad 在生成时加上对应 offset；方块 quad
 
 - `render` / `mesh` 使用共享 `prepare_scene`，方块 mesh 后追加实体 page。
 - 非流式渲染使用合并纹理和实体 render bounds。
-- 场景含实体时 `render` 自动关闭 page streaming，保证实体与方块一起渲染；
-  `serve` 的 `streamMesh` 对含实体场景返回明确错误。
+- 场景含实体或告示牌文字时 `render` 自动关闭 page streaming，保证细节一起渲染；
+  `serve` 的 `streamMesh` 对这些场景返回明确错误。
 - `animate` / `bench` / `serve` 使用 `PreparedScene.textures` 和
   `render_bounds`。
 - `mesh` 命令没有资源包时实体使用颜色回退，但仍写入 OBJ/PLY。
@@ -154,7 +163,8 @@ offset。实体/物品/文本 quad 在生成时加上对应 offset；方块 quad
 - 假人当前只使用 wide 模型和离线 Steve 皮肤；slim/profile 皮肤选择待补。
 - 灾厄村民使用静态交叉手臂，隐藏的帽子/武器手臂部件暂不生成。
 - special handler 注册表为空；`leash_knot` 已改为真实 parts family，其余特殊几何由后续模块注册。
-- 方块实体类型化几何和细节未实现。
+- 普通立式/墙上告示牌已有牌面、立柱、旋转、旧版实体贴图及正反面文字；
+  其他方块实体类型化几何和细节、悬挂告示牌仍待完成。
 - `vertical` / `horizontal` billboard 使用相机基向量近似；逐实体校准留给
   模型模块。
 - 草/树叶 tint 仍使用固定 plains 颜色。

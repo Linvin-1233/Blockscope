@@ -69,7 +69,7 @@ fn scene(entities: Vec<Entity>) -> Scene {
 }
 
 #[test]
-fn painting_builds_front_and_back_quads() {
+fn painting_builds_front_back_and_four_edges() {
     let dir = tempfile::tempdir().unwrap();
     pack(dir.path());
     let mut data = NbtCompound::default();
@@ -92,7 +92,7 @@ fn painting_builds_front_and_back_quads() {
     )
     .unwrap();
     assert_eq!(mesh.statistics.by_kind.painting, 1);
-    assert_eq!(mesh.statistics.quads, 2);
+    assert_eq!(mesh.statistics.quads, 6);
     assert_eq!(mesh.pages[0].origin, [0, 0, 0]);
 }
 

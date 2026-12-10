@@ -98,8 +98,9 @@ fn face_vertices(face: FaceDirection, from: [f64; 3], to: [f64; 3]) -> [[f64; 3]
 /// UV rectangle in texture pixels: `[u0, v0, u1, v1]`.
 fn face_rect(face: FaceDirection, u: f64, v: f64, depth: f64, width: f64, height: f64) -> [f64; 4] {
     match face {
-        FaceDirection::Down => [u + depth, v, u + depth + width, v + depth],
-        FaceDirection::Up => [u + depth + width, v, u + depth + width + width, v + depth],
+        // Model geometry has already changed from vanilla Y-down to Y-up.
+        FaceDirection::Up => [u + depth, v, u + depth + width, v + depth],
+        FaceDirection::Down => [u + depth + width, v, u + depth + width + width, v + depth],
         FaceDirection::West => [u, v + depth, u + depth, v + depth + height],
         FaceDirection::North => [u + depth, v + depth, u + depth + width, v + depth + height],
         FaceDirection::East => [
@@ -194,11 +195,11 @@ mod tests {
             .find(|quad| quad.normal == [0.0, 1.0, 0.0])
             .unwrap();
         assert_eq!(up.positions[0], [0.0, 4.0, 0.0]);
-        // Vanilla's up polygon runs v from the rect bottom at minZ to the top
-        // at maxZ, the opposite of the naive mapping.
-        assert_eq!(up.uv[0], [8.0 / 64.0, 6.0 / 64.0]);
-        assert_eq!(up.uv[1], [8.0 / 64.0, 0.0]);
-        assert_eq!(up.uv[2], [10.0 / 64.0, 0.0]);
+        // The normalized top retains the raw DOWN polygon's UVs: minZ
+        // samples the bottom of the rectangle, maxZ the top.
+        assert_eq!(up.uv[0], [6.0 / 64.0, 6.0 / 64.0]);
+        assert_eq!(up.uv[1], [6.0 / 64.0, 0.0]);
+        assert_eq!(up.uv[2], [8.0 / 64.0, 0.0]);
 
         let north = quads
             .iter()
@@ -215,6 +216,48 @@ mod tests {
             .unwrap();
         assert_eq!(south.uv[0], [16.0 / 64.0, 10.0 / 64.0]);
         assert_eq!(south.uv[2], [14.0 / 64.0, 6.0 / 64.0]);
+    }
+
+    #[test]
+    fn y_up_caps_match_original_model_part_vertex_uvs() {
+        // Raw Cube(0,0,0, 2,4,6), normalized by y -> 4-y. Vanilla DOWN
+        // becomes our top, UP becomes our bottom. Keep UVs on those vertices.
+        for mirror in [false, true] {
+            let quads = box_quads(&model_box(mirror), [64, 64], surface());
+            for (normal, corners) in [
+                (
+                    [0.0, 1.0, 0.0],
+                    [
+                        ([2.0, 4.0, 6.0], [8.0, 0.0]),
+                        ([0.0, 4.0, 6.0], [6.0, 0.0]),
+                        ([0.0, 4.0, 0.0], [6.0, 6.0]),
+                        ([2.0, 4.0, 0.0], [8.0, 6.0]),
+                    ],
+                ),
+                (
+                    [0.0, -1.0, 0.0],
+                    [
+                        ([2.0, 0.0, 0.0], [10.0, 6.0]),
+                        ([0.0, 0.0, 0.0], [8.0, 6.0]),
+                        ([0.0, 0.0, 6.0], [8.0, 0.0]),
+                        ([2.0, 0.0, 6.0], [10.0, 0.0]),
+                    ],
+                ),
+            ] {
+                let quad = quads.iter().find(|q| q.normal == normal).unwrap();
+                for (mut position, uv) in corners {
+                    if mirror {
+                        position[0] = 2.0 - position[0];
+                    }
+                    let index = quad.positions.iter().position(|p| *p == position).unwrap();
+                    assert_eq!(
+                        quad.uv[index],
+                        uv.map(|v| v / 64.0),
+                        "{normal:?} {position:?}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

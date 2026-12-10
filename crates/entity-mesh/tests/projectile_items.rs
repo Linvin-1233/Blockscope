@@ -1,0 +1,139 @@
+use blockscope_entity::{EntityCatalog, VariantModel};
+use blockscope_entity_mesh::{Transform, collect_item_stacks, item_entity_quads};
+use blockscope_item::ItemRenderer;
+use blockscope_material::AssetSource;
+use blockscope_nbt::{NbtCompound, NbtValue};
+use blockscope_scene::{BlockStateKey, Entity, PackedIndices, Region, Scene, SceneMetadata};
+use std::fs;
+use std::io::{BufWriter, Write};
+
+fn scene(entity: Entity) -> Scene {
+    Scene::new(
+        SceneMetadata {
+            minecraft_data_version: 3465,
+            ..Default::default()
+        },
+        vec![Region {
+            name: "test".into(),
+            origin: [0; 3],
+            size: [1; 3],
+            data_version: 3465,
+            palette: vec![BlockStateKey::simple("minecraft:air")],
+            states: PackedIndices::new(1, vec![0], 1).unwrap(),
+            entities: vec![entity],
+            block_entities: vec![],
+            pending_block_tick_count: 0,
+            pending_fluid_tick_count: 0,
+        }],
+        vec![],
+    )
+    .unwrap()
+}
+
+fn entity(id: &str) -> Entity {
+    Entity {
+        id: format!("minecraft:{id}"),
+        local_pos: [0.0; 3],
+        rotation: [0.0; 2],
+        motion: None,
+        data: Default::default(),
+    }
+}
+
+/// One resolvable cube element per item model, plus the texture it references.
+fn write_item_model(root: &std::path::Path, item_id: &str) {
+    let path = root.join(format!("assets/minecraft/models/item/{item_id}.json"));
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(
+        path,
+        r##"{"textures":{"all":"item/thrown"},"elements":[{"from":[0,0,0],"to":[16,16,16],
+            "faces":{"north":{"texture":"#all"}}}]}"##,
+    )
+    .unwrap();
+    let texture = root.join("assets/minecraft/textures/item/thrown.png");
+    fs::create_dir_all(texture.parent().unwrap()).unwrap();
+    let file = fs::File::create(texture).unwrap();
+    let mut encoder = png::Encoder::new(BufWriter::new(file), 16, 16);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().unwrap();
+    writer.write_image_data(&[255u8; 16 * 16 * 4]).unwrap();
+    writer.finish().unwrap();
+    let _ = std::io::stdout().flush();
+}
+
+#[test]
+fn thrown_items_default_from_entity_type_without_saved_item_compounds() {
+    let catalog = EntityCatalog::builtin().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let cases = [
+        ("snowball", "snowball"),
+        ("egg", "egg"),
+        ("ender_pearl", "ender_pearl"),
+        ("eye_of_ender", "ender_eye"),
+        ("experience_bottle", "experience_bottle"),
+        ("potion", "splash_potion"),
+        ("fireball", "fire_charge"),
+        ("small_fireball", "fire_charge"),
+        ("firework_rocket", "firework_rocket"),
+    ];
+    for (entity_id, item_id) in cases {
+        write_item_model(dir.path(), item_id);
+        let scene = scene(entity(entity_id));
+        let stacks = collect_item_stacks(&scene, catalog);
+        assert_eq!(stacks.len(), 1, "{entity_id}");
+        assert_eq!(stacks[0].0.id, format!("minecraft:{item_id}"));
+        let mut source = AssetSource::new();
+        source.add_dir(dir.path()).unwrap();
+        let mut renderer = ItemRenderer::open(source).unwrap();
+        renderer.prepare(&stacks[0].0, 3465);
+        let resolved = catalog.resolve(&scene.regions[0].entities[0], 3465);
+        let VariantModel::Item(item) = &resolved.variant.model else {
+            panic!("item")
+        };
+        let output = item_entity_quads(
+            item,
+            &scene.regions[0].entities[0],
+            Some(&renderer.snapshot()),
+            0,
+            3465,
+            Transform::IDENTITY,
+        );
+        assert!(!output.missing_item, "{entity_id}");
+        assert_eq!(output.quads.len(), 1, "{entity_id}");
+        // Thrown items do not use dropped-item hover, stack copies or bobbing:
+        // the model stays centred on the saved position.
+        let lowest = output.quads[0]
+            .positions
+            .iter()
+            .map(|p| p[1])
+            .fold(f64::INFINITY, f64::min);
+        let highest = output.quads[0]
+            .positions
+            .iter()
+            .map(|p| p[1])
+            .fold(f64::NEG_INFINITY, f64::max);
+        let midpoint = (lowest + highest) / 2.0;
+        assert!(midpoint.abs() < 1e-6, "{entity_id} midpoint {midpoint}");
+    }
+}
+
+#[test]
+fn saved_projectile_stack_overrides_the_default_without_fabricating_unknown_items() {
+    let catalog = EntityCatalog::builtin().unwrap();
+    let mut saved = entity("snowball");
+    saved.data.insert(
+        "Item".into(),
+        NbtValue::Compound(NbtCompound {
+            entries: [
+                ("id".into(), NbtValue::String("minecraft:apple".into())),
+                ("count".into(), NbtValue::Int(17)),
+            ]
+            .into(),
+        }),
+    );
+    let stacks = collect_item_stacks(&scene(saved), catalog);
+    assert_eq!(stacks[0].0.id, "minecraft:apple");
+    assert_eq!(stacks[0].0.count, 17);
+    assert!(collect_item_stacks(&scene(entity("item")), catalog).is_empty());
+}

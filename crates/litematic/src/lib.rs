@@ -1,5 +1,7 @@
 //! Litematic parsing and canonical scene construction.
 
+#[cfg(test)]
+mod bench;
 mod container;
 mod data;
 mod error;

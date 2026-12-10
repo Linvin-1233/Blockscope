@@ -536,7 +536,7 @@ const AUDIT_SPECS: &[AuditSpec<'static>] = &[
     AuditSpec {
         family: "illager_adult",
         layers: &[layer("PILLAGER", 0)],
-        ignored_parts: &["head/hat", "right_arm", "left_arm"],
+        ignored_parts: &["head/hat"],
     },
     spec("witch_adult", &[layer("WITCH", 0)]),
     spec("piglin_adult", &[layer("PIGLIN", 0)]),

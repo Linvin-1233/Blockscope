@@ -741,9 +741,10 @@ fn build_scene_entity_mesh(
     }
     let item_snapshot = item_renderer.snapshot();
 
-    let text_snapshot = TextRenderer::open(text_source)
-        .ok()
-        .map(|renderer| renderer.snapshot());
+    let text_snapshot = TextRenderer::open(text_source).ok().map(|mut renderer| {
+        blockscope_entity_mesh::prepare_sign_fonts(scene, &mut renderer);
+        renderer.snapshot()
+    });
     let specials = SpecialEntityRegistry::default();
     build_entity_mesh(
         scene,
@@ -758,9 +759,6 @@ fn build_scene_entity_mesh(
     )
     .map_err(CliError::internal)
 }
-
-/// Geometry commands never read block entity contents.
-pub(crate) const GEOMETRY_IGNORES_BLOCK_ENTITY_NBT: bool = true;
 
 pub(crate) fn load_scene(
     path: &Path,

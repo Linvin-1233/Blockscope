@@ -1,12 +1,12 @@
 use crate::Transform;
 use crate::geometry::{BoxSurface, box_quads};
 use crate::quad::EntityQuad;
-use blockscope_entity::{Attachment, ItemVariant, VariantModel};
+use blockscope_entity::{Attachment, AttachmentItemContext, ItemVariant, VariantModel};
 use blockscope_item::{
     ItemDisplayContext, ItemMesh, ItemMeshKind, ItemRenderContext, ItemSnapshot, ItemStack,
 };
 use blockscope_mesh::{NO_TEXTURE, RenderLayer, Rgba};
-use blockscope_nbt::NbtValue;
+use blockscope_nbt::{NbtCompound, NbtValue};
 use blockscope_scene::Entity;
 
 #[derive(Debug, Default)]
@@ -25,16 +25,13 @@ pub fn item_entity_quads(
     data_version: i32,
     root: Transform,
 ) -> ItemOutput {
-    let Some(value) = variant.stack.get(&entity.data) else {
-        return ItemOutput {
-            missing_item: true,
-            ..ItemOutput::default()
-        };
-    };
     let stack = if entity.id == "minecraft:item" {
-        dropped_item_stack(value, data_version)
+        variant
+            .stack
+            .get(&entity.data)
+            .and_then(|value| dropped_item_stack(value, data_version))
     } else {
-        ItemStack::from_nbt(value, data_version)
+        projectile_stack(variant, entity, data_version)
     };
     let Some(stack) = stack else {
         return ItemOutput {
@@ -60,6 +57,9 @@ pub fn item_entity_quads(
             missing_item: true,
             ..ItemOutput::default()
         };
+    }
+    if entity.id != "minecraft:item" {
+        return item_quads_for_mesh(&mesh, items, item_offset, transform);
     }
     let mut output = ItemOutput::default();
     // Freeze bob/spin at age=0, phase=0. The model's bottom determines hover height.
@@ -136,12 +136,41 @@ pub fn item_attachment_quads(
             ..ItemOutput::default()
         };
     };
-    let context = ItemRenderContext {
-        display_context: ItemDisplayContext::Fixed,
-        ..ItemRenderContext::default()
+    let display_context = match attachment.item_context {
+        AttachmentItemContext::Fixed => ItemDisplayContext::Fixed,
+        AttachmentItemContext::ThirdPersonRightHand => ItemDisplayContext::ThirdPersonRightHand,
+        AttachmentItemContext::ThirdPersonLeftHand => ItemDisplayContext::ThirdPersonLeftHand,
     };
+    let mut context = ItemRenderContext::for_stack(&stack, display_context);
+    context.holder_type = Some(entity.id.clone());
     let attach = Transform::from_model_spec(&attachment.transform);
-    let transform = attach
+    let hand = match attachment.item_context {
+        AttachmentItemContext::Fixed => Transform::IDENTITY,
+        hand => {
+            let left = hand == AttachmentItemContext::ThirdPersonLeftHand;
+            // ItemInHandLayer: Rx(-90) * Ry(180) * T(hand/16), then Y-up conversion.
+            // Baby models have their own baked pivots and a smaller hand offset from 26.1.
+            let baby = data_version >= 4786
+                && entity.id != "minecraft:armor_stand"
+                && (integer(entity.data.get("Age")).is_some_and(|age| age < 0)
+                    || integer(entity.data.get("IsBaby")).is_some_and(|baby| baby != 0));
+            let offset = if baby {
+                [0.0, 1.0 / 16.0, -4.5 / 16.0]
+            } else {
+                [
+                    if left { -1.0 / 16.0 } else { 1.0 / 16.0 },
+                    2.0 / 16.0,
+                    -10.0 / 16.0,
+                ]
+            };
+            Transform::translation(offset)
+                .then(Transform::rotation_y(180.0))
+                .then(Transform::rotation_x(-90.0))
+                .then(Transform::scale([1.0, -1.0, 1.0]))
+        }
+    };
+    let transform = hand
+        .then(attach)
         .then(Transform::scale([16.0; 3]))
         .then(part_transform);
     item_quads_for_stack(
@@ -193,9 +222,14 @@ pub fn item_frame_quads(
         },
     );
     let body_transform = Transform::scale([1.0 / 16.0; 3]).then(frame_root);
-    for mut quad in body_quads {
-        quad.transform(body_transform);
-        output.quads.push(quad);
+    // Vanilla clears the frame model when the entity is invisible and draws
+    // only the item, half a block out instead of 7/16.
+    let invisible = integer(entity.data.get("Invisible")).is_some_and(|value| value != 0);
+    if !invisible {
+        for mut quad in body_quads {
+            quad.transform(body_transform);
+            output.quads.push(quad);
+        }
     }
 
     let Some(value) = variant.stack.get(&entity.data) else {
@@ -213,7 +247,11 @@ pub fn item_frame_quads(
     let rotation = integer(entity.data.get("ItemRotation")).unwrap_or(0);
     let local = Transform::scale([0.5; 3])
         .then(Transform::rotation_z(rotation as f64 * 45.0))
-        .then(Transform::translation([0.0, 0.0, 0.4375]));
+        .then(Transform::translation([
+            0.0,
+            0.0,
+            if invisible { 0.5 } else { 0.4375 },
+        ]));
     let item_transform = local.then(frame_root);
     let item_output = item_quads_for_stack(
         &stack,
@@ -253,6 +291,12 @@ fn item_quads_for_mesh(
     item_offset: u16,
     transform: Transform,
 ) -> ItemOutput {
+    if mesh.kind == ItemMeshKind::Missing {
+        return ItemOutput {
+            missing_item: true,
+            ..ItemOutput::default()
+        };
+    }
     let mut output = ItemOutput::default();
     if let Some(special) = &mesh.special {
         output.special = true;
@@ -322,7 +366,9 @@ pub fn collect_item_stacks(
                     }
                 }
                 VariantModel::Item(item) => {
-                    push_stack(&mut stacks, item.stack.get(&entity.data), data_version);
+                    if let Some(stack) = projectile_stack(item, entity, data_version) {
+                        stacks.push((stack, data_version));
+                    }
                 }
                 VariantModel::Display(display)
                     if display.display_kind == blockscope_entity::DisplayKind::Item =>
@@ -345,6 +391,41 @@ pub fn collect_item_stacks(
         }
     }
     stacks
+}
+
+fn projectile_stack(
+    variant: &ItemVariant,
+    entity: &Entity,
+    data_version: i32,
+) -> Option<ItemStack> {
+    if let Some(stack) = variant
+        .stack
+        .get(&entity.data)
+        .and_then(|value| ItemStack::from_nbt(value, data_version))
+        && stack.id != "minecraft:air"
+    {
+        return Some(stack);
+    }
+    // ThrowableItemProjectile stores custom stacks only; vanilla reconstructs its default item.
+    let id = match entity.id.as_str() {
+        "minecraft:snowball" => "snowball",
+        "minecraft:egg" => "egg",
+        "minecraft:ender_pearl" => "ender_pearl",
+        "minecraft:eye_of_ender" => "ender_eye",
+        "minecraft:experience_bottle" => "experience_bottle",
+        "minecraft:potion" | "minecraft:splash_potion" => "splash_potion",
+        "minecraft:lingering_potion" => "lingering_potion",
+        "minecraft:fireball" | "minecraft:small_fireball" => "fire_charge",
+        "minecraft:firework_rocket" => "firework_rocket",
+        _ => return None,
+    };
+    ItemStack::from_compound(&NbtCompound {
+        entries: [
+            ("id".into(), NbtValue::String(format!("minecraft:{id}"))),
+            ("count".into(), NbtValue::Int(1)),
+        ]
+        .into(),
+    })
 }
 
 fn push_stack(stacks: &mut Vec<(ItemStack, i32)>, value: Option<&NbtValue>, data_version: i32) {

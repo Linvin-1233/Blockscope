@@ -2290,9 +2290,11 @@ dependencies = [
  "blockscope-material",
  "blockscope-nbt",
  "blockscope-scene",
+ "png",
  "serde",
  "serde_json",
  "sha2",
+ "tempfile",
 ]
 
 [[package]]

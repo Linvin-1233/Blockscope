@@ -609,6 +609,90 @@
           "sourceVersion": "1.20.1/1.21.11"
         },
         {
+          "id": "kob_packed",
+          "when": {"all": [{"path": "Variant", "mask": 65535, "eq": 0}, {"not": {"path": "Variant", "eq": 0}}]},
+          "model": {"kind": "parts", "family": "tropical_fish_small", "textures": ["entity/fish/tropical_a", "entity/fish/tropical_a_pattern_1"], "textureTints": [{"kind": "packedDye", "path": "Variant", "shift": 16}, {"kind": "packedDye", "path": "Variant", "shift": 24}]},
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11"
+        },
+        {
+          "id": "sunstreak_packed",
+          "when": {"path": "Variant", "mask": 65535, "eq": 256},
+          "model": {"kind": "parts", "family": "tropical_fish_small", "textures": ["entity/fish/tropical_a", "entity/fish/tropical_a_pattern_2"], "textureTints": [{"kind": "packedDye", "path": "Variant", "shift": 16}, {"kind": "packedDye", "path": "Variant", "shift": 24}]},
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11"
+        },
+        {
+          "id": "snooper_packed",
+          "when": {"path": "Variant", "mask": 65535, "eq": 512},
+          "model": {"kind": "parts", "family": "tropical_fish_small", "textures": ["entity/fish/tropical_a", "entity/fish/tropical_a_pattern_3"], "textureTints": [{"kind": "packedDye", "path": "Variant", "shift": 16}, {"kind": "packedDye", "path": "Variant", "shift": 24}]},
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11"
+        },
+        {
+          "id": "dasher_packed",
+          "when": {"path": "Variant", "mask": 65535, "eq": 768},
+          "model": {"kind": "parts", "family": "tropical_fish_small", "textures": ["entity/fish/tropical_a", "entity/fish/tropical_a_pattern_4"], "textureTints": [{"kind": "packedDye", "path": "Variant", "shift": 16}, {"kind": "packedDye", "path": "Variant", "shift": 24}]},
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11"
+        },
+        {
+          "id": "brinely_packed",
+          "when": {"path": "Variant", "mask": 65535, "eq": 1024},
+          "model": {"kind": "parts", "family": "tropical_fish_small", "textures": ["entity/fish/tropical_a", "entity/fish/tropical_a_pattern_5"], "textureTints": [{"kind": "packedDye", "path": "Variant", "shift": 16}, {"kind": "packedDye", "path": "Variant", "shift": 24}]},
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11"
+        },
+        {
+          "id": "spotty_packed",
+          "when": {"path": "Variant", "mask": 65535, "eq": 1280},
+          "model": {"kind": "parts", "family": "tropical_fish_small", "textures": ["entity/fish/tropical_a", "entity/fish/tropical_a_pattern_6"], "textureTints": [{"kind": "packedDye", "path": "Variant", "shift": 16}, {"kind": "packedDye", "path": "Variant", "shift": 24}]},
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11"
+        },
+        {
+          "id": "flopper_packed",
+          "when": {"path": "Variant", "mask": 65535, "eq": 1},
+          "model": {"kind": "parts", "family": "tropical_fish_large", "textures": ["entity/fish/tropical_b", "entity/fish/tropical_b_pattern_1"], "textureTints": [{"kind": "packedDye", "path": "Variant", "shift": 16}, {"kind": "packedDye", "path": "Variant", "shift": 24}]},
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11"
+        },
+        {
+          "id": "stripey_packed",
+          "when": {"path": "Variant", "mask": 65535, "eq": 257},
+          "model": {"kind": "parts", "family": "tropical_fish_large", "textures": ["entity/fish/tropical_b", "entity/fish/tropical_b_pattern_2"], "textureTints": [{"kind": "packedDye", "path": "Variant", "shift": 16}, {"kind": "packedDye", "path": "Variant", "shift": 24}]},
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11"
+        },
+        {
+          "id": "glitter_packed",
+          "when": {"path": "Variant", "mask": 65535, "eq": 513},
+          "model": {"kind": "parts", "family": "tropical_fish_large", "textures": ["entity/fish/tropical_b", "entity/fish/tropical_b_pattern_3"], "textureTints": [{"kind": "packedDye", "path": "Variant", "shift": 16}, {"kind": "packedDye", "path": "Variant", "shift": 24}]},
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11"
+        },
+        {
+          "id": "blockfish_packed",
+          "when": {"path": "Variant", "mask": 65535, "eq": 769},
+          "model": {"kind": "parts", "family": "tropical_fish_large", "textures": ["entity/fish/tropical_b", "entity/fish/tropical_b_pattern_4"], "textureTints": [{"kind": "packedDye", "path": "Variant", "shift": 16}, {"kind": "packedDye", "path": "Variant", "shift": 24}]},
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11"
+        },
+        {
+          "id": "betty_packed",
+          "when": {"path": "Variant", "mask": 65535, "eq": 1025},
+          "model": {"kind": "parts", "family": "tropical_fish_large", "textures": ["entity/fish/tropical_b", "entity/fish/tropical_b_pattern_5"], "textureTints": [{"kind": "packedDye", "path": "Variant", "shift": 16}, {"kind": "packedDye", "path": "Variant", "shift": 24}]},
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11"
+        },
+        {
+          "id": "clayfish_packed",
+          "when": {"path": "Variant", "mask": 65535, "eq": 1281},
+          "model": {"kind": "parts", "family": "tropical_fish_large", "textures": ["entity/fish/tropical_b", "entity/fish/tropical_b_pattern_6"], "textureTints": [{"kind": "packedDye", "path": "Variant", "shift": 16}, {"kind": "packedDye", "path": "Variant", "shift": 24}]},
+          "reviewed": false,
+          "sourceVersion": "1.20.1/1.21.11"
+        },
+        {
           "id": "kob_white_white",
           "model": {
             "kind": "parts",
@@ -630,7 +714,7 @@
           },
           "reviewed": false,
           "sourceVersion": "1.20.1/1.21.11",
-          "notes": "26.2 TropicalFish.DEFAULT_VARIANT (KOB/WHITE/WHITE, packed 0). Only the 22 COMMON_VARIANTS plus this default are enumerated; the saved Variant int packs pattern/base/pattern colour and the DSL cannot mask or shift it, so arbitrary packed colour combinations are not representable exactly."
+          "notes": "TropicalFish.DEFAULT_VARIANT (KOB/WHITE/WHITE, packed 0). Twelve packed-pattern variants cover all 3072 base/pattern colour combinations; the 22 named common variants retain their stable IDs. Sources: TropicalFish.getPattern/getBaseColor/getPatternColor and DyeColor.getTextureDiffuseColor from the local 26.2 jar."
         }
       ]
     },

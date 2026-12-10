@@ -1,6 +1,9 @@
 // Repository automation. Run through the `cargo xtask` alias.
 
 mod args;
+mod entity_gallery;
+mod entity_sync;
+mod entity_visual;
 mod error;
 mod fixture_audit;
 mod model_audit;
@@ -26,11 +29,23 @@ commands:
   golden-update             regenerate golden manifests and PNGs
   entity-coverage           report entity registry coverage
                             [--require-complete] fail on unreviewed entries
+  entity-sync               discover JAR entities/layers and generate model candidates
+                            [--jar <client.jar>] [--libraries <dir>] [--version <label>]
+                            [--output <empty-dir>] [--cache <dir>] [--python <executable>]
+                            [--require-complete]
+  entity-gallery            render isolated catalog witnesses for human review
+                            --bin <blockscope> --jar <client.jar> --data-version N
+                            --output <empty-dir> [--size N] [--id <minecraft:id>]
+                            [--witnesses <json>]
   entity-version-check      verify every family used by a release is accounted for
                             [--version <label>] [--require-complete]
   entity-fixture-audit      audit real litematic NBT against the catalog
                             --litematic <file> [--json] [--force-limits]
                             [--data-version N] [--jar <client.jar>]
+  entity-visual-report      render the private entity corpus and write HTML/JSON evidence
+                            --bin <blockscope> [--fixtures <dir>] [--jars <dir>]
+                            [--output <empty-dir>] [--size N] [--cases <json>]
+                            [--baseline <previous-report-dir>]
   item-coverage             report item model coverage from a client jar
                             --jar <file> --version <label>
                             [--require-complete] fail on any gap
@@ -102,6 +117,9 @@ fn run() -> Result<()> {
                 .and_then(|value| value.parse().ok()),
             args.option("jar"),
         ),
+        "entity-visual-report" => entity_visual::run(&args),
+        "entity-sync" => entity_sync::run(&args),
+        "entity-gallery" => entity_gallery::run(&args),
         "item-coverage" => tasks::item_coverage(
             args.require_option("jar")?,
             args.option("version"),
@@ -191,8 +209,30 @@ fn allowed_options(command: &str) -> Option<&'static [&'static str]> {
             &[]
         }
         "entity-coverage" => &["require-complete"],
+        "entity-gallery" => &[
+            "bin",
+            "jar",
+            "data-version",
+            "output",
+            "size",
+            "id",
+            "python",
+            "witnesses",
+        ],
+        "entity-sync" => &[
+            "jar",
+            "libraries",
+            "version",
+            "output",
+            "cache",
+            "python",
+            "require-complete",
+        ],
         "entity-version-check" => &["version", "require-complete"],
         "entity-fixture-audit" => &["litematic", "json", "force-limits", "data-version", "jar"],
+        "entity-visual-report" => &[
+            "bin", "fixtures", "jars", "output", "size", "cases", "baseline",
+        ],
         "item-coverage" => &["jar", "version", "require-complete"],
         "entity-model-dump" => &[
             "jar",

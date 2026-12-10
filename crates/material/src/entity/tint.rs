@@ -8,6 +8,12 @@ const FOLIAGE: Rgba = Rgba::rgb(0x77, 0xAB, 0x2F);
 const WATER: Rgba = Rgba::rgb(0x3F, 0x76, 0xE4);
 const WHITE: Rgba = Rgba::WHITE;
 
+// DyeColor.getTextureDiffuseColor, also used by TropicalFishRenderer.
+const TEXTURE_DYE_COLORS: [u32; 16] = [
+    0xf9fffe, 0xf9801d, 0xc74ebd, 0x3ab3da, 0xfed83d, 0x80c71f, 0xf38baa, 0x474f52, 0x9d9d97,
+    0x169c9c, 0x8932b8, 0x3c44aa, 0x835432, 0x5e7c16, 0xb02e26, 0x1d1d21,
+];
+
 /// Minecraft entity/wool dye colors, indexed by the NBT `Color` byte.
 pub const DYE_COLORS: [(&str, Rgba); 16] = [
     ("white", Rgba::rgb(0xE9, 0xEC, 0xEC)),
@@ -41,6 +47,24 @@ pub fn resolve_tint(tint: Option<&Tint>, data: &NbtCompound) -> (Rgba, bool) {
             Some(color) => (color, true),
             None => (WHITE, false),
         },
+        Some(Tint::PackedDye { path, shift }) => {
+            let value = path.get(data).and_then(|value| match value {
+                NbtValue::Byte(value) => Some(i64::from(*value)),
+                NbtValue::Short(value) => Some(i64::from(*value)),
+                NbtValue::Int(value) => Some(i64::from(*value)),
+                NbtValue::Long(value) => Some(*value),
+                _ => None,
+            });
+            let index = value.and_then(|value| (value as u64).checked_shr(*shift));
+            let color = index
+                .and_then(|index| TEXTURE_DYE_COLORS.get((index & 255) as usize))
+                .copied()
+                .unwrap_or(TEXTURE_DYE_COLORS[0]);
+            (
+                Rgba::rgb((color >> 16) as u8, (color >> 8) as u8, color as u8),
+                true,
+            )
+        }
         Some(Tint::Grass) => (GRASS, true),
         Some(Tint::Foliage) => (FOLIAGE, true),
         Some(Tint::Water) => (WATER, true),

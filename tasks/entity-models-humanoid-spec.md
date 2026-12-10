@@ -394,8 +394,8 @@ cargo xtask entity-model-dump --jar <client.jar> --class <internal/class/Name> -
   `PartsVariant.attachments`。
 - 附件 `TransformSpec` 使用模型单位；装备槽映射：
   `HandItems[0]`、`HandItems[1]`、`ArmorItems[0..3]`。
-- 已装备物品使用 `ItemDisplayContext::Fixed`；主手/副手和手臂姿态由静态
-  pose 决定，不播放挥动动画。
+- 手持物品使用对应的第三人称左右手 display 上下文和原版手持层矩阵；
+  普通附件默认仍为 `Fixed`。主手/副手和手臂姿态由保存数据决定，不播放挥动动画。
 - 物品 special 没有 handler 时保留描述符并诊断，不生成错误几何。
 
 ## Diagnostics

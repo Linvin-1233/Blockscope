@@ -121,6 +121,21 @@ fn lays_out_ascii_and_quads() {
 }
 
 #[test]
+fn first_line_layout_limits_wrapping_before_emitting_glyphs() {
+    let (_dir, renderer) = renderer();
+    let snapshot = renderer.snapshot();
+    let options = TextOptions {
+        line_width: 5.0,
+        ..Default::default()
+    };
+    let clipped = snapshot.layout_first_line(&TextComponent::literal("AABB"), &options);
+    let one = snapshot.layout(&TextComponent::literal("A"), &options);
+    assert_eq!(clipped.quads, one.quads);
+    assert_eq!(clipped.lines.len(), 1);
+    assert_eq!(clipped.height, 9.0);
+}
+
+#[test]
 fn wraps_at_spaces() {
     let (_dir, renderer) = renderer();
     let options = TextOptions {

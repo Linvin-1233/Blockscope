@@ -1,6 +1,9 @@
 //! NBT decoding with explicit resource limits.
 
+#[cfg(test)]
+mod bench;
 mod decode;
+mod endian;
 mod error;
 mod limits;
 mod value;

@@ -34,13 +34,12 @@ fn all_six_uv_rectangles_use_undeformed_dimensions_for_either_inflate_sign() {
     let expected = [
         (
             FaceDirection::Down,
-            [[9., 5.], [9., 11.], [11., 11.], [11., 5.]],
+            [[11., 5.], [11., 11.], [13., 11.], [13., 5.]],
         ),
         (
             FaceDirection::Up,
-            // Vanilla's up polygon swaps its v parameters, so minZ samples the
-            // bottom of the rect and maxZ the top.
-            [[11., 11.], [11., 5.], [13., 5.], [13., 11.]],
+            // Y-up swaps the raw Cube DOWN/UP faces; each retains its UVs.
+            [[9., 11.], [9., 5.], [11., 5.], [11., 11.]],
         ),
         (
             FaceDirection::North,

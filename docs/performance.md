@@ -914,6 +914,63 @@ The measurements point at algorithmic work rather than wider vectors:
 - Do not retry a full six-face cull mask without a vectorized mask build; the
   scalar version does more neighbour work than the block loop saves.
 
+## Litematica parser SIMD investigation (2026-12-08)
+
+The approved measurement plan is `tasks/parser-simd-spec.md`. It evaluated AVX2
+for NBT integer-array conversion and packed palette-index validation on an AMD
+Ryzen 5 5500 (6 cores / 12 threads). This repository has no Sponge parser, so
+no Sponge-format support or Sponge-specific speedup is claimed. The shared NBT
+improvement can be reused by a future parser.
+
+**Neither explicit SIMD experiment met the keep criterion.** A scalar bulk NBT
+array conversion was kept instead. No runtime CPU-feature dispatch or public
+backend-selection API remains in production code.
+
+### Measurement contract
+
+The primary metric includes only `LitematicFile::parse_bytes` followed by
+`into_scene`. It includes container validation, index validation, statistics,
+and Scene construction. Scene hashing and all result checks occur after the
+timer stops. Inputs and returned scenes pass through `black_box` inside the
+timed path; every iteration compares the resulting hash with the baseline.
+
+The deterministic, uncompressed input is 18,875,220 bytes: 16,777,216 blocks,
+5-bit packed indices, a 17-entry palette, and 2,097,152 preview integers. The
+benchmark uses three warmups and 15 measured iterations per batch. Six completed
+binary pairs run serially with their order alternating. Raw binaries and logs
+are under the ignored `out/parser-simd-20261208/` directory.
+
+### Kept scalar change
+
+`IntArray` and `LongArray` now validate the payload once, borrow its contiguous
+bytes, and decode fixed-size chunks via `as_chunks::<4>()` / `as_chunks::<8>()`
+into a vector. This
+removes per-element decoder error paths without weakening length or resource
+checks. The compiler already auto-vectorizes this scalar loop.
+
+| Full parse + Scene, batch medians | Original | Final scalar |
+|---|---:|---:|
+| Range over six paired runs | 50.206-53.070 ms | 36.842-39.347 ms |
+| Median of batch medians | 51.479 ms | 37.519 ms |
+
+The paired per-round changes are -27.83%, -26.62%, -26.24%, -27.99%, -22.78%, and
+-29.60% (mean **-26.84%**). All six rounds improve. This number applies to the
+array-heavy uncompressed benchmark, not to every compressed real fixture.
+
+### Rejected AVX2 attempts
+
+| Attempt | Isolated kernel | Full parse + Scene, six alternating pairs | Verdict |
+|---|---|---|---|
+| AVX2 byte shuffle for NBT arrays | Scalar/AVX2 medians within about 2-6% | Scalar 36.703-37.474 ms; AVX2 40.802-41.703 ms; mean AVX2 slowdown **11.08%** | Reverted; auto-vectorized scalar is faster and simpler |
+| AVX2 packed-index validation | Scalar 15.018 ms; AVX2 15.630 ms for 16.8M 9-bit entries | Scalar 34.943-35.281 ms; AVX2 34.813-35.858 ms; mean change **+0.35%**, no stable win | Reverted; scalar decoding and comparison dominate |
+
+The packed-index candidate was tested across all widths 2-32, crossing-word
+entries, scalar tails, first-error ordering, and unsigned 32-bit boundaries.
+Those tests supported the experiment; they did not justify retaining neutral
+SIMD complexity. Its new `first_invalid` API was removed with the kernel.
+Index-validation timing did not include coordinate construction or statistics;
+the full-parser comparison covers their actual production cost.
+
 ## Server preview latency spike
 
 The server-preview latency spike, the textured resident-session result, and

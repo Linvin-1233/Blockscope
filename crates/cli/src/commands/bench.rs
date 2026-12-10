@@ -1,9 +1,8 @@
 use crate::ui::progress::Progress;
 use crate::ui::{self, ACCENT, BOLD, MUTED};
 use crate::{
-    AssetArgs, CliError, GEOMETRY_IGNORES_BLOCK_ENTITY_NBT, LimitArgs, MeshOptionArgs,
-    PreparedScene, apply_render_limits, load_materials, load_scene, mesh_limits,
-    parse_texture_filter, warn_forced,
+    AssetArgs, CliError, LimitArgs, MeshOptionArgs, PreparedScene, apply_render_limits,
+    load_materials, load_scene, mesh_limits, parse_texture_filter, warn_forced,
 };
 use blockscope_render::{
     Background, LightingProfile, RenderBackend, RenderOptions, RenderPrecision, render_mesh,
@@ -110,7 +109,7 @@ pub(crate) fn run(args: BenchArgs) -> Result<(), CliError> {
     let (_, scene) = load_scene(
         &args.file,
         args.limits.force_limits,
-        GEOMETRY_IGNORES_BLOCK_ENTITY_NBT,
+        args.limits.ignore_block_entity_nbt,
     )?;
     parse_stage.finish();
     let parse_ms = parse_started.elapsed().as_secs_f64() * 1000.0;

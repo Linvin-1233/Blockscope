@@ -112,6 +112,7 @@ pub fn build_entity_mesh(
                         1.0 / 16.0,
                         shulker_orientation(&resolved.state),
                     );
+                    let root = crate::projectile::root(entity, world).unwrap_or(root);
                     let output = build_parts(&PartsInput {
                         entity,
                         state: &resolved.state,
@@ -283,25 +284,38 @@ pub fn build_entity_mesh(
                 }
                 (ResolvedModel::Billboard, VariantModel::Billboard(billboard)) => {
                     statistics.by_kind.billboard += 1;
-                    let root = root_transform(None, &resolved.pose, world, 1.0, None);
-                    quads.push(crate::billboard::billboard_quads(
-                        billboard,
-                        &resolved.state,
-                        &material,
-                        &texture_sources.textures,
-                        texture_sources.entity_offset,
-                        root,
-                    ));
-                    if material.textures.iter().any(|texture| texture.missing) {
-                        statistics.missing_textures += 1;
-                        diagnostics.push(EntityMeshDiagnostic::new(
-                            &region.name,
-                            &resolved.entity_type.id,
-                            Some(resolved.variant.id.clone()),
-                            entity_index,
-                            MISSING_TEXTURE,
-                            "billboard texture is missing",
+                    if matches!(
+                        entity.id.as_str(),
+                        "minecraft:arrow" | "minecraft:spectral_arrow"
+                    ) && data_version < 4671
+                    {
+                        quads = crate::projectile::legacy_arrow(
+                            entity,
+                            &material,
+                            texture_sources.entity_offset,
+                            world,
+                        );
+                    } else {
+                        let root = root_transform(None, &resolved.pose, world, 1.0, None);
+                        quads.push(crate::billboard::billboard_quads(
+                            billboard,
+                            &resolved.state,
+                            &material,
+                            &texture_sources.textures,
+                            texture_sources.entity_offset,
+                            root,
                         ));
+                        if material.textures.iter().any(|texture| texture.missing) {
+                            statistics.missing_textures += 1;
+                            diagnostics.push(EntityMeshDiagnostic::new(
+                                &region.name,
+                                &resolved.entity_type.id,
+                                Some(resolved.variant.id.clone()),
+                                entity_index,
+                                MISSING_TEXTURE,
+                                "billboard texture is missing",
+                            ));
+                        }
                     }
                 }
                 (ResolvedModel::Display, VariantModel::Display(display)) => {
@@ -416,6 +430,53 @@ pub fn build_entity_mesh(
         }
     }
 
+    for region in &scene.regions {
+        for (index, entity) in region.block_entities.iter().enumerate() {
+            let [x, y, z] = entity.local_pos;
+            if x >= region.size[0] || y >= region.size[1] || z >= region.size[2] {
+                continue;
+            }
+            let block_index = u64::from(x)
+                + u64::from(region.size[0])
+                    * (u64::from(z) + u64::from(region.size[2]) * u64::from(y));
+            let Some(state) = region.palette.get(region.states.get(block_index) as usize) else {
+                continue;
+            };
+            let Some(geometry) = blockscope_mesh::SignGeometry::from_state(state) else {
+                continue;
+            };
+            let world = entity.world_pos(region.origin).map(|v| v as f64);
+            for quad in geometry.model().quads {
+                grow_bounds(
+                    &mut bounds,
+                    &quad
+                        .vertices
+                        .map(|p| std::array::from_fn(|a| world[a] + f64::from(p[a]) / 16.0)),
+                );
+                any_geometry = true;
+            }
+            let Some(text) = inputs.text else {
+                diagnostics.push(EntityMeshDiagnostic::new(
+                    &region.name,
+                    &entity.id,
+                    None,
+                    index,
+                    MISSING_TEXT,
+                    "sign font snapshot unavailable",
+                ));
+                continue;
+            };
+            let origin = builder.page_origin(world)?;
+            for mut quad in
+                crate::sign::sign_quads(state, &entity.data, text, texture_sources.text_offset)
+            {
+                quad.transform(Transform::translation(world));
+                grow_bounds(&mut bounds, &quad.positions);
+                any_geometry = true;
+                builder.push_entity(origin, &quad)?;
+            }
+        }
+    }
     let pages = builder.finish();
     statistics.pages = pages.len() as u64;
     statistics.quads = pages.iter().map(|page| page.quads.len() as u64).sum();

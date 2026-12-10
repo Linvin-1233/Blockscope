@@ -64,6 +64,25 @@ fn load(entity: &Value, model: &Value) -> Result<EntityCatalog, EntityCatalogErr
 }
 
 #[test]
+fn fixed_hidden_parts_are_validated_in_family_and_variant_poses() {
+    let mut model = model();
+    model["families"][0]["pose"] = json!({"hiddenParts":["body"]});
+    assert!(load(&entity(), &model).is_ok());
+    model["families"][0]["pose"] = json!({"hiddenParts":["missing"]});
+    assert_eq!(
+        load(&entity(), &model).unwrap_err(),
+        EntityCatalogErrorCode::InvalidPose
+    );
+    model["families"][0]["pose"] = json!({});
+    let mut entity = entity();
+    entity["entities"][0]["variants"][0]["model"]["pose"] = json!({"hiddenParts":["missing"]});
+    assert_eq!(
+        load(&entity, &model).unwrap_err(),
+        EntityCatalogErrorCode::InvalidPose
+    );
+}
+
+#[test]
 fn rejects_overlay_texture_indices_outside_the_variant_textures() {
     let mut entity = entity();
     entity["entities"][0]["variants"][0]["model"]["textureOverlays"] = json!([{ "texture": 1 }]);

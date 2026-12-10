@@ -255,6 +255,7 @@ impl EntityMaterialSet {
             .get(motive)
             .or_else(|| painting.motives.get(&painting.default_motive))?;
         textures.push(self.load_texture(&size.texture, Rgba::WHITE));
+        textures.push(self.load_texture("painting/back", Rgba::WHITE));
         Some(size)
     }
 

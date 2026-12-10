@@ -16,7 +16,7 @@ blockscope serve --client-jar client.jar --threads 4 --cache 2
 - `--greedy-mesh`: merge coplanar unit faces with identical material and lighting; disabled by default
 - `--ffmpeg`: external ffmpeg executable for MP4/GIF jobs; default is `ffmpeg` on `PATH`
 - `--force-limits`: raise resource caps; trusted input only
-- `--ignore-block-entity-nbt`: skip container NBT
+- `--ignore-block-entity-nbt`: skip block-entity NBT, including visible sign text
 
 The worker prints one `hello` line after materials are ready, then accepts jobs.
 `hello.backends` lists `cpu`, `auto`, and (when compiled) `gpu`. Requests default
@@ -47,7 +47,7 @@ backend that produced the image in `statistics.backendUsed`.
 - The input must be a regular file
 - `input.hash` is optional and is a caller-asserted SHA-256 identity; on a cache hit the worker trusts it and does not read the file, on a miss it recomputes and verifies the digest
 - `supervise` injects the hash it computed for routing, so repeated inputs also take the no-read cache path
-- An empty `views` array defaults to `[45]`; at most 64 angles are accepted; multiple views render concurrently when a complete mesh is available
+- An empty `views` array defaults to `[45]`; at most 64 unique angles are accepted; multiple views render concurrently when a complete mesh is available. Duplicate parsed angles return `INVALID_RENDER_OPTIONS`.
 - `backend` is `cpu`, `gpu`, or `auto`; default `auto`. `cpu` is byte-exact, `gpu` returns `BACKEND_UNAVAILABLE` when no hardware adapter is usable, and `auto` may return approximate GPU output. Match the returned `statistics.backendUsed` when exactness matters
 - `streamMesh` is `off` (default), `on`, or `auto`. It builds and renders page chunks without retaining the full mesh and supports one view per request. `off` keeps the cacheable full-mesh path; streaming requests do not populate the scene/mesh cache
 - A GPU allocation, driver, precision, or VRAM-budget failure under `auto` falls back to the CPU before any output is written. A failure after the first GPU draw is fatal and never produces a partial PNG
@@ -115,6 +115,11 @@ blockscope supervise \
 | `--cache`       | Maximum cached scenes/meshes per worker                                                       |
 | `--cache-bytes` | Estimated cache budget per worker in bytes; `0` derives half of the per-worker memory ceiling |
 | `--greedy-mesh` | Enable greedy mesh merging in every worker; disabled by default                               |
+
+On shutdown or stdin EOF, queued and hashing requests receive `SHUTDOWN`;
+active jobs have 10 seconds to finish. Each accepted request receives one result
+before `bye`. Unrepresentable memory or timeout values are rejected before
+workers start.
 
 ## Security Boundary
 

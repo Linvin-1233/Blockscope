@@ -10,6 +10,29 @@ User-facing changes are recorded here. The format follows
 
 ### Added
 
+- Add `cargo xtask entity-sync` and a scheduled/manual CI workflow: obtain a
+  client jar, enumerate the entity registry and baked model layers, report
+  entity IDs that are not registered yet, and generate reviewable model
+  configuration candidates (always `reviewed: false`, never overwriting
+  existing registrations, never committing game assets). `cargo xtask
+  entity-gallery` gains `--witnesses` so variants whose predicate cannot be
+  synthesised still produce review samples instead of failing closed.
+- Entity rendering consumes more saved state, each verified against the 26.2
+  client bytecode: animals (wolf angry coat, collar tints, fox sleeping coat and
+  `Crouching` pose, sheep wool palette and the 26.2 wool undercoat layer,
+  trader-llama carpet), monsters and misc (snow-golem pumpkin default block
+  state, wither `Invul` scale and invulnerable texture, iron-golem crackiness,
+  ravager attack/stun/roar poses), humanoids (armor-stand `Invisible`, bogged
+  `sheared`, evoker and illusioner casting pose, piglin admiring-item and
+  charged-crossbow poses, mannequin hidden layers and arm poses, `FallFlying`
+  head pitch), and invisible item frames (no frame body, item moved out 1/16).
+- `cargo xtask entity-fixture-audit` now recognises the NBT keys consumed by
+  the code-driven state modules (equipment, armor, saved poses) and reports
+  only genuinely unconsumed keys as gaps.
+- Add `cargo xtask entity-visual-report` to render private entity fixtures with
+  version-matched jars, produce five-view HTML/JSON evidence with input, asset,
+  and binary hashes, and compare decoded RGBA against a previous candidate.
+  Pixel changes produce diff images; reports never grant visual approval.
 - Add opt-in GPU queue timestamps, CPU stage timings and the complete-frame
   `residency_profile` benchmark for page residency sessions. Timing is disabled
   by default to preserve asynchronous window presentation.
@@ -146,6 +169,25 @@ User-facing changes are recorded here. The format follows
 
 ### Fixed
 
+- Render pillager crossbows with third-person hand transforms, saved equipment
+  and handedness, including loaded arrow/firework models. Correct item display
+  rotation/scale/translation order and report missing attachment item models.
+- Restore independent pillager arms instead of using the transparent crossed-arm
+  region. Select neutral or crossbow-hold poses from legacy/modern equipment and
+  follow head pitch. Preserve illager model pixels for exact UVs, apply renderer
+  scale separately, and hide the hat except for illusioners. Correct the shared
+  box top/bottom UV regions after converting to Y-up coordinates.
+- Correct regular standing/wall sign geometry, orientation and legacy atlas UVs.
+  Render front/back and legacy text, dye colors, glowing outlines and clipped
+  lines. Retain block-entity NBT by default; the explicit ignore flag omits text.
+  CLI rendering falls back from mesh streaming for sign text; explicit service
+  streams reject it. Hanging signs remain outside this slice.
+- Fix missing or duplicate supervisor results during shutdown, including pending
+  input hashes, idle worker exits and stdout reader races. Reject overflowing
+  memory and timeout options before starting workers.
+- Reject duplicate parsed view angles in `render` and `serve` so one request
+  cannot overwrite its own output files.
+
 - Validate `MeshBuildOptions` in `PageMesher::new`: `greedy + structured` now
   returns `INVALID_MESH_OPTIONS` instead of instances with an empty quad range.
 - Compose item-model `transformation` in vanilla's `T * L * R * S` order.
@@ -255,6 +297,17 @@ User-facing changes are recorded here. The format follows
   decompressed NBT limit to 512 MiB.
 - `--force-limits` now raises the NBT tag limit to 100,000,000 so entity-heavy
   stress fixtures can be loaded.
+
+### Known issues
+
+- The 2026-12-07 entity projection pass found that the snow golem `Pumpkin`
+  block attachment omits `facing`. The 1.20.1 `minecraft:carved_pumpkin`
+  blockstate only defines `facing=` variants, so model resolution fails and
+  falls back to a colour block (`missing models 1`). Planned fix:
+  `minecraft:carved_pumpkin[facing=north]` plus a test pack using the real
+  facing variants. Sign text and typed sign geometry are still part of the
+  pending `block-entity-details` work, so `sign_test` currently only exercises
+  fallback board geometry.
 
 ## [0.5.2] - 2026-11-10
 

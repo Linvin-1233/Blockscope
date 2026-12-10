@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "cases": [
+    {
+      "id": "entities-1-20-1",
+      "file": "entitiy_test.litematic",
+      "jar": "1.20.1-Fabric.jar",
+      "dataVersion": 3465,
+      "entities": 120,
+      "blockEntities": 0
+    },
+    {
+      "id": "signs-1-20-1",
+      "file": "sign_test.litematic",
+      "jar": "1.20.1-Fabric.jar",
+      "dataVersion": 3465,
+      "entities": 0,
+      "blockEntities": 4
+    },
+    {
+      "id": "magma-cube-sizes",
+      "file": "中杯大杯超大杯岩浆怪.litematic",
+      "jar": "26.2-Fabric.jar",
+      "dataVersion": 4790,
+      "entities": 3,
+      "blockEntities": 0
+    },
+    {
+      "id": "dropped-item-stress",
+      "file": "掉落物压测_约10MB_MC1.20.1.litematic",
+      "jar": "1.20.1-Fabric.jar",
+      "dataVersion": 3465,
+      "entities": 196147,
+      "blockEntities": 0
+    },
+    {
+      "id": "shulker-farm",
+      "file": "简单贝厂3.0投影（有实体）.litematic",
+      "jar": "1.20.1-Fabric.jar",
+      "dataVersion": 3465,
+      "entities": 6,
+      "blockEntities": 12
+    }
+  ]
+}

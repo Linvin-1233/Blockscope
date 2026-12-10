@@ -1,0 +1,435 @@
+use crate::{EntityVariant, ModelBox, ModelFamily, ModelPart, ResolvedPose, Tint, VariantModel};
+use blockscope_nbt::NbtValue;
+use blockscope_scene::Entity;
+use std::sync::Arc;
+
+/// Data version that introduced the 26.2 wolf, cat and fox catalog entries.
+const COMPANIONS_26_2: i32 = 4786;
+/// Data version that introduced the 26.2 sheep catalog entry.
+const SHEEP_26_2: i32 = 4671;
+
+/// `DyeColor.getTextureDiffuseColor`, indexed by the saved dye id. Collars and
+/// the sheep undercoat use this palette; the wool layer uses `sheep_wool_color`.
+const TEXTURE_DYE_COLORS: [u32; 16] = [
+    0xf9fffe, 0xf9801d, 0xc74ebd, 0x3ab3da, 0xfed83d, 0x80c71f, 0xf38baa, 0x474f52, 0x9d9d97,
+    0x169c9c, 0x8932b8, 0x3c44aa, 0x835432, 0x5e7c16, 0xb02e26, 0x1d1d21,
+];
+
+/// `Wolf.DEFAULT_COLLAR_COLOR` and `Cat.DEFAULT_COLLAR_COLOR`.
+const DEFAULT_COLLAR_DYE: usize = 14;
+
+/// Registered 26.2 `wolf_variant` ids; `pale` is the registry default.
+const WOLF_VARIANTS: &[&str] = &[
+    "pale", "spotted", "snowy", "black", "ashen", "rusty", "woods", "chestnut", "striped",
+];
+
+// Derived from live 26.2 setupAnim calls at rest, with Y-down positions/X-Z
+// rotations converted to Y-up. Baby models have their own sitting transforms.
+pub(crate) fn apply(
+    entity: &Entity,
+    data_version: i32,
+    family: &mut Arc<ModelFamily>,
+    variant: &mut Arc<EntityVariant>,
+    pose: &mut ResolvedPose,
+) {
+    apply_saved_pose(entity, data_version, &family.id, pose);
+    apply_saved_textures(entity, data_version, family, variant);
+}
+
+/// Top-level NBT keys this module reads for the given entity.
+pub(crate) fn consumed_paths(entity: &Entity) -> &'static [&'static str] {
+    match entity.id.as_str() {
+        "minecraft:wolf" => &[
+            "Sitting",
+            "Owner",
+            "variant",
+            "anger_end_time",
+            "AngerTime",
+            "CollarColor",
+        ],
+        "minecraft:cat" => &["Sitting", "CollarColor"],
+        "minecraft:fox" => &["Sitting", "Sleeping", "Crouching", "Type"],
+        "minecraft:sheep" => &["Color", "CustomName"],
+        _ => &[],
+    }
+}
+
+fn apply_saved_pose(entity: &Entity, data_version: i32, family: &str, pose: &mut ResolvedPose) {
+    let baby = family.ends_with("_baby");
+    if family.ends_with("_baby_legacy") {
+        // The legacy model's per-group baby transforms require separate evidence.
+        return;
+    }
+    match entity.id.as_str() {
+        "minecraft:wolf" if flag(entity, "Sitting") => wolf_sitting(baby, pose),
+        "minecraft:cat" if flag(entity, "Sitting") => cat_sitting(baby, pose),
+        // FoxModel.setupAnim tests crouching before sleeping and sitting.
+        "minecraft:fox" if data_version >= COMPANIONS_26_2 && flag(entity, "Crouching") => {
+            fox_crouching(baby, pose)
+        }
+        "minecraft:fox" if flag(entity, "Sleeping") => fox_sleeping(baby, pose),
+        "minecraft:fox" if flag(entity, "Sitting") => fox_sitting(baby, pose),
+        _ => {}
+    }
+}
+
+/// Saved state that only changes which texture or layer is drawn.
+fn apply_saved_textures(
+    entity: &Entity,
+    data_version: i32,
+    family: &mut Arc<ModelFamily>,
+    variant: &mut Arc<EntityVariant>,
+) {
+    match entity.id.as_str() {
+        "minecraft:wolf" if data_version >= COMPANIONS_26_2 => {
+            wolf_textures(entity, &family.id, variant);
+            collar_tint(entity, variant);
+        }
+        "minecraft:cat" if data_version >= COMPANIONS_26_2 => collar_tint(entity, variant),
+        "minecraft:fox" if data_version >= COMPANIONS_26_2 => {
+            fox_textures(entity, &family.id, variant)
+        }
+        "minecraft:sheep" if data_version >= SHEEP_26_2 => sheep_layers(entity, family, variant),
+        _ => {}
+    }
+}
+
+fn flag(entity: &Entity, key: &str) -> bool {
+    matches!(entity.data.get(key), Some(NbtValue::Byte(value)) if *value != 0)
+}
+
+fn integer(value: Option<&NbtValue>) -> Option<i64> {
+    match value? {
+        NbtValue::Byte(value) => Some(i64::from(*value)),
+        NbtValue::Short(value) => Some(i64::from(*value)),
+        NbtValue::Int(value) => Some(i64::from(*value)),
+        NbtValue::Long(value) => Some(*value),
+        _ => None,
+    }
+}
+
+fn hex(color: u32) -> String {
+    format!("{color:06x}")
+}
+
+/// `None` means the tag is absent or not an integer, so the entity default
+/// applies; a present id outside the registered range decodes to white, the
+/// first `DyeColor`.
+fn saved_dye(value: Option<&NbtValue>) -> Option<usize> {
+    let value = integer(value)?;
+    Some(
+        usize::try_from(value)
+            .ok()
+            .filter(|index| *index < TEXTURE_DYE_COLORS.len())
+            .unwrap_or(0),
+    )
+}
+
+fn texture_dye_color(index: usize) -> u32 {
+    TEXTURE_DYE_COLORS[index]
+}
+
+/// `ColorLerper.Type.SHEEP.getColor`: white wool is a fixed light grey and every
+/// other dye is its texture diffuse colour scaled by 0.75.
+fn sheep_wool_color(index: usize) -> u32 {
+    if index == 0 {
+        return 0xe6e6e6;
+    }
+    let diffuse = TEXTURE_DYE_COLORS[index];
+    let channel = |shift: u32| -> u32 {
+        let value = (diffuse >> shift) & 0xff;
+        (value as f32 * 0.75).floor().clamp(0.0, 255.0) as u32
+    };
+    (channel(16) << 16) | (channel(8) << 8) | channel(0)
+}
+
+/// `EntityRenderer.checkMagicName` compares the plain text of `CustomName`.
+fn custom_name(entity: &Entity) -> Option<String> {
+    match entity.data.get("CustomName")? {
+        NbtValue::String(text) => Some(text.clone()),
+        NbtValue::Compound(component) => match component.get("text") {
+            Some(NbtValue::String(text)) => Some(text.clone()),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// `WolfCollarLayer` and `CatCollarLayer` tint with
+/// `DyeColor.getTextureDiffuseColor`, not with the wool palette, and the collar
+/// colour falls back to the entity default when `CollarColor` is absent.
+fn collar_tint(entity: &Entity, variant: &mut Arc<EntityVariant>) {
+    let VariantModel::Parts(parts) = &mut Arc::make_mut(variant).model else {
+        return;
+    };
+    let Some(slot) = parts
+        .textures
+        .iter()
+        .position(|path| path.contains("collar"))
+    else {
+        return;
+    };
+    let index = saved_dye(entity.data.get("CollarColor")).unwrap_or(DEFAULT_COLLAR_DYE);
+    if parts.texture_tints.len() <= slot {
+        parts.texture_tints.resize(slot + 1, None);
+    }
+    parts.texture_tints[slot] = Some(Tint::Fixed {
+        color: hex(texture_dye_color(index)),
+    });
+}
+
+/// `Wolf.getTexture` picks the tame coat first, then the angry coat, then the
+/// wild coat, and every coat has a baby sprite.
+fn wolf_textures(entity: &Entity, family: &str, variant: &mut Arc<EntityVariant>) {
+    let VariantModel::Parts(parts) = &mut Arc::make_mut(variant).model else {
+        return;
+    };
+    if parts.textures.is_empty() {
+        return;
+    }
+    let tame = entity.data.get("Owner").is_some();
+    let angry = !tame && wolf_angry(entity);
+    let mut path = match wolf_variant(entity) {
+        "pale" => "entity/wolf/wolf".to_string(),
+        other => format!("entity/wolf/wolf_{other}"),
+    };
+    if tame {
+        path.push_str("_tame");
+    } else if angry {
+        path.push_str("_angry");
+    }
+    if family.contains("_baby") {
+        path.push_str("_baby");
+    }
+    parts.textures[0] = path;
+    parts
+        .texture_selectors
+        .retain(|selector| selector.slot != 0);
+}
+
+fn wolf_variant(entity: &Entity) -> &'static str {
+    let Some(NbtValue::String(saved)) = entity.data.get("variant") else {
+        return "pale";
+    };
+    let saved = saved.strip_prefix("minecraft:").unwrap_or(saved);
+    WOLF_VARIANTS
+        .iter()
+        .copied()
+        .find(|known| *known == saved)
+        .unwrap_or("pale")
+}
+
+/// `NeutralMob.isAngry` needs the world game time, which an offline render does
+/// not have; a saved timer that has not been reset to zero is treated as live,
+/// matching the bee anger handling already in the catalog.
+fn wolf_angry(entity: &Entity) -> bool {
+    match integer(entity.data.get("anger_end_time")) {
+        Some(end) => end > 0,
+        None => integer(entity.data.get("AngerTime")).is_some_and(|ticks| ticks > 0),
+    }
+}
+
+/// `FoxRenderer.getTextureLocation` swaps to the closed-eye coat while sleeping.
+fn fox_textures(entity: &Entity, family: &str, variant: &mut Arc<EntityVariant>) {
+    let VariantModel::Parts(parts) = &mut Arc::make_mut(variant).model else {
+        return;
+    };
+    if parts.textures.is_empty() {
+        return;
+    }
+    let snow = matches!(entity.data.get("Type"), Some(NbtValue::String(kind)) if kind == "snow");
+    let mut path = if snow {
+        "entity/fox/fox_snow".to_string()
+    } else {
+        "entity/fox/fox".to_string()
+    };
+    if flag(entity, "Sleeping") {
+        path.push_str("_sleep");
+    }
+    if family.contains("_baby") {
+        path.push_str("_baby");
+    }
+    parts.textures[0] = path;
+    parts
+        .texture_selectors
+        .retain(|selector| selector.slot != 0);
+}
+
+/// `SheepWoolLayer` tints with `ColorLerper.Type.SHEEP`, and
+/// `SheepWoolUndercoatLayer` re-draws the base sheep cuboids for adult sheep
+/// whose wool is not white (or that carry the `jeb_` magic name).
+fn sheep_layers(entity: &Entity, family: &mut Arc<ModelFamily>, variant: &mut Arc<EntityVariant>) {
+    let index = saved_dye(entity.data.get("Color")).unwrap_or(0);
+    let color = sheep_wool_color(index);
+    let baby = family.id.contains("_baby");
+    let VariantModel::Parts(parts) = &mut Arc::make_mut(variant).model else {
+        return;
+    };
+    for tint in parts.texture_tints.iter_mut().flatten() {
+        if matches!(tint, Tint::Dye { path } if path.to_string() == "Color") {
+            *tint = Tint::Fixed { color: hex(color) };
+        }
+    }
+    let magic_name = custom_name(entity).as_deref() == Some("jeb_");
+    if baby || (index == 0 && !magic_name) {
+        return;
+    }
+    let slot = parts.textures.len();
+    parts
+        .textures
+        .push("entity/sheep/sheep_wool_undercoat".into());
+    parts.texture_tints.resize(slot, None);
+    parts
+        .texture_tints
+        .push(Some(Tint::Fixed { color: hex(color) }));
+    overlay_boxes(&mut Arc::make_mut(family).parts, 0, slot);
+}
+
+/// Duplicate every box of one texture slot into another slot. The vanilla wool
+/// undercoat layer bakes the plain sheep cuboids, so the copies must keep the
+/// part names, pivots and rotations that the saved pose drives.
+fn overlay_boxes(parts: &mut [ModelPart], from_slot: usize, to_slot: usize) {
+    for part in parts {
+        let copies: Vec<ModelBox> = part
+            .boxes
+            .iter()
+            .filter(|model_box| model_box.texture == from_slot)
+            .map(|model_box| {
+                let mut copy = model_box.clone();
+                copy.texture = to_slot;
+                copy
+            })
+            .collect();
+        part.boxes.extend(copies);
+        overlay_boxes(&mut part.children, from_slot, to_slot);
+    }
+}
+
+fn part(pose: &mut ResolvedPose, name: &str, translation: [f32; 3], rotation: [f32; 3]) {
+    pose.part_translations.insert(name.into(), translation);
+    pose.part_rotations.insert(name.into(), rotation);
+}
+
+fn wolf_sitting(baby: bool, pose: &mut ResolvedPose) {
+    part(
+        pose,
+        "body",
+        [0.0, -4.0, -2.0],
+        [if baby { 45.0 } else { -45.0 }, 0.0, 0.0],
+    );
+    if !baby {
+        part(pose, "upper_body", [0.0, -2.0, 0.0], [-72.0, 0.0, 0.0]);
+    }
+    part(pose, "tail", [0.0, -9.0, -2.0], [-36.0, 0.0, 0.0]);
+    for (name, x) in [("right_front_leg", 0.01), ("left_front_leg", -0.01)] {
+        part(pose, name, [x, -1.0, 0.0], [27.0, 0.0, 0.0]);
+    }
+    for name in ["right_hind_leg", "left_hind_leg"] {
+        part(pose, name, [0.0, -6.7, -5.0], [90.0, 0.0, 0.0]);
+    }
+}
+
+fn cat_sitting(baby: bool, pose: &mut ResolvedPose) {
+    if baby {
+        part(pose, "body", [0.0, -1.25, 0.0], [25.0, 0.0, 0.0]);
+        part(pose, "tail1", [0.0, -4.0, -0.9], [1.25, 0.0, 0.0]);
+        pose.part_translations
+            .insert("head".into(), [0.0, 0.0, 0.75]);
+        for name in ["right_hind_leg", "left_hind_leg"] {
+            part(pose, name, [0.0, 0.0, -0.9], [0.0; 3]);
+        }
+    } else {
+        part(pose, "body", [0.0, 4.0, 5.0], [-45.0, 0.0, 0.0]);
+        pose.part_translations
+            .insert("head".into(), [0.0, 3.3, 1.0]);
+        part(pose, "tail1", [0.0, -8.0, -2.0], [-99.0, 0.0, 0.0]);
+        part(pose, "tail2", [0.0, -2.0, -0.8], [-153.0, 0.0, 0.0]);
+        for name in ["right_front_leg", "left_front_leg"] {
+            part(pose, name, [0.0, -2.0, -2.0], [9.0, 0.0, 0.0]);
+        }
+        for name in ["right_hind_leg", "left_hind_leg"] {
+            part(pose, name, [0.0, -3.0, -4.0], [90.0, 0.0, 0.0]);
+        }
+    }
+}
+
+/// `FoxModel.setCrouchingPose` with the settled `crouchAmount` of 1 and
+/// `ageInTicks` of 0, so `cos(ageInTicks) * 0.05` is exactly 0.05 rad. The adult
+/// model lowers the body by the full crouch amount; the baby model lowers it by
+/// a sixth and uses `getAgeScale()` (0.5) for the head.
+fn fox_crouching(baby: bool, pose: &mut ResolvedPose) {
+    let head_drop = if baby { -0.5 } else { -1.0 };
+    let body_drop = if baby { -0.166666 } else { -1.0 };
+    let body_x = if baby { -6.0 } else { -96.0 };
+    pose.part_translations
+        .insert("head".into(), [0.0, head_drop, 0.0]);
+    part(pose, "body", [0.0, body_drop, 0.0], [body_x, 2.864789, 0.0]);
+    for name in ["right_front_leg", "left_front_leg"] {
+        part(pose, name, [0.0; 3], [0.0, 0.0, -1.432394]);
+    }
+    for name in ["right_hind_leg", "left_hind_leg"] {
+        part(pose, name, [0.0; 3], [0.0, 0.0, -2.864789]);
+    }
+    // FoxModel.setupAnim skips the head look rotation while crouching.
+    pose.head_part = None;
+}
+
+fn fox_sitting(baby: bool, pose: &mut ResolvedPose) {
+    if baby {
+        part(pose, "body", [0.0, -3.0, -4.5], [55.0, 0.0, 0.0]);
+        part(pose, "tail", [0.0, 0.6, -2.0], [-55.0, 0.0, 0.0]);
+        pose.part_translations
+            .insert("head".into(), [0.0, 0.75, 0.0]);
+        for (prefix, x) in [("right", 0.01), ("left", -0.01)] {
+            part(
+                pose,
+                &format!("{prefix}_front_leg"),
+                [x, 0.0, -1.5],
+                [15.0, 0.0, 0.0],
+            );
+            part(
+                pose,
+                &format!("{prefix}_hind_leg"),
+                [x, 0.0, -3.75],
+                [0.0; 3],
+            );
+        }
+    } else {
+        part(pose, "body", [0.0, 7.0, 3.0], [-30.0, 0.0, 0.0]);
+        part(pose, "tail", [0.0, 0.0, -1.0], [-45.0, 0.0, 0.0]);
+        pose.part_translations
+            .insert("head".into(), [0.0, 6.5, 2.75]);
+        for name in ["right_front_leg", "left_front_leg"] {
+            part(pose, name, [0.0; 3], [15.0, 0.0, 0.0]);
+        }
+        for name in ["right_hind_leg", "left_hind_leg"] {
+            part(pose, name, [0.0, -4.0, -0.25], [75.0, 0.0, 0.0]);
+        }
+    }
+}
+
+fn fox_sleeping(baby: bool, pose: &mut ResolvedPose) {
+    let (body_translation, body_x, tail_translation, tail_x, head_translation) = if baby {
+        (
+            [-1.5, -1.5, -1.5],
+            10.0,
+            [-0.7, -0.9, 0.6],
+            125.0,
+            [-2.0, -2.8, -4.0],
+        )
+    } else {
+        ([0.0, -5.0, 0.0], -90.0, [0.0; 3], 150.0, [2.0, -2.99, 0.0])
+    };
+    part(pose, "body", body_translation, [body_x, 0.0, 90.0]);
+    part(pose, "tail", tail_translation, [tail_x, 0.0, 0.0]);
+    part(pose, "head", head_translation, [0.0, -120.0, -2.604354]);
+    pose.head_part = None;
+    for name in [
+        "right_front_leg",
+        "left_front_leg",
+        "right_hind_leg",
+        "left_hind_leg",
+    ] {
+        pose.hidden_parts.insert(name.into());
+    }
+}

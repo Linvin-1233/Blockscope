@@ -8,28 +8,28 @@
       "parts": [
         {
           "name": "head",
-          "pivot": [0, 22.5, 0],
+          "pivot": [0, 24, 0],
           "rotation": [0, 0, 0],
           "boxes": [
-            { "from": [-3.75, 22.5, -3.75], "to": [3.75, 31.875, 3.75], "uv": [0, 0] }
+            { "from": [-4, 24, -4], "to": [4, 34, 4], "uv": [0, 0] }
           ],
           "children": [
             {
               "name": "nose",
-              "pivot": [0, 24.375, 0],
+              "pivot": [0, 26, 0],
               "rotation": [0, 0, 0],
               "boxes": [
-                { "from": [-0.9375, 21.5625, -5.625], "to": [0.9375, 25.3125, -3.75], "uv": [24, 0] }
+                { "from": [-1, 23, -6], "to": [1, 27, -4], "uv": [24, 0] }
               ],
               "children": [
               ]
             },
             {
               "name": "hat",
-              "pivot": [0, 22.5, 0],
+              "pivot": [0, 24, 0],
               "rotation": [0, 0, 0],
               "boxes": [
-                { "from": [-3.75, 20.625, -3.75], "to": [3.75, 31.875, 3.75], "uv": [32, 0], "inflate": 0.45 }
+                { "from": [-4, 22, -4], "to": [4, 34, 4], "uv": [32, 0], "inflate": 0.45 }
               ],
               "children": [
               ]
@@ -38,39 +38,39 @@
         },
         {
           "name": "left_leg",
-          "pivot": [1.875, 11.25, 0],
+          "pivot": [2, 12, 0],
           "rotation": [0, 0, 0],
           "boxes": [
-            { "from": [0, 0, -1.875], "to": [3.75, 11.25, 1.875], "uv": [0, 22], "mirror": true }
+            { "from": [0, 0, -2], "to": [4, 12, 2], "uv": [0, 22], "mirror": true }
           ],
           "children": [
           ]
         },
         {
           "name": "right_leg",
-          "pivot": [-1.875, 11.25, 0],
+          "pivot": [-2, 12, 0],
           "rotation": [0, 0, 0],
           "boxes": [
-            { "from": [-3.75, 0, -1.875], "to": [0, 11.25, 1.875], "uv": [0, 22] }
+            { "from": [-4, 0, -2], "to": [0, 12, 2], "uv": [0, 22] }
           ],
           "children": [
           ]
         },
         {
           "name": "arms",
-          "pivot": [0, 19.6875, -0.9375],
+          "pivot": [0, 21, -1],
           "rotation": [42.971835, 0, 0],
           "boxes": [
-            { "from": [-7.5, 14.0625, -2.8125], "to": [-3.75, 21.5625, 0.9375], "uv": [44, 22] },
-            { "from": [-3.75, 14.0625, -2.8125], "to": [3.75, 17.8125, 0.9375], "uv": [40, 38] }
+            { "from": [-8, 15, -3], "to": [-4, 23, 1], "uv": [44, 22] },
+            { "from": [-4, 15, -3], "to": [4, 19, 1], "uv": [40, 38] }
           ],
           "children": [
             {
               "name": "left_shoulder",
-              "pivot": [0, 19.6875, -0.9375],
+              "pivot": [0, 21, -1],
               "rotation": [0, 0, 0],
               "boxes": [
-                { "from": [3.75, 14.0625, -2.8125], "to": [7.5, 21.5625, 0.9375], "uv": [44, 22], "mirror": true }
+                { "from": [4, 15, -3], "to": [8, 23, 1], "uv": [44, 22], "mirror": true }
               ],
               "children": [
               ]
@@ -78,23 +78,38 @@
           ]
         },
         {
+          "name": "right_arm",
+          "pivot": [-5, 22, 0],
+          "boxes": [
+            { "from": [-8, 12, -2], "to": [-4, 24, 2], "uv": [40, 46] }
+          ]
+        },
+        {
+          "name": "left_arm",
+          "pivot": [5, 22, 0],
+          "boxes": [
+            { "from": [4, 12, -2], "to": [8, 24, 2], "uv": [40, 46], "mirror": true }
+          ]
+        },
+        {
           "name": "body",
-          "pivot": [0, 22.5, 0],
+          "pivot": [0, 24, 0],
           "rotation": [0, 0, 0],
           "boxes": [
-            { "from": [-3.75, 11.25, -2.8125], "to": [3.75, 22.5, 2.8125], "uv": [16, 20] },
-            { "from": [-3.75, 3.75, -2.8125], "to": [3.75, 22.5, 2.8125], "uv": [0, 38], "inflate": 0.5 }
+            { "from": [-4, 12, -3], "to": [4, 24, 3], "uv": [16, 20] },
+            { "from": [-4, 4, -3], "to": [4, 24, 3], "uv": [0, 38], "inflate": 0.5 }
           ],
           "children": [
           ]
         }
       ],
       "pose": {
-        "headPart": "head"
+        "headPart": "head",
+        "hiddenParts": ["hat", "right_arm", "left_arm"]
       },
       "reviewed": false,
       "sourceVersion": "26.2",
-      "notes": "Illager adult geometry with the static crossed-arm pose from the 26.2 client jar. The hidden hat and weapon-arm parts are omitted."
+      "notes": "Illager layer pixels stay unscaled so UV dimensions remain exact; variants apply renderer scale 0.9375. Crossed arms use the original joint pose. The default renderer hides the hat and independent arms; illusioner enables its hat. Pillager state selects independent neutral or crossbow-hold arms from saved equipment. Transient attack/charge animations are not reconstructed."
     },
     {
       "id": "witch_adult",

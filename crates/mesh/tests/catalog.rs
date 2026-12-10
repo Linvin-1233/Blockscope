@@ -209,7 +209,7 @@ fn resolves_fluids_and_static_block_entities() {
 
     let sign = resolve(&catalog, "minecraft:oak_sign");
     assert!(!sign.model.is_full_cube);
-    assert_eq!(sign.model.quads.len(), 6);
+    assert_eq!(sign.model.quads.len(), 12);
 
     let banner = resolve(&catalog, "minecraft:white_banner");
     assert!(banner.known);

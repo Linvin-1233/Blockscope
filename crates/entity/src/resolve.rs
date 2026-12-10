@@ -29,6 +29,9 @@ pub struct ResolvedEntity {
     pub known: bool,
     pub version_fallback: bool,
     pub variant_fallback: bool,
+    /// Top-level NBT keys read by code paths outside the catalog data.
+    /// The fixture audit uses this to separate consumed keys from real gaps.
+    pub code_paths: BTreeSet<&'static str>,
 }
 
 pub(crate) fn resolve_pose(entity: &Entity, rules: &PoseRules, default_scale: f32) -> ResolvedPose {
@@ -56,7 +59,7 @@ pub(crate) fn resolve_pose(entity: &Entity, rules: &PoseRules, default_scale: f3
         part_rotations.insert(binding.part.clone(), rotation);
     }
 
-    let mut hidden_parts = BTreeSet::new();
+    let mut hidden_parts = rules.hidden_parts.clone();
     for binding in &rules.visibility_bindings {
         let visible = match binding.source.get(&entity.data) {
             Some(value) => binding.equals.matches(value),
@@ -93,6 +96,7 @@ pub(crate) fn resolve_pose(entity: &Entity, rules: &PoseRules, default_scale: f3
         pitch,
         head_part: rules.head_part.clone(),
         part_rotations,
+        part_translations: Default::default(),
         hidden_parts,
         scale,
     }

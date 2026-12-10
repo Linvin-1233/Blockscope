@@ -57,11 +57,14 @@ fn sheep_wool_uses_the_dye_color_and_sheared_skips_it() {
     let mut wool = NbtCompound::default();
     wool.insert("Color".to_string(), NbtValue::Byte(14));
     let wool = set.resolve(&entity("minecraft:sheep", wool), 4903);
-    assert_eq!(wool.textures.len(), 2);
+    // 26.2 adds the wool undercoat layer for adult non-white wool.
+    assert_eq!(wool.textures.len(), 3);
     assert_eq!(wool.textures[0].path, "entity/sheep/sheep");
     assert_eq!(wool.textures[1].path, "entity/sheep/sheep_wool");
+    assert_eq!(wool.textures[2].path, "entity/sheep/sheep_wool_undercoat");
     assert_eq!(wool.textures[0].tint, Rgba::WHITE);
-    assert_eq!(wool.textures[1].tint, Rgba::rgb(0xA1, 0x27, 0x22));
+    // ColorLerper.Type.SHEEP: the red texture diffuse colour scaled by 0.75.
+    assert_eq!(wool.textures[1].tint, Rgba::rgb(0x84, 0x22, 0x1C));
 
     let mut sheared = NbtCompound::default();
     sheared.insert("Sheared".to_string(), NbtValue::Byte(1));

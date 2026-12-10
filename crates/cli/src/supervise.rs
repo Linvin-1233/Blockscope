@@ -6,22 +6,23 @@ use clap::Args;
 use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
 use std::ffi::OsString;
-use std::io::{BufRead, BufReader, BufWriter, Write};
+use std::io::{BufWriter, Write};
 use std::path::PathBuf;
-use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::mpsc::{self, Receiver, SyncSender};
+use std::process::{Child, ChildStdin};
+use std::sync::mpsc::{self, SyncSender};
 use std::thread;
 use std::time::{Duration, Instant};
 
+mod process;
 mod rss;
+
+#[cfg(test)]
+use self::process::{await_hello, route_key};
+use self::process::{hash_requests, read_stdin, spawn_worker};
 
 use self::rss::process_rss_bytes;
 
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(10);
-/// A worker that never writes `hello` must not stall the supervisor: the
-/// reader thread hands the line over through a channel and the event loop waits
-/// with a deadline.
-const WORKER_HELLO_TIMEOUT: Duration = Duration::from_secs(30);
 const MIB: u64 = 1024 * 1024;
 /// Upper bound for worker processes; each worker also owns threads and a cache.
 const MAX_SUPERVISOR_WORKERS: u32 = 256;
@@ -150,21 +151,13 @@ pub fn run(args: SuperviseArgs) -> Result<(), CliError> {
         args.queue
     } as usize;
 
-    let timeout = if args.timeout == 0 {
-        None
-    } else {
-        Some(Duration::from_secs(args.timeout))
-    };
-    let video_timeout = if args.video_timeout == 0 {
-        None
-    } else {
-        Some(Duration::from_secs(args.video_timeout))
-    };
+    let timeout = checked_timeout(args.timeout, "timeout")?;
+    let video_timeout = checked_timeout(args.video_timeout, "video-timeout")?;
+    let memory_limit = memory_limit(&capacity, workers, args.memory)?;
     let (ffmpeg, ffmpeg_error) = match Ffmpeg::discover(args.ffmpeg.as_deref()) {
         Ok(ffmpeg) => (Some(ffmpeg), None),
         Err(error) => (None, Some(error.to_string())),
     };
-    let memory_limit = memory_limit(&capacity, workers, args.memory);
     let cache_bytes = cache_budget(args.cache_bytes, memory_limit);
 
     let spec = Spec {
@@ -245,7 +238,9 @@ pub fn run(args: SuperviseArgs) -> Result<(), CliError> {
 
     let mut queue: VecDeque<Job> = VecDeque::new();
     let mut sticky: HashMap<String, usize> = HashMap::new();
-    let mut pending_hashes = 0usize;
+    // The single hasher returns jobs in FIFO order. Retain their IDs so shutdown
+    // can settle accepted requests without waiting for file I/O to finish.
+    let mut pending_hashes: VecDeque<String> = VecDeque::new();
     let mut shutdown_at: Option<Instant> = None;
     let mut last_sample = Instant::now();
 
@@ -265,7 +260,7 @@ pub fn run(args: SuperviseArgs) -> Result<(), CliError> {
                 let busy = pool.iter().filter(|worker| worker.busy.is_some()).count();
                 let outstanding = queue
                     .len()
-                    .saturating_add(pending_hashes)
+                    .saturating_add(pending_hashes.len())
                     .saturating_add(busy);
                 if outstanding >= queue_limit.saturating_add(pool.len()) {
                     write_error(&mut out, &job.id, "BUSY", "queue is full")?;
@@ -273,9 +268,9 @@ pub fn run(args: SuperviseArgs) -> Result<(), CliError> {
                 }
 
                 if job.hash.is_empty() {
-                    pending_hashes = pending_hashes.saturating_add(1);
+                    pending_hashes.push_back(job.id.clone());
                     if let Err(error) = hash_tx.send(job) {
-                        pending_hashes = pending_hashes.saturating_sub(1);
+                        pending_hashes.pop_back();
                         write_error(
                             &mut out,
                             &error.0.id,
@@ -289,9 +284,9 @@ pub fn run(args: SuperviseArgs) -> Result<(), CliError> {
                 }
             }
             Some(Event::RequestReady(job)) => {
-                pending_hashes = pending_hashes.saturating_sub(1);
+                pending_hashes.pop_front();
                 if shutdown_at.is_some() {
-                    write_error(&mut out, &job.id, "SHUTDOWN", "worker is shutting down")?;
+                    // Shutdown already answered every pending hash request.
                     continue;
                 }
                 queue.push_back(job);
@@ -341,7 +336,7 @@ pub fn run(args: SuperviseArgs) -> Result<(), CliError> {
                 }
                 if shutdown_at.is_some() {
                     fail_busy_jobs(
-                        pool.iter_mut().filter_map(|worker| worker.busy.take()),
+                        pool[index].busy.take().into_iter(),
                         &mut out,
                         "SHUTDOWN",
                         "worker is shutting down",
@@ -374,7 +369,12 @@ pub fn run(args: SuperviseArgs) -> Result<(), CliError> {
                     }
                     Err(error) => {
                         eprintln!("blockscope supervise: cannot restart worker {index}: {error}");
-                        shutdown_at = Some(Instant::now() + SHUTDOWN_GRACE);
+                        shutdown_at = Some(begin_shutdown(
+                            &mut pool,
+                            &mut queue,
+                            &mut pending_hashes,
+                            &mut out,
+                        )?);
                     }
                 }
             }
@@ -382,14 +382,12 @@ pub fn run(args: SuperviseArgs) -> Result<(), CliError> {
                 write_error(&mut out, &id, "INVALID_REQUEST", &message)?;
             }
             Some(Event::Shutdown) | Some(Event::StdinClosed) if shutdown_at.is_none() => {
-                for job in queue.drain(..) {
-                    write_error(&mut out, &job.id, "SHUTDOWN", "worker is shutting down")?;
-                }
-                for worker in &mut pool {
-                    let _ = writeln!(worker.stdin, "{{\"type\":\"shutdown\"}}");
-                    let _ = worker.stdin.flush();
-                }
-                shutdown_at = Some(Instant::now() + SHUTDOWN_GRACE);
+                shutdown_at = Some(begin_shutdown(
+                    &mut pool,
+                    &mut queue,
+                    &mut pending_hashes,
+                    &mut out,
+                )?);
             }
             Some(Event::Shutdown) | Some(Event::StdinClosed) => {}
             None => {}
@@ -419,10 +417,7 @@ pub fn run(args: SuperviseArgs) -> Result<(), CliError> {
         }
 
         if let Some(deadline) = shutdown_at {
-            let all_exited = pool
-                .iter_mut()
-                .all(|worker| matches!(worker.child.try_wait(), Ok(Some(_))));
-            if all_exited {
+            if shutdown_complete(&mut pool) {
                 break;
             }
             if Instant::now() >= deadline {
@@ -537,6 +532,13 @@ fn dispatch(
         } else {
             inject_input_hash(&job.line, &job.hash)
         };
+        let deadline = job_timeout(job.video, spec.video_timeout, spec.timeout)
+            .map(|timeout| {
+                Instant::now().checked_add(timeout).ok_or_else(|| {
+                    CliError::input("INVALID_RENDER_OPTIONS: job timeout is too large")
+                })
+            })
+            .transpose()?;
         let worker = &mut pool[index];
         if writeln!(worker.stdin, "{line}")
             .and_then(|_| worker.stdin.flush())
@@ -547,8 +549,7 @@ fn dispatch(
             write_error(out, &job.id, "INTERNAL_ERROR", "worker stdin is closed")?;
             continue;
         }
-        worker.deadline = job_timeout(job.video, spec.video_timeout, spec.timeout)
-            .map(|timeout| Instant::now() + timeout);
+        worker.deadline = deadline;
         worker.busy = Some(job);
     }
 }
@@ -612,16 +613,58 @@ fn fail_job(
     }
 }
 
-fn memory_limit(capacity: &Capacity, workers: u32, override_mib: u64) -> Option<u64> {
+fn shutdown_complete(pool: &mut [Worker]) -> bool {
+    // Child exit does not imply the stdout reader has delivered its result.
+    pool.iter_mut()
+        .all(|worker| worker.busy.is_none() && matches!(worker.child.try_wait(), Ok(Some(_))))
+}
+
+fn begin_shutdown(
+    pool: &mut [Worker],
+    queue: &mut VecDeque<Job>,
+    pending_hashes: &mut VecDeque<String>,
+    out: &mut impl Write,
+) -> Result<Instant, CliError> {
+    for id in pending_hashes.drain(..) {
+        write_error(out, &id, "SHUTDOWN", "worker is shutting down")?;
+    }
+    fail_busy_jobs(queue.drain(..), out, "SHUTDOWN", "worker is shutting down")?;
+    for worker in pool {
+        let _ = writeln!(worker.stdin, "{{\"type\":\"shutdown\"}}");
+        let _ = worker.stdin.flush();
+    }
+    Ok(Instant::now() + SHUTDOWN_GRACE)
+}
+
+fn checked_timeout(seconds: u64, option: &str) -> Result<Option<Duration>, CliError> {
+    if seconds == 0 {
+        return Ok(None);
+    }
+    let duration = Duration::from_secs(seconds);
+    Instant::now().checked_add(duration).ok_or_else(|| {
+        CliError::input(format!("INVALID_RENDER_OPTIONS: --{option} is too large"))
+    })?;
+    Ok(Some(duration))
+}
+
+fn memory_limit(
+    capacity: &Capacity,
+    workers: u32,
+    override_mib: u64,
+) -> Result<Option<u64>, CliError> {
     if override_mib > 0 {
-        return Some(override_mib * MIB);
+        return override_mib.checked_mul(MIB).map(Some).ok_or_else(|| {
+            CliError::input("INVALID_RENDER_OPTIONS: --memory is too large to represent in bytes")
+        });
     }
     if capacity.memory_available_bytes == 0 {
-        return None;
+        return Ok(None);
     }
 
     let per_worker = capacity.memory_available_bytes / u64::from(workers.max(1));
-    Some((per_worker * 85 / 100).max(256 * MIB))
+    Ok(Some(
+        ((u128::from(per_worker) * 85 / 100) as u64).max(256 * MIB),
+    ))
 }
 
 /// Derive a per-worker cache budget from the memory ceiling.
@@ -633,254 +676,6 @@ fn cache_budget(requested: u64, memory_limit: Option<u64>) -> u64 {
         return requested;
     }
     memory_limit.map(|limit| limit / 2).unwrap_or(0)
-}
-
-/// Wait for the worker's `hello` line with a deadline. A blocking read here
-/// would freeze the event loop that enforces job timeouts and the memory
-/// ceiling, so the line arrives through a channel instead.
-fn await_hello(
-    rx: Receiver<std::io::Result<String>>,
-    timeout: Duration,
-) -> Result<String, CliError> {
-    match rx.recv_timeout(timeout) {
-        Ok(Ok(hello)) => Ok(hello),
-        Ok(Err(error)) => Err(CliError::internal(format!("read worker hello: {error}"))),
-        Err(_) => Err(CliError::internal(format!(
-            "worker did not send hello within {} seconds",
-            timeout.as_secs()
-        ))),
-    }
-}
-
-fn spawn_worker(
-    index: usize,
-    generation: u64,
-    spec: &Spec,
-    tx: SyncSender<Event>,
-) -> Result<Worker, CliError> {
-    let exe = std::env::current_exe()
-        .map_err(|error| CliError::internal(format!("current exe: {error}")))?;
-
-    let mut command = Command::new(exe);
-    command
-        .arg("serve")
-        .arg("--threads")
-        .arg(spec.threads.to_string())
-        .arg("--cache")
-        .arg(spec.cache.to_string())
-        .arg("--cache-bytes")
-        .arg(spec.cache_bytes.to_string())
-        .args(&spec.assets)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::inherit());
-    if let Some(ffmpeg) = &spec.ffmpeg {
-        command.arg("--ffmpeg").arg(ffmpeg);
-    }
-    if spec.force_limits {
-        command.arg("--force-limits");
-    }
-    if spec.ignore_block_entity_nbt {
-        command.arg("--ignore-block-entity-nbt");
-    }
-    if spec.greedy_mesh {
-        command.arg("--greedy-mesh");
-    }
-    if spec.quantize_mesh {
-        command.arg("--quantize-mesh");
-    }
-
-    let mut child = command
-        .spawn()
-        .map_err(|error| CliError::internal(format!("spawn worker {index}: {error}")))?;
-    let stdin = child
-        .stdin
-        .take()
-        .ok_or_else(|| CliError::internal("worker has no stdin"))?;
-    let stdout = child
-        .stdout
-        .take()
-        .ok_or_else(|| CliError::internal("worker has no stdout"))?;
-
-    // One reader thread owns stdout for the worker's whole life: it hands the
-    // `hello` line over a channel so the caller can wait with a deadline, then
-    // streams the remaining lines as events.
-    let mut reader = BufReader::new(stdout);
-    let (hello_tx, hello_rx) = mpsc::channel();
-    let lines_tx = tx.clone();
-    thread::spawn(move || {
-        let mut hello = String::new();
-        let result = reader.read_line(&mut hello).map(|_| hello);
-        if hello_tx.send(result).is_err() {
-            return;
-        }
-        for line in reader.lines() {
-            let Ok(line) = line else { break };
-            if lines_tx
-                .send(Event::WorkerLine {
-                    index,
-                    generation,
-                    line,
-                })
-                .is_err()
-            {
-                return;
-            }
-        }
-        let _ = lines_tx.send(Event::WorkerClosed { index, generation });
-    });
-
-    let hello = match await_hello(hello_rx, WORKER_HELLO_TIMEOUT) {
-        Ok(hello) => hello,
-        Err(error) => {
-            // Killing the child closes stdout, which releases the reader
-            // thread that is still blocked on the first line.
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(error);
-        }
-    };
-    if !hello.contains("\"hello\"") {
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err(CliError::internal("worker did not send hello"));
-    }
-
-    Ok(Worker {
-        child,
-        stdin,
-        busy: None,
-        deadline: None,
-        generation,
-        rss_bytes: None,
-    })
-}
-
-/// Hash requests off the supervisor's event loop.
-///
-/// The supervisor still validates the queue before accepting a job, so an
-/// overloaded pool rejects requests without reading their input files.
-fn hash_requests(rx: Receiver<Job>, tx: SyncSender<Event>) {
-    while let Ok(mut job) = rx.recv() {
-        if job.hash.is_empty() {
-            job.hash = route_key(&job.line);
-        }
-        if tx.send(Event::RequestReady(job)).is_err() {
-            break;
-        }
-    }
-}
-
-fn read_stdin(tx: SyncSender<Event>) {
-    let stdin = std::io::stdin();
-    let mut input = stdin.lock();
-    loop {
-        let line = match crate::file_io::read_line_limited(
-            &mut input,
-            crate::file_io::MAX_REQUEST_LINE_BYTES,
-        ) {
-            Ok(crate::file_io::LineRead::Line(line)) => line,
-            Ok(crate::file_io::LineRead::Eof) => break,
-            Ok(crate::file_io::LineRead::TooLong) => {
-                let _ = tx.send(Event::Invalid {
-                    id: String::new(),
-                    message: format!(
-                        "request line exceeds {} bytes",
-                        crate::file_io::MAX_REQUEST_LINE_BYTES
-                    ),
-                });
-                continue;
-            }
-            Ok(crate::file_io::LineRead::InvalidUtf8) => {
-                let _ = tx.send(Event::Invalid {
-                    id: String::new(),
-                    message: "request line is not valid UTF-8".to_string(),
-                });
-                continue;
-            }
-            Err(_) => break,
-        };
-
-        let line = line.trim();
-        if line.is_empty() {
-            continue;
-        }
-
-        let value: Value = match serde_json::from_str(line) {
-            Ok(value) => value,
-            Err(error) => {
-                let _ = tx.send(Event::Invalid {
-                    id: String::new(),
-                    message: error.to_string(),
-                });
-                continue;
-            }
-        };
-
-        match value.get("type").and_then(Value::as_str) {
-            Some("shutdown") => {
-                let _ = tx.send(Event::Shutdown);
-                return;
-            }
-            Some("render") => {
-                let id = value
-                    .get("id")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_string();
-                let hash = value
-                    .pointer("/input/hash")
-                    .and_then(Value::as_str)
-                    .filter(|hash| !hash.is_empty())
-                    .map(|hash| hash.to_ascii_lowercase())
-                    .unwrap_or_default();
-                let video = is_video_request(&value);
-                if tx
-                    .send(Event::Request(Job {
-                        id,
-                        hash,
-                        line: line.to_string(),
-                        attempts: 0,
-                        video,
-                    }))
-                    .is_err()
-                {
-                    return;
-                }
-            }
-            other => {
-                let id = value
-                    .get("id")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_string();
-                let message = format!("unknown message type '{}'", other.unwrap_or_default());
-                let _ = tx.send(Event::Invalid { id, message });
-            }
-        }
-    }
-
-    let _ = tx.send(Event::StdinClosed);
-}
-
-/// Build the sticky-routing key without blocking the stdin reader.
-fn route_key(line: &str) -> String {
-    let Ok(value) = serde_json::from_str::<Value>(line) else {
-        return String::new();
-    };
-
-    value
-        .pointer("/input/path")
-        .and_then(Value::as_str)
-        .and_then(|path| {
-            crate::file_io::read_file_limited(
-                std::path::Path::new(path),
-                crate::file_io::DEFAULT_INPUT_LIMIT,
-            )
-            .ok()
-        })
-        .map(|bytes| blockscope_scene::sha256(&bytes).to_hex())
-        .unwrap_or_default()
 }
 
 /// Answer every job a worker still holds. A client that never receives a

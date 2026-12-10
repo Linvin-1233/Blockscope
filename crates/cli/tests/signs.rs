@@ -1,0 +1,275 @@
+mod support;
+use std::fs::{self, File};
+use std::io::{BufReader, BufWriter};
+use std::path::Path;
+use support::*;
+
+fn text_side(color: &str, text: &str) -> Vec<u8> {
+    let mut values = vec![8];
+    values.extend(4i32.to_be_bytes());
+    for value in [text, "", "", ""] {
+        let json = serde_json::json!({"text":value}).to_string();
+        values.extend((json.len() as u16).to_be_bytes());
+        values.extend(json.as_bytes());
+    }
+    let mut data = named(9, "messages", &values);
+    data.extend(string("color", color));
+    data.extend(named(1, "has_glowing_text", &[1]));
+    data
+}
+
+fn fixture(text: &str, legacy: bool) -> Vec<u8> {
+    let mut data = string("id", "minecraft:sign");
+    for key in ["x", "y", "z"] {
+        data.extend(int(key, 0));
+    }
+    if legacy {
+        data.extend(string(
+            "Text1",
+            &serde_json::json!({"text":text}).to_string(),
+        ));
+        data.extend(string("Color", "red"));
+        data.extend(named(1, "GlowingText", &[1]));
+    } else {
+        data.extend(compound("front_text", &text_side("red", text)));
+        data.extend(compound("back_text", &text_side("blue", text)));
+    }
+    let lists = RegionLists {
+        tile_entities: vec![compound_payload(&data)],
+        ..Default::default()
+    };
+    let mut sign = string("Name", "minecraft:oak_sign");
+    sign.extend(compound("Properties", &string("rotation", "0")));
+    let region = region_with_palette_and_lists(
+        "sign",
+        [0, 0, 0],
+        [1, 1, 1],
+        None,
+        &[compound_payload(&sign)],
+        &[0],
+        &lists,
+    );
+    litematic(
+        7,
+        None,
+        3465,
+        &metadata("sign", [1, 1, 1], 1, 1, 1),
+        &[region],
+    )
+}
+
+fn png(path: &Path, width: u32, height: u32, color: [u8; 4]) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let mut encoder = png::Encoder::new(BufWriter::new(File::create(path).unwrap()), width, height);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().unwrap();
+    writer
+        .write_image_data(&color.repeat((width * height) as usize))
+        .unwrap();
+    writer.finish().unwrap();
+}
+
+fn pack(path: &Path) {
+    let assets = path.join("assets/minecraft");
+    png(
+        &assets.join("textures/entity/signs/oak.png"),
+        64,
+        32,
+        [140, 100, 50, 255],
+    );
+    png(
+        &assets.join("textures/font/test.png"),
+        8,
+        8,
+        [255, 255, 255, 255],
+    );
+    fs::create_dir_all(assets.join("font")).unwrap();
+    fs::write(assets.join("font/default.json"),r#"{"providers":[{"type":"bitmap","file":"minecraft:font/test.png","ascent":7,"height":8,"chars":["A"]}]}"#).unwrap();
+}
+
+fn render(input: &Path, pack: &Path, output: &Path, yaw: &str, extra: &[&str]) -> Vec<u8> {
+    let mut args = vec![
+        "render",
+        input.to_str().unwrap(),
+        "--assets",
+        pack.to_str().unwrap(),
+        "--output",
+        output.to_str().unwrap(),
+        "--width",
+        "256",
+        "--height",
+        "256",
+        "--supersample",
+        "1",
+        "--backend",
+        "cpu",
+        "--lighting",
+        "flat-v1",
+        "--background",
+        "transparent",
+        "--yaw",
+        yaw,
+        "--elevation",
+        "0",
+    ];
+    args.extend(extra);
+    let result = run(&args);
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let mut reader = png::Decoder::new(BufReader::new(File::open(output).unwrap()))
+        .read_info()
+        .unwrap();
+    let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+    let info = reader.next_frame(&mut pixels).unwrap();
+    pixels.truncate(info.buffer_size());
+    pixels
+}
+
+#[test]
+fn sign_front_back_and_legacy_text_survive_default_cli_rendering() {
+    let temp = tempfile::tempdir().unwrap();
+    pack(temp.path());
+    for legacy in [false, true] {
+        let sign = write_fixture(&fixture("A", legacy));
+        let front = render(
+            sign.path(),
+            temp.path(),
+            &temp.path().join("front.png"),
+            "0",
+            &[],
+        );
+        assert!(
+            front
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .any(|p| p[0] > 200 && p[1] < 40 && p[2] < 40 && p[3] > 0),
+            "missing red front text, legacy={legacy}"
+        );
+        if !legacy {
+            let back = render(
+                sign.path(),
+                temp.path(),
+                &temp.path().join("back.png"),
+                "180",
+                &[],
+            );
+            assert!(
+                back.as_chunks::<4>()
+                    .0
+                    .iter()
+                    .any(|p| p[2] > 200 && p[0] < 40 && p[1] < 40 && p[3] > 0),
+                "missing blue back text"
+            );
+        }
+    }
+}
+
+#[test]
+fn explicit_nbt_skip_removes_sign_text_and_long_lines_do_not_wrap_onto_the_board() {
+    let temp = tempfile::tempdir().unwrap();
+    pack(temp.path());
+    let short = write_fixture(&fixture(&"A".repeat(10), false));
+    let long = write_fixture(&fixture(&"A".repeat(100), false));
+    let a = render(
+        short.path(),
+        temp.path(),
+        &temp.path().join("short.png"),
+        "0",
+        &[],
+    );
+    let b = render(
+        long.path(),
+        temp.path(),
+        &temp.path().join("long.png"),
+        "0",
+        &[],
+    );
+    assert_eq!(
+        a, b,
+        "only the first 90-pixel fragment of a saved line may render"
+    );
+    let forced_stream = render(
+        short.path(),
+        temp.path(),
+        &temp.path().join("stream.png"),
+        "0",
+        &["--stream-mesh", "on"],
+    );
+    assert_eq!(
+        a, forced_stream,
+        "CLI streaming must preserve sign text through its full-mesh fallback"
+    );
+    let skipped = render(
+        short.path(),
+        temp.path(),
+        &temp.path().join("skip.png"),
+        "0",
+        &["--ignore-block-entity-nbt"],
+    );
+    assert!(
+        !skipped
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|p| p[0] > 200 && p[1] < 40 && p[2] < 40 && p[3] > 0)
+    );
+}
+
+#[test]
+fn serve_renders_sign_text_and_rejects_a_stream_that_would_drop_it() {
+    use std::io::{BufRead, Write};
+    use std::process::{Command, Stdio};
+    let temp = tempfile::tempdir().unwrap();
+    pack(temp.path());
+    let sign = write_fixture(&fixture("A", false));
+    let mut child = Command::new(env!("CARGO_BIN_EXE_blockscope"))
+        .args(["serve", "--assets", temp.path().to_str().unwrap()])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let hello: serde_json::Value = serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
+    assert_eq!(hello["type"], "hello");
+    for mode in ["off", "on"] {
+        writeln!(stdin,"{}",serde_json::json!({"type":"render","id":mode,"input":{"path":sign.path()},
+            "views":[0],"elevation":0,"width":256,"height":256,"supersample":1,"backend":"cpu",
+            "lighting":"flat-v1","background":"transparent","streamMesh":mode,"outputDir":temp.path().join(mode)})).unwrap();
+        stdin.flush().unwrap();
+        let response: serde_json::Value =
+            serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
+        if mode == "on" {
+            assert_eq!(response["ok"], false);
+            assert!(
+                response["error"]["message"]
+                    .as_str()
+                    .unwrap()
+                    .contains("sign text")
+            );
+        } else {
+            assert_eq!(response["ok"], true, "{response}");
+            let file = File::open(response["outputs"][0]["path"].as_str().unwrap()).unwrap();
+            let mut reader = png::Decoder::new(BufReader::new(file)).read_info().unwrap();
+            let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+            reader.next_frame(&mut pixels).unwrap();
+            assert!(
+                pixels
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .any(|p| p[0] > 200 && p[1] < 40 && p[2] < 40 && p[3] > 0)
+            );
+        }
+    }
+    writeln!(stdin, "{{\"type\":\"shutdown\"}}").unwrap();
+    stdin.flush().unwrap();
+    assert!(lines.next().unwrap().unwrap().contains("bye"));
+    assert!(child.wait().unwrap().success());
+}

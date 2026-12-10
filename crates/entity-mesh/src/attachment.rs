@@ -243,6 +243,7 @@ mod tests {
                 default_state: None,
                 display_offset: None,
                 centered: true,
+                item_context: Default::default(),
             }],
         };
         let output = build_attachments(
@@ -296,6 +297,7 @@ mod tests {
                 part: None,
                 kind: AttachmentKind::Block,
                 source: NbtPath::parse("DisplayState").unwrap(),
+                item_context: Default::default(),
                 when: None,
                 transform: TransformSpec {
                     translation: [-8.0, -8.0, 8.0],

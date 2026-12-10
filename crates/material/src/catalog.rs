@@ -207,6 +207,24 @@ impl MaterialSet {
             };
         }
 
+        if let Some(model) =
+            crate::sign::build_sign_model(state, &self.source, &mut self.textures.borrow_mut())
+        {
+            self.info.borrow_mut().insert(
+                state.clone(),
+                MaterialInfo {
+                    kind: MaterialKind::Fallback,
+                    textured: true,
+                },
+            );
+            return ResolvedBlock {
+                color: style.color,
+                layer: style.layer,
+                model: Arc::new(model),
+                known: style.known,
+            };
+        }
+
         if let Some(pack) = self.pack_model(state) {
             if let Some(mut model) = pack.model {
                 if style.layer == RenderLayer::Opaque {

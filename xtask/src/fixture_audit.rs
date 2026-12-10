@@ -330,6 +330,10 @@ fn consumed_paths(resolved: &ResolvedEntity) -> BTreeSet<String> {
     for path in resolved.state.nbt_paths() {
         paths.insert((*path).to_string());
     }
+    // Keys read by the code-driven state modules (equipment, armor, saved poses).
+    for path in &resolved.code_paths {
+        paths.insert((*path).to_string());
+    }
     for variant in &resolved.entity_type.variants {
         if let Some(predicate) = &variant.when {
             collect_predicate(predicate, &mut paths);
@@ -343,6 +347,7 @@ fn consumed_paths(resolved: &ResolvedEntity) -> BTreeSet<String> {
         "minecraft:item_frame" | "minecraft:glow_item_frame" => {
             paths.insert("Facing".to_string());
             paths.insert("ItemRotation".to_string());
+            paths.insert("Invisible".to_string());
         }
         "minecraft:painting" => {
             paths.insert("Facing".to_string());
@@ -541,7 +546,7 @@ pub fn audit(
     Ok(())
 }
 
-fn build_report(
+pub(crate) fn build_report(
     path: &str,
     force_limits: bool,
     data_version: Option<i32>,
@@ -612,6 +617,35 @@ mod tests {
         assert!(has_selector_case(&cases, "tabby"));
         assert!(has_selector_case(&cases, "spotted"));
         assert!(has_selector_case(&cases, "minecraft:spotted"));
+    }
+
+    #[test]
+    fn code_driven_state_keys_are_not_reported_as_unhandled() {
+        let catalog = EntityCatalog::builtin().unwrap();
+        let mut data = blockscope_nbt::NbtCompound::default();
+        let empty_list = || {
+            NbtValue::List(blockscope_nbt::NbtList::new(
+                blockscope_nbt::NbtTagType::Compound,
+                vec![NbtValue::Compound(blockscope_nbt::NbtCompound::default())],
+            ))
+        };
+        data.insert("HandItems".to_string(), empty_list());
+        data.insert("ArmorItems".to_string(), empty_list());
+        let entity = Entity {
+            id: "minecraft:zombie".to_string(),
+            local_pos: [0.0; 3],
+            rotation: [0.0; 2],
+            motion: None,
+            data,
+        };
+        let resolved = catalog.resolve(&entity, 3465);
+        let consumed = consumed_paths(&resolved);
+        for key in ["HandItems", "ArmorItems"] {
+            assert!(
+                consumed.contains(key),
+                "{key} must count as consumed: {consumed:?}"
+            );
+        }
     }
 
     #[test]

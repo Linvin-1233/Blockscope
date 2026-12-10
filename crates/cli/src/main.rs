@@ -17,6 +17,7 @@ mod serve;
 mod supervise;
 mod ui;
 mod video;
+mod view_angles;
 
 pub(crate) use file_io::read_file_limited;
 pub(crate) use runtime::*;
@@ -100,9 +101,8 @@ pub(crate) struct LimitArgs {
     /// Disable parser, mesh, and render size limits. Can exhaust memory.
     #[arg(long)]
     force_limits: bool,
-    /// Skip TileEntities payloads. Rendering does not use container contents;
-    /// block data before a truncated block-entity list is kept. Always on for
-    /// mesh, bench, and render.
+    /// Skip TileEntities payloads, including visible sign text. Also permits
+    /// recovering block data before a truncated block-entity list.
     #[arg(long)]
     ignore_block_entity_nbt: bool,
 }

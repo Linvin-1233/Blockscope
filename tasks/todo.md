@@ -5,7 +5,140 @@
 Only unfinished work is listed here. Completed task details live in
 `CHANGELOG.md` and git history.
 
+## Litematica parser SIMD investigation
+
+Spec: `tasks/parser-simd-spec.md`
+Plan: `tasks/parser-simd-plan.md`
+
+Completed 2026-12-08. No explicit SIMD remains: both AVX2 candidates were
+rejected by the full-parser criterion. The measured scalar NBT bulk conversion
+was kept. See `docs/performance.md` for the measurement ledger.
+
+- [x] Record unchanged-code full `parse_bytes + into_scene` baseline.
+- [x] Evaluate NBT IntArray/LongArray AVX2 conversion independently; reject
+      explicit SIMD after a stable full-parser slowdown. Keep the measured
+      scalar fixed-size-chunk bulk conversion instead.
+- [x] Evaluate packed-index SIMD validation independently; revert the kernel
+      and added query API because full-parser improvement did not exceed noise.
+      Preserve original scalar validation and first-error diagnostics.
+- [x] Verify focused/workspace tests, strict Clippy, formatting, and AArch64
+      compilation; record kept and rejected measurements in `docs/performance.md`.
+
 ## Entity rendering
+
+- [x] Overnight completion (2026-12-07/08): saved variant/equipment/pose slices,
+      automatic JAR discovery/model-configuration CI and fresh review images.
+      Parallel ownership and verification: `tasks/entity-completion-plan.md`,
+      overnight completion slice. Existing edits preserved; no `reviewed` flag set.
+      - [x] Shared contract: `animal_state`, `monster_state` and `humanoid_state`
+            implement one `apply(entity, data_version, family, variant, pose)` hook
+            and report `consumed_paths`; `ResolvedEntity.code_paths` feeds
+            `entity-fixture-audit`, so consumed keys are no longer reported as
+            unhandled (corpus: 64 -> 58 reported keys).
+      - [x] Animals: wolf angry coat, collar tints with the vanilla diffuse
+            palette and red default, fox sleeping coat and `Crouching` pose,
+            sheep `ColorLerper` wool tint plus the 26.2 wool undercoat layer,
+            trader-llama carpet. Version-gated at 4671/4786.
+      - [x] Monsters/misc: snow-golem pumpkin default state
+            (`carved_pumpkin[facing=north]`, previously a missing block model),
+            wither `Invul` scale and invulnerable texture, iron-golem crackiness
+            from saved `Health`, ravager `AttackTick`/`StunTick`/`RoarTick`.
+      - [x] Humanoids: armor-stand `Invisible`, bogged `sheared`, evoker and
+            illusioner `SpellTicks` casting pose, idle spellcasters and
+            vindicators staying crossed, piglin admiring-item and charged
+            crossbow poses, mannequin hidden layers and arm poses, `FallFlying`
+            head pin.
+      - [x] Item frames: `Invisible` drops the frame body and moves the item to
+            the vanilla `z = 0.5` offset.
+      - [x] Automation: `cargo xtask entity-sync` verified end to end on the
+            local 26.2 jar (157 registry IDs, 0 new, 358 layers, 355 models,
+            3 unsupported and 147 unresolved reported explicitly); per-axis cube
+            deformation no longer drops the 16 baby-armor layers; the gate
+            requires `report.json` and fails on any `reviewed` flag that is not
+            false; scheduled/manual workflow validated by parsing.
+      - [x] Gallery: `--witnesses` supplies saved NBT for variants whose
+            predicate cannot be synthesised (bee `angry*`, tropical-fish
+            `kob_packed`), so the review report has no fail-closed samples.
+      - [x] Review evidence: `renders/entity-gallery-2026-12-08/` and
+            `renders/entity-review-2026-12-08/`, both pending human review.
+      - [ ] Remaining saved-state gaps, each with the evidence needed:
+            saddles (pig, strider, camel, horse family) and horse armor and wolf
+            armor need baked equipment layers plus texture slots; cat baby
+            collar, armadillo shell cube and mooshroom mushrooms need the same;
+            fox, panda, dolphin, vex and allay held items need per-layer hand
+            transforms; enderman `carriedBlockState` needs an attachment
+            transform spec that can express the vanilla `PoseStack` chain;
+            tipped-arrow colour needs a potion tint kind; global `Invisible` is
+            only consumed for armor stands; 1.20.1 goat horns are still absent
+            from the legacy families; `equipment.rs` bends the arm 18 degrees for
+            every item-holding humanoid although only the 26.2 avatar renderer
+            returns that pose, and the 1.20.1/1.21.11 boundary is unverified;
+            mannequin `pose`, `profile` and the 0.9375 avatar scale remain open;
+            the armor-stand `Pose` binding needs its X/Z sign convention checked.
+- [ ] Block entities: typed geometry is unstarted; see
+      `tasks/block-entity-inventory.md` for the 26.2 renderer inventory.
+
+
+- [ ] Render pillager crossbows through part attachments: third-person hand
+      contexts, original hand matrix, handedness, legacy/modern equipment,
+      nonempty stack filtering and static loaded arrow/firework models.
+      Verify synthetic final vertices/UVs/texture IDs, missing snapshots/models,
+      all 8 real pillagers, corpus comparison and workspace quality gates.
+
+- [x] Fix the reported pillager arm appearance: restore independent arms, choose
+      neutral/crossbow-hold from saved equipment and follow head pitch. Preserve
+      pixel UV dimensions, renderer scale and hidden hat; retain crossed arms
+      for other illagers and the illusioner's visible hat. Correct shared box
+      top/bottom atlas regions after Y-up conversion. Verify original joint
+      vertex/UV oracles, catalog poses, isolated views and the real corpus.
+      Villager/witch family geometry and held weapon attachments remain separate.
+      Verified: 9 new regressions; workspace 957 passed / 13 ignored, plus the
+      explicit 26.2 real-jar humanoid test; workspace Clippy, release build and
+      scoped rustfmt pass. Disabling crossbow pose selection fails its regression.
+      Isolated front/side renders cover all 8 actual pillagers and saved pitch.
+      Five-fixture report: all 25 renders and catalog/texture audits pass;
+      11 views intentionally differ (general entities, magma caps, 8 pixels in
+      the farm), while signs and dropped-item stress remain pixel-identical.
+      Reports: `renders/arm-review/index.html` and
+      `renders/entity-visual-pillager-fix-2026-12-07/index.html`.
+      Full `cargo xtask check` still stops at the pre-existing supervise/view
+      formatting. No visual approval flags changed.
+
+- [x] Fix regular standing/wall signs from the private sign fixture: replace the
+      generic vertical plank, retain block-entity NBT, render front/back and legacy
+      text with the shared font system, and keep text on the non-streaming path.
+      Verify geometry/UV/orientation, text clipping/color, CLI and serve/export
+      behavior, then regenerate the local sign views. Hanging signs remain a
+      separate block-entity slice.
+      Verified: 7 added regressions (geometry 2, atlas UV 1, CLI/service 3,
+      first-line text layout 1); workspace 948 passed / 13 ignored; workspace
+      Clippy passed. Disabling sign-text streaming detection makes the CLI test
+      fail; restored implementation passes. Private sample text is visible at
+      yaw 225; only the sign case changes against the five-fixture baseline.
+      Before/after report: `renders/entity-visual-sign-fix-2026-12-07/index.html`.
+      Release build and scoped rustfmt checks pass; final release render is
+      `renders/sign-corrected.png`. Full `cargo xtask check` still stops on the
+      pre-existing supervise/view-validation formatting, unchanged by this fix.
+
+- [x] Local visual acceptance corpus (2026-12-07): manifest all five supplied
+      `fixtures/private/entity_test` inputs, run matching-jar five-view CLI renders,
+      and generate a private HTML/JSON report with audit evidence.
+      Add decoded-RGBA regression comparison and record observed limitations;
+      original-client reference capture and visual approval remain separate.
+      Plan: `tasks/entity-completion-plan.md`, local visual acceptance slice.
+      Verified: 25 views per run, 196,276 entity instances / 12 IDs and 16 block
+      entities; all repeat RGBA comparisons identical; zero unknown/version/
+      variant/selector/entity-texture gaps. Nine new xtask tests, dropped-item
+      tests including the real stress fixture (3/3), and xtask Clippy pass.
+      Workspace tests: 941 passed, 13 ignored outside the sandbox (Windows video
+      timeout tests require ping). `cargo xtask check` still stops on pre-existing
+      CLI supervise/view-validation formatting. Reports: ignored
+      `renders/entity-visual-acceptance-2026-12-07/index.html`.
+- [ ] Original-client visual references and isolated samples: the current
+      corpus overlaps/occludes entities, contains no shulker despite the farm
+      filename, and does not cover the full registry. Review saved poses,
+      hand/armor items, goat horns and invisible armor stands; hanging signs and
+      other block-entity details remain incomplete. No reviewed flags changed.
 
 Capability map: `tasks/entity-rendering-capability-map.md`
 
@@ -305,6 +438,24 @@ Capability map: `tasks/entity-rendering-capability-map.md`
         Latest `cargo xtask check` passes format/workspace clippy, then stops on the
         same five misc-model tests. No assertions skipped or unsupported payloads aliased.
         Check log: Temp/opencode/entity-completion-check.log.
+- [ ] Manual projection pass (2026-12-07): rendered `fixtures/private/entity_test`
+      with the 1.20.1 and 26.2 client jars. All five fixtures report 0 unknown
+      IDs, 0 version/variant fallbacks, 0 uncovered selectors and 0 missing
+      textures; the 10 MB dropped-item stress test passes with 5,796,032
+      triangles. Outputs are under `renders/entity-test/`. Reproduce with
+      `cargo xtask entity-fixture-audit --litematic <file> --jar <jar>` and
+      `blockscope render <file> --client-jar <jar> --views 45,225`. Open findings:
+  - [ ] Snow golem `Pumpkin` resolves to a colour block because
+        `defaultState: "minecraft:carved_pumpkin"` omits `facing`; the 1.20.1
+        blockstate only defines `facing=` variants, so `select_variants` returns
+        none and the render reports `missing models 1`. Fix with
+        `minecraft:carved_pumpkin[facing=north]` and update the
+        `snow_golem` test pack to use real facing variants.
+  - [ ] `sign_test` has no text or typed sign geometry; `block-entity-details`
+        remains pending, so only fallback board shapes are tested.
+  - [ ] The projections still exercise unhandled equipment and pose keys:
+        `HandItems`/`ArmorItems`, fox sitting/sleeping/crouching, goat horns,
+        llama eating pose and creeper `ignited`.
 - [ ] `block-entity-models`: typed block-entity geometry.
 - [ ] `block-entity-details`: sign text, banner patterns, skull skins, items.
 - [ ] `entity-integration`: CLI/serve/worker, protocol, docs, golden corpus.
@@ -1656,6 +1807,15 @@ Still open:
       `cli/serve.rs`, `visibility/pyramid.rs`, `gpu/state_table.rs`,
       `visibility/coverage.rs`, `mesh/builder.rs`). Structural only; keep it as
       a separate change so a behaviour fix is never mixed with a move.
+      Rechecked 2026-12-07: 21 of 364 tracked Rust files exceed the limit
+      (17 under `src`, four tests/examples). Largest: `render/tests/gpu.rs`
+      2,474 lines, `cli/examples/cost_attribution.rs` 2,415,
+      `gpu/frame.rs` 2,282, `gpu/backend.rs` 1,673, `entity/catalog.rs` 1,494.
+      `cargo xtask check` and strict all-target GPU Clippy pass. The full gate
+      required running outside the sandbox: Windows `sleeping_child` uses
+      `ping`, which exits immediately with an IP driver error in the sandbox.
+      The current gate checks Rust formatting, Clippy, entity versions and tests;
+      it does not enforce file length or run Prettier on Markdown/JSON/YAML.
 - [ ] `entity-mesh/src/snapshot.rs`: `root_transform` omits vanilla's X mirror
       while `face_u` compensates only on North/South. Confirm against a vanilla
       reference render before changing it; a blind change mirrors every entity
@@ -1665,13 +1825,113 @@ Still open:
       `textured-materials.png` golden and there is no local vanilla render to
       confirm which order is right. Check against a client render first; a
       revert commit records the attempt.
-- [ ] `supervise.rs`: a request still being hashed when the shutdown grace
-      deadline expires is not answered. Track the pending hashes for shutdown.
+- [x] `supervise.rs`: retain pending hash request IDs and answer them before
+      `bye`, including when the workers exit before hashing completes.
 - [ ] Optional items: `state_table.rs` `fallback_bytes` counts translucent quads
       its comment says it skips; `backend.rs` leaves a readback buffer
       map-pending on early returns; `frame.rs` counts regions with no state runs
       as drawn; `cull.rs` lets a partially covering all-air region clear a
-      whole page's wall mask; `supervise.rs` `--memory` multiplication can
-      overflow and `route_key` ignores `--force-limits`; PNG/OBJ/PLY writes are
-      not atomic; duplicate view yaws overwrite each other; the worker validates
+      whole page's wall mask; `supervise.rs` `route_key` ignores `--force-limits`;
+      PNG/OBJ/PLY writes are not atomic; the worker validates
       options after parsing and has no panic barrier.
+
+## Bug audit (2026-12-07)
+
+Focused review of service lifecycle, option arithmetic and output naming.
+The initial read-only audit passed the existing `serve` and `supervise`
+integration suites (26 tests), but the following missing cases reproduced.
+Remediation is authorized: implement the five fixes, retain regression tests
+that failed before the fixes, then run `cargo xtask check`, the workspace build,
+strict GPU Clippy and the GPU-enabled workspace test suite. Implementation and
+focused regression checks are complete. Full validation passed:
+`cargo xtask check`, `cargo build --workspace`, strict all-target GPU Clippy,
+and the GPU-enabled workspace test suite. GPU adapter verification confirms
+hardware execution on an NVIDIA GeForce GTX 1650 SUPER (DXGI, not software).
+Real-file and real-jar opt-in tests retain their existing ignored status.
+
+Added 13 tests: nine integration regressions and four lifecycle/limit unit
+tests. The original failures were observed before fixing them; a mutation that
+restores late-hash duplicate responses also fails the new regression. Shared
+shutdown cleanup covers explicit shutdown, stdin EOF and worker restart failure;
+exit waits for stdout results even when the OS child has already exited.
+Moved the existing process/stdio helpers unchanged into `supervise/process.rs`
+so `supervise.rs` is below 800 lines. Protocol and bilingual user/changelog
+documentation describe the corrected behavior. The old protocol explicitly
+permitted duplicate yaw overwrites; this authorized change now rejects them.
+
+- [x] P1: `supervise.rs` handles one worker's `WorkerClosed` during shutdown
+      by failing every worker's busy job. With two workers, one idle and one
+      rendering a 2048x2048 CPU frame with a supplied input hash, the active
+      job receives `SHUTDOWN` and then success for the same ID (three of three
+      runs). Fail only the exiting worker's unresolved job and track terminal
+      responses so each accepted ID is answered once.
+- [x] P1: shutdown exits when all workers exit even if input hashing is still
+      pending. A valid raw NBT fixture with a 16 MiB metadata byte array renders
+      successfully through `serve`, but sending it to `supervise` immediately
+      followed by shutdown produces only `hello` and `bye`, with no result
+      (three of three runs). This confirms the pending-hash issue above.
+- [x] P2: `supervise --timeout 18446744073709551615` accepts the option, then
+      panics in dispatch when adding the duration to `Instant` for a render
+      request (debug exit 101). Validate image/video timeouts before spawning
+      workers and use checked deadline arithmetic.
+- [x] P2: `supervise --memory 17592186044416` panics at MiB-to-byte multiplication
+      in debug (exit 101); the unchecked multiplication wraps to zero in release.
+      Reject values that cannot be represented in bytes using checked arithmetic.
+- [x] P3: a successful `serve` request with `views: [45, 45]` reports two image
+      outputs pointing to the same `{id}-45.png`; only one file remains. CLI
+      multi-view naming uses the same angle-only scheme. Reject duplicate
+      parsed angles, deduplicate explicitly, or include a view index in names.
+
+## Offline render performance investigation (2026-12-08)
+
+- [x] Compare the existing local release binary with the checksum-verified
+      official v0.5.2 Windows binary on private `000001` and control `000002`.
+      At 1024x1024, ss2, 12 threads and streamed meshing, `000001` auto medians
+      are 19.7374 -> 19.9663 s with the 26.2 jar (3 runs), and
+      16.15885 -> 16.49510 s without assets (2 runs). Both select CPU; deltas
+      remain within batch variation. A separate explicit-CPU batch was 9.15%
+      slower, while the `000002` control was 10.99% faster. First CPU batch
+      overlapped a large-file inspection and is excluded from that comparison.
+      `000001` has no entities/block entities and keeps streaming; its geometry
+      and layer mix differ between versions. No production code was changed.
+      Evidence: ignored `out/perf-release-compare-20261208/report.txt`,
+      `results.json`, scripts, PNGs and per-run stdout/stderr.
+- [x] Follow up with the supplied 4K/ss1/12-thread CPU command; see the
+      2026-12-08 investigation below for measured overhead and remaining work.
+
+## Offline CPU render follow-up (2026-12-08)
+
+- [x] Repeat `000001` at 4096x4096, ss1, 12 threads, CPU, streamed auto,
+      nearest filtering and the 26.2 jar; collect process CPU time and built-in
+      project/tile/resolve timings. Six official/local pairs vary from -4.66%
+      to +18.81% wall time. Same-toolchain rebuilds do not show a stable 9%
+      increase in CPU computation. The original 1024/ss2 case was also repeated.
+- [x] Localize a real preparation overhead: standalone materials medians rise
+      by 0.54 s with original binaries and 0.75 s with matched builds. Public API
+      probes on the same 23,812 states attribute most of the increase to 440
+      regular-sign variants: 19.2 -> 478.9 ms median cumulative resolution.
+      `build_sign_model` repeatedly probes 11 absent legacy atlas paths; ZIP
+      missing-name lookup falls back across the 31,709-entry jar. Entity catalog
+      initialization is only 7-9 ms; a ZIP-only upgrade does not reproduce the
+      slowdown. Evidence: ignored
+      `out/perf-release-compare-20261208/4k-cpu/investigation.txt` and raw logs.
+- [ ] Validate an optional-sign-texture existence/miss cache scoped to the
+      resource source, preserving modern fallback, old sign geometry, overlays
+      and missing-texture diagnostics; add focused regressions and repeat 4K.
+      The isolated cache experiment was not approved and was not executed.
+      Product source/dependencies remain unchanged by this investigation.
+
+## Projection memory and DDA capability-map review (2026-12-09)
+
+Capability map: `tasks/projection-memory-and-dda-capability-map.md`
+
+- [x] Review module boundaries against the current renderer and local Forbidden
+      City logs; confirm the triangle counts and 24-byte internal pixel buffers.
+      Existing streaming/table and forced translucent-spill parity tests pass
+      (3 focused tests). Capability-map text remains unchanged and proposed.
+- [ ] Clarify the row-band delivery scope: PNG/CLI band sink versus full-frame
+      `RenderOutput` consumers, including the remaining output-buffer memory.
+- [ ] Define DDA coverage for entities, block entities and sign text; state
+      explicit rejection/fallback behavior for unsupported content.
+- [ ] Define DDA parity separately from row-band byte-exact output, including
+      transparency-order differences from the existing triangle rasterizer.

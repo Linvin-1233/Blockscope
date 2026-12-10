@@ -642,6 +642,52 @@
       "defaultVariant": "default",
       "variants": [
         {
+          "id": "crackiness_high",
+          "model": {
+            "kind": "parts",
+            "family": "iron_golem",
+            "textures": [
+              "entity/iron_golem/iron_golem",
+              "entity/iron_golem/iron_golem_crackiness_high"
+            ],
+            "textureOverlays": [{ "texture": 1 }]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "when": { "path": "Health", "lt": 25 },
+          "notes": "26.2 IronGolemCrackinessLayer re-draws the parent IRON_GOLEM model with the crackiness texture. IronGolem.getCrackiness() is Crackiness.GOLEM.byFraction(health / maxHealth) and GOLEM uses 0.25/0.5/0.75 fractions against a MAX_HEALTH of 100."
+        },
+        {
+          "id": "crackiness_medium",
+          "model": {
+            "kind": "parts",
+            "family": "iron_golem",
+            "textures": [
+              "entity/iron_golem/iron_golem",
+              "entity/iron_golem/iron_golem_crackiness_medium"
+            ],
+            "textureOverlays": [{ "texture": 1 }]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "when": { "path": "Health", "lt": 50 }
+        },
+        {
+          "id": "crackiness_low",
+          "model": {
+            "kind": "parts",
+            "family": "iron_golem",
+            "textures": [
+              "entity/iron_golem/iron_golem",
+              "entity/iron_golem/iron_golem_crackiness_low"
+            ],
+            "textureOverlays": [{ "texture": 1 }]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "when": { "path": "Health", "lt": 75 }
+        },
+        {
           "id": "default",
           "model": {
             "kind": "parts",
@@ -651,7 +697,8 @@
             ]
           },
           "reviewed": false,
-          "sourceVersion": "26.2"
+          "sourceVersion": "26.2",
+          "notes": "Crackiness.Level.NONE draws no overlay. An absent saved Health means full health, which is also the vanilla default when LivingEntity reads no Health tag."
         }
       ]
     },
@@ -681,7 +728,7 @@
                 "kind": "block",
                 "part": "head",
                 "source": "Pumpkin",
-                "defaultState": "minecraft:carved_pumpkin",
+                "defaultState": "minecraft:carved_pumpkin[facing=north]",
                 "when": { "path": "Pumpkin", "eq": true },
                 "centered": true,
                 "transform": {
@@ -694,7 +741,7 @@
           },
           "reviewed": false,
           "sourceVersion": "26.2",
-          "notes": "1.20.1 SnowGolemHeadLayer folded into this Y-up model space. Vanilla translate(0,-0.34375,0) + mulPose(Y 180) + scale(0.625,-0.625,-0.625) and the block-local translate(-0.5,-0.5,-0.5) collapse to: centered X/Z, +0.03125 block Y (0.5 model units), uniform 0.625 scale and no residual rotation. The -0.5 Y block offset is folded into the 0.5 model-unit translation; the pumpkin front stays on -Z, so it must not keep the vanilla Y 180."
+          "notes": "1.20.1 SnowGolemHeadLayer folded into this Y-up model space. Vanilla translate(0,-0.34375,0) + mulPose(Y 180) + scale(0.625,-0.625,-0.625) and the block-local translate(-0.5,-0.5,-0.5) collapse to: centered X/Z, +0.03125 block Y (0.5 model units), uniform 0.625 scale and no residual rotation. The -0.5 Y block offset is folded into the 0.5 model-unit translation; the pumpkin front stays on -Z, so it must not keep the vanilla Y 180. 26.2 SnowGolemRenderer resolves Blocks.CARVED_PUMPKIN.defaultBlockState(), and CarvedPumpkinBlock registers FACING=NORTH, so the default state must spell out facing=north: the vanilla blockstate file only defines facing= variants."
         }
       ]
     },

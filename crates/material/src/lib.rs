@@ -8,6 +8,7 @@ mod entity;
 mod error;
 mod json;
 mod model;
+mod sign;
 mod source;
 mod texture;
 mod tint;

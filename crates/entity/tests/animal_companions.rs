@@ -352,17 +352,23 @@ fn actual_registry_sweeps_all_rabbit_cat_wolf_and_fox_texture_cases() {
             let VariantModel::Parts(sample_parts) = &sample.variant.model else {
                 panic!("parts required")
             };
-            assert_eq!(sample_parts.texture_selectors.len(), 1);
-            let selector = &sample_parts.texture_selectors[0];
-            assert_eq!(selector.slot, 0);
-            assert_eq!(selector.cases.len(), cases.len());
-            for (key, _) in &cases {
-                let key = if name == "cat" || name == "wolf" {
-                    format!("minecraft:{key}")
-                } else {
-                    (*key).to_string()
-                };
-                assert!(selector.cases.contains_key(&key), "{name}: missing {key}");
+            // `animal_state` resolves the wolf and fox coats from saved state, so
+            // the resolved variant no longer carries the declared selector.
+            if matches!(name, "rabbit" | "cat") {
+                assert_eq!(sample_parts.texture_selectors.len(), 1);
+                let selector = &sample_parts.texture_selectors[0];
+                assert_eq!(selector.slot, 0);
+                assert_eq!(selector.cases.len(), cases.len());
+                for (key, _) in &cases {
+                    let key = if name == "cat" {
+                        format!("minecraft:{key}")
+                    } else {
+                        (*key).to_string()
+                    };
+                    assert!(selector.cases.contains_key(&key), "{name}: missing {key}");
+                }
+            } else {
+                assert!(sample_parts.texture_selectors.is_empty());
             }
             for (key, texture) in &cases {
                 for tame in [false, true] {
@@ -454,10 +460,16 @@ fn actual_registry_collar_texture_tints_preserve_base_and_baby_cat_blocker() {
                 }
                 assert_eq!(parts.texture_tints.len(), 2);
                 assert!(parts.texture_tints[0].is_none());
-                let Some(Tint::Dye { path }) = &parts.texture_tints[1] else {
-                    panic!("collar dye required")
+                // WolfCollarLayer and CatCollarLayer tint with
+                // DyeColor.getTextureDiffuseColor, resolved by animal_state.
+                let Some(Tint::Fixed { color: tint }) = &parts.texture_tints[1] else {
+                    panic!("collar fixed tint required")
                 };
-                assert_eq!(path.get(&entity.data), Some(&NbtValue::Byte(color)));
+                let expected = [
+                    "f9fffe", "f9801d", "c74ebd", "3ab3da", "fed83d", "80c71f", "f38baa", "474f52",
+                    "9d9d97", "169c9c", "8932b8", "3c44aa", "835432", "5e7c16", "b02e26", "1d1d21",
+                ][usize::from(color as u8)];
+                assert_eq!(tint, expected);
                 assert_eq!(
                     parts.textures[1],
                     format!(
