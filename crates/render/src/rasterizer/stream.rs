@@ -736,7 +736,12 @@ where
 fn copy_tile(job: &TileJob, colors: &[[f32; 4]], output: &mut [u8], width: u32) {
     for (row, source) in colors.chunks_exact(job.width as usize).enumerate() {
         let offset = ((job.y0 as usize + row) * width as usize + job.x0 as usize) * 4;
-        for (dest, color) in output[offset..].chunks_exact_mut(4).zip(source) {
+        for (dest, color) in output[offset..]
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(source)
+        {
             let alpha = to_u8(color[3]);
             if alpha == 0 {
                 dest.fill(0);

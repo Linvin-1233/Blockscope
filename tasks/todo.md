@@ -1981,10 +1981,10 @@ The implementation and the Forbidden City benchmark remain unverified.
 - [x] [RB5 有序暂存不透明和镂空图元](row-band-output-plan.md#rb5-有序暂存不透明和镂空图元)
 - [x] [RB6 合并透明层与全图统计](row-band-output-plan.md#rb6-合并透明层与全图统计)
 - [x] **检查点 B　表模式、逐页与溢写的图像和统计一致**
-- [ ] [RB7 让网格生产方能在接收失败时停止](row-band-output-plan.md#rb7-让网格生产方能在接收失败时停止)
-- [ ] [RB8 接入单视角 CPU 文件输出](row-band-output-plan.md#rb8-接入单视角-cpu-文件输出)
-- [ ] **检查点 C　命令行选择、拒绝与兼容性通过**
-- [ ] [RB9 一致性矩阵和分配计量](row-band-output-plan.md#rb9-一致性矩阵和分配计量)
+- [x] [RB7 让网格生产方能在接收失败时停止](row-band-output-plan.md#rb7-让网格生产方能在接收失败时停止)
+- [x] [RB8 接入单视角 CPU 文件输出](row-band-output-plan.md#rb8-接入单视角-cpu-文件输出)
+- [x] **检查点 C　命令行选择、拒绝与兼容性通过**
+- [x] [RB9 一致性矩阵和分配计量](row-band-output-plan.md#rb9-一致性矩阵和分配计量)
 - [ ] [RB10 记录性能与兼容性结果](row-band-output-plan.md#rb10-记录性能与兼容性结果)
 - [ ] **检查点 D　像素内存、临时存储及回归证据齐全，分带输出可独立交付**
 
@@ -2020,3 +2020,5 @@ The implementation and the Forbidden City benchmark remain unverified.
 **分带 A**　行序、文件全字节与解码、短写及 seek/flush 错误、替换失败和哨兵文件检查通过。
 
 **分带 B**　257×131 的两种精度、四档超采样、四种带高及 1/4 线程与表模式和逐页模式一致。带高 7 强制两类暂存落盘。
+
+**分带 C 与 RB9**　首批失败会停止后续网格生产。CLI 覆盖所有网格选项、纹理、合并实体范围、正反面文字和旧版 Text2。两组各 64 种配置的像素及统计一致。实际编码器在三种高度的堆增量峰值均为 425,088 字节。

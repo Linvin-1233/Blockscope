@@ -31,6 +31,9 @@ impl Store {
             records: 0,
         }
     }
+    pub(super) fn capacity(&self) -> usize {
+        self.runs.iter().map(|run| run.bytes.capacity()).sum()
+    }
     fn stride(&self) -> usize {
         match self.precision {
             RenderPrecision::Exact => 127,
@@ -64,10 +67,8 @@ impl Store {
         debug_assert!(cursor.is_empty());
         for i in bands {
             let run = &mut self.runs[i];
-            if run.bytes.capacity() == 0 {
-                run.bytes.reserve_exact(self.limit.min(8192).max(stride));
-            }
-            if run.bytes.len() + stride > self.limit && !run.bytes.is_empty() {
+            self.records += 1;
+            if run.bytes.len() + stride > self.limit {
                 let dir = match &self.directory {
                     Some(dir) => dir,
                     None => self.directory.insert(tempfile::tempdir()?),
@@ -76,17 +77,30 @@ impl Store {
                     .append(true)
                     .create(true)
                     .open(dir.path().join(i.to_string()))?;
-                file.write_all(&run.bytes)?;
-                self.disk_bytes += run.bytes.len() as u64;
-                run.written += run.bytes.len() as u64;
+                let direct = self.limit < stride;
+                let bytes = if direct {
+                    &record[..stride]
+                } else {
+                    &run.bytes
+                };
+                file.write_all(bytes)?;
+                self.disk_bytes += bytes.len() as u64;
+                run.written += bytes.len() as u64;
+                if direct {
+                    continue;
+                }
                 run.bytes.clear();
             }
             if run.bytes.capacity() - run.bytes.len() < stride {
-                let target = (run.bytes.capacity() * 2).min(self.limit);
+                let target = run
+                    .bytes
+                    .capacity()
+                    .saturating_mul(2)
+                    .max(8192)
+                    .min(self.limit);
                 run.bytes.reserve_exact(target - run.bytes.len());
             }
             run.bytes.extend_from_slice(&record[..stride]);
-            self.records += 1;
         }
         Ok(())
     }
@@ -181,6 +195,44 @@ fn decode<T>(mut r: &[u8], value: impl Fn(&mut &[u8]) -> T) -> io::Result<QuadRe
 mod tests {
     use super::*;
     #[test]
+    fn broken_store_cannot_publish_partial_image() {
+        use blockscope_scene::{BlockStateKey, PackedIndices, Region};
+        let region = Region {
+            name: "one".into(),
+            origin: [0; 3],
+            size: [1; 3],
+            data_version: 3700,
+            palette: vec![BlockStateKey::simple("minecraft:stone")],
+            states: PackedIndices::from_values(2, &[0]).unwrap(),
+            block_entities: vec![],
+            entities: vec![],
+            pending_block_tick_count: 0,
+            pending_fluid_tick_count: 0,
+        };
+        let scene = Scene::new(Default::default(), vec![region], vec![]).unwrap();
+        let opts = RenderOptions {
+            width: 64,
+            height: 64,
+            backend: crate::RenderBackend::Cpu,
+            ..Default::default()
+        };
+        let mesh = blockscope_mesh::build_mesh(
+            &scene,
+            &blockscope_mesh::ColorBlockCatalog::default(),
+            &Default::default(),
+        )
+        .unwrap();
+        let mut raster = BandRenderer::with_budgets(&scene, &opts, None, 64, 0, 100).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("0")).unwrap();
+        raster.geometry.directory = Some(dir);
+        let failure = raster.render_pages(&mesh.pages).unwrap_err();
+        assert_eq!(raster.render_pages(&[]), Err(failure.clone()));
+        let sink = Rows::new(raster.layout, |_: &[u8]| panic!("must not emit rows"));
+        assert_eq!(raster.finish(sink).err(), Some(failure));
+    }
+
+    #[test]
     fn ordered_replay_in_memory_and_on_disk() {
         for precision in [RenderPrecision::Fast, RenderPrecision::Exact] {
             for budget in [1, 100_000] {
@@ -203,6 +255,7 @@ mod tests {
                         .unwrap();
                 }
                 assert_eq!(store.disk_bytes > 0, budget == 1);
+                assert!(store.capacity() <= budget);
                 for i in 0..3 {
                     let mut seen = vec![];
                     store

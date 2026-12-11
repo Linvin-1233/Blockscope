@@ -91,6 +91,9 @@ fn clipped_rows_match_full_and_streamed_geometry() {
                     );
                     assert_eq!(result.statistics, reference.statistics);
                     assert_eq!(result.translucent_spilled, spill);
+                    assert_eq!(result.translucent_written > 0, spill);
+                    assert!(result.translucent_read >= result.translucent_written);
+                    assert!(result.opaque_capacity <= if spill { 1 } else { 10_000_000 });
                     assert_eq!(result.spool_bytes > 0, spill);
                     assert!(
                         result.peak_pixel_bytes
@@ -98,6 +101,102 @@ fn clipped_rows_match_full_and_streamed_geometry() {
                                 * b as usize
                                 * (28 * supersample as usize * supersample as usize + 4)
                     );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn textured_cutout_and_equal_depth_crossing_layers_keep_order() {
+    use blockscope_material::{AssetSource, MaterialSet};
+    use blockscope_mesh::{Quad, RenderLayer, Vertex};
+    use blockscope_render::render_mesh_with_textures;
+    let pack = tempfile::tempdir().unwrap();
+    cutout_pack(pack.path());
+    let mut source = AssetSource::new();
+    source.add_dir(pack.path()).unwrap();
+    let materials = MaterialSet::open(source).unwrap();
+    let scene = scene(vec![region(
+        "a",
+        [0; 3],
+        [1; 3],
+        &["minecraft:stone"],
+        &[0],
+    )]);
+    let mut mesh = build_mesh(&scene, &materials, &MeshLimits::default()).unwrap();
+    let page = &mut mesh.pages[0];
+    let texture = page.quads[0].texture;
+    assert_ne!(texture, blockscope_mesh::NO_TEXTURE);
+    for (near, far, color) in [
+        (1., 2., [255, 0, 0, 128]),
+        (2., 1., [0, 255, 0, 128]),
+        (2., 1., [0, 0, 255, 128]),
+    ] {
+        let vertices =
+            [[0., 0., near], [1., 0., far], [1., 1., far], [0., 1., near]].map(|position| Vertex {
+                position,
+                uv: blockscope_mesh::encode_uv([position[0], position[1]]),
+            });
+        page.quads.push(Quad::new(
+            vertices,
+            [0., 0., 1.],
+            color,
+            [3; 4],
+            texture,
+            RenderLayer::Translucent,
+            false,
+            &mut page.float_positions,
+            &mut page.float_normals,
+        ));
+    }
+    let textures = materials.textures();
+    for precision in [RenderPrecision::Exact, RenderPrecision::Fast] {
+        for supersample in 1..=4 {
+            let mut opts = RenderOptions {
+                width: 257,
+                height: 131,
+                yaw: 0.,
+                elevation: 0.,
+                supersample,
+                precision,
+                backend: RenderBackend::Cpu,
+                threads: 1,
+                ..Default::default()
+            };
+            let reference = render_mesh_with_textures(&scene, &mesh, &opts, &textures).unwrap();
+            assert!(
+                reference.statistics.cutout_triangles > 0
+                    && reference.statistics.translucent_triangles > 0
+            );
+            for threads in [1, 4] {
+                opts.threads = threads;
+                for b in [1, 7, 64, 131] {
+                    let mut renderer = BandRenderer::with_budgets(
+                        &scene,
+                        &opts,
+                        Some(&textures),
+                        b,
+                        100000,
+                        if b == 64 { 1 } else { 100 },
+                    )
+                    .unwrap();
+                    renderer.render_pages(&mesh.pages).unwrap();
+                    let mut bytes = vec![];
+                    let result = renderer
+                        .finish(Rows::new(
+                            BandLayout::new(&opts, b).unwrap(),
+                            |rgba: &[u8]| {
+                                bytes.extend_from_slice(rgba);
+                                Ok(())
+                            },
+                        ))
+                        .unwrap();
+                    assert!(
+                        reference.rgba == bytes,
+                        "precision {precision:?}, S={supersample}, B={b}"
+                    );
+                    assert_eq!(reference.statistics, result.statistics);
                 }
             }
         }

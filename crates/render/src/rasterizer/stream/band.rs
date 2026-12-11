@@ -2,7 +2,7 @@ mod store;
 use super::*;
 use crate::band::BandLayout;
 use crate::band::{RowSink, Rows};
-use crate::rasterizer::{bin::bin_quads, project::QuadPoint};
+use crate::rasterizer::project::QuadPoint;
 use std::ops::Range;
 use store::Store;
 
@@ -11,6 +11,9 @@ pub struct BandResult {
     pub peak_pixel_bytes: usize,
     pub translucent_spilled: bool,
     pub spool_bytes: u64,
+    pub opaque_capacity: usize,
+    pub translucent_written: u64,
+    pub translucent_read: u64,
     pub replayed_quads: u64,
     pub replay_time: Duration,
     pub encode_time: Duration,
@@ -24,6 +27,7 @@ pub struct BandRenderer<'a> {
     geometry: Store,
     translucent: TranslucentStore,
     stats: RenderStatistics,
+    failure: Option<RenderError>,
     size: u32,
 }
 
@@ -75,6 +79,7 @@ impl<'a> BandRenderer<'a> {
                 spool_bytes,
             ),
             translucent: TranslucentStore::new(translucent_budget, cols, lines, size),
+            failure: None,
             stats: RenderStatistics {
                 width: options.width,
                 height: options.height,
@@ -88,10 +93,15 @@ impl<'a> BandRenderer<'a> {
     }
 
     pub fn render_pages(&mut self, pages: &[MeshPage]) -> Result<(), RenderError> {
-        match self.options.precision {
+        if let Some(err) = &self.failure {
+            return Err(err.clone());
+        }
+        let result = match self.options.precision {
             RenderPrecision::Exact => self.project::<[f64; 3]>(pages),
             RenderPrecision::Fast => self.project::<[f32; 3]>(pages),
-        }
+        };
+        self.failure = result.as_ref().err().cloned();
+        result
     }
 
     fn project<P: QuadPoint>(&mut self, pages: &[MeshPage]) -> Result<(), RenderError> {
@@ -132,6 +142,9 @@ impl<'a> BandRenderer<'a> {
     }
 
     pub fn finish<S: RowSink>(mut self, mut sink: Rows<S>) -> Result<BandResult, RenderError> {
+        if let Some(err) = self.failure {
+            return Err(err);
+        }
         if sink.layout() != self.layout {
             return Err(RenderError::invalid("band output layout mismatch"));
         }
@@ -139,10 +152,10 @@ impl<'a> BandRenderer<'a> {
         let (w, h) = (o.internal_width(), o.internal_height());
         let cols = w.div_ceil(self.size);
         let parts = self.translucent.finish().map_err(storage_error)?;
-        let trans_bins = match &parts {
-            TranslucentParts::Memory(t) if !t.is_empty() => Some(bin_triangles(t, w, h, self.size)),
-            _ => None,
-        };
+        let mut translucent_read = 0u64;
+        let mut translucent_written = 0u64;
+        let mut last_bucket = None;
+        let opaque_capacity = self.geometry.capacity();
         let mut peak = 0;
         let mut replay_time = Duration::ZERO;
         let mut encode_time = Duration::ZERO;
@@ -150,11 +163,17 @@ impl<'a> BandRenderer<'a> {
             let start = Instant::now();
             let win = self.layout.samples(band.clone());
             let first = (win.start / self.size * cols) as usize;
+            let tile_rows = win.start / self.size..win.end.div_ceil(self.size);
+            let make_bins = || BinSet::window(w, h, self.size, tile_rows.clone());
             let tiles = active_tiles(o, self.size, win.clone());
             let threads = worker_count(o.threads, tiles.len());
             self.geometry
                 .replay(i, |quads| {
-                    let bins = bin_quads(&quads, w, h, self.size);
+                    let mut bins = make_bins();
+                    match &quads {
+                        QuadTable::Exact(q) => bins.push_quads(q, 0),
+                        QuadTable::Fast(q) => bins.push_quads(q, 0),
+                    }
                     let touched: Vec<_> = (0..tiles.len())
                         .filter(|j| !bins.is_empty(first + j))
                         .collect();
@@ -171,7 +190,10 @@ impl<'a> BandRenderer<'a> {
                 .map_err(|e| RenderError::temp_storage(e.to_string()))?;
             match &parts {
                 TranslucentParts::Memory(t) => {
-                    if let Some(bins) = &trans_bins {
+                    if !t.is_empty() {
+                        let mut window = make_bins();
+                        window.push_triangles(t);
+                        let bins = &window;
                         let touched: Vec<_> = (0..tiles.len())
                             .filter(|j| !bins.is_empty(first + j))
                             .collect();
@@ -191,6 +213,13 @@ impl<'a> BandRenderer<'a> {
                         reader.buckets_for_rows(win.start / self.size..win.end.div_ceil(self.size))
                     {
                         let records = reader.read_bucket(bucket).map_err(storage_error)?;
+                        let bytes = records.values().map(|r| r.len() as u64).sum::<u64>()
+                            * Triangle::RECORD_BYTES as u64;
+                        translucent_read += bytes;
+                        if last_bucket.is_none_or(|b| bucket > b) {
+                            translucent_written += bytes;
+                            last_bucket = Some(bucket);
+                        }
                         render_translucent_bucket(
                             &tiles,
                             first,
@@ -217,6 +246,9 @@ impl<'a> BandRenderer<'a> {
             peak_pixel_bytes: peak,
             translucent_spilled: matches!(parts, TranslucentParts::Spilled(_)),
             spool_bytes: self.geometry.disk_bytes,
+            opaque_capacity,
+            translucent_read,
+            translucent_written,
             replayed_quads: self.geometry.records,
             replay_time,
             encode_time,

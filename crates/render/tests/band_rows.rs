@@ -35,7 +35,12 @@ fn bands_cover_exactly_once() {
             sink.finish().unwrap();
             assert_eq!(samples, (0..131 * s).collect::<Vec<_>>());
             assert_eq!(
-                bytes.chunks_exact(148).map(|r| r[0]).collect::<Vec<_>>(),
+                bytes
+                    .as_chunks::<148>()
+                    .0
+                    .iter()
+                    .map(|r| r[0])
+                    .collect::<Vec<_>>(),
                 (0..131).collect::<Vec<u8>>()
             );
         }
