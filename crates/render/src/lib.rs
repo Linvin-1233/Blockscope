@@ -1,6 +1,7 @@
 //! Color-block rasterizer and PNG output.
 
 mod backend;
+pub mod band;
 mod camera;
 mod error;
 #[cfg(any(feature = "gpu", feature = "diagnostics"))]
