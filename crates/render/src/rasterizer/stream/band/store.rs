@@ -113,23 +113,26 @@ impl Store {
         let run = std::mem::take(&mut self.runs[i]);
         if run.written > 0 {
             let path = self.directory.as_ref().unwrap().path().join(i.to_string());
-            let mut reader = File::open(&path)?;
-            let mut remaining = run.written;
-            if reader.metadata()?.len() != remaining || !remaining.is_multiple_of(stride as u64) {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "invalid band record length",
-                ));
+            // Close the reader before removing the band's temporary file.
+            {
+                let mut reader = File::open(&path)?;
+                let mut remaining = run.written;
+                if reader.metadata()?.len() != remaining || !remaining.is_multiple_of(stride as u64)
+                {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "invalid band record length",
+                    ));
+                }
+                let mut buffer =
+                    vec![0; (stride * 4096).min(remaining.min(usize::MAX as u64) as usize)];
+                while remaining > 0 {
+                    let n = remaining.min(buffer.len() as u64) as usize;
+                    reader.read_exact(&mut buffer[..n])?;
+                    consume(self.decode(&buffer[..n])?);
+                    remaining -= n as u64;
+                }
             }
-            let mut buffer =
-                vec![0; (stride * 4096).min(remaining.min(usize::MAX as u64) as usize)];
-            while remaining > 0 {
-                let n = remaining.min(buffer.len() as u64) as usize;
-                reader.read_exact(&mut buffer[..n])?;
-                consume(self.decode(&buffer[..n])?);
-                remaining -= n as u64;
-            }
-            drop(reader);
             std::fs::remove_file(path)?;
         }
         for part in run.bytes.chunks(4096 * stride) {
@@ -286,6 +289,9 @@ mod tests {
                             }
                         })
                         .unwrap();
+                    if let Some(dir) = &store.directory {
+                        assert!(!dir.path().join(i.to_string()).try_exists().unwrap());
+                    }
                     assert_eq!(
                         seen,
                         if i == 0 {
