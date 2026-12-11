@@ -1,4 +1,5 @@
 mod index;
+mod parity;
 mod reference;
 mod render;
 mod walk;

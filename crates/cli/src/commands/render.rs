@@ -90,7 +90,7 @@ pub(crate) struct RenderArgs {
     /// flat-v1 or simple-ao-v1.
     #[arg(long, default_value = "simple-ao-v1", value_name = "PROFILE")]
     lighting: String,
-    /// Rasterization backend: cpu, gpu, or auto (default).
+    /// Backend: cpu, gpu, auto (default), or dda (experimental block-only CPU).
     #[arg(long, default_value = "auto", value_name = "BACKEND")]
     backend: String,
     /// CPU projection precision: exact (default) or fast.
@@ -157,12 +157,17 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
             args.lighting
         ))
     })?;
-    let backend = RenderBackend::parse(&args.backend).ok_or_else(|| {
-        CliError::input(format!(
-            "INVALID_RENDER_OPTIONS: unknown backend '{}'",
-            args.backend
-        ))
-    })?;
+    let use_dda = args.backend == "dda";
+    let backend = if use_dda {
+        RenderBackend::Cpu
+    } else {
+        RenderBackend::parse(&args.backend).ok_or_else(|| {
+            CliError::input(format!(
+                "INVALID_RENDER_OPTIONS: unknown backend '{}'",
+                args.backend
+            ))
+        })?
+    };
     let precision = RenderPrecision::parse(&args.precision).ok_or_else(|| {
         CliError::input(format!(
             "INVALID_RENDER_OPTIONS: unknown precision '{}'",
@@ -178,6 +183,9 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
         || args.terminal_width.is_some()
         || args.terminal_height.is_some();
 
+    if use_dda {
+        dda::validate_options(&args, show_terminal, view_count)?;
+    }
     if let Some(rows) = args.band_rows
         && (rows == 0
             || rows > args.height
@@ -240,6 +248,9 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
     )?;
     parse_stage.finish();
     let parse_ms = parse_started.elapsed().as_secs_f64() * 1000.0;
+    if use_dda {
+        return dda::run(&args, &scene, &view_options[0], parse_ms);
+    }
 
     let materials_stage = progress.stage("Loading materials");
     let materials = load_materials(&args.assets)?;

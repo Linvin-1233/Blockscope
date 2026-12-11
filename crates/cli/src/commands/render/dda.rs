@@ -5,7 +5,7 @@ fn check_scene(s: &Scene) -> Result<(), CliError> {
     blockscope_render::dda::check_scene(s).map_err(|e| CliError::input(e.to_string()))
 }
 
-fn validate_options(
+pub(super) fn validate_options(
     args: &super::RenderArgs,
     terminal: bool,
     views: usize,
@@ -31,6 +31,95 @@ fn validate_options(
         return Err(CliError::input(format!(
             "INVALID_RENDER_OPTIONS: --backend dda conflicts with {flag}"
         )));
+    }
+    Ok(())
+}
+
+pub(super) fn run(
+    args: &super::RenderArgs,
+    scene: &Scene,
+    options: &blockscope_render::RenderOptions,
+    parse_ms: f64,
+) -> Result<(), CliError> {
+    use blockscope_mesh::ColorBlockCatalog;
+    use blockscope_render::{
+        band::{BandLayout, png_rows},
+        dda::{DdaError, DdaLimits, DdaRenderer},
+    };
+    use std::time::Instant;
+    if args.limits.ignore_block_entity_nbt {
+        eprintln!(
+            "warning: --ignore-block-entity-nbt omits block entities and sign text; recovery from truncated TileEntities can omit later records"
+        );
+    }
+    check_scene(scene)?;
+    let layout = BandLayout::new(options, args.band_rows.unwrap_or(options.height.min(64)))?;
+    let force = args.limits.force_limits;
+    let limits = DdaLimits::from_mesh(&crate::mesh_limits(force), force)?;
+    let error = |e: DdaError| CliError::input(e.to_string());
+    let start = Instant::now();
+    let materials = crate::load_materials(&args.assets)?;
+    let snapshot = materials
+        .as_ref()
+        .map(|m| crate::material_snapshot(scene, m));
+    let colors = if snapshot.is_none() {
+        let catalog = ColorBlockCatalog::new().map_err(CliError::internal)?;
+        Some(catalog.snapshot(scene.regions.iter().flat_map(|r| r.palette.iter().cloned())))
+    } else {
+        None
+    };
+    let materials_ms = start.elapsed().as_secs_f64() * 1000.;
+    let start = Instant::now();
+    let renderer = match &snapshot {
+        Some(s) => DdaRenderer::new(scene, s, Some(s.textures()), options, limits),
+        None => DdaRenderer::new(
+            scene,
+            colors.as_ref().expect("color snapshot"),
+            None,
+            options,
+            limits,
+        ),
+    }
+    .map_err(error)?;
+    let prepare_ms = start.elapsed().as_secs_f64() * 1000.;
+    let start = Instant::now();
+    let stats = super::output::atomic_output(&args.output, |file| {
+        renderer.render(png_rows(file, layout)?).map_err(error)
+    })?;
+    let render_ms = start.elapsed().as_secs_f64() * 1000.;
+    if std::env::var_os("BLOCKSCOPE_STREAM_TIMING").is_some() {
+        eprintln!(
+            "dda parse_ms={parse_ms:.3} materials_ms={materials_ms:.3} prepare_ms={prepare_ms:.3} render_and_png_ms={render_ms:.3} peak_bytes={} pixel_bytes={}",
+            stats.peak_bytes, stats.peak_pixel_bytes
+        );
+    }
+    if args.json {
+        println!(
+            "{}",
+            serde_json::json!({
+              "backendUsed":"dda","width":options.width,"height":options.height,"supersample":options.supersample,"bandRows":layout.rows(),
+              "ignoredBlockEntityNbt":args.limits.ignore_block_entity_nbt,"rays":stats.rays,"sectionsSkipped":stats.sections_skipped,
+              "cellsVisited":stats.cells_visited,"indexBytes":stats.index_bytes,"subcellsSkipped":stats.subcells_skipped,
+              "peakWorkingBytes":stats.peak_bytes,"peakPixelBytes":stats.peak_pixel_bytes
+            })
+        );
+    } else {
+        println!(
+            "backend: dda (experimental CPU)\noutput: {}\nsize: {}x{}\nband rows: {}\nrays: {}\nindex bytes: {}",
+            args.output.display(),
+            options.width,
+            options.height,
+            layout.rows(),
+            stats.rays,
+            stats.index_bytes
+        );
+        if let Some(s) = &snapshot {
+            let d = s.diagnostics();
+            println!(
+                "materials: {} missing models, {} missing textures",
+                d.missing_models, d.missing_textures
+            );
+        }
     }
     Ok(())
 }

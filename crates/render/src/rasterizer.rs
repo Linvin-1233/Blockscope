@@ -14,6 +14,8 @@ mod project;
 mod spill;
 mod stream;
 mod tile;
+#[cfg(test)]
+pub(crate) mod trace;
 
 /// Crate-internal wrapper for production `compact::qualify`, used by the
 /// diagnostic's record-class audit.
