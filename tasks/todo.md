@@ -1977,10 +1977,10 @@ The implementation and the Forbidden City benchmark remain unverified.
 - [x] [RB2 验证有界编码的文件一致性](row-band-output-plan.md#rb2-验证有界编码的文件一致性)
 - [x] [RB3 文件提交与故障清理](row-band-output-plan.md#rb3-文件提交与故障清理)
 - [x] **检查点 A　行序、PNG 字节与出错后的原文件保护通过**
-- [ ] [RB4 只为当前带分配像素](row-band-output-plan.md#rb4-只为当前带分配像素)
-- [ ] [RB5 有序暂存不透明和镂空图元](row-band-output-plan.md#rb5-有序暂存不透明和镂空图元)
-- [ ] [RB6 合并透明层与全图统计](row-band-output-plan.md#rb6-合并透明层与全图统计)
-- [ ] **检查点 B　表模式、逐页与溢写的图像和统计一致**
+- [x] [RB4 只为当前带分配像素](row-band-output-plan.md#rb4-只为当前带分配像素)
+- [x] [RB5 有序暂存不透明和镂空图元](row-band-output-plan.md#rb5-有序暂存不透明和镂空图元)
+- [x] [RB6 合并透明层与全图统计](row-band-output-plan.md#rb6-合并透明层与全图统计)
+- [x] **检查点 B　表模式、逐页与溢写的图像和统计一致**
 - [ ] [RB7 让网格生产方能在接收失败时停止](row-band-output-plan.md#rb7-让网格生产方能在接收失败时停止)
 - [ ] [RB8 接入单视角 CPU 文件输出](row-band-output-plan.md#rb8-接入单视角-cpu-文件输出)
 - [ ] **检查点 C　命令行选择、拒绝与兼容性通过**
@@ -2018,3 +2018,5 @@ The implementation and the Forbidden City benchmark remain unverified.
 - [ ] **检查点 F　记录功能验收、完整场景可比性和性能结论，注明未验证项**
 
 **分带 A**　行序、文件全字节与解码、短写及 seek/flush 错误、替换失败和哨兵文件检查通过。
+
+**分带 B**　257×131 的两种精度、四档超采样、四种带高及 1/4 线程与表模式和逐页模式一致。带高 7 强制两类暂存落盘。

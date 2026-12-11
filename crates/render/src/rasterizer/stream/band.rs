@@ -1,7 +1,228 @@
 mod store;
 use super::*;
 use crate::band::BandLayout;
+use crate::band::{RowSink, Rows};
+use crate::rasterizer::{bin::bin_quads, project::QuadPoint};
 use std::ops::Range;
+use store::Store;
+
+pub struct BandResult {
+    pub statistics: RenderStatistics,
+    pub peak_pixel_bytes: usize,
+    pub translucent_spilled: bool,
+    pub spool_bytes: u64,
+    pub replayed_quads: u64,
+    pub replay_time: Duration,
+    pub encode_time: Duration,
+}
+
+pub struct BandRenderer<'a> {
+    options: &'a RenderOptions,
+    textures: Option<&'a TextureSet>,
+    layout: BandLayout,
+    camera: Camera,
+    geometry: Store,
+    translucent: TranslucentStore,
+    stats: RenderStatistics,
+    size: u32,
+}
+
+impl<'a> BandRenderer<'a> {
+    pub fn new(
+        scene: &Scene,
+        options: &'a RenderOptions,
+        textures: Option<&'a TextureSet>,
+        rows: u32,
+    ) -> Result<Self, RenderError> {
+        let budget = std::env::var("BLOCKSCOPE_TRANSLUCENT_BUDGET")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(DEFAULT_TRANSLUCENT_BUDGET);
+        Self::with_budgets(
+            scene,
+            options,
+            textures,
+            rows,
+            DEFAULT_TRANSLUCENT_BUDGET * Triangle::RECORD_BYTES,
+            budget,
+        )
+    }
+    pub fn with_budgets(
+        scene: &Scene,
+        options: &'a RenderOptions,
+        textures: Option<&'a TextureSet>,
+        rows: u32,
+        spool_bytes: usize,
+        translucent_budget: usize,
+    ) -> Result<Self, RenderError> {
+        let layout = BandLayout::new(options, rows)?;
+        if options.backend != crate::RenderBackend::Cpu {
+            return Err(RenderError::invalid("band-rows requires --backend cpu"));
+        }
+        let camera = Camera::new(&scene.bounds, options)?;
+        let (w, h) = (options.internal_width(), options.internal_height());
+        let size = effective_tile_size(w, h, options.tile_size);
+        let (cols, lines) = (w.div_ceil(size), h.div_ceil(size));
+        Ok(Self {
+            options,
+            textures,
+            layout,
+            camera,
+            size,
+            geometry: Store::new(
+                options.height.div_ceil(rows) as usize,
+                options.precision,
+                spool_bytes,
+            ),
+            translucent: TranslucentStore::new(translucent_budget, cols, lines, size),
+            stats: RenderStatistics {
+                width: options.width,
+                height: options.height,
+                supersample: options.supersample,
+                internal_width: w,
+                internal_height: h,
+                tiles: u64::from(cols) * u64::from(lines),
+                ..Default::default()
+            },
+        })
+    }
+
+    pub fn render_pages(&mut self, pages: &[MeshPage]) -> Result<(), RenderError> {
+        match self.options.precision {
+            RenderPrecision::Exact => self.project::<[f64; 3]>(pages),
+            RenderPrecision::Fast => self.project::<[f32; 3]>(pages),
+        }
+    }
+
+    fn project<P: QuadPoint>(&mut self, pages: &[MeshPage]) -> Result<(), RenderError> {
+        let mut opaque = Vec::new();
+        let mut trans = Vec::new();
+        let rows = self.layout.rows * self.layout.factor;
+        for page in pages {
+            push_page_quads::<P>(
+                page,
+                &self.camera,
+                self.options,
+                &mut self.stats,
+                &mut opaque,
+                &mut trans,
+            );
+            for q in opaque.drain(..) {
+                let bounds = crate::rasterizer::geometry::quad_bounds(&q.points.map(P::to_f64));
+                if bounds[0] >= self.stats.internal_width as f64
+                    || bounds[2] < 0.
+                    || bounds[3] < 0.
+                    || bounds[1] >= self.stats.internal_height as f64
+                {
+                    continue;
+                }
+                let first = bounds[1].floor() as u32 / rows;
+                let last = (bounds[3].ceil() as u32).min(self.stats.internal_height - 1) / rows;
+                self.geometry
+                    .push(first as usize..last as usize + 1, &q)
+                    .map_err(|e| RenderError::temp_storage(e.to_string()))?;
+            }
+            if !trans.is_empty() {
+                self.translucent
+                    .push_many(std::mem::take(&mut trans))
+                    .map_err(storage_error)?;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn finish<S: RowSink>(mut self, mut sink: Rows<S>) -> Result<BandResult, RenderError> {
+        if sink.layout() != self.layout {
+            return Err(RenderError::invalid("band output layout mismatch"));
+        }
+        let o = self.options;
+        let (w, h) = (o.internal_width(), o.internal_height());
+        let cols = w.div_ceil(self.size);
+        let parts = self.translucent.finish().map_err(storage_error)?;
+        let trans_bins = match &parts {
+            TranslucentParts::Memory(t) if !t.is_empty() => Some(bin_triangles(t, w, h, self.size)),
+            _ => None,
+        };
+        let mut peak = 0;
+        let mut replay_time = Duration::ZERO;
+        let mut encode_time = Duration::ZERO;
+        for (i, band) in self.layout.bands().enumerate() {
+            let start = Instant::now();
+            let win = self.layout.samples(band.clone());
+            let first = (win.start / self.size * cols) as usize;
+            let tiles = active_tiles(o, self.size, win.clone());
+            let threads = worker_count(o.threads, tiles.len());
+            self.geometry
+                .replay(i, |quads| {
+                    let bins = bin_quads(&quads, w, h, self.size);
+                    let touched: Vec<_> = (0..tiles.len())
+                        .filter(|j| !bins.is_empty(first + j))
+                        .collect();
+                    let parts = [ChunkPart {
+                        bins,
+                        quads,
+                        translucent: vec![],
+                        statistics: Default::default(),
+                    }];
+                    run_parallel(&touched, threads, |idx| {
+                        render_parts_tile(&tiles, &parts, idx, o, self.textures)
+                    });
+                })
+                .map_err(|e| RenderError::temp_storage(e.to_string()))?;
+            match &parts {
+                TranslucentParts::Memory(t) => {
+                    if let Some(bins) = &trans_bins {
+                        let touched: Vec<_> = (0..tiles.len())
+                            .filter(|j| !bins.is_empty(first + j))
+                            .collect();
+                        render_stream_translucent(
+                            &tiles,
+                            t,
+                            bins,
+                            &touched,
+                            o,
+                            threads,
+                            self.textures,
+                        );
+                    }
+                }
+                TranslucentParts::Spilled(reader) => {
+                    for bucket in
+                        reader.buckets_for_rows(win.start / self.size..win.end.div_ceil(self.size))
+                    {
+                        let records = reader.read_bucket(bucket).map_err(storage_error)?;
+                        render_translucent_bucket(
+                            &tiles,
+                            first,
+                            &records,
+                            o,
+                            threads,
+                            self.textures,
+                        );
+                    }
+                }
+            }
+            let (pixels, bytes) = resolve_tiles(tiles, o, win, &mut self.stats);
+            peak = peak.max(bytes);
+            replay_time += start.elapsed();
+            let start = Instant::now();
+            sink.push(band.start, band.end - band.start, &pixels)?;
+            encode_time += start.elapsed();
+        }
+        let start = Instant::now();
+        sink.finish()?;
+        encode_time += start.elapsed();
+        Ok(BandResult {
+            statistics: self.stats,
+            peak_pixel_bytes: peak,
+            translucent_spilled: matches!(parts, TranslucentParts::Spilled(_)),
+            spool_bytes: self.geometry.disk_bytes,
+            replayed_quads: self.geometry.records,
+            replay_time,
+            encode_time,
+        })
+    }
+}
 
 fn active_tiles(options: &RenderOptions, size: u32, window: Range<u32>) -> Vec<Mutex<StreamTile>> {
     let width = options.internal_width();

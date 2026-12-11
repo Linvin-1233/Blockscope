@@ -42,8 +42,8 @@ use bin::{bin_quads, bin_triangles, effective_tile_size, tile_jobs, worker_count
 use downsample::downsample;
 use gpu::{GpuFailure, try_render as try_gpu_render};
 use project::{QuadRender, QuadTable, Triangle, project_mesh_pages};
-pub use stream::StreamingRenderer;
 use stream::chunk_ranges;
+pub use stream::{BandRenderer, BandResult, StreamingRenderer};
 use tile::{TileProgressSink, render_tile, render_tiles_parallel};
 
 /// Receives `(completed_tiles, total_tiles)` from the rasterizer.

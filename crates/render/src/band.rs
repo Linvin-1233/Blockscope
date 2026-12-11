@@ -3,6 +3,7 @@ use crate::{RenderError, RenderOptions};
 use std::ops::Range;
 
 mod png;
+pub use crate::rasterizer::{BandRenderer, BandResult};
 pub use png::png_rows;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -1,4 +1,5 @@
 mod band;
+pub use band::{BandRenderer, BandResult};
 
 use super::RenderStatistics;
 use super::bin::{BinSet, TileJob, bin_triangles, effective_tile_size, tile_jobs, worker_count};
@@ -260,7 +261,9 @@ impl<'a> StreamingRenderer<'a> {
                             let handle = (bucket_index + 1 < bucket_count)
                                 .then(|| scope.spawn(move || reader.read_bucket(bucket_index + 1)));
                             let render_started = Instant::now();
-                            render_translucent_bucket(&tiles, &bucket, options, threads, textures);
+                            render_translucent_bucket(
+                                &tiles, 0, &bucket, options, threads, textures,
+                            );
                             bucket_render_time += render_started.elapsed();
                             next = handle;
                         }
@@ -523,7 +526,7 @@ fn render_parts_tile(
     };
 
     for part in parts {
-        for &index in part.bins.get(tile_index) {
+        for &index in part.bins.get(job.index) {
             buffer.rasterize_table_quad(&part.quads, index);
         }
     }
@@ -562,7 +565,7 @@ fn render_stream_translucent(
         };
 
         let mut translucent: Vec<(u32, &Triangle)> = bins
-            .get(tile_index)
+            .get(job.index)
             .iter()
             .enumerate()
             .map(|(order, &index)| (order as u32, &triangles[index as usize]))
@@ -603,17 +606,22 @@ fn render_stream_translucent(
 
 fn render_translucent_bucket(
     tiles: &[Mutex<StreamTile>],
+    first_tile: usize,
     bucket: &BTreeMap<u32, Vec<Triangle>>,
     options: &RenderOptions,
     threads: usize,
     textures: Option<&TextureSet>,
 ) {
-    let indices: Vec<usize> = bucket.keys().map(|&index| index as usize).collect();
+    let indices: Vec<usize> = bucket
+        .keys()
+        .map(|&index| index as usize)
+        .filter(|i| (first_tile..first_tile + tiles.len()).contains(i))
+        .collect();
     let work = |tile_index: usize| {
         let Some(triangles) = bucket.get(&(tile_index as u32)) else {
             return;
         };
-        let mut guard = tiles[tile_index]
+        let mut guard = tiles[tile_index - first_tile]
             .lock()
             .expect("stream tile mutex poisoned");
         let StreamTile {
