@@ -133,8 +133,7 @@ fn invalid_combinations_precede_input_io() {
         let err = String::from_utf8_lossy(&out.stderr);
         assert_eq!(out.status.code(), Some(2));
         assert!(
-            err.contains("INVALID_RENDER_OPTIONS")
-                && err.contains(flags[0].split("-protocol").next().unwrap()),
+            err.contains("INVALID_RENDER_OPTIONS") && err.contains(flags[0]),
             "{err}"
         );
     }

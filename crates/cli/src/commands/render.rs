@@ -1,7 +1,7 @@
 mod band;
 mod dda;
 mod output;
-use output::write_view_output;
+use output::{print_render_stats, view_output_path, write_view_output};
 
 use crate::ui::progress::Progress;
 use crate::ui::{self, ACCENT, HEADER, MUTED, WARNING};
@@ -64,7 +64,7 @@ pub(crate) struct RenderArgs {
     /// Output PNG path.
     #[arg(long, default_value = "render.png", value_name = "PATH")]
     output: PathBuf,
-    /// Write single-view CPU PNG output in bands of N final rows.
+    /// Single-view CPU or DDA PNG band height in final rows (DDA default: 64 or image height, whichever is smaller).
     #[arg(long, value_name = "N",allow_negative_numbers=true,value_parser=parse_band_rows)]
     band_rows: Option<u32>,
     /// Output width in pixels.
@@ -195,7 +195,7 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
             || view_count != 1)
     {
         return Err(CliError::input(
-            "INVALID_RENDER_OPTIONS: --band-rows requires 1..=height, --backend cpu, one view and PNG file output only",
+            "INVALID_RENDER_OPTIONS: --band-rows requires 1..=height, a single CPU or DDA view and PNG file output only",
         ));
     }
     let term_options = if show_terminal {
@@ -249,12 +249,16 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
     parse_stage.finish();
     let parse_ms = parse_started.elapsed().as_secs_f64() * 1000.0;
     if use_dda {
-        return dda::run(&args, &scene, &view_options[0], parse_ms);
+        return dda::run(&args, &scene, &view_options[0], parse_ms, started);
     }
 
+    #[cfg(feature = "diagnostics")]
+    let material_start = Instant::now();
     let materials_stage = progress.stage("Loading materials");
     let materials = load_materials(&args.assets)?;
     materials_stage.finish();
+    #[cfg(feature = "diagnostics")]
+    let materials_ms = material_start.elapsed().as_secs_f64() * 1000.;
 
     let limits = mesh_limits(args.limits.force_limits);
 
@@ -566,6 +570,14 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
     }
 
     let total_ms = started.elapsed().as_secs_f64() * 1000.0;
+    #[cfg(feature = "diagnostics")]
+    if std::env::var_os("BLOCKSCOPE_COMPARE").is_some() {
+        let mem = blockscope_render::probe_process_memory();
+        eprintln!(
+            "comparison {}",
+            serde_json::json!({"peakBytes":mem.peak_bytes,"source":mem.source,"parseMs":parse_ms,"materialsOpenMs":materials_ms,"prepareMs":mesh_ms_total,"renderMs":results[0].render_ms,"pngMs":results[0].png_ms,"commitMs":total_ms})
+        );
+    }
 
     if args.json {
         if results.len() == 1 {
@@ -734,14 +746,6 @@ fn cell_pixels(cols: u16, rows: u16) -> Option<(u32, u32)> {
     ))
 }
 
-fn view_output_path(output: &Path, view_count: usize, yaw: f32) -> PathBuf {
-    if view_count == 1 {
-        output.to_path_buf()
-    } else {
-        output_path_for_yaw(output, yaw)
-    }
-}
-
 fn parse_views(args: &RenderArgs) -> Result<Vec<f32>, CliError> {
     let Some(value) = &args.views else {
         return Ok(vec![args.yaw]);
@@ -778,53 +782,4 @@ fn parse_views(args: &RenderArgs) -> Result<Vec<f32>, CliError> {
 
     crate::view_angles::validate_unique(&views)?;
     Ok(views)
-}
-
-fn output_path_for_yaw(path: &Path, yaw: f32) -> PathBuf {
-    let stem = path
-        .file_stem()
-        .and_then(|stem| stem.to_str())
-        .unwrap_or("render");
-    let extension = path
-        .extension()
-        .and_then(|extension| extension.to_str())
-        .unwrap_or("png");
-    path.with_file_name(format!("{stem}-{yaw}.{extension}"))
-}
-
-fn print_render_stats(statistics: &RenderStatistics) {
-    ui::outln!(
-        "{MUTED}backend:{MUTED:#} {}",
-        statistics.backend_used.as_str()
-    );
-    if statistics.backend_used != RenderBackend::Cpu {
-        ui::outln!("{MUTED}triangles:{MUTED:#} {}", statistics.triangles);
-        ui::outln!(
-            "{MUTED}layer triangles:{MUTED:#} opaque {} cutout {} translucent {}",
-            statistics.opaque_triangles,
-            statistics.cutout_triangles,
-            statistics.translucent_triangles
-        );
-        return;
-    }
-    ui::outln!("{MUTED}tiles:{MUTED:#} {}", statistics.tiles);
-    ui::outln!("{MUTED}triangles:{MUTED:#} {}", statistics.triangles);
-    ui::outln!(
-        "{MUTED}culled backfaces:{MUTED:#} {}",
-        statistics.culled_backfaces
-    );
-    ui::outln!(
-        "{MUTED}layer triangles:{MUTED:#} opaque {} cutout {} translucent {}",
-        statistics.opaque_triangles,
-        statistics.cutout_triangles,
-        statistics.translucent_triangles
-    );
-    ui::outln!(
-        "{MUTED}pixels tested:{MUTED:#} {}",
-        statistics.pixels_tested
-    );
-    ui::outln!(
-        "{MUTED}pixels written:{MUTED:#} {}",
-        statistics.pixels_written
-    );
 }

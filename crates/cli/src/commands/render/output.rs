@@ -2,6 +2,7 @@ use super::{
     CliError, File, Instant, PathBuf, RenderOptions, RenderOutput, TerminalOptions, ViewResult,
     encode_terminal, write_png,
 };
+use super::{MUTED, RenderBackend, RenderStatistics, ui};
 use std::io::{BufWriter, Write};
 use std::path::Path;
 
@@ -82,6 +83,63 @@ pub(super) fn write_view_output(
         png_ms,
         terminal,
     })
+}
+
+pub(super) fn view_output_path(output: &Path, view_count: usize, yaw: f32) -> PathBuf {
+    if view_count == 1 {
+        output.to_path_buf()
+    } else {
+        output_path_for_yaw(output, yaw)
+    }
+}
+
+fn output_path_for_yaw(path: &Path, yaw: f32) -> PathBuf {
+    let stem = path
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or("render");
+    let extension = path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .unwrap_or("png");
+    path.with_file_name(format!("{stem}-{yaw}.{extension}"))
+}
+
+pub(super) fn print_render_stats(statistics: &RenderStatistics) {
+    ui::outln!(
+        "{MUTED}backend:{MUTED:#} {}",
+        statistics.backend_used.as_str()
+    );
+    if statistics.backend_used != RenderBackend::Cpu {
+        ui::outln!("{MUTED}triangles:{MUTED:#} {}", statistics.triangles);
+        ui::outln!(
+            "{MUTED}layer triangles:{MUTED:#} opaque {} cutout {} translucent {}",
+            statistics.opaque_triangles,
+            statistics.cutout_triangles,
+            statistics.translucent_triangles
+        );
+        return;
+    }
+    ui::outln!("{MUTED}tiles:{MUTED:#} {}", statistics.tiles);
+    ui::outln!("{MUTED}triangles:{MUTED:#} {}", statistics.triangles);
+    ui::outln!(
+        "{MUTED}culled backfaces:{MUTED:#} {}",
+        statistics.culled_backfaces
+    );
+    ui::outln!(
+        "{MUTED}layer triangles:{MUTED:#} opaque {} cutout {} translucent {}",
+        statistics.opaque_triangles,
+        statistics.cutout_triangles,
+        statistics.translucent_triangles
+    );
+    ui::outln!(
+        "{MUTED}pixels tested:{MUTED:#} {}",
+        statistics.pixels_tested
+    );
+    ui::outln!(
+        "{MUTED}pixels written:{MUTED:#} {}",
+        statistics.pixels_written
+    );
 }
 
 #[cfg(test)]

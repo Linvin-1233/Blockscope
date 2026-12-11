@@ -16,6 +16,10 @@ name = "blockscope"
 path = "src/main.rs"
 
 [[example]]
+name = "dda_compare"
+required-features = ["diagnostics"]
+
+[[example]]
 name = "attribution_audit"
 required-features = ["diagnostics"]
 

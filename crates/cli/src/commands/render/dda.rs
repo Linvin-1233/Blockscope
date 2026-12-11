@@ -18,6 +18,12 @@ pub(super) fn validate_options(
         Some("--greedy-mesh")
     } else if args.mesh.quantize_mesh {
         Some("--quantize-mesh")
+    } else if args.terminal_protocol.is_some() {
+        Some("--terminal-protocol")
+    } else if args.terminal_width.is_some() {
+        Some("--terminal-width")
+    } else if args.terminal_height.is_some() {
+        Some("--terminal-height")
     } else if terminal {
         Some("--terminal")
     } else if args.no_file {
@@ -40,6 +46,7 @@ pub(super) fn run(
     scene: &Scene,
     options: &blockscope_render::RenderOptions,
     parse_ms: f64,
+    started: std::time::Instant,
 ) -> Result<(), CliError> {
     use blockscope_mesh::ColorBlockCatalog;
     use blockscope_render::{
@@ -87,9 +94,19 @@ pub(super) fn run(
         renderer.render(png_rows(file, layout)?).map_err(error)
     })?;
     let render_ms = start.elapsed().as_secs_f64() * 1000.;
+    let total_ms = started.elapsed().as_secs_f64() * 1000.;
+    let png_ms = stats.encode_time.as_secs_f64() * 1000.;
+    #[cfg(feature = "diagnostics")]
+    if std::env::var_os("BLOCKSCOPE_COMPARE").is_some() {
+        let mem = blockscope_render::probe_process_memory();
+        eprintln!(
+            "comparison {}",
+            serde_json::json!({"peakBytes":mem.peak_bytes,"source":mem.source,"parseMs":parse_ms,"materialsMs":materials_ms,"prepareMs":prepare_ms,"renderMs":render_ms-png_ms,"pngMs":png_ms,"commitMs":total_ms})
+        );
+    }
     if std::env::var_os("BLOCKSCOPE_STREAM_TIMING").is_some() {
         eprintln!(
-            "dda parse_ms={parse_ms:.3} materials_ms={materials_ms:.3} prepare_ms={prepare_ms:.3} render_and_png_ms={render_ms:.3} peak_bytes={} pixel_bytes={}",
+            "dda parse_ms={parse_ms:.3} materials_ms={materials_ms:.3} prepare_ms={prepare_ms:.3} render_and_png_ms={render_ms:.3} png_ms={png_ms:.3} total_ms={total_ms:.3} peak_bytes={} pixel_bytes={}",
             stats.peak_bytes, stats.peak_pixel_bytes
         );
     }
