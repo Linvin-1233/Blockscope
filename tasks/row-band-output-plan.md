@@ -1,6 +1,6 @@
 # 分带 PNG 输出实施计划 V1
 
-**状态**　已批准，实施进度见执行清单。规格于 2026-12-11 确认，代码基线为 `2519f09`。
+**状态**　RB1 至 RB10 已完成并通过验收，见[测量记录](../docs/performance.md#banded-cpu-png)。代码基线为 `2519f09`。
 
 [分带输出规格](row-band-output-spec.md) · [能力划分](projection-memory-and-dda-capability-map.md) · [执行清单](todo.md#分带输出与分层-dda-v1) · [下游 DDA 计划](hierarchical-dda-backend-plan.md)
 

@@ -1985,8 +1985,8 @@ The implementation and the Forbidden City benchmark remain unverified.
 - [x] [RB8 接入单视角 CPU 文件输出](row-band-output-plan.md#rb8-接入单视角-cpu-文件输出)
 - [x] **检查点 C　命令行选择、拒绝与兼容性通过**
 - [x] [RB9 一致性矩阵和分配计量](row-band-output-plan.md#rb9-一致性矩阵和分配计量)
-- [ ] [RB10 记录性能与兼容性结果](row-band-output-plan.md#rb10-记录性能与兼容性结果)
-- [ ] **检查点 D　像素内存、临时存储及回归证据齐全，分带输出可独立交付**
+- [x] [RB10 记录性能与兼容性结果](row-band-output-plan.md#rb10-记录性能与兼容性结果)
+- [x] **检查点 D　像素内存、临时存储及回归证据齐全，分带输出可独立交付**
 
 ### 第二阶段　分层 DDA 后端
 
@@ -2022,3 +2022,5 @@ The implementation and the Forbidden City benchmark remain unverified.
 **分带 B**　257×131 的两种精度、四档超采样、四种带高及 1/4 线程与表模式和逐页模式一致。带高 7 强制两类暂存落盘。
 
 **分带 C 与 RB9**　首批失败会停止后续网格生产。CLI 覆盖所有网格选项、纹理、合并实体范围、正反面文字和旧版 Text2。两组各 64 种配置的像素及统计一致。实际编码器在三种高度的堆增量峰值均为 425,088 字节。
+
+**分带 D 验收**　2026-12-11 在 Windows GNU 运行 `cargo build --locked --workspace`、release CLI 构建及 `cargo xtask check`，1,045 项通过、0 失败、16 项保留原有忽略标记。原 golden 无改动。[三路径测量](../docs/performance.md#banded-cpu-png)记录了文件哈希、工作集、重放与暂存开销。

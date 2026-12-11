@@ -43,6 +43,7 @@ blockscope render model.litematic --output out.png --views 45,225
 # 超大结构
 blockscope render huge.litematic --output huge.png --stream-mesh
 blockscope render huge.litematic --output huge.png --stream-mesh --greedy-mesh
+blockscope render huge.litematic --backend cpu --band-rows 64 --output bands.png
 
 # 材质覆盖率
 blockscope materials model.litematic --client-jar client.jar --json
@@ -94,6 +95,7 @@ blockscope preview model.litematic -t
 | `--texture-filter nearest\|linear`                             | 纹理采样方式，默认 `nearest`                                          |
 | `--width` / `--height`                                         | 输出尺寸，默认 `1024x1024`，单边最大 4096                             |
 | `--supersample <1-4>`                                          | 超采样倍数，默认 `2`                                                  |
+| `--band-rows N` | 只用于显式 CPU 的单视角 PNG，N 为每带最终输出行数，取值从 1 到输出高度 |
 | `--views <LIST>`                                               | 逗号分隔的不重复 yaw 角度，例如 `45,225`，最多 64 个                        |
 | `--yaw` / `--elevation`                                        | 单视角水平/俯仰角                                                     |
 | `--sphere-fit`                                                 | 按旋转不变的包围球取景，而不是随 yaw 变化的投影轮廓；适合转台动画     |
@@ -113,7 +115,13 @@ blockscope preview model.litematic -t
 | `--no-file`                                                    | 仅在终端显示图像，跳过生成磁盘 PNG 文件                               |
 | `--color auto\|always\|never`                                  | 终端颜色策略，默认 `auto`；对帮助、错误和结果输出生效                 |
 
-`inspect`、`validate` 和 `stats` 默认保留 `TileEntities` 内容；几何命令默认跳过，以减少大容器文件的解析时间和内存。
+`render` 默认保留方块实体。显式跳过方块实体 NBT 也会移除告示牌文字。
+
+单视角 PNG 可以用 `--backend cpu --band-rows 64` 逐带输出，保持原有文件字节。
+带高按最终行数计算。更小的带能减少像素缓冲，也可能增加临时磁盘读写。
+该模式不能同时使用多视角、终端选项或 `--no-file`。文件完整写入后才会替换目标。
+`--stream-mesh` 单独控制网格构建。实体和告示牌文字仍可能需要完整网格。
+旧版告示牌只有 Text2 至 Text4 时，请显式使用 `--stream-mesh off`。
 
 默认后端为 `auto`：小场景使用 CPU，只有在存在硬件适配器、通过 f32 精度
 保护、满足 60% 显存预算且成本模型预测 GPU 更快时才使用 GPU。单视角 `gpu`

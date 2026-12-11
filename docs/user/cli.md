@@ -43,6 +43,7 @@ blockscope render model.litematic --output out.png --views 45,225
 # Huge structures
 blockscope render huge.litematic --output huge.png --stream-mesh
 blockscope render huge.litematic --output huge.png --stream-mesh --greedy-mesh
+blockscope render huge.litematic --backend cpu --band-rows 64 --output bands.png
 
 # Material coverage
 blockscope materials model.litematic --client-jar client.jar --json
@@ -113,7 +114,16 @@ Terminal images are fitted to the visible grid: when the rendered pixel size wou
 | `--no-file`                                                    | Render only to the terminal without writing an output PNG file                                                                    |
 | `--color auto\|always\|never`                                  | Color policy for help, errors, and human output; default `auto`                                                                   |
 
-`inspect`, `validate`, and `stats` keep `TileEntities` by default. Geometry commands skip them by default to reduce parse time and memory for large containers.
+`render` keeps `TileEntities` by default. Explicitly skipping block-entity NBT also removes sign text.
+
+For a single PNG, `--backend cpu --band-rows N` limits the live pixel buffers
+to N final rows plus their supersamples. Choose 1 through the output height.
+The encoder preserves the original PNG bytes and writes a temporary file next
+to the target before replacement. Geometry may use additional temporary disk.
+Smaller bands can add I/O. Multiple views, terminal display and `--no-file`
+are incompatible. `--stream-mesh` separately controls geometry preparation.
+Entities and sign text can still require a full mesh. Use `--stream-mesh off`
+for legacy signs containing only Text2 through Text4.
 
 The default backend is `auto`. It uses the CPU for small scenes and the GPU
 when a hardware adapter, the f32 precision guard, the 60 percent VRAM budget,

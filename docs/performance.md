@@ -2,6 +2,44 @@
 
 This page records measured memory and timing baselines. The allocation test is the regression gate; the CLI numbers are diagnostics for changes that cannot be measured inside the test process.
 
+## Banded CPU PNG
+
+Windows x86_64, Core i5-13490F, Rust 1.100.1, release, 2026-12-11.
+The synthetic v7 input contains one 64×32×64 region at (-32,-16,-32).
+In x/z/y order, advance a 32-bit xorshift generator (13,17,5) from
+`0x42f31984` before each cell. Map the low nibble to air (0–7), stone
+(8–11), oak leaves (12–13) or glass (14–15). Input SHA-256 was
+`150d54f2ba99d4117c16f7f29e16eecaf4532efddc3f8b2cd56b9fdad399a37`.
+
+Run `blockscope render bands.litematic --backend cpu --width 1024 --height 1024 --supersample 2 --threads 4 --json`
+with the default camera, with and without `--band-rows`. The first run and
+three subsequent fresh processes per configuration rotated in order.
+Peak working set was polled every 5 ms. Times are local observations, including
+process startup and file output. There was other build activity on this host.
+
+| Final rows | First ms | Next three ms | Median ms | Median peak MiB | Active pixels MiB | Opaque records replayed | Median replay ms |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| Full | 491 | 350, 333, 357 | 350 | 144.73 | 112 | 0 | n/a |
+| 64 | 460 | 464, 414, 449 | 449 | 40.46 | 7 | 125,136 | 253.0 |
+| 128 | 409 | 406, 408, 412 | 408 | 42.85 | 14 | 115,065 | 239.5 |
+
+Full-frame pixel storage is calculated at assembly from color, depth and
+internal RGBA8. Banded values are measured live vector capacities. The 64/128
+row runs held 10,895,360 / 11,026,432 bytes of opaque record capacity.
+Opaque temporary data peaked at 9,960,864 / 4,980,686 bytes, each written
+and read once. Translucent records stayed in memory in these runs. The
+temporary destination PNG is separate, at most 566,466 bytes in this case.
+All twelve files had SHA-256
+`9892f4370481c236367cb206ce0562b66eddb9d00a0a52a6e10470cf3b15cf80`.
+The memory savings came with longer wall times for this scene.
+
+The separate `band_memory` test uses a seekable file and a high-entropy
+64-row source. At width 1024 and heights 257, 1024 and 2048 the encoder's
+incremental heap peak was 425,088 bytes in all three runs, while compressed
+files grew from 1,053,317 to 8,393,284 bytes. At 4096², ss1 and 64 rows
+the pixel test measured 7 MiB against the 8 MiB ceiling. These checks exclude
+full-frame consumers and do not predict whole-process memory on private scenes.
+
 ## Allocation peak test
 
 `crates/litematic/tests/memory.rs` measures peak heap allocation for `LitematicFile::parse_bytes` and `parse_bytes + into_scene`. It uses a process-global `GlobalAlloc` meter, so all scenarios live in one binary and run sequentially.

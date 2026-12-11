@@ -239,6 +239,29 @@ Historical full-mesh comparison, measured before the review fixes on the test ho
 
 Both used to need the full per-quad table (13.5 GB and roughly 45 GB respectively). A small-scene equality test forces streaming and compares RGBA and statistics against the table path.
 
+### Banded CPU PNG output
+
+For `render --backend cpu --band-rows 64` the camera and tile grid are fitted
+once for the whole image. Page batches are projected in order. Opaque and
+cutout quads are assigned to the bands they touch, and can spill to private
+temporary files. Translucent triangles retain the global tile ordering and
+spill format. Each band resolves a clipped window of those tiles and feeds
+complete supersample groups to the original downsampler. Projection counters
+are collected once. Pixel counters cover disjoint rows.
+
+The output writer uses one adaptive filter history and one continuous zlib
+stream across all bands. It backpatches the IDAT length in a seekable sibling
+temporary file, then publishes the completed PNG. A failed write leaves an
+existing target intact. The CLI returns the original CPU statistics.
+`BLOCKSCOPE_STREAM_TIMING=1` reports pixel capacity, opaque spool bytes,
+replayed quads, timings and whether the translucent path spilled on stderr.
+
+At output width W, supersampling S and band height B, live pixel capacity is
+bounded by `28 × W × B × S² + 4 × W × B` bytes. Geometry, textures, compression,
+bin lists and temporary disk are separate. Small bands can increase repeated
+reads. Full-frame callers of `StreamingRenderer::finish` still keep at least
+`4 × width × height` bytes of resolved RGBA. See [measurements](performance.md#banded-cpu-png).
+
 ### Mesh page cache
 
 Culling and ambient occlusion used to resolve the same block and its neighbours through the region index and the material catalog for every model quad. The builder now resolves a 16x16x16 page plus its one-block border once, then serves culling and AO from an array. Each region palette is also resolved to an immutable material table up front, so the inner loop indexes by palette id instead of hashing a block-state key and cloning a model `Arc`.
