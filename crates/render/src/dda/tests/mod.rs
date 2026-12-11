@@ -1,3 +1,4 @@
+mod index;
 mod reference;
 use crate::{Camera, RenderBackend, RenderOptions};
 use blockscope_mesh::{ColorBlockCatalog, MeshLimits, build_mesh};

@@ -16,9 +16,9 @@ mod view;
 mod voxel;
 
 pub use builder::{
-    PageMesher, PageProgress, build_mesh, build_mesh_parallel, build_mesh_parallel_with_options,
-    build_mesh_parallel_with_options_and_progress, build_mesh_streaming,
-    build_mesh_streaming_owned, build_mesh_streaming_owned_with_options,
+    PageMesher, PageProgress, SurfaceCatalog, SurfaceScratch, build_mesh, build_mesh_parallel,
+    build_mesh_parallel_with_options, build_mesh_parallel_with_options_and_progress,
+    build_mesh_streaming, build_mesh_streaming_owned, build_mesh_streaming_owned_with_options,
     build_mesh_streaming_owned_with_options_and_progress, build_mesh_streaming_with_options,
     build_mesh_streaming_with_options_and_progress, build_mesh_with_options, count_mesh_quads,
     estimate_mesh_quads, try_stream_mesh,
@@ -40,6 +40,6 @@ pub use model::{
     full_cube_model,
 };
 pub use sign::{SignGeometry, SignPart};
-pub use view::{ResolvedBlockRef, SceneBlockView};
+pub use view::{ResolvedBlockRef, SceneBlockView, region_palette_id, visit_occupied_pages};
 
 pub const CRATE_NAME: &str = "blockscope-mesh";

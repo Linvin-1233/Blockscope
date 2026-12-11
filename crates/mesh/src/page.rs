@@ -79,6 +79,28 @@ pub(crate) struct StateModel {
 }
 
 impl PaletteTables {
+    pub(crate) fn max_faces(&self) -> usize {
+        self.regions
+            .iter()
+            .flatten()
+            .map(|b| b.quad_cache.len())
+            .max()
+            .unwrap_or(0)
+            + 6
+    }
+    pub(crate) fn bytes(&self) -> usize {
+        self.regions.capacity() * size_of::<Vec<PaletteBlock>>()
+            + self
+                .regions
+                .iter()
+                .map(|r| {
+                    r.capacity() * size_of::<PaletteBlock>()
+                        + r.iter()
+                            .map(|b| b.quad_cache.capacity() * size_of::<CachedQuad>())
+                            .sum::<usize>()
+                })
+                .sum::<usize>()
+    }
     pub(crate) fn new<C: BlockCatalog + ?Sized>(scene: &Scene, catalog: &C) -> Self {
         Self::new_with_mode(scene, catalog, false)
     }
@@ -188,6 +210,19 @@ pub(crate) struct PageGrid {
 }
 
 impl PageGrid {
+    pub(crate) fn bytes() -> usize {
+        GRID * GRID * GRID * (size_of::<Cell>() + size_of::<bool>())
+    }
+    pub(crate) fn empty() -> Self {
+        Self {
+            cells: vec![Cell::EMPTY; GRID * GRID * GRID],
+            occludes: vec![false; GRID * GRID * GRID],
+            inner_non_air: 0,
+        }
+    }
+    pub(crate) fn reset_count(&mut self) {
+        self.inner_non_air = 0;
+    }
     pub(crate) fn fill(
         scene: &Scene,
         view: &SceneBlockView<'_>,
@@ -220,11 +255,7 @@ impl PageGrid {
             }
         }
 
-        let mut grid = Self {
-            cells: vec![Cell::EMPTY; GRID * GRID * GRID],
-            occludes: vec![false; GRID * GRID * GRID],
-            inner_non_air: 0,
-        };
+        let mut grid = Self::empty();
         for ly in 0..GRID {
             for lz in 0..GRID {
                 for lx in 0..GRID {
@@ -297,7 +328,7 @@ impl PageGrid {
         })
     }
 
-    fn set(&mut self, local: [usize; 3], cell: Cell, tables: &PaletteTables) {
+    pub(crate) fn set(&mut self, local: [usize; 3], cell: Cell, tables: &PaletteTables) {
         let index = Self::local_index(local);
         self.cells[index] = cell;
         let block = tables.block(cell);
