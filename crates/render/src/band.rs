@@ -2,6 +2,9 @@
 use crate::{RenderError, RenderOptions};
 use std::ops::Range;
 
+mod png;
+pub use png::png_rows;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BandLayout {
     pub(crate) width: u32,
