@@ -12,6 +12,7 @@ pub(crate) struct Fragment {
     pub key: f64,
     pub rgba: [f32; 4],
     pub solid: bool,
+    pub diagonal: bool,
 }
 
 // Reuse the actual CPU interpolator at a single pixel. Capture source colors
@@ -81,6 +82,12 @@ pub(crate) fn fragments(
                 }
                 if depths[0].is_finite() {
                     hits.push(Fragment {
+                        diagonal: ti == 0
+                            && super::geometry::edge(
+                                pts[0],
+                                pts[2],
+                                [x as f64 + 0.5, y as f64 + 0.5, 0.],
+                            ) == 0.,
                         id: (pi, qi, ti),
                         depth: depths[0],
                         key,

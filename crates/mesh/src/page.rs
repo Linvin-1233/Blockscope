@@ -78,7 +78,99 @@ pub(crate) struct StateModel {
     pub(crate) color: crate::color::Rgba,
 }
 
+fn prepare_block(
+    state: &BlockStateKey,
+    state_id: u32,
+    block: ResolvedBlock,
+    mut quad_cache: Vec<CachedQuad>,
+) -> PaletteBlock {
+    let is_air = state.is_air();
+    let occludes = block.occludes();
+    let all_quads_cullable = !block.model.quads.is_empty()
+        && block.model.quads.iter().all(|quad| quad.cullface.is_some());
+    let pure_fluid = shape::fluid_state(state);
+    let waterlogged = pure_fluid.is_none() && !occludes && shape::waterlogged(state);
+    let fluid = pure_fluid.or_else(|| {
+        if waterlogged {
+            shape::waterlogged_fluid(state)
+        } else {
+            None
+        }
+    });
+
+    quad_cache.extend(block.model.quads.iter().map(|q| CachedQuad {
+        uvs: q.uv.map(encode_uv),
+    }));
+    debug_assert_eq!(quad_cache.len(), block.model.quads.len());
+
+    PaletteBlock {
+        block,
+        quad_cache,
+        state_id,
+        is_air,
+        occludes,
+        all_quads_cullable,
+        fluid,
+        waterlogged,
+    }
+}
+
+fn cache_vec<T>(
+    n: usize,
+    charge: &mut impl FnMut(usize) -> Result<(), crate::MeshError>,
+) -> Result<Vec<T>, crate::MeshError> {
+    let err = || crate::MeshError::limit("model cache allocation failed");
+    let bytes = n.checked_mul(size_of::<T>()).ok_or_else(err)?;
+    charge(bytes)?;
+    let mut v = Vec::new();
+    v.try_reserve_exact(n).map_err(|_| err())?;
+    charge((v.capacity() - n) * size_of::<T>())?;
+    Ok(v)
+}
+
 impl PaletteTables {
+    // Sorted borrowed keys avoid a hash table with an unaccounted growth policy.
+    pub(crate) fn try_surfaces(
+        scene: &Scene,
+        catalog: &dyn BlockCatalog,
+        mut charge: impl FnMut(usize) -> Result<(), crate::MeshError>,
+    ) -> Result<(Self, usize), crate::MeshError> {
+        let count = scene
+            .regions
+            .iter()
+            .try_fold(0usize, |n, r| n.checked_add(r.palette.len()))
+            .ok_or_else(|| crate::MeshError::limit("state count overflow"))?;
+        let mut states = cache_vec(count, &mut charge)?;
+        states.extend(scene.regions.iter().flat_map(|r| r.palette.iter()));
+        let temporary = states.capacity() * size_of::<&BlockStateKey>();
+        states.sort_unstable();
+        states.dedup();
+        let mut regions = cache_vec(scene.regions.len(), &mut charge)?;
+        let mut water = false;
+        for r in &scene.regions {
+            let mut blocks = cache_vec(r.palette.len(), &mut charge)?;
+            for state in &r.palette {
+                let id = states.binary_search(&state).expect("indexed palette state");
+                let id = u32::try_from(id)
+                    .map_err(|_| crate::MeshError::limit("too many DDA states"))?;
+                let block = catalog.resolve(state);
+                let cache = cache_vec(block.model.quads.len(), &mut charge)?;
+                let prepared = prepare_block(state, id, block, cache);
+                water |= prepared.waterlogged;
+                blocks.push(prepared);
+            }
+            regions.push(blocks);
+        }
+        let water_style = water.then(|| catalog.resolve(&BlockStateKey::simple("minecraft:water")));
+        Ok((
+            Self {
+                regions,
+                water_style,
+                state_models: None,
+            },
+            temporary,
+        ))
+    }
     pub(crate) fn max_faces(&self) -> usize {
         self.regions
             .iter()
@@ -134,41 +226,10 @@ impl PaletteTables {
                         color: block.color,
                     });
                 }
-                let is_air = state.is_air();
-                let occludes = block.occludes();
-                let all_quads_cullable = !block.model.quads.is_empty()
-                    && block.model.quads.iter().all(|quad| quad.cullface.is_some());
-                let pure_fluid = shape::fluid_state(state);
-                let waterlogged = pure_fluid.is_none() && !occludes && shape::waterlogged(state);
-                let fluid = pure_fluid.or_else(|| {
-                    if waterlogged {
-                        shape::waterlogged_fluid(state)
-                    } else {
-                        None
-                    }
-                });
-                needs_water_style |= waterlogged;
-
-                let quad_cache: Vec<CachedQuad> = block
-                    .model
-                    .quads
-                    .iter()
-                    .map(|quad| CachedQuad {
-                        uvs: quad.uv.map(encode_uv),
-                    })
-                    .collect();
-                debug_assert_eq!(quad_cache.len(), block.model.quads.len());
-
-                blocks.push(PaletteBlock {
-                    block,
-                    quad_cache,
-                    state_id,
-                    is_air,
-                    occludes,
-                    all_quads_cullable,
-                    fluid,
-                    waterlogged,
-                });
+                let cache = Vec::with_capacity(block.model.quads.len());
+                let prepared = prepare_block(state, state_id, block, cache);
+                needs_water_style |= prepared.waterlogged;
+                blocks.push(prepared);
             }
             regions.push(blocks);
         }
@@ -212,6 +273,18 @@ pub(crate) struct PageGrid {
 impl PageGrid {
     pub(crate) fn bytes() -> usize {
         GRID * GRID * GRID * (size_of::<Cell>() + size_of::<bool>())
+    }
+    pub(crate) fn try_empty() -> Result<Self, crate::MeshError> {
+        let n = GRID * GRID * GRID;
+        let mut cells = cache_vec(n, &mut |_| Ok(()))?;
+        let mut occludes = cache_vec(n, &mut |_| Ok(()))?;
+        cells.resize(n, Cell::EMPTY);
+        occludes.resize(n, false);
+        Ok(Self {
+            cells,
+            occludes,
+            inner_non_air: 0,
+        })
     }
     pub(crate) fn empty() -> Self {
         Self {

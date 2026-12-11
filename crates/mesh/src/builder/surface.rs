@@ -174,6 +174,17 @@ pub struct SurfaceScratch {
 }
 
 impl SurfaceCatalog {
+    /// Charge each cache allocation before reserving it. The second return
+    /// value is the size of temporary key storage released at return.
+    pub fn try_new(
+        scene: &Scene,
+        catalog: &dyn BlockCatalog,
+        charge: impl FnMut(usize) -> Result<(), MeshError>,
+    ) -> Result<(Self, usize), MeshError> {
+        let (tables, temp) = PaletteTables::try_surfaces(scene, catalog, charge)?;
+        let max_faces = tables.max_faces();
+        Ok((Self { tables, max_faces }, temp))
+    }
     pub fn new(scene: &Scene, catalog: &dyn BlockCatalog) -> Self {
         let tables = PaletteTables::new(scene, catalog);
         let max_faces = tables.max_faces();
@@ -195,7 +206,7 @@ impl SurfaceCatalog {
             Ok(v)
         }
         Ok(SurfaceScratch {
-            grid: PageGrid::empty(),
+            grid: PageGrid::try_empty()?,
             page: PageBuild {
                 origin: [0; 3],
                 quads: allocate(self.max_faces)?,

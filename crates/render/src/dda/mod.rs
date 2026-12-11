@@ -73,6 +73,7 @@ pub struct DdaStats {
     pub index_bytes: usize,
     pub peak_bytes: usize,
     pub peak_pixel_bytes: usize,
+    pub encode_time: std::time::Duration,
 }
 
 pub struct DdaRenderer<'a> {
@@ -149,8 +150,6 @@ impl<'a> DdaRenderer<'a> {
         options.render_bounds = None;
         let camera = Camera::new(&scene.bounds, &options)?;
         let mut budget = Budget::new(limits.max_bytes);
-        // Preflight the per-state cache and temporary canonical-state map before allocation.
-        let mut estimate = scene.regions.len().checked_mul(32).ok_or_else(limit)?;
         for r in &scene.regions {
             for state in &r.palette {
                 let block = catalog.resolve(state);
@@ -166,20 +165,12 @@ impl<'a> DdaRenderer<'a> {
                         return Err(unsupported("model", &r.name, state.canonical()));
                     }
                 }
-                estimate = block
-                    .model
-                    .quads
-                    .len()
-                    .checked_mul(16)
-                    .and_then(|b| b.checked_add(192))
-                    .and_then(|b| b.checked_add(estimate))
-                    .ok_or_else(limit)?;
             }
         }
-        budget.charge(estimate)?;
-        let models = SurfaceCatalog::new(scene, catalog);
-        budget.release(estimate);
-        budget.charge(models.bytes())?;
+        let (models, temporary) =
+            SurfaceCatalog::try_new(scene, catalog, |bytes| budget.charge(bytes))?;
+        budget.release(temporary);
+        debug_assert_eq!(budget.live(), models.bytes());
         let mut grid = Grid::new(scene, limits.max_pages, &mut budget)?;
         grid.add_overhangs(limits.max_pages, &mut budget, |[r, s]| {
             let model = catalog

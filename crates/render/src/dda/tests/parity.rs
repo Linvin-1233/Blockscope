@@ -16,7 +16,7 @@ fn replay(
 ) -> (Vec<(usize, usize, usize)>, [u8; 4]) {
     let mut hits = input.to_vec();
     if !closed {
-        hits.dedup_by_key(|h| (h.id.0, h.id.1));
+        hits.dedup_by(|a, b| a.id.0 == b.id.0 && a.id.1 == b.id.1 && b.diagonal);
     }
     let stop = hits
         .iter()
@@ -97,6 +97,7 @@ fn ordinary_pixels_and_hits_match_both_references() {
         let r = DdaRenderer::new(&s, &catalog, None, &o, DdaLimits::default()).unwrap();
         let b = Mutex::new(r.budget.clone());
         let mut worker = Worker::new(&r, &b).unwrap();
+        let identities = super::texture::identities(&r, &m);
         let cpu = crate::render_mesh(&s, &m, &o).unwrap();
         let mut differences = 0;
         let mut causes = [0; 3];
@@ -139,10 +140,7 @@ fn ordinary_pixels_and_hits_match_both_references() {
                 for (a, h) in worker.hits.iter().zip(&hits) {
                     assert_eq!(a.opaque, h.opaque);
                     assert!((a.depth - h.depth).abs() < 1e-8);
-                    assert_eq!(
-                        a.order.0,
-                        m.pages[h.order.0].origin.map(|v| v.div_euclid(16))
-                    );
+                    assert_eq!(identities[&a.order], h.order);
                     assert!(a.uv.iter().zip(h.uv).all(|(u, v)| (*u - v).abs() < 1e-4));
                 }
             }
@@ -193,6 +191,43 @@ impl BlockCatalog for Sheets {
             layer: RenderLayer::Translucent,
         }
     }
+}
+
+#[test]
+fn folded_translucent_face_has_two_distinct_intersections() {
+    struct Fold;
+    impl BlockCatalog for Fold {
+        fn resolve(&self, s: &BlockStateKey) -> ResolvedBlock {
+            let mut model = Sheets {
+                crossing: false,
+                left: 0.,
+            }
+            .resolve(s);
+            let face = &mut Arc::make_mut(&mut model.model).quads[0];
+            face.vertices = [[0., 4., 0.], [0., 12., 16.], [16., 4., 16.], [16., 12., 0.]];
+            face.normal = [0., 1., 0.];
+            face.face = FaceDirection::Up;
+            model
+        }
+    }
+    let s = scene(vec![region("fold", [0; 3], [1; 3], &["test:red"], &[0])]);
+    let o = RenderOptions {
+        yaw: 0.,
+        elevation: 0.25f32.atan().to_degrees(),
+        camera_target: Some([0.5, 0.325, 0.5]),
+        ..options()
+    };
+    let m = build_mesh(&s, &Fold, &Default::default()).unwrap();
+    let r = DdaRenderer::new(&s, &Fold, None, &o, Default::default()).unwrap();
+    let b = Mutex::new(r.budget.clone());
+    let mut w = Worker::new(&r, &b).unwrap();
+    let pixel = w.sample(&r, 30, 26, &b).unwrap();
+    let reference = trace(&m, &r.camera, &o, None, 30, 26);
+    assert_eq!(w.hits.len(), 2);
+    assert!(w.hits[0].depth + 0.1 < w.hits[1].depth);
+    assert_eq!(reference.len(), 2);
+    assert!(close(pixel, compose(&reference, [0.; 4])));
+    assert_eq!(pixel[3], 192);
 }
 
 #[test]

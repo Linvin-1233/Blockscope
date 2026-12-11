@@ -189,7 +189,10 @@ fn visit_region_pages(
         return Ok(());
     }
 
-    let air: Vec<bool> = region.palette.iter().map(BlockStateKey::is_air).collect();
+    let mut air = Vec::new();
+    air.try_reserve_exact(region.palette.len())
+        .map_err(|_| MeshError::limit("page occupancy allocation failed"))?;
+    air.extend(region.palette.iter().map(BlockStateKey::is_air));
     if !air.iter().any(|is_air| *is_air) {
         let (min, max) = bounds;
         let count = (0..3)

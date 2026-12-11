@@ -55,6 +55,54 @@ fn skip_matches_stepwise_including_plane_corner_and_negative_depth() {
 }
 
 #[test]
+fn axis_aligned_gap_between_distant_blocks_is_crossed_in_one_jump() {
+    let s = scene(vec![
+        region("front", [0, 0, 16000], [1; 3], &["minecraft:stone"], &[0]),
+        region("back", [0, 0, -16000], [1; 3], &["minecraft:stone"], &[0]),
+    ]);
+    let grid = Grid::new(&s, 10, &mut Budget::new(None)).unwrap();
+    for direction in [-1., 1.] {
+        let mut hits = BTreeSet::new();
+        let stats = Ray {
+            origin: [0.5; 3],
+            dir: [0., 0., direction],
+        }
+        .walk(&grid, true, |p| {
+            if grid.cell(p).is_some() {
+                hits.insert(p);
+            }
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(hits.len(), 2);
+        assert_eq!(stats.sections, 1999);
+        assert!(stats.iterations < 32);
+    }
+}
+
+#[test]
+fn distant_air_never_expands_the_walk() {
+    let air = |z| region("air", [0, 0, z], [1; 3], &["minecraft:air"], &[0]);
+    for with_stone in [false, true] {
+        let mut parts = vec![air(-29_000_000), air(29_000_000)];
+        if with_stone {
+            parts.push(region("near", [0; 3], [1; 3], &["minecraft:stone"], &[0]));
+        }
+        let s = scene(parts);
+        let grid = Grid::new(&s, 10, &mut Budget::new(None)).unwrap();
+        assert!(grid.max[2].saturating_sub(grid.min[2]) <= 1);
+        let counts = Ray {
+            origin: [0.5; 3],
+            dir: [0., 0., -1.],
+        }
+        .walk(&grid, true, |_| Ok(()))
+        .unwrap();
+        assert_eq!(counts.sections, 0);
+        assert_eq!(counts.cells > 0, with_stone);
+    }
+}
+
+#[test]
 fn overhang_only_sections_are_reachable() {
     let s = scene(vec![region(
         "source",

@@ -104,7 +104,9 @@ pub(super) fn trace(
                         uv,
                     });
                 }
-                break;
+                if ti == 0 && u.abs() <= 1e-12 {
+                    break;
+                }
             }
         }
     }

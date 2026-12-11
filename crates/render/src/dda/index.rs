@@ -54,8 +54,8 @@ impl Grid {
         let mut grid = Self {
             refs: Vec::new(),
             sections: vec![],
-            min: bounds(scene.bounds.min)?,
-            max: bounds(scene.bounds.max_exclusive)?,
+            min: bounds(scene.bounds.max_exclusive)?,
+            max: bounds(scene.bounds.min)?,
         };
         let mut keys = Vec::new();
         for region in &scene.regions {
@@ -98,6 +98,10 @@ impl Grid {
                 {
                     let state = [ri, id];
                     ids.push((i as u16, state));
+                    for (axis, value) in p.into_iter().enumerate() {
+                        grid.min[axis] = grid.min[axis].min(value);
+                        grid.max[axis] = grid.max[axis].max(value + 1);
+                    }
                     section.mask |= bit(p);
                 }
             }
@@ -120,6 +124,10 @@ impl Grid {
                 + covering.capacity() * size_of::<usize>()
                 + ids.capacity() * size_of::<(u16, State)>(),
         );
+        if grid.sections.is_empty() {
+            grid.min = [0; 3];
+            grid.max = [0; 3];
+        }
         Ok(grid)
     }
     pub fn add_overhangs(
@@ -241,6 +249,28 @@ impl Grid {
     }
     pub fn cell(&self, p: Pos) -> Option<State> {
         self.section(page(p))?.at(p)
+    }
+    // Along one axis, a long empty gap can be crossed without examining
+    // millions of absent section keys. Other coordinates stay fixed.
+    pub fn empty_run(&self, axis: usize, coordinate: i32, forward: bool) -> u32 {
+        let span = self.max[axis].abs_diff(self.min[axis]);
+        if span as usize <= self.sections.len().saturating_mul(32) {
+            return 1;
+        }
+        let here = coordinate.div_euclid(16);
+        self.sections
+            .iter()
+            .filter_map(|s| {
+                let delta = if forward {
+                    s.key[axis] - here
+                } else {
+                    here - s.key[axis]
+                };
+                u32::try_from(delta).ok()
+            })
+            .min()
+            .unwrap_or(1)
+            .max(1)
     }
     pub fn step(&self, p: Pos) -> i32 {
         match self.section(page(p)) {

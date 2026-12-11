@@ -82,7 +82,11 @@ impl Worker {
                 .faces(&r.models, p, |v| grid.cell(v))
                 .enumerate()
             {
-                if let Some(hit) = sample.hit((page(p), region, slot, i, 0), q, pos, n) {
+                for hit in sample
+                    .hit((page(p), region, slot, i, 0), q, pos, n)
+                    .into_iter()
+                    .flatten()
+                {
                     push(&mut self.hits, hit, budget)?;
                 }
             }
@@ -120,7 +124,7 @@ impl DdaRenderer<'_> {
         let threads =
             blockscope_scene::worker_count(o.threads, (layout.rows() * o.supersample) as usize);
         let mut stats = DdaStats {
-            index_bytes: self.budget.live(),
+            index_bytes: self.budget.peak(),
             ..Default::default()
         };
         let mut memory = self.budget.clone();
@@ -184,7 +188,9 @@ impl DdaRenderer<'_> {
                 data
             };
             stats.peak_pixel_bytes = stats.peak_pixel_bytes.max(peak);
+            let encode = std::time::Instant::now();
             sink.push(range.start, n, &output)?;
+            stats.encode_time += encode.elapsed();
         }
         for worker in workers {
             stats.rays += worker.counts.rays;
@@ -193,7 +199,9 @@ impl DdaRenderer<'_> {
             stats.subcells_skipped += worker.counts.subcells_skipped;
         }
         stats.peak_bytes = budget.into_inner().map_err(|_| limit())?.peak();
+        let encode = std::time::Instant::now();
         sink.finish()?;
+        stats.encode_time += encode.elapsed();
         Ok(stats)
     }
 }

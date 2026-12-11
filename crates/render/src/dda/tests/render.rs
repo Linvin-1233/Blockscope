@@ -66,6 +66,41 @@ fn threads_bands_and_skipping_preserve_png_and_rays() {
     }
 }
 #[test]
+fn index_reports_preparation_peak_separately_from_worker_memory() {
+    let s = scene(vec![region(
+        "a",
+        [0; 3],
+        [1; 3],
+        &["minecraft:stone"],
+        &[0],
+    )]);
+    let o = options();
+    let r = DdaRenderer::new(
+        &s,
+        &ColorBlockCatalog::default(),
+        None,
+        &o,
+        DdaLimits::default(),
+    )
+    .unwrap();
+    let prepare = r.budget.peak();
+    assert!(prepare > r.budget.live());
+    let (_, stats) = image(&s, &o, 7, true);
+    assert_eq!(stats.index_bytes, prepare);
+    assert!(stats.peak_bytes >= stats.index_bytes);
+    let forced = DdaLimits::from_mesh(
+        &MeshLimits {
+            max_pages: usize::MAX,
+            max_quads: usize::MAX,
+            max_vertices: usize::MAX,
+        },
+        true,
+    )
+    .unwrap();
+    assert!(forced.max_bytes.is_none());
+}
+
+#[test]
 fn real_budget_boundaries_and_sink_errors() {
     use crate::band::Rows;
     let s = scene(vec![region(

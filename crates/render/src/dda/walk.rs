@@ -10,6 +10,8 @@ pub(super) struct Ray {
 
 #[derive(Default)]
 pub(super) struct Counts {
+    #[cfg(test)]
+    pub iterations: usize,
     pub cells: u64,
     pub sections: u64,
     pub subcells: u64,
@@ -54,10 +56,18 @@ impl Ray {
         mut visit: impl FnMut(Pos) -> Result<(), MeshError>,
     ) -> Result<Counts, MeshError> {
         let mut counts = Counts::default();
+        if grid.min == grid.max {
+            return Ok(counts);
+        }
         let Some((mut t, exit)) = self.interval(grid) else {
             return Ok(counts);
         };
+        let axial = self.dir.iter().filter(|&&v| v != 0.).count() == 1;
         loop {
+            #[cfg(test)]
+            {
+                counts.iterations += 1;
+            }
             let mut current = [0; 3];
             let mut adjacent = [0; 3];
             let mut on_plane = 0usize;
@@ -104,20 +114,30 @@ impl Ray {
                 break;
             }
             let mut next = f64::INFINITY;
+            let mut skipped = 1;
             for (a, &cell) in current.iter().enumerate() {
                 let d = self.dir[a];
                 if d == 0. {
                     continue;
                 }
-                let edge = (cell.div_euclid(stride) + i32::from(d > 0.)) * stride;
-                let crossing = (f64::from(edge) - self.origin[a]) / d;
+                if stride == 16 && axial {
+                    skipped = grid.empty_run(a, cell, d > 0.);
+                }
+                let start = i64::from(cell.div_euclid(stride));
+                let extra = i64::from(skipped) - 1;
+                let edge = (if d > 0. {
+                    start + 1 + extra
+                } else {
+                    start - extra
+                }) * i64::from(stride);
+                let crossing = (edge as f64 - self.origin[a]) / d;
                 next = next.min(crossing);
             }
             if next <= t || !next.is_finite() {
                 return Err(MeshError::coordinate("DDA ray did not advance"));
             }
             match stride {
-                16 if next <= exit => counts.sections += 1,
+                16 if next <= exit => counts.sections += u64::from(skipped),
                 4 => counts.subcells += 1,
                 _ => {}
             }

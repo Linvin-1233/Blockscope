@@ -2,6 +2,7 @@ mod index;
 mod parity;
 mod reference;
 mod render;
+mod texture;
 mod walk;
 use crate::{Camera, RenderBackend, RenderOptions};
 use blockscope_mesh::{ColorBlockCatalog, MeshLimits, build_mesh};

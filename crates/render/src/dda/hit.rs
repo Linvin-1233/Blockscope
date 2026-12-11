@@ -36,10 +36,11 @@ impl Sample<'_> {
         quad: &Quad,
         pos: [[f32; 3]; 4],
         normal: [f32; 3],
-    ) -> Option<Hit> {
+    ) -> [Option<Hit>; 2] {
+        let mut hits = [None; 2];
         let forward = self.camera.forward();
         if (0..3).map(|i| normal[i] as f64 * forward[i]).sum::<f64>() >= 0. {
-            return None;
+            return hits;
         }
         let projected = pos.map(|v| {
             self.camera.project(std::array::from_fn(|i| {
@@ -91,10 +92,10 @@ impl Sample<'_> {
                 }
             }
             if !accepted(quad.layer, rgba[3]) {
-                return None;
+                continue;
             }
             order.4 = tri as u8;
-            return Some(Hit {
+            hits[tri] = Some(Hit {
                 depth,
                 order,
                 rgba,
@@ -102,8 +103,12 @@ impl Sample<'_> {
                 #[cfg(test)]
                 uv,
             });
+            // A folded quad can have two distinct depths. Only the 0-2 edge is shared.
+            if tri == 0 && e[1] == 0. {
+                break;
+            }
         }
-        None
+        hits
     }
 }
 
