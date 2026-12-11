@@ -104,6 +104,8 @@ Terminal images are fitted to the visible grid: when the rendered pixel size wou
 | `--threads <N>`                                                | Mesh/rasterizer threads; `0` uses available parallelism, capped at 256                                                            |
 | `--backend cpu\|gpu\|auto\|dda` | Default `auto`. `cpu` is the byte-exact reference. `gpu` requires hardware. `dda` is experimental and limited to block-only PNGs. |
 | `--band-rows N` | Band height in final rows for a single CPU or DDA PNG. Range 1 through the image height. |
+| `--auto-policy existing\|cost` | Opt in to the experimental cost policy for a single PNG. The default policy is `existing`. |
+| `--pixel-budget-mib MIB` | Positive CPU raster pixel-buffer budget for the cost policy, in MiB. |
 | `--precision exact\|fast`                                      | CPU projection precision; default `exact`; `fast` stores screen points as f32 and trades a small pixel difference for speed and memory |
 | `--stream-mesh [auto\|on\|off]`                                | Build and render mesh in page chunks without retaining the full mesh; default `auto`; `off` retains the full mesh                 |
 | `--greedy-mesh`                                                | Merge coplanar unit faces with identical material and lighting; useful for large flat or repetitive surfaces, disabled by default |
@@ -144,6 +146,19 @@ The DDA JSON reports the effective backend, band size, ray counts, skipped
 sections and memory peaks. Transparent overlaps may differ from CPU pixels.
 
 ### Automatic selection
+
+Try the cost candidate on a single PNG.
+
+```sh
+blockscope render model.litematic --auto-policy cost --width 768 --height 768 --supersample 1 --threads 4 --output scene.png --json
+blockscope render model.litematic --auto-policy cost --width 1024 --height 1024 --supersample 1 --pixel-budget-mib 4 --output bands.png
+```
+
+After a successful render, stderr contains one JSON record prefixed with `auto-decision `. Read `executed` for the actual path, `recommendation` for the suggested path, `dda.reason` for eligibility and `decisionUs` for selection overhead. Supported configurations also include estimated milliseconds. Stdout retains the usual render statistics. Run a separate `render --backend dda` command to try DDA.
+
+The frozen CPU/DDA fit covers large, two-layer slabs on a Windows x86-64 Core i5-13490F CPU release build with four workers, 1× sampling, the default camera and built-in colors. Retained entities, block entities, external assets, explicit mesh options and scenes outside the calibration profile use the raster path. CPU-only builds can skip the GPU policy's mesh sampling.
+
+A pixel budget selects CPU bands when the full CPU raster exceeds the reservation. The second example selects 128 rows. If the CPU fallback fits, a GPU build still uses its normal backend policy. The budget covers CPU raster pixel buffers. The scene, mesh, textures, encoder and temporary storage consume additional resources. With no pixel budget, the candidate uses the full-frame raster policy.
 
 The default backend is `auto`. It uses the CPU for small scenes and the GPU
 when a hardware adapter, the f32 precision guard, the 60 percent VRAM budget,

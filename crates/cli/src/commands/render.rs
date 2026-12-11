@@ -1,4 +1,5 @@
 mod band;
+mod candidate;
 mod dda;
 mod output;
 use output::{print_render_stats, view_output_path, write_view_output};
@@ -65,8 +66,10 @@ pub(crate) struct RenderArgs {
     #[arg(long, default_value = "render.png", value_name = "PATH")]
     output: PathBuf,
     /// Single-view CPU or DDA PNG band height in final rows (DDA default: 64 or image height, whichever is smaller).
-    #[arg(long, value_name = "N",allow_negative_numbers=true,value_parser=parse_band_rows)]
+    #[arg(long, value_name = "N", allow_negative_numbers=true, value_parser=band::parse_rows)]
     band_rows: Option<u32>,
+    #[command(flatten)]
+    selection: candidate::SelectionArgs,
     /// Output width in pixels.
     #[arg(long, default_value_t = 1024, value_name = "PIXELS")]
     width: u32,
@@ -141,12 +144,6 @@ pub(crate) struct RenderArgs {
     limits: LimitArgs,
 }
 
-fn parse_band_rows(value: &str) -> Result<u32, String> {
-    value
-        .parse()
-        .map_err(|_| "INVALID_RENDER_OPTIONS: band-rows must be a positive integer".to_owned())
-}
-
 pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
     let started = Instant::now();
     warn_forced(args.limits.force_limits);
@@ -183,6 +180,7 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
         || args.terminal_width.is_some()
         || args.terminal_height.is_some();
 
+    candidate::validate(&args, show_terminal, view_count)?;
     if use_dda {
         dda::validate_options(&args, show_terminal, view_count)?;
     }
@@ -251,6 +249,12 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
     if use_dda {
         return dda::run(&args, &scene, &view_options[0], parse_ms, started);
     }
+    let decision = candidate::select(&args, &scene, &mut view_options[0])?;
+    let backend = view_options[0].backend;
+    let band_rows = decision
+        .as_ref()
+        .and_then(|d| d.band_rows)
+        .or(args.band_rows);
 
     #[cfg(feature = "diagnostics")]
     let material_start = Instant::now();
@@ -270,16 +274,11 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
         RenderBackend::Gpu => view_count == 1 && !matches!(args.stream_mesh, StreamMeshMode::Off),
         RenderBackend::Auto => !matches!(args.stream_mesh, StreamMeshMode::Off),
     };
-    let mut stream_mesh = stream_requested;
-    if stream_mesh
-        && (blockscope_entity_mesh::has_sign_text(&scene)
-            || scene
-                .regions
-                .iter()
-                .any(|region| !region.entities.is_empty()))
-    {
-        stream_mesh = false;
-    }
+    let mut stream_mesh = stream_requested
+        && !decision.as_ref().map_or_else(
+            || scene.statistics.entities > 0 || blockscope_entity_mesh::has_sign_text(&scene),
+            |d| d.full_mesh,
+        );
     let mut effective_backend = backend;
     let mut prepared_snapshot = None;
 
@@ -372,7 +371,7 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
     }
 
     let mut results = Vec::with_capacity(view_count);
-    if let Some(rows) = args.band_rows {
+    if let Some(rows) = band_rows {
         let options = &view_options[0];
         let mut renderer =
             blockscope_render::band::BandRenderer::new(&scene, options, textures.as_ref(), rows)?;
@@ -570,6 +569,9 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
     }
 
     let total_ms = started.elapsed().as_secs_f64() * 1000.0;
+    if let Some(decision) = decision {
+        decision.report(results[0].statistics.backend_used);
+    }
     #[cfg(feature = "diagnostics")]
     if std::env::var_os("BLOCKSCOPE_COMPARE").is_some() {
         let mem = blockscope_render::probe_process_memory();

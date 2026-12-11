@@ -1,6 +1,12 @@
 use super::{CliError, Instant, Path, RenderOptions, ViewResult, output::atomic_output};
 use blockscope_render::band::{BandLayout, BandRenderer, png_rows};
 
+pub(super) fn parse_rows(value: &str) -> Result<u32, String> {
+    value
+        .parse()
+        .map_err(|_| "INVALID_RENDER_OPTIONS: band-rows must be a positive integer".to_owned())
+}
+
 pub(super) fn write(
     renderer: BandRenderer<'_>,
     options: &RenderOptions,

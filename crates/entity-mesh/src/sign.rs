@@ -1,19 +1,50 @@
 use crate::quad::EntityQuad;
 use blockscope_mesh::{NO_TEXTURE, Rgba, SignGeometry};
 use blockscope_nbt::{NbtCompound, NbtValue};
-use blockscope_scene::{BlockStateKey, Scene};
+use blockscope_scene::{Region, Scene};
 use blockscope_text::{TextComponent, TextOptions, TextRenderer, TextSnapshot, TextStyle};
 use std::collections::BTreeSet;
 
+fn has_standard_lines(data: &NbtCompound) -> bool {
+    data.get("front_text").is_some()
+        || data.get("back_text").is_some()
+        || data.get("Text1").is_some()
+}
+
 pub fn has_sign_text(scene: &Scene) -> bool {
-    scene.regions.iter().any(|r| {
-        r.block_entities.iter().any(|b| {
-            b.data.get("front_text").is_some()
-                || b.data.get("back_text").is_some()
-                || b.data.get("Text1").is_some()
+    scene
+        .regions
+        .iter()
+        .flat_map(|r| &r.block_entities)
+        .any(|b| has_standard_lines(&b.data))
+}
+
+pub(crate) fn sign_at(region: &Region, position: [u32; 3]) -> Option<SignGeometry> {
+    let [x, y, z] = position;
+    let [w, h, d] = region.size;
+    if x >= w || y >= h || z >= d {
+        return None;
+    }
+    let index = u64::from(x) + u64::from(w) * (u64::from(z) + u64::from(d) * u64::from(y));
+    let state = region.palette.get(region.states.get(index) as usize)?;
+    SignGeometry::from_state(state)
+}
+
+/// Signs with legacy lines beyond Text1 also need glyphs from the full mesh.
+pub fn has_sign_text_with_legacy_lines(scene: &Scene) -> bool {
+    scene.regions.iter().any(|region| {
+        region.block_entities.iter().any(|b| {
+            has_standard_lines(&b.data)
+                || (sign_at(region, b.local_pos).is_some()
+                    && ["Text2", "Text3", "Text4"]
+                        .iter()
+                        .any(|k| b.data.get(k).is_some()))
         })
     })
 }
+
+#[cfg(test)]
+mod tests;
 
 pub fn prepare_sign_fonts(scene: &Scene, renderer: &mut TextRenderer) {
     fn fonts(c: &TextComponent, ids: &mut BTreeSet<String>) {
@@ -125,14 +156,11 @@ fn dye_text_color(name: &str) -> u32 {
 }
 
 pub(crate) fn sign_quads(
-    state: &BlockStateKey,
+    geometry: SignGeometry,
     data: &NbtCompound,
     text: &TextSnapshot,
     offset: u16,
 ) -> Vec<EntityQuad> {
-    let Some(geometry) = SignGeometry::from_state(state) else {
-        return Vec::new();
-    };
     let mut result = Vec::new();
     for back in [false, true] {
         let (lines, glowing, dark) = components(data, back);

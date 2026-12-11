@@ -102,8 +102,6 @@ fn render(input: &Path, pack: &Path, output: &Path, yaw: &str, extra: &[&str]) -
         "256",
         "--supersample",
         "1",
-        "--backend",
-        "cpu",
         "--lighting",
         "flat-v1",
         "--background",
@@ -113,6 +111,9 @@ fn render(input: &Path, pack: &Path, output: &Path, yaw: &str, extra: &[&str]) -
         "--elevation",
         "0",
     ];
+    if !extra.contains(&"--backend") {
+        args.extend(["--backend", "cpu"]);
+    }
     args.extend(extra);
     let result = run(&args);
     assert!(
@@ -158,6 +159,49 @@ fn legacy_second_line_is_preserved_in_explicit_full_mesh_bands() {
             .any(|p| p[0] > 200 && p[1] < 40 && p[2] < 40 && p[3] > 0)
     );
     assert_eq!(full, band);
+}
+
+#[test]
+fn candidate_bands_preserve_glyphs_with_only_a_later_legacy_line() {
+    let dir = tempfile::tempdir().unwrap();
+    pack(dir.path());
+    let reference = dir.path().join("full.png");
+    let candidate = dir.path().join("candidate.png");
+    for line in b'2'..=b'4' {
+        let mut data = fixture("A", true);
+        let key = data.windows(5).position(|s| s == b"Text1").unwrap();
+        data[key + 4] = line;
+        let input = write_fixture(&data);
+        let full = render(
+            input.path(),
+            dir.path(),
+            &reference,
+            "0",
+            &["--stream-mesh", "off"],
+        );
+        let actual = render(
+            input.path(),
+            dir.path(),
+            &candidate,
+            "0",
+            &[
+                "--backend",
+                "auto",
+                "--auto-policy",
+                "cost",
+                "--pixel-budget-mib",
+                "1",
+            ],
+        );
+        assert!(
+            full.as_chunks::<4>()
+                .0
+                .iter()
+                .any(|p| p[0] > 200 && p[1] < 40 && p[2] < 40 && p[3] > 0)
+        );
+        assert_eq!(actual, full);
+        assert_eq!(fs::read(&candidate).unwrap(), fs::read(&reference).unwrap());
+    }
 }
 
 #[test]
