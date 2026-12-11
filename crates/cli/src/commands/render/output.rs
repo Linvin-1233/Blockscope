@@ -1,4 +1,7 @@
-use crate::CliError;
+use super::{
+    CliError, File, Instant, PathBuf, RenderOptions, RenderOutput, TerminalOptions, ViewResult,
+    encode_terminal, write_png,
+};
 use std::io::{BufWriter, Write};
 use std::path::Path;
 
@@ -24,6 +27,61 @@ pub(super) fn atomic_output<T>(
         .persist(path)
         .map_err(|e| CliError::input(format!("IO_ERROR: {}: {}", path.display(), e.error)))?;
     Ok(result)
+}
+
+/// Emit one view to the terminal and/or PNG and drop its RGBA buffer.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn write_view_output(
+    output: RenderOutput,
+    options: &RenderOptions,
+    output_path: PathBuf,
+    render_ms: f64,
+    json: bool,
+    no_file: bool,
+    term_options: Option<&TerminalOptions>,
+) -> Result<ViewResult, CliError> {
+    let terminal = match term_options {
+        // JSON keeps stdout machine-readable, so graphics go to stderr immediately.
+        Some(term_options) if json => {
+            let bytes = encode_terminal(&output, term_options).map_err(CliError::from)?;
+            let mut stderr = std::io::stderr();
+            stderr
+                .write_all(&bytes)
+                .and_then(|()| stderr.flush())
+                .map_err(|error| CliError::input(format!("IO_ERROR: stderr: {error}")))?;
+            None
+        }
+        Some(term_options) => Some(encode_terminal(&output, term_options).map_err(CliError::from)?),
+        None => None,
+    };
+
+    let mut png_ms = 0.0;
+    if !no_file {
+        let png_started = Instant::now();
+        let file = File::create(&output_path).map_err(|error| {
+            CliError::input(format!("IO_ERROR: {}: {error}", output_path.display()))
+        })?;
+        let mut writer = BufWriter::new(file);
+        write_png(&output, &mut writer).map_err(CliError::from)?;
+        writer.flush().map_err(|error| {
+            CliError::input(format!("IO_ERROR: {}: {error}", output_path.display()))
+        })?;
+        png_ms = png_started.elapsed().as_secs_f64() * 1000.0;
+    }
+
+    Ok(ViewResult {
+        path: output_path,
+        statistics: output.statistics,
+        width: output.width,
+        height: output.height,
+        yaw: options.yaw,
+        elevation: options.elevation,
+        lighting: options.lighting,
+        background: options.background,
+        render_ms,
+        png_ms,
+        terminal,
+    })
 }
 
 #[cfg(test)]

@@ -1,4 +1,6 @@
+mod band;
 mod output;
+use output::write_view_output;
 
 use crate::ui::progress::Progress;
 use crate::ui::{self, ACCENT, HEADER, MUTED, WARNING};
@@ -17,7 +19,7 @@ use blockscope_render::{
 use clap::Args;
 use std::env;
 use std::fs::File;
-use std::io::{BufWriter, IsTerminal, Write};
+use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -61,6 +63,9 @@ pub(crate) struct RenderArgs {
     /// Output PNG path.
     #[arg(long, default_value = "render.png", value_name = "PATH")]
     output: PathBuf,
+    /// Write single-view CPU PNG output in bands of N final rows.
+    #[arg(long, value_name = "N",allow_negative_numbers=true,value_parser=parse_band_rows)]
+    band_rows: Option<u32>,
     /// Output width in pixels.
     #[arg(long, default_value_t = 1024, value_name = "PIXELS")]
     width: u32,
@@ -135,6 +140,12 @@ pub(crate) struct RenderArgs {
     limits: LimitArgs,
 }
 
+fn parse_band_rows(value: &str) -> Result<u32, String> {
+    value
+        .parse()
+        .map_err(|_| "INVALID_RENDER_OPTIONS: band-rows must be a positive integer".to_owned())
+}
+
 pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
     let started = Instant::now();
     warn_forced(args.limits.force_limits);
@@ -166,6 +177,18 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
         || args.terminal_width.is_some()
         || args.terminal_height.is_some();
 
+    if let Some(rows) = args.band_rows
+        && (rows == 0
+            || rows > args.height
+            || backend != RenderBackend::Cpu
+            || show_terminal
+            || args.no_file
+            || view_count != 1)
+    {
+        return Err(CliError::input(
+            "INVALID_RENDER_OPTIONS: --band-rows requires 1..=height, --backend cpu, one view and PNG file output only",
+        ));
+    }
     let term_options = if show_terminal {
         // The CLI writes encoded graphics directly instead of going through
         // render_to_terminal, so enable Windows VT processing here.
@@ -333,7 +356,41 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
     }
 
     let mut results = Vec::with_capacity(view_count);
-    if let Some(mesh) = &mesh {
+    if let Some(rows) = args.band_rows {
+        let options = &view_options[0];
+        let mut renderer =
+            blockscope_render::band::BandRenderer::new(&scene, options, textures.as_ref(), rows)?;
+        let start = Instant::now();
+        if let Some(mesh) = &mesh {
+            renderer.render_pages(&mesh.pages)?;
+        } else {
+            let mut project_time = std::time::Duration::ZERO;
+            crate::try_scene_stream(
+                &scene,
+                snapshot.as_ref(),
+                &limits,
+                args.threads,
+                args.mesh.options(),
+                None,
+                |pages| {
+                    let t = Instant::now();
+                    renderer.render_pages(&pages)?;
+                    project_time += t.elapsed();
+                    Ok(())
+                },
+            )?;
+            mesh_ms_total += start.elapsed().saturating_sub(project_time).as_secs_f64() * 1000.;
+        }
+        let mesh_ms = if mesh.is_some() { 0. } else { mesh_ms_total };
+        results.push(band::write(
+            renderer,
+            options,
+            rows,
+            &args.output,
+            start,
+            mesh_ms,
+        )?);
+    } else if let Some(mesh) = &mesh {
         let single_tile_progress = view_count == 1
             && view_options[0].backend == RenderBackend::Cpu
             && !blockscope_render::will_stream(mesh, &view_options[0]);
@@ -671,61 +728,6 @@ fn view_output_path(output: &Path, view_count: usize, yaw: f32) -> PathBuf {
     } else {
         output_path_for_yaw(output, yaw)
     }
-}
-
-/// Emit one view to the terminal and/or PNG and drop its RGBA buffer.
-#[allow(clippy::too_many_arguments)]
-fn write_view_output(
-    output: RenderOutput,
-    options: &RenderOptions,
-    output_path: PathBuf,
-    render_ms: f64,
-    json: bool,
-    no_file: bool,
-    term_options: Option<&TerminalOptions>,
-) -> Result<ViewResult, CliError> {
-    let terminal = match term_options {
-        // JSON keeps stdout machine-readable, so graphics go to stderr immediately.
-        Some(term_options) if json => {
-            let bytes = encode_terminal(&output, term_options).map_err(CliError::from)?;
-            let mut stderr = std::io::stderr();
-            stderr
-                .write_all(&bytes)
-                .and_then(|()| stderr.flush())
-                .map_err(|error| CliError::input(format!("IO_ERROR: stderr: {error}")))?;
-            None
-        }
-        Some(term_options) => Some(encode_terminal(&output, term_options).map_err(CliError::from)?),
-        None => None,
-    };
-
-    let mut png_ms = 0.0;
-    if !no_file {
-        let png_started = Instant::now();
-        let file = File::create(&output_path).map_err(|error| {
-            CliError::input(format!("IO_ERROR: {}: {error}", output_path.display()))
-        })?;
-        let mut writer = BufWriter::new(file);
-        write_png(&output, &mut writer).map_err(CliError::from)?;
-        writer.flush().map_err(|error| {
-            CliError::input(format!("IO_ERROR: {}: {error}", output_path.display()))
-        })?;
-        png_ms = png_started.elapsed().as_secs_f64() * 1000.0;
-    }
-
-    Ok(ViewResult {
-        path: output_path,
-        statistics: output.statistics,
-        width: output.width,
-        height: output.height,
-        yaw: options.yaw,
-        elevation: options.elevation,
-        lighting: options.lighting,
-        background: options.background,
-        render_ms,
-        png_ms,
-        terminal,
-    })
 }
 
 fn parse_views(args: &RenderArgs) -> Result<Vec<f32>, CliError> {
