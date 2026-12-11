@@ -1,51 +1,8 @@
 use crate::CliError;
 use blockscope_scene::Scene;
 
-fn unsupported(kind: &str, region: &str, item: impl std::fmt::Display) -> CliError {
-    CliError::input(format!(
-        "DDA_UNSUPPORTED_CONTENT: {kind} in region {region:?} at {item}; use --backend cpu --stream-mesh off with block-entity NBT and required assets"
-    ))
-}
 fn check_scene(s: &Scene) -> Result<(), CliError> {
-    let mut first = None;
-    let mut sign = None;
-    for r in &s.regions {
-        if let Some(e) = r.entities.first() {
-            return Err(unsupported(
-                "entity",
-                &r.name,
-                format_args!("{:?} ({})", e.local_pos, e.id),
-            ));
-        }
-        for b in &r.block_entities {
-            first.get_or_insert((&r.name, b.local_pos));
-            if [
-                "front_text",
-                "back_text",
-                "Text1",
-                "Text2",
-                "Text3",
-                "Text4",
-            ]
-            .iter()
-            .any(|k| b.data.get(k).is_some())
-            {
-                sign.get_or_insert((&r.name, b.local_pos));
-            }
-        }
-    }
-    if let Some((name, pos)) = sign.or(first) {
-        return Err(unsupported(
-            if sign.is_some() {
-                "sign_text"
-            } else {
-                "block_entity"
-            },
-            name,
-            format_args!("{pos:?}"),
-        ));
-    }
-    Ok(())
+    blockscope_render::dda::check_scene(s).map_err(|e| CliError::input(e.to_string()))
 }
 
 fn validate_options(
