@@ -1979,6 +1979,7 @@ For implementation evidence and the outstanding private benchmark, see the V1 ch
 - [x] **检查点 A　行序、PNG 字节与出错后的原文件保护通过**
 - [x] [RB4 只为当前带分配像素](row-band-output-plan.md#rb4-只为当前带分配像素)
 - [x] [RB5 有序暂存不透明和镂空图元](row-band-output-plan.md#rb5-有序暂存不透明和镂空图元)
+- [x] 分带重放结束后先关闭文件再清理暂存，磁盘回放测试和 wasm32 Worker 的 Clippy 检查通过。
 - [x] [RB6 合并透明层与全图统计](row-band-output-plan.md#rb6-合并透明层与全图统计)
 - [x] **检查点 B　表模式、逐页与溢写的图像和统计一致**
 - [x] [RB7 让网格生产方能在接收失败时停止](row-band-output-plan.md#rb7-让网格生产方能在接收失败时停止)
