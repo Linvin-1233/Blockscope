@@ -1,3 +1,4 @@
+mod store;
 use super::*;
 use crate::band::BandLayout;
 use std::ops::Range;
