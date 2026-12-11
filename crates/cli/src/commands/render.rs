@@ -1,4 +1,5 @@
 mod band;
+mod dda;
 mod output;
 use output::write_view_output;
 
