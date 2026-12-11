@@ -1,7 +1,8 @@
 # Capability Map: Projection Memory and Hierarchical DDA
 
-V1 scope approved on 2026-12-11. Both specifications are approved for planning.
-Implementation and measurements are pending.
+V1 scope approved on 2026-12-11. Both CPU paths are implemented.
+See [measurement results](../docs/performance.md#hierarchical-dda).
+The private Forbidden City comparison remains unverified.
 
 ## Context
 

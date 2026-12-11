@@ -18,6 +18,34 @@ Scene + Mesh
   -> PNG
 ```
 
+## Experimental CPU DDA
+
+`blockscope render scene.litematic --backend dda --output scene.png` selects a
+single-view CPU renderer explicitly. It shares the original camera, block
+surface rules, material snapshots, quantization, downsampler and row writer.
+The CLI checks every retained entity and block-entity record before creating
+the destination. See the [CLI guide](user/cli.md) for rejection behavior.
+
+The sparse index stores local palettes for 16³ sections and a 64-bit mask
+of occupied 4³ subcells. Later regions can overwrite earlier ones with air.
+Geometry protruding outside its source cell is also indexed at candidate
+destinations. Only the traversal bounds expand. Framing uses the scene bounds.
+Ray intervals include negative camera depths. When a ray lies on a grid plane
+or crosses an edge, it tests adjacent owners before advancing.
+
+The CPU rasterizer orders translucent triangles by average depth. DDA orders
+actual intersections at each internal sample. A shared quad diagonal is
+counted once. Folded faces can have two distinct intersections. Passing
+cutout samples terminate the ray at alpha ≥ 0.5. Transparent hits strictly
+in front of that sample are accumulated front to back. The remaining
+transmittance is applied to the terminating surface or the background.
+
+The same DDA build must produce identical PNG bytes across thread counts
+and band heights. The [comparison tests](../crates/render/src/dda/tests/parity.rs)
+separately check an independent world-space solver and replay the CPU's
+ordering, diagonal coverage and f32 projection. DDA stays outside automatic
+selection and the shared service protocol.
+
 ## GPU Backend
 
 GPU rendering is a runtime-selected feature. Windows, macOS, and Linux GNU

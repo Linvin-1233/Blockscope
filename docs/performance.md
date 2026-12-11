@@ -40,6 +40,64 @@ files grew from 1,053,317 to 8,393,284 bytes. At 4096², ss1 and 64 rows
 the pixel test measured 7 MiB against the 8 MiB ceiling. These checks exclude
 full-frame consumers and do not predict whole-process memory on private scenes.
 
+## Hierarchical DDA
+
+The experimental DDA path passed the synthetic image and admission checks.
+It showed no consistent speed advantage over the original CPU renderer here.
+The private Forbidden City schematic and client jar were unavailable, so
+large-scene parity, memory and speed remain unverified. Keep DDA opt-in.
+
+### Reproduction
+
+Windows GNU x86_64, Core i5-13490F, Rust 1.100.1, code `94e01bb`,
+2026-12-12. The release CLI SHA-256 was
+`77b1ac953b62455cfa364b4c3a7def292d1efe9a467a755e8b9385bf3f2f8042`.
+This host used the Rust-provided linker via `RUSTFLAGS=-C link-self-contained=yes`.
+
+```sh
+cargo build --locked --release -p blockscope-cli --features diagnostics --bin blockscope --example dda_compare
+target/release/examples/dda_compare --bin target/release/blockscope --synthetic
+cargo test --locked -p blockscope-render --lib dda::tests::parity -- --nocapture
+```
+
+The example emits JSON lines. It rotates the three fresh child processes, runs
+one warm-up per case and reports the medians of three measured runs. Each entry
+below gives end-to-end milliseconds and peak working set in MiB. Time includes
+process creation, reading inputs, setup, rendering, PNG output and exit.
+The process peak comes from GetProcessMemoryInfo. Settings were 128², ss1,
+4 threads, default camera and lighting, color catalog and 64-row bands.
+
+| Synthetic case | CPU ms / MiB | CPU bands ms / MiB | DDA ms / MiB | DDA vs CPU |
+| --- | ---: | ---: | ---: | --- |
+| Two distant stones | 70.07 / 6.26 | 73.63 / 6.29 | 72.80 / 6.27 | 0 changed pixels |
+| Dense 8³ stone cube | 68.91 / 6.25 | 77.33 / 6.38 | 81.22 / 6.29 | 0 changed pixels |
+| Air, stone, glass and water | 70.51 / 6.30 | 74.35 / 6.42 | 77.14 / 6.28 | 0 changed pixels |
+| Retained entity | 81.06 / 13.37 | 89.46 / 13.39 | Rejected | No DDA output |
+
+All four rounds matched the original CPU PNG bytes for the banded CPU path.
+The twelve admitted DDA comparisons had zero channel and coverage differences.
+All four entity attempts returned `DDA_UNSUPPORTED_CONTENT` with exit 2.
+The sparse case traced 16,384 samples, skipped 216 empty sections and 61
+subcells, and checked 70 cells. DDA index construction peaked at 66,336 bytes
+for that case and 58,040 for each of the other two admitted scenes.
+
+### Independent parity and limits
+
+The separate 54×48 mixed-material fixture used elevations of 23° and yaw angles
+17°, 137° and 248°. Raw differing pixel counts were 0, 0 and 1 of 2,592 each.
+Coverage matched in every view. At 248°, pixel (20,33) had absolute RGBA
+deltas (10,4,19,0). The CPU average-depth sort reversed the per-ray order
+there. The independent solver agreed with DDA. The three exception counts
+for that view were 1 ordering, 0 diagonal and 0 projection rounding, union 1.
+Separate controlled cases exercise all three mechanisms. The texture check
+matches per-sample face identity with nearest and linear filtering at ss2.
+
+For the private comparison, replace `--synthetic` with
+`--input <city.litematic> --jar <client.jar> --force-limits --threads 12 --size 1024`,
+then repeat at 2048 after recording both input hashes. Report rejection
+separately. A run with omitted block-entity data cannot establish full-scene
+parity. These measurements do not justify GPU work or a new default.
+
 ## Allocation peak test
 
 `crates/litematic/tests/memory.rs` measures peak heap allocation for `LitematicFile::parse_bytes` and `parse_bytes + into_scene`. It uses a process-global `GlobalAlloc` meter, so all scenarios live in one binary and run sequentially.

@@ -1,6 +1,6 @@
 # 分层 DDA 渲染后端规格 V1
 
-**模块** `hierarchical-dda-backend` · **状态** V1 规格已确认，进入规划 · 2026-12-11
+**模块** `hierarchical-dda-backend` · **状态** V1 实验后端已实现，私有故宫场景未验证 · 2026-12-12
 
 [能力划分](projection-memory-and-dda-capability-map.md) · [分带输出契约](row-band-output-spec.md) · 代码基线 `2519f09`
 
@@ -9,7 +9,7 @@
 为大型投影提供一个显式选择的实验性 CPU 后端。每个内部像素沿正交相机射线用
 DDA（Digital Differential Analyzer）遍历体素，跳过空区，对实际模型表面求交。
 验证能否减少全场景几何准备的时间和峰值内存，同时保留方块细节。现有故宫数据中
-2.77 亿个三角形是光栅路径的测量值。DDA 尚无实测结果。
+2.77 亿个三角形是光栅路径的测量值。DDA 的[合成场景实测](../docs/performance.md#hierarchical-dda)单独记录。
 
 分带输出先独立通过验收。DDA 只复用其行交付和文件约定，独立于三角形光栅器。
 不修改默认后端选择、现有 GPU 路径和服务协议。以下接口由 [DDA 实施计划](hierarchical-dda-backend-plan.md)跟踪，基线版本尚未提供。
@@ -51,7 +51,7 @@ V1 以解码后的 [Scene](../crates/scene/src/scene.rs) 为准。按下表检�
 同一输入含多种不支持内容时按 `entity`、`sign_text`、`block_entity`、`model` 顺序报告首类，
 同类取 `Scene.regions` 及保留记录的向量顺序，模型按区域内调色板顺序。
 [解码器](../crates/litematic/src/data.rs)会丢弃越界记录，同位置的方块实体保留最后一项并按位置排序。
-诊断不能依赖原文件中的字节顺序。错误前缀为拟新增的 CLI 诊断
+诊断不能依赖原文件中的字节顺序。错误前缀为 CLI 诊断
 `DDA_UNSUPPORTED_CONTENT`，含原因、区域和记录位置或状态标识，提示改用
 `--backend cpu --stream-mesh off`、保留 NBT 并提供所需资源。退出 2，stderr 报错，
 无成功 JSON，不创建或改写目标。
@@ -115,7 +115,7 @@ V1 以解码后的 [Scene](../crates/scene/src/scene.rs) 为准。按下表检�
 
 ## 验收与判定
 
-以下是实现后的通过条件。数值容差已在 V1 中确认，尚无 DDA 实测数据。
+以下是 V1 的通过条件。实测结果见[验收记录](todo.md#分带输出与分层-dda-v1)。
 
 | 对比 | 判定 |
 | --- | --- |

@@ -1,6 +1,8 @@
 # 分层 DDA 后端实施计划 V1
 
-**状态**　已批准，实施以分带独立验收为前置条件。代码基线为 `2519f09`。
+**状态**　V1 已实现，合成对照见[性能记录](../docs/performance.md#hierarchical-dda)。私有故宫场景未验证。
+
+代码基线为 `2519f09`。分带输出在 `ea29640` 完成独立验收，之后才开始 DDA 开发。
 
 [DDA 规格](hierarchical-dda-backend-spec.md) · [前置分带计划](row-band-output-plan.md) · [执行清单](todo.md#分带输出与分层-dda-v1)
 
