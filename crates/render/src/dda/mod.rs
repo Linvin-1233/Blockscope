@@ -1,5 +1,6 @@
 //! Experimental CPU ray traversal for block-only scenes.
 mod budget;
+mod footprint;
 mod hit;
 mod index;
 mod render;
@@ -163,6 +164,7 @@ impl<'a> DdaRenderer<'a> {
         let options = options.clone();
         let camera = Camera::new(&scene.bounds, &options)?;
         let mut budget = Budget::new(limits.max_bytes);
+        let mut has_overhang = false;
         for r in &scene.regions {
             for state in &r.palette {
                 let block = catalog.resolve(state);
@@ -177,6 +179,13 @@ impl<'a> DdaRenderer<'a> {
                     {
                         return Err(unsupported("model", &r.name, state.canonical()));
                     }
+                    if !has_overhang {
+                        has_overhang = q
+                            .vertices
+                            .iter()
+                            .flatten()
+                            .any(|v| !(0.0..=16.0).contains(v));
+                    }
                 }
             }
         }
@@ -185,24 +194,9 @@ impl<'a> DdaRenderer<'a> {
         budget.release(temporary);
         debug_assert_eq!(budget.live(), models.bytes());
         let mut grid = Grid::new(scene, limits.max_pages, &mut budget)?;
-        grid.add_overhangs(limits.max_pages, &mut budget, |[r, s]| {
-            let model = catalog
-                .resolve(&scene.regions[r as usize].palette[s as usize])
-                .model;
-            let mut lo = [0; 3];
-            let mut hi = [0; 3];
-            for p in model.quads.iter().flat_map(|q| q.vertices) {
-                for i in 0..3 {
-                    let v = p[i] as f64 / 16.;
-                    if v.abs() >= i32::MAX as f64 {
-                        return Err(MeshError::coordinate("DDA model footprint overflow"));
-                    }
-                    lo[i] = lo[i].min(v.floor() as i32);
-                    hi[i] = hi[i].max(v.ceil() as i32 - 1);
-                }
-            }
-            Ok((lo, hi))
-        })?;
+        if has_overhang {
+            footprint::index_overhangs(&mut grid, scene, catalog, limits.max_pages, &mut budget)?;
+        }
         let supplement = supplement::Supplement::new(pages, &camera, &options, &mut budget)?;
         Ok(Self {
             grid,

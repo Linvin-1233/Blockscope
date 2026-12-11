@@ -2034,3 +2034,9 @@ For implementation evidence and the outstanding private benchmark, see the V1 ch
 - [x] Prepare retained entity, item, and sign geometry with the existing CLI pipeline.
 - [x] Compose supplemental hits and block hits at the same sample.
 - [x] Keep private evaluation data outside version control.
+
+## DDA model footprint reuse
+
+- [x] Compute overhanging model bounds once per region palette and reuse them across sections.
+- [x] Bypass overhang indexing when all model vertices stay inside their owning cells.
+- [x] Charge temporary caches to the existing DDA memory budget and preserve occupied-state overflow errors.
