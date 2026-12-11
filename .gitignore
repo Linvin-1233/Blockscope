@@ -29,3 +29,18 @@ Thumbs.db
 
 # Benchmark images are written under /out/, which is ignored.
 /out-page-residency.png
+
+# Local evaluation inputs and generated delivery artifacts.
+/Samples/
+/samples/
+/benchmark-data/
+/benchmark-results/
+/build/
+/results/
+/comparison/
+/Blockscope-5/
+/pr-prep/
+/blockscope.exe
+*.litematic
+*.litematic.gz
+*.jar
