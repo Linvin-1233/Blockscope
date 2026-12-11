@@ -49,11 +49,11 @@ blockscope-scene = { path = "../scene", version = "0.5.2" }
 blockscope-text = { path = "../text", version = "0.5.2" }
 blockscope-video = { path = "../video", version = "0.5.2" }
 serde_json.workspace = true
+tempfile.workspace = true
 serde.workspace = true
 
 [dev-dependencies]
 png.workspace = true
-tempfile.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-sys.workspace = true

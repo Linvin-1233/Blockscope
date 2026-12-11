@@ -1,3 +1,5 @@
+mod output;
+
 use crate::ui::progress::Progress;
 use crate::ui::{self, ACCENT, HEADER, MUTED, WARNING};
 use crate::{

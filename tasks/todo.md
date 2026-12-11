@@ -1973,10 +1973,10 @@ The implementation and the Forbidden City benchmark remain unverified.
 
 [分带输出计划](row-band-output-plan.md) · [规格](row-band-output-spec.md)
 
-- [ ] [RB1 行序和尺寸校验](row-band-output-plan.md#rb1-行序和尺寸校验)
-- [ ] [RB2 验证有界编码的文件一致性](row-band-output-plan.md#rb2-验证有界编码的文件一致性)
-- [ ] [RB3 文件提交与故障清理](row-band-output-plan.md#rb3-文件提交与故障清理)
-- [ ] **检查点 A　行序、PNG 字节与出错后的原文件保护通过**
+- [x] [RB1 行序和尺寸校验](row-band-output-plan.md#rb1-行序和尺寸校验)
+- [x] [RB2 验证有界编码的文件一致性](row-band-output-plan.md#rb2-验证有界编码的文件一致性)
+- [x] [RB3 文件提交与故障清理](row-band-output-plan.md#rb3-文件提交与故障清理)
+- [x] **检查点 A　行序、PNG 字节与出错后的原文件保护通过**
 - [ ] [RB4 只为当前带分配像素](row-band-output-plan.md#rb4-只为当前带分配像素)
 - [ ] [RB5 有序暂存不透明和镂空图元](row-band-output-plan.md#rb5-有序暂存不透明和镂空图元)
 - [ ] [RB6 合并透明层与全图统计](row-band-output-plan.md#rb6-合并透明层与全图统计)
@@ -2016,3 +2016,5 @@ The implementation and the Forbidden City benchmark remain unverified.
 - [ ] [D15 做可重复的三路径对照](hierarchical-dda-backend-plan.md#d15-做可重复的三路径对照)
 - [ ] [D16 记录实测范围与发布边界](hierarchical-dda-backend-plan.md#d16-记录实测范围与发布边界)
 - [ ] **检查点 F　记录功能验收、完整场景可比性和性能结论，注明未验证项**
+
+**分带 A**　行序、文件全字节与解码、短写及 seek/flush 错误、替换失败和哨兵文件检查通过。
