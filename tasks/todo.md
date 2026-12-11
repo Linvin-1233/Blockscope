@@ -1928,10 +1928,91 @@ Capability map: `tasks/projection-memory-and-dda-capability-map.md`
 - [x] Review module boundaries against the current renderer and local Forbidden
       City logs; confirm the triangle counts and 24-byte internal pixel buffers.
       Existing streaming/table and forced translucent-spill parity tests pass
-      (3 focused tests). Capability-map text remains unchanged and proposed.
-- [ ] Clarify the row-band delivery scope: PNG/CLI band sink versus full-frame
+      (3 focused tests). The 2026-12-09 review left the proposed map unchanged.
+- [x] Clarify the row-band delivery scope: PNG/CLI band sink versus full-frame
       `RenderOutput` consumers, including the remaining output-buffer memory.
-- [ ] Define DDA coverage for entities, block entities and sign text; state
+- [x] Define DDA coverage for entities, block entities and sign text; state
       explicit rejection/fallback behavior for unsupported content.
-- [ ] Define DDA parity separately from row-band byte-exact output, including
+- [x] Define DDA parity separately from row-band byte-exact output, including
       transparency-order differences from the existing triangle rasterizer.
+
+### V1 specification review (2026-12-11)
+
+The checks above track specification work only. The [row-band contract](row-band-output-spec.md)
+and [DDA specification](hierarchical-dda-backend-spec.md) were approved on 2026-12-11.
+The implementation and the Forbidden City benchmark remain unverified.
+
+- [x] Cross-check both drafts against `2519f09`. An independent review covered
+      PNG identity and allocation lifetimes, decoded record order and truncation,
+      mesh and camera semantics, transparent depth precision and reproducible limits.
+      The drafts include the resulting corrections and test cases.
+- [x] Run 72 existing tests on Windows GNU with Rust 1.100.1 and
+      `RUSTFLAGS=-C link-self-contained=yes`. All passed. The 66 CLI, mesh and
+      render checks include both golden suites and forced spill. Two entity checks
+      cover bounds and textured drops. Four parser checks cover duplicate,
+      out-of-range, skipped and truncated block entities.
+- [x] Probe the existing CLI using the synthetic sign fixture with only `Text2`.
+      Auto and forced streaming produced zero red glyph pixels. Explicit
+      `--backend cpu --stream-mesh off` produced 81. The DDA rejection message
+      directs users to the full mesh path. The baseline detector remains unchanged.
+- [x] Compare `png 0.18.1` whole-image and stream writes at 257×131, seven rows
+      per write. Decoded RGBA matched. White output was 481 vs 499 bytes and
+      seeded noise was 134,907 vs 135,310. Recompressing the same filtered rows
+      to a temporary file without intermediate flushes reproduced both baseline
+      IDAT payloads. This probe does not verify a complete banded encoder.
+- [x] Confirm both V1 contracts, including the block-only DDA scope and
+      explicit rejection of unsupported content. Plan row-band output first.
+
+## 分带输出与分层 DDA V1
+
+2026-12-11 已确认[能力边界](projection-memory-and-dda-capability-map.md)和两份规格。
+两份计划、直接依赖调整与图元暂存方案均已批准。每个编号链接到对应的范围、前置任务与验证方法。
+勾选表示该任务的验收证据已记录。计划编写完成不计为实现完成。
+
+### 第一阶段　分带 PNG 输出
+
+[分带输出计划](row-band-output-plan.md) · [规格](row-band-output-spec.md)
+
+- [ ] [RB1 行序和尺寸校验](row-band-output-plan.md#rb1-行序和尺寸校验)
+- [ ] [RB2 验证有界编码的文件一致性](row-band-output-plan.md#rb2-验证有界编码的文件一致性)
+- [ ] [RB3 文件提交与故障清理](row-band-output-plan.md#rb3-文件提交与故障清理)
+- [ ] **检查点 A　行序、PNG 字节与出错后的原文件保护通过**
+- [ ] [RB4 只为当前带分配像素](row-band-output-plan.md#rb4-只为当前带分配像素)
+- [ ] [RB5 有序暂存不透明和镂空图元](row-band-output-plan.md#rb5-有序暂存不透明和镂空图元)
+- [ ] [RB6 合并透明层与全图统计](row-band-output-plan.md#rb6-合并透明层与全图统计)
+- [ ] **检查点 B　表模式、逐页与溢写的图像和统计一致**
+- [ ] [RB7 让网格生产方能在接收失败时停止](row-band-output-plan.md#rb7-让网格生产方能在接收失败时停止)
+- [ ] [RB8 接入单视角 CPU 文件输出](row-band-output-plan.md#rb8-接入单视角-cpu-文件输出)
+- [ ] **检查点 C　命令行选择、拒绝与兼容性通过**
+- [ ] [RB9 一致性矩阵和分配计量](row-band-output-plan.md#rb9-一致性矩阵和分配计量)
+- [ ] [RB10 记录性能与兼容性结果](row-band-output-plan.md#rb10-记录性能与兼容性结果)
+- [ ] **检查点 D　像素内存、临时存储及回归证据齐全，分带输出可独立交付**
+
+### 第二阶段　分层 DDA 后端
+
+[DDA 计划](hierarchical-dda-backend-plan.md) · [规格](hierarchical-dda-backend-spec.md)
+
+分带检查点 D 通过后再实施 DDA，保留原 CPU 路径作对照。
+
+- [ ] [D1 建立独立的小场景参考](hierarchical-dda-backend-plan.md#d1-建立独立的小场景参考)
+- [ ] [D2 先判定能否使用 DDA](hierarchical-dda-backend-plan.md#d2-先判定能否使用-dda)
+- [ ] [D3 建立可注入的内存与页数预算](hierarchical-dda-backend-plan.md#d3-建立可注入的内存与页数预算)
+- [ ] **检查点 A　独立参考、内容检查和预算拒绝结果可复核**
+- [ ] [D4 按区段解析重叠区域](hierarchical-dda-backend-plan.md#d4-按区段解析重叠区域)
+- [ ] [D5 共享方块表面规则](hierarchical-dda-backend-plan.md#d5-共享方块表面规则)
+- [ ] [D6 复用流体与含水方块几何](hierarchical-dda-backend-plan.md#d6-复用流体与含水方块几何)
+- [ ] **检查点 B　稀疏区段与原模型的状态和表面一致**
+- [ ] [D7 索引越界表面](hierarchical-dda-backend-plan.md#d7-索引越界表面)
+- [ ] [D8 从全图采样中心生成射线并逐格行走](hierarchical-dda-backend-plan.md#d8-从全图采样中心生成射线并逐格行走)
+- [ ] [D9 命中真实模型并采样](hierarchical-dda-backend-plan.md#d9-命中真实模型并采样)
+- [ ] **检查点 C　逐格求交通过边界、越界面和精度测试**
+- [ ] [D10 按真实交点合成透明层](hierarchical-dda-backend-plan.md#d10-按真实交点合成透明层)
+- [ ] [D11 增加区段和子块两级跳空](hierarchical-dda-backend-plan.md#d11-增加区段和子块两级跳空)
+- [ ] [D12 交付分带图像和独立统计](hierarchical-dda-backend-plan.md#d12-交付分带图像和独立统计)
+- [ ] **检查点 D　两级跳空、线程和带高不改变 DDA 结果**
+- [ ] [D13 接通显式 CLI 路径](hierarchical-dda-backend-plan.md#d13-接通显式-cli-路径)
+- [ ] [D14 区分真实成像差异和实现缺陷](hierarchical-dda-backend-plan.md#d14-区分真实成像差异和实现缺陷)
+- [ ] **检查点 E　实验入口与逐样本差异归因通过**
+- [ ] [D15 做可重复的三路径对照](hierarchical-dda-backend-plan.md#d15-做可重复的三路径对照)
+- [ ] [D16 记录实测范围与发布边界](hierarchical-dda-backend-plan.md#d16-记录实测范围与发布边界)
+- [ ] **检查点 F　记录功能验收、完整场景可比性和性能结论，注明未验证项**
