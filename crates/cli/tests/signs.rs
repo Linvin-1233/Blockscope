@@ -366,7 +366,9 @@ fn complete_dda_renders_legacy_and_modern_sign_glyphs() {
         let info = reader.next_frame(&mut pixels).unwrap();
         assert!(
             pixels[..info.buffer_size()]
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .any(|p| p[0] > 200 && p[1] < 40 && p[2] < 40 && p[3] > 0),
             "glyph missing"
         );
