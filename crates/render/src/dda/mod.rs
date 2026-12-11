@@ -3,3 +3,4 @@ mod budget;
 mod index;
 #[cfg(test)]
 mod tests;
+mod walk;

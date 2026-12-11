@@ -36,6 +36,7 @@ impl Section {
     }
 }
 pub(super) struct Grid {
+    refs: Vec<(Pos, Pos)>,
     sections: Vec<Section>,
     pub min: Pos,
     pub max: Pos,
@@ -51,6 +52,7 @@ impl Grid {
             Ok(p.map(|v| v as i32))
         };
         let mut grid = Self {
+            refs: Vec::new(),
             sections: vec![],
             min: bounds(scene.bounds.min)?,
             max: bounds(scene.bounds.max_exclusive)?,
@@ -119,6 +121,117 @@ impl Grid {
                 + ids.capacity() * size_of::<(u16, State)>(),
         );
         Ok(grid)
+    }
+    pub fn add_overhangs(
+        &mut self,
+        max_pages: usize,
+        budget: &mut Budget,
+        mut extent: impl FnMut(State) -> Result<(Pos, Pos), MeshError>,
+    ) -> Result<(), MeshError> {
+        let mut spans = vec![];
+        for section in &self.sections {
+            spans.clear();
+            budget.reserve(&mut spans, section.palette.len())?;
+            let mut any = false;
+            for &state in &section.palette {
+                let span = extent(state)?;
+                any |= span != ([0; 3], [0; 3]);
+                spans.push(span);
+            }
+            if !any {
+                continue;
+            }
+            for (i, &id) in section.cells.iter().enumerate() {
+                if id == 0 {
+                    continue;
+                }
+                let (low, high) = spans[id as usize - 1];
+                if (low, high) == ([0; 3], [0; 3]) {
+                    continue;
+                }
+                let local = [i % 16, i / 256, i / 16 % 16];
+                let src: Pos = std::array::from_fn(|a| section.key[a] * 16 + local[a] as i32);
+                let mut lo = src;
+                let mut hi = src;
+                let mut count = 1usize;
+                for a in 0..3 {
+                    let err = || MeshError::coordinate("DDA model bounds overflow");
+                    lo[a] = src[a]
+                        .checked_add(low[a])
+                        .filter(|n| *n > i32::MIN + 32)
+                        .ok_or_else(err)?;
+                    hi[a] = src[a]
+                        .checked_add(high[a])
+                        .filter(|n| *n < i32::MAX - 32)
+                        .ok_or_else(err)?;
+                    count = count
+                        .checked_mul(hi[a].abs_diff(lo[a]) as usize + 1)
+                        .ok_or_else(super::budget::limit)?;
+                    self.min[a] = self.min[a].min(lo[a]);
+                    self.max[a] = self.max[a].max(hi[a] + 1);
+                }
+                let required = self
+                    .refs
+                    .len()
+                    .checked_add(count - 1)
+                    .ok_or_else(super::budget::limit)?;
+                if required > self.refs.capacity() {
+                    let cap = required.max(self.refs.capacity().saturating_mul(2));
+                    budget.reserve(&mut self.refs, cap)?;
+                }
+                for x in lo[0]..=hi[0] {
+                    for y in lo[1]..=hi[1] {
+                        for z in lo[2]..=hi[2] {
+                            if [x, y, z] != src {
+                                self.refs.push(([x, y, z], src));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        budget.release(spans.capacity() * size_of::<(Pos, Pos)>());
+        self.refs.sort_unstable();
+        let mut new_keys = vec![];
+        for &(cell, _) in &self.refs {
+            let key = page(cell);
+            if self.section(key).is_none() && new_keys.last() != Some(&key) {
+                budget.push(&mut new_keys, key)?;
+            }
+        }
+        new_keys.sort_unstable();
+        new_keys.dedup();
+        let count = self
+            .sections
+            .len()
+            .checked_add(new_keys.len())
+            .ok_or_else(super::budget::limit)?;
+        if count > max_pages {
+            return Err(MeshError::page_limit("DDA overhang section limit exceeded"));
+        }
+        if !new_keys.is_empty() {
+            budget.reserve(&mut self.sections, count)?;
+            self.sections
+                .extend(new_keys.iter().copied().map(Section::new));
+            self.sections.sort_unstable_by_key(|s| s.key);
+        }
+        budget.release(new_keys.capacity() * size_of::<Pos>());
+        for &(p, _) in &self.refs {
+            let key = page(p);
+            let i = self
+                .sections
+                .binary_search_by_key(&key, |s| s.key)
+                .expect("registered overhang section");
+            self.sections[i].mask |= bit(p);
+        }
+        Ok(())
+    }
+    pub fn extra(&self, p: Pos) -> impl Iterator<Item = Pos> + '_ {
+        let start = self.refs.partition_point(|r| r.0 < p);
+        self.refs[start..]
+            .iter()
+            .take_while(move |r| r.0 == p)
+            .map(|r| r.1)
     }
     fn section(&self, key: Pos) -> Option<&Section> {
         self.sections
