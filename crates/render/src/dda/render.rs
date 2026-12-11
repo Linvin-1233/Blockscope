@@ -91,6 +91,8 @@ impl Worker {
                 }
             }
         }
+        r.supplement
+            .hits(&sample, x, y, |hit| push(&mut self.hits, hit, budget))?;
         let background = match r.options.background {
             Background::Transparent => [0.; 4],
             Background::Solid(color) => color.to_array().map(|b| b as f32 / 255.),

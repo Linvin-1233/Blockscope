@@ -10,7 +10,7 @@ mod downsample;
 mod geometry;
 mod gpu;
 mod policy;
-mod project;
+pub(crate) mod project;
 mod spill;
 mod stream;
 mod tile;

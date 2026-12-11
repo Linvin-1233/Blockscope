@@ -3,6 +3,7 @@ mod budget;
 mod hit;
 mod index;
 mod render;
+mod supplement;
 #[cfg(test)]
 mod tests;
 mod walk;
@@ -84,6 +85,7 @@ pub struct DdaRenderer<'a> {
     textures: Option<&'a TextureSet>,
     budget: Budget,
     skip: bool,
+    supplement: supplement::Supplement,
 }
 
 fn unsupported(kind: &str, region: &str, item: impl std::fmt::Display) -> DdaError {
@@ -141,13 +143,24 @@ impl<'a> DdaRenderer<'a> {
         options: &RenderOptions,
         limits: DdaLimits,
     ) -> Result<Self, DdaError> {
+        check_scene(scene)?;
+        Self::new_with_supplement(scene, catalog, textures, options, limits, &[])
+    }
+
+    /// Complete block DDA with entity/text pages sharing every sample resolve.
+    pub fn new_with_supplement(
+        scene: &Scene,
+        catalog: &dyn BlockCatalog,
+        textures: Option<&'a TextureSet>,
+        options: &RenderOptions,
+        limits: DdaLimits,
+        pages: &[blockscope_mesh::MeshPage],
+    ) -> Result<Self, DdaError> {
         options.validate()?;
         if options.precision != RenderPrecision::Exact || options.backend != RenderBackend::Cpu {
             return Err(RenderError::invalid("DDA requires CPU exact settings").into());
         }
-        check_scene(scene)?;
-        let mut options = options.clone();
-        options.render_bounds = None;
+        let options = options.clone();
         let camera = Camera::new(&scene.bounds, &options)?;
         let mut budget = Budget::new(limits.max_bytes);
         for r in &scene.regions {
@@ -190,6 +203,7 @@ impl<'a> DdaRenderer<'a> {
             }
             Ok((lo, hi))
         })?;
+        let supplement = supplement::Supplement::new(pages, &camera, &options, &mut budget)?;
         Ok(Self {
             grid,
             models,
@@ -198,6 +212,7 @@ impl<'a> DdaRenderer<'a> {
             textures,
             budget,
             skip: true,
+            supplement,
         })
     }
 }

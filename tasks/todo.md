@@ -2028,3 +2028,9 @@ For implementation evidence and the outstanding private benchmark, see the V1 ch
 **DDA A 至 E**　2026-12-12 已完成内容拒绝、按容量计量、稀疏索引、与网格共享表面规则、两级跳空、分带合成和 CLI。重放覆盖裸色、纹理、斜水面、折叠面、真实交点排序、等深、闭边和投影舍入。三视角共 7,776 个像素，仅一处 CPU 次序差异，独立射线与 DDA 一致。
 
 **DDA F 验收**　2026-12-12 已运行诊断版 release 对照工具、工作区构建、诊断特性 Clippy 和 `cargo xtask check`。1,067 项通过、0 失败、16 项沿用既有忽略标记。三类合成场景 12 次 DDA 对照解码像素完全一致，带实体输入四次均明确拒绝。见[性能记录](../docs/performance.md#hierarchical-dda)。本地未提供故宫原图与客户端 jar，完整故宫场景仍未验证，不据此推进 GPU 或更改默认后端。
+
+## Complete-scene DDA candidate
+
+- [x] Prepare retained entity, item, and sign geometry with the existing CLI pipeline.
+- [x] Compose supplemental hits and block hits at the same sample.
+- [x] Keep private evaluation data outside version control.

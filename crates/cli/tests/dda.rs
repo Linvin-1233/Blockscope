@@ -29,11 +29,11 @@ fn with_records(key: &str, entities: bool) -> Vec<u8> {
 }
 
 #[test]
-fn rejects_unsupported_content_without_replacing_the_target() {
+fn complete_scene_retains_records_and_reports_dda() {
     let dir = tempfile::tempdir().unwrap();
     let target = dir.path().join("out.png");
     fs::write(&target, b"old").unwrap();
-    for (key, entity, skip, reason) in [
+    for (key, entity, skip, _previous_rejection) in [
         ("front_text", false, false, "sign_text"),
         ("back_text", false, false, "sign_text"),
         ("Text2", false, false, "sign_text"),
@@ -57,15 +57,11 @@ fn rejects_unsupported_content_without_replacing_the_target() {
         }
         let out = run(&args);
         let err = String::from_utf8_lossy(&out.stderr);
-        assert_eq!(out.status.code(), Some(2), "{err}");
-        assert!(
-            err.contains(&format!("DDA_UNSUPPORTED_CONTENT: {reason}"))
-                && err.contains("--backend cpu --stream-mesh off")
-                && err.contains("records"),
-            "{err}"
-        );
-        assert!(out.stdout.is_empty());
-        assert_eq!(fs::read(&target).unwrap(), b"old");
+        assert!(out.status.success(), "{err}");
+        let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(report["backendUsed"], "dda");
+        assert_eq!(report["ignoredBlockEntityNbt"], skip);
+        assert!(fs::read(&target).unwrap().starts_with(b"\x89PNG"));
     }
 }
 #[test]

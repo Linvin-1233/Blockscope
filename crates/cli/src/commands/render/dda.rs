@@ -1,6 +1,7 @@
 use crate::CliError;
 use blockscope_scene::Scene;
 
+#[cfg(test)]
 fn check_scene(s: &Scene) -> Result<(), CliError> {
     blockscope_render::dda::check_scene(s).map_err(|e| CliError::input(e.to_string()))
 }
@@ -59,7 +60,6 @@ pub(super) fn run(
             "warning: --ignore-block-entity-nbt omits block entities and sign text; recovery from truncated TileEntities can omit later records"
         );
     }
-    check_scene(scene)?;
     let layout = BandLayout::new(options, args.band_rows.unwrap_or(options.height.min(64)))?;
     let force = args.limits.force_limits;
     let limits = DdaLimits::from_mesh(&crate::mesh_limits(force), force)?;
@@ -75,16 +75,40 @@ pub(super) fn run(
     } else {
         None
     };
+    let needs_supplement = scene
+        .regions
+        .iter()
+        .any(|r| !r.entities.is_empty() || !r.block_entities.is_empty());
+    let entities = if needs_supplement {
+        Some(crate::runtime::build_scene_entity_mesh(
+            scene,
+            materials.as_ref(),
+            snapshot.as_ref(),
+            &crate::mesh_limits(force),
+        )?)
+    } else {
+        None
+    };
+    let mut options = options.clone();
+    if let Some(e) = &entities {
+        options.render_bounds = Some(e.bounds);
+    }
+    let textures = entities
+        .as_ref()
+        .map(|e| &e.textures)
+        .or_else(|| snapshot.as_ref().map(|s| s.textures()));
+    let pages = entities.as_ref().map(|e| e.pages.as_slice()).unwrap_or(&[]);
     let materials_ms = start.elapsed().as_secs_f64() * 1000.;
     let start = Instant::now();
     let renderer = match &snapshot {
-        Some(s) => DdaRenderer::new(scene, s, Some(s.textures()), options, limits),
-        None => DdaRenderer::new(
+        Some(s) => DdaRenderer::new_with_supplement(scene, s, textures, &options, limits, pages),
+        None => DdaRenderer::new_with_supplement(
             scene,
             colors.as_ref().expect("color snapshot"),
-            None,
-            options,
+            textures,
+            &options,
             limits,
+            pages,
         ),
     }
     .map_err(error)?;
@@ -114,7 +138,7 @@ pub(super) fn run(
         println!(
             "{}",
             serde_json::json!({
-              "backendUsed":"dda","width":options.width,"height":options.height,"supersample":options.supersample,"bandRows":layout.rows(),
+              "backendUsed":"dda","supplementalGeometry":needs_supplement,"width":options.width,"height":options.height,"supersample":options.supersample,"bandRows":layout.rows(),
               "ignoredBlockEntityNbt":args.limits.ignore_block_entity_nbt,"rays":stats.rays,"sectionsSkipped":stats.sections_skipped,
               "cellsVisited":stats.cells_visited,"indexBytes":stats.index_bytes,"subcellsSkipped":stats.subcells_skipped,
               "peakWorkingBytes":stats.peak_bytes,"peakPixelBytes":stats.peak_pixel_bytes

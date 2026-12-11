@@ -32,12 +32,12 @@ fn edge(a: [f64; 3], b: [f64; 3], x: f64, y: f64) -> f64 {
 impl Sample<'_> {
     pub fn hit(
         &self,
-        mut order: Order,
+        order: Order,
         quad: &Quad,
         pos: [[f32; 3]; 4],
         normal: [f32; 3],
     ) -> [Option<Hit>; 2] {
-        let mut hits = [None; 2];
+        let hits = [None; 2];
         let forward = self.camera.forward();
         if (0..3).map(|i| normal[i] as f64 * forward[i]).sum::<f64>() >= 0. {
             return hits;
@@ -47,6 +47,17 @@ impl Sample<'_> {
                 order.0[i] as f64 * 16. + v[i] as f64
             }))
         });
+        self.hit_projected(order, quad, projected, normal)
+    }
+
+    pub(super) fn hit_projected(
+        &self,
+        mut order: Order,
+        quad: &Quad,
+        projected: [[f64; 3]; 4],
+        normal: [f32; 3],
+    ) -> [Option<Hit>; 2] {
+        let mut hits = [None; 2];
         let [x, y] = self.xy;
         for (tri, ix) in [[0, 1, 2], [0, 2, 3]].into_iter().enumerate() {
             let [a, b, c] = ix.map(|i| projected[i]);

@@ -747,7 +747,7 @@ fn entity_mesh_limits(mesh_limits: &MeshLimits) -> EntityMeshLimits {
     }
 }
 
-fn build_scene_entity_mesh(
+pub(crate) fn build_scene_entity_mesh(
     scene: &Scene,
     materials: Option<&MaterialSet>,
     materials_snapshot: Option<&MaterialSnapshot>,

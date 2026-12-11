@@ -320,3 +320,55 @@ fn serve_renders_sign_text_and_rejects_a_stream_that_would_drop_it() {
     assert!(lines.next().unwrap().unwrap().contains("bye"));
     assert!(child.wait().unwrap().success());
 }
+
+#[test]
+fn complete_dda_renders_legacy_and_modern_sign_glyphs() {
+    for legacy in [false, true] {
+        let temp = tempfile::tempdir().unwrap();
+        pack(temp.path());
+        let sign = write_fixture(&fixture("A", legacy));
+        let output = temp.path().join("dda.png");
+        let result = run(&[
+            "render",
+            sign.path().to_str().unwrap(),
+            "--backend",
+            "dda",
+            "--assets",
+            temp.path().to_str().unwrap(),
+            "--output",
+            output.to_str().unwrap(),
+            "--width",
+            "256",
+            "--height",
+            "256",
+            "--supersample",
+            "1",
+            "--yaw",
+            "0",
+            "--elevation",
+            "0",
+            "--lighting",
+            "flat-v1",
+            "--json",
+        ]);
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        let stats: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+        assert_eq!(stats["backendUsed"], "dda");
+        assert_eq!(stats["supplementalGeometry"], true);
+        let mut reader = png::Decoder::new(BufReader::new(File::open(output).unwrap()))
+            .read_info()
+            .unwrap();
+        let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+        let info = reader.next_frame(&mut pixels).unwrap();
+        assert!(
+            pixels[..info.buffer_size()]
+                .chunks_exact(4)
+                .any(|p| p[0] > 200 && p[1] < 40 && p[2] < 40 && p[3] > 0),
+            "glyph missing"
+        );
+    }
+}
