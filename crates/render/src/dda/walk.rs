@@ -27,6 +27,11 @@ impl Ray {
         }
     }
 
+    // Bound roundoff in world coordinates, including cancellation at translated faces.
+    fn boundary_tolerance(&self, axis: usize, t: f64) -> f64 {
+        8. * f64::EPSILON * (self.origin[axis].abs() + (t * self.dir[axis]).abs() + 1.)
+    }
+
     // The camera plane passes through the scene. Negative depths are visible too.
     fn interval(&self, grid: &Grid) -> Option<(f64, f64)> {
         let mut enter = f64::NEG_INFINITY;
@@ -36,7 +41,8 @@ impl Ray {
             let d = self.dir[a];
             let (low, high) = (grid.min[a] as f64, grid.max[a] as f64);
             if d == 0. {
-                if p < low || p > high {
+                let tol = self.boundary_tolerance(a, 0.);
+                if p < low - tol || p > high + tol {
                     return None;
                 }
             } else {
@@ -46,7 +52,23 @@ impl Ray {
                 exit = exit.min(left.max(right));
             }
         }
-        (enter <= exit && enter.is_finite() && exit.is_finite()).then_some((enter, exit))
+        if !enter.is_finite() || !exit.is_finite() {
+            return None;
+        }
+        if enter > exit {
+            // Two slab divisions can round a tangent in opposite directions. Admit a
+            // single boundary visit only if its point is on all three closed slabs
+            // within the very same tolerance the walker uses to visit both owners.
+            for a in 0..3 {
+                let x = self.dir[a].mul_add(enter, self.origin[a]);
+                let tol = self.boundary_tolerance(a, enter);
+                if x < f64::from(grid.min[a]) - tol || x > f64::from(grid.max[a]) + tol {
+                    return None;
+                }
+            }
+            exit = enter;
+        }
+        Some((enter, exit))
     }
 
     pub fn walk(
@@ -77,7 +99,7 @@ impl Ray {
                 let x = d.mul_add(t, self.origin[a]);
                 let plane = x.round();
                 // Allow only arithmetic roundoff at a boundary, and visit both owners.
-                let tol = 8. * f64::EPSILON * (self.origin[a].abs() + (t * d).abs() + 1.);
+                let tol = self.boundary_tolerance(a, t);
                 current[a] = if (x - plane).abs() <= tol {
                     on_plane |= 1 << a;
                     if d == 0. {

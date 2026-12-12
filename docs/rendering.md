@@ -32,7 +32,14 @@ of occupied 4³ subcells. Later regions can overwrite earlier ones with air.
 Geometry protruding outside its source cell is also indexed at candidate
 destinations. Only the traversal bounds expand. Framing uses the scene bounds.
 Ray intervals include negative camera depths. When a ray lies on a grid plane
-or crosses an edge, it tests adjacent owners before advancing.
+or crosses an edge, it tests adjacent owners before advancing. When slab
+intersections round a tangent in opposite directions, the walker rechecks
+the entry point against the closed bounds using the same coordinate-scaled
+tolerance as cell traversal. A grazing interval gets a single boundary visit.
+
+The overhang builder frees the per-section span buffer before reserving
+additional sections. A separate allocation test measures the construction
+peak, then checks the exact byte limit and a one-byte shortfall.
 
 The CPU rasterizer orders translucent triangles by average depth. DDA orders
 actual intersections at each internal sample. A shared quad diagonal is
