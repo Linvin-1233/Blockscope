@@ -103,7 +103,7 @@ blockscope preview model.litematic -t
 | `--background transparent\|#RRGGBB[AA]`                        | 背景，默认透明                                                        |
 | `--lighting flat-v1\|simple-ao-v1`                             | 光照配置，默认 `simple-ao-v1`                                         |
 | `--threads <N>`                                                | mesh/rasterizer 线程数，`0` 使用可用并行度，最多 256                  |
-| `--backend cpu\|gpu\|auto\|dda` | 默认 `auto`，`cpu` 为逐字节参考，`gpu` 需要硬件，实验性 `dda` 仅支持方块 PNG |
+| `--backend cpu\|gpu\|auto\|dda` | 默认 `auto`，`cpu` 为逐字节参考，`gpu` 需要硬件，实验性 `dda` 在单视角 PNG 中支持方块、保留的实体、物品和告示牌文字 |
 | `--precision exact\|fast`                                      | CPU 投影精度，默认 `exact`；`fast` 用 f32 存储屏幕点，以少量像素差异换取速度和内存 |
 | `--stream-mesh [auto\|on\|off]`                                | 按页构建并渲染网格，不保留完整 Mesh；默认 `auto`，`off` 保留完整 Mesh |
 | `--greedy-mesh`                                                | 合并同材质、同光照的共面单位面；适合大平面和重复结构，默认关闭        |
@@ -130,10 +130,13 @@ blockscope preview model.litematic -t
 默认带高为 64 行，图像不足 64 行时取整图高度。使用默认的 exact 精度和
 auto 网格选项，不支持多视角、终端显示、贪心合并、位置量化或显式开关网格流式处理。
 
-遇到保留的实体、方块实体或告示牌文字时，程序报告 `DDA_UNSUPPORTED_CONTENT`
-并以状态码 2 退出。要保留这些细节，请使用 `--backend cpu --stream-mesh off` 并提供所需资源。
-显式忽略方块实体 NBT 会省略文字，且从截断列表恢复时可能不再读取后续记录。
-普通实体仍会受检查。`--json` 会报告实际后端、带高、射线数、跳过的区段及内存峰值。
+DDA 在每个采样点合成方块、实体、物品和告示牌文字。请提供与 CPU 渲染相同的纹理和字体。
+`--ignore-block-entity-nbt` 会省略告示牌文字等方块实体细节，普通实体仍然保留。
+从截断列表恢复时可能跳过后续记录。
+
+`--json` 会报告实际后端、带高、射线数、跳过的区段及内存峰值。
+生成了至少一个补充四边形时，`supplementalGeometry` 为 `true`，即使该面在此视角被遮挡。
+只有空箱子的方块实体记录时，该字段为 `false`。
 透明面按每个样本的实际深度排序，局部颜色可能与原光栅路径不同。
 
 ### 自动选择

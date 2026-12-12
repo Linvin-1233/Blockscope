@@ -1,4 +1,4 @@
-//! Experimental CPU ray traversal for block-only scenes.
+//! Experimental CPU ray traversal for blocks with optional supplemental geometry.
 mod budget;
 mod footprint;
 mod hit;

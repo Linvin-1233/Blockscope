@@ -3,6 +3,34 @@ use crate::dda::{budget::Budget, index::Grid, walk::Ray};
 use std::collections::BTreeSet;
 
 #[test]
+fn grazing_intervals_allow_roundoff_but_reject_separated_slabs() {
+    for offset in [0, 1_000_000, -1_000_000] {
+        let s = scene(vec![region(
+            "cube",
+            [offset, offset, 0],
+            [1; 3],
+            &["minecraft:stone"],
+            &[0],
+        )]);
+        let grid = Grid::new(&s, 1, &mut Budget::new(None)).unwrap();
+        let base = offset as f64;
+        for sign in [-1., 1.] {
+            for skip in [false, true] {
+                let visits = |y| {
+                    let ray = Ray {
+                        origin: [base - 0.5, y, 0.5],
+                        dir: [sign, sign, 0.],
+                    };
+                    ray.walk(&grid, skip, |_| Ok(())).unwrap().cells
+                };
+                assert_eq!(visits((base + 0.5).next_up()), 1);
+                assert_eq!(visits(base + 0.500_001), 0);
+            }
+        }
+    }
+}
+
+#[test]
 fn skip_matches_stepwise_including_plane_corner_and_negative_depth() {
     let s = scene(vec![
         region("a", [-19, -1, -1], [1; 3], &["minecraft:stone"], &[0]),

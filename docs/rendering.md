@@ -23,15 +23,23 @@ Scene + Mesh
 `blockscope render scene.litematic --backend dda --output scene.png` selects a
 single-view CPU renderer explicitly. It shares the original camera, block
 surface rules, material snapshots, quantization, downsampler and row writer.
-The CLI checks every retained entity and block-entity record before creating
-the destination. See the [CLI guide](user/cli.md) for rejection behavior.
+The CLI prepares entity, item and sign geometry before creating the destination.
+The library's block-only constructor still rejects retained records. See the
+[CLI guide](user/cli.md) for asset requirements and geometry reporting.
 
 The sparse index stores local palettes for 16³ sections and a 64-bit mask
 of occupied 4³ subcells. Later regions can overwrite earlier ones with air.
 Geometry protruding outside its source cell is also indexed at candidate
 destinations. Only the traversal bounds expand. Framing uses the scene bounds.
 Ray intervals include negative camera depths. When a ray lies on a grid plane
-or crosses an edge, it tests adjacent owners before advancing.
+or crosses an edge, it tests adjacent owners before advancing. When slab
+intersections round a tangent in opposite directions, the walker rechecks
+the entry point against the closed bounds using the same coordinate-scaled
+tolerance as cell traversal. A grazing interval gets a single boundary visit.
+
+The overhang builder frees the per-section span buffer before reserving
+additional sections. A separate allocation test measures the construction
+peak, then checks the exact byte limit and a one-byte shortfall.
 
 The CPU rasterizer orders translucent triangles by average depth. DDA orders
 actual intersections at each internal sample. A shared quad diagonal is
@@ -231,7 +239,10 @@ The triangle loop is monomorphized on whether the quad has a texture. The untext
 
 ### Block entity NBT
 
-The renderer never reads block entity contents, so `mesh`, `bench`, and `render` skip the `TileEntities` payload while decoding. `inspect`, `validate`, and `stats` keep it by default; pass `--ignore-block-entity-nbt` to skip it there too. Skipping does not allocate the payload, and if the NBT stream ends inside `TileEntities`, the block data parsed before it is kept and the missing block entities become an empty list. This makes container-heavy schematics renderable without decompressing gigabytes of book text.
+`render` retains `TileEntities` by default, including sign text. Pass
+`--ignore-block-entity-nbt` to omit that payload. If the stream ends inside
+`TileEntities`, skipping can recover the preceding block data while discarding
+later records.
 
 ### Compact mesh attributes
 

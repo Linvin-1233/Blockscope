@@ -41,16 +41,19 @@ fn synthetic(name: &str) -> Vec<u8> {
         "sparse" => ([65, 1, 1], vec![1, 0, 1], vec![]),
         "dense" => ([8, 8, 8], vec![0x5555_5555_5555_5555; 16], vec![]),
         "transparent" => ([8, 2, 8], vec![0x1b1b_1b1b_1b1b_1b1b; 4], vec![]),
-        _ => (
+        // With no solid block, a nonzero alpha proves the pig contributed pixels.
+        "entity" => (
             [1; 3],
-            vec![1],
-            vec![entity("minecraft:pig", [0.5, 1., 0.5], [0., 0.])],
+            vec![0],
+            vec![entity("minecraft:pig", [0.5, 0., 0.5], [0., 0.])],
         ),
+        _ => unreachable!("unknown synthetic case"),
     };
     let volume = size.iter().product::<i32>() as i64;
     let blocks = match name {
         "sparse" => 2,
         "transparent" => 96,
+        "entity" => 0,
         _ => volume,
     };
     let palette = [
@@ -171,7 +174,8 @@ fn compare(args: &Args, name: &str, path: &Path) -> Result<()> {
             let elapsed = start.elapsed().as_secs_f64();
             let stderr = String::from_utf8_lossy(&result.stderr);
             if !result.status.success() {
-                if i != 2
+                if args.synthetic
+                    || i != 2
                     || result.status.code() != Some(2)
                     || !stderr.contains("DDA_UNSUPPORTED_CONTENT")
                     || output.exists()
@@ -185,14 +189,19 @@ fn compare(args: &Args, name: &str, path: &Path) -> Result<()> {
                 );
                 continue;
             }
-            if i == 2 && name == "entity" {
-                return Err("an entity was silently accepted".into());
-            }
             let stats: Value = serde_json::from_slice(&result.stdout)?;
             if stats["backendUsed"] != if i == 2 { "dda" } else { "cpu" } {
                 return Err("incorrect effective backend".into());
             }
             let data = fs::read(&output)?;
+            if name == "entity" {
+                if i == 2 && stats["supplementalGeometry"] != true {
+                    return Err("DDA did not report the pig geometry".into());
+                }
+                if !rgba(&data)?.as_chunks::<4>().0.iter().any(|p| p[3] != 0) {
+                    return Err(format!("{mode} rendered no visible entity pixels").into());
+                }
+            }
             if let Some(initial) = &first[i] {
                 if initial != &data {
                     return Err("nondeterministic PNG".into());

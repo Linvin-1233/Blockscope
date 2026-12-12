@@ -75,11 +75,11 @@ pub(super) fn run(
     } else {
         None
     };
-    let needs_supplement = scene
+    let has_records = scene
         .regions
         .iter()
         .any(|r| !r.entities.is_empty() || !r.block_entities.is_empty());
-    let entities = if needs_supplement {
+    let entities = if has_records {
         Some(crate::runtime::build_scene_entity_mesh(
             scene,
             materials.as_ref(),
@@ -98,6 +98,7 @@ pub(super) fn run(
         .map(|e| &e.textures)
         .or_else(|| snapshot.as_ref().map(|s| s.textures()));
     let pages = entities.as_ref().map(|e| e.pages.as_slice()).unwrap_or(&[]);
+    let supplemental_geometry = pages.iter().any(|page| !page.quads.is_empty());
     let materials_ms = start.elapsed().as_secs_f64() * 1000.;
     let start = Instant::now();
     let renderer = match &snapshot {
@@ -138,7 +139,7 @@ pub(super) fn run(
         println!(
             "{}",
             serde_json::json!({
-              "backendUsed":"dda","supplementalGeometry":needs_supplement,"width":options.width,"height":options.height,"supersample":options.supersample,"bandRows":layout.rows(),
+              "backendUsed":"dda","supplementalGeometry":supplemental_geometry,"width":options.width,"height":options.height,"supersample":options.supersample,"bandRows":layout.rows(),
               "ignoredBlockEntityNbt":args.limits.ignore_block_entity_nbt,"rays":stats.rays,"sectionsSkipped":stats.sections_skipped,
               "cellsVisited":stats.cells_visited,"indexBytes":stats.index_bytes,"subcellsSkipped":stats.subcells_skipped,
               "peakWorkingBytes":stats.peak_bytes,"peakPixelBytes":stats.peak_pixel_bytes
