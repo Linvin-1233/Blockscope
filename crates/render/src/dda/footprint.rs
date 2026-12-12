@@ -68,6 +68,6 @@ pub(super) fn index_overhangs(
             }
         })?;
     }
-    budget.release(entries.capacity() * size_of::<([usize; 2], Footprint)>());
+    budget.release_vec(entries);
     Ok(())
 }

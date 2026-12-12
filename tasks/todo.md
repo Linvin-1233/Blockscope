@@ -2045,3 +2045,4 @@ For implementation evidence and the outstanding private benchmark, see the V1 ch
 - [x] Compute overhanging model bounds once per region palette and reuse them across sections.
 - [x] Bypass overhang indexing when all model vertices stay inside their owning cells.
 - [x] Charge temporary caches to the existing DDA memory budget and preserve occupied-state overflow errors.
+- [x] Exercise the cache, per-section spans and section growth together under the measured heap limit.
