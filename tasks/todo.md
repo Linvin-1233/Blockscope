@@ -1984,6 +1984,8 @@ For implementation evidence and the outstanding private benchmark, see the V1 ch
 - [x] **检查点 B　表模式、逐页与溢写的图像和统计一致**
 - [x] [RB7 让网格生产方能在接收失败时停止](row-band-output-plan.md#rb7-让网格生产方能在接收失败时停止)
 - [x] [RB8 接入单视角 CPU 文件输出](row-band-output-plan.md#rb8-接入单视角-cpu-文件输出)
+- [x] [Opt-in scene-aware selection](scene-aware-render-selection-spec.md) — preserve legacy sign text and budget CPU bands.
+- [x] Document the measured profile and keep DDA execution explicit. Private benchmark evidence stays local.
 - [x] **检查点 C　命令行选择、拒绝与兼容性通过**
 - [x] [RB9 一致性矩阵和分配计量](row-band-output-plan.md#rb9-一致性矩阵和分配计量)
 - [x] [RB10 记录性能与兼容性结果](row-band-output-plan.md#rb10-记录性能与兼容性结果)
@@ -2032,9 +2034,3 @@ For implementation evidence and the outstanding private benchmark, see the V1 ch
 - [x] 释放跨区段范围缓存后再归还预算，用独立堆分配计数验证构建峰值与单字节边界。
 
 **DDA F 验收**　2026-12-12 已运行诊断版 release 对照工具、工作区构建、诊断特性 Clippy 和 `cargo xtask check`。1,067 项通过、0 失败、16 项沿用既有忽略标记。三类合成场景 12 次 DDA 对照解码像素完全一致，带实体输入四次均明确拒绝。见[性能记录](../docs/performance.md#hierarchical-dda)。本地未提供故宫原图与客户端 jar，完整故宫场景仍未验证，不据此推进 GPU 或更改默认后端。
-
-## Opt-in scene-aware render selection
-
-- [x] Import the cost candidate and legacy-sign preservation fixes.
-- [x] Document model scope, pixel-buffer budgeting, and local validation in English.
-- [x] Keep actual DDA execution explicit and all private benchmark evidence local.
