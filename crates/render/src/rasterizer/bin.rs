@@ -40,6 +40,7 @@ pub(super) fn tile_jobs(width: u32, height: u32, tile_size: u32) -> Vec<TileJob>
 /// for every mesh chunk.
 pub(super) struct BinSet {
     bins: Vec<Vec<u32>>,
+    rows: std::ops::Range<u32>,
     tiles_x: u32,
     tile_size: f64,
     width: f64,
@@ -50,10 +51,19 @@ pub(super) struct BinSet {
 
 impl BinSet {
     pub(super) fn new(width: u32, height: u32, tile_size: u32) -> Self {
+        Self::window(width, height, tile_size, 0..height.div_ceil(tile_size))
+    }
+    pub(super) fn window(
+        width: u32,
+        height: u32,
+        tile_size: u32,
+        rows: std::ops::Range<u32>,
+    ) -> Self {
         let tiles_x = width.div_ceil(tile_size);
         let tiles_y = height.div_ceil(tile_size);
         Self {
-            bins: vec![Vec::new(); (tiles_x * tiles_y) as usize],
+            rows: rows.clone(),
+            bins: vec![Vec::new(); tiles_x as usize * rows.len()],
             tiles_x,
             tile_size: f64::from(tile_size),
             width: f64::from(width),
@@ -80,11 +90,11 @@ impl BinSet {
     }
 
     pub(super) fn is_empty(&self, index: usize) -> bool {
-        self.bins[index].is_empty()
+        self.get(index).is_empty()
     }
 
     pub(super) fn get(&self, index: usize) -> &[u32] {
-        &self.bins[index]
+        &self.bins[index - (self.rows.start * self.tiles_x) as usize]
     }
 
     /// Append the quads in `quads` to their tile bins. `start` is the index of
@@ -109,9 +119,10 @@ impl BinSet {
                 .clamp(0.0, self.max_tile_y) as u32;
             let index = (start + offset) as u32;
 
-            for tile_y in min_y..=max_y {
+            for tile_y in min_y.max(self.rows.start)..(max_y + 1).min(self.rows.end) {
                 for tile_x in min_x..=max_x {
-                    self.bins[(tile_y * self.tiles_x + tile_x) as usize].push(index);
+                    self.bins[((tile_y - self.rows.start) * self.tiles_x + tile_x) as usize]
+                        .push(index);
                 }
             }
         }
@@ -137,9 +148,10 @@ impl BinSet {
                 .floor()
                 .clamp(0.0, self.max_tile_y) as u32;
 
-            for tile_y in min_y..=max_y {
+            for tile_y in min_y.max(self.rows.start)..(max_y + 1).min(self.rows.end) {
                 for tile_x in min_x..=max_x {
-                    self.bins[(tile_y * self.tiles_x + tile_x) as usize].push(index as u32);
+                    self.bins[((tile_y - self.rows.start) * self.tiles_x + tile_x) as usize]
+                        .push(index as u32);
                 }
             }
         }
@@ -185,4 +197,31 @@ pub(super) fn effective_tile_size(width: u32, height: u32, requested: u32) -> u3
     let floor = requested.min(8);
 
     side.clamp(floor, requested)
+}
+
+#[cfg(test)]
+mod band_tests {
+    use super::*;
+    use blockscope_mesh::RenderLayer;
+    #[test]
+    fn band_bins_keep_only_active_tile_rows() {
+        let quad = QuadRender {
+            points: [
+                [0., 0., 0.],
+                [8192., 0., 0.],
+                [8192., 4096., 0.],
+                [0., 4096., 0.],
+            ],
+            color: [255; 4],
+            shade: 1.,
+            ao: [3; 4],
+            uvs: [[0; 2]; 4],
+            texture: 0,
+            layer: RenderLayer::Opaque,
+        };
+        let mut bins = BinSet::window(8192, 4096, 64, 19..20);
+        bins.push_quads(&vec![quad; 4096], 0);
+        assert_eq!(bins.len(), 128);
+        assert_eq!(bins.get(19 * 128 + 76), &(0..4096).collect::<Vec<_>>());
+    }
 }

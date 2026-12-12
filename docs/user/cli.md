@@ -43,6 +43,8 @@ blockscope render model.litematic --output out.png --views 45,225
 # Huge structures
 blockscope render huge.litematic --output huge.png --stream-mesh
 blockscope render huge.litematic --output huge.png --stream-mesh --greedy-mesh
+blockscope render huge.litematic --backend cpu --band-rows 64 --output bands.png
+blockscope render blocks.litematic --backend dda --output experimental.png
 
 # Material coverage
 blockscope materials model.litematic --client-jar client.jar --json
@@ -100,7 +102,8 @@ Terminal images are fitted to the visible grid: when the rendered pixel size wou
 | `--background transparent\|#RRGGBB[AA]`                        | Background; default transparent                                                                                                   |
 | `--lighting flat-v1\|simple-ao-v1`                             | Lighting profile; default `simple-ao-v1`                                                                                          |
 | `--threads <N>`                                                | Mesh/rasterizer threads; `0` uses available parallelism, capped at 256                                                            |
-| `--backend cpu\|gpu\|auto`                                     | Rasterization backend; default `auto`; `cpu` is the byte-exact reference, `gpu` forces hardware and fails if unavailable           |
+| `--backend cpu\|gpu\|auto\|dda` | Default `auto`. `cpu` is the byte-exact reference. `gpu` requires hardware. `dda` is experimental and limited to block-only PNGs. |
+| `--band-rows N` | Band height in final rows for a single CPU or DDA PNG. Range 1 through the image height. |
 | `--precision exact\|fast`                                      | CPU projection precision; default `exact`; `fast` stores screen points as f32 and trades a small pixel difference for speed and memory |
 | `--stream-mesh [auto\|on\|off]`                                | Build and render mesh in page chunks without retaining the full mesh; default `auto`; `off` retains the full mesh                 |
 | `--greedy-mesh`                                                | Merge coplanar unit faces with identical material and lighting; useful for large flat or repetitive surfaces, disabled by default |
@@ -113,7 +116,34 @@ Terminal images are fitted to the visible grid: when the rendered pixel size wou
 | `--no-file`                                                    | Render only to the terminal without writing an output PNG file                                                                    |
 | `--color auto\|always\|never`                                  | Color policy for help, errors, and human output; default `auto`                                                                   |
 
-`inspect`, `validate`, and `stats` keep `TileEntities` by default. Geometry commands skip them by default to reduce parse time and memory for large containers.
+`render` keeps `TileEntities` by default. Explicitly skipping block-entity NBT also removes sign text.
+
+For a single PNG, `--backend cpu --band-rows N` limits the live pixel buffers
+to N final rows plus their supersamples. Choose 1 through the output height.
+The encoder preserves the original PNG bytes and writes a temporary file next
+to the target before replacement. Geometry may use additional temporary disk.
+Smaller bands can add I/O. Multiple views, terminal display and `--no-file`
+are incompatible. `--stream-mesh` separately controls geometry preparation.
+Entities and sign text can still require a full mesh. Use `--stream-mesh off`
+for legacy signs containing only Text2 through Text4.
+
+### Experimental block-only rendering
+
+Only `render --backend dda` selects the experimental CPU ray renderer. It writes
+one PNG, defaulting to 64 final rows per band or the image height if smaller.
+Use exact precision and the default mesh mode. Multiple views, terminal output,
+greedy or quantized meshes and explicit mesh streaming on/off are rejected.
+The normal CPU and GPU choices remain available without experimental flags.
+
+Retained entities, block-entity records and sign text cause
+`DDA_UNSUPPORTED_CONTENT` (exit 2). To keep those details, use
+`--backend cpu --stream-mesh off` with the required assets. Explicitly
+ignoring block-entity NBT removes sign text and can recover a truncated list
+without reading later records. It does not remove ordinary retained entities.
+The DDA JSON reports the effective backend, band size, ray counts, skipped
+sections and memory peaks. Transparent overlaps may differ from CPU pixels.
+
+### Automatic selection
 
 The default backend is `auto`. It uses the CPU for small scenes and the GPU
 when a hardware adapter, the f32 precision guard, the 60 percent VRAM budget,

@@ -1,4 +1,4 @@
-pub(super) fn downsample(
+pub(crate) fn downsample(
     input: &[u8],
     input_width: u32,
     input_height: u32,

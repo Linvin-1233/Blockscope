@@ -130,6 +130,37 @@ fn render(input: &Path, pack: &Path, output: &Path, yaw: &str, extra: &[&str]) -
 }
 
 #[test]
+fn legacy_second_line_is_preserved_in_explicit_full_mesh_bands() {
+    let dir = tempfile::tempdir().unwrap();
+    pack(dir.path());
+    let mut data = fixture("A", true);
+    let key = data.windows(5).position(|s| s == b"Text1").unwrap();
+    data[key + 4] = b'2';
+    let file = write_fixture(&data);
+    let full = render(
+        file.path(),
+        dir.path(),
+        &dir.path().join("full.png"),
+        "0",
+        &["--stream-mesh", "off"],
+    );
+    let band = render(
+        file.path(),
+        dir.path(),
+        &dir.path().join("band.png"),
+        "0",
+        &["--stream-mesh", "off", "--band-rows", "7"],
+    );
+    assert!(
+        full.as_chunks::<4>()
+            .0
+            .iter()
+            .any(|p| p[0] > 200 && p[1] < 40 && p[2] < 40 && p[3] > 0)
+    );
+    assert_eq!(full, band);
+}
+
+#[test]
 fn sign_front_back_and_legacy_text_survive_default_cli_rendering() {
     let temp = tempfile::tempdir().unwrap();
     pack(temp.path());
@@ -150,6 +181,14 @@ fn sign_front_back_and_legacy_text_survive_default_cli_rendering() {
                 .any(|p| p[0] > 200 && p[1] < 40 && p[2] < 40 && p[3] > 0),
             "missing red front text, legacy={legacy}"
         );
+        let banded = render(
+            sign.path(),
+            temp.path(),
+            &temp.path().join("band.png"),
+            "0",
+            &["--band-rows", "7"],
+        );
+        assert_eq!(front, banded);
         if !legacy {
             let back = render(
                 sign.path(),
@@ -158,6 +197,14 @@ fn sign_front_back_and_legacy_text_survive_default_cli_rendering() {
                 "180",
                 &[],
             );
+            let band_back = render(
+                sign.path(),
+                temp.path(),
+                &temp.path().join("back-band.png"),
+                "180",
+                &["--band-rows", "7"],
+            );
+            assert_eq!(band_back, back);
             assert!(
                 back.as_chunks::<4>()
                     .0

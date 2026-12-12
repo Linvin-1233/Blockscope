@@ -1,10 +1,13 @@
 use super::RenderStatistics;
-use super::geometry::{bounds, dot3};
+use super::geometry::{bounds, dot3, misses_sample_grid};
 use crate::camera::Camera;
 use crate::{LightingProfile, RenderOptions, RenderPrecision};
 use blockscope_mesh::{
     BillboardMode, Mesh, MeshPage, NO_TEXTURE, RenderLayer, ambient_occlusion_level, decode_uv,
 };
+
+#[cfg(test)]
+mod sample_tests;
 
 pub(super) fn project_mesh_pages(
     mesh: &Mesh,
@@ -158,19 +161,19 @@ pub(super) fn push_page_quads<P: QuadPoint>(
         let uvs = quad.uvs();
         let texture = quad.texture;
         let layer = quad.layer;
+        let raster_points = if layer == RenderLayer::Translucent {
+            projected.map(|p| p.map(|v| f64::from(v as f32)))
+        } else {
+            projected.map(|p| P::from_f64(p).to_f64())
+        };
         let mut keep = false;
 
         for indices in [[0usize, 1, 2], [0, 2, 3]] {
-            let points = [
-                projected[indices[0]],
-                projected[indices[1]],
-                projected[indices[2]],
-            ];
+            let points = indices.map(|i| raster_points[i]);
             let bbox = bounds(&points);
             if bbox[0] > bbox[2] || bbox[1] > bbox[3] {
                 continue;
             }
-            keep = true;
 
             match layer {
                 RenderLayer::Opaque => statistics.opaque_triangles += 1,
@@ -182,8 +185,15 @@ pub(super) fn push_page_quads<P: QuadPoint>(
             }
             statistics.triangles += 1;
 
+            // Statistics count projected geometry, including subpixel misses.
+            if misses_sample_grid(&points, bbox) {
+                continue;
+            }
+            keep = true;
             if layer == RenderLayer::Translucent {
-                let depth_key = (points[0][2] + points[1][2] + points[2][2]) / 3.0;
+                // Preserve the submission's original f64 transparency sort key.
+                let [a, b, c] = indices;
+                let depth_key = (projected[a][2] + projected[b][2] + projected[c][2]) / 3.0;
                 translucent.push(Triangle {
                     // Screen coordinates are bounded by the output size, so f32
                     // keeps subpixel precision while halving the point storage.

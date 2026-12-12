@@ -14,8 +14,7 @@ use blockscope_material::{
 };
 use blockscope_mesh::{
     ColorBlockCatalog, Mesh, MeshBuildOptions, MeshLimits, MeshPage, MeshStatistics, PageProgress,
-    Rgba, build_mesh_parallel_with_options_and_progress,
-    build_mesh_streaming_owned_with_options_and_progress, estimate_mesh_quads,
+    Rgba, build_mesh_parallel_with_options_and_progress, estimate_mesh_quads, try_stream_mesh,
 };
 #[cfg(feature = "gpu")]
 use blockscope_render::GpuRenderSession;
@@ -90,16 +89,44 @@ pub(crate) fn build_scene_mesh_streaming_owned<F>(
     threads: u32,
     options: MeshBuildOptions,
     progress: Option<PageProgress<'_>>,
-    sink: F,
+    mut sink: F,
 ) -> Result<MeshStatistics, CliError>
 where
     F: FnMut(Vec<MeshPage>),
 {
-    match snapshot {
-        Some(snapshot) => build_mesh_streaming_owned_with_options_and_progress(
-            scene, snapshot, limits, threads, options, progress, sink,
-        )
-        .map_err(CliError::from),
+    try_scene_stream(
+        scene,
+        snapshot,
+        limits,
+        threads,
+        options,
+        progress,
+        |pages| {
+            sink(pages);
+            Ok(())
+        },
+    )
+}
+
+pub(crate) fn try_scene_stream(
+    scene: &Scene,
+    snapshot: Option<&MaterialSnapshot>,
+    limits: &MeshLimits,
+    threads: u32,
+    options: MeshBuildOptions,
+    progress: Option<PageProgress<'_>>,
+    mut consume: impl FnMut(Vec<MeshPage>) -> Result<(), CliError>,
+) -> Result<MeshStatistics, CliError> {
+    use std::ops::ControlFlow;
+    let sink = |pages| match consume(pages) {
+        Ok(()) => ControlFlow::Continue(()),
+        Err(e) => ControlFlow::Break(e),
+    };
+    let flow = match snapshot {
+        Some(snapshot) => {
+            try_stream_mesh(scene, snapshot, limits, threads, options, progress, sink)
+                .map_err(CliError::from)
+        }
         None => {
             let catalog = ColorBlockCatalog::new().map_err(CliError::internal)?;
             let states = scene
@@ -107,11 +134,13 @@ where
                 .iter()
                 .flat_map(|region| region.palette.iter().cloned());
             let snapshot = catalog.snapshot(states);
-            build_mesh_streaming_owned_with_options_and_progress(
-                scene, &snapshot, limits, threads, options, progress, sink,
-            )
-            .map_err(CliError::from)
+            try_stream_mesh(scene, &snapshot, limits, threads, options, progress, sink)
+                .map_err(CliError::from)
         }
+    }?;
+    match flow {
+        ControlFlow::Continue(stats) => Ok(stats),
+        ControlFlow::Break(e) => Err(e),
     }
 }
 
