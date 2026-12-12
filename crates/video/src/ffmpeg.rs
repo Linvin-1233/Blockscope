@@ -628,6 +628,8 @@ Encoders:
     #[test]
     fn hardware_encoders_fail_without_a_silent_fallback() {
         let ffmpeg = super::Ffmpeg::test_instance(std::path::Path::new("ffmpeg"));
+        // This case describes a software-only build, regardless of host GPU drivers.
+        ffmpeg.compiled.set(vec![Encoder::Software]).unwrap();
         assert_eq!(
             ffmpeg
                 .resolve_encoder(Encoder::Software, VideoFormat::Mp4, 256, 256)
@@ -651,6 +653,25 @@ Encoders:
                 .resolve_encoder(Encoder::Nvenc, VideoFormat::Gif, 256, 256)
                 .is_err()
         );
+    }
+
+    #[test]
+    fn compiled_but_unusable_hardware_cannot_silently_fall_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let ffmpeg = super::Ffmpeg::test_instance(&dir.path().join("unavailable-ffmpeg"));
+        ffmpeg.compiled.set(vec![Encoder::Nvenc]).unwrap();
+        assert_eq!(
+            ffmpeg
+                .resolve_encoder(Encoder::Auto, VideoFormat::Mp4, 256, 256)
+                .unwrap()
+                .name(),
+            "libx264"
+        );
+        let error = ffmpeg
+            .resolve_encoder(Encoder::Nvenc, VideoFormat::Mp4, 256, 256)
+            .unwrap_err();
+        assert_eq!(error.code, crate::VideoErrorCode::EncoderUnavailable);
+        assert!(error.message.contains("not usable"));
     }
 
     #[test]
