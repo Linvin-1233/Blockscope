@@ -90,7 +90,7 @@ pub(crate) struct RenderArgs {
     /// flat-v1 or simple-ao-v1.
     #[arg(long, default_value = "simple-ao-v1", value_name = "PROFILE")]
     lighting: String,
-    /// Backend: cpu, gpu, auto (default), or dda (experimental block-only CPU).
+    /// Backend: cpu, gpu, auto (default), or dda (experimental CPU rays with entities and sign text).
     #[arg(long, default_value = "auto", value_name = "BACKEND")]
     backend: String,
     /// CPU projection precision: exact (default) or fast.

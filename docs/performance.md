@@ -76,7 +76,11 @@ The process peak comes from GetProcessMemoryInfo. Settings were 128², ss1,
 
 All four rounds matched the original CPU PNG bytes for the banded CPU path.
 The twelve admitted DDA comparisons had zero channel and coverage differences.
-All four entity attempts returned `DDA_UNSUPPORTED_CONTENT` with exit 2.
+All four entity attempts returned `DDA_UNSUPPORTED_CONTENT` with exit 2 in
+that block-only build. The [complete-scene CLI](dda-complete-scene.md)
+now requires successful rendering and visible pixels in the synthetic
+entity case. The fixture contains a pig in air, with no opaque block to
+mask an omitted entity.
 The sparse case traced 16,384 samples, skipped 216 empty sections and 61
 subcells, and checked 70 cells. DDA index construction peaked at 66,336 bytes
 for that case and 58,040 for each of the other two admitted scenes.

@@ -102,7 +102,7 @@ Terminal images are fitted to the visible grid: when the rendered pixel size wou
 | `--background transparent\|#RRGGBB[AA]`                        | Background; default transparent                                                                                                   |
 | `--lighting flat-v1\|simple-ao-v1`                             | Lighting profile; default `simple-ao-v1`                                                                                          |
 | `--threads <N>`                                                | Mesh/rasterizer threads; `0` uses available parallelism, capped at 256                                                            |
-| `--backend cpu\|gpu\|auto\|dda` | Default `auto`. `cpu` is the byte-exact reference. `gpu` requires hardware. `dda` is experimental and limited to block-only PNGs. |
+| `--backend cpu\|gpu\|auto\|dda` | Default `auto`. `cpu` is the byte-exact reference. `gpu` requires hardware. Experimental `dda` renders one PNG with blocks, retained entities, items and sign text. |
 | `--band-rows N` | Band height in final rows for a single CPU or DDA PNG. Range 1 through the image height. |
 | `--precision exact\|fast`                                      | CPU projection precision; default `exact`; `fast` stores screen points as f32 and trades a small pixel difference for speed and memory |
 | `--stream-mesh [auto\|on\|off]`                                | Build and render mesh in page chunks without retaining the full mesh; default `auto`; `off` retains the full mesh                 |
@@ -127,7 +127,7 @@ are incompatible. `--stream-mesh` separately controls geometry preparation.
 Entities and sign text can still require a full mesh. Use `--stream-mesh off`
 for legacy signs containing only Text2 through Text4.
 
-### Experimental block-only rendering
+### Experimental DDA rendering
 
 Only `render --backend dda` selects the experimental CPU ray renderer. It writes
 one PNG, defaulting to 64 final rows per band or the image height if smaller.
@@ -135,13 +135,15 @@ Use exact precision and the default mesh mode. Multiple views, terminal output,
 greedy or quantized meshes and explicit mesh streaming on/off are rejected.
 The normal CPU and GPU choices remain available without experimental flags.
 
-Retained entities, block-entity records and sign text cause
-`DDA_UNSUPPORTED_CONTENT` (exit 2). To keep those details, use
-`--backend cpu --stream-mesh off` with the required assets. Explicitly
-ignoring block-entity NBT removes sign text and can recover a truncated list
-without reading later records. It does not remove ordinary retained entities.
-The DDA JSON reports the effective backend, band size, ray counts, skipped
-sections and memory peaks. Transparent overlaps may differ from CPU pixels.
+DDA combines block hits with retained entities, items and sign text at each
+sample. Supply the same textures and fonts as for CPU rendering. Passing
+`--ignore-block-entity-nbt` omits sign text and other block-entity details,
+but keeps ordinary entities. Recovering a truncated list can skip later records.
+
+The DDA JSON includes the backend, band size, ray counts, skipped sections
+and memory peaks. `supplementalGeometry` is true when at least one supplemental
+quad was generated, even if it is hidden in this view. An empty chest record
+alone leaves it false. Transparent overlaps can differ from the CPU reference.
 
 ### Automatic selection
 

@@ -2034,4 +2034,5 @@ For implementation evidence and the outstanding private benchmark, see the V1 ch
 
 - [x] Prepare retained entity, item, and sign geometry with the existing CLI pipeline.
 - [x] Compose supplemental hits and block hits at the same sample.
+- [x] Check visible entity pixels, empty chest geometry, CLI documentation and block-only library rejection.
 - [x] Keep private evaluation data outside version control.
