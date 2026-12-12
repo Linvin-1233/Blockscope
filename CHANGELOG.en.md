@@ -10,6 +10,10 @@ User-facing changes are recorded here. The format follows
 
 ### Added
 
+- Render a single PNG in CPU bands with `--backend cpu --band-rows N` or opt in
+  to experimental `--backend dda`. DDA preserves grazing hits and accounts for
+  temporary index allocations until they are freed.
+
 - Add `cargo xtask entity-sync` and a scheduled/manual CI workflow: obtain a
   client jar, enumerate the entity registry and baked model layers, report
   entity IDs that are not registered yet, and generate reviewable model

@@ -1,0 +1,270 @@
+//! Single-cell surface access shared by meshing and ray traversal.
+use super::*;
+use crate::page::Cell;
+
+pub(super) fn emit_cell(
+    page: &mut PageBuild,
+    grid: &PageGrid,
+    tables: &PaletteTables,
+    local: [usize; 3],
+    mode: PageMode,
+    pending: &mut Option<Vec<PendingQuad>>,
+    structured: bool,
+) {
+    let cell = grid.get(local);
+    let Some(palette_block) = tables.block(cell) else {
+        return;
+    };
+    let local_index = PageGrid::local_index(local);
+
+    page.statistics.blocks_visited += 1;
+    if palette_block.is_air {
+        return;
+    }
+
+    page.statistics.blocks_rendered += 1;
+    if !palette_block.block.known {
+        page.statistics.unknown_blocks += 1;
+    }
+
+    if palette_block.occludes
+        && palette_block.all_quads_cullable
+        && grid.all_neighbors_occlude(local_index)
+    {
+        return;
+    }
+
+    let local_position = local.map(|v| (v - 1) as f32);
+
+    if let Some(fluid) = palette_block.fluid {
+        let style = if palette_block.waterlogged {
+            tables
+                .water_style()
+                .expect("waterlogged blocks require a water style")
+        } else {
+            &palette_block.block
+        };
+        fluid::emit_fluid_block(
+            page,
+            grid,
+            tables,
+            local_index,
+            local_position,
+            style,
+            fluid,
+            mode,
+        );
+        if !palette_block.waterlogged {
+            return;
+        }
+    }
+
+    // Structured builds collect the per-instance view of this
+    // block alongside the quads: which model quads survived
+    // face culling and the AO each one received. Fluid blocks
+    // never reach here because their geometry is synthesised
+    // from the neighbourhood rather than the shared model.
+    let mut visible_quads: Vec<u8> = Vec::new();
+    let mut instance_ao: Vec<[u8; 4]> = Vec::new();
+    let collecting = structured && mode == PageMode::Build;
+    let quad_start = page.quads.len() as u32;
+
+    for (quad_index, (model_quad, cached)) in palette_block
+        .block
+        .model
+        .quads
+        .iter()
+        .zip(&palette_block.quad_cache)
+        .enumerate()
+    {
+        if should_cull(grid, tables, local_index, palette_block, model_quad) {
+            continue;
+        }
+
+        let layer = model_quad.layer.unwrap_or(palette_block.block.layer);
+        page.statistics.add_quad(layer);
+        if mode == PageMode::Count {
+            continue;
+        }
+
+        let color = if model_quad.texture == NO_TEXTURE {
+            palette_block.block.color
+        } else {
+            model_quad.tint
+        };
+        let ao = if palette_block.block.model.ambient_occlusion {
+            std::array::from_fn(|index| {
+                let corner = model_quad.vertices[index];
+                vertex_ao(grid, local_index, model_quad, corner)
+            })
+        } else {
+            [3, 3, 3, 3]
+        };
+        if collecting {
+            visible_quads.push(quad_index as u8);
+            instance_ao.push(ao);
+        }
+        let vertices = std::array::from_fn(|index| {
+            let corner = model_quad.vertices[index];
+            Vertex {
+                position: [
+                    local_position[0] + corner[0] / 16.0,
+                    local_position[1] + corner[1] / 16.0,
+                    local_position[2] + corner[2] / 16.0,
+                ],
+                uv: cached.uvs[index],
+            }
+        });
+
+        if let Some(pending) = pending {
+            pending.push(PendingQuad {
+                vertices,
+                normal: model_quad.normal,
+                color: color.to_array(),
+                ao,
+                texture: model_quad.texture,
+                layer,
+                shade: model_quad.shade,
+            });
+        } else {
+            push_quad(
+                &mut page.quads,
+                Quad::new_with_packing(
+                    vertices,
+                    model_quad.normal,
+                    color.to_array(),
+                    ao,
+                    model_quad.texture,
+                    layer,
+                    model_quad.shade,
+                    &mut page.float_positions,
+                    &mut page.float_normals,
+                    page.position_packing,
+                ),
+            );
+        }
+    }
+
+    if collecting && !visible_quads.is_empty() {
+        let quad_end = page.quads.len() as u32;
+        debug_assert_eq!(
+            (quad_end - quad_start) as usize,
+            visible_quads.len(),
+            "one page quad per visible model quad in structured mode"
+        );
+        page.instances.push(BlockInstance {
+            position: local.map(|v| (v - 1) as i32),
+            state_id: palette_block.state_id,
+            visible_quads,
+            ao: instance_ao,
+            quad_range: (quad_start, quad_end),
+        });
+    }
+}
+
+/// Resolved models and neighborhood rules. No scene mesh is retained.
+pub struct SurfaceCatalog {
+    tables: PaletteTables,
+    max_faces: usize,
+}
+
+pub struct SurfaceScratch {
+    grid: PageGrid,
+    page: PageBuild,
+}
+
+impl SurfaceCatalog {
+    /// Charge each cache allocation before reserving it. The second return
+    /// value is the size of temporary key storage released at return.
+    pub fn try_new(
+        scene: &Scene,
+        catalog: &dyn BlockCatalog,
+        charge: impl FnMut(usize) -> Result<(), MeshError>,
+    ) -> Result<(Self, usize), MeshError> {
+        let (tables, temp) = PaletteTables::try_surfaces(scene, catalog, charge)?;
+        let max_faces = tables.max_faces();
+        Ok((Self { tables, max_faces }, temp))
+    }
+    pub fn new(scene: &Scene, catalog: &dyn BlockCatalog) -> Self {
+        let tables = PaletteTables::new(scene, catalog);
+        let max_faces = tables.max_faces();
+        Self { tables, max_faces }
+    }
+    pub fn bytes(&self) -> usize {
+        self.tables.bytes()
+    }
+    pub fn scratch_bytes(&self) -> usize {
+        PageGrid::bytes()
+            + self.max_faces
+                * (size_of::<Quad>() + size_of::<[[f32; 3]; 4]>() + size_of::<[f32; 3]>())
+    }
+    pub fn scratch(&self) -> Result<SurfaceScratch, MeshError> {
+        fn allocate<T>(n: usize) -> Result<Vec<T>, MeshError> {
+            let mut v = Vec::new();
+            v.try_reserve_exact(n)
+                .map_err(|_| MeshError::limit("cell surface allocation failed"))?;
+            Ok(v)
+        }
+        Ok(SurfaceScratch {
+            grid: PageGrid::try_empty()?,
+            page: PageBuild {
+                origin: [0; 3],
+                quads: allocate(self.max_faces)?,
+                float_positions: allocate(self.max_faces)?,
+                float_normals: allocate(self.max_faces)?,
+                position_packing: PositionPacking::Exact,
+                statistics: Default::default(),
+                instances: vec![],
+            },
+        })
+    }
+}
+
+impl SurfaceScratch {
+    /// The returned positions remain relative to the owning 16-block page.
+    pub fn faces(
+        &mut self,
+        catalog: &SurfaceCatalog,
+        world: [i32; 3],
+        mut lookup: impl FnMut([i32; 3]) -> Option<[u32; 2]>,
+    ) -> impl Iterator<Item = (&Quad, [[f32; 3]; 4], [f32; 3])> {
+        let page = &mut self.page;
+        page.quads.clear();
+        page.float_positions.clear();
+        page.float_normals.clear();
+        page.statistics = Default::default();
+        let local = world.map(|p| p.rem_euclid(16) as usize + 1);
+        self.grid.reset_count();
+        for y in -1..=1 {
+            for z in -1..=1 {
+                for x in -1..=1 {
+                    let d = [x, y, z];
+                    let p = std::array::from_fn(|i| world[i] + d[i]);
+                    let cell =
+                        lookup(p).map_or(Cell::EMPTY, |[region, palette]| Cell { region, palette });
+                    self.grid.set(
+                        std::array::from_fn(|i| (local[i] as i32 + d[i]) as usize),
+                        cell,
+                        &catalog.tables,
+                    );
+                }
+            }
+        }
+        emit_cell(
+            page,
+            &self.grid,
+            &catalog.tables,
+            local,
+            PageMode::Build,
+            &mut None,
+            false,
+        );
+        page.quads.iter().map(|q| {
+            (
+                q,
+                q.positions_with(&page.float_positions),
+                q.normal_with(&page.float_normals),
+            )
+        })
+    }
+}

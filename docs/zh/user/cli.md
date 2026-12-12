@@ -43,6 +43,8 @@ blockscope render model.litematic --output out.png --views 45,225
 # 超大结构
 blockscope render huge.litematic --output huge.png --stream-mesh
 blockscope render huge.litematic --output huge.png --stream-mesh --greedy-mesh
+blockscope render huge.litematic --backend cpu --band-rows 64 --output bands.png
+blockscope render blocks.litematic --backend dda --output experimental.png
 
 # 材质覆盖率
 blockscope materials model.litematic --client-jar client.jar --json
@@ -94,13 +96,14 @@ blockscope preview model.litematic -t
 | `--texture-filter nearest\|linear`                             | 纹理采样方式，默认 `nearest`                                          |
 | `--width` / `--height`                                         | 输出尺寸，默认 `1024x1024`，单边最大 4096                             |
 | `--supersample <1-4>`                                          | 超采样倍数，默认 `2`                                                  |
+| `--band-rows N` | 用于 CPU 或 DDA 的单视角 PNG，N 为每带最终输出行数，取值从 1 到输出高度 |
 | `--views <LIST>`                                               | 逗号分隔的不重复 yaw 角度，例如 `45,225`，最多 64 个                        |
 | `--yaw` / `--elevation`                                        | 单视角水平/俯仰角                                                     |
 | `--sphere-fit`                                                 | 按旋转不变的包围球取景，而不是随 yaw 变化的投影轮廓；适合转台动画     |
 | `--background transparent\|#RRGGBB[AA]`                        | 背景，默认透明                                                        |
 | `--lighting flat-v1\|simple-ao-v1`                             | 光照配置，默认 `simple-ao-v1`                                         |
 | `--threads <N>`                                                | mesh/rasterizer 线程数，`0` 使用可用并行度，最多 256                  |
-| `--backend cpu\|gpu\|auto`                                     | 光栅化后端，默认 `auto`；`cpu` 为逐字节参考，`gpu` 强制硬件、不可用即失败 |
+| `--backend cpu\|gpu\|auto\|dda` | 默认 `auto`，`cpu` 为逐字节参考，`gpu` 需要硬件，实验性 `dda` 在单视角 PNG 中支持方块、保留的实体、物品和告示牌文字 |
 | `--precision exact\|fast`                                      | CPU 投影精度，默认 `exact`；`fast` 用 f32 存储屏幕点，以少量像素差异换取速度和内存 |
 | `--stream-mesh [auto\|on\|off]`                                | 按页构建并渲染网格，不保留完整 Mesh；默认 `auto`，`off` 保留完整 Mesh |
 | `--greedy-mesh`                                                | 合并同材质、同光照的共面单位面；适合大平面和重复结构，默认关闭        |
@@ -113,9 +116,32 @@ blockscope preview model.litematic -t
 | `--no-file`                                                    | 仅在终端显示图像，跳过生成磁盘 PNG 文件                               |
 | `--color auto\|always\|never`                                  | 终端颜色策略，默认 `auto`；对帮助、错误和结果输出生效                 |
 
-`inspect`、`validate` 和 `stats` 默认保留 `TileEntities` 内容；几何命令默认跳过，以减少大容器文件的解析时间和内存。
+`render` 默认保留方块实体。显式跳过方块实体 NBT 也会移除告示牌文字。
 
-默认后端为 `auto`：小场景使用 CPU，只有在存在硬件适配器、通过 f32 精度
+单视角 PNG 可以用 `--backend cpu --band-rows 64` 逐带输出，保持原有文件字节。
+带高按最终行数计算。更小的带能减少像素缓冲，也可能增加临时磁盘读写。
+该模式不能同时使用多视角、终端选项或 `--no-file`。文件完整写入后才会替换目标。
+`--stream-mesh` 单独控制网格构建。实体和告示牌文字仍可能需要完整网格。
+旧版告示牌只有 Text2 至 Text4 时，请显式使用 `--stream-mesh off`。
+
+### 实验性 DDA 后端
+
+只有 `render --backend dda` 会使用分层体素射线遍历。它只输出单视角 PNG，
+默认带高为 64 行，图像不足 64 行时取整图高度。使用默认的 exact 精度和
+auto 网格选项，不支持多视角、终端显示、贪心合并、位置量化或显式开关网格流式处理。
+
+DDA 在每个采样点合成方块、实体、物品和告示牌文字。请提供与 CPU 渲染相同的纹理和字体。
+`--ignore-block-entity-nbt` 会省略告示牌文字等方块实体细节，普通实体仍然保留。
+从截断列表恢复时可能跳过后续记录。
+
+`--json` 会报告实际后端、带高、射线数、跳过的区段及内存峰值。
+生成了至少一个补充四边形时，`supplementalGeometry` 为 `true`，即使该面在此视角被遮挡。
+只有空箱子的方块实体记录时，该字段为 `false`。
+透明面按每个样本的实际深度排序，局部颜色可能与原光栅路径不同。
+
+### 自动选择
+
+默认后端为 `auto`。小场景使用 CPU，只有在存在硬件适配器、通过 f32 精度
 保护、满足 60% 显存预算且成本模型预测 GPU 更快时才使用 GPU。单视角 `gpu`
 支持分页流式渲染；多视角 GPU 任务保留完整 Mesh，以便一次上传服务所有视角。
 若二进制未启用 `gpu` 特性、没有硬件适配器或只有软件适配器，`auto` 使用 CPU；

@@ -18,6 +18,42 @@ Scene + Mesh
   -> PNG
 ```
 
+## Experimental CPU DDA
+
+`blockscope render scene.litematic --backend dda --output scene.png` selects a
+single-view CPU renderer explicitly. It shares the original camera, block
+surface rules, material snapshots, quantization, downsampler and row writer.
+The CLI prepares entity, item and sign geometry before creating the destination.
+The library's block-only constructor still rejects retained records. See the
+[CLI guide](user/cli.md) for asset requirements and geometry reporting.
+
+The sparse index stores local palettes for 16³ sections and a 64-bit mask
+of occupied 4³ subcells. Later regions can overwrite earlier ones with air.
+Geometry protruding outside its source cell is also indexed at candidate
+destinations. Only the traversal bounds expand. Framing uses the scene bounds.
+Ray intervals include negative camera depths. When a ray lies on a grid plane
+or crosses an edge, it tests adjacent owners before advancing. When slab
+intersections round a tangent in opposite directions, the walker rechecks
+the entry point against the closed bounds using the same coordinate-scaled
+tolerance as cell traversal. A grazing interval gets a single boundary visit.
+
+The overhang builder frees the per-section span buffer before reserving
+additional sections. A separate allocation test measures the construction
+peak, then checks the exact byte limit and a one-byte shortfall.
+
+The CPU rasterizer orders translucent triangles by average depth. DDA orders
+actual intersections at each internal sample. A shared quad diagonal is
+counted once. Folded faces can have two distinct intersections. Passing
+cutout samples terminate the ray at alpha ≥ 0.5. Transparent hits strictly
+in front of that sample are accumulated front to back. The remaining
+transmittance is applied to the terminating surface or the background.
+
+The same DDA build must produce identical PNG bytes across thread counts
+and band heights. The [comparison tests](../crates/render/src/dda/tests/parity.rs)
+separately check an independent world-space solver and replay the CPU's
+ordering, diagonal coverage and f32 projection. DDA stays outside automatic
+selection and the shared service protocol.
+
 ## GPU Backend
 
 GPU rendering is a runtime-selected feature. Windows, macOS, and Linux GNU
@@ -203,7 +239,10 @@ The triangle loop is monomorphized on whether the quad has a texture. The untext
 
 ### Block entity NBT
 
-The renderer never reads block entity contents, so `mesh`, `bench`, and `render` skip the `TileEntities` payload while decoding. `inspect`, `validate`, and `stats` keep it by default; pass `--ignore-block-entity-nbt` to skip it there too. Skipping does not allocate the payload, and if the NBT stream ends inside `TileEntities`, the block data parsed before it is kept and the missing block entities become an empty list. This makes container-heavy schematics renderable without decompressing gigabytes of book text.
+`render` retains `TileEntities` by default, including sign text. Pass
+`--ignore-block-entity-nbt` to omit that payload. If the stream ends inside
+`TileEntities`, skipping can recover the preceding block data while discarding
+later records.
 
 ### Compact mesh attributes
 
@@ -238,6 +277,29 @@ Historical full-mesh comparison, measured before the review fixes on the test ho
 | `000001` exact | 18.9 GB          | 36.6 s | 10.1 s |
 
 Both used to need the full per-quad table (13.5 GB and roughly 45 GB respectively). A small-scene equality test forces streaming and compares RGBA and statistics against the table path.
+
+### Banded CPU PNG output
+
+For `render --backend cpu --band-rows 64` the camera and tile grid are fitted
+once for the whole image. Page batches are projected in order. Opaque and
+cutout quads are assigned to the bands they touch, and can spill to private
+temporary files. Translucent triangles retain the global tile ordering and
+spill format. Each band resolves a clipped window of those tiles and feeds
+complete supersample groups to the original downsampler. Projection counters
+are collected once. Pixel counters cover disjoint rows.
+
+The output writer uses one adaptive filter history and one continuous zlib
+stream across all bands. It backpatches the IDAT length in a seekable sibling
+temporary file, then publishes the completed PNG. A failed write leaves an
+existing target intact. The CLI returns the original CPU statistics.
+`BLOCKSCOPE_STREAM_TIMING=1` reports pixel capacity, opaque spool bytes,
+replayed quads, timings and whether the translucent path spilled on stderr.
+
+At output width W, supersampling S and band height B, live pixel capacity is
+bounded by `28 × W × B × S² + 4 × W × B` bytes. Geometry, textures, compression,
+bin lists and temporary disk are separate. Small bands can increase repeated
+reads. Full-frame callers of `StreamingRenderer::finish` still keep at least
+`4 × width × height` bytes of resolved RGBA. See [measurements](performance.md#banded-cpu-png).
 
 ### Mesh page cache
 

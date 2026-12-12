@@ -293,7 +293,7 @@ pub(super) fn push_page_translucent(
 
 /// World-space positions and normal for one quad. Billboard quads are
 /// re-oriented from the camera basis; all other quads keep their mesh data.
-fn quad_world_positions(
+pub(crate) fn quad_world_positions(
     page: &MeshPage,
     quad: &blockscope_mesh::Quad,
     camera: &Camera,

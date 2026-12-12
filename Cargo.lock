@@ -283,6 +283,7 @@ dependencies = [
  "blockscope-mesh",
  "blockscope-scene",
  "bytemuck",
+ "flate2",
  "png",
  "pollster",
  "serde",
