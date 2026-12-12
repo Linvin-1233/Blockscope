@@ -44,7 +44,7 @@ pub use mesh::{EntityKindCounts, EntityMesh, EntityMeshLimits, EntityMeshStatist
 pub use painting::painting_quads;
 pub use parts::{PartsInput, PartsOutput, build_parts};
 pub use quad::EntityQuad;
-pub use sign::{has_sign_text, prepare_sign_fonts};
+pub use sign::{has_sign_text, has_sign_text_with_legacy_lines, prepare_sign_fonts};
 pub use snapshot::{EntityMeshInputs, build_entity_mesh};
 pub use special::{
     SpecialEntityContext, SpecialEntityHandler, SpecialEntityRegistry, SpecialOutput, build_special,

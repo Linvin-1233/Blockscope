@@ -2,6 +2,102 @@
 
 This page records measured memory and timing baselines. The allocation test is the regression gate; the CLI numbers are diagnostics for changes that cannot be measured inside the test process.
 
+## Banded CPU PNG
+
+Windows x86_64, Core i5-13490F, Rust 1.100.1, release, 2026-12-11.
+The synthetic v7 input contains one 64×32×64 region at (-32,-16,-32).
+In x/z/y order, advance a 32-bit xorshift generator (13,17,5) from
+`0x42f31984` before each cell. Map the low nibble to air (0–7), stone
+(8–11), oak leaves (12–13) or glass (14–15). Input SHA-256 was
+`150d54f2ba99d4117c16f7f29e16eecaf4532efddc3f8b2cd56b9fdad399a37`.
+
+Run `blockscope render bands.litematic --backend cpu --width 1024 --height 1024 --supersample 2 --threads 4 --json`
+with the default camera, with and without `--band-rows`. The first run and
+three subsequent fresh processes per configuration rotated in order.
+Peak working set was polled every 5 ms. Times are local observations, including
+process startup and file output. There was other build activity on this host.
+
+| Final rows | First ms | Next three ms | Median ms | Median peak MiB | Active pixels MiB | Opaque records replayed | Median replay ms |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| Full | 491 | 350, 333, 357 | 350 | 144.73 | 112 | 0 | n/a |
+| 64 | 460 | 464, 414, 449 | 449 | 40.46 | 7 | 125,136 | 253.0 |
+| 128 | 409 | 406, 408, 412 | 408 | 42.85 | 14 | 115,065 | 239.5 |
+
+Full-frame pixel storage is calculated at assembly from color, depth and
+internal RGBA8. Banded values are measured live vector capacities. The 64/128
+row runs held 10,895,360 / 11,026,432 bytes of opaque record capacity.
+Opaque temporary data peaked at 9,960,864 / 4,980,686 bytes, each written
+and read once. Translucent records stayed in memory in these runs. The
+temporary destination PNG is separate, at most 566,466 bytes in this case.
+All twelve files had SHA-256
+`9892f4370481c236367cb206ce0562b66eddb9d00a0a52a6e10470cf3b15cf80`.
+The memory savings came with longer wall times for this scene.
+
+The separate `band_memory` test uses a seekable file and a high-entropy
+64-row source. At width 1024 and heights 257, 1024 and 2048 the encoder's
+incremental heap peak was 425,088 bytes in all three runs, while compressed
+files grew from 1,053,317 to 8,393,284 bytes. At 4096², ss1 and 64 rows
+the pixel test measured 7 MiB against the 8 MiB ceiling. These checks exclude
+full-frame consumers and do not predict whole-process memory on private scenes.
+
+## Hierarchical DDA
+
+The experimental DDA path passed the synthetic image and admission checks.
+It showed no consistent speed advantage over the original CPU renderer here.
+The private Forbidden City schematic and client jar were unavailable, so
+large-scene parity, memory and speed remain unverified. Keep DDA opt-in.
+
+### Reproduction
+
+Windows GNU x86_64, Core i5-13490F, Rust 1.100.1, code `94e01bb`,
+2026-12-12. The release CLI SHA-256 was
+`77b1ac953b62455cfa364b4c3a7def292d1efe9a467a755e8b9385bf3f2f8042`.
+This host used the Rust-provided linker via `RUSTFLAGS=-C link-self-contained=yes`.
+
+```sh
+cargo build --locked --release -p blockscope-cli --features diagnostics --bin blockscope --example dda_compare
+target/release/examples/dda_compare --bin target/release/blockscope --synthetic
+cargo test --locked -p blockscope-render --lib dda::tests::parity -- --nocapture
+```
+
+The example emits JSON lines. It rotates the three fresh child processes, runs
+one warm-up per case and reports the medians of three measured runs. Each entry
+below gives end-to-end milliseconds and peak working set in MiB. Time includes
+process creation, reading inputs, setup, rendering, PNG output and exit.
+The process peak comes from GetProcessMemoryInfo. Settings were 128², ss1,
+4 threads, default camera and lighting, color catalog and 64-row bands.
+
+| Synthetic case | CPU ms / MiB | CPU bands ms / MiB | DDA ms / MiB | DDA vs CPU |
+| --- | ---: | ---: | ---: | --- |
+| Two distant stones | 70.07 / 6.26 | 73.63 / 6.29 | 72.80 / 6.27 | 0 changed pixels |
+| Dense 8³ stone cube | 68.91 / 6.25 | 77.33 / 6.38 | 81.22 / 6.29 | 0 changed pixels |
+| Air, stone, glass and water | 70.51 / 6.30 | 74.35 / 6.42 | 77.14 / 6.28 | 0 changed pixels |
+| Retained entity | 81.06 / 13.37 | 89.46 / 13.39 | Rejected | No DDA output |
+
+All four rounds matched the original CPU PNG bytes for the banded CPU path.
+The twelve admitted DDA comparisons had zero channel and coverage differences.
+All four entity attempts returned `DDA_UNSUPPORTED_CONTENT` with exit 2.
+The sparse case traced 16,384 samples, skipped 216 empty sections and 61
+subcells, and checked 70 cells. DDA index construction peaked at 66,336 bytes
+for that case and 58,040 for each of the other two admitted scenes.
+
+### Independent parity and limits
+
+The separate 54×48 mixed-material fixture used elevations of 23° and yaw angles
+17°, 137° and 248°. Raw differing pixel counts were 0, 0 and 1 of 2,592 each.
+Coverage matched in every view. At 248°, pixel (20,33) had absolute RGBA
+deltas (10,4,19,0). The CPU average-depth sort reversed the per-ray order
+there. The independent solver agreed with DDA. The three exception counts
+for that view were 1 ordering, 0 diagonal and 0 projection rounding, union 1.
+Separate controlled cases exercise all three mechanisms. The texture check
+matches per-sample face identity with nearest and linear filtering at ss2.
+
+For the private comparison, replace `--synthetic` with
+`--input <city.litematic> --jar <client.jar> --force-limits --threads 12 --size 1024`,
+then repeat at 2048 after recording both input hashes. Report rejection
+separately. A run with omitted block-entity data cannot establish full-scene
+parity. These measurements do not justify GPU work or a new default.
+
 ## Allocation peak test
 
 `crates/litematic/tests/memory.rs` measures peak heap allocation for `LitematicFile::parse_bytes` and `parse_bytes + into_scene`. It uses a process-global `GlobalAlloc` meter, so all scenarios live in one binary and run sequentially.

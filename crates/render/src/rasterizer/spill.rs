@@ -262,6 +262,11 @@ pub(super) struct SpillReader {
 }
 
 impl SpillReader {
+    pub(super) fn buckets_for_rows(&self, rows: std::ops::Range<u32>) -> std::ops::Range<u32> {
+        let cols = self.tiles_x.div_ceil(BUCKET_TILES);
+        rows.start / BUCKET_TILES * cols..rows.end.div_ceil(BUCKET_TILES) * cols
+    }
+
     pub(super) fn bucket_count(&self) -> u32 {
         self.bucket_count
     }

@@ -1,3 +1,9 @@
+mod band;
+mod candidate;
+mod dda;
+mod output;
+use output::{print_render_stats, view_output_path, write_view_output};
+
 use crate::ui::progress::Progress;
 use crate::ui::{self, ACCENT, HEADER, MUTED, WARNING};
 use crate::{
@@ -15,7 +21,7 @@ use blockscope_render::{
 use clap::Args;
 use std::env;
 use std::fs::File;
-use std::io::{BufWriter, IsTerminal, Write};
+use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -59,6 +65,11 @@ pub(crate) struct RenderArgs {
     /// Output PNG path.
     #[arg(long, default_value = "render.png", value_name = "PATH")]
     output: PathBuf,
+    /// Single-view CPU or DDA PNG band height in final rows (DDA default: 64 or image height, whichever is smaller).
+    #[arg(long, value_name = "N", allow_negative_numbers=true, value_parser=band::parse_rows)]
+    band_rows: Option<u32>,
+    #[command(flatten)]
+    selection: candidate::SelectionArgs,
     /// Output width in pixels.
     #[arg(long, default_value_t = 1024, value_name = "PIXELS")]
     width: u32,
@@ -82,7 +93,7 @@ pub(crate) struct RenderArgs {
     /// flat-v1 or simple-ao-v1.
     #[arg(long, default_value = "simple-ao-v1", value_name = "PROFILE")]
     lighting: String,
-    /// Rasterization backend: cpu, gpu, or auto (default).
+    /// Backend: cpu, gpu, auto (default), or dda (experimental block-only CPU).
     #[arg(long, default_value = "auto", value_name = "BACKEND")]
     backend: String,
     /// CPU projection precision: exact (default) or fast.
@@ -143,12 +154,17 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
             args.lighting
         ))
     })?;
-    let backend = RenderBackend::parse(&args.backend).ok_or_else(|| {
-        CliError::input(format!(
-            "INVALID_RENDER_OPTIONS: unknown backend '{}'",
-            args.backend
-        ))
-    })?;
+    let use_dda = args.backend == "dda";
+    let backend = if use_dda {
+        RenderBackend::Cpu
+    } else {
+        RenderBackend::parse(&args.backend).ok_or_else(|| {
+            CliError::input(format!(
+                "INVALID_RENDER_OPTIONS: unknown backend '{}'",
+                args.backend
+            ))
+        })?
+    };
     let precision = RenderPrecision::parse(&args.precision).ok_or_else(|| {
         CliError::input(format!(
             "INVALID_RENDER_OPTIONS: unknown precision '{}'",
@@ -164,6 +180,22 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
         || args.terminal_width.is_some()
         || args.terminal_height.is_some();
 
+    candidate::validate(&args, show_terminal, view_count)?;
+    if use_dda {
+        dda::validate_options(&args, show_terminal, view_count)?;
+    }
+    if let Some(rows) = args.band_rows
+        && (rows == 0
+            || rows > args.height
+            || backend != RenderBackend::Cpu
+            || show_terminal
+            || args.no_file
+            || view_count != 1)
+    {
+        return Err(CliError::input(
+            "INVALID_RENDER_OPTIONS: --band-rows requires 1..=height, a single CPU or DDA view and PNG file output only",
+        ));
+    }
     let term_options = if show_terminal {
         // The CLI writes encoded graphics directly instead of going through
         // render_to_terminal, so enable Windows VT processing here.
@@ -214,10 +246,23 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
     )?;
     parse_stage.finish();
     let parse_ms = parse_started.elapsed().as_secs_f64() * 1000.0;
+    if use_dda {
+        return dda::run(&args, &scene, &view_options[0], parse_ms, started);
+    }
+    let decision = candidate::select(&args, &scene, &mut view_options[0])?;
+    let backend = view_options[0].backend;
+    let band_rows = decision
+        .as_ref()
+        .and_then(|d| d.band_rows)
+        .or(args.band_rows);
 
+    #[cfg(feature = "diagnostics")]
+    let material_start = Instant::now();
     let materials_stage = progress.stage("Loading materials");
     let materials = load_materials(&args.assets)?;
     materials_stage.finish();
+    #[cfg(feature = "diagnostics")]
+    let materials_ms = material_start.elapsed().as_secs_f64() * 1000.;
 
     let limits = mesh_limits(args.limits.force_limits);
 
@@ -229,16 +274,11 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
         RenderBackend::Gpu => view_count == 1 && !matches!(args.stream_mesh, StreamMeshMode::Off),
         RenderBackend::Auto => !matches!(args.stream_mesh, StreamMeshMode::Off),
     };
-    let mut stream_mesh = stream_requested;
-    if stream_mesh
-        && (blockscope_entity_mesh::has_sign_text(&scene)
-            || scene
-                .regions
-                .iter()
-                .any(|region| !region.entities.is_empty()))
-    {
-        stream_mesh = false;
-    }
+    let mut stream_mesh = stream_requested
+        && !decision.as_ref().map_or_else(
+            || scene.statistics.entities > 0 || blockscope_entity_mesh::has_sign_text(&scene),
+            |d| d.full_mesh,
+        );
     let mut effective_backend = backend;
     let mut prepared_snapshot = None;
 
@@ -331,7 +371,41 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
     }
 
     let mut results = Vec::with_capacity(view_count);
-    if let Some(mesh) = &mesh {
+    if let Some(rows) = band_rows {
+        let options = &view_options[0];
+        let mut renderer =
+            blockscope_render::band::BandRenderer::new(&scene, options, textures.as_ref(), rows)?;
+        let start = Instant::now();
+        if let Some(mesh) = &mesh {
+            renderer.render_pages(&mesh.pages)?;
+        } else {
+            let mut project_time = std::time::Duration::ZERO;
+            crate::try_scene_stream(
+                &scene,
+                snapshot.as_ref(),
+                &limits,
+                args.threads,
+                args.mesh.options(),
+                None,
+                |pages| {
+                    let t = Instant::now();
+                    renderer.render_pages(&pages)?;
+                    project_time += t.elapsed();
+                    Ok(())
+                },
+            )?;
+            mesh_ms_total += start.elapsed().saturating_sub(project_time).as_secs_f64() * 1000.;
+        }
+        let mesh_ms = if mesh.is_some() { 0. } else { mesh_ms_total };
+        results.push(band::write(
+            renderer,
+            options,
+            rows,
+            &args.output,
+            start,
+            mesh_ms,
+        )?);
+    } else if let Some(mesh) = &mesh {
         let single_tile_progress = view_count == 1
             && view_options[0].backend == RenderBackend::Cpu
             && !blockscope_render::will_stream(mesh, &view_options[0]);
@@ -495,6 +569,17 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
     }
 
     let total_ms = started.elapsed().as_secs_f64() * 1000.0;
+    if let Some(decision) = decision {
+        decision.report(results[0].statistics.backend_used);
+    }
+    #[cfg(feature = "diagnostics")]
+    if std::env::var_os("BLOCKSCOPE_COMPARE").is_some() {
+        let mem = blockscope_render::probe_process_memory();
+        eprintln!(
+            "comparison {}",
+            serde_json::json!({"peakBytes":mem.peak_bytes,"source":mem.source,"parseMs":parse_ms,"materialsOpenMs":materials_ms,"prepareMs":mesh_ms_total,"renderMs":results[0].render_ms,"pngMs":results[0].png_ms,"commitMs":total_ms})
+        );
+    }
 
     if args.json {
         if results.len() == 1 {
@@ -663,69 +748,6 @@ fn cell_pixels(cols: u16, rows: u16) -> Option<(u32, u32)> {
     ))
 }
 
-fn view_output_path(output: &Path, view_count: usize, yaw: f32) -> PathBuf {
-    if view_count == 1 {
-        output.to_path_buf()
-    } else {
-        output_path_for_yaw(output, yaw)
-    }
-}
-
-/// Emit one view to the terminal and/or PNG and drop its RGBA buffer.
-#[allow(clippy::too_many_arguments)]
-fn write_view_output(
-    output: RenderOutput,
-    options: &RenderOptions,
-    output_path: PathBuf,
-    render_ms: f64,
-    json: bool,
-    no_file: bool,
-    term_options: Option<&TerminalOptions>,
-) -> Result<ViewResult, CliError> {
-    let terminal = match term_options {
-        // JSON keeps stdout machine-readable, so graphics go to stderr immediately.
-        Some(term_options) if json => {
-            let bytes = encode_terminal(&output, term_options).map_err(CliError::from)?;
-            let mut stderr = std::io::stderr();
-            stderr
-                .write_all(&bytes)
-                .and_then(|()| stderr.flush())
-                .map_err(|error| CliError::input(format!("IO_ERROR: stderr: {error}")))?;
-            None
-        }
-        Some(term_options) => Some(encode_terminal(&output, term_options).map_err(CliError::from)?),
-        None => None,
-    };
-
-    let mut png_ms = 0.0;
-    if !no_file {
-        let png_started = Instant::now();
-        let file = File::create(&output_path).map_err(|error| {
-            CliError::input(format!("IO_ERROR: {}: {error}", output_path.display()))
-        })?;
-        let mut writer = BufWriter::new(file);
-        write_png(&output, &mut writer).map_err(CliError::from)?;
-        writer.flush().map_err(|error| {
-            CliError::input(format!("IO_ERROR: {}: {error}", output_path.display()))
-        })?;
-        png_ms = png_started.elapsed().as_secs_f64() * 1000.0;
-    }
-
-    Ok(ViewResult {
-        path: output_path,
-        statistics: output.statistics,
-        width: output.width,
-        height: output.height,
-        yaw: options.yaw,
-        elevation: options.elevation,
-        lighting: options.lighting,
-        background: options.background,
-        render_ms,
-        png_ms,
-        terminal,
-    })
-}
-
 fn parse_views(args: &RenderArgs) -> Result<Vec<f32>, CliError> {
     let Some(value) = &args.views else {
         return Ok(vec![args.yaw]);
@@ -762,53 +784,4 @@ fn parse_views(args: &RenderArgs) -> Result<Vec<f32>, CliError> {
 
     crate::view_angles::validate_unique(&views)?;
     Ok(views)
-}
-
-fn output_path_for_yaw(path: &Path, yaw: f32) -> PathBuf {
-    let stem = path
-        .file_stem()
-        .and_then(|stem| stem.to_str())
-        .unwrap_or("render");
-    let extension = path
-        .extension()
-        .and_then(|extension| extension.to_str())
-        .unwrap_or("png");
-    path.with_file_name(format!("{stem}-{yaw}.{extension}"))
-}
-
-fn print_render_stats(statistics: &RenderStatistics) {
-    ui::outln!(
-        "{MUTED}backend:{MUTED:#} {}",
-        statistics.backend_used.as_str()
-    );
-    if statistics.backend_used != RenderBackend::Cpu {
-        ui::outln!("{MUTED}triangles:{MUTED:#} {}", statistics.triangles);
-        ui::outln!(
-            "{MUTED}layer triangles:{MUTED:#} opaque {} cutout {} translucent {}",
-            statistics.opaque_triangles,
-            statistics.cutout_triangles,
-            statistics.translucent_triangles
-        );
-        return;
-    }
-    ui::outln!("{MUTED}tiles:{MUTED:#} {}", statistics.tiles);
-    ui::outln!("{MUTED}triangles:{MUTED:#} {}", statistics.triangles);
-    ui::outln!(
-        "{MUTED}culled backfaces:{MUTED:#} {}",
-        statistics.culled_backfaces
-    );
-    ui::outln!(
-        "{MUTED}layer triangles:{MUTED:#} opaque {} cutout {} translucent {}",
-        statistics.opaque_triangles,
-        statistics.cutout_triangles,
-        statistics.translucent_triangles
-    );
-    ui::outln!(
-        "{MUTED}pixels tested:{MUTED:#} {}",
-        statistics.pixels_tested
-    );
-    ui::outln!(
-        "{MUTED}pixels written:{MUTED:#} {}",
-        statistics.pixels_written
-    );
 }

@@ -102,8 +102,6 @@ fn render(input: &Path, pack: &Path, output: &Path, yaw: &str, extra: &[&str]) -
         "256",
         "--supersample",
         "1",
-        "--backend",
-        "cpu",
         "--lighting",
         "flat-v1",
         "--background",
@@ -113,6 +111,9 @@ fn render(input: &Path, pack: &Path, output: &Path, yaw: &str, extra: &[&str]) -
         "--elevation",
         "0",
     ];
+    if !extra.contains(&"--backend") {
+        args.extend(["--backend", "cpu"]);
+    }
     args.extend(extra);
     let result = run(&args);
     assert!(
@@ -127,6 +128,80 @@ fn render(input: &Path, pack: &Path, output: &Path, yaw: &str, extra: &[&str]) -
     let info = reader.next_frame(&mut pixels).unwrap();
     pixels.truncate(info.buffer_size());
     pixels
+}
+
+#[test]
+fn legacy_second_line_is_preserved_in_explicit_full_mesh_bands() {
+    let dir = tempfile::tempdir().unwrap();
+    pack(dir.path());
+    let mut data = fixture("A", true);
+    let key = data.windows(5).position(|s| s == b"Text1").unwrap();
+    data[key + 4] = b'2';
+    let file = write_fixture(&data);
+    let full = render(
+        file.path(),
+        dir.path(),
+        &dir.path().join("full.png"),
+        "0",
+        &["--stream-mesh", "off"],
+    );
+    let band = render(
+        file.path(),
+        dir.path(),
+        &dir.path().join("band.png"),
+        "0",
+        &["--stream-mesh", "off", "--band-rows", "7"],
+    );
+    assert!(
+        full.as_chunks::<4>()
+            .0
+            .iter()
+            .any(|p| p[0] > 200 && p[1] < 40 && p[2] < 40 && p[3] > 0)
+    );
+    assert_eq!(full, band);
+}
+
+#[test]
+fn candidate_bands_preserve_glyphs_with_only_a_later_legacy_line() {
+    let dir = tempfile::tempdir().unwrap();
+    pack(dir.path());
+    let reference = dir.path().join("full.png");
+    let candidate = dir.path().join("candidate.png");
+    for line in b'2'..=b'4' {
+        let mut data = fixture("A", true);
+        let key = data.windows(5).position(|s| s == b"Text1").unwrap();
+        data[key + 4] = line;
+        let input = write_fixture(&data);
+        let full = render(
+            input.path(),
+            dir.path(),
+            &reference,
+            "0",
+            &["--stream-mesh", "off"],
+        );
+        let actual = render(
+            input.path(),
+            dir.path(),
+            &candidate,
+            "0",
+            &[
+                "--backend",
+                "auto",
+                "--auto-policy",
+                "cost",
+                "--pixel-budget-mib",
+                "1",
+            ],
+        );
+        assert!(
+            full.as_chunks::<4>()
+                .0
+                .iter()
+                .any(|p| p[0] > 200 && p[1] < 40 && p[2] < 40 && p[3] > 0)
+        );
+        assert_eq!(actual, full);
+        assert_eq!(fs::read(&candidate).unwrap(), fs::read(&reference).unwrap());
+    }
 }
 
 #[test]
@@ -150,6 +225,14 @@ fn sign_front_back_and_legacy_text_survive_default_cli_rendering() {
                 .any(|p| p[0] > 200 && p[1] < 40 && p[2] < 40 && p[3] > 0),
             "missing red front text, legacy={legacy}"
         );
+        let banded = render(
+            sign.path(),
+            temp.path(),
+            &temp.path().join("band.png"),
+            "0",
+            &["--band-rows", "7"],
+        );
+        assert_eq!(front, banded);
         if !legacy {
             let back = render(
                 sign.path(),
@@ -158,6 +241,14 @@ fn sign_front_back_and_legacy_text_survive_default_cli_rendering() {
                 "180",
                 &[],
             );
+            let band_back = render(
+                sign.path(),
+                temp.path(),
+                &temp.path().join("back-band.png"),
+                "180",
+                &["--band-rows", "7"],
+            );
+            assert_eq!(band_back, back);
             assert!(
                 back.as_chunks::<4>()
                     .0

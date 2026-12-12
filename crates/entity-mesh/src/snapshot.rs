@@ -432,17 +432,7 @@ pub fn build_entity_mesh(
 
     for region in &scene.regions {
         for (index, entity) in region.block_entities.iter().enumerate() {
-            let [x, y, z] = entity.local_pos;
-            if x >= region.size[0] || y >= region.size[1] || z >= region.size[2] {
-                continue;
-            }
-            let block_index = u64::from(x)
-                + u64::from(region.size[0])
-                    * (u64::from(z) + u64::from(region.size[2]) * u64::from(y));
-            let Some(state) = region.palette.get(region.states.get(block_index) as usize) else {
-                continue;
-            };
-            let Some(geometry) = blockscope_mesh::SignGeometry::from_state(state) else {
+            let Some(geometry) = crate::sign::sign_at(region, entity.local_pos) else {
                 continue;
             };
             let world = entity.world_pos(region.origin).map(|v| v as f64);
@@ -468,7 +458,7 @@ pub fn build_entity_mesh(
             };
             let origin = builder.page_origin(world)?;
             for mut quad in
-                crate::sign::sign_quads(state, &entity.data, text, texture_sources.text_offset)
+                crate::sign::sign_quads(geometry, &entity.data, text, texture_sources.text_offset)
             {
                 quad.transform(Transform::translation(world));
                 grow_bounds(&mut bounds, &quad.positions);
