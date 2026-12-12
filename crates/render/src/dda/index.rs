@@ -119,11 +119,9 @@ impl Grid {
             }
             grid.sections.push(section);
         }
-        budget.release(
-            keys.capacity() * size_of::<Pos>()
-                + covering.capacity() * size_of::<usize>()
-                + ids.capacity() * size_of::<(u16, State)>(),
-        );
+        budget.release_vec(keys);
+        budget.release_vec(covering);
+        budget.release_vec(ids);
         if grid.sections.is_empty() {
             grid.min = [0; 3];
             grid.max = [0; 3];
@@ -198,7 +196,7 @@ impl Grid {
                 }
             }
         }
-        budget.release(spans.capacity() * size_of::<(Pos, Pos)>());
+        budget.release_vec(spans);
         self.refs.sort_unstable();
         let mut new_keys = vec![];
         for &(cell, _) in &self.refs {
@@ -223,7 +221,7 @@ impl Grid {
                 .extend(new_keys.iter().copied().map(Section::new));
             self.sections.sort_unstable_by_key(|s| s.key);
         }
-        budget.release(new_keys.capacity() * size_of::<Pos>());
+        budget.release_vec(new_keys);
         for &(p, _) in &self.refs {
             let key = page(p);
             let i = self
