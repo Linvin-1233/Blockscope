@@ -532,6 +532,46 @@ fn owned_streaming_builder_matches_the_borrowed_builder() {
 }
 
 #[test]
+fn stopped_sink_takes_precedence_over_limits_on_later_batches() {
+    use std::ops::ControlFlow;
+    let scene = make_scene(vec![make_region(
+        "wide",
+        [0; 3],
+        [16 * 70, 1, 1],
+        &["minecraft:stone"],
+        &vec![0; 16 * 70],
+    )]);
+    let catalog = ColorBlockCatalog::default();
+    let snapshot = catalog.snapshot(scene.regions[0].palette.clone());
+    let limits = MeshLimits {
+        max_quads: 2100,
+        ..Default::default()
+    };
+    let mut seen = 0;
+    let progress = std::sync::Mutex::new(Vec::new());
+    let result = blockscope_mesh::try_stream_mesh(
+        &scene,
+        &snapshot,
+        &limits,
+        4,
+        MeshBuildOptions::default(),
+        Some(&|done, _| progress.lock().unwrap().push(done)),
+        |pages| {
+            seen += pages.len();
+            ControlFlow::Break("disk full")
+        },
+    )
+    .unwrap();
+    assert_eq!(result, ControlFlow::Break("disk full"));
+    assert!(seen > 0 && seen < 70);
+    assert_eq!(progress.into_inner().unwrap(), vec![0]);
+    assert_eq!(
+        build_mesh(&scene, &snapshot, &limits).unwrap_err().code,
+        MeshErrorCode::MeshLimitExceeded
+    );
+}
+
+#[test]
 fn streaming_builder_enforces_limits() {
     use blockscope_mesh::{ColorSnapshot, build_mesh_streaming};
 
