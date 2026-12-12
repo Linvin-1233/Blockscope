@@ -35,6 +35,12 @@ impl Budget {
     pub fn release(&mut self, size: usize) {
         self.live -= size;
     }
+    // Consume the allocation so new reservations cannot use its budget while it is live.
+    pub fn release_vec<T>(&mut self, values: Vec<T>) {
+        let bytes = values.capacity() * size_of::<T>();
+        drop(values);
+        self.release(bytes);
+    }
     pub fn reserve<T>(&mut self, v: &mut Vec<T>, n: usize) -> Result<(), MeshError> {
         if n <= v.capacity() {
             return Ok(());
