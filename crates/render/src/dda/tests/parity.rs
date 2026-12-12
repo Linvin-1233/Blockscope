@@ -70,6 +70,61 @@ fn close(a: [u8; 4], b: [u8; 4]) -> bool {
 }
 
 #[test]
+fn grazing_cube_coverage_matches_cpu_and_independent_rays() {
+    let s = scene(vec![region(
+        "cube",
+        [0; 3],
+        [1; 3],
+        &["minecraft:stone"],
+        &[0],
+    )]);
+    let o = RenderOptions {
+        width: 65,
+        height: 65,
+        supersample: 1,
+        padding: 16.,
+        yaw: 45.,
+        elevation: 30.,
+        precision: crate::RenderPrecision::Exact,
+        ..options()
+    };
+    let catalog = ColorBlockCatalog::default();
+    let mesh = build_mesh(&s, &catalog, &MeshLimits::default()).unwrap();
+    let cpu = crate::render_mesh(&s, &mesh, &o).unwrap();
+    let r = DdaRenderer::new(&s, &catalog, None, &o, DdaLimits::default()).unwrap();
+    let budget = Mutex::new(r.budget.clone());
+    let mut worker = Worker::new(&r, &budget).unwrap();
+    let mut mismatches = Vec::new();
+    for y in 0..o.height {
+        for x in 0..o.width {
+            let i = 4 * (y * o.width + x) as usize;
+            let raster = &cpu.rgba[i..i + 4];
+            let hits = trace(&mesh, &r.camera, &o, None, x, y);
+            let expected = compose(&hits, [0.; 4]);
+            let actual = worker.sample(&r, x, y, &budget).unwrap();
+            // Test the entire silhouette, including rays just outside the cube.
+            assert_eq!(raster[3], expected[3], "references disagree at {x},{y}");
+            if actual[3] != expected[3] {
+                mismatches.push((x, y));
+            }
+            if (x, y) == (31, 16) {
+                assert_eq!(expected, [117, 117, 117, 255]);
+                assert_eq!(raster, expected);
+            }
+        }
+    }
+    assert_eq!(
+        mismatches.len(),
+        0,
+        "DDA coverage differs at {mismatches:?}"
+    );
+    assert_eq!(
+        worker.sample(&r, 31, 16, &budget).unwrap(),
+        [117, 117, 117, 255]
+    );
+}
+
+#[test]
 fn ordinary_pixels_and_hits_match_both_references() {
     let s = scene(vec![region(
         "mixed",
