@@ -15,7 +15,52 @@ pub(super) fn bounds(points: &[[f64; 3]; 3]) -> [f64; 4] {
     [min_x, min_y, max_x, max_y]
 }
 
-pub(super) fn quad_bounds(points: &[[f64; 3]; 4]) -> [f64; 4] {
+/// Positive only when the closed interval fits strictly between two pixel centers.
+fn sample_gap(min: f64, max: f64) -> f64 {
+    if max - min >= 1.0 {
+        return 0.0;
+    }
+    let next = (min - 0.5).ceil() + 0.5;
+    (next - max).min(min - (next - 1.0))
+}
+
+/// A conservative rejection on the internal (supersampled) pixel grid.
+/// Use the coordinates the tile will read, including any f32 rounding.
+pub(super) fn misses_sample_grid(points: &[[f64; 3]; 3], bbox: [f64; 4]) -> bool {
+    misses_grid(bbox, 2., || edge(points[0], points[1], points[2]).abs())
+}
+
+/// Both triangles share a bin. Use the smaller area so a poorly conditioned
+/// triangle keeps the entire quad, including any hits along the diagonal.
+pub(crate) fn quad_misses_sample_grid(
+    points: &[[f64; 3]; 4],
+    bbox: [f64; 4],
+    tile_size: usize,
+) -> bool {
+    // A bin can test points up to a tile beyond either edge of the box.
+    misses_grid(bbox, 2. * tile_size as f64, || {
+        let [a, b, c, d] = *points;
+        edge(a, b, c).abs().min(edge(a, c, d).abs())
+    })
+}
+
+fn misses_grid(bbox: [f64; 4], margin: f64, area: impl FnOnce() -> f64) -> bool {
+    let [xmin, ymin, xmax, ymax] = bbox;
+    let gap = sample_gap(xmin, xmax).max(sample_gap(ymin, ymax));
+    if gap <= 0.0 {
+        return false;
+    }
+    // A nearly collinear triangle can pass a floating-point edge test just
+    // outside its mathematical box. In the tile's floor/ceil scan window an
+    // edge determinant has O(eps * span²) absolute error. Dividing by the
+    // area gives the barycentric error; one further span bounds its position
+    // error. Leave uncertain candidates to the original closed-edge tests.
+    let span = (xmax - xmin).max(ymax - ymin) + margin;
+    let area = area();
+    area.is_finite() && gap * area > 64.0 * f64::EPSILON * span * span * span
+}
+
+pub(crate) fn quad_bounds(points: &[[f64; 3]; 4]) -> [f64; 4] {
     let mut min_x = f64::INFINITY;
     let mut max_x = f64::NEG_INFINITY;
     let mut min_y = f64::INFINITY;

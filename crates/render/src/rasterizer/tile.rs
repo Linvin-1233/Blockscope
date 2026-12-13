@@ -31,6 +31,7 @@ impl<'a> TileProgressSink<'a> {
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn render_tiles_parallel(
+    camera: &crate::Camera,
     quads: &QuadTable,
     translucent: &[Triangle],
     options: &RenderOptions,
@@ -55,6 +56,7 @@ pub(super) fn render_tiles_parallel(
                         break;
                     };
                     local.push(render_tile(
+                        camera,
                         quads,
                         translucent,
                         options,
@@ -95,6 +97,7 @@ pub(super) struct TileOutput {
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn render_tile(
+    camera: &crate::Camera,
     quads: &QuadTable,
     translucent_triangles: &[Triangle],
     options: &RenderOptions,
@@ -119,6 +122,7 @@ pub(super) fn render_tile(
 
     {
         let mut tile = TileBuffer {
+            camera,
             x0: job.x0,
             y0: job.y0,
             width: job.width,
@@ -148,26 +152,7 @@ pub(super) fn render_tile(
         });
 
         for (_, triangle) in translucent {
-            let colors = triangle.colors();
-            let uvs = triangle.uvs();
-            let points = triangle.points_f64();
-            if triangle.texture == NO_TEXTURE {
-                tile.rasterize_triangle::<false>(
-                    &points,
-                    &colors,
-                    &uvs,
-                    triangle.texture,
-                    RenderLayer::Translucent,
-                );
-            } else {
-                tile.rasterize_triangle::<true>(
-                    &points,
-                    &colors,
-                    &uvs,
-                    triangle.texture,
-                    RenderLayer::Translucent,
-                );
-            }
+            tile.rasterize_translucent(triangle);
         }
     }
 
@@ -208,6 +193,7 @@ pub(super) struct TileCounters {
 }
 
 pub(super) struct TileBuffer<'a> {
+    pub(super) camera: &'a crate::Camera,
     pub(super) x0: u32,
     pub(super) y0: u32,
     pub(super) width: u32,
@@ -278,6 +264,31 @@ impl RowEdge {
 }
 
 impl TileBuffer<'_> {
+    pub(super) fn rasterize_translucent(&mut self, triangle: &Triangle) {
+        let colors = triangle.colors();
+        let uvs = triangle.uvs();
+        let (points, plane) = triangle.cpu_geometry(self.camera);
+        if triangle.texture == NO_TEXTURE {
+            self.rasterize_triangle::<false>(
+                &points,
+                &colors,
+                &uvs,
+                triangle.texture,
+                RenderLayer::Translucent,
+                plane,
+            );
+        } else {
+            self.rasterize_triangle::<true>(
+                &points,
+                &colors,
+                &uvs,
+                triangle.texture,
+                RenderLayer::Translucent,
+                plane,
+            );
+        }
+    }
+
     pub(super) fn rasterize_table_quad(&mut self, table: &QuadTable, index: u32) {
         match table {
             QuadTable::Exact(quads) => self.rasterize_quad(&quads[index as usize]),
@@ -319,6 +330,7 @@ impl TileBuffer<'_> {
         uvs: &[[f32; 2]; 4],
     ) {
         let projected = quad.points.map(QuadPoint::to_f64);
+        let plane = crate::depth::Plane::unpack(quad.plane, &projected);
         let points = [projected[0], projected[1], projected[2]];
         let triangle_colors = [colors[0], colors[1], colors[2]];
         let triangle_uvs = [uvs[0], uvs[1], uvs[2]];
@@ -328,6 +340,7 @@ impl TileBuffer<'_> {
             &triangle_uvs,
             quad.texture,
             quad.layer,
+            plane,
         );
 
         let points = [projected[0], projected[2], projected[3]];
@@ -339,6 +352,7 @@ impl TileBuffer<'_> {
             &triangle_uvs,
             quad.texture,
             quad.layer,
+            plane,
         );
     }
 
@@ -349,6 +363,7 @@ impl TileBuffer<'_> {
         uvs: &[[f32; 2]; 3],
         texture: u16,
         layer: RenderLayer,
+        plane: Option<crate::depth::Plane>,
     ) {
         let bbox = bounds(points);
         let min_x = bbox[0].floor().max(f64::from(self.x0)) as i32;
@@ -484,12 +499,16 @@ impl TileBuffer<'_> {
                 let w0 = t0 - edge0.dy * (px - edge0.ax);
                 let w1 = t1 - edge1.dy * (px - edge1.ax);
                 let w2 = t2 - edge2.dy * (px - edge2.ax);
+                let sample_x = px;
                 px += 1.0;
 
                 let b0 = w0 * inverse;
                 let b1 = w1 * inverse;
                 let b2 = w2 * inverse;
-                let depth = b0 * depth0 + b1 * depth1 + b2 * depth2;
+                let depth = plane.map_or_else(
+                    || b0 * depth0 + b1 * depth1 + b2 * depth2,
+                    |p| p.depth(self.camera, [sample_x, py]),
+                );
 
                 if depth >= *depth_slot {
                     continue;

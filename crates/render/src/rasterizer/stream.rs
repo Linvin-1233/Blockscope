@@ -1,3 +1,6 @@
+mod band;
+pub use band::{BandRenderer, BandResult};
+
 use super::RenderStatistics;
 use super::bin::{BinSet, TileJob, bin_triangles, effective_tile_size, tile_jobs, worker_count};
 use super::downsample::downsample;
@@ -9,7 +12,7 @@ use super::spill::{
 use super::tile::{TileBuffer, TileCounters};
 use crate::{Background, Camera, RenderError, RenderOptions, RenderOutput, RenderPrecision};
 use blockscope_material::TextureSet;
-use blockscope_mesh::{MeshPage, NO_TEXTURE, RenderLayer};
+use blockscope_mesh::{MeshPage, RenderLayer};
 use blockscope_scene::Scene;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -98,13 +101,13 @@ impl<'a> StreamingRenderer<'a> {
         };
 
         Self {
-            camera,
             options,
             textures,
             tiles,
             translucent: TranslucentWriter::new(TranslucentStore::new(
-                budget, tiles_x, tiles_y, tile_size,
+                budget, tiles_x, tiles_y, tile_size, &camera,
             )),
+            camera,
             bin_pool: Vec::new(),
             statistics,
             threads,
@@ -175,7 +178,7 @@ impl<'a> StreamingRenderer<'a> {
             let options = self.options;
             let textures = self.textures;
             run_parallel(&touched, self.threads, |tile_index| {
-                render_parts_tile(tiles, &parts, tile_index, options, textures);
+                render_parts_tile(tiles, &parts, tile_index, options, textures, &self.camera);
             });
         }
         self.tile_time += tile_started.elapsed();
@@ -218,7 +221,7 @@ impl<'a> StreamingRenderer<'a> {
             project_time,
             spill_time,
             tile_time,
-            camera: _,
+            camera,
         } = self;
 
         let resolve_started = Instant::now();
@@ -230,7 +233,8 @@ impl<'a> StreamingRenderer<'a> {
         match translucent_parts {
             TranslucentParts::Memory(translucent) => {
                 if !translucent.is_empty() {
-                    let triangle_bins = bin_triangles(&translucent, width, height, tile_size);
+                    let triangle_bins =
+                        bin_triangles(&translucent, width, height, tile_size, &camera);
                     let touched: Vec<usize> = (0..triangle_bins.len())
                         .filter(|&index| !triangle_bins.is_empty(index))
                         .collect();
@@ -242,6 +246,7 @@ impl<'a> StreamingRenderer<'a> {
                         options,
                         threads,
                         textures,
+                        &camera,
                     );
                 }
             }
@@ -258,7 +263,9 @@ impl<'a> StreamingRenderer<'a> {
                             let handle = (bucket_index + 1 < bucket_count)
                                 .then(|| scope.spawn(move || reader.read_bucket(bucket_index + 1)));
                             let render_started = Instant::now();
-                            render_translucent_bucket(&tiles, &bucket, options, threads, textures);
+                            render_translucent_bucket(
+                                &tiles, 0, &bucket, options, threads, textures, &camera,
+                            );
                             bucket_render_time += render_started.elapsed();
                             next = handle;
                         }
@@ -497,6 +504,7 @@ fn render_parts_tile(
     tile_index: usize,
     options: &RenderOptions,
     textures: Option<&TextureSet>,
+    camera: &Camera,
 ) {
     let mut guard = tiles[tile_index]
         .lock()
@@ -509,6 +517,7 @@ fn render_parts_tile(
     } = &mut *guard;
     let job = *job;
     let mut buffer = TileBuffer {
+        camera,
         x0: job.x0,
         y0: job.y0,
         width: job.width,
@@ -521,12 +530,13 @@ fn render_parts_tile(
     };
 
     for part in parts {
-        for &index in part.bins.get(tile_index) {
+        for &index in part.bins.get(job.index) {
             buffer.rasterize_table_quad(&part.quads, index);
         }
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn render_stream_translucent(
     tiles: &[Mutex<StreamTile>],
     triangles: &[Triangle],
@@ -535,6 +545,7 @@ fn render_stream_translucent(
     options: &RenderOptions,
     threads: usize,
     textures: Option<&TextureSet>,
+    camera: &Camera,
 ) {
     let work = |tile_index: usize| {
         let mut guard = tiles[tile_index]
@@ -548,6 +559,7 @@ fn render_stream_translucent(
         } = &mut *guard;
         let job = *job;
         let mut buffer = TileBuffer {
+            camera,
             x0: job.x0,
             y0: job.y0,
             width: job.width,
@@ -560,7 +572,7 @@ fn render_stream_translucent(
         };
 
         let mut translucent: Vec<(u32, &Triangle)> = bins
-            .get(tile_index)
+            .get(job.index)
             .iter()
             .enumerate()
             .map(|(order, &index)| (order as u32, &triangles[index as usize]))
@@ -573,26 +585,7 @@ fn render_stream_translucent(
         });
 
         for (_, triangle) in translucent {
-            let colors = triangle.colors();
-            let uvs = triangle.uvs();
-            let points = triangle.points_f64();
-            if triangle.texture == NO_TEXTURE {
-                buffer.rasterize_triangle::<false>(
-                    &points,
-                    &colors,
-                    &uvs,
-                    triangle.texture,
-                    RenderLayer::Translucent,
-                );
-            } else {
-                buffer.rasterize_triangle::<true>(
-                    &points,
-                    &colors,
-                    &uvs,
-                    triangle.texture,
-                    RenderLayer::Translucent,
-                );
-            }
+            buffer.rasterize_translucent(triangle);
         }
     };
 
@@ -601,17 +594,23 @@ fn render_stream_translucent(
 
 fn render_translucent_bucket(
     tiles: &[Mutex<StreamTile>],
+    first_tile: usize,
     bucket: &BTreeMap<u32, Vec<Triangle>>,
     options: &RenderOptions,
     threads: usize,
     textures: Option<&TextureSet>,
+    camera: &Camera,
 ) {
-    let indices: Vec<usize> = bucket.keys().map(|&index| index as usize).collect();
+    let indices: Vec<usize> = bucket
+        .keys()
+        .map(|&index| index as usize)
+        .filter(|i| (first_tile..first_tile + tiles.len()).contains(i))
+        .collect();
     let work = |tile_index: usize| {
         let Some(triangles) = bucket.get(&(tile_index as u32)) else {
             return;
         };
-        let mut guard = tiles[tile_index]
+        let mut guard = tiles[tile_index - first_tile]
             .lock()
             .expect("stream tile mutex poisoned");
         let StreamTile {
@@ -622,6 +621,7 @@ fn render_translucent_bucket(
         } = &mut *guard;
         let job = *job;
         let mut buffer = TileBuffer {
+            camera,
             x0: job.x0,
             y0: job.y0,
             width: job.width,
@@ -646,26 +646,7 @@ fn render_translucent_bucket(
         });
 
         for (_, triangle) in visible {
-            let colors = triangle.colors();
-            let uvs = triangle.uvs();
-            let points = triangle.points_f64();
-            if triangle.texture == NO_TEXTURE {
-                buffer.rasterize_triangle::<false>(
-                    &points,
-                    &colors,
-                    &uvs,
-                    triangle.texture,
-                    RenderLayer::Translucent,
-                );
-            } else {
-                buffer.rasterize_triangle::<true>(
-                    &points,
-                    &colors,
-                    &uvs,
-                    triangle.texture,
-                    RenderLayer::Translucent,
-                );
-            }
+            buffer.rasterize_translucent(triangle);
         }
     };
 
@@ -723,34 +704,21 @@ where
     });
 }
 
-fn encode_tile(colors: &[[f32; 4]], width: u32, height: u32) -> Vec<u8> {
-    let mut rgba = vec![0u8; (u64::from(width) * u64::from(height) * 4) as usize];
-    for y in 0..height {
-        for x in 0..width {
-            let color = colors[(y * width + x) as usize];
-            let alpha = to_u8(color[3]);
-            let [red, green, blue] = if alpha == 0 {
-                [0, 0, 0]
-            } else {
-                [to_u8(color[0]), to_u8(color[1]), to_u8(color[2])]
-            };
-            let index = ((y * width + x) * 4) as usize;
-            rgba[index] = red;
-            rgba[index + 1] = green;
-            rgba[index + 2] = blue;
-            rgba[index + 3] = alpha;
-        }
-    }
-    rgba
-}
-
 fn copy_tile(job: &TileJob, colors: &[[f32; 4]], output: &mut [u8], width: u32) {
-    let rgba = encode_tile(colors, job.width, job.height);
-    let row_bytes = job.width as usize * 4;
-    for row in 0..job.height {
-        let source = row as usize * row_bytes;
-        let target =
-            ((u64::from(job.y0 + row) * u64::from(width) + u64::from(job.x0)) as usize) * 4;
-        output[target..target + row_bytes].copy_from_slice(&rgba[source..source + row_bytes]);
+    for (row, source) in colors.chunks_exact(job.width as usize).enumerate() {
+        let offset = ((job.y0 as usize + row) * width as usize + job.x0 as usize) * 4;
+        for (dest, color) in output[offset..]
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(source)
+        {
+            let alpha = to_u8(color[3]);
+            if alpha == 0 {
+                dest.fill(0);
+            } else {
+                dest.copy_from_slice(&[to_u8(color[0]), to_u8(color[1]), to_u8(color[2]), alpha]);
+            }
+        }
     }
 }

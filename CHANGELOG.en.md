@@ -10,6 +10,10 @@ User-facing changes are recorded here. The format follows
 
 ### Added
 
+- Render a single PNG in CPU bands with `--backend cpu --band-rows N` or opt in
+  to experimental `--backend dda`. DDA preserves grazing hits and accounts for
+  temporary index allocations until they are freed.
+
 - Add `cargo xtask entity-sync` and a scheduled/manual CI workflow: obtain a
   client jar, enumerate the entity registry and baked model layers, report
   entity IDs that are not registered yet, and generate reviewable model
@@ -168,6 +172,13 @@ User-facing changes are recorded here. The format follows
   this gate.
 
 ### Fixed
+
+- Preserve later lines on legacy signs without a Text1 field in auto, CPU and banded PNG output.
+- Preserve side-on DDA hits along voxel boundaries and avoid rounding
+  reversible translucent edges onto pixel centers in exact CPU mode.
+- Stabilize depth tests on coplanar axis-aligned surfaces in CPU and DDA.
+  The chest body and lid now resolve in submission order where they overlap.
+  Both backends retain their own translucent sorting rules.
 
 - Render pillager crossbows with third-person hand transforms, saved equipment
   and handedness, including loaded arrow/firework models. Correct item display

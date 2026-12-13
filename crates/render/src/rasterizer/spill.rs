@@ -20,6 +20,7 @@ const WRITE_BUFFER: usize = 64 * 1024;
 const READ_BUFFER: usize = 64 * 1024;
 
 pub(super) struct TranslucentStore {
+    camera: crate::Camera,
     budget: usize,
     tiles_x: u32,
     tiles_y: u32,
@@ -33,8 +34,15 @@ enum State {
 }
 
 impl TranslucentStore {
-    pub(super) fn new(budget: usize, tiles_x: u32, tiles_y: u32, tile_size: u32) -> Self {
+    pub(super) fn new(
+        budget: usize,
+        tiles_x: u32,
+        tiles_y: u32,
+        tile_size: u32,
+        camera: &crate::Camera,
+    ) -> Self {
         Self {
+            camera: camera.clone(),
             budget,
             tiles_x,
             tiles_y,
@@ -66,17 +74,17 @@ impl TranslucentStore {
                     unreachable!("state is memory");
                 };
                 for triangle in memory.drain(..) {
-                    spill.push(triangle)?;
+                    spill.push(triangle, &self.camera)?;
                 }
                 for triangle in triangles {
-                    spill.push(triangle)?;
+                    spill.push(triangle, &self.camera)?;
                 }
                 self.state = State::Spilled(spill);
                 Ok(())
             }
             State::Spilled(spill) => {
                 for triangle in triangles {
-                    spill.push(triangle)?;
+                    spill.push(triangle, &self.camera)?;
                 }
                 Ok(())
             }
@@ -207,8 +215,8 @@ impl SpillStore {
         })
     }
 
-    fn push(&mut self, triangle: Triangle) -> io::Result<()> {
-        let points = triangle.points_f64();
+    fn push(&mut self, triangle: Triangle, camera: &crate::Camera) -> io::Result<()> {
+        let (points, _) = triangle.cpu_geometry(camera);
         let bbox = bounds(&points);
         let max_tile_x = f64::from(self.tiles_x - 1);
         let max_tile_y = f64::from(self.tiles_y - 1);
@@ -262,6 +270,11 @@ pub(super) struct SpillReader {
 }
 
 impl SpillReader {
+    pub(super) fn buckets_for_rows(&self, rows: std::ops::Range<u32>) -> std::ops::Range<u32> {
+        let cols = self.tiles_x.div_ceil(BUCKET_TILES);
+        rows.start / BUCKET_TILES * cols..rows.end.div_ceil(BUCKET_TILES) * cols
+    }
+
     pub(super) fn bucket_count(&self) -> u32 {
         self.bucket_count
     }

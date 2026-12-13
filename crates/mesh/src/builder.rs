@@ -16,12 +16,14 @@ use std::thread;
 mod count;
 mod fluid;
 mod stream;
+mod surface;
+pub use surface::{SurfaceCatalog, SurfaceScratch};
 
 pub use count::{count_mesh_quads, estimate_mesh_quads};
 pub use stream::{
     build_mesh_streaming, build_mesh_streaming_owned, build_mesh_streaming_owned_with_options,
     build_mesh_streaming_owned_with_options_and_progress, build_mesh_streaming_with_options,
-    build_mesh_streaming_with_options_and_progress,
+    build_mesh_streaming_with_options_and_progress, try_stream_mesh,
 };
 
 /// Whether a page build emits geometry or only counts what it would emit.
@@ -514,162 +516,15 @@ fn build_page(
                     if cell.is_empty() || cell.region as usize != region_index {
                         continue;
                     }
-                    let Some(palette_block) = tables.block(cell) else {
-                        continue;
-                    };
-                    let local_index = PageGrid::local_index(local);
-
-                    page.statistics.blocks_visited += 1;
-                    if palette_block.is_air {
-                        continue;
-                    }
-
-                    page.statistics.blocks_rendered += 1;
-                    if !palette_block.block.known {
-                        page.statistics.unknown_blocks += 1;
-                    }
-
-                    if palette_block.occludes
-                        && palette_block.all_quads_cullable
-                        && grid.all_neighbors_occlude(local_index)
-                    {
-                        continue;
-                    }
-
-                    let local_position = [
-                        (x - base[0]) as f32,
-                        (y - base[1]) as f32,
-                        (z - base[2]) as f32,
-                    ];
-
-                    if let Some(fluid) = palette_block.fluid {
-                        let style = if palette_block.waterlogged {
-                            tables
-                                .water_style()
-                                .expect("waterlogged blocks require a water style")
-                        } else {
-                            &palette_block.block
-                        };
-                        fluid::emit_fluid_block(
-                            &mut page,
-                            &grid,
-                            tables,
-                            local_index,
-                            local_position,
-                            style,
-                            fluid,
-                            mode,
-                        );
-                        if !palette_block.waterlogged {
-                            continue;
-                        }
-                    }
-
-                    // Structured builds collect the per-instance view of this
-                    // block alongside the quads: which model quads survived
-                    // face culling and the AO each one received. Fluid blocks
-                    // never reach here because their geometry is synthesised
-                    // from the neighbourhood rather than the shared model.
-                    let mut visible_quads: Vec<u8> = Vec::new();
-                    let mut instance_ao: Vec<[u8; 4]> = Vec::new();
-                    let collecting = options.structured && mode == PageMode::Build;
-                    let quad_start = page.quads.len() as u32;
-
-                    for (quad_index, (model_quad, cached)) in palette_block
-                        .block
-                        .model
-                        .quads
-                        .iter()
-                        .zip(&palette_block.quad_cache)
-                        .enumerate()
-                    {
-                        if should_cull(&grid, tables, local_index, palette_block, model_quad) {
-                            continue;
-                        }
-
-                        let layer = model_quad.layer.unwrap_or(palette_block.block.layer);
-                        page.statistics.add_quad(layer);
-                        if mode == PageMode::Count {
-                            continue;
-                        }
-
-                        let color = if model_quad.texture == NO_TEXTURE {
-                            palette_block.block.color
-                        } else {
-                            model_quad.tint
-                        };
-                        let ao = if palette_block.block.model.ambient_occlusion {
-                            std::array::from_fn(|index| {
-                                let corner = model_quad.vertices[index];
-                                vertex_ao(&grid, local_index, model_quad, corner)
-                            })
-                        } else {
-                            [3, 3, 3, 3]
-                        };
-                        if collecting {
-                            visible_quads.push(quad_index as u8);
-                            instance_ao.push(ao);
-                        }
-                        let vertices = std::array::from_fn(|index| {
-                            let corner = model_quad.vertices[index];
-                            Vertex {
-                                position: [
-                                    local_position[0] + corner[0] / 16.0,
-                                    local_position[1] + corner[1] / 16.0,
-                                    local_position[2] + corner[2] / 16.0,
-                                ],
-                                uv: cached.uvs[index],
-                            }
-                        });
-
-                        if let Some(pending) = &mut pending {
-                            pending.push(PendingQuad {
-                                vertices,
-                                normal: model_quad.normal,
-                                color: color.to_array(),
-                                ao,
-                                texture: model_quad.texture,
-                                layer,
-                                shade: model_quad.shade,
-                            });
-                        } else {
-                            push_quad(
-                                &mut page.quads,
-                                Quad::new_with_packing(
-                                    vertices,
-                                    model_quad.normal,
-                                    color.to_array(),
-                                    ao,
-                                    model_quad.texture,
-                                    layer,
-                                    model_quad.shade,
-                                    &mut page.float_positions,
-                                    &mut page.float_normals,
-                                    position_packing,
-                                ),
-                            );
-                        }
-                    }
-
-                    if collecting && !visible_quads.is_empty() {
-                        let quad_end = page.quads.len() as u32;
-                        debug_assert_eq!(
-                            (quad_end - quad_start) as usize,
-                            visible_quads.len(),
-                            "one page quad per visible model quad in structured mode"
-                        );
-                        page.instances.push(BlockInstance {
-                            position: [
-                                i32::try_from(x - base[0]).expect("page-local x fits i32"),
-                                i32::try_from(y - base[1]).expect("page-local y fits i32"),
-                                i32::try_from(z - base[2]).expect("page-local z fits i32"),
-                            ],
-                            state_id: palette_block.state_id,
-                            visible_quads,
-                            ao: instance_ao,
-                            quad_range: (quad_start, quad_end),
-                        });
-                    }
+                    surface::emit_cell(
+                        &mut page,
+                        &grid,
+                        tables,
+                        local,
+                        mode,
+                        &mut pending,
+                        options.structured,
+                    );
                 }
             }
         }

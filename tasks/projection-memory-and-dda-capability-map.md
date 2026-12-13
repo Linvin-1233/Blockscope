@@ -1,7 +1,8 @@
 # Capability Map: Projection Memory and Hierarchical DDA
 
-Status: proposed for review. This is the scope gate for two independently
-shippable capabilities. It is not an implementation plan.
+V1 scope approved on 2026-12-11. Both CPU paths are implemented.
+See [measurement results](../docs/performance.md#hierarchical-dda).
+The private Forbidden City comparison remains unverified.
 
 ## Context
 
@@ -32,13 +33,27 @@ abstraction, but `row-band-output` has no dependency on DDA and must land and be
 verifiable on its own. DDA must not be placed inside the existing triangle
 rasterizer as an implicit alternative path.
 
+## Approved V1 scope
+
+- [Row-band output](row-band-output-spec.md) covers single-view CPU PNG files.
+  It bounds pixel storage, preserves decoded RGBA and encoded PNG bytes, and
+  accounts separately for geometry and existing full-frame consumers.
+- [Hierarchical DDA](hierarchical-dda-backend-spec.md) covers opt-in CPU block
+  rendering. Retained entities, block entities and sign text cause an explicit
+  rejection. Image checks use an independent ray reference and separately
+  account for proven differences from rasterized transparency.
+
 ## Build Order
 
-1. Specify and implement `row-band-output` first, with byte-exact output.
-2. Specify and measure `hierarchical-dda-backend` as an opt-in experimental
-   backend, initially CPU-only and without changing the default renderer.
+1. Follow the [row-band plan](row-band-output-plan.md) through RB10.
+   Verify the module independently, with byte-exact PNG output.
+2. After that checkpoint, follow the [DDA plan](hierarchical-dda-backend-plan.md)
+   through D16. Keep the experimental CPU backend opt-in.
 3. Decide from measured Forbidden City parity, throughput, preparation time,
    and peak memory whether to proceed to a GPU compute implementation.
+
+Both plans are approved. The [shared checklist](todo.md#分带输出与分层-dda-v1)
+tracks implementation and verification separately from specification approval.
 
 The earlier page-level occlusion proposal remains a separate optimization and
 is not silently replaced or implemented by this work. Greedy mesh remains an

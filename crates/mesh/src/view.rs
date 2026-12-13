@@ -158,15 +158,41 @@ fn region_occupied_pages(
     bounds: ([i32; 3], [i32; 3]),
     max_pages: usize,
 ) -> Result<BTreeSet<[i32; 3]>, MeshError> {
-    let size_x = region.size[0] as usize;
-    let size_y = region.size[1] as usize;
-    let size_z = region.size[2] as usize;
     let mut pages = BTreeSet::new();
+    visit_region_pages(region, bounds, max_pages, |key| {
+        pages.insert(key);
+        Ok(())
+    })?;
+    Ok(pages)
+}
+
+/// Visit occupied page keys without allocating a world-sized page table.
+pub fn visit_occupied_pages(
+    region: &Region,
+    max_pages: usize,
+    visit: impl FnMut([i32; 3]) -> Result<(), MeshError>,
+) -> Result<(), MeshError> {
+    if region.size.contains(&0) {
+        return Ok(());
+    }
+    visit_region_pages(region, region_page_bounds(region)?, max_pages, visit)
+}
+fn visit_region_pages(
+    region: &Region,
+    bounds: ([i32; 3], [i32; 3]),
+    max_pages: usize,
+    mut visit: impl FnMut([i32; 3]) -> Result<(), MeshError>,
+) -> Result<(), MeshError> {
+    let [size_x, size_y, size_z] = region.size.map(|s| s as usize);
+    let mut count_pages = 0;
     if size_x == 0 || size_y == 0 || size_z == 0 {
-        return Ok(pages);
+        return Ok(());
     }
 
-    let air: Vec<bool> = region.palette.iter().map(BlockStateKey::is_air).collect();
+    let mut air = Vec::new();
+    air.try_reserve_exact(region.palette.len())
+        .map_err(|_| MeshError::limit("page occupancy allocation failed"))?;
+    air.extend(region.palette.iter().map(BlockStateKey::is_air));
     if !air.iter().any(|is_air| *is_air) {
         let (min, max) = bounds;
         let count = (0..3)
@@ -179,11 +205,11 @@ fn region_occupied_pages(
         for x in min[0]..=max[0] {
             for y in min[1]..=max[1] {
                 for z in min[2]..=max[2] {
-                    pages.insert([x, y, z]);
+                    visit([x, y, z])?;
                 }
             }
         }
-        return Ok(pages);
+        return Ok(());
     }
 
     let (min, max) = bounds;
@@ -217,15 +243,16 @@ fn region_occupied_pages(
                     })
                 });
                 if occupied {
-                    pages.insert([px, py, pz]);
-                    if pages.len() > max_pages {
+                    count_pages += 1;
+                    if count_pages > max_pages {
                         return Err(page_limit(max_pages));
                     }
+                    visit([px, py, pz])?;
                 }
             }
         }
     }
-    Ok(pages)
+    Ok(())
 }
 
 fn page_limit(max_pages: usize) -> MeshError {
@@ -239,7 +266,7 @@ fn region_state(region: &Region, position: [i64; 3]) -> Option<&BlockStateKey> {
 
 /// Palette id at `position`, or `None` when the position is outside the
 /// region or stores an id that the palette cannot name.
-pub(crate) fn region_palette_id(region: &Region, position: [i64; 3]) -> Option<u32> {
+pub fn region_palette_id(region: &Region, position: [i64; 3]) -> Option<u32> {
     let local = [
         position[0].checked_sub(region.origin[0])?,
         position[1].checked_sub(region.origin[1])?,

@@ -1,5 +1,8 @@
 # Blockscope
 
+本分支为 **V6 综合测试版**，基于 0.5.2，汇集了分带输出、实体与文字渲染、CPU 投影优化、DDA 索引优化和可选成本策略。
+参见 [V6 使用与验证](docs/v6-validation.md)。默认选择策略不变，只有 `--backend dda` 才会执行实验性射线渲染。
+
 [![CI](https://github.com/Linvin-1233/Blockscope/actions/workflows/ci.yml/badge.svg)](https://github.com/Linvin-1233/Blockscope/actions/workflows/ci.yml)
 
 Blockscope 是一个把 Minecraft `.litematic` 投影文件渲染成 PNG、MP4 和 GIF
