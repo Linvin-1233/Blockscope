@@ -55,7 +55,7 @@ impl PageResidencySession<'_> {
             .formats
             .iter()
             .copied()
-            .find(|f| !f.is_srgb())
+            .find(|f| !f.has_srgb_suffix())
             .unwrap_or(config.format);
         config.present_mode = if caps.present_modes.contains(&wgpu::PresentMode::Mailbox) {
             wgpu::PresentMode::Mailbox
@@ -243,7 +243,7 @@ impl Blit {
                 size[0],
                 size[1],
                 factor,
-                u32::from(format.is_srgb()),
+                u32::from(format.has_srgb_suffix()),
             ]),
             usage: wgpu::BufferUsages::UNIFORM,
         });
@@ -361,6 +361,7 @@ mod tests {
             format: wgpu::TextureFormat::Rgba8Unorm,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let pixels: [u8; 32] = [
             128, 0, 0, 128, 128, 0, 0, 128, 0, 0, 255, 255, 0, 0, 255, 255, 0, 128, 0, 128, 0, 128,
@@ -396,6 +397,7 @@ mod tests {
                 format,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             });
             let blit = Blit::new(
                 device,

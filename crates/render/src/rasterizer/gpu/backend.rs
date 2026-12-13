@@ -432,6 +432,7 @@ fn create_device(
         label: Some("blockscope gpu device"),
         required_features,
         required_limits: limits,
+        default_queue: wgpu::QueueDescriptor { label: None },
         experimental_features: wgpu::ExperimentalFeatures::disabled(),
         memory_hints: wgpu::MemoryHints::Performance,
         trace: wgpu::Trace::Off,

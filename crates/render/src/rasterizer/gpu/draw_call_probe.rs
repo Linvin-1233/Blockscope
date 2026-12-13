@@ -190,6 +190,7 @@ fn target(device: &wgpu::Device, queue: &wgpu::Queue) -> Target {
         format: wgpu::TextureFormat::Rgba8Unorm,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     });
     Target {
         pipeline,

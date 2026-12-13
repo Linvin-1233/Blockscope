@@ -214,6 +214,7 @@ fn transfer_costs() {
         format: backend::DEPTH_FORMAT,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     });
     let row_stride = WIDTH * 4;
     let readback = device.create_buffer(&wgpu::BufferDescriptor {
