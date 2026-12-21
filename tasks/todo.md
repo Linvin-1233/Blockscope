@@ -5,6 +5,65 @@
 Only unfinished work is listed here. Completed task details live in
 `CHANGELOG.md` and git history.
 
+## Open pull request review (2026-12-12)
+
+- [x] Identify open non-Dependabot PRs and their shared renderer base.
+- [x] Review shared code and the independent changes in #40 through #43.
+- [x] Reproduce the shared DDA coverage and index accounting errors, and the
+      #41/#42 synthetic entity comparison failure in isolated snapshots.
+- [x] Verify targeted suites and mutation checks on all four heads. Request
+      changes before merging any branch that includes the shared DDA code.
+- [x] Submit and verify change requests for
+      [#40](https://github.com/Linvin-1233/Blockscope/pull/40#pullrequestreview-6312834536),
+      [#41](https://github.com/Linvin-1233/Blockscope/pull/41#pullrequestreview-6312837301),
+      [#42](https://github.com/Linvin-1233/Blockscope/pull/42#pullrequestreview-6312839952)
+      and [#43](https://github.com/Linvin-1233/Blockscope/pull/43#pullrequestreview-6312842407).
+
+Review follow-up
+
+- [x] Merge #45 into main on 2026-12-13 with merge commit 79079ced.
+      GitHub automatically marks #40 through #44 merged and closed because
+      their commits are included. Post and verify a coverage explanation on
+      each of those five PRs. Verify all six PRs are closed and merged.
+
+- [x] Recheck all six open non-Dependabot PRs on 2026-12-13 against direct
+      GitHub Git refs and API metadata. Their heads are unchanged from the
+      previous review and all six CI runs pass. #43 remains at 8428988.
+
+- [x] Review integrated PR #45 at 1ccea5e, its supplemental culling and merge integration.
+      No blocking findings. Workspace tests pass (1,094 passed, 16 ignored),
+      GPU/Wasm Clippy and formatting pass. All 16 synthetic comparisons match.
+      Inverting supplemental culling fails its regression test, and restoring
+      the source passes. This head includes the reviewed heads of #40 through #44.
+
+- [x] Re-review #44 at 1e5fd21, including the near-parallel and CPU depth changes.
+      Relevant suites pass (488 tests), GPU and Wasm Clippy pass, and all 440
+      expanded coverage cases pass. Disabling the new fix reproduces the
+      32-pixel failure. Twelve supported diagnostic comparisons have no pixel
+      differences. The revised golden changes 76 RGB pixels with unchanged alpha.
+
+- [x] Re-review updated #40 through #43 and the extracted shared renderer #44.
+      Relevant render/CLI/mesh tests pass on all five commits after clearing
+      shared build artifacts between snapshots. Sixteen synthetic comparisons
+      pass on #42. The expanded near-parallel coverage probe still fails.
+
+- [x] Preserve grazing rays in `Ray::interval`. At 65 × 65, 1× sampling and
+      default angles, one stone cube loses 28 opaque pixels.
+- [x] Keep the overhang span buffer charged until it is dropped.
+- [x] For #41 and #42, align `dda_compare`, CLI help and documentation with
+      entity support and report whether supplemental quads were generated.
+- [x] Preserve near-parallel boundary rays in #44 at 1e5fd21 and #40 through #42.
+      A stone cuboid at the origin with size [3, 2, 1], 65 x 64 output,
+      supersample 1, padding 16, yaw 90 and elevation 0 loses 32 opaque pixels.
+      At (40, 16), CPU and the independent reference give [70, 70, 70, 255],
+      while DDA gives [0, 0, 0, 0]. See target/review-followup/axis.log.
+- [ ] Synchronize #43 (still at 8428988) with the latest shared renderer fixes.
+      All five latest CI runs now pass. A simulated merge of #44 at 1e5fd21
+      with #43 conflicts in crates/entity-mesh/src/sign.rs and sign/tests.rs.
+- [x] Publish the remaining near-parallel coverage finding and regression test
+      on [#44](https://github.com/Linvin-1233/Blockscope/pull/44#issuecomment-7653250174)
+      and link it from follow-up comments on #40 through #43.
+
 ## Litematica parser SIMD investigation
 
 Spec: `tasks/parser-simd-spec.md`
