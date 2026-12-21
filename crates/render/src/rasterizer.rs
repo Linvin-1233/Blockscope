@@ -10,10 +10,12 @@ mod downsample;
 mod geometry;
 mod gpu;
 mod policy;
-mod project;
+pub(crate) mod project;
 mod spill;
 mod stream;
 mod tile;
+#[cfg(test)]
+pub(crate) mod trace;
 
 /// Crate-internal wrapper for production `compact::qualify`, used by the
 /// diagnostic's record-class audit.
@@ -39,11 +41,12 @@ pub use policy::{
 };
 
 use bin::{bin_quads, bin_triangles, effective_tile_size, tile_jobs, worker_count};
-use downsample::downsample;
+pub(crate) use downsample::downsample;
+pub(crate) use geometry::{quad_bounds, quad_misses_sample_grid};
 use gpu::{GpuFailure, try_render as try_gpu_render};
 use project::{QuadRender, QuadTable, Triangle, project_mesh_pages};
-pub use stream::StreamingRenderer;
 use stream::chunk_ranges;
+pub use stream::{BandRenderer, BandResult, StreamingRenderer};
 use tile::{TileProgressSink, render_tile, render_tiles_parallel};
 
 /// Receives `(completed_tiles, total_tiles)` from the rasterizer.
@@ -361,6 +364,7 @@ fn render_mesh_internal(
     let threads = worker_count(options.threads, mesh.pages.len());
     let (quads, translucent) = project_mesh_pages(mesh, &camera, options, &mut statistics, threads);
     let rgba = rasterize(
+        &camera,
         &quads,
         &translucent,
         options,
@@ -377,6 +381,7 @@ fn render_mesh_internal(
 }
 
 fn rasterize(
+    camera: &Camera,
     quads: &QuadTable,
     translucent: &[Triangle],
     options: &RenderOptions,
@@ -393,7 +398,7 @@ fn rasterize(
 
     let jobs = tile_jobs(width, height, tile_size);
     let quad_bins = bin_quads(quads, width, height, tile_size);
-    let triangle_bins = bin_triangles(translucent, width, height, tile_size);
+    let triangle_bins = bin_triangles(translucent, width, height, tile_size, camera);
     let threads = worker_count(options.threads, jobs.len());
     let total_tiles = jobs.len() as u64;
     let sink = progress.map(|callback| {
@@ -402,6 +407,7 @@ fn rasterize(
     });
     let tiles = if threads > 1 {
         render_tiles_parallel(
+            camera,
             quads,
             translucent,
             options,
@@ -416,6 +422,7 @@ fn rasterize(
         jobs.iter()
             .map(|job| {
                 let tile = render_tile(
+                    camera,
                     quads,
                     translucent,
                     options,

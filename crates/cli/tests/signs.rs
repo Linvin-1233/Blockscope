@@ -19,15 +19,16 @@ fn text_side(color: &str, text: &str) -> Vec<u8> {
 }
 
 fn fixture(text: &str, legacy: bool) -> Vec<u8> {
+    sign_fixture(text, legacy.then_some("Text1"))
+}
+
+fn sign_fixture(text: &str, legacy_line: Option<&str>) -> Vec<u8> {
     let mut data = string("id", "minecraft:sign");
     for key in ["x", "y", "z"] {
         data.extend(int(key, 0));
     }
-    if legacy {
-        data.extend(string(
-            "Text1",
-            &serde_json::json!({"text":text}).to_string(),
-        ));
+    if let Some(line) = legacy_line {
+        data.extend(string(line, &serde_json::json!({"text":text}).to_string()));
         data.extend(string("Color", "red"));
         data.extend(named(1, "GlowingText", &[1]));
     } else {
@@ -102,8 +103,6 @@ fn render(input: &Path, pack: &Path, output: &Path, yaw: &str, extra: &[&str]) -
         "256",
         "--supersample",
         "1",
-        "--backend",
-        "cpu",
         "--lighting",
         "flat-v1",
         "--background",
@@ -113,6 +112,9 @@ fn render(input: &Path, pack: &Path, output: &Path, yaw: &str, extra: &[&str]) -
         "--elevation",
         "0",
     ];
+    if !extra.contains(&"--backend") {
+        args.extend(["--backend", "cpu"]);
+    }
     args.extend(extra);
     let result = run(&args);
     assert!(
@@ -129,6 +131,74 @@ fn render(input: &Path, pack: &Path, output: &Path, yaw: &str, extra: &[&str]) -
     pixels
 }
 
+fn has_red_glyph(pixels: &[u8]) -> bool {
+    pixels
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .any(|p| p[0] > 200 && p[1] < 40 && p[2] < 40 && p[3] > 0)
+}
+
+#[test]
+fn later_legacy_lines_survive_auto_cpu_and_default_bands() {
+    let dir = tempfile::tempdir().unwrap();
+    pack(dir.path());
+    let output = dir.path().join("sign.png");
+    for line in ["Text2", "Text3", "Text4"] {
+        let file = write_fixture(&sign_fixture("A", Some(line)));
+        let draw = |args: &[&str]| render(file.path(), dir.path(), &output, "0", args);
+        let full = draw(&["--stream-mesh", "off"]);
+        assert!(has_red_glyph(&full), "missing {line} in full mesh");
+        for args in [
+            ["--backend", "auto"],
+            ["--backend", "cpu"],
+            ["--band-rows", "7"],
+        ] {
+            assert!(draw(&args) == full, "{line} differs for {args:?}");
+        }
+        if line == "Text2" {
+            let band = draw(&["--stream-mesh", "off", "--band-rows", "7"]);
+            assert_eq!(full, band);
+            assert!(!has_red_glyph(&draw(&["--ignore-block-entity-nbt"])));
+        }
+    }
+}
+
+#[test]
+fn candidate_bands_preserve_glyphs_with_only_a_later_legacy_line() {
+    let dir = tempfile::tempdir().unwrap();
+    pack(dir.path());
+    let reference = dir.path().join("full.png");
+    let candidate = dir.path().join("candidate.png");
+    for line in ["Text2", "Text3", "Text4"] {
+        let input = write_fixture(&sign_fixture("A", Some(line)));
+        let full = render(
+            input.path(),
+            dir.path(),
+            &reference,
+            "0",
+            &["--stream-mesh", "off"],
+        );
+        let actual = render(
+            input.path(),
+            dir.path(),
+            &candidate,
+            "0",
+            &[
+                "--backend",
+                "auto",
+                "--auto-policy",
+                "cost",
+                "--pixel-budget-mib",
+                "1",
+            ],
+        );
+        assert!(has_red_glyph(&full));
+        assert_eq!(actual, full);
+        assert_eq!(fs::read(&candidate).unwrap(), fs::read(&reference).unwrap());
+    }
+}
+
 #[test]
 fn sign_front_back_and_legacy_text_survive_default_cli_rendering() {
     let temp = tempfile::tempdir().unwrap();
@@ -143,13 +213,17 @@ fn sign_front_back_and_legacy_text_survive_default_cli_rendering() {
             &[],
         );
         assert!(
-            front
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .any(|p| p[0] > 200 && p[1] < 40 && p[2] < 40 && p[3] > 0),
+            has_red_glyph(&front),
             "missing red front text, legacy={legacy}"
         );
+        let banded = render(
+            sign.path(),
+            temp.path(),
+            &temp.path().join("band.png"),
+            "0",
+            &["--band-rows", "7"],
+        );
+        assert_eq!(front, banded);
         if !legacy {
             let back = render(
                 sign.path(),
@@ -158,6 +232,14 @@ fn sign_front_back_and_legacy_text_survive_default_cli_rendering() {
                 "180",
                 &[],
             );
+            let band_back = render(
+                sign.path(),
+                temp.path(),
+                &temp.path().join("back-band.png"),
+                "180",
+                &["--band-rows", "7"],
+            );
+            assert_eq!(band_back, back);
             assert!(
                 back.as_chunks::<4>()
                     .0
@@ -211,13 +293,7 @@ fn explicit_nbt_skip_removes_sign_text_and_long_lines_do_not_wrap_onto_the_board
         "0",
         &["--ignore-block-entity-nbt"],
     );
-    assert!(
-        !skipped
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .any(|p| p[0] > 200 && p[1] < 40 && p[2] < 40 && p[3] > 0)
-    );
+    assert!(!has_red_glyph(&skipped));
 }
 
 #[test]
@@ -227,6 +303,7 @@ fn serve_renders_sign_text_and_rejects_a_stream_that_would_drop_it() {
     let temp = tempfile::tempdir().unwrap();
     pack(temp.path());
     let sign = write_fixture(&fixture("A", false));
+    let later_line = write_fixture(&sign_fixture("A", Some("Text4")));
     let mut child = Command::new(env!("CARGO_BIN_EXE_blockscope"))
         .args(["serve", "--assets", temp.path().to_str().unwrap()])
         .stdin(Stdio::piped())
@@ -238,10 +315,14 @@ fn serve_renders_sign_text_and_rejects_a_stream_that_would_drop_it() {
     let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
     let hello: serde_json::Value = serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
     assert_eq!(hello["type"], "hello");
-    for mode in ["off", "on"] {
-        writeln!(stdin,"{}",serde_json::json!({"type":"render","id":mode,"input":{"path":sign.path()},
+    for (id, mode, input) in [
+        ("off", "off", &sign),
+        ("on", "on", &sign),
+        ("late", "on", &later_line),
+    ] {
+        writeln!(stdin,"{}",serde_json::json!({"type":"render","id":id,"input":{"path":input.path()},
             "views":[0],"elevation":0,"width":256,"height":256,"supersample":1,"backend":"cpu",
-            "lighting":"flat-v1","background":"transparent","streamMesh":mode,"outputDir":temp.path().join(mode)})).unwrap();
+            "lighting":"flat-v1","background":"transparent","streamMesh":mode,"outputDir":temp.path().join(id)})).unwrap();
         stdin.flush().unwrap();
         let response: serde_json::Value =
             serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
@@ -259,17 +340,65 @@ fn serve_renders_sign_text_and_rejects_a_stream_that_would_drop_it() {
             let mut reader = png::Decoder::new(BufReader::new(file)).read_info().unwrap();
             let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
             reader.next_frame(&mut pixels).unwrap();
-            assert!(
-                pixels
-                    .as_chunks::<4>()
-                    .0
-                    .iter()
-                    .any(|p| p[0] > 200 && p[1] < 40 && p[2] < 40 && p[3] > 0)
-            );
+            assert!(has_red_glyph(&pixels));
         }
     }
     writeln!(stdin, "{{\"type\":\"shutdown\"}}").unwrap();
     stdin.flush().unwrap();
     assert!(lines.next().unwrap().unwrap().contains("bye"));
     assert!(child.wait().unwrap().success());
+}
+
+#[test]
+fn complete_dda_renders_legacy_and_modern_sign_glyphs() {
+    for legacy in [false, true] {
+        let temp = tempfile::tempdir().unwrap();
+        pack(temp.path());
+        let sign = write_fixture(&fixture("A", legacy));
+        let output = temp.path().join("dda.png");
+        let result = run(&[
+            "render",
+            sign.path().to_str().unwrap(),
+            "--backend",
+            "dda",
+            "--assets",
+            temp.path().to_str().unwrap(),
+            "--output",
+            output.to_str().unwrap(),
+            "--width",
+            "256",
+            "--height",
+            "256",
+            "--supersample",
+            "1",
+            "--yaw",
+            "0",
+            "--elevation",
+            "0",
+            "--lighting",
+            "flat-v1",
+            "--json",
+        ]);
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        let stats: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+        assert_eq!(stats["backendUsed"], "dda");
+        assert_eq!(stats["supplementalGeometry"], true);
+        let mut reader = png::Decoder::new(BufReader::new(File::open(output).unwrap()))
+            .read_info()
+            .unwrap();
+        let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+        let info = reader.next_frame(&mut pixels).unwrap();
+        assert!(
+            pixels[..info.buffer_size()]
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .any(|p| p[0] > 200 && p[1] < 40 && p[2] < 40 && p[3] > 0),
+            "glyph missing"
+        );
+    }
 }

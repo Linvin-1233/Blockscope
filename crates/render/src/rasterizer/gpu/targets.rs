@@ -43,6 +43,7 @@ pub(super) fn create(
             | wgpu::TextureUsages::COPY_SRC
             | wgpu::TextureUsages::TEXTURE_BINDING,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     });
     let depth = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("blockscope gpu depth"),
@@ -57,6 +58,7 @@ pub(super) fn create(
         format: backend::DEPTH_FORMAT,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     });
     let color_view = color.create_view(&wgpu::TextureViewDescriptor::default());
     let depth_view = depth.create_view(&wgpu::TextureViewDescriptor::default());
@@ -91,6 +93,7 @@ fn create_wboit(context: &GpuContext, width: u32, height: u32) -> Result<WboitTa
             format: backend::WBOIT_FORMAT,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         })
     };
     let accum = create("blockscope gpu wboit accumulation");

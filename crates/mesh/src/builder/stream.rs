@@ -7,6 +7,7 @@ use crate::page::PaletteTables;
 use crate::view::SceneBlockView;
 use crate::{MeshBuildOptions, MeshError, MeshLimits, MeshPage, MeshStatistics};
 use blockscope_scene::Scene;
+use std::ops::ControlFlow;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::thread;
@@ -154,6 +155,37 @@ where
     C: BlockCatalog + Sync,
     F: FnMut(Vec<MeshPage>),
 {
+    match try_stream_mesh(
+        scene,
+        catalog,
+        limits,
+        threads,
+        options,
+        progress,
+        |pages| {
+            sink(pages);
+            ControlFlow::<std::convert::Infallible>::Continue(())
+        },
+    )? {
+        ControlFlow::Continue(stats) => Ok(stats),
+        ControlFlow::Break(never) => match never {},
+    }
+}
+
+/// Deliver ordered batches and stop before starting the next batch if the sink fails.
+pub fn try_stream_mesh<C, F, E>(
+    scene: &Scene,
+    catalog: &C,
+    limits: &MeshLimits,
+    threads: u32,
+    options: MeshBuildOptions,
+    progress: Option<PageProgress<'_>>,
+    mut sink: F,
+) -> Result<ControlFlow<E, MeshStatistics>, MeshError>
+where
+    C: BlockCatalog + Sync,
+    F: FnMut(Vec<MeshPage>) -> ControlFlow<E>,
+{
     options.validate()?;
     let view = SceneBlockView::new(scene, limits)?;
     let keys = view.page_keys().collect::<Vec<_>>();
@@ -213,8 +245,10 @@ where
 
         completed_pages += chunk.len() as u64;
 
-        if !mesh_pages.is_empty() {
-            sink(mesh_pages);
+        if !mesh_pages.is_empty()
+            && let ControlFlow::Break(err) = sink(mesh_pages)
+        {
+            return Ok(ControlFlow::Break(err));
         }
 
         if let Some(progress) = progress {
@@ -222,7 +256,7 @@ where
         }
     }
 
-    Ok(statistics)
+    Ok(ControlFlow::Continue(statistics))
 }
 
 fn build_page_chunk(

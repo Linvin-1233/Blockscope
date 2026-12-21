@@ -298,6 +298,7 @@ fn depth_tiles_and_block_test() {
         format: wgpu::TextureFormat::Depth32Float,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     });
     let depth_view = depth.create_view(&wgpu::TextureViewDescriptor::default());
     // The pass-level timestamp markers need a colour attachment; the depth view
@@ -315,6 +316,7 @@ fn depth_tiles_and_block_test() {
         format: wgpu::TextureFormat::Rgba8Unorm,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     });
     let marker_view = marker_color.create_view(&wgpu::TextureViewDescriptor::default());
 

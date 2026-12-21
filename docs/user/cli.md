@@ -43,6 +43,8 @@ blockscope render model.litematic --output out.png --views 45,225
 # Huge structures
 blockscope render huge.litematic --output huge.png --stream-mesh
 blockscope render huge.litematic --output huge.png --stream-mesh --greedy-mesh
+blockscope render huge.litematic --backend cpu --band-rows 64 --output bands.png
+blockscope render blocks.litematic --backend dda --output experimental.png
 
 # Material coverage
 blockscope materials model.litematic --client-jar client.jar --json
@@ -100,7 +102,10 @@ Terminal images are fitted to the visible grid: when the rendered pixel size wou
 | `--background transparent\|#RRGGBB[AA]`                        | Background; default transparent                                                                                                   |
 | `--lighting flat-v1\|simple-ao-v1`                             | Lighting profile; default `simple-ao-v1`                                                                                          |
 | `--threads <N>`                                                | Mesh/rasterizer threads; `0` uses available parallelism, capped at 256                                                            |
-| `--backend cpu\|gpu\|auto`                                     | Rasterization backend; default `auto`; `cpu` is the byte-exact reference, `gpu` forces hardware and fails if unavailable           |
+| `--backend cpu\|gpu\|auto\|dda` | Default `auto`. `cpu` is the byte-exact reference. `gpu` requires hardware. Experimental `dda` renders one PNG with blocks, retained entities, items and sign text. |
+| `--band-rows N` | Band height in final rows for a single CPU or DDA PNG. Range 1 through the image height. |
+| `--auto-policy existing\|cost` | Opt in to the experimental cost policy for a single PNG. The default policy is `existing`. |
+| `--pixel-budget-mib MIB` | Positive CPU raster pixel-buffer budget for the cost policy, in MiB. |
 | `--precision exact\|fast`                                      | CPU projection precision; default `exact`; `fast` stores screen points as f32 and trades a small pixel difference for speed and memory |
 | `--stream-mesh [auto\|on\|off]`                                | Build and render mesh in page chunks without retaining the full mesh; default `auto`; `off` retains the full mesh                 |
 | `--greedy-mesh`                                                | Merge coplanar unit faces with identical material and lighting; useful for large flat or repetitive surfaces, disabled by default |
@@ -113,7 +118,50 @@ Terminal images are fitted to the visible grid: when the rendered pixel size wou
 | `--no-file`                                                    | Render only to the terminal without writing an output PNG file                                                                    |
 | `--color auto\|always\|never`                                  | Color policy for help, errors, and human output; default `auto`                                                                   |
 
-`inspect`, `validate`, and `stats` keep `TileEntities` by default. Geometry commands skip them by default to reduce parse time and memory for large containers.
+`render` keeps `TileEntities` by default. Explicitly skipping block-entity NBT also removes sign text.
+
+For a single PNG, `--backend cpu --band-rows N` limits the live pixel buffers
+to N final rows plus their supersamples. Choose 1 through the output height.
+The encoder preserves the original PNG bytes and writes a temporary file next
+to the target before replacement. Geometry may use additional temporary disk.
+Smaller bands can add I/O. Multiple views, terminal display and `--no-file`
+are incompatible. `--stream-mesh` separately controls geometry preparation.
+The renderer selects the full mesh for retained entities and sign text,
+including legacy signs with only Text2, Text3 or Text4. CPU bands preserve
+these glyphs. The service rejects forced streaming when it would omit text.
+
+### Experimental DDA rendering
+
+Only `render --backend dda` selects the experimental CPU ray renderer. It writes
+one PNG, defaulting to 64 final rows per band or the image height if smaller.
+Use exact precision and the default mesh mode. Multiple views, terminal output,
+greedy or quantized meshes and explicit mesh streaming on/off are rejected.
+The normal CPU and GPU choices remain available without experimental flags.
+
+DDA combines block hits with retained entities, items and sign text at each
+sample. Supply the same textures and fonts as for CPU rendering. Passing
+`--ignore-block-entity-nbt` omits sign text and other block-entity details,
+but keeps ordinary entities. Recovering a truncated list can skip later records.
+
+The DDA JSON includes the backend, band size, ray counts, skipped sections
+and memory peaks. `supplementalGeometry` is true when at least one supplemental
+quad was generated, even if it is hidden in this view. An empty chest record
+alone leaves it false. Transparent overlaps can differ from the CPU reference.
+
+### Automatic selection
+
+Try the cost candidate on a single PNG.
+
+```sh
+blockscope render model.litematic --auto-policy cost --width 768 --height 768 --supersample 1 --threads 4 --output scene.png --json
+blockscope render model.litematic --auto-policy cost --width 1024 --height 1024 --supersample 1 --pixel-budget-mib 4 --output bands.png
+```
+
+After a successful render, stderr contains one JSON record prefixed with `auto-decision `. Read `executed` for the actual path, `recommendation` for the suggested path, `dda.reason` for eligibility and `decisionUs` for selection overhead. Supported configurations also include estimated milliseconds. Stdout retains the usual render statistics. Run a separate `render --backend dda` command to try DDA.
+
+The frozen CPU/DDA fit covers large, two-layer slabs on a Windows x86-64 Core i5-13490F CPU release build with four workers, 1× sampling, the default camera and built-in colors. Retained entities, block entities, external assets, explicit mesh options and scenes outside the calibration profile use the raster path. CPU-only builds can skip the GPU policy's mesh sampling.
+
+A pixel budget selects CPU bands when the full CPU raster exceeds the reservation. The second example selects 128 rows. If the CPU fallback fits, a GPU build still uses its normal backend policy. The budget covers CPU raster pixel buffers. The scene, mesh, textures, encoder and temporary storage consume additional resources. With no pixel budget, the candidate uses the full-frame raster policy.
 
 The default backend is `auto`. It uses the CPU for small scenes and the GPU
 when a hardware adapter, the f32 precision guard, the 60 percent VRAM budget,
@@ -125,8 +173,14 @@ fails with `BACKEND_UNAVAILABLE` instead. GPU output is visually close to the
 CPU reference but is not byte-exact across drivers, so golden PNGs and
 determinism guarantees remain on `cpu`.
 
-`--precision fast` only affects CPU projection. The default `exact` path is
-unchanged. Fast stores screen points as f32, which shrinks the projected table
+The default `--precision exact` projects translucent faces in f64 when their
+compact local coordinates round-trip without loss. This preserves coverage
+near pixel centers. Other faces retain compact screen coordinates. CPU and
+DDA use the same depth for coincident axis-aligned faces. Overlapping
+transparent layers may still differ in color due to ordering or blending.
+
+`--precision fast` only affects CPU projection. It stores screen points
+as f32, which shrinks the projected table
 and speeds up projection and tile reads, but can change edge coverage and
 nearest-neighbor texture sampling on a small fraction of pixels. Use it for
 previews or throughput, not for byte-for-byte comparisons. The GPU backend

@@ -178,6 +178,13 @@ impl Camera {
         self.scale
     }
 
+    #[inline]
+    pub(crate) fn ray_origin_component(&self, axis: usize, [x, y]: [f64; 2]) -> f64 {
+        let dx = (x - self.width * 0.5) / self.scale;
+        let dy = (self.height * 0.5 - y) / self.scale;
+        self.center[axis] + dx * self.right[axis] + dy * self.up[axis]
+    }
+
     /// Project a world position to screen x, screen y, and camera depth.
     /// Smaller depth values are closer to the camera.
     pub fn project(&self, world: [f64; 3]) -> [f64; 3] {

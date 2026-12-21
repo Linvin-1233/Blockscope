@@ -1,10 +1,15 @@
+mod compact;
+
 use super::RenderStatistics;
-use super::geometry::{bounds, dot3};
+use super::geometry::{bounds, dot3, misses_sample_grid};
 use crate::camera::Camera;
 use crate::{LightingProfile, RenderOptions, RenderPrecision};
 use blockscope_mesh::{
     BillboardMode, Mesh, MeshPage, NO_TEXTURE, RenderLayer, ambient_occlusion_level, decode_uv,
 };
+
+#[cfg(test)]
+mod sample_tests;
 
 pub(super) fn project_mesh_pages(
     mesh: &Mesh,
@@ -158,19 +163,26 @@ pub(super) fn push_page_quads<P: QuadPoint>(
         let uvs = quad.uvs();
         let texture = quad.texture;
         let layer = quad.layer;
+        let local =
+            if layer == RenderLayer::Translucent && options.precision == RenderPrecision::Exact {
+                compact::lossless_points(world, camera)
+            } else {
+                None
+            };
+        // Test sample centers in the same precision that tile replay will use.
+        let raster_points = if layer == RenderLayer::Translucent && local.is_none() {
+            projected.map(|p| p.map(|v| f64::from(v as f32)))
+        } else {
+            projected.map(|p| P::from_f64(p).to_f64())
+        };
         let mut keep = false;
 
         for indices in [[0usize, 1, 2], [0, 2, 3]] {
-            let points = [
-                projected[indices[0]],
-                projected[indices[1]],
-                projected[indices[2]],
-            ];
+            let points = indices.map(|i| raster_points[i]);
             let bbox = bounds(&points);
             if bbox[0] > bbox[2] || bbox[1] > bbox[3] {
                 continue;
             }
-            keep = true;
 
             match layer {
                 RenderLayer::Opaque => statistics.opaque_triangles += 1,
@@ -182,12 +194,20 @@ pub(super) fn push_page_quads<P: QuadPoint>(
             }
             statistics.triangles += 1;
 
+            // Statistics count projected geometry, including subpixel misses.
+            if misses_sample_grid(&points, bbox) {
+                continue;
+            }
+            keep = true;
             if layer == RenderLayer::Translucent {
-                let depth_key = (points[0][2] + points[1][2] + points[2][2]) / 3.0;
+                // Preserve the submission's original f64 transparency sort key.
+                let [a, b, c] = indices;
+                let depth_key = (projected[a][2] + projected[b][2] + projected[c][2]) / 3.0;
+                let (plane, points) =
+                    compact::encode(local.as_ref(), indices, &world, points, camera);
                 translucent.push(Triangle {
-                    // Screen coordinates are bounded by the output size, so f32
-                    // keeps subpixel precision while halving the point storage.
-                    points: points.map(|point| point.map(|value| value as f32)),
+                    plane,
+                    points,
                     color,
                     shade,
                     ao: [ao[indices[0]], ao[indices[1]], ao[indices[2]]],
@@ -199,7 +219,9 @@ pub(super) fn push_page_quads<P: QuadPoint>(
         }
 
         if keep && layer != RenderLayer::Translucent {
+            let plane = crate::depth::Plane::pack(&world, camera, &mut projected);
             quads.push(QuadRender {
+                plane,
                 points: projected.map(P::from_f64),
                 color,
                 shade,
@@ -279,6 +301,7 @@ pub(super) fn push_page_translucent(
             statistics.triangles += 1;
             let depth_key = (points[0][2] + points[1][2] + points[2][2]) / 3.0;
             translucent.push(Triangle {
+                plane: 0,
                 points: points.map(|point| point.map(|value| value as f32)),
                 color,
                 shade,
@@ -293,7 +316,7 @@ pub(super) fn push_page_translucent(
 
 /// World-space positions and normal for one quad. Billboard quads are
 /// re-oriented from the camera basis; all other quads keep their mesh data.
-fn quad_world_positions(
+pub(crate) fn quad_world_positions(
     page: &MeshPage,
     quad: &blockscope_mesh::Quad,
     camera: &Camera,
@@ -444,6 +467,8 @@ impl QuadPoint for [f32; 3] {
 /// are reconstructed when the quad is rasterized into a tile.
 #[derive(Debug, Clone)]
 pub(super) struct QuadRender<P> {
+    /// Zero for vertex depths, otherwise the packed world-plane tag.
+    pub(super) plane: u8,
     pub(super) points: [P; 4],
     pub(super) color: [u8; 4],
     pub(super) shade: f32,
@@ -463,8 +488,9 @@ pub(super) enum QuadTable {
 /// kept separate from the quad table.
 #[derive(Debug, Clone)]
 pub(super) struct Triangle {
-    /// Projected screen coordinates. Bounded by the output size, so f32 is
-    /// enough for subpixel precision and costs half of the f64 representation.
+    /// CPU geometry tag. The GPU always uses projected vertex depths.
+    pub(super) plane: u8,
+    /// Lossless camera-local positions or compact projected vertices.
     pub(super) points: [[f32; 3]; 3],
     pub(super) color: [u8; 4],
     pub(super) shade: f32,
@@ -520,6 +546,7 @@ impl Triangle {
         out[offset..offset + 8].copy_from_slice(&self.depth_key.to_le_bytes());
         offset += 8;
         debug_assert_eq!(offset, 73);
+        out[offset] = self.plane;
         out
     }
 
@@ -558,6 +585,7 @@ impl Triangle {
         (
             tile_index,
             Self {
+                plane: bytes[73],
                 points,
                 color,
                 shade,
@@ -581,9 +609,10 @@ impl Triangle {
         Self::decode_record(bytes).1
     }
 
-    #[cfg(all(test, feature = "gpu"))]
+    #[cfg(test)]
     pub(super) fn for_test(depth_key: f64) -> Self {
         Self {
+            plane: 0,
             points: [[0.0; 3]; 3],
             color: [255; 4],
             shade: 1.0,
@@ -594,7 +623,7 @@ impl Triangle {
         }
     }
 
-    /// Expand the compact screen points for binning and rasterization.
+    /// Widen the stored components without interpreting the CPU geometry tag.
     pub(super) fn points_f64(&self) -> [[f64; 3]; 3] {
         self.points.map(|point| point.map(f64::from))
     }

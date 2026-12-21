@@ -500,6 +500,7 @@ fn unpack_throughput() {
         format: wgpu::TextureFormat::Rgba8Unorm,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     });
     let color_view = color.create_view(&wgpu::TextureViewDescriptor::default());
 

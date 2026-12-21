@@ -1,5 +1,10 @@
 # Blockscope
 
+This **V6 integration build** combines banded output, retained entity geometry,
+CPU sample culling, DDA footprint reuse and the opt-in cost policy on 0.5.2.
+See [V6 usage and validation](docs/v6-validation.md). The default policy stays
+unchanged. Only `--backend dda` selects the experimental ray renderer.
+
 [![CI](https://github.com/Linvin-1233/Blockscope/actions/workflows/ci.yml/badge.svg)](https://github.com/Linvin-1233/Blockscope/actions/workflows/ci.yml)
 
 Blockscope is a headless Rust image-rendering engine that turns

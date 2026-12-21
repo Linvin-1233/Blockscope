@@ -364,6 +364,7 @@ fn build(device: &wgpu::Device, queue: &wgpu::Queue, mask: &[u32]) -> State {
         format: wgpu::TextureFormat::Rgba8Unorm,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     });
 
     State {
