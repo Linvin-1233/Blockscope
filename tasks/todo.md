@@ -9,6 +9,13 @@
 Only unfinished work is listed here. Completed task details live in
 `CHANGELOG.md` and git history.
 
+## Mintlify documentation i18n
+
+- [x] Inventory the existing English and Simplified Chinese documentation.
+- [x] Complete technical-page translations and localized navigation.
+- [x] Keep landing pages and user-guide links in the selected language.
+- [x] Validate Mintlify pages, internal links, and browser language switching.
+
 ## Open pull request review (2026-12-12)
 
 - [x] Identify open non-Dependabot PRs and their shared renderer base.

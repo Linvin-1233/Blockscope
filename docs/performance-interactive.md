@@ -1,17 +1,20 @@
-# Interactive Pipeline Performance
+---
+title: "Interactive Pipeline Performance"
+description: "Historical GPU timestamp, compact geometry, culling, residency, and full-scene interactive pipeline measurements."
+---
 
 For the local window's GPU surface presentation and background preparation
 upgrade, including before/after frame and event scheduling measurements, see
-[interactive latency results](interactive-latency-results.md). The historical
+[interactive latency results](https://github.com/Linvin-1233/Blockscope/blob/main/docs/interactive-latency-results.md). The historical
 measurements below retain their original GPU/offline timing contracts.
 
 For the subsequent complete-frame `vss` and `000001` experiments, command reuse,
 geometry upload copying and discarded depth reduction, see
-[residency frame-time results](residency-framerate-results.md).
+[residency frame-time results](https://github.com/Linvin-1233/Blockscope/blob/main/docs/residency-framerate-results.md).
 
 This page records the interactive GPU path: the compact region arena drawn by
 `GpuFrameSession::new_interactive`, measured with per-pass timestamp queries.
-It is separate from [performance.md](performance.md) because the measurement
+It is separate from [performance baselines](/performance) because the measurement
 contract is different. Offline numbers are wall-clock including readback;
 interactive numbers here are GPU time from `TIMESTAMP_QUERY`, with a
 `wall_clock` fallback on adapters without it.
@@ -1174,7 +1177,7 @@ stream buffer. The bench prepared all pages before starting its orbit timer.
 | Forbidden City | 10.74 GiB | 81.1 s | 6 | 5.33 GiB | 2,468 / 2,537 ms |
 
 The current native-window comparison is recorded in
-[interactive latency results](interactive-latency-results.md#large-scene-extension-2026-12-06).
+[interactive latency results](https://github.com/Linvin-1233/Blockscope/blob/main/docs/interactive-latency-results.md#large-scene-extension-2026-12-06).
 In that run `vss` is fully resident under the default working-set cap, while
 an explicit 512 MiB request retains only part of it because arena capacities
 and growth-copy peaks exceed the resident record charge. The historical

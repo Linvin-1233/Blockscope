@@ -1,4 +1,7 @@
-# Color-Block Mesh Geometry
+---
+title: "Color-Block Mesh Geometry"
+description: "Deterministic paged meshes, face culling, partial shapes, fluid surfaces, and export contracts."
+---
 
 Phase 2A turns the Phase 1 `Scene` into a deterministic mesh. It uses an original color palette and built-in full-cube geometry. No Minecraft textures, models, or resource packs are required.
 
@@ -113,7 +116,7 @@ Both exporters are deterministic: the same mesh produces identical bytes.
 
 ## CLI
 
-For CLI invocation and mesh export options (`--obj`, `--ply`, `--json`), see [CLI Reference - mesh](./user/cli.md).
+For CLI invocation and mesh export options (`--obj`, `--ply`, `--json`), see [CLI Reference - mesh](/user/cli).
 
 ## Partial Shapes
 
@@ -192,6 +195,6 @@ Fluids use a separate rule: any face shared with the same fluid is hidden, even 
 
 The `BlockCatalog` trait is implemented by both the original color catalog and the resource-pack catalog (`blockscope-material`). Pack models replace the built-in shape when their blockstate/model resolves to elements; otherwise the Phase 2 shape, the model `particle` texture, or the color palette is used.
 
-Pack quads carry explicit UVs, a texture id, a tint, an optional per-quad layer, and a shade flag. Texture coordinates follow Minecraft's face convention; chest entity textures use the standard box unwrap. See `docs/textures.md` for the full asset and fallback contract.
+Pack quads carry explicit UVs, a texture id, a tint, an optional per-quad layer, and a shade flag. Texture coordinates follow Minecraft's face convention; chest entity textures use the standard box unwrap. See [Resource-Pack Materials](/textures) for the full asset and fallback contract.
 
 Block-entity text/icons, entity models beyond the built-in chest, and dynamic item contents remain future work.

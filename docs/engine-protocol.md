@@ -1,4 +1,7 @@
-# Engine Protocol (v4)
+---
+title: "Engine Protocol (v4)"
+description: "The v4 stdio protocol, render DTOs, error codes, and cross-platform supervisor contract."
+---
 
 Wire protocol between an upper-layer service/supervisor and a standalone renderer process. The goal is one transport that behaves the same on Linux and Windows, with a single job in flight per process.
 

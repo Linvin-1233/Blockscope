@@ -1,8 +1,9 @@
 ---
 title: "CLI Reference"
+description: "Commands, rendering options, backend selection, terminal output, and exit codes."
 ---
 
-See [Installation and Quick Start](./getting-started.md) for building `blockscope` and locating the binary.
+See [Installation and Quick Start](/user/getting-started) for building `blockscope` and locating the binary.
 
 ## Commands
 
@@ -212,7 +213,7 @@ The wordmark steps down with the terminal width and height: an 82-column banner,
 
 ## See Also
 
-- [Materials and Resource Packs](./materials.md)
-- [Limits and Security](./limits.md)
-- [Service Mode](./service.md)
+- [Materials and Resource Packs](/user/materials)
+- [Limits and Security](/user/limits)
+- [Service Mode](/user/service)
 - [中文](/zh/user/cli)

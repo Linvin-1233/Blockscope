@@ -1,5 +1,6 @@
 ---
 title: "限制与安全"
+description: "了解默认资源上限、可信输入的限制覆盖与协议错误。"
 ---
 
 ## 默认限制
@@ -46,7 +47,7 @@ title: "限制与安全"
 
 ## 错误码
 
-协议错误码、可重试性和 manifest 字段见 [引擎协议 v4](/engine-protocol)。常见错误：
+协议错误码、可重试性和 manifest 字段见 [引擎协议 v4](/zh/engine-protocol)。常见错误：
 
 - `INPUT_TOO_LARGE`：输入或资源超限
 - `INVALID_REQUEST`：请求格式错误、相对路径或非普通文件
@@ -58,7 +59,7 @@ title: "限制与安全"
 
 ## 相关文档
 
-- [CLI 命令](./cli.md)
-- [服务模式](./service.md)
-- [故障排查](./troubleshooting.md)
+- [CLI 命令](/zh/user/cli)
+- [服务模式](/zh/user/service)
+- [故障排查](/zh/user/troubleshooting)
 - [English](/user/limits)

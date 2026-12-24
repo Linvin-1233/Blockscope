@@ -1,5 +1,6 @@
 ---
 title: "Installation and Quick Start"
+description: "Install prebuilt binaries or build from source, then render your first schematic."
 ---
 
 ## Requirements
@@ -153,7 +154,7 @@ blockscope render model.litematic --output out.png --assets /path/to/assets
 
 ## Next
 
-- [CLI Reference](./cli.md)
-- [Materials and Resource Packs](./materials.md)
-- [Troubleshooting](./troubleshooting.md)
+- [CLI Reference](/user/cli)
+- [Materials and Resource Packs](/user/materials)
+- [Troubleshooting](/user/troubleshooting)
 - [中文](/zh/user/getting-started)

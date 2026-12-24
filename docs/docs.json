@@ -90,24 +90,62 @@
             "github": "https://github.com/Linvin-1233/Blockscope"
           }
         },
-        "groups": [
+        "tabs": [
           {
-            "group": "入门与概览",
-            "pages": [
-              "zh/index",
-              "zh/user/index",
-              "zh/user/getting-started",
-              "zh/user/features",
-              "zh/user/cli"
+            "tab": "用户指南",
+            "groups": [
+              {
+                "group": "入门与概览",
+                "pages": [
+                  "zh/index",
+                  "zh/user/index",
+                  "zh/user/getting-started",
+                  "zh/user/features",
+                  "zh/user/cli"
+                ]
+              },
+              {
+                "group": "进阶与部署",
+                "pages": [
+                  "zh/user/materials",
+                  "zh/user/service",
+                  "zh/user/docker",
+                  "zh/user/cloudflare-workers"
+                ]
+              },
+              {
+                "group": "参考与排查",
+                "pages": ["zh/user/limits", "zh/user/troubleshooting"]
+              }
             ]
           },
           {
-            "group": "进阶与部署",
-            "pages": ["zh/user/materials", "zh/user/service", "zh/user/docker", "zh/user/cloudflare-workers"]
-          },
-          {
-            "group": "参考与排查",
-            "pages": ["zh/user/limits", "zh/user/troubleshooting"]
+            "tab": "技术规格",
+            "groups": [
+              {
+                "group": "管线架构",
+                "pages": [
+                  "zh/litematic-format",
+                  "zh/mesh-geometry",
+                  "zh/rendering",
+                  "zh/textures"
+                ]
+              },
+              {
+                "group": "系统与协议",
+                "pages": ["zh/engine-protocol", "zh/deployment"]
+              },
+              {
+                "group": "性能",
+                "pages": [
+                  "zh/performance",
+                  "zh/performance-baselines-history",
+                  "zh/performance-preview",
+                  "zh/performance-interactive",
+                  "zh/performance-interactive-history"
+                ]
+              }
+            ]
           }
         ]
       }

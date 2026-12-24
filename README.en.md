@@ -28,11 +28,11 @@ golden reference.
 
 ## Documentation
 
-Read the documentation at [blockscope.linvin.net](https://blockscope.linvin.net). The source lives under `docs/` as a [Mintlify](https://mintlify.com) site; preview locally with `cd docs && mint dev`.
+Read the documentation in [English](https://blockscope.linvin.net/index) or [简体中文](https://blockscope.linvin.net/zh/index). Both the user guide and technical specs are available in both languages. The source lives under `docs/` as a [Mintlify](https://mintlify.com) site; preview locally with `cd docs && mint dev`. Before publishing, run `mint validate` and `mint broken-links --check-anchors --check-redirects`.
 
 ### User Guide
 
-- [User documentation index](https://blockscope.linvin.net/user)
+- [User documentation index](https://blockscope.linvin.net/user/index)
 - [Features and limitations](https://blockscope.linvin.net/user/features)
 - [Installation and quick start](https://blockscope.linvin.net/user/getting-started)
 - [CLI reference](https://blockscope.linvin.net/user/cli)

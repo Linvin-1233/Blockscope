@@ -1,5 +1,6 @@
 ---
 title: "故障排查"
+description: "排查渲染、资产、资源限制与服务模式中的常见问题。"
 ---
 
 ## 常见问题
@@ -46,6 +47,6 @@ blockscope capacity --json
 
 ## 相关文档
 
-- [限制与安全](./limits.md)
-- [服务模式](./service.md)
+- [限制与安全](/zh/user/limits)
+- [服务模式](/zh/user/service)
 - [English](/user/troubleshooting)

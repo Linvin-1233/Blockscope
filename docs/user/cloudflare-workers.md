@@ -1,5 +1,6 @@
 ---
 title: "Cloudflare Workers"
+description: "Deploy the stateless CPU PNG renderer as a Cloudflare Workers HTTP endpoint."
 ---
 
 The `blockscope-worker` crate exposes the CPU renderer as a stateless HTTP endpoint. It accepts a `.litematic` body and renders a PNG in a single request.
@@ -152,3 +153,10 @@ Host the UI separately (Cloudflare Pages, a static bucket, or another Worker) an
 ```
 
 Keep the frontend out of this crate: it is a separate deployment artifact. Send the file as the raw request body (not `multipart/form-data`) and read the response as a blob. For large structures, expose the `width`/`height` controls so callers can stay within the CPU and pixel budgets.
+
+## See Also
+
+- [Service Mode](/user/service)
+- [Limits and Security](/user/limits)
+- [Deployment](/deployment)
+- [中文](/zh/user/cloudflare-workers)

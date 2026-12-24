@@ -1,5 +1,6 @@
 ---
 title: "服务模式"
+description: "通过 stdio worker 与 supervisor 运行隔离的图片和视频任务。"
 ---
 
 `serve` 在 stdin/stdout 上使用 newline-delimited JSON，不监听网络端口。它适合由受信任的上层服务、批处理工具或自动化管线作为子进程启动。
@@ -51,7 +52,7 @@ worker 在资源包准备完成后输出一行 `hello`，之后才接受 job。`
 - `streamMesh` 为 `off`（默认）、`on` 或 `auto`，按页构建并渲染且不保留完整 mesh，每个请求只支持一个视角。`off` 保留可缓存的完整 mesh 路径；流式请求不会写入 scene/mesh 缓存
 - `auto` 下的 GPU 分配、驱动、精度或显存预算失败会在写出任何输出前回退到 CPU；第一次 GPU draw 之后的失败是致命错误，不会留下部分 PNG
 - 输出文件为 `{id}.png` 或 `{id}-{yaw}.png`；调用方必须保证 `id` 和 `outputDir` 在并发任务中唯一，重复 `id` 或重复视角会覆盖同一路径
-- 完整字段、结果和错误码见 [引擎协议 v4](/engine-protocol)
+- 完整字段、结果和错误码见 [引擎协议 v4](/zh/engine-protocol)
 
 ## 视频任务
 
@@ -125,7 +126,7 @@ blockscope supervise \
 
 ## 相关文档
 
-- [引擎协议 v4](/engine-protocol)
-- [Docker](./docker.md)
-- [故障排查](./troubleshooting.md)
+- [引擎协议 v4](/zh/engine-protocol)
+- [Docker](/zh/user/docker)
+- [故障排查](/zh/user/troubleshooting)
 - [English](/user/service)

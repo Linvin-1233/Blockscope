@@ -1,10 +1,13 @@
-# Resource-Pack Materials
+---
+title: "Resource-Pack Materials"
+description: "Resource-pack lookup, blockstate and model resolution, textures, tint, fallback behavior, and licensing."
+---
 
 Phase 3C resolves block states through a Minecraft Java resource pack, loads the referenced textures, and renders them on the CPU. The pack is supplied at runtime; no Minecraft assets are stored in this repository.
 
 ## Overview
 
-For end-user CLI workflows using `--client-jar`, `--assets`, and `--resource-pack`, see [Materials and Resource Packs](./user/materials.md). Without resource pack options, rendering defaults to the built-in color-block mode.
+For end-user CLI workflows using `--client-jar`, `--assets`, and `--resource-pack`, see [Materials and Resource Packs](/user/materials). Without resource pack options, rendering defaults to the built-in color-block mode.
 
 ## Asset Layout
 
@@ -111,7 +114,7 @@ Other block entities keep the Phase 2 static box until their entity models are i
 
 ## Coverage Report
 
-The `materials` command (documented in [CLI Reference](./user/cli.md)) reports per-block kinds (`pack-model`, `chest`, `fallback`, `unknown`), texture status, and missing texture counts.
+The `materials` command (documented in [CLI Reference](/user/cli)) reports per-block kinds (`pack-model`, `chest`, `fallback`, `unknown`), texture status, and missing texture counts.
 
 On a private large Fabric fixture with a matching client jar:
 

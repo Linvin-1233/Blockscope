@@ -1,5 +1,6 @@
 ---
 title: "安装与快速开始"
+description: "安装预编译程序或从源码构建，并渲染第一个投影文件。"
 ---
 
 ## 系统要求
@@ -152,7 +153,7 @@ blockscope render model.litematic --output out.png --assets /path/to/assets
 
 ## 下一步
 
-- [CLI 命令](./cli.md)
-- [材质与资源包](./materials.md)
-- [故障排查](./troubleshooting.md)
+- [CLI 命令](/zh/user/cli)
+- [材质与资源包](/zh/user/materials)
+- [故障排查](/zh/user/troubleshooting)
 - [English](/user/getting-started)

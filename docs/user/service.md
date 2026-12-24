@@ -1,5 +1,6 @@
 ---
 title: "Service Mode"
+description: "Run stdio workers and supervisors for isolated image and video jobs."
 ---
 
 `serve` speaks newline-delimited JSON over stdin/stdout. It does not listen on a network port. It is designed to be spawned as a child process by a trusted upper-layer service, batch tool, or automation pipeline.
@@ -128,6 +129,6 @@ Use `serve` and `supervise` only with trusted callers. Input paths, output direc
 ## See Also
 
 - [Engine protocol v4](/engine-protocol)
-- [Docker](./docker.md)
-- [Troubleshooting](./troubleshooting.md)
+- [Docker](/user/docker)
+- [Troubleshooting](/user/troubleshooting)
 - [中文](/zh/user/service)

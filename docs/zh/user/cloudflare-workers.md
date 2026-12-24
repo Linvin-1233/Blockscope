@@ -1,5 +1,6 @@
 ---
 title: "Cloudflare Workers"
+description: "将无状态 CPU PNG 渲染器部署为 Cloudflare Workers HTTP 端点。"
 ---
 
 `blockscope-worker` crate 把 CPU 渲染器暴露为无状态 HTTP 端点。它接受请求体中的
@@ -144,7 +145,7 @@ CORS 已启用，不需要代理。
 
 ```html
 <input id="file" type="file" accept=".litematic" />
-<button id="render">Render</button>
+<button id="render">渲染</button>
 <img id="out" alt="" />
 
 <script>
@@ -177,7 +178,7 @@ CORS 已启用，不需要代理。
 
 ## 相关文档
 
-- [服务模式](./service.md)
-- [限制与安全](./limits.md)
-- [部署说明](/deployment)
+- [服务模式](/zh/user/service)
+- [限制与安全](/zh/user/limits)
+- [部署说明](/zh/deployment)
 - [English](/user/cloudflare-workers)

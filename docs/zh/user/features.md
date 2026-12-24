@@ -1,5 +1,6 @@
 ---
 title: "功能与限制"
+description: "了解支持的文件格式、渲染后端、视频导出与当前功能边界。"
 ---
 
 Blockscope 是一个把 Minecraft `.litematic` 投影文件渲染成 PNG、MP4 和 GIF 的无头 Rust 图像渲染引擎，面向通用后端服务、批处理工具和自动化管线。
@@ -23,7 +24,7 @@ Blockscope 是一个把 Minecraft `.litematic` 投影文件渲染成 PNG、MP4 �
 - 超采样 1-4、多视角、并行 tile、分页流式渲染
 - `serve` 长驻 worker 和 `supervise` 多进程调度，使用 newline-delimited JSON；
   协议 v4 支持视频任务
-- 无状态 [Cloudflare Workers](./cloudflare-workers.md) HTTP 适配器，用于 PNG 渲染（CPU-only）
+- 无状态 [Cloudflare Workers](/zh/user/cloudflare-workers) HTTP 适配器，用于 PNG 渲染（CPU-only）
 - 容量检测、内存预算、mesh/render 上限和稳定错误码
 - 黄金 manifest/PNG、并发和协议测试
 
@@ -39,7 +40,7 @@ Blockscope 是一个把 Minecraft `.litematic` 投影文件渲染成 PNG、MP4 �
 
 ## 下一步
 
-- [安装与快速开始](./getting-started.md)
-- [CLI 命令](./cli.md)
-- [限制与安全](./limits.md)
+- [安装与快速开始](/zh/user/getting-started)
+- [CLI 命令](/zh/user/cli)
+- [限制与安全](/zh/user/limits)
 - [English](/user/features)

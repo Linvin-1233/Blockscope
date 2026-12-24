@@ -1,5 +1,6 @@
 ---
 title: "Docker"
+description: "Build and run the Blockscope container with mounted assets and job directories."
 ---
 
 The image contains only `blockscope`; it does not include Minecraft assets. Mount the client jar, resource packs, and job directory at runtime.
@@ -71,6 +72,6 @@ See [Deployment](/deployment) for the full deployment guide.
 
 ## See Also
 
-- [Service Mode](./service.md)
-- [Limits and Security](./limits.md)
+- [Service Mode](/user/service)
+- [Limits and Security](/user/limits)
 - [中文](/zh/user/docker)

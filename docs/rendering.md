@@ -1,8 +1,11 @@
-# Rendering and PNG Output
+---
+title: "Rendering and PNG Output"
+description: "CPU, experimental DDA, and GPU rendering, camera controls, streaming, performance measurements, and determinism."
+---
 
 Phase 3 renders the Phase 2 mesh to an RGBA PNG. The default path uses an orthographic camera and a tile rasterizer on the CPU; an optional offscreen GPU backend shares the same scene and mesh pipeline. No Minecraft client is required.
 
-Textures are optional: without a resource pack the renderer uses flat block colors; with one it samples the pack textures. See `docs/textures.md`.
+Textures are optional: without a resource pack the renderer uses flat block colors; with one it samples the pack textures. See [Resource-Pack Materials](/textures).
 
 ## Pipeline
 
@@ -25,7 +28,7 @@ single-view CPU renderer explicitly. It shares the original camera, block
 surface rules, material snapshots, quantization, downsampler and row writer.
 The CLI prepares entity, item and sign geometry before creating the destination.
 The library's block-only constructor still rejects retained records. See the
-[CLI guide](user/cli.md) for asset requirements and geometry reporting.
+[CLI guide](/user/cli) for asset requirements and geometry reporting.
 
 The sparse index stores local palettes for 16³ sections and a 64-bit mask
 of occupied 4³ subcells. Later regions can overwrite earlier ones with air.
@@ -70,7 +73,7 @@ golden, 76 pixels change where the chest lid and body coincide. The two faces
 now resolve consistently in submission order. No other golden changed.
 
 The same DDA build must produce identical PNG bytes across thread counts
-and band heights. The [comparison tests](../crates/render/src/dda/tests/parity.rs)
+and band heights. The comparison tests (`crates/render/src/dda/tests/parity.rs`)
 separately check an independent world-space solver and replay the CPU's
 ordering, diagonal coverage and f32 projection. DDA stays outside automatic
 selection and the shared service protocol.
@@ -103,7 +106,7 @@ shader compilation and device setup cannot be amortized; multi-view jobs and
 weak CPUs can still choose the GPU. The model uses the resolved thread count,
 internal pixel count, view count, and streaming mode; the measured R1/R2
 results are in
-[performance.md](./performance.md#gpu-performance-path-final-results-2026-11-06).
+[Performance Baselines](/performance#gpu-performance-path-final-results-2026-11-06).
 When detection is uncertain the policy prefers the CPU.
 
 The backend is offscreen: it creates an instance, a high-performance adapter,
@@ -320,7 +323,7 @@ At output width W, supersampling S and band height B, live pixel capacity is
 bounded by `28 × W × B × S² + 4 × W × B` bytes. Geometry, textures, compression,
 bin lists and temporary disk are separate. Small bands can increase repeated
 reads. Full-frame callers of `StreamingRenderer::finish` still keep at least
-`4 × width × height` bytes of resolved RGBA. See [measurements](performance.md#banded-cpu-png).
+`4 × width × height` bytes of resolved RGBA. See [measurements](/performance#banded-cpu-png).
 
 ### Mesh page cache
 
@@ -428,7 +431,7 @@ This is an approximation. It does not run Minecraft sky/block light propagation,
 
 Validation rejects zero dimensions, dimensions above 4096, elevation beyond ±89.9°, non-finite values, padding that leaves no drawable area, and outputs above the pixel limit.
 
-For CLI rendering flags, multi-view output naming, and options reference, see [CLI Reference - render](./user/cli.md). Resource limits and `--force-limits` behavior are detailed in [Limits and Security](./user/limits.md).
+For CLI rendering flags, multi-view output naming, and options reference, see [CLI Reference - render](/user/cli). Resource limits and `--force-limits` behavior are detailed in [Limits and Security](/user/limits).
 
 ## Benchmark
 
@@ -439,7 +442,7 @@ cargo run -p blockscope-cli --release -- bench path\to\model.litematic --width 2
 
 `blockscope bench` parses and meshes once, then renders and PNG-encodes `--iterations` times. It reports min/median/mean/max for render, PNG, and their sum, plus mesh and render counters, buffer sizes, and peak RSS on Linux and macOS (`null` on Windows and other platforms).
 
-Allocation-peak baselines and the streamed-versus-full-mesh diagnostic live in [Performance Baselines](./performance.md).
+Allocation-peak baselines and the streamed-versus-full-mesh diagnostic live in [Performance Baselines](/performance).
 
 For rasterizer-only scaling, use the synthetic example:
 
@@ -451,7 +454,7 @@ cargo run --release -p blockscope-render --features gpu --example tile_bench -- 
 
 It prints single-thread, two-thread, and auto-thread timings. With
 `--features gpu`, `--backend gpu` measures the offscreen path including readback
-and resolve. See [Performance Baselines](./performance.md) for measured GPU and
+and resolve. See [Performance Baselines](/performance) for measured GPU and
 CPU comparisons.
 
 Reference run on a 12-core Windows host (`tile_bench` synthetic scene, 96,882 quads, 1024x1024 output, supersample 2, median of 3): 1 thread 300 ms, 2 threads 174 ms, auto threads 81 ms. Treat these as a scaling sanity check, not a CI threshold.

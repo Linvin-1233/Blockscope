@@ -1,5 +1,6 @@
 ---
 title: "Features and Limitations"
+description: "Review supported formats, rendering backends, video export, and current limitations."
 ---
 
 Blockscope is a headless Rust image-rendering engine that turns Minecraft `.litematic` projections into PNG images, MP4 clips, and GIF animations. It is designed for general backend services, batch tools, and automation pipelines.
@@ -20,7 +21,7 @@ The current workspace version is `0.5.2` and supports Windows, Linux, and macOS.
 - Keyframed camera animation to MP4 or GIF through an external ffmpeg 4.4+ executable, with optional hardware encoding
 - Supersampling 1-4, multi-view output, parallel tiles, and paged streaming
 - `serve` worker and `supervise` process pool over newline-delimited JSON, including video jobs in protocol v4
-- Stateless [Cloudflare Workers](./cloudflare-workers.md) HTTP adapter for PNG rendering (CPU-only)
+- Stateless [Cloudflare Workers](/user/cloudflare-workers) HTTP adapter for PNG rendering (CPU-only)
 - Capacity detection, memory budgets, mesh/render limits, and stable error codes
 - Golden manifest/PNG, concurrency, and protocol tests
 
@@ -36,7 +37,7 @@ The current workspace version is `0.5.2` and supports Windows, Linux, and macOS.
 
 ## Next
 
-- [Installation and Quick Start](./getting-started.md)
-- [CLI Reference](./cli.md)
-- [Limits and Security](./limits.md)
+- [Installation and Quick Start](/user/getting-started)
+- [CLI Reference](/user/cli)
+- [Limits and Security](/user/limits)
 - [中文](/zh/user/features)

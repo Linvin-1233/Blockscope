@@ -1,5 +1,6 @@
 ---
 title: "Materials and Resource Packs"
+description: "Configure built-in colors, client jars, extracted assets, and resource-pack overlays."
 ---
 
 ## Built-in Colors
@@ -59,7 +60,7 @@ Resource packs, client jars, and private `.litematic` files must be supplied by 
 
 ## See Also
 
-- [CLI Reference](./cli.md)
-- [Limits and Security](./limits.md)
-- [Troubleshooting](./troubleshooting.md)
+- [CLI Reference](/user/cli)
+- [Limits and Security](/user/limits)
+- [Troubleshooting](/user/troubleshooting)
 - [中文](/zh/user/materials)

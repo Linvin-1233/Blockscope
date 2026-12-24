@@ -1,4 +1,7 @@
-# Performance Baselines
+---
+title: "Performance Baselines"
+description: "Measured CPU, GPU, parser, memory, and video baselines, with reproduction commands and historical limitations."
+---
 
 This page records measured memory and timing baselines. The allocation test is the regression gate; the CLI numbers are diagnostics for changes that cannot be measured inside the test process.
 
@@ -77,7 +80,7 @@ The process peak comes from GetProcessMemoryInfo. Settings were 128², ss1,
 All four rounds matched the original CPU PNG bytes for the banded CPU path.
 The twelve admitted DDA comparisons had zero channel and coverage differences.
 All four entity attempts returned `DDA_UNSUPPORTED_CONTENT` with exit 2 in
-that block-only build. The [complete-scene CLI](dda-complete-scene.md)
+that block-only build. The [complete-scene CLI](https://github.com/Linvin-1233/Blockscope/blob/main/docs/dda-complete-scene.md)
 now requires successful rendering and visible pixels in the synthetic
 entity case. The fixture contains a pig in air, with no opaque block to
 mask an omitted entity.
@@ -1075,6 +1078,6 @@ the full-parser comparison covers their actual production cost.
 
 The server-preview latency spike, the textured resident-session result, and
 the color-only blockout follow-up are recorded in
-[performance-preview.md](performance-preview.md). Short version: textured
+[server preview latency results](/performance-preview). Short version: textured
 preview is not viable at 384x384 on the 4 GB reference host; color-only
 `000002` meets the 300 ms gate; `000001` stays batch-only.

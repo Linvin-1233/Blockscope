@@ -1,5 +1,6 @@
 ---
 title: "材质与资源包"
+description: "配置内置色块、客户端 jar、解压资产与资源包覆盖。"
 ---
 
 ## 内置色块
@@ -51,7 +52,7 @@ blockscope render model.litematic --output out.png \
 blockscope materials model.litematic --client-jar client.jar --json
 ```
 
-非 JSON 的 `render` 输出也会打印材质诊断。完整材质规则见 [资源包材质说明](/textures)。
+非 JSON 的 `render` 输出也会打印材质诊断。完整材质规则见 [资源包材质说明](/zh/textures)。
 
 ## 资产政策
 
@@ -59,7 +60,7 @@ blockscope materials model.litematic --client-jar client.jar --json
 
 ## 相关文档
 
-- [CLI 命令](./cli.md)
-- [限制与安全](./limits.md)
-- [故障排查](./troubleshooting.md)
+- [CLI 命令](/zh/user/cli)
+- [限制与安全](/zh/user/limits)
+- [故障排查](/zh/user/troubleshooting)
 - [English](/user/materials)

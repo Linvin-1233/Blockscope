@@ -1,5 +1,6 @@
 ---
 title: "Troubleshooting"
+description: "Diagnose rendering, asset, resource-limit, and service-mode failures."
 ---
 
 ## Common Problems
@@ -46,6 +47,6 @@ For security issues, contact the maintainer through the GitHub profile instead o
 
 ## See Also
 
-- [Limits and Security](./limits.md)
-- [Service Mode](./service.md)
+- [Limits and Security](/user/limits)
+- [Service Mode](/user/service)
 - [中文](/zh/user/troubleshooting)

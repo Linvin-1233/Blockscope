@@ -1,8 +1,9 @@
 ---
 title: "CLI 命令"
+description: "查阅子命令、渲染选项、后端自动选择、终端输出与退出码。"
 ---
 
-`blockscope` 的构建和路径说明见 [安装与快速开始](./getting-started.md)。
+`blockscope` 的构建和路径说明见 [安装与快速开始](/zh/user/getting-started)。
 
 ## 命令总览
 
@@ -104,6 +105,8 @@ blockscope preview model.litematic -t
 | `--lighting flat-v1\|simple-ao-v1`                             | 光照配置，默认 `simple-ao-v1`                                         |
 | `--threads <N>`                                                | mesh/rasterizer 线程数，`0` 使用可用并行度，最多 256                  |
 | `--backend cpu\|gpu\|auto\|dda` | 默认 `auto`，`cpu` 为逐字节参考，`gpu` 需要硬件，实验性 `dda` 在单视角 PNG 中支持方块、保留的实体、物品和告示牌文字 |
+| `--auto-policy existing\|cost` | 单视角 PNG 的自动选择策略，默认 `existing`；`cost` 为实验性成本策略 |
+| `--pixel-budget-mib MIB` | 成本策略使用的 CPU 光栅像素缓冲预算，单位 MiB，必须为正数 |
 | `--precision exact\|fast`                                      | CPU 投影精度，默认 `exact`；`fast` 用 f32 存储屏幕点，以少量像素差异换取速度和内存 |
 | `--stream-mesh [auto\|on\|off]`                                | 按页构建并渲染网格，不保留完整 Mesh；默认 `auto`，`off` 保留完整 Mesh |
 | `--greedy-mesh`                                                | 合并同材质、同光照的共面单位面；适合大平面和重复结构，默认关闭        |
@@ -118,10 +121,12 @@ blockscope preview model.litematic -t
 
 `render` 默认保留方块实体。显式跳过方块实体 NBT 也会移除告示牌文字。
 
-单视角 PNG 可以用 `--backend cpu --band-rows 64` 逐带输出，保持原有文件字节。
-带高按最终行数计算。更小的带能减少像素缓冲，也可能增加临时磁盘读写。
-该模式不能同时使用多视角、终端选项或 `--no-file`。文件完整写入后才会替换目标。
-`--stream-mesh` 单独控制网格构建。实体和告示牌文字仍可能需要完整网格。
+单视角 PNG 可以用 `--backend cpu --band-rows N` 逐带输出，保持原有文件字节。
+N 按最终行数计算，范围为 1 到输出高度；像素缓冲只保留 N 行及其超采样。
+更小的带可能增加临时磁盘读写，几何处理也可能使用额外临时磁盘。
+该模式不能同时使用多视角、终端选项或 `--no-file`。编码器先在目标旁写临时 PNG，
+完整写入后才替换目标。`--stream-mesh` 单独控制网格构建。
+保留实体和告示牌文字时，渲染器选择完整网格。
 旧版告示牌即使缺少 Text1，只保留 Text2、Text3 或 Text4，也会自动使用完整网格。
 CPU 分带会保留文字。服务模式会拒绝可能导致文字丢失的强制流式请求。
 
@@ -143,13 +148,27 @@ DDA 在每个采样点合成方块、实体、物品和告示牌文字。请提�
 ### 自动选择
 
 单视角 PNG 可用 `--auto-policy cost` 试用成本估算，默认策略仍为 `existing`。
-渲染成功后，标准错误中的 `auto-decision` 会区分建议路径 `recommendation`
-和实际路径 `executed`。即使建议使用 DDA，也需要另行显式指定 `--backend dda`。
-估算仅针对特定机器和双层薄板场景校准。
 
-在成本策略下，`--pixel-budget-mib 4` 将 CPU 光栅像素缓冲限制在 4 MiB。
-整帧放不下时自动分带，连一行也放不下时保留已有输出并报错。
-该预算不包含场景、网格、纹理、编码器和临时文件。
+```sh
+blockscope render model.litematic --auto-policy cost --width 768 --height 768 --supersample 1 --threads 4 --output scene.png --json
+blockscope render model.litematic --auto-policy cost --width 1024 --height 1024 --supersample 1 --pixel-budget-mib 4 --output bands.png
+```
+
+渲染成功后，标准错误会输出以 `auto-decision ` 为前缀的 JSON 记录。
+`executed` 表示实际路径，`recommendation` 表示建议路径，`dda.reason` 表示 DDA
+适用性，`decisionUs` 表示选择开销。受支持的配置还会包含预估毫秒数。
+标准输出仍保留通常的渲染统计。试用 DDA 仍需另行显式指定 `--backend dda`。
+
+冻结的 CPU/DDA 拟合基于 Windows x86-64 Core i5-13490F 的 release 构建，
+使用四个工作线程、1× 采样、默认相机和内置色块，校准场景为大型双层薄板。
+保留实体、方块实体、外部资产、显式网格选项和不符合校准特征的场景均使用光栅路径。
+纯 CPU 构建可以跳过 GPU 策略的网格采样。
+
+整帧 CPU 光栅缓冲超出预留预算时，像素预算会选择 CPU 分带。
+上面的第二条命令选择 128 行。若 CPU 回退路径满足预算，GPU 构建仍使用正常后端策略。
+连一行也放不下时保留已有输出并报错。该预算仅覆盖 CPU 光栅像素缓冲；
+场景、网格、纹理、编码器和临时存储另外消耗资源。
+不指定像素预算时，候选策略使用整帧光栅策略。
 
 默认后端为 `auto`。小场景使用 CPU，只有在存在硬件适配器、通过 f32 精度
 保护、满足 60% 显存预算且成本模型预测 GPU 更快时才使用 GPU。单视角 `gpu`
@@ -193,7 +212,7 @@ GPU 后端忽略该设置。
 
 ## 相关文档
 
-- [材质与资源包](./materials.md)
-- [限制与安全](./limits.md)
-- [服务模式](./service.md)
+- [材质与资源包](/zh/user/materials)
+- [限制与安全](/zh/user/limits)
+- [服务模式](/zh/user/service)
 - [English](/user/cli)

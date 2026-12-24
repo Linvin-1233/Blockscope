@@ -1,7 +1,10 @@
-# Server preview latency spike (2026-11-07)
+---
+title: "Server preview latency spike (2026-11-07)"
+description: "Measured textured and color-only server preview latency, GPU residency limits, and the 300 ms preview gate."
+---
 
 This page records the server-preview latency spike. The older full-render and
-GPU frame session baselines are in [performance.md](performance.md).
+GPU frame session baselines are in [performance baselines](/performance).
 
 This spike measured the existing `render` paths that a future `preview` request
 would reuse. It did not implement preview. The goal was the `server-preview`
@@ -78,7 +81,7 @@ The diagnostic uses `sphere_fit: true`, 60 yaw frames, and two warm-up frames.
 The color-only resident session is much smaller: a fresh 12-frame 256x256 run
 measured 325 ms (about 27 ms/frame) with 201.9 MB resident, and the `animate`
 CLI measured 60 color-only frames at 128x128 in 2,989 ms (about 50 ms/frame).
-The 12-frame table in [performance.md](performance.md) reports loop totals
+The 12-frame table in [performance baselines](/performance) reports loop totals
 for both columns; 413.5 ms is not a per-frame value.
 
 ### Color-only blockout preview

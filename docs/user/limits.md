@@ -1,5 +1,6 @@
 ---
 title: "Limits and Security"
+description: "Understand default resource caps, trusted-input overrides, and protocol errors."
 ---
 
 ## Default Limits
@@ -58,7 +59,7 @@ See [Engine protocol v4](/engine-protocol) for the full error table and retryabi
 
 ## See Also
 
-- [CLI Reference](./cli.md)
-- [Service Mode](./service.md)
-- [Troubleshooting](./troubleshooting.md)
+- [CLI Reference](/user/cli)
+- [Service Mode](/user/service)
+- [Troubleshooting](/user/troubleshooting)
 - [中文](/zh/user/limits)

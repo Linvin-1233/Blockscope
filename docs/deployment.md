@@ -1,10 +1,13 @@
-# Deployment
+---
+title: "Deployment"
+description: "Release binaries, GPU and video requirements, containers, CI, publishing, and capacity planning."
+---
 
 The engine is a single static-ish binary with no mandatory runtime service dependencies; MP4/GIF export optionally invokes an external ffmpeg. It runs the same way on Linux, macOS, in containers, and on Windows.
 
 ## Release Binaries
 
-Tagged releases publish standalone binaries for Linux, macOS, and Windows: static musl archives for Linux x86_64/aarch64, a glibc GNU archive for Linux x86_64, macOS archives, and a Windows archive linked with the static CRT. For binary downloads, checksum verification, and desktop installer guides, see [Installation and Quick Start](./user/getting-started.md).
+Tagged releases publish standalone binaries for Linux, macOS, and Windows: static musl archives for Linux x86_64/aarch64, a glibc GNU archive for Linux x86_64, macOS archives, and a Windows archive linked with the static CRT. For binary downloads, checksum verification, and desktop installer guides, see [Installation and Quick Start](/user/getting-started).
 
 Release artifacts follow the platform capability matrix:
 
@@ -31,7 +34,7 @@ The engine uses 60 percent of adapter VRAM as its working budget. Linux reads
 the value from sysfs; Windows and macOS use a conservative floor unless the
 operator sets `BLOCKSCOPE_GPU_VRAM_BYTES`. `WGPU_BACKEND` restricts the wgpu
 backend (for example `vulkan` or `dx12`). GPU output is vendor-dependent and
-not byte-exact; see [Rendering and PNG Output](./rendering.md#gpu-backend).
+not byte-exact; see [Rendering and PNG Output](/rendering#gpu-backend).
 
 ## Cutting a Release
 
@@ -67,13 +70,13 @@ reproducible configuration and the reference for quality comparisons.
 
 The container image contains only `blockscope` with no external runtime dependencies or assets. Client jars, resource packs, and job directories must be mounted at runtime. For video jobs, install ffmpeg in a derived image or mount it at runtime; the default image stays slim and does not include ffmpeg.
 
-For container build commands, volume mounting, worker execution, and supervisor setup, see the [Docker Guide](./user/docker.md) and [Service Mode](./user/service.md).
+For container build commands, volume mounting, worker execution, and supervisor setup, see the [Docker Guide](/user/docker) and [Service Mode](/user/service).
 
 Always verify container sizing using `blockscope capacity` against the host cgroup limits before deploying.
 
 ## Cloudflare Workers
 
-The `blockscope-worker` crate serves a stateless HTTP API from a Worker. It accepts a `.litematic` body and returns a PNG, using a bundled resource pack when one is configured. See [Cloudflare Workers](./user/cloudflare-workers.md) for deployment, endpoint configuration, CPU limits, and frontend integration.
+The `blockscope-worker` crate serves a stateless HTTP API from a Worker. It accepts a `.litematic` body and returns a PNG, using a bundled resource pack when one is configured. See [Cloudflare Workers](/user/cloudflare-workers) for deployment, endpoint configuration, CPU limits, and frontend integration.
 
 ## Linux via WSL
 

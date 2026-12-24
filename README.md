@@ -19,11 +19,11 @@ Blockscope 是一个把 Minecraft `.litematic` 投影文件渲染成 PNG、MP4 �
 
 ## 文档导航
 
-在线文档见 [blockscope.linvin.net](https://blockscope.linvin.net)，源码位于 `docs/`，配置为 [Mintlify](https://mintlify.com) 站点；本地可通过 `cd docs && mint dev` 启动实时预览。
+在线文档见 [简体中文](https://blockscope.linvin.net/zh/index) 与 [English](https://blockscope.linvin.net/index)，用户指南和技术规格均提供双语版本。源码位于 `docs/`，配置为 [Mintlify](https://mintlify.com) 站点；本地可通过 `cd docs && mint dev` 启动实时预览，发布前运行 `mint validate` 和 `mint broken-links --check-anchors --check-redirects`。
 
 ### 用户文档
 
-- [用户文档总览](https://blockscope.linvin.net/zh/user)
+- [用户文档总览](https://blockscope.linvin.net/zh/user/index)
 - [功能与限制](https://blockscope.linvin.net/zh/user/features)
 - [安装与快速开始](https://blockscope.linvin.net/zh/user/getting-started)
 - [CLI 命令](https://blockscope.linvin.net/zh/user/cli)
@@ -36,13 +36,15 @@ Blockscope 是一个把 Minecraft `.litematic` 投影文件渲染成 PNG、MP4 �
 
 ### 技术文档
 
-- [Litematic 格式说明](https://blockscope.linvin.net/litematic-format)
-- [Color-block 网格说明](https://blockscope.linvin.net/mesh-geometry)
-- [渲染与 PNG 输出](https://blockscope.linvin.net/rendering)
-- [资源包材质说明](https://blockscope.linvin.net/textures)
-- [引擎协议 v4](https://blockscope.linvin.net/engine-protocol)
-- [部署说明](https://blockscope.linvin.net/deployment)
-- [性能基线](https://blockscope.linvin.net/performance)
+- [Litematic 格式说明](https://blockscope.linvin.net/zh/litematic-format)
+- [纯色方块网格说明](https://blockscope.linvin.net/zh/mesh-geometry)
+- [渲染与 PNG 输出](https://blockscope.linvin.net/zh/rendering)
+- [资源包材质说明](https://blockscope.linvin.net/zh/textures)
+- [引擎协议 v4](https://blockscope.linvin.net/zh/engine-protocol)
+- [部署说明](https://blockscope.linvin.net/zh/deployment)
+- [性能基线](https://blockscope.linvin.net/zh/performance)
+- [服务器预览性能](https://blockscope.linvin.net/zh/performance-preview)
+- [交互式流水线性能](https://blockscope.linvin.net/zh/performance-interactive)
 
 ### 项目文档
 
