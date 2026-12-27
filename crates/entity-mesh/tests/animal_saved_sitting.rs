@@ -122,7 +122,15 @@ fn legacy_wolf_pup_sitting_moves_the_group_scaled_torso_and_asymmetric_legs() {
     check_parts(
         &sitting.part_transforms,
         &[
-            ("body", [0.0, 3.0, 0.0], [0.0, 0.707107, -0.707107]),
+            (
+                "body",
+                [0.0, 3.0, 0.0],
+                [
+                    0.0,
+                    std::f64::consts::FRAC_1_SQRT_2,
+                    -std::f64::consts::FRAC_1_SQRT_2,
+                ],
+            ),
             ("upper_body", [-0.5, 4.0, -1.5], [0.0, 0.309017, -0.951057]),
             ("real_head", [-1.0, 5.5, -5.0], [0.0, 1.0, 0.0]),
             (
