@@ -59,7 +59,7 @@ pub(crate) fn apply(
     if modern_wolf {
         historical_companions::apply_wolf_tail(entity, data_version, pose);
     }
-    crate::animal_equipment::apply(entity, data_version, family, variant, pose);
+    crate::animal_equipment::apply(entity, data_version, family, variant, pose, builtin);
     if modern_wolf {
         historical_companions::separate_wolf_overlays(&mut Arc::make_mut(family).parts);
     }
