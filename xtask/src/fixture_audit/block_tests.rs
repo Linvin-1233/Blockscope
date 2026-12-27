@@ -304,6 +304,86 @@ fn renderer_diagnostics_keep_the_field_location_without_copying_messages_or_valu
 }
 
 #[test]
+fn moving_piston_redacts_property_keys_after_matching_exact_reads() {
+    let piston = |region, properties: Vec<u8>, extra: Vec<u8>| {
+        let state = [
+            string("Name", "minecraft:stone"),
+            compound("Properties", &properties),
+        ]
+        .concat();
+        sample(
+            region,
+            3465,
+            "minecraft:moving_piston",
+            "minecraft:piston",
+            [compound("blockState", &state), extra].concat(),
+        )
+    };
+    let report = audit_regions(&[
+        piston(
+            "a-read",
+            [
+                string("facing", "north"),
+                string("private-sentinel", "read"),
+                string("x", "read"),
+                string("<other>", "read"),
+                string("type.name", "read"),
+                string("facing[7]", "read"),
+            ]
+            .concat(),
+            vec![],
+        ),
+        piston(
+            "b-mixed",
+            [
+                string("facing[0]", "read"),
+                string("p", "read"),
+                int("q", 3),
+                string("r-private-after-invalid", "unchecked"),
+                compound("type", &string("name", "unchecked")),
+            ]
+            .concat(),
+            int("blockState.Properties.facing[0]", 4),
+        ),
+        piston("c-literal-marker", int("<other>", 5), vec![]),
+    ]);
+    let blocks = &report["blockEntities"];
+    assert!(
+        !report.to_string().contains("private-sentinel"),
+        "private key in piston audit: rows={}, summary={}",
+        blocks["records"],
+        blocks["ids"]["minecraft:piston"]
+    );
+    let records = &blocks["records"];
+    let summary = &blocks["ids"]["minecraft:piston"];
+    let redacted = "blockState.Properties.<other>";
+    assert_eq!(
+        records[0]["consumedPaths"],
+        json!(["blockState.Name", redacted, "blockState.Properties.facing"])
+    );
+    assert_eq!(records[0]["uncheckedPaths"], json!([]));
+    assert_eq!(
+        records[0]["diagnosticPaths"]["ENTITY_MESH_INVALID_BLOCK_ENTITY_STATE"],
+        json!(["facing"])
+    );
+    assert_eq!(
+        records[1]["consumedPaths"],
+        json!(["blockState.Name", redacted])
+    );
+    let unchecked = json!(["<other>", redacted, "blockState.Properties.type"]);
+    assert_eq!(records[1]["uncheckedPaths"], unchecked);
+    assert_eq!(
+        records[1]["diagnosticPaths"]["ENTITY_MESH_INVALID_BLOCK_ENTITY_STATE"],
+        json!(["blockState.Properties"])
+    );
+    assert_eq!(summary["consumedPaths"], records[0]["consumedPaths"]);
+    assert_eq!(summary["uncheckedPaths"], unchecked);
+    assert_eq!(records[2]["consumedPaths"], json!(["blockState.Name"]));
+    assert_eq!(records[2]["uncheckedPaths"], json!([redacted]));
+    assert!(!report.to_string().contains("private-after-invalid"));
+}
+
+#[test]
 fn overlapping_records_keep_local_state_version_and_only_executed_sign_fields() {
     let text = [
         compound("front_text", &string("color", "red")),
