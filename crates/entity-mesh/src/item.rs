@@ -433,10 +433,8 @@ pub(crate) fn projectile_stack(
     entity: &Entity,
     data_version: i32,
 ) -> Option<ItemStack> {
-    if let Some(stack) = variant
-        .stack
-        .get(&entity.data)
-        .and_then(|value| ItemStack::from_nbt(value, data_version))
+    let saved = variant.stack.get(&entity.data);
+    if let Some(stack) = saved.and_then(|value| ItemStack::from_nbt(value, data_version))
         && stack.id != "minecraft:air"
     {
         return Some(stack);
@@ -454,13 +452,23 @@ pub(crate) fn projectile_stack(
         "minecraft:firework_rocket" => "firework_rocket",
         _ => return None,
     };
-    ItemStack::from_compound(&NbtCompound {
+    let mut stack = ItemStack::from_compound(&NbtCompound {
         entries: [
             ("id".into(), NbtValue::String(format!("minecraft:{id}"))),
             ("count".into(), NbtValue::Int(1)),
         ]
         .into(),
-    })
+    })?;
+    if saved.is_none() && entity.id == "minecraft:potion" && (3463..=3700).contains(&data_version) {
+        // Pre-component PotionUtils colors the untagged default splash potion magenta.
+        stack.components.insert(
+            "minecraft:potion_contents".into(),
+            NbtValue::Compound(NbtCompound {
+                entries: [("custom_color".into(), NbtValue::Int(0xf800f8))].into(),
+            }),
+        );
+    }
+    Some(stack)
 }
 
 fn push_stack(stacks: &mut Vec<(ItemStack, i32)>, value: Option<&NbtValue>, data_version: i32) {
