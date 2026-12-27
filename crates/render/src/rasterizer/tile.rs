@@ -505,10 +505,10 @@ impl TileBuffer<'_> {
                 let b0 = w0 * inverse;
                 let b1 = w1 * inverse;
                 let b2 = w2 * inverse;
-                let depth = plane.map_or_else(
-                    || b0 * depth0 + b1 * depth1 + b2 * depth2,
-                    |p| p.depth(self.camera, [sample_x, py]),
-                );
+                let depth = match plane {
+                    Some(p) => p.depth(self.camera, [sample_x, py]),
+                    None => b0 * depth0 + b1 * depth1 + b2 * depth2,
+                };
 
                 if depth >= *depth_slot {
                     continue;

@@ -122,7 +122,10 @@ pub(crate) fn model_for(state: &BlockStateKey) -> Option<BlockModel> {
     if path == "redstone_wire" {
         return Some(redstone_wire());
     }
-    if matches!(crate::block_entity::minecraft_path(&state.name), Some("end_portal" | "end_gateway")) {
+    if matches!(
+        crate::block_entity::minecraft_path(&state.name),
+        Some("end_portal" | "end_gateway")
+    ) {
         // Only the surface geometry is available without the projected portal
         // shader. Never let this non-occluding layer hide neighboring blocks.
         let mut model = (*crate::full_cube_model()).clone();
@@ -134,7 +137,9 @@ pub(crate) fn model_for(state: &BlockStateKey) -> Option<BlockModel> {
         }
         if path == "end_portal" {
             model.quads.retain(|q| q.face == FaceDirection::Up);
-            for p in &mut model.quads[0].vertices { p[1] = 12.0; }
+            for p in &mut model.quads[0].vertices {
+                p[1] = 12.0;
+            }
         }
         return Some(model);
     }
@@ -223,13 +228,25 @@ fn bell_support(state: &BlockStateKey) -> BlockModel {
     let facing = prop(state, "facing").unwrap_or("north");
     let angle = match prop(state, "attachment").unwrap_or("floor") {
         "single_wall" | "double_wall" => match facing {
-            "east" => 0.0, "south" => 90.0, "west" => 180.0, _ => 270.0,
+            "east" => 0.0,
+            "south" => 90.0,
+            "west" => 180.0,
+            _ => 270.0,
         },
-        _ => match facing { "east" => 90.0, "south" => 180.0, "west" => 270.0, _ => 0.0 },
+        _ => match facing {
+            "east" => 90.0,
+            "south" => 180.0,
+            "west" => 270.0,
+            _ => 0.0,
+        },
     };
     use crate::block_entity::primitive::{Matrix, transform};
-    transform(&mut model, Matrix::translate([-8.0; 3])
-        .then(Matrix::rotate([0.0, angle, 0.0])).then(Matrix::translate([8.0; 3])));
+    transform(
+        &mut model,
+        Matrix::translate([-8.0; 3])
+            .then(Matrix::rotate([0.0, angle, 0.0]))
+            .then(Matrix::translate([8.0; 3])),
+    );
     model
 }
 

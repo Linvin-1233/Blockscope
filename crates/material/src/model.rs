@@ -314,7 +314,9 @@ fn is_full_cube(elements: &[Element]) -> bool {
         && element.to == [16.0, 16.0, 16.0]
         && element.rotation.is_none()
         && element.faces.len() == 6
-        && FaceDirection::ALL.iter().all(|face| element.faces.contains_key(face.as_str()))
+        && FaceDirection::ALL
+            .iter()
+            .all(|face| element.faces.contains_key(face.as_str()))
 }
 
 fn face_direction(name: &str) -> Option<FaceDirection> {

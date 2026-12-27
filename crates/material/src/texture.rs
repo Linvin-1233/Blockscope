@@ -1,5 +1,5 @@
-use crate::source::{AssetSource, TextureBudget, TextureReservation};
 use crate::MaterialError;
+use crate::source::{AssetSource, TextureBudget, TextureReservation};
 use std::collections::HashMap;
 use std::io::Cursor;
 use std::sync::Arc;
@@ -184,7 +184,12 @@ impl TextureSet {
     /// namespace validation as `load`; only a genuine miss tries the alternate
     /// after a scoped allocation/read failure has been ruled out. Missing
     /// diagnostics are recorded once, only when neither spelling loads.
-    pub fn load_either(&mut self, source: &AssetSource, path: &str, alternative: &str) -> Option<u16> {
+    pub fn load_either(
+        &mut self,
+        source: &AssetSource,
+        path: &str,
+        alternative: &str,
+    ) -> Option<u16> {
         self.budget = source.texture_budget();
         self.budget.check().ok()?;
         let path = normalize_texture_path(path)?;
@@ -224,12 +229,15 @@ impl TextureSet {
             }
         };
         let bytes = read(&asset)?;
-        let animated = read(&format!("{asset}.mcmeta"))
-            .is_some_and(|bytes| has_animation(&bytes));
+        let animated = read(&format!("{asset}.mcmeta")).is_some_and(|bytes| has_animation(&bytes));
         self.budget.check().ok()?;
 
-        let (width, height, rgba, reservation) =
-            decode_png(&bytes, animated, &self.budget, MAX_TEXTURE_BYTES - self.bytes)?;
+        let (width, height, rgba, reservation) = decode_png(
+            &bytes,
+            animated,
+            &self.budget,
+            MAX_TEXTURE_BYTES - self.bytes,
+        )?;
         let id = self.store_rgba(width, height, rgba)?;
         reservation.commit();
         Some(id)
@@ -241,7 +249,9 @@ impl TextureSet {
             return None;
         }
         if width > MAX_TEXTURE_SIZE || height > MAX_TEXTURE_SIZE {
-            self.budget.record_error(MaterialError::limit("generated texture dimensions exceed limit"));
+            self.budget.record_error(MaterialError::limit(
+                "generated texture dimensions exceed limit",
+            ));
             return None;
         }
         let expected = usize::try_from(width)
@@ -270,7 +280,9 @@ impl TextureSet {
             return None;
         }
         if width > MAX_TEXTURE_SIZE || height > MAX_TEXTURE_SIZE {
-            self.budget.record_error(MaterialError::limit("generated texture dimensions exceed limit"));
+            self.budget.record_error(MaterialError::limit(
+                "generated texture dimensions exceed limit",
+            ));
             return None;
         }
         let size = u64::from(width) * u64::from(height) * 4;
@@ -287,11 +299,14 @@ impl TextureSet {
     fn check_set_capacity(&self, size: u64) -> Option<()> {
         self.budget.check().ok()?;
         if u16::try_from(self.textures.len()).is_err() {
-            self.budget.record_error(MaterialError::limit("texture count exceeds limit"));
+            self.budget
+                .record_error(MaterialError::limit("texture count exceeds limit"));
             return None;
         }
         if self.bytes.checked_add(size)? > MAX_TEXTURE_BYTES {
-            self.budget.record_error(MaterialError::limit("decoded texture set exceeds byte limit"));
+            self.budget.record_error(MaterialError::limit(
+                "decoded texture set exceeds byte limit",
+            ));
             return None;
         }
         Some(())
@@ -341,7 +356,10 @@ impl TextureSet {
             return self.insert_portal_effect(sky, portal, effect.layers == 16);
         }
         let texture = source.textures.get(usize::from(id))?;
-        if let Some(existing) = self.textures.iter().enumerate()
+        if let Some(existing) = self
+            .textures
+            .iter()
+            .enumerate()
             .position(|(index, old)| self.effects[index].is_none() && Arc::ptr_eq(old, texture))
         {
             return u16::try_from(existing).ok();
@@ -365,18 +383,21 @@ impl TextureSet {
         let offset = u16::try_from(self.textures.len()).ok()?;
         let total = self.textures.len().checked_add(other.textures.len())?;
         if total > usize::from(u16::MAX) {
-            self.budget.record_error(MaterialError::limit("texture count exceeds limit"));
+            self.budget
+                .record_error(MaterialError::limit("texture count exceeds limit"));
             return None;
         }
         self.check_set_capacity(other.bytes)?;
 
         self.textures.extend(other.textures.iter().cloned());
         self.transparency.extend_from_slice(&other.transparency);
-        self.effects.extend(other.effects.iter().map(|effect| effect.map(|effect| PortalMetadata {
-            sky: effect.sky + offset,
-            portal: effect.portal + offset,
-            layers: effect.layers,
-        })));
+        self.effects.extend(other.effects.iter().map(|effect| {
+            effect.map(|effect| PortalMetadata {
+                sky: effect.sky + offset,
+                portal: effect.portal + offset,
+                layers: effect.layers,
+            })
+        }));
         self.effect_count += other.effect_count;
         self.bytes = self.bytes.saturating_add(other.bytes);
 
@@ -401,9 +422,13 @@ fn normalize_texture_path(path: &str) -> Option<String> {
     let path = path.strip_prefix("textures/").unwrap_or(path);
     if namespace.is_empty()
         || matches!(namespace, "." | "..")
-        || !namespace.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || b"_.-".contains(&c))
+        || !namespace
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || b"_.-".contains(&c))
         || path.is_empty()
-        || !path.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || b"/_.-".contains(&c))
+        || !path
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || b"/_.-".contains(&c))
         || path.split('/').any(|part| matches!(part, "" | "." | ".."))
     {
         return None;
@@ -483,12 +508,16 @@ fn decode_png(
         return None;
     }
     if width > MAX_TEXTURE_SIZE || source_height > MAX_TEXTURE_SIZE {
-        budget.record_error(MaterialError::limit("decoded texture dimensions exceed limit"));
+        budget.record_error(MaterialError::limit(
+            "decoded texture dimensions exceed limit",
+        ));
         return None;
     }
     let rgba_size = u64::from(width) * u64::from(source_height) * 4;
     if rgba_size > remaining {
-        budget.record_error(MaterialError::limit("decoded texture set exceeds byte limit"));
+        budget.record_error(MaterialError::limit(
+            "decoded texture set exceeds byte limit",
+        ));
         return None;
     }
     let reservation = budget.reserve(rgba_size).ok()?;
@@ -504,8 +533,16 @@ fn decode_png(
     // place rather than retaining a second decoded pixel buffer.
     let mut rgba = vec![0u8; allocation];
     let info = reader.next_frame(&mut rgba).ok()?;
-    expand_to_rgba(&mut rgba, width as usize * source_height as usize, info.color_type)?;
-    let frame_height = if animated { width.min(source_height) } else { source_height };
+    expand_to_rgba(
+        &mut rgba,
+        width as usize * source_height as usize,
+        info.color_type,
+    )?;
+    let frame_height = if animated {
+        width.min(source_height)
+    } else {
+        source_height
+    };
     // Truncation keeps the original allocation; bytes() accounts for capacity.
     rgba.truncate(width as usize * frame_height as usize * 4);
     Some((width, frame_height, rgba, reservation))

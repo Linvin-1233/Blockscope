@@ -46,9 +46,11 @@ impl TextureSet {
     ) -> Result<u16, MaterialError> {
         let sky = self.load(source, "environment/end_sky");
         source.check_texture_budget()?;
-        let sky = sky.ok_or_else(|| MaterialError::read(
-            "portal material requires a valid local texture environment/end_sky.png",
-        ))?;
+        let sky = sky.ok_or_else(|| {
+            MaterialError::read(
+                "portal material requires a valid local texture environment/end_sky.png",
+            )
+        })?;
         let portal = self.load_either(source, "entity/end_portal/end_portal", "entity/end_portal");
         source.check_texture_budget()?;
         let portal = portal.ok_or_else(|| MaterialError::read(
@@ -69,7 +71,11 @@ impl TextureSet {
         {
             return None;
         }
-        let effect = PortalMetadata { sky, portal, layers: if gateway { 16 } else { 15 } };
+        let effect = PortalMetadata {
+            sky,
+            portal,
+            layers: if gateway { 16 } else { 15 },
+        };
         if let Some(id) = self.effects.iter().position(|old| *old == Some(effect)) {
             return u16::try_from(id).ok();
         }
@@ -78,7 +84,8 @@ impl TextureSet {
         // The ID slot aliases the real sky allocation. It carries no invented
         // pixels, and its dependencies remain ordinary slots for atlas/remap
         // accounting. Projected effects deliberately cannot use sample(id, uv).
-        self.textures.push(Arc::clone(&self.textures[usize::from(sky)]));
+        self.textures
+            .push(Arc::clone(&self.textures[usize::from(sky)]));
         self.transparency.push(false);
         self.effects.push(Some(effect));
         self.effect_count += 1;

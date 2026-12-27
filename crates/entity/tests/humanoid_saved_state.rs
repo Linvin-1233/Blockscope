@@ -103,7 +103,10 @@ fn invisible_armor_stand_hides_the_body_but_keeps_armor_and_hand_items() {
         // controls the wooden arm geometry.
         for name in body {
             if !matches!(name, "right_arm" | "left_arm") {
-                assert!(!resolved.pose.hidden_parts.contains(name), "{name} at {version}");
+                assert!(
+                    !resolved.pose.hidden_parts.contains(name),
+                    "{name} at {version}"
+                );
             }
         }
         assert!(
@@ -297,28 +300,43 @@ fn piglin_crossbow_charge_uses_the_saved_format_for_its_client_version() {
     let legacy_crossbow = NbtValue::Compound(compound([
         ("id".into(), NbtValue::String("minecraft:crossbow".into())),
         ("Count".into(), NbtValue::Byte(1)),
-        ("tag".into(), NbtValue::Compound(compound([
-            ("Charged".into(), NbtValue::Byte(1)),
-        ]))),
+        (
+            "tag".into(),
+            NbtValue::Compound(compound([("Charged".into(), NbtValue::Byte(1))])),
+        ),
     ]));
-    let data = compound([("HandItems".into(), NbtValue::List(NbtList::new(
-        NbtTagType::Compound,
-        vec![legacy_crossbow, stack("air")],
-    )))]);
+    let data = compound([(
+        "HandItems".into(),
+        NbtValue::List(NbtList::new(
+            NbtTagType::Compound,
+            vec![legacy_crossbow, stack("air")],
+        )),
+    )]);
     let legacy = catalog.resolve(&entity("piglin", data.clone()), LEGACY);
-    close(legacy.pose.part_rotations["right_arm"], [
-        (std::f32::consts::FRAC_PI_2 - 0.1).to_degrees(), -0.3f32.to_degrees(), 0.0,
-    ]);
+    close(
+        legacy.pose.part_rotations["right_arm"],
+        [
+            (std::f32::consts::FRAC_PI_2 - 0.1).to_degrees(),
+            -0.3f32.to_degrees(),
+            0.0,
+        ],
+    );
     for version in [4671, MODERN] {
         let stale_tag = catalog.resolve(&entity("piglin", data.clone()), version);
         assert!(!stale_tag.pose.part_rotations.contains_key("right_arm"));
-        let data = compound([("equipment".into(), equipment([
-            ("mainhand", charged_crossbow()), ("offhand", stack("air")),
-        ]))]);
+        let data = compound([(
+            "equipment".into(),
+            equipment([("mainhand", charged_crossbow()), ("offhand", stack("air"))]),
+        )]);
         let component = catalog.resolve(&entity("piglin", data), version);
-        close(component.pose.part_rotations["right_arm"], [
-            (std::f32::consts::FRAC_PI_2 - 0.1).to_degrees(), -0.3f32.to_degrees(), 0.0,
-        ]);
+        close(
+            component.pose.part_rotations["right_arm"],
+            [
+                (std::f32::consts::FRAC_PI_2 - 0.1).to_degrees(),
+                -0.3f32.to_degrees(),
+                0.0,
+            ],
+        );
     }
 }
 
@@ -533,26 +551,56 @@ fn armor_stand_saved_rotations_convert_x_and_z_for_body_and_armor() {
     for version in [LEGACY, 4671, MODERN] {
         let mut data = compound([
             ("ShowArms".into(), NbtValue::Byte(1)),
-            ("Pose".into(), NbtValue::Compound(compound([
-                ("Head".into(), NbtValue::List(NbtList::new(
-                    NbtTagType::Float,
-                    vec![NbtValue::Float(30.0), NbtValue::Float(20.0), NbtValue::Float(-40.0)],
-                ))),
-                ("RightArm".into(), NbtValue::List(NbtList::new(
-                    NbtTagType::Float,
-                    vec![NbtValue::Float(15.0), NbtValue::Float(-25.0), NbtValue::Float(35.0)],
-                ))),
-            ]))),
+            (
+                "Pose".into(),
+                NbtValue::Compound(compound([
+                    (
+                        "Head".into(),
+                        NbtValue::List(NbtList::new(
+                            NbtTagType::Float,
+                            vec![
+                                NbtValue::Float(30.0),
+                                NbtValue::Float(20.0),
+                                NbtValue::Float(-40.0),
+                            ],
+                        )),
+                    ),
+                    (
+                        "RightArm".into(),
+                        NbtValue::List(NbtList::new(
+                            NbtTagType::Float,
+                            vec![
+                                NbtValue::Float(15.0),
+                                NbtValue::Float(-25.0),
+                                NbtValue::Float(35.0),
+                            ],
+                        )),
+                    ),
+                ])),
+            ),
         ]);
-        data.insert("equipment".into(), equipment([
-            ("head", stack("iron_helmet")), ("chest", stack("iron_chestplate")),
-        ]));
+        data.insert(
+            "equipment".into(),
+            equipment([
+                ("head", stack("iron_helmet")),
+                ("chest", stack("iron_chestplate")),
+            ]),
+        );
         let resolved = catalog.resolve(&entity("armor_stand", data), version);
         close(resolved.pose.part_rotations["head"], [-30.0, 20.0, 40.0]);
-        close(resolved.pose.part_rotations["right_arm"], [-15.0, -25.0, -35.0]);
+        close(
+            resolved.pose.part_rotations["right_arm"],
+            [-15.0, -25.0, -35.0],
+        );
         close(resolved.pose.part_rotations["left_arm"], [10.0, 0.0, 10.0]);
-        close(resolved.pose.part_rotations["armor_head_0_head"], [-30.0, 20.0, 40.0]);
-        close(resolved.pose.part_rotations["armor_chest_0_right_arm"], [-15.0, -25.0, -35.0]);
+        close(
+            resolved.pose.part_rotations["armor_head_0_head"],
+            [-30.0, 20.0, 40.0],
+        );
+        close(
+            resolved.pose.part_rotations["armor_chest_0_right_arm"],
+            [-15.0, -25.0, -35.0],
+        );
     }
 }
 
@@ -577,22 +625,40 @@ fn mannequin_profile_selects_offline_skin_geometry_and_avatar_scale() {
     for version in [4554, 4556, 4671, 4786, MODERN] {
         for (profile, family_id, texture, fallback) in [
             (None, "mannequin_slim", "entity/player/slim/alex", false),
-            (Some(compound([
-                ("id".into(), NbtValue::IntArray(vec![0, 0, 0, 15])),
-                ("model".into(), NbtValue::String("wide".into())),
-                ("texture".into(), NbtValue::String("example:entity/local_skin".into())),
-            ])), "mannequin_wide", "example:entity/local_skin", false),
-            (Some(compound([
-                ("id".into(), NbtValue::IntArray(vec![0, 0, 0, 15])),
-            ])), "mannequin_wide", "entity/player/wide/steve", true),
+            (
+                Some(compound([
+                    ("id".into(), NbtValue::IntArray(vec![0, 0, 0, 15])),
+                    ("model".into(), NbtValue::String("wide".into())),
+                    (
+                        "texture".into(),
+                        NbtValue::String("example:entity/local_skin".into()),
+                    ),
+                ])),
+                "mannequin_wide",
+                "example:entity/local_skin",
+                false,
+            ),
+            (
+                Some(compound([(
+                    "id".into(),
+                    NbtValue::IntArray(vec![0, 0, 0, 15]),
+                )])),
+                "mannequin_wide",
+                "entity/player/wide/steve",
+                true,
+            ),
         ] {
             let mut data = NbtCompound::default();
             if let Some(profile) = profile {
                 data.insert("profile".into(), NbtValue::Compound(profile));
             }
             let resolved = catalog.resolve(&entity("mannequin", data), version);
-            let ResolvedModel::Parts { family } = resolved.model else { panic!("parts") };
-            let VariantModel::Parts(parts) = &resolved.variant.model else { panic!("parts") };
+            let ResolvedModel::Parts { family } = resolved.model else {
+                panic!("parts")
+            };
+            let VariantModel::Parts(parts) = &resolved.variant.model else {
+                panic!("parts")
+            };
             assert_eq!(family.id, family_id);
             assert_eq!(parts.textures[0], texture);
             assert_eq!(resolved.pose.scale, 0.9375);
@@ -605,29 +671,46 @@ fn mannequin_profile_selects_offline_skin_geometry_and_avatar_scale() {
 fn mannequin_unavailable_or_invalid_profiles_are_explicit_offline_fallbacks() {
     let catalog = EntityCatalog::builtin().unwrap();
     for (profile, reason) in [
-        (NbtValue::Compound(compound([
-            ("texture".into(), NbtValue::String("https://example.invalid/skin.png".into())),
-        ])), "invalid-profile-texture"),
-        (NbtValue::Compound(compound([
-            ("texture".into(), NbtValue::String("example:../private".into())),
-        ])), "invalid-profile-texture"),
-        (NbtValue::Compound(compound([
-            ("id".into(), NbtValue::IntArray(vec![1, 2, 3])),
-        ])), "invalid-profile-id"),
+        (
+            NbtValue::Compound(compound([(
+                "texture".into(),
+                NbtValue::String("https://example.invalid/skin.png".into()),
+            )])),
+            "invalid-profile-texture",
+        ),
+        (
+            NbtValue::Compound(compound([(
+                "texture".into(),
+                NbtValue::String("example:../private".into()),
+            )])),
+            "invalid-profile-texture",
+        ),
+        (
+            NbtValue::Compound(compound([("id".into(), NbtValue::IntArray(vec![1, 2, 3]))])),
+            "invalid-profile-id",
+        ),
     ] {
         let data = compound([("profile".into(), profile)]);
         let resolved = catalog.resolve(&entity("mannequin", data), MODERN);
         assert_eq!(resolved.profile_fallback, Some(reason));
-        let VariantModel::Parts(parts) = &resolved.variant.model else { panic!("parts") };
+        let VariantModel::Parts(parts) = &resolved.variant.model else {
+            panic!("parts")
+        };
         assert_eq!(parts.family, "mannequin_slim");
         assert_eq!(parts.textures[0], "entity/player/slim/alex");
     }
     // UUID.hashCode is signed; floorMod, not abs/remainder, chooses the slot.
-    let data = compound([("profile".into(), NbtValue::Compound(compound([
-        ("id".into(), NbtValue::String("80000000-0000-0000-0000-000000000000".into())),
-    ])))]);
+    let data = compound([(
+        "profile".into(),
+        NbtValue::Compound(compound([(
+            "id".into(),
+            NbtValue::String("80000000-0000-0000-0000-000000000000".into()),
+        )])),
+    )]);
     let resolved = catalog.resolve(&entity("mannequin", data), MODERN);
-    let VariantModel::Parts(parts) = &resolved.variant.model else { panic!("parts") };
+    let VariantModel::Parts(parts) = &resolved.variant.model else {
+        panic!("parts")
+    };
     assert_eq!(parts.family, "mannequin_wide");
     assert_eq!(parts.textures[0], "entity/player/wide/sunny");
 }
@@ -648,21 +731,34 @@ fn mannequin_name_only_profiles_use_exact_offline_identity_and_preserve_uuid_pre
             ] {
                 let data = compound([("profile".into(), profile)]);
                 let resolved = catalog.resolve(&entity("mannequin", data), version);
-                let VariantModel::Parts(parts) = &resolved.variant.model else { panic!("parts") };
+                let VariantModel::Parts(parts) = &resolved.variant.model else {
+                    panic!("parts")
+                };
                 assert_eq!(parts.family, model, "{name} {version}");
                 assert_eq!(parts.textures[0], texture, "{name} {version}");
                 // Default skin selection is exact; the requested online skin
                 // itself still cannot be claimed available offline.
-                assert_eq!(resolved.profile_fallback, Some("profile-unavailable-offline"));
+                assert_eq!(
+                    resolved.profile_fallback,
+                    Some("profile-unavailable-offline")
+                );
             }
         }
-        let data = compound([("profile".into(), NbtValue::Compound(compound([
-            ("name".into(), NbtValue::String("Steve".into())),
-            ("id".into(), NbtValue::IntArray(vec![0, 0, 0, 0])),
-            ("texture".into(), NbtValue::String("example:entity/local_skin".into())),
-        ])))]);
+        let data = compound([(
+            "profile".into(),
+            NbtValue::Compound(compound([
+                ("name".into(), NbtValue::String("Steve".into())),
+                ("id".into(), NbtValue::IntArray(vec![0, 0, 0, 0])),
+                (
+                    "texture".into(),
+                    NbtValue::String("example:entity/local_skin".into()),
+                ),
+            ])),
+        )]);
         let resolved = catalog.resolve(&entity("mannequin", data), version);
-        let VariantModel::Parts(parts) = &resolved.variant.model else { panic!("parts") };
+        let VariantModel::Parts(parts) = &resolved.variant.model else {
+            panic!("parts")
+        };
         assert_eq!(parts.family, "mannequin_slim", "saved UUID wins over name");
         assert_eq!(parts.textures[0], "example:entity/local_skin");
         assert_eq!(resolved.profile_fallback, None);
@@ -674,17 +770,35 @@ fn mannequin_crouching_offsets_body_equipment_and_arms_after_item_pose() {
     let catalog = EntityCatalog::builtin().unwrap();
     let data = compound([
         ("pose".into(), NbtValue::String("crouching".into())),
-        ("equipment".into(), equipment([
-            ("mainhand", stack("torch")), ("chest", stack("iron_chestplate")),
-        ])),
+        (
+            "equipment".into(),
+            equipment([
+                ("mainhand", stack("torch")),
+                ("chest", stack("iron_chestplate")),
+            ]),
+        ),
     ]);
     let resolved = catalog.resolve(&entity("mannequin", data), MODERN);
-    close(resolved.pose.part_rotations["body"], [-0.5f32.to_degrees(), 0.0, 0.0]);
-    close(resolved.pose.part_rotations["right_arm"], [18.0 - 0.4f32.to_degrees(), 0.0, 0.0]);
-    close(resolved.pose.part_rotations["armor_chest_0_right_arm"], [18.0 - 0.4f32.to_degrees(), 0.0, 0.0]);
+    close(
+        resolved.pose.part_rotations["body"],
+        [-0.5f32.to_degrees(), 0.0, 0.0],
+    );
+    close(
+        resolved.pose.part_rotations["right_arm"],
+        [18.0 - 0.4f32.to_degrees(), 0.0, 0.0],
+    );
+    close(
+        resolved.pose.part_rotations["armor_chest_0_right_arm"],
+        [18.0 - 0.4f32.to_degrees(), 0.0, 0.0],
+    );
     close(resolved.pose.part_translations["head"], [0.0, -4.2, 0.0]);
-    close(resolved.pose.part_translations["armor_chest_0_body"], [0.0, -3.2, 0.0]);
-    let ResolvedModel::Parts { family } = resolved.model else { panic!("parts") };
+    close(
+        resolved.pose.part_translations["armor_chest_0_body"],
+        [0.0, -3.2, 0.0],
+    );
+    let ResolvedModel::Parts { family } = resolved.model else {
+        panic!("parts")
+    };
     assert_eq!(family.translation, [0.0, -0.125, 0.0]);
 }
 
@@ -722,7 +836,14 @@ fn reported_code_paths_match_the_keys_this_module_reads() {
         ),
         (
             "mannequin",
-            &["hidden_layers", "HandItems", "equipment", "FallFlying", "profile", "pose"],
+            &[
+                "hidden_layers",
+                "HandItems",
+                "equipment",
+                "FallFlying",
+                "profile",
+                "pose",
+            ],
             &[],
         ),
     ];

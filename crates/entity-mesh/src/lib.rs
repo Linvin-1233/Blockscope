@@ -16,10 +16,10 @@ mod item;
 mod mesh;
 mod painting;
 mod parts;
-mod projectile;
 mod prepare;
-mod report;
+mod projectile;
 mod quad;
+mod report;
 mod sign;
 mod snapshot;
 mod special;
@@ -29,12 +29,12 @@ mod transform;
 
 pub use attachment::{AttachmentOutput, build_attachments};
 pub use billboard::billboard_quads;
-pub use block_entity::{
-    append_block_entity_details, collect_block_entity_item_stacks, has_block_entity_details,
-};
 pub use block::{
     block_quads, block_state_from_nbt, collect_block_states, parse_block_state_string,
     quads_for_state,
+};
+pub use block_entity::{
+    append_block_entity_details, collect_block_entity_item_stacks, has_block_entity_details,
 };
 pub use diagnostics::{
     EntityMeshDiagnostic, INVALID_ATTACHMENT, INVALID_DISPLAY, INVALID_TRANSFORM, MISSING_ITEM,
@@ -53,11 +53,11 @@ pub use prepare::{
     PreparedEntityMesh, PreparedSceneMesh, ScenePreparationError, has_supplemental_geometry,
     prepare_entity_mesh, prepare_scene_mesh, requires_prepared_bounds, static_block_render_bounds,
 };
+pub use quad::EntityQuad;
 pub use report::{
     EntityContentOptions, RenderBounds, ScenePreparationOptions, SceneRenderReport,
     SceneResourceReport,
 };
-pub use quad::EntityQuad;
 pub use sign::{
     has_sign_text, has_sign_text as has_sign_text_with_legacy_lines, prepare_sign_fonts,
 };

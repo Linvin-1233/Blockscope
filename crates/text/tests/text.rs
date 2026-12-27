@@ -16,7 +16,10 @@ fn texture_budget_preflights_generated_glyphs_and_recovers_next_request() {
     {
         let scope = source.texture_budget_scope(7);
         assert!(TextRenderer::open(source.fork().unwrap()).is_err());
-        assert_eq!(scope.check().unwrap_err().code, blockscope_material::MaterialErrorCode::AssetLimit);
+        assert_eq!(
+            scope.check().unwrap_err().code,
+            blockscope_material::MaterialErrorCode::AssetLimit
+        );
     }
     let scope = source.texture_budget_scope(8);
     let renderer = TextRenderer::open(source.fork().unwrap()).unwrap();
@@ -35,7 +38,10 @@ fn texture_budget_includes_bitmap_fonts_and_generated_glyphs() {
     // Existing Option-based font loading can fall back; the request guard must
     // reject that result instead of returning partial preparation success.
     assert_eq!(renderer.textures().bytes(), 8);
-    assert_eq!(scope.check().unwrap_err().code, blockscope_material::MaterialErrorCode::AssetLimit);
+    assert_eq!(
+        scope.check().unwrap_err().code,
+        blockscope_material::MaterialErrorCode::AssetLimit
+    );
 }
 
 fn write_png(path: &Path, width: u32, height: u32, rgba: &[u8]) {

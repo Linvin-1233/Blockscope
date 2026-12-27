@@ -16,6 +16,10 @@ mod util;
 mod view;
 mod voxel;
 
+pub use block_entity::{
+    BlockEntityGeometry, BlockEntityTexture, EntityCuboid, append_entity_cuboid,
+    block_entity_geometry,
+};
 pub use builder::{
     PageMesher, PageProgress, SurfaceCatalog, SurfaceScratch, build_mesh, build_mesh_parallel,
     build_mesh_parallel_with_options, build_mesh_parallel_with_options_and_progress,
@@ -23,10 +27,6 @@ pub use builder::{
     build_mesh_streaming_owned_with_options_and_progress, build_mesh_streaming_with_options,
     build_mesh_streaming_with_options_and_progress, build_mesh_with_options, count_mesh_quads,
     estimate_mesh_quads, try_stream_mesh,
-};
-pub use block_entity::{
-    BlockEntityGeometry, BlockEntityTexture, EntityCuboid, append_entity_cuboid,
-    block_entity_geometry,
 };
 pub use catalog::{
     BlockCatalog, CatalogError, CatalogErrorCode, ColorBlockCatalog, ColorSnapshot, ResolvedBlock,

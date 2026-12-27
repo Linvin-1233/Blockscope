@@ -169,6 +169,12 @@ below are approved. Existing completion and visual gates are unchanged.
 
 ### Local evidence refresh — 2026-12-27
 
+- [x] Apply CI formatting/lint repairs for 40f113f: normalize reported Rust
+      formatting, preserve lazy depth selection with an explicit match, and
+      iterate mushroom quads directly without weakening the three-layer oracle.
+      Changed-file rustfmt and native GPU/WASM Clippy pass on installed Rust 1.100;
+      retain all existing remote quality gates and unrelated local changes.
+
 All final visual acceptance belongs to the user, individually. No new candidate
 has been approved; no `reviewed` flag was changed to true.
 

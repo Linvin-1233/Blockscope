@@ -10,19 +10,39 @@ use std::fs;
 fn empty_saved_hand_stacks_do_not_create_items_or_missing_resource_errors() {
     let attachment: Attachment = serde_json::from_value(
         serde_json::json!({"kind":"item", "source":"held", "itemContext":"ground"}),
-    ).unwrap();
+    )
+    .unwrap();
     for (id, count) in [
-        ("minecraft:stone", 0), ("minecraft:stone", -1), ("minecraft:air", 1),
+        ("minecraft:stone", 0),
+        ("minecraft:stone", -1),
+        ("minecraft:air", 1),
     ] {
         let entity = Entity {
-            id: "minecraft:fox".into(), local_pos: [0.0; 3], rotation: [0.0; 2], motion: None,
-            data: NbtCompound { entries: [("held".into(), NbtValue::Compound(NbtCompound {
-                entries: [("id".into(), NbtValue::String(id.into())), ("count".into(), NbtValue::Int(count))].into(),
-            }))].into() },
+            id: "minecraft:fox".into(),
+            local_pos: [0.0; 3],
+            rotation: [0.0; 2],
+            motion: None,
+            data: NbtCompound {
+                entries: [(
+                    "held".into(),
+                    NbtValue::Compound(NbtCompound {
+                        entries: [
+                            ("id".into(), NbtValue::String(id.into())),
+                            ("count".into(), NbtValue::Int(count)),
+                        ]
+                        .into(),
+                    }),
+                )]
+                .into(),
+            },
         };
-        let output = item_attachment_quads(&attachment, &entity, None, 0, 4903, Transform::IDENTITY);
+        let output =
+            item_attachment_quads(&attachment, &entity, None, 0, 4903, Transform::IDENTITY);
         assert!(output.quads.is_empty());
-        assert!(!output.missing_item, "empty stacks are not missing resources");
+        assert!(
+            !output.missing_item,
+            "empty stacks are not missing resources"
+        );
         assert!(!output.missing_special_handler);
     }
 }

@@ -813,7 +813,7 @@ fn mooshroom_blocks_keep_pack_geometry_and_all_three_original_layer_matrices() {
         for vertex in reference.vertices {
             let [x, y, z] = vertex.map(f64::from);
             let block = [8.0 - x, y - 8.0, z - 8.0];
-            for index in 0..3 {
+            for (index, quad) in result.quads.iter().enumerate() {
                 let expected = match index {
                     0 => {
                         let p = rotate(block, -48.0);
@@ -832,12 +832,12 @@ fn mooshroom_blocks_keep_pack_geometry_and_all_three_original_layer_matrices() {
                     }
                 };
                 assert!(
-                    result.quads[index].positions.iter().any(|actual| actual
+                    quad.positions.iter().any(|actual| actual
                         .iter()
                         .zip(expected)
                         .all(|(a, b)| (a - b).abs() < 2e-5)),
                     "mushroom {index}: {expected:?} vs {:?}",
-                    result.quads[index].positions
+                    quad.positions
                 );
             }
         }

@@ -14,10 +14,20 @@ fn portal_effect_clones_and_remaps_without_copying_pixels() {
     let original = source.portal_effect(id).unwrap();
     assert_eq!(original.layers, 16);
     assert!(!source.has_transparency(id));
-    assert!(source.sample(id, [0.2, 0.3], TextureFilter::Nearest).is_none());
+    assert!(
+        source
+            .sample(id, [0.2, 0.3], TextureFilter::Nearest)
+            .is_none()
+    );
     let clone = source.clone();
-    assert!(std::ptr::eq(original.sky, clone.portal_effect(id).unwrap().sky));
-    assert!(std::ptr::eq(original.portal, clone.portal_effect(id).unwrap().portal));
+    assert!(std::ptr::eq(
+        original.sky,
+        clone.portal_effect(id).unwrap().sky
+    ));
+    assert!(std::ptr::eq(
+        original.portal,
+        clone.portal_effect(id).unwrap().portal
+    ));
     let mut merged = TextureSet::new();
     merged.insert_rgba(1, 1, vec![255; 4]).unwrap();
     let offset = merged.append(&source).unwrap();
@@ -67,6 +77,9 @@ fn generated_portal_inputs_respect_shared_request_quota() {
     let sky = textures.insert_rgba(1, 1, vec![255; 4]).unwrap();
     assert!(textures.insert_rgba(1, 1, vec![255; 4]).is_none());
     assert!(textures.insert_portal_effect(sky, sky, false).is_none());
-    assert_eq!(scope.check().unwrap_err().code, crate::MaterialErrorCode::AssetLimit);
+    assert_eq!(
+        scope.check().unwrap_err().code,
+        crate::MaterialErrorCode::AssetLimit
+    );
     assert!(!textures.has_effects());
 }

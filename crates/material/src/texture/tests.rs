@@ -296,7 +296,10 @@ fn budget_rejects_decoded_size_before_reading_pixel_data() {
     let mut textures = TextureSet::for_source(&source);
 
     assert!(textures.load(&source, "block/large").is_none());
-    assert_eq!(scope.check().unwrap_err().code, crate::MaterialErrorCode::AssetLimit);
+    assert_eq!(
+        scope.check().unwrap_err().code,
+        crate::MaterialErrorCode::AssetLimit
+    );
     assert!(textures.is_empty());
     assert_eq!(textures.missing(), 0);
 }
@@ -315,7 +318,10 @@ fn budget_is_shared_by_forks_and_recovers_in_a_later_request() {
         let scope = source.texture_budget_scope(4);
         first.load(&source, "block/pixel").unwrap();
         assert!(second.load(&fork, "block/pixel").is_none());
-        assert_eq!(scope.check().unwrap_err().code, crate::MaterialErrorCode::AssetLimit);
+        assert_eq!(
+            scope.check().unwrap_err().code,
+            crate::MaterialErrorCode::AssetLimit
+        );
         assert_eq!(second.missing(), 0);
     }
     let scope = source.texture_budget_scope(8);
@@ -330,15 +336,24 @@ fn budget_charges_allocations_not_texture_sharing() {
     let source = AssetSource::new();
     let scope = source.texture_budget_scope(8);
     let mut original = TextureSet::for_source(&source);
-    original.insert_generated_rgba(1, 1, || vec![255; 4]).unwrap();
+    original
+        .insert_generated_rgba(1, 1, || vec![255; 4])
+        .unwrap();
     let cloned = original.clone();
     let mut merged = TextureSet::for_source(&source);
     merged.append(&cloned).unwrap();
     merged.append_texture(&original, 0).unwrap();
     merged.insert_generated_rgba(1, 1, || vec![127; 4]).unwrap();
     scope.check().unwrap();
-    assert!(merged.insert_generated_rgba(1, 1, || panic!("over-budget allocation")).is_none());
-    assert_eq!(scope.check().unwrap_err().code, crate::MaterialErrorCode::AssetLimit);
+    assert!(
+        merged
+            .insert_generated_rgba(1, 1, || panic!("over-budget allocation"))
+            .is_none()
+    );
+    assert_eq!(
+        scope.check().unwrap_err().code,
+        crate::MaterialErrorCode::AssetLimit
+    );
 }
 
 #[test]
@@ -352,7 +367,10 @@ fn nested_scopes_keep_the_original_cap_and_sticky_failure() {
         assert!(!inner.is_outermost());
         assert!(inner.reserve_existing(1).is_err());
     }
-    assert_eq!(outer.check().unwrap_err().code, crate::MaterialErrorCode::AssetLimit);
+    assert_eq!(
+        outer.check().unwrap_err().code,
+        crate::MaterialErrorCode::AssetLimit
+    );
     drop(outer);
     let fresh = source.texture_budget_scope(4);
     fresh.reserve_existing(4).unwrap();
@@ -368,7 +386,11 @@ fn rgb_png_expands_in_place_at_the_exact_decoded_budget() {
         let mut encoder = png::Encoder::new(BufWriter::new(File::create(&path).unwrap()), 2, 1);
         encoder.set_color(png::ColorType::Rgb);
         encoder.set_depth(png::BitDepth::Eight);
-        encoder.write_header().unwrap().write_image_data(&[10, 20, 30, 40, 50, 60]).unwrap();
+        encoder
+            .write_header()
+            .unwrap()
+            .write_image_data(&[10, 20, 30, 40, 50, 60])
+            .unwrap();
     }
     let mut source = AssetSource::new();
     source.add_dir(dir.path()).unwrap();
@@ -376,7 +398,10 @@ fn rgb_png_expands_in_place_at_the_exact_decoded_budget() {
     let mut textures = TextureSet::for_source(&source);
 
     let id = textures.load(&source, "block/rgb").unwrap();
-    assert_eq!(textures.get(id).unwrap().rgba, [10, 20, 30, 255, 40, 50, 60, 255]);
+    assert_eq!(
+        textures.get(id).unwrap().rgba,
+        [10, 20, 30, 255, 40, 50, 60, 255]
+    );
     assert_eq!(textures.bytes(), 8);
     scope.check().unwrap();
 }
@@ -404,7 +429,10 @@ fn texture_read_errors_remain_distinguishable_and_are_not_cached_as_missing() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("assets/minecraft/textures/block/pixel.png");
     fs::create_dir_all(path.parent().unwrap()).unwrap();
-    File::create(&path).unwrap().set_len(8 * 1024 * 1024 + 1).unwrap();
+    File::create(&path)
+        .unwrap()
+        .set_len(8 * 1024 * 1024 + 1)
+        .unwrap();
     let mut source = AssetSource::new();
     source.add_dir(dir.path()).unwrap();
     let mut textures = TextureSet::for_source(&source);
@@ -426,12 +454,19 @@ fn texture_read_errors_remain_distinguishable_and_are_not_cached_as_missing() {
 fn archive_read_errors_keep_their_original_error_code() {
     let asset = "assets/minecraft/textures/block/pixel.png";
     let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
-    writer.start_file(asset, zip::write::SimpleFileOptions::default()
-        .compression_method(zip::CompressionMethod::Stored)).unwrap();
+    writer
+        .start_file(
+            asset,
+            zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Stored),
+        )
+        .unwrap();
     writer.write_all(b"pixel contents").unwrap();
     let mut bytes = writer.finish().unwrap().into_inner();
-    let offset = bytes.windows(b"pixel contents".len())
-        .position(|bytes| bytes == b"pixel contents").unwrap();
+    let offset = bytes
+        .windows(b"pixel contents".len())
+        .position(|bytes| bytes == b"pixel contents")
+        .unwrap();
     bytes[offset] ^= 1; // Leave the original ZIP CRC to force a read error.
     let mut source = AssetSource::new();
     source.add_zip_bytes(bytes).unwrap();
@@ -460,13 +495,22 @@ fn material_fallback_after_budget_failure_is_not_persistently_cached() {
     {
         let scope = materials.source().texture_budget_scope(3);
         materials.resolve(&state);
-        assert_eq!(scope.check().unwrap_err().code, crate::MaterialErrorCode::AssetLimit);
+        assert_eq!(
+            scope.check().unwrap_err().code,
+            crate::MaterialErrorCode::AssetLimit
+        );
         assert!(materials.info_for(&state).is_none());
         assert_eq!(materials.textures().missing(), 0);
     }
     let scope = materials.source().texture_budget_scope(4);
     let resolved = materials.resolve(&state);
-    assert!(resolved.model.quads.iter().any(|quad| quad.texture != NO_TEXTURE));
+    assert!(
+        resolved
+            .model
+            .quads
+            .iter()
+            .any(|quad| quad.texture != NO_TEXTURE)
+    );
     assert!(materials.info_for(&state).unwrap().textured);
     scope.check().unwrap();
 }
@@ -478,14 +522,23 @@ fn raw_texture_insertion_obeys_the_request_budget() {
     let mut textures = TextureSet::for_source(&source);
     assert!(textures.insert_rgba(1, 1, vec![255; 4]).is_none());
     assert!(textures.is_empty());
-    assert_eq!(scope.check().unwrap_err().code, crate::MaterialErrorCode::AssetLimit);
+    assert_eq!(
+        scope.check().unwrap_err().code,
+        crate::MaterialErrorCode::AssetLimit
+    );
 }
 
 #[test]
 fn rejects_unsafe_texture_namespaces_without_missing_cache_entries() {
     let source = AssetSource::new();
     let mut textures = TextureSet::for_source(&source);
-    for path in ["../other:block/test", "..:block/test", "Upper:block/test", "a/b:block/test", "x:../test"] {
+    for path in [
+        "../other:block/test",
+        "..:block/test",
+        "Upper:block/test",
+        "a/b:block/test",
+        "x:../test",
+    ] {
         assert!(textures.load(&source, path).is_none());
     }
     assert_eq!(textures.missing(), 0);
@@ -494,14 +547,22 @@ fn rejects_unsafe_texture_namespaces_without_missing_cache_entries() {
 #[test]
 fn alias_loading_shares_a_previously_loaded_texture_at_the_budget_cap() {
     let dir = tempfile::tempdir().unwrap();
-    write_png(&dir.path().join("assets/minecraft/textures/block/pixel.png"), 1, 1, &[10, 20, 30, 255]);
+    write_png(
+        &dir.path().join("assets/minecraft/textures/block/pixel.png"),
+        1,
+        1,
+        &[10, 20, 30, 255],
+    );
     let mut source = AssetSource::new();
     source.add_dir(dir.path()).unwrap();
     let scope = source.texture_budget_scope(4);
     let mut textures = TextureSet::for_source(&source);
     let id = textures.load(&source, "block/pixel").unwrap();
 
-    assert_eq!(textures.load_either(&source, "block/old", "minecraft:textures/block/pixel"), Some(id));
+    assert_eq!(
+        textures.load_either(&source, "block/old", "minecraft:textures/block/pixel"),
+        Some(id)
+    );
     assert_eq!(textures.bytes(), 4);
     assert_eq!(textures.missing(), 0);
     scope.check().unwrap();

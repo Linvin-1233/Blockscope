@@ -141,7 +141,8 @@ fn breeze_wind_uses_128_pixel_atlas_without_resizing_its_cuboid() {
 fn dragon_head_mirrored_horn_keeps_west_atlas_after_root_scale_and_rotation() {
     let document: serde_json::Value = serde_json::from_str(include_str!(
         "../../entity/data/models/monster/ender_dragon.json"
-    )).unwrap();
+    ))
+    .unwrap();
     let mut family: ModelFamily = serde_json::from_value(document["families"][0].clone()).unwrap();
     family.parts.retain(|part| part.name == "head");
     let horn = family.parts[0].boxes[2].clone();
@@ -164,8 +165,10 @@ fn dragon_head_mirrored_horn_keeps_west_atlas_after_root_scale_and_rotation() {
             assert!((point[axis] - expected[axis]).abs() < 1e-12);
         }
     }
-    assert_eq!(face.uv, [[6.,10.],[6.,6.],[0.,6.],[0.,10.]]
-        .map(|uv| uv.map(|v| v / 256.0)));
+    assert_eq!(
+        face.uv,
+        [[6., 10.], [6., 6.], [0., 6.], [0., 10.]].map(|uv| uv.map(|v| v / 256.0))
+    );
 }
 
 #[test]

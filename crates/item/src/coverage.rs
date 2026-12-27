@@ -112,7 +112,9 @@ pub fn scan(
     coverage.unsupported_properties = diagnostics.unsupported_properties;
     coverage.unsupported_tints = diagnostics.unsupported_tints;
     coverage.missing_textures = diagnostics.missing_textures;
-    coverage.special_model_issues.clone_from(&diagnostics.special_model_issues);
+    coverage
+        .special_model_issues
+        .clone_from(&diagnostics.special_model_issues);
     coverage.missing_texture_paths = snapshot.textures().missing_paths().to_vec();
     Ok(coverage)
 }

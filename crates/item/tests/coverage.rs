@@ -67,7 +67,10 @@ fn modern_coverage_counts_generated_and_special() {
         }"#,
     );
 
-    write_png(&dir.path().join("assets/minecraft/textures/entity/chest/normal.png"));
+    write_png(
+        &dir.path()
+            .join("assets/minecraft/textures/entity/chest/normal.png"),
+    );
     let coverage = scan_coverage(source(dir.path()), 4189, SpecialItemHandlers::default()).unwrap();
     assert_eq!(coverage.total, 2);
     assert_eq!(coverage.generated, 1);

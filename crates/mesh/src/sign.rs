@@ -33,8 +33,12 @@ impl SignGeometry {
             (false, false) => "_sign",
         };
         let wood = name.strip_suffix(suffix)?;
-        if !["oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove",
-            "cherry", "pale_oak", "bamboo", "crimson", "warped"].contains(&wood) {
+        if ![
+            "oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove", "cherry",
+            "pale_oak", "bamboo", "crimson", "warped",
+        ]
+        .contains(&wood)
+        {
             return None;
         }
         let yaw = if wall {
@@ -61,7 +65,10 @@ impl SignGeometry {
         Some(Self {
             wall,
             hanging,
-            attached: state.properties.get("attached").is_some_and(|v| v == "true"),
+            attached: state
+                .properties
+                .get("attached")
+                .is_some_and(|v| v == "true"),
             rotation: -yaw,
         })
     }
@@ -90,7 +97,11 @@ impl SignGeometry {
             p[2] -= 7.0;
         }
         let [x, y, z] = self.rotate(p);
-        [8.0 + x, if self.hanging { 10.0 + y } else { 8.0 + y }, 8.0 + z]
+        [
+            8.0 + x,
+            if self.hanging { 10.0 + y } else { 8.0 + y },
+            8.0 + z,
+        ]
     }
 
     pub fn model_point(&self, p: [f32; 3]) -> [f32; 3] {
@@ -115,22 +126,43 @@ impl SignGeometry {
         let root = Matrix::scale([1.0, 1.0, -1.0])
             .then(Matrix::rotate([0.0, self.rotation, 0.0]))
             .then(Matrix::translate([8.0, 10.0, 8.0]));
-        add_cube(&mut output, cube([-7.0,-10.0,-1.0],[7.0,0.0,1.0],[0.0,12.0]),
-            [64.0,32.0],texture,root);
+        add_cube(
+            &mut output,
+            cube([-7.0, -10.0, -1.0], [7.0, 0.0, 1.0], [0.0, 12.0]),
+            [64.0, 32.0],
+            texture,
+            root,
+        );
         if self.wall {
-            add_cube(&mut output,cube([-8.0,4.0,-2.0],[8.0,6.0,2.0],[0.0,0.0]),
-                [64.0,32.0],texture,root);
+            add_cube(
+                &mut output,
+                cube([-8.0, 4.0, -2.0], [8.0, 6.0, 2.0], [0.0, 0.0]),
+                [64.0, 32.0],
+                texture,
+                root,
+            );
         }
         if self.attached && !self.wall {
-            add_cube(&mut output,cube([-6.0,0.0,0.0],[6.0,6.0,0.0],[14.0,6.0]),
-                [64.0,32.0],texture,root);
+            add_cube(
+                &mut output,
+                cube([-6.0, 0.0, 0.0], [6.0, 6.0, 0.0], [14.0, 6.0]),
+                [64.0, 32.0],
+                texture,
+                root,
+            );
         } else {
-            for x in [-5.0,5.0] {
-                for (angle,u) in [(-45.0,0.0),(45.0,6.0)] {
-                    let matrix = Matrix::rotate([0.0,angle,0.0])
-                        .then(Matrix::translate([x,6.0,0.0])).then(root);
-                    add_cube(&mut output,cube([-1.5,-6.0,0.0],[1.5,0.0,0.0],[u,6.0]),
-                        [64.0,32.0],texture,matrix);
+            for x in [-5.0, 5.0] {
+                for (angle, u) in [(-45.0, 0.0), (45.0, 6.0)] {
+                    let matrix = Matrix::rotate([0.0, angle, 0.0])
+                        .then(Matrix::translate([x, 6.0, 0.0]))
+                        .then(root);
+                    add_cube(
+                        &mut output,
+                        cube([-1.5, -6.0, 0.0], [1.5, 0.0, 0.0], [u, 6.0]),
+                        [64.0, 32.0],
+                        texture,
+                        matrix,
+                    );
                 }
             }
         }

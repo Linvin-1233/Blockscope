@@ -90,8 +90,13 @@ pub(crate) fn attachment_state(
         parse_block_state_string(state)
     } else {
         match attachment.source.get(&entity.data) {
-            Some(value @ (NbtValue::String(_) | NbtValue::Compound(_))) => block_state_from_nbt(value),
-            _ => attachment.default_state.as_deref().and_then(parse_block_state_string),
+            Some(value @ (NbtValue::String(_) | NbtValue::Compound(_))) => {
+                block_state_from_nbt(value)
+            }
+            _ => attachment
+                .default_state
+                .as_deref()
+                .and_then(parse_block_state_string),
         }
     }?;
     entity_state.apply_block_state(&mut state);
