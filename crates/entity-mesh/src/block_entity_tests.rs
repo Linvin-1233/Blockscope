@@ -275,6 +275,59 @@ fn hidden_container_inventory_is_never_prepared() {
     assert!(collect_block_entity_item_stacks(&scene).is_empty());
     assert!(!has_block_entity_details(&scene));
 }
+
+#[test]
+fn rejected_block_entities_report_location_without_preparing_items_or_replacing_base() {
+    let dir = tempfile::tempdir().unwrap();
+    item_pack(dir.path());
+    let mut data = NbtCompound::default();
+    data.insert(
+        "Items".into(),
+        list(vec![stack("minecraft:witness", 1, 0)], NbtTagType::Compound),
+    );
+    for (name, id, expected) in [
+        (
+            "minecraft:campfire",
+            "minecraft:bell",
+            "ENTITY_MESH_BLOCK_ENTITY_MISMATCH",
+        ),
+        (
+            "minecraft:campfire",
+            "minecraft:unknown_id",
+            "ENTITY_MESH_UNKNOWN_BLOCK_ENTITY",
+        ),
+        (
+            "minecraft:stone",
+            "minecraft:unknown_id",
+            "ENTITY_MESH_UNKNOWN_BLOCK_ENTITY",
+        ),
+    ] {
+        let mut scene = scene(name, data.clone());
+        scene.regions[0].block_entities[0].id = id.into();
+        let mut mesh = empty_mesh(&scene);
+        let replacements = append(
+            &scene,
+            &assets(dir.path()),
+            &mut mesh,
+            &EntityMeshLimits::default(),
+        )
+        .unwrap();
+        assert_eq!(
+            mesh.diagnostics.iter().map(|d| d.code).collect::<Vec<_>>(),
+            [expected],
+            "{id} on {name}"
+        );
+        let diagnostic = &mesh.diagnostics[0];
+        assert_eq!(diagnostic.entity_id, id);
+        assert_eq!(diagnostic.region, "details");
+        assert_eq!(diagnostic.entity_index, 0);
+        assert!(diagnostic.message.contains("[0, 0, 0]"));
+        assert!(collect_block_entity_item_stacks(&scene).is_empty());
+        assert!(replacements.is_empty());
+        assert!(mesh.pages.is_empty());
+        assert!(mesh.textures.is_empty());
+    }
+}
 #[test]
 fn buried_brushable_item_is_not_exposed_even_with_fabricated_animation_fields() {
     let mut data = NbtCompound::default();
