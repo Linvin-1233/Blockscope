@@ -54,10 +54,14 @@ pub(crate) fn apply(
         Some(NbtValue::Compound(data)) => Some(data),
         _ => None,
     };
-    let biome = match vanilla_key(data.and_then(|data| data.get("type"))) {
-        Some(key @ ("desert" | "jungle" | "savanna" | "snow" | "swamp" | "taiga")) => key,
-        _ => "plains",
-    };
+    let biome = vanilla_key(data.and_then(|data| data.get("type")))
+        .filter(|key| {
+            matches!(
+                *key,
+                "desert" | "jungle" | "savanna" | "snow" | "swamp" | "taiga"
+            )
+        })
+        .unwrap_or("plains");
     let profession = vanilla_key(data.and_then(|data| data.get("profession")));
     // The official .png.mcmeta hat metadata is identical for both professions
     // sprite sets; only the living villager's desert and snow types are FULL.
