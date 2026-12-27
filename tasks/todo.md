@@ -165,9 +165,10 @@ below are approved. Existing completion and visual gates are unchanged.
       contracts remain in `tasks/block-entity-inventory.md`,
       `tasks/block-entity-models-spec.md` and `tasks/block-entity-details-spec.md`.
 - [ ] Static projected end-portal/end-gateway surfaces are implemented on
-      CPU/DDA with offline GPU falling back to CPU; native GPU rendering
-      and gateway beams remain unsupported, and missing-context
-      diagnostics are not successful rendering.
+      CPU/DDA and natively on GPU builds (pixel-identical output not
+      guaranteed); builds without GPU still fall back to CPU. Gateway
+      beams remain unsupported, and missing-context diagnostics are not
+      successful rendering.
 
 ### Entity handoff — 2026-12-27
 
@@ -186,8 +187,8 @@ below are approved. Existing completion and visual gates are unchanged.
       1.21.10/1.21.11 saved armadillo static poses. Restore historical
       cold-pig fur on 1.21.10/1.21.11, inflating only its saddle body by
       0.001 model unit so the saddle stays visible over the coplanar fur.
-- [x] Implement static sitting poses for 1.21.10/1.21.11 kittens and wolf
-      pups; 1.20.1 remains to be verified.
+- [x] Implement static sitting poses for 1.20.1/1.21.10/1.21.11 kittens
+      and wolf pups.
 - [x] Fix ordinary and spectral arrow UVs and saved shake, with CLI
       galleries in `renders/arrow-fix-<version>/` (1.20.1, 1.21.10,
       1.21.11, 26.2). The earlier handoff gallery batch (34 cases / 170
@@ -205,8 +206,8 @@ below are approved. Existing completion and visual gates are unchanged.
 - [x] The 96-region, 8-kind, 196147-entity mixed dropped-item stress test
       has a synthetic baseline.
 - [x] Project static end-portal/end-gateway surfaces on CPU and DDA;
-      offline GPU automatically falls back to CPU for projected portal
-      materials.
+      GPU builds now render them natively (see second round below), and
+      builds without GPU still fall back to CPU.
 - [x] Keep the synthetic substitute separate: the original five private
       files are still missing, so use `fixtures/private/synthetic/cases.json`
       instead of claiming the private corpus ran. Build both binaries first
@@ -217,20 +218,40 @@ below are approved. Existing completion and visual gates are unchanged.
       `entity-gallery`, use the committed
       `xtask/data/entity_animal_cases.json` and
       `xtask/data/entity_arrow_cases.json` cases; see those files for details.
-Second round in progress (none of these is claimed complete):
-- [ ] Verify 1.20.1 kitten and wolf-pup sitting poses.
-- [ ] Expand versioned item-stack coverage.
-- [ ] Cover arrow boundary cases.
-- [ ] Inventory across all 24 versions.
-- [ ] Evaluate GPU projection.
-- [ ] Native GPU portal rendering, gateway beams, all-version completion
-      and item-by-item human acceptance remain unfinished. Glowing is
-      deferred this round by explicit user decision and remains an
-      unfinished goal when sufficient data is available.
-- [ ] Run the gallery and workspace gates for the second-round items.
-      Keep visual acceptance pending. (`cargo xtask check` passed at
-      `fb7b944` in the previous round; that pass is not claimed for the
-      in-progress items above.)
+Second round (2026-12-27):
+- [x] Verify/render 1.20.1 kitten and wolf-pup sitting poses.
+- [x] Verify ordinary dropped items across 24 versions and vault displays
+      in 19 versions (stated scope only, not full item-stack acceptance).
+- [ ] Cover arrow boundary cases; results are not yet recorded here and
+      remain pending verification.
+- [x] Inventory across all 24 versions: registry-aligned baseline measured
+      at snapshot `fb7b944` in
+      `renders/handoff/catalog-baseline-registry-aligned.json` — 4
+      registered IDs without a catalog entry (5 version-ID pairs:
+      poplar_boat and poplar_chest_boat in 26.3, creaking_transient in
+      1.21.2–1.21.3, cushion in 26.3), 41 missing default materials
+      (llama 9, trader_llama 9, farm sheep/chicken/cow/pig 21, breeze 2),
+      and 826 version-fallback rows. Measurement alone resolves none of
+      these.
+- [x] Render poplar boats in 26.3 and creaking/creaking_transient in
+      1.21.2–1.21.3.
+- [x] Native GPU portal projection (`846917e`, `951c0e1`): GPU builds
+      render natively (pixel-identical output not guaranteed); builds
+      without GPU still fall back to CPU. 12 Metal baseline comparisons
+      recorded.
+- [ ] Re-check the baseline after the fixes above and resolve the
+      remaining gaps: cushion, the 41 missing default materials
+      (llama/trader_llama, farm animals, breeze) and the 826
+      version-fallback rows. Do not mark full acceptance or a full-suite
+      pass from these counts.
+- [ ] Gateway beams, all-version completion and item-by-item human
+      acceptance remain unfinished. Glowing is deferred this round by
+      explicit user decision and remains an unfinished goal when
+      sufficient data is available.
+- [ ] Run the gallery and workspace gates for the remaining second-round
+      items. Keep visual acceptance pending. (`cargo xtask check` passed
+      at `fb7b944` in the previous round; that pass is not claimed for
+      items still pending verification above.)
 
 ### Local evidence refresh — 2026-12-27
 
