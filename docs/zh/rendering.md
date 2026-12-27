@@ -46,7 +46,7 @@ cargo build --release -p blockscope-cli --features gpu
 cargo run --release -p blockscope-cli --features gpu -- render model.litematic --backend auto
 ```
 
-默认后端为 `auto`，使用确定性策略，并通过 `backendUsed` 报告生成图像的后端。`--backend cpu` 是逐字节精确的参考路径，也是显式精确性覆盖选项；`--backend gpu` 仍强制使用 GPU，在没有硬件适配器时以 `BACKEND_UNAVAILABLE` 失败。服务协议接受相同的 `backend` 值（`cpu`、`gpu` 或 `auto`；默认 `auto`），并在 `hello` 消息中公布 `backends`。
+默认后端为 `auto`，使用确定性策略，并通过 `backendUsed` 报告生成图像的后端。`--backend cpu` 是逐字节精确的参考路径，也是显式精确性覆盖选项；`--backend gpu` 仍强制使用 GPU，在没有硬件适配器时以 `BACKEND_UNAVAILABLE` 失败。例外情形是渲染实际提交了投影传送门材质：直接 GPU 会话无法渲染该效果，因此离线 CLI 和受支持的 `serve` 路径会回退到 CPU，并报告实际的 `backendUsed`。服务协议接受相同的 `backend` 值（`cpu`、`gpu` 或 `auto`；默认 `auto`），并在 `hello` 消息中公布 `backends`。
 
 `auto` 仅在预计渲染更快时选择 GPU：至少 10,000 个四边形、存在硬件适配器、场景跨度在安全 f32 范围内、分配位于显存 60% 的工作集内，并预计比 CPU 成本模型快 5%。当 GPU 上下文尚未初始化且 CPU 至少有八个线程时，`auto` 对单视图一次性任务优先选择精确 CPU，因为着色器编译和设备设置无法摊销；多视图任务和较弱 CPU 仍可能选择 GPU。模型使用解析后的线程数、内部像素数、视图数和流式模式；R1/R2 实测结果见[性能基线](/zh/performance-baselines-history#gpu-性能路径最终结果（2026-11-06）)。检测不确定时，策略优先选择 CPU。
 

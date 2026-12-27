@@ -93,7 +93,10 @@ The default backend is `auto`, which runs a deterministic policy and reports
 the backend that produced the image through `backendUsed`. `--backend cpu` is
 the byte-exact reference and the explicit exactness override; `--backend gpu`
 still forces the GPU and fails with `BACKEND_UNAVAILABLE` when no hardware
-adapter exists. The service protocol accepts the same `backend` value (`cpu`,
+adapter exists. The exception is a render that actually submits a projected
+portal material: a direct GPU session cannot render that effect, so the
+offline CLI and supported `serve` paths fall back to the CPU and report the
+actual `backendUsed`. The service protocol accepts the same `backend` value (`cpu`,
 `gpu`, or `auto`; default `auto`) and advertises `backends` in its `hello`
 message.
 

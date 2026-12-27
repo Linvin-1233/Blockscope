@@ -117,8 +117,11 @@ Video jobs always use the complete mesh, so `streamMesh` must be omitted or `off
 the GPU only for a hardware adapter, a safe f32 scene span, an allocation inside
 the 60 percent VRAM working set, at least 10,000 quads, and a predicted 5 percent
 win. `auto` may therefore return approximate GPU output; exact callers must send
-`cpu`. An explicit `gpu` request returns `BACKEND_UNAVAILABLE` instead of
-silently using the CPU. `streamMesh=on` supports one view; multi-view requests
+`cpu`. An explicit `gpu` request generally returns `BACKEND_UNAVAILABLE` instead of
+silently using the CPU. The exception is a request that actually submits a
+projected portal material: a direct GPU session cannot render that effect, so
+the supported `serve` paths fall back to the CPU and report the actual
+`backendUsed`. `streamMesh=on` supports one view; multi-view requests
 must omit it or use `off`. Streaming bypasses the scene/mesh cache.
 
 Paths must be absolute. The worker rejects relative paths with `INVALID_REQUEST`, so behaviour does not depend on the worker's working directory.
