@@ -148,24 +148,44 @@ pub(super) fn collect_texts(
     data: &NbtCompound,
     version: i32,
 ) -> Vec<blockscope_text::TextComponent> {
+    use blockscope_text::TextComponent;
+
     let Some(data) = saved_entity(state, data) else {
         return Vec::new();
     };
+    let Some(id) = string(data.get("id")) else {
+        return Vec::new();
+    };
+    let Ok(catalog) = blockscope_entity::EntityCatalog::builtin() else {
+        return Vec::new();
+    };
+    let ids = crate::prepare::builtin_text_entity_ids(catalog);
+    let is_text_candidate = if id.contains(':') {
+        ids.contains(id)
+    } else {
+        ids.contains(format!("minecraft:{id}").as_str())
+    };
+    if !is_text_candidate {
+        return Vec::new();
+    }
     if validate_tree(data, &EntityMeshLimits::default()).is_err() {
         return Vec::new();
     }
     let Some(entity) = decode(data) else {
         return Vec::new();
     };
-    let Ok(catalog) = blockscope_entity::EntityCatalog::builtin() else {
-        return Vec::new();
-    };
     let resolved = catalog.resolve(&entity, version);
-    let values: Vec<_> = match &resolved.variant.model {
+    match &resolved.variant.model {
         VariantModel::Display(display)
             if display.display_kind == blockscope_entity::DisplayKind::Text =>
         {
-            display.source.get(&entity.data).into_iter().collect()
+            vec![
+                display
+                    .source
+                    .get(&entity.data)
+                    .map(TextComponent::from_nbt)
+                    .unwrap_or_else(|| TextComponent::literal("")),
+            ]
         }
         VariantModel::Parts(parts) => parts
             .attachments
@@ -173,13 +193,10 @@ pub(super) fn collect_texts(
             .filter(|a| a.kind == blockscope_entity::AttachmentKind::Text)
             .filter(|a| a.when.as_ref().is_none_or(|p| p.evaluate(&entity)))
             .filter_map(|a| a.source.get(&entity.data))
+            .map(TextComponent::from_nbt)
             .collect(),
         _ => Vec::new(),
-    };
-    values
-        .into_iter()
-        .map(blockscope_text::TextComponent::from_nbt)
-        .collect()
+    }
 }
 /// Resolve every internal display once. No temporary Scene or mutable source is
 /// retained by the geometry pass, and identical variants share decoded textures.

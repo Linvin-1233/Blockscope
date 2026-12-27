@@ -1,3 +1,5 @@
+use crate::block_entity::collect_block_entity_text_components;
+use crate::sign::collect_component_fonts;
 use crate::snapshot::build_entity_mesh_for_content;
 use crate::{
     EntityContentOptions, EntityMesh, EntityMeshError, EntityMeshInputs, EntityMeshLimits,
@@ -18,6 +20,7 @@ use blockscope_scene::{BlockStateKey, Bounds, Scene};
 use blockscope_text::TextRenderer;
 use std::collections::BTreeSet;
 use std::fmt;
+use std::sync::OnceLock;
 
 #[derive(Debug)]
 pub struct ScenePreparationError {
@@ -168,34 +171,35 @@ fn check_textures(bytes: u64, maximum: u64) -> Result<(), ScenePreparationError>
     Ok(())
 }
 
-fn text_entity_ids(catalog: &EntityCatalog) -> BTreeSet<&str> {
+pub(crate) fn builtin_text_entity_ids(
+    catalog: &'static EntityCatalog,
+) -> &'static BTreeSet<&'static str> {
     use blockscope_entity::{AttachmentKind, DisplayKind, VariantModel};
-    catalog
-        .entity_types()
-        .filter(|entity_type| {
-            entity_type
-                .variants
-                .iter()
-                .any(|variant| match &variant.model {
-                    VariantModel::Display(display) => display.display_kind == DisplayKind::Text,
-                    VariantModel::Parts(parts) => parts
-                        .attachments
-                        .iter()
-                        .any(|attachment| attachment.kind == AttachmentKind::Text),
-                    _ => false,
-                })
-        })
-        .map(|entity_type| entity_type.id.as_str())
-        .collect()
+    static IDS: OnceLock<BTreeSet<&'static str>> = OnceLock::new();
+    IDS.get_or_init(|| {
+        catalog
+            .entity_types()
+            .filter(|entity_type| {
+                entity_type
+                    .variants
+                    .iter()
+                    .any(|variant| match &variant.model {
+                        VariantModel::Display(display) => display.display_kind == DisplayKind::Text,
+                        VariantModel::Parts(parts) => parts
+                            .attachments
+                            .iter()
+                            .any(|attachment| attachment.kind == AttachmentKind::Text),
+                        _ => false,
+                    })
+            })
+            .map(|entity_type| entity_type.id.as_str())
+            .collect()
+    })
 }
 
-fn prepare_entity_fonts(
-    scene: &Scene,
-    catalog: &EntityCatalog,
-    ids: &BTreeSet<&str>,
-    renderer: &mut TextRenderer,
-) {
+fn collect_entity_fonts(scene: &Scene, catalog: &'static EntityCatalog) -> BTreeSet<String> {
     use blockscope_entity::{AttachmentKind, DisplayKind, VariantModel};
+    let ids = builtin_text_entity_ids(catalog);
     let mut fonts = BTreeSet::new();
     for region in &scene.regions {
         let version = if region.data_version == 0 {
@@ -210,8 +214,10 @@ fn prepare_entity_fonts(
             let resolved = catalog.resolve(entity, version);
             match &resolved.variant.model {
                 VariantModel::Display(display) if display.display_kind == DisplayKind::Text => {
+                    // An empty text display still lays out the vanilla empty component.
+                    fonts.insert(blockscope_text::DEFAULT_FONT.to_owned());
                     if let Some(value) = display.source.get(&entity.data) {
-                        crate::sign::collect_component_fonts(
+                        collect_component_fonts(
                             &blockscope_text::TextComponent::from_nbt(value),
                             &mut fonts,
                         );
@@ -226,7 +232,7 @@ fn prepare_entity_fonts(
                                 .is_none_or(|when| when.evaluate(entity))
                             && let Some(value) = attachment.source.get(&entity.data)
                         {
-                            crate::sign::collect_component_fonts(
+                            collect_component_fonts(
                                 &blockscope_text::TextComponent::from_nbt(value),
                                 &mut fonts,
                             );
@@ -237,44 +243,7 @@ fn prepare_entity_fonts(
             }
         }
     }
-    for font in fonts {
-        let _ = renderer.load_font(&font);
-    }
-}
-
-fn needs_text(
-    scene: &Scene,
-    catalog: &EntityCatalog,
-    ids: &BTreeSet<&str>,
-    content: EntityContentOptions,
-) -> bool {
-    use blockscope_entity::{AttachmentKind, DisplayKind, VariantModel};
-    use blockscope_nbt::NbtValue;
-    if content.include_block_entity_details && has_sign_text(scene) {
-        return true;
-    }
-    scene.regions.iter().any(|region| {
-        let version = if region.data_version == 0 { scene.metadata.minecraft_data_version } else { region.data_version };
-        (content.include_entities && region.entities.iter().any(|entity| {
-            if !ids.contains(entity.id.as_str()) { return false; }
-            let resolved = catalog.resolve(entity, version);
-            match &resolved.variant.model {
-                VariantModel::Display(display) => display.display_kind == DisplayKind::Text,
-                VariantModel::Parts(parts) => parts.attachments.iter().any(|attachment| {
-                    attachment.kind == AttachmentKind::Text
-                        && attachment.source.get(&entity.data).is_some()
-                        && attachment.when.as_ref().is_none_or(|when| when.evaluate(entity))
-                }),
-                _ => false,
-            }
-        })) || (content.include_block_entity_details && region.block_entities.iter().any(|block| {
-            ["SpawnData", "spawn_data"].iter().any(|key| {
-                let Some(NbtValue::Compound(spawn)) = block.data.get(key) else { return false };
-                let Some(NbtValue::Compound(entity)) = spawn.get("entity") else { return false };
-                matches!(entity.get("id"), Some(NbtValue::String(id)) if matches!(id.as_str(), "minecraft:text_display" | "text_display"))
-            })
-        }))
-    })
+    fonts
 }
 
 fn internal(error: impl fmt::Display) -> ScenePreparationError {
@@ -397,17 +366,24 @@ fn prepare_entity_mesh_from_source(
         )?;
     }
     let items = item_renderer.snapshot();
-    let text_ids = if content.include_entities {
-        text_entity_ids(catalog)
+    let mut fonts = if content.include_entities {
+        collect_entity_fonts(scene, catalog)
     } else {
         BTreeSet::new()
     };
-    let text = if needs_text(scene, catalog, &text_ids, content) {
+    let sign_text = content.include_block_entity_details && has_sign_text(scene);
+    // The sign font pass also collects preview text when signs are present.
+    if content.include_block_entity_details && !sign_text {
+        for component in collect_block_entity_text_components(scene) {
+            collect_component_fonts(&component, &mut fonts);
+        }
+    }
+    let text = if sign_text || !fonts.is_empty() {
         TextRenderer::open(source.fork()?).ok().map(|mut renderer| {
-            if content.include_entities {
-                prepare_entity_fonts(scene, catalog, &text_ids, &mut renderer);
+            for font in fonts {
+                let _ = renderer.load_font(&font);
             }
-            if content.include_block_entity_details {
+            if sign_text {
                 prepare_sign_fonts(scene, &mut renderer);
             }
             renderer.snapshot()
