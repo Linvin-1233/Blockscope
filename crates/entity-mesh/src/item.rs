@@ -27,6 +27,26 @@ pub fn item_entity_quads(
     data_version: i32,
     root: Transform,
 ) -> ItemOutput {
+    item_entity_quads_with_static_drop_root(
+        variant,
+        entity,
+        items,
+        item_offset,
+        data_version,
+        root,
+        root,
+    )
+}
+
+pub(crate) fn item_entity_quads_with_static_drop_root(
+    variant: &ItemVariant,
+    entity: &Entity,
+    items: Option<&ItemSnapshot>,
+    item_offset: u16,
+    data_version: i32,
+    root: Transform,
+    static_drop_root: Transform,
+) -> ItemOutput {
     let stack = if entity.id == "minecraft:item" {
         variant
             .stack
@@ -46,7 +66,6 @@ pub fn item_entity_quads(
         ..ItemRenderContext::default()
     };
     let model_transform = Transform::from_model_spec(&variant.transform);
-    let transform = model_transform.then(root);
     let Some(items) = items else {
         return ItemOutput {
             missing_item: true,
@@ -61,7 +80,7 @@ pub fn item_entity_quads(
         };
     }
     if entity.id != "minecraft:item" {
-        return item_quads_for_mesh(&mesh, items, item_offset, transform);
+        return item_quads_for_mesh(&mesh, items, item_offset, model_transform.then(root));
     }
     let mut output = ItemOutput::default();
     // Freeze bob/spin at age=0, phase=0. The model's bottom determines hover height.
@@ -75,6 +94,11 @@ pub fn item_entity_quads(
             depth_stack_step(depth)
         };
         seeded_offsets(seed, copies, flat_step)
+    });
+    let transform = model_transform.then(if seeded.is_some() {
+        static_drop_root
+    } else {
+        root
     });
     for copy in 0..copies {
         let offset = seeded

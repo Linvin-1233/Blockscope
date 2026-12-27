@@ -157,7 +157,7 @@ fn prepare(root: &Path, scene: &Scene, catalog: &EntityCatalog) -> ItemSnapshot 
 }
 
 #[test]
-fn version_matched_reports_reproduce_vanilla_drop_offsets() {
+fn seeded_drop_clusters_use_static_spin_in_world_space() {
     // 1.20.1 apple: Item.getId + tag.Damage and ground Z scale of 0.5.
     // 26.2 stone: captured from ItemEntityRenderer.submitMultipleFromCount.
     let cases = [
@@ -182,7 +182,7 @@ fn version_matched_reports_reproduce_vanilla_drop_offsets() {
             ],
         ),
     ];
-    let catalog = catalog();
+    let catalog = Box::leak(Box::new(catalog()));
     for (version, id, registry_id, offsets) in cases {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
@@ -211,46 +211,70 @@ fn version_matched_reports_reproduce_vanilla_drop_offsets() {
             fs::create_dir_all(&components).unwrap();
             fs::write(components.join("stone.json"), r#"{"components":{}}"#).unwrap();
         }
-        let scene = scene(entity(id, 33, modern), version);
-        let entity = &scene.regions[0].entities[0];
-        let resolved = catalog.resolve(entity, version);
-        let VariantModel::Item(variant) = &resolved.variant.model else {
-            panic!("not item")
-        };
-        let render = |report_version| {
+        let render = |report_version, count, yaw| {
             fs::write(
                 root.join("version.json"),
                 format!(r#"{{"world_version":{report_version}}}"#),
             )
             .unwrap();
-            let snapshot = prepare(root, &scene, &catalog);
-            item_entity_quads(
-                variant,
-                entity,
-                Some(&snapshot),
-                0,
-                version,
-                Transform::IDENTITY,
+            let mut dropped = entity(id, count, modern);
+            dropped.rotation = [yaw, 0.0];
+            let scene = scene(dropped, version);
+            let snapshot = prepare(root, &scene, catalog);
+            let materials = EntityMaterialSet::open_with_catalog(source(root), catalog);
+            let mesh = build_entity_mesh(
+                &scene,
+                &EntityMeshInputs {
+                    materials: None,
+                    entities: &materials.snapshot(&scene),
+                    items: Some(&snapshot),
+                    text: None,
+                    specials: &SpecialEntityRegistry::default(),
+                    limits: Default::default(),
+                },
             )
-            .quads
+            .unwrap();
+            assert!(mesh.diagnostics.is_empty(), "{:?}", mesh.diagnostics);
+            mesh.pages
+                .iter()
+                .flat_map(|page| {
+                    page.quads.iter().map(|quad| {
+                        quad.positions(page).map(|point| {
+                            std::array::from_fn::<_, 3, _>(|axis| {
+                                f64::from(point[axis]) + page.origin[axis] as f64
+                            })
+                        })
+                    })
+                })
+                .collect::<Vec<_>>()
         };
-        let exact = render(version);
-        let fallback = render(version + 1);
-        let quads_per_copy = exact.len() / 4;
+        let exact = render(version, 33, 0.0);
+        let single = render(version, 1, 0.0);
+        let quads_per_copy = single.len();
         assert!(quads_per_copy > 0);
-        for (copy, expected) in exact.chunks_exact(quads_per_copy).skip(1).zip(offsets) {
-            for axis in 0..3 {
-                let actual = copy[0].positions[0][axis] - exact[0].positions[0][axis];
+        assert_eq!(exact.len(), quads_per_copy * 4);
+        let assert_offset = |positions: &[[[f64; 3]; 4]], copy: usize, expected: [f64; 3]| {
+            let first = positions[0][0];
+            let other = positions[copy * quads_per_copy][0];
+            for (axis, expected) in expected.into_iter().enumerate() {
+                let actual = other[axis] - first[axis];
                 assert!(
-                    (actual - expected[axis]).abs() < 1e-7,
-                    "{version} {id} axis {axis}: {actual} != {}",
-                    expected[axis]
+                    (actual - expected).abs() < 5e-6,
+                    "{version} {id} axis {axis}: {actual} != {expected}"
                 );
             }
+        };
+        for (copy, expected) in offsets.into_iter().enumerate() {
+            assert_offset(&exact, copy + 1, expected);
         }
-        assert_eq!(exact.len(), fallback.len());
-        let fallback_x = fallback[quads_per_copy].positions[0][0] - fallback[0].positions[0][0];
-        assert!((fallback_x - 0.12).abs() < 1e-7);
+        assert_eq!(exact, render(version, 33, 90.0));
+        // Without report context the fallback keeps its existing yaw transform.
+        assert_offset(&render(version + 1, 33, 0.0), 1, [-0.12, 0.04, 0.09]);
+        assert_offset(&render(version + 1, 33, 90.0), 1, [-0.09, 0.04, -0.12]);
+        let single_turned = render(version, 1, 90.0);
+        assert_ne!(single, single_turned);
+        assert_eq!(single, render(version + 1, 1, 0.0));
+        assert_eq!(single_turned, render(version + 1, 1, 90.0));
     }
 }
 

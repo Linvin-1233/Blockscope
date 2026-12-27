@@ -257,13 +257,20 @@ pub(crate) fn build_entity_mesh_for_content(
                         )
                     } else {
                         let root = root_transform(None, &resolved.pose, world, 1.0, None);
-                        crate::item::item_entity_quads(
+                        // Both verified ItemEntityRenderers use getSpin (age / 20 + bob offset),
+                        // independent of saved yaw. At the static zero phase only scale and
+                        // world position remain for a verified cluster.
+                        let static_drop_root =
+                            Transform::scale([f64::from(resolved.pose.scale); 3])
+                                .then(Transform::translation(world));
+                        crate::item::item_entity_quads_with_static_drop_root(
                             item,
                             entity,
                             inputs.items,
                             texture_sources.item_offset,
                             data_version,
                             root,
+                            static_drop_root,
                         )
                     };
                     if output.missing_item {
