@@ -10,11 +10,29 @@
 
 **Status:** Active
 
+<<<<<<< Updated upstream
 - [x] PR 48 review: overlap final cell owner
 - [x] PR 48 review: moving piston DDA supplement/replace
 - [x] PR 48 review: custom furnace minecart preload
 - [x] PR 48 review: custom catalog pig/arrow
 - [x] PR 48 review: audit consumed/unchecked keys match before redaction
+=======
+- [x] Remove the rejected selector specification and its review task.
+- [x] Validate existing auto on six scene types and twelve configurations,
+      with 192 successful renders. Reproduce GPU misselection in all three
+      two-thread configurations. Record timings, image differences and bounded
+      rule recommendations in [the results](existing-auto-validation-results.md).
+
+- [x] Replay `000001` with `--backend auto --auto-policy cost` using the
+      same textured release settings. The policy skipped DDA estimates
+      (`uncalibrated-assets`) and ran streamed CPU in 17.48 s. The PNG
+      matched the explicit CPU output byte for byte.
+
+- [x] Measure `000001` at 9565785 with 26.2 textures, 1024², SS2 and 12 threads.
+      Single release run per backend, DDA 455.20 s / 600.12 MiB versus CPU
+      exact streaming 19.08 s / 589.86 MiB. 2,889 pixels differ in RGB
+      (maximum channel delta 70), with identical alpha and coverage.
+>>>>>>> Stashed changes
 
 - [x] Preserve exact sample coverage of reversible transparent quads in table,
       tiled spill and banded CPU rendering. Check compact storage, translated
@@ -2592,3 +2610,7 @@ For implementation evidence and the outstanding private benchmark, see the V1 ch
 - [x] Replay 20 inputs against the CPU and corrected DDA references, plus the rejected input and budget cases.
 - [x] Run the workspace suite, diagnostics, GPU feature checks and WASM lint.
 - [x] Verify legacy signs, ray boundaries and coplanar depth across local builds. Replay CPU/DDA differences by sample and preserve the two transparency policies.
+
+## Build cache cleanup
+
+- [x] Run `cargo clean --target-dir D:\vscodeProj\Blockscope\target` and verify the build directory is absent or empty.
