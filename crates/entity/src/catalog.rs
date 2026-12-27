@@ -318,7 +318,13 @@ impl EntityCatalog {
                 entity.id.as_str(),
                 "minecraft:arrow" | "minecraft:spectral_arrow"
             ) && !crate::monster_state::arrow_version_is_verified(data_version));
-        let (mut variant, variant_fallback) = self.select_variant(&entity_type, entity);
+        let health_variant = self
+            .is_builtin()
+            .then(|| crate::monster_health::select_variant(&entity_type, entity, data_version))
+            .flatten();
+        let (mut variant, variant_fallback) = health_variant
+            .map(|variant| (variant, false))
+            .unwrap_or_else(|| self.select_variant(&entity_type, entity));
         let profile_fallback = crate::humanoid_state::prepare_mannequin(entity, &mut variant);
 
         let parts = match &variant.model {
@@ -385,6 +391,7 @@ impl EntityCatalog {
         let mut code_paths = code_paths(entity, data_version);
         if self.is_builtin() {
             code_paths.extend(crate::villager_state::consumed_paths(entity, data_version));
+            code_paths.extend(crate::monster_health::consumed_paths(entity, data_version));
         }
         if uses_invisible {
             code_paths.insert("Invisible");
