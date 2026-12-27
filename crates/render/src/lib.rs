@@ -41,7 +41,7 @@ pub use rasterizer::{
     BackendDecision, BackendPolicyInput, GpuAdapterKind, GpuStageTimings, RenderOutput,
     RenderStatistics, StreamingRenderer, TileProgress, decide_backend, render_mesh,
     render_mesh_with_progress, render_mesh_with_textures, render_mesh_with_textures_and_progress,
-    select_backend, will_stream,
+    select_backend, uses_portal_effect, will_stream,
 };
 #[cfg(feature = "gpu")]
 pub use rasterizer::{StreamSegmentLayer, StreamSegments};

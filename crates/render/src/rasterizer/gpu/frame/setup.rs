@@ -86,6 +86,11 @@ impl<'a> GpuFrameSession<'a> {
         let gpu_translucent = mode == SessionMode::ArenaWboit;
         let setup_started = Instant::now();
         options.validate().map_err(GpuFailure::Unavailable)?;
+        if crate::uses_portal_effect(&mesh.pages, textures) {
+            return Err(GpuFailure::Unavailable(
+                RenderError::portal_effect_unsupported(),
+            ));
+        }
         if interactive {
             // The compact shader has no per-quad camera-facing mode, so a
             // billboard would render with a fixed orientation. Refuse the

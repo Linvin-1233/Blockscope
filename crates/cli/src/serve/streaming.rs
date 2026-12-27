@@ -55,7 +55,11 @@ pub(super) fn process_streaming(
     let bounds_ms = bounds_started.elapsed().as_secs_f64() * 1000.0;
     options.render_bounds = Some(render_bounds);
     let auto_backend = options.backend == RenderBackend::Auto;
-    if auto_backend {
+    if options.backend != RenderBackend::Cpu
+        && crate::stream_uses_portal_effect(&scene, snapshot.as_ref())
+    {
+        options.backend = RenderBackend::Cpu;
+    } else if auto_backend {
         let estimate = crate::estimate_scene_quads(
             &scene,
             snapshot.as_ref(),

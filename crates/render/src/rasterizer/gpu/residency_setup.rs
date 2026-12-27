@@ -1,6 +1,27 @@
-use super::backend;
-use super::compact;
+use super::{atlas, backend, compact};
+use crate::RenderError;
+use blockscope_mesh::{MeshPage, PageMesher};
+use std::sync::Arc;
 use wgpu::util::DeviceExt;
+
+/// All residency paths validate pages before encoding, including background
+/// meshing and refinement.
+#[derive(Clone)]
+pub(super) struct GpuPageMesher<'a> {
+    pub(super) mesher: PageMesher<'a>,
+    pub(super) portal_effect_ids: Arc<[u16]>,
+}
+
+impl GpuPageMesher<'_> {
+    pub(super) fn build_page(&mut self, origin: [i32; 3]) -> Result<MeshPage, RenderError> {
+        let page = self
+            .mesher
+            .build_page(origin)
+            .map_err(|error| RenderError::invalid(format!("page mesh failed: {error}")))?;
+        atlas::check_portal_effects(std::slice::from_ref(&page), &self.portal_effect_ids)?;
+        Ok(page)
+    }
+}
 
 pub(super) fn build_face_shade_bind_group(
     device: &wgpu::Device,

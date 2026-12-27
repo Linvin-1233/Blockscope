@@ -37,14 +37,12 @@ pub(super) struct HostGeometry {
 
 impl HostGeometry {
     pub(super) fn build(
-        mesher: &mut PageMesher<'_>,
+        mesher: &mut GpuPageMesher<'_>,
         origin: [i32; 3],
         options: &RenderOptions,
         frame_origin: [i32; 3],
     ) -> Result<Self, RenderError> {
-        let page = mesher
-            .build_page(origin)
-            .map_err(|e| RenderError::invalid(format!("page mesh failed: {e}")))?;
+        let page = mesher.build_page(origin)?;
         let mut records = encode_page(&page, options, frame_origin, SLOT_QUADS);
         for layer in [&mut records.opaque, &mut records.translucent] {
             layer.compact.shrink_to_fit();

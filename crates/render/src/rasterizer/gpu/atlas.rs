@@ -1,7 +1,8 @@
 use crate::RenderError;
 use blockscope_material::{TextureFilter, TextureSet};
+use blockscope_mesh::{MeshPage, NO_TEXTURE};
 use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock, Weak};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use wgpu::util::DeviceExt;
 
 /// One texture region inside the atlas. `xy` is the origin and `zw` the size.
@@ -14,6 +15,7 @@ pub(super) struct Atlas {
     /// Indexed by texture id. Missing ids keep a zero rect, which the shader
     /// treats as an untextured draw.
     pub(super) rects: Vec<AtlasRect>,
+    portal_effect_ids: Vec<u16>,
 }
 
 /// The cache budget is derived from the 60 percent VRAM working set by the GPU
@@ -40,6 +42,7 @@ pub(super) struct CachedAtlas {
     _rect_buffer: wgpu::Buffer,
     nearest: AtlasBinding,
     linear: AtlasBinding,
+    pub(super) portal_effect_ids: Arc<[u16]>,
     pub(super) bytes: u64,
     pub(super) cache_hit: bool,
 }
@@ -51,6 +54,22 @@ impl CachedAtlas {
             TextureFilter::Linear => &self.linear.bind_group,
         }
     }
+}
+
+pub(super) fn check_portal_effects(
+    pages: &[MeshPage],
+    effect_ids: &[u16],
+) -> Result<(), RenderError> {
+    if !effect_ids.is_empty()
+        && pages.iter().any(|page| {
+            page.quads.iter().any(|quad| {
+                quad.texture != NO_TEXTURE && effect_ids.binary_search(&quad.texture).is_ok()
+            })
+        })
+    {
+        return Err(RenderError::portal_effect_unsupported());
+    }
+    Ok(())
 }
 
 struct CacheEntry {
@@ -218,6 +237,7 @@ fn build_cached(
         _rect_buffer: rect_buffer,
         nearest,
         linear,
+        portal_effect_ids: atlas.portal_effect_ids.into(),
         bytes,
         cache_hit: false,
     })
@@ -321,16 +341,26 @@ pub(super) fn build(
             height: 1,
             rgba: vec![255, 255, 255, 255],
             rects: Vec::new(),
+            portal_effect_ids: Vec::new(),
         });
     };
 
     let limit = max_texture_dimension.min(MAX_ATLAS_SIDE);
-    let entries: Vec<(u32, u32)> = (0..textures.len())
-        .map(|index| {
-            let texture = textures.get(index as u16).expect("texture ids are dense");
-            (texture.width, texture.height)
-        })
-        .collect();
+    let mut entries = Vec::with_capacity(textures.len());
+    let mut texture_ids = Vec::with_capacity(textures.len());
+    let mut portal_effect_ids = Vec::new();
+    for index in 0..textures.len() {
+        let id = index as u16;
+        // An effect ID aliases the sky pixels in TextureSet for resource
+        // ownership. Keep its rect empty so it never samples those pixels.
+        if textures.has_effects() && textures.portal_effect(id).is_some() {
+            portal_effect_ids.push(id);
+        } else {
+            let texture = textures.get(id).expect("texture ids are dense");
+            texture_ids.push(id);
+            entries.push((texture.width, texture.height));
+        }
+    }
 
     let packed = pack(&entries, limit).ok_or_else(|| {
         RenderError::unavailable(format!(
@@ -346,7 +376,8 @@ pub(super) fn build(
     let mut rects = vec![[0u32; 4]; textures.len()];
 
     for (index, origin) in packed.origins.iter().enumerate() {
-        let texture = textures.get(index as u16).expect("texture ids are dense");
+        let id = texture_ids[index];
+        let texture = textures.get(id).expect("texture ids are dense");
         let (width, height) = entries[index];
         if origin[0] + width > packed.width || origin[1] + height > packed.height {
             return Err(RenderError::unavailable(
@@ -356,7 +387,7 @@ pub(super) fn build(
         let expected = (u64::from(width) * u64::from(height) * 4) as usize;
         if texture.rgba.len() != expected {
             return Err(RenderError::unavailable(format!(
-                "texture {index} has {} bytes, expected {expected}",
+                "texture {id} has {} bytes, expected {expected}",
                 texture.rgba.len()
             )));
         }
@@ -371,7 +402,7 @@ pub(super) fn build(
                 .copy_from_slice(&texture.rgba[source_start..source_end]);
         }
 
-        rects[index] = [origin[0], origin[1], origin[0] + width, origin[1] + height];
+        rects[usize::from(id)] = [origin[0], origin[1], origin[0] + width, origin[1] + height];
     }
 
     Ok(Atlas {
@@ -379,6 +410,7 @@ pub(super) fn build(
         height: packed.height,
         rgba,
         rects,
+        portal_effect_ids,
     })
 }
 

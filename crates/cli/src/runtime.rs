@@ -17,7 +17,7 @@ use blockscope_render::GpuRenderSession;
 use blockscope_render::{
     BackendDecision, Background, RenderBackend, RenderOptions, RenderOutput, TileProgress,
     render_mesh, render_mesh_with_progress, render_mesh_with_textures,
-    render_mesh_with_textures_and_progress, select_backend,
+    render_mesh_with_textures_and_progress, select_backend, uses_portal_effect,
 };
 use blockscope_scene::{Bounds, Scene};
 use std::path::Path;
@@ -25,6 +25,8 @@ use std::time::Instant;
 
 mod bounds;
 mod content;
+#[cfg(test)]
+mod portal_tests;
 mod streaming;
 pub(crate) use bounds::stream_render_bounds;
 pub(crate) use content::{
@@ -32,7 +34,8 @@ pub(crate) use content::{
     render_report_json,
 };
 pub(crate) use streaming::{
-    StreamTarget, build_scene_mesh_streaming_owned, stream_target, try_scene_stream,
+    StreamTarget, build_scene_mesh_streaming_owned, stream_target, stream_uses_portal_effect,
+    try_scene_stream,
 };
 
 /// Upper bound for mesh and rasterizer worker threads.
@@ -109,9 +112,13 @@ pub(crate) fn resolve_view_backends(
     textures: Option<&TextureSet>,
     options: &[RenderOptions],
 ) -> Vec<RenderOptions> {
-    // Billboard quads are oriented during CPU projection. Multi-view GPU
-    // batching cannot represent them yet, so resolve every view to CPU.
-    if mesh.has_billboards() {
+    // Resolve before opening a shared GPU session so all views keep geometry
+    // that requires CPU projection.
+    if options
+        .iter()
+        .any(|options| options.backend != RenderBackend::Cpu)
+        && (mesh.has_billboards() || uses_portal_effect(&mesh.pages, textures))
+    {
         let mut resolved = options.to_vec();
         for options in &mut resolved {
             options.backend = RenderBackend::Cpu;

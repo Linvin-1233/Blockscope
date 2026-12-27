@@ -2,8 +2,8 @@
 use crate::CliError;
 use blockscope_material::{MaterialSnapshot, TextureSet};
 use blockscope_mesh::{
-    ColorBlockCatalog, MeshBuildOptions, MeshLimits, MeshPage, MeshStatistics, PageProgress,
-    try_stream_mesh,
+    BlockCatalog, ColorBlockCatalog, MeshBuildOptions, MeshLimits, MeshPage, MeshStatistics,
+    NO_TEXTURE, PageProgress, try_stream_mesh,
 };
 #[cfg(feature = "gpu")]
 use blockscope_render::GpuRenderSession;
@@ -11,6 +11,23 @@ use blockscope_render::{
     RenderBackend, RenderError, RenderOptions, RenderOutput, StreamingRenderer,
 };
 use blockscope_scene::Scene;
+
+/// Decide before drawing any chunk. Only block states used by this scene can
+/// require the effect; the snapshot may retain unrelated cached textures.
+pub(crate) fn stream_uses_portal_effect(
+    scene: &Scene,
+    snapshot: Option<&MaterialSnapshot>,
+) -> bool {
+    snapshot.is_some_and(|snapshot| {
+        let textures = snapshot.textures();
+        textures.has_effects()
+            && scene.statistics.blocks.keys().any(|state| {
+                snapshot.resolve(state).model.quads.iter().any(|quad| {
+                    quad.texture != NO_TEXTURE && textures.portal_effect(quad.texture).is_some()
+                })
+            })
+    })
+}
 
 /// Build a streaming mesh whose chunks are handed to `sink` by value.
 pub(crate) fn build_scene_mesh_streaming_owned<F>(

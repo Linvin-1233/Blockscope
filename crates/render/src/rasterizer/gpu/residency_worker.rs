@@ -1,6 +1,5 @@
-use super::ram::HostGeometry;
+use super::{GpuPageMesher, ram::HostGeometry};
 use crate::{RenderError, RenderOptions};
-use blockscope_mesh::PageMesher;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -88,7 +87,7 @@ pub(super) struct PreparationBudget {
 
 impl GeometryWorker {
     pub(super) fn start(
-        mut mesher: PageMesher<'static>,
+        mut mesher: GpuPageMesher<'static>,
         origins: Arc<Vec<[i32; 3]>>,
         start: usize,
         options: RenderOptions,

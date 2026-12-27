@@ -3,7 +3,7 @@ use blockscope_material::TextureSet;
 use blockscope_mesh::Mesh;
 use blockscope_render::{
     GpuStageTimings, RenderBackend, RenderOptions, RenderOutput, RenderStatistics, render_mesh,
-    render_mesh_with_textures,
+    render_mesh_with_textures, uses_portal_effect,
 };
 use blockscope_scene::Scene;
 use blockscope_video::{Ffmpeg, FramePlan, VideoEncoder, VideoError, VideoSettings};
@@ -56,7 +56,12 @@ pub(crate) fn render_video(
     #[cfg(not(feature = "gpu"))]
     let actual_backend = RenderBackend::Cpu;
 
-    match job.options.backend {
+    let mut requested_backend = job.options.backend;
+    if requested_backend != RenderBackend::Cpu && uses_portal_effect(&job.mesh.pages, job.textures)
+    {
+        requested_backend = RenderBackend::Cpu;
+    }
+    match requested_backend {
         RenderBackend::Cpu => {}
         RenderBackend::Gpu | RenderBackend::Auto => {
             #[cfg(feature = "gpu")]

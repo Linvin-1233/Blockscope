@@ -251,6 +251,8 @@ impl GpuRenderSession {
     }
 
     pub(super) fn render_pages_inner(&mut self, pages: &[MeshPage]) -> Result<(), GpuFailure> {
+        atlas::check_portal_effects(pages, &self.atlas.portal_effect_ids)
+            .map_err(GpuFailure::Failed)?;
         let device = &self.context.device;
         let queue = &self.context.queue;
 
