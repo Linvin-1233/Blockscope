@@ -241,6 +241,10 @@ pub(crate) fn prepare(
     family.translation = source.translation;
     family.source_version.clone_from(&source.source_version);
     family.notes.clone_from(&source.notes);
+    if species == "chicken" && family.id == "chicken_baby" {
+        // The modern chick aims its body; the historical rig has a separate head.
+        pose.head_part = Some("head".into());
+    }
     // CAT/CAT_BABY bake the renderer's 0.8 root scale into the layer.
     pose.scale = 1.0;
     if let VariantModel::Parts(parts) = &mut Arc::make_mut(variant).model {
