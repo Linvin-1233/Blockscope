@@ -167,6 +167,18 @@ below are approved. Existing completion and visual gates are unchanged.
 - [ ] Projected end-portal/end-gateway effects and gateway beams remain
       unsupported; missing-context diagnostics are not successful rendering.
 
+### Entity handoff — 2026-12-27
+
+- [x] Restore official clients and version-specific libraries. LegacyLayerDump
+      reads 204/415/431 layers for 1.20.1/1.21.10/1.21.11; 26.2 entity-sync
+      validates 357 candidates. Preserve synthetic evidence separately from
+      private fixtures and original-client visual approval.
+- [ ] Reproduce the 1.21.10 pig, saddle, armadillo and spawner cases, then
+      verify their historical models, textures, and equipment on both ages.
+- [ ] Check native arrow layers, heading, pitch and saved shake at tick zero
+      for ordinary and spectral arrows in the four inspected versions.
+- [ ] Run the gallery and workspace gates. Keep visual acceptance pending.
+
 ### Local evidence refresh — 2026-12-27
 
 - [x] Apply CI formatting/lint repairs for 40f113f: normalize reported Rust
