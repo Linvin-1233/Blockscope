@@ -467,3 +467,40 @@ fn animal_state_reports_every_key_it_reads() {
         assert_eq!(actual, expected, "{id}");
     }
 }
+
+#[test]
+fn wolf_health_is_reported_only_when_used_for_the_tail_angle() {
+    let catalog = EntityCatalog::builtin().unwrap();
+    for (version, anger_key) in [
+        (3463, "AngerTime"),
+        (4554, "AngerTime"),
+        (4903, "anger_end_time"),
+    ] {
+        for (tame, angry, tail, health_used) in [
+            (true, true, -88.2, false),
+            (false, false, -36.0, false),
+            (
+                true,
+                false,
+                if version == 3463 { -63.0 } else { -45.0 },
+                true,
+            ),
+        ] {
+            let mut wolf = entity("wolf", true, &[("Health", NbtValue::Float(10.0))]);
+            if tame {
+                wolf.data.insert("Owner".into(), owner());
+            }
+            if angry {
+                wolf.data.insert(anger_key.into(), NbtValue::Long(100));
+            }
+            let result = catalog.resolve(&wolf, version);
+            assert_eq!(result.pose.part_rotations["tail"], [tail, 0.0, 0.0]);
+            assert_eq!(
+                result.code_paths.contains("Health"),
+                health_used,
+                "{version}/{tame}/{angry}"
+            );
+            assert!(!result.code_paths.contains("Age"), "{version}");
+        }
+    }
+}

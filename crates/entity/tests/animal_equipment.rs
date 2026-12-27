@@ -197,18 +197,14 @@ fn historical_armadillos_keep_the_scaled_body_children_inside_the_shell() {
 
 #[test]
 fn baby_sitting_is_consumed_only_for_verified_catalog_versions() {
-    for version in [3463, 3464, 3466, 4554, 4555, 4557, 4670, 4672] {
+    for version in [3464, 3466, 4190, 4555, 4557, 4670, 4672] {
         for id in ["cat", "wolf"] {
             let saved = resolve(id, -1, version, &[("Sitting", NbtValue::Byte(1))]);
             assert!(!saved.code_paths.contains("Sitting"), "{id}/{version}");
-            assert_eq!(
-                saved.version_fallback,
-                !(3463..=3465).contains(&version),
-                "{id}/{version}"
-            );
+            assert!(saved.version_fallback, "{id}/{version}");
         }
     }
-    for version in [3465, 4556, 4671, 4903] {
+    for &(_, version) in EntityCatalog::builtin().unwrap().versions() {
         for id in ["cat", "wolf"] {
             let saved = resolve(id, -1, version, &[("Sitting", NbtValue::Byte(1))]);
             assert!(saved.code_paths.contains("Sitting"), "{id}/{version}");

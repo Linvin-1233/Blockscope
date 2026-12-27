@@ -362,6 +362,7 @@ impl EntityCatalog {
         }
         crate::equipment::apply_hands(entity, &mut variant);
         crate::armor::apply_armor(entity, data_version, &mut variant, &mut family, &mut pose);
+        let mut code_paths = code_paths(entity, data_version);
         crate::animal_state::apply(
             entity,
             data_version,
@@ -369,6 +370,7 @@ impl EntityCatalog {
             &mut family,
             &mut variant,
             &mut pose,
+            &mut code_paths,
         );
         crate::monster_state::apply(entity, data_version, &mut family, &mut variant, &mut pose);
         crate::humanoid_state::apply(entity, data_version, &mut family, &mut variant, &mut pose);
@@ -388,7 +390,6 @@ impl EntityCatalog {
         pose.body_hidden = uses_invisible
             && matches!(entity.data.get("Invisible"), Some(blockscope_nbt::NbtValue::Byte(value)) if *value != 0);
         let dimensions = state.dimensions().unwrap_or(entity_type.dimensions);
-        let mut code_paths = code_paths(entity, data_version);
         if self.is_builtin() {
             code_paths.extend(crate::villager_state::consumed_paths(entity, data_version));
             code_paths.extend(crate::monster_health::consumed_paths(entity, data_version));

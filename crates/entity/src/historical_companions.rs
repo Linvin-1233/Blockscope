@@ -8,6 +8,7 @@ use crate::{
 };
 use blockscope_nbt::{NbtCompound, NbtValue};
 use blockscope_scene::Entity;
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 const WOLF_ARMOR_AND_COATS: i32 = 3837;
@@ -50,43 +51,30 @@ pub(super) fn consumed_paths(entity: &Entity, version: i32) -> Option<&'static [
         return None;
     }
     Some(match entity.id.as_str() {
-        "minecraft:cat" => &["Age", "Sitting", "Owner", "CollarColor", "variant"],
-        _ if version < WOLF_ARMOR_AND_COATS => &[
-            "Age",
-            "Sitting",
-            "Owner",
-            "CollarColor",
-            "AngerTime",
-            "Health",
-        ],
+        "minecraft:cat" => &["Sitting", "Owner", "CollarColor", "variant"],
+        _ if version < WOLF_ARMOR_AND_COATS => &["Sitting", "Owner", "CollarColor", "AngerTime"],
         _ if version < EQUIPMENT_MAP => &[
-            "Age",
             "Sitting",
             "Owner",
             "CollarColor",
             "AngerTime",
-            "Health",
             "variant",
             "body_armor_item",
         ],
         _ if version < ANGER_END_TIME => &[
-            "Age",
             "Sitting",
             "Owner",
             "CollarColor",
             "AngerTime",
-            "Health",
             "variant",
             "equipment",
         ],
         _ => &[
-            "Age",
             "Sitting",
             "Owner",
             "CollarColor",
             "anger_end_time",
             "AngerTime",
-            "Health",
             "variant",
             "equipment",
             "body_armor_item",
@@ -99,9 +87,14 @@ pub(super) fn modern_wolf(entity: &Entity, version: i32) -> bool {
     entity.id == "minecraft:wolf" && matches!(version, 4786 | 4788 | 4790 | 4903 | 5023)
 }
 
-pub(super) fn apply_wolf_tail(entity: &Entity, version: i32, pose: &mut ResolvedPose) {
+pub(super) fn apply_wolf_tail(
+    entity: &Entity,
+    version: i32,
+    pose: &mut ResolvedPose,
+    code_paths: &mut BTreeSet<&'static str>,
+) {
     let tame = entity.data.get("Owner").is_some();
-    let tail = tail_pitch(entity, version, tame, wolf_angry(entity));
+    let tail = tail_pitch(entity, version, tame, wolf_angry(entity), code_paths);
     pose.part_rotations.insert("tail".into(), [tail, 0.0, 0.0]);
 }
 
@@ -129,6 +122,7 @@ pub(super) fn apply(
     family: &mut Arc<ModelFamily>,
     variant: &mut Arc<EntityVariant>,
     pose: &mut ResolvedPose,
+    code_paths: &mut BTreeSet<&'static str>,
 ) -> bool {
     let Some(release) = release(&entity.id, version) else {
         return false;
@@ -247,7 +241,7 @@ pub(super) fn apply(
             ""
         };
         parts.textures = vec![format!("{coat}{suffix}")];
-        let tail = tail_pitch(entity, version, tame, angry);
+        let tail = tail_pitch(entity, version, tame, angry, code_paths);
         if sitting {
             sit_wolf(pose, baby, legacy, tail);
         } else {
@@ -310,7 +304,13 @@ fn unmirror_wolf_legs(parts: &mut [ModelPart]) {
     }
 }
 
-fn tail_pitch(entity: &Entity, version: i32, tame: bool, angry: bool) -> f32 {
+fn tail_pitch(
+    entity: &Entity,
+    version: i32,
+    tame: bool,
+    angry: bool,
+    code_paths: &mut BTreeSet<&'static str>,
+) -> f32 {
     if angry {
         return -88.2;
     }
@@ -323,7 +323,10 @@ fn tail_pitch(entity: &Entity, version: i32, tame: bool, angry: bool) -> f32 {
         40.0
     };
     let health = match entity.data.get("Health") {
-        Some(NbtValue::Float(health)) if health.is_finite() => *health,
+        Some(NbtValue::Float(health)) if health.is_finite() => {
+            code_paths.insert("Health");
+            *health
+        }
         _ => max_health,
     };
     -99.0 + 72.0 * (1.0 - health.clamp(0.0, max_health) / max_health)

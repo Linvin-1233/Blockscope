@@ -2,6 +2,7 @@ use crate::animal_historical::{COMPANIONS_1_21_10, COMPANIONS_1_21_11, autumn_co
 use crate::{EntityVariant, ModelBox, ModelFamily, ModelPart, ResolvedPose, Tint, VariantModel};
 use blockscope_nbt::NbtValue;
 use blockscope_scene::Entity;
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 #[path = "animal_small_pose.rs"]
@@ -44,8 +45,11 @@ pub(crate) fn apply(
     family: &mut Arc<ModelFamily>,
     variant: &mut Arc<EntityVariant>,
     pose: &mut ResolvedPose,
+    code_paths: &mut BTreeSet<&'static str>,
 ) {
-    if builtin && historical_companions::apply(entity, data_version, family, variant, pose) {
+    if builtin
+        && historical_companions::apply(entity, data_version, family, variant, pose, code_paths)
+    {
         return;
     }
     crate::animal_historical::prepare(entity, data_version, family, variant, pose);
@@ -57,7 +61,7 @@ pub(crate) fn apply(
         && historical_companions::modern_wolf(entity, data_version)
         && matches!(family.id.as_str(), "wolf_adult" | "wolf_baby");
     if modern_wolf {
-        historical_companions::apply_wolf_tail(entity, data_version, pose);
+        historical_companions::apply_wolf_tail(entity, data_version, pose, code_paths);
     }
     crate::animal_equipment::apply(entity, data_version, family, variant, pose, builtin);
     if modern_wolf {
