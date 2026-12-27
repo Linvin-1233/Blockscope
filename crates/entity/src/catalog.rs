@@ -320,6 +320,11 @@ impl EntityCatalog {
             _ => 1.0,
         };
         let mut pose = resolve_pose(entity, pose_rules, default_scale);
+        if family.id == "cushion" {
+            // At a cardinal midpoint, Direction.fromYRot rounds toward increasing yaw.
+            let quadrant = (f64::from(pose.yaw) / 90.0 + 0.5).floor() as i32 & 3;
+            pose.yaw = quadrant as f32 * 90.0;
+        }
         let state = resolve_state(entity, data_version);
         if let crate::EntityState::Pillager(pillager) = &state {
             pillager.apply_pose(&mut pose);
