@@ -180,7 +180,19 @@ pub fn collect_block_states(
                         if attachment.kind != blockscope_entity::AttachmentKind::Block {
                             continue;
                         }
-                        if let Some(state) = attachment_state(attachment, entity, &resolved.state) {
+                        if let Some(display) = crate::attachment::minecart_display(
+                            parts,
+                            attachment,
+                            entity,
+                            &resolved.state,
+                            data_version,
+                        ) {
+                            for state in display.block_states() {
+                                states.insert(state.canonical(), state);
+                            }
+                        } else if let Some(state) =
+                            attachment_state(attachment, entity, &resolved.state)
+                        {
                             states.insert(state.canonical(), state);
                         }
                     }
