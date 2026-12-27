@@ -101,6 +101,7 @@ impl ModernLoader<'_> {
                 options: BTreeMap::new(),
                 display: Default::default(),
                 gui_light: GuiLight::Side,
+                baked_gui_3d: None,
                 transformation: transformation(value),
             }),
             _ => {
@@ -130,6 +131,7 @@ impl ModernLoader<'_> {
                 options: BTreeMap::new(),
                 display: chain.display.clone(),
                 gui_light: chain.gui_light,
+                baked_gui_3d: Some(true),
                 transformation,
             });
         }
@@ -141,33 +143,32 @@ impl ModernLoader<'_> {
                 .map(|source| source.resolve(self.stack))
                 .unwrap_or(Rgba::WHITE)
         };
-        if chain.is_generated() {
-            if let Some(quads) = build_generated(&chain, self.source, self.textures, tint) {
-                self.diagnostics.generated_models += 1;
-                return ItemModel::Geometry(GeometryModel {
-                    quads,
-                    display: chain.display.clone(),
-                    gui_light: chain.gui_light,
-                    kind: ItemMeshKind::Generated,
-                    transformation,
-                });
-            }
-            self.diagnostics.empty_models += 1;
-            return ItemModel::Empty;
+        let generated = chain.is_generated();
+        let (kind, quads) = if generated {
+            (
+                ItemMeshKind::Generated,
+                build_generated(&chain, self.source, self.textures, tint),
+            )
+        } else {
+            (
+                ItemMeshKind::Cuboid,
+                build_cuboid(&chain, self.source, self.textures, tint),
+            )
+        };
+        match (&quads, generated) {
+            (None, _) => self.diagnostics.empty_models += 1,
+            (Some(_), true) => self.diagnostics.generated_models += 1,
+            (Some(_), false) => self.diagnostics.cuboid_models += 1,
         }
-
-        if let Some(quads) = build_cuboid(&chain, self.source, self.textures, tint) {
-            self.diagnostics.cuboid_models += 1;
-            return ItemModel::Geometry(GeometryModel {
-                quads,
-                display: chain.display.clone(),
-                gui_light: chain.gui_light,
-                kind: ItemMeshKind::Cuboid,
-                transformation,
-            });
-        }
-        self.diagnostics.empty_models += 1;
-        ItemModel::Empty
+        // BlockModelWrapper creates a layer even if its model supplies no faces.
+        ItemModel::Geometry(GeometryModel {
+            quads: quads.unwrap_or_default(),
+            display: chain.display.clone(),
+            gui_light: chain.gui_light,
+            kind,
+            baked_gui_3d: Some(!generated),
+            transformation,
+        })
     }
 
     fn select_node(&mut self, item_id: &str, value: &Value, depth: usize) -> ItemModel {
@@ -314,6 +315,8 @@ impl ModernLoader<'_> {
                 .as_ref()
                 .map(|chain| chain.gui_light)
                 .unwrap_or(GuiLight::Side),
+            // SpecialModelWrapper provides its baked base model to the layer.
+            baked_gui_3d: chain.as_ref().map(|chain| !chain.is_generated()),
             transformation: transformation(value),
         })
     }

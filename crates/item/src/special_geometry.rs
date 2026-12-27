@@ -184,6 +184,7 @@ fn build(
         display: special.display.clone(),
         gui_light: special.gui_light,
         kind: ItemMeshKind::Special,
+        baked_gui_3d: special.baked_gui_3d,
         // Placement operates on model pixels; the node matrix uses blocks.
         transformation: Transform::scale([16.0; 3])
             .then(placement)

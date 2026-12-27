@@ -184,20 +184,10 @@ impl ItemSnapshot {
         version: i32,
         context: &ItemRenderContext,
     ) -> Option<Option<f32>> {
-        let mut model = self
-            .models
-            .get(&ItemModelKey::new(stack, version))?
-            .as_ref();
-        while let ItemModel::LegacySelect(select) = model {
-            model = select_legacy_model(select, stack, context);
-        }
-        match model {
-            ItemModel::Geometry(model) if model.kind == ItemMeshKind::Generated => Some(Some(
-                0.09375 * model.display.ground.unwrap_or_default().scale[2],
-            )),
-            ItemModel::Geometry(model) if model.kind == ItemMeshKind::Cuboid => Some(None),
-            _ => None,
-        }
+        let model = self.models.get(&ItemModelKey::new(stack, version))?;
+        let first_layer = first_baked_layer(model, stack, context)??;
+        let flat = !first_layer.baked_gui_3d?;
+        Some(flat.then(|| 0.09375 * first_layer.display.ground.unwrap_or_default().scale[2]))
     }
 
     pub fn resolve(
@@ -323,71 +313,18 @@ fn resolve_model(
                 );
             }
         }
-        ItemModel::LegacySelect(select) => {
-            let selected = select_legacy_model(select, stack, context);
-            resolve_model(
-                selected, stack, context, parent, textures, quads, special, kind, gui_light,
-            );
-        }
-        ItemModel::Select(select) => {
-            let value = select.property.select_value(stack, context);
-            let selected = value
-                .as_deref()
-                .and_then(|value| {
-                    select
-                        .cases
-                        .iter()
-                        .find(|case| case.when.iter().any(|candidate| candidate == value))
-                        .map(|case| case.model.as_ref())
-                })
-                .or(select.fallback.as_deref());
-            if let Some(selected) = selected {
-                let parent = parent.then(select.transformation);
+        ItemModel::LegacySelect(_)
+        | ItemModel::Select(_)
+        | ItemModel::Range(_)
+        | ItemModel::Condition(_) => {
+            if let Some((selected, transform)) = selected_branch(model, stack, context) {
+                let parent = parent.then(transform);
                 resolve_model(
                     selected, stack, context, parent, textures, quads, special, kind, gui_light,
                 );
             } else if quads.is_empty() && special.is_none() {
                 *kind = ItemMeshKind::Missing;
             }
-        }
-        ItemModel::Range(range) => {
-            let value = range
-                .property
-                .range_value(stack, context)
-                .map(|value| value * range.scale);
-            let selected = value
-                .and_then(|value| {
-                    range
-                        .entries
-                        .iter()
-                        .rev()
-                        .find(|entry| entry.threshold <= value)
-                        .map(|entry| entry.model.as_ref())
-                })
-                .or(range.fallback.as_deref());
-            if let Some(selected) = selected {
-                let parent = parent.then(range.transformation);
-                resolve_model(
-                    selected, stack, context, parent, textures, quads, special, kind, gui_light,
-                );
-            } else if quads.is_empty() && special.is_none() {
-                *kind = ItemMeshKind::Missing;
-            }
-        }
-        ItemModel::Condition(condition) => {
-            let value = condition
-                .property
-                .condition_value(stack, context)
-                .unwrap_or(false);
-            let selected = if value {
-                condition.on_true.as_ref()
-            } else {
-                condition.on_false.as_ref()
-            };
-            let parent = parent.then(condition.transformation);
-            resolve_model(
-                selected, stack, context, parent, textures, quads, special, kind, gui_light,
-            );
         }
         ItemModel::Special(value) => {
             if value.kind == "bundle/selected_item" && !context.bundle_selected {
@@ -413,6 +350,89 @@ fn resolve_model(
                 *kind = ItemMeshKind::Missing;
             }
         }
+    }
+}
+
+// Vanilla's cluster renderer reads the first populated layer, even when later
+// layers use different models. Unknown layers cannot be treated as empty.
+fn first_baked_layer<'a>(
+    model: &'a ItemModel,
+    stack: &ItemStack,
+    context: &ItemRenderContext,
+) -> Option<Option<&'a GeometryModel>> {
+    match model {
+        ItemModel::Geometry(geometry) => Some(Some(geometry)),
+        ItemModel::Empty => Some(None),
+        ItemModel::Composite(composite) => {
+            for child in &composite.children {
+                if let Some(layer) = first_baked_layer(child, stack, context)? {
+                    return Some(Some(layer));
+                }
+            }
+            Some(None)
+        }
+        ItemModel::Special(_) | ItemModel::Missing => None,
+        _ => {
+            let (selected, _) = selected_branch(model, stack, context)?;
+            first_baked_layer(selected, stack, context)
+        }
+    }
+}
+
+fn selected_branch<'a>(
+    model: &'a ItemModel,
+    stack: &ItemStack,
+    context: &ItemRenderContext,
+) -> Option<(&'a ItemModel, Transform)> {
+    match model {
+        ItemModel::LegacySelect(select) => Some((
+            select_legacy_model(select, stack, context),
+            Transform::IDENTITY,
+        )),
+        ItemModel::Select(select) => {
+            let value = select.property.select_value(stack, context);
+            let selected = value
+                .as_deref()
+                .and_then(|value| {
+                    select
+                        .cases
+                        .iter()
+                        .find(|case| case.when.iter().any(|candidate| candidate == value))
+                        .map(|case| case.model.as_ref())
+                })
+                .or(select.fallback.as_deref())?;
+            Some((selected, select.transformation))
+        }
+        ItemModel::Range(range) => {
+            let value = range
+                .property
+                .range_value(stack, context)
+                .map(|value| value * range.scale);
+            let selected = value
+                .and_then(|value| {
+                    range
+                        .entries
+                        .iter()
+                        .rev()
+                        .find(|entry| entry.threshold <= value)
+                        .map(|entry| entry.model.as_ref())
+                })
+                .or(range.fallback.as_deref())?;
+            Some((selected, range.transformation))
+        }
+        ItemModel::Condition(condition) => {
+            let selected = if condition
+                .property
+                .condition_value(stack, context)
+                .unwrap_or(false)
+            {
+                condition.on_true.as_ref()
+            } else {
+                condition.on_false.as_ref()
+            };
+            Some((selected, condition.transformation))
+        }
+        _ => None,
     }
 }
 

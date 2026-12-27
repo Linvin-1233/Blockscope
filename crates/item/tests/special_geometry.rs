@@ -66,6 +66,12 @@ fn special_chest_emits_atlas_mapped_body_lid_and_latch_in_old_and_modern_formats
         renderer.prepare(&item, version);
     }
     let snapshot = renderer.snapshot();
+    for version in [3463, 4189] {
+        assert_eq!(
+            snapshot.baked_stack_step(&item, version, &ItemRenderContext::default()),
+            Some(None)
+        );
+    }
     for version in [3463, 4189, 4786, 4903] {
         let mesh = snapshot.resolve(&item, version, &ItemRenderContext::default());
         assert_eq!(mesh.kind, ItemMeshKind::Special);
@@ -84,6 +90,19 @@ fn special_chest_emits_atlas_mapped_body_lid_and_latch_in_old_and_modern_formats
         assert!(body.uv.iter().flatten().all(|v| (0.0..=1.0).contains(v)));
         assert_eq!(snapshot.textures().get(body.texture).unwrap().width, 64);
     }
+    text(
+        dir.path(),
+        "assets/minecraft/models/item/base.json",
+        r#"{"parent":"builtin/generated","display":{"ground":{"scale":[0.5,0.5,0.5]}}}"#,
+    );
+    let mut flat_renderer = self::renderer(dir.path());
+    flat_renderer.prepare(&item, 4189);
+    assert_eq!(
+        flat_renderer
+            .snapshot()
+            .baked_stack_step(&item, 4189, &ItemRenderContext::default()),
+        Some(Some(0.046875))
+    );
 }
 
 #[test]
