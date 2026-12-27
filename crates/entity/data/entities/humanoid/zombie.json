@@ -281,13 +281,13 @@
           "id": "baby",
           "model": {
             "kind": "parts",
-            "family": "zombie_baby",
+            "family": "zombie_baby_1_21_2",
             "textures": [
-              "entity/zombie/zombie_baby"
+              "entity/zombie/zombie"
             ]
           },
           "reviewed": false,
-          "sourceVersion": "26.2",
+          "sourceVersion": "1.21.11",
           "when": {
             "path": "IsBaby",
             "eq": true
@@ -324,13 +324,13 @@
           "id": "baby",
           "model": {
             "kind": "parts",
-            "family": "husk_baby",
+            "family": "husk_baby_1_21_2",
             "textures": [
-              "entity/zombie/husk_baby"
+              "entity/zombie/husk"
             ]
           },
           "reviewed": false,
-          "sourceVersion": "26.2",
+          "sourceVersion": "1.21.11",
           "when": {
             "path": "IsBaby",
             "eq": true
@@ -367,14 +367,14 @@
           "id": "baby",
           "model": {
             "kind": "parts",
-            "family": "drowned_baby",
+            "family": "drowned_baby_1_21_2",
             "textures": [
-              "entity/zombie/drowned_baby",
-              "entity/zombie/drowned_outer_layer_baby"
+              "entity/zombie/drowned",
+              "entity/zombie/drowned_outer_layer"
             ]
           },
           "reviewed": false,
-          "sourceVersion": "26.2",
+          "sourceVersion": "1.21.11",
           "when": {
             "path": "IsBaby",
             "eq": true
