@@ -188,10 +188,12 @@ impl Record {
         });
         let mut diagnose = |code, path: &str| {
             diagnostics.insert(code);
-            diagnostic_paths
-                .entry(code)
-                .or_insert_with(BTreeSet::new)
-                .insert(path.to_owned());
+            if let Some(path) = paths::public_path(path) {
+                diagnostic_paths
+                    .entry(code)
+                    .or_insert_with(BTreeSet::new)
+                    .insert(path);
+            }
         };
         if registered.is_none() {
             diagnose("ENTITY_MESH_BLOCK_ENTITY_REGISTRY_UNCHECKED", "dataVersion");
@@ -240,7 +242,7 @@ impl Record {
             || Ok(BTreeSet::new()),
             |state| audit_block_entity_reads(Some(state), &block.data, data_version),
         );
-        let (consumed_paths, unchecked_paths) = match trace {
+        let (reads, unchecked_paths) = match trace {
             Ok(mut paths) => {
                 // Every successfully prepared gateway enters diagnose_gateway_beam.
                 // A long reaches its numeric comparison on the spawning branch
@@ -265,7 +267,7 @@ impl Record {
         };
         for diagnostic in emitted {
             diagnostics.insert(diagnostic.code);
-            let locations = paths::locations(diagnostic, &canonical, &block.data, &consumed_paths);
+            let locations = paths::locations(diagnostic, &canonical, &block.data, &reads);
             if !locations.is_empty() {
                 diagnostic_paths
                     .entry(diagnostic.code)
@@ -288,7 +290,7 @@ impl Record {
             registered,
             geometry,
             material,
-            consumed_paths,
+            consumed_paths: paths::disclosed_reads(&reads),
             unchecked_paths,
             diagnostics,
             diagnostic_paths,

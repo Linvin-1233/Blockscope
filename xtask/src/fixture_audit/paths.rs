@@ -2,6 +2,9 @@ use blockscope_entity_mesh::{EntityMeshDiagnostic, MISSING_ITEM, MISSING_SPECIAL
 use blockscope_nbt::{NbtCompound, NbtValue};
 use std::collections::BTreeSet;
 
+const PISTON_PROPERTIES: &str = "blockState.Properties";
+const OTHER: &str = "<other>";
+
 // This vocabulary is for disclosure only. A path can leave the unchecked
 // set only via an exact, indexed read from the mesh decoder.
 fn public_key(name: &str) -> &str {
@@ -78,8 +81,35 @@ fn public_key(name: &str) -> &str {
         | "LootTableSeed"
         | "Lock"
         | "keepPacked" => name,
-        _ => "<other>",
+        _ => OTHER,
     }
+}
+
+fn child_path(parent: &str, key: &str) -> String {
+    if parent.is_empty() {
+        key.to_owned()
+    } else {
+        format!("{parent}.{key}")
+    }
+}
+
+fn public_child(parent: &str, key: &str) -> String {
+    let key = if parent == PISTON_PROPERTIES {
+        match key {
+            "facing" | "type" | "short" | "extended" => key,
+            _ => OTHER,
+        }
+    } else {
+        public_key(key)
+    };
+    child_path(parent, key)
+}
+
+pub(super) fn disclosed_reads(reads: &BTreeSet<String>) -> BTreeSet<String> {
+    reads
+        .iter()
+        .map(|path| public_path(path).unwrap_or_else(|| OTHER.into()))
+        .collect()
 }
 
 pub(super) fn locations(
@@ -90,7 +120,10 @@ pub(super) fn locations(
 ) -> BTreeSet<String> {
     if diagnostic.code == MISSING_TEXT && matches!(id, "minecraft:sign" | "minecraft:hanging_sign")
     {
-        return sign_lines(data);
+        return sign_lines(data)
+            .into_iter()
+            .filter_map(|path| public_path(&path))
+            .collect();
     }
     let Some((prefix, _)) = diagnostic
         .message
@@ -110,9 +143,11 @@ pub(super) fn locations(
         {
             visible_item(id, data, slot, reads)
         }
-        _ => safe_path(prefix).map(str::to_owned),
+        _ => return public_path(prefix).into_iter().collect(),
     };
-    path.into_iter().collect()
+    path.and_then(|path| public_path(&path))
+        .into_iter()
+        .collect()
 }
 
 // The renderer reports a logical slot after duplicate resolution. The NBT
@@ -166,20 +201,30 @@ fn sign_lines(data: &NbtCompound) -> BTreeSet<String> {
     paths
 }
 
-// Never forward arbitrary compound keys or the free-form message.
-fn safe_path(path: &str) -> Option<&str> {
+// The piston trace appends exactly one literal property key, including any
+// separators in its name. All other trace paths use fixed keys and indices.
+pub(super) fn public_path(path: &str) -> Option<String> {
+    if let Some(key) = path
+        .strip_prefix(PISTON_PROPERTIES)
+        .and_then(|suffix| suffix.strip_prefix('.'))
+    {
+        return Some(public_child(PISTON_PROPERTIES, key));
+    }
+    if matches!(path, "dataVersion" | "state" | "state.facing") {
+        return Some(path.into());
+    }
     for part in path.split('.') {
         let key = if let Some((key, index)) = part.split_once('[') {
-            index.strip_suffix(']')?.parse::<u16>().ok()?;
+            index.strip_suffix(']')?.parse::<usize>().ok()?;
             key
         } else {
             part
         };
-        if public_key(key) == "<other>" {
+        if public_key(key) == OTHER {
             return None;
         }
     }
-    Some(path)
+    Some(path.into())
 }
 
 pub(super) fn unchecked(data: &NbtCompound, consumed: &BTreeSet<String>) -> BTreeSet<String> {
@@ -189,9 +234,30 @@ pub(super) fn unchecked(data: &NbtCompound, consumed: &BTreeSet<String>) -> BTre
         if matches!(key.as_str(), "id" | "x" | "y" | "z") {
             continue;
         }
-        visit(value, public_key(key).into(), consumed, &mut paths);
+        visit_key(value, "", key, consumed, &mut paths);
     }
     paths
+}
+
+fn visit_key(
+    value: &NbtValue,
+    parent: &str,
+    key: &str,
+    consumed: &BTreeSet<String>,
+    paths: &mut BTreeSet<String>,
+) {
+    if parent == PISTON_PROPERTIES {
+        // Only direct string properties enter the trace. A malformed subtree
+        // cannot share a read with a different key containing '.' or brackets.
+        if !matches!(value, NbtValue::String(_)) || !consumed.contains(&child_path(parent, key)) {
+            paths.insert(public_child(parent, key));
+        }
+    } else if public_key(key) == OTHER {
+        // Keep unknown subtrees opaque; their keys are not decoder paths.
+        paths.insert(public_child(parent, key));
+    } else {
+        visit(value, child_path(parent, key), consumed, paths);
+    }
 }
 
 fn visit(
@@ -200,21 +266,14 @@ fn visit(
     consumed: &BTreeSet<String>,
     paths: &mut BTreeSet<String>,
 ) {
-    // Opaque or private subtrees remain explicitly unchecked. Do not expose
-    // arbitrary compound keys (which may themselves be personal data).
-    if path.ends_with("<other>") || matches!(path.as_str(), "Book" | "profile" | "SkullOwner") {
+    if matches!(path.as_str(), "Book" | "profile" | "SkullOwner") {
         paths.insert(path);
         return;
     }
     match value {
         NbtValue::Compound(data) if !data.is_empty() => {
             for (key, child) in &data.entries {
-                visit(
-                    child,
-                    format!("{path}.{}", public_key(key)),
-                    consumed,
-                    paths,
-                );
+                visit_key(child, &path, key, consumed, paths);
             }
         }
         NbtValue::List(list) if !list.values.is_empty() => {
