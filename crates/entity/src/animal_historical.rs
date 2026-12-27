@@ -53,9 +53,31 @@ pub(crate) fn legacy_farm_release(version: i32) -> bool {
     )
 }
 
+pub(crate) fn farm_version_fallback(entity_id: &str, version: i32) -> Option<bool> {
+    if !(3463..4786).contains(&version)
+        || !matches!(
+            entity_id,
+            "minecraft:chicken"
+                | "minecraft:cow"
+                | "minecraft:pig"
+                | "minecraft:sheep"
+                | "minecraft:mooshroom"
+        )
+    {
+        return None;
+    }
+    // The JSON chooses the closest available rig; only individually audited
+    // client releases may claim exact historical coverage.
+    let late_release = matches!(version, 4325 | 4435 | 4438 | 4440 | 4554 | 4556 | 4671);
+    Some(!legacy_farm_release(version) && !late_release)
+}
+
 pub(crate) fn historical_sheep(version: i32, family: &str) -> bool {
-    (FARM_VARIANTS_1_21_5..=4556).contains(&version)
-        || (version == 4671 && family.contains("_baby"))
+    (FARM_VARIANTS_1_21_5..=4671).contains(&version)
+        && matches!(
+            family,
+            "sheep_adult_sheared" | "sheep_adult_wool" | "sheep_baby" | "sheep_baby_wool"
+        )
 }
 
 pub(crate) fn spring_leg_uvs(entity: &Entity, version: i32, family: &mut Arc<ModelFamily>) {
@@ -97,6 +119,45 @@ pub(crate) fn cold_pig(species: &str, variant: &EntityVariant) -> bool {
     species == "pig" && matches!(variant.id.as_str(), "cold" | "cold_baby")
 }
 
+fn legacy_head_pose(
+    species: &str,
+    version: i32,
+    family: &mut Arc<ModelFamily>,
+    pose: &mut ResolvedPose,
+) {
+    match (species, family.id.as_str()) {
+        ("chicken", "chicken_legacy" | "chicken_baby_legacy") => {
+            const FACE_PARTS: [&str; 2] = ["beak", "red_thing"];
+            pose.head_part = Some("head".into());
+            if version == 4189 {
+                // The 1.21.4 layer puts both face parts under the head; their pivots coincide.
+                let parts = &mut Arc::make_mut(family).parts;
+                let face: Vec<_> = parts
+                    .extract_if(.., |part| FACE_PARTS.contains(&part.name.as_str()))
+                    .collect();
+                parts
+                    .iter_mut()
+                    .find(|part| part.name == "head")
+                    .expect("audited legacy chicken head")
+                    .children
+                    .extend(face);
+            } else {
+                // Older ChickenModel.setupAnim copies the head's rotation to its siblings.
+                for part in FACE_PARTS {
+                    pose.part_rotations
+                        .insert(part.into(), [-pose.pitch, 0.0, 0.0]);
+                }
+            }
+        }
+        ("cow" | "mooshroom", "cow_legacy")
+        | ("pig", "pig_legacy")
+        | ("sheep", "sheep_adult_sheared_legacy" | "sheep_adult_wool_legacy") => {
+            pose.head_part = Some("head".into());
+        }
+        _ => {}
+    }
+}
+
 /// Verified 1.21 clients retain their native atlases and per-part baby scales,
 /// and equipment can use a separate baby mesh.
 pub(crate) fn prepare(
@@ -107,17 +168,30 @@ pub(crate) fn prepare(
     pose: &mut ResolvedPose,
 ) {
     let species = entity.id.strip_prefix("minecraft:").unwrap_or("");
+    if data_version < FARM_VARIANTS_1_21_5 {
+        if farm_version_fallback(&entity.id, data_version) == Some(false) {
+            legacy_head_pose(species, data_version, family, pose);
+        }
+        return;
+    }
     let farm = ((FARM_VARIANTS_1_21_5..=4671).contains(&data_version)
         && matches!(species, "chicken" | "cow"))
         || (species == "sheep" && historical_sheep(data_version, &family.id));
+    // Every mooshroom layer from 1.21.5 through 1.21.11 matches the baked
+    // 1.21.11 layer, including the calf head pivot and the 64x64 coat atlas.
+    let mooshroom = (FARM_VARIANTS_1_21_5..=4671).contains(&data_version)
+        && species == "mooshroom"
+        && matches!(family.id.as_str(), "mooshroom_adult" | "mooshroom_baby");
     if data_version != 4671
         && !farm
+        && !mooshroom
         && !shared_layer(entity, data_version)
         && !autumn_companion_baby(entity, data_version, &family.id)
     {
         return;
     }
     if !farm
+        && !mooshroom
         && !matches!(
             species,
             "pig"
@@ -134,7 +208,6 @@ pub(crate) fn prepare(
                 | "dolphin"
                 | "armadillo"
                 | "goat"
-                | "mooshroom"
         )
     {
         return;
@@ -206,6 +279,8 @@ fn texture_path(path: &str) -> String {
         "entity/pig/pig_temperate" => "entity/pig/temperate_pig".into(),
         "entity/pig/pig_cold" => "entity/pig/cold_pig".into(),
         "entity/pig/pig_warm" => "entity/pig/warm_pig".into(),
+        "entity/cow/mooshroom_brown" => "entity/cow/brown_mooshroom".into(),
+        "entity/cow/mooshroom_red" => "entity/cow/red_mooshroom".into(),
         "entity/fox/fox_snow" => "entity/fox/snow_fox".into(),
         "entity/fox/fox_snow_sleep" => "entity/fox/snow_fox_sleep".into(),
         "entity/armadillo/armadillo" => "entity/armadillo".into(),

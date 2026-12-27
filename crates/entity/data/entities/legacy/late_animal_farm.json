@@ -400,7 +400,7 @@
     {
       "id": "minecraft:mooshroom",
       "versions": {
-        "min": 4671,
+        "min": 4325,
         "max": 4671
       },
       "category": "animal",
@@ -431,7 +431,7 @@
             ]
           },
           "reviewed": false,
-          "sourceVersion": "1.21.11",
+          "sourceVersion": "1.21.5",
           "when": {
             "any": [
               {
@@ -466,7 +466,7 @@
             ]
           },
           "reviewed": false,
-          "sourceVersion": "1.21.11"
+          "sourceVersion": "1.21.5"
         }
       ]
     },
