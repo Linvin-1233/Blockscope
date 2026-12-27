@@ -35,7 +35,7 @@ impl WornHead {
         let atlas = materials
             .and_then(|m| m.info_for(&self.state))
             .filter(|info| info.kind == MaterialKind::Fallback && info.textured)
-            .and_then(|_| prepared.as_ref())
+            .and(prepared.as_ref())
             .and_then(|block| {
                 block
                     .model
