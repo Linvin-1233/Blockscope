@@ -253,12 +253,20 @@ Second round (2026-12-27):
       render natively (pixel-identical output not guaranteed); builds
       without GPU still fall back to CPU. 12 Metal baseline comparisons
       recorded.
-- [ ] Remaining after the round-2 re-measure: rerun the full catalog
-      report to finalize the version-fallback total; separately verify
-      the 252 item/block defaults
-      (`registeredDefaultMaterialsUnverified`); five 1.20–1.20.4
-      empty-potion colour differences are still being fixed. Do not mark
-      full acceptance or a complete gate pass yet.
+- [x] Final catalog rerun at `9f61787`
+      (`renders/handoff/catalog-round2-final.json`): 3,425 official
+      version×non-player entity pairs measured — 691 version-fallback
+      rows, 0 registered IDs without a catalog entry, 0 variant-fallback
+      rows, and 0 missing default entity materials (empty-data default
+      scope; catalog-only unregistered IDs remain excluded from these
+      registered totals). This supersedes the provisional total above.
+- [x] Item/block default verification
+      (`renders/handoff/item-materials-round2-final.json`, snapshot
+      `cf82b47`): 252/252 success, 0 missing/unverified. The five
+      1.20–1.20.4 empty-potion colour differences are fixed in `cf82b47`.
+      This report carries forward prior unaffected samples (246 default
+      cases) and remeasures the affected defaults; it does not constitute
+      visual acceptance. No complete gate result is claimed here.
 - [ ] Gateway beams, all-version completion and item-by-item human
       acceptance remain unfinished. There are no original-client samples
       and no formal visual acceptance in this round, and native GPU
