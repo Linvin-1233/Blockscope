@@ -284,34 +284,39 @@ impl DetailOutput {
     }
 }
 
-fn block_detail_owners(
+#[derive(Default)]
+pub(crate) struct BlockDetailOwners(Option<BTreeMap<[i64; 3], usize>>);
+
+impl BlockDetailOwners {
+    pub(crate) fn owns(&self, region: usize, position: [i64; 3]) -> bool {
+        self.0
+            .as_ref()
+            .is_none_or(|owners| owners.get(&position) == Some(&region))
+    }
+}
+
+pub(crate) fn block_detail_owners(
     scene: &Scene,
     mut remaining_records: usize,
-) -> Result<BTreeMap<[i64; 3], usize>, EntityMeshError> {
+    positions: impl Iterator<Item = Option<[i64; 3]>>,
+) -> Result<BlockDetailOwners, EntityMeshError> {
+    if scene.regions.len() <= 1 {
+        return Ok(BlockDetailOwners::default());
+    }
     // Index only exact record positions. Removing resolved cells also keeps
     // overlapping earlier regions from revisiting positions they cannot own.
     let mut pending = BTreeMap::<_, BTreeMap<_, BTreeSet<_>>>::new();
-    for region in &scene.regions {
-        let v = version(scene, region);
-        for block in &region.block_entities {
-            let position = match dispatch_state(region, block, v) {
-                Ok(Some(state)) if supported(state, &block.data) => {
-                    Some(block.world_pos(region.origin))
-                }
-                Err(_) => None,
-                _ => continue,
-            };
-            remaining_records = remaining_records
-                .checked_sub(1)
-                .ok_or_else(|| EntityMeshError::limit("block detail record limit exceeded"))?;
-            if let Some([x, y, z]) = position {
-                pending
-                    .entry(x)
-                    .or_default()
-                    .entry(y)
-                    .or_default()
-                    .insert(z);
-            }
+    for position in positions {
+        remaining_records = remaining_records
+            .checked_sub(1)
+            .ok_or_else(|| EntityMeshError::limit("block detail record limit exceeded"))?;
+        if let Some([x, y, z]) = position {
+            pending
+                .entry(x)
+                .or_default()
+                .entry(y)
+                .or_default()
+                .insert(z);
         }
     }
 
@@ -335,7 +340,7 @@ fn block_detail_owners(
             ys.is_empty()
         }) {}
     }
-    Ok(owners)
+    Ok(BlockDetailOwners(Some(owners)))
 }
 
 /// Prepare local resources first, then append only immutable snapshot geometry.
@@ -365,9 +370,23 @@ pub(crate) fn append_block_entity_details_with_materials(
     }
     let mut records = usize::try_from(mesh.statistics.entities)
         .map_err(|_| EntityMeshError::limit("existing entity count exceeds platform budget"))?;
-    let owners = (scene.regions.len() > 1)
-        .then(|| block_detail_owners(scene, limits.max_entities.saturating_sub(records)))
-        .transpose()?;
+    let positions = scene.regions.iter().flat_map(|region| {
+        let v = version(scene, region);
+        region.block_entities.iter().filter_map(move |block| {
+            match dispatch_state(region, block, v) {
+                Ok(Some(state)) if supported(state, &block.data) => {
+                    Some(Some(block.world_pos(region.origin)))
+                }
+                Err(_) => Some(None),
+                _ => None,
+            }
+        })
+    });
+    let owners = block_detail_owners(
+        scene,
+        limits.max_entities.saturating_sub(records),
+        positions,
+    )?;
     let displays = displays::prepare(scene, source, limits)?;
     let neighbors = neighbors::prepare(scene)?;
     let mut piston_models = piston::Models::new(base_materials);
@@ -410,9 +429,7 @@ pub(crate) fn append_block_entity_details_with_materials(
             validate_nbt(&b.data)?;
             block_entities += 1;
             let world_pos = b.world_pos(r.origin);
-            let visible = owners
-                .as_ref()
-                .is_none_or(|owners| owners.get(&world_pos) == Some(&r_index));
+            let visible = owners.owns(r_index, world_pos);
             // Validation shares the visible texture caches. Only geometry from
             // the owning record reaches the pack and texture remap below.
             let mut output = surfaces::prepare(source, &mut textures, state, &b.data, v, visible)?;

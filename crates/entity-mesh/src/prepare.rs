@@ -1,13 +1,15 @@
 use crate::block_entity::{
     append_block_entity_details_with_materials, collect_block_entity_text_components,
 };
-use crate::sign::{collect_component_fonts, missing_sign_font_diagnostics};
+use crate::sign::{
+    collect_component_fonts, missing_sign_font_diagnostics, sign_fonts, sign_owners,
+};
 use crate::snapshot::build_entity_mesh_for_content;
 use crate::{
     EntityContentOptions, EntityMesh, EntityMeshError, EntityMeshInputs, EntityMeshLimits,
     EntityMeshStatistics, ScenePreparationOptions, SceneRenderReport, SpecialEntityRegistry,
     collect_block_entity_item_stacks, collect_block_states, collect_item_stacks,
-    has_block_entity_details, has_sign_text, prepare_sign_fonts,
+    has_block_entity_details, has_sign_text,
 };
 use blockscope_entity::EntityCatalog;
 use blockscope_item::ItemRenderer;
@@ -338,6 +340,11 @@ fn prepare_entity_mesh_from_source(
             );
         }
     }
+    let sign_owners = if content.include_block_entity_details {
+        sign_owners(scene, limits.max_entities)?
+    } else {
+        Default::default()
+    };
     let catalog = EntityCatalog::builtin().map_err(internal)?;
     let entity_materials = EntityMaterialSet::open_with_catalog(source.fork()?, catalog);
     let entities = if content.include_entities {
@@ -382,23 +389,42 @@ fn prepare_entity_mesh_from_source(
     }
     let text = if sign_text || !fonts.is_empty() {
         TextRenderer::open(source.fork()?).ok().map(|mut renderer| {
-            for font in fonts {
-                let _ = renderer.load_font(&font);
+            for font in &fonts {
+                let _ = renderer.load_font(font);
             }
-            if sign_text {
-                prepare_sign_fonts(scene, &mut renderer);
+            let (visible, mut hidden) = if sign_text {
+                sign_fonts(scene, &sign_owners)
+            } else {
+                Default::default()
+            };
+            for font in &visible {
+                let _ = renderer.load_font(font);
             }
-            renderer.snapshot()
+            let text = renderer.snapshot();
+            hidden.retain(|font| !visible.contains(font) && !fonts.contains(font));
+            // Keep reading overwritten records' fonts for audit. Their resources
+            // and diagnostics must not end up in the visible text snapshot.
+            let audit = (!hidden.is_empty()).then(|| {
+                for font in hidden {
+                    let _ = renderer.load_font(&font);
+                }
+                renderer.snapshot()
+            });
+            (text, audit)
         })
     } else {
         None
     };
+    let visible_text = text.as_ref().map(|(visible, _)| visible);
+    let audit_text = text
+        .as_ref()
+        .map(|(visible, audit)| audit.as_ref().unwrap_or(visible));
     source.check_texture_budget()?;
     check_textures(
         base_bytes
             .saturating_add(entity_bytes)
             .saturating_add(items.textures().bytes())
-            .saturating_add(text.as_ref().map_or(0, |text| text.textures().bytes())),
+            .saturating_add(audit_text.map_or(0, |text| text.textures().bytes())),
         max_texture_bytes,
     )?;
     drop(stacks);
@@ -409,11 +435,13 @@ fn prepare_entity_mesh_from_source(
             materials: snapshot,
             entities: &entities,
             items: Some(&items),
-            text: text.as_ref(),
+            text: visible_text,
             specials: &specials,
             limits: limits.clone(),
         },
         content,
+        &sign_owners,
+        audit_text,
     )?;
     let suppressed_blocks = if content.include_block_entity_details {
         append_block_entity_details_with_materials(
@@ -421,29 +449,40 @@ fn prepare_entity_mesh_from_source(
             source,
             snapshot,
             &items,
-            text.as_ref(),
+            visible_text,
             &mut mesh,
             limits,
         )?
     } else {
         BTreeSet::new()
     };
-    if sign_text && let Some(text) = &text {
+    if sign_text && let Some(text) = audit_text {
         mesh.diagnostics
             .extend(missing_sign_font_diagnostics(scene, text));
     }
     check_textures(mesh.textures.bytes(), max_texture_bytes)?;
+    let mut missing_texture_paths = mesh.textures.missing_paths().to_vec();
+    if let Some((_, Some(audit))) = &text {
+        let mut seen: BTreeSet<_> = mesh.textures.missing_paths().iter().collect();
+        missing_texture_paths.extend(
+            audit
+                .textures()
+                .missing_paths()
+                .iter()
+                .filter(|path| seen.insert(path))
+                .cloned(),
+        );
+    }
     let resources = crate::SceneResourceReport {
         materials: snapshot
             .map(|snapshot| snapshot.diagnostics().clone())
             .unwrap_or_default(),
         entities: entities.diagnostics().clone(),
         items: items.diagnostics().clone(),
-        text: text
-            .as_ref()
+        text: audit_text
             .map(|text| text.diagnostics().clone())
             .unwrap_or_default(),
-        missing_texture_paths: mesh.textures.missing_paths().to_vec(),
+        missing_texture_paths,
     };
     Ok(PreparedEntityMesh {
         mesh,

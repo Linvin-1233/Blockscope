@@ -1,4 +1,5 @@
-use crate::block_entity::{dispatch_state, version};
+use crate::EntityMeshError;
+use crate::block_entity::{BlockDetailOwners, block_detail_owners, dispatch_state, version};
 use crate::diagnostics::{EntityMeshDiagnostic, MISSING_TEXT};
 use crate::quad::EntityQuad;
 use blockscope_mesh::{NO_TEXTURE, Rgba, SignGeometry};
@@ -24,6 +25,19 @@ pub(crate) fn sign_at(region: &Region, record: &BlockEntity, version: i32) -> Op
     SignGeometry::from_state(dispatch_state(region, record, version).ok()??)
 }
 
+pub(crate) fn sign_owners(
+    scene: &Scene,
+    max_records: usize,
+) -> Result<BlockDetailOwners, EntityMeshError> {
+    let positions = scene.regions.iter().flat_map(|region| {
+        let v = version(scene, region);
+        region.block_entities.iter().filter_map(move |record| {
+            sign_at(region, record, v).map(|_| Some(record.world_pos(region.origin)))
+        })
+    });
+    block_detail_owners(scene, max_records, positions)
+}
+
 /// A legacy sign can omit Text1 while retaining a later line.
 pub fn has_sign_text(scene: &Scene) -> bool {
     scene.regions.iter().any(|region| {
@@ -46,26 +60,40 @@ pub(crate) fn collect_component_fonts(c: &TextComponent, ids: &mut BTreeSet<Stri
 }
 
 pub fn prepare_sign_fonts(scene: &Scene, renderer: &mut TextRenderer) {
-    let mut ids = BTreeSet::new();
-    for r in &scene.regions {
+    let (fonts, _) = sign_fonts(scene, &BlockDetailOwners::default());
+    for id in fonts {
+        let _ = renderer.load_font(&id);
+    }
+}
+
+pub(crate) fn sign_fonts(
+    scene: &Scene,
+    owners: &BlockDetailOwners,
+) -> (BTreeSet<String>, BTreeSet<String>) {
+    let mut visible = BTreeSet::new();
+    let mut hidden = BTreeSet::new();
+    for (index, r) in scene.regions.iter().enumerate() {
         let v = version(scene, r);
         for b in &r.block_entities {
             if sign_at(r, b, v).is_none() {
                 continue;
             }
+            let fonts = if owners.owns(index, b.world_pos(r.origin)) {
+                &mut visible
+            } else {
+                &mut hidden
+            };
             for back in [false, true] {
                 for component in components(&b.data, back).0 {
-                    collect_component_fonts(&component, &mut ids);
+                    collect_component_fonts(&component, fonts);
                 }
             }
         }
     }
     for component in crate::block_entity::collect_block_entity_text_components(scene) {
-        collect_component_fonts(&component, &mut ids);
+        collect_component_fonts(&component, &mut visible);
     }
-    for id in ids {
-        let _ = renderer.load_font(&id);
-    }
+    (visible, hidden)
 }
 
 fn components(data: &NbtCompound, back: bool) -> (Vec<TextComponent>, bool, u32) {
@@ -249,7 +277,7 @@ pub(crate) fn sign_quads(
     geometry: SignGeometry,
     data: &NbtCompound,
     text: &TextSnapshot,
-    offset: u16,
+    texture_offset: Option<u16>,
 ) -> SignOutput {
     let mut result = Vec::new();
     let resources = text.diagnostics();
@@ -271,6 +299,9 @@ pub(crate) fn sign_quads(
                     && (resources.font_errors > 0
                         || resources.missing_textures > 0
                         || resources.unsupported_providers > 0));
+            let Some(offset) = texture_offset else {
+                continue;
+            };
             let width = layout.lines.first().map_or(0.0, |l| l.width);
             // A sign displays only the first wrapped fragment of each saved line.
             for quad in &layout.quads {

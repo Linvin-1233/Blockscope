@@ -1,4 +1,5 @@
 use crate::Transform;
+use crate::block_entity::BlockDetailOwners;
 use crate::diagnostics::{
     EntityMeshDiagnostic, INVALID_DISPLAY, MISSING_ITEM, MISSING_MODEL, MISSING_SPECIAL,
     MISSING_TEXT, MISSING_TEXTURE, UNKNOWN_ENTITY,
@@ -29,13 +30,22 @@ pub fn build_entity_mesh(
     scene: &Scene,
     inputs: &EntityMeshInputs<'_>,
 ) -> Result<EntityMesh, EntityMeshError> {
-    build_entity_mesh_for_content(scene, inputs, crate::EntityContentOptions::default())
+    let sign_owners = crate::sign::sign_owners(scene, inputs.limits.max_entities)?;
+    build_entity_mesh_for_content(
+        scene,
+        inputs,
+        crate::EntityContentOptions::default(),
+        &sign_owners,
+        inputs.text,
+    )
 }
 
 pub(crate) fn build_entity_mesh_for_content(
     scene: &Scene,
     inputs: &EntityMeshInputs<'_>,
     content: crate::EntityContentOptions,
+    sign_owners: &BlockDetailOwners,
+    audit_text: Option<&TextSnapshot>,
 ) -> Result<EntityMesh, EntityMeshError> {
     let texture_sources = TextureSources::merge_snapshots(
         inputs.materials,
@@ -542,9 +552,10 @@ pub(crate) fn build_entity_mesh_for_content(
         }
     }
 
-    for region in scene
+    for (region_index, region) in scene
         .regions
         .iter()
+        .enumerate()
         .filter(|_| content.include_block_entity_details)
     {
         let version = crate::block_entity::version(scene, region);
@@ -560,20 +571,24 @@ pub(crate) fn build_entity_mesh_for_content(
             let Some(geometry) = crate::sign::sign_at(region, entity, version) else {
                 continue;
             };
-            let world = entity.world_pos(region.origin).map(|v| v as f64);
-            for quad in geometry.model().quads {
-                grow_bounds(
-                    &mut bounds,
-                    &quad
-                        .vertices
-                        .map(|p| std::array::from_fn(|a| world[a] + f64::from(p[a]) / 16.0)),
-                );
-                any_geometry = true;
+            let position = entity.world_pos(region.origin);
+            let visible = sign_owners.owns(region_index, position);
+            let world = position.map(|v| v as f64);
+            if visible {
+                for quad in geometry.model().quads {
+                    grow_bounds(
+                        &mut bounds,
+                        &quad
+                            .vertices
+                            .map(|p| std::array::from_fn(|a| world[a] + f64::from(p[a]) / 16.0)),
+                    );
+                    any_geometry = true;
+                }
             }
             if !crate::sign::has_text_tags(&entity.data) {
                 continue;
             }
-            let Some(text) = inputs.text else {
+            let Some(text) = (if visible { inputs.text } else { audit_text }) else {
                 diagnostics.push(EntityMeshDiagnostic::new(
                     &region.name,
                     &entity.id,
@@ -584,9 +599,12 @@ pub(crate) fn build_entity_mesh_for_content(
                 ));
                 continue;
             };
-            let origin = builder.page_origin(world)?;
-            let output =
-                crate::sign::sign_quads(geometry, &entity.data, text, texture_sources.text_offset);
+            let output = crate::sign::sign_quads(
+                geometry,
+                &entity.data,
+                text,
+                visible.then_some(texture_sources.text_offset),
+            );
             if output.missing_resources {
                 diagnostics.push(EntityMeshDiagnostic::new(
                     &region.name,
@@ -597,6 +615,10 @@ pub(crate) fn build_entity_mesh_for_content(
                     "sign font or glyph resources are unavailable",
                 ));
             }
+            if !visible {
+                continue;
+            }
+            let origin = builder.page_origin(world)?;
             for mut quad in output.quads {
                 quad.transform(Transform::translation(world));
                 grow_bounds(&mut bounds, &quad.positions);

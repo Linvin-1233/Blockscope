@@ -84,7 +84,7 @@ fn poplar_sign_variants_render_saved_text_on_both_faces() {
     ] {
         let state = BlockStateKey::new(name, [(property.into(), value.into())].into());
         let quads = SignGeometry::from_state(&state)
-            .map(|geometry| sign_quads(geometry, &data, &text, 0).quads)
+            .map(|geometry| sign_quads(geometry, &data, &text, Some(0)).quads)
             .unwrap_or_default();
         let [front, back] = quads.as_slice() else {
             panic!(
@@ -118,14 +118,14 @@ fn hanging_text_has_its_own_scale_spacing_front_and_back_mounts() {
         SignGeometry::from_state(&BlockStateKey::simple("minecraft:oak_sign")).unwrap(),
         &data,
         &text,
-        0,
+        Some(0),
     )
     .quads;
     let hanging = sign_quads(
         SignGeometry::from_state(&BlockStateKey::simple("minecraft:oak_hanging_sign")).unwrap(),
         &data,
         &text,
-        0,
+        Some(0),
     )
     .quads;
     assert_eq!(hanging.len(), 4);
@@ -158,14 +158,14 @@ fn hanging_text_clips_at_sixty_pixels_instead_of_regular_ninety() {
         SignGeometry::from_state(&BlockStateKey::simple("minecraft:oak_sign")).unwrap(),
         &data,
         &text,
-        0,
+        Some(0),
     )
     .quads;
     let hanging = sign_quads(
         SignGeometry::from_state(&BlockStateKey::simple("minecraft:oak_hanging_sign")).unwrap(),
         &data,
         &text,
-        0,
+        Some(0),
     )
     .quads;
     assert!(regular.len() > hanging.len());
@@ -191,7 +191,7 @@ fn unavailable_sign_glyph_is_reported_without_hiding_other_text() {
         SignGeometry::from_state(&BlockStateKey::simple("minecraft:oak_hanging_sign")).unwrap(),
         &data,
         &text,
-        0,
+        Some(0),
     );
     assert!(output.missing_resources);
     assert!(!output.quads.is_empty());
