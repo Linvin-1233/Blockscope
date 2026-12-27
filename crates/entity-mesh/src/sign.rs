@@ -1,4 +1,5 @@
 use crate::block_entity::{dispatch_state, version};
+use crate::diagnostics::{EntityMeshDiagnostic, MISSING_TEXT};
 use crate::quad::EntityQuad;
 use blockscope_mesh::{NO_TEXTURE, Rgba, SignGeometry};
 use blockscope_nbt::{NbtCompound, NbtValue};
@@ -71,16 +72,82 @@ fn components(data: &NbtCompound, back: bool) -> (Vec<TextComponent>, bool, u32)
     components_with_reads(data, back, |_| {})
 }
 
-pub(crate) fn components_with_reads(
-    data: &NbtCompound,
-    back: bool,
-    mut read: impl FnMut(std::fmt::Arguments<'_>),
-) -> (Vec<TextComponent>, bool, u32) {
+pub(crate) fn missing_sign_font_diagnostics(
+    scene: &Scene,
+    text: &TextSnapshot,
+) -> Vec<EntityMeshDiagnostic> {
+    let mut diagnostics = Vec::new();
+    let options = TextOptions::default();
+    for region in &scene.regions {
+        let v = version(scene, region);
+        for (index, record) in region.block_entities.iter().enumerate() {
+            if !has_text_tags(&record.data) || sign_at(region, record, v).is_none() {
+                continue;
+            }
+            let mut fields = Vec::new();
+            for back in [false, true] {
+                let (key, side) = saved_side(&record.data, back);
+                for (row, line) in components(&record.data, back).0.iter().enumerate() {
+                    if text.uses_unavailable_font(line, &options) {
+                        with_line_path(side.map(|_| key), row, |path| {
+                            fields.push(path.to_string())
+                        });
+                    }
+                }
+            }
+            if !fields.is_empty() {
+                let id = if record.id.len() <= 128
+                    && record
+                        .id
+                        .bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || b"_:-./".contains(&c))
+                {
+                    &record.id
+                } else {
+                    "<invalid>"
+                };
+                diagnostics.push(EntityMeshDiagnostic::new(
+                    &region.name,
+                    id,
+                    None,
+                    index,
+                    MISSING_TEXT,
+                    format!(
+                        "block {:?}: sign font unavailable at {}",
+                        record.local_pos,
+                        fields.join(", ")
+                    ),
+                ));
+            }
+        }
+    }
+    diagnostics.sort_by(|a, b| (&a.region, a.entity_index).cmp(&(&b.region, b.entity_index)));
+    diagnostics
+}
+
+fn saved_side(data: &NbtCompound, back: bool) -> (&'static str, Option<&NbtCompound>) {
     let key = if back { "back_text" } else { "front_text" };
     let side = match data.get(key) {
         Some(NbtValue::Compound(side)) => Some(side),
         _ => None,
     };
+    (key, side)
+}
+
+fn with_line_path(side: Option<&str>, row: usize, read: impl FnOnce(std::fmt::Arguments<'_>)) {
+    if let Some(side) = side {
+        read(format_args!("{side}.messages[{row}]"));
+    } else {
+        read(format_args!("Text{}", row + 1));
+    }
+}
+
+pub(crate) fn components_with_reads(
+    data: &NbtCompound,
+    back: bool,
+    mut read: impl FnMut(std::fmt::Arguments<'_>),
+) -> (Vec<TextComponent>, bool, u32) {
+    let (key, side) = saved_side(data, back);
     if back && side.is_none() {
         return (Vec::new(), false, 0);
     }
@@ -139,11 +206,7 @@ pub(crate) fn components_with_reads(
             .map(|(i, v)| {
                 let component = TextComponent::from_nbt_with_style(v.unwrap_or(&empty), &style);
                 if matches!(v, Some(NbtValue::String(_))) {
-                    if side.is_some() {
-                        read(format_args!("{key}.messages[{i}]"));
-                    } else {
-                        read(format_args!("Text{}", i + 1));
-                    }
+                    with_line_path(side.map(|_| key), i, &mut read);
                 }
                 component
             })

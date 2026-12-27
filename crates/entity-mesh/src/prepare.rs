@@ -1,5 +1,5 @@
 use crate::block_entity::collect_block_entity_text_components;
-use crate::sign::collect_component_fonts;
+use crate::sign::{collect_component_fonts, missing_sign_font_diagnostics};
 use crate::snapshot::build_entity_mesh_for_content;
 use crate::{
     EntityContentOptions, EntityMesh, EntityMeshError, EntityMeshInputs, EntityMeshLimits,
@@ -418,6 +418,10 @@ fn prepare_entity_mesh_from_source(
     } else {
         BTreeSet::new()
     };
+    if sign_text && let Some(text) = &text {
+        mesh.diagnostics
+            .extend(missing_sign_font_diagnostics(scene, text));
+    }
     check_textures(mesh.textures.bytes(), max_texture_bytes)?;
     let resources = crate::SceneResourceReport {
         materials: snapshot

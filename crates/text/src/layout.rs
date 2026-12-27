@@ -133,6 +133,29 @@ pub(crate) fn layout(
     }
 }
 
+pub(crate) fn uses_unavailable_font(
+    fonts: &HashMap<String, Arc<FontSet>>,
+    component: &TextComponent,
+    options: &TextOptions,
+) -> bool {
+    let mut runs = Vec::new();
+    flatten(component, &mut runs, &mut TextDiagnostics::default());
+    let option_font = crate::font::normalize_font_id(&options.font);
+    runs.iter().any(|run| {
+        !fonts.contains_key(requested_font(&run.style, &option_font))
+            && run.text.chars().any(|character| character != '\n')
+    })
+}
+
+fn requested_font<'a>(style: &'a TextStyle, option_font: &'a str) -> &'a str {
+    // The base option only replaces the implicit default.
+    if style.font == DEFAULT_FONT {
+        option_font
+    } else {
+        &style.font
+    }
+}
+
 #[derive(Clone)]
 struct Placement {
     glyph: Glyph,
@@ -155,15 +178,8 @@ fn build_placements(
     let mut placements = Vec::new();
 
     for run in runs {
-        // `TextOptions.font` is the base font. It only replaces the implicit
-        // default so that per-component font overrides still win.
-        let requested = if run.style.font == DEFAULT_FONT {
-            option_font.as_str()
-        } else {
-            run.style.font.as_str()
-        };
         let font = fonts
-            .get(requested)
+            .get(requested_font(&run.style, &option_font))
             .or_else(|| fonts.get(&run.style.font))
             .or(default_font);
         for character in run.text.chars() {
