@@ -1,0 +1,270 @@
+# Verified vanilla item registry facts from local 1.21.9–26.3 client jars.
+# DataVersion, antenna placement, item IDs (item=block when different), property=default:allowed.
+4554	flower_bed	pink_petals,wildflowers	facing=north:east,north,south,west	flower_amount=1:1,2,3,4
+4554	ordinary	acacia_planks,allium,amethyst_block,ancient_debris,andesite,azalea,azure_bluet,bamboo_mosaic,bamboo_planks,beacon
+4554	ordinary	bedrock,birch_planks,black_carpet,black_concrete,black_concrete_powder,black_stained_glass,black_terracotta,black_wool
+4554	ordinary	blackstone,blue_carpet,blue_concrete,blue_concrete_powder,blue_ice,blue_orchid,blue_stained_glass,blue_terracotta
+4554	ordinary	blue_wool,bookshelf,brain_coral_block,bricks,brown_carpet,brown_concrete,brown_concrete_powder,brown_mushroom
+4554	ordinary	brown_stained_glass,brown_terracotta,brown_wool,bubble_coral_block,budding_amethyst,bush,cactus_flower,calcite
+4554	ordinary	cartography_table,cauldron,cherry_planks,chiseled_copper,chiseled_deepslate,chiseled_nether_bricks
+4554	ordinary	chiseled_polished_blackstone,chiseled_quartz_block,chiseled_red_sandstone,chiseled_resin_bricks,chiseled_sandstone
+4554	ordinary	chiseled_stone_bricks,chiseled_tuff,chiseled_tuff_bricks,clay,closed_eyeblossom,coal_block,coal_ore,coarse_dirt
+4554	ordinary	cobbled_deepslate,cobblestone,cobweb,copper_block,copper_ore,copper_torch,cornflower,cracked_deepslate_bricks
+4554	ordinary	cracked_deepslate_tiles,cracked_nether_bricks,cracked_polished_blackstone_bricks,cracked_stone_bricks,crafting_table
+4554	ordinary	crimson_fungus,crimson_nylium,crimson_planks,crimson_roots,crying_obsidian,cut_copper,cut_red_sandstone,cut_sandstone
+4554	ordinary	cyan_carpet,cyan_concrete,cyan_concrete_powder,cyan_stained_glass,cyan_terracotta,cyan_wool,dandelion,dark_oak_planks
+4554	ordinary	dark_prismarine,dead_brain_coral_block,dead_bubble_coral_block,dead_bush,dead_fire_coral_block,dead_horn_coral_block
+4554	ordinary	dead_tube_coral_block,deepslate_bricks,deepslate_coal_ore,deepslate_copper_ore,deepslate_diamond_ore,deepslate_emerald_ore
+4554	ordinary	deepslate_gold_ore,deepslate_iron_ore,deepslate_lapis_ore,deepslate_tiles,diamond_block,diamond_ore,diorite,dirt
+4554	ordinary	dirt_path,dragon_egg,dried_kelp_block,dripstone_block,emerald_block,emerald_ore,enchanting_table,end_stone
+4554	ordinary	end_stone_bricks,exposed_chiseled_copper,exposed_copper,exposed_cut_copper,fern,fire_coral_block,firefly_bush
+4554	ordinary	fletching_table,flower_pot,flowering_azalea,frogspawn,gilded_blackstone,glass,glowstone,gold_block,gold_ore,granite
+4554	ordinary	gravel,gray_carpet,gray_concrete,gray_concrete_powder,gray_stained_glass,gray_terracotta,gray_wool,green_carpet
+4554	ordinary	green_concrete,green_concrete_powder,green_stained_glass,green_terracotta,green_wool,honey_block,honeycomb_block
+4554	ordinary	horn_coral_block,ice,infested_chiseled_stone_bricks,infested_cobblestone,infested_cracked_stone_bricks
+4554	ordinary	infested_mossy_stone_bricks,infested_stone,infested_stone_bricks,iron_block,iron_ore,jungle_planks,lapis_block,lapis_ore
+4554	ordinary	light_blue_carpet,light_blue_concrete,light_blue_concrete_powder,light_blue_stained_glass,light_blue_terracotta
+4554	ordinary	light_blue_wool,light_gray_carpet,light_gray_concrete,light_gray_concrete_powder,light_gray_stained_glass
+4554	ordinary	light_gray_terracotta,light_gray_wool,lily_of_the_valley,lily_pad,lime_carpet,lime_concrete,lime_concrete_powder
+4554	ordinary	lime_stained_glass,lime_terracotta,lime_wool,lodestone,magenta_carpet,magenta_concrete,magenta_concrete_powder
+4554	ordinary	magenta_stained_glass,magenta_terracotta,magenta_wool,magma_block,mangrove_planks,melon,moss_block,moss_carpet
+4554	ordinary	mossy_cobblestone,mossy_stone_bricks,mud,mud_bricks,nether_bricks,nether_gold_ore,nether_quartz_ore,nether_sprouts
+4554	ordinary	nether_wart_block,netherite_block,netherrack,oak_planks,obsidian,open_eyeblossom,orange_carpet,orange_concrete
+4554	ordinary	orange_concrete_powder,orange_stained_glass,orange_terracotta,orange_tulip,orange_wool,oxeye_daisy
+4554	ordinary	oxidized_chiseled_copper,oxidized_copper,oxidized_cut_copper,packed_ice,packed_mud,pale_moss_block,pale_oak_planks
+4554	ordinary	pink_carpet,pink_concrete,pink_concrete_powder,pink_stained_glass,pink_terracotta,pink_tulip,pink_wool,polished_andesite
+4554	ordinary	polished_blackstone,polished_blackstone_bricks,polished_deepslate,polished_diorite,polished_granite,polished_tuff,poppy
+4554	ordinary	powder_snow_bucket=powder_snow,prismarine,prismarine_bricks,pumpkin,purple_carpet,purple_concrete,purple_concrete_powder
+4554	ordinary	purple_stained_glass,purple_terracotta,purple_wool,purpur_block,quartz_block,quartz_bricks,raw_copper_block
+4554	ordinary	raw_gold_block,raw_iron_block,red_carpet,red_concrete,red_concrete_powder,red_mushroom,red_nether_bricks,red_sand
+4554	ordinary	red_sandstone,red_stained_glass,red_terracotta,red_tulip,red_wool,redstone_block,reinforced_deepslate,resin_block
+4554	ordinary	resin_bricks,rooted_dirt,sand,sandstone,sculk,sea_lantern,seagrass,short_dry_grass,short_grass,shroomlight
+4554	ordinary	slime_block,smithing_table,smooth_basalt,smooth_quartz,smooth_red_sandstone,smooth_sandstone,smooth_stone,snow_block
+4554	ordinary	soul_sand,soul_soil,soul_torch,spawner,sponge,spore_blossom,spruce_planks,stone,stone_bricks,structure_void
+4554	ordinary	tall_dry_grass,terracotta,test_instance_block,tinted_glass,torch,torchflower,tube_coral_block,tuff,tuff_bricks
+4554	ordinary	warped_fungus,warped_nylium,warped_planks,warped_roots,warped_wart_block,waxed_chiseled_copper,waxed_copper_block
+4554	ordinary	waxed_cut_copper,waxed_exposed_chiseled_copper,waxed_exposed_copper,waxed_exposed_cut_copper,waxed_oxidized_chiseled_copper
+4554	ordinary	waxed_oxidized_copper,waxed_oxidized_cut_copper,waxed_weathered_chiseled_copper,waxed_weathered_copper
+4554	ordinary	waxed_weathered_cut_copper,weathered_chiseled_copper,weathered_copper,weathered_cut_copper,wet_sponge,white_carpet
+4554	ordinary	white_concrete,white_concrete_powder,white_stained_glass,white_terracotta,white_tulip,white_wool,wither_rose
+4554	ordinary	yellow_carpet,yellow_concrete,yellow_concrete_powder,yellow_stained_glass,yellow_terracotta,yellow_wool
+4554	ordinary	torchflower_seeds=torchflower_crop	age=0:0,1
+4554	ordinary	bamboo	age=0:0,1	leaves=none:large,none,small	stage=0:0,1
+4554	ordinary	kelp,twisting_vines,weeping_vines	age=0:0,1,10,11,12,13,14,15,16,17,18,19,2,20,21,22,23,24,25,3,4,5,6,7,8,9
+4554	ordinary	glow_berries=cave_vines	age=0:0,1,10,11,12,13,14,15,16,17,18,19,2,20,21,22,23,24,25,3,4,5,6,7,8,9	berries=false:false,true
+4554	ordinary	cactus,sugar_cane	age=0:0,1,10,11,12,13,14,15,2,3,4,5,6,7,8,9
+4554	ordinary	cocoa_beans=cocoa	age=0:0,1,2	facing=north:east,north,south,west
+4554	ordinary	beetroot_seeds=beetroots,nether_wart,sweet_berries=sweet_berry_bush	age=0:0,1,2,3
+4554	ordinary	pitcher_pod=pitcher_crop	age=0:0,1,2,3,4	half=lower:lower,upper
+4554	ordinary	mangrove_propagule	age=0:0,1,2,3,4	hanging=false:false,true	stage=0:0,1	waterlogged=false:false,true
+4554	ordinary	chorus_flower	age=0:0,1,2,3,4,5
+4554	ordinary	carrot=carrots,melon_seeds=melon_stem,potato=potatoes,pumpkin_seeds=pumpkin_stem,wheat_seeds=wheat	age=0:0,1,2,3,4,5,6,7
+4554	ordinary	string=tripwire	attached=false:false,true	disarmed=false:false,true	east=false:false,true	north=false:false,true	powered=false:false,true	south=false:false,true	west=false:false,true
+4554	ordinary	tripwire_hook	attached=false:false,true	facing=north:east,north,south,west	powered=false:false,true
+4554	ordinary	acacia_hanging_sign,bamboo_hanging_sign,birch_hanging_sign,cherry_hanging_sign,crimson_hanging_sign,dark_oak_hanging_sign	attached=false:false,true	rotation=0:0,1,10,11,12,13,14,15,2,3,4,5,6,7,8,9	waterlogged=false:false,true
+4554	ordinary	jungle_hanging_sign,mangrove_hanging_sign,oak_hanging_sign,pale_oak_hanging_sign,spruce_hanging_sign,warped_hanging_sign	attached=false:false,true	rotation=0:0,1,10,11,12,13,14,15,2,3,4,5,6,7,8,9	waterlogged=false:false,true
+4554	ordinary	bell	attachment=floor:ceiling,double_wall,floor,single_wall	facing=north:east,north,south,west	powered=false:false,true
+4554	ordinary	acacia_log,acacia_wood,bamboo_block,basalt,birch_log,birch_wood,bone_block,cherry_log,cherry_wood,crimson_hyphae	axis=y:x,y,z
+4554	ordinary	crimson_stem,dark_oak_log,dark_oak_wood,deepslate,hay_block,infested_deepslate,jungle_log,jungle_wood,mangrove_log	axis=y:x,y,z
+4554	ordinary	mangrove_wood,muddy_mangrove_roots,oak_log,oak_wood,ochre_froglight,pale_oak_log,pale_oak_wood,pearlescent_froglight	axis=y:x,y,z
+4554	ordinary	polished_basalt,purpur_pillar,quartz_pillar,spruce_log,spruce_wood,stripped_acacia_log,stripped_acacia_wood	axis=y:x,y,z
+4554	ordinary	stripped_bamboo_block,stripped_birch_log,stripped_birch_wood,stripped_cherry_log,stripped_cherry_wood	axis=y:x,y,z
+4554	ordinary	stripped_crimson_hyphae,stripped_crimson_stem,stripped_dark_oak_log,stripped_dark_oak_wood,stripped_jungle_log	axis=y:x,y,z
+4554	ordinary	stripped_jungle_wood,stripped_mangrove_log,stripped_mangrove_wood,stripped_oak_log,stripped_oak_wood,stripped_pale_oak_log	axis=y:x,y,z
+4554	ordinary	stripped_pale_oak_wood,stripped_spruce_log,stripped_spruce_wood,stripped_warped_hyphae,stripped_warped_stem	axis=y:x,y,z
+4554	ordinary	verdant_froglight,warped_hyphae,warped_stem	axis=y:x,y,z
+4554	ordinary	creaking_heart	axis=y:x,y,z	creaking_heart_state=uprooted:awake,dormant,uprooted	natural=false:false,true
+4554	ordinary	copper_chain,exposed_copper_chain,iron_chain,oxidized_copper_chain,waxed_copper_chain,waxed_exposed_copper_chain	axis=y:x,y,z	waterlogged=false:false,true
+4554	ordinary	waxed_oxidized_copper_chain,waxed_weathered_copper_chain,weathered_copper_chain	axis=y:x,y,z	waterlogged=false:false,true
+4554	ordinary	cake	bites=0:0,1,2,3,4,5,6
+4554	ordinary	sculk_catalyst	bloom=false:false,true
+4554	ordinary	scaffolding	bottom=false:false,true	distance=7:0,1,2,3,4,5,6,7	waterlogged=false:false,true
+4554	ordinary	pale_moss_carpet	bottom=true:false,true	east=none:low,none,tall	north=none:low,none,tall	south=none:low,none,tall	west=none:low,none,tall
+4554	ordinary	sculk_shrieker	can_summon=false:false,true	shrieking=false:false,true	waterlogged=false:false,true
+4554	ordinary	black_candle,blue_candle,brown_candle,candle,cyan_candle,gray_candle,green_candle,light_blue_candle,light_gray_candle	candles=1:1,2,3,4	lit=false:false,true	waterlogged=false:false,true
+4554	ordinary	lime_candle,magenta_candle,orange_candle,pink_candle,purple_candle,red_candle,white_candle,yellow_candle	candles=1:1,2,3,4	lit=false:false,true	waterlogged=false:false,true
+4554	ordinary	respawn_anchor	charges=0:0,1,2,3,4
+4554	ordinary	chain_command_block,command_block,repeating_command_block	conditional=false:false,true	facing=north:down,east,north,south,up,west
+4554	ordinary	decorated_pot	cracked=false:false,true	facing=north:east,north,south,west	waterlogged=false:false,true
+4554	ordinary	crafter	crafting=false:false,true	orientation=north_up:down_east,down_north,down_south,down_west,east_up,north_up,south_up,up_east,up_north,up_south,up_west,west_up	triggered=false:false,true
+4554	ordinary	repeater	delay=1:1,2,3,4	facing=north:east,north,south,west	locked=false:false,true	powered=false:false,true
+4554	ordinary	acacia_leaves,azalea_leaves,birch_leaves,cherry_leaves,dark_oak_leaves,flowering_azalea_leaves,jungle_leaves	distance=7:1,2,3,4,5,6,7	persistent=false:false,true	waterlogged=false:false,true
+4554	ordinary	mangrove_leaves,oak_leaves,pale_oak_leaves,spruce_leaves	distance=7:1,2,3,4,5,6,7	persistent=false:false,true	waterlogged=false:false,true
+4554	ordinary	glow_lichen,resin_clump,sculk_vein	down=false:false,true	east=false:false,true	north=false:false,true	south=false:false,true	up=false:false,true	waterlogged=false:false,true	west=false:false,true
+4554	ordinary	chorus_plant	down=false:false,true	east=false:false,true	north=false:false,true	south=false:false,true	up=false:false,true	west=false:false,true
+4554	ordinary	brown_mushroom_block,mushroom_stem,red_mushroom_block	down=true:false,true	east=true:false,true	north=true:false,true	south=true:false,true	up=true:false,true	west=true:false,true
+4554	ordinary	suspicious_gravel,suspicious_sand	dusted=0:0,1,2,3
+4554	ordinary	vine	east=false:false,true	north=false:false,true	south=false:false,true	up=false:false,true	west=false:false,true
+4554	ordinary	acacia_fence,bamboo_fence,birch_fence,black_stained_glass_pane,blue_stained_glass_pane,brown_stained_glass_pane	east=false:false,true	north=false:false,true	south=false:false,true	waterlogged=false:false,true	west=false:false,true
+4554	ordinary	cherry_fence,copper_bars,crimson_fence,cyan_stained_glass_pane,dark_oak_fence,exposed_copper_bars,glass_pane	east=false:false,true	north=false:false,true	south=false:false,true	waterlogged=false:false,true	west=false:false,true
+4554	ordinary	gray_stained_glass_pane,green_stained_glass_pane,iron_bars,jungle_fence,light_blue_stained_glass_pane	east=false:false,true	north=false:false,true	south=false:false,true	waterlogged=false:false,true	west=false:false,true
+4554	ordinary	light_gray_stained_glass_pane,lime_stained_glass_pane,magenta_stained_glass_pane,mangrove_fence,nether_brick_fence	east=false:false,true	north=false:false,true	south=false:false,true	waterlogged=false:false,true	west=false:false,true
+4554	ordinary	oak_fence,orange_stained_glass_pane,oxidized_copper_bars,pale_oak_fence,pink_stained_glass_pane,purple_stained_glass_pane	east=false:false,true	north=false:false,true	south=false:false,true	waterlogged=false:false,true	west=false:false,true
+4554	ordinary	red_stained_glass_pane,spruce_fence,warped_fence,waxed_copper_bars,waxed_exposed_copper_bars,waxed_oxidized_copper_bars	east=false:false,true	north=false:false,true	south=false:false,true	waterlogged=false:false,true	west=false:false,true
+4554	ordinary	waxed_weathered_copper_bars,weathered_copper_bars,white_stained_glass_pane,yellow_stained_glass_pane	east=false:false,true	north=false:false,true	south=false:false,true	waterlogged=false:false,true	west=false:false,true
+4554	ordinary	andesite_wall,blackstone_wall,brick_wall,cobbled_deepslate_wall,cobblestone_wall,deepslate_brick_wall,deepslate_tile_wall	east=none:low,none,tall	north=none:low,none,tall	south=none:low,none,tall	up=true:false,true	waterlogged=false:false,true	west=none:low,none,tall
+4554	ordinary	diorite_wall,end_stone_brick_wall,granite_wall,mossy_cobblestone_wall,mossy_stone_brick_wall,mud_brick_wall	east=none:low,none,tall	north=none:low,none,tall	south=none:low,none,tall	up=true:false,true	waterlogged=false:false,true	west=none:low,none,tall
+4554	ordinary	nether_brick_wall,polished_blackstone_brick_wall,polished_blackstone_wall,polished_deepslate_wall,polished_tuff_wall	east=none:low,none,tall	north=none:low,none,tall	south=none:low,none,tall	up=true:false,true	waterlogged=false:false,true	west=none:low,none,tall
+4554	ordinary	prismarine_wall,red_nether_brick_wall,red_sandstone_wall,resin_brick_wall,sandstone_wall,stone_brick_wall,tuff_brick_wall	east=none:low,none,tall	north=none:low,none,tall	south=none:low,none,tall	up=true:false,true	waterlogged=false:false,true	west=none:low,none,tall
+4554	ordinary	tuff_wall	east=none:low,none,tall	north=none:low,none,tall	south=none:low,none,tall	up=true:false,true	waterlogged=false:false,true	west=none:low,none,tall
+4554	ordinary	redstone=redstone_wire	east=none:none,side,up	north=none:none,side,up	power=0:0,1,10,11,12,13,14,15,2,3,4,5,6,7,8,9	south=none:none,side,up	west=none:none,side,up
+4554	ordinary	turtle_egg	eggs=1:1,2,3,4	hatch=0:0,1,2
+4554	ordinary	hopper	enabled=true:false,true	facing=down:down,east,north,south,west
+4554	ordinary	piston,sticky_piston	extended=false:false,true	facing=north:down,east,north,south,up,west
+4554	ordinary	end_portal_frame	eye=false:false,true	facing=north:east,north,south,west
+4554	ordinary	grindstone	face=wall:ceiling,floor,wall	facing=north:east,north,south,west
+4554	ordinary	acacia_button,bamboo_button,birch_button,cherry_button,crimson_button,dark_oak_button,jungle_button,lever	face=wall:ceiling,floor,wall	facing=north:east,north,south,west	powered=false:false,true
+4554	ordinary	mangrove_button,oak_button,pale_oak_button,polished_blackstone_button,spruce_button,stone_button,warped_button	face=wall:ceiling,floor,wall	facing=north:east,north,south,west	powered=false:false,true
+4554	ordinary	barrel	facing=north:down,east,north,south,up,west	open=false:false,true
+4554	ordinary	dispenser,dropper	facing=north:down,east,north,south,up,west	triggered=false:false,true
+4554	ordinary	anvil,black_glazed_terracotta,blue_glazed_terracotta,brown_glazed_terracotta,carved_pumpkin,chipped_anvil	facing=north:east,north,south,west
+4554	ordinary	cyan_glazed_terracotta,damaged_anvil,gray_glazed_terracotta,green_glazed_terracotta,jack_o_lantern	facing=north:east,north,south,west
+4554	ordinary	light_blue_glazed_terracotta,light_gray_glazed_terracotta,lime_glazed_terracotta,loom,magenta_glazed_terracotta	facing=north:east,north,south,west
+4554	ordinary	orange_glazed_terracotta,pink_glazed_terracotta,purple_glazed_terracotta,red_glazed_terracotta,stonecutter	facing=north:east,north,south,west
+4554	ordinary	white_glazed_terracotta,yellow_glazed_terracotta	facing=north:east,north,south,west
+4554	ordinary	acacia_trapdoor,bamboo_trapdoor,birch_trapdoor,cherry_trapdoor,copper_trapdoor,crimson_trapdoor,dark_oak_trapdoor	facing=north:east,north,south,west	half=bottom:bottom,top	open=false:false,true	powered=false:false,true	waterlogged=false:false,true
+4554	ordinary	exposed_copper_trapdoor,iron_trapdoor,jungle_trapdoor,mangrove_trapdoor,oak_trapdoor,oxidized_copper_trapdoor	facing=north:east,north,south,west	half=bottom:bottom,top	open=false:false,true	powered=false:false,true	waterlogged=false:false,true
+4554	ordinary	pale_oak_trapdoor,spruce_trapdoor,warped_trapdoor,waxed_copper_trapdoor,waxed_exposed_copper_trapdoor	facing=north:east,north,south,west	half=bottom:bottom,top	open=false:false,true	powered=false:false,true	waterlogged=false:false,true
+4554	ordinary	waxed_oxidized_copper_trapdoor,waxed_weathered_copper_trapdoor,weathered_copper_trapdoor	facing=north:east,north,south,west	half=bottom:bottom,top	open=false:false,true	powered=false:false,true	waterlogged=false:false,true
+4554	ordinary	acacia_stairs,andesite_stairs,bamboo_mosaic_stairs,bamboo_stairs,birch_stairs,blackstone_stairs,brick_stairs	facing=north:east,north,south,west	half=bottom:bottom,top	shape=straight:inner_left,inner_right,outer_left,outer_right,straight	waterlogged=false:false,true
+4554	ordinary	cherry_stairs,cobbled_deepslate_stairs,cobblestone_stairs,crimson_stairs,cut_copper_stairs,dark_oak_stairs	facing=north:east,north,south,west	half=bottom:bottom,top	shape=straight:inner_left,inner_right,outer_left,outer_right,straight	waterlogged=false:false,true
+4554	ordinary	dark_prismarine_stairs,deepslate_brick_stairs,deepslate_tile_stairs,diorite_stairs,end_stone_brick_stairs	facing=north:east,north,south,west	half=bottom:bottom,top	shape=straight:inner_left,inner_right,outer_left,outer_right,straight	waterlogged=false:false,true
+4554	ordinary	exposed_cut_copper_stairs,granite_stairs,jungle_stairs,mangrove_stairs,mossy_cobblestone_stairs,mossy_stone_brick_stairs	facing=north:east,north,south,west	half=bottom:bottom,top	shape=straight:inner_left,inner_right,outer_left,outer_right,straight	waterlogged=false:false,true
+4554	ordinary	mud_brick_stairs,nether_brick_stairs,oak_stairs,oxidized_cut_copper_stairs,pale_oak_stairs,polished_andesite_stairs	facing=north:east,north,south,west	half=bottom:bottom,top	shape=straight:inner_left,inner_right,outer_left,outer_right,straight	waterlogged=false:false,true
+4554	ordinary	polished_blackstone_brick_stairs,polished_blackstone_stairs,polished_deepslate_stairs,polished_diorite_stairs	facing=north:east,north,south,west	half=bottom:bottom,top	shape=straight:inner_left,inner_right,outer_left,outer_right,straight	waterlogged=false:false,true
+4554	ordinary	polished_granite_stairs,polished_tuff_stairs,prismarine_brick_stairs,prismarine_stairs,purpur_stairs,quartz_stairs	facing=north:east,north,south,west	half=bottom:bottom,top	shape=straight:inner_left,inner_right,outer_left,outer_right,straight	waterlogged=false:false,true
+4554	ordinary	red_nether_brick_stairs,red_sandstone_stairs,resin_brick_stairs,sandstone_stairs,smooth_quartz_stairs	facing=north:east,north,south,west	half=bottom:bottom,top	shape=straight:inner_left,inner_right,outer_left,outer_right,straight	waterlogged=false:false,true
+4554	ordinary	smooth_red_sandstone_stairs,smooth_sandstone_stairs,spruce_stairs,stone_brick_stairs,stone_stairs,tuff_brick_stairs	facing=north:east,north,south,west	half=bottom:bottom,top	shape=straight:inner_left,inner_right,outer_left,outer_right,straight	waterlogged=false:false,true
+4554	ordinary	tuff_stairs,warped_stairs,waxed_cut_copper_stairs,waxed_exposed_cut_copper_stairs,waxed_oxidized_cut_copper_stairs	facing=north:east,north,south,west	half=bottom:bottom,top	shape=straight:inner_left,inner_right,outer_left,outer_right,straight	waterlogged=false:false,true
+4554	ordinary	waxed_weathered_cut_copper_stairs,weathered_cut_copper_stairs	facing=north:east,north,south,west	half=bottom:bottom,top	shape=straight:inner_left,inner_right,outer_left,outer_right,straight	waterlogged=false:false,true
+4554	ordinary	acacia_door,bamboo_door,birch_door,cherry_door,copper_door,crimson_door,dark_oak_door,exposed_copper_door,iron_door	facing=north:east,north,south,west	half=lower:lower,upper	hinge=left:left,right	open=false:false,true	powered=false:false,true
+4554	ordinary	jungle_door,mangrove_door,oak_door,oxidized_copper_door,pale_oak_door,spruce_door,warped_door,waxed_copper_door	facing=north:east,north,south,west	half=lower:lower,upper	hinge=left:left,right	open=false:false,true	powered=false:false,true
+4554	ordinary	waxed_exposed_copper_door,waxed_oxidized_copper_door,waxed_weathered_copper_door,weathered_copper_door	facing=north:east,north,south,west	half=lower:lower,upper	hinge=left:left,right	open=false:false,true	powered=false:false,true
+4554	ordinary	small_dripleaf	facing=north:east,north,south,west	half=lower:lower,upper	waterlogged=false:false,true
+4554	ordinary	lectern	facing=north:east,north,south,west	has_book=false:false,true	powered=false:false,true
+4554	ordinary	bee_nest,beehive	facing=north:east,north,south,west	honey_level=0:0,1,2,3,4,5
+4554	ordinary	dried_ghast	facing=north:east,north,south,west	hydration=0:0,1,2,3	waterlogged=false:false,true
+4554	ordinary	acacia_fence_gate,bamboo_fence_gate,birch_fence_gate,cherry_fence_gate,crimson_fence_gate,dark_oak_fence_gate	facing=north:east,north,south,west	in_wall=false:false,true	open=false:false,true	powered=false:false,true
+4554	ordinary	jungle_fence_gate,mangrove_fence_gate,oak_fence_gate,pale_oak_fence_gate,spruce_fence_gate,warped_fence_gate	facing=north:east,north,south,west	in_wall=false:false,true	open=false:false,true	powered=false:false,true
+4554	ordinary	blast_furnace,furnace,smoker	facing=north:east,north,south,west	lit=false:false,true
+4554	ordinary	campfire,soul_campfire	facing=north:east,north,south,west	lit=true:false,true	signal_fire=false:false,true	waterlogged=false:false,true
+4554	ordinary	comparator	facing=north:east,north,south,west	mode=compare:compare,subtract	powered=false:false,true
+4554	ordinary	black_bed,blue_bed,brown_bed,cyan_bed,gray_bed,green_bed,light_blue_bed,light_gray_bed,lime_bed,magenta_bed	facing=north:east,north,south,west	occupied=false:false,true	part=foot:foot,head
+4554	ordinary	orange_bed,pink_bed,purple_bed,red_bed,white_bed,yellow_bed	facing=north:east,north,south,west	occupied=false:false,true	part=foot:foot,head
+4554	ordinary	vault	facing=north:east,north,south,west	ominous=false:false,true	vault_state=inactive:active,ejecting,inactive,unlocking
+4554	ordinary	calibrated_sculk_sensor	facing=north:east,north,south,west	power=0:0,1,10,11,12,13,14,15,2,3,4,5,6,7,8,9	sculk_sensor_phase=inactive:active,cooldown,inactive	waterlogged=false:false,true
+4554	ordinary	acacia_shelf,bamboo_shelf,birch_shelf,cherry_shelf,crimson_shelf,dark_oak_shelf,jungle_shelf,mangrove_shelf,oak_shelf	facing=north:east,north,south,west	powered=false:false,true	side_chain=unconnected:center,left,right,unconnected	waterlogged=false:false,true
+4554	ordinary	pale_oak_shelf,spruce_shelf,warped_shelf	facing=north:east,north,south,west	powered=false:false,true	side_chain=unconnected:center,left,right,unconnected	waterlogged=false:false,true
+4554	ordinary	leaf_litter	facing=north:east,north,south,west	segment_amount=1:1,2,3,4
+4554	ordinary	chiseled_bookshelf	facing=north:east,north,south,west	slot_0_occupied=false:false,true	slot_1_occupied=false:false,true	slot_2_occupied=false:false,true	slot_3_occupied=false:false,true	slot_4_occupied=false:false,true	slot_5_occupied=false:false,true
+4554	ordinary	big_dripleaf	facing=north:east,north,south,west	tilt=none:full,none,partial,unstable	waterlogged=false:false,true
+4554	ordinary	ladder	facing=north:east,north,south,west	waterlogged=false:false,true
+4554	ordinary	observer	facing=south:down,east,north,south,up,west	powered=false:false,true
+4554	ordinary	black_shulker_box,blue_shulker_box,brown_shulker_box,cyan_shulker_box,end_rod,gray_shulker_box,green_shulker_box	facing=up:down,east,north,south,up,west
+4554	ordinary	light_blue_shulker_box,light_gray_shulker_box,lime_shulker_box,magenta_shulker_box,orange_shulker_box,pink_shulker_box	facing=up:down,east,north,south,up,west
+4554	ordinary	purple_shulker_box,red_shulker_box,shulker_box,white_shulker_box,yellow_shulker_box	facing=up:down,east,north,south,up,west
+4554	ordinary	exposed_lightning_rod,lightning_rod,oxidized_lightning_rod,waxed_exposed_lightning_rod,waxed_lightning_rod	facing=up:down,east,north,south,up,west	powered=false:false,true	waterlogged=false:false,true
+4554	ordinary	waxed_oxidized_lightning_rod,waxed_weathered_lightning_rod,weathered_lightning_rod	facing=up:down,east,north,south,up,west	powered=false:false,true	waterlogged=false:false,true
+4554	ordinary	amethyst_cluster,large_amethyst_bud,medium_amethyst_bud,small_amethyst_bud	facing=up:down,east,north,south,up,west	waterlogged=false:false,true
+4554	ordinary	large_fern,lilac,peony,pitcher_plant,rose_bush,sunflower,tall_grass	half=lower:lower,upper
+4554	ordinary	copper_lantern,exposed_copper_lantern,lantern,oxidized_copper_lantern,soul_lantern,waxed_copper_lantern	hanging=false:false,true	waterlogged=false:false,true
+4554	ordinary	waxed_exposed_copper_lantern,waxed_oxidized_copper_lantern,waxed_weathered_copper_lantern,weathered_copper_lantern	hanging=false:false,true	waterlogged=false:false,true
+4554	ordinary	brewing_stand	has_bottle_0=false:false,true	has_bottle_1=false:false,true	has_bottle_2=false:false,true
+4554	ordinary	jukebox	has_record=false:false,true
+4554	ordinary	sniffer_egg	hatch=0:0,1,2
+4554	ordinary	note_block	instrument=harp:banjo,basedrum,bass,bell,bit,chime,cow_bell,creeper,custom_head,didgeridoo,dragon,flute,guitar,harp,hat,iron_xylophone,piglin,pling,skeleton,snare,wither_skeleton,xylophone,zombie	note=0:0,1,10,11,12,13,14,15,16,17,18,19,2,20,21,22,23,24,3,4,5,6,7,8,9	powered=false:false,true
+4554	ordinary	daylight_detector	inverted=false:false,true	power=0:0,1,10,11,12,13,14,15,2,3,4,5,6,7,8,9
+4554	ordinary	snow	layers=1:1,2,3,4,5,6,7,8
+4554	ordinary	composter	level=0:0,1,2,3,4,5,6,7,8
+4554	ordinary	light	level=15:0,1,10,11,12,13,14,15,2,3,4,5,6,7,8,9	waterlogged=false:false,true
+4554	ordinary	deepslate_redstone_ore,redstone_lamp,redstone_ore	lit=false:false,true
+4554	ordinary	copper_bulb,exposed_copper_bulb,oxidized_copper_bulb,waxed_copper_bulb,waxed_exposed_copper_bulb	lit=false:false,true	powered=false:false,true
+4554	ordinary	waxed_oxidized_copper_bulb,waxed_weathered_copper_bulb,weathered_copper_bulb	lit=false:false,true	powered=false:false,true
+4554	ordinary	redstone_torch	lit=true:false,true
+4554	ordinary	structure_block	mode=load:corner,data,load,save
+4554	ordinary	test_block	mode=start:accept,fail,log,start
+4554	ordinary	farmland	moisture=0:0,1,2,3,4,5,6,7
+4554	ordinary	trial_spawner	ominous=false:false,true	trial_spawner_state=inactive:active,cooldown,ejecting_reward,inactive,waiting_for_players,waiting_for_reward_ejection
+4554	ordinary	jigsaw	orientation=north_up:down_east,down_north,down_south,down_west,east_up,north_up,south_up,up_east,up_north,up_south,up_west,west_up
+4554	ordinary	sea_pickle	pickles=1:1,2,3,4	waterlogged=true:false,true
+4554	ordinary	heavy_weighted_pressure_plate,light_weighted_pressure_plate,target	power=0:0,1,10,11,12,13,14,15,2,3,4,5,6,7,8,9
+4554	ordinary	sculk_sensor	power=0:0,1,10,11,12,13,14,15,2,3,4,5,6,7,8,9	sculk_sensor_phase=inactive:active,cooldown,inactive	waterlogged=false:false,true
+4554	ordinary	acacia_pressure_plate,bamboo_pressure_plate,birch_pressure_plate,cherry_pressure_plate,crimson_pressure_plate	powered=false:false,true
+4554	ordinary	dark_oak_pressure_plate,jungle_pressure_plate,mangrove_pressure_plate,oak_pressure_plate,pale_oak_pressure_plate	powered=false:false,true
+4554	ordinary	polished_blackstone_pressure_plate,spruce_pressure_plate,stone_pressure_plate,warped_pressure_plate	powered=false:false,true
+4554	ordinary	activator_rail,detector_rail,powered_rail	powered=false:false,true	shape=north_south:ascending_east,ascending_north,ascending_south,ascending_west,east_west,north_south	waterlogged=false:false,true
+4554	ordinary	acacia_sign,bamboo_sign,birch_sign,cherry_sign,crimson_sign,dark_oak_sign,jungle_sign,mangrove_sign,oak_sign	rotation=0:0,1,10,11,12,13,14,15,2,3,4,5,6,7,8,9	waterlogged=false:false,true
+4554	ordinary	pale_oak_sign,spruce_sign,warped_sign	rotation=0:0,1,10,11,12,13,14,15,2,3,4,5,6,7,8,9	waterlogged=false:false,true
+4554	ordinary	rail	shape=north_south:ascending_east,ascending_north,ascending_south,ascending_west,east_west,north_east,north_south,north_west,south_east,south_west	waterlogged=false:false,true
+4554	ordinary	grass_block,mycelium,podzol	snowy=false:false,true
+4554	ordinary	acacia_sapling,birch_sapling,cherry_sapling,dark_oak_sapling,jungle_sapling,oak_sapling,pale_oak_sapling,spruce_sapling	stage=0:0,1
+4554	ordinary	pointed_dripstone	thickness=tip:base,frustum,middle,tip,tip_merge	vertical_direction=up:down,up	waterlogged=false:false,true
+4554	ordinary	pale_hanging_moss	tip=true:false,true
+4554	ordinary	acacia_slab,andesite_slab,bamboo_mosaic_slab,bamboo_slab,birch_slab,blackstone_slab,brick_slab,cherry_slab	type=bottom:bottom,double,top	waterlogged=false:false,true
+4554	ordinary	cobbled_deepslate_slab,cobblestone_slab,crimson_slab,cut_copper_slab,cut_red_sandstone_slab,cut_sandstone_slab	type=bottom:bottom,double,top	waterlogged=false:false,true
+4554	ordinary	dark_oak_slab,dark_prismarine_slab,deepslate_brick_slab,deepslate_tile_slab,diorite_slab,end_stone_brick_slab	type=bottom:bottom,double,top	waterlogged=false:false,true
+4554	ordinary	exposed_cut_copper_slab,granite_slab,jungle_slab,mangrove_slab,mossy_cobblestone_slab,mossy_stone_brick_slab	type=bottom:bottom,double,top	waterlogged=false:false,true
+4554	ordinary	mud_brick_slab,nether_brick_slab,oak_slab,oxidized_cut_copper_slab,pale_oak_slab,petrified_oak_slab	type=bottom:bottom,double,top	waterlogged=false:false,true
+4554	ordinary	polished_andesite_slab,polished_blackstone_brick_slab,polished_blackstone_slab,polished_deepslate_slab	type=bottom:bottom,double,top	waterlogged=false:false,true
+4554	ordinary	polished_diorite_slab,polished_granite_slab,polished_tuff_slab,prismarine_brick_slab,prismarine_slab,purpur_slab	type=bottom:bottom,double,top	waterlogged=false:false,true
+4554	ordinary	quartz_slab,red_nether_brick_slab,red_sandstone_slab,resin_brick_slab,sandstone_slab,smooth_quartz_slab	type=bottom:bottom,double,top	waterlogged=false:false,true
+4554	ordinary	smooth_red_sandstone_slab,smooth_sandstone_slab,smooth_stone_slab,spruce_slab,stone_brick_slab,stone_slab,tuff_brick_slab	type=bottom:bottom,double,top	waterlogged=false:false,true
+4554	ordinary	tuff_slab,warped_slab,waxed_cut_copper_slab,waxed_exposed_cut_copper_slab,waxed_oxidized_cut_copper_slab	type=bottom:bottom,double,top	waterlogged=false:false,true
+4554	ordinary	waxed_weathered_cut_copper_slab,weathered_cut_copper_slab	type=bottom:bottom,double,top	waterlogged=false:false,true
+4554	ordinary	tnt	unstable=false:false,true
+4554	ordinary	barrier,copper_grate,exposed_copper_grate,hanging_roots,heavy_core,mangrove_roots,oxidized_copper_grate	waterlogged=false:false,true
+4554	ordinary	waxed_copper_grate,waxed_exposed_copper_grate,waxed_oxidized_copper_grate,waxed_weathered_copper_grate	waterlogged=false:false,true
+4554	ordinary	weathered_copper_grate	waterlogged=false:false,true
+4554	ordinary	brain_coral,brain_coral_fan,bubble_coral,bubble_coral_fan,conduit,dead_brain_coral,dead_brain_coral_fan	waterlogged=true:false,true
+4554	ordinary	dead_bubble_coral,dead_bubble_coral_fan,dead_fire_coral,dead_fire_coral_fan,dead_horn_coral,dead_horn_coral_fan	waterlogged=true:false,true
+4554	ordinary	dead_tube_coral,dead_tube_coral_fan,fire_coral,fire_coral_fan,horn_coral,horn_coral_fan,tube_coral,tube_coral_fan	waterlogged=true:false,true
+4554	skull	creeper_head,dragon_head,piglin_head,player_head,skeleton_skull,wither_skeleton_skull,zombie_head	powered=false:false,true	rotation=0:0,1,10,11,12,13,14,15,2,3,4,5,6,7,8,9
+4554	statue	copper_golem_statue,exposed_copper_golem_statue,oxidized_copper_golem_statue,waxed_copper_golem_statue	copper_golem_pose=standing:running,sitting,standing,star	facing=north:east,north,south,west	waterlogged=false:false,true
+4554	statue	waxed_exposed_copper_golem_statue,waxed_oxidized_copper_golem_statue,waxed_weathered_copper_golem_statue	copper_golem_pose=standing:running,sitting,standing,star	facing=north:east,north,south,west	waterlogged=false:false,true
+4554	statue	weathered_copper_golem_statue	copper_golem_pose=standing:running,sitting,standing,star	facing=north:east,north,south,west	waterlogged=false:false,true
+4554	upright	chest,copper_chest,exposed_copper_chest,oxidized_copper_chest,trapped_chest,waxed_copper_chest,waxed_exposed_copper_chest	facing=north:east,north,south,west	type=single:left,right,single	waterlogged=false:false,true
+4554	upright	waxed_oxidized_copper_chest,waxed_weathered_copper_chest,weathered_copper_chest	facing=north:east,north,south,west	type=single:left,right,single	waterlogged=false:false,true
+4554	upright	ender_chest	facing=north:east,north,south,west	waterlogged=false:false,true
+4554	upright	black_banner,blue_banner,brown_banner,cyan_banner,gray_banner,green_banner,light_blue_banner,light_gray_banner	rotation=0:0,1,10,11,12,13,14,15,2,3,4,5,6,7,8,9
+4554	upright	lime_banner,magenta_banner,orange_banner,pink_banner,purple_banner,red_banner,white_banner,yellow_banner	rotation=0:0,1,10,11,12,13,14,15,2,3,4,5,6,7,8,9
+4786	ordinary	golden_dandelion
+4786	ordinary	acacia_hanging_sign,bamboo_hanging_sign,birch_hanging_sign,cherry_hanging_sign,crimson_hanging_sign,dark_oak_hanging_sign	attached=false:false,true	rotation=8:0,1,10,11,12,13,14,15,2,3,4,5,6,7,8,9	waterlogged=false:false,true
+4786	ordinary	jungle_hanging_sign,mangrove_hanging_sign,oak_hanging_sign,pale_oak_hanging_sign,spruce_hanging_sign,warped_hanging_sign	attached=false:false,true	rotation=8:0,1,10,11,12,13,14,15,2,3,4,5,6,7,8,9	waterlogged=false:false,true
+4786	ordinary	note_block	instrument=harp:banjo,basedrum,bass,bell,bit,chime,cow_bell,creeper,custom_head,didgeridoo,dragon,flute,guitar,harp,hat,iron_xylophone,piglin,pling,skeleton,snare,trumpet,trumpet_exposed,trumpet_oxidized,trumpet_weathered,wither_skeleton,xylophone,zombie	note=0:0,1,10,11,12,13,14,15,16,17,18,19,2,20,21,22,23,24,3,4,5,6,7,8,9	powered=false:false,true
+4786	ordinary	acacia_sign,bamboo_sign,birch_sign,cherry_sign,crimson_sign,dark_oak_sign,jungle_sign,mangrove_sign,oak_sign	rotation=8:0,1,10,11,12,13,14,15,2,3,4,5,6,7,8,9	waterlogged=false:false,true
+4786	ordinary	pale_oak_sign,spruce_sign,warped_sign	rotation=8:0,1,10,11,12,13,14,15,2,3,4,5,6,7,8,9	waterlogged=false:false,true
+4786	upright	black_banner,blue_banner,brown_banner,cyan_banner,gray_banner,green_banner,light_blue_banner,light_gray_banner	rotation=8:0,1,10,11,12,13,14,15,2,3,4,5,6,7,8,9
+4786	upright	lime_banner,magenta_banner,orange_banner,pink_banner,purple_banner,red_banner,white_banner,yellow_banner	rotation=8:0,1,10,11,12,13,14,15,2,3,4,5,6,7,8,9
+4903	ordinary	chiseled_cinnabar,chiseled_sulfur,cinnabar,cinnabar_bricks,polished_cinnabar,polished_sulfur,sulfur,sulfur_bricks
+4903	ordinary	cinnabar_brick_wall,cinnabar_wall,polished_cinnabar_wall,polished_sulfur_wall,sulfur_brick_wall,sulfur_wall	east=none:low,none,tall	north=none:low,none,tall	south=none:low,none,tall	up=true:false,true	waterlogged=false:false,true	west=none:low,none,tall
+4903	ordinary	cinnabar_brick_stairs,cinnabar_stairs,polished_cinnabar_stairs,polished_sulfur_stairs,sulfur_brick_stairs,sulfur_stairs	facing=north:east,north,south,west	half=bottom:bottom,top	shape=straight:inner_left,inner_right,outer_left,outer_right,straight	waterlogged=false:false,true
+4903	ordinary	potent_sulfur	potent_sulfur_state=dry:continuous,dormant,dry,erupting,wet
+4903	ordinary	sulfur_spike	thickness=tip:base,frustum,middle,tip,tip_merge	vertical_direction=up:down,up	waterlogged=false:false,true
+4903	ordinary	cinnabar_brick_slab,cinnabar_slab,polished_cinnabar_slab,polished_sulfur_slab,sulfur_brick_slab,sulfur_slab	type=bottom:bottom,double,top	waterlogged=false:false,true
+5023	ordinary	poplar_planks,red_shrub
+5023	ordinary	shelf_mushroom	age=0:0,1	facing=north:east,north,south,west
+5023	ordinary	poplar_hanging_sign	attached=false:false,true	rotation=8:0,1,10,11,12,13,14,15,2,3,4,5,6,7,8,9	waterlogged=false:false,true
+5023	ordinary	poplar_log,poplar_wood,stripped_poplar_log,stripped_poplar_wood	axis=y:x,y,z
+5023	ordinary	orange_poplar_leaves,red_poplar_leaves,yellow_poplar_leaves	distance=7:1,2,3,4,5,6,7	persistent=false:false,true	waterlogged=false:false,true
+5023	ordinary	poplar_fence	east=false:false,true	north=false:false,true	south=false:false,true	waterlogged=false:false,true	west=false:false,true
+5023	ordinary	poplar_button	face=wall:ceiling,floor,wall	facing=north:east,north,south,west	powered=false:false,true
+5023	ordinary	poplar_trapdoor	facing=north:east,north,south,west	half=bottom:bottom,top	open=false:false,true	powered=false:false,true	waterlogged=false:false,true
+5023	ordinary	black_concrete_stairs,black_wool_stairs,blue_concrete_stairs,blue_wool_stairs,brown_concrete_stairs,brown_wool_stairs	facing=north:east,north,south,west	half=bottom:bottom,top	shape=straight:inner_left,inner_right,outer_left,outer_right,straight	waterlogged=false:false,true
+5023	ordinary	cyan_concrete_stairs,cyan_wool_stairs,gray_concrete_stairs,gray_wool_stairs,green_concrete_stairs,green_wool_stairs	facing=north:east,north,south,west	half=bottom:bottom,top	shape=straight:inner_left,inner_right,outer_left,outer_right,straight	waterlogged=false:false,true
+5023	ordinary	light_blue_concrete_stairs,light_blue_wool_stairs,light_gray_concrete_stairs,light_gray_wool_stairs,lime_concrete_stairs	facing=north:east,north,south,west	half=bottom:bottom,top	shape=straight:inner_left,inner_right,outer_left,outer_right,straight	waterlogged=false:false,true
+5023	ordinary	lime_wool_stairs,magenta_concrete_stairs,magenta_wool_stairs,orange_concrete_stairs,orange_wool_stairs	facing=north:east,north,south,west	half=bottom:bottom,top	shape=straight:inner_left,inner_right,outer_left,outer_right,straight	waterlogged=false:false,true
+5023	ordinary	pink_concrete_stairs,pink_wool_stairs,poplar_stairs,purple_concrete_stairs,purple_wool_stairs,red_concrete_stairs	facing=north:east,north,south,west	half=bottom:bottom,top	shape=straight:inner_left,inner_right,outer_left,outer_right,straight	waterlogged=false:false,true
+5023	ordinary	red_wool_stairs,white_concrete_stairs,white_wool_stairs,yellow_concrete_stairs,yellow_wool_stairs	facing=north:east,north,south,west	half=bottom:bottom,top	shape=straight:inner_left,inner_right,outer_left,outer_right,straight	waterlogged=false:false,true
+5023	ordinary	poplar_door	facing=north:east,north,south,west	half=lower:lower,upper	hinge=left:left,right	open=false:false,true	powered=false:false,true
+5023	ordinary	poplar_fence_gate	facing=north:east,north,south,west	in_wall=false:false,true	open=false:false,true	powered=false:false,true
+5023	ordinary	straw_bed	facing=north:east,north,south,west	occupied=false:false,true	part=foot:foot,head
+5023	ordinary	poplar_shelf	facing=north:east,north,south,west	powered=false:false,true	side_chain=unconnected:center,left,right,unconnected	waterlogged=false:false,true
+5023	ordinary	poplar_pressure_plate	powered=false:false,true
+5023	ordinary	poplar_sign	rotation=8:0,1,10,11,12,13,14,15,2,3,4,5,6,7,8,9	waterlogged=false:false,true
+5023	ordinary	poplar_sapling	stage=0:0,1
+5023	ordinary	black_concrete_slab,black_wool_slab,blue_concrete_slab,blue_wool_slab,brown_concrete_slab,brown_wool_slab	type=bottom:bottom,double,top	waterlogged=false:false,true
+5023	ordinary	cyan_concrete_slab,cyan_wool_slab,gray_concrete_slab,gray_wool_slab,green_concrete_slab,green_wool_slab	type=bottom:bottom,double,top	waterlogged=false:false,true
+5023	ordinary	light_blue_concrete_slab,light_blue_wool_slab,light_gray_concrete_slab,light_gray_wool_slab,lime_concrete_slab	type=bottom:bottom,double,top	waterlogged=false:false,true
+5023	ordinary	lime_wool_slab,magenta_concrete_slab,magenta_wool_slab,orange_concrete_slab,orange_wool_slab,pink_concrete_slab	type=bottom:bottom,double,top	waterlogged=false:false,true
+5023	ordinary	pink_wool_slab,poplar_slab,purple_concrete_slab,purple_wool_slab,red_concrete_slab,red_wool_slab,white_concrete_slab	type=bottom:bottom,double,top	waterlogged=false:false,true
+5023	ordinary	white_wool_slab,yellow_concrete_slab,yellow_wool_slab	type=bottom:bottom,double,top	waterlogged=false:false,true

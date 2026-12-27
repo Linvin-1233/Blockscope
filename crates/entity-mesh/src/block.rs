@@ -7,6 +7,10 @@ use blockscope_nbt::NbtValue;
 use blockscope_scene::{BlockStateKey, Entity};
 use std::collections::BTreeMap;
 
+#[path = "equipment_block.rs"]
+mod equipment_block;
+pub(crate) use equipment_block::equipped_block;
+
 /// Parse a block state from a `BlockState` string or a `Name`/`Properties`
 /// compound.
 pub fn block_state_from_nbt(value: &NbtValue) -> Option<BlockStateKey> {
@@ -169,6 +173,9 @@ pub fn collect_block_states(
                     }
                 }
                 blockscope_entity::VariantModel::Parts(parts) => {
+                    if let Some(block) = equipped_block(entity, data_version) {
+                        states.insert(block.state.canonical(), block.state);
+                    }
                     for attachment in &parts.attachments {
                         if attachment.kind != blockscope_entity::AttachmentKind::Block {
                             continue;

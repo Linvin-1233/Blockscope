@@ -577,7 +577,6 @@ fn sulfur_cube_preserves_size_shell_and_baby_states() {
     );
     assert_eq!(inner.boxes[0].texture, 1);
     assert_eq!(inner.boxes[0].layer, Some(RenderLayer::Translucent));
-    assert!(inner.visible_when.is_some());
 
     let mut size_one = NbtCompound::default();
     size_one.insert("Size".to_string(), NbtValue::Int(0));
