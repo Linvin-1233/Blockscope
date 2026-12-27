@@ -9,6 +9,8 @@ use std::collections::BTreeMap;
 
 #[path = "equipment_block.rs"]
 mod equipment_block;
+#[cfg(feature = "fixture-audit")]
+pub use equipment_block::audit_block_equipment_reads;
 pub(crate) use equipment_block::equipped_block;
 
 /// Parse a block state from a `BlockState` string or a `Name`/`Properties`
@@ -173,8 +175,10 @@ pub fn collect_block_states(
                     }
                 }
                 blockscope_entity::VariantModel::Parts(parts) => {
-                    if let Some(block) = equipped_block(entity, data_version) {
-                        states.insert(block.state.canonical(), block.state);
+                    if let Some(equipment) = equipped_block(entity, data_version)
+                        && let Some(state) = equipment.state()
+                    {
+                        states.insert(state.canonical(), state.clone());
                     }
                     for attachment in &parts.attachments {
                         if attachment.kind != blockscope_entity::AttachmentKind::Block {

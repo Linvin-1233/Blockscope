@@ -136,6 +136,9 @@ impl AuditReport {
         let equine_paths = catalog.equine_consumed_paths(entity, data_version);
         let held_item_paths =
             catalog.held_animal_item_consumed_paths(entity, data_version, resolved);
+        let block_equipment_paths = matches!(resolved.model, ResolvedModel::Parts { .. })
+            .then(|| blockscope_entity_mesh::audit_block_equipment_reads(entity, data_version))
+            .flatten();
         let mut unhandled = BTreeSet::new();
         for (key, value) in &entity.data.entries {
             entry.keys.insert(key.clone());
@@ -148,7 +151,10 @@ impl AuditReport {
                     .or_default() += 1;
             }
             let exact = match key.as_str() {
-                "equipment" => equine_paths.as_ref().or(held_item_paths.as_ref()),
+                "equipment" => equine_paths
+                    .as_ref()
+                    .or(held_item_paths.as_ref())
+                    .or(block_equipment_paths.as_ref()),
                 "HandItems" | "LeftHanded" => held_item_paths.as_ref(),
                 "SaddleItem" | "ArmorItem" | "body_armor_item" | "Passengers" | "Attributes"
                 | "attributes" => equine_paths.as_ref(),
@@ -300,11 +306,13 @@ fn unchecked_animal_paths(
                 const PUBLIC_FIELDS: &str = "saddle body mainhand offhand head chest legs feet \
                     id Count count tag display color Damage components minecraft:dyed_color rgb \
                     Health Name Base Modifiers Amount Operation UUID base modifiers amount operation";
-                if PUBLIC_FIELDS
-                    .split_ascii_whitespace()
-                    .any(|field| field == key)
+                let child_path = format!("{path}.{key}");
+                if consumed.contains(&child_path)
+                    || PUBLIC_FIELDS
+                        .split_ascii_whitespace()
+                        .any(|field| field == key)
                 {
-                    unchecked_animal_paths(value, &format!("{path}.{key}"), consumed, unhandled);
+                    unchecked_animal_paths(value, &child_path, consumed, unhandled);
                 } else {
                     unhandled.insert(format!("{path}.<other>"));
                 }
@@ -687,6 +695,9 @@ mod block_tests;
 
 #[cfg(test)]
 mod animal_tests;
+
+#[cfg(test)]
+mod equipment_block_tests;
 
 #[cfg(test)]
 mod tests {

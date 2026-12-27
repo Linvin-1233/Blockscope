@@ -31,6 +31,9 @@ mod transform;
 
 pub use attachment::{AttachmentOutput, build_attachments};
 pub use billboard::billboard_quads;
+#[cfg(feature = "fixture-audit")]
+#[doc(hidden)]
+pub use block::audit_block_equipment_reads;
 pub use block::{
     block_quads, block_state_from_nbt, collect_block_states, parse_block_state_string,
     quads_for_state,

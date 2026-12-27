@@ -7,6 +7,7 @@ use std::sync::OnceLock;
 
 const BLOCK_ITEMS: &str = include_str!("equipment_block_items.tsv");
 const MODERN_ANTENNA: i32 = 4786;
+const STRICT_STACK_COUNT: i32 = 4903;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Decoration {
@@ -66,30 +67,65 @@ enum Placement {
     },
 }
 
+pub(crate) enum BlockEquipment {
+    Block(EquippedBlock),
+    SulfurWornHead,
+}
+
 pub(crate) struct EquippedBlock {
-    pub(crate) state: BlockStateKey,
+    state: BlockStateKey,
     placement: Placement,
 }
 
-pub(crate) fn equipped_block(entity: &Entity, version: i32) -> Option<EquippedBlock> {
-    let slot = match (entity.id.as_str(), version) {
-        ("minecraft:copper_golem", 4554..=5023) => "saddle",
-        ("minecraft:sulfur_cube", 4903..=5023) => "body",
-        _ => return None,
-    };
+fn slot(entity: &Entity, version: i32) -> Option<&'static str> {
+    match (entity.id.as_str(), version) {
+        ("minecraft:copper_golem", 4554..=5023) => Some("saddle"),
+        ("minecraft:sulfur_cube", 4903..=5023) => Some("body"),
+        _ => None,
+    }
+}
+
+pub(crate) fn equipped_block(entity: &Entity, version: i32) -> Option<BlockEquipment> {
+    read_block_equipment(entity, version, slot(entity, version)?, |_| {})
+}
+
+#[cfg(feature = "fixture-audit")]
+pub fn audit_block_equipment_reads(
+    entity: &Entity,
+    version: i32,
+) -> Option<std::collections::BTreeSet<String>> {
+    let mut paths = std::collections::BTreeSet::new();
+    read_block_equipment(entity, version, slot(entity, version)?, |path| {
+        paths.insert(path.join("."));
+    });
+    Some(paths)
+}
+
+fn read_block_equipment(
+    entity: &Entity,
+    version: i32,
+    slot: &str,
+    mut read: impl FnMut(&[&str]),
+) -> Option<BlockEquipment> {
+    read(&["equipment"]);
     let NbtValue::Compound(equipment) = entity.data.get("equipment")? else {
         return None;
     };
+    read(&["equipment", slot]);
     let NbtValue::Compound(stack) = equipment.get(slot)? else {
         return None;
     };
+    read(&["equipment", slot, "id"]);
     let NbtValue::String(id) = stack.get("id")? else {
         return None;
     };
-    // The saved stack codec defaults count to one and rejects nonpositive counts.
-    if stack
-        .get("count")
-        .is_some_and(|count| !integer(count).is_some_and(|count| count > 0))
+    read(&["equipment", slot, "count"]);
+    // The earlier field codec uses orElse(1), including on errors. Since 26.2
+    // only a missing field defaults to one; an explicit invalid count fails.
+    if version >= STRICT_STACK_COUNT
+        && stack
+            .get("count")
+            .is_some_and(|count| stack_count(count).is_none_or(|n| !(1..=99).contains(&n)))
     {
         return None;
     }
@@ -101,13 +137,17 @@ pub(crate) fn equipped_block(entity: &Entity, version: i32) -> Option<EquippedBl
         .find(|entry| entry.since <= version)?;
     // In 26.3 these use the separate worn-head renderer, not the inner block model.
     if slot == "body" && version >= 5023 && definition.decoration == Decoration::Skull {
-        return None;
+        return Some(BlockEquipment::SulfurWornHead);
     }
+    read(&["equipment", slot, "components"]);
     let component = match stack.get("components") {
-        Some(NbtValue::Compound(components)) => match components.get("minecraft:block_state") {
-            Some(NbtValue::Compound(state)) => Some(state),
-            _ => None,
-        },
+        Some(NbtValue::Compound(components)) => {
+            read(&["equipment", slot, "components", "minecraft:block_state"]);
+            match components.get("minecraft:block_state") {
+                Some(NbtValue::Compound(state)) => Some(state),
+                _ => None,
+            }
+        }
         _ => None,
     };
     let properties = definition
@@ -116,7 +156,17 @@ pub(crate) fn equipped_block(entity: &Entity, version: i32) -> Option<EquippedBl
         .map(|property| {
             let (key, spec) = property.split_once('=').unwrap();
             let (default, values) = spec.split_once(':').unwrap();
-            let value = match component.and_then(|state| state.get(key)) {
+            let saved = component.and_then(|state| {
+                read(&[
+                    "equipment",
+                    slot,
+                    "components",
+                    "minecraft:block_state",
+                    key,
+                ]);
+                state.get(key)
+            });
+            let value = match saved {
                 Some(NbtValue::String(value)) if values.split(',').any(|v| v == value) => value,
                 _ => default,
             };
@@ -138,10 +188,19 @@ pub(crate) fn equipped_block(entity: &Entity, version: i32) -> Option<EquippedBl
             invisible: matches!(entity.data.get("Invisible"), Some(NbtValue::Byte(flag)) if *flag != 0),
         }
     };
-    Some(EquippedBlock {
+    Some(BlockEquipment::Block(EquippedBlock {
         state: BlockStateKey::new(format!("minecraft:{}", definition.block), properties),
         placement,
-    })
+    }))
+}
+
+fn stack_count(value: &NbtValue) -> Option<i32> {
+    // Codec.INT uses Number.intValue(), including for other numeric NBT tags.
+    match value {
+        NbtValue::Float(value) => Some(*value as i32),
+        NbtValue::Double(value) => Some(*value as i32),
+        _ => integer(value).map(|n| n as i32),
+    }
 }
 
 fn integer(value: &NbtValue) -> Option<i64> {
@@ -154,14 +213,24 @@ fn integer(value: &NbtValue) -> Option<i64> {
     }
 }
 
-impl EquippedBlock {
-    pub(crate) fn replaces_sulfur_inner(&self, materials: Option<&MaterialSnapshot>) -> bool {
+impl BlockEquipment {
+    pub(crate) fn state(&self) -> Option<&BlockStateKey> {
+        match self {
+            Self::Block(block) => Some(&block.state),
+            Self::SulfurWornHead => None,
+        }
+    }
+
+    pub(crate) fn hides_sulfur_inner(&self, materials: Option<&MaterialSnapshot>) -> bool {
         use blockscope_mesh::BlockCatalog;
 
-        matches!(self.placement, Placement::SulfurCube { .. })
+        let Self::Block(block) = self else {
+            return true;
+        };
+        matches!(block.placement, Placement::SulfurCube { .. })
             && materials.is_some_and(|materials| {
-                materials.contains(&self.state)
-                    && !materials.resolve(&self.state).model.quads.is_empty()
+                materials.contains(&block.state)
+                    && !materials.resolve(&block.state).model.quads.is_empty()
             })
     }
 
@@ -172,12 +241,17 @@ impl EquippedBlock {
         head: Option<Transform>,
         output: &mut AttachmentOutput,
     ) {
-        let (quads, present) = self.quads(materials, root, head);
+        let Self::Block(block) = self else {
+            return;
+        };
+        let (quads, present) = block.quads(materials, root, head);
         output.missing_block |= !present;
         output.attachments += u64::from(!quads.is_empty());
         output.quads.extend(quads);
     }
+}
 
+impl EquippedBlock {
     fn quads(
         &self,
         materials: Option<&MaterialSnapshot>,
@@ -203,19 +277,18 @@ fn antenna_transform(decoration: Decoration, modern: bool) -> Transform {
     // Since 26.1, the 1.75-block lift and a Z half-turn around the unit cube's
     // centre leave the block upright. The old ordinary path reaches the
     // same result using a 2.25-block lift and a translated Z half-turn.
-    if modern || decoration == Decoration::Ordinary {
-        return Transform::translation([-0.5, 0.75, -0.5]);
-    }
-    match decoration {
-        Decoration::FlowerBed => Transform::translation([-0.25, 0.75, -0.25]),
-        Decoration::Upright | Decoration::Skull => {
+    match (decoration, modern) {
+        // The modern block display context centres the flower model by adding
+        // a quarter block in X/Z before applying the antenna matrix.
+        (Decoration::FlowerBed, _) => Transform::translation([-0.25, 0.75, -0.25]),
+        (_, true) | (Decoration::Ordinary, false) => Transform::translation([-0.5, 0.75, -0.5]),
+        (Decoration::Upright | Decoration::Skull, false) => {
             Transform::translation([-0.5, 0.75, -0.5]).then(Transform::rotation_y(180.0))
         }
-        Decoration::Statue => Transform::translation([-0.5, 0.0, -0.5])
+        (Decoration::Statue, false) => Transform::translation([-0.5, 0.0, -0.5])
             .then(Transform::rotation_y(180.0))
             .then(Transform::rotation_z(180.0))
             .then(Transform::translation([0.0, 2.25, 0.0])),
-        Decoration::Ordinary => unreachable!(),
     }
 }
 
@@ -244,7 +317,7 @@ mod tests {
             (Decoration::FlowerBed, false, [0.0, 0.875, 0.5]),
             (Decoration::Upright, false, [0.25, 0.875, -0.25]),
             (Decoration::Statue, false, [-0.25, 2.125, -0.25]),
-            (Decoration::FlowerBed, true, [-0.25, 0.875, 0.25]),
+            (Decoration::FlowerBed, true, [0.0, 0.875, 0.5]),
             (Decoration::Statue, true, [-0.25, 0.875, 0.25]),
         ] {
             let actual = antenna_transform(decoration, modern).apply_point(input);

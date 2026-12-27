@@ -150,7 +150,7 @@ pub(crate) fn build_entity_mesh_for_content(
                     let mut pose = std::borrow::Cow::Borrowed(&resolved.pose);
                     if equipped
                         .as_ref()
-                        .is_some_and(|block| block.replaces_sulfur_inner(inputs.materials))
+                        .is_some_and(|block| block.hides_sulfur_inner(inputs.materials))
                     {
                         pose.to_mut().hidden_parts.insert("inner_cube".into());
                     }
