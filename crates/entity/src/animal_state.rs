@@ -7,9 +7,6 @@ use std::sync::Arc;
 #[path = "llama_decor.rs"]
 mod llama_decor;
 
-#[path = "llama_decor.rs"]
-mod llama_decor;
-
 /// Data version that introduced the 26.2 wolf, cat and fox catalog entries.
 const COMPANIONS_26_2: i32 = 4786;
 const COMPANIONS_1_20_1: i32 = 3465;
@@ -49,7 +46,6 @@ pub(crate) fn apply(
         }
     }
     crate::animal_equipment::apply(entity, data_version, family, variant, pose);
-    llama_decor::apply(entity, data_version, family, variant);
     crate::animal_historical::spring_leg_uvs(entity, data_version, family);
     llama_decor::apply(entity, data_version, family, variant);
     crate::animal_attachments::apply(entity, data_version, family, variant, pose);
@@ -156,7 +152,6 @@ pub(crate) fn consumed_paths(entity: &Entity, data_version: i32) -> &'static [&'
             &["state"]
         }
         "minecraft:goat" => &["HasLeftHorn", "HasRightHorn"],
-        "minecraft:llama" | "minecraft:trader_llama" => llama_decor::consumed_paths(data_version),
         "minecraft:llama" | "minecraft:trader_llama" => llama_decor::consumed_paths(data_version),
         "minecraft:mooshroom" => &["Type"],
         "minecraft:sheep" => &["Color", "CustomName"],
