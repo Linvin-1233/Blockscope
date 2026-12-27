@@ -294,14 +294,14 @@ fn negative_puff_state_uses_the_big_model_at_the_legacy_and_current_endpoints() 
 }
 
 #[test]
-fn salmon_legacy_renderer_offset_is_local_and_ends_with_the_unscaled_model() {
-    for (version, head_z, rear_z) in [
-        (3463, -6.4, 1.6),
-        (3465, -6.4, 1.6),
-        (3578, -6.4, 1.6),
-        (3955, -6.4, 1.6),
-        (4080, -7.2, 0.8),
-        (4556, -7.2, 0.8),
+fn salmon_legacy_renderer_pose_offsets_the_original_baked_layer() {
+    for (version, head_z, rear_z, pose_z) in [
+        (3463, 0.0, 8.0, Some(-6.4)),
+        (3465, 0.0, 8.0, Some(-6.4)),
+        (3578, 0.0, 8.0, Some(-6.4)),
+        (3955, 0.0, 8.0, Some(-6.4)),
+        (4080, -7.2, 0.8, None),
+        (4556, -7.2, 0.8, None),
     ] {
         let salmon = resolve("salmon", version, &[]);
         let model = family(&salmon);
@@ -319,6 +319,20 @@ fn salmon_legacy_renderer_offset_is_local_and_ends_with_the_unscaled_model() {
             (rear.pivot[2] - rear_z).abs() < 0.0001,
             "salmon rear at {version}"
         );
+        let offsets = &salmon.pose.part_translations;
+        if let Some(z) = pose_z {
+            assert_eq!(offsets.len(), model.parts.len(), "roots only at {version}");
+            for root in &model.parts {
+                assert_eq!(
+                    offsets[&root.name],
+                    [0.0, 0.0, z],
+                    "{} at {version}",
+                    root.name
+                );
+            }
+        } else {
+            assert!(offsets.is_empty(), "no renderer translation at {version}");
+        }
     }
 }
 

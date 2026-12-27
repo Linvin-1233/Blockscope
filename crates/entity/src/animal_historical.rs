@@ -150,6 +150,15 @@ pub(crate) fn prepare(
     pose: &mut ResolvedPose,
 ) {
     let species = entity.id.strip_prefix("minecraft:").unwrap_or("");
+    if species == "salmon" && family.id == "salmon_legacy" && (3463..4080).contains(&data_version) {
+        // Through 1.21.1, SalmonRenderer translates −0.4 blocks along local Z.
+        // Offset only the roots so children inherit it once, before entity yaw.
+        for root in &family.parts {
+            pose.part_translations
+                .insert(root.name.clone(), [0.0, 0.0, -6.4]);
+        }
+        return;
+    }
     let late_land = (3578..=4556).contains(&data_version)
         && matches!(
             (species, family.id.as_str()),

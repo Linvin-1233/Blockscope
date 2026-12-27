@@ -503,45 +503,45 @@
       "parts": [
         {
           "name": "head",
-          "pivot": [0.0, 4.0, -6.4],
+          "pivot": [0.0, 4.0, 0.0],
           "rotation": [0.0, 0.0, 0.0],
           "boxes": [
-            { "from": [-1.0, 2.0, -9.4], "to": [1.0, 6.0, -6.4], "uv": [22.0, 0.0] }
+            { "from": [-1.0, 2.0, -3.0], "to": [1.0, 6.0, 0.0], "uv": [22.0, 0.0] }
           ],
           "children": []
         },
         {
           "name": "left_fin",
-          "pivot": [1.5, 2.5, -6.4],
+          "pivot": [1.5, 2.5, 0.0],
           "rotation": [0.0, 0.0, -45.0],
           "boxes": [
-            { "from": [1.5, 2.5, -6.4], "to": [3.5, 2.5, -4.4], "uv": [0.0, 0.0] }
+            { "from": [1.5, 2.5, 0.0], "to": [3.5, 2.5, 2.0], "uv": [0.0, 0.0] }
           ],
           "children": []
         },
         {
           "name": "body_back",
-          "pivot": [0.0, 4.0, 1.6],
+          "pivot": [0.0, 4.0, 8.0],
           "rotation": [0.0, 0.0, 0.0],
           "boxes": [
-            { "from": [-1.5, 1.5, 1.6], "to": [1.5, 6.5, 9.6], "uv": [0.0, 13.0] }
+            { "from": [-1.5, 1.5, 8.0], "to": [1.5, 6.5, 16.0], "uv": [0.0, 13.0] }
           ],
           "children": [
             {
               "name": "top_back_fin",
-              "pivot": [0.0, 8.5, 0.6],
+              "pivot": [0.0, 8.5, 7.0],
               "rotation": [0.0, 0.0, 0.0],
               "boxes": [
-                { "from": [0.0, 6.5, 0.6], "to": [0.0, 8.5, 4.6], "uv": [0.0, 2.0] }
+                { "from": [0.0, 6.5, 7.0], "to": [0.0, 8.5, 11.0], "uv": [0.0, 2.0] }
               ],
               "children": []
             },
             {
               "name": "back_fin",
-              "pivot": [0.0, 4.0, 9.6],
+              "pivot": [0.0, 4.0, 16.0],
               "rotation": [0.0, 0.0, 0.0],
               "boxes": [
-                { "from": [0.0, 1.5, 9.6], "to": [0.0, 6.5, 15.6], "uv": [20.0, 10.0] }
+                { "from": [0.0, 1.5, 16.0], "to": [0.0, 6.5, 22.0], "uv": [20.0, 10.0] }
               ],
               "children": []
             }
@@ -549,27 +549,27 @@
         },
         {
           "name": "right_fin",
-          "pivot": [-1.5, 2.5, -6.4],
+          "pivot": [-1.5, 2.5, 0.0],
           "rotation": [0.0, 0.0, 45.0],
           "boxes": [
-            { "from": [-3.5, 2.5, -6.4], "to": [-1.5, 2.5, -4.4], "uv": [-4.0, 0.0] }
+            { "from": [-3.5, 2.5, 0.0], "to": [-1.5, 2.5, 2.0], "uv": [-4.0, 0.0] }
           ],
           "children": []
         },
         {
           "name": "body_front",
-          "pivot": [0.0, 4.0, -6.4],
+          "pivot": [0.0, 4.0, 0.0],
           "rotation": [0.0, 0.0, 0.0],
           "boxes": [
-            { "from": [-1.5, 1.5, -6.4], "to": [1.5, 6.5, 1.6], "uv": [0.0, 0.0] }
+            { "from": [-1.5, 1.5, 0.0], "to": [1.5, 6.5, 8.0], "uv": [0.0, 0.0] }
           ],
           "children": [
             {
               "name": "top_front_fin",
-              "pivot": [0.0, 8.5, -1.4],
+              "pivot": [0.0, 8.5, 5.0],
               "rotation": [0.0, 0.0, 0.0],
               "boxes": [
-                { "from": [0.0, 6.5, -1.4], "to": [0.0, 8.5, 1.6], "uv": [2.0, 1.0] }
+                { "from": [0.0, 6.5, 5.0], "to": [0.0, 8.5, 8.0], "uv": [2.0, 1.0] }
               ],
               "children": []
             }
@@ -578,7 +578,7 @@
       ],
       "reviewed": false,
       "sourceVersion": "1.20.1",
-      "notes": "1.20–1.21.1 SALMON layer with the renderer’s local −0.4-block Z translation baked into the pivots and cuboids. The offset turns with yaw. 1.21.2 removes that translation and introduces three size layers."
+      "notes": "1.20–1.21.1 SALMON baked layer. SalmonRenderer’s local Z offset is applied by the historical renderer pose. The three size layers start in 1.21.2."
     }
   ]
 }

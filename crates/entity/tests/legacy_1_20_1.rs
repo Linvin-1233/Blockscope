@@ -544,8 +544,7 @@ fn legacy_geometry_keeps_the_release_specific_boxes() {
         .iter()
         .find(|part| part.name == "body_back")
         .unwrap();
-    // The old renderer's local Z offset shifts the raw pivot from 8 by −6.4 px.
-    assert_eq!(body_back.pivot[2], 1.6);
+    assert_eq!(body_back.pivot[2], 8.0);
 
     let wolf = family("wolf_legacy");
     let leg = wolf
