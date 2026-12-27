@@ -372,8 +372,6 @@ pub(crate) fn append_block_entity_details_with_materials(
     let neighbors = neighbors::prepare(scene)?;
     let mut piston_models = piston::Models::new(base_materials);
     let mut textures = TextureSet::new();
-    let mut hidden_textures = TextureSet::new();
-    let mut hidden_portal_textures = TextureSet::new();
     let mut merged = mesh.textures.clone();
     let mut prepared = Vec::new();
     let mut diagnostics = Vec::new();
@@ -415,15 +413,9 @@ pub(crate) fn append_block_entity_details_with_materials(
             let visible = owners
                 .as_ref()
                 .is_none_or(|owners| owners.get(&world_pos) == Some(&r_index));
-            // Hidden records still contribute diagnostics, but their textures
-            // and geometry do not belong to the rendered scene.
-            let (detail_textures, portal_textures) = if visible {
-                (&mut textures, &mut merged)
-            } else {
-                (&mut hidden_textures, &mut hidden_portal_textures)
-            };
-            let mut output =
-                surfaces::prepare(source, detail_textures, state, &b.data, v, visible)?;
+            // Validation shares the visible texture caches. Only geometry from
+            // the owning record reaches the pack and texture remap below.
+            let mut output = surfaces::prepare(source, &mut textures, state, &b.data, v, visible)?;
             let placed_markers = name(state) == "test_instance_block";
             if placed_markers {
                 test_instance::append(
@@ -434,12 +426,12 @@ pub(crate) fn append_block_entity_details_with_materials(
                     scene.metadata.original_origin,
                 );
             }
-            surfaces::diagnose_portal(&mut output, source, portal_textures, state)?;
+            surfaces::diagnose_portal(&mut output, source, &mut merged, state)?;
             neighbors::validate(&mut output, neighbors.as_ref(), state, world_pos);
-            items::append(&mut output, detail_textures, items, state, &b.data, v)?;
+            items::append(&mut output, &mut textures, items, state, &b.data, v)?;
             displays::append(
                 &mut output,
-                detail_textures,
+                &mut textures,
                 displays.as_ref(),
                 (r_index, index),
                 items,
@@ -448,7 +440,7 @@ pub(crate) fn append_block_entity_details_with_materials(
                 &b.data,
                 v,
             )?;
-            piston_models.append(&mut output, source, detail_textures, state, &b.data)?;
+            piston_models.append(&mut output, source, &mut textures, state, &b.data)?;
             diagnostics.extend(
                 output
                     .diagnostics
