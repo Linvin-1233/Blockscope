@@ -435,6 +435,7 @@ fn breeze_experiment_uses_its_registered_eyes_and_wind_geometry() {
             "{version}"
         );
         assert!(!resolved.version_fallback, "{version}");
+        assert_eq!(resolved.dimensions.height, 1.7, "{version}");
         assert_eq!(part(&family, "head").boxes.len(), 1, "{version}");
         assert_eq!(part(&family, "wind_top").boxes.len(), 3, "{version}");
         assert_eq!(family.texture_size, [32, 32], "{version}");

@@ -890,7 +890,36 @@
     {
       "id": "minecraft:breeze",
       "versions": {
-        "min": 3953,
+        "min": 3698,
+        "max": 3836
+      },
+      "category": "monster",
+      "dimensions": {
+        "width": 0.6,
+        "height": 1.7
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "breeze_experimental",
+            "textures": [
+              "entity/breeze/breeze",
+              "entity/breeze/breeze",
+              "entity/breeze/breeze_wind"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.3"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:breeze",
+      "versions": {
+        "min": 3837,
         "max": 5023
       },
       "category": "monster",
