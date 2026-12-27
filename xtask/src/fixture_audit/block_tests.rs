@@ -7,6 +7,10 @@ mod fixture;
 use fixture::*;
 
 fn sample(region: &str, version: i32, block: &str, id: &str, fields: Vec<u8>) -> Vec<u8> {
+    sample_state(region, version, palette_entry(block), id, fields)
+}
+
+fn sample_state(region: &str, version: i32, state: Vec<u8>, id: &str, fields: Vec<u8>) -> Vec<u8> {
     let tile = [
         string("id", id),
         int("x", 1),
@@ -20,13 +24,186 @@ fn sample(region: &str, version: i32, block: &str, id: &str, fields: Vec<u8>) ->
         [-9, 4, 7],
         [2, 2, 3],
         Some(version),
-        &[palette_entry("minecraft:air"), palette_entry(block)],
+        &[palette_entry("minecraft:air"), state],
         &[1 << 14],
         &RegionLists {
             tile_entities: vec![compound_payload(&tile)],
             ..Default::default()
         },
     )
+}
+
+#[test]
+fn beacon_base_does_not_prove_beam_geometry_or_consume_level_metadata() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("26.2/reports");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("registries.json"),
+        json!({
+            "minecraft:block_entity_type":{"entries":{"minecraft:beacon":{"protocol_id":0}}},
+            "minecraft:block":{"entries":{"minecraft:beacon":{"protocol_id":10}}}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let report = audit_at(
+        &[sample(
+            "a",
+            4903,
+            "minecraft:beacon",
+            "minecraft:beacon",
+            int("Levels", 4),
+        )],
+        root.path(),
+    );
+    let blocks = &report["blockEntities"];
+    let entry = &blocks["ids"]["minecraft:beacon"];
+    assert_eq!(entry["geometryImplemented"], false);
+    assert_eq!(entry["missingLayers"], json!(["beam"]));
+    assert_eq!(blocks["geometryImplemented"], 0);
+    let record = &blocks["records"][0];
+    assert_eq!(record["geometry"]["quads"], 18);
+    assert_eq!(
+        record["diagnosticPaths"]["ENTITY_MESH_MISSING_CONTEXT"],
+        json!(["Levels"])
+    );
+    assert_eq!(record["uncheckedPaths"], json!(["Levels"]));
+    assert_eq!(record["consumedPaths"], json!([]));
+}
+
+#[test]
+fn facing_uses_the_owning_block_domain_before_geometry_is_credited() {
+    let facing = |name, block, id, direction| {
+        let state = compound_payload(
+            &[
+                string("Name", block),
+                compound("Properties", &string("facing", direction)),
+            ]
+            .concat(),
+        );
+        sample_state(name, 3465, state, id, vec![])
+    };
+    let report = audit_regions(&[
+        facing("a", "minecraft:red_bed", "minecraft:bed", "up"),
+        facing("b", "minecraft:chest", "minecraft:chest", "down"),
+        facing("c", "minecraft:hopper", "minecraft:hopper", "up"),
+        facing("d", "minecraft:hopper", "minecraft:hopper", "down"),
+        facing("e", "minecraft:shulker_box", "minecraft:shulker_box", "up"),
+        facing("f", "minecraft:oak_wall_sign", "minecraft:sign", "west"),
+    ]);
+    let records = report["blockEntities"]["records"].as_array().unwrap();
+    for record in &records[..3] {
+        assert_eq!(
+            record["diagnosticPaths"]["ENTITY_MESH_INVALID_BLOCK_ENTITY_STATE"],
+            json!(["state.facing"])
+        );
+        assert_eq!(record["geometry"], Value::Null);
+    }
+    for record in &records[3..] {
+        assert!(
+            !record["diagnostics"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("ENTITY_MESH_INVALID_BLOCK_ENTITY_STATE"))
+        );
+    }
+}
+
+#[test]
+fn sign_without_a_text_pass_leaves_style_unchecked() {
+    let fields = [string("Color", "red"), int("GlowingText", 1)].concat();
+    let report = audit_regions(&[sample(
+        "a",
+        3465,
+        "minecraft:oak_sign",
+        "minecraft:sign",
+        fields,
+    )]);
+    let blocks = &report["blockEntities"];
+    assert_eq!(blocks["records"][0]["consumedPaths"], json!([]));
+    assert_eq!(blocks["ids"]["minecraft:sign"]["consumedPaths"], json!([]));
+    assert_eq!(
+        blocks["records"][0]["uncheckedPaths"],
+        json!(["Color", "GlowingText"])
+    );
+}
+
+#[test]
+fn resource_paths_point_to_selected_lines_and_saved_indices_not_slot_numbers() {
+    let item =
+        |slot| compound_payload(&[int("Slot", slot), string("id", "minecraft:stone")].concat());
+    let report = audit_regions(&[
+        sample(
+            "a",
+            3465,
+            "minecraft:oak_sign",
+            "minecraft:sign",
+            string("Text3", "private-third"),
+        ),
+        sample(
+            "b",
+            4903,
+            "minecraft:campfire",
+            "minecraft:campfire",
+            list_of_compounds("Items", &[item(2), item(5), item(2), item(1)]),
+        ),
+    ]);
+    let records = &report["blockEntities"]["records"];
+    assert_eq!(
+        records[0]["diagnosticPaths"]["ENTITY_MESH_MISSING_TEXT"],
+        json!(["Text3"])
+    );
+    assert_eq!(
+        records[1]["diagnosticPaths"]["ENTITY_MESH_MISSING_ITEM"],
+        json!(["Items[2].id", "Items[3].id"])
+    );
+    assert!(!report.to_string().contains("private-third"));
+}
+
+#[test]
+fn gateway_age_tracks_the_executed_gate_and_distinguishes_bad_or_absent_values() {
+    let gateway = |name, version, fields| {
+        sample(
+            name,
+            version,
+            "minecraft:end_gateway",
+            "minecraft:end_gateway",
+            fields,
+        )
+    };
+    let report = audit_regions(&[
+        gateway("a", 4903, int("Age", 200)),
+        gateway("b", 4903, long("Age", 199)),
+        gateway("c", 4903, long("Age", 200)),
+        gateway("d", 4903, vec![]),
+        gateway("e", 4904, long("Age", 200)),
+    ]);
+    let records = &report["blockEntities"]["records"];
+    assert_eq!(
+        records[0]["diagnosticPaths"]["ENTITY_MESH_INVALID_BLOCK_ENTITY_STATE"],
+        json!(["Age"])
+    );
+    assert_eq!(records[0]["uncheckedPaths"], json!(["Age"]));
+    for index in [1, 3, 4] {
+        assert_eq!(
+            records[index]["diagnosticPaths"]["ENTITY_MESH_MISSING_CONTEXT"],
+            json!(["Age"])
+        );
+    }
+    for index in [1, 2] {
+        assert_eq!(records[index]["consumedPaths"], json!(["Age"]));
+        assert_eq!(records[index]["uncheckedPaths"], json!([]));
+    }
+    assert!(
+        !records[2]["diagnostics"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("ENTITY_MESH_MISSING_CONTEXT"))
+    );
+    for index in [0, 3, 4] {
+        assert_eq!(records[index]["consumedPaths"], json!([]));
+    }
 }
 
 fn audit_regions(regions: &[Vec<u8>]) -> Value {
