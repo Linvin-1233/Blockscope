@@ -314,7 +314,7 @@ fn string_value(value: &NbtValue) -> Option<&str> {
     }
 }
 
-fn integer(value: &NbtValue) -> Option<i64> {
+pub(crate) fn integer(value: &NbtValue) -> Option<i64> {
     match value {
         NbtValue::Byte(value) => Some(i64::from(*value)),
         NbtValue::Short(value) => Some(i64::from(*value)),

@@ -1,5 +1,6 @@
 use super::*;
-use blockscope_item::{ItemDisplayContext, ItemMeshKind, ItemRenderContext};
+use crate::item_cluster::{copy_count, depth_stack_step, first_z, seeded_offsets};
+use blockscope_item::{DEPTH_CLUSTER_VERSION, ItemDisplayContext, ItemMeshKind, ItemRenderContext};
 
 pub(super) struct VisibleItem {
     pub stack: ItemStack,
@@ -137,15 +138,37 @@ pub(super) fn append(
             );
             continue;
         }
-        if name(state) == "vault" && item.stack.count > 1 {
-            output.diagnostic(MISSING_CONTEXT, "shared_data.display_item.count: primary item is visible; exact seeded cluster offsets require the versioned item registry numeric ID");
+        let transform = item_transform(state, data, item.slot, mesh.bounds);
+        let vault = name(state) == "vault";
+        let copies = if vault {
+            copy_count(item.stack.count)
+        } else {
+            1
+        };
+        let flat_step = depth_stack_step(mesh.bounds[5] - mesh.bounds[2]);
+        let seed = if vault && version == DEPTH_CLUSTER_VERSION && copies > 1 {
+            items.stack_cluster_seed(&item.stack, version)
+        } else {
+            None
+        };
+        if copies > 1 && seed.is_none() {
+            output.diagnostic(MISSING_CONTEXT, "shared_data.display_item.count: primary item is visible; exact seeded cluster offsets require a verified rendering version and a matching item registry ID and damage");
         }
-        let transform = item_transform(state, data, item.slot, mesh.bounds, item.stack.count);
-        for model_quad in &mesh.quads {
-            let mut q = EntityQuad::from_model_quad(model_quad, 1.0, RenderLayer::Opaque);
-            q.texture = copy_texture(textures, items.textures(), q.texture, &mut remap)?;
-            q.transform(transform);
-            output.quads.push(q);
+        let seeded = seed
+            .into_iter()
+            .flat_map(|seed| seeded_offsets(seed, copies, flat_step));
+        // Without context, retain just the first copy, including its centered Z offset.
+        let fallback = seed
+            .is_none()
+            .then(|| [0.0, 0.0, f64::from(first_z(copies, flat_step))]);
+        for offset in fallback.into_iter().chain(seeded) {
+            let copy_transform = Transform::translation(offset).then(transform);
+            for model_quad in &mesh.quads {
+                let mut q = EntityQuad::from_model_quad(model_quad, 1.0, RenderLayer::Opaque);
+                q.texture = copy_texture(textures, items.textures(), q.texture, &mut remap)?;
+                q.transform(copy_transform);
+                output.quads.push(q);
+            }
         }
     }
     if matches!(name(state), "suspicious_sand" | "suspicious_gravel")
@@ -172,7 +195,6 @@ fn item_transform(
     data: &NbtCompound,
     slot: usize,
     bounds: [f32; 6],
-    count: u32,
 ) -> Transform {
     let n = name(state);
     if matches!(n, "campfire" | "soul_campfire") {
@@ -236,21 +258,5 @@ fn item_transform(
             .then(Transform::translation(p));
     }
     // The vault's client spin is not persisted; the explicit static phase is 0.
-    // Flat clusters shift their first (unjittered) copy before rendering. Keep
-    // that exact visible copy even when the registry-dependent later offsets
-    // cannot be resolved; never move it to the cluster center instead.
-    let depth = bounds[5] - bounds[2];
-    let copies = match count {
-        0..=1 => 1,
-        2..=16 => 2,
-        17..=32 => 3,
-        33..=48 => 4,
-        _ => 5,
-    };
-    let z = if depth <= 1.0 / 16.0 {
-        -(depth * 1.5 * (copies - 1) as f32 / 2.0)
-    } else {
-        0.0
-    };
-    Transform::translation([0.5, 0.4, 0.5 + f64::from(z)])
+    Transform::translation([0.5, 0.4, 0.5])
 }

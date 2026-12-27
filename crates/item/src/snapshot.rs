@@ -1,8 +1,9 @@
+use crate::cluster::{LEGACY_CLUSTER_VERSION, RegistryReport};
 use crate::context::ItemRenderContext;
 use crate::definition::load_legacy_model;
 use crate::diagnostics::ItemDiagnostics;
 use crate::error::ItemError;
-use crate::model::{GeometryModel, ItemModel};
+use crate::model::{GeometryModel, ItemModel, LegacySelectModel};
 use crate::modern::load_modern_definition;
 use crate::property::legacy_matches;
 use crate::special::{SpecialItemHandlers, SpecialItemModel};
@@ -37,6 +38,8 @@ impl ItemModelKey {
 pub struct ItemRenderer {
     source: AssetSource,
     models: HashMap<ItemModelKey, Arc<ItemModel>>,
+    cluster_registries: HashMap<i32, Option<RegistryReport>>,
+    cluster_seeds: HashMap<ItemModelKey, Option<i32>>,
     textures: RefCell<TextureSet>,
     diagnostics: ItemDiagnostics,
     handlers: SpecialItemHandlers,
@@ -48,6 +51,8 @@ impl ItemRenderer {
         Ok(Self {
             source,
             models: HashMap::new(),
+            cluster_registries: HashMap::new(),
+            cluster_seeds: HashMap::new(),
             textures,
             diagnostics: ItemDiagnostics::default(),
             handlers: SpecialItemHandlers::default(),
@@ -64,6 +69,16 @@ impl ItemRenderer {
 
     pub fn prepare(&mut self, stack: &ItemStack, data_version: i32) {
         let key = ItemModelKey::new(stack, data_version);
+        if stack.count > 1
+            && let Some(registry) = self
+                .cluster_registries
+                .entry(data_version)
+                .or_insert_with(|| RegistryReport::load(&self.source, data_version))
+        {
+            self.cluster_seeds
+                .entry(key.clone())
+                .or_insert_with(|| registry.seed(&self.source, stack, data_version));
+        }
         if self.models.contains_key(&key) {
             return;
         }
@@ -129,6 +144,7 @@ impl ItemRenderer {
     pub fn snapshot(&self) -> ItemSnapshot {
         ItemSnapshot {
             models: self.models.clone(),
+            cluster_seeds: self.cluster_seeds.clone(),
             textures: self.textures.borrow().clone(),
             diagnostics: self.diagnostics(),
             handlers: self.handlers.clone(),
@@ -150,12 +166,45 @@ impl ItemRenderer {
 
 pub struct ItemSnapshot {
     models: HashMap<ItemModelKey, Arc<ItemModel>>,
+    cluster_seeds: HashMap<ItemModelKey, Option<i32>>,
     textures: TextureSet,
     diagnostics: ItemDiagnostics,
     handlers: SpecialItemHandlers,
 }
 
 impl ItemSnapshot {
+    pub fn stack_cluster_seed(&self, stack: &ItemStack, data_version: i32) -> Option<i32> {
+        if stack.count <= 1 {
+            return None;
+        }
+        self.cluster_seeds
+            .get(&ItemModelKey::new(stack, data_version))
+            .copied()
+            .flatten()
+    }
+
+    /// 1.20.1 uses the selected model's `isGui3d` flag rather than its bounds.
+    /// Baked generated models are flat; cuboid models have no Z step.
+    pub fn legacy_flat_stack_step(
+        &self,
+        stack: &ItemStack,
+        context: &ItemRenderContext,
+    ) -> Option<f32> {
+        let mut model = self
+            .models
+            .get(&ItemModelKey::new(stack, LEGACY_CLUSTER_VERSION))?
+            .as_ref();
+        while let ItemModel::LegacySelect(select) = model {
+            model = select_legacy_model(select, stack, context);
+        }
+        match model {
+            ItemModel::Geometry(model) if model.kind == ItemMeshKind::Generated => {
+                Some(0.09375 * model.display.ground.unwrap_or_default().scale[2])
+            }
+            _ => None,
+        }
+    }
+
     pub fn resolve(
         &self,
         stack: &ItemStack,
@@ -280,13 +329,7 @@ fn resolve_model(
             }
         }
         ItemModel::LegacySelect(select) => {
-            let selected = select
-                .overrides
-                .iter()
-                .rev()
-                .find(|entry| legacy_matches(&entry.predicate, stack, context))
-                .map(|entry| entry.model.as_ref())
-                .unwrap_or(select.base.as_ref());
+            let selected = select_legacy_model(select, stack, context);
             resolve_model(
                 selected, stack, context, parent, textures, quads, special, kind, gui_light,
             );
@@ -376,6 +419,20 @@ fn resolve_model(
             }
         }
     }
+}
+
+fn select_legacy_model<'a>(
+    select: &'a LegacySelectModel,
+    stack: &ItemStack,
+    context: &ItemRenderContext,
+) -> &'a ItemModel {
+    select
+        .overrides
+        .iter()
+        .rev()
+        .find(|entry| legacy_matches(&entry.predicate, stack, context))
+        .map(|entry| entry.model.as_ref())
+        .unwrap_or(select.base.as_ref())
 }
 
 fn resolve_geometry(

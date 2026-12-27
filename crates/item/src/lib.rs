@@ -3,6 +3,7 @@
 //! The crate emits item-local `ModelQuad` values in block units. World
 //! placement and entity attachment transforms live in the mesh layers.
 
+mod cluster;
 mod context;
 mod coverage;
 mod definition;
@@ -22,6 +23,7 @@ mod tint;
 mod transform;
 
 pub use blockscope_material::ItemDisplayContext;
+pub use cluster::{DEPTH_CLUSTER_VERSION, LEGACY_CLUSTER_VERSION};
 pub use context::{Dimension, ItemRenderContext};
 pub use coverage::{ItemCoverage, ItemCoverageEntry, scan as scan_coverage, special_coverage};
 pub use definition::{legacy_special_kind, load_legacy_model, normalize_model_path};

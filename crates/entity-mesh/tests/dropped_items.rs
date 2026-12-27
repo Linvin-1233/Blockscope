@@ -157,6 +157,104 @@ fn prepare(root: &Path, scene: &Scene, catalog: &EntityCatalog) -> ItemSnapshot 
 }
 
 #[test]
+fn version_matched_reports_reproduce_vanilla_drop_offsets() {
+    // 1.20.1 apple: Item.getId + tag.Damage and ground Z scale of 0.5.
+    // 26.2 stone: captured from ItemEntityRenderer.submitMultipleFromCount.
+    let cases = [
+        (
+            3465,
+            "apple",
+            759,
+            [
+                [0.028275929, -0.022093186, 0.046875],
+                [0.015687034, -0.026223494, 0.09375],
+                [0.068759277, 0.074197926, 0.140625],
+            ],
+        ),
+        (
+            4903,
+            "stone",
+            1,
+            [
+                [0.069263458, -0.119858056, -0.026975764],
+                [-0.027768070, -0.087685563, -0.139129400],
+                [-0.050184902, 0.047660157, 0.140326768],
+            ],
+        ),
+    ];
+    let catalog = catalog();
+    for (version, id, registry_id, offsets) in cases {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        pack(root);
+        if id == "apple" {
+            // A tilted generated model is still flat in 1.20.1, even though
+            // its ground-space depth exceeds the newer renderer's threshold.
+            write(
+                root,
+                "models/item/apple",
+                r#"{"parent":"item/generated","textures":{"layer0":"item/apple"},
+                "display":{"ground":{"rotation":[45,0,0],"scale":[0.5,0.5,0.5]}}}"#,
+            );
+        }
+        fs::create_dir_all(root.join("reports")).unwrap();
+        fs::write(
+            root.join("reports/registries.json"),
+            format!(
+                r#"{{"minecraft:item":{{"entries":{{"minecraft:{id}":{{"protocol_id":{registry_id}}}}}}}}}"#
+            ),
+        )
+        .unwrap();
+        let modern = version == 4903;
+        if modern {
+            let components = root.join("reports/minecraft/components/item");
+            fs::create_dir_all(&components).unwrap();
+            fs::write(components.join("stone.json"), r#"{"components":{}}"#).unwrap();
+        }
+        let scene = scene(entity(id, 33, modern), version);
+        let entity = &scene.regions[0].entities[0];
+        let resolved = catalog.resolve(entity, version);
+        let VariantModel::Item(variant) = &resolved.variant.model else {
+            panic!("not item")
+        };
+        let render = |report_version| {
+            fs::write(
+                root.join("version.json"),
+                format!(r#"{{"world_version":{report_version}}}"#),
+            )
+            .unwrap();
+            let snapshot = prepare(root, &scene, &catalog);
+            item_entity_quads(
+                variant,
+                entity,
+                Some(&snapshot),
+                0,
+                version,
+                Transform::IDENTITY,
+            )
+            .quads
+        };
+        let exact = render(version);
+        let fallback = render(version + 1);
+        let quads_per_copy = exact.len() / 4;
+        assert!(quads_per_copy > 0);
+        for (copy, expected) in exact.chunks_exact(quads_per_copy).skip(1).zip(offsets) {
+            for axis in 0..3 {
+                let actual = copy[0].positions[0][axis] - exact[0].positions[0][axis];
+                assert!(
+                    (actual - expected[axis]).abs() < 1e-7,
+                    "{version} {id} axis {axis}: {actual} != {}",
+                    expected[axis]
+                );
+            }
+        }
+        assert_eq!(exact.len(), fallback.len());
+        let fallback_x = fallback[quads_per_copy].positions[0][0] - fallback[0].positions[0][0];
+        assert!((fallback_x - 0.12).abs() < 1e-7);
+    }
+}
+
+#[test]
 fn dropped_stack_quantity_uses_vanilla_thresholds_and_distinct_static_copies() {
     let dir = tempfile::tempdir().unwrap();
     pack(dir.path());

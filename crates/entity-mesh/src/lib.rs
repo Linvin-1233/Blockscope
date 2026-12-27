@@ -13,6 +13,7 @@ mod display;
 mod error;
 mod geometry;
 mod item;
+mod item_cluster;
 mod mesh;
 mod painting;
 mod parts;

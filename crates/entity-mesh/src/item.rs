@@ -1,9 +1,11 @@
 use crate::Transform;
 use crate::geometry::{BoxSurface, box_quads};
+use crate::item_cluster::{copy_count, depth_stack_step, seeded_offsets};
 use crate::quad::EntityQuad;
 use blockscope_entity::{Attachment, AttachmentItemContext, ItemVariant, VariantModel};
 use blockscope_item::{
     ItemDisplayContext, ItemMesh, ItemMeshKind, ItemRenderContext, ItemSnapshot, ItemStack,
+    LEGACY_CLUSTER_VERSION,
 };
 use blockscope_mesh::{NO_TEXTURE, RenderLayer, Rgba};
 use blockscope_nbt::{NbtCompound, NbtValue};
@@ -64,17 +66,22 @@ pub fn item_entity_quads(
     let mut output = ItemOutput::default();
     // Freeze bob/spin at age=0, phase=0. The model's bottom determines hover height.
     let hover = Transform::translation([0.0, 0.1625 - f64::from(mesh.bounds[1]), 0.0]);
-    let copies = match stack.count {
-        0..=1 => 1,
-        2..=16 => 2,
-        17..=32 => 3,
-        33..=48 => 4,
-        _ => 5,
-    };
+    let copies = copy_count(stack.count);
+    let depth = mesh.bounds[5] - mesh.bounds[2];
+    let mut seeded = items.stack_cluster_seed(&stack, data_version).map(|seed| {
+        let flat_step = if data_version == LEGACY_CLUSTER_VERSION {
+            items.legacy_flat_stack_step(&stack, &context)
+        } else {
+            depth_stack_step(depth)
+        };
+        seeded_offsets(seed, copies, flat_step)
+    });
     for copy in 0..copies {
-        let copy_transform = stack_copy_transform(&mesh, copy, copies)
-            .then(hover)
-            .then(transform);
+        let offset = seeded
+            .as_mut()
+            .and_then(Iterator::next)
+            .unwrap_or_else(|| fallback_copy_offset(f64::from(depth), copy, copies));
+        let copy_transform = Transform::translation(offset).then(hover).then(transform);
         let item = item_quads_for_mesh(&mesh, items, item_offset, copy_transform);
         output.quads.extend(item.quads);
         output.special |= item.special;
@@ -83,11 +90,8 @@ pub fn item_entity_quads(
     output
 }
 
-fn stack_copy_transform(mesh: &ItemMesh, copy: usize, copies: usize) -> Transform {
-    // 26.2 uses ground-space depth <= 1/16 for flat stacks. Bounds also handle
-    // composite/custom models without guessing from an item id or adding public metadata.
-    let depth = f64::from(mesh.bounds[5] - mesh.bounds[2]);
-    // Fixed offsets replace vanilla's seeded jitter; static scenes never use an RNG.
+fn fallback_copy_offset(depth: f64, copy: usize, copies: usize) -> [f64; 3] {
+    // Preserve the static preview when the version or registry is unavailable.
     let jitter = [
         [0.0, 0.0, 0.0],
         [0.12, 0.04, -0.09],
@@ -95,7 +99,7 @@ fn stack_copy_transform(mesh: &ItemMesh, copy: usize, copies: usize) -> Transfor
         [0.06, -0.04, 0.13],
         [-0.08, -0.08, -0.12],
     ][copy];
-    let offset = if depth <= 1.0 / 16.0 {
+    if depth <= 1.0 / 16.0 {
         [
             jitter[0] * 0.5,
             jitter[1] * 0.5,
@@ -103,8 +107,7 @@ fn stack_copy_transform(mesh: &ItemMesh, copy: usize, copies: usize) -> Transfor
         ]
     } else {
         jitter
-    };
-    Transform::translation(offset)
+    }
 }
 
 pub fn item_attachment_quads(

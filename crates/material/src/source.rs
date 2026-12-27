@@ -310,6 +310,33 @@ impl AssetSource {
         Ok(None)
     }
 
+    /// Read a generated Minecraft report whose own layer declares the matching
+    /// world version. A client jar's version must not label a separate overlay.
+    pub fn read_versioned_report(
+        &self,
+        path: &str,
+        world_version: i32,
+    ) -> Result<Option<Vec<u8>>, MaterialError> {
+        #[derive(serde::Deserialize)]
+        struct Version {
+            world_version: i32,
+        }
+
+        let path = normalize_asset_path(path)
+            .filter(|path| path.starts_with("reports/"))
+            .ok_or_else(|| MaterialError::read(format!("unsafe report path '{path}'")))?;
+        for layer in &self.layers {
+            if let Some(report) = layer.read(&path, MAX_ASSET_BYTES)?
+                && let Some(version) = layer.read("version.json", MAX_ASSET_BYTES)?
+                && serde_json::from_slice::<Version>(&version)
+                    .is_ok_and(|version| version.world_version == world_version)
+            {
+                return Ok(Some(report));
+            }
+        }
+        Ok(None)
+    }
+
     /// List normalized asset paths under `prefix`, in deterministic order.
     pub fn list(&self, prefix: &str) -> Result<Vec<String>, MaterialError> {
         let prefix = prefix.trim_end_matches('/');

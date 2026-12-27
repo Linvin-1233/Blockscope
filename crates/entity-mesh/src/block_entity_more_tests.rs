@@ -248,6 +248,72 @@ fn vault_reads_only_shared_visible_display_not_server_reward_inventory() {
         ["minecraft:apple"]
     );
 }
+
+#[test]
+fn vault_renders_vanilla_flat_cluster_when_the_registry_matches() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    item_pack(root);
+    write_json(
+        root,
+        "assets/minecraft/items/apple.json",
+        r#"{"model":{"type":"minecraft:model","model":"minecraft:item/apple"}}"#,
+    );
+    write_json(
+        root,
+        "assets/minecraft/models/item/apple.json",
+        r##"{"textures":{"all":"minecraft:item/witness"},"elements":[
+        {"from":[0,0,7.75],"to":[16,16,8.25],"faces":{
+            "north":{"texture":"#all"},"south":{"texture":"#all"}}}]}"##,
+    );
+    let mut shared = NbtCompound::default();
+    shared.insert("display_item".into(), stack("minecraft:apple", 33, 0));
+    let mut data = NbtCompound::default();
+    data.insert("shared_data".into(), NbtValue::Compound(shared));
+    let mut scene = scene("minecraft:vault", data);
+    scene.regions[0].data_version = 4903;
+    let mesh_positions = |mesh: &EntityMesh| {
+        mesh.pages
+            .iter()
+            .flat_map(|page| page.quads.iter().map(|quad| quad.positions(page)))
+            .collect::<Vec<_>>()
+    };
+    let mut fallback = empty_mesh(&scene);
+    append(&scene, &assets(root), &mut fallback, &Default::default()).unwrap();
+    assert_eq!(fallback.diagnostics.len(), 1);
+    assert_eq!(fallback.diagnostics[0].code, MISSING_CONTEXT);
+    let fallback_positions = mesh_positions(&fallback);
+    assert_eq!(fallback_positions.len(), 2);
+
+    write_json(root, "version.json", r#"{"world_version":4903}"#);
+    write_json(
+        root,
+        "reports/registries.json",
+        r#"{"minecraft:item":{"entries":{"minecraft:apple":{"protocol_id":921}}}}"#,
+    );
+    let mut mesh = empty_mesh(&scene);
+    append(&scene, &assets(root), &mut mesh, &Default::default()).unwrap();
+    assert!(mesh.diagnostics.is_empty(), "{:?}", mesh.diagnostics);
+    let positions = mesh_positions(&mesh);
+    assert_eq!(positions.len(), 8);
+    assert_eq!(positions[..2], fallback_positions);
+    // Apple seed, 1/32 ground depth, captured from the 26.2 cluster renderer.
+    for (copy, expected) in positions.chunks_exact(2).skip(1).zip([
+        [0.033019263, -0.017349109, 0.046875],
+        [0.038311254, 0.005818427, 0.09375],
+        [0.021510808, -0.030238027, 0.140625],
+    ]) {
+        for axis in 0..3 {
+            let actual = copy[0][0][axis] - positions[0][0][axis];
+            assert!(
+                (actual - expected[axis]).abs() < 1e-7,
+                "{actual} != {}",
+                expected[axis]
+            );
+        }
+    }
+}
+
 #[test]
 fn existing_texture_ids_survive_new_detail_resources_and_corrupt_assets_are_diagnostic() {
     let dir = tempfile::tempdir().unwrap();
