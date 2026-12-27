@@ -1,0 +1,125 @@
+{
+  "schemaVersion": 1,
+  "entities": [
+    {
+      "id": "minecraft:cushion",
+      "versions": { "min": 5023, "max": 5023 },
+      "category": "misc",
+      "dimensions": { "width": 1.0, "height": 0.25 },
+      "defaultVariant": "white",
+      "variants": [
+        {
+          "id": "orange",
+          "when": { "path": "color", "eq": "orange" },
+          "model": { "kind": "parts", "family": "cushion", "textures": ["entity/cushion/orange_cushion"] },
+          "reviewed": false,
+          "sourceVersion": "26.3"
+        },
+        {
+          "id": "magenta",
+          "when": { "path": "color", "eq": "magenta" },
+          "model": { "kind": "parts", "family": "cushion", "textures": ["entity/cushion/magenta_cushion"] },
+          "reviewed": false,
+          "sourceVersion": "26.3"
+        },
+        {
+          "id": "light_blue",
+          "when": { "path": "color", "eq": "light_blue" },
+          "model": { "kind": "parts", "family": "cushion", "textures": ["entity/cushion/light_blue_cushion"] },
+          "reviewed": false,
+          "sourceVersion": "26.3"
+        },
+        {
+          "id": "yellow",
+          "when": { "path": "color", "eq": "yellow" },
+          "model": { "kind": "parts", "family": "cushion", "textures": ["entity/cushion/yellow_cushion"] },
+          "reviewed": false,
+          "sourceVersion": "26.3"
+        },
+        {
+          "id": "lime",
+          "when": { "path": "color", "eq": "lime" },
+          "model": { "kind": "parts", "family": "cushion", "textures": ["entity/cushion/lime_cushion"] },
+          "reviewed": false,
+          "sourceVersion": "26.3"
+        },
+        {
+          "id": "pink",
+          "when": { "path": "color", "eq": "pink" },
+          "model": { "kind": "parts", "family": "cushion", "textures": ["entity/cushion/pink_cushion"] },
+          "reviewed": false,
+          "sourceVersion": "26.3"
+        },
+        {
+          "id": "gray",
+          "when": { "path": "color", "eq": "gray" },
+          "model": { "kind": "parts", "family": "cushion", "textures": ["entity/cushion/gray_cushion"] },
+          "reviewed": false,
+          "sourceVersion": "26.3"
+        },
+        {
+          "id": "light_gray",
+          "when": { "path": "color", "eq": "light_gray" },
+          "model": { "kind": "parts", "family": "cushion", "textures": ["entity/cushion/light_gray_cushion"] },
+          "reviewed": false,
+          "sourceVersion": "26.3"
+        },
+        {
+          "id": "cyan",
+          "when": { "path": "color", "eq": "cyan" },
+          "model": { "kind": "parts", "family": "cushion", "textures": ["entity/cushion/cyan_cushion"] },
+          "reviewed": false,
+          "sourceVersion": "26.3"
+        },
+        {
+          "id": "purple",
+          "when": { "path": "color", "eq": "purple" },
+          "model": { "kind": "parts", "family": "cushion", "textures": ["entity/cushion/purple_cushion"] },
+          "reviewed": false,
+          "sourceVersion": "26.3"
+        },
+        {
+          "id": "blue",
+          "when": { "path": "color", "eq": "blue" },
+          "model": { "kind": "parts", "family": "cushion", "textures": ["entity/cushion/blue_cushion"] },
+          "reviewed": false,
+          "sourceVersion": "26.3"
+        },
+        {
+          "id": "brown",
+          "when": { "path": "color", "eq": "brown" },
+          "model": { "kind": "parts", "family": "cushion", "textures": ["entity/cushion/brown_cushion"] },
+          "reviewed": false,
+          "sourceVersion": "26.3"
+        },
+        {
+          "id": "green",
+          "when": { "path": "color", "eq": "green" },
+          "model": { "kind": "parts", "family": "cushion", "textures": ["entity/cushion/green_cushion"] },
+          "reviewed": false,
+          "sourceVersion": "26.3"
+        },
+        {
+          "id": "red",
+          "when": { "path": "color", "eq": "red" },
+          "model": { "kind": "parts", "family": "cushion", "textures": ["entity/cushion/red_cushion"] },
+          "reviewed": false,
+          "sourceVersion": "26.3"
+        },
+        {
+          "id": "black",
+          "when": { "path": "color", "eq": "black" },
+          "model": { "kind": "parts", "family": "cushion", "textures": ["entity/cushion/black_cushion"] },
+          "reviewed": false,
+          "sourceVersion": "26.3"
+        },
+        {
+          "id": "white",
+          "model": { "kind": "parts", "family": "cushion", "textures": ["entity/cushion/white_cushion"] },
+          "reviewed": false,
+          "sourceVersion": "26.3"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "families": [
+    {
+      "id": "cushion",
+      "textureSize": [64, 64],
+      "translation": [0.0, 0.25, 0.0],
+      "sourceVersion": "26.3",
+      "reviewed": false,
+      "notes": "26.3 CUSHION layer and CushionRenderer: bake the part offset (23,4,-7) into the Y-up box. Renderer pitch of 180 degrees becomes a Z flip after the Y-up conversion; its local -0.25-block Y translation raises the mesh 0.25 blocks. EntityModel uses entityCutout. Cushion loads the DyeColor string from color, defaulting to white; the renderer reads yaw from Rotation. The saved Pos supplies the model origin; block_pos records its gameplay anchor.",
+      "parts": [
+        {
+          "name": "cushion",
+          "scale": [1.0, 1.0, -1.0],
+          "boxes": [
+            {
+              "from": [-8.0, -4.0, -8.0],
+              "to": [8.0, 0.0, 8.0],
+              "uv": [0.0, 0.0],
+              "inflate": -0.005,
+              "layer": "cutout"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
