@@ -88,6 +88,10 @@ pub(crate) fn legacy_arrow(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{PartsInput, build_parts};
+    use blockscope_entity::{EntityCatalog, ResolvedModel, VariantModel};
+    use blockscope_material::{EntityMaterialKind, TextureSet};
+    use blockscope_mesh::Rgba;
     use blockscope_scene::Entity;
 
     fn entity(id: &str, rotation: [f32; 2]) -> ResolvedEntity {
@@ -115,6 +119,61 @@ mod tests {
                 .apply_point([16.0, 0.0, 0.0]);
             for axis in 0..3 {
                 assert!((actual[axis] - expected[axis]).abs() < 1e-9);
+            }
+        }
+    }
+
+    #[test]
+    fn modern_arrow_fins_sample_the_atlas_edges_at_the_tail_and_center_at_the_tip() {
+        let catalog = EntityCatalog::builtin().unwrap();
+        for id in ["minecraft:arrow", "minecraft:spectral_arrow"] {
+            let entity = Entity {
+                id: id.into(),
+                local_pos: [0.0; 3],
+                rotation: [0.0; 2],
+                motion: None,
+                data: Default::default(),
+            };
+            let resolved = catalog.resolve(&entity, 4903);
+            let (ResolvedModel::Parts { family }, VariantModel::Parts(parts)) =
+                (&resolved.model, &resolved.variant.model)
+            else {
+                panic!("{id} should use the baked parts model");
+            };
+            let material = ResolvedEntityMaterial {
+                entity_id: id.into(),
+                variant_id: resolved.variant.id.clone(),
+                kind: EntityMaterialKind::Parts,
+                textures: Vec::new(),
+                fallback_color: Rgba::WHITE,
+                known: true,
+            };
+            let output = build_parts(&PartsInput {
+                entity: &entity,
+                state: &resolved.state,
+                family,
+                parts,
+                material: &material,
+                pose: &resolved.pose,
+                textures: &TextureSet::default(),
+                texture_offset: 0,
+                root: Transform::IDENTITY,
+            });
+            // After the two baked X rotations, the north faces point up and
+            // use the left atlas half; the south faces point down and use the right half.
+            for (normal_y, tail_u) in [(1.0, 0.0), (-1.0, 1.0)] {
+                let faces: Vec<_> = output
+                    .quads
+                    .iter()
+                    .filter(|quad| quad.normal[1].signum() == normal_y && quad.normal[0] == 0.0)
+                    .collect();
+                assert_eq!(faces.len(), 2, "{id}: expected both fins");
+                for quad in faces {
+                    for (position, [u, _]) in quad.positions.into_iter().zip(quad.uv) {
+                        let expected_u = if position[0] < 0.0 { tail_u } else { 0.5 };
+                        assert_eq!(u, expected_u, "{id} {:?} {position:?}", quad.normal);
+                    }
+                }
             }
         }
     }
