@@ -3,6 +3,8 @@ use blockscope_scene::Entity;
 use serde::Deserialize;
 use std::sync::{Arc, LazyLock};
 
+const FARM_VARIANTS_1_21_5: i32 = 4325;
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Layers {
@@ -15,10 +17,11 @@ static LAYERS: LazyLock<Vec<ModelFamily>> = LazyLock::new(|| {
         include_str!("../data/models/animal/historical_1_21_11_mammals.json"),
         include_str!("../data/models/animal/historical_1_21_11_mounts.json"),
         include_str!("../data/models/animal/historical_1_21_11_equipment.json"),
+        include_str!("../data/models/animal/historical_1_21_farm.json"),
     ]
     .into_iter()
     .flat_map(|json| {
-        let layers: Layers = serde_json::from_str(json).expect("audited 1.21.11 animal layers");
+        let layers: Layers = serde_json::from_str(json).expect("audited 1.21 animal layers");
         assert_eq!(layers.schema_version, 1);
         layers.families
     })
@@ -32,11 +35,42 @@ pub(crate) fn layer(id: &str) -> &'static ModelFamily {
         .expect("audited historical layer id")
 }
 
-// LegacyLayerDump gives identical pig, saddle and armadillo layers for
-// 1.21.10 and 1.21.11, including each baby transform and UV atlas.
+// Pig and saddle layers share their geometry and atlas from 1.21.5 onward.
+// Only the first release has different leg mirroring (see spring_leg_uvs).
 pub(crate) fn shared_layer(entity: &Entity, version: i32) -> bool {
-    (4556..=4671).contains(&version)
-        && matches!(entity.id.as_str(), "minecraft:pig" | "minecraft:armadillo")
+    match entity.id.as_str() {
+        "minecraft:pig" => (FARM_VARIANTS_1_21_5..=4671).contains(&version),
+        "minecraft:armadillo" => (4556..=4671).contains(&version),
+        _ => false,
+    }
+}
+
+pub(crate) fn historical_sheep(version: i32) -> bool {
+    (FARM_VARIANTS_1_21_5..=4556).contains(&version)
+}
+
+pub(crate) fn spring_leg_uvs(entity: &Entity, version: i32, family: &mut Arc<ModelFamily>) {
+    if version != FARM_VARIANTS_1_21_5 {
+        return;
+    }
+    let legs: &[_] = match entity.id.as_str() {
+        "minecraft:pig" => &[
+            "left_front_leg",
+            "left_hind_leg",
+            "animal_saddle_left_front_leg",
+            "animal_saddle_left_hind_leg",
+        ],
+        "minecraft:sheep" => &["right_front_leg", "right_hind_leg"],
+        _ => return,
+    };
+    // The 1.21.5 baked body, undercoat and saddle cuboids are unmirrored.
+    for leg in &mut Arc::make_mut(family).parts {
+        if legs.contains(&leg.name.as_str()) {
+            for cube in &mut leg.boxes {
+                cube.mirror = false;
+            }
+        }
+    }
 }
 
 pub(crate) const COMPANIONS_1_21_10: i32 = 4556;
@@ -54,9 +88,8 @@ pub(crate) fn cold_pig(species: &str, variant: &EntityVariant) -> bool {
     species == "pig" && matches!(variant.id.as_str(), "cold" | "cold_baby")
 }
 
-/// These layers are read from the supplied 1.21.11 client, independently of
-/// the 26.2 species models. In particular its babies retain their old atlases
-/// and per-part scales, and equipment still has separate baby meshes.
+/// Verified 1.21 clients retain their native atlases and per-part baby scales,
+/// and equipment can use a separate baby mesh.
 pub(crate) fn prepare(
     entity: &Entity,
     data_version: i32,
@@ -64,47 +97,64 @@ pub(crate) fn prepare(
     variant: &mut Arc<EntityVariant>,
     pose: &mut ResolvedPose,
 ) {
+    let species = entity.id.strip_prefix("minecraft:").unwrap_or("");
+    let farm = ((FARM_VARIANTS_1_21_5..=4671).contains(&data_version)
+        && matches!(species, "chicken" | "cow"))
+        || (historical_sheep(data_version) && species == "sheep");
     if data_version != 4671
+        && !farm
         && !shared_layer(entity, data_version)
         && !autumn_companion_baby(entity, data_version, &family.id)
     {
         return;
     }
-    let species = entity.id.strip_prefix("minecraft:").unwrap_or("");
-    if !matches!(
-        species,
-        "pig"
-            | "strider"
-            | "camel"
-            | "horse"
-            | "donkey"
-            | "mule"
-            | "skeleton_horse"
-            | "zombie_horse"
-            | "wolf"
-            | "cat"
-            | "fox"
-            | "dolphin"
-            | "armadillo"
-            | "goat"
-            | "mooshroom"
-    ) {
+    if !farm
+        && !matches!(
+            species,
+            "pig"
+                | "strider"
+                | "camel"
+                | "horse"
+                | "donkey"
+                | "mule"
+                | "skeleton_horse"
+                | "zombie_horse"
+                | "wolf"
+                | "cat"
+                | "fox"
+                | "dolphin"
+                | "armadillo"
+                | "goat"
+                | "mooshroom"
+        )
+    {
         return;
     }
-    let id = format!(
-        "{species}{}_1_21_11",
-        if family.id.contains("_baby") {
+    let source = if farm {
+        let name = if species == "chicken" && variant.id == "cold_baby" {
+            "cold_chicken_baby"
+        } else {
+            &family.id
+        };
+        let id = format!("{name}_1_21_farm");
+        let Some(source) = LAYERS.iter().find(|source| source.id == id) else {
+            // A custom catalog can supply its own family for the same species.
+            return;
+        };
+        source
+    } else {
+        let age = if family.id.contains("_baby") {
             "_baby"
         } else {
             ""
-        }
-    );
-    let source = layer(&id);
+        };
+        layer(&format!("{species}{age}_1_21_11"))
+    };
     let family = Arc::make_mut(family);
     family.parts.clone_from(&source.parts);
     if cold_pig(species, variant) {
-        // Both cold_pig layers in 1.21.10 and 1.21.11 add only a fur cuboid
-        // to the standard pig body, inheriting its age-specific transform.
+        // The cold pig layers add only a fur cuboid to the standard body,
+        // inheriting its age-specific transform.
         let body = family
             .parts
             .iter_mut()

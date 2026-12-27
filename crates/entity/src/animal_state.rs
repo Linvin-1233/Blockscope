@@ -4,6 +4,9 @@ use blockscope_nbt::NbtValue;
 use blockscope_scene::Entity;
 use std::sync::Arc;
 
+#[path = "llama_decor.rs"]
+mod llama_decor;
+
 /// Data version that introduced the 26.2 wolf, cat and fox catalog entries.
 const COMPANIONS_26_2: i32 = 4786;
 const COMPANIONS_1_20_1: i32 = 3465;
@@ -43,6 +46,8 @@ pub(crate) fn apply(
         }
     }
     crate::animal_equipment::apply(entity, data_version, family, variant, pose);
+    crate::animal_historical::spring_leg_uvs(entity, data_version, family);
+    llama_decor::apply(entity, data_version, family, variant);
     crate::animal_attachments::apply(entity, data_version, family, variant, pose);
 }
 
@@ -147,6 +152,7 @@ pub(crate) fn consumed_paths(entity: &Entity, data_version: i32) -> &'static [&'
             &["state"]
         }
         "minecraft:goat" => &["HasLeftHorn", "HasRightHorn"],
+        "minecraft:llama" | "minecraft:trader_llama" => llama_decor::consumed_paths(data_version),
         "minecraft:mooshroom" => &["Type"],
         "minecraft:sheep" => &["Color", "CustomName"],
         _ => &[],
@@ -232,7 +238,12 @@ fn apply_saved_textures(
         {
             fox_textures(entity, &family.id, variant)
         }
-        "minecraft:sheep" if data_version >= SHEEP_26_2 => sheep_layers(entity, family, variant),
+        "minecraft:sheep" => {
+            let historical = crate::animal_historical::historical_sheep(data_version);
+            if historical || data_version >= SHEEP_26_2 {
+                sheep_layers(entity, family, variant, historical);
+            }
+        }
         _ => {}
     }
 }
@@ -411,9 +422,14 @@ fn fox_textures(entity: &Entity, family: &str, variant: &mut Arc<EntityVariant>)
 }
 
 /// `SheepWoolLayer` tints with `ColorLerper.Type.SHEEP`, and
-/// `SheepWoolUndercoatLayer` re-draws the base sheep cuboids for adult sheep
-/// whose wool is not white (or that carry the `jeb_` magic name).
-fn sheep_layers(entity: &Entity, family: &mut Arc<ModelFamily>, variant: &mut Arc<EntityVariant>) {
+/// `SheepWoolUndercoatLayer` redraws the base cuboids for dyed or `jeb_` sheep.
+/// The historical renderer also has a dedicated baby undercoat layer.
+fn sheep_layers(
+    entity: &Entity,
+    family: &mut Arc<ModelFamily>,
+    variant: &mut Arc<EntityVariant>,
+    historical: bool,
+) {
     let index = saved_dye(entity.data.get("Color")).unwrap_or(0);
     let color = sheep_wool_color(index);
     let baby = family.id.contains("_baby");
@@ -426,7 +442,7 @@ fn sheep_layers(entity: &Entity, family: &mut Arc<ModelFamily>, variant: &mut Ar
         }
     }
     let magic_name = custom_name(entity).as_deref() == Some("jeb_");
-    if baby || (index == 0 && !magic_name) {
+    if (baby && !historical) || (index == 0 && !magic_name) {
         return;
     }
     let slot = parts.textures.len();
@@ -437,13 +453,16 @@ fn sheep_layers(entity: &Entity, family: &mut Arc<ModelFamily>, variant: &mut Ar
     parts
         .texture_tints
         .push(Some(Tint::Fixed { color: hex(color) }));
-    overlay_boxes(&mut Arc::make_mut(family).parts, 0, slot);
+    // Vanilla draws the undercoat after the coplanar base. A small offset
+    // keeps the tinted texels visible under Blockscope's strict depth test.
+    let inflate = if historical { 0.001 } else { 0.0 };
+    overlay_boxes(&mut Arc::make_mut(family).parts, 0, slot, inflate);
 }
 
 /// Duplicate every box of one texture slot into another slot. The vanilla wool
 /// undercoat layer bakes the plain sheep cuboids, so the copies must keep the
 /// part names, pivots and rotations that the saved pose drives.
-fn overlay_boxes(parts: &mut [ModelPart], from_slot: usize, to_slot: usize) {
+fn overlay_boxes(parts: &mut [ModelPart], from_slot: usize, to_slot: usize, inflate: f32) {
     for part in parts {
         let copies: Vec<ModelBox> = part
             .boxes
@@ -452,11 +471,12 @@ fn overlay_boxes(parts: &mut [ModelPart], from_slot: usize, to_slot: usize) {
             .map(|model_box| {
                 let mut copy = model_box.clone();
                 copy.texture = to_slot;
+                copy.inflate += inflate;
                 copy
             })
             .collect();
         part.boxes.extend(copies);
-        overlay_boxes(&mut part.children, from_slot, to_slot);
+        overlay_boxes(&mut part.children, from_slot, to_slot, inflate);
     }
 }
 

@@ -76,7 +76,7 @@
     {
       "versions": {
         "min": 3463,
-        "max": 4555
+        "max": 4324
       },
       "paths": {
         "entity/chicken/chicken_cold": "entity/chicken",
@@ -92,7 +92,7 @@
     },
     {
       "versions": {
-        "min": 4556,
+        "min": 4325,
         "max": 4671
       },
       "paths": {

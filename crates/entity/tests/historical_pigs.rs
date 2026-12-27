@@ -5,7 +5,7 @@ use blockscope_scene::Entity;
 #[test]
 fn historical_pig_body_fur_is_specific_to_the_cold_coat() {
     let catalog = EntityCatalog::builtin().unwrap();
-    for version in [4556, 4671] {
+    for version in [4325, 4435, 4438, 4440, 4554, 4556, 4671] {
         for (age, scale, pivot, from, to) in [
             (
                 0,
@@ -88,6 +88,10 @@ fn historical_pig_body_fur_is_specific_to_the_cold_coat() {
                     .unwrap();
                 assert_eq!(saddle.scale, body.scale);
                 assert_eq!(saddle.boxes[0].texture, 1);
+                for name in ["left_front_leg", "animal_saddle_left_front_leg"] {
+                    let leg = family.parts.iter().find(|part| part.name == name).unwrap();
+                    assert_eq!(leg.boxes[0].mirror, version != 4325, "{name}/{version}");
+                }
                 if coat == "cold" {
                     assert!(
                         saddle.boxes[0].inflate > body.boxes[1].inflate,
