@@ -277,6 +277,61 @@ fn one_twenty_one_four_pigs_select_the_legacy_saddle_record() {
 }
 
 #[test]
+fn seasonal_chicks_pitch_the_historical_head_and_the_modern_body() {
+    let catalog = EntityCatalog::builtin().unwrap();
+    for version in VERSIONS.into_iter().chain([4671, 4786, 4903, 5023]) {
+        for coat in ["temperate", "cold", "warm"] {
+            let mut chick = entity(
+                "chicken",
+                &[
+                    ("Age", NbtValue::Int(-24000)),
+                    ("variant", NbtValue::String(format!("minecraft:{coat}"))),
+                ],
+            );
+            chick.rotation[1] = 38.0;
+            let resolved = catalog.resolve(&chick, version);
+            let historical = version <= 4671;
+            assert_eq!(
+                resolved.pose.head_part.as_deref(),
+                Some(if historical { "head" } else { "body" }),
+                "{version}/{coat}"
+            );
+            assert_eq!(resolved.pose.pitch, 38.0);
+            if historical {
+                assert!(!resolved.pose.part_rotations.contains_key("body"));
+                let body = family(&resolved.model)
+                    .parts
+                    .iter()
+                    .find(|part| part.name == "body")
+                    .unwrap();
+                assert!((body.rotation[0] + 90.0).abs() < 0.001);
+            }
+        }
+    }
+}
+
+#[test]
+fn one_twenty_one_eleven_pufferfish_uses_the_renderer_default_for_negative_puff() {
+    let catalog = EntityCatalog::builtin().unwrap();
+    for (puff, expected) in [
+        (None, "small"),
+        (Some(0), "small"),
+        (Some(1), "medium"),
+        (Some(2), "big"),
+        (Some(3), "big"),
+        (Some(-1), "big"),
+    ] {
+        let mut fish = entity("pufferfish", &[]);
+        if let Some(puff) = puff {
+            fish.data.insert("PuffState".into(), NbtValue::Int(puff));
+        }
+        let resolved = catalog.resolve(&fish, 4671);
+        assert_eq!(resolved.variant.id, expected, "{puff:?}");
+        assert_eq!(family(&resolved.model).id, format!("pufferfish_{expected}"));
+    }
+}
+
+#[test]
 fn legacy_sheep_wool_uses_the_native_palette_without_an_undercoat() {
     let catalog = EntityCatalog::builtin().unwrap();
     for version in [
