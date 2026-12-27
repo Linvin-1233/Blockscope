@@ -6,27 +6,9 @@
 // branch and no normal unpacking. The clip-position arithmetic is identical
 // to instance.wgsl so the image is byte-for-byte the same at the same camera.
 //
-// Texture sampling mirrors shader.wgsl so atlas edges, wrapping, and filtering
-// stay identical between the geometry paths.
-//
 // `fs_wboit` is the translucent counterpart: same vertex shader, WBOIT
 // accumulate/reveal output. The pipeline is built with the compact layout and
 // the `FACE_GROUP` override, exactly like the opaque pipelines.
-
-struct Globals {
-    filter_mode: u32,
-    _pad0: u32,
-    _pad1: u32,
-    _pad2: u32,
-};
-
-struct Camera {
-    right: vec4<f32>,
-    up: vec4<f32>,
-    forward: vec4<f32>,
-    center: vec4<f32>,
-    size: vec4<f32>,
-};
 
 // Region origin relative to the frame origin, in blocks. One slot per region
 // in a uniform buffer addressed with a dynamic offset.
@@ -41,10 +23,6 @@ struct FaceShades {
     shades: array<vec4<f32>, 6>,
 };
 
-@group(0) @binding(0) var atlas: texture_2d<f32>;
-@group(0) @binding(1) var<uniform> globals: Globals;
-@group(0) @binding(2) var<storage, read> rects: array<vec4<u32>>;
-@group(1) @binding(0) var<uniform> camera: Camera;
 @group(2) @binding(0) var<uniform> region: Region;
 @group(3) @binding(0) var<uniform> face_shades: FaceShades;
 
@@ -214,84 +192,5 @@ fn vs_main(input: VertexInput, @builtin(vertex_index) vertex_index: u32) -> Vert
     out.uv = vec2<f32>(uv_i) / UV_SCALE;
     out.texture = input.texture;
     out.flags = input.packed & FLAG_CUTOUT;
-    return out;
-}
-
-fn repeat01(value: f32) -> f32 {
-    return value - floor(value);
-}
-
-fn wrap(value: i32, size: i32) -> i32 {
-    return ((value % size) + size) % size;
-}
-
-fn load(origin: vec2<i32>, size: vec2<i32>, texel: vec2<i32>) -> vec4<f32> {
-    let wrapped = vec2<i32>(wrap(texel.x, size.x), wrap(texel.y, size.y));
-    return textureLoad(atlas, origin + wrapped, 0);
-}
-
-fn sample_texture(id: u32, uv: vec2<f32>) -> vec4<f32> {
-    if (id >= arrayLength(&rects)) {
-        return vec4<f32>(1.0);
-    }
-    let rect = rects[id];
-    let size = vec2<i32>(i32(rect.z - rect.x), i32(rect.w - rect.y));
-    if (size.x == 0 || size.y == 0) {
-        return vec4<f32>(1.0);
-    }
-
-    let origin = vec2<i32>(rect.xy);
-    let position = vec2<f32>(repeat01(uv.x), repeat01(uv.y)) * vec2<f32>(size);
-    if (globals.filter_mode == 0u) {
-        let texel = vec2<i32>(i32(floor(position.x)), i32(floor(position.y)));
-        return load(origin, size, texel);
-    }
-
-    let shifted = position - vec2<f32>(0.5);
-    let base = vec2<i32>(i32(floor(shifted.x)), i32(floor(shifted.y)));
-    let fraction = shifted - floor(shifted);
-    let c00 = load(origin, size, base);
-    let c10 = load(origin, size, base + vec2<i32>(1, 0));
-    let c01 = load(origin, size, base + vec2<i32>(0, 1));
-    let c11 = load(origin, size, base + vec2<i32>(1, 1));
-    let top = mix(c00, c10, fraction.x);
-    let bottom = mix(c01, c11, fraction.x);
-    return mix(top, bottom, fraction.y);
-}
-
-@fragment
-fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
-    var color = input.color;
-    if (input.texture < arrayLength(&rects)) {
-        color *= sample_texture(input.texture, input.uv);
-    }
-    if ((input.flags & FLAG_CUTOUT) != 0u && color.a < 0.5) {
-        discard;
-    }
-    return vec4<f32>(color.rgb * color.a, color.a);
-}
-
-// Weighted blended OIT for the compact record. The accumulate/reveal math is
-// copied verbatim from instance.wgsl's `fs_wboit` so the compact and full
-// record paths produce the same blend for the same quad; only the vertex
-// packing differs. Blend state lives in the pipeline (`create_wboit_pipeline`).
-struct WboitOut {
-    @location(0) accum: vec4<f32>,
-    @location(1) reveal: vec4<f32>,
-};
-
-@fragment
-fn fs_wboit(input: VertexOutput) -> WboitOut {
-    var color = input.color;
-    if (input.texture < arrayLength(&rects)) {
-        color *= sample_texture(input.texture, input.uv);
-    }
-    let alpha = color.a;
-    let depth = clamp(input.clip_position.z, 0.0, 1.0);
-    let weight = clamp(0.03 / (1e-5 + pow(depth, 4.0)), 1e-5, 3000.0);
-
-    var out: WboitOut;
-    out.accum = vec4<f32>(color.rgb * alpha * weight, alpha * weight);
-    out.reveal = vec4<f32>(0.0, 0.0, 0.0, alpha);
     return out;
 }

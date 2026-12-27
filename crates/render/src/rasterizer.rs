@@ -331,7 +331,7 @@ fn render_mesh_internal(
     let backend = options.backend;
     if backend != RenderBackend::Cpu
         && !mesh.has_billboards()
-        && !uses_portal_effect(&mesh.pages, textures)
+        && (cfg!(feature = "gpu") || !uses_portal_effect(&mesh.pages, textures))
     {
         if options.force_streaming {
             if backend == RenderBackend::Gpu {

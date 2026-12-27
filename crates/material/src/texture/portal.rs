@@ -26,14 +26,20 @@ impl TextureSet {
         self.effect_count != 0
     }
 
+    /// Sky ID, portal ID and layer count in this set, after any texture remapping.
+    pub fn portal_inputs(&self, id: u16) -> Option<(u16, u16, u8)> {
+        let effect = self.effects.get(usize::from(id)).copied().flatten()?;
+        Some((effect.sky, effect.portal, effect.layers))
+    }
+
     /// Resolve material metadata once per surface, not once per texel.
     #[inline]
     pub fn portal_effect(&self, id: u16) -> Option<PortalEffect<'_>> {
-        let effect = self.effects.get(usize::from(id)).copied().flatten()?;
+        let (sky, portal, layers) = self.portal_inputs(id)?;
         Some(PortalEffect {
-            sky: self.get(effect.sky)?,
-            portal: self.get(effect.portal)?,
-            layers: effect.layers,
+            sky: self.get(sky)?,
+            portal: self.get(portal)?,
+            layers,
         })
     }
 

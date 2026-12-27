@@ -276,10 +276,7 @@ impl<'a> PageResidencySession<'a> {
 
         Ok(Self {
             context,
-            mesher: GpuPageMesher {
-                mesher,
-                portal_effect_ids: Arc::clone(&atlas.portal_effect_ids),
-            },
+            mesher: GpuPageMesher(mesher),
             atlas,
             bounds: scene.bounds,
             base_options: options.clone(),

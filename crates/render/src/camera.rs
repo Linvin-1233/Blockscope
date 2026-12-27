@@ -2,6 +2,8 @@ use crate::{RenderError, RenderOptions};
 use blockscope_scene::Bounds;
 
 mod portal;
+#[cfg(feature = "gpu")]
+pub(crate) use portal::gpu_portal_layers;
 
 /// Orthographic camera derived from scene bounds and a yaw/elevation preset.
 ///

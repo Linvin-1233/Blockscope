@@ -68,13 +68,6 @@ impl RenderError {
         Self::new(RenderErrorCode::BackendUnavailable, message)
     }
 
-    #[cfg(feature = "gpu")]
-    pub(crate) fn portal_effect_unsupported() -> Self {
-        Self::unavailable(
-            "GPU sessions cannot render the projected end portal or end gateway effect; use the CPU backend",
-        )
-    }
-
     pub fn gpu(message: impl Into<String>) -> Self {
         Self::new(RenderErrorCode::GpuRenderFailed, message)
     }

@@ -39,6 +39,19 @@ static LAYERS: LazyLock<[Layer; 16]> = LazyLock::new(|| {
     })
 });
 
+// Two vec4s per layer in the GPU atlas table. Share the exact f32 transforms
+// and weights with the CPU instead of recomputing trigonometry per fragment.
+#[cfg(feature = "gpu")]
+pub(crate) fn gpu_portal_layers() -> [[[f32; 4]; 2]; 16] {
+    LAYERS.each_ref().map(|layer| {
+        let [r, g, b] = layer.tint;
+        [
+            [layer.scaled_cos, layer.scaled_sin, layer.offset_u, 0.25],
+            [r, g, b, 0.0],
+        ]
+    })
+}
+
 impl Camera {
     pub(crate) fn sample_portal(
         &self,
