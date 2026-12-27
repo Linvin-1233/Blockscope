@@ -117,8 +117,8 @@ fn read_atlas(source: &AssetSource) -> HashMap<String, Recipe> {
                         format!("{mask}_{suffix}"),
                         Recipe {
                             mask,
-                            key: key.to_string(),
-                            palette: palette.to_string(),
+                            key: key.clone(),
+                            palette,
                         },
                     );
                 }
@@ -141,10 +141,20 @@ fn valid_name(name: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_')
 }
 
-fn palette_path(value: &Value) -> Option<&str> {
-    let path = texture_name(value.as_str()?);
-    let name = path.strip_prefix("trims/color_palettes/")?;
-    valid_name(name).then_some(path)
+fn palette_path(value: &Value) -> Option<String> {
+    let id = value.as_str()?;
+    let legacy = texture_name(id);
+    if legacy
+        .strip_prefix("trims/color_palettes/")
+        .is_some_and(valid_name)
+    {
+        return Some(legacy.to_string());
+    }
+
+    // Legacy atlases name texture paths directly. The 26.3 palette loader
+    // resolves palette IDs under textures/palettes in their own namespace.
+    let (namespace, path) = id.split_once(':').unwrap_or(("minecraft", id));
+    Some(format!("{namespace}:palettes/{path}"))
 }
 
 fn generate(
