@@ -1,6 +1,6 @@
 use crate::{
-    Attachment, AttachmentItemContext, AttachmentKind, EntityVariant, NbtPath, TransformSpec,
-    VariantModel,
+    Attachment, AttachmentItemContext, AttachmentKind, EntityVariant, ModelFamily, ModelPart,
+    NbtPath, ResolvedPose, TransformSpec, VariantModel,
 };
 use blockscope_nbt::NbtValue;
 use blockscope_scene::Entity;
@@ -87,6 +87,61 @@ pub(crate) fn apply_hands(entity: &Entity, variant: &mut Arc<EntityVariant>) {
         });
         // Hand equipment does not imply HumanoidModel.ArmPose.ITEM.
         // Avatar, piglin and illager saved poses are resolved separately.
+    }
+}
+
+/// `SkeletonModel.translateToHand` moves the arm pivot inward in parent space
+/// before applying its rotation. Keep the mesh and armor on the original pivot.
+pub(crate) fn apply_skeleton_grips(
+    entity: &Entity,
+    family: &mut Arc<ModelFamily>,
+    variant: &mut Arc<EntityVariant>,
+    pose: &ResolvedPose,
+) {
+    let model_scale = match entity.id.as_str() {
+        "minecraft:skeleton" | "minecraft:stray" | "minecraft:bogged" | "minecraft:parched" => 1.0,
+        // The catalog flattens the renderer/baked root scale into the body mesh.
+        "minecraft:wither_skeleton" => 1.2,
+        _ => return,
+    };
+    let VariantModel::Parts(parts) = &mut Arc::make_mut(variant).model else {
+        return;
+    };
+    for attachment in &mut parts.attachments {
+        let (arm, name, shift) = match (attachment.part.as_deref(), attachment.item_context) {
+            (Some("right_arm"), AttachmentItemContext::ThirdPersonRightHand) => {
+                ("right_arm", "right_hand", model_scale)
+            }
+            (Some("left_arm"), AttachmentItemContext::ThirdPersonLeftHand) => {
+                ("left_arm", "left_hand", -model_scale)
+            }
+            _ => continue,
+        };
+        let Some(arm_part) = family.parts.iter().find(|part| part.name == arm) else {
+            continue;
+        };
+        let mut pivot = arm_part.pivot;
+        pivot[0] += shift;
+        if let Some(offset) = pose.part_translations.get(arm) {
+            for (coordinate, delta) in pivot.iter_mut().zip(offset) {
+                *coordinate += delta;
+            }
+        }
+        let grip = ModelPart {
+            name: name.into(),
+            pivot,
+            rotation: pose
+                .part_rotations
+                .get(arm)
+                .copied()
+                .unwrap_or(arm_part.rotation),
+            scale: arm_part.scale.map(|axis| axis * model_scale),
+            boxes: Vec::new(),
+            children: Vec::new(),
+            visible_when: None,
+        };
+        Arc::make_mut(family).parts.push(grip);
+        attachment.part = Some(name.into());
     }
 }
 
