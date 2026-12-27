@@ -190,6 +190,264 @@
       "reviewed": false,
       "sourceVersion": "26.2",
       "notes": "Bat hanging pose from the 26.2 client jar resting keyframe applied statically."
+    },
+    {
+      "id": "bat_classic_flying",
+      "textureSize": [64, 64],
+      "translation": [0.0, 0.1, 0.0],
+      "parts": [
+        {
+          "name": "body",
+          "pivot": [0.0, 24.0, 0.0],
+          "rotation": [-53.5944, 0, 0],
+          "boxes": [
+            {
+              "from": [-3.0, 8.0, -3.0],
+              "to": [3.0, 20.0, 3.0],
+              "uv": [0.0, 16.0]
+            },
+            {
+              "from": [-5.0, 2.0, 0.0],
+              "to": [5.0, 8.0, 1.0],
+              "uv": [0.0, 34.0]
+            }
+          ],
+          "children": [
+            {
+              "name": "left_wing",
+              "pivot": [0.0, 24.0, 0.0],
+              "rotation": [0, -45, 0],
+              "boxes": [
+                {
+                  "from": [2.0, 7.0, 1.5],
+                  "to": [12.0, 23.0, 2.5],
+                  "uv": [42.0, 0.0],
+                  "mirror": true
+                }
+              ],
+              "children": [
+                {
+                  "name": "left_wing_tip",
+                  "pivot": [12.0, 23.0, 1.5],
+                  "rotation": [0, -22.5, 0],
+                  "boxes": [
+                    {
+                      "from": [12.0, 10.0, 1.5],
+                      "to": [20.0, 22.0, 2.5],
+                      "uv": [24.0, 16.0],
+                      "mirror": true
+                    }
+                  ],
+                  "children": []
+                }
+              ]
+            },
+            {
+              "name": "right_wing",
+              "pivot": [0.0, 24.0, 0.0],
+              "rotation": [0, 45, 0],
+              "boxes": [
+                {
+                  "from": [-12.0, 7.0, 1.5],
+                  "to": [-2.0, 23.0, 2.5],
+                  "uv": [42.0, 0.0]
+                }
+              ],
+              "children": [
+                {
+                  "name": "right_wing_tip",
+                  "pivot": [-12.0, 23.0, 1.5],
+                  "rotation": [0, 22.5, 0],
+                  "boxes": [
+                    {
+                      "from": [-20.0, 10.0, 1.5],
+                      "to": [-12.0, 22.0, 2.5],
+                      "uv": [24.0, 16.0]
+                    }
+                  ],
+                  "children": []
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "head",
+          "pivot": [0.0, 24.0, 0.0],
+          "rotation": [0, 0, 0],
+          "boxes": [
+            {
+              "from": [-3.0, 21.0, -3.0],
+              "to": [3.0, 27.0, 3.0],
+              "uv": [0.0, 0.0]
+            }
+          ],
+          "children": [
+            {
+              "name": "left_ear",
+              "pivot": [0.0, 24.0, 0.0],
+              "rotation": [0, 0, 0],
+              "boxes": [
+                {
+                  "from": [1.0, 26.0, -2.0],
+                  "to": [4.0, 30.0, -1.0],
+                  "uv": [24.0, 0.0],
+                  "mirror": true
+                }
+              ],
+              "children": []
+            },
+            {
+              "name": "right_ear",
+              "pivot": [0.0, 24.0, 0.0],
+              "rotation": [0, 0, 0],
+              "boxes": [
+                {
+                  "from": [-4.0, 26.0, -2.0],
+                  "to": [-1.0, 30.0, -1.0],
+                  "uv": [24.0, 0.0]
+                }
+              ],
+              "children": []
+            }
+          ]
+        }
+      ],
+      "pose": {
+        "headPart": "head"
+      },
+      "reviewed": false,
+      "sourceVersion": "1.20.2",
+      "notes": "1.20.2 BAT layer with BatModel.setupAnim and BatRenderer.setupRotations at neutral head yaw and tick zero."
+    },
+    {
+      "id": "bat_classic_resting",
+      "textureSize": [64, 64],
+      "translation": [0.0, -0.1, 0.0],
+      "parts": [
+        {
+          "name": "body",
+          "pivot": [0, 24, 0],
+          "rotation": [-180, 0, 0],
+          "boxes": [
+            {
+              "from": [-3.0, 8.0, -3.0],
+              "to": [3.0, 20.0, 3.0],
+              "uv": [0.0, 16.0]
+            },
+            {
+              "from": [-5.0, 2.0, 0.0],
+              "to": [5.0, 8.0, 1.0],
+              "uv": [0.0, 34.0]
+            }
+          ],
+          "children": [
+            {
+              "name": "left_wing",
+              "pivot": [3, 24, 3],
+              "rotation": [9, 72, 0],
+              "boxes": [
+                {
+                  "from": [5.0, 7.0, 4.5],
+                  "to": [15.0, 23.0, 5.5],
+                  "uv": [42.0, 0.0],
+                  "mirror": true
+                }
+              ],
+              "children": [
+                {
+                  "name": "left_wing_tip",
+                  "pivot": [15.0, 23.0, 4.5],
+                  "rotation": [0, 99, 0],
+                  "boxes": [
+                    {
+                      "from": [15.0, 10.0, 4.5],
+                      "to": [23.0, 22.0, 5.5],
+                      "uv": [24.0, 16.0],
+                      "mirror": true
+                    }
+                  ],
+                  "children": []
+                }
+              ]
+            },
+            {
+              "name": "right_wing",
+              "pivot": [-3, 24, 3],
+              "rotation": [9, -72, 0],
+              "boxes": [
+                {
+                  "from": [-15.0, 7.0, 4.5],
+                  "to": [-5.0, 23.0, 5.5],
+                  "uv": [42.0, 0.0]
+                }
+              ],
+              "children": [
+                {
+                  "name": "right_wing_tip",
+                  "pivot": [-15.0, 23.0, 4.5],
+                  "rotation": [0, -99, 0],
+                  "boxes": [
+                    {
+                      "from": [-23.0, 10.0, 4.5],
+                      "to": [-15.0, 22.0, 5.5],
+                      "uv": [24.0, 16.0]
+                    }
+                  ],
+                  "children": []
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "head",
+          "pivot": [0, 26, 0],
+          "rotation": [-180, 0, 0],
+          "boxes": [
+            {
+              "from": [-3.0, 23.0, -3.0],
+              "to": [3.0, 29.0, 3.0],
+              "uv": [0.0, 0.0]
+            }
+          ],
+          "children": [
+            {
+              "name": "left_ear",
+              "pivot": [0.0, 26.0, 0.0],
+              "rotation": [0, 0, 0],
+              "boxes": [
+                {
+                  "from": [1.0, 28.0, -2.0],
+                  "to": [4.0, 32.0, -1.0],
+                  "uv": [24.0, 0.0],
+                  "mirror": true
+                }
+              ],
+              "children": []
+            },
+            {
+              "name": "right_ear",
+              "pivot": [0.0, 26.0, 0.0],
+              "rotation": [0, 0, 0],
+              "boxes": [
+                {
+                  "from": [-4.0, 28.0, -2.0],
+                  "to": [-1.0, 32.0, -1.0],
+                  "uv": [24.0, 0.0]
+                }
+              ],
+              "children": []
+            }
+          ]
+        }
+      ],
+      "pose": {
+        "headPart": "head"
+      },
+      "reviewed": false,
+      "sourceVersion": "1.20.2",
+      "notes": "1.20.2 BAT layer with BatModel.setupAnim and BatRenderer.setupRotations at neutral head yaw and tick zero."
     }
   ]
 }

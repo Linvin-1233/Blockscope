@@ -339,6 +339,421 @@
           "notes": "26.2 Parrot overrides canBeABaby to false and has no baby model or texture."
         }
       ]
+    },
+    {
+      "id": "minecraft:bat",
+      "versions": {
+        "min": 3578,
+        "max": 3578
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.5,
+        "height": 0.9
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "resting",
+          "model": {
+            "kind": "parts",
+            "family": "bat_classic_resting",
+            "textures": [
+              "entity/bat"
+            ],
+            "scale": 0.35
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.2",
+          "when": {
+            "path": "BatFlags",
+            "eq": 1,
+            "mask": 1
+          }
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "bat_classic_flying",
+            "textures": [
+              "entity/bat"
+            ],
+            "scale": 0.35
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:bat",
+      "versions": {
+        "min": 3698,
+        "max": 4556
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.5,
+        "height": 0.9
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "resting",
+          "model": {
+            "kind": "parts",
+            "family": "bat_resting",
+            "textures": [
+              "entity/bat"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.3/1.21.10",
+          "when": {
+            "path": "BatFlags",
+            "eq": 1,
+            "mask": 1
+          }
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "bat_adult",
+            "textures": [
+              "entity/bat"
+            ],
+            "pose": {
+              "fixedRotations": {
+                "body": [-40.0, 0.0, 0.0],
+                "feet": [-10.0, 0.0, 0.0],
+                "right_wing": [0.0, 85.0, 0.0],
+                "right_wing_tip": [0.0, 10.5, 0.0],
+                "left_wing": [0.0, -85.0, 0.0],
+                "left_wing_tip": [0.0, -10.5, 0.0]
+              }
+            }
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.3/1.21.10",
+          "notes": "The 1.20.3 redesign removes the old 0.35 renderer scale. Flight uses the first BAT_FLYING keyframe."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:bee",
+      "versions": {
+        "min": 3578,
+        "max": 4556
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.7,
+        "height": 0.6
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "angry_nectar_baby",
+          "model": {
+            "kind": "parts",
+            "family": "bee_adult",
+            "textures": [
+              "entity/bee/bee_angry_nectar"
+            ],
+            "scale": 0.5
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.2/1.21.10",
+          "when": {
+            "all": [
+              { "path": "Age", "lt": 0 },
+              { "path": "AngerTime", "gte": 1 },
+              { "path": "HasNectar", "eq": true }
+            ]
+          }
+        },
+        {
+          "id": "angry_baby",
+          "model": {
+            "kind": "parts",
+            "family": "bee_adult",
+            "textures": [
+              "entity/bee/bee_angry"
+            ],
+            "scale": 0.5
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.2/1.21.10",
+          "when": {
+            "all": [
+              { "path": "Age", "lt": 0 },
+              { "path": "AngerTime", "gte": 1 }
+            ]
+          }
+        },
+        {
+          "id": "nectar_baby",
+          "model": {
+            "kind": "parts",
+            "family": "bee_adult",
+            "textures": [
+              "entity/bee/bee_nectar"
+            ],
+            "scale": 0.5
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.2/1.21.10",
+          "when": {
+            "all": [
+              { "path": "Age", "lt": 0 },
+              { "path": "HasNectar", "eq": true }
+            ]
+          }
+        },
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "bee_adult",
+            "textures": [
+              "entity/bee/bee"
+            ],
+            "scale": 0.5
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.2/1.21.10",
+          "when": { "path": "Age", "lt": 0 },
+          "notes": "The pre-1.21.2 baby body transform and the 1.21.2+ BEE_BABY layer both halve the adult mesh about its ground origin, preserving the 64x64 atlas and UVs."
+        },
+        {
+          "id": "angry_nectar",
+          "model": {
+            "kind": "parts",
+            "family": "bee_adult",
+            "textures": [
+              "entity/bee/bee_angry_nectar"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.2/1.21.10",
+          "when": {
+            "all": [
+              { "path": "AngerTime", "gte": 1 },
+              { "path": "HasNectar", "eq": true }
+            ]
+          }
+        },
+        {
+          "id": "angry",
+          "model": {
+            "kind": "parts",
+            "family": "bee_adult",
+            "textures": [
+              "entity/bee/bee_angry"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.2/1.21.10",
+          "when": { "path": "AngerTime", "gte": 1 }
+        },
+        {
+          "id": "nectar",
+          "model": {
+            "kind": "parts",
+            "family": "bee_adult",
+            "textures": [
+              "entity/bee/bee_nectar"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.2/1.21.10",
+          "when": { "path": "HasNectar", "eq": true }
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "bee_adult",
+            "textures": [
+              "entity/bee/bee"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.2/1.21.10"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:parrot",
+      "versions": {
+        "min": 3578,
+        "max": 4556
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.5,
+        "height": 0.9
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "grey_sitting_clamped",
+          "model": {
+            "kind": "parts",
+            "family": "parrot_sitting",
+            "textures": ["entity/parrot/parrot_grey"]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.2/1.21.10",
+          "when": {
+            "all": [
+              { "path": "Sitting", "eq": true },
+              { "path": "Variant", "gte": 5 }
+            ]
+          }
+        },
+        {
+          "id": "sitting",
+          "model": {
+            "kind": "parts",
+            "family": "parrot_sitting",
+            "textures": [
+              "entity/parrot/parrot_red_blue"
+            ],
+            "textureSelectors": [
+              {
+                "slot": 0,
+                "source": "Variant",
+                "cases": {
+                  "0": "entity/parrot/parrot_red_blue",
+                  "1": "entity/parrot/parrot_blue",
+                  "2": "entity/parrot/parrot_green",
+                  "3": "entity/parrot/parrot_yellow_blue",
+                  "4": "entity/parrot/parrot_grey"
+                },
+                "default": "entity/parrot/parrot_red_blue"
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.2/1.21.10",
+          "when": { "path": "Sitting", "eq": true }
+        },
+        {
+          "id": "grey_flying_clamped",
+          "model": {
+            "kind": "parts",
+            "family": "parrot_adult",
+            "textures": ["entity/parrot/parrot_grey"],
+            "pose": {
+              "headPart": "head",
+              "fixedRotations": {
+                "right_wing": [39.9982, -180.0, -5.0019],
+                "left_wing": [39.9982, -180.0, 5.0019],
+                "right_leg": [-38.2869, 0.0, 0.0],
+                "left_leg": [-38.2869, 0.0, 0.0]
+              }
+            }
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.2/1.21.10",
+          "when": {
+            "all": [
+              { "path": "OnGround", "eq": false },
+              { "path": "Variant", "gte": 5 }
+            ]
+          }
+        },
+        {
+          "id": "flying",
+          "model": {
+            "kind": "parts",
+            "family": "parrot_adult",
+            "textures": ["entity/parrot/parrot_red_blue"],
+            "textureSelectors": [
+              {
+                "slot": 0,
+                "source": "Variant",
+                "cases": {
+                  "0": "entity/parrot/parrot_red_blue",
+                  "1": "entity/parrot/parrot_blue",
+                  "2": "entity/parrot/parrot_green",
+                  "3": "entity/parrot/parrot_yellow_blue",
+                  "4": "entity/parrot/parrot_grey"
+                },
+                "default": "entity/parrot/parrot_red_blue"
+              }
+            ],
+            "pose": {
+              "headPart": "head",
+              "fixedRotations": {
+                "right_wing": [39.9982, -180.0, -5.0019],
+                "left_wing": [39.9982, -180.0, 5.0019],
+                "right_leg": [-38.2869, 0.0, 0.0],
+                "left_leg": [-38.2869, 0.0, 0.0]
+              }
+            }
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.2/1.21.10",
+          "when": { "path": "OnGround", "eq": false }
+        },
+        {
+          "id": "grey_standing_clamped",
+          "model": {
+            "kind": "parts",
+            "family": "parrot_adult",
+            "textures": ["entity/parrot/parrot_grey"],
+            "pose": {
+              "headPart": "head",
+              "fixedRotations": {
+                "right_wing": [39.9982, -180.0, -5.0019],
+                "left_wing": [39.9982, -180.0, 5.0019]
+              }
+            }
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.2/1.21.10",
+          "when": { "path": "Variant", "gte": 5 },
+          "notes": "Vanilla clamps numeric Variant IDs to 0–4. The selectors default to red-blue for negative or absent IDs."
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "parrot_adult",
+            "textures": [
+              "entity/parrot/parrot_red_blue"
+            ],
+            "textureSelectors": [
+              {
+                "slot": 0,
+                "source": "Variant",
+                "cases": {
+                  "0": "entity/parrot/parrot_red_blue",
+                  "1": "entity/parrot/parrot_blue",
+                  "2": "entity/parrot/parrot_green",
+                  "3": "entity/parrot/parrot_yellow_blue",
+                  "4": "entity/parrot/parrot_grey"
+                },
+                "default": "entity/parrot/parrot_red_blue"
+              }
+            ],
+            "pose": {
+              "headPart": "head",
+              "fixedRotations": {
+                "right_wing": [39.9982, -180.0, -5.0019],
+                "left_wing": [39.9982, -180.0, 5.0019]
+              }
+            }
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.2/1.21.10",
+          "notes": "Neutral standing pose, with zero walk and flap inputs. Before 1.21.2 prepare sets the same base rotations that are baked into the later layer. Parrots have no juvenile model."
+        }
+      ]
     }
   ]
 }
