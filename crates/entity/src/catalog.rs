@@ -194,6 +194,12 @@ impl EntityCatalog {
         self.builtin
     }
 
+    fn is_listed_release(&self, data_version: i32) -> bool {
+        self.versions
+            .iter()
+            .any(|(_, version)| *version == data_version)
+    }
+
     pub fn from_json(
         versions_json: &str,
         entity_json: &[&str],
@@ -302,8 +308,15 @@ impl EntityCatalog {
         self.texture_aliases
             .iter()
             .filter(|group| group.versions.contains(data_version))
-            .find_map(|group| group.paths.get(path))
-            .map(String::as_str)
+            .find_map(|group| {
+                let alias = group.paths.get(path)?;
+                let skip = self.is_builtin()
+                    && group
+                        .skip_on_builtin_releases_from
+                        .is_some_and(|cutoff| data_version >= cutoff)
+                    && self.is_listed_release(data_version);
+                (!skip).then_some(alias.as_str())
+            })
             .unwrap_or(path)
     }
 
@@ -517,11 +530,7 @@ impl EntityCatalog {
         {
             // Built-in ranges share models across releases; intermediate data versions
             // can use those models as a fallback but are not audited releases.
-            let version_fallback = self.is_builtin()
-                && !self
-                    .versions
-                    .iter()
-                    .any(|(_, released_version)| *released_version == data_version);
+            let version_fallback = self.is_builtin() && !self.is_listed_release(data_version);
             return (entry.clone(), version_fallback);
         }
 
@@ -620,6 +629,9 @@ struct TextureAliasFile {
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub(crate) struct TextureAliasGroup {
     versions: VersionRange,
+    // A legacy stand-in can remain useful to snapshots and custom catalogs
+    // after the native asset became available in verified built-in releases.
+    skip_on_builtin_releases_from: Option<i32>,
     paths: BTreeMap<String, String>,
 }
 

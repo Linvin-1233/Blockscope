@@ -1,3 +1,4 @@
+use blockscope_entity::EntityCatalog;
 use blockscope_material::{AssetSource, EntityMaterialSet};
 use blockscope_mesh::Rgba;
 use blockscope_nbt::{NbtCompound, NbtValue};
@@ -34,6 +35,66 @@ fn cow_and_chicken_variants_select_versioned_textures() {
 
     let warm_chicken = set.resolve(&entity("minecraft:chicken", variant("warm")), 4903);
     assert_eq!(warm_chicken.textures[0].path, "entity/chicken/chicken_warm");
+}
+
+#[test]
+fn historical_wolf_coats_reach_material_resolution_for_both_ages() {
+    let set = set();
+    let catalog = EntityCatalog::builtin().unwrap();
+    for &(_, version) in catalog.versions() {
+        if !(3837..=4671).contains(&version) {
+            continue;
+        }
+        for coat in [
+            "ashen", "black", "chestnut", "rusty", "snowy", "spotted", "striped", "woods",
+        ] {
+            for age in [0, -24000] {
+                for tame in [false, true] {
+                    let mut data = variant(coat);
+                    data.insert("Age".into(), NbtValue::Int(age));
+                    if tame {
+                        data.insert("Owner".into(), NbtValue::IntArray(vec![1, 2, 3, 4]));
+                    }
+                    let wolf = set.resolve(&entity("minecraft:wolf", data), version);
+                    let suffix = if tame { "_tame" } else { "" };
+                    assert_eq!(
+                        wolf.textures[0].path,
+                        format!("entity/wolf/wolf_{coat}{suffix}"),
+                        "{version}/{coat}/{age}/{tame}",
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn unregistered_wolf_coats_keep_the_legacy_material_fallback() {
+    let set = set();
+    let wolf = entity("minecraft:wolf", variant("ashen"));
+    let catalog = EntityCatalog::builtin().unwrap();
+    for version in [3700, 3838, 4555] {
+        assert_eq!(
+            set.resolve(&wolf, version).textures[0].path,
+            "entity/wolf/wolf",
+            "{version}",
+        );
+        assert_eq!(
+            catalog.resolve(&wolf, version).version_fallback,
+            version != 3700
+        );
+    }
+
+    let custom = EntityCatalog::from_json(
+        r#"{"schemaVersion":1,"versions":[{"label":"1.20.5","dataVersion":3837}]}"#,
+        &[],
+        &[],
+    )
+    .unwrap();
+    assert_eq!(
+        custom.texture_path("entity/wolf/wolf_ashen", 3837),
+        "entity/wolf/wolf",
+    );
 }
 
 #[test]
