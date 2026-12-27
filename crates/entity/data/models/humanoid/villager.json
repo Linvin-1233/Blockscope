@@ -600,6 +600,170 @@
       "reviewed": false,
       "sourceVersion": "26.2",
       "notes": "Zombie villager baby base and type layers from the 26.2 client jar."
+    },
+    {
+      "id": "villager_historical",
+      "textureSize": [64, 64],
+      "parts": [
+        {
+          "name": "arms",
+          "pivot": [0, 21.0, -1.0],
+          "rotation": [42.971835, 0, 0],
+          "boxes": [
+            { "from": [-8.0, 15.0, -3.0], "to": [-4.0, 23.0, 1.0], "uv": [44.0, 22.0] },
+            { "from": [4.0, 15.0, -3.0], "to": [8.0, 23.0, 1.0], "uv": [44.0, 22.0], "mirror": true },
+            { "from": [-4.0, 15.0, -3.0], "to": [4.0, 19.0, 1.0], "uv": [40.0, 38.0] }
+          ]
+        },
+        {
+          "name": "body",
+          "pivot": [0, 24.0, 0],
+          "boxes": [
+            { "from": [-4.0, 12.0, -3.0], "to": [4.0, 24.0, 3.0], "uv": [16.0, 20.0] }
+          ],
+          "children": [
+            {
+              "name": "jacket",
+              "pivot": [0, 24.0, 0],
+              "boxes": [
+                { "from": [-4.0, 4.0, -3.0], "to": [4.0, 24.0, 3.0], "uv": [0.0, 38.0], "inflate": 0.5 }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "head",
+          "pivot": [0, 24.0, 0],
+          "boxes": [
+            { "from": [-4.0, 24.0, -4.0], "to": [4.0, 34.0, 4.0], "uv": [0.0, 0.0] }
+          ],
+          "children": [
+            {
+              "name": "hat",
+              "pivot": [0, 24.0, 0],
+              "boxes": [
+                { "from": [-4.0, 24.0, -4.0], "to": [4.0, 34.0, 4.0], "uv": [32.0, 0.0], "inflate": 0.51 }
+              ],
+              "children": [
+                {
+                  "name": "hat_rim",
+                  "pivot": [0, 24.0, 0],
+                  "rotation": [90.000004, 0, 0],
+                  "boxes": [
+                    { "from": [-8.0, 16.0, -6.0], "to": [8.0, 32.0, -5.0], "uv": [30.0, 47.0] }
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "nose",
+              "pivot": [0, 26.0, 0],
+              "boxes": [
+                { "from": [-1.0, 23.0, -6.0], "to": [1.0, 27.0, -4.0], "uv": [24.0, 0.0] }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "left_leg",
+          "pivot": [2.0, 12.0, 0],
+          "boxes": [
+            { "from": [0, 0, -2.0], "to": [4.0, 12.0, 2.0], "uv": [0.0, 22.0], "mirror": true }
+          ]
+        },
+        {
+          "name": "right_leg",
+          "pivot": [-2.0, 12.0, 0],
+          "boxes": [
+            { "from": [-4.0, 0, -2.0], "to": [0, 12.0, 2.0], "uv": [0.0, 22.0] }
+          ]
+        }
+      ],
+      "pose": {
+        "headPart": "head"
+      },
+      "reviewed": false,
+      "sourceVersion": "1.20.2",
+      "notes": "Unscaled historical base. Renderer age transforms preserve the original 64x64 UVs."
+    },
+    {
+      "id": "zombie_villager_historical",
+      "textureSize": [64, 64],
+      "parts": [
+        {
+          "name": "body",
+          "pivot": [0, 24.0, 0],
+          "boxes": [
+            { "from": [-4.0, 12.0, -3.0], "to": [4.0, 24.0, 3.0], "uv": [16.0, 20.0] },
+            { "from": [-4.0, 4.0, -3.0], "to": [4.0, 24.0, 3.0], "uv": [0.0, 38.0], "inflate": 0.05 }
+          ]
+        },
+        {
+          "name": "head",
+          "pivot": [0, 24.0, 0],
+          "boxes": [
+            { "from": [-4.0, 24.0, -4.0], "to": [4.0, 34.0, 4.0], "uv": [0.0, 0.0] },
+            { "from": [-1.0, 23.0, -6.0], "to": [1.0, 27.0, -4.0], "uv": [24.0, 0.0] }
+          ],
+          "children": [
+            {
+              "name": "hat",
+              "pivot": [0, 24.0, 0],
+              "boxes": [
+                { "from": [-4.0, 24.0, -4.0], "to": [4.0, 34.0, 4.0], "uv": [32.0, 0.0], "inflate": 0.5 }
+              ],
+              "children": [
+                {
+                  "name": "hat_rim",
+                  "pivot": [0, 24.0, 0],
+                  "rotation": [90.000004, 0, 0],
+                  "boxes": [
+                    { "from": [-8.0, 16.0, -6.0], "to": [8.0, 32.0, -5.0], "uv": [30.0, 47.0] }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "left_arm",
+          "pivot": [5.0, 22.0, 0],
+          "boxes": [
+            { "from": [4.0, 12.0, -2.0], "to": [8.0, 24.0, 2.0], "uv": [44.0, 22.0], "mirror": true }
+          ]
+        },
+        {
+          "name": "left_leg",
+          "pivot": [2.0, 12.0, 0],
+          "boxes": [
+            { "from": [0, 0, -2.0], "to": [4.0, 12.0, 2.0], "uv": [0.0, 22.0], "mirror": true }
+          ]
+        },
+        {
+          "name": "right_arm",
+          "pivot": [-5.0, 22.0, 0],
+          "boxes": [
+            { "from": [-8.0, 12.0, -2.0], "to": [-4.0, 24.0, 2.0], "uv": [44.0, 22.0] }
+          ]
+        },
+        {
+          "name": "right_leg",
+          "pivot": [-2.0, 12.0, 0],
+          "boxes": [
+            { "from": [-4.0, 0, -2.0], "to": [0, 12.0, 2.0], "uv": [0.0, 22.0] }
+          ]
+        }
+      ],
+      "pose": {
+        "headPart": "head",
+        "fixedRotations": {
+          "right_arm": [80, -5.729578, -5.729578],
+          "left_arm": [80, 5.729578, 5.729578]
+        }
+      },
+      "reviewed": false,
+      "sourceVersion": "1.21.2",
+      "notes": "Unscaled historical base. Renderer age transforms preserve the original 64x64 UVs."
     }
   ]
 }

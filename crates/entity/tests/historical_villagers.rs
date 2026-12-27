@@ -90,7 +90,7 @@ fn clothing_follows_profession_level_age_and_hat_metadata() {
 
             for (biome, profession, level, badge, type_has_hat) in [
                 ("snow", "minecraft:farmer", 9, "diamond", false),
-                ("snow", "butcher", 0, "stone", false),
+                ("snow", "butcher", 0, "stone", species == "zombie_villager"),
                 ("swamp", "butcher", 3, "gold", true),
                 ("snow", "cleric", 2, "iron", true),
             ] {
@@ -173,6 +173,8 @@ fn child_geometry_and_armor_preserve_atlas_dimensions_and_saved_rotation() {
         }
         let resolved = catalog.resolve(&child, version);
         assert_eq!([resolved.pose.yaw, resolved.pose.pitch], child.rotation);
+        let right_arm = resolved.pose.part_rotations["right_arm"];
+        assert!((right_arm[0] - 80.0).abs() < 0.001 && right_arm[1] < 0.0 && right_arm[2] < 0.0);
         let head = part(&resolved, "head").unwrap();
         assert_eq!(head.pivot, [0.0, 12.0, 0.0]);
         assert_eq!(head.scale, [0.75; 3]);
@@ -184,4 +186,7 @@ fn child_geometry_and_armor_preserve_atlas_dimensions_and_saved_rotation() {
         assert_eq!(armor.boxes[0].to[1] - armor.boxes[0].from[1], 8.0);
         assert_eq!(part(&resolved, "armor_head_0_hat").is_some(), has_armor_hat);
     }
+    child.data.insert("ConversionTime".into(), NbtValue::Int(0));
+    let curing = catalog.resolve(&child, 4556);
+    assert!((curing.pose.yaw - child.rotation[0] - std::f32::consts::PI * 0.4).abs() < 0.001);
 }
