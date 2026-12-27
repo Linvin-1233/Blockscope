@@ -2,7 +2,8 @@ use super::{DetailOutput, INVALID_STATE, compound, copy_texture, name, string};
 use crate::diagnostics::MISSING_MODEL;
 use crate::{EntityMeshError, EntityMeshErrorCode, EntityQuad, Transform};
 use blockscope_material::{
-    AssetSource, MaterialError, MaterialErrorCode, MaterialKind, MaterialSet, TextureSet,
+    AssetSource, MaterialError, MaterialErrorCode, MaterialKind, MaterialSet, MaterialSnapshot,
+    TextureSet,
 };
 use blockscope_mesh::{BlockCatalog, NO_TEXTURE};
 use blockscope_nbt::{NbtCompound, NbtValue};
@@ -165,13 +166,21 @@ pub(super) fn audit_reads(data: &NbtCompound, read: &mut impl FnMut(std::fmt::Ar
     let _ = SavedMotion::decode(data, read);
 }
 
-#[derive(Default)]
-pub(super) struct Models {
+pub(super) struct Models<'a> {
+    base_materials: Option<&'a MaterialSnapshot>,
     materials: Option<MaterialSet>,
     remap: BTreeMap<u16, u16>,
 }
 
-impl Models {
+impl<'a> Models<'a> {
+    pub(super) fn new(base_materials: Option<&'a MaterialSnapshot>) -> Self {
+        Self {
+            base_materials,
+            materials: None,
+            remap: BTreeMap::new(),
+        }
+    }
+
     pub(super) fn append(
         &mut self,
         output: &mut DetailOutput,
@@ -192,6 +201,7 @@ impl Models {
             }
         };
 
+        let old_quads = output.quads.len();
         // PistonMovingBlockEntity loads saved progress into both interpolation endpoints.
         let mut carried = motion.carried;
         let offset = f64::from(if motion.extending {
@@ -234,7 +244,15 @@ impl Models {
             }
             self.append_model(output, source, textures, &carried, moving)?;
         }
-        output.replaces_base = !output.quads.is_empty();
+        if output.quads.len() > old_quads {
+            // The ordinary moving piston has no base faces, but a pack can supply them.
+            let base = match self.base_materials.filter(|base| base.contains(state)) {
+                Some(base) => base.resolve(state),
+                None => self.materials.as_ref().unwrap().resolve(state),
+            };
+            source.check_texture_budget().map_err(asset_error)?;
+            output.replaces_base |= !base.model.quads.is_empty();
+        }
         Ok(())
     }
 

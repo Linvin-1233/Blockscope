@@ -7,7 +7,7 @@ use crate::diagnostics::{
 use crate::{EntityMesh, EntityMeshError, EntityMeshLimits, EntityQuad, PageBuilder, Transform};
 use blockscope_item::{ItemSnapshot, ItemStack};
 use blockscope_material::{AssetSource, MaterialSnapshot, TextureSet};
-use blockscope_mesh::{BlockModel, NO_TEXTURE, RenderLayer};
+use blockscope_mesh::{BlockModel, NO_TEXTURE, RenderLayer, SceneBlockView};
 use blockscope_nbt::{NbtCompound, NbtValue};
 use blockscope_scene::{BlockEntity, BlockStateKey, Region, Scene};
 use blockscope_text::TextSnapshot;
@@ -292,12 +292,40 @@ pub fn append_block_entity_details(
     mesh: &mut EntityMesh,
     limits: &EntityMeshLimits,
 ) -> Result<BTreeSet<[i64; 3]>, EntityMeshError> {
+    append_block_entity_details_with_materials(scene, source, None, items, text, mesh, limits)
+}
+
+pub(crate) fn append_block_entity_details_with_materials(
+    scene: &Scene,
+    source: &AssetSource,
+    base_materials: Option<&MaterialSnapshot>,
+    items: &ItemSnapshot,
+    text: Option<&TextSnapshot>,
+    mesh: &mut EntityMesh,
+    limits: &EntityMeshLimits,
+) -> Result<BTreeSet<[i64; 3]>, EntityMeshError> {
     if !has_block_entity_details(scene) {
         return Ok(BTreeSet::new());
     }
     let displays = displays::prepare(scene, source, limits)?;
     let neighbors = neighbors::prepare(scene)?;
-    let mut piston_models = piston::Models::default();
+    let owners = if neighbors.is_none() && scene.regions.len() > 1 {
+        let positions = scene.regions.iter().flat_map(|region| {
+            let v = version(scene, region);
+            region.block_entities.iter().filter_map(move |block| {
+                let state = dispatch_state(region, block, v).ok()??;
+                supported(state, &block.data).then(|| block.world_pos(region.origin))
+            })
+        });
+        Some(
+            SceneBlockView::for_positions(scene, positions)
+                .map_err(|error| EntityMeshError::limit(error.to_string()))?,
+        )
+    } else {
+        None
+    };
+    let owners = owners.as_ref().or(neighbors.as_ref());
+    let mut piston_models = piston::Models::new(base_materials);
     let mut textures = TextureSet::new();
     let mut merged = mesh.textures.clone();
     let mut prepared = Vec::new();
@@ -309,7 +337,17 @@ pub fn append_block_entity_details(
         let v = version(scene, r);
         for (index, b) in r.block_entities.iter().enumerate() {
             let state = match dispatch_state(r, b, v) {
-                Ok(Some(state)) if supported(state, &b.data) => Ok(state),
+                Ok(Some(state)) if supported(state, &b.data) => {
+                    let world = b.world_pos(r.origin);
+                    // A later region can own this cell even when its state is air.
+                    if owners.is_some_and(|view| {
+                        view.resolve(world)
+                            .is_none_or(|owner| owner.region_index != r_index)
+                    }) {
+                        continue;
+                    }
+                    Ok((state, world))
+                }
                 Err(check) => Err(check),
                 _ => continue,
             };
@@ -319,7 +357,7 @@ pub fn append_block_entity_details(
             if records > limits.max_entities {
                 return Err(EntityMeshError::limit("block detail record limit exceeded"));
             }
-            let state = match state {
+            let (state, world_pos) = match state {
                 Ok(state) => state,
                 Err((code, expected)) => {
                     let message = match (code, expected) {
@@ -337,7 +375,6 @@ pub fn append_block_entity_details(
             };
             validate_nbt(&b.data)?;
             let mut output = surfaces::prepare(source, &mut textures, state, &b.data, v)?;
-            let world_pos = b.world_pos(r.origin);
             let placed_markers = name(state) == "test_instance_block";
             if placed_markers {
                 test_instance::append(

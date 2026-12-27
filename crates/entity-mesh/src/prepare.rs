@@ -1,11 +1,13 @@
-use crate::block_entity::collect_block_entity_text_components;
+use crate::block_entity::{
+    append_block_entity_details_with_materials, collect_block_entity_text_components,
+};
 use crate::sign::{collect_component_fonts, missing_sign_font_diagnostics};
 use crate::snapshot::build_entity_mesh_for_content;
 use crate::{
     EntityContentOptions, EntityMesh, EntityMeshError, EntityMeshInputs, EntityMeshLimits,
     EntityMeshStatistics, ScenePreparationOptions, SceneRenderReport, SpecialEntityRegistry,
-    append_block_entity_details, collect_block_entity_item_stacks, collect_block_states,
-    collect_item_stacks, has_block_entity_details, has_sign_text, prepare_sign_fonts,
+    collect_block_entity_item_stacks, collect_block_states, collect_item_stacks,
+    has_block_entity_details, has_sign_text, prepare_sign_fonts,
 };
 use blockscope_entity::EntityCatalog;
 use blockscope_item::ItemRenderer;
@@ -414,7 +416,15 @@ fn prepare_entity_mesh_from_source(
         content,
     )?;
     let suppressed_blocks = if content.include_block_entity_details {
-        append_block_entity_details(scene, source, &items, text.as_ref(), &mut mesh, limits)?
+        append_block_entity_details_with_materials(
+            scene,
+            source,
+            snapshot,
+            &items,
+            text.as_ref(),
+            &mut mesh,
+            limits,
+        )?
     } else {
         BTreeSet::new()
     };

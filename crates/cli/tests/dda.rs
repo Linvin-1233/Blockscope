@@ -98,10 +98,7 @@ fn moving_piston_with_empty_base_renders_as_supplemental_geometry() {
     };
     let (supplemental, moving) = render_dda(&one_cell("minecraft:moving_piston", records));
     assert!(supplemental);
-    let (_, empty) = render_dda(&one_cell(
-        "minecraft:moving_piston",
-        RegionLists::default(),
-    ));
+    let (_, empty) = render_dda(&one_cell("minecraft:moving_piston", RegionLists::default()));
     assert_ne!(moving, empty, "the carried block must be visible");
 }
 
