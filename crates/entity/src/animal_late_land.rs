@@ -11,33 +11,6 @@ const LEGS: [&str; 4] = [
     "left_hind_leg",
 ];
 
-pub(crate) fn version_fallback(entity_id: &str, version: i32) -> Option<bool> {
-    let range = match entity_id {
-        "minecraft:armadillo" => 3837..=4671,
-        "minecraft:fox" | "minecraft:goat" | "minecraft:ocelot" | "minecraft:panda" => 3578..=4556,
-        _ => return None,
-    };
-    range.contains(&version).then_some(!matches!(
-        version,
-        3578 | 3698
-            | 3700
-            | 3837
-            | 3839
-            | 3953
-            | 3955
-            | 4080
-            | 4082
-            | 4189
-            | 4325
-            | 4435
-            | 4438
-            | 4440
-            | 4554
-            | 4556
-            | 4671
-    ))
-}
-
 pub(crate) fn apply_pose(
     entity: &Entity,
     version: i32,

@@ -1,27 +1,76 @@
 {
   "schemaVersion": 1,
   "entities": [
-    {
-      "id": "minecraft:armadillo",
-      "versions": {"min": 3837, "max": 4671},
-      "category": "animal",
-      "dimensions": {"width": 0.7, "height": 0.65},
-      "defaultVariant": "default",
-      "variants": [
-        {
-          "id": "baby",
-          "model": {"kind": "parts", "family": "armadillo_baby", "textures": ["entity/armadillo"]},
-          "reviewed": false, "sourceVersion": "1.21.11",
-          "when": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}
-        },
-        {
-          "id": "default",
-          "model": {"kind": "parts", "family": "armadillo_adult", "textures": ["entity/armadillo"]},
-          "reviewed": false, "sourceVersion": "1.20.5",
-          "notes": "The adult ARMADILLO layer and shell keyframes are shared through 1.21.11. Before 1.21.2 the renderer scales and offsets the adult model for babies."
-        }
-      ]
-    },
+    { "id": "minecraft:armadillo", "versions": {"min": 3837, "max": 3837},
+      "category": "animal", "dimensions": {"width": 0.7, "height": 0.65}, "defaultVariant": "default", "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "armadillo_baby", "textures": ["entity/armadillo"]}, "reviewed": false, "sourceVersion": "1.21.11", "when": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}},
+        {"id": "default", "model": {"kind": "parts", "family": "armadillo_adult", "textures": ["entity/armadillo"]}, "reviewed": false, "sourceVersion": "1.20.5", "notes": "The adult ARMADILLO layer and shell keyframes are shared through 1.21.11. Before 1.21.2 the renderer scales and offsets the adult model for babies."}
+    ] },
+    { "id": "minecraft:armadillo", "versions": {"min": 3839, "max": 3839},
+      "category": "animal", "dimensions": {"width": 0.7, "height": 0.65}, "defaultVariant": "default", "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "armadillo_baby", "textures": ["entity/armadillo"]}, "reviewed": false, "sourceVersion": "1.21.11", "when": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}},
+        {"id": "default", "model": {"kind": "parts", "family": "armadillo_adult", "textures": ["entity/armadillo"]}, "reviewed": false, "sourceVersion": "1.20.5", "notes": "The adult ARMADILLO layer and shell keyframes are shared through 1.21.11. Before 1.21.2 the renderer scales and offsets the adult model for babies."}
+    ] },
+    { "id": "minecraft:armadillo", "versions": {"min": 3953, "max": 3953},
+      "category": "animal", "dimensions": {"width": 0.7, "height": 0.65}, "defaultVariant": "default", "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "armadillo_baby", "textures": ["entity/armadillo"]}, "reviewed": false, "sourceVersion": "1.21.11", "when": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}},
+        {"id": "default", "model": {"kind": "parts", "family": "armadillo_adult", "textures": ["entity/armadillo"]}, "reviewed": false, "sourceVersion": "1.20.5", "notes": "The adult ARMADILLO layer and shell keyframes are shared through 1.21.11. Before 1.21.2 the renderer scales and offsets the adult model for babies."}
+    ] },
+    { "id": "minecraft:armadillo", "versions": {"min": 3955, "max": 3955},
+      "category": "animal", "dimensions": {"width": 0.7, "height": 0.65}, "defaultVariant": "default", "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "armadillo_baby", "textures": ["entity/armadillo"]}, "reviewed": false, "sourceVersion": "1.21.11", "when": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}},
+        {"id": "default", "model": {"kind": "parts", "family": "armadillo_adult", "textures": ["entity/armadillo"]}, "reviewed": false, "sourceVersion": "1.20.5", "notes": "The adult ARMADILLO layer and shell keyframes are shared through 1.21.11. Before 1.21.2 the renderer scales and offsets the adult model for babies."}
+    ] },
+    { "id": "minecraft:armadillo", "versions": {"min": 4080, "max": 4080},
+      "category": "animal", "dimensions": {"width": 0.7, "height": 0.65}, "defaultVariant": "default", "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "armadillo_baby", "textures": ["entity/armadillo"]}, "reviewed": false, "sourceVersion": "1.21.11", "when": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}},
+        {"id": "default", "model": {"kind": "parts", "family": "armadillo_adult", "textures": ["entity/armadillo"]}, "reviewed": false, "sourceVersion": "1.20.5", "notes": "The adult ARMADILLO layer and shell keyframes are shared through 1.21.11. Before 1.21.2 the renderer scales and offsets the adult model for babies."}
+    ] },
+    { "id": "minecraft:armadillo", "versions": {"min": 4082, "max": 4082},
+      "category": "animal", "dimensions": {"width": 0.7, "height": 0.65}, "defaultVariant": "default", "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "armadillo_baby", "textures": ["entity/armadillo"]}, "reviewed": false, "sourceVersion": "1.21.11", "when": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}},
+        {"id": "default", "model": {"kind": "parts", "family": "armadillo_adult", "textures": ["entity/armadillo"]}, "reviewed": false, "sourceVersion": "1.20.5", "notes": "The adult ARMADILLO layer and shell keyframes are shared through 1.21.11. Before 1.21.2 the renderer scales and offsets the adult model for babies."}
+    ] },
+    { "id": "minecraft:armadillo", "versions": {"min": 4189, "max": 4189},
+      "category": "animal", "dimensions": {"width": 0.7, "height": 0.65}, "defaultVariant": "default", "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "armadillo_baby", "textures": ["entity/armadillo"]}, "reviewed": false, "sourceVersion": "1.21.11", "when": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}},
+        {"id": "default", "model": {"kind": "parts", "family": "armadillo_adult", "textures": ["entity/armadillo"]}, "reviewed": false, "sourceVersion": "1.20.5", "notes": "The adult ARMADILLO layer and shell keyframes are shared through 1.21.11. Before 1.21.2 the renderer scales and offsets the adult model for babies."}
+    ] },
+    { "id": "minecraft:armadillo", "versions": {"min": 4325, "max": 4325},
+      "category": "animal", "dimensions": {"width": 0.7, "height": 0.65}, "defaultVariant": "default", "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "armadillo_baby", "textures": ["entity/armadillo"]}, "reviewed": false, "sourceVersion": "1.21.11", "when": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}},
+        {"id": "default", "model": {"kind": "parts", "family": "armadillo_adult", "textures": ["entity/armadillo"]}, "reviewed": false, "sourceVersion": "1.20.5", "notes": "The adult ARMADILLO layer and shell keyframes are shared through 1.21.11. Before 1.21.2 the renderer scales and offsets the adult model for babies."}
+    ] },
+    { "id": "minecraft:armadillo", "versions": {"min": 4435, "max": 4435},
+      "category": "animal", "dimensions": {"width": 0.7, "height": 0.65}, "defaultVariant": "default", "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "armadillo_baby", "textures": ["entity/armadillo"]}, "reviewed": false, "sourceVersion": "1.21.11", "when": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}},
+        {"id": "default", "model": {"kind": "parts", "family": "armadillo_adult", "textures": ["entity/armadillo"]}, "reviewed": false, "sourceVersion": "1.20.5", "notes": "The adult ARMADILLO layer and shell keyframes are shared through 1.21.11. Before 1.21.2 the renderer scales and offsets the adult model for babies."}
+    ] },
+    { "id": "minecraft:armadillo", "versions": {"min": 4438, "max": 4438},
+      "category": "animal", "dimensions": {"width": 0.7, "height": 0.65}, "defaultVariant": "default", "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "armadillo_baby", "textures": ["entity/armadillo"]}, "reviewed": false, "sourceVersion": "1.21.11", "when": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}},
+        {"id": "default", "model": {"kind": "parts", "family": "armadillo_adult", "textures": ["entity/armadillo"]}, "reviewed": false, "sourceVersion": "1.20.5", "notes": "The adult ARMADILLO layer and shell keyframes are shared through 1.21.11. Before 1.21.2 the renderer scales and offsets the adult model for babies."}
+    ] },
+    { "id": "minecraft:armadillo", "versions": {"min": 4440, "max": 4440},
+      "category": "animal", "dimensions": {"width": 0.7, "height": 0.65}, "defaultVariant": "default", "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "armadillo_baby", "textures": ["entity/armadillo"]}, "reviewed": false, "sourceVersion": "1.21.11", "when": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}},
+        {"id": "default", "model": {"kind": "parts", "family": "armadillo_adult", "textures": ["entity/armadillo"]}, "reviewed": false, "sourceVersion": "1.20.5", "notes": "The adult ARMADILLO layer and shell keyframes are shared through 1.21.11. Before 1.21.2 the renderer scales and offsets the adult model for babies."}
+    ] },
+    { "id": "minecraft:armadillo", "versions": {"min": 4554, "max": 4554},
+      "category": "animal", "dimensions": {"width": 0.7, "height": 0.65}, "defaultVariant": "default", "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "armadillo_baby", "textures": ["entity/armadillo"]}, "reviewed": false, "sourceVersion": "1.21.11", "when": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}},
+        {"id": "default", "model": {"kind": "parts", "family": "armadillo_adult", "textures": ["entity/armadillo"]}, "reviewed": false, "sourceVersion": "1.20.5", "notes": "The adult ARMADILLO layer and shell keyframes are shared through 1.21.11. Before 1.21.2 the renderer scales and offsets the adult model for babies."}
+    ] },
+    { "id": "minecraft:armadillo", "versions": {"min": 4556, "max": 4556},
+      "category": "animal", "dimensions": {"width": 0.7, "height": 0.65}, "defaultVariant": "default", "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "armadillo_baby", "textures": ["entity/armadillo"]}, "reviewed": false, "sourceVersion": "1.21.11", "when": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}},
+        {"id": "default", "model": {"kind": "parts", "family": "armadillo_adult", "textures": ["entity/armadillo"]}, "reviewed": false, "sourceVersion": "1.20.5", "notes": "The adult ARMADILLO layer and shell keyframes are shared through 1.21.11. Before 1.21.2 the renderer scales and offsets the adult model for babies."}
+    ] },
+    { "id": "minecraft:armadillo", "versions": {"min": 4671, "max": 4671},
+      "category": "animal", "dimensions": {"width": 0.7, "height": 0.65}, "defaultVariant": "default", "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "armadillo_baby", "textures": ["entity/armadillo"]}, "reviewed": false, "sourceVersion": "1.21.11", "when": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}},
+        {"id": "default", "model": {"kind": "parts", "family": "armadillo_adult", "textures": ["entity/armadillo"]}, "reviewed": false, "sourceVersion": "1.20.5", "notes": "The adult ARMADILLO layer and shell keyframes are shared through 1.21.11. Before 1.21.2 the renderer scales and offsets the adult model for babies."}
+    ] },
     {
       "id": "minecraft:cat",
       "versions": {
@@ -114,133 +163,203 @@
         }
       ]
     },
-    {
-      "id": "minecraft:fox",
-      "versions": {"min": 3578, "max": 4556},
-      "category": "animal",
-      "dimensions": {"width": 0.6, "height": 0.7},
-      "defaultVariant": "default",
-      "variants": [
-        {
-          "id": "baby_sleeping",
-          "model": {"kind": "parts", "family": "fox_baby", "textures": ["entity/fox/fox_sleep"],
-            "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox_sleep"}, "default": "entity/fox/fox_sleep"}]
-          },
-          "reviewed": false, "sourceVersion": "1.20.2",
-          "when": {"all": [{"path": "Age", "lt": 0}, {"path": "Sleeping", "eq": true}]}
-        },
-        {
-          "id": "baby",
-          "model": {"kind": "parts", "family": "fox_baby", "textures": ["entity/fox/fox"],
-            "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox"}, "default": "entity/fox/fox"}]
-          },
-          "reviewed": false, "sourceVersion": "1.20.2",
-          "when": {"path": "Age", "lt": 0}
-        },
-        {
-          "id": "default_sleeping",
-          "model": {"kind": "parts", "family": "fox_adult", "textures": ["entity/fox/fox_sleep"],
-            "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox_sleep"}, "default": "entity/fox/fox_sleep"}]
-          },
-          "reviewed": false, "sourceVersion": "1.20.2",
-          "when": {"path": "Sleeping", "eq": true}
-        },
-        {
-          "id": "default",
-          "model": {"kind": "parts", "family": "fox_adult", "textures": ["entity/fox/fox"],
-            "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox"}, "default": "entity/fox/fox"}]
-          },
-          "reviewed": false, "sourceVersion": "1.20.2",
-          "notes": "1.21.2 registers a BABY layer with the same age-group geometry; FoxModel changes the saved-pose offsets. Both ages use the same four renderer textures."
-        }
-      ]
-    },
-    {
-      "id": "minecraft:fox",
-      "versions": {
-        "min": 4671,
-        "max": 4671
-      },
-      "category": "animal",
-      "dimensions": {
-        "width": 0.6,
-        "height": 0.7
-      },
-      "defaultVariant": "default",
-      "variants": [
-        {
-          "id": "baby",
-          "model": {
-            "kind": "parts",
-            "family": "fox_baby",
-            "textures": [
-              "entity/fox/fox_baby"
-            ],
-            "textureSelectors": [
-              {
-                "slot": 0,
-                "source": "Type",
-                "cases": {
-                  "snow": "entity/fox/fox_snow_baby",
-                  "red": "entity/fox/fox_baby"
-                },
-                "default": "entity/fox/fox_baby"
-              }
-            ]
-          },
-          "reviewed": false,
-          "sourceVersion": "1.21.11",
-          "when": {
-            "path": "Age",
-            "lt": 0
-          }
-        },
-        {
-          "id": "default",
-          "model": {
-            "kind": "parts",
-            "family": "fox_adult",
-            "textures": [
-              "entity/fox/fox"
-            ],
-            "textureSelectors": [
-              {
-                "slot": 0,
-                "source": "Type",
-                "cases": {
-                  "snow": "entity/fox/fox_snow",
-                  "red": "entity/fox/fox"
-                },
-                "default": "entity/fox/fox"
-              }
-            ]
-          },
-          "reviewed": false,
-          "sourceVersion": "1.21.11"
-        }
-      ]
-    },
-    {
-      "id": "minecraft:goat",
-      "versions": {"min": 3578, "max": 4556},
-      "category": "animal",
-      "dimensions": {"width": 0.9, "height": 1.3},
-      "defaultVariant": "default",
-      "variants": [
-        {
-          "id": "baby",
-          "model": {"kind": "parts", "family": "goat_baby", "textures": ["entity/goat/goat"]},
-          "reviewed": false, "sourceVersion": "1.20.2",
-          "when": {"path": "Age", "lt": 0}
-        },
-        {
-          "id": "default",
-          "model": {"kind": "parts", "family": "goat_adult", "textures": ["entity/goat/goat"]},
-          "reviewed": false, "sourceVersion": "1.20.2",
-          "notes": "Shared adult atlas and age-group model across these releases. Missing horn booleans change defaults in 1.21.5."
-        }
-      ]
-    },
+    { "id": "minecraft:fox", "versions": {"min": 3578, "max": 3578},
+      "category": "animal", "dimensions": {"width": 0.6, "height": 0.7}, "defaultVariant": "default", "variants": [
+        {"id": "baby_sleeping", "model": {"kind": "parts", "family": "fox_baby", "textures": ["entity/fox/fox_sleep"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox_sleep"}, "default": "entity/fox/fox_sleep"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "Age", "lt": 0}, {"path": "Sleeping", "eq": true}]}},
+        {"id": "baby", "model": {"kind": "parts", "family": "fox_baby", "textures": ["entity/fox/fox"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox"}, "default": "entity/fox/fox"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "default_sleeping", "model": {"kind": "parts", "family": "fox_adult", "textures": ["entity/fox/fox_sleep"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox_sleep"}, "default": "entity/fox/fox_sleep"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Sleeping", "eq": true}},
+        {"id": "default", "model": {"kind": "parts", "family": "fox_adult", "textures": ["entity/fox/fox"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox"}, "default": "entity/fox/fox"}]}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "1.21.2 registers a BABY layer with the same age-group geometry; FoxModel changes the saved-pose offsets. Both ages use the same four renderer textures."}
+    ] },
+    { "id": "minecraft:fox", "versions": {"min": 3698, "max": 3698},
+      "category": "animal", "dimensions": {"width": 0.6, "height": 0.7}, "defaultVariant": "default", "variants": [
+        {"id": "baby_sleeping", "model": {"kind": "parts", "family": "fox_baby", "textures": ["entity/fox/fox_sleep"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox_sleep"}, "default": "entity/fox/fox_sleep"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "Age", "lt": 0}, {"path": "Sleeping", "eq": true}]}},
+        {"id": "baby", "model": {"kind": "parts", "family": "fox_baby", "textures": ["entity/fox/fox"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox"}, "default": "entity/fox/fox"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "default_sleeping", "model": {"kind": "parts", "family": "fox_adult", "textures": ["entity/fox/fox_sleep"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox_sleep"}, "default": "entity/fox/fox_sleep"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Sleeping", "eq": true}},
+        {"id": "default", "model": {"kind": "parts", "family": "fox_adult", "textures": ["entity/fox/fox"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox"}, "default": "entity/fox/fox"}]}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "1.21.2 registers a BABY layer with the same age-group geometry; FoxModel changes the saved-pose offsets. Both ages use the same four renderer textures."}
+    ] },
+    { "id": "minecraft:fox", "versions": {"min": 3700, "max": 3700},
+      "category": "animal", "dimensions": {"width": 0.6, "height": 0.7}, "defaultVariant": "default", "variants": [
+        {"id": "baby_sleeping", "model": {"kind": "parts", "family": "fox_baby", "textures": ["entity/fox/fox_sleep"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox_sleep"}, "default": "entity/fox/fox_sleep"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "Age", "lt": 0}, {"path": "Sleeping", "eq": true}]}},
+        {"id": "baby", "model": {"kind": "parts", "family": "fox_baby", "textures": ["entity/fox/fox"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox"}, "default": "entity/fox/fox"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "default_sleeping", "model": {"kind": "parts", "family": "fox_adult", "textures": ["entity/fox/fox_sleep"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox_sleep"}, "default": "entity/fox/fox_sleep"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Sleeping", "eq": true}},
+        {"id": "default", "model": {"kind": "parts", "family": "fox_adult", "textures": ["entity/fox/fox"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox"}, "default": "entity/fox/fox"}]}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "1.21.2 registers a BABY layer with the same age-group geometry; FoxModel changes the saved-pose offsets. Both ages use the same four renderer textures."}
+    ] },
+    { "id": "minecraft:fox", "versions": {"min": 3837, "max": 3837},
+      "category": "animal", "dimensions": {"width": 0.6, "height": 0.7}, "defaultVariant": "default", "variants": [
+        {"id": "baby_sleeping", "model": {"kind": "parts", "family": "fox_baby", "textures": ["entity/fox/fox_sleep"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox_sleep"}, "default": "entity/fox/fox_sleep"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "Age", "lt": 0}, {"path": "Sleeping", "eq": true}]}},
+        {"id": "baby", "model": {"kind": "parts", "family": "fox_baby", "textures": ["entity/fox/fox"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox"}, "default": "entity/fox/fox"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "default_sleeping", "model": {"kind": "parts", "family": "fox_adult", "textures": ["entity/fox/fox_sleep"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox_sleep"}, "default": "entity/fox/fox_sleep"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Sleeping", "eq": true}},
+        {"id": "default", "model": {"kind": "parts", "family": "fox_adult", "textures": ["entity/fox/fox"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox"}, "default": "entity/fox/fox"}]}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "1.21.2 registers a BABY layer with the same age-group geometry; FoxModel changes the saved-pose offsets. Both ages use the same four renderer textures."}
+    ] },
+    { "id": "minecraft:fox", "versions": {"min": 3839, "max": 3839},
+      "category": "animal", "dimensions": {"width": 0.6, "height": 0.7}, "defaultVariant": "default", "variants": [
+        {"id": "baby_sleeping", "model": {"kind": "parts", "family": "fox_baby", "textures": ["entity/fox/fox_sleep"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox_sleep"}, "default": "entity/fox/fox_sleep"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "Age", "lt": 0}, {"path": "Sleeping", "eq": true}]}},
+        {"id": "baby", "model": {"kind": "parts", "family": "fox_baby", "textures": ["entity/fox/fox"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox"}, "default": "entity/fox/fox"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "default_sleeping", "model": {"kind": "parts", "family": "fox_adult", "textures": ["entity/fox/fox_sleep"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox_sleep"}, "default": "entity/fox/fox_sleep"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Sleeping", "eq": true}},
+        {"id": "default", "model": {"kind": "parts", "family": "fox_adult", "textures": ["entity/fox/fox"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox"}, "default": "entity/fox/fox"}]}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "1.21.2 registers a BABY layer with the same age-group geometry; FoxModel changes the saved-pose offsets. Both ages use the same four renderer textures."}
+    ] },
+    { "id": "minecraft:fox", "versions": {"min": 3953, "max": 3953},
+      "category": "animal", "dimensions": {"width": 0.6, "height": 0.7}, "defaultVariant": "default", "variants": [
+        {"id": "baby_sleeping", "model": {"kind": "parts", "family": "fox_baby", "textures": ["entity/fox/fox_sleep"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox_sleep"}, "default": "entity/fox/fox_sleep"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "Age", "lt": 0}, {"path": "Sleeping", "eq": true}]}},
+        {"id": "baby", "model": {"kind": "parts", "family": "fox_baby", "textures": ["entity/fox/fox"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox"}, "default": "entity/fox/fox"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "default_sleeping", "model": {"kind": "parts", "family": "fox_adult", "textures": ["entity/fox/fox_sleep"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox_sleep"}, "default": "entity/fox/fox_sleep"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Sleeping", "eq": true}},
+        {"id": "default", "model": {"kind": "parts", "family": "fox_adult", "textures": ["entity/fox/fox"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox"}, "default": "entity/fox/fox"}]}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "1.21.2 registers a BABY layer with the same age-group geometry; FoxModel changes the saved-pose offsets. Both ages use the same four renderer textures."}
+    ] },
+    { "id": "minecraft:fox", "versions": {"min": 3955, "max": 3955},
+      "category": "animal", "dimensions": {"width": 0.6, "height": 0.7}, "defaultVariant": "default", "variants": [
+        {"id": "baby_sleeping", "model": {"kind": "parts", "family": "fox_baby", "textures": ["entity/fox/fox_sleep"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox_sleep"}, "default": "entity/fox/fox_sleep"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "Age", "lt": 0}, {"path": "Sleeping", "eq": true}]}},
+        {"id": "baby", "model": {"kind": "parts", "family": "fox_baby", "textures": ["entity/fox/fox"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox"}, "default": "entity/fox/fox"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "default_sleeping", "model": {"kind": "parts", "family": "fox_adult", "textures": ["entity/fox/fox_sleep"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox_sleep"}, "default": "entity/fox/fox_sleep"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Sleeping", "eq": true}},
+        {"id": "default", "model": {"kind": "parts", "family": "fox_adult", "textures": ["entity/fox/fox"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox"}, "default": "entity/fox/fox"}]}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "1.21.2 registers a BABY layer with the same age-group geometry; FoxModel changes the saved-pose offsets. Both ages use the same four renderer textures."}
+    ] },
+    { "id": "minecraft:fox", "versions": {"min": 4080, "max": 4080},
+      "category": "animal", "dimensions": {"width": 0.6, "height": 0.7}, "defaultVariant": "default", "variants": [
+        {"id": "baby_sleeping", "model": {"kind": "parts", "family": "fox_baby", "textures": ["entity/fox/fox_sleep"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox_sleep"}, "default": "entity/fox/fox_sleep"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "Age", "lt": 0}, {"path": "Sleeping", "eq": true}]}},
+        {"id": "baby", "model": {"kind": "parts", "family": "fox_baby", "textures": ["entity/fox/fox"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox"}, "default": "entity/fox/fox"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "default_sleeping", "model": {"kind": "parts", "family": "fox_adult", "textures": ["entity/fox/fox_sleep"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox_sleep"}, "default": "entity/fox/fox_sleep"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Sleeping", "eq": true}},
+        {"id": "default", "model": {"kind": "parts", "family": "fox_adult", "textures": ["entity/fox/fox"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox"}, "default": "entity/fox/fox"}]}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "1.21.2 registers a BABY layer with the same age-group geometry; FoxModel changes the saved-pose offsets. Both ages use the same four renderer textures."}
+    ] },
+    { "id": "minecraft:fox", "versions": {"min": 4082, "max": 4082},
+      "category": "animal", "dimensions": {"width": 0.6, "height": 0.7}, "defaultVariant": "default", "variants": [
+        {"id": "baby_sleeping", "model": {"kind": "parts", "family": "fox_baby", "textures": ["entity/fox/fox_sleep"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox_sleep"}, "default": "entity/fox/fox_sleep"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "Age", "lt": 0}, {"path": "Sleeping", "eq": true}]}},
+        {"id": "baby", "model": {"kind": "parts", "family": "fox_baby", "textures": ["entity/fox/fox"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox"}, "default": "entity/fox/fox"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "default_sleeping", "model": {"kind": "parts", "family": "fox_adult", "textures": ["entity/fox/fox_sleep"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox_sleep"}, "default": "entity/fox/fox_sleep"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Sleeping", "eq": true}},
+        {"id": "default", "model": {"kind": "parts", "family": "fox_adult", "textures": ["entity/fox/fox"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox"}, "default": "entity/fox/fox"}]}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "1.21.2 registers a BABY layer with the same age-group geometry; FoxModel changes the saved-pose offsets. Both ages use the same four renderer textures."}
+    ] },
+    { "id": "minecraft:fox", "versions": {"min": 4189, "max": 4189},
+      "category": "animal", "dimensions": {"width": 0.6, "height": 0.7}, "defaultVariant": "default", "variants": [
+        {"id": "baby_sleeping", "model": {"kind": "parts", "family": "fox_baby", "textures": ["entity/fox/fox_sleep"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox_sleep"}, "default": "entity/fox/fox_sleep"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "Age", "lt": 0}, {"path": "Sleeping", "eq": true}]}},
+        {"id": "baby", "model": {"kind": "parts", "family": "fox_baby", "textures": ["entity/fox/fox"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox"}, "default": "entity/fox/fox"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "default_sleeping", "model": {"kind": "parts", "family": "fox_adult", "textures": ["entity/fox/fox_sleep"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox_sleep"}, "default": "entity/fox/fox_sleep"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Sleeping", "eq": true}},
+        {"id": "default", "model": {"kind": "parts", "family": "fox_adult", "textures": ["entity/fox/fox"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox"}, "default": "entity/fox/fox"}]}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "1.21.2 registers a BABY layer with the same age-group geometry; FoxModel changes the saved-pose offsets. Both ages use the same four renderer textures."}
+    ] },
+    { "id": "minecraft:fox", "versions": {"min": 4325, "max": 4325},
+      "category": "animal", "dimensions": {"width": 0.6, "height": 0.7}, "defaultVariant": "default", "variants": [
+        {"id": "baby_sleeping", "model": {"kind": "parts", "family": "fox_baby", "textures": ["entity/fox/fox_sleep"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox_sleep"}, "default": "entity/fox/fox_sleep"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "Age", "lt": 0}, {"path": "Sleeping", "eq": true}]}},
+        {"id": "baby", "model": {"kind": "parts", "family": "fox_baby", "textures": ["entity/fox/fox"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox"}, "default": "entity/fox/fox"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "default_sleeping", "model": {"kind": "parts", "family": "fox_adult", "textures": ["entity/fox/fox_sleep"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox_sleep"}, "default": "entity/fox/fox_sleep"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Sleeping", "eq": true}},
+        {"id": "default", "model": {"kind": "parts", "family": "fox_adult", "textures": ["entity/fox/fox"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox"}, "default": "entity/fox/fox"}]}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "1.21.2 registers a BABY layer with the same age-group geometry; FoxModel changes the saved-pose offsets. Both ages use the same four renderer textures."}
+    ] },
+    { "id": "minecraft:fox", "versions": {"min": 4435, "max": 4435},
+      "category": "animal", "dimensions": {"width": 0.6, "height": 0.7}, "defaultVariant": "default", "variants": [
+        {"id": "baby_sleeping", "model": {"kind": "parts", "family": "fox_baby", "textures": ["entity/fox/fox_sleep"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox_sleep"}, "default": "entity/fox/fox_sleep"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "Age", "lt": 0}, {"path": "Sleeping", "eq": true}]}},
+        {"id": "baby", "model": {"kind": "parts", "family": "fox_baby", "textures": ["entity/fox/fox"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox"}, "default": "entity/fox/fox"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "default_sleeping", "model": {"kind": "parts", "family": "fox_adult", "textures": ["entity/fox/fox_sleep"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox_sleep"}, "default": "entity/fox/fox_sleep"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Sleeping", "eq": true}},
+        {"id": "default", "model": {"kind": "parts", "family": "fox_adult", "textures": ["entity/fox/fox"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox"}, "default": "entity/fox/fox"}]}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "1.21.2 registers a BABY layer with the same age-group geometry; FoxModel changes the saved-pose offsets. Both ages use the same four renderer textures."}
+    ] },
+    { "id": "minecraft:fox", "versions": {"min": 4438, "max": 4438},
+      "category": "animal", "dimensions": {"width": 0.6, "height": 0.7}, "defaultVariant": "default", "variants": [
+        {"id": "baby_sleeping", "model": {"kind": "parts", "family": "fox_baby", "textures": ["entity/fox/fox_sleep"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox_sleep"}, "default": "entity/fox/fox_sleep"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "Age", "lt": 0}, {"path": "Sleeping", "eq": true}]}},
+        {"id": "baby", "model": {"kind": "parts", "family": "fox_baby", "textures": ["entity/fox/fox"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox"}, "default": "entity/fox/fox"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "default_sleeping", "model": {"kind": "parts", "family": "fox_adult", "textures": ["entity/fox/fox_sleep"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox_sleep"}, "default": "entity/fox/fox_sleep"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Sleeping", "eq": true}},
+        {"id": "default", "model": {"kind": "parts", "family": "fox_adult", "textures": ["entity/fox/fox"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox"}, "default": "entity/fox/fox"}]}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "1.21.2 registers a BABY layer with the same age-group geometry; FoxModel changes the saved-pose offsets. Both ages use the same four renderer textures."}
+    ] },
+    { "id": "minecraft:fox", "versions": {"min": 4440, "max": 4440},
+      "category": "animal", "dimensions": {"width": 0.6, "height": 0.7}, "defaultVariant": "default", "variants": [
+        {"id": "baby_sleeping", "model": {"kind": "parts", "family": "fox_baby", "textures": ["entity/fox/fox_sleep"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox_sleep"}, "default": "entity/fox/fox_sleep"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "Age", "lt": 0}, {"path": "Sleeping", "eq": true}]}},
+        {"id": "baby", "model": {"kind": "parts", "family": "fox_baby", "textures": ["entity/fox/fox"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox"}, "default": "entity/fox/fox"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "default_sleeping", "model": {"kind": "parts", "family": "fox_adult", "textures": ["entity/fox/fox_sleep"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox_sleep"}, "default": "entity/fox/fox_sleep"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Sleeping", "eq": true}},
+        {"id": "default", "model": {"kind": "parts", "family": "fox_adult", "textures": ["entity/fox/fox"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox"}, "default": "entity/fox/fox"}]}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "1.21.2 registers a BABY layer with the same age-group geometry; FoxModel changes the saved-pose offsets. Both ages use the same four renderer textures."}
+    ] },
+    { "id": "minecraft:fox", "versions": {"min": 4554, "max": 4554},
+      "category": "animal", "dimensions": {"width": 0.6, "height": 0.7}, "defaultVariant": "default", "variants": [
+        {"id": "baby_sleeping", "model": {"kind": "parts", "family": "fox_baby", "textures": ["entity/fox/fox_sleep"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox_sleep"}, "default": "entity/fox/fox_sleep"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "Age", "lt": 0}, {"path": "Sleeping", "eq": true}]}},
+        {"id": "baby", "model": {"kind": "parts", "family": "fox_baby", "textures": ["entity/fox/fox"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox"}, "default": "entity/fox/fox"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "default_sleeping", "model": {"kind": "parts", "family": "fox_adult", "textures": ["entity/fox/fox_sleep"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox_sleep"}, "default": "entity/fox/fox_sleep"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Sleeping", "eq": true}},
+        {"id": "default", "model": {"kind": "parts", "family": "fox_adult", "textures": ["entity/fox/fox"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox"}, "default": "entity/fox/fox"}]}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "1.21.2 registers a BABY layer with the same age-group geometry; FoxModel changes the saved-pose offsets. Both ages use the same four renderer textures."}
+    ] },
+    { "id": "minecraft:fox", "versions": {"min": 4556, "max": 4556},
+      "category": "animal", "dimensions": {"width": 0.6, "height": 0.7}, "defaultVariant": "default", "variants": [
+        {"id": "baby_sleeping", "model": {"kind": "parts", "family": "fox_baby", "textures": ["entity/fox/fox_sleep"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox_sleep"}, "default": "entity/fox/fox_sleep"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "Age", "lt": 0}, {"path": "Sleeping", "eq": true}]}},
+        {"id": "baby", "model": {"kind": "parts", "family": "fox_baby", "textures": ["entity/fox/fox"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox"}, "default": "entity/fox/fox"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "default_sleeping", "model": {"kind": "parts", "family": "fox_adult", "textures": ["entity/fox/fox_sleep"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox_sleep"}, "default": "entity/fox/fox_sleep"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Sleeping", "eq": true}},
+        {"id": "default", "model": {"kind": "parts", "family": "fox_adult", "textures": ["entity/fox/fox"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/snow_fox"}, "default": "entity/fox/fox"}]}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "1.21.2 registers a BABY layer with the same age-group geometry; FoxModel changes the saved-pose offsets. Both ages use the same four renderer textures."}
+    ] },
+    { "id": "minecraft:fox", "versions": {"min": 4671, "max": 4671},
+      "category": "animal", "dimensions": {"width": 0.6, "height": 0.7}, "defaultVariant": "default", "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "fox_baby", "textures": ["entity/fox/fox_baby"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/fox_snow_baby", "red": "entity/fox/fox_baby"}, "default": "entity/fox/fox_baby"}]}, "reviewed": false, "sourceVersion": "1.21.11", "when": {"path": "Age", "lt": 0}},
+        {"id": "default", "model": {"kind": "parts", "family": "fox_adult", "textures": ["entity/fox/fox"], "textureSelectors": [{"slot": 0, "source": "Type", "cases": {"snow": "entity/fox/fox_snow", "red": "entity/fox/fox"}, "default": "entity/fox/fox"}]}, "reviewed": false, "sourceVersion": "1.21.11"}
+    ] },
+    { "id": "minecraft:goat", "versions": {"min": 3578, "max": 3578},
+      "category": "animal", "dimensions": {"width": 0.9, "height": 1.3}, "defaultVariant": "default", "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "goat_baby", "textures": ["entity/goat/goat"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "default", "model": {"kind": "parts", "family": "goat_adult", "textures": ["entity/goat/goat"]}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "Shared adult atlas and age-group model across these releases. Missing horn booleans change defaults in 1.21.5."}
+    ] },
+    { "id": "minecraft:goat", "versions": {"min": 3698, "max": 3698},
+      "category": "animal", "dimensions": {"width": 0.9, "height": 1.3}, "defaultVariant": "default", "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "goat_baby", "textures": ["entity/goat/goat"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "default", "model": {"kind": "parts", "family": "goat_adult", "textures": ["entity/goat/goat"]}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "Shared adult atlas and age-group model across these releases. Missing horn booleans change defaults in 1.21.5."}
+    ] },
+    { "id": "minecraft:goat", "versions": {"min": 3700, "max": 3700},
+      "category": "animal", "dimensions": {"width": 0.9, "height": 1.3}, "defaultVariant": "default", "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "goat_baby", "textures": ["entity/goat/goat"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "default", "model": {"kind": "parts", "family": "goat_adult", "textures": ["entity/goat/goat"]}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "Shared adult atlas and age-group model across these releases. Missing horn booleans change defaults in 1.21.5."}
+    ] },
+    { "id": "minecraft:goat", "versions": {"min": 3837, "max": 3837},
+      "category": "animal", "dimensions": {"width": 0.9, "height": 1.3}, "defaultVariant": "default", "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "goat_baby", "textures": ["entity/goat/goat"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "default", "model": {"kind": "parts", "family": "goat_adult", "textures": ["entity/goat/goat"]}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "Shared adult atlas and age-group model across these releases. Missing horn booleans change defaults in 1.21.5."}
+    ] },
+    { "id": "minecraft:goat", "versions": {"min": 3839, "max": 3839},
+      "category": "animal", "dimensions": {"width": 0.9, "height": 1.3}, "defaultVariant": "default", "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "goat_baby", "textures": ["entity/goat/goat"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "default", "model": {"kind": "parts", "family": "goat_adult", "textures": ["entity/goat/goat"]}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "Shared adult atlas and age-group model across these releases. Missing horn booleans change defaults in 1.21.5."}
+    ] },
+    { "id": "minecraft:goat", "versions": {"min": 3953, "max": 3953},
+      "category": "animal", "dimensions": {"width": 0.9, "height": 1.3}, "defaultVariant": "default", "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "goat_baby", "textures": ["entity/goat/goat"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "default", "model": {"kind": "parts", "family": "goat_adult", "textures": ["entity/goat/goat"]}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "Shared adult atlas and age-group model across these releases. Missing horn booleans change defaults in 1.21.5."}
+    ] },
+    { "id": "minecraft:goat", "versions": {"min": 3955, "max": 3955},
+      "category": "animal", "dimensions": {"width": 0.9, "height": 1.3}, "defaultVariant": "default", "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "goat_baby", "textures": ["entity/goat/goat"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "default", "model": {"kind": "parts", "family": "goat_adult", "textures": ["entity/goat/goat"]}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "Shared adult atlas and age-group model across these releases. Missing horn booleans change defaults in 1.21.5."}
+    ] },
+    { "id": "minecraft:goat", "versions": {"min": 4080, "max": 4080},
+      "category": "animal", "dimensions": {"width": 0.9, "height": 1.3}, "defaultVariant": "default", "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "goat_baby", "textures": ["entity/goat/goat"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "default", "model": {"kind": "parts", "family": "goat_adult", "textures": ["entity/goat/goat"]}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "Shared adult atlas and age-group model across these releases. Missing horn booleans change defaults in 1.21.5."}
+    ] },
+    { "id": "minecraft:goat", "versions": {"min": 4082, "max": 4082},
+      "category": "animal", "dimensions": {"width": 0.9, "height": 1.3}, "defaultVariant": "default", "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "goat_baby", "textures": ["entity/goat/goat"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "default", "model": {"kind": "parts", "family": "goat_adult", "textures": ["entity/goat/goat"]}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "Shared adult atlas and age-group model across these releases. Missing horn booleans change defaults in 1.21.5."}
+    ] },
+    { "id": "minecraft:goat", "versions": {"min": 4189, "max": 4189},
+      "category": "animal", "dimensions": {"width": 0.9, "height": 1.3}, "defaultVariant": "default", "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "goat_baby", "textures": ["entity/goat/goat"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "default", "model": {"kind": "parts", "family": "goat_adult", "textures": ["entity/goat/goat"]}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "Shared adult atlas and age-group model across these releases. Missing horn booleans change defaults in 1.21.5."}
+    ] },
+    { "id": "minecraft:goat", "versions": {"min": 4325, "max": 4325},
+      "category": "animal", "dimensions": {"width": 0.9, "height": 1.3}, "defaultVariant": "default", "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "goat_baby", "textures": ["entity/goat/goat"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "default", "model": {"kind": "parts", "family": "goat_adult", "textures": ["entity/goat/goat"]}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "Shared adult atlas and age-group model across these releases. Missing horn booleans change defaults in 1.21.5."}
+    ] },
+    { "id": "minecraft:goat", "versions": {"min": 4435, "max": 4435},
+      "category": "animal", "dimensions": {"width": 0.9, "height": 1.3}, "defaultVariant": "default", "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "goat_baby", "textures": ["entity/goat/goat"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "default", "model": {"kind": "parts", "family": "goat_adult", "textures": ["entity/goat/goat"]}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "Shared adult atlas and age-group model across these releases. Missing horn booleans change defaults in 1.21.5."}
+    ] },
+    { "id": "minecraft:goat", "versions": {"min": 4438, "max": 4438},
+      "category": "animal", "dimensions": {"width": 0.9, "height": 1.3}, "defaultVariant": "default", "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "goat_baby", "textures": ["entity/goat/goat"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "default", "model": {"kind": "parts", "family": "goat_adult", "textures": ["entity/goat/goat"]}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "Shared adult atlas and age-group model across these releases. Missing horn booleans change defaults in 1.21.5."}
+    ] },
+    { "id": "minecraft:goat", "versions": {"min": 4440, "max": 4440},
+      "category": "animal", "dimensions": {"width": 0.9, "height": 1.3}, "defaultVariant": "default", "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "goat_baby", "textures": ["entity/goat/goat"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "default", "model": {"kind": "parts", "family": "goat_adult", "textures": ["entity/goat/goat"]}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "Shared adult atlas and age-group model across these releases. Missing horn booleans change defaults in 1.21.5."}
+    ] },
+    { "id": "minecraft:goat", "versions": {"min": 4554, "max": 4554},
+      "category": "animal", "dimensions": {"width": 0.9, "height": 1.3}, "defaultVariant": "default", "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "goat_baby", "textures": ["entity/goat/goat"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "default", "model": {"kind": "parts", "family": "goat_adult", "textures": ["entity/goat/goat"]}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "Shared adult atlas and age-group model across these releases. Missing horn booleans change defaults in 1.21.5."}
+    ] },
+    { "id": "minecraft:goat", "versions": {"min": 4556, "max": 4556},
+      "category": "animal", "dimensions": {"width": 0.9, "height": 1.3}, "defaultVariant": "default", "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "goat_baby", "textures": ["entity/goat/goat"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "default", "model": {"kind": "parts", "family": "goat_adult", "textures": ["entity/goat/goat"]}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "Shared adult atlas and age-group model across these releases. Missing horn booleans change defaults in 1.21.5."}
+    ] },
     {
       "id": "minecraft:goat",
       "versions": {
@@ -292,27 +411,86 @@
         }
       ]
     },
-    {
-      "id": "minecraft:ocelot",
-      "versions": {"min": 3578, "max": 4556},
-      "category": "animal",
-      "dimensions": {"width": 0.6, "height": 0.7},
-      "defaultVariant": "default",
-      "variants": [
-        {
-          "id": "baby",
-          "model": {"kind": "parts", "family": "ocelot_baby_historical", "textures": ["entity/cat/ocelot"]},
-          "reviewed": false, "sourceVersion": "1.20.2",
-          "when": {"path": "Age", "lt": 0}
-        },
-        {
-          "id": "default",
-          "model": {"kind": "parts", "family": "ocelot_adult", "textures": ["entity/cat/ocelot"], "pose": {"headPart": "head", "fixedRotations": {"tail2": [-99, 0, 0]}}},
-          "reviewed": false, "sourceVersion": "1.20.2",
-          "notes": "Both ages use the same ocelot atlas. Trusting is saved but affects AI, not the renderer."
-        }
-      ]
-    },
+    { "id": "minecraft:ocelot", "versions": {"min": 3578, "max": 3578},
+      "category": "animal", "dimensions": {"width": 0.6, "height": 0.7}, "defaultVariant": "default", "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "ocelot_baby_historical", "textures": ["entity/cat/ocelot"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "default", "model": {"kind": "parts", "family": "ocelot_adult", "textures": ["entity/cat/ocelot"], "pose": {"headPart": "head", "fixedRotations": {"tail2": [-99, 0, 0]}}}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "Both ages use the same ocelot atlas. Trusting is saved but affects AI, not the renderer."}
+    ] },
+    { "id": "minecraft:ocelot", "versions": {"min": 3698, "max": 3698},
+      "category": "animal", "dimensions": {"width": 0.6, "height": 0.7}, "defaultVariant": "default", "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "ocelot_baby_historical", "textures": ["entity/cat/ocelot"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "default", "model": {"kind": "parts", "family": "ocelot_adult", "textures": ["entity/cat/ocelot"], "pose": {"headPart": "head", "fixedRotations": {"tail2": [-99, 0, 0]}}}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "Both ages use the same ocelot atlas. Trusting is saved but affects AI, not the renderer."}
+    ] },
+    { "id": "minecraft:ocelot", "versions": {"min": 3700, "max": 3700},
+      "category": "animal", "dimensions": {"width": 0.6, "height": 0.7}, "defaultVariant": "default", "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "ocelot_baby_historical", "textures": ["entity/cat/ocelot"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "default", "model": {"kind": "parts", "family": "ocelot_adult", "textures": ["entity/cat/ocelot"], "pose": {"headPart": "head", "fixedRotations": {"tail2": [-99, 0, 0]}}}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "Both ages use the same ocelot atlas. Trusting is saved but affects AI, not the renderer."}
+    ] },
+    { "id": "minecraft:ocelot", "versions": {"min": 3837, "max": 3837},
+      "category": "animal", "dimensions": {"width": 0.6, "height": 0.7}, "defaultVariant": "default", "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "ocelot_baby_historical", "textures": ["entity/cat/ocelot"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "default", "model": {"kind": "parts", "family": "ocelot_adult", "textures": ["entity/cat/ocelot"], "pose": {"headPart": "head", "fixedRotations": {"tail2": [-99, 0, 0]}}}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "Both ages use the same ocelot atlas. Trusting is saved but affects AI, not the renderer."}
+    ] },
+    { "id": "minecraft:ocelot", "versions": {"min": 3839, "max": 3839},
+      "category": "animal", "dimensions": {"width": 0.6, "height": 0.7}, "defaultVariant": "default", "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "ocelot_baby_historical", "textures": ["entity/cat/ocelot"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "default", "model": {"kind": "parts", "family": "ocelot_adult", "textures": ["entity/cat/ocelot"], "pose": {"headPart": "head", "fixedRotations": {"tail2": [-99, 0, 0]}}}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "Both ages use the same ocelot atlas. Trusting is saved but affects AI, not the renderer."}
+    ] },
+    { "id": "minecraft:ocelot", "versions": {"min": 3953, "max": 3953},
+      "category": "animal", "dimensions": {"width": 0.6, "height": 0.7}, "defaultVariant": "default", "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "ocelot_baby_historical", "textures": ["entity/cat/ocelot"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "default", "model": {"kind": "parts", "family": "ocelot_adult", "textures": ["entity/cat/ocelot"], "pose": {"headPart": "head", "fixedRotations": {"tail2": [-99, 0, 0]}}}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "Both ages use the same ocelot atlas. Trusting is saved but affects AI, not the renderer."}
+    ] },
+    { "id": "minecraft:ocelot", "versions": {"min": 3955, "max": 3955},
+      "category": "animal", "dimensions": {"width": 0.6, "height": 0.7}, "defaultVariant": "default", "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "ocelot_baby_historical", "textures": ["entity/cat/ocelot"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "default", "model": {"kind": "parts", "family": "ocelot_adult", "textures": ["entity/cat/ocelot"], "pose": {"headPart": "head", "fixedRotations": {"tail2": [-99, 0, 0]}}}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "Both ages use the same ocelot atlas. Trusting is saved but affects AI, not the renderer."}
+    ] },
+    { "id": "minecraft:ocelot", "versions": {"min": 4080, "max": 4080},
+      "category": "animal", "dimensions": {"width": 0.6, "height": 0.7}, "defaultVariant": "default", "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "ocelot_baby_historical", "textures": ["entity/cat/ocelot"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "default", "model": {"kind": "parts", "family": "ocelot_adult", "textures": ["entity/cat/ocelot"], "pose": {"headPart": "head", "fixedRotations": {"tail2": [-99, 0, 0]}}}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "Both ages use the same ocelot atlas. Trusting is saved but affects AI, not the renderer."}
+    ] },
+    { "id": "minecraft:ocelot", "versions": {"min": 4082, "max": 4082},
+      "category": "animal", "dimensions": {"width": 0.6, "height": 0.7}, "defaultVariant": "default", "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "ocelot_baby_historical", "textures": ["entity/cat/ocelot"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "default", "model": {"kind": "parts", "family": "ocelot_adult", "textures": ["entity/cat/ocelot"], "pose": {"headPart": "head", "fixedRotations": {"tail2": [-99, 0, 0]}}}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "Both ages use the same ocelot atlas. Trusting is saved but affects AI, not the renderer."}
+    ] },
+    { "id": "minecraft:ocelot", "versions": {"min": 4189, "max": 4189},
+      "category": "animal", "dimensions": {"width": 0.6, "height": 0.7}, "defaultVariant": "default", "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "ocelot_baby_historical", "textures": ["entity/cat/ocelot"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "default", "model": {"kind": "parts", "family": "ocelot_adult", "textures": ["entity/cat/ocelot"], "pose": {"headPart": "head", "fixedRotations": {"tail2": [-99, 0, 0]}}}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "Both ages use the same ocelot atlas. Trusting is saved but affects AI, not the renderer."}
+    ] },
+    { "id": "minecraft:ocelot", "versions": {"min": 4325, "max": 4325},
+      "category": "animal", "dimensions": {"width": 0.6, "height": 0.7}, "defaultVariant": "default", "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "ocelot_baby_historical", "textures": ["entity/cat/ocelot"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "default", "model": {"kind": "parts", "family": "ocelot_adult", "textures": ["entity/cat/ocelot"], "pose": {"headPart": "head", "fixedRotations": {"tail2": [-99, 0, 0]}}}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "Both ages use the same ocelot atlas. Trusting is saved but affects AI, not the renderer."}
+    ] },
+    { "id": "minecraft:ocelot", "versions": {"min": 4435, "max": 4435},
+      "category": "animal", "dimensions": {"width": 0.6, "height": 0.7}, "defaultVariant": "default", "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "ocelot_baby_historical", "textures": ["entity/cat/ocelot"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "default", "model": {"kind": "parts", "family": "ocelot_adult", "textures": ["entity/cat/ocelot"], "pose": {"headPart": "head", "fixedRotations": {"tail2": [-99, 0, 0]}}}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "Both ages use the same ocelot atlas. Trusting is saved but affects AI, not the renderer."}
+    ] },
+    { "id": "minecraft:ocelot", "versions": {"min": 4438, "max": 4438},
+      "category": "animal", "dimensions": {"width": 0.6, "height": 0.7}, "defaultVariant": "default", "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "ocelot_baby_historical", "textures": ["entity/cat/ocelot"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "default", "model": {"kind": "parts", "family": "ocelot_adult", "textures": ["entity/cat/ocelot"], "pose": {"headPart": "head", "fixedRotations": {"tail2": [-99, 0, 0]}}}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "Both ages use the same ocelot atlas. Trusting is saved but affects AI, not the renderer."}
+    ] },
+    { "id": "minecraft:ocelot", "versions": {"min": 4440, "max": 4440},
+      "category": "animal", "dimensions": {"width": 0.6, "height": 0.7}, "defaultVariant": "default", "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "ocelot_baby_historical", "textures": ["entity/cat/ocelot"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "default", "model": {"kind": "parts", "family": "ocelot_adult", "textures": ["entity/cat/ocelot"], "pose": {"headPart": "head", "fixedRotations": {"tail2": [-99, 0, 0]}}}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "Both ages use the same ocelot atlas. Trusting is saved but affects AI, not the renderer."}
+    ] },
+    { "id": "minecraft:ocelot", "versions": {"min": 4554, "max": 4554},
+      "category": "animal", "dimensions": {"width": 0.6, "height": 0.7}, "defaultVariant": "default", "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "ocelot_baby_historical", "textures": ["entity/cat/ocelot"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "default", "model": {"kind": "parts", "family": "ocelot_adult", "textures": ["entity/cat/ocelot"], "pose": {"headPart": "head", "fixedRotations": {"tail2": [-99, 0, 0]}}}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "Both ages use the same ocelot atlas. Trusting is saved but affects AI, not the renderer."}
+    ] },
+    { "id": "minecraft:ocelot", "versions": {"min": 4556, "max": 4556},
+      "category": "animal", "dimensions": {"width": 0.6, "height": 0.7}, "defaultVariant": "default", "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "ocelot_baby_historical", "textures": ["entity/cat/ocelot"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "default", "model": {"kind": "parts", "family": "ocelot_adult", "textures": ["entity/cat/ocelot"], "pose": {"headPart": "head", "fixedRotations": {"tail2": [-99, 0, 0]}}}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "Both ages use the same ocelot atlas. Trusting is saved but affects AI, not the renderer."}
+    ] },
     {
       "id": "minecraft:ocelot",
       "versions": {
@@ -364,266 +542,159 @@
         }
       ]
     },
-    {
-      "id": "minecraft:panda",
-      "versions": {"min": 3578, "max": 4556},
-      "category": "animal",
-      "dimensions": {"width": 1.3, "height": 1.25},
-      "defaultVariant": "default",
-      "variants": [
-        {
-          "id": "baby_brown",
-          "model": {"kind": "parts", "family": "panda_baby_historical", "textures": ["entity/panda/brown_panda"]},
-          "reviewed": false, "sourceVersion": "1.20.2",
-          "when": {"all": [{"path": "Age", "lt": 0}, {"path": "MainGene", "eq": "brown"}, {"path": "HiddenGene", "eq": "brown"}]}
-        },
-        {
-          "id": "baby_weak",
-          "model": {"kind": "parts", "family": "panda_baby_historical", "textures": ["entity/panda/weak_panda"]},
-          "reviewed": false, "sourceVersion": "1.20.2",
-          "when": {"all": [{"path": "Age", "lt": 0}, {"path": "MainGene", "eq": "weak"}, {"path": "HiddenGene", "eq": "weak"}]}
-        },
-        {
-          "id": "baby",
-          "model": {"kind": "parts", "family": "panda_baby_historical", "textures": ["entity/panda/panda"],
-            "textureSelectors": [{"slot": 0, "source": "MainGene", "cases": {"lazy": "entity/panda/lazy_panda", "worried": "entity/panda/worried_panda", "playful": "entity/panda/playful_panda", "aggressive": "entity/panda/aggressive_panda"}, "default": "entity/panda/panda"}]
-          },
-          "reviewed": false, "sourceVersion": "1.20.2",
-          "when": {"path": "Age", "lt": 0}
-        },
-        {
-          "id": "brown",
-          "model": {"kind": "parts", "family": "panda_adult", "textures": ["entity/panda/brown_panda"]},
-          "reviewed": false, "sourceVersion": "1.20.2",
-          "when": {"all": [{"path": "MainGene", "eq": "brown"}, {"path": "HiddenGene", "eq": "brown"}]}
-        },
-        {
-          "id": "weak",
-          "model": {"kind": "parts", "family": "panda_adult", "textures": ["entity/panda/weak_panda"]},
-          "reviewed": false, "sourceVersion": "1.20.2",
-          "when": {"all": [{"path": "MainGene", "eq": "weak"}, {"path": "HiddenGene", "eq": "weak"}]}
-        },
-        {
-          "id": "default",
-          "model": {"kind": "parts", "family": "panda_adult", "textures": ["entity/panda/panda"],
-            "textureSelectors": [{"slot": 0, "source": "MainGene", "cases": {"lazy": "entity/panda/lazy_panda", "worried": "entity/panda/worried_panda", "playful": "entity/panda/playful_panda", "aggressive": "entity/panda/aggressive_panda"}, "default": "entity/panda/panda"}]
-          },
-          "reviewed": false, "sourceVersion": "1.20.2",
-          "notes": "Both ages use the phenotype atlas. Only genes are saved; sitting, rolling, sneezing, eating, and fear are runtime states."
-        }
-      ]
-    },
-    {
-      "id": "minecraft:panda",
-      "versions": {
-        "min": 4671,
-        "max": 4671
-      },
-      "category": "animal",
-      "dimensions": {
-        "width": 1.3,
-        "height": 1.25
-      },
-      "defaultVariant": "default",
-      "variants": [
-        {
-          "id": "baby_brown",
-          "model": {
-            "kind": "parts",
-            "family": "panda_baby",
-            "textures": [
-              "entity/panda/brown_panda_baby"
-            ]
-          },
-          "reviewed": false,
-          "sourceVersion": "1.21.11",
-          "when": {
-            "all": [
-              {
-                "any": [
-                  {
-                    "path": "Age",
-                    "lt": 0
-                  },
-                  {
-                    "path": "IsBaby",
-                    "eq": true
-                  }
-                ]
-              },
-              {
-                "all": [
-                  {
-                    "path": "MainGene",
-                    "eq": "brown"
-                  },
-                  {
-                    "path": "HiddenGene",
-                    "eq": "brown"
-                  }
-                ]
-              }
-            ]
-          }
-        },
-        {
-          "id": "baby_weak",
-          "model": {
-            "kind": "parts",
-            "family": "panda_baby",
-            "textures": [
-              "entity/panda/weak_panda_baby"
-            ]
-          },
-          "reviewed": false,
-          "sourceVersion": "1.21.11",
-          "when": {
-            "all": [
-              {
-                "any": [
-                  {
-                    "path": "Age",
-                    "lt": 0
-                  },
-                  {
-                    "path": "IsBaby",
-                    "eq": true
-                  }
-                ]
-              },
-              {
-                "all": [
-                  {
-                    "path": "MainGene",
-                    "eq": "weak"
-                  },
-                  {
-                    "path": "HiddenGene",
-                    "eq": "weak"
-                  }
-                ]
-              }
-            ]
-          }
-        },
-        {
-          "id": "baby",
-          "model": {
-            "kind": "parts",
-            "family": "panda_baby",
-            "textures": [
-              "entity/panda/panda_baby"
-            ],
-            "textureSelectors": [
-              {
-                "slot": 0,
-                "source": "MainGene",
-                "cases": {
-                  "normal": "entity/panda/panda_baby",
-                  "lazy": "entity/panda/lazy_panda_baby",
-                  "worried": "entity/panda/worried_panda_baby",
-                  "playful": "entity/panda/playful_panda_baby",
-                  "brown": "entity/panda/panda_baby",
-                  "weak": "entity/panda/panda_baby",
-                  "aggressive": "entity/panda/aggressive_panda_baby"
-                },
-                "default": "entity/panda/panda_baby"
-              }
-            ]
-          },
-          "reviewed": false,
-          "sourceVersion": "1.21.11",
-          "when": {
-            "any": [
-              {
-                "path": "Age",
-                "lt": 0
-              },
-              {
-                "path": "IsBaby",
-                "eq": true
-              }
-            ]
-          }
-        },
-        {
-          "id": "brown",
-          "model": {
-            "kind": "parts",
-            "family": "panda_adult",
-            "textures": [
-              "entity/panda/panda_brown"
-            ]
-          },
-          "reviewed": false,
-          "sourceVersion": "1.21.11",
-          "when": {
-            "all": [
-              {
-                "path": "MainGene",
-                "eq": "brown"
-              },
-              {
-                "path": "HiddenGene",
-                "eq": "brown"
-              }
-            ]
-          }
-        },
-        {
-          "id": "weak",
-          "model": {
-            "kind": "parts",
-            "family": "panda_adult",
-            "textures": [
-              "entity/panda/panda_weak"
-            ]
-          },
-          "reviewed": false,
-          "sourceVersion": "1.21.11",
-          "when": {
-            "all": [
-              {
-                "path": "MainGene",
-                "eq": "weak"
-              },
-              {
-                "path": "HiddenGene",
-                "eq": "weak"
-              }
-            ]
-          }
-        },
-        {
-          "id": "default",
-          "model": {
-            "kind": "parts",
-            "family": "panda_adult",
-            "textures": [
-              "entity/panda/panda"
-            ],
-            "textureSelectors": [
-              {
-                "slot": 0,
-                "source": "MainGene",
-                "cases": {
-                  "normal": "entity/panda/panda",
-                  "lazy": "entity/panda/panda_lazy",
-                  "worried": "entity/panda/panda_worried",
-                  "playful": "entity/panda/panda_playful",
-                  "brown": "entity/panda/panda",
-                  "weak": "entity/panda/panda",
-                  "aggressive": "entity/panda/panda_aggressive"
-                },
-                "default": "entity/panda/panda"
-              }
-            ]
-          },
-          "reviewed": false,
-          "sourceVersion": "1.21.11"
-        }
-      ]
-    },
+    { "id": "minecraft:panda", "versions": {"min": 3578, "max": 3578},
+      "category": "animal", "dimensions": {"width": 1.3, "height": 1.25}, "defaultVariant": "default", "variants": [
+        {"id": "baby_brown", "model": {"kind": "parts", "family": "panda_baby_historical", "textures": ["entity/panda/brown_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "Age", "lt": 0}, {"path": "MainGene", "eq": "brown"}, {"path": "HiddenGene", "eq": "brown"}]}},
+        {"id": "baby_weak", "model": {"kind": "parts", "family": "panda_baby_historical", "textures": ["entity/panda/weak_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "Age", "lt": 0}, {"path": "MainGene", "eq": "weak"}, {"path": "HiddenGene", "eq": "weak"}]}},
+        {"id": "baby", "model": {"kind": "parts", "family": "panda_baby_historical", "textures": ["entity/panda/panda"], "textureSelectors": [{"slot": 0, "source": "MainGene", "cases": {"lazy": "entity/panda/lazy_panda", "worried": "entity/panda/worried_panda", "playful": "entity/panda/playful_panda", "aggressive": "entity/panda/aggressive_panda"}, "default": "entity/panda/panda"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "brown", "model": {"kind": "parts", "family": "panda_adult", "textures": ["entity/panda/brown_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "MainGene", "eq": "brown"}, {"path": "HiddenGene", "eq": "brown"}]}},
+        {"id": "weak", "model": {"kind": "parts", "family": "panda_adult", "textures": ["entity/panda/weak_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "MainGene", "eq": "weak"}, {"path": "HiddenGene", "eq": "weak"}]}},
+        {"id": "default", "model": {"kind": "parts", "family": "panda_adult", "textures": ["entity/panda/panda"], "textureSelectors": [{"slot": 0, "source": "MainGene", "cases": {"lazy": "entity/panda/lazy_panda", "worried": "entity/panda/worried_panda", "playful": "entity/panda/playful_panda", "aggressive": "entity/panda/aggressive_panda"}, "default": "entity/panda/panda"}]}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "Both ages use the phenotype atlas. Only genes are saved; sitting, rolling, sneezing, eating, and fear are runtime states."}
+    ] },
+    { "id": "minecraft:panda", "versions": {"min": 3698, "max": 3698},
+      "category": "animal", "dimensions": {"width": 1.3, "height": 1.25}, "defaultVariant": "default", "variants": [
+        {"id": "baby_brown", "model": {"kind": "parts", "family": "panda_baby_historical", "textures": ["entity/panda/brown_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "Age", "lt": 0}, {"path": "MainGene", "eq": "brown"}, {"path": "HiddenGene", "eq": "brown"}]}},
+        {"id": "baby_weak", "model": {"kind": "parts", "family": "panda_baby_historical", "textures": ["entity/panda/weak_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "Age", "lt": 0}, {"path": "MainGene", "eq": "weak"}, {"path": "HiddenGene", "eq": "weak"}]}},
+        {"id": "baby", "model": {"kind": "parts", "family": "panda_baby_historical", "textures": ["entity/panda/panda"], "textureSelectors": [{"slot": 0, "source": "MainGene", "cases": {"lazy": "entity/panda/lazy_panda", "worried": "entity/panda/worried_panda", "playful": "entity/panda/playful_panda", "aggressive": "entity/panda/aggressive_panda"}, "default": "entity/panda/panda"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "brown", "model": {"kind": "parts", "family": "panda_adult", "textures": ["entity/panda/brown_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "MainGene", "eq": "brown"}, {"path": "HiddenGene", "eq": "brown"}]}},
+        {"id": "weak", "model": {"kind": "parts", "family": "panda_adult", "textures": ["entity/panda/weak_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "MainGene", "eq": "weak"}, {"path": "HiddenGene", "eq": "weak"}]}},
+        {"id": "default", "model": {"kind": "parts", "family": "panda_adult", "textures": ["entity/panda/panda"], "textureSelectors": [{"slot": 0, "source": "MainGene", "cases": {"lazy": "entity/panda/lazy_panda", "worried": "entity/panda/worried_panda", "playful": "entity/panda/playful_panda", "aggressive": "entity/panda/aggressive_panda"}, "default": "entity/panda/panda"}]}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "Both ages use the phenotype atlas. Only genes are saved; sitting, rolling, sneezing, eating, and fear are runtime states."}
+    ] },
+    { "id": "minecraft:panda", "versions": {"min": 3700, "max": 3700},
+      "category": "animal", "dimensions": {"width": 1.3, "height": 1.25}, "defaultVariant": "default", "variants": [
+        {"id": "baby_brown", "model": {"kind": "parts", "family": "panda_baby_historical", "textures": ["entity/panda/brown_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "Age", "lt": 0}, {"path": "MainGene", "eq": "brown"}, {"path": "HiddenGene", "eq": "brown"}]}},
+        {"id": "baby_weak", "model": {"kind": "parts", "family": "panda_baby_historical", "textures": ["entity/panda/weak_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "Age", "lt": 0}, {"path": "MainGene", "eq": "weak"}, {"path": "HiddenGene", "eq": "weak"}]}},
+        {"id": "baby", "model": {"kind": "parts", "family": "panda_baby_historical", "textures": ["entity/panda/panda"], "textureSelectors": [{"slot": 0, "source": "MainGene", "cases": {"lazy": "entity/panda/lazy_panda", "worried": "entity/panda/worried_panda", "playful": "entity/panda/playful_panda", "aggressive": "entity/panda/aggressive_panda"}, "default": "entity/panda/panda"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "brown", "model": {"kind": "parts", "family": "panda_adult", "textures": ["entity/panda/brown_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "MainGene", "eq": "brown"}, {"path": "HiddenGene", "eq": "brown"}]}},
+        {"id": "weak", "model": {"kind": "parts", "family": "panda_adult", "textures": ["entity/panda/weak_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "MainGene", "eq": "weak"}, {"path": "HiddenGene", "eq": "weak"}]}},
+        {"id": "default", "model": {"kind": "parts", "family": "panda_adult", "textures": ["entity/panda/panda"], "textureSelectors": [{"slot": 0, "source": "MainGene", "cases": {"lazy": "entity/panda/lazy_panda", "worried": "entity/panda/worried_panda", "playful": "entity/panda/playful_panda", "aggressive": "entity/panda/aggressive_panda"}, "default": "entity/panda/panda"}]}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "Both ages use the phenotype atlas. Only genes are saved; sitting, rolling, sneezing, eating, and fear are runtime states."}
+    ] },
+    { "id": "minecraft:panda", "versions": {"min": 3837, "max": 3837},
+      "category": "animal", "dimensions": {"width": 1.3, "height": 1.25}, "defaultVariant": "default", "variants": [
+        {"id": "baby_brown", "model": {"kind": "parts", "family": "panda_baby_historical", "textures": ["entity/panda/brown_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "Age", "lt": 0}, {"path": "MainGene", "eq": "brown"}, {"path": "HiddenGene", "eq": "brown"}]}},
+        {"id": "baby_weak", "model": {"kind": "parts", "family": "panda_baby_historical", "textures": ["entity/panda/weak_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "Age", "lt": 0}, {"path": "MainGene", "eq": "weak"}, {"path": "HiddenGene", "eq": "weak"}]}},
+        {"id": "baby", "model": {"kind": "parts", "family": "panda_baby_historical", "textures": ["entity/panda/panda"], "textureSelectors": [{"slot": 0, "source": "MainGene", "cases": {"lazy": "entity/panda/lazy_panda", "worried": "entity/panda/worried_panda", "playful": "entity/panda/playful_panda", "aggressive": "entity/panda/aggressive_panda"}, "default": "entity/panda/panda"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "brown", "model": {"kind": "parts", "family": "panda_adult", "textures": ["entity/panda/brown_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "MainGene", "eq": "brown"}, {"path": "HiddenGene", "eq": "brown"}]}},
+        {"id": "weak", "model": {"kind": "parts", "family": "panda_adult", "textures": ["entity/panda/weak_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "MainGene", "eq": "weak"}, {"path": "HiddenGene", "eq": "weak"}]}},
+        {"id": "default", "model": {"kind": "parts", "family": "panda_adult", "textures": ["entity/panda/panda"], "textureSelectors": [{"slot": 0, "source": "MainGene", "cases": {"lazy": "entity/panda/lazy_panda", "worried": "entity/panda/worried_panda", "playful": "entity/panda/playful_panda", "aggressive": "entity/panda/aggressive_panda"}, "default": "entity/panda/panda"}]}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "Both ages use the phenotype atlas. Only genes are saved; sitting, rolling, sneezing, eating, and fear are runtime states."}
+    ] },
+    { "id": "minecraft:panda", "versions": {"min": 3839, "max": 3839},
+      "category": "animal", "dimensions": {"width": 1.3, "height": 1.25}, "defaultVariant": "default", "variants": [
+        {"id": "baby_brown", "model": {"kind": "parts", "family": "panda_baby_historical", "textures": ["entity/panda/brown_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "Age", "lt": 0}, {"path": "MainGene", "eq": "brown"}, {"path": "HiddenGene", "eq": "brown"}]}},
+        {"id": "baby_weak", "model": {"kind": "parts", "family": "panda_baby_historical", "textures": ["entity/panda/weak_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "Age", "lt": 0}, {"path": "MainGene", "eq": "weak"}, {"path": "HiddenGene", "eq": "weak"}]}},
+        {"id": "baby", "model": {"kind": "parts", "family": "panda_baby_historical", "textures": ["entity/panda/panda"], "textureSelectors": [{"slot": 0, "source": "MainGene", "cases": {"lazy": "entity/panda/lazy_panda", "worried": "entity/panda/worried_panda", "playful": "entity/panda/playful_panda", "aggressive": "entity/panda/aggressive_panda"}, "default": "entity/panda/panda"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "brown", "model": {"kind": "parts", "family": "panda_adult", "textures": ["entity/panda/brown_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "MainGene", "eq": "brown"}, {"path": "HiddenGene", "eq": "brown"}]}},
+        {"id": "weak", "model": {"kind": "parts", "family": "panda_adult", "textures": ["entity/panda/weak_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "MainGene", "eq": "weak"}, {"path": "HiddenGene", "eq": "weak"}]}},
+        {"id": "default", "model": {"kind": "parts", "family": "panda_adult", "textures": ["entity/panda/panda"], "textureSelectors": [{"slot": 0, "source": "MainGene", "cases": {"lazy": "entity/panda/lazy_panda", "worried": "entity/panda/worried_panda", "playful": "entity/panda/playful_panda", "aggressive": "entity/panda/aggressive_panda"}, "default": "entity/panda/panda"}]}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "Both ages use the phenotype atlas. Only genes are saved; sitting, rolling, sneezing, eating, and fear are runtime states."}
+    ] },
+    { "id": "minecraft:panda", "versions": {"min": 3953, "max": 3953},
+      "category": "animal", "dimensions": {"width": 1.3, "height": 1.25}, "defaultVariant": "default", "variants": [
+        {"id": "baby_brown", "model": {"kind": "parts", "family": "panda_baby_historical", "textures": ["entity/panda/brown_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "Age", "lt": 0}, {"path": "MainGene", "eq": "brown"}, {"path": "HiddenGene", "eq": "brown"}]}},
+        {"id": "baby_weak", "model": {"kind": "parts", "family": "panda_baby_historical", "textures": ["entity/panda/weak_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "Age", "lt": 0}, {"path": "MainGene", "eq": "weak"}, {"path": "HiddenGene", "eq": "weak"}]}},
+        {"id": "baby", "model": {"kind": "parts", "family": "panda_baby_historical", "textures": ["entity/panda/panda"], "textureSelectors": [{"slot": 0, "source": "MainGene", "cases": {"lazy": "entity/panda/lazy_panda", "worried": "entity/panda/worried_panda", "playful": "entity/panda/playful_panda", "aggressive": "entity/panda/aggressive_panda"}, "default": "entity/panda/panda"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "brown", "model": {"kind": "parts", "family": "panda_adult", "textures": ["entity/panda/brown_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "MainGene", "eq": "brown"}, {"path": "HiddenGene", "eq": "brown"}]}},
+        {"id": "weak", "model": {"kind": "parts", "family": "panda_adult", "textures": ["entity/panda/weak_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "MainGene", "eq": "weak"}, {"path": "HiddenGene", "eq": "weak"}]}},
+        {"id": "default", "model": {"kind": "parts", "family": "panda_adult", "textures": ["entity/panda/panda"], "textureSelectors": [{"slot": 0, "source": "MainGene", "cases": {"lazy": "entity/panda/lazy_panda", "worried": "entity/panda/worried_panda", "playful": "entity/panda/playful_panda", "aggressive": "entity/panda/aggressive_panda"}, "default": "entity/panda/panda"}]}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "Both ages use the phenotype atlas. Only genes are saved; sitting, rolling, sneezing, eating, and fear are runtime states."}
+    ] },
+    { "id": "minecraft:panda", "versions": {"min": 3955, "max": 3955},
+      "category": "animal", "dimensions": {"width": 1.3, "height": 1.25}, "defaultVariant": "default", "variants": [
+        {"id": "baby_brown", "model": {"kind": "parts", "family": "panda_baby_historical", "textures": ["entity/panda/brown_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "Age", "lt": 0}, {"path": "MainGene", "eq": "brown"}, {"path": "HiddenGene", "eq": "brown"}]}},
+        {"id": "baby_weak", "model": {"kind": "parts", "family": "panda_baby_historical", "textures": ["entity/panda/weak_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "Age", "lt": 0}, {"path": "MainGene", "eq": "weak"}, {"path": "HiddenGene", "eq": "weak"}]}},
+        {"id": "baby", "model": {"kind": "parts", "family": "panda_baby_historical", "textures": ["entity/panda/panda"], "textureSelectors": [{"slot": 0, "source": "MainGene", "cases": {"lazy": "entity/panda/lazy_panda", "worried": "entity/panda/worried_panda", "playful": "entity/panda/playful_panda", "aggressive": "entity/panda/aggressive_panda"}, "default": "entity/panda/panda"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "brown", "model": {"kind": "parts", "family": "panda_adult", "textures": ["entity/panda/brown_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "MainGene", "eq": "brown"}, {"path": "HiddenGene", "eq": "brown"}]}},
+        {"id": "weak", "model": {"kind": "parts", "family": "panda_adult", "textures": ["entity/panda/weak_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "MainGene", "eq": "weak"}, {"path": "HiddenGene", "eq": "weak"}]}},
+        {"id": "default", "model": {"kind": "parts", "family": "panda_adult", "textures": ["entity/panda/panda"], "textureSelectors": [{"slot": 0, "source": "MainGene", "cases": {"lazy": "entity/panda/lazy_panda", "worried": "entity/panda/worried_panda", "playful": "entity/panda/playful_panda", "aggressive": "entity/panda/aggressive_panda"}, "default": "entity/panda/panda"}]}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "Both ages use the phenotype atlas. Only genes are saved; sitting, rolling, sneezing, eating, and fear are runtime states."}
+    ] },
+    { "id": "minecraft:panda", "versions": {"min": 4080, "max": 4080},
+      "category": "animal", "dimensions": {"width": 1.3, "height": 1.25}, "defaultVariant": "default", "variants": [
+        {"id": "baby_brown", "model": {"kind": "parts", "family": "panda_baby_historical", "textures": ["entity/panda/brown_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "Age", "lt": 0}, {"path": "MainGene", "eq": "brown"}, {"path": "HiddenGene", "eq": "brown"}]}},
+        {"id": "baby_weak", "model": {"kind": "parts", "family": "panda_baby_historical", "textures": ["entity/panda/weak_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "Age", "lt": 0}, {"path": "MainGene", "eq": "weak"}, {"path": "HiddenGene", "eq": "weak"}]}},
+        {"id": "baby", "model": {"kind": "parts", "family": "panda_baby_historical", "textures": ["entity/panda/panda"], "textureSelectors": [{"slot": 0, "source": "MainGene", "cases": {"lazy": "entity/panda/lazy_panda", "worried": "entity/panda/worried_panda", "playful": "entity/panda/playful_panda", "aggressive": "entity/panda/aggressive_panda"}, "default": "entity/panda/panda"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "brown", "model": {"kind": "parts", "family": "panda_adult", "textures": ["entity/panda/brown_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "MainGene", "eq": "brown"}, {"path": "HiddenGene", "eq": "brown"}]}},
+        {"id": "weak", "model": {"kind": "parts", "family": "panda_adult", "textures": ["entity/panda/weak_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "MainGene", "eq": "weak"}, {"path": "HiddenGene", "eq": "weak"}]}},
+        {"id": "default", "model": {"kind": "parts", "family": "panda_adult", "textures": ["entity/panda/panda"], "textureSelectors": [{"slot": 0, "source": "MainGene", "cases": {"lazy": "entity/panda/lazy_panda", "worried": "entity/panda/worried_panda", "playful": "entity/panda/playful_panda", "aggressive": "entity/panda/aggressive_panda"}, "default": "entity/panda/panda"}]}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "Both ages use the phenotype atlas. Only genes are saved; sitting, rolling, sneezing, eating, and fear are runtime states."}
+    ] },
+    { "id": "minecraft:panda", "versions": {"min": 4082, "max": 4082},
+      "category": "animal", "dimensions": {"width": 1.3, "height": 1.25}, "defaultVariant": "default", "variants": [
+        {"id": "baby_brown", "model": {"kind": "parts", "family": "panda_baby_historical", "textures": ["entity/panda/brown_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "Age", "lt": 0}, {"path": "MainGene", "eq": "brown"}, {"path": "HiddenGene", "eq": "brown"}]}},
+        {"id": "baby_weak", "model": {"kind": "parts", "family": "panda_baby_historical", "textures": ["entity/panda/weak_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "Age", "lt": 0}, {"path": "MainGene", "eq": "weak"}, {"path": "HiddenGene", "eq": "weak"}]}},
+        {"id": "baby", "model": {"kind": "parts", "family": "panda_baby_historical", "textures": ["entity/panda/panda"], "textureSelectors": [{"slot": 0, "source": "MainGene", "cases": {"lazy": "entity/panda/lazy_panda", "worried": "entity/panda/worried_panda", "playful": "entity/panda/playful_panda", "aggressive": "entity/panda/aggressive_panda"}, "default": "entity/panda/panda"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "brown", "model": {"kind": "parts", "family": "panda_adult", "textures": ["entity/panda/brown_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "MainGene", "eq": "brown"}, {"path": "HiddenGene", "eq": "brown"}]}},
+        {"id": "weak", "model": {"kind": "parts", "family": "panda_adult", "textures": ["entity/panda/weak_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "MainGene", "eq": "weak"}, {"path": "HiddenGene", "eq": "weak"}]}},
+        {"id": "default", "model": {"kind": "parts", "family": "panda_adult", "textures": ["entity/panda/panda"], "textureSelectors": [{"slot": 0, "source": "MainGene", "cases": {"lazy": "entity/panda/lazy_panda", "worried": "entity/panda/worried_panda", "playful": "entity/panda/playful_panda", "aggressive": "entity/panda/aggressive_panda"}, "default": "entity/panda/panda"}]}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "Both ages use the phenotype atlas. Only genes are saved; sitting, rolling, sneezing, eating, and fear are runtime states."}
+    ] },
+    { "id": "minecraft:panda", "versions": {"min": 4189, "max": 4189},
+      "category": "animal", "dimensions": {"width": 1.3, "height": 1.25}, "defaultVariant": "default", "variants": [
+        {"id": "baby_brown", "model": {"kind": "parts", "family": "panda_baby_historical", "textures": ["entity/panda/brown_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "Age", "lt": 0}, {"path": "MainGene", "eq": "brown"}, {"path": "HiddenGene", "eq": "brown"}]}},
+        {"id": "baby_weak", "model": {"kind": "parts", "family": "panda_baby_historical", "textures": ["entity/panda/weak_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "Age", "lt": 0}, {"path": "MainGene", "eq": "weak"}, {"path": "HiddenGene", "eq": "weak"}]}},
+        {"id": "baby", "model": {"kind": "parts", "family": "panda_baby_historical", "textures": ["entity/panda/panda"], "textureSelectors": [{"slot": 0, "source": "MainGene", "cases": {"lazy": "entity/panda/lazy_panda", "worried": "entity/panda/worried_panda", "playful": "entity/panda/playful_panda", "aggressive": "entity/panda/aggressive_panda"}, "default": "entity/panda/panda"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "brown", "model": {"kind": "parts", "family": "panda_adult", "textures": ["entity/panda/brown_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "MainGene", "eq": "brown"}, {"path": "HiddenGene", "eq": "brown"}]}},
+        {"id": "weak", "model": {"kind": "parts", "family": "panda_adult", "textures": ["entity/panda/weak_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "MainGene", "eq": "weak"}, {"path": "HiddenGene", "eq": "weak"}]}},
+        {"id": "default", "model": {"kind": "parts", "family": "panda_adult", "textures": ["entity/panda/panda"], "textureSelectors": [{"slot": 0, "source": "MainGene", "cases": {"lazy": "entity/panda/lazy_panda", "worried": "entity/panda/worried_panda", "playful": "entity/panda/playful_panda", "aggressive": "entity/panda/aggressive_panda"}, "default": "entity/panda/panda"}]}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "Both ages use the phenotype atlas. Only genes are saved; sitting, rolling, sneezing, eating, and fear are runtime states."}
+    ] },
+    { "id": "minecraft:panda", "versions": {"min": 4325, "max": 4325},
+      "category": "animal", "dimensions": {"width": 1.3, "height": 1.25}, "defaultVariant": "default", "variants": [
+        {"id": "baby_brown", "model": {"kind": "parts", "family": "panda_baby_historical", "textures": ["entity/panda/brown_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "Age", "lt": 0}, {"path": "MainGene", "eq": "brown"}, {"path": "HiddenGene", "eq": "brown"}]}},
+        {"id": "baby_weak", "model": {"kind": "parts", "family": "panda_baby_historical", "textures": ["entity/panda/weak_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "Age", "lt": 0}, {"path": "MainGene", "eq": "weak"}, {"path": "HiddenGene", "eq": "weak"}]}},
+        {"id": "baby", "model": {"kind": "parts", "family": "panda_baby_historical", "textures": ["entity/panda/panda"], "textureSelectors": [{"slot": 0, "source": "MainGene", "cases": {"lazy": "entity/panda/lazy_panda", "worried": "entity/panda/worried_panda", "playful": "entity/panda/playful_panda", "aggressive": "entity/panda/aggressive_panda"}, "default": "entity/panda/panda"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "brown", "model": {"kind": "parts", "family": "panda_adult", "textures": ["entity/panda/brown_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "MainGene", "eq": "brown"}, {"path": "HiddenGene", "eq": "brown"}]}},
+        {"id": "weak", "model": {"kind": "parts", "family": "panda_adult", "textures": ["entity/panda/weak_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "MainGene", "eq": "weak"}, {"path": "HiddenGene", "eq": "weak"}]}},
+        {"id": "default", "model": {"kind": "parts", "family": "panda_adult", "textures": ["entity/panda/panda"], "textureSelectors": [{"slot": 0, "source": "MainGene", "cases": {"lazy": "entity/panda/lazy_panda", "worried": "entity/panda/worried_panda", "playful": "entity/panda/playful_panda", "aggressive": "entity/panda/aggressive_panda"}, "default": "entity/panda/panda"}]}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "Both ages use the phenotype atlas. Only genes are saved; sitting, rolling, sneezing, eating, and fear are runtime states."}
+    ] },
+    { "id": "minecraft:panda", "versions": {"min": 4435, "max": 4435},
+      "category": "animal", "dimensions": {"width": 1.3, "height": 1.25}, "defaultVariant": "default", "variants": [
+        {"id": "baby_brown", "model": {"kind": "parts", "family": "panda_baby_historical", "textures": ["entity/panda/brown_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "Age", "lt": 0}, {"path": "MainGene", "eq": "brown"}, {"path": "HiddenGene", "eq": "brown"}]}},
+        {"id": "baby_weak", "model": {"kind": "parts", "family": "panda_baby_historical", "textures": ["entity/panda/weak_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "Age", "lt": 0}, {"path": "MainGene", "eq": "weak"}, {"path": "HiddenGene", "eq": "weak"}]}},
+        {"id": "baby", "model": {"kind": "parts", "family": "panda_baby_historical", "textures": ["entity/panda/panda"], "textureSelectors": [{"slot": 0, "source": "MainGene", "cases": {"lazy": "entity/panda/lazy_panda", "worried": "entity/panda/worried_panda", "playful": "entity/panda/playful_panda", "aggressive": "entity/panda/aggressive_panda"}, "default": "entity/panda/panda"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "brown", "model": {"kind": "parts", "family": "panda_adult", "textures": ["entity/panda/brown_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "MainGene", "eq": "brown"}, {"path": "HiddenGene", "eq": "brown"}]}},
+        {"id": "weak", "model": {"kind": "parts", "family": "panda_adult", "textures": ["entity/panda/weak_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "MainGene", "eq": "weak"}, {"path": "HiddenGene", "eq": "weak"}]}},
+        {"id": "default", "model": {"kind": "parts", "family": "panda_adult", "textures": ["entity/panda/panda"], "textureSelectors": [{"slot": 0, "source": "MainGene", "cases": {"lazy": "entity/panda/lazy_panda", "worried": "entity/panda/worried_panda", "playful": "entity/panda/playful_panda", "aggressive": "entity/panda/aggressive_panda"}, "default": "entity/panda/panda"}]}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "Both ages use the phenotype atlas. Only genes are saved; sitting, rolling, sneezing, eating, and fear are runtime states."}
+    ] },
+    { "id": "minecraft:panda", "versions": {"min": 4438, "max": 4438},
+      "category": "animal", "dimensions": {"width": 1.3, "height": 1.25}, "defaultVariant": "default", "variants": [
+        {"id": "baby_brown", "model": {"kind": "parts", "family": "panda_baby_historical", "textures": ["entity/panda/brown_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "Age", "lt": 0}, {"path": "MainGene", "eq": "brown"}, {"path": "HiddenGene", "eq": "brown"}]}},
+        {"id": "baby_weak", "model": {"kind": "parts", "family": "panda_baby_historical", "textures": ["entity/panda/weak_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "Age", "lt": 0}, {"path": "MainGene", "eq": "weak"}, {"path": "HiddenGene", "eq": "weak"}]}},
+        {"id": "baby", "model": {"kind": "parts", "family": "panda_baby_historical", "textures": ["entity/panda/panda"], "textureSelectors": [{"slot": 0, "source": "MainGene", "cases": {"lazy": "entity/panda/lazy_panda", "worried": "entity/panda/worried_panda", "playful": "entity/panda/playful_panda", "aggressive": "entity/panda/aggressive_panda"}, "default": "entity/panda/panda"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "brown", "model": {"kind": "parts", "family": "panda_adult", "textures": ["entity/panda/brown_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "MainGene", "eq": "brown"}, {"path": "HiddenGene", "eq": "brown"}]}},
+        {"id": "weak", "model": {"kind": "parts", "family": "panda_adult", "textures": ["entity/panda/weak_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "MainGene", "eq": "weak"}, {"path": "HiddenGene", "eq": "weak"}]}},
+        {"id": "default", "model": {"kind": "parts", "family": "panda_adult", "textures": ["entity/panda/panda"], "textureSelectors": [{"slot": 0, "source": "MainGene", "cases": {"lazy": "entity/panda/lazy_panda", "worried": "entity/panda/worried_panda", "playful": "entity/panda/playful_panda", "aggressive": "entity/panda/aggressive_panda"}, "default": "entity/panda/panda"}]}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "Both ages use the phenotype atlas. Only genes are saved; sitting, rolling, sneezing, eating, and fear are runtime states."}
+    ] },
+    { "id": "minecraft:panda", "versions": {"min": 4440, "max": 4440},
+      "category": "animal", "dimensions": {"width": 1.3, "height": 1.25}, "defaultVariant": "default", "variants": [
+        {"id": "baby_brown", "model": {"kind": "parts", "family": "panda_baby_historical", "textures": ["entity/panda/brown_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "Age", "lt": 0}, {"path": "MainGene", "eq": "brown"}, {"path": "HiddenGene", "eq": "brown"}]}},
+        {"id": "baby_weak", "model": {"kind": "parts", "family": "panda_baby_historical", "textures": ["entity/panda/weak_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "Age", "lt": 0}, {"path": "MainGene", "eq": "weak"}, {"path": "HiddenGene", "eq": "weak"}]}},
+        {"id": "baby", "model": {"kind": "parts", "family": "panda_baby_historical", "textures": ["entity/panda/panda"], "textureSelectors": [{"slot": 0, "source": "MainGene", "cases": {"lazy": "entity/panda/lazy_panda", "worried": "entity/panda/worried_panda", "playful": "entity/panda/playful_panda", "aggressive": "entity/panda/aggressive_panda"}, "default": "entity/panda/panda"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "brown", "model": {"kind": "parts", "family": "panda_adult", "textures": ["entity/panda/brown_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "MainGene", "eq": "brown"}, {"path": "HiddenGene", "eq": "brown"}]}},
+        {"id": "weak", "model": {"kind": "parts", "family": "panda_adult", "textures": ["entity/panda/weak_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "MainGene", "eq": "weak"}, {"path": "HiddenGene", "eq": "weak"}]}},
+        {"id": "default", "model": {"kind": "parts", "family": "panda_adult", "textures": ["entity/panda/panda"], "textureSelectors": [{"slot": 0, "source": "MainGene", "cases": {"lazy": "entity/panda/lazy_panda", "worried": "entity/panda/worried_panda", "playful": "entity/panda/playful_panda", "aggressive": "entity/panda/aggressive_panda"}, "default": "entity/panda/panda"}]}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "Both ages use the phenotype atlas. Only genes are saved; sitting, rolling, sneezing, eating, and fear are runtime states."}
+    ] },
+    { "id": "minecraft:panda", "versions": {"min": 4554, "max": 4554},
+      "category": "animal", "dimensions": {"width": 1.3, "height": 1.25}, "defaultVariant": "default", "variants": [
+        {"id": "baby_brown", "model": {"kind": "parts", "family": "panda_baby_historical", "textures": ["entity/panda/brown_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "Age", "lt": 0}, {"path": "MainGene", "eq": "brown"}, {"path": "HiddenGene", "eq": "brown"}]}},
+        {"id": "baby_weak", "model": {"kind": "parts", "family": "panda_baby_historical", "textures": ["entity/panda/weak_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "Age", "lt": 0}, {"path": "MainGene", "eq": "weak"}, {"path": "HiddenGene", "eq": "weak"}]}},
+        {"id": "baby", "model": {"kind": "parts", "family": "panda_baby_historical", "textures": ["entity/panda/panda"], "textureSelectors": [{"slot": 0, "source": "MainGene", "cases": {"lazy": "entity/panda/lazy_panda", "worried": "entity/panda/worried_panda", "playful": "entity/panda/playful_panda", "aggressive": "entity/panda/aggressive_panda"}, "default": "entity/panda/panda"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "brown", "model": {"kind": "parts", "family": "panda_adult", "textures": ["entity/panda/brown_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "MainGene", "eq": "brown"}, {"path": "HiddenGene", "eq": "brown"}]}},
+        {"id": "weak", "model": {"kind": "parts", "family": "panda_adult", "textures": ["entity/panda/weak_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "MainGene", "eq": "weak"}, {"path": "HiddenGene", "eq": "weak"}]}},
+        {"id": "default", "model": {"kind": "parts", "family": "panda_adult", "textures": ["entity/panda/panda"], "textureSelectors": [{"slot": 0, "source": "MainGene", "cases": {"lazy": "entity/panda/lazy_panda", "worried": "entity/panda/worried_panda", "playful": "entity/panda/playful_panda", "aggressive": "entity/panda/aggressive_panda"}, "default": "entity/panda/panda"}]}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "Both ages use the phenotype atlas. Only genes are saved; sitting, rolling, sneezing, eating, and fear are runtime states."}
+    ] },
+    { "id": "minecraft:panda", "versions": {"min": 4556, "max": 4556},
+      "category": "animal", "dimensions": {"width": 1.3, "height": 1.25}, "defaultVariant": "default", "variants": [
+        {"id": "baby_brown", "model": {"kind": "parts", "family": "panda_baby_historical", "textures": ["entity/panda/brown_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "Age", "lt": 0}, {"path": "MainGene", "eq": "brown"}, {"path": "HiddenGene", "eq": "brown"}]}},
+        {"id": "baby_weak", "model": {"kind": "parts", "family": "panda_baby_historical", "textures": ["entity/panda/weak_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "Age", "lt": 0}, {"path": "MainGene", "eq": "weak"}, {"path": "HiddenGene", "eq": "weak"}]}},
+        {"id": "baby", "model": {"kind": "parts", "family": "panda_baby_historical", "textures": ["entity/panda/panda"], "textureSelectors": [{"slot": 0, "source": "MainGene", "cases": {"lazy": "entity/panda/lazy_panda", "worried": "entity/panda/worried_panda", "playful": "entity/panda/playful_panda", "aggressive": "entity/panda/aggressive_panda"}, "default": "entity/panda/panda"}]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"path": "Age", "lt": 0}},
+        {"id": "brown", "model": {"kind": "parts", "family": "panda_adult", "textures": ["entity/panda/brown_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "MainGene", "eq": "brown"}, {"path": "HiddenGene", "eq": "brown"}]}},
+        {"id": "weak", "model": {"kind": "parts", "family": "panda_adult", "textures": ["entity/panda/weak_panda"]}, "reviewed": false, "sourceVersion": "1.20.2", "when": {"all": [{"path": "MainGene", "eq": "weak"}, {"path": "HiddenGene", "eq": "weak"}]}},
+        {"id": "default", "model": {"kind": "parts", "family": "panda_adult", "textures": ["entity/panda/panda"], "textureSelectors": [{"slot": 0, "source": "MainGene", "cases": {"lazy": "entity/panda/lazy_panda", "worried": "entity/panda/worried_panda", "playful": "entity/panda/playful_panda", "aggressive": "entity/panda/aggressive_panda"}, "default": "entity/panda/panda"}]}, "reviewed": false, "sourceVersion": "1.20.2", "notes": "Both ages use the phenotype atlas. Only genes are saved; sitting, rolling, sneezing, eating, and fear are runtime states."}
+    ] },
+    { "id": "minecraft:panda", "versions": {"min": 4671, "max": 4671},
+      "category": "animal", "dimensions": {"width": 1.3, "height": 1.25}, "defaultVariant": "default", "variants": [
+        {"id": "baby_brown", "model": {"kind": "parts", "family": "panda_baby", "textures": ["entity/panda/brown_panda_baby"]}, "reviewed": false, "sourceVersion": "1.21.11", "when": {"all": [{"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}, {"all": [{"path": "MainGene", "eq": "brown"}, {"path": "HiddenGene", "eq": "brown"}]}]}},
+        {"id": "baby_weak", "model": {"kind": "parts", "family": "panda_baby", "textures": ["entity/panda/weak_panda_baby"]}, "reviewed": false, "sourceVersion": "1.21.11", "when": {"all": [{"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}, {"all": [{"path": "MainGene", "eq": "weak"}, {"path": "HiddenGene", "eq": "weak"}]}]}},
+        {"id": "baby", "model": {"kind": "parts", "family": "panda_baby", "textures": ["entity/panda/panda_baby"], "textureSelectors": [{"slot": 0, "source": "MainGene", "cases": {"normal": "entity/panda/panda_baby", "lazy": "entity/panda/lazy_panda_baby", "worried": "entity/panda/worried_panda_baby", "playful": "entity/panda/playful_panda_baby", "brown": "entity/panda/panda_baby", "weak": "entity/panda/panda_baby", "aggressive": "entity/panda/aggressive_panda_baby"}, "default": "entity/panda/panda_baby"}]}, "reviewed": false, "sourceVersion": "1.21.11", "when": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}},
+        {"id": "brown", "model": {"kind": "parts", "family": "panda_adult", "textures": ["entity/panda/panda_brown"]}, "reviewed": false, "sourceVersion": "1.21.11", "when": {"all": [{"path": "MainGene", "eq": "brown"}, {"path": "HiddenGene", "eq": "brown"}]}},
+        {"id": "weak", "model": {"kind": "parts", "family": "panda_adult", "textures": ["entity/panda/panda_weak"]}, "reviewed": false, "sourceVersion": "1.21.11", "when": {"all": [{"path": "MainGene", "eq": "weak"}, {"path": "HiddenGene", "eq": "weak"}]}},
+        {"id": "default", "model": {"kind": "parts", "family": "panda_adult", "textures": ["entity/panda/panda"], "textureSelectors": [{"slot": 0, "source": "MainGene", "cases": {"normal": "entity/panda/panda", "lazy": "entity/panda/panda_lazy", "worried": "entity/panda/panda_worried", "playful": "entity/panda/panda_playful", "brown": "entity/panda/panda", "weak": "entity/panda/panda", "aggressive": "entity/panda/panda_aggressive"}, "default": "entity/panda/panda"}]}, "reviewed": false, "sourceVersion": "1.21.11"}
+    ] },
     {
       "id": "minecraft:sniffer",
       "versions": {

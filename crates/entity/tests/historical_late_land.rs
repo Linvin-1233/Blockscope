@@ -163,7 +163,41 @@ fn historical_panda_cubs_keep_the_adult_gene_atlas_and_original_uv_footprint() {
 #[test]
 fn unreleased_late_land_data_versions_still_report_fallback() {
     let catalog = EntityCatalog::builtin().unwrap();
-    for species in ["armadillo", "fox", "goat", "ocelot", "panda"] {
-        assert!(resolve(&catalog, species, 4555, -24000, &[]).version_fallback);
+    for (snapshot, previous_release) in [(4081, 4080), (4555, 4554)] {
+        for species in ["armadillo", "fox", "goat", "ocelot", "panda"] {
+            let result = resolve(&catalog, species, snapshot, -24000, &[]);
+            assert!(result.version_fallback, "{species}/{snapshot}");
+            assert_eq!(result.entity_type.versions.min, previous_release);
+        }
     }
+}
+
+#[test]
+fn vanilla_fox_release_does_not_fill_a_custom_catalog_gap() {
+    let catalog = EntityCatalog::from_json(
+        include_str!("../data/versions.json"),
+        &[r#"{
+            "schemaVersion": 1,
+            "entities": [{
+                "id": "minecraft:fox",
+                "versions": {"min": 4080, "max": 4080},
+                "category": "animal",
+                "dimensions": {"width": 0.6, "height": 0.7},
+                "defaultVariant": "default",
+                "variants": [{
+                    "id": "default",
+                    "model": {"kind": "billboard", "texture": "example:fox"},
+                    "reviewed": false,
+                    "sourceVersion": "1.21.2"
+                }]
+            }]
+        }"#],
+        &[],
+    )
+    .unwrap();
+
+    assert!(!resolve(&catalog, "fox", 4080, 0, &[]).version_fallback);
+    let missing = resolve(&catalog, "fox", 4082, 0, &[]);
+    assert!(missing.version_fallback);
+    assert_eq!(missing.model, ResolvedModel::Billboard);
 }
