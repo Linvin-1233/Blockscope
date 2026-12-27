@@ -1,8 +1,12 @@
 //! Audit real entity NBT against the built-in catalog.
 //!
-//! This is deliberately an audit, not a renderer: it reports unknown IDs,
-//! version/variant fallbacks and NBT values that are not covered by the
-//! selected model's texture selectors.
+//! Keep the ordinary entity report stable. The versioned block section uses
+//! the scene's saved versions and never publishes arbitrary NBT values.
+
+mod blocks;
+mod inventory;
+mod paths;
+mod registry;
 
 use crate::error::{Error, Result};
 use blockscope_core::{DecodeLimits, LitematicFile, LitematicLimits};
@@ -10,7 +14,7 @@ use blockscope_entity::{
     Attachment, EntityCatalog, ModelFamily, ModelPart, PoseRules, Predicate, ResolvedEntity,
     ResolvedModel, Tint, VariantModel,
 };
-use blockscope_material::{AssetSource, EntityMaterialSet};
+use blockscope_material::{AssetSource, EntityMaterialSet, MaterialSet};
 use blockscope_nbt::NbtValue;
 use blockscope_scene::Entity;
 use serde::Serialize;
@@ -30,6 +34,8 @@ pub struct AuditReport {
     unhandled_keys: BTreeMap<String, KeyGap>,
     missing_textures: BTreeMap<String, TextureGap>,
     ids: BTreeMap<String, IdAudit>,
+    #[serde(rename = "blockEntities")]
+    block_entities: blocks::BlockAudit,
 }
 
 #[derive(Debug, Serialize)]
@@ -543,6 +549,7 @@ pub fn audit(
         println!("  {kind}: {count}");
     }
     println!("use --json for per-entity observed values and keys");
+    report.block_entities.print();
     Ok(())
 }
 
@@ -551,6 +558,22 @@ pub(crate) fn build_report(
     force_limits: bool,
     data_version: Option<i32>,
     jar: Option<&str>,
+) -> Result<AuditReport> {
+    build_report_at(
+        path,
+        force_limits,
+        data_version,
+        jar,
+        &crate::process::root().join("fixtures/private/registry"),
+    )
+}
+
+fn build_report_at(
+    path: &str,
+    force_limits: bool,
+    data_version: Option<i32>,
+    jar: Option<&str>,
+    registry_root: &Path,
 ) -> Result<AuditReport> {
     let bytes = fs::read(path)?;
     let nbt_limits = if force_limits {
@@ -570,16 +593,30 @@ pub(crate) fn build_report(
         .into_scene()
         .map_err(|error| Error::message(format!("failed to build scene: {error}")))?;
     let catalog = EntityCatalog::builtin().map_err(|error| Error::message(error.to_string()))?;
-    let materials = jar
-        .map(|jar| {
-            let mut source = AssetSource::new();
-            source
-                .add_jar(Path::new(jar))
-                .map_err(|error| Error::message(error.to_string()))?;
-            Ok::<_, Error>(EntityMaterialSet::open_with_catalog(source, catalog))
-        })
-        .transpose()?;
-    let mut report = AuditReport::default();
+    let (materials, block_materials) = if let Some(jar) = jar {
+        let mut source = AssetSource::new();
+        source
+            .add_jar(Path::new(jar))
+            .map_err(|error| Error::message(error.to_string()))?;
+        let blocks = source
+            .fork()
+            .and_then(MaterialSet::open)
+            .map_err(|error| Error::message(error.to_string()))?;
+        (
+            Some(EntityMaterialSet::open_with_catalog(source, catalog)),
+            Some(blocks),
+        )
+    } else {
+        (None, None)
+    };
+    let mut report = AuditReport {
+        block_entities: blocks::BlockAudit::build(
+            &scene,
+            registry::Registry::load(registry_root, catalog),
+            block_materials.as_ref(),
+        ),
+        ..Default::default()
+    };
 
     for region in &scene.regions {
         let version = data_version.unwrap_or(if region.data_version != 0 {

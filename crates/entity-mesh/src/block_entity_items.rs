@@ -8,17 +8,42 @@ pub(super) struct VisibleItem {
     pub context: ItemDisplayContext,
 }
 pub(super) fn nonempty(value: &NbtValue, version: i32) -> Option<ItemStack> {
+    nonempty_with_reads(value, version, |_| {})
+}
+fn nonempty_with_reads(
+    value: &NbtValue,
+    version: i32,
+    mut read: impl FnMut(&str),
+) -> Option<ItemStack> {
     let data = compound(Some(value))?;
-    if integer(data.get("count").or_else(|| data.get("Count"))).is_some_and(|n| n <= 0) {
-        return None;
+    let count = data
+        .get("count")
+        .map(|v| ("count", v))
+        .or_else(|| data.get("Count").map(|v| ("Count", v)));
+    if let Some((key, value)) = count
+        && let Some(n) = integer(Some(value))
+    {
+        read(key);
+        if n <= 0 {
+            return None;
+        }
     }
     let stack = ItemStack::from_nbt(value, version)?;
+    read("id");
     (stack.id != "minecraft:air" && stack.id != "air").then_some(stack)
 }
 pub(super) fn visible_items(
     state: &BlockStateKey,
     data: &NbtCompound,
     version: i32,
+) -> Vec<VisibleItem> {
+    visible_items_with_reads(state, data, version, |_| {})
+}
+pub(super) fn visible_items_with_reads(
+    state: &BlockStateKey,
+    data: &NbtCompound,
+    version: i32,
+    mut read: impl FnMut(std::fmt::Arguments<'_>),
 ) -> Vec<VisibleItem> {
     if state.name.contains(':') && !state.name.starts_with("minecraft:") {
         return Vec::new();
@@ -34,15 +59,20 @@ pub(super) fn visible_items(
     if slots != 0 {
         let mut saved: Vec<Option<ItemStack>> = vec![None; slots];
         if let Some(NbtValue::List(list)) = data.get("Items") {
-            for value in &list.values {
+            for (index, value) in list.values.iter().enumerate() {
+                let mut field = |key: &str| read(format_args!("Items[{index}].{key}"));
                 let Some(slot) = compound(Some(value))
-                    .map(|d| integer(d.get("Slot")).unwrap_or(0))
+                    .map(|d| {
+                        integer(d.get("Slot"))
+                            .inspect(|_| field("Slot"))
+                            .unwrap_or(0)
+                    })
                     .and_then(|n| usize::try_from(n).ok())
                     .filter(|n| *n < slots)
                 else {
                     continue;
                 };
-                saved[slot] = nonempty(value, version);
+                saved[slot] = nonempty_with_reads(value, version, field);
             }
         }
         let context = if slots == 3 {
@@ -68,7 +98,11 @@ pub(super) fn visible_items(
         }
         let value = compound(data.get("shared_data")).and_then(|d| d.get("display_item"));
         return value
-            .and_then(|v| nonempty(v, version))
+            .and_then(|v| {
+                nonempty_with_reads(v, version, |key| {
+                    read(format_args!("shared_data.display_item.{key}"))
+                })
+            })
             .map(|stack| {
                 vec![VisibleItem {
                     stack,
@@ -88,9 +122,10 @@ pub(super) fn visible_items(
             .is_some_and(|n| (1..=3).contains(&n))
         && brush_direction(data).is_some()
     {
+        read(format_args!("hit_direction"));
         return data
             .get("item")
-            .and_then(|v| nonempty(v, version))
+            .and_then(|v| nonempty_with_reads(v, version, |key| read(format_args!("item.{key}"))))
             .map(|stack| {
                 vec![VisibleItem {
                     stack,

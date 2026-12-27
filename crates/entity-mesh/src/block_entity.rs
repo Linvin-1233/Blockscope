@@ -108,6 +108,31 @@ pub(crate) fn version(scene: &Scene, region: &Region) -> i32 {
         region.data_version
     }
 }
+
+// Only report scalar paths from the decoder branch that actually ran. Other
+// handlers have no read trace yet; their input remains unchecked in xtask.
+#[cfg(feature = "fixture-audit")]
+pub fn audit_block_entity_reads(
+    state: Option<&BlockStateKey>,
+    data: &NbtCompound,
+    version: i32,
+) -> Result<BTreeSet<String>, EntityMeshError> {
+    validate_nbt(data)?;
+    let mut paths = BTreeSet::new();
+    let Some(state) = state else { return Ok(paths) };
+    let mut read = |path: std::fmt::Arguments<'_>| {
+        paths.insert(path.to_string());
+    };
+    if blockscope_mesh::SignGeometry::from_state(state).is_some() {
+        for back in [false, true] {
+            crate::sign::components_with_reads(data, back, &mut read);
+        }
+    } else if supported(state) {
+        items::visible_items_with_reads(state, data, version, &mut read);
+    }
+    Ok(paths)
+}
+
 pub(crate) fn name(state: &BlockStateKey) -> &str {
     state.name.strip_prefix("minecraft:").unwrap_or(&state.name)
 }

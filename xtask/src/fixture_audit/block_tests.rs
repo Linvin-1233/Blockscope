@@ -30,10 +30,69 @@ fn sample(region: &str, version: i32, block: &str, id: &str, fields: Vec<u8>) ->
 }
 
 fn audit_regions(regions: &[Vec<u8>]) -> Value {
+    audit_at(regions, tempfile::tempdir().unwrap().path())
+}
+
+fn audit_at(regions: &[Vec<u8>], registry: &Path) -> Value {
     let file = tempfile::NamedTempFile::new().unwrap();
     fs::write(file.path(), litematic(7, None, 4903, &[], regions)).unwrap();
-    let report = build_report(file.path().to_str().unwrap(), false, None, None).unwrap();
+    let report =
+        build_report_at(file.path().to_str().unwrap(), false, None, None, registry).unwrap();
     serde_json::to_value(report).unwrap()
+}
+
+#[test]
+fn registry_union_does_not_imply_observation_implementation_or_release_verification() {
+    let root = tempfile::tempdir().unwrap();
+    for (version, ids) in [
+        ("1.20.1", vec!["minecraft:bed", "minecraft:barrel"]),
+        ("26.2", vec!["minecraft:potent_sulfur", "minecraft:barrel"]),
+        ("26.3", vec![]),
+    ] {
+        let dir = root.path().join(version).join("reports");
+        fs::create_dir_all(&dir).unwrap();
+        let entries: BTreeMap<_, _> = ids
+            .into_iter()
+            .enumerate()
+            .map(|(index, id)| (id, json!({"protocol_id": index})))
+            .collect();
+        fs::write(
+            dir.join("registries.json"),
+            json!({
+                "minecraft:block_entity_type": {"entries": entries},
+                "minecraft:block": {"entries": {
+                    "minecraft:red_bed": {"protocol_id": 0},
+                    "minecraft:barrel": {"protocol_id": 1},
+                    "minecraft:potent_sulfur": {"protocol_id": 2}
+                }}
+            })
+            .to_string(),
+        )
+        .unwrap();
+    }
+    let bed = |name, version| sample(name, version, "minecraft:red_bed", "minecraft:bed", vec![]);
+    let report = audit_at(
+        &[bed("a", 3465), bed("b", 4903), bed("c", 9999)],
+        root.path(),
+    );
+    let blocks = &report["blockEntities"];
+    assert_eq!(blocks["registered"], 3);
+    assert_eq!(blocks["registry"]["availableVersions"], 2);
+    assert_eq!(blocks["registry"]["complete"], false);
+    assert_eq!(blocks["records"][0]["registered"], true);
+    assert_eq!(blocks["records"][1]["registered"], false);
+    assert_eq!(blocks["records"][2]["registered"], Value::Null);
+    let ids = &blocks["ids"];
+    assert_eq!(
+        ids["minecraft:bed"]["registeredVersions"],
+        json!(["1.20.1"])
+    );
+    assert_eq!(ids["minecraft:bed"]["geometryImplemented"], true);
+    assert_eq!(ids["minecraft:bed"]["versionVerified"], false);
+    assert_eq!(ids["minecraft:bed"]["reviewed"], false);
+    assert_eq!(ids["minecraft:barrel"]["observed"], 0);
+    assert_eq!(ids["minecraft:barrel"]["geometryImplemented"], Value::Null);
+    assert_eq!(blocks["complete"], false);
 }
 
 #[test]
@@ -45,6 +104,24 @@ fn empty_block_corpus_keeps_entity_fields_and_cannot_pass() {
     assert_eq!(blocks["observed"], 0);
     assert_eq!(blocks["complete"], false);
     assert_eq!(blocks["registry"]["versions"].as_array().unwrap().len(), 24);
+}
+
+#[test]
+fn renderer_diagnostics_keep_the_field_location_without_copying_messages_or_values() {
+    let report = audit_regions(&[sample(
+        "pot",
+        4903,
+        "minecraft:decorated_pot",
+        "minecraft:decorated_pot",
+        string("sherds", "private-malformed-value"),
+    )]);
+    let record = &report["blockEntities"]["records"][0];
+    assert_eq!(
+        record["diagnosticPaths"]["ENTITY_MESH_INVALID_BLOCK_ENTITY_STATE"],
+        json!(["sherds"])
+    );
+    assert_eq!(record["uncheckedPaths"], json!(["sherds"]));
+    assert!(!report.to_string().contains("private-malformed-value"));
 }
 
 #[test]

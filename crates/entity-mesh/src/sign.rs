@@ -66,33 +66,47 @@ pub fn prepare_sign_fonts(scene: &Scene, renderer: &mut TextRenderer) {
 }
 
 fn components(data: &NbtCompound, back: bool) -> (Vec<TextComponent>, bool, u32) {
-    let side = match data.get(if back { "back_text" } else { "front_text" }) {
+    components_with_reads(data, back, |_| {})
+}
+
+pub(crate) fn components_with_reads(
+    data: &NbtCompound,
+    back: bool,
+    mut read: impl FnMut(std::fmt::Arguments<'_>),
+) -> (Vec<TextComponent>, bool, u32) {
+    let key = if back { "back_text" } else { "front_text" };
+    let side = match data.get(key) {
         Some(NbtValue::Compound(side)) => Some(side),
         _ => None,
     };
     if back && side.is_none() {
         return (Vec::new(), false, 0);
     }
-    let (color, glowing) = if let Some(side) = side {
-        (
-            side.get("color"),
-            matches!(
-                side.get("has_glowing_text"),
-                Some(NbtValue::Byte(1)) | Some(NbtValue::Int(1))
-            ),
-        )
+    let (fields, color, glow) = if let Some(side) = side {
+        (side, "color", "has_glowing_text")
     } else {
-        (
-            data.get("Color"),
-            matches!(
-                data.get("GlowingText"),
-                Some(NbtValue::Byte(1)) | Some(NbtValue::Int(1))
-            ),
-        )
+        (data, "Color", "GlowingText")
     };
-    let name = match color {
-        Some(NbtValue::String(name)) => name.as_str(),
+    let mut field = |name: &str| {
+        if side.is_some() {
+            read(format_args!("{key}.{name}"));
+        } else {
+            read(format_args!("{name}"));
+        }
+    };
+    let name = match fields.get(color) {
+        Some(NbtValue::String(name)) => {
+            field(color);
+            name.as_str()
+        }
         _ => "black",
+    };
+    let glowing = match fields.get(glow) {
+        Some(value @ (NbtValue::Byte(_) | NbtValue::Int(_))) => {
+            field(glow);
+            matches!(value, NbtValue::Byte(1) | NbtValue::Int(1))
+        }
+        _ => false,
     };
     let rgb = dye_text_color(name);
     let c = rgb_color(rgb);
@@ -110,18 +124,27 @@ fn components(data: &NbtCompound, back: bool) -> (Vec<TextComponent>, bool, u32)
     let empty = NbtValue::String(String::new());
     let values: Vec<_> = if let Some(side) = side {
         match side.get("messages") {
-            Some(NbtValue::List(list)) => list.values.iter().take(4).collect(),
+            Some(NbtValue::List(list)) => list.values.iter().take(4).map(Some).collect(),
             _ => Vec::new(),
         }
     } else {
-        (1..=4)
-            .map(|i| data.get(&format!("Text{i}")).unwrap_or(&empty))
-            .collect()
+        (1..=4).map(|i| data.get(&format!("Text{i}"))).collect()
     };
     (
         values
             .into_iter()
-            .map(|v| TextComponent::from_nbt_with_style(v, &style))
+            .enumerate()
+            .map(|(i, v)| {
+                let component = TextComponent::from_nbt_with_style(v.unwrap_or(&empty), &style);
+                if matches!(v, Some(NbtValue::String(_))) {
+                    if side.is_some() {
+                        read(format_args!("{key}.messages[{i}]"));
+                    } else {
+                        read(format_args!("Text{}", i + 1));
+                    }
+                }
+                component
+            })
             .collect(),
         glowing,
         dark,

@@ -34,6 +34,9 @@ pub use block::{
     block_quads, block_state_from_nbt, collect_block_states, parse_block_state_string,
     quads_for_state,
 };
+#[cfg(feature = "fixture-audit")]
+#[doc(hidden)]
+pub use block_entity::audit_block_entity_reads;
 pub use block_entity::{
     append_block_entity_details, collect_block_entity_item_stacks, has_block_entity_details,
 };
