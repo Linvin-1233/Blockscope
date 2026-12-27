@@ -103,7 +103,12 @@ fn baby_layers_reuse_adult_atlases_at_the_1_21_2_boundary() {
             }
         }
     }
-    for version in [3578, 4080, 4556] {
+}
+
+#[test]
+fn historical_axolotl_baby_scales_vertices_without_shrinking_the_uv_footprint() {
+    let age = [("Age", NbtValue::Int(-1))];
+    for version in [3463, 3465, 3578, 4080, 4556, 4671] {
         let baby = resolve("axolotl", version, &age);
         let model = family(&baby);
         assert_eq!(model.texture_size, [64, 64]);
@@ -119,6 +124,40 @@ fn baby_layers_reuse_adult_atlases_at_the_1_21_2_boundary() {
             8.0,
             "box width must preserve UV span"
         );
+    }
+}
+
+#[test]
+fn squid_rest_height_and_baby_atlas_match_their_renderers() {
+    for species in ["squid", "glow_squid"] {
+        for version in [3463, 3465, 3578, 3955, 4080, 4556, 4671, 4786, 4903, 5023] {
+            let adult = resolve(species, version, &[]);
+            assert_eq!(
+                family(&adult).translation,
+                [0.0, -0.7, 0.0],
+                "{species}/{version}"
+            );
+
+            let baby = resolve(species, version, &[("Age", NbtValue::Int(-1))]);
+            let model = family(&baby);
+            if version < 4080 {
+                assert_eq!(baby.variant.id, "default");
+            } else {
+                assert_eq!(baby.variant.id, "baby");
+                assert_eq!(model.translation, [0.0, -0.35, 0.0], "{species}/{version}");
+                if version < 4786 {
+                    assert_eq!(model.texture_size, [64, 32]);
+                    assert_eq!(model.parts[0].scale, [0.5; 3]);
+                    assert_eq!(texture(&baby, version), format!("entity/squid/{species}"));
+                } else {
+                    assert_eq!(model.texture_size, [32, 32]);
+                    assert_eq!(
+                        texture(&baby, version),
+                        format!("entity/squid/{species}_baby")
+                    );
+                }
+            }
+        }
     }
 }
 
@@ -164,6 +203,43 @@ fn pufferfish_puff_state_uses_the_release_fin_uv_and_nonzero_nonmedium_is_big() 
             );
             assert_eq!(big.variant.id, "big", "PuffState={state}");
         }
+    }
+}
+
+#[test]
+fn negative_puff_state_uses_the_big_model_at_the_legacy_and_current_endpoints() {
+    for version in [3463, 3465, 4786, 4788, 4790, 4903, 5023] {
+        let fish = resolve("pufferfish", version, &[("PuffState", NbtValue::Int(-1))]);
+        assert_eq!(fish.variant.id, "big", "pufferfish at {version}");
+    }
+}
+
+#[test]
+fn salmon_legacy_renderer_offset_is_local_and_ends_with_the_unscaled_model() {
+    for (version, head_z, rear_z) in [
+        (3463, -6.4, 1.6),
+        (3465, -6.4, 1.6),
+        (3578, -6.4, 1.6),
+        (3955, -6.4, 1.6),
+        (4080, -7.2, 0.8),
+        (4556, -7.2, 0.8),
+    ] {
+        let salmon = resolve("salmon", version, &[]);
+        let model = family(&salmon);
+        assert_eq!(
+            model.translation, [0.0; 3],
+            "offset must turn with saved yaw"
+        );
+        let head = part(&model.parts, "head");
+        let rear = part(&model.parts, "body_back");
+        assert!(
+            (head.pivot[2] - head_z).abs() < 0.0001,
+            "salmon head at {version}"
+        );
+        assert!(
+            (rear.pivot[2] - rear_z).abs() < 0.0001,
+            "salmon rear at {version}"
+        );
     }
 }
 
