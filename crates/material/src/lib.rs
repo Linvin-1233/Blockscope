@@ -33,7 +33,7 @@ pub use model::{
     resolve_texture,
 };
 pub use source::{AssetSource, asset_path};
-pub use texture::{PortalEffect, Texture, TextureFilter, TextureSet};
+pub use texture::{EntityTexturePass, PortalEffect, Texture, TextureFilter, TextureSet};
 
 pub use blockscope_mesh::{BlockEntityGeometry, BlockEntityTexture, block_entity_geometry};
 

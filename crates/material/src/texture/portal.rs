@@ -75,6 +75,8 @@ impl TextureSet {
         self.budget.check().ok()?;
         if self.effects.get(usize::from(sky))?.is_some()
             || self.effects.get(usize::from(portal))?.is_some()
+            || self.entity_texture_pass(sky).is_some()
+            || self.entity_texture_pass(portal).is_some()
         {
             return None;
         }

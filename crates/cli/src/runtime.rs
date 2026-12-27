@@ -17,7 +17,8 @@ use blockscope_render::GpuRenderSession;
 use blockscope_render::{
     BackendDecision, Background, RenderBackend, RenderOptions, RenderOutput, TileProgress,
     render_mesh, render_mesh_with_progress, render_mesh_with_textures,
-    render_mesh_with_textures_and_progress, select_backend, uses_portal_effect,
+    render_mesh_with_textures_and_progress, select_backend, uses_entity_texture_passes,
+    uses_portal_effect,
 };
 use blockscope_scene::{Bounds, Scene};
 use std::path::Path;
@@ -105,9 +106,11 @@ pub(crate) fn estimate_scene_quads(
 }
 
 // Resolve before opening any shared GPU session, including video frames.
-// Portal materials have a native GPU path; billboards require CPU projection.
+// Portal materials have a native GPU path; billboards and entity passes use CPU.
 pub(crate) fn mesh_requires_cpu(mesh: &Mesh, textures: Option<&TextureSet>) -> bool {
-    mesh.has_billboards() || (!cfg!(feature = "gpu") && uses_portal_effect(&mesh.pages, textures))
+    mesh.has_billboards()
+        || uses_entity_texture_passes(&mesh.pages, textures)
+        || (!cfg!(feature = "gpu") && uses_portal_effect(&mesh.pages, textures))
 }
 
 /// Resolve `Auto` for a complete mesh so every view uses the same backend and

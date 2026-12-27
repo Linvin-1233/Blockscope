@@ -11,7 +11,7 @@ fn restore(p: [f32; 3], origin: [f64; 3]) -> [f64; 3] {
 
 // Make one decision for both triangles so their shared edge cannot split.
 // A rounded origin also preserves small offsets in translated builds.
-pub(super) fn lossless_points(world: [[f64; 3]; 4], camera: &Camera) -> Option<[[f32; 3]; 4]> {
+pub(crate) fn lossless_points(world: [[f64; 3]; 4], camera: &Camera) -> Option<[[f32; 3]; 4]> {
     let origin = camera.rounded_center();
     let mut points = [[0.; 3]; 4];
     for (dst, p) in points.iter_mut().zip(world) {

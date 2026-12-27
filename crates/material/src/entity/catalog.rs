@@ -5,11 +5,12 @@ use crate::entity::types::{
     EntityMaterialKey, EntityMaterialKind, EntityTexture, ResolvedEntityMaterial,
 };
 use crate::source::AssetSource;
-use crate::texture::TextureSet;
+use crate::texture::{EntityTexturePass, TextureSet};
 use crate::util::strip_namespace;
 use crate::{MaterialError, MaterialErrorCode};
 use blockscope_entity::{
     EntityCatalog, PaintingVariant, PartsVariant, ResolvedEntity, ResolvedModel, VariantModel,
+    dragon_render_state,
 };
 use blockscope_mesh::Rgba;
 use blockscope_nbt::NbtValue;
@@ -252,6 +253,57 @@ impl EntityMaterialSet {
                 }),
             }
         }
+        if let Some(dragon) = dragon_render_state(entity, data_version)
+            && let [body, eyes] = textures.as_mut_slice()
+            && body.path == "entity/enderdragon/dragon"
+            && eyes.path == "entity/enderdragon/dragon_eyes"
+        {
+            let mut atlas = self.textures.borrow_mut();
+            if let Some(id) = eyes.texture {
+                eyes.texture = atlas.insert_entity_texture_pass(
+                    id,
+                    EntityTexturePass::DragonEyes {
+                        additive: dragon.additive_eyes,
+                    },
+                );
+            }
+            let mut body_pass = EntityTexturePass::DragonBody;
+            let mut explosion = None;
+            if let Some(ticks) = dragon.death_ticks.filter(|&ticks| ticks > 0) {
+                let phase = ticks as f32 / 200.0;
+                let path = "entity/enderdragon/dragon_exploding";
+                let mask = atlas.load(&self.source, path);
+                match mask {
+                    Some(mask) if dragon.dissolve_mask => {
+                        body_pass = EntityTexturePass::DragonDissolve {
+                            mask,
+                            threshold: ((1.0 - phase) * 255.0).floor() as i32 as u8,
+                        };
+                    }
+                    Some(mask) => {
+                        body_pass = EntityTexturePass::DragonDecal;
+                        explosion = Some(EntityTexture {
+                            path: path.into(),
+                            texture: atlas.insert_entity_texture_pass(
+                                mask,
+                                EntityTexturePass::DragonExplosion {
+                                    threshold: (phase * 255.0) as i32 as u8,
+                                },
+                            ),
+                            transparent: atlas.has_transparency(mask),
+                            tint: Rgba::WHITE,
+                            missing: false,
+                            optional: false,
+                        });
+                    }
+                    None => {}
+                }
+            }
+            if let Some(id) = body.texture {
+                body.texture = atlas.insert_entity_texture_pass(id, body_pass);
+            }
+            textures.extend(explosion);
+        }
     }
 
     fn resolve_painting<'a>(
@@ -376,6 +428,12 @@ pub fn key_for(resolved: &ResolvedEntity, entity: &Entity, data_version: i32) ->
                     "{:02x}{:02x}{:02x}{:02x};",
                     color.r, color.g, color.b, color.a
                 );
+            }
+            if let Some(ticks) = dragon_render_state(entity, data_version)
+                .and_then(|state| state.death_ticks)
+                .filter(|&ticks| ticks > 0)
+            {
+                let _ = write!(selection, "DragonDeathTime={ticks};");
             }
             selection
         }

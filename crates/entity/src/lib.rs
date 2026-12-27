@@ -37,6 +37,7 @@ pub use entity_type::{
 };
 pub use error::{EntityCatalogError, EntityCatalogErrorCode};
 pub use model::{ModelBox, ModelFamily, ModelPart};
+pub use monster_state::{DragonRenderState, dragon_render_state};
 pub use path::NbtPath;
 pub use pose::{PartBinding, PoseRules, ResolvedPose, ScaleBinding, VisibilityBinding};
 pub use predicate::{Predicate, ScalarValue};

@@ -66,6 +66,56 @@ fn historical_dragon(family: &mut Arc<ModelFamily>, pose: &mut ResolvedPose) {
     }];
 }
 
+/// Static EnderDragonRenderer state from the versioned vanilla save format.
+#[derive(Clone, Copy)]
+pub struct DragonRenderState {
+    pub additive_eyes: bool,
+    pub dissolve_mask: bool,
+    pub death_ticks: Option<i32>,
+}
+
+pub fn dragon_render_state(entity: &Entity, version: i32) -> Option<DragonRenderState> {
+    if entity.id != "minecraft:ender_dragon"
+        || !matches!(
+            version,
+            3463 | 3465
+                | 3578
+                | 3698
+                | 3700
+                | 3837
+                | 3839
+                | 3953
+                | 3955
+                | 4080
+                | 4082
+                | 4189
+                | 4325
+                | 4435
+                | 4438
+                | 4440
+                | 4554
+                | 4556
+                | 4671
+                | 4786
+                | 4788
+                | 4790
+                | 4903
+                | 5023
+        )
+    {
+        return None;
+    }
+    let death_ticks = match entity.data.get("DragonDeathTime") {
+        Some(NbtValue::Int(ticks)) => Some(*ticks),
+        _ => None,
+    };
+    Some(DragonRenderState {
+        additive_eyes: version < 4080,
+        dissolve_mask: version >= 4786,
+        death_ticks,
+    })
+}
+
 fn historical_magma_cube(entity: &Entity, pose: &mut ResolvedPose) {
     if let Some(size) = integer(entity.data.get("Size")) {
         // Slime reads a Java int and adds one before setSize clamps the result.
@@ -80,6 +130,12 @@ fn historical_magma_cube(entity: &Entity, pose: &mut ResolvedPose) {
 /// Top-level NBT keys this module reads for the given entity.
 pub(crate) fn consumed_paths(entity: &Entity, data_version: i32) -> &'static [&'static str] {
     match entity.id.as_str() {
+        "minecraft:ender_dragon"
+            if dragon_render_state(entity, data_version)
+                .is_some_and(|state| state.death_ticks.is_some()) =>
+        {
+            &["DragonDeathTime"]
+        }
         "minecraft:wither" => &["Invul"],
         "minecraft:ravager" => &["AttackTick", "RoarTick", "StunTick"],
         "minecraft:enderman" => &["carriedBlockState"],

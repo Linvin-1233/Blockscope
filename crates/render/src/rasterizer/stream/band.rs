@@ -113,6 +113,7 @@ impl<'a> BandRenderer<'a> {
                 page,
                 &self.camera,
                 self.options,
+                self.textures,
                 &mut self.stats,
                 &mut opaque,
                 &mut trans,

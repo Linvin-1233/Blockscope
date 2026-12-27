@@ -1,9 +1,9 @@
 use super::TileProgress;
 use super::bin::{BinSet, TileJob};
-use super::geometry::{bounds, edge, to_u8};
+use super::geometry::{bounds, edge, open_edge, to_u8};
 use super::project::{QuadPoint, QuadRender, QuadTable, Triangle, vertex_color};
 use crate::{Background, RenderOptions};
-use blockscope_material::{TextureFilter, TextureSet};
+use blockscope_material::{EntityTexturePass, TextureFilter, TextureSet};
 use blockscope_mesh::{NO_TEXTURE, RenderLayer, decode_uv};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -403,6 +403,12 @@ impl TileBuffer<'_> {
         let portal = textures
             .filter(|set| set.has_effects())
             .and_then(|set| set.portal_effect(texture));
+        let pass = textures.and_then(|set| set.entity_texture_pass(texture));
+        let open = [
+            open_edge(p1, p2, positive),
+            open_edge(p2, p0, positive),
+            open_edge(p0, p1, positive),
+        ];
         let sampled_texture = textures.and_then(|set| set.get(texture));
         let filter = self.filter;
         let mut tested = 0u64;
@@ -509,7 +515,12 @@ impl TileBuffer<'_> {
                     None => b0 * depth0 + b1 * depth1 + b2 * depth2,
                 };
 
-                if depth >= *depth_slot {
+                let occluded = match pass {
+                    Some(EntityTexturePass::DragonDecal) => depth != *depth_slot,
+                    Some(_) => depth > *depth_slot,
+                    None => depth >= *depth_slot,
+                };
+                if occluded {
                     continue;
                 }
 
@@ -530,6 +541,37 @@ impl TileBuffer<'_> {
                     (colors[0][3] as f64 * b0 + colors[1][3] as f64 * b1 + colors[2][3] as f64 * b2)
                         as f32,
                 ];
+
+                if let (Some(pass), Some(textures)) = (pass, textures) {
+                    if [w0, w1, w2]
+                        .into_iter()
+                        .zip(open)
+                        .any(|(weight, open)| weight == 0.0 && open)
+                    {
+                        continue;
+                    }
+                    let uv = std::array::from_fn(|i| {
+                        (uvs[0][i] as f64 * b0 + uvs[1][i] as f64 * b1 + uvs[2][i] as f64 * b2)
+                            as f32
+                    });
+                    let Some(fragment) = pass.sample(textures, texture, uv, filter, color) else {
+                        continue;
+                    };
+                    match pass {
+                        EntityTexturePass::DragonEyes { additive: true } => {
+                            blend_additive(color_slot, fragment)
+                        }
+                        EntityTexturePass::DragonEyes { additive: false } => {
+                            blend(color_slot, fragment)
+                        }
+                        _ => {
+                            *color_slot = fragment;
+                            *depth_slot = depth;
+                        }
+                    }
+                    written += 1;
+                    continue;
+                }
 
                 if let Some(texture) = sampled_texture {
                     let uv = [
@@ -565,7 +607,7 @@ impl TileBuffer<'_> {
     }
 }
 
-fn blend(destination: &mut [f32; 4], source: [f32; 4]) {
+pub(crate) fn blend(destination: &mut [f32; 4], source: [f32; 4]) {
     let source_alpha = source[3];
     if source_alpha <= 0.0 {
         return;
@@ -583,4 +625,17 @@ fn blend(destination: &mut [f32; 4], source: [f32; 4]) {
     destination[1] = (source[1] * source_alpha + destination[1] * destination_factor) * inverse;
     destination[2] = (source[2] * source_alpha + destination[2] * destination_factor) * inverse;
     destination[3] = out_alpha;
+}
+
+pub(crate) fn blend_additive(destination: &mut [f32; 4], source: [f32; 4]) {
+    // ADDITIVE_TRANSPARENCY uses ONE, ONE. Tile colors store straight RGBA.
+    let dest_alpha = destination[3];
+    let source_alpha = source[3];
+    let out_alpha = (dest_alpha + source_alpha).min(1.0);
+    if out_alpha > 0.0 {
+        for (dst, src) in destination[..3].iter_mut().zip(source) {
+            *dst = ((*dst * dest_alpha + src) / out_alpha).min(1.0);
+        }
+        destination[3] = out_alpha;
+    }
 }

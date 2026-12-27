@@ -4,7 +4,7 @@ use crate::quad::EntityQuad;
 use blockscope_entity::{
     EntityState, ModelBox, ModelFamily, ModelPart, PartsVariant, Predicate, ResolvedPose,
 };
-use blockscope_material::{ResolvedEntityMaterial, TextureSet};
+use blockscope_material::{EntityTexturePass, ResolvedEntityMaterial, TextureSet};
 use blockscope_mesh::{NO_TEXTURE, RenderLayer};
 use blockscope_scene::Entity;
 use std::collections::BTreeMap;
@@ -64,6 +64,35 @@ pub fn build_parts(input: &PartsInput<'_>) -> PartsOutput {
                 &mut output,
             );
         }
+    }
+    let explosion = input
+        .material
+        .textures
+        .get(2)
+        .and_then(|texture| texture.texture)
+        .and_then(|texture| texture.checked_add(input.texture_offset))
+        .filter(|&texture| {
+            matches!(
+                input.textures.entity_texture_pass(texture),
+                Some(EntityTexturePass::DragonExplosion { .. })
+            )
+        });
+    if let Some(texture) = explosion {
+        let mut pass: Vec<_> = output
+            .quads
+            .iter()
+            .filter(|quad| {
+                input.textures.entity_texture_pass(quad.texture)
+                    == Some(EntityTexturePass::DragonDecal)
+            })
+            .cloned()
+            .collect();
+        for quad in &mut pass {
+            quad.texture = texture;
+            quad.shade = false;
+        }
+        pass.append(&mut output.quads);
+        output.quads = pass;
     }
     output
 }
@@ -159,7 +188,14 @@ fn visit_part(
             .copied()
             .unwrap_or(input.family.texture_size);
         let mut quads = box_quads(model_box, texture_size, surface);
+        let dragon_eyes = matches!(
+            input.textures.entity_texture_pass(surface.texture),
+            Some(EntityTexturePass::DragonEyes { .. })
+        );
         for quad in &mut quads {
+            if dragon_eyes {
+                quad.shade = false;
+            }
             if input.family.id == "arrow" {
                 // ArrowRenderer uses the baked layer without the living-model
                 // Y flip: the minimum local Y is the first row on every face.
@@ -225,13 +261,18 @@ fn surface_for_box(
         output.missing_textures += 1;
         return Some(fallback);
     };
-    let layer = layer_override.or(model_box.layer).unwrap_or_else(|| {
-        input
-            .textures
-            .get(texture)
-            .map(texture_layer)
-            .unwrap_or(RenderLayer::Opaque)
-    });
+    let layer = input.textures.entity_texture_pass(texture).map_or_else(
+        || {
+            layer_override.or(model_box.layer).unwrap_or_else(|| {
+                input
+                    .textures
+                    .get(texture)
+                    .map(texture_layer)
+                    .unwrap_or(RenderLayer::Opaque)
+            })
+        },
+        EntityTexturePass::layer,
+    );
     Some(BoxSurface {
         texture,
         color: entity_texture.tint,

@@ -172,6 +172,13 @@ below are approved. Existing completion and visual gates are unchanged.
 
 ### Entity handoff — 2026-12-27
 
+- [x] Render saved Ender Dragon death ticks on the CPU rasterizer and DDA:
+      1.20–1.21.11 explosion threshold and equal-depth body decal;
+      26.1–26.3 independently sampled dissolve mask. Use unlit additive eyes
+      through 1.21.1 and unlit translucent eyes from 1.21.2. GPU requests
+      containing these passes use the complete CPU path. Local visual
+      evidence is in `.agent/evidence/dragon-fragments/`; original-client visual
+      approval is pending.
 - [x] Rotate thrown items and fireworks around the entity origin (`1fb28c6`).
       Checked 24 client JARs and five CLI views of 318 synthetic saves,
       including saved rotations and angled rockets. Sampled DDA, serve,

@@ -46,6 +46,7 @@ pub struct GpuRenderSession {
     staging: StagingRing,
     instances: Vec<instance::GpuQuad>,
     translucent_scratch: Vec<Triangle>,
+    cpu_texture_ids: Vec<bool>,
     draws_submitted: u64,
 }
 
@@ -240,6 +241,14 @@ impl GpuRenderSession {
             staging: StagingRing::new(),
             instances: Vec::new(),
             translucent_scratch: Vec::new(),
+            cpu_texture_ids: textures
+                .filter(|set| set.has_entity_texture_passes())
+                .map(|set| {
+                    (0..set.len())
+                        .map(|id| set.entity_texture_pass(id as u16).is_some())
+                        .collect()
+                })
+                .unwrap_or_default(),
             draws_submitted: 0,
         })
     }
@@ -251,6 +260,17 @@ impl GpuRenderSession {
     }
 
     pub(super) fn render_pages_inner(&mut self, pages: &[MeshPage]) -> Result<(), GpuFailure> {
+        if !self.cpu_texture_ids.is_empty()
+            && pages.iter().any(|page| {
+                page.quads
+                    .iter()
+                    .any(|quad| self.cpu_texture_ids.get(usize::from(quad.texture)) == Some(&true))
+            })
+        {
+            return Err(GpuFailure::Unavailable(RenderError::unavailable(
+                "entity texture passes require the CPU renderer",
+            )));
+        }
         let device = &self.context.device;
         let queue = &self.context.queue;
 

@@ -1,9 +1,11 @@
 mod compact;
+pub(crate) use compact::lossless_points;
 
 use super::RenderStatistics;
 use super::geometry::{bounds, dot3, misses_sample_grid};
 use crate::camera::Camera;
 use crate::{LightingProfile, RenderOptions, RenderPrecision};
+use blockscope_material::{EntityTexturePass, TextureSet};
 use blockscope_mesh::{
     BillboardMode, Mesh, MeshPage, NO_TEXTURE, RenderLayer, ambient_occlusion_level, decode_uv,
 };
@@ -17,10 +19,11 @@ pub(super) fn project_mesh_pages(
     mesh: &Mesh,
     camera: &Camera,
     options: &RenderOptions,
+    textures: Option<&TextureSet>,
     statistics: &mut RenderStatistics,
     threads: usize,
 ) -> (QuadTable, Vec<Triangle>) {
-    project_pages(&mesh.pages, camera, options, statistics, threads)
+    project_pages(&mesh.pages, camera, options, textures, statistics, threads)
 }
 
 /// Project an arbitrary page slice and return a table matching the requested
@@ -29,18 +32,21 @@ pub(super) fn project_pages(
     pages: &[MeshPage],
     camera: &Camera,
     options: &RenderOptions,
+    textures: Option<&TextureSet>,
     statistics: &mut RenderStatistics,
     threads: usize,
 ) -> (QuadTable, Vec<Triangle>) {
     match options.precision {
         RenderPrecision::Exact => {
-            let (quads, translucent) =
-                project_pages_typed::<[f64; 3]>(pages, camera, options, statistics, threads);
+            let (quads, translucent) = project_pages_typed::<[f64; 3]>(
+                pages, camera, options, textures, statistics, threads,
+            );
             (QuadTable::Exact(quads), translucent)
         }
         RenderPrecision::Fast => {
-            let (quads, translucent) =
-                project_pages_typed::<[f32; 3]>(pages, camera, options, statistics, threads);
+            let (quads, translucent) = project_pages_typed::<[f32; 3]>(
+                pages, camera, options, textures, statistics, threads,
+            );
             (QuadTable::Fast(quads), translucent)
         }
     }
@@ -50,6 +56,7 @@ fn project_pages_typed<P: QuadPoint>(
     pages: &[MeshPage],
     camera: &Camera,
     options: &RenderOptions,
+    textures: Option<&TextureSet>,
     statistics: &mut RenderStatistics,
     threads: usize,
 ) -> (Vec<QuadRender<P>>, Vec<Triangle>) {
@@ -61,6 +68,7 @@ fn project_pages_typed<P: QuadPoint>(
                 page,
                 camera,
                 options,
+                textures,
                 statistics,
                 &mut quads,
                 &mut translucent,
@@ -85,6 +93,7 @@ fn project_pages_typed<P: QuadPoint>(
                                 page,
                                 camera,
                                 options,
+                                textures,
                                 &mut local_stats,
                                 &mut local_quads,
                                 &mut local_translucent,
@@ -128,12 +137,19 @@ pub(super) fn push_page_quads<P: QuadPoint>(
     page: &MeshPage,
     camera: &Camera,
     options: &RenderOptions,
+    textures: Option<&TextureSet>,
     statistics: &mut RenderStatistics,
     quads: &mut Vec<QuadRender<P>>,
     translucent: &mut Vec<Triangle>,
 ) {
     for quad in &page.quads {
-        let Some((world, normal)) = front_facing_quad(page, quad, camera) else {
+        let pass = textures.and_then(|textures| textures.entity_texture_pass(quad.texture));
+        let geometry = if pass.is_none_or(EntityTexturePass::culls_backfaces) {
+            front_facing_quad(page, quad, camera)
+        } else {
+            Some(quad_world_positions(page, quad, camera))
+        };
+        let Some((world, normal)) = geometry else {
             statistics.culled_backfaces += 1;
             continue;
         };
@@ -156,14 +172,16 @@ pub(super) fn push_page_quads<P: QuadPoint>(
         let uvs = quad.uvs();
         let texture = quad.texture;
         let layer = quad.layer;
-        let local =
-            if layer == RenderLayer::Translucent && options.precision == RenderPrecision::Exact {
-                compact::lossless_points(world, camera)
-            } else {
-                None
-            };
+        let shared_projection = pass.is_some() || layer == RenderLayer::Translucent;
+        let local = if shared_projection && options.precision == RenderPrecision::Exact {
+            lossless_points(world, camera)
+        } else {
+            None
+        };
         // Test sample centers in the same precision that tile replay will use.
-        let raster_points = if layer == RenderLayer::Translucent && local.is_none() {
+        // Coincident entity passes must use the same depth and coverage even
+        // when the translucent record can only store projected f32 vertices.
+        let raster_points = if shared_projection && local.is_none() {
             projected.map(|p| p.map(|v| f64::from(v as f32)))
         } else {
             projected.map(|p| P::from_f64(p).to_f64())
@@ -193,9 +211,13 @@ pub(super) fn push_page_quads<P: QuadPoint>(
             }
             keep = true;
             if layer == RenderLayer::Translucent {
-                // Preserve the submission's original f64 transparency sort key.
                 let [a, b, c] = indices;
-                let depth_key = (projected[a][2] + projected[b][2] + projected[c][2]) / 3.0;
+                // Vanilla sorts the two triangles of an eye quad together.
+                let depth_key = if matches!(pass, Some(EntityTexturePass::DragonEyes { .. })) {
+                    eye_sort_depth(&projected)
+                } else {
+                    (projected[a][2] + projected[b][2] + projected[c][2]) / 3.0
+                };
                 let (plane, points) =
                     compact::encode(local.as_ref(), indices, &world, points, camera);
                 translucent.push(Triangle {
@@ -212,6 +234,9 @@ pub(super) fn push_page_quads<P: QuadPoint>(
         }
 
         if keep && layer != RenderLayer::Translucent {
+            if pass.is_some() {
+                projected = raster_points;
+            }
             let plane = crate::depth::Plane::pack(&world, camera, &mut projected);
             quads.push(QuadRender {
                 plane,
@@ -225,6 +250,10 @@ pub(super) fn push_page_quads<P: QuadPoint>(
             });
         }
     }
+}
+
+pub(crate) fn eye_sort_depth(projected: &[[f64; 3]; 4]) -> f64 {
+    projected.iter().map(|pos| pos[2]).sum::<f64>() / 4.0
 }
 
 /// Project only translucent quads into the retained triangle list.
@@ -764,6 +793,7 @@ mod tests {
                 precision: RenderPrecision::Exact,
                 ..Default::default()
             },
+            None,
             &mut stats,
             1,
         );

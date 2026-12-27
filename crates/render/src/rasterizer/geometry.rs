@@ -80,6 +80,14 @@ pub(super) fn edge(a: [f64; 3], b: [f64; 3], point: [f64; 3]) -> f64 {
     (b[0] - a[0]) * (point[1] - a[1]) - (b[1] - a[1]) * (point[0] - a[0])
 }
 
+pub(crate) fn open_edge(a: [f64; 3], b: [f64; 3], positive: bool) -> bool {
+    if positive {
+        a[1] < b[1] || (a[1] == b[1] && a[0] > b[0])
+    } else {
+        b[1] < a[1] || (b[1] == a[1] && b[0] > a[0])
+    }
+}
+
 pub(super) fn dot3(left: [f64; 3], right: [f64; 3]) -> f64 {
     left[0] * right[0] + left[1] * right[1] + left[2] * right[2]
 }
