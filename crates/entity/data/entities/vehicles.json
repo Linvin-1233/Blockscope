@@ -114,6 +114,20 @@
         "reviewed": false, "sourceVersion": "26.2" }]
     },
     {
+      "id": "minecraft:poplar_boat", "versions": { "min": 5023, "max": 5023 },
+      "category": "misc", "dimensions": { "width": 1.375, "height": 0.5625 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "parts", "family": "boat", "textures": ["entity/boat/poplar"] },
+        "reviewed": false, "sourceVersion": "26.3" }]
+    },
+    {
+      "id": "minecraft:poplar_chest_boat", "versions": { "min": 5023, "max": 5023 },
+      "category": "misc", "dimensions": { "width": 1.375, "height": 0.5625 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "parts", "family": "chest_boat", "textures": ["entity/chest_boat/poplar"] },
+        "reviewed": false, "sourceVersion": "26.3" }]
+    },
+    {
       "id": "minecraft:spruce_boat", "versions": { "min": 4080, "max": null },
       "category": "misc", "dimensions": { "width": 1.375, "height": 0.5625 },
       "defaultVariant": "default", "variants": [{ "id": "default",
