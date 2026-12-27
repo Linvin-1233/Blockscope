@@ -10,6 +10,9 @@ use std::sync::{Arc, LazyLock};
 #[path = "historical_equines.rs"]
 mod historical_equines;
 
+#[allow(unused_imports, reason = "hook for the exact-path fixture audit")]
+pub(crate) use historical_equines::consumed_paths;
+
 // The companion/mount families below are independently audited against the
 // supplied 26.2 jar. Do not apply their layers to a legacy family by resemblance.
 const MODERN_MODELS: i32 = 4786;
@@ -559,17 +562,28 @@ fn integer(value: &NbtValue) -> Option<i64> {
 }
 
 fn dye_color(stack: &NbtCompound) -> Option<u32> {
-    let modern = compound_value(stack, "components", "minecraft:dyed_color").and_then(|value| {
-        integer(value).or_else(|| match value {
-            NbtValue::Compound(color) => color.get("rgb").and_then(integer),
-            _ => None,
-        })
-    });
+    dye_color_with_path(stack).map(|(color, _)| color)
+}
+
+fn dye_color_with_path(stack: &NbtCompound) -> Option<(u32, &'static str)> {
+    let modern =
+        compound_value(stack, "components", "minecraft:dyed_color").and_then(|value| match value {
+            NbtValue::Compound(color) => color
+                .get("rgb")
+                .and_then(integer)
+                .map(|rgb| (rgb, "components.minecraft:dyed_color.rgb")),
+            _ => integer(value).map(|rgb| (rgb, "components.minecraft:dyed_color")),
+        });
     let legacy = match compound_value(stack, "tag", "display") {
-        Some(NbtValue::Compound(display)) => display.get("color").and_then(integer),
+        Some(NbtValue::Compound(display)) => display
+            .get("color")
+            .and_then(integer)
+            .map(|rgb| (rgb, "tag.display.color")),
         _ => None,
     };
-    modern.or(legacy).map(|color| color as u32 & 0x00ff_ffff)
+    modern
+        .or(legacy)
+        .map(|(color, path)| (color as u32 & 0x00ff_ffff, path))
 }
 
 fn fixed_color(color: u32) -> Tint {

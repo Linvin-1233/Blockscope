@@ -1,31 +1,18 @@
 use super::{
-    SADDLE_PARTS, append_layer, dye_color, fixed_color, item_id, layer, materialize_overlays,
-    stack_at,
+    SADDLE_PARTS, append_layer, dye_color, dye_color_with_path, fixed_color, item_id, layer,
+    materialize_overlays, stack_at,
 };
 use crate::{EntityVariant, ModelFamily, PartsVariant, ResolvedPose, VariantModel};
-use blockscope_nbt::NbtValue;
+use blockscope_nbt::{NbtCompound, NbtValue};
 use blockscope_scene::Entity;
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 const SEPARATE_FOAL_LAYERS: i32 = 4080;
 const BAKED_SPECIES_SCALE: i32 = 4189;
 const SEPARATE_SADDLE_ATLAS: i32 = 4325;
 
-pub(super) fn apply(
-    entity: &Entity,
-    version: i32,
-    family: &mut Arc<ModelFamily>,
-    variant: &mut Arc<EntityVariant>,
-    pose: &mut ResolvedPose,
-) -> bool {
-    let species = match entity.id.as_str() {
-        "minecraft:donkey" => "donkey",
-        "minecraft:mule" => "mule",
-        "minecraft:horse" => "horse",
-        "minecraft:skeleton_horse" => "skeleton_horse",
-        "minecraft:zombie_horse" => "zombie_horse",
-        _ => return false,
-    };
+fn audited_species(entity: &Entity, version: i32) -> Option<&'static str> {
     if !matches!(
         version,
         3578 | 3698
@@ -44,8 +31,72 @@ pub(super) fn apply(
             | 4554
             | 4556
     ) {
-        return false;
+        return None;
     }
+    match entity.id.as_str() {
+        "minecraft:donkey" => Some("donkey"),
+        "minecraft:mule" => Some("mule"),
+        "minecraft:horse" => Some("horse"),
+        "minecraft:skeleton_horse" => Some("skeleton_horse"),
+        "minecraft:zombie_horse" => Some("zombie_horse"),
+        _ => None,
+    }
+}
+
+/// Exact saved values used by the cross-version equine renderer. `Passengers`
+/// represents reading list length; its descendants are never consumed by this.
+#[allow(
+    dead_code,
+    reason = "fixture audit exact-path hook awaits shared wiring"
+)]
+pub(crate) fn consumed_paths(entity: &Entity, version: i32) -> Option<BTreeSet<String>> {
+    let species = audited_species(entity, version)?;
+    let mut paths = BTreeSet::new();
+    let saddle_key = saddle_key(version);
+    let saddle = saddle_stack(entity, saddle_key);
+    if let Some(stack) = saddle {
+        stack_paths(&mut paths, saddle_key, stack);
+    }
+    if (version < SEPARATE_SADDLE_ATLAS || saddle.is_some())
+        && matches!(entity.data.get("Passengers"), Some(NbtValue::List(_)))
+    {
+        paths.insert("Passengers".into());
+    }
+    if species == "horse" {
+        let armor_key = armor_key(version);
+        if let Some((stack, material)) = armor_stack(entity, armor_key, version) {
+            stack_paths(&mut paths, armor_key, stack);
+            if material == "leather"
+                && let Some((_, path)) = dye_color_with_path(stack)
+            {
+                paths.insert(format!("{armor_key}.{path}"));
+            }
+        }
+    }
+    saved_scale(entity, version, Some(&mut paths));
+    Some(paths)
+}
+
+fn stack_paths(paths: &mut BTreeSet<String>, key: &str, stack: &NbtCompound) {
+    paths.insert(format!("{key}.id"));
+    // Match nonempty_stack's precedence when both spellings are supplied.
+    if stack.get("count").is_some() {
+        paths.insert(format!("{key}.count"));
+    } else if stack.get("Count").is_some() {
+        paths.insert(format!("{key}.Count"));
+    }
+}
+
+pub(super) fn apply(
+    entity: &Entity,
+    version: i32,
+    family: &mut Arc<ModelFamily>,
+    variant: &mut Arc<EntityVariant>,
+    pose: &mut ResolvedPose,
+) -> bool {
+    let Some(species) = audited_species(entity, version) else {
+        return false;
+    };
     let age = if variant.id == "baby" { "_baby" } else { "" };
     let VariantModel::Parts(parts) = &mut Arc::make_mut(variant).model else {
         return false;
@@ -89,16 +140,10 @@ pub(super) fn apply(
     } else {
         1.0
     };
-    pose.scale = species_scale * saved_scale(entity, version).unwrap_or(1.0);
+    pose.scale = species_scale * saved_scale(entity, version, None).unwrap_or(1.0);
     parts.scale = pose.scale;
 
-    let saddle_key = if legacy_saddle {
-        "SaddleItem"
-    } else {
-        "equipment.saddle"
-    };
-    let saddled =
-        stack_at(entity, saddle_key).is_some_and(|stack| item_id(stack) == Some("saddle"));
+    let saddled = saddle_stack(entity, saddle_key(version)).is_some();
     if legacy_saddle {
         if !saddled {
             pose.hidden_parts
@@ -142,6 +187,45 @@ fn coat_atlas_layer(shape: &str, age: &str, version: i32) -> String {
     format!("{shape}{age}_{release}_equine")
 }
 
+fn saddle_key(version: i32) -> &'static str {
+    if version < SEPARATE_SADDLE_ATLAS {
+        "SaddleItem"
+    } else {
+        "equipment.saddle"
+    }
+}
+
+fn saddle_stack<'a>(entity: &'a Entity, key: &str) -> Option<&'a NbtCompound> {
+    stack_at(entity, key).filter(|stack| item_id(stack) == Some("saddle"))
+}
+
+fn armor_key(version: i32) -> &'static str {
+    if version >= SEPARATE_SADDLE_ATLAS {
+        "equipment.body"
+    } else if version >= 3837 {
+        "body_armor_item"
+    } else {
+        "ArmorItem"
+    }
+}
+
+fn armor_stack<'a>(
+    entity: &'a Entity,
+    key: &str,
+    version: i32,
+) -> Option<(&'a NbtCompound, &'static str)> {
+    let stack = stack_at(entity, key)?;
+    let material = match item_id(stack) {
+        Some("leather_horse_armor") => "leather",
+        Some("iron_horse_armor") => "iron",
+        Some("golden_horse_armor") => "gold",
+        Some("diamond_horse_armor") => "diamond",
+        Some("copper_horse_armor") if version >= 4554 => "copper",
+        _ => return None,
+    };
+    Some((stack, material))
+}
+
 fn apply_armor(
     entity: &Entity,
     version: i32,
@@ -150,23 +234,8 @@ fn apply_armor(
     parts: &mut PartsVariant,
     pose: &mut ResolvedPose,
 ) {
-    let key = if version >= SEPARATE_SADDLE_ATLAS {
-        "equipment.body"
-    } else if version >= 3837 {
-        "body_armor_item"
-    } else {
-        "ArmorItem"
-    };
-    let Some(stack) = stack_at(entity, key) else {
+    let Some((stack, material)) = armor_stack(entity, armor_key(version), version) else {
         return;
-    };
-    let material = match item_id(stack) {
-        Some("leather_horse_armor") => "leather",
-        Some("iron_horse_armor") => "iron",
-        Some("golden_horse_armor") => "gold",
-        Some("diamond_horse_armor") => "diamond",
-        Some("copper_horse_armor") if version >= 4554 => "copper",
-        _ => return,
     };
     let texture = if version < SEPARATE_FOAL_LAYERS {
         format!("entity/horse/armor/horse_armor_{material}")
@@ -184,7 +253,11 @@ fn apply_armor(
     append_layer(family, parts, pose, &source, "armor", texture, tint, entity);
 }
 
-fn saved_scale(entity: &Entity, version: i32) -> Option<f32> {
+fn saved_scale(
+    entity: &Entity,
+    version: i32,
+    mut paths: Option<&mut BTreeSet<String>>,
+) -> Option<f32> {
     let (attributes, id, scale, base, modifiers, amount, operation) = match version {
         ..3837 => return None,
         3837..3953 => (
@@ -210,45 +283,60 @@ fn saved_scale(entity: &Entity, version: i32) -> Option<f32> {
             "operation",
         ),
     };
-    let NbtValue::List(attributes) = entity.data.get(attributes)? else {
+    let NbtValue::List(entries) = entity.data.get(attributes)? else {
         return None;
     };
-    let attribute = attributes.values.iter().find_map(|entry| {
-        let NbtValue::Compound(entry) = entry else {
-            return None;
-        };
-        let NbtValue::String(name) = entry.get(id)? else {
-            return None;
-        };
-        (name.strip_prefix("minecraft:").unwrap_or(name) == scale).then_some(entry)
-    })?;
-    let Some(NbtValue::Double(base)) = attribute.get(base) else {
+    let (index, attribute) = entries
+        .values
+        .iter()
+        .enumerate()
+        .find_map(|(index, entry)| {
+            let NbtValue::Compound(entry) = entry else {
+                return None;
+            };
+            let NbtValue::String(name) = entry.get(id)? else {
+                return None;
+            };
+            (name.strip_prefix("minecraft:").unwrap_or(name) == scale).then_some((index, entry))
+        })?;
+    let Some(NbtValue::Double(base_value)) = attribute.get(base) else {
         return None;
     };
-    let mut added = *base;
+    let prefix = paths.as_mut().map(|paths| {
+        let prefix = format!("{attributes}[{index}]");
+        paths.insert(format!("{prefix}.{id}"));
+        paths.insert(format!("{prefix}.{base}"));
+        prefix
+    });
+    let mut added = *base_value;
     let mut multiplied_base = 0.0;
     let mut multiplied_total = 1.0;
-    if let Some(NbtValue::List(modifiers)) = attribute.get(modifiers) {
-        for modifier in &modifiers.values {
+    if let Some(NbtValue::List(entries)) = attribute.get(modifiers) {
+        for (index, modifier) in entries.values.iter().enumerate() {
             let NbtValue::Compound(modifier) = modifier else {
                 continue;
             };
-            let (Some(NbtValue::Double(amount)), Some(operation)) =
+            let (Some(NbtValue::Double(value)), Some(operator)) =
                 (modifier.get(amount), modifier.get(operation))
             else {
                 continue;
             };
-            match operation {
-                NbtValue::Int(0) => added += amount,
-                NbtValue::Int(1) => multiplied_base += amount,
-                NbtValue::Int(2) => multiplied_total *= 1.0 + amount,
-                NbtValue::String(operation) => match operation.as_str() {
-                    "add_value" => added += amount,
-                    "add_multiplied_base" => multiplied_base += amount,
-                    "add_multiplied_total" => multiplied_total *= 1.0 + amount,
-                    _ => {}
+            match operator {
+                NbtValue::Int(0) => added += value,
+                NbtValue::Int(1) => multiplied_base += value,
+                NbtValue::Int(2) => multiplied_total *= 1.0 + value,
+                NbtValue::String(operator) => match operator.as_str() {
+                    "add_value" => added += value,
+                    "add_multiplied_base" => multiplied_base += value,
+                    "add_multiplied_total" => multiplied_total *= 1.0 + value,
+                    _ => continue,
                 },
-                _ => {}
+                _ => continue,
+            }
+            if let (Some(paths), Some(prefix)) = (&mut paths, &prefix) {
+                let prefix = format!("{prefix}.{modifiers}[{index}]");
+                paths.insert(format!("{prefix}.{amount}"));
+                paths.insert(format!("{prefix}.{operation}"));
             }
         }
     }
@@ -259,4 +347,147 @@ fn saved_scale(entity: &Entity, version: i32) -> Option<f32> {
     } else {
         scale.clamp(0.0625, 16.0)
     } as f32)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use blockscope_nbt::{NbtList, NbtTagType};
+
+    fn compound(fields: impl IntoIterator<Item = (&'static str, NbtValue)>) -> NbtCompound {
+        NbtCompound {
+            entries: fields.into_iter().map(|(k, v)| (k.into(), v)).collect(),
+        }
+    }
+
+    fn stack(item: &str, count: i32) -> NbtValue {
+        NbtValue::Compound(compound([
+            ("id", NbtValue::String(item.into())),
+            ("count", NbtValue::Int(count)),
+        ]))
+    }
+
+    fn list(values: Vec<NbtValue>) -> NbtValue {
+        NbtValue::List(NbtList {
+            element_type: NbtTagType::Compound,
+            values,
+        })
+    }
+
+    fn mount(species: &str, data: NbtCompound) -> Entity {
+        Entity {
+            id: format!("minecraft:{species}"),
+            local_pos: [0.0; 3],
+            rotation: [0.0; 2],
+            motion: None,
+            data,
+        }
+    }
+
+    #[test]
+    fn audit_paths_follow_saved_slots_and_leave_other_equipment_unchecked() {
+        let data = compound([
+            ("SaddleItem", stack("minecraft:saddle", 1)),
+            ("ArmorItem", stack("minecraft:iron_horse_armor", 1)),
+            ("body_armor_item", stack("minecraft:iron_horse_armor", 1)),
+            ("Passengers", list(vec![])),
+            (
+                "equipment",
+                NbtValue::Compound(compound([
+                    ("saddle", stack("minecraft:saddle", 1)),
+                    ("body", stack("minecraft:iron_horse_armor", 1)),
+                    ("mainhand", stack("minecraft:stick", 1)),
+                ])),
+            ),
+        ]);
+        let horse = mount("horse", data.clone());
+        for (version, saddle, armor) in [
+            (3578, "SaddleItem", "ArmorItem"),
+            (3837, "SaddleItem", "body_armor_item"),
+            (4325, "equipment.saddle", "equipment.body"),
+        ] {
+            let paths = consumed_paths(&horse, version).unwrap();
+            let expected = BTreeSet::from([
+                format!("{saddle}.id"),
+                format!("{saddle}.count"),
+                format!("{armor}.id"),
+                format!("{armor}.count"),
+                "Passengers".into(),
+            ]);
+            assert_eq!(paths, expected, "{version}");
+        }
+        for species in ["donkey", "mule", "skeleton_horse", "zombie_horse"] {
+            assert_eq!(
+                consumed_paths(&mount(species, data.clone()), 4556).unwrap(),
+                BTreeSet::from([
+                    "equipment.saddle.id".into(),
+                    "equipment.saddle.count".into(),
+                    "Passengers".into()
+                ]),
+            );
+        }
+        assert!(consumed_paths(&horse, 4555).is_none());
+        assert!(consumed_paths(&mount("camel", data), 4556).is_none());
+    }
+
+    #[test]
+    fn audit_reports_only_valid_scale_operands_and_supported_stacks() {
+        let attribute = |id: &str, base, operation: &str| {
+            NbtValue::Compound(compound([
+                ("id", NbtValue::String(id.into())),
+                ("base", base),
+                (
+                    "modifiers",
+                    list(vec![NbtValue::Compound(compound([
+                        ("amount", NbtValue::Double(0.25)),
+                        ("operation", NbtValue::String(operation.into())),
+                    ]))]),
+                ),
+            ]))
+        };
+        let horse = mount(
+            "horse",
+            compound([
+                (
+                    "equipment",
+                    NbtValue::Compound(compound([
+                        ("saddle", stack("minecraft:saddle", 0)),
+                        ("body", stack("minecraft:copper_horse_armor", 1)),
+                    ])),
+                ),
+                ("Passengers", list(vec![])),
+                (
+                    "attributes",
+                    list(vec![
+                        attribute(
+                            "minecraft:generic.scale",
+                            NbtValue::Double(2.0),
+                            "add_value",
+                        ),
+                        attribute("minecraft:scale", NbtValue::Double(1.5), "unknown"),
+                    ]),
+                ),
+            ]),
+        );
+        assert_eq!(
+            consumed_paths(&horse, 4325).unwrap(),
+            BTreeSet::from(["attributes[1].id".into(), "attributes[1].base".into()]),
+        );
+        let malformed = mount(
+            "donkey",
+            compound([
+                ("Passengers", NbtValue::Int(1)),
+                (
+                    "attributes",
+                    list(vec![attribute(
+                        "minecraft:scale",
+                        NbtValue::Int(2),
+                        "add_value",
+                    )]),
+                ),
+                ("equipment", NbtValue::String("saddle".into())),
+            ]),
+        );
+        assert!(consumed_paths(&malformed, 4556).unwrap().is_empty());
+    }
 }
