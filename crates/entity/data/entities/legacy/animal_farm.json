@@ -596,6 +596,62 @@
           "sourceVersion": "1.20.1"
         }
       ]
+    },
+    {
+      "id": "minecraft:pig",
+      "versions": {"min": 4189, "max": 4189},
+      "category": "animal",
+      "dimensions": {"width": 0.9, "height": 0.9},
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "cold_baby",
+          "model": {"kind": "parts", "family": "pig_baby_legacy", "textures": ["entity/pig/pig"]},
+          "reviewed": false,
+          "sourceVersion": "1.21.4",
+          "when": {"all": [
+            {"any": [{"path": "IsBaby", "eq": true}, {"path": "Age", "lt": 0}]},
+            {"path": "variant", "eq": "minecraft:cold"}
+          ]}
+        },
+        {
+          "id": "warm_baby",
+          "model": {"kind": "parts", "family": "pig_baby_legacy", "textures": ["entity/pig/pig"]},
+          "reviewed": false,
+          "sourceVersion": "1.21.4",
+          "when": {"all": [
+            {"any": [{"path": "IsBaby", "eq": true}, {"path": "Age", "lt": 0}]},
+            {"path": "variant", "eq": "minecraft:warm"}
+          ]}
+        },
+        {
+          "id": "baby",
+          "model": {"kind": "parts", "family": "pig_baby_legacy", "textures": ["entity/pig/pig"]},
+          "reviewed": false,
+          "sourceVersion": "1.21.4",
+          "when": {"any": [{"path": "IsBaby", "eq": true}, {"path": "Age", "lt": 0}]}
+        },
+        {
+          "id": "cold",
+          "model": {"kind": "parts", "family": "pig_legacy", "textures": ["entity/pig/pig"]},
+          "reviewed": false,
+          "sourceVersion": "1.21.4",
+          "when": {"path": "variant", "eq": "minecraft:cold"}
+        },
+        {
+          "id": "warm",
+          "model": {"kind": "parts", "family": "pig_legacy", "textures": ["entity/pig/pig"]},
+          "reviewed": false,
+          "sourceVersion": "1.21.4",
+          "when": {"path": "variant", "eq": "minecraft:warm"}
+        },
+        {
+          "id": "default",
+          "model": {"kind": "parts", "family": "pig_legacy", "textures": ["entity/pig/pig"]},
+          "reviewed": false,
+          "sourceVersion": "1.21.4"
+        }
+      ]
     }
   ]
 }

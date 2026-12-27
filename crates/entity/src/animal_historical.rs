@@ -35,12 +35,13 @@ pub(crate) fn layer(id: &str) -> &'static ModelFamily {
         .expect("audited historical layer id")
 }
 
-// Pig and saddle layers share their geometry and atlas from 1.21.5 onward.
-// Only the first release has different leg mirroring (see spring_leg_uvs).
 pub(crate) fn shared_layer(entity: &Entity, version: i32) -> bool {
     match entity.id.as_str() {
+        // Pig and saddle layers share their atlas and geometry from 1.21.5;
+        // only the first release has different leg mirroring.
         "minecraft:pig" => (FARM_VARIANTS_1_21_5..=4671).contains(&version),
-        "minecraft:armadillo" => (4556..=4671).contains(&version),
+        // The historic shell needs the original rig and its built-in cube.
+        "minecraft:armadillo" => (3837..=4671).contains(&version),
         _ => false,
     }
 }
@@ -109,6 +110,9 @@ fn legacy_head_pose(
     match (species, family.id.as_str()) {
         ("chicken", "chicken_legacy" | "chicken_baby_legacy") => {
             const FACE_PARTS: [&str; 2] = ["beak", "red_thing"];
+            if !family.parts.iter().any(|part| part.name == "head") {
+                return;
+            }
             pose.head_part = Some("head".into());
             if version == 4189 {
                 // The 1.21.4 layer puts both face parts under the head; their pivots coincide.
@@ -116,12 +120,9 @@ fn legacy_head_pose(
                 let face: Vec<_> = parts
                     .extract_if(.., |part| FACE_PARTS.contains(&part.name.as_str()))
                     .collect();
-                parts
-                    .iter_mut()
-                    .find(|part| part.name == "head")
-                    .expect("audited legacy chicken head")
-                    .children
-                    .extend(face);
+                if let Some(head) = parts.iter_mut().find(|part| part.name == "head") {
+                    head.children.extend(face);
+                }
             } else {
                 // Older ChickenModel.setupAnim copies the head's rotation to its siblings.
                 for part in FACE_PARTS {
@@ -149,7 +150,13 @@ pub(crate) fn prepare(
     pose: &mut ResolvedPose,
 ) {
     let species = entity.id.strip_prefix("minecraft:").unwrap_or("");
-    if data_version < FARM_VARIANTS_1_21_5 {
+    let late_land = (3578..=4556).contains(&data_version)
+        && matches!(
+            (species, family.id.as_str()),
+            ("fox", "fox_adult" | "fox_baby") | ("goat", "goat_adult" | "goat_baby")
+        );
+    let shared = shared_layer(entity, data_version);
+    if data_version < FARM_VARIANTS_1_21_5 && !late_land && !shared {
         if legacy_farm_release(data_version) {
             legacy_head_pose(species, data_version, family, pose);
         }
@@ -166,7 +173,8 @@ pub(crate) fn prepare(
     if data_version != 4671
         && !farm
         && !mooshroom
-        && !shared_layer(entity, data_version)
+        && !late_land
+        && !shared
         && !autumn_companion_baby(entity, data_version, &family.id)
     {
         return;
