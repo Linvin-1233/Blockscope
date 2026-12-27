@@ -52,6 +52,7 @@ All languages:
 - Test: `cargo test --workspace`
 - Format check: `cargo fmt --all --check`
 - Lint: `cargo clippy --workspace --all-targets -- -D warnings`
+- Local wasm32 worker Clippy (machine-local only; the `--sysroot` path exists only after generating the local sysroot described in `homebrew-wasm-stdlib.adr.md`): `CARGO_TARGET_DIR=/Users/jason/code/Blockscope-entities/target/final-round3 RUSTFLAGS="--sysroot=/Users/jason/code/Blockscope-entities/.agent/sysroots/rust-1.100.1-wasm32" cargo clippy -p blockscope-worker --target wasm32-unknown-unknown -- -D warnings`
 - Full check: `just check` or `cargo xtask check`
 - Repository automation: the `xtask` crate, run as `cargo xtask <command>`
 - Local synthetic entity visual report: build both first with `cargo build -p blockscope-cli -p xtask`, then run `target/debug/xtask entity-visual-report --bin target/debug/blockscope --fixtures fixtures/private/synthetic --cases fixtures/private/synthetic/cases.json --output renders/handoff/synthetic --size 512` (use a fresh output directory per run; do not pair a stale debug `xtask` with a newly built CLI)
