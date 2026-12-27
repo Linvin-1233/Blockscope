@@ -265,6 +265,7 @@ impl EntityMaterialSet {
                     EntityTexturePass::DragonEyes {
                         additive: dragon.additive_eyes,
                     },
+                    data_version,
                 );
             }
             let mut body_pass = EntityTexturePass::DragonBody;
@@ -289,6 +290,7 @@ impl EntityMaterialSet {
                                 EntityTexturePass::DragonExplosion {
                                     threshold: (phase * 255.0) as i32 as u8,
                                 },
+                                data_version,
                             ),
                             transparent: atlas.has_transparency(mask),
                             tint: Rgba::WHITE,
@@ -300,7 +302,7 @@ impl EntityMaterialSet {
                 }
             }
             if let Some(id) = body.texture {
-                body.texture = atlas.insert_entity_texture_pass(id, body_pass);
+                body.texture = atlas.insert_entity_texture_pass(id, body_pass, data_version);
             }
             textures.extend(explosion);
         }

@@ -357,7 +357,7 @@ impl TextureSet {
         self.budget.check().ok()?;
         if let Some(effect) = source.entity_passes.get(&id) {
             let effect = effect.remap(|id| self.append_texture(source, id))?;
-            return self.insert_entity_texture_pass(effect.texture, effect.pass);
+            return self.insert_entity_metadata(effect);
         }
         if let Some(effect) = source.effects.get(usize::from(id)).copied().flatten() {
             let sky = self.append_texture(source, effect.sky)?;

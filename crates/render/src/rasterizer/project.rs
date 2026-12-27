@@ -133,6 +133,19 @@ pub(super) fn merge_page_statistics(target: &mut RenderStatistics, source: &Rend
     target.textured_triangles += source.textured_triangles;
 }
 
+pub(crate) fn visible_normal(
+    camera: &Camera,
+    normal: [f32; 3],
+    textures: Option<&TextureSet>,
+    texture: u16,
+) -> Option<[f32; 3]> {
+    if dot3(normal.map(f64::from), camera.forward()) >= 0.0 {
+        textures?.entity_backface_normal(texture, normal)
+    } else {
+        Some(normal)
+    }
+}
+
 pub(super) fn push_page_quads<P: QuadPoint>(
     page: &MeshPage,
     camera: &Camera,
@@ -143,16 +156,11 @@ pub(super) fn push_page_quads<P: QuadPoint>(
     translucent: &mut Vec<Triangle>,
 ) {
     for quad in &page.quads {
-        let pass = textures.and_then(|textures| textures.entity_texture_pass(quad.texture));
-        let geometry = if pass.is_none_or(EntityTexturePass::culls_backfaces) {
-            front_facing_quad(page, quad, camera)
-        } else {
-            Some(quad_world_positions(page, quad, camera))
-        };
-        let Some((world, normal)) = geometry else {
+        let Some((world, normal)) = visible_quad(page, quad, camera, textures) else {
             statistics.culled_backfaces += 1;
             continue;
         };
+        let pass = textures.and_then(|textures| textures.entity_texture_pass(quad.texture));
 
         let mut projected = [[0.0f64; 3]; 4];
         for (index, position) in world.iter().enumerate() {
@@ -274,7 +282,7 @@ pub(super) fn push_page_translucent(
             continue;
         }
 
-        let Some((world, normal)) = front_facing_quad(page, quad, camera) else {
+        let Some((world, normal)) = visible_quad(page, quad, camera, None) else {
             statistics.culled_backfaces += 1;
             continue;
         };
@@ -328,27 +336,22 @@ pub(super) fn push_page_translucent(
 }
 
 #[inline]
-fn front_facing_quad(
+fn visible_quad(
     page: &MeshPage,
     quad: &blockscope_mesh::Quad,
     camera: &Camera,
+    textures: Option<&TextureSet>,
 ) -> Option<([[f64; 3]; 4], [f32; 3])> {
     if quad.billboard == BillboardMode::None {
-        let normal = page.quad_normal(quad);
-        if dot3(normal.map(f64::from), camera.forward()) >= 0.0 {
-            return None;
-        }
+        let normal = visible_normal(camera, page.quad_normal(quad), textures, quad.texture)?;
         // Ordinary backfaces never need their vertex payload decoded.
         return Some((world_positions(page, quad), normal));
     }
 
     // Billboard orientation (including degenerate fallbacks) determines its normal.
     let (world, normal) = quad_world_positions(page, quad, camera);
-    if dot3(normal.map(f64::from), camera.forward()) >= 0.0 {
-        None
-    } else {
-        Some((world, normal))
-    }
+    let normal = visible_normal(camera, normal, textures, quad.texture)?;
+    Some((world, normal))
 }
 
 fn world_positions(page: &MeshPage, quad: &blockscope_mesh::Quad) -> [[f64; 3]; 4] {

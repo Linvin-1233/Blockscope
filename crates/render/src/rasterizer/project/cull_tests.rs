@@ -91,7 +91,7 @@ fn visible_geometry_matches_decode_then_cull_including_billboard_fallbacks() {
                                 Some((world, normal))
                             };
                             assert_eq!(
-                                front_facing_quad(&page, quad, &camera),
+                                visible_quad(&page, quad, &camera, None),
                                 expected,
                                 "{mode:?}, {origin:?}, {floating}, {collapsed}, {yaw}, {elevation}"
                             );

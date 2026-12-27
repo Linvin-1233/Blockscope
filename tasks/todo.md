@@ -179,6 +179,10 @@ below are approved. Existing completion and visual gates are unchanged.
       containing these passes use the complete CPU path. Local visual
       evidence is in `.agent/evidence/dragon-fragments/`; original-client visual
       approval is pending.
+- [x] Match the dragon's backface lighting on both CPU paths: flip the
+      normal for living cutouts from 1.21.9 and dissolving cutouts in 26.x.
+      Earlier cutouts and death decals retain the original normal. Upper and
+      lower views and controls are in `.agent/evidence/dragon-backfaces/`.
 - [x] Rotate thrown items and fireworks around the entity origin (`1fb28c6`).
       Checked 24 client JARs and five CLI views of 318 synthetic saves,
       including saved rotations and angled rockets. Sampled DDA, serve,

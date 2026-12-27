@@ -4,7 +4,7 @@ use super::{
     hit::{Order, Sample},
 };
 use crate::rasterizer::{
-    project::{eye_sort_depth, lossless_points},
+    project::{eye_sort_depth, lossless_points, visible_normal},
     quad_bounds, quad_misses_sample_grid,
 };
 use crate::{Camera, RenderOptions, RenderPrecision};
@@ -50,22 +50,15 @@ impl Supplement {
             for (qi, quad) in page.quads.iter().enumerate() {
                 let (world, normal) =
                     crate::rasterizer::project::quad_world_positions(page, quad, camera);
-                let pass = textures.and_then(|set| set.entity_texture_pass(quad.texture));
                 if world.iter().flatten().any(|v| !v.is_finite())
                     || normal.iter().any(|v| !v.is_finite())
                 {
                     return Err(MeshError::coordinate("nonfinite supplemental geometry"));
                 }
-                if pass.is_none_or(EntityTexturePass::culls_backfaces)
-                    && normal
-                        .iter()
-                        .zip(camera.forward())
-                        .map(|(a, b)| f64::from(*a) * b)
-                        .sum::<f64>()
-                        >= 0.0
-                {
+                let Some(normal) = visible_normal(camera, normal, textures, quad.texture) else {
                     continue;
-                }
+                };
+                let pass = textures.and_then(|set| set.entity_texture_pass(quad.texture));
                 let mut projected = world.map(|p| camera.project(p));
                 let eye_order_depth = if matches!(pass, Some(EntityTexturePass::DragonEyes { .. }))
                 {
