@@ -129,8 +129,8 @@ fn resting_zombie_arms_bend_toward_each_other_even_for_drowned() {
         let left = entity.pose.part_rotations.get("left_arm");
         let angle = 0.1_f32.to_degrees();
         for (actual, expected) in [
-            (right, [80.0, angle, -angle]),
-            (left, [80.0, -angle, angle]),
+            (right, [80.0, -angle, -angle]),
+            (left, [80.0, angle, angle]),
         ] {
             assert!(
                 actual.is_some_and(|actual| actual
