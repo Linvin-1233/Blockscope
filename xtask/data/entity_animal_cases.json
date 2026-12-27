@@ -9,6 +9,14 @@
       "id": "minecraft:pig", "sample": "baby-saddled",
       "data": {"Age": -1, "equipment": {"saddle": {"id": "minecraft:saddle", "count": 1}}}
     },
+    {
+      "id": "minecraft:pig", "sample": "cold-adult-saddled",
+      "data": {"Age": 0, "variant": "minecraft:cold", "equipment": {"saddle": {"id": "minecraft:saddle", "count": 1}}}
+    },
+    {
+      "id": "minecraft:pig", "sample": "cold-baby-saddled",
+      "data": {"Age": -1, "variant": "minecraft:cold", "equipment": {"saddle": {"id": "minecraft:saddle", "count": 1}}}
+    },
     {"id": "minecraft:armadillo", "sample": "adult-idle", "data": {"state": "idle"}},
     {"id": "minecraft:armadillo", "sample": "baby-idle", "data": {"Age": -1, "state": "idle"}},
     {"id": "minecraft:armadillo", "sample": "adult-scared", "data": {"state": "scared"}},

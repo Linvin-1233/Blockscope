@@ -39,6 +39,10 @@ pub(crate) fn shared_layer(entity: &Entity, version: i32) -> bool {
         && matches!(entity.id.as_str(), "minecraft:pig" | "minecraft:armadillo")
 }
 
+pub(crate) fn cold_pig(species: &str, variant: &EntityVariant) -> bool {
+    species == "pig" && matches!(variant.id.as_str(), "cold" | "cold_baby")
+}
+
 /// These layers are read from the supplied 1.21.11 client, independently of
 /// the 26.2 species models. In particular its babies retain their old atlases
 /// and per-part scales, and equipment still has separate baby meshes.
@@ -84,6 +88,19 @@ pub(crate) fn prepare(
     let source = layer(&id);
     let family = Arc::make_mut(family);
     family.parts.clone_from(&source.parts);
+    if cold_pig(species, variant) {
+        // Both cold_pig layers in 1.21.10 and 1.21.11 add only a fur cuboid
+        // to the standard pig body, inheriting its age-specific transform.
+        let body = family
+            .parts
+            .iter_mut()
+            .find(|part| part.name == "body")
+            .expect("audited historical pig body");
+        let mut fur = body.boxes[0].clone();
+        fur.uv = [28.0, 32.0];
+        fur.inflate = 0.5;
+        body.boxes.push(fur);
+    }
     family.texture_size = source.texture_size;
     family.texture_sizes.clone_from(&source.texture_sizes);
     family.translation = source.translation;

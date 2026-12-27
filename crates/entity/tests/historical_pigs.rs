@@ -88,6 +88,14 @@ fn historical_pig_body_fur_is_specific_to_the_cold_coat() {
                     .unwrap();
                 assert_eq!(saddle.scale, body.scale);
                 assert_eq!(saddle.boxes[0].texture, 1);
+                if coat == "cold" {
+                    assert!(
+                        saddle.boxes[0].inflate > body.boxes[1].inflate,
+                        "the saddle must clear the fur surface for {age}/{version}"
+                    );
+                } else {
+                    assert_eq!(saddle.boxes[0].inflate, 0.5);
+                }
             }
         }
     }

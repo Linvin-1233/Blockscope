@@ -159,6 +159,7 @@ fn historical_equipment(
             | "zombie_horse"
     ) && saddled(entity)
     {
+        let cold_pig = crate::animal_historical::cold_pig(species, variant);
         let VariantModel::Parts(parts) = &mut Arc::make_mut(variant).model else {
             return;
         };
@@ -173,6 +174,16 @@ fn historical_equipment(
             None,
             entity,
         );
+        if cold_pig {
+            // Vanilla draws the saddle over the coplanar fur. Lift its body
+            // slightly so the renderer's strict depth test keeps the saddle visible.
+            let body = Arc::make_mut(family)
+                .parts
+                .iter_mut()
+                .find(|part| part.name == "animal_saddle_body")
+                .expect("audited historical pig saddle body");
+            body.boxes[0].inflate += 0.001;
+        }
     }
     if species == "horse" {
         horse_armor(
