@@ -1,6 +1,8 @@
 use super::*;
 use crate::item_cluster::{copy_count, depth_stack_step, first_z, seeded_offsets};
-use blockscope_item::{DEPTH_CLUSTER_VERSION, ItemDisplayContext, ItemMeshKind, ItemRenderContext};
+use blockscope_item::{
+    ItemDisplayContext, ItemMeshKind, ItemRenderContext, uses_depth_stack_clusters,
+};
 
 pub(super) struct VisibleItem {
     pub stack: ItemStack,
@@ -146,7 +148,7 @@ pub(super) fn append(
             1
         };
         let flat_step = depth_stack_step(mesh.bounds[5] - mesh.bounds[2]);
-        let seed = if vault && version == DEPTH_CLUSTER_VERSION && copies > 1 {
+        let seed = if vault && uses_depth_stack_clusters(version) && copies > 1 {
             items.stack_cluster_seed(&item.stack, version)
         } else {
             None

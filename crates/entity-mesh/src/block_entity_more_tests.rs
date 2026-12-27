@@ -285,31 +285,85 @@ fn vault_renders_vanilla_flat_cluster_when_the_registry_matches() {
     let fallback_positions = mesh_positions(&fallback);
     assert_eq!(fallback_positions.len(), 2);
 
-    write_json(root, "version.json", r#"{"world_version":4903}"#);
-    write_json(
-        root,
-        "reports/registries.json",
-        r#"{"minecraft:item":{"entries":{"minecraft:apple":{"protocol_id":921}}}}"#,
-    );
-    let mut mesh = empty_mesh(&scene);
-    append(&scene, &assets(root), &mut mesh, &Default::default()).unwrap();
-    assert!(mesh.diagnostics.is_empty(), "{:?}", mesh.diagnostics);
-    let positions = mesh_positions(&mesh);
-    assert_eq!(positions.len(), 8);
-    assert_eq!(positions[..2], fallback_positions);
-    // Apple seed, 1/32 ground depth, captured from the 26.2 cluster renderer.
-    for (copy, expected) in positions.as_chunks::<2>().0.iter().skip(1).zip([
-        [0.033019263, -0.017349109, 0.046875],
-        [0.038311254, 0.005818427, 0.09375],
-        [0.021510808, -0.030238027, 0.140625],
-    ]) {
-        for axis in 0..3 {
-            let actual = copy[0][0][axis] - positions[0][0][axis];
-            assert!(
-                (actual - expected[axis]).abs() < 1e-7,
-                "{actual} != {}",
-                expected[axis]
+    // Apple offsets captured from the official renderMultipleFromCount in each release.
+    for (versions, id, offsets) in [
+        (
+            &[4556, 4671][..],
+            893,
+            [
+                [0.029955583, 0.033552736],
+                [-0.013270400, -0.046746891],
+                [0.025682626, -0.060517360],
+            ],
+        ),
+        (
+            &[4786, 4788, 4790][..],
+            894,
+            [
+                [0.029995896, 0.062488239],
+                [0.060434625, 0.042760547],
+                [0.069048792, 0.062249478],
+            ],
+        ),
+        (
+            &[4903][..],
+            921,
+            [
+                [0.033019263, -0.017349109],
+                [0.038311254, 0.005818427],
+                [0.021510808, -0.030238027],
+            ],
+        ),
+        (
+            &[5023][..],
+            1007,
+            [
+                [0.031487420, -0.066898182],
+                [-0.062479574, 0.054535776],
+                [0.023596717, -0.045377694],
+            ],
+        ),
+    ] {
+        write_json(
+            root,
+            "reports/registries.json",
+            &format!(
+                r#"{{"minecraft:item":{{"entries":{{"minecraft:apple":{{"protocol_id":{id}}}}}}}}}"#
+            ),
+        );
+        for &version in versions {
+            scene.regions[0].data_version = version;
+            write_json(
+                root,
+                "version.json",
+                &format!(r#"{{"world_version":{version}}}"#),
             );
+            let mut mesh = empty_mesh(&scene);
+            append(&scene, &assets(root), &mut mesh, &Default::default()).unwrap();
+            assert!(
+                mesh.diagnostics.is_empty(),
+                "{version}: {:?}",
+                mesh.diagnostics
+            );
+            let positions = mesh_positions(&mesh);
+            assert_eq!(positions.len(), 8);
+            assert_eq!(positions[..2], fallback_positions);
+            for ((copy, [x, y]), z) in positions
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .skip(1)
+                .zip(offsets)
+                .zip([0.046875, 0.09375, 0.140625])
+            {
+                for (axis, expected) in [x, y, z].into_iter().enumerate() {
+                    let actual = copy[0][0][axis] - positions[0][0][axis];
+                    assert!(
+                        (actual - expected).abs() < 1e-7,
+                        "{version} axis {axis}: {actual} != {expected}"
+                    );
+                }
+            }
         }
     }
 }

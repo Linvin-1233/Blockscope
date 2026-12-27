@@ -23,7 +23,7 @@ mod tint;
 mod transform;
 
 pub use blockscope_material::ItemDisplayContext;
-pub use cluster::{DEPTH_CLUSTER_VERSION, LEGACY_CLUSTER_VERSION};
+pub use cluster::{DEPTH_CLUSTER_VERSION, LEGACY_CLUSTER_VERSION, uses_depth_stack_clusters};
 pub use context::{Dimension, ItemRenderContext};
 pub use coverage::{ItemCoverage, ItemCoverageEntry, scan as scan_coverage, special_coverage};
 pub use definition::{legacy_special_kind, load_legacy_model, normalize_model_path};

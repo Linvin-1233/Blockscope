@@ -160,19 +160,20 @@ fn prepare(root: &Path, scene: &Scene, catalog: &EntityCatalog) -> ItemSnapshot 
 fn seeded_drop_clusters_use_static_spin_in_world_space() {
     // 1.20.1 apple: Item.getId + tag.Damage and ground Z scale of 0.5.
     // 26.2 stone: captured from ItemEntityRenderer.submitMultipleFromCount.
-    let cases = [
+    let cases = [(
+        3465,
+        "apple",
+        759,
+        [
+            [0.028275929, -0.022093186, 0.046875],
+            [0.015687034, -0.026223494, 0.09375],
+            [0.068759277, 0.074197926, 0.140625],
+        ],
+    )]
+    .into_iter()
+    .chain([4556, 4671, 4786, 4788, 4790, 4903, 5023].map(|version| {
         (
-            3465,
-            "apple",
-            759,
-            [
-                [0.028275929, -0.022093186, 0.046875],
-                [0.015687034, -0.026223494, 0.09375],
-                [0.068759277, 0.074197926, 0.140625],
-            ],
-        ),
-        (
-            4903,
+            version,
             "stone",
             1,
             [
@@ -180,8 +181,8 @@ fn seeded_drop_clusters_use_static_spin_in_world_space() {
                 [-0.027768070, -0.087685563, -0.139129400],
                 [-0.050184902, 0.047660157, 0.140326768],
             ],
-        ),
-    ];
+        )
+    }));
     let catalog = Box::leak(Box::new(catalog()));
     for (version, id, registry_id, offsets) in cases {
         let dir = tempfile::tempdir().unwrap();
@@ -205,8 +206,14 @@ fn seeded_drop_clusters_use_static_spin_in_world_space() {
             ),
         )
         .unwrap();
-        let modern = version == 4903;
-        if modern {
+        let modern = version != 3465;
+        if matches!(version, 4556 | 4671) {
+            fs::write(
+                root.join("reports/items.json"),
+                r#"{"minecraft:stone":{"components":{}}}"#,
+            )
+            .unwrap();
+        } else if modern {
             let components = root.join("reports/minecraft/components/item");
             fs::create_dir_all(&components).unwrap();
             fs::write(components.join("stone.json"), r#"{"components":{}}"#).unwrap();

@@ -257,7 +257,7 @@ pub(crate) fn build_entity_mesh_for_content(
                         )
                     } else {
                         let root = root_transform(None, &resolved.pose, world, 1.0, None);
-                        // Both verified ItemEntityRenderers use getSpin (age / 20 + bob offset),
+                        // The verified ItemEntityRenderers use getSpin (age / 20 + bob offset),
                         // independent of saved yaw. At the static zero phase only scale and
                         // world position remain for a verified cluster.
                         let static_drop_root =

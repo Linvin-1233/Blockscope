@@ -44,40 +44,63 @@ fn damaged_stone(name: String) -> ItemStack {
 
 #[test]
 fn default_damage_comes_only_from_the_registry_layer() {
-    let base = tempfile::tempdir().unwrap();
-    let overlay = tempfile::tempdir().unwrap();
-    base_pack(base.path());
-    version(overlay.path(), DEPTH_CLUSTER_VERSION);
-    write(
-        overlay.path(),
-        COMPONENTS,
-        r#"{"components":{"minecraft:max_damage":5}}"#,
-    );
-    let mut source = AssetSource::new();
-    source.add_dir(base.path()).unwrap();
-    source.add_overlay_dir(overlay.path()).unwrap();
-    let mut renderer = ItemRenderer::open(source).unwrap();
-    let stack = damaged_stone("base defaults".into());
-    renderer.prepare(&stack, DEPTH_CLUSTER_VERSION);
-    assert_eq!(
-        renderer
-            .snapshot()
-            .stack_cluster_seed(&stack, DEPTH_CLUSTER_VERSION),
-        Some(1)
-    );
+    for (version, components_path, base_defaults, overlay_defaults) in [
+        (
+            4556,
+            "reports/items.json",
+            r#"{"minecraft:stone":{"components":{}}}"#,
+            r#"{"minecraft:stone":{"components":{"minecraft:max_damage":5}}}"#,
+        ),
+        (
+            4671,
+            "reports/items.json",
+            r#"{"minecraft:stone":{"components":{}}}"#,
+            r#"{"minecraft:stone":{"components":{"minecraft:max_damage":5}}}"#,
+        ),
+        (
+            DEPTH_CLUSTER_VERSION,
+            COMPONENTS,
+            r#"{"components":{}}"#,
+            r#"{"components":{"minecraft:max_damage":5}}"#,
+        ),
+    ] {
+        let base = tempfile::tempdir().unwrap();
+        let overlay = tempfile::tempdir().unwrap();
+        write(
+            base.path(),
+            REGISTRY,
+            r#"{"minecraft:item":{"entries":{"minecraft:stone":{"protocol_id":1}}}}"#,
+        );
+        self::version(base.path(), version);
+        self::version(overlay.path(), version);
+        write(base.path(), components_path, base_defaults);
+        write(overlay.path(), components_path, overlay_defaults);
+        let mut source = AssetSource::new();
+        source.add_dir(base.path()).unwrap();
+        source.add_overlay_dir(overlay.path()).unwrap();
+        let mut renderer = ItemRenderer::open(source).unwrap();
+        let stack = damaged_stone("base defaults".into());
+        renderer.prepare(&stack, version);
+        assert_eq!(
+            renderer.snapshot().stack_cluster_seed(&stack, version),
+            Some(1),
+            "{version}"
+        );
 
-    // Without defaults from the selected layer, the seed is unproven.
-    fs::remove_file(base.path().join(COMPONENTS)).unwrap();
-    let mut source = AssetSource::new();
-    source.add_dir(base.path()).unwrap();
-    source.add_overlay_dir(overlay.path()).unwrap();
-    let mut renderer = ItemRenderer::open(source).unwrap();
-    renderer.prepare(&stack, DEPTH_CLUSTER_VERSION);
-    let snapshot = renderer.snapshot();
-    assert_eq!(
-        snapshot.stack_cluster_seed(&stack, DEPTH_CLUSTER_VERSION),
-        None
-    );
+        // Without defaults from the selected layer, the seed is unproven.
+        fs::remove_file(base.path().join(components_path)).unwrap();
+        let mut source = AssetSource::new();
+        source.add_dir(base.path()).unwrap();
+        source.add_overlay_dir(overlay.path()).unwrap();
+        let mut renderer = ItemRenderer::open(source).unwrap();
+        renderer.prepare(&stack, version);
+        let snapshot = renderer.snapshot();
+        assert_eq!(
+            snapshot.stack_cluster_seed(&stack, version),
+            None,
+            "{version}"
+        );
+    }
 }
 
 #[test]
