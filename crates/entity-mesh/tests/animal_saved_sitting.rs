@@ -1,5 +1,5 @@
 use blockscope_entity::{EntityCatalog, ResolvedModel, VariantModel};
-use blockscope_entity_mesh::{PartsInput, Transform, build_parts};
+use blockscope_entity_mesh::{PartsInput, PartsOutput, Transform, build_parts};
 use blockscope_material::{EntityMaterialKind, ResolvedEntityMaterial, TextureSet};
 use blockscope_mesh::Rgba;
 use blockscope_nbt::{NbtCompound, NbtValue};
@@ -7,6 +7,10 @@ use blockscope_scene::Entity;
 use std::collections::BTreeMap;
 
 fn transforms(species: &str, sitting: bool, version: i32) -> BTreeMap<String, Transform> {
+    mesh(species, sitting, version).part_transforms
+}
+
+fn mesh(species: &str, sitting: bool, version: i32) -> PartsOutput {
     let mut data = NbtCompound::default();
     data.insert("Age".into(), NbtValue::Int(-24000));
     data.insert("Sitting".into(), NbtValue::Byte(i8::from(sitting)));
@@ -41,9 +45,8 @@ fn transforms(species: &str, sitting: bool, version: i32) -> BTreeMap<String, Tr
         pose: &resolved.pose,
         textures: &TextureSet::default(),
         texture_offset: 0,
-        root: Transform::IDENTITY,
+        root: Transform::scale([f64::from(resolved.pose.scale); 3]),
     })
-    .part_transforms
 }
 
 fn check_parts(transforms: &BTreeMap<String, Transform>, expected: &[(&str, [f64; 3], [f64; 3])]) {
@@ -62,6 +65,82 @@ fn check_parts(transforms: &BTreeMap<String, Transform>, expected: &[(&str, [f64
             );
         }
     }
+}
+
+// 1.20.1 scales the cuboids in head/body groups at render time. The legacy
+// catalog has that scale baked into its cuboids, so check a rendered vertex
+// as well as the pivots and orientations of the resulting scaled parts.
+fn check_vertex(mesh: &PartsOutput, expected: [f64; 3]) {
+    assert!(
+        mesh.quads
+            .iter()
+            .flat_map(|quad| quad.positions)
+            .any(|vertex| {
+                vertex
+                    .into_iter()
+                    .zip(expected)
+                    .all(|(a, b)| (a - b).abs() < 0.000_02)
+            }),
+        "missing rendered vertex {expected:?}"
+    );
+}
+
+#[test]
+fn legacy_kitten_sitting_moves_the_head_and_body_groups_at_their_own_scale() {
+    let standing = mesh("cat", false, 3465);
+    check_vertex(&standing, [0.8, 4.0, -2.8]);
+    let sitting = mesh("cat", true, 3465);
+    check_parts(
+        &sitting.part_transforms,
+        &[
+            ("body", [0.0, 6.4, -2.0], [0.0, 0.565685, -0.565685]),
+            ("head", [0.0, 6.18, -2.4], [0.0, 0.8, 0.0]),
+            (
+                "left_front_leg",
+                [0.48, 3.16, -2.8],
+                [0.0, 0.790151, 0.125148],
+            ),
+            (
+                "right_front_leg",
+                [-0.48, 3.16, -2.8],
+                [0.0, 0.790151, 0.125148],
+            ),
+            ("left_hind_leg", [0.44, 1.2, 0.4], [0.0, 0.0, 0.8]),
+            ("right_hind_leg", [-0.44, 1.2, 0.4], [0.0, 0.0, 0.8]),
+            ("tail1", [0.0, 0.4, 2.4], [0.0, -0.125148, -0.790151]),
+            ("tail2", [0.0, 0.8, 5.28], [0.0, -0.712805, -0.363192]),
+        ],
+    );
+    check_vertex(&sitting, [0.8, 4.985787, -1.717157]);
+}
+
+#[test]
+fn legacy_wolf_pup_sitting_moves_the_group_scaled_torso_and_asymmetric_legs() {
+    let standing = mesh("wolf", false, 3465);
+    check_vertex(&standing, [1.5, 6.5, 0.0]);
+    let sitting = mesh("wolf", true, 3465);
+    check_parts(
+        &sitting.part_transforms,
+        &[
+            ("body", [0.0, 3.0, 0.0], [0.0, 0.707107, -0.707107]),
+            ("upper_body", [-0.5, 4.0, -1.5], [0.0, 0.309017, -0.951057]),
+            ("real_head", [-1.0, 5.5, -5.0], [0.0, 1.0, 0.0]),
+            (
+                "left_front_leg",
+                [0.255, 3.5, -2.0],
+                [0.0, 0.891007, 0.453991],
+            ),
+            (
+                "right_front_leg",
+                [-1.245, 3.5, -2.0],
+                [0.0, 0.891007, 0.453991],
+            ),
+            ("left_hind_leg", [0.25, 0.65, 1.0], [0.0, 0.0, 1.0]),
+            ("right_hind_leg", [-1.25, 0.65, 1.0], [0.0, 0.0, 1.0]),
+            ("real_tail", [-0.5, 1.5, 3.0], [0.0, -0.156434, -0.987688]),
+        ],
+    );
+    check_vertex(&sitting, [1.5, 4.767767, 0.353553]);
 }
 
 // Part origins and local up vectors from the official 1.21.10 and 1.21.11 baby models
