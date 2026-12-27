@@ -767,9 +767,25 @@
           },
           "model": {
             "kind": "parts",
-            "family": "turtle_baby",
+            "family": "turtle_baby_1_21",
             "textures": [
-              "entity/turtle/turtle_baby"
+              "entity/turtle/big_sea_turtle"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.11"
+        },
+        {
+          "id": "egg",
+          "when": {
+            "path": "has_egg",
+            "eq": true
+          },
+          "model": {
+            "kind": "parts",
+            "family": "turtle_egg_1_21",
+            "textures": [
+              "entity/turtle/big_sea_turtle"
             ]
           },
           "reviewed": false,
@@ -781,12 +797,11 @@
             "kind": "parts",
             "family": "turtle_adult",
             "textures": [
-              "entity/turtle/turtle"
+              "entity/turtle/big_sea_turtle"
             ]
           },
           "reviewed": false,
-          "sourceVersion": "1.21.11",
-          "notes": "26.2 TurtleRenderer shows egg_belly only when !isBaby && hasEgg; the adult family gates that part on saved has_egg."
+          "sourceVersion": "1.21.11"
         }
       ]
     }

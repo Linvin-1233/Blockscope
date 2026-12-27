@@ -449,11 +449,17 @@
           "sourceVersion": "26.2"
         },
         {
+          "id": "egg",
+          "when": {"path": "has_egg", "eq": true},
+          "model": {"kind": "parts", "family": "turtle_egg_1_21", "textures": ["entity/turtle/turtle"]},
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        },
+        {
           "id": "default",
           "model": {"kind": "parts", "family": "turtle_adult", "textures": ["entity/turtle/turtle"]},
           "reviewed": false,
-          "sourceVersion": "26.2",
-          "notes": "26.2 TurtleRenderer shows egg_belly only when !isBaby && hasEgg; the adult family gates that part on saved has_egg."
+          "sourceVersion": "26.2"
         }
       ]
     }

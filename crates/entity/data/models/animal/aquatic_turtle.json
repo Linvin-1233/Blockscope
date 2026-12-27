@@ -34,7 +34,6 @@
           "name": "egg_belly",
           "pivot": [0, 13, -10],
           "rotation": [-90.000004, 0, 0],
-          "visibleWhen": {"path": "has_egg", "eq": true},
           "boxes": [
             { "from": [-4.5, -8, -24], "to": [4.5, 10, -23], "uv": [70, 33] }
           ]
@@ -65,10 +64,10 @@
           ]
         }
       ],
-      "pose": {"headPart": "head"},
+      "pose": {"headPart": "head", "hiddenParts": ["egg_belly"]},
       "reviewed": false,
       "sourceVersion": "26.2",
-      "notes": "26.2 TURTLE baked layer; egg_belly is visible only when saved has_egg is true; adult dimensions 1.2x0.4."
+      "notes": "TURTLE baked layer for the non-gravid adult. Release-specific egg variants use the lifted model with visible egg_belly."
     },
     {
       "id": "turtle_baby",
@@ -185,7 +184,7 @@
         }
       ],
       "reviewed": false,
-      "sourceVersion": "1.20.2–1.21.10",
+      "sourceVersion": "1.20.2–1.21.11",
       "notes": "The old TurtleModel head/body groups and baked TURTLE_BABY both scale the same adult 128×64 cuboids by 1/6. The renderer always hides egg_belly on babies.",
       "pose": {"headPart": "head"}
     },
@@ -247,7 +246,7 @@
         }
       ],
       "reviewed": false,
-      "sourceVersion": "1.20.2–1.21.1",
+      "sourceVersion": "1.20–1.21.1",
       "notes": "Adult TurtleModel renders the egg belly and translates the mesh up by 0.08 blocks when gravid.",
       "translation": [0,0.08,0],
       "pose": {"headPart": "head"}
@@ -310,7 +309,7 @@
         }
       ],
       "reviewed": false,
-      "sourceVersion": "1.21.2–1.21.10",
+      "sourceVersion": "1.21.2–26.3",
       "notes": "Adult TurtleModel renders the egg belly and subtracts one model pixel from root Y when gravid.",
       "translation": [0,0.0625,0],
       "pose": {"headPart": "head"}

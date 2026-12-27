@@ -464,9 +464,6 @@ fn saved_age_selects_axolotl_dolphin_squid_and_turtle_baby_geometry() {
         }
     }
 
-    let turtle = family(&catalog, "turtle_adult");
-    let egg_belly = part(&turtle.parts, "egg_belly");
-    let predicate = egg_belly.visible_when.as_ref().unwrap();
     for (value, visible) in [
         (None, false),
         (Some(NbtValue::Byte(0)), false),
@@ -476,7 +473,8 @@ fn saved_age_selects_axolotl_dolphin_squid_and_turtle_baby_geometry() {
         if let Some(value) = value {
             entity.data.insert("has_egg".to_string(), value);
         }
-        assert_eq!(predicate.evaluate(&entity), visible);
+        let resolved = resolve(&catalog, &entity);
+        assert_eq!(!resolved.pose.hidden_parts.contains("egg_belly"), visible);
     }
     let baby = resolve(&catalog, &entity("turtle", Some(-1), &[]));
     assert_eq!(parts(&baby).family, "turtle_baby");

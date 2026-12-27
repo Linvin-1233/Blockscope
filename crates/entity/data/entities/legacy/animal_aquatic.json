@@ -305,12 +305,28 @@
             "kind": "parts",
             "family": "turtle_baby_legacy",
             "textures": [
-              "entity/turtle/turtle_baby"
+              "entity/turtle/big_sea_turtle"
             ]
           },
           "reviewed": false,
           "sourceVersion": "1.20.1",
-          "notes": "1.20.1 baby geometry is baked from the model's AgeableListModel/AgeableHierarchicalModel parameters."
+          "notes": "TurtleModel applies a 1/6 age transform to the adult cuboids and hides the egg belly on babies."
+        },
+        {
+          "id": "egg",
+          "when": {
+            "path": "HasEgg",
+            "eq": true
+          },
+          "model": {
+            "kind": "parts",
+            "family": "turtle_egg_1_20",
+            "textures": [
+              "entity/turtle/big_sea_turtle"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1"
         },
         {
           "id": "default",
@@ -318,12 +334,12 @@
             "kind": "parts",
             "family": "turtle_adult",
             "textures": [
-              "entity/turtle/turtle"
+              "entity/turtle/big_sea_turtle"
             ]
           },
           "reviewed": false,
           "sourceVersion": "1.20.1",
-          "notes": "Adult geometry and texture are shared with 1.21.11 and verified against the 1.20.1 baked layer."
+          "notes": "Non-gravid adult uses the baked TURTLE layer with the egg belly hidden."
         }
       ]
     },

@@ -488,7 +488,7 @@ fn legacy_baby_transforms_switch_at_the_verified_boundary() {
             "polar_bear_baby_legacy",
             "polar_bear_baby",
         ),
-        ("minecraft:turtle", "turtle_baby_legacy", "turtle_baby"),
+        ("minecraft:turtle", "turtle_baby_legacy", "turtle_baby_1_21"),
         ("minecraft:axolotl", "axolotl_legacy", "axolotl_baby_1_21"),
         ("minecraft:wolf", "wolf_baby_legacy", "wolf_baby"),
         ("minecraft:sniffer", "sniffer_baby_legacy", "sniffer_baby"),
