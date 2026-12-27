@@ -116,6 +116,7 @@ pub(crate) fn consumed_paths(entity: &Entity, data_version: i32) -> &'static [&'
             if data_version >= COMPANIONS_26_2
                 || data_version == 4671
                 || crate::animal_historical::shared_layer(entity, data_version)
+                || crate::animal_equipment::uses_legacy_pig_saddle(entity, data_version)
                 || (3463..=3465).contains(&data_version) =>
         {
             &["Saddle", "equipment"]
@@ -238,12 +239,7 @@ fn apply_saved_textures(
         {
             fox_textures(entity, &family.id, variant)
         }
-        "minecraft:sheep" => {
-            let historical = crate::animal_historical::historical_sheep(data_version);
-            if historical || data_version >= SHEEP_26_2 {
-                sheep_layers(entity, family, variant, historical);
-            }
-        }
+        "minecraft:sheep" => sheep_layers(entity, data_version, family, variant),
         _ => {}
     }
 }
@@ -421,15 +417,20 @@ fn fox_textures(entity: &Entity, family: &str, variant: &mut Arc<EntityVariant>)
         .retain(|selector| selector.slot != 0);
 }
 
-/// `SheepWoolLayer` tints with `ColorLerper.Type.SHEEP`, and
-/// `SheepWoolUndercoatLayer` redraws the base cuboids for dyed or `jeb_` sheep.
-/// The historical renderer also has a dedicated baby undercoat layer.
+/// The old `Sheep.createSheepColor` palette matches `ColorLerper.Type.SHEEP`.
+/// From 1.21.5, a separate undercoat redraws the base cuboids for dyed or `jeb_`
+/// sheep. The historical renderer also has a dedicated baby undercoat layer.
 fn sheep_layers(
     entity: &Entity,
+    data_version: i32,
     family: &mut Arc<ModelFamily>,
     variant: &mut Arc<EntityVariant>,
-    historical: bool,
 ) {
+    let historical = crate::animal_historical::historical_sheep(data_version, &family.id);
+    let undercoat = historical || data_version >= SHEEP_26_2;
+    if !undercoat && !crate::animal_historical::legacy_farm_release(data_version) {
+        return;
+    }
     let index = saved_dye(entity.data.get("Color")).unwrap_or(0);
     let color = sheep_wool_color(index);
     let baby = family.id.contains("_baby");
@@ -442,7 +443,7 @@ fn sheep_layers(
         }
     }
     let magic_name = custom_name(entity).as_deref() == Some("jeb_");
-    if (baby && !historical) || (index == 0 && !magic_name) {
+    if !undercoat || (baby && !historical) || (index == 0 && !magic_name) {
         return;
     }
     let slot = parts.textures.len();

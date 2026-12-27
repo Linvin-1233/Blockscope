@@ -45,8 +45,17 @@ pub(crate) fn shared_layer(entity: &Entity, version: i32) -> bool {
     }
 }
 
-pub(crate) fn historical_sheep(version: i32) -> bool {
+// Released clients with the old pig saddle atlas and sheep fur palette.
+pub(crate) fn legacy_farm_release(version: i32) -> bool {
+    matches!(
+        version,
+        3463 | 3465 | 3578 | 3698 | 3700 | 3837 | 3839 | 3953 | 3955 | 4080 | 4082 | 4189
+    )
+}
+
+pub(crate) fn historical_sheep(version: i32, family: &str) -> bool {
     (FARM_VARIANTS_1_21_5..=4556).contains(&version)
+        || (version == 4671 && family.contains("_baby"))
 }
 
 pub(crate) fn spring_leg_uvs(entity: &Entity, version: i32, family: &mut Arc<ModelFamily>) {
@@ -100,7 +109,7 @@ pub(crate) fn prepare(
     let species = entity.id.strip_prefix("minecraft:").unwrap_or("");
     let farm = ((FARM_VARIANTS_1_21_5..=4671).contains(&data_version)
         && matches!(species, "chicken" | "cow"))
-        || (historical_sheep(data_version) && species == "sheep");
+        || (species == "sheep" && historical_sheep(data_version, &family.id));
     if data_version != 4671
         && !farm
         && !shared_layer(entity, data_version)

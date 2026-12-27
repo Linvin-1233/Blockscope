@@ -44,6 +44,10 @@ fn layer(id: &str) -> &'static ModelFamily {
         .expect("known animal layer")
 }
 
+pub(crate) fn uses_legacy_pig_saddle(entity: &Entity, version: i32) -> bool {
+    entity.id == "minecraft:pig" && crate::animal_historical::legacy_farm_release(version)
+}
+
 pub(crate) fn apply(
     entity: &Entity,
     data_version: i32,
@@ -51,7 +55,7 @@ pub(crate) fn apply(
     variant: &mut Arc<EntityVariant>,
     pose: &mut ResolvedPose,
 ) {
-    if (3463..=3465).contains(&data_version) {
+    if (3463..=3465).contains(&data_version) || uses_legacy_pig_saddle(entity, data_version) {
         legacy_saddles(entity, family, variant, pose);
         return;
     }

@@ -79,8 +79,12 @@ fn spring_farm_coats_use_native_adult_and_baby_atlases() {
 #[test]
 fn spring_sheep_use_separate_wool_and_undercoat_for_both_ages() {
     let catalog = EntityCatalog::builtin().unwrap();
-    for version in VERSIONS {
-        for age in [0, -1] {
+    for (version, ages) in VERSIONS
+        .into_iter()
+        .map(|version| (version, [0, -1].as_slice()))
+        .chain([(4671, [-1].as_slice())])
+    {
+        for &age in ages {
             for (sheared, dye) in [(false, 0), (false, 14), (true, 14)] {
                 let animal = entity(
                     "sheep",
@@ -127,5 +131,63 @@ fn spring_sheep_use_separate_wool_and_undercoat_for_both_ages() {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn legacy_sheep_wool_uses_the_native_palette_without_an_undercoat() {
+    let catalog = EntityCatalog::builtin().unwrap();
+    for version in [
+        3463, 3465, 3578, 3698, 3700, 3837, 3839, 3953, 3955, 4080, 4082, 4189,
+    ] {
+        for age in [0, -1] {
+            for (dye, color) in [(0, "e6e6e6"), (14, "84221c")] {
+                let sheep = entity(
+                    "sheep",
+                    &[("Age", NbtValue::Int(age)), ("Color", NbtValue::Byte(dye))],
+                );
+                let resolved = catalog.resolve(&sheep, version);
+                let VariantModel::Parts(parts) = &resolved.variant.model else {
+                    panic!("expected sheep materials");
+                };
+                assert_eq!(
+                    parts.textures,
+                    ["entity/sheep/sheep", "entity/sheep/sheep_fur"]
+                );
+                assert_eq!(
+                    parts.texture_tints[1],
+                    Some(Tint::Fixed {
+                        color: color.into()
+                    }),
+                    "{age}/{dye}/{version}"
+                );
+            }
+        }
+        let sheep = entity(
+            "sheep",
+            &[
+                ("Sheared", NbtValue::Byte(1)),
+                ("Color", NbtValue::Byte(14)),
+            ],
+        );
+        let resolved = catalog.resolve(&sheep, version);
+        let VariantModel::Parts(parts) = &resolved.variant.model else {
+            panic!("expected sheared sheep materials");
+        };
+        assert_eq!(parts.textures, ["entity/sheep/sheep"]);
+    }
+}
+
+#[test]
+fn legacy_pig_saddle_is_only_consumed_for_verified_releases() {
+    let catalog = EntityCatalog::builtin().unwrap();
+    let pig = entity("pig", &[("Saddle", NbtValue::Byte(1))]);
+    for version in [3578, 3698, 3700, 3837, 3839, 3953, 3955, 4080, 4082, 4189] {
+        let resolved = catalog.resolve(&pig, version);
+        assert!(resolved.code_paths.contains("Saddle"), "{version}");
+    }
+    for version in [3466, 3577, 4188, 4190, 4324] {
+        let resolved = catalog.resolve(&pig, version);
+        assert!(!resolved.code_paths.contains("Saddle"), "{version}");
     }
 }

@@ -315,44 +315,54 @@ fn pig_saddle_preserves_undeformed_uvs_and_exact_inflated_rotated_body_vertices(
     assert!(widths.iter().any(|w| (*w - 8.0 / 64.0).abs() < 1e-6));
 }
 #[test]
-fn legacy_saddles_and_fox_pose_reach_final_vertices_with_historical_baby_scaling() {
+fn legacy_pig_saddles_keep_the_native_atlas_and_age_specific_vertices() {
+    for version in [
+        3465, 3578, 3698, 3700, 3837, 3839, 3953, 3955, 4080, 4082, 4189,
+    ] {
+        for baby in [false, true] {
+            let pig = entity("pig", baby, &[("Saddle", NbtValue::Byte(1))]);
+            let dir = pack_version(&pig, version);
+            let mut source = AssetSource::new();
+            source.add_dir(dir.path()).unwrap();
+            let (output, materials) = build_version(&pig, source, version);
+            let saddle = materials
+                .iter()
+                .find(|m| m.path == "entity/pig/pig_saddle")
+                .unwrap_or_else(|| panic!("missing pig saddle at {version}, baby={baby}"))
+                .texture
+                .unwrap();
+            let expected = if baby {
+                [-2.75, 2.75, -4.25]
+            } else {
+                [-5.5, 5.5, -8.5]
+            };
+            let gear = output
+                .quads
+                .iter()
+                .filter(|q| q.texture == saddle)
+                .collect::<Vec<_>>();
+            assert!(gear.iter().flat_map(|q| q.positions).any(|p| {
+                p.into_iter()
+                    .zip(expected)
+                    .all(|(a, b)| (a - b).abs() < 2e-5)
+            }));
+            // Head remains full-sized in 1.20.1 PigModel; only its body scales.
+            let min = gear
+                .iter()
+                .flat_map(|q| q.positions)
+                .map(|p| p[0])
+                .fold(f64::INFINITY, f64::min);
+            assert!(
+                (min + if baby { 4.5 } else { 5.5 }).abs() < 1e-5,
+                "body has the widest adult cube; baby head still has half-width4.5"
+            );
+        }
+    }
+}
+
+#[test]
+fn legacy_fox_pose_reaches_final_vertices_with_historical_baby_scaling() {
     for baby in [false, true] {
-        let pig = entity("pig", baby, &[("Saddle", NbtValue::Byte(1))]);
-        let dir = pack_version(&pig, 3465);
-        let mut source = AssetSource::new();
-        source.add_dir(dir.path()).unwrap();
-        let (output, materials) = build_version(&pig, source, 3465);
-        let saddle = materials
-            .iter()
-            .find(|m| m.path == "entity/pig/pig_saddle")
-            .unwrap()
-            .texture
-            .unwrap();
-        let expected = if baby {
-            [-2.75, 2.75, -4.25]
-        } else {
-            [-5.5, 5.5, -8.5]
-        };
-        let gear = output
-            .quads
-            .iter()
-            .filter(|q| q.texture == saddle)
-            .collect::<Vec<_>>();
-        assert!(gear.iter().flat_map(|q| q.positions).any(|p| {
-            p.into_iter()
-                .zip(expected)
-                .all(|(a, b)| (a - b).abs() < 2e-5)
-        }));
-        // Head remains full-sized in 1.20.1 PigModel; only its body scales.
-        let min = gear
-            .iter()
-            .flat_map(|q| q.positions)
-            .map(|p| p[0])
-            .fold(f64::INFINITY, f64::min);
-        assert!(
-            (min + if baby { 4.5 } else { 5.5 }).abs() < 1e-5,
-            "body has the widest adult cube; baby head still has half-width4.5"
-        );
         let fox = entity("fox", baby, &[("Sleeping", NbtValue::Byte(1))]);
         let dir = pack_version(&fox, 3465);
         let mut source = AssetSource::new();
