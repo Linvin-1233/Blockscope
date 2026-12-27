@@ -367,3 +367,29 @@ fn monsters_without_special_state_still_apply_saved_invisibility() {
         assert!(invisible.code_paths.contains("Invisible"), "{id}");
     }
 }
+
+#[test]
+fn ender_dragon_renders_its_body_despite_saved_invisibility() {
+    let catalog = EntityCatalog::builtin().unwrap();
+    let dragon = entity(
+        "minecraft:ender_dragon",
+        data(&[("Invisible", NbtValue::Byte(1))]),
+    );
+    let releases = [
+        3463, 3465, 3578, 3698, 3700, 3837, 3839, 3953, 3955, 4080, 4082, 4189, 4325, 4435, 4438,
+        4440, 4554, 4556, 4671, 4786, 4788, 4790, 4903, 5023,
+    ];
+    let hidden: Vec<_> = releases
+        .into_iter()
+        .filter(|&version| {
+            let resolved = catalog.resolve(&dragon, version);
+            assert!(resolved.known && !resolved.version_fallback, "{version}");
+            assert!(resolved.code_paths.contains("Invisible"), "{version}");
+            resolved.pose.body_hidden
+        })
+        .collect();
+    assert!(
+        hidden.is_empty(),
+        "dragon body incorrectly hidden in {hidden:?}"
+    );
+}
