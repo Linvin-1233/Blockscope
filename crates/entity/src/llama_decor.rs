@@ -2,6 +2,7 @@ use crate::equipment::nonempty_stack;
 use crate::{EntityVariant, ModelFamily, ModelPart, VariantModel};
 use blockscope_nbt::{NbtCompound, NbtValue};
 use blockscope_scene::Entity;
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 const BODY_ARMOR_NBT: i32 = 3837; // 1.20.5
@@ -73,14 +74,6 @@ impl CarpetSlot {
     }
 }
 
-pub(super) fn consumed_paths(data_version: i32) -> &'static [&'static str] {
-    match CarpetSlot::for_version(data_version) {
-        CarpetSlot::DecorItem => &["DecorItem"],
-        CarpetSlot::BodyArmorItem => &["body_armor_item"],
-        CarpetSlot::Equipment => &["equipment"],
-    }
-}
-
 fn carpet_color(id: &str) -> Option<&str> {
     let color = id.strip_suffix("_carpet")?;
     COLORS.contains(&color).then_some(color)
@@ -141,11 +134,17 @@ fn asset_texture(asset: &str, data_version: i32) -> Option<&str> {
     }
 }
 
-fn decor_texture(entity: &Entity, data_version: i32, trader: bool, baby: bool) -> Option<&str> {
+fn decor_texture(
+    entity: &Entity,
+    data_version: i32,
+    carpet_slot: CarpetSlot,
+    trader: bool,
+    baby: bool,
+) -> Option<&str> {
     if baby && data_version >= DEDICATED_BABY_DECOR {
         return trader.then_some("trader_llama_baby");
     }
-    let stack = CarpetSlot::for_version(data_version).stack(entity);
+    let stack = carpet_slot.stack(entity);
     if data_version < EQUIPMENT_ASSETS {
         return stack
             .and_then(stack_item)
@@ -165,18 +164,21 @@ pub(super) fn apply(
     data_version: i32,
     family: &mut Arc<ModelFamily>,
     variant: &mut Arc<EntityVariant>,
+    code_paths: &mut BTreeSet<&'static str>,
 ) {
     let trader = match entity.id.as_str() {
         "minecraft:llama" => false,
         "minecraft:trader_llama" => true,
         _ => return,
     };
+    let carpet_slot = CarpetSlot::for_version(data_version);
+    code_paths.insert(carpet_slot.root_key());
     let baby = variant.id == "baby";
     if data_version < EQUIPMENT_ASSETS && family.id == "llama_baby_legacy" {
         apply_legacy_head_scale(family);
     }
     let dedicated_baby = baby && data_version >= DEDICATED_BABY_DECOR;
-    let Some(decor) = decor_texture(entity, data_version, trader, baby) else {
+    let Some(decor) = decor_texture(entity, data_version, carpet_slot, trader, baby) else {
         return;
     };
     let VariantModel::Parts(parts) = &mut Arc::make_mut(variant).model else {

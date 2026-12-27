@@ -1,10 +1,7 @@
 use crate::ResolvedPose;
 use blockscope_nbt::NbtValue;
 use blockscope_scene::Entity;
-
-pub(crate) fn uses_bee_pose(entity: &Entity, data_version: i32) -> bool {
-    entity.id == "minecraft:bee" && matches!(data_version, 3463..=4671 | 4786..=5023)
-}
+use std::collections::BTreeSet;
 
 pub(crate) fn apply(
     entity: &Entity,
@@ -12,13 +9,18 @@ pub(crate) fn apply(
     family: &str,
     variant: &str,
     pose: &mut ResolvedPose,
+    code_paths: &mut BTreeSet<&'static str>,
 ) {
-    if !matches!(family, "bee_adult" | "bee_baby") || !uses_bee_pose(entity, data_version) {
+    if entity.id != "minecraft:bee"
+        || !matches!(data_version, 3463..=4671 | 4786..=5023)
+        || !matches!(family, "bee_adult" | "bee_baby")
+    {
         return;
     }
 
     // BeeRenderer uses the squared speed. A missing OnGround loads as false.
     let [x, y, z] = entity.motion.unwrap_or([0.0; 3]);
+    code_paths.insert("OnGround");
     let on_ground =
         matches!(entity.data.get("OnGround"), Some(NbtValue::Byte(value)) if *value != 0);
     if on_ground && x * x + y * y + z * z < 1.0e-7 {

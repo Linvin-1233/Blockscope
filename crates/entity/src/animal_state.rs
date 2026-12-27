@@ -52,7 +52,16 @@ pub(crate) fn apply(
         crate::animal_historical::prepare(entity, data_version, family, variant, pose);
     }
     apply_saved_pose(entity, data_version, builtin, &family.id, pose);
-    animal_small_pose::apply(entity, data_version, &family.id, &variant.id, pose);
+    if builtin {
+        animal_small_pose::apply(
+            entity,
+            data_version,
+            &family.id,
+            &variant.id,
+            pose,
+            code_paths,
+        );
+    }
     apply_saved_textures(entity, data_version, family, variant, builtin);
     historical_rabbit::apply(entity, data_version, builtin, &family.id, variant, pose);
     let modern_wolf = builtin
@@ -67,8 +76,8 @@ pub(crate) fn apply(
     }
     if builtin {
         crate::animal_historical::spring_leg_uvs(entity, data_version, family);
+        llama_decor::apply(entity, data_version, family, variant, code_paths);
     }
-    llama_decor::apply(entity, data_version, family, variant);
     crate::animal_attachments::apply(entity, data_version, family, variant, pose);
 }
 
@@ -78,9 +87,6 @@ pub(crate) fn consumed_paths(
     data_version: i32,
     builtin: bool,
 ) -> &'static [&'static str] {
-    if animal_small_pose::uses_bee_pose(entity, data_version) {
-        return &["OnGround"];
-    }
     if builtin && let Some(paths) = historical_companions::consumed_paths(entity, data_version) {
         return paths;
     }
@@ -184,7 +190,6 @@ pub(crate) fn consumed_paths(
             &["state"]
         }
         "minecraft:goat" => &["HasLeftHorn", "HasRightHorn"],
-        "minecraft:llama" | "minecraft:trader_llama" => llama_decor::consumed_paths(data_version),
         "minecraft:mooshroom" => &["Type"],
         "minecraft:sheep" => &["Color", "CustomName"],
         _ => &[],
@@ -198,7 +203,7 @@ fn apply_saved_pose(
     family: &str,
     pose: &mut ResolvedPose,
 ) {
-    if crate::animal_late_land::apply_pose(entity, data_version, builtin, family, pose) {
+    if builtin && crate::animal_late_land::apply_pose(entity, data_version, family, pose) {
         return;
     }
     if builtin && entity.id == "minecraft:camel" && (3578..=4556).contains(&data_version) {

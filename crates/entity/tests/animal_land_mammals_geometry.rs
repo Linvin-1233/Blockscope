@@ -344,6 +344,7 @@ fn mooshroom_and_llama_textures_follow_persisted_type_variant_and_equipment() {
         }
     }
 
+    let builtin = EntityCatalog::builtin().unwrap();
     let llama_cases = [
         (
             "0",
@@ -374,7 +375,7 @@ fn mooshroom_and_llama_textures_follow_persisted_type_variant_and_equipment() {
                     Some(age),
                     &[("Variant", NbtValue::Int(variant.parse().unwrap()))],
                 );
-                let (parts, resolved) = resolved_parts(&catalog, &sample);
+                let (parts, resolved) = resolved_parts(builtin, &sample);
                 assert_eq!(
                     selected_texture(&parts, &sample, 0).as_deref(),
                     Some(if age < 0 { baby } else { adult })
@@ -400,7 +401,7 @@ fn mooshroom_and_llama_textures_follow_persisted_type_variant_and_equipment() {
             Some(0),
             &[("Variant", NbtValue::String("minecraft:unknown".to_string()))],
         );
-        let (parts, _) = resolved_parts(&catalog, &unknown);
+        let (parts, _) = resolved_parts(builtin, &unknown);
         assert_eq!(
             selected_texture(&parts, &unknown, 0).as_deref(),
             Some("entity/llama/llama_creamy")
@@ -420,7 +421,7 @@ fn mooshroom_and_llama_textures_follow_persisted_type_variant_and_equipment() {
     ];
     for (item, expected) in carpet_cases {
         let sample = entity("llama", Some(0), &[("equipment", equipment_body(item))]);
-        let (parts, resolved) = resolved_parts(&catalog, &sample);
+        let (parts, resolved) = resolved_parts(builtin, &sample);
         assert_eq!(
             selected_texture(&parts, &sample, 1).as_deref(),
             Some(expected)
@@ -434,7 +435,7 @@ fn mooshroom_and_llama_textures_follow_persisted_type_variant_and_equipment() {
     }
 
     let none = entity("llama", Some(0), &[]);
-    let (_, resolved) = resolved_parts(&catalog, &none);
+    let (_, resolved) = resolved_parts(builtin, &none);
     let ResolvedModel::Parts { family } = &resolved.model else {
         panic!("llama must use a part model");
     };
@@ -442,7 +443,7 @@ fn mooshroom_and_llama_textures_follow_persisted_type_variant_and_equipment() {
     assert!(body.boxes.iter().all(|cube| cube.texture == 0));
 
     let trader = entity("trader_llama", Some(0), &[]);
-    let (parts, resolved) = resolved_parts(&catalog, &trader);
+    let (parts, resolved) = resolved_parts(builtin, &trader);
     assert_eq!(
         selected_texture(&parts, &trader, 1).as_deref(),
         Some("entity/equipment/llama_body/trader_llama")
