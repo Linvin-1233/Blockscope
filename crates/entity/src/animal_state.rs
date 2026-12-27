@@ -103,6 +103,7 @@ pub(crate) fn consumed_paths(entity: &Entity, data_version: i32) -> &'static [&'
         "minecraft:pig" | "minecraft:strider"
             if data_version >= COMPANIONS_26_2
                 || data_version == 4671
+                || crate::animal_historical::shared_layer(entity, data_version)
                 || (3463..=3465).contains(&data_version) =>
         {
             &["Saddle", "equipment"]
@@ -132,7 +133,8 @@ pub(crate) fn consumed_paths(entity: &Entity, data_version: i32) -> &'static [&'
             &["SaddleItem", "equipment", "Passengers"]
         }
         "minecraft:armadillo"
-            if data_version >= COMPANIONS_26_2
+            if (data_version >= COMPANIONS_26_2
+                || crate::animal_historical::shared_layer(entity, data_version))
                 && matches!(entity.data.get("state"), Some(NbtValue::String(state)) if matches!(state.as_str(), "idle" | "rolling" | "scared" | "unrolling")) =>
         {
             &["state"]

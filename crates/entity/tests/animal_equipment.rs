@@ -145,7 +145,10 @@ fn autumn_pigs_use_historical_coats_and_age_specific_saddles() {
                 4556,
                 &[
                     ("variant", NbtValue::String(format!("minecraft:{coat}"))),
-                    ("equipment", compound(&[("saddle", stack("saddle", 1, true))])),
+                    (
+                        "equipment",
+                        compound(&[("saddle", stack("saddle", 1, true))]),
+                    ),
                 ],
             );
             assert_eq!(textures(&pig)[0], format!("entity/pig/{coat}_pig"));

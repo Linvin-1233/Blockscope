@@ -55,7 +55,12 @@ pub(crate) fn apply(
         legacy_saddles(entity, family, variant, pose);
         return;
     }
-    if data_version == 4671 {
+    let historical = crate::animal_historical::shared_layer(entity, data_version);
+    if entity.id == "minecraft:armadillo" && (historical || data_version >= MODERN_MODELS) {
+        armadillo_shell(entity, historical, family, pose);
+        return;
+    }
+    if data_version == 4671 || historical {
         historical_equipment(entity, family, variant, pose);
         return;
     }
@@ -63,10 +68,6 @@ pub(crate) fn apply(
         return;
     }
     let baby = family.id.contains("_baby");
-    if entity.id == "minecraft:armadillo" {
-        armadillo_shell(entity, baby, family, pose);
-        return;
-    }
     if entity.id == "minecraft:cat" && baby && entity.data.get("Owner").is_some() {
         let VariantModel::Parts(parts) = &mut Arc::make_mut(variant).model else {
             return;
@@ -305,25 +306,38 @@ const SADDLE_PARTS: &[&str] = &[
 /// are independently observed setupAnim outputs, not an inferred elapsed time.
 fn armadillo_shell(
     entity: &Entity,
-    baby: bool,
+    historical: bool,
     family: &mut Arc<ModelFamily>,
     pose: &mut ResolvedPose,
 ) {
-    let Some(NbtValue::String(state)) = entity.data.get("state") else {
-        return;
+    let state = match entity.data.get("state") {
+        Some(NbtValue::String(state)) => state.as_str(),
+        _ => "idle",
     };
     let unrolling = state == "unrolling";
     if state != "scared" && !unrolling {
+        if historical {
+            pose.hidden_parts.insert("cube".into());
+        }
         return;
     }
-    let source = layer(if baby {
-        "armadillo_baby_shell"
-    } else {
-        "armadillo_shell"
-    });
     let family = Arc::make_mut(family);
-    family.parts.extend(source.parts.clone());
-    if let Some(body) = family.parts.iter_mut().find(|part| part.name == "body") {
+    // Older babies scale the entire adult rig, including the built-in shell.
+    // Their reload frame uses the same peek end / roll-out start as adults.
+    let baby = !historical && family.id.contains("_baby");
+    if !historical {
+        let source = layer(if baby {
+            "armadillo_baby_shell"
+        } else {
+            "armadillo_shell"
+        });
+        family.parts.extend(source.parts.clone());
+    }
+    let limbs = match family.parts.as_mut_slice() {
+        [root] if root.name == "__jar_root__" => root.children.as_mut_slice(),
+        parts => parts,
+    };
+    if let Some(body) = limbs.iter_mut().find(|part| part.name == "body") {
         // ModelPart.skipDraw suppresses only its own cubes, not its children.
         body.boxes.clear();
     }

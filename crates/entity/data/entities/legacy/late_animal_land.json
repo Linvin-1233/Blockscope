@@ -2,6 +2,26 @@
   "schemaVersion": 1,
   "entities": [
     {
+      "id": "minecraft:armadillo",
+      "versions": {"min": 4556, "max": 4671},
+      "category": "animal",
+      "dimensions": {"width": 0.7, "height": 0.65},
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "model": {"kind": "parts", "family": "armadillo_baby", "textures": ["entity/armadillo"]},
+          "reviewed": false, "sourceVersion": "1.21.11",
+          "when": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}
+        },
+        {
+          "id": "default",
+          "model": {"kind": "parts", "family": "armadillo_adult", "textures": ["entity/armadillo"]},
+          "reviewed": false, "sourceVersion": "1.21.11"
+        }
+      ]
+    },
+    {
       "id": "minecraft:cat",
       "versions": {
         "min": 4671,

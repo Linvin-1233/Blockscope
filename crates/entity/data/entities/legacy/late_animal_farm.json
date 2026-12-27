@@ -545,7 +545,7 @@
     {
       "id": "minecraft:pig",
       "versions": {
-        "min": 4671,
+        "min": 4556,
         "max": 4671
       },
       "category": "animal",

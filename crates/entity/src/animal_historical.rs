@@ -32,6 +32,13 @@ pub(crate) fn layer(id: &str) -> &'static ModelFamily {
         .expect("audited historical layer id")
 }
 
+// LegacyLayerDump gives identical pig, saddle and armadillo layers for
+// 1.21.10 and 1.21.11, including each baby transform and UV atlas.
+pub(crate) fn shared_layer(entity: &Entity, version: i32) -> bool {
+    (4556..=4671).contains(&version)
+        && matches!(entity.id.as_str(), "minecraft:pig" | "minecraft:armadillo")
+}
+
 /// These layers are read from the supplied 1.21.11 client, independently of
 /// the 26.2 species models. In particular its babies retain their old atlases
 /// and per-part scales, and equipment still has separate baby meshes.
@@ -42,7 +49,7 @@ pub(crate) fn prepare(
     variant: &mut Arc<EntityVariant>,
     pose: &mut ResolvedPose,
 ) {
-    if data_version != 4671 {
+    if data_version != 4671 && !shared_layer(entity, data_version) {
         return;
     }
     let species = entity.id.strip_prefix("minecraft:").unwrap_or("");
@@ -77,11 +84,6 @@ pub(crate) fn prepare(
     let source = layer(&id);
     let family = Arc::make_mut(family);
     family.parts.clone_from(&source.parts);
-    if species == "armadillo" {
-        // The constructor exposes the rolled cube; its idle renderer hides it.
-        // Historical saved roll animation remains a separately unverified state.
-        pose.hidden_parts.insert("cube".into());
-    }
     family.texture_size = source.texture_size;
     family.texture_sizes.clone_from(&source.texture_sizes);
     family.translation = source.translation;
