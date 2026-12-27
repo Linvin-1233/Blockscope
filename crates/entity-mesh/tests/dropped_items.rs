@@ -11,6 +11,9 @@ use std::fs::{self, File};
 use std::io::BufWriter;
 use std::path::Path;
 
+#[path = "dropped_items/hover.rs"]
+mod hover;
+
 fn catalog() -> EntityCatalog {
     // Exercise the real registration without unrelated in-progress model families.
     let mut registry: serde_json::Value =
@@ -385,7 +388,7 @@ fn dropped_stack_quantity_uses_vanilla_thresholds_and_distinct_static_copies() {
                     for (actual, local) in quad.positions.iter().zip(model.vertices) {
                         let expected = [
                             f64::from(local[0]) + offset[0],
-                            f64::from(local[1]) + offset[1] - f64::from(base.bounds[1]) + 0.1625,
+                            f64::from(local[1]) + offset[1] + 0.225,
                             f64::from(local[2]) + offset[2],
                         ];
                         for axis in 0..3 {
@@ -452,7 +455,7 @@ fn old_and_new_item_nbt_collect_prepare_and_render_ground_geometry_at_entity_pos
             for (position, local) in page_quad.iter().zip(model_quad.vertices) {
                 let expected = [
                     world[0] - f64::from(local[0]),
-                    world[1] + f64::from(local[1] - ground.bounds[1]) + 0.1625,
+                    world[1] + f64::from(local[1]) + 0.225,
                     world[2] - f64::from(local[2]),
                 ];
                 for axis in 0..3 {
