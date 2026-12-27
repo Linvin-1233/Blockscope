@@ -51,10 +51,10 @@ pub(crate) fn apply(
         }
         crate::animal_historical::prepare(entity, data_version, family, variant, pose);
     }
-    apply_saved_pose(entity, data_version, &family.id, pose);
+    apply_saved_pose(entity, data_version, builtin, &family.id, pose);
     animal_small_pose::apply(entity, data_version, &family.id, &variant.id, pose);
     apply_saved_textures(entity, data_version, family, variant, builtin);
-    historical_rabbit::apply(entity, data_version, &family.id, variant, pose);
+    historical_rabbit::apply(entity, data_version, builtin, &family.id, variant, pose);
     let modern_wolf = builtin
         && historical_companions::modern_wolf(entity, data_version)
         && matches!(family.id.as_str(), "wolf_adult" | "wolf_baby");
@@ -81,7 +81,7 @@ pub(crate) fn consumed_paths(
     if animal_small_pose::uses_bee_pose(entity, data_version) {
         return &["OnGround"];
     }
-    if let Some(paths) = historical_companions::consumed_paths(entity, data_version) {
+    if builtin && let Some(paths) = historical_companions::consumed_paths(entity, data_version) {
         return paths;
     }
     let baby = integer(entity.data.get("Age")).is_some_and(|age| age < 0);
@@ -130,7 +130,7 @@ pub(crate) fn consumed_paths(
         }
         "minecraft:wolf" => &["Sitting", "Owner", "AngerTime", "CollarColor"],
         "minecraft:cat" => &["Sitting", "CollarColor", "Owner"],
-        "minecraft:rabbit" if (3578..=4556).contains(&data_version) => {
+        "minecraft:rabbit" if builtin && (3578..=4556).contains(&data_version) => {
             &["CustomName", "RabbitType"]
         }
         "minecraft:fox" if data_version >= COMPANIONS_26_2 => &[
@@ -191,11 +191,17 @@ pub(crate) fn consumed_paths(
     }
 }
 
-fn apply_saved_pose(entity: &Entity, data_version: i32, family: &str, pose: &mut ResolvedPose) {
-    if crate::animal_late_land::apply_pose(entity, data_version, family, pose) {
+fn apply_saved_pose(
+    entity: &Entity,
+    data_version: i32,
+    builtin: bool,
+    family: &str,
+    pose: &mut ResolvedPose,
+) {
+    if crate::animal_late_land::apply_pose(entity, data_version, builtin, family, pose) {
         return;
     }
-    if entity.id == "minecraft:camel" && (3578..=4556).contains(&data_version) {
+    if builtin && entity.id == "minecraft:camel" && (3578..=4556).contains(&data_version) {
         pose.pitch = pose.pitch.clamp(-25.0, 45.0);
     }
     if entity.id == "minecraft:goat" {
@@ -473,7 +479,7 @@ fn sheep_layers(
 ) {
     let historical =
         builtin && crate::animal_historical::historical_sheep(data_version, &family.id);
-    let undercoat = historical || data_version > COMPANIONS_1_21_11;
+    let undercoat = historical || data_version >= COMPANIONS_1_21_11;
     let legacy = builtin && crate::animal_historical::legacy_farm_release(data_version);
     if !undercoat && !legacy {
         return;

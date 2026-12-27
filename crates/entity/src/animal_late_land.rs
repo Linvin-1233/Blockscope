@@ -14,6 +14,7 @@ const LEGS: [&str; 4] = [
 pub(crate) fn apply_pose(
     entity: &Entity,
     version: i32,
+    builtin: bool,
     family: &str,
     pose: &mut ResolvedPose,
 ) -> bool {
@@ -25,7 +26,7 @@ pub(crate) fn apply_pose(
             fox_pose(entity, family == "fox_baby", version, pose);
             true
         }
-        ("minecraft:goat", "goat_adult" | "goat_baby") if version < HORN_DEFAULTS => {
+        ("minecraft:goat", "goat_adult" | "goat_baby") if builtin && version < HORN_DEFAULTS => {
             // CompoundTag#getBoolean reads absent horn tags as false before 1.21.5.
             for (key, part) in [("HasLeftHorn", "left_horn"), ("HasRightHorn", "right_horn")] {
                 if !flag(entity, key) {

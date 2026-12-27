@@ -7,6 +7,7 @@ use std::sync::Arc;
 pub(crate) fn apply(
     entity: &Entity,
     data_version: i32,
+    builtin: bool,
     family: &str,
     variant: &mut Arc<EntityVariant>,
     pose: &mut ResolvedPose,
@@ -27,7 +28,8 @@ pub(crate) fn apply(
         _ => return,
     }
 
-    if is_toast(entity.data.get("CustomName"), data_version)
+    if builtin
+        && is_toast(entity.data.get("CustomName"), data_version)
         && let VariantModel::Parts(parts) = &mut Arc::make_mut(variant).model
         && let Some(texture) = parts.textures.first_mut()
     {

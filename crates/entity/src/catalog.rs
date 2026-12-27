@@ -387,7 +387,14 @@ impl EntityCatalog {
             &mut pose,
             &mut code_paths,
         );
-        crate::monster_state::apply(entity, data_version, &mut family, &mut variant, &mut pose);
+        crate::monster_state::apply(
+            entity,
+            data_version,
+            self.is_builtin(),
+            &mut family,
+            &mut variant,
+            &mut pose,
+        );
         crate::humanoid_state::apply(entity, data_version, &mut family, &mut variant, &mut pose);
         let living = matches!(
             entity_type.category,

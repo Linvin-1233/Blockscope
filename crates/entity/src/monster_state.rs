@@ -13,6 +13,7 @@ use std::sync::Arc;
 pub(crate) fn apply(
     entity: &Entity,
     data_version: i32,
+    builtin: bool,
     family: &mut Arc<ModelFamily>,
     variant: &mut Arc<EntityVariant>,
     pose: &mut ResolvedPose,
@@ -24,10 +25,10 @@ pub(crate) fn apply(
         "minecraft:allay" => allay(pose),
         "minecraft:vex" => vex(entity, variant, pose),
         "minecraft:snow_golem" => snow_golem(entity, variant),
-        "minecraft:ender_dragon" if (3578..=4556).contains(&data_version) => {
+        "minecraft:ender_dragon" if builtin && (3578..=4556).contains(&data_version) => {
             historical_dragon(family, pose)
         }
-        "minecraft:magma_cube" if (3578..=4556).contains(&data_version) => {
+        "minecraft:magma_cube" if builtin && (3578..=4556).contains(&data_version) => {
             historical_magma_cube(entity, pose)
         }
         "minecraft:arrow" | "minecraft:spectral_arrow" => {
