@@ -41,7 +41,33 @@ pub(super) fn prepare(
             output.diagnostic(INVALID_STATE, "Book: saved stack and has_book block state disagree; renderer follows the saved block state");
         }
     }
+    if EndPortalSurface::from_state(state) == Some(EndPortalSurface::Gateway) {
+        diagnose_gateway_beam(&mut output, data, version);
+    }
     Ok(output)
+}
+
+fn diagnose_gateway_beam(output: &mut DetailOutput, data: &NbtCompound, version: i32) {
+    // In these releases vanilla saves Age as a long, spawns for 200 ticks,
+    // and starts a newly loaded gateway with no persisted cooldown.
+    const VERIFIED_VERSIONS: &[i32] = &[
+        3463, 3465, 3578, 3698, 3700, 3837, 3839, 3953, 3955, 4080, 4082, 4189, 4325, 4435, 4438,
+        4440, 4554, 4556, 4671, 4786, 4788, 4790, 4903, 5023,
+    ];
+    let (code, message) = match data.get("Age") {
+        None => (MISSING_CONTEXT, "gateway beam: saved Age is missing"),
+        Some(NbtValue::Long(_)) if !VERIFIED_VERSIONS.contains(&version) => (
+            MISSING_CONTEXT,
+            "gateway beam: saved Age semantics are unverified for this data version",
+        ),
+        Some(NbtValue::Long(age)) if *age < 200 => (
+            MISSING_CONTEXT,
+            "gateway beam: spawn effect requires live world timing and height",
+        ),
+        Some(NbtValue::Long(_)) => return,
+        Some(_) => (INVALID_STATE, "gateway beam: Age must be an NBT long"),
+    };
+    output.diagnostic(code, message);
 }
 
 pub(super) fn diagnose_portal(
@@ -62,12 +88,6 @@ pub(super) fn diagnose_portal(
         output.diagnostic(
             MISSING_TEXTURE,
             format!("portal surface: {}", error.message),
-        );
-    }
-    if gateway {
-        output.diagnostic(
-            MISSING_CONTEXT,
-            "gateway beam: spawn and cooldown effects require live world timing and height",
         );
     }
     Ok(())
