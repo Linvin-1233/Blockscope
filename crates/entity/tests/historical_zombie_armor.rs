@@ -72,7 +72,7 @@ fn drowned_helmet_switches_from_legacy_outer_armor_to_separate_helmet_mesh() {
     let catalog = EntityCatalog::builtin().unwrap();
     for (version, inflate) in [(3578, 0.5), (4080, 0.5), (4554, 1.0), (4671, 1.0)] {
         for baby in [false, true] {
-            let entity = equipped(&catalog, "drowned", baby, version);
+            let entity = equipped(catalog, "drowned", baby, version);
             let helmet = helmet(root(&entity));
             assert_eq!(helmet.boxes[0].inflate, inflate, "{version} baby={baby}");
             assert_eq!(helmet.scale, [if baby { 0.75 } else { 1.0 }; 3]);
@@ -94,7 +94,7 @@ fn drowned_helmet_switches_from_legacy_outer_armor_to_separate_helmet_mesh() {
 fn historical_husk_armor_only_applies_the_husk_scale_once() {
     let catalog = EntityCatalog::builtin().unwrap();
     for baby in [false, true] {
-        let legacy = equipped(&catalog, "husk", baby, 3955);
+        let legacy = equipped(catalog, "husk", baby, 3955);
         assert_eq!(legacy.pose.scale, 1.0625);
         assert_eq!(root(&legacy).scale, [1.0; 3]);
         assert_eq!(
@@ -103,7 +103,7 @@ fn historical_husk_armor_only_applies_the_husk_scale_once() {
         );
 
         for version in [4671, 4080] {
-            let baked = equipped(&catalog, "husk", baby, version);
+            let baked = equipped(catalog, "husk", baby, version);
             assert_eq!(baked.pose.scale, 1.0);
             assert_eq!(root(&baked).scale, [1.0625; 3]);
             let pivot = helmet(root(&baked)).pivot[1];

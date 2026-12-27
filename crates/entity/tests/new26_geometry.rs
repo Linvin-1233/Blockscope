@@ -146,7 +146,7 @@ fn equipped_happy_ghast_raises_unridden_goggles() {
     };
     let goggles = part(&family.parts, "goggles");
     close(goggles.pivot[1], -9.0);
-    close(goggles.rotation[0], 0.7854_f32.to_degrees());
+    close(goggles.rotation[0], 45.000105_f32);
 
     let mut ridden = ghast.clone();
     ridden.data.insert(
@@ -554,7 +554,7 @@ fn nautilus_families_preserve_baby_and_zombie_coral_geometry() {
     );
     close(
         part(&warm_family.parts, "yellow_coral_second").rotation[1],
-        (-0.7854_f32).to_degrees(),
+        -45.000105_f32,
     );
     assert_eq!(warm_family.texture_size, [128, 128]);
 }

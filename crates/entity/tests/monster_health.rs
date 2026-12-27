@@ -36,7 +36,7 @@ fn wither_uses_the_exact_inclusive_half_health_boundary() {
     for (_, version) in catalog.versions() {
         for (health, expected) in [(150.0_f32, "powered"), (150.00005, "default")] {
             let saved = compound(&[("Health", NbtValue::Float(health))]);
-            let resolved = resolve(&catalog, "minecraft:wither", *version, saved);
+            let resolved = resolve(catalog, "minecraft:wither", *version, saved);
             assert_eq!(resolved.variant.id, expected, "{version}: Health {health}");
             assert!(!resolved.variant_fallback);
         }
@@ -89,7 +89,7 @@ fn saved_max_health_selects_existing_layers_across_the_attribute_formats() {
             (list_key, attribute(600.0)),
             ("Invul", NbtValue::Int(110)),
         ]);
-        let wither = resolve(&catalog, "minecraft:wither", version, saved);
+        let wither = resolve(catalog, "minecraft:wither", version, saved);
         assert_eq!(wither.variant.id, "powered", "DataVersion {version}");
         assert!(wither.code_paths.contains(list_key));
         assert!(!wither.variant_fallback);
@@ -110,7 +110,7 @@ fn saved_max_health_selects_existing_layers_across_the_attribute_formats() {
             ("Health", NbtValue::Float(80.0)),
             (list_key, attribute(200.0)),
         ]);
-        let golem = resolve(&catalog, "minecraft:iron_golem", version, saved);
+        let golem = resolve(catalog, "minecraft:iron_golem", version, saved);
         assert_eq!(
             golem.variant.id, "crackiness_medium",
             "DataVersion {version}"
@@ -177,7 +177,7 @@ fn permanent_modifiers_apply_to_max_health_in_operation_order() {
             ),
         ]);
         // (100 + 100) * (1 + 1) * (1 + 0.5) = 600, whose midpoint is 300.
-        let wither = resolve(&catalog, "minecraft:wither", version, saved);
+        let wither = resolve(catalog, "minecraft:wither", version, saved);
         assert_eq!(wither.variant.id, "powered", "DataVersion {version}");
     }
 }
@@ -224,14 +224,14 @@ fn absent_unrecognized_and_malformed_attributes_follow_vanilla_defaults() {
             ("Health", NbtValue::Float(120.0)),
             ("attributes", attribute),
         ]);
-        let wither = resolve(&catalog, "minecraft:wither", version, saved);
+        let wither = resolve(catalog, "minecraft:wither", version, saved);
         assert_eq!(wither.variant.id, expected, "DataVersion {version}");
     }
 
     let raised_max_health = modern("max_health", NbtValue::Double(600.0));
     let saved = compound(&[("attributes", raised_max_health)]);
     for (version, expected) in [(4189, "powered"), (4325, "default")] {
-        let wither = resolve(&catalog, "minecraft:wither", version, saved.clone());
+        let wither = resolve(catalog, "minecraft:wither", version, saved.clone());
         assert_eq!(
             wither.variant.id, expected,
             "DataVersion {version}: no Health"
@@ -242,6 +242,6 @@ fn absent_unrecognized_and_malformed_attributes_follow_vanilla_defaults() {
         ("Health", NbtValue::Float(600.0)),
         ("attributes", modern("max_health", NbtValue::Double(2000.0))),
     ]);
-    let wither = resolve(&catalog, "minecraft:wither", 4903, saved);
+    let wither = resolve(catalog, "minecraft:wither", 4903, saved);
     assert_eq!(wither.variant.id, "default", "maximum clamps to 1024");
 }

@@ -45,7 +45,7 @@ fn historical_land_animals_resolve_native_atlases_for_both_ages() {
                 continue;
             }
             for age in [0, -24000] {
-                let result = resolve(&catalog, species, version, age, &[]);
+                let result = resolve(catalog, species, version, age, &[]);
                 let case = format!("{species}/{version}/{age}");
                 assert!(!result.version_fallback, "{case}");
                 assert!(!result.variant_fallback, "{case}");
@@ -75,7 +75,7 @@ fn historical_fox_sleep_and_sitting_use_age_specific_offsets() {
         (4556, [1.0, -1.495, 0.0], [0.0, 1.75, -0.375], 2.0),
     ] {
         let sleeping = resolve(
-            &catalog,
+            catalog,
             "fox",
             version,
             -24000,
@@ -98,7 +98,7 @@ fn historical_fox_sleep_and_sitting_use_age_specific_offsets() {
         );
 
         let sitting = resolve(
-            &catalog,
+            catalog,
             "fox",
             version,
             -24000,
@@ -115,7 +115,7 @@ fn historical_goat_missing_horns_follow_the_save_format_defaults() {
     let catalog = EntityCatalog::builtin().unwrap();
     for (version, left_hidden) in [(4189, true), (4325, false)] {
         let result = resolve(
-            &catalog,
+            catalog,
             "goat",
             version,
             -24000,
@@ -132,7 +132,7 @@ fn historical_panda_cubs_keep_the_adult_gene_atlas_and_original_uv_footprint() {
     for version in [3578, 4080, 4556] {
         for (hidden, coat) in [("brown", "brown_panda"), ("weak", "panda")] {
             let cub = resolve(
-                &catalog,
+                catalog,
                 "panda",
                 version,
                 -24000,
@@ -165,9 +165,9 @@ fn unreleased_late_land_data_versions_still_report_fallback() {
     let catalog = EntityCatalog::builtin().unwrap();
     for (snapshot, previous_release) in [(4081, 4080), (4555, 4554)] {
         for species in ["armadillo", "fox", "goat", "ocelot", "panda"] {
-            let result = resolve(&catalog, species, snapshot, -24000, &[]);
+            let result = resolve(catalog, species, snapshot, -24000, &[]);
             assert!(result.version_fallback, "{species}/{snapshot}");
-            let released = resolve(&catalog, species, previous_release, -24000, &[]);
+            let released = resolve(catalog, species, previous_release, -24000, &[]);
             assert!(!released.version_fallback, "{species}/{previous_release}");
             assert_eq!(result.variant, released.variant, "{species}/{snapshot}");
             assert_eq!(result.model, released.model, "{species}/{snapshot}");

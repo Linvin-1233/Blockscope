@@ -45,7 +45,7 @@ fn each_historical_release_resolves_adults_and_babies_without_fallback() {
     ] {
         for id in ["zombie", "husk", "drowned"] {
             for baby in [false, true] {
-                let entity = resolve(&catalog, id, baby, version);
+                let entity = resolve(catalog, id, baby, version);
                 assert!(
                     entity.known && !entity.version_fallback && !entity.variant_fallback,
                     "{id} baby={baby} data version {version}"
@@ -61,7 +61,7 @@ fn historical_baby_scale_preserves_adult_cuboid_uv_dimensions() {
     let catalog = EntityCatalog::builtin().unwrap();
     for version in [3578, 4080, 4556, 4671] {
         for id in ["zombie", "husk", "drowned"] {
-            let entity = resolve(&catalog, id, true, version);
+            let entity = resolve(catalog, id, true, version);
             let VariantModel::Parts(model) = &entity.variant.model else {
                 panic!("expected a parts variant");
             };
@@ -75,8 +75,8 @@ fn historical_baby_scale_preserves_adult_cuboid_uv_dimensions() {
             assert_eq!(arm.boxes[0].mirror, id != "drowned");
         }
     }
-    let legacy_hat = resolve(&catalog, "drowned", true, 3955);
-    let baked_hat = resolve(&catalog, "drowned", true, 4080);
+    let legacy_hat = resolve(catalog, "drowned", true, 3955);
+    let baked_hat = resolve(catalog, "drowned", true, 4080);
     assert_eq!(resolved_part(&legacy_hat, "hat").scale, [2.0 / 3.0; 3]);
     assert_eq!(resolved_part(&baked_hat, "hat").scale, [1.0; 3]);
 }
@@ -86,7 +86,7 @@ fn drowned_outer_layer_uses_the_same_left_limb_atlas_as_its_base() {
     let catalog = EntityCatalog::builtin().unwrap();
     for version in [3578, 4080, 4556, 4671] {
         for baby in [false, true] {
-            let entity = resolve(&catalog, "drowned", baby, version);
+            let entity = resolve(catalog, "drowned", baby, version);
             let VariantModel::Parts(model) = &entity.variant.model else {
                 panic!("expected a parts variant");
             };
@@ -104,7 +104,7 @@ fn dedicated_baby_atlases_and_geometry_start_in_26_1() {
     let catalog = EntityCatalog::builtin().unwrap();
     for version in [4786, 4788, 4790, 4903, 5023] {
         for id in ["zombie", "husk", "drowned"] {
-            let entity = resolve(&catalog, id, true, version);
+            let entity = resolve(catalog, id, true, version);
             let VariantModel::Parts(model) = &entity.variant.model else {
                 panic!("expected a parts variant");
             };
@@ -124,7 +124,7 @@ fn dedicated_baby_atlases_and_geometry_start_in_26_1() {
 fn resting_zombie_arms_bend_toward_each_other_even_for_drowned() {
     let catalog = EntityCatalog::builtin().unwrap();
     for id in ["zombie", "husk", "drowned"] {
-        let entity = resolve(&catalog, id, false, 4556);
+        let entity = resolve(catalog, id, false, 4556);
         let right = entity.pose.part_rotations.get("right_arm");
         let left = entity.pose.part_rotations.get("left_arm");
         let angle = 0.1_f32.to_degrees();
