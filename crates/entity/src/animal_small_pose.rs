@@ -3,7 +3,7 @@ use blockscope_nbt::NbtValue;
 use blockscope_scene::Entity;
 
 pub(crate) fn uses_bee_pose(entity: &Entity, data_version: i32) -> bool {
-    entity.id == "minecraft:bee" && (3578..=4671).contains(&data_version)
+    entity.id == "minecraft:bee" && matches!(data_version, 3463..=4671 | 4786..=5023)
 }
 
 pub(crate) fn apply(
@@ -13,7 +13,7 @@ pub(crate) fn apply(
     variant: &str,
     pose: &mut ResolvedPose,
 ) {
-    if family != "bee_adult" || !uses_bee_pose(entity, data_version) {
+    if !matches!(family, "bee_adult" | "bee_baby") || !uses_bee_pose(entity, data_version) {
         return;
     }
 
@@ -28,9 +28,12 @@ pub(crate) fn apply(
     // Sample BeeModel.setupAnim at tick zero and convert Java's Y-down rotations.
     // The calm bob is skipped when angry; the transient attack roll is not saved.
     let angry = variant.starts_with("angry");
+    let baby_model = family == "bee_baby";
+    // setupAnim keeps the right wing's baked X rotation on both wings.
+    let wing_pitch = if baby_model { -12.5019 } else { 0.0 };
     for (part, rotation) in [
-        ("right_wing", [0.0, 0.0, -27.0]),
-        ("left_wing", [0.0, 0.0, 27.0]),
+        ("right_wing", [wing_pitch, 0.0, -27.0]),
+        ("left_wing", [wing_pitch, 0.0, 27.0]),
         ("front_legs", [if angry { -45.0 } else { -4.5 }, 0.0, 0.0]),
         ("middle_legs", [-45.0, 0.0, 0.0]),
         ("back_legs", [if angry { -45.0 } else { -36.0 }, 0.0, 0.0]),
@@ -40,10 +43,12 @@ pub(crate) fn apply(
     if !angry {
         let pitch = -(0.1 + std::f32::consts::PI * 0.025).to_degrees();
         pose.part_rotations.insert("bone".into(), [pitch, 0.0, 0.0]);
-        pose.part_rotations
-            .insert("left_antenna".into(), [-5.4, 0.0, 0.0]);
-        pose.part_rotations
-            .insert("right_antenna".into(), [-5.4, 0.0, 0.0]);
+        if !baby_model {
+            pose.part_rotations
+                .insert("left_antenna".into(), [-5.4, 0.0, 0.0]);
+            pose.part_rotations
+                .insert("right_antenna".into(), [-5.4, 0.0, 0.0]);
+        }
         pose.part_translations
             .insert("bone".into(), [0.0, 0.9, 0.0]);
     }

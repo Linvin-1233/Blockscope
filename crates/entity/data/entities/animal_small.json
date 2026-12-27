@@ -73,8 +73,8 @@
               { "any": [{ "path": "IsBaby", "eq": true }, { "path": "Age", "lt": 0 }] },
               {
                 "any": [
-                  { "all": [{ "path": "anger_end_time", "exists": true }, { "not": { "path": "anger_end_time", "lt": 1 } }] },
-                  { "all": [{ "path": "AngerTime", "exists": true }, { "not": { "path": "AngerTime", "lt": 1 } }] }
+                  { "path": "anger_end_time", "gte": 1 },
+                  { "all": [{ "path": "anger_end_time", "exists": false }, { "path": "AngerTime", "gte": 1 }] }
                 ]
               },
               { "path": "HasNectar", "eq": true }
@@ -97,8 +97,8 @@
               { "any": [{ "path": "IsBaby", "eq": true }, { "path": "Age", "lt": 0 }] },
               {
                 "any": [
-                  { "all": [{ "path": "anger_end_time", "exists": true }, { "not": { "path": "anger_end_time", "lt": 1 } }] },
-                  { "all": [{ "path": "AngerTime", "exists": true }, { "not": { "path": "AngerTime", "lt": 1 } }] }
+                  { "path": "anger_end_time", "gte": 1 },
+                  { "all": [{ "path": "anger_end_time", "exists": false }, { "path": "AngerTime", "gte": 1 }] }
                 ]
               }
             ]
@@ -152,8 +152,8 @@
             "all": [
               {
                 "any": [
-                  { "all": [{ "path": "anger_end_time", "exists": true }, { "not": { "path": "anger_end_time", "lt": 1 } }] },
-                  { "all": [{ "path": "AngerTime", "exists": true }, { "not": { "path": "AngerTime", "lt": 1 } }] }
+                  { "path": "anger_end_time", "gte": 1 },
+                  { "all": [{ "path": "anger_end_time", "exists": false }, { "path": "AngerTime", "gte": 1 }] }
                 ]
               },
               { "path": "HasNectar", "eq": true }
@@ -173,8 +173,8 @@
           "sourceVersion": "26.2",
           "when": {
             "any": [
-              { "all": [{ "path": "anger_end_time", "exists": true }, { "not": { "path": "anger_end_time", "lt": 1 } }] },
-              { "all": [{ "path": "AngerTime", "exists": true }, { "not": { "path": "AngerTime", "lt": 1 } }] }
+              { "path": "anger_end_time", "gte": 1 },
+              { "all": [{ "path": "anger_end_time", "exists": false }, { "path": "AngerTime", "gte": 1 }] }
             ]
           }
         },
@@ -390,7 +390,7 @@
       "id": "minecraft:bat",
       "versions": {
         "min": 3698,
-        "max": 4556
+        "max": 4671
       },
       "category": "animal",
       "dimensions": {
@@ -409,7 +409,7 @@
             ]
           },
           "reviewed": false,
-          "sourceVersion": "1.20.3/1.21.10",
+          "sourceVersion": "1.20.3/1.21.11",
           "when": {
             "path": "BatFlags",
             "eq": 1,
@@ -436,7 +436,7 @@
             }
           },
           "reviewed": false,
-          "sourceVersion": "1.20.3/1.21.10",
+          "sourceVersion": "1.20.3/1.21.11",
           "notes": "The 1.20.3 redesign removes the old 0.35 renderer scale. Flight uses the first BAT_FLYING keyframe."
         }
       ]

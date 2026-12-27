@@ -9,8 +9,8 @@
       },
       "category": "animal",
       "dimensions": {
-        "width": 0.55,
-        "height": 0.5
+        "width": 0.7,
+        "height": 0.6
       },
       "defaultVariant": "default",
       "variants": [
@@ -18,10 +18,11 @@
           "id": "angry_nectar_baby",
           "model": {
             "kind": "parts",
-            "family": "bee_baby_legacy",
+            "family": "bee_adult",
             "textures": [
               "entity/bee/bee_angry_nectar"
-            ]
+            ],
+            "scale": 0.5
           },
           "reviewed": false,
           "sourceVersion": "1.20.1",
@@ -77,16 +78,17 @@
               }
             ]
           },
-          "notes": "1.20.1 BEE layer with the BeeModel baby transform; baby bees use the adult bee texture."
+          "notes": "1.20 and 1.20.1 use the adult bee mesh and atlas at half scale, preserving the original UVs."
         },
         {
           "id": "angry_baby",
           "model": {
             "kind": "parts",
-            "family": "bee_baby_legacy",
+            "family": "bee_adult",
             "textures": [
               "entity/bee/bee_angry"
-            ]
+            ],
+            "scale": 0.5
           },
           "reviewed": false,
           "sourceVersion": "1.20.1",
@@ -138,16 +140,17 @@
               }
             ]
           },
-          "notes": "1.20.1 BEE layer with the BeeModel baby transform; baby bees use the adult bee texture."
+          "notes": "1.20 and 1.20.1 use the adult bee mesh and atlas at half scale, preserving the original UVs."
         },
         {
           "id": "nectar_baby",
           "model": {
             "kind": "parts",
-            "family": "bee_baby_legacy",
+            "family": "bee_adult",
             "textures": [
               "entity/bee/bee_nectar"
-            ]
+            ],
+            "scale": 0.5
           },
           "reviewed": false,
           "sourceVersion": "1.20.1",
@@ -171,16 +174,17 @@
               }
             ]
           },
-          "notes": "1.20.1 BEE layer with the BeeModel baby transform; baby bees use the adult bee texture."
+          "notes": "1.20 and 1.20.1 use the adult bee mesh and atlas at half scale, preserving the original UVs."
         },
         {
           "id": "baby",
           "model": {
             "kind": "parts",
-            "family": "bee_baby_legacy",
+            "family": "bee_adult",
             "textures": [
               "entity/bee/bee"
-            ]
+            ],
+            "scale": 0.5
           },
           "reviewed": false,
           "sourceVersion": "1.20.1",
@@ -196,7 +200,7 @@
               }
             ]
           },
-          "notes": "1.20.1 BEE layer with the BeeModel baby transform; baby bees use the adult bee texture."
+          "notes": "1.20 and 1.20.1 use the adult bee mesh and atlas at half scale, preserving the original UVs."
         },
         {
           "id": "angry_nectar",

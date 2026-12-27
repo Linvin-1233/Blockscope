@@ -2,51 +2,6 @@
   "schemaVersion": 1,
   "entities": [
     {
-      "id": "minecraft:bat",
-      "versions": {
-        "min": 4671,
-        "max": 4671
-      },
-      "category": "animal",
-      "dimensions": {
-        "width": 0.5,
-        "height": 0.9
-      },
-      "defaultVariant": "default",
-      "variants": [
-        {
-          "id": "resting",
-          "model": {
-            "kind": "parts",
-            "family": "bat_resting",
-            "textures": [
-              "entity/bat/bat"
-            ],
-            "scale": 0.35
-          },
-          "reviewed": false,
-          "sourceVersion": "1.21.11",
-          "when": {
-            "path": "BatFlags",
-            "eq": 1
-          }
-        },
-        {
-          "id": "default",
-          "model": {
-            "kind": "parts",
-            "family": "bat_adult",
-            "textures": [
-              "entity/bat/bat"
-            ],
-            "scale": 0.35
-          },
-          "reviewed": false,
-          "sourceVersion": "1.21.11"
-        }
-      ]
-    },
-    {
       "id": "minecraft:polar_bear",
       "versions": {
         "min": 4671,

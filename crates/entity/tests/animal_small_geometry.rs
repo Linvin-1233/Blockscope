@@ -645,9 +645,9 @@ fn intermediate_bats_follow_the_retexture_scale_change_and_saved_resting_bit() {
 }
 
 #[test]
-fn intermediate_baby_bee_keeps_adult_uvs_and_all_four_materials() {
+fn pre_26_baby_bee_keeps_adult_uvs_and_all_four_materials() {
     let catalog = EntityCatalog::builtin().unwrap();
-    for version in [3578, 3955, 4080, 4556] {
+    for version in [3463, 3465, 3578, 3955, 4080, 4556] {
         for (anger, nectar, texture) in [
             (0, 0, "entity/bee/bee"),
             (0, 1, "entity/bee/bee_nectar"),
@@ -664,16 +664,35 @@ fn intermediate_baby_bee_keeps_adult_uvs_and_all_four_materials() {
             let baby = catalog.resolve(&entity, version);
             assert_eq!(parts(&baby).textures, [texture], "DataVersion {version}");
             assert_eq!(parts(&adult).textures, [texture]);
+            assert_eq!(baby.pose.scale, 0.5, "DataVersion {version}");
+            assert_eq!(family(&baby), family(&adult));
             assert_eq!(adult.dimensions.width, 0.7);
             assert_eq!(adult.dimensions.height, 0.6);
             assert_eq!(adult.pose.scale, 1.0);
-            assert_eq!(baby.pose.scale, 0.5);
             let baby_family = family(&baby);
-            assert_eq!(baby_family, family(&adult));
             assert_eq!(baby_family.texture_size, [64, 64]);
             let stinger = part(&baby_family.parts, "stinger");
             assert!(!stinger.visible_when.as_ref().unwrap().evaluate(&entity));
         }
+    }
+}
+
+#[test]
+fn spring_bee_uses_the_anger_deadline_for_both_atlas_sizes() {
+    let catalog = EntityCatalog::builtin().unwrap();
+    for version in [4786, 4788, 4790, 4903, 5023] {
+        let mut data = NbtCompound::default();
+        data.insert("anger_end_time".into(), NbtValue::Long(-1));
+        data.insert("AngerTime".into(), NbtValue::Int(200));
+        data.insert("HasNectar".into(), NbtValue::Byte(1));
+        let adult = catalog.resolve(&entity("bee", data.clone()), version);
+        assert_eq!(parts(&adult).textures, ["entity/bee/bee_nectar"]);
+        assert_eq!(family(&adult).texture_size, [64, 64]);
+        data.insert("Age".into(), NbtValue::Int(-24_000));
+        let baby = catalog.resolve(&entity("bee", data), version);
+        assert_eq!(parts(&baby).textures, ["entity/bee/bee_nectar_baby"]);
+        assert_eq!(family(&baby).texture_size, [32, 32]);
+        assert_eq!(baby.pose.scale, 1.0);
     }
 }
 
@@ -745,5 +764,26 @@ fn bee_1_21_11_uses_adult_uvs_and_prefers_the_saved_anger_deadline() {
         assert_eq!(baby.pose.scale, 0.5);
         assert_eq!(family(&baby), family(&adult));
         assert_eq!(family(&baby).texture_size, [64, 64]);
+    }
+}
+
+#[test]
+fn bat_1_21_11_uses_unscaled_flying_and_hanging_geometry_with_the_legacy_texture() {
+    let catalog = EntityCatalog::builtin().unwrap();
+    for (flags, expected_variant, expected_family) in
+        [(0, "default", "bat_adult"), (3, "resting", "bat_resting")]
+    {
+        let mut data = NbtCompound::default();
+        data.insert("BatFlags".into(), NbtValue::Byte(flags));
+        let bat = catalog.resolve(&entity("bat", data), 4671);
+        assert!(!bat.version_fallback && !bat.variant_fallback);
+        assert_eq!(bat.pose.scale, 1.0);
+        assert_eq!(bat.variant.id, expected_variant);
+        assert_eq!(family(&bat).id, expected_family);
+        assert_eq!(family(&bat).texture_size, [32, 32]);
+        assert_eq!(
+            catalog.texture_path(&parts(&bat).textures[0], 4671),
+            "entity/bat"
+        );
     }
 }

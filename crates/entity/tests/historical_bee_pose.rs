@@ -11,7 +11,7 @@ fn bee(
 ) -> ResolvedEntity {
     let mut data = NbtCompound::default();
     data.insert("Age".into(), NbtValue::Int(if baby { -24_000 } else { 0 }));
-    if data_version == 4671 {
+    if data_version >= 4671 {
         data.insert(
             "anger_end_time".into(),
             NbtValue::Long(if angry { 400 } else { -1 }),
@@ -39,7 +39,7 @@ fn bee(
 
 #[test]
 fn historical_bee_flight_uses_the_zero_frame_for_each_age_and_anger_state() {
-    for version in [3578, 3955, 4080, 4556, 4671] {
+    for version in [3463, 3465, 3578, 3955, 4080, 4556, 4671] {
         for baby in [false, true] {
             for angry in [false, true] {
                 // Vanilla loads a missing OnGround as false.
@@ -76,14 +76,44 @@ fn historical_bee_flight_uses_the_zero_frame_for_each_age_and_anger_state() {
 
 #[test]
 fn historical_bee_uses_ground_pose_only_when_grounded_with_negligible_motion() {
-    for (on_ground, motion, flying) in [
-        (true, None, false),
-        (true, Some([0.0002, 0.0002, 0.0]), false),
-        (true, Some([0.0002, 0.0002, 0.0002]), true),
-        (false, Some([0.0; 3]), true),
-    ] {
-        let bee = bee(4556, false, false, Some(on_ground), motion);
-        assert_eq!(bee.pose.part_rotations.contains_key("right_wing"), flying);
-        assert_eq!(bee.pose.part_translations.contains_key("bone"), flying);
+    for version in [3463, 3465, 4556, 4671, 4786, 5023] {
+        for baby in [false, true] {
+            for (on_ground, motion, flying) in [
+                (true, None, false),
+                (true, Some([0.0002, 0.0002, 0.0]), false),
+                (true, Some([0.0002, 0.0002, 0.0002]), true),
+                (false, Some([0.0; 3]), true),
+            ] {
+                let bee = bee(version, baby, false, Some(on_ground), motion);
+                assert_eq!(bee.pose.part_rotations.contains_key("right_wing"), flying);
+                assert_eq!(bee.pose.part_translations.contains_key("bone"), flying);
+            }
+        }
+    }
+}
+
+#[test]
+fn spring_bee_flight_keeps_baby_wing_pitch_without_adult_antenna_motion() {
+    for version in [4786, 4788, 4790, 4903, 5023] {
+        for baby in [false, true] {
+            for angry in [false, true] {
+                let bee = bee(version, baby, angry, None, Some([0.0; 3]));
+                let pose = bee.pose;
+                let wing_pitch = if baby { -12.5019 } else { 0.0 };
+                assert_eq!(pose.scale, 1.0);
+                assert_eq!(pose.part_rotations["right_wing"], [wing_pitch, 0.0, -27.0]);
+                assert_eq!(pose.part_rotations["left_wing"], [wing_pitch, 0.0, 27.0]);
+                assert_eq!(pose.part_rotations["middle_legs"], [-45.0, 0.0, 0.0]);
+                assert_eq!(
+                    pose.part_rotations["front_legs"][0],
+                    if angry { -45.0 } else { -4.5 }
+                );
+                assert_eq!(pose.part_translations.contains_key("bone"), !angry);
+                assert_eq!(
+                    pose.part_rotations.get("left_antenna"),
+                    (!baby && !angry).then_some(&[-5.4, 0.0, 0.0])
+                );
+            }
+        }
     }
 }
