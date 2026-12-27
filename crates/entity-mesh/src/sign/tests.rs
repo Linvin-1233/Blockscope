@@ -16,7 +16,7 @@ fn later_lines_require_an_in_bounds_sign_block() {
         ],
         states: PackedIndices::from_values(2, &[0, 1]).unwrap(),
         block_entities: vec![BlockEntity {
-            id: "custom".into(),
+            id: "sign".into(),
             local_pos: [0; 3],
             data,
         }],
@@ -29,6 +29,12 @@ fn later_lines_require_an_in_bounds_sign_block() {
         scene.regions[0].block_entities[0].local_pos[0] = x;
         assert_eq!(has_sign_text(&scene), expected);
     }
+    let block = &mut scene.regions[0].block_entities[0];
+    block.local_pos[0] = 1;
+    block.id = "minecraft:hanging_sign".into();
+    assert!(!has_sign_text(&scene));
+    scene.regions[0].block_entities[0].id = "unknown".into();
+    assert!(has_sign_text(&scene));
 }
 
 fn text_snapshot() -> (tempfile::TempDir, TextSnapshot) {

@@ -8,6 +8,7 @@ mod attachment;
 mod billboard;
 mod block;
 mod block_entity;
+mod block_entity_registry;
 mod diagnostics;
 mod display;
 mod error;
@@ -39,6 +40,11 @@ pub use block::{
 pub use block_entity::audit_block_entity_reads;
 pub use block_entity::{
     append_block_entity_details, collect_block_entity_item_stacks, has_block_entity_details,
+};
+#[cfg(feature = "fixture-audit")]
+#[doc(hidden)]
+pub use block_entity_registry::{
+    BlockEntityTypeCheck, block_entity_owner, check_block_entity_type,
 };
 pub use diagnostics::{
     EntityMeshDiagnostic, INVALID_ATTACHMENT, INVALID_DISPLAY, INVALID_TRANSFORM, MISSING_ITEM,

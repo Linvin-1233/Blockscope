@@ -1,10 +1,10 @@
 use super::inventory::{Geometry, TypeAudit, geometry, inventory};
 use super::paths;
-use super::registry::{Registry, canonical_id, owner, safe_id};
+use super::registry::{Registry, canonical_id, safe_id};
 use blockscope_entity_mesh::{
     EntityContentOptions, EntityMeshDiagnostic, EntityMeshLimits, MISSING_MODEL, MISSING_TEXTURE,
-    ScenePreparationOptions, audit_block_entity_reads, has_sign_text, has_supplemental_geometry,
-    prepare_entity_mesh,
+    ScenePreparationOptions, audit_block_entity_reads, check_block_entity_type, has_sign_text,
+    has_supplemental_geometry, prepare_entity_mesh,
 };
 use blockscope_material::{MaterialKind, MaterialSet};
 use blockscope_mesh::{
@@ -40,6 +40,8 @@ struct Record {
     local_pos: [u32; 3],
     data_version: i32,
     id: String,
+    #[serde(skip)]
+    registered_id: Option<&'static str>,
     state: Option<String>,
     expected_id: Option<String>,
     registered: Option<bool>,
@@ -78,7 +80,8 @@ impl BlockAudit {
                 let record = Record::inspect(
                     region, index, version, &registry, &colors, materials, &prepared,
                 );
-                let entry = ids.entry(canonical_id(&record.id)).or_default();
+                let id = record.registered_id.unwrap_or(&record.id);
+                let entry = ids.entry(canonical_id(id)).or_default();
                 entry.observed += 1;
                 entry
                     .consumed_paths
@@ -174,8 +177,15 @@ impl Record {
         let mut diagnostic_paths = BTreeMap::new();
         let release = registry.for_version(data_version);
         let id = safe_id(&block.id).unwrap_or("<invalid>");
-        let canonical = canonical_id(id);
-        let registered = release.map(|r| r.types.entries.contains_key(&canonical));
+        let state = region_palette_id(region, block.world_pos(region.origin))
+            .and_then(|i| region.palette.get(i as usize));
+        let check = check_block_entity_type(state, block, data_version);
+        let canonical = canonical_id(check.registered.unwrap_or(id));
+        let registered = release.map(|r| {
+            check
+                .registered
+                .is_some_and(|id| r.types.entries.contains_key(id))
+        });
         let mut diagnose = |code, path: &str| {
             diagnostics.insert(code);
             diagnostic_paths
@@ -183,18 +193,13 @@ impl Record {
                 .or_insert_with(BTreeSet::new)
                 .insert(path.to_owned());
         };
-        match registered {
-            Some(false) => diagnose("ENTITY_MESH_UNKNOWN_BLOCK_ENTITY", "id"),
-            None => diagnose("ENTITY_MESH_BLOCK_ENTITY_REGISTRY_UNCHECKED", "dataVersion"),
-            _ => {}
+        if registered.is_none() {
+            diagnose("ENTITY_MESH_BLOCK_ENTITY_REGISTRY_UNCHECKED", "dataVersion");
         }
-        let state = region_palette_id(region, block.world_pos(region.origin))
-            .and_then(|i| region.palette.get(i as usize));
+        if let Some(code) = check.diagnostic {
+            diagnose(code, "id");
+        }
         let name = state.and_then(|s| safe_id(&s.name)).map(canonical_id);
-        let expected_id = name
-            .as_deref()
-            .and_then(owner)
-            .filter(|id| release.is_none_or(|r| r.types.entries.contains_key(*id)));
         let valid = state.is_some_and(valid_state)
             && name
                 .as_ref()
@@ -202,16 +207,17 @@ impl Record {
         if !valid {
             diagnose("ENTITY_MESH_INVALID_BLOCK_ENTITY_STATE", "state");
         }
-        let paired = expected_id == Some(&canonical);
-        if !paired {
-            diagnose("ENTITY_MESH_BLOCK_ENTITY_MISMATCH", "id");
-        }
-        let facing_valid = state.is_none_or(valid_facing);
+        let facing_valid = state.is_none_or(|state| valid_facing(state, check.expected));
         if !facing_valid {
             diagnose("ENTITY_MESH_INVALID_BLOCK_ENTITY_STATE", "state.facing");
         }
-        let matched =
-            state.filter(|_| paired && valid && facing_valid && registered != Some(false));
+        let matched = state.filter(|_| {
+            check.diagnostic.is_none()
+                && check.registered.is_some()
+                && valid
+                && facing_valid
+                && registered != Some(false)
+        });
         if matched.is_some() && canonical == "minecraft:beacon" {
             // The renderer only supplies a base. Even a saved Levels value
             // cannot establish sky visibility, beam sections or pyramid state.
@@ -235,30 +241,33 @@ impl Record {
                 prepared.details
             }
         });
-        let (consumed_paths, unchecked_paths) =
-            match audit_block_entity_reads(executed, &block.data, data_version) {
-                Ok(mut paths) => {
-                    // Every successfully prepared gateway enters diagnose_gateway_beam.
-                    // A long reaches its numeric comparison on the spawning branch
-                    // or the silent mature branch, never on an unverified release.
-                    if executed.and_then(EndPortalSurface::from_state)
-                        == Some(EndPortalSurface::Gateway)
-                        && matches!(block.data.get("Age"), Some(NbtValue::Long(_)))
-                        && emitted.iter().all(|d| {
-                            d.code != "ENTITY_MESH_MISSING_CONTEXT"
-                                || d.message.contains("gateway beam: spawn effect")
-                        })
-                    {
-                        paths.insert("Age".into());
-                    }
-                    let unchecked = paths::unchecked(&block.data, &paths);
-                    (paths, unchecked)
+        let trace = executed.map_or_else(
+            || Ok(BTreeSet::new()),
+            |state| audit_block_entity_reads(Some(state), &block.data, data_version),
+        );
+        let (consumed_paths, unchecked_paths) = match trace {
+            Ok(mut paths) => {
+                // Every successfully prepared gateway enters diagnose_gateway_beam.
+                // A long reaches its numeric comparison on the spawning branch
+                // or the silent mature branch, never on an unverified release.
+                if executed.and_then(EndPortalSurface::from_state)
+                    == Some(EndPortalSurface::Gateway)
+                    && matches!(block.data.get("Age"), Some(NbtValue::Long(_)))
+                    && emitted.iter().all(|d| {
+                        d.code != "ENTITY_MESH_MISSING_CONTEXT"
+                            || d.message.contains("gateway beam: spawn effect")
+                    })
+                {
+                    paths.insert("Age".into());
                 }
-                Err(error) => {
-                    diagnostics.insert(error.code.as_str());
-                    (BTreeSet::new(), BTreeSet::from(["<unchecked>".into()]))
-                }
-            };
+                let unchecked = paths::unchecked(&block.data, &paths);
+                (paths, unchecked)
+            }
+            Err(error) => {
+                diagnostics.insert(error.code.as_str());
+                (BTreeSet::new(), BTreeSet::from(["<unchecked>".into()]))
+            }
+        };
         for diagnostic in emitted {
             diagnostics.insert(diagnostic.code);
             let locations = paths::locations(diagnostic, &canonical, &block.data, &consumed_paths);
@@ -275,11 +284,12 @@ impl Record {
             local_pos: block.local_pos,
             data_version,
             id: id.to_owned(),
+            registered_id: check.registered,
             state: state
                 .filter(|s| valid_state(s))
                 .map(BlockStateKey::canonical)
                 .or_else(|| name.clone()),
-            expected_id: expected_id.map(str::to_owned),
+            expected_id: check.expected.map(str::to_owned),
             registered,
             geometry,
             material,
@@ -291,19 +301,18 @@ impl Record {
     }
 }
 
-fn valid_facing(state: &BlockStateKey) -> bool {
+fn valid_facing(state: &BlockStateKey, owner: Option<&str>) -> bool {
     let Some(value) = state.properties.get("facing") else {
         return true;
     };
-    let block = canonical_id(&state.name);
     let horizontal = matches!(value.as_str(), "north" | "south" | "east" | "west");
-    match owner(&block).and_then(|id| id.strip_prefix("minecraft:")) {
+    match owner.and_then(|id| id.strip_prefix("minecraft:")) {
         Some("shulker_box" | "barrel" | "dispenser" | "dropper" | "command_block" | "piston") => {
             horizontal || matches!(value.as_str(), "up" | "down")
         }
         Some("hopper") => horizontal || value == "down",
         Some("sign" | "hanging_sign" | "skull" | "banner") => {
-            block.contains("_wall_") && horizontal
+            state.name.contains("_wall_") && horizontal
         }
         Some(
             "bed"
@@ -363,9 +372,19 @@ impl Preparation {
         // Preserve the NBT budget before resource preparation. None validates
         // the tree without running any field decoder.
         for region in &scene.regions {
+            let version = if region.data_version == 0 {
+                scene.metadata.minecraft_data_version
+            } else {
+                region.data_version
+            };
             for block in &region.block_entities {
-                audit_block_entity_reads(None, &block.data, region.data_version)
-                    .map_err(|e| e.code.as_str())?;
+                let state = region_palette_id(region, block.world_pos(region.origin))
+                    .and_then(|i| region.palette.get(i as usize));
+                let check = check_block_entity_type(state, block, version);
+                if check.diagnostic.is_none() && check.registered.is_some() {
+                    audit_block_entity_reads(None, &block.data, version)
+                        .map_err(|e| e.code.as_str())?;
+                }
             }
         }
         let prepared = prepare_entity_mesh(

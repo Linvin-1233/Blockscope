@@ -1,38 +1,36 @@
+use crate::block_entity::{dispatch_state, version};
 use crate::quad::EntityQuad;
 use blockscope_mesh::{NO_TEXTURE, Rgba, SignGeometry};
 use blockscope_nbt::{NbtCompound, NbtValue};
-use blockscope_scene::{Region, Scene};
+use blockscope_scene::{BlockEntity, Region, Scene};
 use blockscope_text::{TextComponent, TextOptions, TextRenderer, TextSnapshot, TextStyle};
 use std::collections::BTreeSet;
 
-fn has_standard_lines(data: &NbtCompound) -> bool {
-    data.get("front_text").is_some()
-        || data.get("back_text").is_some()
-        || data.get("Text1").is_some()
+pub(crate) fn has_text_tags(data: &NbtCompound) -> bool {
+    [
+        "front_text",
+        "back_text",
+        "Text1",
+        "Text2",
+        "Text3",
+        "Text4",
+    ]
+    .iter()
+    .any(|key| data.get(key).is_some())
 }
 
-pub(crate) fn sign_at(region: &Region, position: [u32; 3]) -> Option<SignGeometry> {
-    let [x, y, z] = position;
-    let [w, h, d] = region.size;
-    if x >= w || y >= h || z >= d {
-        return None;
-    }
-    let index = u64::from(x) + u64::from(w) * (u64::from(z) + u64::from(d) * u64::from(y));
-    let state = region.palette.get(region.states.get(index) as usize)?;
-    SignGeometry::from_state(state)
+pub(crate) fn sign_at(region: &Region, record: &BlockEntity, version: i32) -> Option<SignGeometry> {
+    SignGeometry::from_state(dispatch_state(region, record, version).ok()??)
 }
 
-/// A legacy sign can omit Text1 while retaining a later line. Only inspect
-/// block geometry for these records, since unrelated NBT can also use Text2.
+/// A legacy sign can omit Text1 while retaining a later line.
 pub fn has_sign_text(scene: &Scene) -> bool {
     scene.regions.iter().any(|region| {
-        region.block_entities.iter().any(|b| {
-            has_standard_lines(&b.data)
-                || (["Text2", "Text3", "Text4"]
-                    .iter()
-                    .any(|k| b.data.get(k).is_some())
-                    && sign_at(region, b.local_pos).is_some())
-        })
+        let v = version(scene, region);
+        region
+            .block_entities
+            .iter()
+            .any(|b| has_text_tags(&b.data) && sign_at(region, b, v).is_some())
     })
 }
 
@@ -49,7 +47,11 @@ pub(crate) fn collect_component_fonts(c: &TextComponent, ids: &mut BTreeSet<Stri
 pub fn prepare_sign_fonts(scene: &Scene, renderer: &mut TextRenderer) {
     let mut ids = BTreeSet::new();
     for r in &scene.regions {
+        let v = version(scene, r);
         for b in &r.block_entities {
+            if sign_at(r, b, v).is_none() {
+                continue;
+            }
             for back in [false, true] {
                 for component in components(&b.data, back).0 {
                     collect_component_fonts(&component, &mut ids);

@@ -1,10 +1,15 @@
-use crate::diagnostics::{EntityMeshDiagnostic, MISSING_ITEM, MISSING_SPECIAL, MISSING_TEXTURE};
+use crate::block_entity_registry::{
+    BLOCK_ENTITY_MISMATCH, UNKNOWN_BLOCK_ENTITY, check_block_entity_type,
+};
+use crate::diagnostics::{
+    EntityMeshDiagnostic, MISSING_ITEM, MISSING_MODEL, MISSING_SPECIAL, MISSING_TEXTURE,
+};
 use crate::{EntityMesh, EntityMeshError, EntityMeshLimits, EntityQuad, PageBuilder, Transform};
 use blockscope_item::{ItemSnapshot, ItemStack};
 use blockscope_material::{AssetSource, TextureSet};
 use blockscope_mesh::{BlockModel, NO_TEXTURE, RenderLayer};
 use blockscope_nbt::{NbtCompound, NbtValue};
-use blockscope_scene::{BlockStateKey, Region, Scene};
+use blockscope_scene::{BlockEntity, BlockStateKey, Region, Scene};
 use blockscope_text::TextSnapshot;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -22,10 +27,14 @@ mod neighbors;
 #[cfg(test)]
 #[path = "block_entity_nested_tests.rs"]
 mod nested_tests;
+#[path = "block_entity_piston.rs"]
+mod piston;
 #[path = "block_entity_profile.rs"]
 mod profile;
 #[path = "block_entity_surfaces.rs"]
 mod surfaces;
+#[path = "block_entity_test_instance.rs"]
+mod test_instance;
 #[cfg(test)]
 #[path = "block_entity_tests.rs"]
 mod tests;
@@ -109,6 +118,20 @@ pub(crate) fn version(scene: &Scene, region: &Region) -> i32 {
     }
 }
 
+pub(crate) fn dispatch_state<'a>(
+    region: &'a Region,
+    record: &BlockEntity,
+    version: i32,
+) -> Result<Option<&'a BlockStateKey>, (&'static str, Option<&'static str>)> {
+    let state = state_at(region, record.local_pos);
+    let check = check_block_entity_type(state, record, version);
+    if let Some(code) = check.diagnostic {
+        Err((code, check.expected))
+    } else {
+        Ok(state.filter(|_| check.registered.is_some()))
+    }
+}
+
 // Only report scalar paths from the decoder branch that actually ran. Other
 // handlers have no read trace yet; their input remains unchecked in xtask.
 #[cfg(feature = "fixture-audit")]
@@ -127,6 +150,8 @@ pub fn audit_block_entity_reads(
         for back in [false, true] {
             crate::sign::components_with_reads(data, back, &mut read);
         }
+    } else if name(state) == "moving_piston" {
+        piston::audit_reads(data, &mut read);
     } else if supported(state) {
         items::visible_items_with_reads(state, data, version, &mut read);
     }
@@ -167,21 +192,27 @@ fn supported(state: &BlockStateKey) -> bool {
                 | "soul_campfire"
                 | "suspicious_sand"
                 | "suspicious_gravel"
+                | "moving_piston"
                 | "spawner"
                 | "trial_spawner"
                 | "vault"
                 | "end_portal"
                 | "end_gateway"
+                | "test_instance_block"
         )
         || n.ends_with("_shelf")
 }
-/// Whether there are records whose visible details use the separate append pass.
+/// Whether records need the append pass for visible details or diagnostics.
 /// Ordinary and hanging sign text are already emitted by `build_entity_mesh`.
 pub fn has_block_entity_details(scene: &Scene) -> bool {
     scene.regions.iter().any(|r| {
+        let v = version(scene, r);
         r.block_entities
             .iter()
-            .any(|b| state_at(r, b.local_pos).is_some_and(supported))
+            .any(|b| match dispatch_state(r, b, v) {
+                Ok(state) => state.is_some_and(supported),
+                Err(_) => true,
+            })
     })
 }
 /// Only visible display slots are prepared; container inventories never enter this list.
@@ -190,9 +221,12 @@ pub fn collect_block_entity_item_stacks(scene: &Scene) -> Vec<(ItemStack, i32)> 
     for r in &scene.regions {
         let v = version(scene, r);
         for b in &r.block_entities {
-            let Some(state) = state_at(r, b.local_pos).filter(|s| supported(s)) else {
+            let Ok(Some(state)) = dispatch_state(r, b, v) else {
                 continue;
             };
+            if !supported(state) {
+                continue;
+            }
             if validate_nbt(&b.data).is_err() {
                 continue;
             }
@@ -214,7 +248,7 @@ pub(crate) fn collect_block_entity_text_components(
     for region in &scene.regions {
         let version = version(scene, region);
         for block in &region.block_entities {
-            let Some(state) = state_at(region, block.local_pos) else {
+            let Ok(Some(state)) = dispatch_state(region, block, version) else {
                 continue;
             };
             result.extend(displays::collect_texts(state, &block.data, version));
@@ -262,17 +296,21 @@ pub fn append_block_entity_details(
     }
     let displays = displays::prepare(scene, source, limits)?;
     let neighbors = neighbors::prepare(scene)?;
+    let mut piston_models = piston::Models::default();
     let mut textures = TextureSet::new();
     let mut merged = mesh.textures.clone();
     let mut prepared = Vec::new();
+    let mut diagnostics = Vec::new();
     let mut records = usize::try_from(mesh.statistics.entities)
         .map_err(|_| EntityMeshError::limit("existing entity count exceeds platform budget"))?;
     let mut prepared_quads = mesh.pages.iter().map(|p| p.quads.len()).sum::<usize>();
     for (r_index, r) in scene.regions.iter().enumerate() {
         let v = version(scene, r);
         for (index, b) in r.block_entities.iter().enumerate() {
-            let Some(state) = state_at(r, b.local_pos).filter(|s| supported(s)) else {
-                continue;
+            let state = match dispatch_state(r, b, v) {
+                Ok(Some(state)) if supported(state) => Ok(state),
+                Err(check) => Err(check),
+                _ => continue,
             };
             records = records
                 .checked_add(1)
@@ -280,15 +318,37 @@ pub fn append_block_entity_details(
             if records > limits.max_entities {
                 return Err(EntityMeshError::limit("block detail record limit exceeded"));
             }
+            let state = match state {
+                Ok(state) => state,
+                Err((code, expected)) => {
+                    let message = match (code, expected) {
+                        (BLOCK_ENTITY_MISMATCH, Some(expected)) => {
+                            format!("id: saved type does not match block type {expected}")
+                        }
+                        (BLOCK_ENTITY_MISMATCH, None) => {
+                            "id: block state does not accept this saved type".into()
+                        }
+                        _ => format!("id: unregistered block entity type at data version {v}"),
+                    };
+                    diagnostics.push(block_diagnostic(r, b, index, code, &message));
+                    continue;
+                }
+            };
             validate_nbt(&b.data)?;
             let mut output = surfaces::prepare(source, &mut textures, state, &b.data, v)?;
+            let world_pos = b.world_pos(r.origin);
+            let placed_markers = name(state) == "test_instance_block";
+            if placed_markers {
+                test_instance::append(
+                    &mut output,
+                    &b.data,
+                    v,
+                    world_pos,
+                    scene.metadata.original_origin,
+                );
+            }
             surfaces::diagnose_portal(&mut output, source, &mut merged, state)?;
-            neighbors::validate(
-                &mut output,
-                neighbors.as_ref(),
-                state,
-                b.world_pos(r.origin),
-            );
+            neighbors::validate(&mut output, neighbors.as_ref(), state, world_pos);
             items::append(&mut output, &mut textures, items, state, &b.data, v)?;
             displays::append(
                 &mut output,
@@ -301,6 +361,7 @@ pub fn append_block_entity_details(
                 &b.data,
                 v,
             )?;
+            piston_models.append(&mut output, source, &mut textures, state, &b.data)?;
             prepared_quads = prepared_quads
                 .checked_add(output.quads.len())
                 .ok_or_else(|| EntityMeshError::limit("block detail quad count overflow"))?;
@@ -309,12 +370,12 @@ pub fn append_block_entity_details(
                     "block detail geometry exceeds cumulative quad/vertex budget",
                 ));
             }
-            let world = b.world_pos(r.origin).map(|p| p as f64);
+            let world = world_pos.map(|p| p as f64);
             let placement = Transform::translation(world);
             for q in &mut output.quads {
                 q.transform(placement);
             }
-            prepared.push((r, b, index, world, output));
+            prepared.push((r, b, index, world, placed_markers, output));
         }
     }
     // Limits are cumulative with the caller's existing geometry, not reset for details.
@@ -339,15 +400,13 @@ pub fn append_block_entity_details(
     };
     let mut builder = PageBuilder::new(remaining);
     let mut remap = BTreeMap::new();
-    let mut diagnostics = Vec::new();
     let mut bounds = mesh.bounds;
     let mut replacements = BTreeSet::new();
     let mut block_entities = 0u64;
     let mut rendered_block_entities = 0u64;
-    for (r, b, index, world, output) in prepared {
+    for (r, b, index, world, placed_markers, output) in prepared {
         block_entities += 1;
         rendered_block_entities += u64::from(!output.quads.is_empty());
-        let origin = builder.page_origin(world)?;
         if output.replaces_base {
             replacements.insert(b.world_pos(r.origin));
         }
@@ -355,6 +414,13 @@ pub fn append_block_entity_details(
             if q.texture != NO_TEXTURE {
                 q.texture = copy_texture(&mut merged, &textures, q.texture, &mut remap)?;
             }
+            // Saved test errors can be far outside the source block's page.
+            let page_anchor = if placed_markers {
+                q.positions[0]
+            } else {
+                world
+            };
+            let origin = builder.page_origin(page_anchor)?;
             builder.push_entity(origin, &q)?;
             for p in &q.positions {
                 for (axis, coordinate) in p.iter().enumerate() {
@@ -365,14 +431,7 @@ pub fn append_block_entity_details(
             }
         }
         for (code, message) in output.diagnostics {
-            diagnostics.push(EntityMeshDiagnostic::new(
-                &r.name,
-                &b.id,
-                None,
-                index,
-                code,
-                format!("block {:?}: {message}", b.local_pos),
-            ));
+            diagnostics.push(block_diagnostic(r, b, index, code, &message));
         }
     }
     let pages = builder.finish();
@@ -389,10 +448,11 @@ pub fn append_block_entity_details(
     }
     for d in &diagnostics {
         match d.code {
-            MISSING_ITEM => mesh.statistics.missing_models += 1,
+            MISSING_ITEM | MISSING_MODEL => mesh.statistics.missing_models += 1,
             MISSING_SPECIAL => mesh.statistics.missing_special_handlers += 1,
             MISSING_TEXTURE => mesh.statistics.missing_textures += 1,
-            INVALID_STATE => mesh.statistics.malformed += 1,
+            INVALID_STATE | BLOCK_ENTITY_MISMATCH => mesh.statistics.malformed += 1,
+            UNKNOWN_BLOCK_ENTITY => mesh.statistics.unknown += 1,
             _ => (),
         }
     }
@@ -402,8 +462,38 @@ pub fn append_block_entity_details(
     mesh.statistics.pages = mesh.pages.len() as u64;
     mesh.textures = merged;
     mesh.bounds = bounds;
+    diagnostics.sort_by(|a, b| {
+        (&a.region, a.entity_index, a.code).cmp(&(&b.region, b.entity_index, b.code))
+    });
     mesh.diagnostics.extend(diagnostics);
     Ok(replacements)
+}
+
+fn block_diagnostic(
+    region: &Region,
+    record: &BlockEntity,
+    index: usize,
+    code: &'static str,
+    message: &str,
+) -> EntityMeshDiagnostic {
+    let id = if record.id.len() <= 128
+        && record
+            .id
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"_:-./".contains(&c))
+    {
+        &record.id
+    } else {
+        "<invalid>"
+    };
+    EntityMeshDiagnostic::new(
+        &region.name,
+        id,
+        None,
+        index,
+        code,
+        format!("block {:?}: {message}", record.local_pos),
+    )
 }
 pub(crate) fn copy_texture(
     target: &mut TextureSet,

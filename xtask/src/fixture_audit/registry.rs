@@ -107,28 +107,3 @@ pub(super) fn canonical_id(id: &str) -> String {
         format!("minecraft:{id}")
     }
 }
-
-// The two registries use independent protocol IDs. Resolve vanilla aliases
-// before checking BOTH memberships in the record's actual release.
-pub(super) fn owner(block: &str) -> Option<&str> {
-    let name = block.strip_prefix("minecraft:")?;
-    Some(match name {
-        "piston" | "piston_head" => return None,
-        "moving_piston" => "minecraft:piston",
-        "spawner" => "minecraft:mob_spawner",
-        "soul_campfire" => "minecraft:campfire",
-        "bee_nest" => "minecraft:beehive",
-        "suspicious_sand" | "suspicious_gravel" => "minecraft:brushable_block",
-        "chain_command_block" | "repeating_command_block" => "minecraft:command_block",
-        _ if name.ends_with("_hanging_sign") => "minecraft:hanging_sign",
-        _ if name.ends_with("_sign") => "minecraft:sign",
-        _ if name.ends_with("_banner") => "minecraft:banner",
-        _ if name.ends_with("_bed") => "minecraft:bed",
-        _ if name.ends_with("_shelf") => "minecraft:shelf",
-        _ if name.ends_with("_skull") || name.ends_with("_head") => "minecraft:skull",
-        _ if name.ends_with("_shulker_box") => "minecraft:shulker_box",
-        _ if name.ends_with("copper_chest") => "minecraft:chest",
-        _ if name.ends_with("_copper_golem_statue") => "minecraft:copper_golem_statue",
-        _ => block,
-    })
-}

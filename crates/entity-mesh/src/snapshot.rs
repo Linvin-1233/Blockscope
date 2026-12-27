@@ -526,8 +526,9 @@ pub(crate) fn build_entity_mesh_for_content(
         .iter()
         .filter(|_| content.include_block_entity_details)
     {
+        let version = crate::block_entity::version(scene, region);
         for (index, entity) in region.block_entities.iter().enumerate() {
-            let Some(geometry) = crate::sign::sign_at(region, entity.local_pos) else {
+            let Some(geometry) = crate::sign::sign_at(region, entity, version) else {
                 continue;
             };
             let world = entity.world_pos(region.origin).map(|v| v as f64);
@@ -539,6 +540,9 @@ pub(crate) fn build_entity_mesh_for_content(
                         .map(|p| std::array::from_fn(|a| world[a] + f64::from(p[a]) / 16.0)),
                 );
                 any_geometry = true;
+            }
+            if !crate::sign::has_text_tags(&entity.data) {
+                continue;
             }
             let Some(text) = inputs.text else {
                 diagnostics.push(EntityMeshDiagnostic::new(

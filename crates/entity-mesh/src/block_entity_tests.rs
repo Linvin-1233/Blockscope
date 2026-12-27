@@ -23,7 +23,8 @@ pub(super) fn scene(name: &str, data: NbtCompound) -> Scene {
             palette: vec![BlockStateKey::simple(name)],
             states: PackedIndices::from_values(1, &[0]).unwrap(),
             block_entities: vec![BlockEntity {
-                id: name.into(),
+                // These detail tests construct payloads without an explicit ID.
+                id: "unknown".into(),
                 local_pos: [0; 3],
                 data,
             }],
@@ -355,6 +356,64 @@ fn duplicate_saved_slots_use_last_value_like_container_loading() {
 }
 
 #[test]
+fn block_entity_ids_follow_vanilla_block_owners_and_saved_versions() {
+    let dispatch = |block, id: &str, version, explicit| {
+        let mut data = NbtCompound::default();
+        if explicit {
+            data.insert("id".into(), NbtValue::String(id.into()));
+        }
+        let mut scene = scene(block, data);
+        let region = &mut scene.regions[0];
+        region.block_entities[0].id = id.into();
+        dispatch_state(region, &region.block_entities[0], version)
+            .map(|state| state.is_some())
+            .map_err(|(code, _)| code)
+    };
+    for (block, id, version) in [
+        ("minecraft:soul_campfire", "campfire", 5023),
+        (
+            "minecraft:waxed_oxidized_copper_chest",
+            "minecraft:chest",
+            5023,
+        ),
+        (
+            "minecraft:poplar_wall_hanging_sign",
+            "minecraft:hanging_sign",
+            5023,
+        ),
+        ("minecraft:oak_wall_sign", "minecraft:sign", 3463),
+        ("minecraft:oak_sign", "Sign", 500),
+        ("minecraft:red_bed", "minecraft:bed", 4790),
+    ] {
+        assert_eq!(
+            dispatch(block, id, version, true),
+            Ok(true),
+            "{id} on {block}"
+        );
+    }
+    assert_eq!(
+        dispatch("minecraft:red_bed", "minecraft:bed", 4903, true),
+        Err(UNKNOWN_BLOCK_ENTITY)
+    );
+    assert_eq!(
+        dispatch("minecraft:trapped_chest", "minecraft:chest", 5023, true),
+        Err(BLOCK_ENTITY_MISMATCH)
+    );
+    assert_eq!(
+        dispatch("minecraft:stone_head", "minecraft:skull", 5023, true),
+        Err(BLOCK_ENTITY_MISMATCH)
+    );
+    assert_eq!(
+        dispatch("minecraft:oak_sign", "unknown", 3463, false),
+        Ok(true)
+    );
+    assert_eq!(
+        dispatch("minecraft:oak_sign", "unknown", 3463, true),
+        Err(UNKNOWN_BLOCK_ENTITY)
+    );
+}
+
+#[test]
 fn banner_order_color_uv_and_alpha_reach_final_mesh_without_base_duplicates() {
     let dir = tempfile::tempdir().unwrap();
     write_png(
@@ -678,4 +737,53 @@ fn nested_spawner_entity_input_fails_before_preparing_resources() {
         )
         .is_err()
     );
+}
+
+#[test]
+fn remote_test_marker_geometry_keeps_page_local_precision_and_page_limits() {
+    let mut error = NbtCompound::default();
+    error.insert("pos".into(), NbtValue::IntArray(vec![1_000_015, 34, -56]));
+    error.insert("text".into(), NbtValue::String("witness".into()));
+    let mut data = NbtCompound::default();
+    data.insert(
+        "errors".into(),
+        list(vec![NbtValue::Compound(error)], NbtTagType::Compound),
+    );
+    let mut scene = scene("minecraft:test_instance_block", data);
+    scene.metadata.original_origin = Some([10, 24, -66]);
+    let mut mesh = empty_mesh(&scene);
+    let limits = EntityMeshLimits {
+        max_pages: 1,
+        ..Default::default()
+    };
+    let source = AssetSource::new();
+    append(&scene, &source, &mut mesh, &limits).unwrap();
+    assert_eq!(mesh.statistics.quads, 6);
+    let page = &mesh.pages[0];
+    assert!((page.origin[0] - 1_000_000).abs() <= 16);
+    let x = page
+        .quads
+        .iter()
+        .flat_map(|quad| quad.positions(page))
+        .map(|p| f64::from(p[0]) + f64::from(page.origin[0]) - 1_000_005.0);
+    let (min, max) = x.fold((f64::INFINITY, f64::NEG_INFINITY), |(min, max), x| {
+        (min.min(x), max.max(x))
+    });
+    assert!((min - -0.02).abs() < 1e-5 && (max - 1.02).abs() < 1e-5);
+    let limits = EntityMeshLimits {
+        max_pages: 0,
+        ..limits
+    };
+    let error = append(&scene, &source, &mut empty_mesh(&scene), &limits).unwrap_err();
+    assert_eq!(error.code, crate::EntityMeshErrorCode::Limit);
+
+    scene.metadata.original_origin = Some([i32::MIN, 24, -66]);
+    let error = append(
+        &scene,
+        &source,
+        &mut empty_mesh(&scene),
+        &Default::default(),
+    )
+    .unwrap_err();
+    assert_eq!(error.code, crate::EntityMeshErrorCode::Coordinate);
 }

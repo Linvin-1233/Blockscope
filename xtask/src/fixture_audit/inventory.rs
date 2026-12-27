@@ -1,4 +1,5 @@
-use super::registry::{Registry, owner};
+use super::registry::Registry;
+use blockscope_entity_mesh::block_entity_owner;
 use blockscope_mesh::{
     BlockCatalog, ColorBlockCatalog, EndPortalSurface, SignGeometry, block_entity_geometry,
 };
@@ -75,7 +76,7 @@ pub(super) fn inventory(
                 .push(release.label.clone());
         }
         for block in report.blocks.entries.keys() {
-            if let Some(id) = owner(block)
+            if let Some(id) = block_entity_owner(block, release.data_version)
                 && report.types.entries.contains_key(id)
                 && let Some(entry) = ids.get_mut(id)
             {
@@ -159,6 +160,8 @@ impl TypeAudit {
             | "minecraft:vault"
             | "minecraft:brushable_block" => Some("items::append"),
             "minecraft:mob_spawner" | "minecraft:trial_spawner" => Some("displays::append"),
+            "minecraft:piston" => Some("piston::Models::append"),
+            "minecraft:test_instance_block" => Some("test_instance::append"),
             _ => self.additional_renderer,
         };
     }
