@@ -5,6 +5,7 @@ use crate::quad::EntityQuad;
 use blockscope_entity::{Attachment, AttachmentItemContext, ItemVariant, VariantModel};
 use blockscope_item::{
     ItemDisplayContext, ItemMesh, ItemMeshKind, ItemRenderContext, ItemSnapshot, ItemStack,
+    uses_baked_stack_clusters,
 };
 use blockscope_mesh::{NO_TEXTURE, RenderLayer, Rgba};
 use blockscope_nbt::{NbtCompound, NbtValue};
@@ -82,8 +83,16 @@ pub(crate) fn item_entity_quads_with_static_drop_root(
         return item_quads_for_mesh(&mesh, items, item_offset, model_transform.then(root));
     }
     let mut output = ItemOutput::default();
-    // Freeze bob/spin at age=0, phase=0. The model's bottom determines hover height.
-    let hover = Transform::translation([0.0, 0.1625 - f64::from(mesh.bounds[1]), 0.0]);
+    // Freeze bob/spin at age=0, phase=0. Before 1.21.5 the renderer lifted the
+    // model origin using the first layer's ground scale instead of its bounds.
+    let hover_y = if uses_baked_stack_clusters(data_version)
+        && let Some(scale_y) = items.baked_ground_scale_y(&stack, data_version, &context)
+    {
+        0.1 + 0.25 * f64::from(scale_y)
+    } else {
+        0.1625 - f64::from(mesh.bounds[1])
+    };
+    let hover = Transform::translation([0.0, hover_y, 0.0]);
     let copies = copy_count(stack.count);
     let depth = mesh.bounds[5] - mesh.bounds[2];
     let mut seeded = seeded_stack_offsets(items, &stack, &context, data_version, depth);

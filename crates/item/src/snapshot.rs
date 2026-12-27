@@ -209,6 +209,19 @@ impl ItemSnapshot {
         Some(flat.then(|| 0.09375 * first_layer.display.ground.unwrap_or_default().scale[2]))
     }
 
+    /// Ground Y scale of the first selected baked layer, before other model transforms.
+    /// Returns `None` when that layer cannot be determined.
+    pub fn baked_ground_scale_y(
+        &self,
+        stack: &ItemStack,
+        version: i32,
+        context: &ItemRenderContext,
+    ) -> Option<f32> {
+        let model = self.models.get(&ItemModelKey::new(stack, version))?;
+        let first_layer = first_baked_layer(&model.model, stack, context, &mut Vec::new())??;
+        Some(first_layer.display.ground.unwrap_or_default().scale[1])
+    }
+
     pub fn resolve(
         &self,
         stack: &ItemStack,
