@@ -16,8 +16,12 @@ pub(crate) fn apply(
 ) {
     match entity.id.as_str() {
         "minecraft:mooshroom" => mushrooms(entity, family, variant),
-        "minecraft:fox" if (3463..=3465).contains(&data_version) || data_version >= 4786 => {
-            fox_item(entity, family, variant, pose);
+        "minecraft:fox"
+            if (3463..=3465).contains(&data_version)
+                || (3578..=4556).contains(&data_version)
+                || data_version >= 4786 =>
+        {
+            fox_item(entity, data_version, family, variant, pose);
         }
         "minecraft:dolphin" if (3463..=4671).contains(&data_version) || data_version >= 4786 => {
             dolphin_item(entity, data_version, variant, pose);
@@ -80,7 +84,11 @@ fn held_source(entity: &Entity, offhand: bool) -> Option<NbtPath> {
     } else {
         "HandItems[0]"
     };
-    let source = NbtPath::parse(source).expect("fixed animal hand path");
+    nonempty_hand_path(entity, source)
+}
+
+fn nonempty_hand_path(entity: &Entity, path: &str) -> Option<NbtPath> {
+    let source = NbtPath::parse(path).expect("fixed animal hand path");
     source
         .get(&entity.data)
         .is_some_and(nonempty_stack)
@@ -107,11 +115,19 @@ fn item_attachment(source: NbtPath, part: Option<String>, transform: TransformSp
 /// that distinction instead of inheriting the head part's -120 degree sleep yaw.
 fn fox_item(
     entity: &Entity,
+    data_version: i32,
     family: &mut Arc<ModelFamily>,
     variant: &mut Arc<EntityVariant>,
     pose: &ResolvedPose,
 ) {
-    let Some(source) = held_source(entity, false) else {
+    // Mob saved HandItems through 1.21.4; LivingEntity switched to
+    // equipment in 1.21.5. FoxHeldItemLayer reads mainhand in both eras.
+    let source = match data_version {
+        3578..=4324 => nonempty_hand_path(entity, "HandItems[0]"),
+        4325..=4556 => nonempty_hand_path(entity, "equipment.mainhand"),
+        _ => held_source(entity, false),
+    };
+    let Some(source) = source else {
         return;
     };
     let baby = family.id.contains("_baby");
