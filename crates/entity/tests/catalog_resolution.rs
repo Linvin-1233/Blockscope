@@ -200,6 +200,170 @@ fn custom_armadillo_keeps_its_body_in_the_saved_shell_state() {
 }
 
 #[test]
+fn custom_llamas_keep_their_geometry_and_declared_texture_slots() {
+    let legacy_carpet = NbtValue::Compound(NbtCompound {
+        entries: [
+            (
+                "id".into(),
+                NbtValue::String("minecraft:blue_carpet".into()),
+            ),
+            ("Count".into(), NbtValue::Byte(1)),
+        ]
+        .into(),
+    });
+    let equipment = NbtValue::Compound(NbtCompound {
+        entries: [("body".into(), legacy_carpet.clone())].into(),
+    });
+    let mut actual = Vec::new();
+    for (species, model, part, version, saved) in [
+        ("trader_llama", "trader_llama_adult", "body", 4435, None),
+        (
+            "llama",
+            "llama_adult",
+            "body",
+            4435,
+            Some(("equipment", equipment)),
+        ),
+        (
+            "llama",
+            "llama_baby_legacy",
+            "head",
+            3465,
+            Some(("DecorItem", legacy_carpet)),
+        ),
+    ] {
+        let catalog = custom_catalog_with_entry(species, model, part, |entry| {
+            entry["versions"]["min"] = json!(3465);
+        });
+        let mut llama = entity(species);
+        if let Some((key, value)) = saved {
+            llama.data.insert(key.into(), value);
+        }
+        let resolved = catalog.resolve(&llama, version);
+        let ResolvedModel::Parts { family } = &resolved.model else {
+            panic!("expected parts model");
+        };
+        let VariantModel::Parts(parts) = &resolved.variant.model else {
+            panic!("expected parts variant");
+        };
+        let declared = catalog
+            .families()
+            .find(|family| family.id == model)
+            .unwrap();
+        actual.push((
+            species,
+            version,
+            family.parts == declared.parts,
+            parts.textures.clone(),
+            resolved
+                .code_paths
+                .intersection(&["DecorItem", "body_armor_item", "equipment"].into())
+                .copied()
+                .collect::<Vec<_>>(),
+        ));
+    }
+    assert_eq!(
+        actual,
+        [
+            (
+                "trader_llama",
+                4435,
+                true,
+                vec!["example:entity/cartoon".to_owned()],
+                vec![]
+            ),
+            (
+                "llama",
+                4435,
+                true,
+                vec!["example:entity/cartoon".to_owned()],
+                vec![]
+            ),
+            (
+                "llama",
+                3465,
+                true,
+                vec!["example:entity/cartoon".to_owned()],
+                vec![]
+            ),
+        ]
+    );
+}
+
+#[test]
+fn custom_armadillo_and_bee_keep_declared_poses_and_do_not_claim_builtin_state() {
+    let mut actual = Vec::new();
+    for (species, family, part, version, saved) in [
+        ("armadillo", "armadillo_adult", "head", 4435, None),
+        (
+            "armadillo",
+            "armadillo_baby",
+            "head",
+            3953,
+            Some(("state", NbtValue::String("scared".into()))),
+        ),
+        ("bee", "bee_adult", "right_wing", 4435, None),
+        (
+            "bee",
+            "bee_baby",
+            "right_wing",
+            4435,
+            Some(("OnGround", NbtValue::Byte(1))),
+        ),
+    ] {
+        let catalog = custom_catalog_with_entry(species, family, part, |entry| {
+            entry["versions"]["min"] = json!(3953);
+            entry["variants"][0]["model"]["pose"] = json!({
+                "fixedRotations": {part: [0.0, 0.0, 60.0]},
+                "headPart": part,
+            });
+        });
+        let mut mob = entity(species);
+        if let Some((key, value)) = saved {
+            mob.data.insert(key.into(), value);
+        }
+        let resolved = catalog.resolve(&mob, version);
+        actual.push((
+            family,
+            resolved.pose.part_rotations[part],
+            resolved.pose.head_part.as_deref() == Some(part),
+            resolved.pose.part_translations.is_empty(),
+            resolved.code_paths.contains("OnGround") || resolved.code_paths.contains("state"),
+        ));
+    }
+    assert_eq!(
+        actual,
+        [
+            ("armadillo_adult", [0.0, 0.0, 60.0], true, true, false),
+            ("armadillo_baby", [0.0, 0.0, 60.0], true, true, false),
+            ("bee_adult", [0.0, 0.0, 60.0], true, true, false),
+            ("bee_baby", [0.0, 0.0, 60.0], true, true, false),
+        ]
+    );
+}
+
+#[test]
+fn custom_historical_fox_uses_the_shared_saved_sitting_and_sleeping_poses() {
+    let catalog = custom_catalog("fox", "fox_baby");
+    let mut fox = entity("fox");
+    fox.data.insert("Crouching".into(), NbtValue::Byte(1));
+    fox.data.insert("Sitting".into(), NbtValue::Byte(1));
+    let sitting = catalog.resolve(&fox, 4435);
+    fox.data.insert("Sleeping".into(), NbtValue::Byte(1));
+    let sleeping = catalog.resolve(&fox, 4435);
+    assert_eq!(
+        [
+            sitting.pose.part_translations["body"],
+            sleeping.pose.part_translations["body"],
+        ],
+        [[0.0, -3.0, -4.5], [-1.5, -1.5, -1.5]]
+    );
+    assert!(sitting.code_paths.contains("Sitting"));
+    assert!(sleeping.code_paths.contains("Sleeping"));
+    assert!(sleeping.pose.hidden_parts.contains("right_front_leg"));
+}
+
+#[test]
 fn custom_pig_does_not_gain_a_builtin_saddle_layer() {
     let catalog = custom_catalog("pig", "my_pig");
     let mut pig = entity("pig");
