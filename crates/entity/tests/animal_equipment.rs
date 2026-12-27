@@ -196,16 +196,18 @@ fn historical_armadillos_keep_the_scaled_body_children_inside_the_shell() {
 }
 
 #[test]
-fn unverified_historical_baby_sitting_poses_remain_visible_to_the_audit() {
-    for version in [3465, 4556, 4671] {
+fn baby_sitting_is_consumed_only_for_verified_catalog_versions() {
+    for version in [3465, 4556, 4670, 4672] {
         for id in ["cat", "wolf"] {
             let saved = resolve(id, -1, version, &[("Sitting", NbtValue::Byte(1))]);
             assert!(!saved.code_paths.contains("Sitting"), "{id}/{version}");
         }
     }
-    for id in ["cat", "wolf"] {
-        let saved = resolve(id, -1, 4903, &[("Sitting", NbtValue::Byte(1))]);
-        assert!(saved.code_paths.contains("Sitting"), "{id}/4903");
+    for version in [4671, 4903] {
+        for id in ["cat", "wolf"] {
+            let saved = resolve(id, -1, version, &[("Sitting", NbtValue::Byte(1))]);
+            assert!(saved.code_paths.contains("Sitting"), "{id}/{version}");
+        }
     }
 }
 

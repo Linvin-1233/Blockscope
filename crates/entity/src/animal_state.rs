@@ -5,6 +5,8 @@ use std::sync::Arc;
 
 /// Data version that introduced the 26.2 wolf, cat and fox catalog entries.
 const COMPANIONS_26_2: i32 = 4786;
+/// Data version of the audited pre-26.2 companion baby layers and poses.
+const COMPANIONS_1_21_11: i32 = 4671;
 /// Data version that introduced the 26.2 sheep catalog entry.
 const SHEEP_26_2: i32 = 4671;
 
@@ -23,8 +25,6 @@ const WOLF_VARIANTS: &[&str] = &[
     "pale", "spotted", "snowy", "black", "ashen", "rusty", "woods", "chestnut", "striped",
 ];
 
-// Derived from live 26.2 setupAnim calls at rest, with Y-down positions/X-Z
-// rotations converted to Y-up. Baby models have their own sitting transforms.
 pub(crate) fn apply(
     entity: &Entity,
     data_version: i32,
@@ -48,40 +48,33 @@ pub(crate) fn apply(
 
 /// Top-level NBT keys this module reads for the given entity.
 pub(crate) fn consumed_paths(entity: &Entity, data_version: i32) -> &'static [&'static str] {
-    if data_version < COMPANIONS_26_2 && integer(entity.data.get("Age")).is_some_and(|age| age < 0)
+    if data_version < COMPANIONS_26_2
+        && data_version != COMPANIONS_1_21_11
+        && integer(entity.data.get("Age")).is_some_and(|age| age < 0)
     {
-        // apply_saved_pose intentionally leaves these historical per-group baby
-        // poses untouched. Keep their saved Sitting key visible in the audit.
+        // Keep Sitting visible in the audit for unverified baby poses.
         match entity.id.as_str() {
             "minecraft:cat" => return &["CollarColor", "Owner"],
-            "minecraft:wolf" if data_version == 4671 => {
-                return &[
-                    "Owner",
-                    "variant",
-                    "anger_end_time",
-                    "AngerTime",
-                    "CollarColor",
-                    "equipment",
-                    "body_armor_item",
-                    "BodyArmorItem",
-                ];
-            }
             "minecraft:wolf" => return &["Owner", "AngerTime", "CollarColor"],
             _ => {}
         }
     }
     match entity.id.as_str() {
-        "minecraft:wolf" if data_version >= COMPANIONS_26_2 || data_version == 4671 => &[
-            "Sitting",
-            "Owner",
-            "variant",
-            "anger_end_time",
-            "AngerTime",
-            "CollarColor",
-            "equipment",
-            "body_armor_item",
-            "BodyArmorItem",
-        ],
+        "minecraft:wolf"
+            if data_version >= COMPANIONS_26_2 || data_version == COMPANIONS_1_21_11 =>
+        {
+            &[
+                "Sitting",
+                "Owner",
+                "variant",
+                "anger_end_time",
+                "AngerTime",
+                "CollarColor",
+                "equipment",
+                "body_armor_item",
+                "BodyArmorItem",
+            ]
+        }
         "minecraft:wolf" => &["Sitting", "Owner", "AngerTime", "CollarColor"],
         "minecraft:cat" => &["Sitting", "CollarColor", "Owner"],
         "minecraft:fox" if data_version >= COMPANIONS_26_2 => &[
@@ -156,6 +149,16 @@ fn apply_saved_pose(entity: &Entity, data_version: i32, family: &str, pose: &mut
         return;
     }
     match entity.id.as_str() {
+        "minecraft:wolf"
+            if baby && data_version == COMPANIONS_1_21_11 && flag(entity, "Sitting") =>
+        {
+            historical_wolf_pup_sitting(entity, pose);
+        }
+        "minecraft:cat"
+            if baby && data_version == COMPANIONS_1_21_11 && flag(entity, "Sitting") =>
+        {
+            historical_kitten_sitting(pose);
+        }
         "minecraft:wolf" if flag(entity, "Sitting") => wolf_sitting(baby, pose),
         "minecraft:cat" if flag(entity, "Sitting") => cat_sitting(baby, pose),
         // FoxModel.setupAnim tests crouching before sleeping and sitting.
@@ -413,6 +416,44 @@ fn part(pose: &mut ResolvedPose, name: &str, translation: [f32; 3], rotation: [f
     pose.part_rotations.insert(name.into(), rotation);
 }
 
+// Measured from the baby models submitted by the 1.21.11 renderers at rest.
+// These are Y-up offsets from the baked pivots, before the cat's 0.8 root scale.
+fn historical_kitten_sitting(pose: &mut ResolvedPose) {
+    part(pose, "body", [0.0, 2.0, 2.5], [-45.0, 0.0, 0.0]);
+    pose.part_translations
+        .insert("head".into(), [0.0, 1.65, 0.5]);
+    part(pose, "tail1", [0.0, -4.0, -1.0], [-99.0, 0.0, 0.0]);
+    part(pose, "tail2", [0.0, -1.0, -0.4], [-153.0, 0.0, 0.0]);
+    for name in ["right_front_leg", "left_front_leg"] {
+        part(pose, name, [0.0, -1.0, -1.0], [9.0, 0.0, 0.0]);
+    }
+    for name in ["right_hind_leg", "left_hind_leg"] {
+        part(pose, name, [0.0, -1.5, -2.0], [90.0, 0.0, 0.0]);
+    }
+}
+
+fn historical_wolf_pup_sitting(entity: &Entity, pose: &mut ResolvedPose) {
+    part(pose, "body", [0.0, -2.0, -1.0], [-45.0, 0.0, 0.0]);
+    part(pose, "upper_body", [0.0, -1.0, 0.0], [-72.0, 0.0, 0.0]);
+    // Wolf.getTailAngle at rest, using the full-health angle for tame wolves.
+    let tail_pitch = if wolf_angry(entity) {
+        -88.2
+    } else if entity.data.get("Owner").is_some() {
+        -99.0
+    } else {
+        -36.0
+    };
+    part(pose, "tail", [0.0, -4.5, -1.0], [tail_pitch, 0.0, 0.0]);
+    for (name, x) in [("right_front_leg", 0.005), ("left_front_leg", -0.005)] {
+        part(pose, name, [x, -0.5, 0.0], [27.0, 0.0, 0.0]);
+    }
+    for name in ["right_hind_leg", "left_hind_leg"] {
+        part(pose, name, [0.0, -3.35, -2.5], [90.0, 0.0, 0.0]);
+    }
+}
+
+// 26.2 setupAnim at rest, converted from Y-down to Y-up. These baby models
+// have different proportions and sitting transforms from the historical ones.
 fn wolf_sitting(baby: bool, pose: &mut ResolvedPose) {
     part(
         pose,
