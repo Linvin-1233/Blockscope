@@ -221,4 +221,111 @@ fn horse_armor_reads_each_saved_slot_and_keeps_the_foal_rig() {
         textures(&leather).last().unwrap(),
         "entity/equipment/horse_body/leather"
     );
+
+    let equipped = resolve(
+        "horse",
+        4556,
+        0,
+        &[(
+            "equipment",
+            compound(&[
+                ("saddle", stack("saddle", 4556)),
+                ("body", stack("copper_horse_armor", 4556)),
+            ]),
+        )],
+    );
+    assert!(textures(&equipped).ends_with(&[
+        "entity/equipment/horse_body/copper".into(),
+        "entity/equipment/horse_saddle/saddle".into(),
+    ]));
+}
+
+#[test]
+fn saved_scale_multiplies_either_renderer_or_baked_species_scale() {
+    for (version, scale, list, id, name, base, modifiers, amount, operation) in [
+        (
+            3837,
+            0.87,
+            "Attributes",
+            "Name",
+            "generic.scale",
+            "Base",
+            "Modifiers",
+            "Amount",
+            "Operation",
+        ),
+        (
+            3953,
+            0.87,
+            "attributes",
+            "id",
+            "generic.scale",
+            "base",
+            "modifiers",
+            "amount",
+            "operation",
+        ),
+        (
+            4080,
+            0.87,
+            "attributes",
+            "id",
+            "scale",
+            "base",
+            "modifiers",
+            "amount",
+            "operation",
+        ),
+        (
+            4556,
+            1.0,
+            "attributes",
+            "id",
+            "scale",
+            "base",
+            "modifiers",
+            "amount",
+            "operation",
+        ),
+    ] {
+        let old = version < 3953;
+        let operator = |index, name: &str| {
+            if old {
+                NbtValue::Int(index)
+            } else {
+                NbtValue::String(name.into())
+            }
+        };
+        let modifier = |index, name, value| {
+            compound(&[
+                (
+                    "id",
+                    NbtValue::String(format!("minecraft:scale_test_{index}")),
+                ),
+                ("UUID", NbtValue::IntArray(vec![0, 0, 0, index])),
+                (amount, NbtValue::Double(value)),
+                (operation, operator(index, name)),
+            ])
+        };
+        let attributes = NbtValue::List(NbtList {
+            element_type: NbtTagType::Compound,
+            values: vec![compound(&[
+                (id, NbtValue::String(format!("minecraft:{name}"))),
+                (base, NbtValue::Double(2.0)),
+                (
+                    modifiers,
+                    NbtValue::List(NbtList {
+                        element_type: NbtTagType::Compound,
+                        values: vec![
+                            modifier(0, "add_value", 0.5),
+                            modifier(1, "add_multiplied_base", 0.2),
+                            modifier(2, "add_multiplied_total", 0.25),
+                        ],
+                    }),
+                ),
+            ])],
+        });
+        let donkey = resolve("donkey", version, -24000, &[(list, attributes)]);
+        assert!((donkey.pose.scale - 3.75 * scale).abs() < 1e-6, "{version}");
+    }
 }

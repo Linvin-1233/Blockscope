@@ -719,6 +719,50 @@
           "sourceVersion": "26.2"
         }
       ]
+    },
+    {
+      "id": "minecraft:donkey",
+      "versions": {"min": 3578, "max": 4556},
+      "category": "animal",
+      "dimensions": {"width": 1.3964844, "height": 1.5},
+      "defaultVariant": "default",
+      "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "donkey_baby_legacy", "textures": ["entity/horse/donkey"], "pose": {"headPart": "head_parts", "visibilityBindings": [{"part": "left_chest", "source": "ChestedHorse", "equals": true}, {"part": "right_chest", "source": "ChestedHorse", "equals": true}]}}, "reviewed": false, "sourceVersion": "1.20.2–1.21.10", "when": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}},
+        {"id": "default", "model": {"kind": "parts", "family": "donkey_adult", "textures": ["entity/horse/donkey"], "pose": {"headPart": "head_parts", "visibilityBindings": [{"part": "left_chest", "source": "ChestedHorse", "equals": true}, {"part": "right_chest", "source": "ChestedHorse", "equals": true}]}}, "reviewed": false, "sourceVersion": "1.20.2–1.21.10"}
+      ]
+    },
+    {
+      "id": "minecraft:mule",
+      "versions": {"min": 3578, "max": 4556},
+      "category": "animal",
+      "dimensions": {"width": 1.3964844, "height": 1.6},
+      "defaultVariant": "default",
+      "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "mule_baby_legacy", "textures": ["entity/horse/mule"], "pose": {"headPart": "head_parts", "visibilityBindings": [{"part": "left_chest", "source": "ChestedHorse", "equals": true}, {"part": "right_chest", "source": "ChestedHorse", "equals": true}]}}, "reviewed": false, "sourceVersion": "1.20.2–1.21.10", "when": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}},
+        {"id": "default", "model": {"kind": "parts", "family": "mule_adult", "textures": ["entity/horse/mule"], "pose": {"headPart": "head_parts", "visibilityBindings": [{"part": "left_chest", "source": "ChestedHorse", "equals": true}, {"part": "right_chest", "source": "ChestedHorse", "equals": true}]}}, "reviewed": false, "sourceVersion": "1.20.2–1.21.10"}
+      ]
+    },
+    {
+      "id": "minecraft:skeleton_horse",
+      "versions": {"min": 3578, "max": 4556},
+      "category": "animal",
+      "dimensions": {"width": 1.3964844, "height": 1.6},
+      "defaultVariant": "default",
+      "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "skeleton_horse_baby_legacy", "textures": ["entity/horse/horse_skeleton"]}, "reviewed": false, "sourceVersion": "1.20.2–1.21.10", "when": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}},
+        {"id": "default", "model": {"kind": "parts", "family": "skeleton_horse_adult", "textures": ["entity/horse/horse_skeleton"]}, "reviewed": false, "sourceVersion": "1.20.2–1.21.10"}
+      ]
+    },
+    {
+      "id": "minecraft:zombie_horse",
+      "versions": {"min": 3578, "max": 4556},
+      "category": "animal",
+      "dimensions": {"width": 1.3964844, "height": 1.6},
+      "defaultVariant": "default",
+      "variants": [
+        {"id": "baby", "model": {"kind": "parts", "family": "zombie_horse_baby_legacy", "textures": ["entity/horse/horse_zombie"]}, "reviewed": false, "sourceVersion": "1.20.2–1.21.10", "when": {"any": [{"path": "Age", "lt": 0}, {"path": "IsBaby", "eq": true}]}},
+        {"id": "default", "model": {"kind": "parts", "family": "zombie_horse_adult", "textures": ["entity/horse/horse_zombie"]}, "reviewed": false, "sourceVersion": "1.20.2–1.21.10"}
+      ]
     }
   ]
 }

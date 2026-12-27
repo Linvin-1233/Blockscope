@@ -7,6 +7,9 @@ use blockscope_scene::Entity;
 use serde::Deserialize;
 use std::sync::{Arc, LazyLock};
 
+#[path = "historical_equines.rs"]
+mod historical_equines;
+
 // The companion/mount families below are independently audited against the
 // supplied 26.2 jar. Do not apply their layers to a legacy family by resemblance.
 const MODERN_MODELS: i32 = 4786;
@@ -29,6 +32,7 @@ fn layer(id: &str) -> &'static ModelFamily {
             include_str!("../data/models/animal/equipment_companions.json"),
             include_str!("../data/models/animal/equipment_legacy_saddles.json"),
             include_str!("../data/models/animal/equipment_legacy_horses.json"),
+            include_str!("../data/models/animal/historical_equines.json"),
         ]
         .into_iter()
         .flat_map(|json| {
@@ -55,6 +59,9 @@ pub(crate) fn apply(
     variant: &mut Arc<EntityVariant>,
     pose: &mut ResolvedPose,
 ) {
+    if historical_equines::apply(entity, data_version, family, variant, pose) {
+        return;
+    }
     if (3463..=3465).contains(&data_version) || uses_legacy_pig_saddle(entity, data_version) {
         legacy_saddles(entity, family, variant, pose);
         return;
@@ -668,7 +675,6 @@ fn append_layer(
         slot: usize,
         pose: &mut ResolvedPose,
         ridden: bool,
-        saddled: bool,
     ) {
         for node in nodes {
             let original = node.name.clone();
@@ -691,18 +697,17 @@ fn append_layer(
                         original.as_str(),
                         "reins" | "left_saddle_line" | "right_saddle_line"
                     ))
-                || (!saddled && SADDLE_PARTS.contains(&original.as_str()))
             {
                 pose.hidden_parts.insert(node.name.clone());
             }
             for cube in &mut node.boxes {
                 cube.texture = slot;
             }
-            rename(&mut node.children, prefix, slot, pose, ridden, saddled);
+            rename(&mut node.children, prefix, slot, pose, ridden);
         }
     }
     let ridden = matches!(entity.data.get("Passengers"), Some(NbtValue::List(list)) if !list.values.is_empty());
-    rename(&mut nodes, prefix, slot, pose, ridden, saddled(entity));
+    rename(&mut nodes, prefix, slot, pose, ridden);
     let family = Arc::make_mut(family);
     family.texture_sizes.insert(slot, source.texture_size);
     family.parts.extend(nodes);
