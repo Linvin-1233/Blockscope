@@ -2,8 +2,8 @@
 use crate::CliError;
 use blockscope_material::{MaterialSnapshot, TextureSet};
 use blockscope_mesh::{
-    BlockCatalog, ColorBlockCatalog, MeshBuildOptions, MeshLimits, MeshPage, MeshStatistics,
-    NO_TEXTURE, PageProgress, SurfaceCatalog, region_palette_id, try_stream_mesh,
+    BlockCatalog, ColorBlockCatalog, MeshBuildOptions, MeshError, MeshLimits, MeshPage,
+    MeshStatistics, NO_TEXTURE, PageProgress, SurfaceCatalog, region_palette_id, try_stream_mesh,
 };
 #[cfg(feature = "gpu")]
 use blockscope_render::GpuRenderSession;
@@ -16,30 +16,30 @@ use blockscope_scene::Scene;
 pub(crate) fn stream_requires_portal_cpu(
     scene: &Scene,
     snapshot: Option<&MaterialSnapshot>,
-) -> bool {
+) -> Result<bool, MeshError> {
     if cfg!(feature = "gpu") {
-        return false;
+        return Ok(false);
     }
     let Some(snapshot) = snapshot.filter(|snapshot| snapshot.textures().has_effects()) else {
-        return false;
+        return Ok(false);
     };
     let textures = snapshot.textures();
     let is_projected = |id| id != NO_TEXTURE && textures.portal_effect(id).is_some();
     let mut surfaces = None;
 
     for (region_index, region) in scene.regions.iter().enumerate().rev() {
-        let projected: Vec<_> = region
-            .palette
-            .iter()
-            .map(|state| {
-                snapshot
-                    .resolve(state)
-                    .model
-                    .quads
-                    .iter()
-                    .any(|quad| is_projected(quad.texture))
-            })
-            .collect();
+        let mut projected = Vec::new();
+        projected
+            .try_reserve_exact(region.palette.len())
+            .map_err(|_| MeshError::limit("projected palette allocation failed"))?;
+        projected.extend(region.palette.iter().map(|state| {
+            snapshot
+                .resolve(state)
+                .model
+                .quads
+                .iter()
+                .any(|quad| is_projected(quad.texture))
+        }));
         if !projected.contains(&true) {
             continue;
         }
@@ -58,11 +58,14 @@ pub(crate) fn stream_requires_portal_cpu(
                 continue;
             }
 
-            let (catalog, scratch) = surfaces.get_or_insert_with(|| {
-                let catalog = SurfaceCatalog::new(scene, snapshot);
-                let scratch = catalog.scratch().expect("cell surface allocation failed");
-                (catalog, scratch)
-            });
+            let (catalog, scratch) = match &mut surfaces {
+                Some(surfaces) => surfaces,
+                None => {
+                    let (catalog, _) = SurfaceCatalog::try_new(scene, snapshot, |_| Ok(()))?;
+                    let scratch = catalog.scratch()?;
+                    surfaces.insert((catalog, scratch))
+                }
+            };
             // Query one cell with the mesher's face culling (including gateway
             // coverage). Only textures matter, so use cell-relative offsets.
             let mut faces = scratch.faces(catalog, [0; 3], |offset| {
@@ -72,11 +75,11 @@ pub(crate) fn stream_requires_portal_cpu(
                 })
             });
             if faces.any(|(quad, _, _)| is_projected(quad.texture)) {
-                return true;
+                return Ok(true);
             }
         }
     }
-    false
+    Ok(false)
 }
 
 /// Build a streaming mesh whose chunks are handed to `sink` by value.

@@ -55,8 +55,10 @@ pub(super) fn process_streaming(
     let bounds_ms = bounds_started.elapsed().as_secs_f64() * 1000.0;
     options.render_bounds = Some(render_bounds);
     let auto_backend = options.backend == RenderBackend::Auto;
-    if options.backend != RenderBackend::Cpu
-        && crate::stream_requires_portal_cpu(&scene, snapshot.as_ref())
+    if auto_backend && !cfg!(feature = "gpu") {
+        options.backend = RenderBackend::Cpu;
+    } else if options.backend == RenderBackend::Gpu
+        && crate::stream_requires_portal_cpu(&scene, snapshot.as_ref())?
     {
         options.backend = RenderBackend::Cpu;
     } else if auto_backend {
