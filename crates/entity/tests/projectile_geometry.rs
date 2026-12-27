@@ -78,6 +78,40 @@ fn arrow_planes_preserve_baked_geometry_and_fractional_atlas_without_rounding() 
 }
 
 #[test]
+fn saved_shake_rotates_both_arrow_types_at_the_saved_tick_only_on_inspected_versions() {
+    let catalog = EntityCatalog::builtin().unwrap();
+    for id in ["arrow", "spectral_arrow"] {
+        for version in [3465, 4556, 4671, 4903, 5023] {
+            let mut arrow = entity(id, NbtCompound::default());
+            arrow.rotation = [42.0, 12.0];
+            // At 37 ticks the float and double sine table indices differ by one.
+            let offset = if version <= 4556 {
+                31.988409
+            } else {
+                31.986626
+            };
+            for (byte, degrees) in [(7, -5.856937), (0, 0.0), (-1, 254.93747), (37, offset)] {
+                arrow.data.insert("shake".into(), NbtValue::Byte(byte));
+                let saved = catalog.resolve(&arrow, version);
+                let inspected = version != 5023;
+                let expected = if inspected { 12.0 + degrees } else { 12.0 };
+                assert!(
+                    (saved.pose.pitch - expected).abs() < 0.0001,
+                    "{id}/{version}/{byte}: {}",
+                    saved.pose.pitch
+                );
+                assert_eq!(saved.pose.yaw, 42.0);
+                assert_eq!(saved.code_paths.contains("shake"), inspected);
+                assert!(!saved.version_fallback);
+                if version != 3465 {
+                    assert!(matches!(saved.model, ResolvedModel::Parts { .. }));
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn trident_keeps_all_five_cubes_and_mirrored_right_spike() {
     let catalog = catalog();
     let family = family(&catalog, "trident");
