@@ -4,7 +4,7 @@
     {
       "id": "arrow", "textureSize": [32, 32],
       "reviewed": false, "sourceVersion": "26.2",
-      "notes": "ARROW baked layer, centered at the projectile origin. Root scale 0.9 and back scale 0.8 are preserved. Cross-plane vScale=0.8 is exactly represented by five UV pixels instead of four, with local Y scale 0.8 restoring the original geometry before rotation. Renderer projectile pitch/heading and shake animation require dedicated pose support.",
+      "notes": "ARROW baked layer, centered at the projectile origin. Root scale 0.9 and back scale 0.8 are preserved. Cross-plane vScale=0.8 is exactly represented by five UV pixels instead of four, with local Y scale 0.8 restoring the original geometry before rotation.",
       "parts": [
         { "name": "root", "scale": [0.9, 0.9, 0.9], "children": [
           { "name": "cross_1", "rotation": [45, 0, 0], "scale": [1, 0.8, 1], "boxes": [

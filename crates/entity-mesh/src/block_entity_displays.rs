@@ -308,17 +308,15 @@ pub(super) fn append(
             version,
         );
     };
-    let size = f64::from(resolved.dimensions.width.max(resolved.dimensions.height)).max(1.0);
-    let scale = 0.53125 / size;
     // Vanilla renderer spin is transient. Freeze the declared phase at zero,
     // then use the actual saved variant's dimensions, parts, poses and textures.
-    let root = Transform::scale([1.0 / 16.0; 3])
+    let local = Transform::scale([1.0 / 16.0; 3])
         .then(Transform::rotation_y(180.0 - f64::from(resolved.pose.yaw)))
         .then(Transform::scale([f64::from(resolved.pose.scale); 3]))
-        .then(Transform::translation(family.translation.map(f64::from)))
-        .then(Transform::scale([scale; 3]))
-        .then(Transform::rotation_x(-30.0))
-        .then(Transform::translation([0.5, 0.2, 0.5]));
+        .then(Transform::translation(family.translation.map(f64::from)));
+    let root = crate::projectile::root(&resolved, [0.0; 3])
+        .unwrap_or(local)
+        .then(super::display_kinds::embedding(&resolved));
     let built = crate::build_parts(&crate::PartsInput {
         entity,
         state: &resolved.state,

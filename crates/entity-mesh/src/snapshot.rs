@@ -144,7 +144,7 @@ pub(crate) fn build_entity_mesh_for_content(
                         1.0 / 16.0,
                         shulker_orientation(&resolved.state),
                     );
-                    let root = crate::projectile::root(entity, world).unwrap_or(root);
+                    let root = crate::projectile::root(&resolved, world).unwrap_or(root);
                     let output = build_parts(&PartsInput {
                         entity,
                         state: &resolved.state,
@@ -322,7 +322,7 @@ pub(crate) fn build_entity_mesh_for_content(
                     ) && data_version < 4671
                     {
                         quads = crate::projectile::legacy_arrow(
-                            entity,
+                            &resolved,
                             &material,
                             texture_sources.entity_offset,
                             world,

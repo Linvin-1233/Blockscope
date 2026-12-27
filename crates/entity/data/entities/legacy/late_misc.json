@@ -4,7 +4,7 @@
     {
       "id": "minecraft:arrow",
       "versions": {
-        "min": 4671,
+        "min": 4556,
         "max": 4671
       },
       "category": "misc",
@@ -25,14 +25,14 @@
           },
           "reviewed": false,
           "sourceVersion": "1.21.11",
-          "notes": "26.2 baked layer retained without approving 1.21.11 geometry; saved pickup components select the native tipped atlas using signed color > 0, without body tint. Projectile pitch/shake remain unimplemented."
+          "notes": "Matching 1.21.10 and 1.21.11 baked layers. Saved pickup components select the native tipped atlas using signed color > 0, without body tint."
         }
       ]
     },
     {
       "id": "minecraft:spectral_arrow",
       "versions": {
-        "min": 4671,
+        "min": 4556,
         "max": 4671
       },
       "category": "misc",

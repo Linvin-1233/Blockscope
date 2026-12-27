@@ -475,7 +475,7 @@
           },
           "reviewed": false,
           "sourceVersion": "1.20.1",
-          "notes": "1.20.1 ArrowRenderer draws two crossed camera-oriented quads at 0.05625 scale. The generic billboard keeps the texture and a 0.5-block silhouette; exact quad orientation and size are not reproduced."
+          "notes": "The billboard record supplies the atlas; the legacy arrow mesh emits four fins and two cap faces using the projectile pose."
         }
       ]
     },
@@ -504,7 +504,7 @@
           },
           "reviewed": false,
           "sourceVersion": "1.20.1",
-          "notes": "1.20.1 ArrowRenderer draws two crossed camera-oriented quads at 0.05625 scale. The generic billboard keeps the texture and a 0.5-block silhouette; exact quad orientation and size are not reproduced."
+          "notes": "The billboard record supplies the atlas; the legacy arrow mesh emits four fins and two cap faces using the projectile pose."
         }
       ]
     }

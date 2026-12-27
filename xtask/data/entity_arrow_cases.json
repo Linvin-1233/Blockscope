@@ -3,6 +3,10 @@
   "samples": [
     {"id": "minecraft:arrow", "sample": "rest", "data": {}},
     {"id": "minecraft:arrow", "sample": "shake", "data": {"shake": {"$nbt": "byte", "value": 7}}},
+    {
+      "id": "minecraft:arrow", "sample": "angled",
+      "data": {"Rotation": [{"$nbt": "float", "value": 45}, {"$nbt": "float", "value": -30}]}
+    },
     {"id": "minecraft:spectral_arrow", "sample": "rest", "data": {}},
     {"id": "minecraft:spectral_arrow", "sample": "shake", "data": {"shake": {"$nbt": "byte", "value": 7}}}
   ]

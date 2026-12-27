@@ -121,7 +121,8 @@ def fixture(entity_id, data, version, block_state=None, block_entity=False):
     if block_entity:
         data.update(id=entity_id, x=0, y=0, z=0)
     else:
-        data.update(id=entity_id, Pos=[0.0, 0.0, 0.0], Rotation=[0.0, 0.0])
+        data.update(id=entity_id, Pos=[0.0, 0.0, 0.0])
+        data.setdefault("Rotation", [0.0, 0.0])
     region = {"Position": {"x": 0, "y": 0, "z": 0},
               "Size": {"x": 1, "y": 1, "z": 1}, "DataVersion": version,
               "BlockStatePalette": [block_state or {"Name": "minecraft:air"}],
@@ -170,6 +171,10 @@ def samples(entry, witnesses=None):
                     {"id": "minecraft:diamond", "Count": 1, "count": 1})
             if entry["id"] == "minecraft:block_display":
                 data["block_state"] = {"Name": "minecraft:stone"}
+            if entry["id"] == "minecraft:falling_block":
+                data.setdefault("BlockState", {"Name": "minecraft:sand"})
+            if entry["id"] == "minecraft:ominous_item_spawner":
+                data.setdefault("item", {"id": "minecraft:diamond", "count": 1})
             if entry["id"] == "minecraft:text_display":
                 data["text"] = json.dumps("Blockscope")
             yield variant, variant["id"], data, None

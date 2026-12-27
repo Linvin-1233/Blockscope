@@ -24,7 +24,14 @@ pub(crate) fn apply(
         "minecraft:allay" => allay(pose),
         "minecraft:vex" => vex(entity, variant, pose),
         "minecraft:snow_golem" => snow_golem(entity, variant),
-        "minecraft:arrow" => arrow(entity, data_version, variant),
+        "minecraft:arrow" | "minecraft:spectral_arrow" => {
+            if entity.id == "minecraft:arrow" {
+                arrow(entity, data_version, variant);
+            }
+            if let Some(NbtValue::Byte(shake)) = entity.data.get("shake") {
+                pose.pitch += arrow_shake(*shake as u8, data_version);
+            }
+        }
         _ => {}
     }
 }
@@ -36,10 +43,28 @@ pub(crate) fn consumed_paths(entity: &Entity, data_version: i32) -> &'static [&'
         "minecraft:ravager" => &["AttackTick", "RoarTick", "StunTick"],
         "minecraft:enderman" => &["carriedBlockState"],
         "minecraft:vex" => &["VexFlags"],
-        "minecraft:arrow" if data_version == 3465 => &["Color", "Potion", "CustomPotionEffects"],
-        "minecraft:arrow" if matches!(data_version, 4556 | 4671 | 4903) => &["item"],
+        "minecraft:arrow" if data_version == 3465 => {
+            &["Color", "Potion", "CustomPotionEffects", "shake"]
+        }
+        "minecraft:arrow" if matches!(data_version, 4556 | 4671 | 4903) => &["item", "shake"],
+        "minecraft:spectral_arrow" if matches!(data_version, 3465 | 4556 | 4671 | 4903) => {
+            &["shake"]
+        }
         _ => &[],
     }
+}
+
+fn arrow_shake(ticks: u8, version: i32) -> f32 {
+    // The client samples a 65536-entry sine table. The index calculation
+    // switched from float to double in the inspected 1.21.11 renderer.
+    let phase = f32::from(ticks) * 3.0;
+    let index = match version {
+        3465 | 4556 => (phase * 10_430.378) as u32,
+        4671 | 4903 => (f64::from(phase) * (65536.0 / std::f64::consts::TAU)) as u32,
+        _ => return 0.0,
+    };
+    let angle = f64::from(index & 0xffff) * (std::f64::consts::TAU / 65536.0);
+    -(angle.sin() as f32) * f32::from(ticks)
 }
 
 fn arrow(entity: &Entity, data_version: i32, variant: &mut Arc<EntityVariant>) {

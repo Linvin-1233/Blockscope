@@ -1,24 +1,24 @@
 use crate::{EntityQuad, Transform};
+use blockscope_entity::ResolvedEntity;
 use blockscope_material::ResolvedEntityMaterial;
 use blockscope_mesh::{NO_TEXTURE, RenderLayer};
-use blockscope_scene::Entity;
 
-pub(crate) fn root(entity: &Entity, world: [f64; 3]) -> Option<Transform> {
-    let roll = match entity.id.as_str() {
-        "minecraft:arrow" | "minecraft:spectral_arrow" => f64::from(entity.rotation[1]),
-        "minecraft:trident" => f64::from(entity.rotation[1]) + 90.0,
+pub(crate) fn root(entity: &ResolvedEntity, world: [f64; 3]) -> Option<Transform> {
+    let roll = match entity.entity_type.id.as_str() {
+        "minecraft:arrow" | "minecraft:spectral_arrow" => f64::from(entity.pose.pitch),
+        "minecraft:trident" => f64::from(entity.pose.pitch) + 90.0,
         _ => return None,
     };
     Some(
         Transform::scale([1.0 / 16.0; 3])
             .then(Transform::rotation_z(roll))
-            .then(Transform::rotation_y(f64::from(entity.rotation[0]) - 90.0))
+            .then(Transform::rotation_y(f64::from(entity.pose.yaw) - 90.0))
             .then(Transform::translation(world)),
     )
 }
 
 pub(crate) fn legacy_arrow(
-    entity: &Entity,
+    entity: &ResolvedEntity,
     material: &ResolvedEntityMaterial,
     texture_offset: u16,
     world: [f64; 3],
@@ -88,15 +88,19 @@ pub(crate) fn legacy_arrow(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use blockscope_scene::Entity;
 
-    fn entity(id: &str, rotation: [f32; 2]) -> Entity {
-        Entity {
+    fn entity(id: &str, rotation: [f32; 2]) -> ResolvedEntity {
+        let entity = Entity {
             id: id.into(),
             local_pos: [0.0; 3],
             rotation,
             motion: None,
             data: Default::default(),
-        }
+        };
+        blockscope_entity::EntityCatalog::builtin()
+            .unwrap()
+            .resolve(&entity, 4903)
     }
 
     #[test]
