@@ -298,7 +298,7 @@ fn vault_renders_vanilla_flat_cluster_when_the_registry_matches() {
     assert_eq!(positions.len(), 8);
     assert_eq!(positions[..2], fallback_positions);
     // Apple seed, 1/32 ground depth, captured from the 26.2 cluster renderer.
-    for (copy, expected) in positions.chunks_exact(2).skip(1).zip([
+    for (copy, expected) in positions.as_chunks::<2>().0.iter().skip(1).zip([
         [0.033019263, -0.017349109, 0.046875],
         [0.038311254, 0.005818427, 0.09375],
         [0.021510808, -0.030238027, 0.140625],
