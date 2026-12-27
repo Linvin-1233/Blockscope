@@ -35,7 +35,7 @@ impl SignGeometry {
         let wood = name.strip_suffix(suffix)?;
         if ![
             "oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove", "cherry",
-            "pale_oak", "bamboo", "crimson", "warped",
+            "pale_oak", "poplar", "bamboo", "crimson", "warped",
         ]
         .contains(&wood)
         {
