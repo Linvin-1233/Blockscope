@@ -118,9 +118,8 @@ pub fn resolve_model(
     if let Some(gui_light) = file.gui_light {
         chain.gui_light = gui_light;
     }
-    if !file.overrides.is_empty() {
-        chain.overrides = file.overrides;
-    }
+    // Item overrides belong to the model that declares them, not its children.
+    chain.overrides = file.overrides;
 
     let chain = Arc::new(chain);
     cache.insert(path, Some(Arc::clone(&chain)));
