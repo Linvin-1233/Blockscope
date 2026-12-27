@@ -597,6 +597,9 @@ pub(crate) fn build_report(
 }
 
 #[cfg(test)]
+mod block_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
