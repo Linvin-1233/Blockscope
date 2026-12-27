@@ -153,6 +153,61 @@ fn close(actual: [f64; 3], expected: [f64; 3]) {
         "{actual:?} != {expected:?}"
     );
 }
+
+#[test]
+fn legacy_llama_baby_turns_its_head_inside_the_scaled_coat_and_decor_groups() {
+    for (id, carpet) in [
+        ("llama", None),
+        ("llama", Some("red_carpet")),
+        ("trader_llama", None),
+        ("trader_llama", Some("red_carpet")),
+    ] {
+        let mut animal = entity(id, true, &[]);
+        if let Some(carpet) = carpet {
+            animal.data.insert("DecorItem".into(), stack(carpet));
+        }
+        animal.rotation[1] = 30.0;
+        let version = 3465;
+        let dir = pack_version(&animal, version);
+        let mut source = AssetSource::new();
+        source.add_dir(dir.path()).unwrap();
+        let (geometry, textures) = build_version(&animal, source, version);
+        let decor = match (id, carpet) {
+            (_, Some(_)) => Some("entity/llama/decor/red"),
+            ("trader_llama", _) => Some("entity/llama/decor/trader_llama"),
+            _ => None,
+        };
+        assert_eq!(geometry.boxes, if decor.is_some() { 18 } else { 9 });
+        let layers = [("entity/llama/creamy", 0.0)]
+            .into_iter()
+            .chain(decor.map(|path| (path, 0.5)));
+        for (path, grow) in layers {
+            // The baked muzzle corner is [-2, 14, -10] relative to the head
+            // pivot in Y-up. 1.20.1 rotates it before the outer scale/translation.
+            let (sin, cos) = 30.0_f64.to_radians().sin_cos();
+            let (y, z) = (14.0 + grow, -10.0 - grow);
+            let expected = [
+                (-2.0 - grow) * 0.71428573,
+                24.0 - 28.0 * 0.64935064 + (cos * y + sin * z) * 0.64935064,
+                (-6.0 + 0.22 * 16.0) * 0.7936508 + (-sin * y + cos * z) * 0.7936508,
+            ];
+            let texture = textures
+                .iter()
+                .find(|texture| texture.path == path)
+                .and_then(|texture| texture.texture)
+                .unwrap();
+            assert!(
+                geometry.quads.iter().any(|quad| quad.texture == texture
+                    && quad.positions.iter().any(|actual| actual
+                        .iter()
+                        .zip(expected)
+                        .all(|(a, b)| (a - b).abs() < 2e-5))),
+                "{id}: no {path} muzzle corner at {expected:?}"
+            );
+        }
+    }
+}
+
 #[test]
 fn each_species_saddle_reaches_final_geometry_and_material_not_just_variant_selection() {
     for id in [
