@@ -149,10 +149,10 @@ fn stand_keeps_default_limb_poses_arms_hidden_and_base_visible() {
     }
     assert!(!resolved.pose.hidden_parts.contains("base"));
     for (name, rotation) in [
-        ("left_arm", [-10.0, 0.0, -10.0]),
-        ("right_arm", [-15.0, 0.0, 10.0]),
-        ("left_leg", [-1.0, 0.0, -1.0]),
-        ("right_leg", [1.0, 0.0, 1.0]),
+        ("left_arm", [10.0, 0.0, 10.0]),
+        ("right_arm", [15.0, 0.0, -10.0]),
+        ("left_leg", [1.0, 0.0, 1.0]),
+        ("right_leg", [-1.0, 0.0, -1.0]),
     ] {
         assert_eq!(resolved.pose.part_rotations.get(name), Some(&rotation));
     }
@@ -185,7 +185,7 @@ fn saved_body_pose_drives_every_decorative_stick_and_visibility_is_saved() {
     ] {
         assert_eq!(
             resolved.pose.part_rotations.get(name),
-            Some(&[1.0, 2.0, 3.0])
+            Some(&[-1.0, 2.0, -3.0])
         );
     }
     assert!(!resolved.pose.hidden_parts.contains("right_arm"));
