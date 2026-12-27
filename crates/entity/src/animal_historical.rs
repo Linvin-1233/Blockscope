@@ -53,25 +53,6 @@ pub(crate) fn legacy_farm_release(version: i32) -> bool {
     )
 }
 
-pub(crate) fn farm_version_fallback(entity_id: &str, version: i32) -> Option<bool> {
-    if !(3463..4786).contains(&version)
-        || !matches!(
-            entity_id,
-            "minecraft:chicken"
-                | "minecraft:cow"
-                | "minecraft:pig"
-                | "minecraft:sheep"
-                | "minecraft:mooshroom"
-        )
-    {
-        return None;
-    }
-    // The JSON chooses the closest available rig; only individually audited
-    // client releases may claim exact historical coverage.
-    let late_release = matches!(version, 4325 | 4435 | 4438 | 4440 | 4554 | 4556 | 4671);
-    Some(!legacy_farm_release(version) && !late_release)
-}
-
 pub(crate) fn historical_sheep(version: i32, family: &str) -> bool {
     (FARM_VARIANTS_1_21_5..=4671).contains(&version)
         && matches!(
@@ -169,7 +150,7 @@ pub(crate) fn prepare(
 ) {
     let species = entity.id.strip_prefix("minecraft:").unwrap_or("");
     if data_version < FARM_VARIANTS_1_21_5 {
-        if farm_version_fallback(&entity.id, data_version) == Some(false) {
+        if legacy_farm_release(data_version) {
             legacy_head_pose(species, data_version, family, pose);
         }
         return;
