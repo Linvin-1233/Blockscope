@@ -11,6 +11,17 @@ fn sample(region: &str, version: i32, block: &str, id: &str, fields: Vec<u8>) ->
 }
 
 fn sample_state(region: &str, version: i32, state: Vec<u8>, id: &str, fields: Vec<u8>) -> Vec<u8> {
+    sample_state_at(region, [-9, 4, 7], version, state, id, fields)
+}
+
+fn sample_state_at(
+    region: &str,
+    origin: [i32; 3],
+    version: i32,
+    state: Vec<u8>,
+    id: &str,
+    fields: Vec<u8>,
+) -> Vec<u8> {
     let tile = [
         string("id", id),
         int("x", 1),
@@ -21,7 +32,7 @@ fn sample_state(region: &str, version: i32, state: Vec<u8>, id: &str, fields: Ve
     .concat();
     region_with_palette_and_lists(
         region,
-        [-9, 4, 7],
+        origin,
         [2, 2, 3],
         Some(version),
         &[palette_entry("minecraft:air"), state],
@@ -381,6 +392,192 @@ fn moving_piston_redacts_property_keys_after_matching_exact_reads() {
     assert_eq!(records[2]["consumedPaths"], json!(["blockState.Name"]));
     assert_eq!(records[2]["uncheckedPaths"], json!([redacted]));
     assert!(!report.to_string().contains("private-after-invalid"));
+}
+
+#[test]
+fn empty_moving_piston_base_does_not_mask_the_carried_block_diagnostics() {
+    let piston = |x, region, carried, facing| {
+        sample_state_at(
+            region,
+            [x, 4, 7],
+            3465,
+            palette_entry("minecraft:moving_piston"),
+            "minecraft:piston",
+            [
+                compound("blockState", &string("Name", carried)),
+                facing,
+                named(5, "progress", &0.5_f32.to_be_bytes()),
+                named(1, "extending", &[1]),
+                named(1, "source", &[0]),
+            ]
+            .concat(),
+        )
+    };
+    let blocks = audit_with_assets(&[
+        piston(0, "a-textured", "minecraft:stone", int("facing", 5)),
+        piston(2, "b-no-model", "minecraft:piston_head", int("facing", 5)),
+        piston(4, "c-no-texture", "minecraft:glass", int("facing", 5)),
+        piston(6, "d-invalid", "minecraft:stone", int("facing", 6)),
+        sample(
+            "e-sign",
+            3465,
+            "minecraft:oak_sign",
+            "minecraft:sign",
+            vec![],
+        ),
+    ]);
+    let records = &blocks["records"];
+    let model = "ENTITY_MESH_MISSING_MODEL";
+    let texture = "ENTITY_MESH_MISSING_TEXTURE";
+    let invalid = "ENTITY_MESH_INVALID_BLOCK_ENTITY_STATE";
+    assert_eq!(records[0]["material"], "fallback");
+    assert_eq!(records[0]["diagnosticPaths"][model], Value::Null);
+    assert_eq!(records[0]["diagnosticPaths"][texture], Value::Null);
+    assert_eq!(records[1]["diagnosticPaths"][model], json!(["blockState"]));
+    assert_eq!(records[1]["diagnosticPaths"][texture], Value::Null);
+    assert_eq!(records[2]["diagnosticPaths"][model], Value::Null);
+    assert_eq!(
+        records[2]["diagnosticPaths"][texture],
+        json!(["blockState"])
+    );
+    assert_eq!(records[3]["diagnosticPaths"][model], Value::Null);
+    assert_eq!(records[3]["diagnosticPaths"][invalid], json!(["facing"]));
+    assert_eq!(records[4]["diagnosticPaths"][texture], json!(["state"]));
+    let piston = &blocks["ids"]["minecraft:piston"];
+    assert_eq!(piston["observed"], 4);
+    assert_eq!(
+        piston["consumedPaths"],
+        json!([
+            "blockState.Name",
+            "extending",
+            "facing",
+            "progress",
+            "source"
+        ])
+    );
+    assert_eq!(
+        piston["uncheckedPaths"],
+        json!(["extending", "facing", "progress", "source"])
+    );
+}
+
+#[test]
+fn loaded_sign_fonts_report_only_the_renderer_located_fields() {
+    let missing = r#"{"text":"A","font":"private-Text4"}"#;
+    let empty = r#"{"text":""}"#;
+    let side = |side, lines: &[&str]| {
+        let mut payload = vec![8];
+        payload.extend_from_slice(&(lines.len() as i32).to_be_bytes());
+        for line in lines {
+            payload.extend_from_slice(&(line.len() as u16).to_be_bytes());
+            payload.extend_from_slice(line.as_bytes());
+        }
+        compound(side, &named(9, "messages", &payload))
+    };
+    let blocks = audit_with_assets(&[
+        sample(
+            "a-legacy",
+            3465,
+            "minecraft:oak_sign",
+            "minecraft:sign",
+            [
+                string("Text1", "A"),
+                string("Text2", missing),
+                string("Text3", empty),
+            ]
+            .concat(),
+        ),
+        sample_state_at(
+            "b-modern",
+            [0, 4, 7],
+            4903,
+            palette_entry("minecraft:oak_sign"),
+            "minecraft:sign",
+            [
+                side("front_text", &["A", empty, missing]),
+                side("back_text", &[empty, missing, "A", empty, missing]),
+                string("Text4", "private-shadowed-legacy"),
+            ]
+            .concat(),
+        ),
+    ]);
+    let records = &blocks["records"];
+    let legacy = json!(["Text1", "Text2", "Text3"]);
+    assert_eq!(records[0]["localPos"], json!([1, 1, 0]));
+    assert_eq!(records[0]["consumedPaths"], legacy);
+    assert_eq!(records[0]["uncheckedPaths"], json!([]));
+    const MISSING: &str = "ENTITY_MESH_MISSING_TEXT";
+    assert_eq!(records[0]["diagnosticPaths"][MISSING], json!(["Text2"]));
+    assert_eq!(
+        records[1]["diagnosticPaths"][MISSING],
+        json!(["back_text.messages[1]", "front_text.messages[2]"])
+    );
+    assert_eq!(
+        records[1]["uncheckedPaths"],
+        json!(["Text4", "back_text.messages[4]"])
+    );
+    let sign = &blocks["ids"]["minecraft:sign"];
+    assert_eq!(sign["observed"], 2);
+    assert_eq!(sign["uncheckedPaths"], records[1]["uncheckedPaths"]);
+    let mut consumed = legacy.as_array().unwrap().clone();
+    consumed.extend(records[1]["consumedPaths"].as_array().unwrap().clone());
+    assert_eq!(sign["consumedPaths"], json!(consumed));
+    assert!(!blocks.to_string().contains("private-"));
+}
+
+fn audit_with_assets(regions: &[Vec<u8>]) -> Value {
+    let dir = tempfile::tempdir().unwrap();
+    for (path, contents) in [
+        (
+            "font/default.json",
+            r#"{"providers":[{"type":"bitmap","file":"minecraft:font/a.png","ascent":7,"height":8,"chars":["A"]}]}"#,
+        ),
+        (
+            "blockstates/stone.json",
+            r#"{"variants":{"":{"model":"minecraft:block/stone"}}}"#,
+        ),
+        (
+            "models/block/stone.json",
+            r##"{"textures":{"all":"minecraft:font/a"},"elements":[{"from":[0,0,0],"to":[16,16,16],"faces":{"up":{"texture":"#all"}}}]}"##,
+        ),
+        (
+            "blockstates/moving_piston.json",
+            r#"{"variants":{"":{"model":"minecraft:block/moving_piston"}}}"#,
+        ),
+        (
+            "models/block/moving_piston.json",
+            r#"{"textures":{"particle":"minecraft:font/a"}}"#,
+        ),
+    ] {
+        let path = dir.path().join("assets/minecraft").join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, contents).unwrap();
+    }
+    let image = dir.path().join("assets/minecraft/textures/font/a.png");
+    fs::create_dir_all(image.parent().unwrap()).unwrap();
+    let mut encoder = png::Encoder::new(fs::File::create(image).unwrap(), 8, 8);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().unwrap();
+    writer.write_image_data(&[255; 8 * 8 * 4]).unwrap();
+    writer.finish().unwrap();
+    let mut source = AssetSource::new();
+    source.add_dir(dir.path()).unwrap();
+    let materials = MaterialSet::open(source).unwrap();
+    let scene = LitematicFile::parse_bytes(
+        &litematic(7, None, 4903, &[], regions),
+        &DecodeLimits::default(),
+        &LitematicLimits::default(),
+    )
+    .unwrap()
+    .into_scene()
+    .unwrap();
+    serde_json::to_value(blocks::BlockAudit::build(
+        &scene,
+        registry::Registry::default(),
+        Some(&materials),
+    ))
+    .unwrap()
 }
 
 #[test]
