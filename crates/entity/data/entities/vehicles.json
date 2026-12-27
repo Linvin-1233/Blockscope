@@ -100,11 +100,29 @@
         "reviewed": false, "sourceVersion": "26.2" }]
     },
     {
+      "id": "minecraft:pale_oak_boat", "versions": { "min": 4080, "max": 4082 },
+      "category": "misc", "dimensions": { "width": 1.375, "height": 0.5625 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "parts", "family": "boat", "textures": ["entity/boat/pale_oak"],
+          "pose": { "fixedRotations": { "left_paddle": [37.5, 37.8653, -11.25], "right_paddle": [37.5, 142.1347, -11.25] } } },
+        "reviewed": false, "sourceVersion": "1.21.2",
+        "notes": "Built-in experimental registry entry. Baked hull and UVs match the shared model. Paddles use the renderer pose at zero rowing time." }]
+    },
+    {
       "id": "minecraft:pale_oak_boat", "versions": { "min": 4189, "max": null },
       "category": "misc", "dimensions": { "width": 1.375, "height": 0.5625 },
       "defaultVariant": "default", "variants": [{ "id": "default",
         "model": { "kind": "parts", "family": "boat", "textures": ["entity/boat/pale_oak"] },
         "reviewed": false, "sourceVersion": "26.2" }]
+    },
+    {
+      "id": "minecraft:pale_oak_chest_boat", "versions": { "min": 4080, "max": 4082 },
+      "category": "misc", "dimensions": { "width": 1.375, "height": 0.5625 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "parts", "family": "chest_boat", "textures": ["entity/chest_boat/pale_oak"],
+          "pose": { "fixedRotations": { "left_paddle": [37.5, 37.8653, -11.25], "right_paddle": [37.5, 142.1347, -11.25] } } },
+        "reviewed": false, "sourceVersion": "1.21.2",
+        "notes": "Built-in experimental registry entry. Baked hull, chest and UVs match the shared model. Paddles use the renderer pose at zero rowing time." }]
     },
     {
       "id": "minecraft:pale_oak_chest_boat", "versions": { "min": 4189, "max": null },
