@@ -17,6 +17,7 @@ mod equipment;
 mod error;
 mod humanoid_state;
 mod model;
+mod monster_health;
 mod monster_state;
 mod path;
 mod pose;

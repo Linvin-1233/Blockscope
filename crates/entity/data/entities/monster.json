@@ -472,9 +472,9 @@
           "sourceVersion": "1.20.1",
           "when": {
             "path": "Health",
-            "lt": 150.0001
+             "lt": 150.00001525878906
           },
-          "notes": "1.20.1 WitherArmorLayer: WITHER_ARMOR draws over the whole model when PowerableMob.isPowered() (health <= max health / 2). The baked WITHER_ARMOR layer uses INNER_ARMOR_DEFORMATION (CubeDeformation(0.5)), so the family duplicates every WITHER box with inflate 0.5 instead of using textureOverlays. Wither NBT has no powered flag, so the gate uses Health < 150.0001, the default 300 max health midpoint."
+           "notes": "WitherArmorLayer uses the inflated WITHER_ARMOR family when Health <= effective max health / 2. Built-in resolution reads the saved max-health attribute; the predicate gives a fixture witness at the default max of 300, using the next f32 above 150 as the exclusive bound."
         },
         {
           "id": "default",
@@ -686,7 +686,7 @@
           "reviewed": false,
           "sourceVersion": "26.2",
           "when": { "path": "Health", "lt": 25 },
-          "notes": "26.2 IronGolemCrackinessLayer re-draws the parent IRON_GOLEM model with the crackiness texture. IronGolem.getCrackiness() is Crackiness.GOLEM.byFraction(health / maxHealth) and GOLEM uses 0.25/0.5/0.75 fractions against a MAX_HEALTH of 100."
+           "notes": "IronGolemCrackinessLayer re-draws the parent model at health fractions below 0.25, 0.5 or 0.75. Built-in resolution divides by effective max health; the predicates give fixture witnesses at the default max of 100."
         },
         {
           "id": "crackiness_medium",
@@ -729,7 +729,7 @@
           },
           "reviewed": false,
           "sourceVersion": "26.2",
-          "notes": "Crackiness.Level.NONE draws no overlay. An absent saved Health means full health, which is also the vanilla default when LivingEntity reads no Health tag."
+           "notes": "Crackiness.Level.NONE draws no overlay."
         }
       ]
     },

@@ -3,7 +3,7 @@
   "entities": [
     {
       "id": "minecraft:phantom",
-      "versions": { "min": 3463, "max": 4785 },
+      "versions": { "min": 3463, "max": 4324 },
       "category": "monster",
       "dimensions": { "width": 0.9, "height": 0.5 },
       "defaultVariant": "default",
@@ -26,7 +26,7 @@
     },
     {
       "id": "minecraft:phantom",
-      "versions": { "min": 4786, "max": 5023 },
+      "versions": { "min": 4325, "max": 5023 },
       "category": "monster",
       "dimensions": { "width": 0.9, "height": 0.5 },
       "defaultVariant": "default",
@@ -43,8 +43,8 @@
           },
           "textures": ["entity/phantom/phantom", "entity/phantom/phantom_eyes"]
         },
-        "reviewed": false, "sourceVersion": "26.2",
-        "notes": "26.2 lowercase saved size; renderer translation and visual acceptance remain pending."
+        "reviewed": false, "sourceVersion": "1.21.5",
+        "notes": "From 1.21.5, Phantom reads the lowercase saved size; renderer translation and visual acceptance remain pending."
       }]
     }
   ]
