@@ -28,8 +28,8 @@ pub(crate) fn apply(
             if entity.id == "minecraft:arrow" {
                 arrow(entity, data_version, variant);
             }
-            if let Some(NbtValue::Byte(shake)) = entity.data.get("shake") {
-                pose.pitch += arrow_shake(*shake as u8, data_version);
+            if let Some(ticks) = arrow_shake_ticks(entity, data_version) {
+                pose.pitch += arrow_shake(ticks, data_version);
             }
         }
         _ => {}
@@ -44,14 +44,47 @@ pub(crate) fn consumed_paths(entity: &Entity, data_version: i32) -> &'static [&'
         "minecraft:enderman" => &["carriedBlockState"],
         "minecraft:vex" => &["VexFlags"],
         "minecraft:arrow" if data_version == 3465 => {
-            &["Color", "Potion", "CustomPotionEffects", "shake"]
+            if arrow_shake_ticks(entity, data_version).is_some() {
+                &["Color", "Potion", "CustomPotionEffects", "shake"]
+            } else {
+                &["Color", "Potion", "CustomPotionEffects"]
+            }
         }
-        "minecraft:arrow" if matches!(data_version, 4556 | 4671 | 4903) => &["item", "shake"],
-        "minecraft:spectral_arrow" if matches!(data_version, 3465 | 4556 | 4671 | 4903) => {
+        "minecraft:arrow" if matches!(data_version, 4556 | 4671 | 4903) => {
+            if arrow_shake_ticks(entity, data_version).is_some() {
+                &["item", "shake"]
+            } else {
+                &["item"]
+            }
+        }
+        "minecraft:spectral_arrow" if arrow_shake_ticks(entity, data_version).is_some() => {
             &["shake"]
         }
         _ => &[],
     }
+}
+
+fn arrow_shake_ticks(entity: &Entity, version: i32) -> Option<u8> {
+    if !matches!(version, 3465 | 4556 | 4671 | 4903) {
+        return None;
+    }
+    // AbstractArrow reads a numeric byte and masks it with 255. Keep the
+    // default for missing tags, but leave present nonnumeric tags unhandled.
+    match entity.data.get("shake") {
+        None => Some(0),
+        Some(NbtValue::Float(value)) => Some(shake_float_byte(f64::from(*value), version)),
+        Some(NbtValue::Double(value)) => Some(shake_float_byte(*value, version)),
+        value => integer(value).map(|value| value as u8),
+    }
+}
+
+fn shake_float_byte(value: f64, version: i32) -> u8 {
+    // Before 26.2, Mth.floor casts first and subtracts one when the input is
+    // smaller, wrapping MIN to MAX. 26.2 floors first and then casts.
+    if version != 4903 && value < f64::from(i32::MIN) {
+        return u8::MAX;
+    }
+    value.floor() as i32 as u8
 }
 
 fn arrow_shake(ticks: u8, version: i32) -> f32 {
