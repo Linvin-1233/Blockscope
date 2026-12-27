@@ -205,3 +205,53 @@ fn yaw_rotates_the_box_around_the_entity_origin() {
     assert!((min_z - 7.0).abs() < 1e-5);
     assert!((max_z - 8.0).abs() < 1e-5);
 }
+
+#[test]
+fn invisible_experimental_breeze_keeps_only_the_eyes_and_wind_layers() {
+    let dir = tempfile::tempdir().unwrap();
+    write_texture(dir.path(), "entity/breeze/breeze", [255, 0, 0, 255]);
+    write_texture(dir.path(), "entity/breeze/breeze_wind", [0, 0, 255, 255]);
+    let mut source = AssetSource::new();
+    source.add_dir(dir.path()).unwrap();
+    let materials = EntityMaterialSet::open(source).unwrap();
+    let specials = SpecialEntityRegistry::default();
+
+    for version in [3698, 3700] {
+        let mut scene = scene(0.0);
+        scene.metadata.minecraft_data_version = version;
+        scene.regions[0].data_version = version;
+        let breeze = &mut scene.regions[0].entities[0];
+        breeze.id = "minecraft:breeze".into();
+        breeze.data.insert("Invisible".into(), NbtValue::Byte(1));
+        let mesh = build_entity_mesh(
+            &scene,
+            &EntityMeshInputs {
+                materials: None,
+                entities: &materials.snapshot(&scene),
+                items: None,
+                text: None,
+                specials: &specials,
+                limits: Default::default(),
+            },
+        )
+        .unwrap();
+
+        assert_eq!(mesh.statistics.boxes, 9, "{version}: two eyes, seven wind");
+        assert_eq!(mesh.statistics.missing_textures, 0, "{version}");
+        let mut shared_atlas_quads = 0;
+        for page in &mesh.pages {
+            for quad in &page.quads {
+                if mesh.textures.get(quad.texture).unwrap().rgba[0] == 255 {
+                    shared_atlas_quads += 1;
+                    assert!(
+                        page.quad_positions(quad)
+                            .iter()
+                            .all(|position| position[1] >= 21.0 / 16.0),
+                        "{version}: body-atlas quads must be from the eyes"
+                    );
+                }
+            }
+        }
+        assert_eq!(shared_atlas_quads, 12, "{version}");
+    }
+}
