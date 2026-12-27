@@ -6,7 +6,8 @@ use blockscope_mesh::{BillboardMode, ColorBlockCatalog, NO_TEXTURE, RenderLayer,
 use blockscope_render::band::{BandLayout, BandRenderer, Rows};
 use blockscope_render::dda::{DdaLimits, DdaRenderer};
 use blockscope_render::{
-    Background, RenderBackend, RenderOptions, TextureFilter, render_mesh_with_textures,
+    Background, Camera, LightingProfile, RenderBackend, RenderOptions, TextureFilter,
+    render_mesh_with_textures,
 };
 use std::fs;
 use support::*;
@@ -33,6 +34,154 @@ fn pack(root: &std::path::Path) -> MaterialSet {
     let mut assets = AssetSource::new();
     assets.add_dir(root).unwrap();
     MaterialSet::open(assets).unwrap()
+}
+
+#[test]
+fn only_per_face_dragon_passes_light_the_visible_side_from_below() {
+    let temp = tempfile::tempdir().unwrap();
+    let assets = pack(temp.path());
+    let blocks = ColorBlockCatalog::new().unwrap();
+    let mut failures = Vec::new();
+    for (version, ticks, per_face) in [
+        (4440, 0, false),   // 1.21.8 no-cull
+        (4554, 0, true),    // 1.21.9 no-cull
+        (4671, 100, false), // 1.21.11 decal
+        (4786, 0, true),    // 26.1 cutout
+        (5023, 100, true),  // 26.3 dissolve
+    ] {
+        let scene = scene(version, ticks);
+        let mut prepared = prepare_scene_mesh(
+            &scene,
+            Some(&assets),
+            &Default::default(),
+            Default::default(),
+            None,
+        )
+        .unwrap();
+        let textures = &prepared.textures;
+        let mut builder = PageBuilder::new(Default::default());
+        // Isolate one +Y surface per material: body with any death pass,
+        // unlit eyes and an ordinary single-sided face in the same scene.
+        let mut surface = |x: f64, texture, layer, u, shade, color: Rgba| {
+            builder
+                .push(
+                    [0; 3],
+                    [
+                        [x - 0.1, 0.5, 0.25],
+                        [x - 0.1, 0.5, 0.75],
+                        [x + 0.1, 0.5, 0.75],
+                        [x + 0.1, 0.5, 0.25],
+                    ],
+                    [0., 1., 0.],
+                    [[u, 0.5]; 4],
+                    texture,
+                    color.to_array(),
+                    layer,
+                    shade,
+                    BillboardMode::None,
+                )
+                .unwrap();
+        };
+        let mut seen = Vec::new();
+        for quad in prepared.mesh.pages.iter().flat_map(|page| &page.quads) {
+            let Some(pass) = textures.entity_texture_pass(quad.texture) else {
+                continue;
+            };
+            if seen.contains(&quad.texture) {
+                continue;
+            }
+            seen.push(quad.texture);
+            let (x, u) = match pass {
+                EntityTexturePass::DragonEyes { .. } => (0.5, 0.75),
+                EntityTexturePass::DragonExplosion { .. } => (0.2, 0.75),
+                _ => (0.2, 0.25),
+            };
+            surface(x, quad.texture, quad.layer, u, quad.shade, Rgba::WHITE);
+        }
+        surface(
+            0.8,
+            NO_TEXTURE,
+            RenderLayer::Opaque,
+            0.0,
+            true,
+            Rgba::rgb(15, 15, 15),
+        );
+        prepared.mesh.pages = builder.finish();
+        let snapshot = blocks.snapshot(scene.regions[0].palette.iter().cloned());
+        for elevation in [-85., 85.] {
+            for lighting in [LightingProfile::SimpleAoV1, LightingProfile::FlatV1] {
+                let options = RenderOptions {
+                    width: 64,
+                    height: 64,
+                    supersample: 1,
+                    backend: RenderBackend::Cpu,
+                    yaw: 0.,
+                    elevation,
+                    lighting,
+                    ..Default::default()
+                };
+                let camera = Camera::new(&scene.bounds, &options).unwrap();
+                let cpu =
+                    render_mesh_with_textures(&scene, &prepared.mesh, &options, textures).unwrap();
+                let mut dda = Vec::new();
+                DdaRenderer::new_with_supplement(
+                    &scene,
+                    &snapshot,
+                    Some(textures),
+                    &options,
+                    DdaLimits::default(),
+                    &prepared.mesh.pages,
+                )
+                .unwrap()
+                .render(Rows::new(
+                    BandLayout::new(&options, 16).unwrap(),
+                    |data: &[u8]| {
+                        dda.extend_from_slice(data);
+                        Ok(())
+                    },
+                ))
+                .unwrap();
+                let below = elevation < 0.;
+                let flat = lighting == LightingProfile::FlatV1;
+                let body = if flat {
+                    [40, 60, 80, 255]
+                } else if below && per_face {
+                    [22, 33, 44, 255]
+                } else {
+                    [37, 55, 73, 255]
+                };
+                let eyes = if below { [0; 4] } else { [100, 0, 0, 128] };
+                let ordinary = if below {
+                    [0; 4]
+                } else if flat {
+                    [15, 15, 15, 255]
+                } else {
+                    [14, 14, 14, 255]
+                };
+                for (name, image) in [("CPU", &cpu.rgba), ("DDA", &dda)] {
+                    let pixels = [0.2, 0.5, 0.8].map(|x| {
+                        let [x, y, _] = camera.project([x, 0.5, 0.5]);
+                        image.as_chunks::<4>().0[y as usize * 64 + x as usize]
+                    });
+                    if pixels != [body, eyes, ordinary] {
+                        failures.push((
+                            name,
+                            version,
+                            ticks,
+                            elevation,
+                            lighting,
+                            pixels,
+                            [body, eyes, ordinary],
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "version, ticks, view, actual and expected: {failures:?}"
+    );
 }
 
 fn scene(version: i32, ticks: i32) -> blockscope_scene::Scene {
