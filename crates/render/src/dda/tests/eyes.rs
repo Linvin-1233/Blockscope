@@ -147,7 +147,9 @@ fn eyes_and_crossing_translucent_faces_swap_order_at_the_intersection() {
         let wrong = rgba
             .as_chunks::<4>()
             .0
-            .chunks_exact(SIZE)
+            .as_chunks::<SIZE>()
+            .0
+            .iter()
             .flat_map(|row| &row[x..x + SIZE / 2])
             .filter(|&&pixel| pixel != expected)
             .count();
