@@ -88,7 +88,6 @@ impl LegacyLoader<'_> {
                 options: Default::default(),
                 display: chain.display.clone(),
                 gui_light: chain.gui_light,
-                baked_gui_3d: Some(true),
                 transformation: Transform::IDENTITY,
             });
         }
@@ -101,7 +100,6 @@ impl LegacyLoader<'_> {
                     display: chain.display.clone(),
                     gui_light: chain.gui_light,
                     kind: ItemMeshKind::Generated,
-                    baked_gui_3d: Some(false),
                     transformation: Transform::IDENTITY,
                 });
             }
@@ -116,7 +114,6 @@ impl LegacyLoader<'_> {
                 display: chain.display.clone(),
                 gui_light: chain.gui_light,
                 kind: ItemMeshKind::Cuboid,
-                baked_gui_3d: Some(true),
                 transformation: Transform::IDENTITY,
             });
         }

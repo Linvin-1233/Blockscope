@@ -27,7 +27,6 @@ pub struct GeometryModel {
     pub display: ItemTransforms,
     pub gui_light: GuiLight,
     pub kind: ItemMeshKind,
-    pub baked_gui_3d: Option<bool>,
     pub transformation: Transform,
 }
 

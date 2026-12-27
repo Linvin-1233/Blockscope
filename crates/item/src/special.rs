@@ -35,7 +35,6 @@ pub struct SpecialItemModel {
     pub options: BTreeMap<String, Value>,
     pub display: ItemTransforms,
     pub gui_light: GuiLight,
-    pub baked_gui_3d: Option<bool>,
     pub transformation: Transform,
 }
 

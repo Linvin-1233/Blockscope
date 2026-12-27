@@ -101,7 +101,6 @@ impl ModernLoader<'_> {
                 options: BTreeMap::new(),
                 display: Default::default(),
                 gui_light: GuiLight::Side,
-                baked_gui_3d: None,
                 transformation: transformation(value),
             }),
             _ => {
@@ -131,7 +130,6 @@ impl ModernLoader<'_> {
                 options: BTreeMap::new(),
                 display: chain.display.clone(),
                 gui_light: chain.gui_light,
-                baked_gui_3d: Some(true),
                 transformation,
             });
         }
@@ -166,7 +164,6 @@ impl ModernLoader<'_> {
             display: chain.display.clone(),
             gui_light: chain.gui_light,
             kind,
-            baked_gui_3d: Some(!generated),
             transformation,
         })
     }
@@ -315,8 +312,6 @@ impl ModernLoader<'_> {
                 .as_ref()
                 .map(|chain| chain.gui_light)
                 .unwrap_or(GuiLight::Side),
-            // SpecialModelWrapper provides its baked base model to the layer.
-            baked_gui_3d: chain.as_ref().map(|chain| !chain.is_generated()),
             transformation: transformation(value),
         })
     }

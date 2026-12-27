@@ -95,12 +95,31 @@ fn special_chest_emits_atlas_mapped_body_lid_and_latch_in_old_and_modern_formats
         "assets/minecraft/models/item/base.json",
         r#"{"parent":"builtin/generated","display":{"ground":{"scale":[0.5,0.5,0.5]}}}"#,
     );
-    let mut flat_renderer = self::renderer(dir.path());
-    flat_renderer.prepare(&item, 4189);
+    text(
+        dir.path(),
+        "assets/minecraft/items/chest.json",
+        r#"{"model":{"type":"minecraft:condition","property":"minecraft:using_item",
+        "on_true":{"type":"minecraft:special","base":"minecraft:item/base",
+            "model":{"type":"minecraft:chest","texture":"normal"}},
+        "on_false":{"type":"minecraft:special","base":"minecraft:item/chest",
+            "model":{"type":"minecraft:chest","texture":"normal"}}}}"#,
+    );
+    let mut branched_renderer = self::renderer(dir.path());
+    branched_renderer.prepare(&item, 4189);
+    let branched = branched_renderer.snapshot();
     assert_eq!(
-        flat_renderer
-            .snapshot()
-            .baked_stack_step(&item, 4189, &ItemRenderContext::default()),
+        branched.baked_stack_step(&item, 4189, &ItemRenderContext::default()),
+        Some(None)
+    );
+    assert_eq!(
+        branched.baked_stack_step(
+            &item,
+            4189,
+            &ItemRenderContext {
+                using_item: true,
+                ..Default::default()
+            },
+        ),
         Some(Some(0.046875))
     );
 }
