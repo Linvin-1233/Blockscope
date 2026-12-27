@@ -164,6 +164,14 @@ mod tests {
                 root: Transform::IDENTITY,
             });
             assert_eq!(output.quads.len(), 6, "{id}/{version}");
+            for normal_y in [-1.0, 1.0] {
+                let fins = output
+                    .quads
+                    .iter()
+                    .filter(|quad| quad.normal[0] == 0.0 && quad.normal[1].signum() == normal_y)
+                    .count();
+                assert_eq!(fins, 2, "{id}/{version}: fins facing Y sign {normal_y}");
+            }
             for quad in output.quads {
                 let cap = quad.normal[0] != 0.0;
                 // Undo only the baked cross-plane or cap rotation, leaving the
