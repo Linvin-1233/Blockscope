@@ -616,25 +616,97 @@ fn historical_fox_pose_uses_legacy_group_scales_and_no_nonexistent_baby_texture(
 }
 
 #[test]
-fn historical_dolphin_uses_physical_right_hand_but_modern_dolphin_uses_mainhand() {
-    let hands = NbtValue::List(blockscope_nbt::NbtList::new(
-        blockscope_nbt::NbtTagType::Compound,
-        vec![stack("cod", 1, false), stack("salmon", 1, false)],
-    ));
-    for (version, source) in [(3465, "HandItems[1]"), (4903, "HandItems[0]")] {
-        let dolphin = resolve(
-            "dolphin",
-            0,
-            version,
-            &[
-                ("HandItems", hands.clone()),
-                ("LeftHanded", NbtValue::Byte(1)),
-            ],
-        );
-        let VariantModel::Parts(parts) = &dolphin.variant.model else {
-            panic!("parts required")
-        };
-        assert_eq!(parts.attachments[0].source.to_string(), source);
+fn dolphin_selects_physical_right_until_1_21_2_then_mainhand_at_the_same_mouth_anchor() {
+    let catalog = EntityCatalog::builtin().unwrap();
+    for (version, right_handed_source, left_handed_source, uses_equipment) in [
+        (3465, "HandItems[0]", "HandItems[1]", false),
+        (3578, "HandItems[0]", "HandItems[1]", false),
+        (3955, "HandItems[0]", "HandItems[1]", false),
+        (4080, "HandItems[0]", "HandItems[0]", false),
+        (4189, "HandItems[0]", "HandItems[0]", false),
+        (4325, "equipment.mainhand", "equipment.mainhand", true),
+        (4556, "equipment.mainhand", "equipment.mainhand", true),
+        (4671, "equipment.mainhand", "equipment.mainhand", true),
+        (4903, "equipment.mainhand", "equipment.mainhand", true),
+    ] {
+        for (left_handed, expected_source) in
+            [(false, right_handed_source), (true, left_handed_source)]
+        {
+            for (main, off) in [(1, 1), (1, 0), (0, 1), (0, 0)] {
+                let mut data = NbtCompound::default();
+                data.insert("LeftHanded".into(), NbtValue::Byte(i8::from(left_handed)));
+                if uses_equipment {
+                    data.insert(
+                        "equipment".into(),
+                        compound(&[
+                            ("mainhand", stack("cod", main, true)),
+                            ("offhand", stack("salmon", off, true)),
+                        ]),
+                    );
+                } else {
+                    data.insert(
+                        "HandItems".into(),
+                        NbtValue::List(blockscope_nbt::NbtList::new(
+                            blockscope_nbt::NbtTagType::Compound,
+                            vec![
+                                stack("cod", main, version >= 3837),
+                                stack("salmon", off, version >= 3837),
+                            ],
+                        )),
+                    );
+                }
+                let selected_count = if expected_source == "HandItems[1]" {
+                    off
+                } else {
+                    main
+                };
+                for (pitch, anchor) in [
+                    (-30.0, [0.0, 12.0, -12.0]),
+                    (0.0, [0.0, 8.0, -16.0]),
+                    (30.0, [0.0, 1.6, -14.4]),
+                ] {
+                    let dolphin = catalog.resolve(
+                        &Entity {
+                            id: "minecraft:dolphin".into(),
+                            local_pos: [0.0; 3],
+                            rotation: [0.0, pitch],
+                            motion: None,
+                            data: data.clone(),
+                        },
+                        version,
+                    );
+                    let VariantModel::Parts(parts) = &dolphin.variant.model else {
+                        panic!("parts required")
+                    };
+                    assert_eq!(
+                        parts.attachments.len(),
+                        selected_count as usize,
+                        "version={version} left_handed={left_handed} main={main} off={off}"
+                    );
+                    if let Some(item) = parts.attachments.first() {
+                        assert_eq!(
+                            item.source.to_string(),
+                            expected_source,
+                            "version={version}"
+                        );
+                        assert_eq!(
+                            item.item_context,
+                            blockscope_entity::AttachmentItemContext::Ground
+                        );
+                        assert_eq!(
+                            item.part, None,
+                            "the animated body must not rotate the item"
+                        );
+                        assert_eq!(item.transform.rotation, [0.0; 3]);
+                        assert_eq!(item.transform.scale, [1.0, -1.0, 1.0]);
+                        for (actual, expected) in item.transform.translation.into_iter().zip(anchor)
+                        {
+                            assert!((actual - expected).abs() < 0.00001, "pitch={pitch}");
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
