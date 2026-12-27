@@ -18,7 +18,16 @@ fn custom_catalog(species: &str, family: &str) -> EntityCatalog {
 }
 
 fn custom_catalog_with_part(species: &str, family: &str, part: &str) -> EntityCatalog {
-    let entities = json!({
+    custom_catalog_with_entry(species, family, part, |_| {})
+}
+
+fn custom_catalog_with_entry(
+    species: &str,
+    family: &str,
+    part: &str,
+    configure: impl FnOnce(&mut serde_json::Value),
+) -> EntityCatalog {
+    let mut entities = json!({
         "schemaVersion": 1,
         "entities": [{
             "id": format!("minecraft:{species}"),
@@ -39,6 +48,7 @@ fn custom_catalog_with_part(species: &str, family: &str, part: &str) -> EntityCa
             }]
         }]
     });
+    configure(&mut entities["entities"][0]);
     let models = json!({
         "schemaVersion": 1,
         "families": [{
@@ -223,4 +233,131 @@ fn custom_sheep_retains_its_mirrored_leg_uvs() {
         panic!("expected parts model");
     };
     assert!(family.parts[0].boxes[0].mirror);
+}
+
+#[test]
+fn custom_dragon_keeps_its_own_root_transform() {
+    let catalog = custom_catalog("ender_dragon", "my_dragon");
+    let resolved = catalog.resolve(&entity("ender_dragon"), 4435);
+    let ResolvedModel::Parts { family } = &resolved.model else {
+        panic!("expected parts model");
+    };
+    assert_eq!(
+        (
+            &*family.parts[0].name,
+            family.parts[0].scale,
+            resolved
+                .pose
+                .part_translations
+                .get("dragon_renderer_origin")
+        ),
+        ("body", [1.0; 3], None),
+    );
+}
+
+#[test]
+fn custom_magma_cube_keeps_its_declared_scale_at_max_saved_size() {
+    let catalog = custom_catalog("magma_cube", "my_cube");
+    let mut cube = entity("magma_cube");
+    cube.data.insert("Size".into(), NbtValue::Int(i32::MAX));
+    assert_eq!(catalog.resolve(&cube, 4435).pose.scale, 2.0);
+}
+
+#[test]
+fn custom_camel_has_no_historical_pitch_limit() {
+    let catalog = custom_catalog("camel", "my_camel");
+    let mut camel = entity("camel");
+    camel.rotation[1] = 70.0;
+    assert_eq!(catalog.resolve(&camel, 4435).pose.pitch, 70.0);
+}
+
+#[test]
+fn custom_goat_horns_are_visible_without_saved_flags() {
+    let catalog = custom_catalog_with_part("goat", "goat_adult", "left_horn");
+    let mut goat = entity("goat");
+    let missing = catalog.resolve(&goat, 4189);
+    goat.data.insert("HasLeftHorn".into(), NbtValue::Byte(0));
+    let explicit = catalog.resolve(&goat, 4189);
+    assert!(explicit.pose.hidden_parts.contains("left_horn"));
+    assert!(
+        missing.pose.hidden_parts.is_empty(),
+        "{:?}",
+        missing.pose.hidden_parts
+    );
+}
+
+#[test]
+fn custom_rabbit_named_toast_keeps_its_texture_and_selector() {
+    let catalog = custom_catalog_with_entry(
+        "rabbit",
+        "rabbit_historical_nested_adult",
+        "body",
+        |entry| {
+            entry["variants"][0]["model"]["textureSelectors"] = json!([{
+                "slot": 0,
+                "source": "RabbitType",
+                "cases": {"1": "example:entity/spotted"}
+            }]);
+        },
+    );
+    let mut rabbit = entity("rabbit");
+    rabbit.data.insert("RabbitType".into(), NbtValue::Int(1));
+    rabbit
+        .data
+        .insert("CustomName".into(), NbtValue::String("Toast".into()));
+    let resolved = catalog.resolve(&rabbit, 4435);
+    let VariantModel::Parts(parts) = &resolved.variant.model else {
+        panic!("expected parts variant");
+    };
+    assert_eq!(
+        (
+            parts.textures[0].as_str(),
+            parts
+                .texture_selectors
+                .first()
+                .and_then(|selector| selector.cases.get("1"))
+                .map(String::as_str),
+            resolved.code_paths.contains("CustomName")
+        ),
+        (
+            "example:entity/cartoon",
+            Some("example:entity/spotted"),
+            false
+        ),
+    );
+}
+
+#[test]
+fn custom_cat_does_not_claim_the_historical_coat_tag() {
+    let catalog = custom_catalog("cat", "cat_adult");
+    let mut cat = entity("cat");
+    cat.data
+        .insert("variant".into(), NbtValue::String("minecraft:black".into()));
+    let resolved = catalog.resolve(&cat, 4435);
+    assert!(
+        !resolved.code_paths.contains("variant"),
+        "{:?}",
+        resolved.code_paths
+    );
+}
+
+#[test]
+fn custom_sheep_at_4671_keeps_shared_adult_dye_layers() {
+    let catalog = custom_catalog_with_entry("sheep", "my_sheep", "body", |entry| {
+        entry["versions"]["max"] = json!(4671);
+    });
+    let mut sheep = entity("sheep");
+    sheep.data.insert("Color".into(), NbtValue::Byte(14));
+    let resolved = catalog.resolve(&sheep, 4671);
+    assert!(!resolved.version_fallback);
+    let VariantModel::Parts(parts) = &resolved.variant.model else {
+        panic!("expected parts variant");
+    };
+    assert_eq!(
+        parts.textures,
+        [
+            "example:entity/cartoon",
+            "entity/sheep/sheep_wool_undercoat"
+        ]
+    );
 }
