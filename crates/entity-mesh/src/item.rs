@@ -1,11 +1,10 @@
 use crate::Transform;
 use crate::geometry::{BoxSurface, box_quads};
-use crate::item_cluster::{copy_count, depth_stack_step, seeded_offsets};
+use crate::item_cluster::{copy_count, seeded_stack_offsets};
 use crate::quad::EntityQuad;
 use blockscope_entity::{Attachment, AttachmentItemContext, ItemVariant, VariantModel};
 use blockscope_item::{
     ItemDisplayContext, ItemMesh, ItemMeshKind, ItemRenderContext, ItemSnapshot, ItemStack,
-    LEGACY_CLUSTER_VERSION,
 };
 use blockscope_mesh::{NO_TEXTURE, RenderLayer, Rgba};
 use blockscope_nbt::{NbtCompound, NbtValue};
@@ -87,14 +86,7 @@ pub(crate) fn item_entity_quads_with_static_drop_root(
     let hover = Transform::translation([0.0, 0.1625 - f64::from(mesh.bounds[1]), 0.0]);
     let copies = copy_count(stack.count);
     let depth = mesh.bounds[5] - mesh.bounds[2];
-    let mut seeded = items.stack_cluster_seed(&stack, data_version).map(|seed| {
-        let flat_step = if data_version == LEGACY_CLUSTER_VERSION {
-            items.legacy_flat_stack_step(&stack, &context)
-        } else {
-            depth_stack_step(depth)
-        };
-        seeded_offsets(seed, copies, flat_step)
-    });
+    let mut seeded = seeded_stack_offsets(items, &stack, &context, data_version, depth);
     let transform = model_transform.then(if seeded.is_some() {
         static_drop_root
     } else {

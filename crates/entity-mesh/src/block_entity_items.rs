@@ -1,8 +1,6 @@
 use super::*;
-use crate::item_cluster::{copy_count, depth_stack_step, first_z, seeded_offsets};
-use blockscope_item::{
-    ItemDisplayContext, ItemMeshKind, ItemRenderContext, uses_depth_stack_clusters,
-};
+use crate::item_cluster::{copy_count, depth_stack_step, first_z, seeded_stack_offsets};
+use blockscope_item::{ItemDisplayContext, ItemMeshKind, ItemRenderContext};
 
 pub(super) struct VisibleItem {
     pub stack: ItemStack,
@@ -65,6 +63,9 @@ pub(super) fn visible_items(
             .collect();
     }
     if n == "vault" {
+        if version < 3837 {
+            return Vec::new();
+        }
         let value = compound(data.get("shared_data")).and_then(|d| d.get("display_item"));
         return value
             .and_then(|v| nonempty(v, version))
@@ -147,23 +148,24 @@ pub(super) fn append(
         } else {
             1
         };
-        let flat_step = depth_stack_step(mesh.bounds[5] - mesh.bounds[2]);
-        let seed = if vault && uses_depth_stack_clusters(version) && copies > 1 {
-            items.stack_cluster_seed(&item.stack, version)
+        let depth = mesh.bounds[5] - mesh.bounds[2];
+        let seeded = if vault && copies > 1 {
+            seeded_stack_offsets(items, &item.stack, &context, version, depth)
         } else {
             None
         };
-        if copies > 1 && seed.is_none() {
-            output.diagnostic(MISSING_CONTEXT, "shared_data.display_item.count: primary item is visible; exact seeded cluster offsets require a verified rendering version and a matching item registry ID and damage");
+        if copies > 1 && seeded.is_none() {
+            output.diagnostic(MISSING_CONTEXT, "shared_data.display_item.count: primary item is visible; exact offsets require verified item model and seed context for this version");
         }
-        let seeded = seed
-            .into_iter()
-            .flat_map(|seed| seeded_offsets(seed, copies, flat_step));
         // Without context, retain just the first copy, including its centered Z offset.
-        let fallback = seed
-            .is_none()
-            .then(|| [0.0, 0.0, f64::from(first_z(copies, flat_step))]);
-        for offset in fallback.into_iter().chain(seeded) {
+        let fallback = seeded.is_none().then(|| {
+            [
+                0.0,
+                0.0,
+                f64::from(first_z(copies, depth_stack_step(depth))),
+            ]
+        });
+        for offset in fallback.into_iter().chain(seeded.into_iter().flatten()) {
             let copy_transform = Transform::translation(offset).then(transform);
             for model_quad in &mesh.quads {
                 let mut q = EntityQuad::from_model_quad(model_quad, 1.0, RenderLayer::Opaque);

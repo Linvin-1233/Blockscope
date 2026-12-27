@@ -166,24 +166,36 @@ impl ItemSnapshot {
         self.clusters.seed(stack, data_version)
     }
 
-    /// 1.20.1 uses the selected model's `isGui3d` flag rather than its bounds.
-    /// Baked generated models are flat; cuboid models have no Z step.
+    /// Z spacing of a generated 1.20.1 ground model.
     pub fn legacy_flat_stack_step(
         &self,
         stack: &ItemStack,
         context: &ItemRenderContext,
     ) -> Option<f32> {
+        self.baked_stack_step(stack, LEGACY_CLUSTER_VERSION, context)
+            .flatten()
+    }
+
+    /// The baked-model renderers use `isGui3d` and the ground Z scale.
+    /// The outer option is absent if the resolved model metadata is unavailable.
+    pub fn baked_stack_step(
+        &self,
+        stack: &ItemStack,
+        version: i32,
+        context: &ItemRenderContext,
+    ) -> Option<Option<f32>> {
         let mut model = self
             .models
-            .get(&ItemModelKey::new(stack, LEGACY_CLUSTER_VERSION))?
+            .get(&ItemModelKey::new(stack, version))?
             .as_ref();
         while let ItemModel::LegacySelect(select) = model {
             model = select_legacy_model(select, stack, context);
         }
         match model {
-            ItemModel::Geometry(model) if model.kind == ItemMeshKind::Generated => {
-                Some(0.09375 * model.display.ground.unwrap_or_default().scale[2])
-            }
+            ItemModel::Geometry(model) if model.kind == ItemMeshKind::Generated => Some(Some(
+                0.09375 * model.display.ground.unwrap_or_default().scale[2],
+            )),
+            ItemModel::Geometry(model) if model.kind == ItemMeshKind::Cuboid => Some(None),
             _ => None,
         }
     }

@@ -8,12 +8,40 @@ use std::collections::HashMap;
 pub const LEGACY_CLUSTER_VERSION: i32 = 3465; // 1.20.1
 pub const DEPTH_CLUSTER_VERSION: i32 = 4903; // 26.2
 
+/// Releases that use the baked model's GUI dimensionality and ground scale.
+pub const fn uses_baked_stack_clusters(version: i32) -> bool {
+    matches!(
+        version,
+        3463 | LEGACY_CLUSTER_VERSION
+            | 3578
+            | 3698
+            | 3700
+            | 3837
+            | 3839
+            | 3953
+            | 3955
+            | 4080
+            | 4082
+            | 4189
+    )
+}
+
 /// Releases verified to share the depth-based item and vault cluster renderer.
 pub const fn uses_depth_stack_clusters(version: i32) -> bool {
     matches!(
         version,
-        // 1.21.10, 1.21.11, 26.1, 26.1.1, 26.1.2, 26.2, 26.3
-        4556 | 4671 | 4786 | 4788 | 4790 | DEPTH_CLUSTER_VERSION | 5023
+        // 1.21.5–1.21.11 and verified 26.x releases.
+        4325 | 4435
+            | 4438
+            | 4440
+            | 4554
+            | 4556
+            | 4671
+            | 4786
+            | 4788
+            | 4790
+            | DEPTH_CLUSTER_VERSION
+            | 5023
     )
 }
 
@@ -25,7 +53,7 @@ pub(crate) struct StackClusters {
 struct VersionClusters {
     layer: usize,
     registry: RegistryReport,
-    item_defaults: OnceCell<Option<HashMap<String, ComponentReport>>>,
+    item_defaults: OnceCell<Option<HashMap<String, u32>>>,
     prepared: HashMap<String, ClusterItem>,
 }
 
@@ -76,7 +104,7 @@ enum ModernDamage {
 impl StackClusters {
     pub(crate) fn prepare(&mut self, source: &AssetSource, stack: &ItemStack, version: i32) {
         if stack.count <= 1
-            || (version != LEGACY_CLUSTER_VERSION && !uses_depth_stack_clusters(version))
+            || !(uses_baked_stack_clusters(version) || uses_depth_stack_clusters(version))
         {
             return;
         }
@@ -133,22 +161,16 @@ impl VersionClusters {
                     default_max_damage: None,
                 })
         };
-        if uses_depth_stack_clusters(version)
+        if version >= 3837
             && item.default_max_damage.is_none()
             && matches!(modern_damage(stack), Some(ModernDamage::NeedsDefault(_)))
         {
-            let max_damage = if matches!(version, 4556 | 4671) {
-                // 1.21's report contains all item defaults in one file.
+            let max_damage = if version <= 4671 {
                 self.item_defaults
-                    .get_or_init(|| {
-                        let bytes = source
-                            .read_report_in_layer(self.layer, "reports/items.json")
-                            .ok()??;
-                        serde_json::from_slice(&bytes).ok()
-                    })
+                    .get_or_init(|| read_item_defaults(source, self.layer, version))
                     .as_ref()
                     .and_then(|report| report.get(&stack.id))
-                    .map(|entry| entry.components.max_damage)
+                    .copied()
             } else {
                 read_default_max_damage(source, self.layer, &stack.id)
             };
@@ -163,7 +185,7 @@ impl StackClusterSnapshot {
             return None;
         }
         let item = self.versions.get(&version)?.get(&stack.id)?;
-        let damage = if version == LEGACY_CLUSTER_VERSION {
+        let damage = if version < 3837 {
             match stack.legacy_tag.as_ref().and_then(|tag| tag.get("Damage")) {
                 None => 0,
                 // The legacy loader may normalize negative damage on tools.
@@ -179,6 +201,55 @@ impl StackClusterSnapshot {
             i32::try_from(damage).ok()?
         };
         Some(item.protocol_id.wrapping_add(damage))
+    }
+}
+
+fn read_item_defaults(
+    source: &AssetSource,
+    layer: usize,
+    version: i32,
+) -> Option<HashMap<String, u32>> {
+    let bytes = source
+        .read_report_in_layer(layer, "reports/items.json")
+        .ok()??;
+    if matches!(version, 3837 | 3839) {
+        #[derive(Deserialize)]
+        struct Item {
+            components: Vec<Component>,
+        }
+
+        #[derive(Deserialize)]
+        struct Component {
+            #[serde(rename = "type")]
+            id: String,
+            value: serde_json::Value,
+        }
+
+        let report: HashMap<String, Item> = serde_json::from_slice(&bytes).ok()?;
+        Some(
+            report
+                .into_iter()
+                .filter_map(|(id, entry)| {
+                    let max_damage = match entry
+                        .components
+                        .iter()
+                        .find(|part| part.id == "minecraft:max_damage")
+                    {
+                        Some(component) => u32::try_from(component.value.as_u64()?).ok()?,
+                        None => 0,
+                    };
+                    Some((id, max_damage))
+                })
+                .collect(),
+        )
+    } else {
+        let report: HashMap<String, ComponentReport> = serde_json::from_slice(&bytes).ok()?;
+        Some(
+            report
+                .into_iter()
+                .map(|(id, entry)| (id, entry.components.max_damage))
+                .collect(),
+        )
     }
 }
 

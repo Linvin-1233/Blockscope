@@ -46,6 +46,12 @@ fn damaged_stone(name: String) -> ItemStack {
 fn default_damage_comes_only_from_the_registry_layer() {
     for (version, components_path, base_defaults, overlay_defaults) in [
         (
+            3837,
+            "reports/items.json",
+            r#"{"minecraft:stone":{"components":[]}}"#,
+            r#"{"minecraft:stone":{"components":[{"type":"minecraft:max_damage","value":5}]}}"#,
+        ),
+        (
             4556,
             "reports/items.json",
             r#"{"minecraft:stone":{"components":{}}}"#,

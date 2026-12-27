@@ -239,7 +239,11 @@ fn vault_reads_only_shared_visible_display_not_server_reward_inventory() {
     let mut data = NbtCompound::default();
     data.insert("shared_data".into(), NbtValue::Compound(shared));
     data.insert("server_data".into(), NbtValue::Compound(server));
-    let stacks = collect_block_entity_item_stacks(&scene("minecraft:vault", data));
+    let mut scene = scene("minecraft:vault", data);
+    scene.regions[0].data_version = 3700;
+    assert!(collect_block_entity_item_stacks(&scene).is_empty());
+    scene.regions[0].data_version = 3837;
+    let stacks = collect_block_entity_item_stacks(&scene);
     assert_eq!(
         stacks
             .iter()
@@ -288,7 +292,7 @@ fn vault_renders_vanilla_flat_cluster_when_the_registry_matches() {
     // Apple offsets captured from the official renderMultipleFromCount in each release.
     for (versions, id, offsets) in [
         (
-            &[4556, 4671][..],
+            &[4554, 4556, 4671][..],
             893,
             [
                 [0.029955583, 0.033552736],

@@ -171,18 +171,23 @@ fn seeded_drop_clusters_use_static_spin_in_world_space() {
         ],
     )]
     .into_iter()
-    .chain([4556, 4671, 4786, 4788, 4790, 4903, 5023].map(|version| {
-        (
-            version,
-            "stone",
-            1,
-            [
-                [0.069263458, -0.119858056, -0.026975764],
-                [-0.027768070, -0.087685563, -0.139129400],
-                [-0.050184902, 0.047660157, 0.140326768],
-            ],
-        )
-    }));
+    .chain(
+        [
+            3837, 3955, 4082, 4189, 4325, 4435, 4554, 4556, 4671, 4786, 4788, 4790, 4903, 5023,
+        ]
+        .map(|version| {
+            (
+                version,
+                "stone",
+                1,
+                [
+                    [0.069263458, -0.119858056, -0.026975764],
+                    [-0.027768070, -0.087685563, -0.139129400],
+                    [-0.050184902, 0.047660157, 0.140326768],
+                ],
+            )
+        }),
+    );
     let catalog = Box::leak(Box::new(catalog()));
     for (version, id, registry_id, offsets) in cases {
         let dir = tempfile::tempdir().unwrap();
@@ -207,7 +212,13 @@ fn seeded_drop_clusters_use_static_spin_in_world_space() {
         )
         .unwrap();
         let modern = version != 3465;
-        if matches!(version, 4556 | 4671) {
+        if version == 3837 {
+            fs::write(
+                root.join("reports/items.json"),
+                r#"{"minecraft:stone":{"components":[]}}"#,
+            )
+            .unwrap();
+        } else if (3955..=4671).contains(&version) {
             fs::write(
                 root.join("reports/items.json"),
                 r#"{"minecraft:stone":{"components":{}}}"#,
