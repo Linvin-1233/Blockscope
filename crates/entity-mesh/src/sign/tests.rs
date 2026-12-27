@@ -56,6 +56,45 @@ fn text_snapshot() -> (tempfile::TempDir, TextSnapshot) {
 }
 
 #[test]
+fn poplar_sign_variants_render_saved_text_on_both_faces() {
+    let (_dir, text) = text_snapshot();
+    let messages = NbtValue::List(blockscope_nbt::NbtList::new(
+        blockscope_nbt::NbtTagType::String,
+        vec![NbtValue::String("A".into())],
+    ));
+    let mut data = NbtCompound::default();
+    for (key, color) in [("front_text", "red"), ("back_text", "blue")] {
+        let mut side = NbtCompound::default();
+        side.insert("messages".into(), messages.clone());
+        side.insert("color".into(), NbtValue::String(color.into()));
+        data.insert(key.into(), NbtValue::Compound(side));
+    }
+
+    for (name, property, value) in [
+        ("minecraft:poplar_sign", "rotation", "0"),
+        ("minecraft:poplar_wall_sign", "facing", "south"),
+        ("minecraft:poplar_hanging_sign", "rotation", "0"),
+        ("minecraft:poplar_wall_hanging_sign", "facing", "south"),
+    ] {
+        let state = BlockStateKey::new(name, [(property.into(), value.into())].into());
+        let quads = SignGeometry::from_state(&state)
+            .map(|geometry| sign_quads(geometry, &data, &text, 0).quads)
+            .unwrap_or_default();
+        let [front, back] = quads.as_slice() else {
+            panic!(
+                "{name}: expected one glyph on each face, got {}",
+                quads.len()
+            );
+        };
+        assert_eq!(front.normal, [0.0, 0.0, 1.0], "{name}");
+        assert_eq!(back.normal, [0.0, 0.0, -1.0], "{name}");
+        assert_eq!(front.color, [102, 0, 0, 255], "{name}");
+        assert_eq!(back.color, [0, 0, 102, 255], "{name}");
+        assert!(front.positions[0][2] > back.positions[0][2], "{name}");
+    }
+}
+
+#[test]
 fn hanging_text_has_its_own_scale_spacing_front_and_back_mounts() {
     let (_dir, text) = text_snapshot();
     let mut side = NbtCompound::default();
