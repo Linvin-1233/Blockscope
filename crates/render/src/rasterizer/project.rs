@@ -9,6 +9,8 @@ use blockscope_mesh::{
 };
 
 #[cfg(test)]
+mod cull_tests;
+#[cfg(test)]
 mod sample_tests;
 
 pub(super) fn project_mesh_pages(
@@ -131,19 +133,10 @@ pub(super) fn push_page_quads<P: QuadPoint>(
     translucent: &mut Vec<Triangle>,
 ) {
     for quad in &page.quads {
-        let (world, normal) = quad_world_positions(page, quad, camera);
-        if dot3(
-            [
-                f64::from(normal[0]),
-                f64::from(normal[1]),
-                f64::from(normal[2]),
-            ],
-            camera.forward(),
-        ) >= 0.0
-        {
+        let Some((world, normal)) = front_facing_quad(page, quad, camera) else {
             statistics.culled_backfaces += 1;
             continue;
-        }
+        };
 
         let mut projected = [[0.0f64; 3]; 4];
         for (index, position) in world.iter().enumerate() {
@@ -252,19 +245,10 @@ pub(super) fn push_page_translucent(
             continue;
         }
 
-        let (world, normal) = quad_world_positions(page, quad, camera);
-        if dot3(
-            [
-                f64::from(normal[0]),
-                f64::from(normal[1]),
-                f64::from(normal[2]),
-            ],
-            camera.forward(),
-        ) >= 0.0
-        {
+        let Some((world, normal)) = front_facing_quad(page, quad, camera) else {
             statistics.culled_backfaces += 1;
             continue;
-        }
+        };
 
         let mut projected = [[0.0f64; 3]; 4];
         for (index, position) in world.iter().enumerate() {
@@ -314,6 +298,40 @@ pub(super) fn push_page_translucent(
     }
 }
 
+#[inline]
+fn front_facing_quad(
+    page: &MeshPage,
+    quad: &blockscope_mesh::Quad,
+    camera: &Camera,
+) -> Option<([[f64; 3]; 4], [f32; 3])> {
+    if quad.billboard == BillboardMode::None {
+        let normal = page.quad_normal(quad);
+        if dot3(normal.map(f64::from), camera.forward()) >= 0.0 {
+            return None;
+        }
+        // Ordinary backfaces never need their vertex payload decoded.
+        return Some((world_positions(page, quad), normal));
+    }
+
+    // Billboard orientation (including degenerate fallbacks) determines its normal.
+    let (world, normal) = quad_world_positions(page, quad, camera);
+    if dot3(normal.map(f64::from), camera.forward()) >= 0.0 {
+        None
+    } else {
+        Some((world, normal))
+    }
+}
+
+fn world_positions(page: &MeshPage, quad: &blockscope_mesh::Quad) -> [[f64; 3]; 4] {
+    page.quad_positions(quad).map(|position| {
+        [
+            f64::from(page.origin[0]) + f64::from(position[0]),
+            f64::from(page.origin[1]) + f64::from(position[1]),
+            f64::from(page.origin[2]) + f64::from(position[2]),
+        ]
+    })
+}
+
 /// World-space positions and normal for one quad. Billboard quads are
 /// re-oriented from the camera basis; all other quads keep their mesh data.
 pub(crate) fn quad_world_positions(
@@ -321,13 +339,7 @@ pub(crate) fn quad_world_positions(
     quad: &blockscope_mesh::Quad,
     camera: &Camera,
 ) -> ([[f64; 3]; 4], [f32; 3]) {
-    let mut world = page.quad_positions(quad).map(|position| {
-        [
-            f64::from(page.origin[0]) + f64::from(position[0]),
-            f64::from(page.origin[1]) + f64::from(position[1]),
-            f64::from(page.origin[2]) + f64::from(position[2]),
-        ]
-    });
+    let mut world = world_positions(page, quad);
     if quad.billboard == BillboardMode::None {
         return (world, page.quad_normal(quad));
     }

@@ -9,6 +9,8 @@ use blockscope_scene::Bounds;
 #[derive(Debug, Clone, PartialEq)]
 pub struct Camera {
     center: [f64; 3],
+    // Share one exact origin across CPU local-vertex packing, binning and replay.
+    rounded_center: [f64; 3],
     right: [f64; 3],
     up: [f64; 3],
     forward: [f64; 3],
@@ -142,6 +144,7 @@ impl Camera {
 
         Ok(Self {
             center,
+            rounded_center: center.map(f64::round),
             right,
             up,
             forward,
@@ -172,6 +175,11 @@ impl Camera {
     /// selection ranks pages by distance to it.
     pub fn center(&self) -> [f64; 3] {
         self.center
+    }
+
+    #[inline]
+    pub(crate) fn rounded_center(&self) -> [f64; 3] {
+        self.rounded_center
     }
 
     pub fn scale(&self) -> f64 {
