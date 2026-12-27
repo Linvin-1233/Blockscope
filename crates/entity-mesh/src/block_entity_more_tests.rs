@@ -14,6 +14,92 @@ fn legal_empty_display_is_processed_but_not_reported_rendered() {
 }
 
 #[test]
+fn saved_positive_beacon_levels_report_missing_beam_context_without_geometry() {
+    for (level, expected) in [
+        (Some(1), &[MISSING_CONTEXT][..]),
+        (Some(0), &[][..]),
+        (None, &[][..]),
+    ] {
+        let mut data = NbtCompound::default();
+        if let Some(level) = level {
+            data.insert("Levels".into(), NbtValue::Int(level));
+        }
+        let scene = scene("minecraft:beacon", data);
+        let mut mesh = empty_mesh(&scene);
+        let replacements =
+            append(&scene, &AssetSource::new(), &mut mesh, &Default::default()).unwrap();
+        assert_eq!(
+            mesh.diagnostics.iter().map(|d| d.code).collect::<Vec<_>>(),
+            expected,
+            "saved Levels={level:?}"
+        );
+        assert!(mesh.pages.is_empty());
+        assert!(replacements.is_empty());
+    }
+}
+
+#[test]
+fn static_skull_reports_failed_atlas_only_when_its_prepared_material_used_the_fallback() {
+    let dir = tempfile::tempdir().unwrap();
+    write_json(
+        dir.path(),
+        "assets/minecraft/blockstates/skeleton_wall_skull.json",
+        r#"{"variants":{"":{"model":"minecraft:block/skull_override"}}}"#,
+    );
+    write_json(
+        dir.path(),
+        "assets/minecraft/models/block/skull_override.json",
+        r#"{"elements":[{"from":[0,0,0],"to":[8,8,8],"faces":{"north":{"texture":"minecraft:block/override_missing"}}}]}"#,
+    );
+    let mut wall = scene("minecraft:skeleton_wall_skull", NbtCompound::default())
+        .regions
+        .remove(0);
+    wall.name = "pack override".into();
+    wall.origin = [3, 0, 0];
+    let scene = Scene::new(
+        Default::default(),
+        vec![
+            scene("minecraft:skeleton_skull", NbtCompound::default())
+                .regions
+                .remove(0),
+            wall,
+        ],
+        vec![],
+    )
+    .unwrap();
+    let prepare = |include_block_entity_details| {
+        let materials = blockscope_material::MaterialSet::open(assets(dir.path())).unwrap();
+        let snapshot = materials.snapshot(scene.regions.iter().flat_map(|r| r.palette.clone()));
+        crate::prepare_entity_mesh(
+            &scene,
+            Some(&materials),
+            Some(&snapshot),
+            &Default::default(),
+            crate::EntityContentOptions {
+                include_entities: false,
+                include_block_entity_details,
+            },
+            crate::ScenePreparationOptions::default().max_texture_bytes,
+        )
+        .unwrap()
+    };
+    let prepared = prepare(true);
+    let diagnostics = &prepared.mesh.diagnostics;
+    assert_eq!(
+        diagnostics.iter().map(|d| d.code).collect::<Vec<_>>(),
+        [MISSING_TEXTURE]
+    );
+    assert_eq!(diagnostics[0].region, "details");
+    assert!(diagnostics[0].message.contains("texture:"));
+    assert!(diagnostics[0].message.contains("entity/skeleton/skeleton"));
+    assert!(prepared.suppressed_blocks.is_empty());
+    assert!(prepare(false).mesh.diagnostics.is_empty());
+
+    write_png(dir.path(), "entity/skeleton/skeleton", 1, 1, &[255; 4]);
+    assert!(prepare(true).mesh.diagnostics.is_empty());
+}
+
+#[test]
 fn missing_visible_slot_uses_vanilla_container_slot_zero_default() {
     let mut value = stack("minecraft:apple", 1, 0);
     if let NbtValue::Compound(data) = &mut value {

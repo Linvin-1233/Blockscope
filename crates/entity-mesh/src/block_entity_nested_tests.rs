@@ -556,6 +556,37 @@ fn missing_or_incompatible_double_chest_neighbor_only_adds_specific_diagnostic()
     assert_eq!(mesh.diagnostics[0].code, INVALID_STATE);
     assert!(mesh.pages.is_empty());
 }
+
+#[test]
+fn copper_double_chest_uses_exact_block_and_opposite_half_in_adjacent_regions() {
+    let half = |block: &str, origin, kind| {
+        let mut region = chest_region(origin, kind, "north");
+        region.palette[0].name = block.into();
+        region
+    };
+    let left = half("minecraft:copper_chest", [0; 3], "left");
+    let right = half("minecraft:copper_chest", [1, 0, 0], "right");
+    let waxed = half("minecraft:waxed_oxidized_copper_chest", [1, 0, 0], "right");
+    for (regions, expected) in [
+        (vec![left.clone()], vec![MISSING_CONTEXT]),
+        (vec![waxed.clone()], vec![MISSING_CONTEXT]),
+        (vec![left.clone(), right], vec![]),
+        (vec![left, waxed], vec![INVALID_STATE, INVALID_STATE]),
+    ] {
+        let scene = Scene::new(Default::default(), regions, vec![]).unwrap();
+        let mut mesh = empty_mesh(&scene);
+        let replacements =
+            append(&scene, &AssetSource::new(), &mut mesh, &Default::default()).unwrap();
+        assert_eq!(
+            mesh.diagnostics.iter().map(|d| d.code).collect::<Vec<_>>(),
+            expected,
+            "{:?}",
+            scene.regions
+        );
+        assert!(mesh.pages.is_empty());
+        assert!(replacements.is_empty());
+    }
+}
 #[test]
 fn double_chest_partner_lookup_honors_later_overlapping_air_region() {
     let dir = tempfile::tempdir().unwrap();
