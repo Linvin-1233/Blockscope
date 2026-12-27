@@ -497,10 +497,6 @@ pub(crate) fn material_snapshot(
     materials: &MaterialSet,
     content: EntityContentOptions,
 ) -> MaterialSnapshot {
-    let palette = scene
-        .regions
-        .iter()
-        .flat_map(|region| region.palette.iter().cloned());
     let entity_states = if content.include_entities {
         EntityCatalog::builtin()
             .map(|catalog| collect_block_states(scene, catalog))
@@ -508,7 +504,7 @@ pub(crate) fn material_snapshot(
     } else {
         Vec::new()
     };
-    materials.snapshot(palette.chain(entity_states))
+    materials.snapshot_for_scene(scene, entity_states)
 }
 
 pub(crate) fn load_materials(args: &AssetArgs) -> Result<Option<MaterialSet>, CliError> {

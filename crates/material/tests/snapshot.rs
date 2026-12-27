@@ -1,5 +1,8 @@
 use blockscope_material::{AssetSource, MaterialSet, MaterialSnapshot};
-use blockscope_mesh::{BlockCatalog, MeshLimits, NO_TEXTURE, RenderLayer, build_mesh};
+use blockscope_mesh::{
+    BlockCatalog, MeshLimits, NO_TEXTURE, RenderLayer, SurfaceCatalog, build_mesh,
+    region_palette_id,
+};
 use blockscope_scene::{BlockStateKey, PackedIndices, Region, Scene, SceneMetadata};
 use std::fs::{self, File};
 use std::io::BufWriter;
@@ -155,6 +158,94 @@ fn portal_snapshot_uses_projected_texture_ids_instead_of_particles() {
     assert_eq!(snapshot.textures().bytes(), 2 * 16 * 16 * 4);
     assert_eq!(snapshot.textures().len(), 4);
     assert!(snapshot.textures().missing_paths().is_empty());
+}
+
+#[test]
+fn gateway_culls_the_combined_stair_back_but_keeps_partial_and_transparent_faces() {
+    let (pack, materials) = fixture();
+    let assets = pack.path().join("assets/minecraft");
+    fs::write(
+        assets.join("blockstates/oak_stairs.json"),
+        r#"{"variants":{
+            "facing=east,half=bottom,shape=straight":{"model":"block/oak_stairs"},
+            "facing=south,half=bottom,shape=straight":{"model":"block/oak_stairs","y":90}
+        }}"#,
+    )
+    .unwrap();
+    fs::write(
+        assets.join("models/block/oak_stairs.json"),
+        r##"{"textures":{"all":"block/test_texture"},"elements":[
+            {"from":[0,0,0],"to":[16,8,16],"faces":{
+                "east":{"texture":"#all","cullface":"east"},
+                "west":{"texture":"#all","cullface":"west"}
+            }},
+            {"from":[8,8,0],"to":[16,16,16],"faces":{
+                "east":{"texture":"#all","cullface":"east"},
+                "west":{"texture":"#all","cullface":"west"}
+            }}
+        ]}"##,
+    )
+    .unwrap();
+    let stairs = |facing: &str| {
+        BlockStateKey::new(
+            "minecraft:oak_stairs",
+            [
+                ("facing".into(), facing.into()),
+                ("half".into(), "bottom".into()),
+                ("shape".into(), "straight".into()),
+            ]
+            .into(),
+        )
+    };
+    let palette = vec![
+        state("minecraft:end_gateway"),
+        stairs("east"),
+        state("minecraft:glass"),
+        stairs("south"),
+    ];
+    let scene = Scene::new(
+        SceneMetadata::default(),
+        vec![Region {
+            name: "gateway-stairs".into(),
+            origin: [0; 3],
+            size: [3, 1, 3],
+            data_version: 0,
+            palette: palette.clone(),
+            states: PackedIndices::from_values(2, &[0, 1, 0, 2, 3, 2, 2, 0, 2]).unwrap(),
+            block_entities: vec![],
+            entities: vec![],
+            pending_fluid_tick_count: 0,
+            pending_block_tick_count: 0,
+        }],
+        vec![],
+    )
+    .unwrap();
+    let snapshot = materials.snapshot(palette);
+    let surfaces = SurfaceCatalog::new(&scene, &snapshot);
+    let mut scratch = surfaces.scratch().unwrap();
+    let mut face_visible = |position, normal| {
+        scratch
+            .faces(&surfaces, position, |p| {
+                region_palette_id(&scene.regions[0], p.map(i64::from)).map(|id| [0, id])
+            })
+            .any(|(_, _, n)| n == normal)
+    };
+    assert!(
+        !face_visible([2, 0, 0], [-1.0, 0.0, 0.0]),
+        "both stair back quads together cover the west-facing gateway face"
+    );
+    assert!(
+        !face_visible([1, 0, 2], [0.0, 0.0, -1.0]),
+        "the rotated stair back still covers the north-facing gateway face"
+    );
+    assert!(
+        face_visible([0, 0, 0], [1.0, 0.0, 0.0]),
+        "recessed stair front"
+    );
+    assert!(
+        face_visible([2, 0, 0], [0.0, 0.0, 1.0]),
+        "transparent neighbor"
+    );
 }
 
 #[test]

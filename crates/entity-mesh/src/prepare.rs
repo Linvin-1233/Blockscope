@@ -544,19 +544,17 @@ pub fn prepare_scene_mesh(
     }
     let result = (|| {
         let catalog = EntityCatalog::builtin().map_err(internal)?;
-        let palette = scene
-            .regions
-            .iter()
-            .flat_map(|region| region.palette.iter().cloned());
         let entity_states = if options.content.include_entities {
             collect_block_states(scene, catalog)
         } else {
             Vec::new()
         };
-        let states = palette.chain(entity_states);
         let snapshot = match materials {
-            Some(materials) => materials.snapshot(states),
-            None => MaterialSnapshot::color_only(states)?,
+            Some(materials) => materials.snapshot_for_scene(scene, entity_states),
+            None => {
+                let palette = scene.regions.iter().flat_map(|region| &region.palette);
+                MaterialSnapshot::color_only(palette.cloned().chain(entity_states))?
+            }
         };
         source.check_texture_budget()?;
         let entity_limits = EntityMeshLimits {
