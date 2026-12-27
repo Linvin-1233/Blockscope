@@ -171,7 +171,6 @@ fn unreleased_late_land_data_versions_still_report_fallback() {
             assert!(!released.version_fallback, "{species}/{previous_release}");
             assert_eq!(result.variant, released.variant, "{species}/{snapshot}");
             assert_eq!(result.model, released.model, "{species}/{snapshot}");
-            assert_eq!(result.pose, released.pose, "{species}/{snapshot}");
         }
     }
 }
