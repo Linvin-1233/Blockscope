@@ -106,6 +106,76 @@ pub(super) fn item_pack(root: &Path) {
 }
 
 #[test]
+fn portal_surface_diagnostics_distinguish_missing_assets_limits_and_gateway_beams() {
+    use crate::{ScenePreparationOptions, prepare_scene_mesh};
+    use blockscope_material::MaterialSet;
+    use blockscope_mesh::MeshLimits;
+
+    let pack = tempfile::tempdir().unwrap();
+    write_png(pack.path(), "environment/end_sky", 1, 1, &[1, 2, 3, 0]);
+    let portal = scene("minecraft:end_portal", NbtCompound::default());
+    let missing = MaterialSet::open(assets(pack.path())).unwrap();
+    let result = prepare_scene_mesh(
+        &portal,
+        Some(&missing),
+        &MeshLimits::default(),
+        Default::default(),
+        None,
+    )
+    .unwrap();
+    assert_eq!(result.report.diagnostics.len(), 1);
+    assert_eq!(result.report.diagnostics[0].code, MISSING_TEXTURE);
+    assert!(
+        result.report.diagnostics[0]
+            .message
+            .contains("entity/end_portal")
+    );
+    assert_eq!(result.mesh.statistics.quads, 2);
+
+    write_png(
+        pack.path(),
+        "entity/end_portal/end_portal",
+        1,
+        1,
+        &[4, 5, 6, 0],
+    );
+    let materials = MaterialSet::open(assets(pack.path())).unwrap();
+    let limits = MeshLimits::default();
+    let mut options = ScenePreparationOptions {
+        max_texture_bytes: 7,
+        ..Default::default()
+    };
+    let error = prepare_scene_mesh(&portal, Some(&materials), &limits, options, None)
+        .err()
+        .unwrap();
+    assert_eq!(error.code, "ASSET_LIMIT");
+    options.max_texture_bytes = 8;
+    let result = prepare_scene_mesh(&portal, Some(&materials), &limits, options, None).unwrap();
+    assert!(result.report.diagnostics.is_empty());
+    assert!(result.report.resources.missing_texture_paths.is_empty());
+    assert_eq!(result.textures.bytes(), 8);
+    let q = &result.mesh.pages[0].quads[0];
+    assert_eq!(result.textures.portal_effect(q.texture).unwrap().layers, 15);
+
+    let gateway = scene("minecraft:end_gateway", NbtCompound::default());
+    let result = prepare_scene_mesh(&gateway, Some(&materials), &limits, options, None).unwrap();
+    assert_eq!(result.report.diagnostics.len(), 1);
+    assert_eq!(result.report.diagnostics[0].code, MISSING_CONTEXT);
+    assert!(result.report.diagnostics[0].message.contains("beam"));
+
+    let mut no_record = portal;
+    no_record.regions[0].block_entities.clear();
+    let result = prepare_scene_mesh(&no_record, Some(&materials), &limits, options, None).unwrap();
+    assert_eq!(result.mesh.statistics.quads, 2);
+    assert!(result.mesh.pages[0].quads.iter().all(|q| {
+        result
+            .textures
+            .portal_effect(q.texture)
+            .is_some_and(|effect| effect.layers == 15)
+    }));
+}
+
+#[test]
 fn visible_slots_exclude_air_zero_negative_and_out_of_range() {
     let mut data = NbtCompound::default();
     data.insert(

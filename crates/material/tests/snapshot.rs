@@ -100,6 +100,64 @@ fn fixture() -> (tempfile::TempDir, MaterialSet) {
 }
 
 #[test]
+fn portal_snapshot_uses_projected_texture_ids_instead_of_particles() {
+    let pack = tempfile::tempdir().unwrap();
+    let assets = pack.path().join("assets/minecraft");
+    for path in [
+        "textures/environment",
+        "textures/entity",
+        "textures/block",
+        "blockstates",
+        "models/block",
+    ] {
+        fs::create_dir_all(assets.join(path)).unwrap();
+    }
+    for path in ["environment/end_sky", "entity/end_portal", "block/obsidian"] {
+        write_texture(&assets.join(format!("textures/{path}.png")));
+    }
+    for block in ["end_portal", "end_gateway"] {
+        fs::write(
+            assets.join(format!("blockstates/{block}.json")),
+            r#"{"variants":{"":{"model":"minecraft:block/end_portal"}}}"#,
+        )
+        .unwrap();
+    }
+    fs::write(
+        assets.join("models/block/end_portal.json"),
+        r#"{"textures":{"particle":"minecraft:block/obsidian"}}"#,
+    )
+    .unwrap();
+    let materials = materials(pack.path());
+    let states = [
+        state("minecraft:end_portal"),
+        state("minecraft:end_gateway"),
+    ];
+    let snapshot = materials.snapshot(states.iter().cloned());
+    let mut merged = blockscope_material::TextureSet::new();
+    merged.insert_rgba(1, 1, vec![255; 4]).unwrap();
+    let offset = merged.append(snapshot.textures()).unwrap();
+    for (state, layers) in states.iter().zip([15, 16]) {
+        let block = snapshot.resolve(state);
+        assert!(block.known);
+        assert!(!block.occludes());
+        assert_eq!(block.layer, RenderLayer::Opaque);
+        let id = block.model.quads[0].texture;
+        assert_eq!(merged.portal_effect(id + offset).unwrap().layers, layers);
+        assert!(
+            block
+                .model
+                .quads
+                .iter()
+                .all(|q| q.texture == id && !q.shade)
+        );
+        assert!(Arc::ptr_eq(&block.model, &materials.resolve(state).model));
+    }
+    assert_eq!(snapshot.textures().bytes(), 2 * 16 * 16 * 4);
+    assert_eq!(snapshot.textures().len(), 4);
+    assert!(snapshot.textures().missing_paths().is_empty());
+}
+
+#[test]
 fn snapshot_matches_live_resolution() {
     let (_pack, materials) = fixture();
     let states = [

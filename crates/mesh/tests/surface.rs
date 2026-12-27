@@ -5,6 +5,50 @@ use blockscope_mesh::{
 use support::{region, scene};
 
 #[test]
+fn portal_and_gateway_faces_follow_their_distinct_neighbor_rules() {
+    let r = region(
+        "portal-surfaces",
+        [0; 3],
+        [5, 2, 1],
+        &[
+            "minecraft:air",
+            "minecraft:end_portal",
+            "minecraft:end_gateway",
+            "minecraft:stone",
+            "minecraft:oak_slab",
+            "example:unknown",
+        ],
+        &[1, 2, 2, 2, 2, 3, 3, 0, 4, 5],
+    );
+    let scene = scene(vec![r]);
+    let catalog = ColorBlockCatalog::default();
+    let surfaces = SurfaceCatalog::new(&scene, &catalog);
+    let mut scratch = surfaces.scratch().unwrap();
+    let mut faces = |p| {
+        scratch
+            .faces(&surfaces, p, |p| {
+                region_palette_id(&scene.regions[0], p.map(i64::from)).map(|id| [0, id])
+            })
+            .map(|(_, vertices, normal)| (vertices.map(|p| p[1]), normal))
+            .collect::<Vec<_>>()
+    };
+    let portal = faces([0, 0, 0]);
+    assert_eq!(portal.len(), 2);
+    assert!(portal.contains(&([12.0 / 16.0; 4], [0.0, 1.0, 0.0])));
+    assert!(portal.contains(&([6.0 / 16.0; 4], [0.0, -1.0, 0.0])));
+    let covered_gateway = faces([1, 0, 0]);
+    assert_eq!(covered_gateway.len(), 5);
+    assert!(
+        !covered_gateway
+            .iter()
+            .any(|(_, normal)| *normal == [0.0, 1.0, 0.0])
+    );
+    assert_eq!(faces([2, 0, 0]).len(), 6);
+    assert_eq!(faces([3, 0, 0]).len(), 5, "bottom slab covers the top face");
+    assert_eq!(faces([4, 0, 0]).len(), 6, "unknown neighboring shape");
+}
+
+#[test]
 fn each_cell_returns_the_original_ordered_surfaces_including_page_seams_and_fluids() {
     let mut values = vec![0; 18 * 2 * 3];
     for (i, v) in values.iter_mut().enumerate() {

@@ -238,6 +238,7 @@ pub fn append_block_entity_details(
     let displays = displays::prepare(scene, source, limits)?;
     let neighbors = neighbors::prepare(scene)?;
     let mut textures = TextureSet::new();
+    let mut merged = mesh.textures.clone();
     let mut prepared = Vec::new();
     let mut records = usize::try_from(mesh.statistics.entities)
         .map_err(|_| EntityMeshError::limit("existing entity count exceeds platform budget"))?;
@@ -256,6 +257,7 @@ pub fn append_block_entity_details(
             }
             validate_nbt(&b.data)?;
             let mut output = surfaces::prepare(source, &mut textures, state, &b.data, v)?;
+            surfaces::diagnose_portal(&mut output, source, &mut merged, state)?;
             neighbors::validate(
                 &mut output,
                 neighbors.as_ref(),
@@ -311,7 +313,6 @@ pub fn append_block_entity_details(
             .ok_or_else(|| EntityMeshError::limit("existing mesh exceeds page limit"))?,
     };
     let mut builder = PageBuilder::new(remaining);
-    let mut merged = mesh.textures.clone();
     let mut remap = BTreeMap::new();
     let mut diagnostics = Vec::new();
     let mut bounds = mesh.bounds;

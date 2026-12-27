@@ -52,6 +52,7 @@ pub(crate) struct PaletteBlock {
     pub(crate) state_id: u32,
     pub(crate) is_air: bool,
     pub(crate) occludes: bool,
+    pub(crate) is_end_gateway: bool,
     /// True when every model quad has a cullface, so an occluded neighbourhood
     /// removes the whole model without visiting its faces.
     pub(crate) all_quads_cullable: bool,
@@ -113,6 +114,8 @@ fn prepare_block(
         state_id,
         is_air,
         occludes,
+        is_end_gateway: shape::EndPortalSurface::from_state(state)
+            == Some(shape::EndPortalSurface::Gateway),
         all_quads_cullable,
         fluid,
         waterlogged,

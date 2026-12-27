@@ -4,8 +4,8 @@ use crate::model::{ModelQuad, NO_TEXTURE};
 use crate::page::{PageGrid, PaletteBlock, PaletteTables};
 use crate::view::SceneBlockView;
 use crate::{
-    BlockInstance, Mesh, MeshBuildOptions, MeshError, MeshLimits, MeshPage, MeshStatistics,
-    PositionPacking, Quad, Vertex,
+    BlockInstance, FaceDirection, Mesh, MeshBuildOptions, MeshError, MeshLimits, MeshPage,
+    MeshStatistics, PositionPacking, Quad, RenderLayer, Vertex,
 };
 use blockscope_scene::{Scene, worker_count};
 use std::collections::BTreeMap;
@@ -697,6 +697,13 @@ fn should_cull(
     };
 
     let index = local_index.wrapping_add_signed(PageGrid::face_delta(cullface));
+    if block.is_end_gateway {
+        // The vanilla gateway has no occlusion shape of its own. Only a
+        // known, completely covered opposing face hides its submitted face.
+        return tables
+            .block(grid.cell_at_index(index))
+            .is_some_and(|neighbor| gateway_face_covered(neighbor, cullface.opposite()));
+    }
     if grid.occludes_index(index) {
         return true;
     }
@@ -708,6 +715,23 @@ fn should_cull(
     }
 
     neighbor.state_id == block.state_id
+}
+
+fn gateway_face_covered(neighbor: &PaletteBlock, face: FaceDirection) -> bool {
+    if !neighbor.block.known || neighbor.is_end_gateway {
+        return false;
+    }
+    if neighbor.occludes {
+        return true;
+    }
+    let (u, v) = face.tangents();
+    neighbor.block.model.quads.iter().any(|quad| {
+        quad.cullface == Some(face)
+            && quad.layer.unwrap_or(neighbor.block.layer) == RenderLayer::Opaque
+            && [[0.0, 0.0], [0.0, 16.0], [16.0, 0.0], [16.0, 16.0]]
+                .iter()
+                .all(|&corner| quad.vertices.iter().any(|p| [p[u], p[v]] == corner))
+    })
 }
 
 fn vertex_ao(grid: &PageGrid, local_index: usize, quad: &ModelQuad, corner: [f32; 3]) -> u8 {

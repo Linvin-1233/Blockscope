@@ -7,8 +7,8 @@ use crate::tint::tint_for;
 use crate::util::strip_namespace;
 use crate::{MaterialError, MaterialErrorCode};
 use blockscope_mesh::{
-    BlockCatalog, BlockModel, ColorBlockCatalog, FaceDirection, NO_TEXTURE, RenderLayer,
-    ResolvedBlock, Rgba, needs_water_style,
+    BlockCatalog, BlockModel, ColorBlockCatalog, EndPortalSurface, FaceDirection, NO_TEXTURE,
+    RenderLayer, ResolvedBlock, Rgba, needs_water_style,
 };
 use blockscope_scene::{BlockStateKey, Scene};
 use serde::Serialize;
@@ -183,7 +183,13 @@ impl MaterialSet {
             return self.fallback.resolve(state);
         }
         let style = self.fallback.resolve_style(state);
-        let mut pack = self.pack_model(state);
+        let portal = EndPortalSurface::from_state(state);
+        // These vanilla blocks submit surfaces outside the ordinary block model.
+        let mut pack = if portal.is_none() {
+            self.pack_model(state)
+        } else {
+            None
+        };
 
         // Real pack geometry wins without allocating unused renderer atlases.
         if let Some(mut model) = pack.as_mut().and_then(|pack| pack.model.take()) {
@@ -266,8 +272,21 @@ impl MaterialSet {
         let had_pack = pack.is_some();
         let fallback = self.fallback.resolve(state);
         let particle = pack.and_then(|pack| pack.particle);
-        let (model, textured) =
-            self.fallback_model(state, fallback.model.clone(), particle, style.layer);
+        let (model, textured) = if let Some(portal) = portal {
+            let mut model = (*fallback.model).clone();
+            let texture = self
+                .textures
+                .borrow_mut()
+                .load_portal_effect(&self.source, portal == EndPortalSurface::Gateway);
+            if let Ok(id) = texture {
+                for quad in &mut model.quads {
+                    quad.texture = id;
+                }
+            }
+            (model, texture.is_ok())
+        } else {
+            self.fallback_model(state, fallback.model.clone(), particle, style.layer)
+        };
         self.diagnostics.borrow_mut().fallback_shapes += 1;
         self.info.borrow_mut().insert(
             state.clone(),
@@ -773,27 +792,4 @@ fn is_wood(name: &str) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn fallback_texture_rules_cover_common_shapes() {
-        let state = BlockStateKey::simple("minecraft:oak_stairs");
-        assert_eq!(
-            fallback_texture_name(&state, FaceDirection::Up).as_deref(),
-            Some("block/oak_planks")
-        );
-
-        let state = BlockStateKey::simple("minecraft:stone_brick_wall");
-        assert_eq!(
-            fallback_texture_name(&state, FaceDirection::North).as_deref(),
-            Some("block/stone_bricks")
-        );
-
-        let state = BlockStateKey::simple("minecraft:white_stained_glass_pane");
-        assert_eq!(
-            fallback_texture_name(&state, FaceDirection::North).as_deref(),
-            Some("block/white_stained_glass")
-        );
-    }
-}
+mod tests;

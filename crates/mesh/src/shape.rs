@@ -19,6 +19,23 @@ pub(crate) struct FluidState {
     pub height_ninths: u8,
 }
 
+/// Static projected surfaces provided by the two vanilla portal renderers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EndPortalSurface {
+    Portal,
+    Gateway,
+}
+
+impl EndPortalSurface {
+    pub fn from_state(state: &BlockStateKey) -> Option<Self> {
+        match crate::block_entity::minecraft_path(&state.name)? {
+            "end_portal" => Some(Self::Portal),
+            "end_gateway" => Some(Self::Gateway),
+            _ => None,
+        }
+    }
+}
+
 /// Resolve a pure fluid block to its kind and resting height.
 ///
 /// Water and lava levels 0-7 sit at `(8 - level) / 9` blocks. Falling fluid
@@ -122,23 +139,27 @@ pub(crate) fn model_for(state: &BlockStateKey) -> Option<BlockModel> {
     if path == "redstone_wire" {
         return Some(redstone_wire());
     }
-    if matches!(
-        crate::block_entity::minecraft_path(&state.name),
-        Some("end_portal" | "end_gateway")
-    ) {
-        // Only the surface geometry is available without the projected portal
-        // shader. Never let this non-occluding layer hide neighboring blocks.
+    if let Some(surface) = EndPortalSurface::from_state(state) {
+        // The renderer's surface is not an occluder for other blocks.
         let mut model = (*crate::full_cube_model()).clone();
         model.is_full_cube = false;
         model.ambient_occlusion = false;
         for q in &mut model.quads {
-            q.cullface = None;
             q.shade = false;
         }
-        if path == "end_portal" {
-            model.quads.retain(|q| q.face == FaceDirection::Up);
-            for p in &mut model.quads[0].vertices {
-                p[1] = 12.0;
+        if surface == EndPortalSurface::Portal {
+            model
+                .quads
+                .retain(|q| matches!(q.face, FaceDirection::Up | FaceDirection::Down));
+            for q in &mut model.quads {
+                q.cullface = None;
+                for p in &mut q.vertices {
+                    p[1] = if q.face == FaceDirection::Up {
+                        12.0
+                    } else {
+                        6.0
+                    };
+                }
             }
         }
         return Some(model);

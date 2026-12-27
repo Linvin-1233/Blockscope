@@ -1,5 +1,6 @@
 use super::*;
-use blockscope_mesh::Rgba;
+use blockscope_material::MaterialErrorCode;
+use blockscope_mesh::{EndPortalSurface, Rgba};
 
 pub(super) fn prepare(
     source: &AssetSource,
@@ -40,11 +41,38 @@ pub(super) fn prepare(
             output.diagnostic(INVALID_STATE, "Book: saved stack and has_book block state disagree; renderer follows the saved block state");
         }
     }
-    if matches!(n, "end_portal" | "end_gateway") {
-        output.diagnostic(MISSING_CONTEXT, "portal surface: vanilla projected multilayer shader is unavailable in the CPU quad renderer; base geometry is retained");
-    }
     Ok(output)
 }
+
+pub(super) fn diagnose_portal(
+    output: &mut DetailOutput,
+    source: &AssetSource,
+    textures: &mut TextureSet,
+    state: &BlockStateKey,
+) -> Result<(), EntityMeshError> {
+    let Some(portal) = EndPortalSurface::from_state(state) else {
+        return Ok(());
+    };
+    let gateway = portal == EndPortalSurface::Gateway;
+    // Base textures are already in this set. Reuse their IDs and cached misses.
+    if let Err(error) = textures.load_portal_effect(source, gateway) {
+        if error.code == MaterialErrorCode::AssetLimit {
+            return Err(EntityMeshError::limit(error.message));
+        }
+        output.diagnostic(
+            MISSING_TEXTURE,
+            format!("portal surface: {}", error.message),
+        );
+    }
+    if gateway {
+        output.diagnostic(
+            MISSING_CONTEXT,
+            "gateway beam: spawn and cooldown effects require live world timing and height",
+        );
+    }
+    Ok(())
+}
+
 fn banner(
     output: &mut DetailOutput,
     source: &AssetSource,

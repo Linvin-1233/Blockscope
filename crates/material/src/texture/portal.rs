@@ -1,4 +1,5 @@
 use super::{AssetSource, MaterialError, Texture, TextureSet};
+use blockscope_mesh::NO_TEXTURE;
 use std::sync::Arc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -78,6 +79,12 @@ impl TextureSet {
         };
         if let Some(id) = self.effects.iter().position(|old| *old == Some(effect)) {
             return u16::try_from(id).ok();
+        }
+        if self.textures.len() >= usize::from(NO_TEXTURE) {
+            self.budget.record_error(MaterialError::limit(
+                "portal material texture ID limit exceeded",
+            ));
+            return None;
         }
         self.check_set_capacity(0)?;
         let id = u16::try_from(self.textures.len()).ok()?;
