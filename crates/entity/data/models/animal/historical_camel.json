@@ -1,0 +1,371 @@
+{
+  "schemaVersion": 1,
+  "families": [
+    {
+      "id": "camel_baby_sitting_1_20_2",
+      "textureSize": [128,128],
+      "sourceVersion": "1.20.2",
+      "reviewed": false,
+      "notes": "Audited camel#main; its saddle and bridle share the coat atlas. CamelModel renders babies at 0.45 scale with a 1.834375-block model-space Y translation. Uses the constant CAMEL_SIT_POSE; transition timing is unavailable from the entity alone.",
+      "pose": {"headPart":"head"},
+      "parts": [
+        {"name":"__jar_root__","pivot":[0,10.7925,0],"scale":[0.45,0.45,0.45],"children":[
+          {"name":"body","pivot":[0,-13.1075,9.5],"boxes":[{"from":[-7.5,-13.1075,-14.0],"to":[7.5,-1.1075,13.0],"uv":[0,25]}],"children":[
+            {"name":"head","pivot":[0,-10.1075,-10.0],"boxes":[{"from":[-3.5,-11.1075,-25.0],"to":[3.5,-3.1075,-6.0],"uv":[60,24]},{"from":[-3.5,-3.1075,-25.0],"to":[3.5,10.8925,-18.0],"uv":[21,0]},{"from":[-2.5,5.8925,-31.0],"to":[2.5,10.8925,-25.0],"uv":[50,0]}],"children":[
+              {"name":"bridle","pivot":[0,-10.1075,-10.0],"boxes":[{"from":[-3.5,-11.1075,-25.0],"to":[3.5,-3.1075,-6.0],"uv":[60,87],"inflate":0.05},{"from":[-3.5,-3.1075,-25.0],"to":[3.5,10.8925,-18.0],"uv":[21,64],"inflate":0.05},{"from":[-2.5,5.8925,-31.0],"to":[2.5,10.8925,-25.0],"uv":[50,64],"inflate":0.05},{"from":[2.5,6.8925,-28.0],"to":[3.5,8.8925,-26.0],"uv":[74,70]},{"from":[-3.5,6.8925,-28.0],"to":[-2.5,8.8925,-26.0],"uv":[74,70],"mirror":true}],"visibleWhen":{"all":[{"path":"SaddleItem.id","in":["minecraft:saddle","saddle"]},{"path":"SaddleItem.Count","gte":1}]}},
+              {"name":"left_ear","pivot":[2.5,10.8925,-19.5],"boxes":[{"from":[2.0,9.3925,-20.5],"to":[5.0,10.3925,-18.5],"uv":[45,0]}]},
+              {"name":"reins","pivot":[0,-10.1075,-10.0],"boxes":[{"from":[3.51,0.8925,-27.0],"to":[3.51,7.8925,-12.0],"uv":[98,42]},{"from":[-3.5,0.8925,-12.0],"to":[3.5,7.8925,-12.0],"uv":[84,57]},{"from":[-3.51,0.8925,-27.0],"to":[-3.51,7.8925,-12.0],"uv":[98,42]}],"visibleWhen":{"all":[{"all":[{"path":"SaddleItem.id","in":["minecraft:saddle","saddle"]},{"path":"SaddleItem.Count","gte":1}]},{"path":"Passengers[0]","exists":true}]}},
+              {"name":"right_ear","pivot":[-2.5,10.8925,-19.5],"boxes":[{"from":[-5.0,9.3925,-20.5],"to":[-2.0,10.3925,-18.5],"uv":[67,0]}]}
+            ]},
+            {"name":"hump","pivot":[0,-1.1075,-0.5],"boxes":[{"from":[-4.5,-1.1075,-6.0],"to":[4.5,3.8925,5.0],"uv":[74,0]}]},
+            {"name":"saddle","pivot":[0,-13.1075,9.5],"boxes":[{"from":[-4.5,-1.1075,-6.0],"to":[4.5,3.8925,5.0],"uv":[74,64],"inflate":0.05},{"from":[-3.5,3.8925,-6.0],"to":[3.5,6.8925,5.0],"uv":[92,114],"inflate":0.05},{"from":[-7.5,-13.1075,-14.0],"to":[7.5,-1.1075,13.0],"uv":[0,89],"inflate":0.05}],"visibleWhen":{"all":[{"path":"SaddleItem.id","in":["minecraft:saddle","saddle"]},{"path":"SaddleItem.Count","gte":1}]}},
+            {"name":"tail","pivot":[0,-4.1075,13.0],"rotation":[-50,0,0],"boxes":[{"from":[-1.5,-18.1075,13.0],"to":[1.5,-4.1075,13.0],"uv":[122,0]}]}
+          ]},
+          {"name":"left_front_leg","pivot":[4.9,-10.8075,1.5],"rotation":[90,-10,0],"boxes":[{"from":[2.4,-33.8075,-1.0],"to":[7.4,-12.8075,4.0],"uv":[0,0]}]},
+          {"name":"left_hind_leg","pivot":[5.9,-10.7075,14.5],"rotation":[90,-15,0],"boxes":[{"from":[3.4,-33.7075,12.0],"to":[8.4,-12.7075,17.0],"uv":[58,16]}]},
+          {"name":"right_front_leg","pivot":[-4.9,-10.8075,1.5],"rotation":[90,10,0],"boxes":[{"from":[-7.4,-33.8075,-1.0],"to":[-2.4,-12.8075,4.0],"uv":[0,26]}]},
+          {"name":"right_hind_leg","pivot":[-5.9,-10.7075,14.5],"rotation":[90,15,0],"boxes":[{"from":[-8.4,-33.7075,12.0],"to":[-3.4,-12.7075,17.0],"uv":[94,16]}]}
+        ]}
+      ]
+    },
+    {
+      "id": "camel_baby_1_20_2",
+      "textureSize": [128,128],
+      "sourceVersion": "1.20.2",
+      "reviewed": false,
+      "notes": "Audited camel#main; its saddle and bridle share the coat atlas. CamelModel renders babies at 0.45 scale with a 1.834375-block model-space Y translation.",
+      "pose": {"headPart":"head"},
+      "parts": [
+        {"name":"__jar_root__","pivot":[0,10.7925,0],"scale":[0.45,0.45,0.45],"children":[
+          {"name":"body","pivot":[0,6.7925,9.5],"boxes":[{"from":[-7.5,6.7925,-14.0],"to":[7.5,18.7925,13.0],"uv":[0,25]}],"children":[
+            {"name":"head","pivot":[0,9.7925,-10.0],"boxes":[{"from":[-3.5,8.7925,-25.0],"to":[3.5,16.7925,-6.0],"uv":[60,24]},{"from":[-3.5,16.7925,-25.0],"to":[3.5,30.7925,-18.0],"uv":[21,0]},{"from":[-2.5,25.7925,-31.0],"to":[2.5,30.7925,-25.0],"uv":[50,0]}],"children":[
+              {"name":"bridle","pivot":[0,9.7925,-10.0],"boxes":[{"from":[-3.5,8.7925,-25.0],"to":[3.5,16.7925,-6.0],"uv":[60,87],"inflate":0.05},{"from":[-3.5,16.7925,-25.0],"to":[3.5,30.7925,-18.0],"uv":[21,64],"inflate":0.05},{"from":[-2.5,25.7925,-31.0],"to":[2.5,30.7925,-25.0],"uv":[50,64],"inflate":0.05},{"from":[2.5,26.7925,-28.0],"to":[3.5,28.7925,-26.0],"uv":[74,70]},{"from":[-3.5,26.7925,-28.0],"to":[-2.5,28.7925,-26.0],"uv":[74,70],"mirror":true}],"visibleWhen":{"all":[{"path":"SaddleItem.id","in":["minecraft:saddle","saddle"]},{"path":"SaddleItem.Count","gte":1}]}},
+              {"name":"left_ear","pivot":[2.5,30.7925,-19.5],"boxes":[{"from":[2.0,29.2925,-20.5],"to":[5.0,30.2925,-18.5],"uv":[45,0]}]},
+              {"name":"reins","pivot":[0,9.7925,-10.0],"boxes":[{"from":[3.51,20.7925,-27.0],"to":[3.51,27.7925,-12.0],"uv":[98,42]},{"from":[-3.5,20.7925,-12.0],"to":[3.5,27.7925,-12.0],"uv":[84,57]},{"from":[-3.51,20.7925,-27.0],"to":[-3.51,27.7925,-12.0],"uv":[98,42]}],"visibleWhen":{"all":[{"all":[{"path":"SaddleItem.id","in":["minecraft:saddle","saddle"]},{"path":"SaddleItem.Count","gte":1}]},{"path":"Passengers[0]","exists":true}]}},
+              {"name":"right_ear","pivot":[-2.5,30.7925,-19.5],"boxes":[{"from":[-5.0,29.2925,-20.5],"to":[-2.0,30.2925,-18.5],"uv":[67,0]}]}
+            ]},
+            {"name":"hump","pivot":[0,18.7925,-0.5],"boxes":[{"from":[-4.5,18.7925,-6.0],"to":[4.5,23.7925,5.0],"uv":[74,0]}]},
+            {"name":"saddle","pivot":[0,6.7925,9.5],"boxes":[{"from":[-4.5,18.7925,-6.0],"to":[4.5,23.7925,5.0],"uv":[74,64],"inflate":0.05},{"from":[-3.5,23.7925,-6.0],"to":[3.5,26.7925,5.0],"uv":[92,114],"inflate":0.05},{"from":[-7.5,6.7925,-14.0],"to":[7.5,18.7925,13.0],"uv":[0,89],"inflate":0.05}],"visibleWhen":{"all":[{"path":"SaddleItem.id","in":["minecraft:saddle","saddle"]},{"path":"SaddleItem.Count","gte":1}]}},
+            {"name":"tail","pivot":[0,15.7925,13.0],"boxes":[{"from":[-1.5,1.7925,13.0],"to":[1.5,15.7925,13.0],"uv":[122,0]}]}
+          ]},
+          {"name":"left_front_leg","pivot":[4.9,9.7925,-10.5],"boxes":[{"from":[2.4,-13.2075,-13.0],"to":[7.4,7.7925,-8.0],"uv":[0,0]}]},
+          {"name":"left_hind_leg","pivot":[4.9,9.7925,9.5],"boxes":[{"from":[2.4,-13.2075,7.0],"to":[7.4,7.7925,12.0],"uv":[58,16]}]},
+          {"name":"right_front_leg","pivot":[-4.9,9.7925,-10.5],"boxes":[{"from":[-7.4,-13.2075,-13.0],"to":[-2.4,7.7925,-8.0],"uv":[0,26]}]},
+          {"name":"right_hind_leg","pivot":[-4.9,9.7925,9.5],"boxes":[{"from":[-7.4,-13.2075,7.0],"to":[-2.4,7.7925,12.0],"uv":[94,16]}]}
+        ]}
+      ]
+    },
+    {
+      "id": "camel_sitting_1_20_2",
+      "textureSize": [128,128],
+      "sourceVersion": "1.20.2",
+      "reviewed": false,
+      "notes": "Audited camel#main; its saddle and bridle share the coat atlas. Uses the constant CAMEL_SIT_POSE; transition timing is unavailable from the entity alone.",
+      "pose": {"headPart":"head"},
+      "parts": [
+        {"name":"body","pivot":[0,0.1,9.5],"boxes":[{"from":[-7.5,0.1,-14.0],"to":[7.5,12.1,13.0],"uv":[0,25]}],"children":[
+          {"name":"head","pivot":[0,3.1,-10.0],"boxes":[{"from":[-3.5,2.1,-25.0],"to":[3.5,10.1,-6.0],"uv":[60,24]},{"from":[-3.5,10.1,-25.0],"to":[3.5,24.1,-18.0],"uv":[21,0]},{"from":[-2.5,19.1,-31.0],"to":[2.5,24.1,-25.0],"uv":[50,0]}],"children":[
+            {"name":"bridle","pivot":[0,3.1,-10.0],"boxes":[{"from":[-3.5,2.1,-25.0],"to":[3.5,10.1,-6.0],"uv":[60,87],"inflate":0.05},{"from":[-3.5,10.1,-25.0],"to":[3.5,24.1,-18.0],"uv":[21,64],"inflate":0.05},{"from":[-2.5,19.1,-31.0],"to":[2.5,24.1,-25.0],"uv":[50,64],"inflate":0.05},{"from":[2.5,20.1,-28.0],"to":[3.5,22.1,-26.0],"uv":[74,70]},{"from":[-3.5,20.1,-28.0],"to":[-2.5,22.1,-26.0],"uv":[74,70],"mirror":true}],"visibleWhen":{"all":[{"path":"SaddleItem.id","in":["minecraft:saddle","saddle"]},{"path":"SaddleItem.Count","gte":1}]}},
+            {"name":"left_ear","pivot":[2.5,24.1,-19.5],"boxes":[{"from":[2.0,22.6,-20.5],"to":[5.0,23.6,-18.5],"uv":[45,0]}]},
+            {"name":"reins","pivot":[0,3.1,-10.0],"boxes":[{"from":[3.51,14.1,-27.0],"to":[3.51,21.1,-12.0],"uv":[98,42]},{"from":[-3.5,14.1,-12.0],"to":[3.5,21.1,-12.0],"uv":[84,57]},{"from":[-3.51,14.1,-27.0],"to":[-3.51,21.1,-12.0],"uv":[98,42]}],"visibleWhen":{"all":[{"all":[{"path":"SaddleItem.id","in":["minecraft:saddle","saddle"]},{"path":"SaddleItem.Count","gte":1}]},{"path":"Passengers[0]","exists":true}]}},
+            {"name":"right_ear","pivot":[-2.5,24.1,-19.5],"boxes":[{"from":[-5.0,22.6,-20.5],"to":[-2.0,23.6,-18.5],"uv":[67,0]}]}
+          ]},
+          {"name":"hump","pivot":[0,12.1,-0.5],"boxes":[{"from":[-4.5,12.1,-6.0],"to":[4.5,17.1,5.0],"uv":[74,0]}]},
+          {"name":"saddle","pivot":[0,0.1,9.5],"boxes":[{"from":[-4.5,12.1,-6.0],"to":[4.5,17.1,5.0],"uv":[74,64],"inflate":0.05},{"from":[-3.5,17.1,-6.0],"to":[3.5,20.1,5.0],"uv":[92,114],"inflate":0.05},{"from":[-7.5,0.1,-14.0],"to":[7.5,12.1,13.0],"uv":[0,89],"inflate":0.05}],"visibleWhen":{"all":[{"path":"SaddleItem.id","in":["minecraft:saddle","saddle"]},{"path":"SaddleItem.Count","gte":1}]}},
+          {"name":"tail","pivot":[0,9.1,13.0],"rotation":[-50,0,0],"boxes":[{"from":[-1.5,-4.9,13.0],"to":[1.5,9.1,13.0],"uv":[122,0]}]}
+        ]},
+        {"name":"left_front_leg","pivot":[4.9,2.4,1.5],"rotation":[90,-10,0],"boxes":[{"from":[2.4,-20.6,-1.0],"to":[7.4,0.4,4.0],"uv":[0,0]}]},
+        {"name":"left_hind_leg","pivot":[5.9,2.5,14.5],"rotation":[90,-15,0],"boxes":[{"from":[3.4,-20.5,12.0],"to":[8.4,0.5,17.0],"uv":[58,16]}]},
+        {"name":"right_front_leg","pivot":[-4.9,2.4,1.5],"rotation":[90,10,0],"boxes":[{"from":[-7.4,-20.6,-1.0],"to":[-2.4,0.4,4.0],"uv":[0,26]}]},
+        {"name":"right_hind_leg","pivot":[-5.9,2.5,14.5],"rotation":[90,15,0],"boxes":[{"from":[-8.4,-20.5,12.0],"to":[-3.4,0.5,17.0],"uv":[94,16]}]}
+      ]
+    },
+    {
+      "id": "camel_1_20_2",
+      "textureSize": [128,128],
+      "sourceVersion": "1.20.2",
+      "reviewed": false,
+      "notes": "Audited camel#main; its saddle and bridle share the coat atlas.",
+      "pose": {"headPart":"head"},
+      "parts": [
+        {"name":"body","pivot":[0,20.0,9.5],"boxes":[{"from":[-7.5,20.0,-14.0],"to":[7.5,32.0,13.0],"uv":[0,25]}],"children":[
+          {"name":"head","pivot":[0,23.0,-10.0],"boxes":[{"from":[-3.5,22.0,-25.0],"to":[3.5,30.0,-6.0],"uv":[60,24]},{"from":[-3.5,30.0,-25.0],"to":[3.5,44.0,-18.0],"uv":[21,0]},{"from":[-2.5,39.0,-31.0],"to":[2.5,44.0,-25.0],"uv":[50,0]}],"children":[
+            {"name":"bridle","pivot":[0,23.0,-10.0],"boxes":[{"from":[-3.5,22.0,-25.0],"to":[3.5,30.0,-6.0],"uv":[60,87],"inflate":0.05},{"from":[-3.5,30.0,-25.0],"to":[3.5,44.0,-18.0],"uv":[21,64],"inflate":0.05},{"from":[-2.5,39.0,-31.0],"to":[2.5,44.0,-25.0],"uv":[50,64],"inflate":0.05},{"from":[2.5,40.0,-28.0],"to":[3.5,42.0,-26.0],"uv":[74,70]},{"from":[-3.5,40.0,-28.0],"to":[-2.5,42.0,-26.0],"uv":[74,70],"mirror":true}],"visibleWhen":{"all":[{"path":"SaddleItem.id","in":["minecraft:saddle","saddle"]},{"path":"SaddleItem.Count","gte":1}]}},
+            {"name":"left_ear","pivot":[2.5,44.0,-19.5],"boxes":[{"from":[2.0,42.5,-20.5],"to":[5.0,43.5,-18.5],"uv":[45,0]}]},
+            {"name":"reins","pivot":[0,23.0,-10.0],"boxes":[{"from":[3.51,34.0,-27.0],"to":[3.51,41.0,-12.0],"uv":[98,42]},{"from":[-3.5,34.0,-12.0],"to":[3.5,41.0,-12.0],"uv":[84,57]},{"from":[-3.51,34.0,-27.0],"to":[-3.51,41.0,-12.0],"uv":[98,42]}],"visibleWhen":{"all":[{"all":[{"path":"SaddleItem.id","in":["minecraft:saddle","saddle"]},{"path":"SaddleItem.Count","gte":1}]},{"path":"Passengers[0]","exists":true}]}},
+            {"name":"right_ear","pivot":[-2.5,44.0,-19.5],"boxes":[{"from":[-5.0,42.5,-20.5],"to":[-2.0,43.5,-18.5],"uv":[67,0]}]}
+          ]},
+          {"name":"hump","pivot":[0,32.0,-0.5],"boxes":[{"from":[-4.5,32.0,-6.0],"to":[4.5,37.0,5.0],"uv":[74,0]}]},
+          {"name":"saddle","pivot":[0,20.0,9.5],"boxes":[{"from":[-4.5,32.0,-6.0],"to":[4.5,37.0,5.0],"uv":[74,64],"inflate":0.05},{"from":[-3.5,37.0,-6.0],"to":[3.5,40.0,5.0],"uv":[92,114],"inflate":0.05},{"from":[-7.5,20.0,-14.0],"to":[7.5,32.0,13.0],"uv":[0,89],"inflate":0.05}],"visibleWhen":{"all":[{"path":"SaddleItem.id","in":["minecraft:saddle","saddle"]},{"path":"SaddleItem.Count","gte":1}]}},
+          {"name":"tail","pivot":[0,29.0,13.0],"boxes":[{"from":[-1.5,15.0,13.0],"to":[1.5,29.0,13.0],"uv":[122,0]}]}
+        ]},
+        {"name":"left_front_leg","pivot":[4.9,23.0,-10.5],"boxes":[{"from":[2.4,0,-13.0],"to":[7.4,21.0,-8.0],"uv":[0,0]}]},
+        {"name":"left_hind_leg","pivot":[4.9,23.0,9.5],"boxes":[{"from":[2.4,0,7.0],"to":[7.4,21.0,12.0],"uv":[58,16]}]},
+        {"name":"right_front_leg","pivot":[-4.9,23.0,-10.5],"boxes":[{"from":[-7.4,0,-13.0],"to":[-2.4,21.0,-8.0],"uv":[0,26]}]},
+        {"name":"right_hind_leg","pivot":[-4.9,23.0,9.5],"boxes":[{"from":[-7.4,0,7.0],"to":[-2.4,21.0,12.0],"uv":[94,16]}]}
+      ]
+    },
+    {
+      "id": "camel_baby_sitting_1_20_5",
+      "textureSize": [128,128],
+      "sourceVersion": "1.20.5",
+      "reviewed": false,
+      "notes": "Audited camel#main; its saddle and bridle share the coat atlas. CamelModel renders babies at 0.45 scale with a 1.834375-block model-space Y translation. Uses the constant CAMEL_SIT_POSE; transition timing is unavailable from the entity alone.",
+      "pose": {"headPart":"head"},
+      "parts": [
+        {"name":"__jar_root__","pivot":[0,10.7925,0],"scale":[0.45,0.45,0.45],"children":[
+          {"name":"body","pivot":[0,-13.1075,9.5],"boxes":[{"from":[-7.5,-13.1075,-14.0],"to":[7.5,-1.1075,13.0],"uv":[0,25]}],"children":[
+            {"name":"head","pivot":[0,-10.1075,-10.0],"boxes":[{"from":[-3.5,-11.1075,-25.0],"to":[3.5,-3.1075,-6.0],"uv":[60,24]},{"from":[-3.5,-3.1075,-25.0],"to":[3.5,10.8925,-18.0],"uv":[21,0]},{"from":[-2.5,5.8925,-31.0],"to":[2.5,10.8925,-25.0],"uv":[50,0]}],"children":[
+              {"name":"bridle","pivot":[0,-10.1075,-10.0],"boxes":[{"from":[-3.5,-11.1075,-25.0],"to":[3.5,-3.1075,-6.0],"uv":[60,87],"inflate":0.05},{"from":[-3.5,-3.1075,-25.0],"to":[3.5,10.8925,-18.0],"uv":[21,64],"inflate":0.05},{"from":[-2.5,5.8925,-31.0],"to":[2.5,10.8925,-25.0],"uv":[50,64],"inflate":0.05},{"from":[2.5,6.8925,-28.0],"to":[3.5,8.8925,-26.0],"uv":[74,70]},{"from":[-3.5,6.8925,-28.0],"to":[-2.5,8.8925,-26.0],"uv":[74,70],"mirror":true}],"visibleWhen":{"all":[{"path":"SaddleItem.id","in":["minecraft:saddle","saddle"]},{"any":[{"path":"SaddleItem.count","exists":false},{"path":"SaddleItem.count","gte":1}]}]}},
+              {"name":"left_ear","pivot":[2.5,10.8925,-19.5],"boxes":[{"from":[2.0,9.3925,-20.5],"to":[5.0,10.3925,-18.5],"uv":[45,0]}]},
+              {"name":"reins","pivot":[0,-10.1075,-10.0],"boxes":[{"from":[3.51,0.8925,-27.0],"to":[3.51,7.8925,-12.0],"uv":[98,42]},{"from":[-3.5,0.8925,-12.0],"to":[3.5,7.8925,-12.0],"uv":[84,57]},{"from":[-3.51,0.8925,-27.0],"to":[-3.51,7.8925,-12.0],"uv":[98,42]}],"visibleWhen":{"all":[{"all":[{"path":"SaddleItem.id","in":["minecraft:saddle","saddle"]},{"any":[{"path":"SaddleItem.count","exists":false},{"path":"SaddleItem.count","gte":1}]}]},{"path":"Passengers[0]","exists":true}]}},
+              {"name":"right_ear","pivot":[-2.5,10.8925,-19.5],"boxes":[{"from":[-5.0,9.3925,-20.5],"to":[-2.0,10.3925,-18.5],"uv":[67,0]}]}
+            ]},
+            {"name":"hump","pivot":[0,-1.1075,-0.5],"boxes":[{"from":[-4.5,-1.1075,-6.0],"to":[4.5,3.8925,5.0],"uv":[74,0]}]},
+            {"name":"saddle","pivot":[0,-13.1075,9.5],"boxes":[{"from":[-4.5,-1.1075,-6.0],"to":[4.5,3.8925,5.0],"uv":[74,64],"inflate":0.05},{"from":[-3.5,3.8925,-6.0],"to":[3.5,6.8925,5.0],"uv":[92,114],"inflate":0.05},{"from":[-7.5,-13.1075,-14.0],"to":[7.5,-1.1075,13.0],"uv":[0,89],"inflate":0.05}],"visibleWhen":{"all":[{"path":"SaddleItem.id","in":["minecraft:saddle","saddle"]},{"any":[{"path":"SaddleItem.count","exists":false},{"path":"SaddleItem.count","gte":1}]}]}},
+            {"name":"tail","pivot":[0,-4.1075,13.0],"rotation":[-50,0,0],"boxes":[{"from":[-1.5,-18.1075,13.0],"to":[1.5,-4.1075,13.0],"uv":[122,0]}]}
+          ]},
+          {"name":"left_front_leg","pivot":[4.9,-10.8075,1.5],"rotation":[90,-10,0],"boxes":[{"from":[2.4,-33.8075,-1.0],"to":[7.4,-12.8075,4.0],"uv":[0,0]}]},
+          {"name":"left_hind_leg","pivot":[5.9,-10.7075,14.5],"rotation":[90,-15,0],"boxes":[{"from":[3.4,-33.7075,12.0],"to":[8.4,-12.7075,17.0],"uv":[58,16]}]},
+          {"name":"right_front_leg","pivot":[-4.9,-10.8075,1.5],"rotation":[90,10,0],"boxes":[{"from":[-7.4,-33.8075,-1.0],"to":[-2.4,-12.8075,4.0],"uv":[0,26]}]},
+          {"name":"right_hind_leg","pivot":[-5.9,-10.7075,14.5],"rotation":[90,15,0],"boxes":[{"from":[-8.4,-33.7075,12.0],"to":[-3.4,-12.7075,17.0],"uv":[94,16]}]}
+        ]}
+      ]
+    },
+    {
+      "id": "camel_baby_1_20_5",
+      "textureSize": [128,128],
+      "sourceVersion": "1.20.5",
+      "reviewed": false,
+      "notes": "Audited camel#main; its saddle and bridle share the coat atlas. CamelModel renders babies at 0.45 scale with a 1.834375-block model-space Y translation.",
+      "pose": {"headPart":"head"},
+      "parts": [
+        {"name":"__jar_root__","pivot":[0,10.7925,0],"scale":[0.45,0.45,0.45],"children":[
+          {"name":"body","pivot":[0,6.7925,9.5],"boxes":[{"from":[-7.5,6.7925,-14.0],"to":[7.5,18.7925,13.0],"uv":[0,25]}],"children":[
+            {"name":"head","pivot":[0,9.7925,-10.0],"boxes":[{"from":[-3.5,8.7925,-25.0],"to":[3.5,16.7925,-6.0],"uv":[60,24]},{"from":[-3.5,16.7925,-25.0],"to":[3.5,30.7925,-18.0],"uv":[21,0]},{"from":[-2.5,25.7925,-31.0],"to":[2.5,30.7925,-25.0],"uv":[50,0]}],"children":[
+              {"name":"bridle","pivot":[0,9.7925,-10.0],"boxes":[{"from":[-3.5,8.7925,-25.0],"to":[3.5,16.7925,-6.0],"uv":[60,87],"inflate":0.05},{"from":[-3.5,16.7925,-25.0],"to":[3.5,30.7925,-18.0],"uv":[21,64],"inflate":0.05},{"from":[-2.5,25.7925,-31.0],"to":[2.5,30.7925,-25.0],"uv":[50,64],"inflate":0.05},{"from":[2.5,26.7925,-28.0],"to":[3.5,28.7925,-26.0],"uv":[74,70]},{"from":[-3.5,26.7925,-28.0],"to":[-2.5,28.7925,-26.0],"uv":[74,70],"mirror":true}],"visibleWhen":{"all":[{"path":"SaddleItem.id","in":["minecraft:saddle","saddle"]},{"any":[{"path":"SaddleItem.count","exists":false},{"path":"SaddleItem.count","gte":1}]}]}},
+              {"name":"left_ear","pivot":[2.5,30.7925,-19.5],"boxes":[{"from":[2.0,29.2925,-20.5],"to":[5.0,30.2925,-18.5],"uv":[45,0]}]},
+              {"name":"reins","pivot":[0,9.7925,-10.0],"boxes":[{"from":[3.51,20.7925,-27.0],"to":[3.51,27.7925,-12.0],"uv":[98,42]},{"from":[-3.5,20.7925,-12.0],"to":[3.5,27.7925,-12.0],"uv":[84,57]},{"from":[-3.51,20.7925,-27.0],"to":[-3.51,27.7925,-12.0],"uv":[98,42]}],"visibleWhen":{"all":[{"all":[{"path":"SaddleItem.id","in":["minecraft:saddle","saddle"]},{"any":[{"path":"SaddleItem.count","exists":false},{"path":"SaddleItem.count","gte":1}]}]},{"path":"Passengers[0]","exists":true}]}},
+              {"name":"right_ear","pivot":[-2.5,30.7925,-19.5],"boxes":[{"from":[-5.0,29.2925,-20.5],"to":[-2.0,30.2925,-18.5],"uv":[67,0]}]}
+            ]},
+            {"name":"hump","pivot":[0,18.7925,-0.5],"boxes":[{"from":[-4.5,18.7925,-6.0],"to":[4.5,23.7925,5.0],"uv":[74,0]}]},
+            {"name":"saddle","pivot":[0,6.7925,9.5],"boxes":[{"from":[-4.5,18.7925,-6.0],"to":[4.5,23.7925,5.0],"uv":[74,64],"inflate":0.05},{"from":[-3.5,23.7925,-6.0],"to":[3.5,26.7925,5.0],"uv":[92,114],"inflate":0.05},{"from":[-7.5,6.7925,-14.0],"to":[7.5,18.7925,13.0],"uv":[0,89],"inflate":0.05}],"visibleWhen":{"all":[{"path":"SaddleItem.id","in":["minecraft:saddle","saddle"]},{"any":[{"path":"SaddleItem.count","exists":false},{"path":"SaddleItem.count","gte":1}]}]}},
+            {"name":"tail","pivot":[0,15.7925,13.0],"boxes":[{"from":[-1.5,1.7925,13.0],"to":[1.5,15.7925,13.0],"uv":[122,0]}]}
+          ]},
+          {"name":"left_front_leg","pivot":[4.9,9.7925,-10.5],"boxes":[{"from":[2.4,-13.2075,-13.0],"to":[7.4,7.7925,-8.0],"uv":[0,0]}]},
+          {"name":"left_hind_leg","pivot":[4.9,9.7925,9.5],"boxes":[{"from":[2.4,-13.2075,7.0],"to":[7.4,7.7925,12.0],"uv":[58,16]}]},
+          {"name":"right_front_leg","pivot":[-4.9,9.7925,-10.5],"boxes":[{"from":[-7.4,-13.2075,-13.0],"to":[-2.4,7.7925,-8.0],"uv":[0,26]}]},
+          {"name":"right_hind_leg","pivot":[-4.9,9.7925,9.5],"boxes":[{"from":[-7.4,-13.2075,7.0],"to":[-2.4,7.7925,12.0],"uv":[94,16]}]}
+        ]}
+      ]
+    },
+    {
+      "id": "camel_sitting_1_20_5",
+      "textureSize": [128,128],
+      "sourceVersion": "1.20.5",
+      "reviewed": false,
+      "notes": "Audited camel#main; its saddle and bridle share the coat atlas. Uses the constant CAMEL_SIT_POSE; transition timing is unavailable from the entity alone.",
+      "pose": {"headPart":"head"},
+      "parts": [
+        {"name":"body","pivot":[0,0.1,9.5],"boxes":[{"from":[-7.5,0.1,-14.0],"to":[7.5,12.1,13.0],"uv":[0,25]}],"children":[
+          {"name":"head","pivot":[0,3.1,-10.0],"boxes":[{"from":[-3.5,2.1,-25.0],"to":[3.5,10.1,-6.0],"uv":[60,24]},{"from":[-3.5,10.1,-25.0],"to":[3.5,24.1,-18.0],"uv":[21,0]},{"from":[-2.5,19.1,-31.0],"to":[2.5,24.1,-25.0],"uv":[50,0]}],"children":[
+            {"name":"bridle","pivot":[0,3.1,-10.0],"boxes":[{"from":[-3.5,2.1,-25.0],"to":[3.5,10.1,-6.0],"uv":[60,87],"inflate":0.05},{"from":[-3.5,10.1,-25.0],"to":[3.5,24.1,-18.0],"uv":[21,64],"inflate":0.05},{"from":[-2.5,19.1,-31.0],"to":[2.5,24.1,-25.0],"uv":[50,64],"inflate":0.05},{"from":[2.5,20.1,-28.0],"to":[3.5,22.1,-26.0],"uv":[74,70]},{"from":[-3.5,20.1,-28.0],"to":[-2.5,22.1,-26.0],"uv":[74,70],"mirror":true}],"visibleWhen":{"all":[{"path":"SaddleItem.id","in":["minecraft:saddle","saddle"]},{"any":[{"path":"SaddleItem.count","exists":false},{"path":"SaddleItem.count","gte":1}]}]}},
+            {"name":"left_ear","pivot":[2.5,24.1,-19.5],"boxes":[{"from":[2.0,22.6,-20.5],"to":[5.0,23.6,-18.5],"uv":[45,0]}]},
+            {"name":"reins","pivot":[0,3.1,-10.0],"boxes":[{"from":[3.51,14.1,-27.0],"to":[3.51,21.1,-12.0],"uv":[98,42]},{"from":[-3.5,14.1,-12.0],"to":[3.5,21.1,-12.0],"uv":[84,57]},{"from":[-3.51,14.1,-27.0],"to":[-3.51,21.1,-12.0],"uv":[98,42]}],"visibleWhen":{"all":[{"all":[{"path":"SaddleItem.id","in":["minecraft:saddle","saddle"]},{"any":[{"path":"SaddleItem.count","exists":false},{"path":"SaddleItem.count","gte":1}]}]},{"path":"Passengers[0]","exists":true}]}},
+            {"name":"right_ear","pivot":[-2.5,24.1,-19.5],"boxes":[{"from":[-5.0,22.6,-20.5],"to":[-2.0,23.6,-18.5],"uv":[67,0]}]}
+          ]},
+          {"name":"hump","pivot":[0,12.1,-0.5],"boxes":[{"from":[-4.5,12.1,-6.0],"to":[4.5,17.1,5.0],"uv":[74,0]}]},
+          {"name":"saddle","pivot":[0,0.1,9.5],"boxes":[{"from":[-4.5,12.1,-6.0],"to":[4.5,17.1,5.0],"uv":[74,64],"inflate":0.05},{"from":[-3.5,17.1,-6.0],"to":[3.5,20.1,5.0],"uv":[92,114],"inflate":0.05},{"from":[-7.5,0.1,-14.0],"to":[7.5,12.1,13.0],"uv":[0,89],"inflate":0.05}],"visibleWhen":{"all":[{"path":"SaddleItem.id","in":["minecraft:saddle","saddle"]},{"any":[{"path":"SaddleItem.count","exists":false},{"path":"SaddleItem.count","gte":1}]}]}},
+          {"name":"tail","pivot":[0,9.1,13.0],"rotation":[-50,0,0],"boxes":[{"from":[-1.5,-4.9,13.0],"to":[1.5,9.1,13.0],"uv":[122,0]}]}
+        ]},
+        {"name":"left_front_leg","pivot":[4.9,2.4,1.5],"rotation":[90,-10,0],"boxes":[{"from":[2.4,-20.6,-1.0],"to":[7.4,0.4,4.0],"uv":[0,0]}]},
+        {"name":"left_hind_leg","pivot":[5.9,2.5,14.5],"rotation":[90,-15,0],"boxes":[{"from":[3.4,-20.5,12.0],"to":[8.4,0.5,17.0],"uv":[58,16]}]},
+        {"name":"right_front_leg","pivot":[-4.9,2.4,1.5],"rotation":[90,10,0],"boxes":[{"from":[-7.4,-20.6,-1.0],"to":[-2.4,0.4,4.0],"uv":[0,26]}]},
+        {"name":"right_hind_leg","pivot":[-5.9,2.5,14.5],"rotation":[90,15,0],"boxes":[{"from":[-8.4,-20.5,12.0],"to":[-3.4,0.5,17.0],"uv":[94,16]}]}
+      ]
+    },
+    {
+      "id": "camel_1_20_5",
+      "textureSize": [128,128],
+      "sourceVersion": "1.20.5",
+      "reviewed": false,
+      "notes": "Audited camel#main; its saddle and bridle share the coat atlas.",
+      "pose": {"headPart":"head"},
+      "parts": [
+        {"name":"body","pivot":[0,20.0,9.5],"boxes":[{"from":[-7.5,20.0,-14.0],"to":[7.5,32.0,13.0],"uv":[0,25]}],"children":[
+          {"name":"head","pivot":[0,23.0,-10.0],"boxes":[{"from":[-3.5,22.0,-25.0],"to":[3.5,30.0,-6.0],"uv":[60,24]},{"from":[-3.5,30.0,-25.0],"to":[3.5,44.0,-18.0],"uv":[21,0]},{"from":[-2.5,39.0,-31.0],"to":[2.5,44.0,-25.0],"uv":[50,0]}],"children":[
+            {"name":"bridle","pivot":[0,23.0,-10.0],"boxes":[{"from":[-3.5,22.0,-25.0],"to":[3.5,30.0,-6.0],"uv":[60,87],"inflate":0.05},{"from":[-3.5,30.0,-25.0],"to":[3.5,44.0,-18.0],"uv":[21,64],"inflate":0.05},{"from":[-2.5,39.0,-31.0],"to":[2.5,44.0,-25.0],"uv":[50,64],"inflate":0.05},{"from":[2.5,40.0,-28.0],"to":[3.5,42.0,-26.0],"uv":[74,70]},{"from":[-3.5,40.0,-28.0],"to":[-2.5,42.0,-26.0],"uv":[74,70],"mirror":true}],"visibleWhen":{"all":[{"path":"SaddleItem.id","in":["minecraft:saddle","saddle"]},{"any":[{"path":"SaddleItem.count","exists":false},{"path":"SaddleItem.count","gte":1}]}]}},
+            {"name":"left_ear","pivot":[2.5,44.0,-19.5],"boxes":[{"from":[2.0,42.5,-20.5],"to":[5.0,43.5,-18.5],"uv":[45,0]}]},
+            {"name":"reins","pivot":[0,23.0,-10.0],"boxes":[{"from":[3.51,34.0,-27.0],"to":[3.51,41.0,-12.0],"uv":[98,42]},{"from":[-3.5,34.0,-12.0],"to":[3.5,41.0,-12.0],"uv":[84,57]},{"from":[-3.51,34.0,-27.0],"to":[-3.51,41.0,-12.0],"uv":[98,42]}],"visibleWhen":{"all":[{"all":[{"path":"SaddleItem.id","in":["minecraft:saddle","saddle"]},{"any":[{"path":"SaddleItem.count","exists":false},{"path":"SaddleItem.count","gte":1}]}]},{"path":"Passengers[0]","exists":true}]}},
+            {"name":"right_ear","pivot":[-2.5,44.0,-19.5],"boxes":[{"from":[-5.0,42.5,-20.5],"to":[-2.0,43.5,-18.5],"uv":[67,0]}]}
+          ]},
+          {"name":"hump","pivot":[0,32.0,-0.5],"boxes":[{"from":[-4.5,32.0,-6.0],"to":[4.5,37.0,5.0],"uv":[74,0]}]},
+          {"name":"saddle","pivot":[0,20.0,9.5],"boxes":[{"from":[-4.5,32.0,-6.0],"to":[4.5,37.0,5.0],"uv":[74,64],"inflate":0.05},{"from":[-3.5,37.0,-6.0],"to":[3.5,40.0,5.0],"uv":[92,114],"inflate":0.05},{"from":[-7.5,20.0,-14.0],"to":[7.5,32.0,13.0],"uv":[0,89],"inflate":0.05}],"visibleWhen":{"all":[{"path":"SaddleItem.id","in":["minecraft:saddle","saddle"]},{"any":[{"path":"SaddleItem.count","exists":false},{"path":"SaddleItem.count","gte":1}]}]}},
+          {"name":"tail","pivot":[0,29.0,13.0],"boxes":[{"from":[-1.5,15.0,13.0],"to":[1.5,29.0,13.0],"uv":[122,0]}]}
+        ]},
+        {"name":"left_front_leg","pivot":[4.9,23.0,-10.5],"boxes":[{"from":[2.4,0,-13.0],"to":[7.4,21.0,-8.0],"uv":[0,0]}]},
+        {"name":"left_hind_leg","pivot":[4.9,23.0,9.5],"boxes":[{"from":[2.4,0,7.0],"to":[7.4,21.0,12.0],"uv":[58,16]}]},
+        {"name":"right_front_leg","pivot":[-4.9,23.0,-10.5],"boxes":[{"from":[-7.4,0,-13.0],"to":[-2.4,21.0,-8.0],"uv":[0,26]}]},
+        {"name":"right_hind_leg","pivot":[-4.9,23.0,9.5],"boxes":[{"from":[-7.4,0,7.0],"to":[-2.4,21.0,12.0],"uv":[94,16]}]}
+      ]
+    },
+    {
+      "id": "camel_baby_sitting_1_21_2",
+      "textureSize": [128,128],
+      "sourceVersion": "1.21.2",
+      "reviewed": false,
+      "notes": "Audited camel_baby#main; its saddle and bridle share the coat atlas. Uses the constant CAMEL_SIT_POSE; transition timing is unavailable from the entity alone.",
+      "pose": {"headPart":"head"},
+      "parts": [
+        {"name":"__jar_root__","pivot":[0,10.7912,0],"scale":[0.45,0.45,0.45],"children":[
+          {"name":"body","pivot":[0,-13.1088,9.5],"boxes":[{"from":[-7.5,-13.1088,-14.0],"to":[7.5,-1.1088,13.0],"uv":[0,25]}],"children":[
+            {"name":"head","pivot":[0,-10.1088,-10.0],"boxes":[{"from":[-3.5,-11.1088,-25.0],"to":[3.5,-3.1088,-6.0],"uv":[60,24]},{"from":[-3.5,-3.1088,-25.0],"to":[3.5,10.8912,-18.0],"uv":[21,0]},{"from":[-2.5,5.8912,-31.0],"to":[2.5,10.8912,-25.0],"uv":[50,0]}],"children":[
+              {"name":"bridle","pivot":[0,-10.1088,-10.0],"boxes":[{"from":[-3.5,-11.1088,-25.0],"to":[3.5,-3.1088,-6.0],"uv":[60,87],"inflate":0.05},{"from":[-3.5,-3.1088,-25.0],"to":[3.5,10.8912,-18.0],"uv":[21,64],"inflate":0.05},{"from":[-2.5,5.8912,-31.0],"to":[2.5,10.8912,-25.0],"uv":[50,64],"inflate":0.05},{"from":[2.5,6.8912,-28.0],"to":[3.5,8.8912,-26.0],"uv":[74,70]},{"from":[-3.5,6.8912,-28.0],"to":[-2.5,8.8912,-26.0],"uv":[74,70],"mirror":true}],"visibleWhen":{"all":[{"path":"SaddleItem.id","in":["minecraft:saddle","saddle"]},{"any":[{"path":"SaddleItem.count","exists":false},{"path":"SaddleItem.count","gte":1}]}]}},
+              {"name":"left_ear","pivot":[2.5,10.8912,-19.5],"boxes":[{"from":[2.0,9.3912,-20.5],"to":[5.0,10.3912,-18.5],"uv":[45,0]}]},
+              {"name":"reins","pivot":[0,-10.1088,-10.0],"boxes":[{"from":[3.51,0.8912,-27.0],"to":[3.51,7.8912,-12.0],"uv":[98,42]},{"from":[-3.5,0.8912,-12.0],"to":[3.5,7.8912,-12.0],"uv":[84,57]},{"from":[-3.51,0.8912,-27.0],"to":[-3.51,7.8912,-12.0],"uv":[98,42]}],"visibleWhen":{"all":[{"all":[{"path":"SaddleItem.id","in":["minecraft:saddle","saddle"]},{"any":[{"path":"SaddleItem.count","exists":false},{"path":"SaddleItem.count","gte":1}]}]},{"path":"Passengers[0]","exists":true}]}},
+              {"name":"right_ear","pivot":[-2.5,10.8912,-19.5],"boxes":[{"from":[-5.0,9.3912,-20.5],"to":[-2.0,10.3912,-18.5],"uv":[67,0]}]}
+            ]},
+            {"name":"hump","pivot":[0,-1.1088,-0.5],"boxes":[{"from":[-4.5,-1.1088,-6.0],"to":[4.5,3.8912,5.0],"uv":[74,0]}]},
+            {"name":"saddle","pivot":[0,-13.1088,9.5],"boxes":[{"from":[-4.5,-1.1088,-6.0],"to":[4.5,3.8912,5.0],"uv":[74,64],"inflate":0.05},{"from":[-3.5,3.8912,-6.0],"to":[3.5,6.8912,5.0],"uv":[92,114],"inflate":0.05},{"from":[-7.5,-13.1088,-14.0],"to":[7.5,-1.1088,13.0],"uv":[0,89],"inflate":0.05}],"visibleWhen":{"all":[{"path":"SaddleItem.id","in":["minecraft:saddle","saddle"]},{"any":[{"path":"SaddleItem.count","exists":false},{"path":"SaddleItem.count","gte":1}]}]}},
+            {"name":"tail","pivot":[0,-4.1088,13.0],"rotation":[-50,0,0],"boxes":[{"from":[-1.5,-18.1088,13.0],"to":[1.5,-4.1088,13.0],"uv":[122,0]}]}
+          ]},
+          {"name":"left_front_leg","pivot":[4.9,-10.8088,1.5],"rotation":[90,-10,0],"boxes":[{"from":[2.4,-33.8088,-1.0],"to":[7.4,-12.8088,4.0],"uv":[0,0]}]},
+          {"name":"left_hind_leg","pivot":[5.9,-10.7088,14.5],"rotation":[90,-15,0],"boxes":[{"from":[3.4,-33.7088,12.0],"to":[8.4,-12.7088,17.0],"uv":[58,16]}]},
+          {"name":"right_front_leg","pivot":[-4.9,-10.8088,1.5],"rotation":[90,10,0],"boxes":[{"from":[-7.4,-33.8088,-1.0],"to":[-2.4,-12.8088,4.0],"uv":[0,26]}]},
+          {"name":"right_hind_leg","pivot":[-5.9,-10.7088,14.5],"rotation":[90,15,0],"boxes":[{"from":[-8.4,-33.7088,12.0],"to":[-3.4,-12.7088,17.0],"uv":[94,16]}]}
+        ]}
+      ]
+    },
+    {
+      "id": "camel_baby_1_21_2",
+      "textureSize": [128,128],
+      "sourceVersion": "1.21.2",
+      "reviewed": false,
+      "notes": "Audited camel_baby#main; its saddle and bridle share the coat atlas.",
+      "pose": {"headPart":"head"},
+      "parts": [
+        {"name":"__jar_root__","pivot":[0,10.7912,0],"scale":[0.45,0.45,0.45],"children":[
+          {"name":"body","pivot":[0,6.7912,9.5],"boxes":[{"from":[-7.5,6.7912,-14.0],"to":[7.5,18.7912,13.0],"uv":[0,25]}],"children":[
+            {"name":"head","pivot":[0,9.7912,-10.0],"boxes":[{"from":[-3.5,8.7912,-25.0],"to":[3.5,16.7912,-6.0],"uv":[60,24]},{"from":[-3.5,16.7912,-25.0],"to":[3.5,30.7912,-18.0],"uv":[21,0]},{"from":[-2.5,25.7912,-31.0],"to":[2.5,30.7912,-25.0],"uv":[50,0]}],"children":[
+              {"name":"bridle","pivot":[0,9.7912,-10.0],"boxes":[{"from":[-3.5,8.7912,-25.0],"to":[3.5,16.7912,-6.0],"uv":[60,87],"inflate":0.05},{"from":[-3.5,16.7912,-25.0],"to":[3.5,30.7912,-18.0],"uv":[21,64],"inflate":0.05},{"from":[-2.5,25.7912,-31.0],"to":[2.5,30.7912,-25.0],"uv":[50,64],"inflate":0.05},{"from":[2.5,26.7912,-28.0],"to":[3.5,28.7912,-26.0],"uv":[74,70]},{"from":[-3.5,26.7912,-28.0],"to":[-2.5,28.7912,-26.0],"uv":[74,70],"mirror":true}],"visibleWhen":{"all":[{"path":"SaddleItem.id","in":["minecraft:saddle","saddle"]},{"any":[{"path":"SaddleItem.count","exists":false},{"path":"SaddleItem.count","gte":1}]}]}},
+              {"name":"left_ear","pivot":[2.5,30.7912,-19.5],"boxes":[{"from":[2.0,29.2912,-20.5],"to":[5.0,30.2912,-18.5],"uv":[45,0]}]},
+              {"name":"reins","pivot":[0,9.7912,-10.0],"boxes":[{"from":[3.51,20.7912,-27.0],"to":[3.51,27.7912,-12.0],"uv":[98,42]},{"from":[-3.5,20.7912,-12.0],"to":[3.5,27.7912,-12.0],"uv":[84,57]},{"from":[-3.51,20.7912,-27.0],"to":[-3.51,27.7912,-12.0],"uv":[98,42]}],"visibleWhen":{"all":[{"all":[{"path":"SaddleItem.id","in":["minecraft:saddle","saddle"]},{"any":[{"path":"SaddleItem.count","exists":false},{"path":"SaddleItem.count","gte":1}]}]},{"path":"Passengers[0]","exists":true}]}},
+              {"name":"right_ear","pivot":[-2.5,30.7912,-19.5],"boxes":[{"from":[-5.0,29.2912,-20.5],"to":[-2.0,30.2912,-18.5],"uv":[67,0]}]}
+            ]},
+            {"name":"hump","pivot":[0,18.7912,-0.5],"boxes":[{"from":[-4.5,18.7912,-6.0],"to":[4.5,23.7912,5.0],"uv":[74,0]}]},
+            {"name":"saddle","pivot":[0,6.7912,9.5],"boxes":[{"from":[-4.5,18.7912,-6.0],"to":[4.5,23.7912,5.0],"uv":[74,64],"inflate":0.05},{"from":[-3.5,23.7912,-6.0],"to":[3.5,26.7912,5.0],"uv":[92,114],"inflate":0.05},{"from":[-7.5,6.7912,-14.0],"to":[7.5,18.7912,13.0],"uv":[0,89],"inflate":0.05}],"visibleWhen":{"all":[{"path":"SaddleItem.id","in":["minecraft:saddle","saddle"]},{"any":[{"path":"SaddleItem.count","exists":false},{"path":"SaddleItem.count","gte":1}]}]}},
+            {"name":"tail","pivot":[0,15.7912,13.0],"boxes":[{"from":[-1.5,1.7912,13.0],"to":[1.5,15.7912,13.0],"uv":[122,0]}]}
+          ]},
+          {"name":"left_front_leg","pivot":[4.9,9.7912,-10.5],"boxes":[{"from":[2.4,-13.2088,-13.0],"to":[7.4,7.7912,-8.0],"uv":[0,0]}]},
+          {"name":"left_hind_leg","pivot":[4.9,9.7912,9.5],"boxes":[{"from":[2.4,-13.2088,7.0],"to":[7.4,7.7912,12.0],"uv":[58,16]}]},
+          {"name":"right_front_leg","pivot":[-4.9,9.7912,-10.5],"boxes":[{"from":[-7.4,-13.2088,-13.0],"to":[-2.4,7.7912,-8.0],"uv":[0,26]}]},
+          {"name":"right_hind_leg","pivot":[-4.9,9.7912,9.5],"boxes":[{"from":[-7.4,-13.2088,7.0],"to":[-2.4,7.7912,12.0],"uv":[94,16]}]}
+        ]}
+      ]
+    },
+    {
+      "id": "camel_baby_sitting_1_21_5",
+      "textureSize": [128,128],
+      "sourceVersion": "1.21.5",
+      "reviewed": false,
+      "notes": "Audited camel_baby#saddle; its saddle and bridle use the equipment atlas. Uses the constant CAMEL_SIT_POSE; transition timing is unavailable from the entity alone.",
+      "pose": {"headPart":"head"},
+      "parts": [
+        {"name":"__jar_root__","pivot":[0,10.7912,0],"scale":[0.45,0.45,0.45],"children":[
+          {"name":"body","pivot":[0,-13.1088,9.5],"boxes":[{"from":[-7.5,-13.1088,-14.0],"to":[7.5,-1.1088,13.0],"uv":[0,25]}],"children":[
+            {"name":"head","pivot":[0,-10.1088,-10.0],"boxes":[{"from":[-3.5,-11.1088,-25.0],"to":[3.5,-3.1088,-6.0],"uv":[60,24]},{"from":[-3.5,-3.1088,-25.0],"to":[3.5,10.8912,-18.0],"uv":[21,0]},{"from":[-2.5,5.8912,-31.0],"to":[2.5,10.8912,-25.0],"uv":[50,0]}],"children":[
+              {"name":"animal_saddle_bridle","pivot":[0,-10.1088,-10.0],"boxes":[{"from":[-3.5,-11.1088,-25.0],"to":[3.5,-3.1088,-6.0],"uv":[60,87],"inflate":0.05,"texture":1},{"from":[-3.5,-3.1088,-25.0],"to":[3.5,10.8912,-18.0],"uv":[21,64],"inflate":0.05,"texture":1},{"from":[-2.5,5.8912,-31.0],"to":[2.5,10.8912,-25.0],"uv":[50,64],"inflate":0.05,"texture":1},{"from":[2.5,6.8912,-28.0],"to":[3.5,8.8912,-26.0],"uv":[74,70],"texture":1},{"from":[-3.5,6.8912,-28.0],"to":[-2.5,8.8912,-26.0],"uv":[74,70],"mirror":true,"texture":1}],"visibleWhen":{"all":[{"path":"equipment.saddle.id","in":["minecraft:saddle","saddle"]},{"any":[{"path":"equipment.saddle.count","exists":false},{"path":"equipment.saddle.count","gte":1}]}]}},
+              {"name":"left_ear","pivot":[2.5,10.8912,-19.5],"boxes":[{"from":[2.0,9.3912,-20.5],"to":[5.0,10.3912,-18.5],"uv":[45,0]}]},
+              {"name":"animal_saddle_reins","pivot":[0,-10.1088,-10.0],"boxes":[{"from":[3.51,0.8912,-27.0],"to":[3.51,7.8912,-12.0],"uv":[98,42],"texture":1},{"from":[-3.5,0.8912,-12.0],"to":[3.5,7.8912,-12.0],"uv":[84,57],"texture":1},{"from":[-3.51,0.8912,-27.0],"to":[-3.51,7.8912,-12.0],"uv":[98,42],"texture":1}],"visibleWhen":{"all":[{"all":[{"path":"equipment.saddle.id","in":["minecraft:saddle","saddle"]},{"any":[{"path":"equipment.saddle.count","exists":false},{"path":"equipment.saddle.count","gte":1}]}]},{"path":"Passengers[0]","exists":true}]}},
+              {"name":"right_ear","pivot":[-2.5,10.8912,-19.5],"boxes":[{"from":[-5.0,9.3912,-20.5],"to":[-2.0,10.3912,-18.5],"uv":[67,0]}]}
+            ]},
+            {"name":"hump","pivot":[0,-1.1088,-0.5],"boxes":[{"from":[-4.5,-1.1088,-6.0],"to":[4.5,3.8912,5.0],"uv":[74,0]}]},
+            {"name":"animal_saddle_saddle","pivot":[0,-13.1088,9.5],"boxes":[{"from":[-4.5,-1.1088,-6.0],"to":[4.5,3.8912,5.0],"uv":[74,64],"inflate":0.05,"texture":1},{"from":[-3.5,3.8912,-6.0],"to":[3.5,6.8912,5.0],"uv":[92,114],"inflate":0.05,"texture":1},{"from":[-7.5,-13.1088,-14.0],"to":[7.5,-1.1088,13.0],"uv":[0,89],"inflate":0.05,"texture":1}],"visibleWhen":{"all":[{"path":"equipment.saddle.id","in":["minecraft:saddle","saddle"]},{"any":[{"path":"equipment.saddle.count","exists":false},{"path":"equipment.saddle.count","gte":1}]}]}},
+            {"name":"tail","pivot":[0,-4.1088,13.0],"rotation":[-50,0,0],"boxes":[{"from":[-1.5,-18.1088,13.0],"to":[1.5,-4.1088,13.0],"uv":[122,0]}]}
+          ]},
+          {"name":"left_front_leg","pivot":[4.9,-10.8088,1.5],"rotation":[90,-10,0],"boxes":[{"from":[2.4,-33.8088,-1.0],"to":[7.4,-12.8088,4.0],"uv":[0,0]}]},
+          {"name":"left_hind_leg","pivot":[5.9,-10.7088,14.5],"rotation":[90,-15,0],"boxes":[{"from":[3.4,-33.7088,12.0],"to":[8.4,-12.7088,17.0],"uv":[58,16]}]},
+          {"name":"right_front_leg","pivot":[-4.9,-10.8088,1.5],"rotation":[90,10,0],"boxes":[{"from":[-7.4,-33.8088,-1.0],"to":[-2.4,-12.8088,4.0],"uv":[0,26]}]},
+          {"name":"right_hind_leg","pivot":[-5.9,-10.7088,14.5],"rotation":[90,15,0],"boxes":[{"from":[-8.4,-33.7088,12.0],"to":[-3.4,-12.7088,17.0],"uv":[94,16]}]}
+        ]}
+      ]
+    },
+    {
+      "id": "camel_baby_1_21_5",
+      "textureSize": [128,128],
+      "sourceVersion": "1.21.5",
+      "reviewed": false,
+      "notes": "Audited camel_baby#saddle; its saddle and bridle use the equipment atlas.",
+      "pose": {"headPart":"head"},
+      "parts": [
+        {"name":"__jar_root__","pivot":[0,10.7912,0],"scale":[0.45,0.45,0.45],"children":[
+          {"name":"body","pivot":[0,6.7912,9.5],"boxes":[{"from":[-7.5,6.7912,-14.0],"to":[7.5,18.7912,13.0],"uv":[0,25]}],"children":[
+            {"name":"head","pivot":[0,9.7912,-10.0],"boxes":[{"from":[-3.5,8.7912,-25.0],"to":[3.5,16.7912,-6.0],"uv":[60,24]},{"from":[-3.5,16.7912,-25.0],"to":[3.5,30.7912,-18.0],"uv":[21,0]},{"from":[-2.5,25.7912,-31.0],"to":[2.5,30.7912,-25.0],"uv":[50,0]}],"children":[
+              {"name":"animal_saddle_bridle","pivot":[0,9.7912,-10.0],"boxes":[{"from":[-3.5,8.7912,-25.0],"to":[3.5,16.7912,-6.0],"uv":[60,87],"inflate":0.05,"texture":1},{"from":[-3.5,16.7912,-25.0],"to":[3.5,30.7912,-18.0],"uv":[21,64],"inflate":0.05,"texture":1},{"from":[-2.5,25.7912,-31.0],"to":[2.5,30.7912,-25.0],"uv":[50,64],"inflate":0.05,"texture":1},{"from":[2.5,26.7912,-28.0],"to":[3.5,28.7912,-26.0],"uv":[74,70],"texture":1},{"from":[-3.5,26.7912,-28.0],"to":[-2.5,28.7912,-26.0],"uv":[74,70],"mirror":true,"texture":1}],"visibleWhen":{"all":[{"path":"equipment.saddle.id","in":["minecraft:saddle","saddle"]},{"any":[{"path":"equipment.saddle.count","exists":false},{"path":"equipment.saddle.count","gte":1}]}]}},
+              {"name":"left_ear","pivot":[2.5,30.7912,-19.5],"boxes":[{"from":[2.0,29.2912,-20.5],"to":[5.0,30.2912,-18.5],"uv":[45,0]}]},
+              {"name":"animal_saddle_reins","pivot":[0,9.7912,-10.0],"boxes":[{"from":[3.51,20.7912,-27.0],"to":[3.51,27.7912,-12.0],"uv":[98,42],"texture":1},{"from":[-3.5,20.7912,-12.0],"to":[3.5,27.7912,-12.0],"uv":[84,57],"texture":1},{"from":[-3.51,20.7912,-27.0],"to":[-3.51,27.7912,-12.0],"uv":[98,42],"texture":1}],"visibleWhen":{"all":[{"all":[{"path":"equipment.saddle.id","in":["minecraft:saddle","saddle"]},{"any":[{"path":"equipment.saddle.count","exists":false},{"path":"equipment.saddle.count","gte":1}]}]},{"path":"Passengers[0]","exists":true}]}},
+              {"name":"right_ear","pivot":[-2.5,30.7912,-19.5],"boxes":[{"from":[-5.0,29.2912,-20.5],"to":[-2.0,30.2912,-18.5],"uv":[67,0]}]}
+            ]},
+            {"name":"hump","pivot":[0,18.7912,-0.5],"boxes":[{"from":[-4.5,18.7912,-6.0],"to":[4.5,23.7912,5.0],"uv":[74,0]}]},
+            {"name":"animal_saddle_saddle","pivot":[0,6.7912,9.5],"boxes":[{"from":[-4.5,18.7912,-6.0],"to":[4.5,23.7912,5.0],"uv":[74,64],"inflate":0.05,"texture":1},{"from":[-3.5,23.7912,-6.0],"to":[3.5,26.7912,5.0],"uv":[92,114],"inflate":0.05,"texture":1},{"from":[-7.5,6.7912,-14.0],"to":[7.5,18.7912,13.0],"uv":[0,89],"inflate":0.05,"texture":1}],"visibleWhen":{"all":[{"path":"equipment.saddle.id","in":["minecraft:saddle","saddle"]},{"any":[{"path":"equipment.saddle.count","exists":false},{"path":"equipment.saddle.count","gte":1}]}]}},
+            {"name":"tail","pivot":[0,15.7912,13.0],"boxes":[{"from":[-1.5,1.7912,13.0],"to":[1.5,15.7912,13.0],"uv":[122,0]}]}
+          ]},
+          {"name":"left_front_leg","pivot":[4.9,9.7912,-10.5],"boxes":[{"from":[2.4,-13.2088,-13.0],"to":[7.4,7.7912,-8.0],"uv":[0,0]}]},
+          {"name":"left_hind_leg","pivot":[4.9,9.7912,9.5],"boxes":[{"from":[2.4,-13.2088,7.0],"to":[7.4,7.7912,12.0],"uv":[58,16]}]},
+          {"name":"right_front_leg","pivot":[-4.9,9.7912,-10.5],"boxes":[{"from":[-7.4,-13.2088,-13.0],"to":[-2.4,7.7912,-8.0],"uv":[0,26]}]},
+          {"name":"right_hind_leg","pivot":[-4.9,9.7912,9.5],"boxes":[{"from":[-7.4,-13.2088,7.0],"to":[-2.4,7.7912,12.0],"uv":[94,16]}]}
+        ]}
+      ]
+    },
+    {
+      "id": "camel_sitting_1_21_5",
+      "textureSize": [128,128],
+      "sourceVersion": "1.21.5",
+      "reviewed": false,
+      "notes": "Audited camel#saddle; its saddle and bridle use the equipment atlas. Uses the constant CAMEL_SIT_POSE; transition timing is unavailable from the entity alone.",
+      "pose": {"headPart":"head"},
+      "parts": [
+        {"name":"body","pivot":[0,0.1,9.5],"boxes":[{"from":[-7.5,0.1,-14.0],"to":[7.5,12.1,13.0],"uv":[0,25]}],"children":[
+          {"name":"head","pivot":[0,3.1,-10.0],"boxes":[{"from":[-3.5,2.1,-25.0],"to":[3.5,10.1,-6.0],"uv":[60,24]},{"from":[-3.5,10.1,-25.0],"to":[3.5,24.1,-18.0],"uv":[21,0]},{"from":[-2.5,19.1,-31.0],"to":[2.5,24.1,-25.0],"uv":[50,0]}],"children":[
+            {"name":"animal_saddle_bridle","pivot":[0,3.1,-10.0],"boxes":[{"from":[-3.5,2.1,-25.0],"to":[3.5,10.1,-6.0],"uv":[60,87],"inflate":0.05,"texture":1},{"from":[-3.5,10.1,-25.0],"to":[3.5,24.1,-18.0],"uv":[21,64],"inflate":0.05,"texture":1},{"from":[-2.5,19.1,-31.0],"to":[2.5,24.1,-25.0],"uv":[50,64],"inflate":0.05,"texture":1},{"from":[2.5,20.1,-28.0],"to":[3.5,22.1,-26.0],"uv":[74,70],"texture":1},{"from":[-3.5,20.1,-28.0],"to":[-2.5,22.1,-26.0],"uv":[74,70],"mirror":true,"texture":1}],"visibleWhen":{"all":[{"path":"equipment.saddle.id","in":["minecraft:saddle","saddle"]},{"any":[{"path":"equipment.saddle.count","exists":false},{"path":"equipment.saddle.count","gte":1}]}]}},
+            {"name":"left_ear","pivot":[2.5,24.1,-19.5],"boxes":[{"from":[2.0,22.6,-20.5],"to":[5.0,23.6,-18.5],"uv":[45,0]}]},
+            {"name":"animal_saddle_reins","pivot":[0,3.1,-10.0],"boxes":[{"from":[3.51,14.1,-27.0],"to":[3.51,21.1,-12.0],"uv":[98,42],"texture":1},{"from":[-3.5,14.1,-12.0],"to":[3.5,21.1,-12.0],"uv":[84,57],"texture":1},{"from":[-3.51,14.1,-27.0],"to":[-3.51,21.1,-12.0],"uv":[98,42],"texture":1}],"visibleWhen":{"all":[{"all":[{"path":"equipment.saddle.id","in":["minecraft:saddle","saddle"]},{"any":[{"path":"equipment.saddle.count","exists":false},{"path":"equipment.saddle.count","gte":1}]}]},{"path":"Passengers[0]","exists":true}]}},
+            {"name":"right_ear","pivot":[-2.5,24.1,-19.5],"boxes":[{"from":[-5.0,22.6,-20.5],"to":[-2.0,23.6,-18.5],"uv":[67,0]}]}
+          ]},
+          {"name":"hump","pivot":[0,12.1,-0.5],"boxes":[{"from":[-4.5,12.1,-6.0],"to":[4.5,17.1,5.0],"uv":[74,0]}]},
+          {"name":"animal_saddle_saddle","pivot":[0,0.1,9.5],"boxes":[{"from":[-4.5,12.1,-6.0],"to":[4.5,17.1,5.0],"uv":[74,64],"inflate":0.05,"texture":1},{"from":[-3.5,17.1,-6.0],"to":[3.5,20.1,5.0],"uv":[92,114],"inflate":0.05,"texture":1},{"from":[-7.5,0.1,-14.0],"to":[7.5,12.1,13.0],"uv":[0,89],"inflate":0.05,"texture":1}],"visibleWhen":{"all":[{"path":"equipment.saddle.id","in":["minecraft:saddle","saddle"]},{"any":[{"path":"equipment.saddle.count","exists":false},{"path":"equipment.saddle.count","gte":1}]}]}},
+          {"name":"tail","pivot":[0,9.1,13.0],"rotation":[-50,0,0],"boxes":[{"from":[-1.5,-4.9,13.0],"to":[1.5,9.1,13.0],"uv":[122,0]}]}
+        ]},
+        {"name":"left_front_leg","pivot":[4.9,2.4,1.5],"rotation":[90,-10,0],"boxes":[{"from":[2.4,-20.6,-1.0],"to":[7.4,0.4,4.0],"uv":[0,0]}]},
+        {"name":"left_hind_leg","pivot":[5.9,2.5,14.5],"rotation":[90,-15,0],"boxes":[{"from":[3.4,-20.5,12.0],"to":[8.4,0.5,17.0],"uv":[58,16]}]},
+        {"name":"right_front_leg","pivot":[-4.9,2.4,1.5],"rotation":[90,10,0],"boxes":[{"from":[-7.4,-20.6,-1.0],"to":[-2.4,0.4,4.0],"uv":[0,26]}]},
+        {"name":"right_hind_leg","pivot":[-5.9,2.5,14.5],"rotation":[90,15,0],"boxes":[{"from":[-8.4,-20.5,12.0],"to":[-3.4,0.5,17.0],"uv":[94,16]}]}
+      ]
+    },
+    {
+      "id": "camel_1_21_5",
+      "textureSize": [128,128],
+      "sourceVersion": "1.21.5",
+      "reviewed": false,
+      "notes": "Audited camel#saddle; its saddle and bridle use the equipment atlas.",
+      "pose": {"headPart":"head"},
+      "parts": [
+        {"name":"body","pivot":[0,20.0,9.5],"boxes":[{"from":[-7.5,20.0,-14.0],"to":[7.5,32.0,13.0],"uv":[0,25]}],"children":[
+          {"name":"head","pivot":[0,23.0,-10.0],"boxes":[{"from":[-3.5,22.0,-25.0],"to":[3.5,30.0,-6.0],"uv":[60,24]},{"from":[-3.5,30.0,-25.0],"to":[3.5,44.0,-18.0],"uv":[21,0]},{"from":[-2.5,39.0,-31.0],"to":[2.5,44.0,-25.0],"uv":[50,0]}],"children":[
+            {"name":"animal_saddle_bridle","pivot":[0,23.0,-10.0],"boxes":[{"from":[-3.5,22.0,-25.0],"to":[3.5,30.0,-6.0],"uv":[60,87],"inflate":0.05,"texture":1},{"from":[-3.5,30.0,-25.0],"to":[3.5,44.0,-18.0],"uv":[21,64],"inflate":0.05,"texture":1},{"from":[-2.5,39.0,-31.0],"to":[2.5,44.0,-25.0],"uv":[50,64],"inflate":0.05,"texture":1},{"from":[2.5,40.0,-28.0],"to":[3.5,42.0,-26.0],"uv":[74,70],"texture":1},{"from":[-3.5,40.0,-28.0],"to":[-2.5,42.0,-26.0],"uv":[74,70],"mirror":true,"texture":1}],"visibleWhen":{"all":[{"path":"equipment.saddle.id","in":["minecraft:saddle","saddle"]},{"any":[{"path":"equipment.saddle.count","exists":false},{"path":"equipment.saddle.count","gte":1}]}]}},
+            {"name":"left_ear","pivot":[2.5,44.0,-19.5],"boxes":[{"from":[2.0,42.5,-20.5],"to":[5.0,43.5,-18.5],"uv":[45,0]}]},
+            {"name":"animal_saddle_reins","pivot":[0,23.0,-10.0],"boxes":[{"from":[3.51,34.0,-27.0],"to":[3.51,41.0,-12.0],"uv":[98,42],"texture":1},{"from":[-3.5,34.0,-12.0],"to":[3.5,41.0,-12.0],"uv":[84,57],"texture":1},{"from":[-3.51,34.0,-27.0],"to":[-3.51,41.0,-12.0],"uv":[98,42],"texture":1}],"visibleWhen":{"all":[{"all":[{"path":"equipment.saddle.id","in":["minecraft:saddle","saddle"]},{"any":[{"path":"equipment.saddle.count","exists":false},{"path":"equipment.saddle.count","gte":1}]}]},{"path":"Passengers[0]","exists":true}]}},
+            {"name":"right_ear","pivot":[-2.5,44.0,-19.5],"boxes":[{"from":[-5.0,42.5,-20.5],"to":[-2.0,43.5,-18.5],"uv":[67,0]}]}
+          ]},
+          {"name":"hump","pivot":[0,32.0,-0.5],"boxes":[{"from":[-4.5,32.0,-6.0],"to":[4.5,37.0,5.0],"uv":[74,0]}]},
+          {"name":"animal_saddle_saddle","pivot":[0,20.0,9.5],"boxes":[{"from":[-4.5,32.0,-6.0],"to":[4.5,37.0,5.0],"uv":[74,64],"inflate":0.05,"texture":1},{"from":[-3.5,37.0,-6.0],"to":[3.5,40.0,5.0],"uv":[92,114],"inflate":0.05,"texture":1},{"from":[-7.5,20.0,-14.0],"to":[7.5,32.0,13.0],"uv":[0,89],"inflate":0.05,"texture":1}],"visibleWhen":{"all":[{"path":"equipment.saddle.id","in":["minecraft:saddle","saddle"]},{"any":[{"path":"equipment.saddle.count","exists":false},{"path":"equipment.saddle.count","gte":1}]}]}},
+          {"name":"tail","pivot":[0,29.0,13.0],"boxes":[{"from":[-1.5,15.0,13.0],"to":[1.5,29.0,13.0],"uv":[122,0]}]}
+        ]},
+        {"name":"left_front_leg","pivot":[4.9,23.0,-10.5],"boxes":[{"from":[2.4,0,-13.0],"to":[7.4,21.0,-8.0],"uv":[0,0]}]},
+        {"name":"left_hind_leg","pivot":[4.9,23.0,9.5],"boxes":[{"from":[2.4,0,7.0],"to":[7.4,21.0,12.0],"uv":[58,16]}]},
+        {"name":"right_front_leg","pivot":[-4.9,23.0,-10.5],"boxes":[{"from":[-7.4,0,-13.0],"to":[-2.4,21.0,-8.0],"uv":[0,26]}]},
+        {"name":"right_hind_leg","pivot":[-4.9,23.0,9.5],"boxes":[{"from":[-7.4,0,7.0],"to":[-2.4,21.0,12.0],"uv":[94,16]}]}
+      ]
+    }
+  ]
+}

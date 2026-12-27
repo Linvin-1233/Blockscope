@@ -1,0 +1,116 @@
+{
+  "schemaVersion": 1,
+  "families": [
+    {
+      "id": "strider_baby_1_20_2",
+      "textureSize": [64,128],
+      "sourceVersion": "1.20.2",
+      "reviewed": false,
+      "notes": "Audited strider#main with the setupAnim zero-walk body Y position. The saddle sprite has opaque pixels only on the body, lifted 0.001 model units for coplanar cutout rendering. Cold texture depends on the environment. The renderer scales both passes by 0.5 for babies.",
+      "pose": {"headPart":"body"},
+      "parts": [
+        {"name":"__jar_root__","pivot":[0,12,0],"scale":[0.5,0.5,0.5],"children":[
+          {"name":"body","pivot":[0,10.0,0],"boxes":[{"from":[-8.0,2.0,-8.0],"to":[8.0,16.0,8.0],"uv":[0,0]}],"children":[
+            {"name":"left_bottom_bristle","pivot":[8.0,7.0,-8.0],"rotation":[0,0,-70.000001],"boxes":[{"from":[8.0,7.0,-8.0],"to":[20.0,7.0,8.0],"uv":[16,65]}]},
+            {"name":"left_middle_bristle","pivot":[8.0,12.0,-8.0],"rotation":[0,0,-64.999999],"boxes":[{"from":[8.0,12.0,-8.0],"to":[20.0,12.0,8.0],"uv":[16,49]}]},
+            {"name":"left_top_bristle","pivot":[8.0,16.0,-8.0],"rotation":[0,0,-50.0],"boxes":[{"from":[8.0,16.0,-8.0],"to":[20.0,16.0,8.0],"uv":[16,33]}]},
+            {"name":"right_bottom_bristle","pivot":[-8.0,6.0,-8.0],"rotation":[0,0,70.000001],"boxes":[{"from":[-20.0,6.0,-8.0],"to":[-8.0,6.0,8.0],"uv":[16,65],"mirror":true}]},
+            {"name":"right_middle_bristle","pivot":[-8.0,11.0,-8.0],"rotation":[0,0,64.999999],"boxes":[{"from":[-20.0,11.0,-8.0],"to":[-8.0,11.0,8.0],"uv":[16,49],"mirror":true}]},
+            {"name":"right_top_bristle","pivot":[-8.0,15.0,-8.0],"rotation":[0,0,50.0],"boxes":[{"from":[-20.0,15.0,-8.0],"to":[-8.0,15.0,8.0],"uv":[16,33],"mirror":true}]},
+            {"name":"animal_saddle_body","pivot":[0,10.0,0],"visibleWhen":{"path":"Saddle","eq":true},"boxes":[{"from":[-8.0,2.0,-8.0],"to":[8.0,16.0,8.0],"uv":[0,0],"texture":1,"inflate":0.001}]}
+          ]},
+          {"name":"left_leg","pivot":[4.0,4.0,0],"boxes":[{"from":[2.0,-12.0,-2.0],"to":[6.0,4.0,2.0],"uv":[0,55]}]},
+          {"name":"right_leg","pivot":[-4.0,4.0,0],"boxes":[{"from":[-6.0,-12.0,-2.0],"to":[-2.0,4.0,2.0],"uv":[0,32]}]}
+        ]}
+      ]
+    },
+    {
+      "id": "strider_1_20_2",
+      "textureSize": [64,128],
+      "sourceVersion": "1.20.2",
+      "reviewed": false,
+      "notes": "Audited strider#main with the setupAnim zero-walk body Y position. The saddle sprite has opaque pixels only on the body, lifted 0.001 model units for coplanar cutout rendering. Cold texture depends on the environment.",
+      "pose": {"headPart":"body"},
+      "parts": [
+        {"name":"body","pivot":[0,22.0,0],"boxes":[{"from":[-8.0,14.0,-8.0],"to":[8.0,28.0,8.0],"uv":[0,0]}],"children":[
+          {"name":"left_bottom_bristle","pivot":[8.0,19.0,-8.0],"rotation":[0,0,-70.000001],"boxes":[{"from":[8.0,19.0,-8.0],"to":[20.0,19.0,8.0],"uv":[16,65]}]},
+          {"name":"left_middle_bristle","pivot":[8.0,24.0,-8.0],"rotation":[0,0,-64.999999],"boxes":[{"from":[8.0,24.0,-8.0],"to":[20.0,24.0,8.0],"uv":[16,49]}]},
+          {"name":"left_top_bristle","pivot":[8.0,28.0,-8.0],"rotation":[0,0,-50.0],"boxes":[{"from":[8.0,28.0,-8.0],"to":[20.0,28.0,8.0],"uv":[16,33]}]},
+          {"name":"right_bottom_bristle","pivot":[-8.0,18.0,-8.0],"rotation":[0,0,70.000001],"boxes":[{"from":[-20.0,18.0,-8.0],"to":[-8.0,18.0,8.0],"uv":[16,65],"mirror":true}]},
+          {"name":"right_middle_bristle","pivot":[-8.0,23.0,-8.0],"rotation":[0,0,64.999999],"boxes":[{"from":[-20.0,23.0,-8.0],"to":[-8.0,23.0,8.0],"uv":[16,49],"mirror":true}]},
+          {"name":"right_top_bristle","pivot":[-8.0,27.0,-8.0],"rotation":[0,0,50.0],"boxes":[{"from":[-20.0,27.0,-8.0],"to":[-8.0,27.0,8.0],"uv":[16,33],"mirror":true}]},
+          {"name":"animal_saddle_body","pivot":[0,22.0,0],"visibleWhen":{"path":"Saddle","eq":true},"boxes":[{"from":[-8.0,14.0,-8.0],"to":[8.0,28.0,8.0],"uv":[0,0],"texture":1,"inflate":0.001}]}
+        ]},
+        {"name":"left_leg","pivot":[4.0,16.0,0],"boxes":[{"from":[2.0,0,-2.0],"to":[6.0,16.0,2.0],"uv":[0,55]}]},
+        {"name":"right_leg","pivot":[-4.0,16.0,0],"boxes":[{"from":[-6.0,0,-2.0],"to":[-2.0,16.0,2.0],"uv":[0,32]}]}
+      ]
+    },
+    {
+      "id": "strider_baby_1_21_4",
+      "textureSize": [64,128],
+      "sourceVersion": "1.21.4",
+      "reviewed": false,
+      "notes": "Audited strider_baby#main with the setupAnim zero-walk body Y position. The saddle sprite has opaque pixels only on the body, lifted 0.001 model units for coplanar cutout rendering. Cold texture depends on the environment.",
+      "pose": {"headPart":"body"},
+      "parts": [
+        {"name":"__jar_root__","pivot":[0,11.992,0],"scale":[0.5,0.5,0.5],"children":[
+          {"name":"body","pivot":[0,9.992,0],"boxes":[{"from":[-8.0,1.992,-8.0],"to":[8.0,15.992,8.0],"uv":[0,0]}],"children":[
+            {"name":"left_bottom_bristle","pivot":[8.0,6.992,-8.0],"rotation":[0,0,-70.000001],"boxes":[{"from":[8.0,6.992,-8.0],"to":[20.0,6.992,8.0],"uv":[16,65]}]},
+            {"name":"left_middle_bristle","pivot":[8.0,11.992,-8.0],"rotation":[0,0,-64.999999],"boxes":[{"from":[8.0,11.992,-8.0],"to":[20.0,11.992,8.0],"uv":[16,49]}]},
+            {"name":"left_top_bristle","pivot":[8.0,15.992,-8.0],"rotation":[0,0,-50.0],"boxes":[{"from":[8.0,15.992,-8.0],"to":[20.0,15.992,8.0],"uv":[16,33]}]},
+            {"name":"right_bottom_bristle","pivot":[-8.0,5.992,-8.0],"rotation":[0,0,70.000001],"boxes":[{"from":[-20.0,5.992,-8.0],"to":[-8.0,5.992,8.0],"uv":[16,65],"mirror":true}]},
+            {"name":"right_middle_bristle","pivot":[-8.0,10.992,-8.0],"rotation":[0,0,64.999999],"boxes":[{"from":[-20.0,10.992,-8.0],"to":[-8.0,10.992,8.0],"uv":[16,49],"mirror":true}]},
+            {"name":"right_top_bristle","pivot":[-8.0,14.992,-8.0],"rotation":[0,0,50.0],"boxes":[{"from":[-20.0,14.992,-8.0],"to":[-8.0,14.992,8.0],"uv":[16,33],"mirror":true}]},
+            {"name":"animal_saddle_body","pivot":[0,9.992,0],"visibleWhen":{"path":"Saddle","eq":true},"boxes":[{"from":[-8.0,1.992,-8.0],"to":[8.0,15.992,8.0],"uv":[0,0],"texture":1,"inflate":0.001}]}
+          ]},
+          {"name":"left_leg","pivot":[4.0,3.992,0],"boxes":[{"from":[2.0,-12.008,-2.0],"to":[6.0,3.992,2.0],"uv":[0,55]}]},
+          {"name":"right_leg","pivot":[-4.0,3.992,0],"boxes":[{"from":[-6.0,-12.008,-2.0],"to":[-2.0,3.992,2.0],"uv":[0,32]}]}
+        ]}
+      ]
+    },
+    {
+      "id": "strider_baby_1_21_5",
+      "textureSize": [64,128],
+      "sourceVersion": "1.21.5",
+      "reviewed": false,
+      "notes": "Audited strider_baby#main with the setupAnim zero-walk body Y position. The saddle sprite has opaque pixels only on the body, lifted 0.001 model units for coplanar cutout rendering. Cold texture depends on the environment.",
+      "pose": {"headPart":"body"},
+      "parts": [
+        {"name":"__jar_root__","pivot":[0,11.992,0],"scale":[0.5,0.5,0.5],"children":[
+          {"name":"body","pivot":[0,9.992,0],"boxes":[{"from":[-8.0,1.992,-8.0],"to":[8.0,15.992,8.0],"uv":[0,0]}],"children":[
+            {"name":"left_bottom_bristle","pivot":[8.0,6.992,-8.0],"rotation":[0,0,-70.000001],"boxes":[{"from":[8.0,6.992,-8.0],"to":[20.0,6.992,8.0],"uv":[16,65]}]},
+            {"name":"left_middle_bristle","pivot":[8.0,11.992,-8.0],"rotation":[0,0,-64.999999],"boxes":[{"from":[8.0,11.992,-8.0],"to":[20.0,11.992,8.0],"uv":[16,49]}]},
+            {"name":"left_top_bristle","pivot":[8.0,15.992,-8.0],"rotation":[0,0,-50.0],"boxes":[{"from":[8.0,15.992,-8.0],"to":[20.0,15.992,8.0],"uv":[16,33]}]},
+            {"name":"right_bottom_bristle","pivot":[-8.0,5.992,-8.0],"rotation":[0,0,70.000001],"boxes":[{"from":[-20.0,5.992,-8.0],"to":[-8.0,5.992,8.0],"uv":[16,65],"mirror":true}]},
+            {"name":"right_middle_bristle","pivot":[-8.0,10.992,-8.0],"rotation":[0,0,64.999999],"boxes":[{"from":[-20.0,10.992,-8.0],"to":[-8.0,10.992,8.0],"uv":[16,49],"mirror":true}]},
+            {"name":"right_top_bristle","pivot":[-8.0,14.992,-8.0],"rotation":[0,0,50.0],"boxes":[{"from":[-20.0,14.992,-8.0],"to":[-8.0,14.992,8.0],"uv":[16,33],"mirror":true}]},
+            {"name":"animal_saddle_body","pivot":[0,9.992,0],"visibleWhen":{"all":[{"path":"equipment.saddle.id","in":["minecraft:saddle","saddle"]},{"any":[{"path":"equipment.saddle.count","exists":false},{"path":"equipment.saddle.count","gte":1}]}]},"boxes":[{"from":[-8.0,1.992,-8.0],"to":[8.0,15.992,8.0],"uv":[0,0],"texture":1,"inflate":0.001}]}
+          ]},
+          {"name":"left_leg","pivot":[4.0,3.992,0],"boxes":[{"from":[2.0,-12.008,-2.0],"to":[6.0,3.992,2.0],"uv":[0,55]}]},
+          {"name":"right_leg","pivot":[-4.0,3.992,0],"boxes":[{"from":[-6.0,-12.008,-2.0],"to":[-2.0,3.992,2.0],"uv":[0,32]}]}
+        ]}
+      ]
+    },
+    {
+      "id": "strider_1_21_5",
+      "textureSize": [64,128],
+      "sourceVersion": "1.21.5",
+      "reviewed": false,
+      "notes": "Audited strider#main with the setupAnim zero-walk body Y position. The saddle sprite has opaque pixels only on the body, lifted 0.001 model units for coplanar cutout rendering. Cold texture depends on the environment.",
+      "pose": {"headPart":"body"},
+      "parts": [
+        {"name":"body","pivot":[0,22.0,0],"boxes":[{"from":[-8.0,14.0,-8.0],"to":[8.0,28.0,8.0],"uv":[0,0]}],"children":[
+          {"name":"left_bottom_bristle","pivot":[8.0,19.0,-8.0],"rotation":[0,0,-70.000001],"boxes":[{"from":[8.0,19.0,-8.0],"to":[20.0,19.0,8.0],"uv":[16,65]}]},
+          {"name":"left_middle_bristle","pivot":[8.0,24.0,-8.0],"rotation":[0,0,-64.999999],"boxes":[{"from":[8.0,24.0,-8.0],"to":[20.0,24.0,8.0],"uv":[16,49]}]},
+          {"name":"left_top_bristle","pivot":[8.0,28.0,-8.0],"rotation":[0,0,-50.0],"boxes":[{"from":[8.0,28.0,-8.0],"to":[20.0,28.0,8.0],"uv":[16,33]}]},
+          {"name":"right_bottom_bristle","pivot":[-8.0,18.0,-8.0],"rotation":[0,0,70.000001],"boxes":[{"from":[-20.0,18.0,-8.0],"to":[-8.0,18.0,8.0],"uv":[16,65],"mirror":true}]},
+          {"name":"right_middle_bristle","pivot":[-8.0,23.0,-8.0],"rotation":[0,0,64.999999],"boxes":[{"from":[-20.0,23.0,-8.0],"to":[-8.0,23.0,8.0],"uv":[16,49],"mirror":true}]},
+          {"name":"right_top_bristle","pivot":[-8.0,27.0,-8.0],"rotation":[0,0,50.0],"boxes":[{"from":[-20.0,27.0,-8.0],"to":[-8.0,27.0,8.0],"uv":[16,33],"mirror":true}]},
+          {"name":"animal_saddle_body","pivot":[0,22.0,0],"visibleWhen":{"all":[{"path":"equipment.saddle.id","in":["minecraft:saddle","saddle"]},{"any":[{"path":"equipment.saddle.count","exists":false},{"path":"equipment.saddle.count","gte":1}]}]},"boxes":[{"from":[-8.0,14.0,-8.0],"to":[8.0,28.0,8.0],"uv":[0,0],"texture":1,"inflate":0.001}]}
+        ]},
+        {"name":"left_leg","pivot":[4.0,16.0,0],"boxes":[{"from":[2.0,0,-2.0],"to":[6.0,16.0,2.0],"uv":[0,55]}]},
+        {"name":"right_leg","pivot":[-4.0,16.0,0],"boxes":[{"from":[-6.0,0,-2.0],"to":[-2.0,16.0,2.0],"uv":[0,32]}]}
+      ]
+    }
+  ]
+}
