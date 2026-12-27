@@ -1,10 +1,12 @@
 use crate::equipment::nonempty_stack;
 use crate::{EntityVariant, ModelFamily, ModelPart, VariantModel};
-use blockscope_nbt::NbtValue;
+use blockscope_nbt::{NbtCompound, NbtValue};
 use blockscope_scene::Entity;
 use std::sync::Arc;
 
+const BODY_ARMOR_NBT: i32 = 3837; // 1.20.5
 const EQUIPMENT_ASSETS: i32 = 4080; // 1.21.2
+const ASSET_ID_FIELD: i32 = 4189; // 1.21.4
 const EQUIPMENT_NBT: i32 = 4325; // 1.21.5
 const DEDICATED_BABY_DECOR: i32 = 4786; // 26.1
 
@@ -37,7 +39,7 @@ enum CarpetSlot {
 impl CarpetSlot {
     fn for_version(data_version: i32) -> Self {
         match data_version {
-            ..EQUIPMENT_ASSETS => Self::DecorItem,
+            ..BODY_ARMOR_NBT => Self::DecorItem,
             ..EQUIPMENT_NBT => Self::BodyArmorItem,
             _ => Self::Equipment,
         }
@@ -51,7 +53,7 @@ impl CarpetSlot {
         }
     }
 
-    fn carpet(self, entity: &Entity) -> Option<&str> {
+    fn stack(self, entity: &Entity) -> Option<&NbtCompound> {
         let value = entity.data.get(self.root_key())?;
         let value = if let Self::Equipment = self {
             let NbtValue::Compound(equipment) = value else {
@@ -67,12 +69,7 @@ impl CarpetSlot {
         if !nonempty_stack(value) {
             return None;
         }
-        let NbtValue::String(id) = stack.get("id")? else {
-            return None;
-        };
-        let id = id.strip_prefix("minecraft:").unwrap_or(id);
-        let color = id.strip_suffix("_carpet")?;
-        COLORS.contains(&color).then_some(color)
+        Some(stack)
     }
 }
 
@@ -82,6 +79,85 @@ pub(super) fn consumed_paths(data_version: i32) -> &'static [&'static str] {
         CarpetSlot::BodyArmorItem => &["body_armor_item"],
         CarpetSlot::Equipment => &["equipment"],
     }
+}
+
+fn carpet_color(id: &str) -> Option<&str> {
+    let color = id.strip_suffix("_carpet")?;
+    COLORS.contains(&color).then_some(color)
+}
+
+fn stack_item(stack: &NbtCompound) -> Option<&str> {
+    let NbtValue::String(id) = stack.get("id")? else {
+        return None;
+    };
+    Some(id.strip_prefix("minecraft:").unwrap_or(id))
+}
+
+fn equipment_asset(stack: &NbtCompound, data_version: i32) -> Option<&str> {
+    if let Some(components) = stack.get("components") {
+        let NbtValue::Compound(components) = components else {
+            return None;
+        };
+        if components.get("!minecraft:equippable").is_some() {
+            return None;
+        }
+        if let Some(component) = components.get("minecraft:equippable") {
+            let NbtValue::Compound(equippable) = component else {
+                return None;
+            };
+            let key = if data_version < ASSET_ID_FIELD {
+                "model"
+            } else {
+                "asset_id"
+            };
+            let NbtValue::String(asset) = equippable.get(key)? else {
+                return None;
+            };
+            return (!asset.is_empty()).then_some(asset);
+        }
+    }
+
+    // The item prototype supplies the default component when the stack has no patch.
+    let id = stack_item(stack)?;
+    match id {
+        id if carpet_color(id).is_some() => Some(id),
+        "leather_horse_armor" => Some("leather"),
+        "iron_horse_armor" => Some("iron"),
+        "golden_horse_armor" => Some("gold"),
+        "diamond_horse_armor" => Some("diamond"),
+        "wolf_armor" => Some("armadillo_scute"),
+        "copper_horse_armor" if data_version >= 4554 => Some("copper"), // 1.21.9
+        "netherite_horse_armor" if data_version >= 4671 => Some("netherite"), // 1.21.11
+        _ => None,
+    }
+}
+
+fn asset_texture(asset: &str, data_version: i32) -> Option<&str> {
+    let asset = asset.strip_prefix("minecraft:").unwrap_or(asset);
+    match asset {
+        "trader_llama" => Some(asset),
+        "trader_llama_baby" if data_version >= DEDICATED_BABY_DECOR => Some(asset),
+        _ => carpet_color(asset),
+    }
+}
+
+fn decor_texture(entity: &Entity, data_version: i32, trader: bool, baby: bool) -> Option<&str> {
+    if baby && data_version >= DEDICATED_BABY_DECOR {
+        return trader.then_some("trader_llama_baby");
+    }
+    let stack = CarpetSlot::for_version(data_version).stack(entity);
+    if data_version < EQUIPMENT_ASSETS {
+        return stack
+            .and_then(stack_item)
+            .and_then(carpet_color)
+            .or(trader.then_some("trader_llama"));
+    }
+    if let Some(asset) = stack.and_then(|stack| equipment_asset(stack, data_version)) {
+        // LlamaDecorLayer delegates once an asset is present, even if its
+        // equipment definition supplies no LLAMA_BODY layer.
+        return asset_texture(asset, data_version);
+    }
+    trader.then_some("trader_llama")
 }
 
 pub(super) fn apply(
@@ -97,19 +173,7 @@ pub(super) fn apply(
     };
     let baby = variant.id == "baby";
     let dedicated_baby = baby && data_version >= DEDICATED_BABY_DECOR;
-    let carpet = if dedicated_baby {
-        // Only the older renderer lets a saved carpet replace baby decor.
-        None
-    } else {
-        CarpetSlot::for_version(data_version).carpet(entity)
-    };
-    let Some(decor) = carpet.or_else(|| {
-        trader.then_some(if dedicated_baby {
-            "trader_llama_baby"
-        } else {
-            "trader_llama"
-        })
-    }) else {
+    let Some(decor) = decor_texture(entity, data_version, trader, baby) else {
         return;
     };
     let VariantModel::Parts(parts) = &mut Arc::make_mut(variant).model else {

@@ -263,6 +263,13 @@ fn trader_llama_falls_back_only_when_there_is_no_equippable_asset() {
         );
         check(&set, &sample, 5023, coat, expected);
     }
+    equip(
+        &mut sample,
+        "equipment",
+        item_stack("equipment", "minecraft:iron_horse_armor", 1),
+    );
+    check(&set, &sample, 5023, coat, None);
+
     let mut stack = item_stack("equipment", "minecraft:red_carpet", 1);
     let mut components = NbtCompound::default();
     components.insert(
