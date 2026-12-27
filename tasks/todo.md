@@ -199,8 +199,9 @@ below are approved. Existing completion and visual gates are unchanged.
 - [x] Use same-version official registries for 1.20.1 and 26.2 from
       `fixtures/private/registry/<version>/` via `--assets <directory>`.
       26.2 vault displays and dropped items in both versions now have
-      seeded offsets; world-coordinate and cache review is follow-up, so
-      do not report this as fully complete.
+      seeded offsets. `67c42f0` and `ba4f344` have since fixed the
+      registry/cache binding and world-space cluster coordinates; this
+      does not make the wider item-stack work or acceptance complete.
 - [x] The 96-region, 8-kind, 196147-entity mixed dropped-item stress test
       has a synthetic baseline.
 - [x] Project static end-portal/end-gateway surfaces on CPU and DDA;
@@ -216,12 +217,20 @@ below are approved. Existing completion and visual gates are unchanged.
       `entity-gallery`, use the committed
       `xtask/data/entity_animal_cases.json` and
       `xtask/data/entity_arrow_cases.json` cases; see those files for details.
+Second round in progress (none of these is claimed complete):
+- [ ] Verify 1.20.1 kitten and wolf-pup sitting poses.
+- [ ] Expand versioned item-stack coverage.
+- [ ] Cover arrow boundary cases.
+- [ ] Inventory across all 24 versions.
+- [ ] Evaluate GPU projection.
 - [ ] Native GPU portal rendering, gateway beams, all-version completion
       and item-by-item human acceptance remain unfinished. Glowing is
       deferred this round by explicit user decision and remains an
       unfinished goal when sufficient data is available.
-- [ ] Run the gallery and workspace gates. Keep visual acceptance pending;
-      no full-check pass is claimed here.
+- [ ] Run the gallery and workspace gates for the second-round items.
+      Keep visual acceptance pending. (`cargo xtask check` passed at
+      `fb7b944` in the previous round; that pass is not claimed for the
+      in-progress items above.)
 
 ### Local evidence refresh — 2026-12-27
 
