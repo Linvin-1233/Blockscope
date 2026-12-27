@@ -195,7 +195,14 @@
             "textures": [
               "entity/zombie/drowned",
               "entity/zombie/drowned_outer_layer"
-            ]
+            ],
+            "pose": {
+              "headPart": "head",
+              "fixedRotations": {
+                "right_arm": [80, -5.729578, -5.729578],
+                "left_arm": [80, 5.729578, 5.729578]
+              }
+            }
           },
           "reviewed": false,
           "sourceVersion": "1.20.1",
@@ -212,7 +219,14 @@
             "textures": [
               "entity/zombie/drowned",
               "entity/zombie/drowned_outer_layer"
-            ]
+            ],
+            "pose": {
+              "headPart": "head",
+              "fixedRotations": {
+                "right_arm": [80, -5.729578, -5.729578],
+                "left_arm": [80, 5.729578, 5.729578]
+              }
+            }
           },
           "reviewed": false,
           "sourceVersion": "1.20"
@@ -388,7 +402,14 @@
             "textures": [
               "entity/zombie/drowned",
               "entity/zombie/drowned_outer_layer"
-            ]
+            ],
+            "pose": {
+              "headPart": "head",
+              "fixedRotations": {
+                "right_arm": [80, -5.729578, -5.729578],
+                "left_arm": [80, 5.729578, 5.729578]
+              }
+            }
           },
           "reviewed": false,
           "sourceVersion": "26.2"
@@ -437,12 +458,12 @@
               "fixedRotations": {
                 "right_arm": [
                   80,
-                  5.729578,
+                  -5.729578,
                   -5.729578
                 ],
                 "left_arm": [
                   80,
-                  -5.729578,
+                  5.729578,
                   5.729578
                 ]
               }
@@ -495,12 +516,12 @@
               "fixedRotations": {
                 "right_arm": [
                   80,
-                  5.729578,
+                  -5.729578,
                   -5.729578
                 ],
                 "left_arm": [
                   80,
-                  -5.729578,
+                  5.729578,
                   5.729578
                 ]
               }
@@ -554,12 +575,12 @@
               "fixedRotations": {
                 "right_arm": [
                   80,
-                  5.729578,
+                  -5.729578,
                   -5.729578
                 ],
                 "left_arm": [
                   80,
-                  -5.729578,
+                  5.729578,
                   5.729578
                 ]
               }
@@ -658,12 +679,12 @@
               "fixedRotations": {
                 "right_arm": [
                   80,
-                  5.729578,
+                  -5.729578,
                   -5.729578
                 ],
                 "left_arm": [
                   80,
-                  -5.729578,
+                  5.729578,
                   5.729578
                 ]
               }
@@ -718,12 +739,12 @@
               "fixedRotations": {
                 "right_arm": [
                   80,
-                  5.729578,
+                  -5.729578,
                   -5.729578
                 ],
                 "left_arm": [
                   80,
-                  -5.729578,
+                  5.729578,
                   5.729578
                 ]
               }

@@ -557,7 +557,7 @@
           "boxes": [{ "from": [-4.0, 0.0, -2.0], "to": [4.0, 12.0, 2.0], "uv": [16, 16] }]
         }
       ],
-      "pose": {"headPart": "head", "fixedRotations": {"right_arm": [80, 5.729578, -5.729578], "left_arm": [80, -5.729578, 5.729578]}},
+      "pose": {"headPart": "head", "fixedRotations": {"right_arm": [80, -5.729578, -5.729578], "left_arm": [80, 5.729578, 5.729578]}},
       "reviewed": false,
       "sourceVersion": "1.20.2",
       "notes": "AgeableListModel scales head by 0.75 and body including hat by 0.5 while retaining the adult atlas."
@@ -611,7 +611,7 @@
           ]
         }
       ],
-      "pose": {"headPart": "head", "fixedRotations": {"right_arm": [80, 5.729578, -5.729578], "left_arm": [80, -5.729578, 5.729578]}},
+      "pose": {"headPart": "head", "fixedRotations": {"right_arm": [80, -5.729578, -5.729578], "left_arm": [80, 5.729578, 5.729578]}},
       "reviewed": false,
       "sourceVersion": "1.20.2",
       "notes": "AgeableListModel scales head by 0.75 and body including hat by 0.5 while retaining the adult atlas."
@@ -644,7 +644,7 @@
           "boxes": [{ "from": [-4.0, 0.0, -2.0], "to": [4.0, 12.0, 2.0], "uv": [16, 16] }]
         }
       ],
-      "pose": {"headPart": "head", "fixedRotations": {"right_arm": [80, 5.729578, -5.729578], "left_arm": [80, -5.729578, 5.729578]}},
+      "pose": {"headPart": "head", "fixedRotations": {"right_arm": [80, -5.729578, -5.729578], "left_arm": [80, 5.729578, 5.729578]}},
       "reviewed": false,
       "sourceVersion": "1.21.2",
       "notes": "Baked baby transform keeps the full adult cuboid UVs and puts the hat under the head."
@@ -698,7 +698,7 @@
           ]
         }
       ],
-      "pose": {"headPart": "head", "fixedRotations": {"right_arm": [80, 5.729578, -5.729578], "left_arm": [80, -5.729578, 5.729578]}},
+      "pose": {"headPart": "head", "fixedRotations": {"right_arm": [80, -5.729578, -5.729578], "left_arm": [80, 5.729578, 5.729578]}},
       "reviewed": false,
       "sourceVersion": "1.21.2",
       "notes": "Baked baby transform keeps the full adult cuboid UVs and puts the hat under the head."
@@ -735,7 +735,7 @@
           ]
         }
       ],
-      "pose": {"headPart": "head", "fixedRotations": {"right_arm": [80, 5.729578, -5.729578], "left_arm": [80, -5.729578, 5.729578]}},
+      "pose": {"headPart": "head", "fixedRotations": {"right_arm": [80, -5.729578, -5.729578], "left_arm": [80, 5.729578, 5.729578]}},
       "reviewed": false,
       "sourceVersion": "1.21.2",
       "notes": "Husk root transform scales by 1.0625 with a -1.501 Y-down offset. Cuboid dimensions and atlas coordinates remain unchanged."
@@ -772,7 +772,7 @@
           ]
         }
       ],
-      "pose": {"headPart": "head", "fixedRotations": {"right_arm": [80, 5.729578, -5.729578], "left_arm": [80, -5.729578, 5.729578]}},
+      "pose": {"headPart": "head", "fixedRotations": {"right_arm": [80, -5.729578, -5.729578], "left_arm": [80, 5.729578, 5.729578]}},
       "reviewed": false,
       "sourceVersion": "1.21.2",
       "notes": "Husk root transform scales by 1.0625 with a -1.501 Y-down offset. Cuboid dimensions and atlas coordinates remain unchanged."
