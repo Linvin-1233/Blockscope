@@ -1,4 +1,6 @@
-use blockscope_item::{ItemMeshKind, ItemRenderContext, ItemRenderer, ItemStack};
+use blockscope_item::{
+    ItemDisplayContext, ItemMeshKind, ItemRenderContext, ItemRenderer, ItemStack,
+};
 use blockscope_material::AssetSource;
 use blockscope_mesh::{NO_TEXTURE, Rgba};
 use blockscope_nbt::{NbtCompound, NbtList, NbtTagType, NbtValue};
@@ -683,6 +685,81 @@ fn bundle_saved_contents_are_not_an_invented_selected_item() {
             .iter()
             .any(|issue| issue.contains("transient"))
     );
+}
+
+#[test]
+fn bundle_selection_is_diagnosed_only_when_its_gui_branch_resolves() {
+    let dir = tempfile::tempdir().unwrap();
+    text(
+        dir.path(),
+        "assets/minecraft/items/bundle.json",
+        r#"{"model":{
+            "type":"minecraft:select",
+            "property":"minecraft:display_context",
+            "cases":[{"when":"gui","model":{
+                "type":"minecraft:condition",
+                "property":"minecraft:bundle/has_selected_item",
+                "on_true":{"type":"minecraft:bundle/selected_item"},
+                "on_false":{"type":"minecraft:model","model":"minecraft:item/bundle"}
+            }}],
+            "fallback":{"type":"minecraft:model","model":"minecraft:item/bundle"}
+        }}"#,
+    );
+    text(
+        dir.path(),
+        "assets/minecraft/models/item/bundle.json",
+        r#"{"parent":"builtin/generated","textures":{"layer0":"item/bundle"}}"#,
+    );
+    texture(dir.path(), "item/bundle");
+    let bundle = stack("bundle", NbtCompound::default());
+    let air = stack("air", NbtCompound::default());
+    let mut renderer = renderer(dir.path());
+    renderer.prepare(&bundle, 4189);
+    renderer.prepare(&air, 4189);
+    let snapshot = renderer.snapshot();
+    let fixed = ItemRenderContext::default();
+    let gui = ItemRenderContext {
+        display_context: ItemDisplayContext::Gui,
+        ..fixed.clone()
+    };
+    let selected = snapshot.resolve(
+        &bundle,
+        4189,
+        &ItemRenderContext {
+            bundle_selected: true,
+            ..gui.clone()
+        },
+    );
+    assert_eq!(
+        selected
+            .special
+            .as_ref()
+            .map(|special| special.kind.as_str()),
+        Some("bundle/selected_item")
+    );
+    assert!(selected.quads.is_empty());
+    assert_eq!(selected.diagnostics.missing_special_handlers, 1);
+    assert_eq!(selected.diagnostics.special_model_issues.len(), 1);
+    assert!(selected.diagnostics.special_model_issues[0].contains("transient"));
+
+    assert!(snapshot.diagnostics().special_model_issues.is_empty());
+    for context in [
+        ItemRenderContext {
+            bundle_selected: true,
+            ..fixed.clone()
+        },
+        fixed,
+        gui,
+    ] {
+        let ordinary = snapshot.resolve(&bundle, 4189, &context);
+        assert_eq!(ordinary.kind, ItemMeshKind::Generated);
+        assert!(!ordinary.quads.is_empty());
+        assert_eq!(ordinary.diagnostics.missing_special_handlers, 0);
+        assert!(ordinary.diagnostics.special_model_issues.is_empty());
+        let unrelated = snapshot.resolve(&air, 4189, &context);
+        assert!(unrelated.is_empty());
+        assert!(unrelated.diagnostics.special_model_issues.is_empty());
+    }
 }
 
 #[test]
