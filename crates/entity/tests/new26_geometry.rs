@@ -101,6 +101,41 @@ fn parts_variant(resolved: &ResolvedEntity) -> &blockscope_entity::PartsVariant 
 }
 
 #[test]
+fn new26_models_resolve_only_after_their_historical_release() {
+    let catalog = catalog();
+    for (id, absent, released) in [
+        ("camel_husk", 4556, &[4671][..]),
+        ("copper_golem", 4440, &[4554, 4556, 4671]),
+        ("happy_ghast", 4325, &[4435, 4438, 4440, 4554, 4556, 4671]),
+        ("nautilus", 4556, &[4671]),
+        ("zombie_nautilus", 4556, &[4671]),
+    ] {
+        assert!(resolve(&catalog, id, absent, NbtCompound::default()).version_fallback);
+        for &version in released {
+            let resolved = resolve(&catalog, id, version, NbtCompound::default());
+            assert!(!resolved.version_fallback, "{id} at {version}");
+            assert!(matches!(resolved.model, ResolvedModel::Parts { .. }));
+        }
+    }
+}
+
+#[test]
+fn happy_ghast_requires_a_real_harness_for_the_equipped_model() {
+    let catalog = catalog();
+    for item in ["minecraft:air", "minecraft:iron_horse_armor"] {
+        let resolved = resolve(&catalog, "happy_ghast", 4435, equipment("body", item));
+        assert_eq!(resolved.variant.id, "default", "{item}");
+    }
+    let resolved = resolve(
+        &catalog,
+        "happy_ghast",
+        4435,
+        equipment("body", "minecraft:red_harness"),
+    );
+    assert_eq!(resolved.variant.id, "harnessed");
+}
+
+#[test]
 fn new26_ids_use_exact_versions_dimensions_and_unreviewed_provenance() {
     let catalog = catalog();
     let expected = [
