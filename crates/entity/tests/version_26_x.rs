@@ -55,7 +55,7 @@ fn declared_26_x_windows_share_empty_input_rendering_not_all_saved_state_support
 }
 
 #[test]
-fn uninspected_arrow_versions_do_not_claim_saved_pickup_state_support() {
+fn only_released_26_x_arrows_use_the_saved_pickup_color() {
     let catalog = EntityCatalog::builtin().unwrap();
     let mut contents = NbtCompound::default();
     contents.insert("custom_color".into(), NbtValue::Int(16711680));
@@ -74,12 +74,12 @@ fn uninspected_arrow_versions_do_not_claim_saved_pickup_state_support() {
     let mut arrow = entity("minecraft:arrow");
     arrow.data.insert("item".into(), NbtValue::Compound(item));
 
-    for version in [4786, 4903, 5023] {
+    for version in [4785, 4786, 4787, 4788, 4790, 4903, 5023, 5024] {
         let resolved = catalog.resolve(&arrow, version);
         let VariantModel::Parts(parts) = &resolved.variant.model else {
             panic!("arrow parts required");
         };
-        let inspected = version == 4903;
+        let inspected = matches!(version, 4786 | 4788 | 4790 | 4903 | 5023);
         assert_eq!(resolved.code_paths.contains("item"), inspected, "{version}");
         assert_eq!(
             parts.textures[0],

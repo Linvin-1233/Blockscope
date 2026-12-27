@@ -32,7 +32,7 @@ pub(crate) fn legacy_arrow(
         .and_then(|id| id.checked_add(texture_offset));
     let color = texture.map(|t| t.tint).unwrap_or(material.fallback_color);
     let mut quads = Vec::new();
-    // ArrowRenderer (1.20.1): translate -4 source pixels, scale 0.05625,
+    // Immediate-mode ArrowRenderer: translate -4 source pixels, scale 0.05625,
     // roll 45 degrees, then four one-sided fins and two end-cap faces.
     let base = Transform::translation([-4.0, 0.0, 0.0])
         .then(Transform::scale([0.9; 3]))
@@ -65,8 +65,7 @@ pub(crate) fn legacy_arrow(
     push(cap, [-1.0, 0.0, 0.0], uv, base.then(root));
     let mut cap = cap;
     cap.reverse();
-    let mut uv = uv;
-    uv.reverse();
+    // Vanilla reverses the cap winding and keeps the UV corner order.
     push(cap, [1.0, 0.0, 0.0], uv, base.then(root));
     for angle in [90.0, 180.0, 270.0, 360.0] {
         let transform = Transform::rotation_x(angle).then(base).then(root);
@@ -124,9 +123,14 @@ mod tests {
     }
 
     #[test]
-    fn modern_arrow_fins_sample_the_atlas_edges_at_the_tail_and_center_at_the_tip() {
+    fn baked_arrow_planes_keep_vanillas_geometry_and_uv_orientation() {
         let catalog = EntityCatalog::builtin().unwrap();
-        for id in ["minecraft:arrow", "minecraft:spectral_arrow"] {
+        for (id, version) in [
+            ("minecraft:arrow", 4080),
+            ("minecraft:spectral_arrow", 4554),
+            ("minecraft:arrow", 4903),
+            ("minecraft:spectral_arrow", 5023),
+        ] {
             let entity = Entity {
                 id: id.into(),
                 local_pos: [0.0; 3],
@@ -134,7 +138,7 @@ mod tests {
                 motion: None,
                 data: Default::default(),
             };
-            let resolved = catalog.resolve(&entity, 4903);
+            let resolved = catalog.resolve(&entity, version);
             let (ResolvedModel::Parts { family }, VariantModel::Parts(parts)) =
                 (&resolved.model, &resolved.variant.model)
             else {
@@ -159,20 +163,99 @@ mod tests {
                 texture_offset: 0,
                 root: Transform::IDENTITY,
             });
-            // After the two baked X rotations, the north faces point up and
-            // use the left atlas half; the south faces point down and use the right half.
-            for (normal_y, tail_u) in [(1.0, 0.0), (-1.0, 1.0)] {
-                let faces: Vec<_> = output
-                    .quads
-                    .iter()
-                    .filter(|quad| quad.normal[1].signum() == normal_y && quad.normal[0] == 0.0)
-                    .collect();
-                assert_eq!(faces.len(), 2, "{id}: expected both fins");
-                for quad in faces {
-                    for (position, [u, _]) in quad.positions.into_iter().zip(quad.uv) {
-                        let expected_u = if position[0] < 0.0 { tail_u } else { 0.5 };
-                        assert_eq!(u, expected_u, "{id} {:?} {position:?}", quad.normal);
-                    }
+            assert_eq!(output.quads.len(), 6, "{id}/{version}");
+            for quad in output.quads {
+                let cap = quad.normal[0] != 0.0;
+                // Undo only the baked cross-plane or cap rotation, leaving the
+                // scaled coordinates and the exact UVs paired at each corner.
+                let roll = if !cap && quad.normal[1].signum() == quad.normal[2].signum() {
+                    -135.0
+                } else {
+                    -45.0
+                };
+                for (position, uv) in quad.positions.into_iter().zip(quad.uv) {
+                    let [x, y, z] = Transform::rotation_x(roll).apply_point(position);
+                    assert!((y.abs() - 1.8).abs() < 1e-6, "{id}/{version}");
+                    let expected_uv = if cap {
+                        assert!((x + 9.9).abs() < 1e-6 && (z.abs() - 1.8).abs() < 1e-6);
+                        let u = match (quad.normal[0] > 0.0, z > 0.0) {
+                            (true, true) => 0.3125,
+                            (false, true) => 0.0,
+                            (_, false) => 0.15625,
+                        };
+                        [u, if y < 0.0 { 0.15625 } else { 0.3125 }]
+                    } else {
+                        let expected_x = if x < 0.0 { -10.8 } else { 3.6 };
+                        assert!((x - expected_x).abs() < 1e-6 && z.abs() < 1e-6);
+                        let u = if x > 0.0 {
+                            0.5
+                        } else if quad.normal[1] > 0.0 {
+                            0.0
+                        } else {
+                            1.0
+                        };
+                        [u, if y < 0.0 { 0.0 } else { 0.15625 }]
+                    };
+                    assert_eq!(uv, expected_uv, "{id}/{version}, local {x} {y} {z}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn immediate_arrow_faces_share_the_fin_strip_and_flip_only_the_second_cap_v() {
+        let catalog = EntityCatalog::builtin().unwrap();
+        for (id, version) in [
+            ("minecraft:arrow", 3463),
+            ("minecraft:spectral_arrow", 3955),
+        ] {
+            let entity = Entity {
+                id: id.into(),
+                local_pos: [0.0; 3],
+                rotation: [90.0, 0.0],
+                motion: None,
+                data: Default::default(),
+            };
+            let resolved = catalog.resolve(&entity, version);
+            assert!(matches!(resolved.model, ResolvedModel::Billboard));
+            let material = ResolvedEntityMaterial {
+                entity_id: id.into(),
+                variant_id: resolved.variant.id.clone(),
+                kind: EntityMaterialKind::Billboard {
+                    width: 0.5,
+                    height: 0.5,
+                },
+                textures: Vec::new(),
+                fallback_color: Rgba::WHITE,
+                known: true,
+            };
+            let quads = legacy_arrow(&resolved, &material, 0, [0.0; 3]);
+            assert_eq!(quads.len(), 6);
+            for quad in quads {
+                let cap = quad.normal[0] != 0.0;
+                let roll = if cap {
+                    -45.0
+                } else {
+                    quad.normal[1].atan2(quad.normal[2]).to_degrees()
+                };
+                for (position, uv) in quad.positions.into_iter().zip(quad.uv) {
+                    let [x, y, z] = Transform::rotation_x(roll).apply_point(position);
+                    let expected = if cap {
+                        assert!((x + 0.61875).abs() < 1e-9);
+                        let first_row = (y < 0.0) == (quad.normal[0] < 0.0);
+                        [
+                            if z < 0.0 { 0.0 } else { 0.15625 },
+                            if first_row { 0.15625 } else { 0.3125 },
+                        ]
+                    } else {
+                        let expected_x = if x < 0.0 { -0.675 } else { 0.225 };
+                        assert!((x - expected_x).abs() < 1e-9);
+                        [
+                            if x < 0.0 { 0.0 } else { 0.5 },
+                            if y < 0.0 { 0.0 } else { 0.15625 },
+                        ]
+                    };
+                    assert_eq!(uv, expected, "{id}/{version}, local {x} {y} {z}");
                 }
             }
         }

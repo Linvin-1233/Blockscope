@@ -43,20 +43,26 @@ pub(crate) fn consumed_paths(entity: &Entity, data_version: i32) -> &'static [&'
         "minecraft:ravager" => &["AttackTick", "RoarTick", "StunTick"],
         "minecraft:enderman" => &["carriedBlockState"],
         "minecraft:vex" => &["VexFlags"],
-        "minecraft:arrow" if data_version == 3465 => {
-            if arrow_shake_ticks(entity, data_version).is_some() {
+        "minecraft:arrow" => match (
+            arrow_save_format(data_version),
+            arrow_shake_ticks(entity, data_version).is_some(),
+        ) {
+            (Some(ArrowSaveFormat::NumericEffects), true) => {
                 &["Color", "Potion", "CustomPotionEffects", "shake"]
-            } else {
+            }
+            (Some(ArrowSaveFormat::NumericEffects), false) => {
                 &["Color", "Potion", "CustomPotionEffects"]
             }
-        }
-        "minecraft:arrow" if matches!(data_version, 4556 | 4671 | 4903) => {
-            if arrow_shake_ticks(entity, data_version).is_some() {
-                &["item", "shake"]
-            } else {
-                &["item"]
+            (Some(ArrowSaveFormat::NamedEffects), true) => {
+                &["Color", "Potion", "custom_potion_effects", "shake"]
             }
-        }
+            (Some(ArrowSaveFormat::NamedEffects), false) => {
+                &["Color", "Potion", "custom_potion_effects"]
+            }
+            (Some(ArrowSaveFormat::PickupComponents), true) => &["item", "shake"],
+            (Some(ArrowSaveFormat::PickupComponents), false) => &["item"],
+            (None, _) => &[],
+        },
         "minecraft:spectral_arrow" if arrow_shake_ticks(entity, data_version).is_some() => {
             &["shake"]
         }
@@ -64,46 +70,73 @@ pub(crate) fn consumed_paths(entity: &Entity, data_version: i32) -> &'static [&'
     }
 }
 
+#[derive(Clone, Copy)]
+enum ArrowSaveFormat {
+    NumericEffects,
+    NamedEffects,
+    PickupComponents,
+}
+
+fn arrow_save_format(version: i32) -> Option<ArrowSaveFormat> {
+    // Saved state is verified per release, independently of model windows.
+    Some(match version {
+        3463 | 3465 => ArrowSaveFormat::NumericEffects,
+        3578 | 3698 | 3700 => ArrowSaveFormat::NamedEffects,
+        3837 | 3839 | 3953 | 3955 | 4080 | 4082 | 4189 | 4325 | 4435 | 4438 | 4440 | 4554
+        | 4556 | 4671 | 4786 | 4788 | 4790 | 4903 | 5023 => ArrowSaveFormat::PickupComponents,
+        _ => return None,
+    })
+}
+
+pub(crate) fn arrow_version_is_verified(version: i32) -> bool {
+    arrow_save_format(version).is_some()
+}
+
 fn arrow_shake_ticks(entity: &Entity, version: i32) -> Option<u8> {
-    if !matches!(version, 3465 | 4556 | 4671 | 4903) {
-        return None;
-    }
+    arrow_save_format(version)?;
     // AbstractArrow reads a numeric byte and masks it with 255. Keep the
     // default for missing tags, but leave present nonnumeric tags unhandled.
     match entity.data.get("shake") {
         None => Some(0),
-        Some(NbtValue::Float(value)) => Some(shake_float_byte(f64::from(*value), version)),
-        Some(NbtValue::Double(value)) => Some(shake_float_byte(*value, version)),
-        value => integer(value).map(|value| value as u8),
+        Some(value) => numeric_byte(value, version),
     }
 }
 
-fn shake_float_byte(value: f64, version: i32) -> u8 {
-    // Before 26.2, Mth.floor casts first and subtracts one when the input is
-    // smaller, wrapping MIN to MAX. 26.2 floors first and then casts.
-    if version != 4903 && value < f64::from(i32::MIN) {
-        return u8::MAX;
+fn numeric_byte(value: &NbtValue, version: i32) -> Option<u8> {
+    match value {
+        NbtValue::Float(value) => Some(arrow_floor(f64::from(*value), version) as u8),
+        NbtValue::Double(value) => Some(arrow_floor(*value, version) as u8),
+        value => integer(Some(value)).map(|value| value as u8),
     }
-    value.floor() as i32 as u8
+}
+
+fn arrow_floor(value: f64, version: i32) -> i32 {
+    // Before 26.1, Mth.floor casts first and subtracts one when the input is
+    // smaller, wrapping MIN to MAX. 26.x floors first and then casts.
+    if version < 4786 && value < f64::from(i32::MIN) {
+        return i32::MAX;
+    }
+    value.floor() as i32
 }
 
 fn arrow_shake(ticks: u8, version: i32) -> f32 {
     // The client samples a 65536-entry sine table. The index calculation
-    // switched from float to double in the inspected 1.21.11 renderer.
+    // switched from float to double in 1.21.11.
     let phase = f32::from(ticks) * 3.0;
-    let index = match version {
-        3465 | 4556 => (phase * 10_430.378) as u32,
-        4671 | 4903 => (f64::from(phase) * (65536.0 / std::f64::consts::TAU)) as u32,
-        _ => return 0.0,
+    let index = if version < 4671 {
+        (phase * 10_430.378) as u32
+    } else {
+        (f64::from(phase) * (65536.0 / std::f64::consts::TAU)) as u32
     };
     let angle = f64::from(index & 0xffff) * (std::f64::consts::TAU / 65536.0);
     -(angle.sin() as f32) * f32::from(ticks)
 }
 
 fn arrow(entity: &Entity, data_version: i32, variant: &mut Arc<EntityVariant>) {
-    let tipped = match data_version {
-        3465 => legacy_arrow_tipped(entity),
-        4556 | 4671 | 4903 => {
+    let tipped = match arrow_save_format(data_version) {
+        Some(ArrowSaveFormat::NumericEffects) => legacy_arrow_tipped(entity, false),
+        Some(ArrowSaveFormat::NamedEffects) => legacy_arrow_tipped(entity, true),
+        Some(ArrowSaveFormat::PickupComponents) => {
             let item = entity.data.get("item");
             item.is_some_and(crate::equipment::nonempty_stack)
                 && item
@@ -120,15 +153,15 @@ fn arrow(entity: &Entity, data_version: i32, variant: &mut Arc<EntityVariant>) {
                     .and_then(arrow_color)
                     .is_some_and(|color| color > 0)
         }
-        _ => false,
+        None => false,
     };
     if !tipped {
         return;
     }
-    // All four local renderers test signed color > 0, not color != -1.
+    // TippableArrowRenderer tests signed color > 0, not color != -1.
     // Modern derived colors carry opaque alpha and are negative; custom integer
     // colors retain their signed value. The renderer swaps an atlas, never tints.
-    let texture = if data_version == 4903 {
+    let texture = if data_version >= 4786 {
         "entity/projectiles/arrow_tipped"
     } else {
         "entity/projectiles/tipped_arrow"
@@ -144,15 +177,15 @@ fn arrow(entity: &Entity, data_version: i32, variant: &mut Arc<EntityVariant>) {
     }
 }
 
-fn legacy_arrow_tipped(entity: &Entity) -> bool {
-    if let Some(color) = entity.data.get("Color").and_then(arrow_color) {
+fn legacy_arrow_tipped(entity: &Entity, named_effects: bool) -> bool {
+    if let Some(color) = entity.data.get("Color").and_then(legacy_arrow_color) {
         return color > 0;
     }
     let potion = match entity.data.get("Potion") {
         Some(NbtValue::String(potion)) => potion.strip_prefix("minecraft:").unwrap_or(potion),
         _ => "",
     };
-    // These are the nonempty-effect registrations in the supplied 1.20.1 JAR.
+    // These are the nonempty-effect registrations in 1.20–1.20.4.
     if matches!(
         potion,
         "fire_resistance"
@@ -196,21 +229,34 @@ fn legacy_arrow_tipped(entity: &Entity) -> bool {
     ) {
         return true;
     }
+    let (effects_key, particles_key) = if named_effects {
+        ("custom_potion_effects", "show_particles")
+    } else {
+        ("CustomPotionEffects", "ShowParticles")
+    };
     let mut has_effect = false;
-    if let Some(NbtValue::List(effects)) = entity.data.get("CustomPotionEffects") {
+    if let Some(NbtValue::List(effects)) = entity.data.get(effects_key) {
         for effect in &effects.values {
             let Some(effect) = arrow_compound(effect) else {
                 continue;
             };
-            if !effect
-                .get("Id")
-                .and_then(arrow_color)
-                .is_some_and(|id| (1..=33).contains(&id))
-            {
+            let registered = if named_effects {
+                matches!(effect.get("id"), Some(NbtValue::String(id)) if named_arrow_effect(id))
+            } else {
+                effect
+                    .get("Id")
+                    .and_then(legacy_arrow_color)
+                    .is_some_and(|id| (1..=33).contains(&id))
+            };
+            if !registered {
                 continue;
             }
             has_effect = true;
-            if !matches!(effect.get("ShowParticles"), Some(NbtValue::Byte(0))) {
+            if effect
+                .get(particles_key)
+                .and_then(|value| numeric_byte(value, 3465))
+                != Some(0)
+            {
                 return true;
             }
         }
@@ -218,6 +264,53 @@ fn legacy_arrow_tipped(entity: &Entity) -> bool {
     // PotionUtils gives an empty effect list a positive default, but a nonempty
     // list with no visible effects yields zero. EMPTY itself remains color -1.
     !has_effect && matches!(potion, "water" | "mundane" | "thick" | "awkward")
+}
+
+fn named_arrow_effect(id: &str) -> bool {
+    matches!(
+        id.strip_prefix("minecraft:").unwrap_or(id),
+        "absorption"
+            | "bad_omen"
+            | "blindness"
+            | "conduit_power"
+            | "darkness"
+            | "dolphins_grace"
+            | "fire_resistance"
+            | "glowing"
+            | "haste"
+            | "health_boost"
+            | "hero_of_the_village"
+            | "hunger"
+            | "instant_damage"
+            | "instant_health"
+            | "invisibility"
+            | "jump_boost"
+            | "levitation"
+            | "luck"
+            | "mining_fatigue"
+            | "nausea"
+            | "night_vision"
+            | "poison"
+            | "regeneration"
+            | "resistance"
+            | "saturation"
+            | "slow_falling"
+            | "slowness"
+            | "speed"
+            | "strength"
+            | "unluck"
+            | "water_breathing"
+            | "weakness"
+            | "wither"
+    )
+}
+
+fn legacy_arrow_color(value: &NbtValue) -> Option<i32> {
+    match value {
+        NbtValue::Float(value) => Some(arrow_floor(f64::from(*value), 3465)),
+        NbtValue::Double(value) => Some(arrow_floor(*value, 3465)),
+        _ => arrow_color(value),
+    }
 }
 
 fn arrow_compound(value: &NbtValue) -> Option<&blockscope_nbt::NbtCompound> {

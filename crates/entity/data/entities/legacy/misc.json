@@ -454,7 +454,7 @@
       "id": "minecraft:arrow",
       "versions": {
         "min": 3463,
-        "max": 3465
+        "max": 3955
       },
       "category": "misc",
       "dimensions": {
@@ -474,7 +474,7 @@
             ]
           },
           "reviewed": false,
-          "sourceVersion": "1.20.1",
+          "sourceVersion": "1.20–1.21.1",
           "notes": "The billboard record supplies the atlas; the legacy arrow mesh emits four fins and two cap faces using the projectile pose."
         }
       ]
@@ -483,7 +483,7 @@
       "id": "minecraft:spectral_arrow",
       "versions": {
         "min": 3463,
-        "max": 3465
+        "max": 3955
       },
       "category": "misc",
       "dimensions": {
@@ -503,7 +503,7 @@
             ]
           },
           "reviewed": false,
-          "sourceVersion": "1.20.1",
+          "sourceVersion": "1.20–1.21.1",
           "notes": "The billboard record supplies the atlas; the legacy arrow mesh emits four fins and two cap faces using the projectile pose."
         }
       ]

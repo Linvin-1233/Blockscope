@@ -154,11 +154,16 @@ fn visit_part(
             .unwrap_or(input.family.texture_size);
         let mut quads = box_quads(model_box, texture_size, surface);
         for quad in &mut quads {
-            if input.family.id == "arrow" && quad.normal[2] != 0.0 {
-                // Vanilla's two fin faces sample their atlas halves from the
-                // outer edges at the tail to the shared center at the tip.
-                // In this face order, reversing the UVs swaps U and keeps V.
-                quad.uv.reverse();
+            if input.family.id == "arrow" {
+                // ArrowRenderer uses the baked layer without the living-model
+                // Y flip: the minimum local Y is the first row on every face.
+                quad.uv.swap(0, 1);
+                quad.uv.swap(2, 3);
+                if quad.normal[2] != 0.0 {
+                    // Each fin samples its atlas half from the tail edge to
+                    // the shared tip at U=0.5.
+                    quad.uv.reverse();
+                }
             }
             quad.transform(box_transform);
         }

@@ -7,7 +7,7 @@
       "defaultVariant": "default", "variants": [{ "id": "default",
         "model": { "kind": "parts", "family": "arrow", "textures": ["entity/projectiles/arrow"] },
         "reviewed": false, "sourceVersion": "26.2",
-        "notes": "26.2 baked layer; saved pickup components select the native tipped atlas using signed color > 0, without body tint. Shake is evaluated at the saved tick for 26.2." }]
+        "notes": "Baked layer verified in the five 26.x releases. Saved pickup components select the native tipped atlas using signed color > 0, without body tint." }]
     },
     {
       "id": "minecraft:spectral_arrow", "versions": { "min": 4786, "max": 5023 },
