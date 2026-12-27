@@ -306,7 +306,17 @@ fn phantom_size_uses_the_renderer_scale_table() {
 #[test]
 fn phantom_size_source_is_version_specific_and_wrong_types_use_the_default() {
     let catalog = EntityCatalog::builtin().unwrap();
-    for (version, source, ignored) in [(4785, "Size", "size"), (4786, "size", "Size")] {
+    for (version, source, ignored) in [
+        (4189, "Size", "size"),
+        (4325, "size", "Size"),
+        (4435, "size", "Size"),
+        (4438, "size", "Size"),
+        (4440, "size", "Size"),
+        (4554, "size", "Size"),
+        (4556, "size", "Size"),
+        (4671, "size", "Size"),
+        (4786, "size", "Size"),
+    ] {
         let mut data = NbtCompound::default();
         int(&mut data, ignored, 64);
         assert_eq!(
@@ -314,7 +324,8 @@ fn phantom_size_source_is_version_specific_and_wrong_types_use_the_default() {
                 .resolve(&entity("minecraft:phantom", data.clone()), version)
                 .pose
                 .scale,
-            1.0
+            1.0,
+            "DataVersion {version} must ignore {ignored}"
         );
         int(&mut data, source, 4);
         assert_eq!(
@@ -322,7 +333,8 @@ fn phantom_size_source_is_version_specific_and_wrong_types_use_the_default() {
                 .resolve(&entity("minecraft:phantom", data.clone()), version)
                 .pose
                 .scale,
-            1.6
+            1.6,
+            "DataVersion {version} must read {source}"
         );
         data.insert(source.into(), NbtValue::Float(4.0));
         assert_eq!(
