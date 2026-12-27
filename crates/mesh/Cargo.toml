@@ -12,6 +12,7 @@ keywords = ["minecraft", "litematic", "mesh", "graphics"]
 categories = ["games", "graphics"]
 
 [dependencies]
+blockscope-parallel = { path = "../parallel", version = "0.5.2" }
 blockscope-scene = { path = "../scene", version = "0.5.2" }
 serde.workspace = true
 serde_json.workspace = true

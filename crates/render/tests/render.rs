@@ -468,14 +468,21 @@ fn streaming_renderer_matches_the_table_path_page_by_page() {
     };
 
     let table = render_mesh(&scene, &mesh, &options).unwrap();
-    let mut renderer = StreamingRenderer::new(&scene, &options, None).unwrap();
-    for page in &mesh.pages {
-        renderer.render_pages(std::slice::from_ref(page)).unwrap();
-    }
-    let streamed = renderer.finish().unwrap();
+    for threads in [1, 4] {
+        let options = RenderOptions {
+            threads,
+            ..options.clone()
+        };
+        let mut renderer = StreamingRenderer::new(&scene, &options, None).unwrap();
+        renderer.render_pages(&[]).unwrap();
+        for page in &mesh.pages {
+            renderer.render_pages(std::slice::from_ref(page)).unwrap();
+        }
+        let streamed = renderer.finish().unwrap();
 
-    assert_eq!(table.rgba, streamed.rgba);
-    assert_eq!(table.statistics, streamed.statistics);
+        assert_eq!(table.rgba, streamed.rgba);
+        assert_eq!(table.statistics, streamed.statistics);
+    }
 }
 
 #[test]
@@ -501,15 +508,21 @@ fn spilled_translucent_matches_the_table_path() {
     };
 
     let table = render_mesh(&scene, &mesh, &options).unwrap();
-    let mut renderer =
-        StreamingRenderer::with_translucent_budget(&scene, &options, None, 1).expect("renderer");
-    for page in &mesh.pages {
-        renderer.render_pages(std::slice::from_ref(page)).unwrap();
-    }
-    let streamed = renderer.finish().unwrap();
+    for threads in [1, 4] {
+        let options = RenderOptions {
+            threads,
+            ..options.clone()
+        };
+        let mut renderer = StreamingRenderer::with_translucent_budget(&scene, &options, None, 1)
+            .expect("renderer");
+        for page in &mesh.pages {
+            renderer.render_pages(std::slice::from_ref(page)).unwrap();
+        }
+        let streamed = renderer.finish().unwrap();
 
-    assert_eq!(table.rgba, streamed.rgba);
-    assert_eq!(table.statistics, streamed.statistics);
+        assert_eq!(table.rgba, streamed.rgba);
+        assert_eq!(table.statistics, streamed.statistics);
+    }
 }
 
 #[test]

@@ -13,16 +13,15 @@ use super::tile::{TileBuffer, TileCounters};
 use crate::{Background, Camera, RenderError, RenderOptions, RenderOutput, RenderPrecision};
 use blockscope_material::TextureSet;
 use blockscope_mesh::{MeshPage, RenderLayer};
+use blockscope_parallel::Workers;
 use blockscope_scene::Scene;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 /// Chunk pages by projected geometry size rather than page count: page sizes
-/// vary by two orders of magnitude between meshes, and a fixed page count
-/// spawns dozens of worker scopes (and idle barriers) for fine-grained pages
-/// while a byte-sized budget keeps the transient quad table bounded.
+/// vary by two orders of magnitude between meshes, and a byte-sized budget
+/// keeps the transient quad table bounded.
 const STREAM_QUADS_PER_CHUNK: usize = 600_000;
 
 /// Incremental rasterizer for meshes that are built and rendered page by page.
@@ -40,6 +39,7 @@ pub struct StreamingRenderer<'a> {
     bin_pool: Vec<BinSet>,
     statistics: RenderStatistics,
     threads: usize,
+    workers: Workers,
     width: u32,
     height: u32,
     tile_size: u32,
@@ -111,6 +111,7 @@ impl<'a> StreamingRenderer<'a> {
             bin_pool: Vec::new(),
             statistics,
             threads,
+            workers: Workers::new(threads),
             width,
             height,
             tile_size,
@@ -147,12 +148,18 @@ impl<'a> StreamingRenderer<'a> {
 
         // Each worker projects a contiguous run of pages, so merging the parts
         // in worker order keeps the draw order identical to the serial path.
-        // Joining the projection workers before the tile pass avoids a barrier
-        // that would deadlock the main thread if a worker panicked.
+        // Projection joins before the tile pass, including when a worker panics.
         let slices = page_slices(pages, self.threads);
         let bins = self.take_bins(slices.len());
         let project_started = Instant::now();
-        let mut parts = project_slices(pages, &slices, &self.camera, self.options, bins);
+        let mut parts = project_slices(
+            pages,
+            &slices,
+            &self.camera,
+            self.options,
+            bins,
+            &self.workers,
+        );
         self.project_time += project_started.elapsed();
 
         for part in &parts {
@@ -177,7 +184,7 @@ impl<'a> StreamingRenderer<'a> {
             let tiles = &self.tiles;
             let options = self.options;
             let textures = self.textures;
-            run_parallel(&touched, self.threads, |tile_index| {
+            self.workers.for_each(&touched, |&tile_index| {
                 render_parts_tile(tiles, &parts, tile_index, options, textures, &self.camera);
             });
         }
@@ -214,6 +221,7 @@ impl<'a> StreamingRenderer<'a> {
             bin_pool: _,
             mut statistics,
             threads,
+            workers,
             width,
             height,
             tile_size,
@@ -244,7 +252,7 @@ impl<'a> StreamingRenderer<'a> {
                         &triangle_bins,
                         &touched,
                         options,
-                        threads,
+                        &workers,
                         textures,
                         &camera,
                     );
@@ -264,7 +272,7 @@ impl<'a> StreamingRenderer<'a> {
                                 .then(|| scope.spawn(move || reader.read_bucket(bucket_index + 1)));
                             let render_started = Instant::now();
                             render_translucent_bucket(
-                                &tiles, 0, &bucket, options, threads, textures, &camera,
+                                &tiles, 0, &bucket, options, &workers, textures, &camera,
                             );
                             bucket_render_time += render_started.elapsed();
                             next = handle;
@@ -417,27 +425,11 @@ fn project_slices(
     camera: &Camera,
     options: &RenderOptions,
     bins: Vec<BinSet>,
+    workers: &Workers,
 ) -> Vec<ChunkPart> {
-    if slices.len() <= 1 {
-        return slices
-            .iter()
-            .zip(bins)
-            .map(|(&(start, end), bins)| project_slice(&pages[start..end], camera, options, bins))
-            .collect();
-    }
-
-    std::thread::scope(|scope| {
-        let handles: Vec<_> = slices
-            .iter()
-            .zip(bins)
-            .map(|(&(start, end), bins)| {
-                scope.spawn(move || project_slice(&pages[start..end], camera, options, bins))
-            })
-            .collect();
-        handles
-            .into_iter()
-            .map(|handle| handle.join().expect("stream projection worker panicked"))
-            .collect()
+    workers.map(bins, |index, bins| {
+        let (start, end) = slices[index];
+        project_slice(&pages[start..end], camera, options, bins)
     })
 }
 
@@ -543,11 +535,11 @@ fn render_stream_translucent(
     bins: &BinSet,
     touched: &[usize],
     options: &RenderOptions,
-    threads: usize,
+    workers: &Workers,
     textures: Option<&TextureSet>,
     camera: &Camera,
 ) {
-    let work = |tile_index: usize| {
+    let work = |&tile_index: &usize| {
         let mut guard = tiles[tile_index]
             .lock()
             .expect("stream tile mutex poisoned");
@@ -589,7 +581,7 @@ fn render_stream_translucent(
         }
     };
 
-    run_parallel(touched, threads, work);
+    workers.for_each(touched, work);
 }
 
 fn render_translucent_bucket(
@@ -597,7 +589,7 @@ fn render_translucent_bucket(
     first_tile: usize,
     bucket: &BTreeMap<u32, Vec<Triangle>>,
     options: &RenderOptions,
-    threads: usize,
+    workers: &Workers,
     textures: Option<&TextureSet>,
     camera: &Camera,
 ) {
@@ -606,7 +598,7 @@ fn render_translucent_bucket(
         .map(|&index| index as usize)
         .filter(|i| (first_tile..first_tile + tiles.len()).contains(i))
         .collect();
-    let work = |tile_index: usize| {
+    let work = |&tile_index: &usize| {
         let Some(triangles) = bucket.get(&(tile_index as u32)) else {
             return;
         };
@@ -650,7 +642,7 @@ fn render_translucent_bucket(
         }
     };
 
-    run_parallel(&indices, threads, work);
+    workers.for_each(&indices, work);
 }
 
 fn storage_error(error: std::io::Error) -> RenderError {
@@ -672,36 +664,6 @@ fn join_bucket(
             "translucent bucket reader panicked",
         )),
     }
-}
-
-fn run_parallel<F>(indices: &[usize], threads: usize, work: F)
-where
-    F: Fn(usize) + Sync,
-{
-    let workers = threads.min(indices.len());
-    if workers <= 1 {
-        for &index in indices {
-            work(index);
-        }
-        return;
-    }
-
-    let cursor = AtomicUsize::new(0);
-    std::thread::scope(|scope| {
-        for _ in 0..workers {
-            let cursor = &cursor;
-            let work = &work;
-            scope.spawn(move || {
-                loop {
-                    let position = cursor.fetch_add(1, Ordering::Relaxed);
-                    let Some(&index) = indices.get(position) else {
-                        break;
-                    };
-                    work(index);
-                }
-            });
-        }
-    });
 }
 
 fn copy_tile(job: &TileJob, colors: &[[f32; 4]], output: &mut [u8], width: u32) {

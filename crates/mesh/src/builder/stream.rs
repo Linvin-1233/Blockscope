@@ -6,11 +6,11 @@ use crate::catalog::BlockCatalog;
 use crate::page::PaletteTables;
 use crate::view::SceneBlockView;
 use crate::{MeshBuildOptions, MeshError, MeshLimits, MeshPage, MeshStatistics};
+use blockscope_parallel::Workers;
 use blockscope_scene::Scene;
 use std::ops::ControlFlow;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
-use std::thread;
 
 const STREAM_PAGES_PER_CHUNK: usize = 32;
 /// Build a mesh in bounded page chunks and hand each chunk to `sink`.
@@ -198,15 +198,16 @@ where
     } else {
         PaletteTables::new(scene, catalog)
     };
-    let workers = worker_count(threads, keys.len());
-    let mut hints = (0..workers)
+    let worker_count = worker_count(threads, keys.len().min(STREAM_PAGES_PER_CHUNK));
+    let workers = Workers::new(worker_count);
+    let mut hints = (0..worker_count)
         .map(|_| PageCapacityHint::default())
         .collect::<Vec<_>>();
     let mut statistics = MeshStatistics::default();
     let mut completed_pages = 0u64;
 
     for chunk in keys.chunks(STREAM_PAGES_PER_CHUNK) {
-        let pages = build_page_chunk(scene, &view, &tables, chunk, threads, options, &mut hints)?;
+        let pages = build_page_chunk(scene, &view, &tables, chunk, &workers, options, &mut hints)?;
         let mut mesh_pages = Vec::new();
         for page in pages {
             accumulate_statistics(&mut statistics, &page.statistics);
@@ -264,7 +265,7 @@ fn build_page_chunk(
     view: &SceneBlockView<'_>,
     tables: &PaletteTables,
     keys: &[[i32; 3]],
-    threads: u32,
+    workers: &Workers,
     options: MeshBuildOptions,
     hints: &mut [PageCapacityHint],
 ) -> Result<Vec<PageBuild>, MeshError> {
@@ -272,12 +273,12 @@ fn build_page_chunk(
         .iter()
         .map(|&coord| page_origin_of(coord))
         .collect::<Result<Vec<_>, _>>()?;
-    let workers = worker_count(threads, origins.len());
+    let active_workers = hints.len().min(origins.len());
     let slots: Vec<OnceLock<PageBuild>> = (0..origins.len()).map(|_| OnceLock::new()).collect();
     let cursor = AtomicUsize::new(0);
     let error = Mutex::new(None);
 
-    if workers <= 1 {
+    if active_workers <= 1 {
         let hint = &mut hints[0];
         for (index, &origin) in origins.iter().enumerate() {
             let page = build_page(scene, view, tables, origin, options, hint, PageMode::Build)?;
@@ -286,41 +287,24 @@ fn build_page_chunk(
                 .map_err(|_| MeshError::limit("duplicate mesh page slot"))?;
         }
     } else {
-        let hints = &mut hints[..workers];
-        thread::scope(|scope| {
-            for hint in hints.iter_mut() {
-                let slots = &slots;
-                let cursor = &cursor;
-                let error = &error;
-                let origins = &origins;
-                scope.spawn(move || {
-                    loop {
-                        let index = cursor.fetch_add(1, Ordering::Relaxed);
-                        let Some(&origin) = origins.get(index) else {
-                            break;
-                        };
-                        match build_page(
-                            scene,
-                            view,
-                            tables,
-                            origin,
-                            options,
-                            hint,
-                            PageMode::Build,
-                        ) {
-                            Ok(page) => {
-                                assert!(slots[index].set(page).is_ok(), "mesh page slot set twice");
-                            }
-                            Err(page_error) => {
-                                let mut guard = error.lock().expect("mesh error mutex poisoned");
-                                if guard.is_none() {
-                                    *guard = Some(page_error);
-                                }
-                                break;
-                            }
-                        }
+        workers.for_each_mut(&mut hints[..active_workers], |hint| {
+            loop {
+                let index = cursor.fetch_add(1, Ordering::Relaxed);
+                let Some(&origin) = origins.get(index) else {
+                    break;
+                };
+                match build_page(scene, view, tables, origin, options, hint, PageMode::Build) {
+                    Ok(page) => {
+                        assert!(slots[index].set(page).is_ok(), "mesh page slot set twice");
                     }
-                });
+                    Err(page_error) => {
+                        let mut guard = error.lock().expect("mesh error mutex poisoned");
+                        if guard.is_none() {
+                            *guard = Some(page_error);
+                        }
+                        break;
+                    }
+                }
             }
         });
     }

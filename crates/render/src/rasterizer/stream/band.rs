@@ -151,6 +151,17 @@ impl<'a> BandRenderer<'a> {
         let o = self.options;
         let (w, h) = (o.internal_width(), o.internal_height());
         let cols = w.div_ceil(self.size);
+        let max_tiles = self
+            .layout
+            .bands()
+            .map(|band| {
+                let win = self.layout.samples(band);
+                let rows = win.end.div_ceil(self.size) - win.start / self.size;
+                (u64::from(cols) * u64::from(rows)) as usize
+            })
+            .max()
+            .unwrap_or(0);
+        let workers = Workers::new(worker_count(o.threads, max_tiles));
         let parts = self.translucent.finish().map_err(storage_error)?;
         let mut translucent_read = 0u64;
         let mut translucent_written = 0u64;
@@ -166,7 +177,6 @@ impl<'a> BandRenderer<'a> {
             let tile_rows = win.start / self.size..win.end.div_ceil(self.size);
             let make_bins = || BinSet::window(w, h, self.size, tile_rows.clone());
             let tiles = active_tiles(o, self.size, win.clone());
-            let threads = worker_count(o.threads, tiles.len());
             self.geometry
                 .replay(i, |quads| {
                     let mut bins = make_bins();
@@ -183,7 +193,7 @@ impl<'a> BandRenderer<'a> {
                         translucent: vec![],
                         statistics: Default::default(),
                     }];
-                    run_parallel(&touched, threads, |idx| {
+                    workers.for_each(&touched, |&idx| {
                         render_parts_tile(&tiles, &parts, idx, o, self.textures, &self.camera)
                     });
                 })
@@ -203,7 +213,7 @@ impl<'a> BandRenderer<'a> {
                             bins,
                             &touched,
                             o,
-                            threads,
+                            &workers,
                             self.textures,
                             &self.camera,
                         );
@@ -226,7 +236,7 @@ impl<'a> BandRenderer<'a> {
                             first,
                             &records,
                             o,
-                            threads,
+                            &workers,
                             self.textures,
                             &self.camera,
                         );

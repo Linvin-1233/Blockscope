@@ -29,6 +29,125 @@ fn snapshot(scene: &blockscope_scene::Scene) -> (ColorBlockCatalog, ColorSnapsho
     (catalog, snapshot)
 }
 
+fn repeated_batch_scene() -> blockscope_scene::Scene {
+    make_scene(vec![make_region(
+        "wide",
+        [0; 3],
+        [16 * 70, 1, 1],
+        &["minecraft:stone"],
+        &vec![0; 16 * 70],
+    )])
+}
+
+fn assert_stream_recovers(scene: &blockscope_scene::Scene, snapshot: &ColorSnapshot) {
+    let limits = MeshLimits::default();
+    let expected = blockscope_mesh::build_mesh(scene, snapshot, &limits).unwrap();
+    let mut pages = Vec::new();
+    let statistics = blockscope_mesh::build_mesh_streaming(scene, snapshot, &limits, 4, |chunk| {
+        pages.extend_from_slice(chunk)
+    })
+    .unwrap();
+    assert_eq!(pages, expected.pages);
+    assert_eq!(statistics, expected.statistics);
+}
+
+#[test]
+fn stopped_second_batch_has_no_later_sink_or_progress_callbacks() {
+    use std::cell::RefCell;
+    use std::ops::ControlFlow;
+    use std::rc::Rc;
+
+    let scene = repeated_batch_scene();
+    let (_catalog, snapshot) = snapshot(&scene);
+    let batches = Rc::new(RefCell::new(Vec::new()));
+    let progress = std::sync::Mutex::new(Vec::new());
+    let result = blockscope_mesh::try_stream_mesh(
+        &scene,
+        &snapshot,
+        &MeshLimits::default(),
+        4,
+        MeshBuildOptions::default(),
+        Some(&|done, total| progress.lock().unwrap().push((done, total))),
+        |pages| {
+            let mut batches = batches.borrow_mut();
+            batches.push(pages.len());
+            if batches.len() == 2 {
+                ControlFlow::Break("cancelled")
+            } else {
+                ControlFlow::Continue(())
+            }
+        },
+    )
+    .unwrap();
+
+    assert_eq!(result, ControlFlow::Break("cancelled"));
+    assert_eq!(*batches.borrow(), vec![32, 32]);
+    assert_eq!(progress.into_inner().unwrap(), vec![(0, 70), (32, 70)]);
+    assert_stream_recovers(&scene, &snapshot);
+}
+
+#[test]
+fn second_batch_limit_error_stops_callbacks_and_allows_another_mesh() {
+    let scene = repeated_batch_scene();
+    let (_catalog, snapshot) = snapshot(&scene);
+    let limits = MeshLimits {
+        max_quads: 2100,
+        ..Default::default()
+    };
+    let mut batches = Vec::new();
+    let progress = std::sync::Mutex::new(Vec::new());
+    let error = build_mesh_streaming_with_options_and_progress(
+        &scene,
+        &snapshot,
+        &limits,
+        4,
+        MeshBuildOptions::default(),
+        Some(&|done, total| progress.lock().unwrap().push((done, total))),
+        |pages| batches.push(pages.len()),
+    )
+    .unwrap_err();
+
+    assert_eq!(
+        error.code,
+        blockscope_mesh::MeshErrorCode::MeshLimitExceeded
+    );
+    assert_eq!(batches, vec![32]);
+    assert_eq!(progress.into_inner().unwrap(), vec![(0, 70), (32, 70)]);
+    assert_stream_recovers(&scene, &snapshot);
+}
+
+#[test]
+fn second_batch_sink_panic_stops_callbacks_and_allows_another_mesh() {
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    let scene = repeated_batch_scene();
+    let (_catalog, snapshot) = snapshot(&scene);
+    let mut batches = Vec::new();
+    let progress = std::sync::Mutex::new(Vec::new());
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        build_mesh_streaming_with_options_and_progress(
+            &scene,
+            &snapshot,
+            &MeshLimits::default(),
+            4,
+            MeshBuildOptions::default(),
+            Some(&|done, total| progress.lock().unwrap().push((done, total))),
+            |pages| {
+                batches.push(pages.len());
+                if batches.len() == 2 {
+                    panic!("sink failed");
+                }
+            },
+        )
+    }));
+
+    let panic = result.expect_err("the sink panic must propagate");
+    assert_eq!(panic.downcast_ref::<&str>(), Some(&"sink failed"));
+    assert_eq!(batches, vec![32, 32]);
+    assert_eq!(progress.into_inner().unwrap(), vec![(0, 70), (32, 70)]);
+    assert_stream_recovers(&scene, &snapshot);
+}
+
 #[test]
 fn parallel_builder_reports_page_progress() {
     let scene = page_scene();
