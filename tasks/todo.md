@@ -2094,6 +2094,107 @@ permitted duplicate yaw overwrites; this authorized change now rejects them.
 
 ## Offline render performance investigation (2026-12-08)
 
+- [x] Measure and reject row-wise page filling with hoisted row/palette work.
+      Preserve negative/clipped pages, overlapping regions and later-air priority;
+      candidate passes 101 focused tests, Clippy, rustfmt and GPU release build.
+      Four in-memory cases show local median gains, but four real CLI controls
+      have overlapping end-to-end ranges and no consistent win.
+      One final original-scene capture is 26.3010 s / 937.3 MiB with identical PNG
+      and counters; the prior 25.1145 s was not a same-window control. Restore
+      scalar filling and remove temporary source tests rather than keeping an
+      unproven whole-workload optimization. Record evidence under
+      `out/perf-remaining-20261227-181417/` and both performance pages.
+
+- [x] Audit the 86-second observation against same-window bounded old/new
+      controls, single-thread confirmation, pixel-heavy work, real forced spill
+      and sampler on/off. Correct historical attribution: 53.8% of the CLI
+      increase is unreported residual, not a measured pre-worker phase.
+      No stable threefold regression reproduced; full-size-specific and extra
+      CPU overhead remain unexcluded, with historical setup/load traces absent.
+      All 66 initial bounded commands succeed and rendered pairs preserve PNG hashes.
+      Close the attribution gap with opt-in CLI preparation timers; no rendering
+      algorithm/worker change. After 18 targeted CLI tests, Clippy, rustfmt and
+      GPU release pass, capture one instrumented native run: 25.1145 s /
+      938.5 MiB, identical PNG and counters. Preparation explains 2202.542 ms of
+      the 2211.0 ms residual; the prior 86-second anomaly is not reproduced.
+      Record evidence and historical limitations under
+      `out/perf-worker-slowdown-20261227-174011/` and both performance pages.
+
+- [x] Reuse lazy resident CPU workers across bounded streaming mesh batches,
+      projection/tile passes and band/translucent replay. Share same-budget
+      live pools without retaining scene data or adding Send bounds to sinks.
+      Keep batch sizes, ordered results, depth math and pixel output unchanged.
+      All 101 targeted tests, changed-crate Clippy, rustfmt and GPU release build
+      pass. Plane mesh/render stage ranges improve; total process ranges overlap.
+      Original 4K: 86.1735 s / 935.8 MiB, identical PNG and counters, no established
+      full-scene speedup. Record all noisy controls and provenance under
+      `out/perf-workers-20261227-171136/`; bilingual performance pages updated.
+
+- [x] Compare Choryx's Apache-2.0 meshing implementation with current hot paths.
+      Prioritize an isolated persistent-worker experiment over more depth-math
+      changes; bounded worker-local grid reuse and row decoding are secondary
+      candidates. Preserve exact coordinates, transparent order and bounded
+      delivery. No reference code/assets imported or new speedup claimed.
+
+- [x] Measure remaining plane-depth and translucent-replay hot spots with
+      independent fixed-budget controls, including dense near/far draw orders.
+      Per user choice, preserve memory and pixels: retain only the camera's
+      rounded-origin memo; remove all unproven depth/cache/dispatch experiments.
+      Final 72 targeted tests, Clippy, rustfmt and GPU release build pass.
+      Original 4K run: 28.5210 s / 931.5 MiB, identical PNG and geometry/pixel
+      counters; this does not establish an end-to-end speedup. Replay-kernel
+      medians improve with nonoverlapping ranges in three axis-aligned cases.
+      Record rejected variants and provenance under
+      `out/perf-depth-replay-20261227-144535/`; bilingual performance pages updated.
+
+- [x] Reject ordinary backfaces before vertex decoding in CPU projection and
+      GPU translucent preparation. Preserve billboard modes, degenerate
+      fallbacks, Exact/Fast layer statistics and unchanged DDA world positions.
+      All 54 targeted tests, native GPU Clippy, changed-file rustfmt and the
+      release GPU build pass. Forty-eight actual projection-stage controls
+      preserve hashes and counters. The original 4K CPU run succeeds in
+      25.3463 s / 938.5 MiB with the same PNG and triangle/cull counts.
+      Record overlapping microbenchmark ranges and unrelated stage drift
+      rather than attributing all wall-time movement to this change.
+      Evidence: `out/perf-cull-fix-20261227-141556/`; both performance pages updated.
+
+- [x] Investigate the residual CPU gap using isolated release probes with
+      Rust 1.100.1 MSVC and matched common dependency versions. Verify
+      equal-work mesh hashes, eight raster cases, three repeated kernel
+      controls and the bounds-only component. Correct the historical ordinary
+      sign-atlas hypothesis for current pack-first resolution. Identify
+      pre-cull vertex decoding, per-sample plane depth and repeated transparent
+      reprojection as optimization candidates without reverting correctness.
+      Record incompatible controls, cache-memory costs and the unisolated
+      mesh-stage gap in both performance pages. No product renderer changes
+      or repeated full 4K renders. Evidence: `out/perf-residual-20261227-135418/`.
+
+- [x] Restore bounded CLI/service mesh streaming for base-model overhangs.
+      Preserve resolved geometry, culling, later-region air, quantized positions,
+      greedy snapping, render reports and PNG parity without dropping content.
+      Seven bounds unit tests, three candidate tests and 37 focused CLI tests pass;
+      native GPU Clippy, changed-file rustfmt and the release build pass.
+      The original 4K CPU run changes from 36.1158 s / 11385.9 MiB to
+      28.2456 s / 935.3 MiB with identical triangles and PNG bytes. Reject
+      boundary-page-only preprocessing for the default path after its neutral
+      36.1556 s result; retain pages only for greedy snapping semantics.
+      Record the alternating small-input comparison, retained/rejected attempts
+      and remaining official-release gap in `docs/performance.md` and its
+      Chinese counterpart. Local evidence: `out/perf-stream-fix-20261227-133815/`.
+
+- [x] Replay the historical `000001` 4096x4096, SS1, 12-thread CPU command
+      on 2026-12-27 with streamed auto, nearest filtering and the same 26.2 jar.
+      Build the current workspace with Rust 1.100 MSVC, release and `gpu`.
+      One serial official-v0.5.2/current pair succeeds: CLI total
+      20.7656 -> 36.1158 s, mesh 4.1575 -> 13.7792 s, render
+      13.4942 -> 19.7477 s, peak working set 921.1 -> 11385.9 MiB.
+      The input has 32 standing oak-sign palette entries, which trigger the
+      current overhang gate and disable mesh streaming. Triangle counts also
+      increase by 1.36%; this single pair is not isolated attribution or a
+      stable slowdown estimate. No product source is changed. Commands, input
+      and binary hashes, logs, PNGs, timings and palette witnesses are retained
+      in ignored `out/perf-replay-20261227-132629/`.
+
 - [x] Compare the existing local release binary with the checksum-verified
       official v0.5.2 Windows binary on private `000001` and control `000002`.
       At 1024x1024, ss2, 12 threads and streamed meshing, `000001` auto medians

@@ -173,6 +173,20 @@ User-facing changes are recorded here. The format follows
 
 ### Fixed
 
+- Extend `BLOCKSCOPE_STREAM_TIMING` with material opening, snapshot, bounds and
+  renderer-initialization timings, separating preparation from worker execution
+  without changing default JSON or PNG output.
+- Reuse CPU workers across streamed meshing and rendering with the same thread
+  budget, reducing small-batch startup overhead while preserving draw order,
+  cancellation and memory windows; empty work does not start threads.
+- Reuse the rounded camera origin in exact CPU vertex packing and translucent
+  replay, preserving pixels without adding per-pixel or per-triangle caches.
+- Reject ordinary backfaces before decoding vertices in CPU projection and GPU
+  translucent preparation, preserving billboard orientation, degenerate fallbacks,
+  transparency precision and culling statistics.
+- Restore bounded mesh streaming for large scenes with overhanging base models
+  such as signs and banners, avoiding full-mesh time and memory regressions.
+  CLI and service streaming preserve framing; supplemental-content restrictions remain.
 - Preserve later lines on legacy signs without a Text1 field in auto, CPU and banded PNG output.
 - Preserve side-on DDA hits along voxel boundaries and avoid rounding
   reversible translucent edges onto pixel centers in exact CPU mode.
