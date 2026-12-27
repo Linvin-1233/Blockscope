@@ -2,6 +2,7 @@ use crate::ItemMeshKind;
 use crate::property::ItemProperty;
 use crate::special::SpecialItemModel;
 use crate::transform::Transform;
+use crate::trim_textures::TrimTextures;
 use blockscope_material::{
     AssetSource, GuiLight, ItemTransforms, ModelChain, TextureSet, resolve_texture,
 };
@@ -90,6 +91,16 @@ pub fn build_generated(
     chain: &ModelChain,
     source: &AssetSource,
     textures: &mut TextureSet,
+    tint: impl FnMut(Option<i32>) -> Rgba,
+) -> Option<Vec<ModelQuad>> {
+    build_generated_with_trims(chain, source, textures, &mut TrimTextures::default(), tint)
+}
+
+pub(crate) fn build_generated_with_trims(
+    chain: &ModelChain,
+    source: &AssetSource,
+    textures: &mut TextureSet,
+    trims: &mut TrimTextures,
     mut tint: impl FnMut(Option<i32>) -> Rgba,
 ) -> Option<Vec<ModelQuad>> {
     let mut quads = Vec::new();
@@ -100,7 +111,9 @@ pub fn build_generated(
         let Some(texture) = resolve_texture(&format!("#{name}"), &chain.textures) else {
             continue;
         };
-        let texture_id = textures.load(source, &texture.path).unwrap_or(NO_TEXTURE);
+        let texture_id = trims
+            .load(source, textures, &texture.path)
+            .unwrap_or(NO_TEXTURE);
         let missing = texture_id == NO_TEXTURE;
         let (width, height, mask) = match textures.get(texture_id) {
             Some(image) if image.width > 0 && image.height > 0 => {

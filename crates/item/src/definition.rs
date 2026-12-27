@@ -1,10 +1,12 @@
 use crate::ItemMeshKind;
 use crate::diagnostics::ItemDiagnostics;
 use crate::model::{
-    GeometryModel, ItemModel, LegacyOverride, LegacySelectModel, build_cuboid, build_generated,
+    GeometryModel, ItemModel, LegacyOverride, LegacySelectModel, build_cuboid,
+    build_generated_with_trims,
 };
 use crate::special::SpecialItemModel;
 use crate::transform::Transform;
+use crate::trim_textures::TrimTextures;
 use blockscope_material::{AssetSource, ModelChain, TextureSet, resolve_model};
 use blockscope_mesh::Rgba;
 use std::collections::HashMap;
@@ -19,10 +21,31 @@ pub fn load_legacy_model(
     tint: &mut dyn FnMut(Option<i32>) -> Rgba,
     diagnostics: &mut ItemDiagnostics,
 ) -> Option<ItemModel> {
+    load_legacy_model_with_trims(
+        source,
+        item_id,
+        model_path,
+        textures,
+        tint,
+        diagnostics,
+        &mut TrimTextures::default(),
+    )
+}
+
+pub(crate) fn load_legacy_model_with_trims(
+    source: &AssetSource,
+    item_id: &str,
+    model_path: &str,
+    textures: &mut TextureSet,
+    tint: &mut dyn FnMut(Option<i32>) -> Rgba,
+    diagnostics: &mut ItemDiagnostics,
+    trims: &mut TrimTextures,
+) -> Option<ItemModel> {
     let mut loader = LegacyLoader {
         source,
         textures,
         diagnostics,
+        trims,
         models: HashMap::new(),
     };
     loader.load(item_id, model_path, &mut Vec::new(), tint)
@@ -32,6 +55,7 @@ struct LegacyLoader<'a> {
     source: &'a AssetSource,
     textures: &'a mut TextureSet,
     diagnostics: &'a mut ItemDiagnostics,
+    trims: &'a mut TrimTextures,
     models: HashMap<String, Option<Arc<ModelChain>>>,
 }
 
@@ -93,7 +117,13 @@ impl LegacyLoader<'_> {
         }
 
         if chain.is_generated() {
-            if let Some(quads) = build_generated(chain, self.source, self.textures, &mut *tint) {
+            if let Some(quads) = build_generated_with_trims(
+                chain,
+                self.source,
+                self.textures,
+                self.trims,
+                &mut *tint,
+            ) {
                 self.diagnostics.generated_models += 1;
                 return ItemModel::Geometry(GeometryModel {
                     quads,

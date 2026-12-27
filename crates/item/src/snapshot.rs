@@ -1,14 +1,15 @@
 use crate::cluster::{LEGACY_CLUSTER_VERSION, StackClusterSnapshot, StackClusters};
 use crate::context::ItemRenderContext;
-use crate::definition::load_legacy_model;
+use crate::definition::load_legacy_model_with_trims;
 use crate::diagnostics::ItemDiagnostics;
 use crate::error::ItemError;
 use crate::model::{GeometryModel, ItemModel, LegacySelectModel};
-use crate::modern::load_modern_definition;
+use crate::modern::load_modern_definition_with_trims;
 use crate::property::legacy_matches;
 use crate::special::{SpecialItemHandlers, SpecialItemModel};
 use crate::tint::legacy_tint;
 use crate::transform::Transform;
+use crate::trim_textures::TrimTextures;
 use crate::{ItemMeshKind, ItemStack};
 use blockscope_material::{AssetSource, GuiLight, TextureSet};
 use blockscope_mesh::{FaceDirection, ModelQuad, NO_TEXTURE, RenderLayer, Rgba};
@@ -40,6 +41,7 @@ pub struct ItemRenderer {
     models: HashMap<ItemModelKey, Arc<PreparedItemModel>>,
     clusters: StackClusters,
     textures: RefCell<TextureSet>,
+    trims: TrimTextures,
     diagnostics: ItemDiagnostics,
     handlers: SpecialItemHandlers,
 }
@@ -59,6 +61,7 @@ impl ItemRenderer {
             models: HashMap::new(),
             clusters: StackClusters::default(),
             textures,
+            trims: TrimTextures::default(),
             diagnostics: ItemDiagnostics::default(),
             handlers: SpecialItemHandlers::default(),
         })
@@ -93,13 +96,14 @@ impl ItemRenderer {
                 ItemModel::Missing
             } else {
                 let mut textures = self.textures.borrow_mut();
-                load_modern_definition(
+                load_modern_definition_with_trims(
                     &self.source,
                     &stack.id,
                     stack,
                     definition,
                     &mut textures,
                     &mut self.diagnostics,
+                    &mut self.trims,
                 )
                 .unwrap_or(ItemModel::Missing)
             }
@@ -109,13 +113,14 @@ impl ItemRenderer {
                 stack.id.strip_prefix("minecraft:").unwrap_or(&stack.id)
             );
             let mut textures = self.textures.borrow_mut();
-            let loaded = load_legacy_model(
+            let loaded = load_legacy_model_with_trims(
                 &self.source,
                 &stack.id,
                 &path,
                 &mut textures,
                 &mut |index| legacy_tint(stack, index),
                 &mut self.diagnostics,
+                &mut self.trims,
             );
             loaded.unwrap_or(ItemModel::Missing)
         };

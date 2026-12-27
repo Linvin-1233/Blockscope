@@ -3,12 +3,13 @@ use crate::definition::legacy_special_kind;
 use crate::diagnostics::ItemDiagnostics;
 use crate::model::{
     CompositeModel, ConditionModel, GeometryModel, ItemModel, RangeEntry, RangeModel, SelectCase,
-    SelectModel, build_cuboid, build_generated,
+    SelectModel, build_cuboid, build_generated_with_trims,
 };
 use crate::property::ItemProperty;
 use crate::special::{SpecialItemModel, TransformSpec};
 use crate::tint::TintSource;
 use crate::transform::Transform;
+use crate::trim_textures::TrimTextures;
 use blockscope_material::{AssetSource, GuiLight, ModelChain, TextureSet, resolve_model};
 use blockscope_mesh::Rgba;
 use serde_json::Value;
@@ -24,6 +25,26 @@ pub fn load_modern_definition(
     definition_path: &str,
     textures: &mut TextureSet,
     diagnostics: &mut ItemDiagnostics,
+) -> Option<ItemModel> {
+    load_modern_definition_with_trims(
+        source,
+        item_id,
+        stack,
+        definition_path,
+        textures,
+        diagnostics,
+        &mut TrimTextures::default(),
+    )
+}
+
+pub(crate) fn load_modern_definition_with_trims(
+    source: &AssetSource,
+    item_id: &str,
+    stack: &crate::ItemStack,
+    definition_path: &str,
+    textures: &mut TextureSet,
+    diagnostics: &mut ItemDiagnostics,
+    trims: &mut TrimTextures,
 ) -> Option<ItemModel> {
     let path = format!(
         "assets/minecraft/items/{}.json",
@@ -48,6 +69,7 @@ pub fn load_modern_definition(
         stack,
         textures,
         diagnostics,
+        trims,
         models: HashMap::new(),
     };
     Some(loader.node(item_id, model, 0))
@@ -58,6 +80,7 @@ struct ModernLoader<'a> {
     stack: &'a crate::ItemStack,
     textures: &'a mut TextureSet,
     diagnostics: &'a mut ItemDiagnostics,
+    trims: &'a mut TrimTextures,
     models: HashMap<String, Option<Arc<ModelChain>>>,
 }
 
@@ -145,7 +168,7 @@ impl ModernLoader<'_> {
         let (kind, quads) = if generated {
             (
                 ItemMeshKind::Generated,
-                build_generated(&chain, self.source, self.textures, tint),
+                build_generated_with_trims(&chain, self.source, self.textures, self.trims, tint),
             )
         } else {
             (

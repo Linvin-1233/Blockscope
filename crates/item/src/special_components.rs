@@ -107,7 +107,12 @@ fn patterns(
         if patterns.is_empty() && base.is_none() {
             return Ok(());
         }
-        geometry.textures[0].path = "entity/shield_base".into();
+        geometry.textures[0].path = if version >= 4786 {
+            "entity/shield/shield_base"
+        } else {
+            "entity/shield_base"
+        }
+        .into();
         geometry.model.quads.iter().skip(6).cloned().collect()
     } else {
         geometry

@@ -297,7 +297,11 @@ pub(crate) fn build(
             geometry
         }
         "shield" => {
-            let mut geometry = empty("entity/shield_base_nopattern");
+            let mut geometry = empty(if modern {
+                "entity/shield/shield_base_nopattern"
+            } else {
+                "entity/shield_base_nopattern"
+            });
             // ShieldModel.createLayer: handle and plate, 64x64 atlas.
             cube(
                 &mut geometry,
@@ -323,7 +327,11 @@ pub(crate) fn build(
             geometry
         }
         "trident" => {
-            let mut geometry = empty("entity/trident");
+            let mut geometry = empty(if modern {
+                "entity/trident/trident"
+            } else {
+                "entity/trident"
+            });
             for (from, to, uv, mirror) in [
                 ([-0.5, 2.0, -0.5], [0.5, 27.0, 0.5], [0.0, 6.0], false),
                 ([-1.5, 0.0, -0.5], [1.5, 2.0, 0.5], [4.0, 0.0], false),

@@ -21,6 +21,7 @@ mod special_shapes;
 mod stack;
 mod tint;
 mod transform;
+mod trim_textures;
 
 pub use blockscope_material::ItemDisplayContext;
 pub use cluster::{
