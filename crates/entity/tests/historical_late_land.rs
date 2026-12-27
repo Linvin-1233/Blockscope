@@ -167,7 +167,11 @@ fn unreleased_late_land_data_versions_still_report_fallback() {
         for species in ["armadillo", "fox", "goat", "ocelot", "panda"] {
             let result = resolve(&catalog, species, snapshot, -24000, &[]);
             assert!(result.version_fallback, "{species}/{snapshot}");
-            assert_eq!(result.entity_type.versions.min, previous_release);
+            let released = resolve(&catalog, species, previous_release, -24000, &[]);
+            assert!(!released.version_fallback, "{species}/{previous_release}");
+            assert_eq!(result.variant, released.variant, "{species}/{snapshot}");
+            assert_eq!(result.model, released.model, "{species}/{snapshot}");
+            assert_eq!(result.pose, released.pose, "{species}/{snapshot}");
         }
     }
 }
