@@ -14,18 +14,14 @@ pub(crate) fn apply(
     variant: &mut Arc<EntityVariant>,
     pose: &ResolvedPose,
 ) {
-    // The local 1.20.1, 1.21.10, 1.21.11 and 26.2 layer bytecode uses
-    // the same adult mushroom transforms; held-item version gates differ.
-    if entity.id == "minecraft:mooshroom" {
-        mushrooms(entity, family, variant);
-        return;
-    }
-    if data_version < 4786 && !(3463..=3465).contains(&data_version) {
-        return;
-    }
     match entity.id.as_str() {
-        "minecraft:fox" => fox_item(entity, family, variant, pose),
-        "minecraft:dolphin" => dolphin_item(entity, data_version, variant, pose),
+        "minecraft:mooshroom" => mushrooms(entity, family, variant),
+        "minecraft:fox" if (3463..=3465).contains(&data_version) || data_version >= 4786 => {
+            fox_item(entity, family, variant, pose);
+        }
+        "minecraft:dolphin" if (3463..=4671).contains(&data_version) || data_version >= 4786 => {
+            dolphin_item(entity, data_version, variant, pose);
+        }
         // PandaHoldsItemLayer requires isSitting && !isScared. Neither flag is
         // saved (Panda saves only its two genes); equipment cannot imply them.
         _ => {}
@@ -176,9 +172,9 @@ fn dolphin_item(
     variant: &mut Arc<EntityVariant>,
     pose: &ResolvedPose,
 ) {
-    // The local 1.20.1 DolphinCarryingItemLayer (fsn) selects the physical
-    // right hand; HoldingEntityRenderState selects mainhand from 26.1.
-    let offhand = data_version <= 3465
+    // Through 1.21.1 the layer reads the physical right hand. The 1.21.2
+    // renderer reads getMainHandItem from its render state regardless of handedness.
+    let offhand = data_version < 4080
         && matches!(entity.data.get("LeftHanded"), Some(NbtValue::Byte(value)) if *value != 0);
     let Some(source) = held_source(entity, offhand) else {
         return;
