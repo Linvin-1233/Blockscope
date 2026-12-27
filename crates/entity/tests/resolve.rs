@@ -65,7 +65,7 @@ fn resolves_parts_and_static_pose() {
     assert_eq!(resolved.pose.head_part.as_deref(), None);
     assert_eq!(
         resolved.pose.part_rotations.get("head"),
-        Some(&[10.0, 20.0, 30.0])
+        Some(&[-10.0, 20.0, -30.0])
     );
     assert!(!resolved.pose.hidden_parts.contains("right_arm"));
     assert!(resolved.pose.hidden_parts.contains("base"));
@@ -344,13 +344,27 @@ fn remaining_humanoids_resolve_exact_families() {
         ("minecraft:zombified_piglin", "zombified_piglin_adult"),
         ("minecraft:zombie_villager", "zombie_villager_adult"),
         ("minecraft:giant", "zombie_adult"),
-        ("minecraft:mannequin", "mannequin_wide"),
     ];
 
     for (id, expected) in cases {
         let resolved = catalog.resolve(&entity(id, empty(), [0.0, 0.0]), 4903);
         assert!(resolved.known, "{id}");
         assert_eq!(family(&resolved).id, expected, "{id}");
+    }
+
+    for model in ["slim", "wide"] {
+        let mut profile = empty();
+        profile.insert("id".into(), NbtValue::IntArray(vec![0, 0, 0, 15]));
+        profile.insert("model".into(), NbtValue::String(model.into()));
+        profile.insert(
+            "texture".into(),
+            NbtValue::String("example:entity/local_skin".into()),
+        );
+        let mut data = empty();
+        data.insert("profile".into(), NbtValue::Compound(profile));
+        let resolved = catalog.resolve(&entity("minecraft:mannequin", data, [0.0, 0.0]), 4903);
+        assert!(resolved.known);
+        assert_eq!(family(&resolved).id, format!("mannequin_{model}"));
     }
 }
 

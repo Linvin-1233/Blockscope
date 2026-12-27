@@ -173,7 +173,10 @@ below are approved. Existing completion and visual gates are unchanged.
       formatting, preserve lazy depth selection with an explicit match, and
       iterate mushroom quads directly without weakening the three-layer oracle.
       Keep material-layer declarations before the mesh color test module.
-      Align remaining armor-stand default/saved pose oracles with Y-up X/Z signs.
+      Align armor-stand geometry/general-resolution oracles with Y-up X/Z signs;
+      test mannequin family selection using explicit slim/wide offline profiles.
+      Separate empty-input 26.x rendering parity from version-specific state
+      audits, with a saved-arrow witness that preserves uninspected-version gaps.
       Trigger entity-sync quality checks for shared workspace dependency changes.
       Changed-file rustfmt and native GPU/WASM Clippy pass on installed Rust 1.100;
       retain all existing remote quality gates and unrelated local changes.
