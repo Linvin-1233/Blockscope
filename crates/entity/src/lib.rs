@@ -6,6 +6,7 @@
 mod animal_attachments;
 mod animal_equipment;
 mod animal_historical;
+mod animal_late_land;
 mod animal_state;
 mod armor;
 mod attachment;
