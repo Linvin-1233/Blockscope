@@ -172,6 +172,11 @@ below are approved. Existing completion and visual gates are unchanged.
 
 ### Entity handoff — 2026-12-27
 
+- [x] Rotate thrown items and fireworks around the entity origin (`1fb28c6`).
+      Checked 24 client JARs and five CLI views of 318 synthetic saves,
+      including saved rotations and angled rockets. Sampled DDA, serve,
+      translucent tint, fixed OBJ/PLY and unaffected controls; local evidence
+      in `.agent/evidence/thrown-items/`. Original-client visual approval is pending.
 - [x] Restore and verify all 24 official clients locally: SHA-1, size and
       DataVersion checked against the official manifest; inventory in
       `renders/handoff/client-inventory.json` (identity evidence only, not
