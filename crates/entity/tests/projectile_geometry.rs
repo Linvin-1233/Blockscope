@@ -112,6 +112,60 @@ fn saved_shake_rotates_both_arrow_types_at_the_saved_tick_only_on_inspected_vers
 }
 
 #[test]
+fn numeric_arrow_shake_matches_vanillas_unsigned_byte_conversion() {
+    let catalog = EntityCatalog::builtin().unwrap();
+    for id in ["arrow", "spectral_arrow"] {
+        for version in [3465, 4556, 4671, 4903, 5023] {
+            let mut arrow = entity(id, NbtCompound::default());
+            arrow.rotation = [42.0, 12.0];
+            for (value, byte) in [
+                (NbtValue::Int(7), 7),
+                (NbtValue::Short(263), 7),
+                (NbtValue::Int(-249), 7),
+                (NbtValue::Long(0x1_0000_0007), 7),
+                (NbtValue::Float(-0.5), -1),
+                (NbtValue::Double(-0.5), -1),
+                (
+                    NbtValue::Double(f64::NEG_INFINITY),
+                    if version == 4903 { 0 } else { -1 },
+                ),
+                (NbtValue::Float(f32::NAN), 0),
+            ] {
+                arrow.data.insert("shake".into(), NbtValue::Byte(byte));
+                let expected = catalog.resolve(&arrow, version).pose.pitch;
+                arrow.data.insert("shake".into(), value.clone());
+                let saved = catalog.resolve(&arrow, version);
+                assert_eq!(saved.pose.pitch, expected, "{id}/{version}/{value:?}");
+                assert_eq!(saved.code_paths.contains("shake"), version != 5023);
+            }
+        }
+    }
+}
+
+#[test]
+fn malformed_arrow_shake_is_unhandled_but_missing_shake_preserves_capability() {
+    let catalog = EntityCatalog::builtin().unwrap();
+    for id in ["arrow", "spectral_arrow"] {
+        for version in [3465, 4556, 4671, 4903, 5023] {
+            let mut arrow = entity(id, NbtCompound::default());
+            arrow.rotation = [42.0, 12.0];
+            let missing = catalog.resolve(&arrow, version);
+            assert_eq!(missing.pose.pitch, 12.0);
+            assert_eq!(missing.code_paths.contains("shake"), version != 5023);
+
+            arrow
+                .data
+                .insert("shake".into(), NbtValue::String("7".into()));
+            let malformed = catalog.resolve(&arrow, version);
+            assert_eq!(malformed.pose.pitch, 12.0);
+            let mut expected_paths = missing.code_paths;
+            expected_paths.remove("shake");
+            assert_eq!(malformed.code_paths, expected_paths, "{id}/{version}");
+        }
+    }
+}
+
+#[test]
 fn trident_keeps_all_five_cubes_and_mirrored_right_spike() {
     let catalog = catalog();
     let family = family(&catalog, "trident");
