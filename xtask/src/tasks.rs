@@ -175,35 +175,74 @@ pub fn entity_coverage(require_complete: bool) -> Result<()> {
 }
 
 pub fn item_coverage(jar: &str, version: Option<&str>, require_complete: bool) -> Result<()> {
+    use blockscope_item::ItemCoverageDenominator;
+
+    #[derive(serde::Deserialize)]
+    struct ClientVersion {
+        world_version: i32,
+    }
+
+    let version = version.ok_or_else(|| {
+        Error::message(
+            "usage: cargo xtask item-coverage --jar <client.jar> --version <label> [--require-complete]",
+        )
+    })?;
     let catalog = blockscope_entity::EntityCatalog::builtin()
         .map_err(|error| Error::message(error.to_string()))?;
-    let data_version = match version {
-        Some(version) => catalog
-            .versions()
-            .iter()
-            .find(|(label, _)| label == version)
-            .map(|(_, data_version)| *data_version)
-            .ok_or_else(|| {
-                Error::message(format!(
-                    "unknown Minecraft version '{version}'; use a label from crates/entity/data/versions.json"
-                ))
-            })?,
-        None => {
-            return Err(Error::message(
-                "usage: cargo xtask item-coverage --jar <client.jar> --version <label> [--require-complete]",
-            ));
-        }
-    };
+    let data_version = catalog
+        .versions()
+        .iter()
+        .find(|(label, _)| label == version)
+        .map(|(_, data_version)| *data_version)
+        .ok_or_else(|| {
+            Error::message(format!(
+                "unknown Minecraft version '{version}'; use a label from crates/entity/data/versions.json"
+            ))
+        })?;
 
     let mut source = blockscope_material::AssetSource::new();
     source
         .add_jar(Path::new(jar))
         .map_err(|error| Error::message(error.to_string()))?;
+    if let Some(bytes) = source
+        .read("version.json")
+        .map_err(|error| Error::message(error.to_string()))?
+    {
+        let client: ClientVersion = serde_json::from_slice(&bytes)
+            .map_err(|error| Error::message(format!("invalid {jar} version.json: {error}")))?;
+        if client.world_version != data_version {
+            return Err(Error::message(format!(
+                "{jar} has dataVersion {}, but --version {version} requires {data_version}",
+                client.world_version
+            )));
+        }
+        let registry = crate::process::root()
+            .join("fixtures/private/registry")
+            .join(version);
+        if registry.try_exists()? {
+            source
+                .add_dir(&registry)
+                .map_err(|error| Error::message(error.to_string()))?;
+        }
+    }
     let handlers = blockscope_item::SpecialItemHandlers::default();
-    let report = blockscope_item::scan_coverage(source, data_version, handlers)
-        .map_err(|error| Error::message(error.to_string()))?;
+    let (report, denominator) =
+        blockscope_item::scan_coverage_with_denominator(source, data_version, handlers)
+            .map_err(|error| Error::message(error.to_string()))?;
 
     println!("items: {}", report.total);
+    println!(
+        "denominator: {}",
+        match denominator {
+            ItemCoverageDenominator::Registry => "same-version item registry",
+            ItemCoverageDenominator::ModernDefinitions => {
+                "item definitions (no same-version registry; registered coverage unverified)"
+            }
+            ItemCoverageDenominator::LegacyModels => {
+                "legacy model heuristic (no same-version registry; registered coverage unverified)"
+            }
+        }
+    );
     println!(
         "generated: {}, cuboid: {}, composite: {}, special: {}, empty: {}, missing: {}",
         report.generated,
@@ -250,6 +289,11 @@ pub fn item_coverage(jar: &str, version: Option<&str>, require_complete: bool) -
     if require_complete && !report.is_complete() {
         return Err(Error::message(
             "item model coverage is incomplete; see the gaps above",
+        ));
+    }
+    if require_complete && denominator != ItemCoverageDenominator::Registry {
+        return Err(Error::message(
+            "complete coverage requires a same-version item registry",
         ));
     }
     Ok(())

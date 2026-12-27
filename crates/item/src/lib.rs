@@ -29,7 +29,10 @@ pub use cluster::{
     uses_depth_stack_clusters,
 };
 pub use context::{Dimension, ItemRenderContext};
-pub use coverage::{ItemCoverage, ItemCoverageEntry, scan as scan_coverage, special_coverage};
+pub use coverage::{
+    ItemCoverage, ItemCoverageDenominator, ItemCoverageEntry, scan as scan_coverage,
+    scan_with_denominator as scan_coverage_with_denominator, special_coverage,
+};
 pub use definition::{legacy_special_kind, load_legacy_model, normalize_model_path};
 pub use diagnostics::ItemDiagnostics;
 pub use error::{ItemError, ItemErrorCode};
