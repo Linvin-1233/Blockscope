@@ -44,22 +44,73 @@
     {
       "id": "wind_charge",
       "textureSize": [64, 32],
-      "sourceVersion": "26.2",
+      "sourceVersion": "1.20.5",
       "reviewed": false,
-      "notes": "WindChargeModel WIND_CHARGE layer shared by minecraft:wind_charge and minecraft:breeze_wind_charge. The wind shell keeps its -45-degree X rotation; age yaw animation and the scrolling breeze-wind texture frame are frozen at phase 0.",
+      "notes": "WindChargeRenderer submits the model without a living-model flip or heading rotation. The bone converts the catalog axes at zero heading. WindChargeModel.setupAnim overwrites the baked -45-degree Y rotation, leaving both pieces unrotated at age 0.",
       "parts": [
         {
-          "name": "wind_charge",
-          "boxes": [
-            { "from": [-2.0, -2.0, -2.0], "to": [2.0, 2.0, 2.0], "uv": [0.0, 0.0] }
+          "name": "bone",
+          "rotation": [0.0, 180.0, 0.0],
+          "scale": [1.0, -1.0, 1.0],
+          "children": [
+            {
+              "name": "wind_charge",
+              "boxes": [
+                { "from": [-2.0, -2.0, -2.0], "to": [2.0, 2.0, 2.0], "uv": [0.0, 0.0], "layer": "translucent" }
+              ]
+            },
+            {
+              "name": "wind",
+              "boxes": [
+                { "from": [-4.0, -1.0, -4.0], "to": [4.0, 1.0, 4.0], "uv": [15.0, 20.0], "layer": "translucent" },
+                { "from": [-3.0, -2.0, -3.0], "to": [3.0, 2.0, 3.0], "uv": [0.0, 9.0], "layer": "translucent" }
+              ]
+            }
           ]
-        },
+        }
+      ]
+    },
+    {
+      "id": "wind_charge_experimental",
+      "textureSize": [64, 64],
+      "sourceVersion": "1.20.3",
+      "reviewed": false,
+      "notes": "1.20.3–1.20.4 WindChargeModel has no part animation. The first shell box's V=112 wraps to 48 at zero texture scroll; all its faces fit in that atlas period. The bone converts the catalog axes at zero heading.",
+      "parts": [
         {
-          "name": "wind",
-          "rotation": [-45.0, 0.0, 0.0],
-          "boxes": [
-            { "from": [-4.0, -1.0, -4.0], "to": [4.0, 1.0, 4.0], "uv": [15.0, 20.0] },
-            { "from": [-3.0, -2.0, -3.0], "to": [3.0, 2.0, 3.0], "uv": [0.0, 9.0] }
+          "name": "bone",
+          "rotation": [0.0, 180.0, 0.0],
+          "scale": [1.0, -1.0, 1.0],
+          "children": [
+            {
+              "name": "wind",
+              "boxes": [
+                { "from": [-4.0, -4.0, -4.0], "to": [4.0, 4.0, 4.0], "uv": [20.0, 48.0], "layer": "translucent" },
+                { "from": [-4.0, -4.0, -4.0], "to": [4.0, 4.0, 4.0], "uv": [0.0, 8.0], "layer": "translucent" }
+              ],
+              "children": [
+                {
+                  "name": "cube_r1",
+                  "rotation": [90.0, 0.0, -90.0],
+                  "boxes": [
+                    { "from": [-4.0, -4.0, -4.0], "to": [4.0, 4.0, 4.0], "uv": [32.0, 24.0], "inflate": -0.6, "layer": "translucent" }
+                  ]
+                },
+                {
+                  "name": "cube_r2",
+                  "rotation": [0.0, 0.0, -90.0],
+                  "boxes": [
+                    { "from": [-4.0, -4.0, -4.0], "to": [4.0, 4.0, 4.0], "uv": [16.0, 40.0], "inflate": -0.3, "layer": "translucent" }
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "wind_charge",
+              "boxes": [
+                { "from": [-2.0, -2.0, -2.0], "to": [2.0, 2.0, 2.0], "uv": [0.0, 0.0], "layer": "translucent" }
+              ]
+            }
           ]
         }
       ]
