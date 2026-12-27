@@ -5,6 +5,10 @@ use blockscope_scene::{BlockStateKey, Entity};
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
+#[path = "sulfur_worn_head.rs"]
+mod sulfur_worn_head;
+use sulfur_worn_head::{WornHead, WornHeadIssues};
+
 const BLOCK_ITEMS: &str = include_str!("equipment_block_items.tsv");
 const MODERN_ANTENNA: i32 = 4786;
 const STRICT_STACK_COUNT: i32 = 4903;
@@ -69,7 +73,7 @@ enum Placement {
 
 pub(crate) enum BlockEquipment {
     Block(EquippedBlock),
-    SulfurWornHead,
+    SulfurWornHead(WornHead),
 }
 
 pub(crate) struct EquippedBlock {
@@ -137,7 +141,23 @@ fn read_block_equipment(
         .find(|entry| entry.since <= version)?;
     // In 26.3 these use the separate worn-head renderer, not the inner block model.
     if slot == "body" && version >= 5023 && definition.decoration == Decoration::Skull {
-        return Some(BlockEquipment::SulfurWornHead);
+        let offline_profile = if id == "player_head" {
+            read(&["equipment", slot, "components"]);
+            if let Some(NbtValue::Compound(components)) = stack.get("components") {
+                read(&["equipment", slot, "components", "minecraft:profile"]);
+                components.get("minecraft:profile").is_some()
+            } else {
+                false
+            }
+        } else {
+            false
+        };
+        return Some(BlockEquipment::SulfurWornHead(WornHead {
+            state: BlockStateKey::simple(format!("minecraft:{}", definition.block)),
+            baby: sulfur_baby(entity),
+            invisible: sulfur_invisible(entity),
+            offline_profile,
+        }));
     }
     read(&["equipment", slot, "components"]);
     let component = match stack.get("components") {
@@ -180,18 +200,26 @@ fn read_block_equipment(
         }
     } else {
         Placement::SulfurCube {
-            baby: entity
-                .data
-                .get("Age")
-                .and_then(integer)
-                .is_some_and(|age| age < 0),
-            invisible: matches!(entity.data.get("Invisible"), Some(NbtValue::Byte(flag)) if *flag != 0),
+            baby: sulfur_baby(entity),
+            invisible: sulfur_invisible(entity),
         }
     };
     Some(BlockEquipment::Block(EquippedBlock {
         state: BlockStateKey::new(format!("minecraft:{}", definition.block), properties),
         placement,
     }))
+}
+
+fn sulfur_baby(entity: &Entity) -> bool {
+    entity
+        .data
+        .get("Age")
+        .and_then(integer)
+        .is_some_and(|age| age < 0)
+}
+
+fn sulfur_invisible(entity: &Entity) -> bool {
+    matches!(entity.data.get("Invisible"), Some(NbtValue::Byte(flag)) if *flag != 0)
 }
 
 fn stack_count(value: &NbtValue) -> Option<i32> {
@@ -214,10 +242,10 @@ fn integer(value: &NbtValue) -> Option<i64> {
 }
 
 impl BlockEquipment {
-    pub(crate) fn state(&self) -> Option<&BlockStateKey> {
+    pub(crate) fn state(&self) -> &BlockStateKey {
         match self {
-            Self::Block(block) => Some(&block.state),
-            Self::SulfurWornHead => None,
+            Self::Block(block) => &block.state,
+            Self::SulfurWornHead(head) => &head.state,
         }
     }
 
@@ -240,14 +268,17 @@ impl BlockEquipment {
         root: Transform,
         head: Option<Transform>,
         output: &mut AttachmentOutput,
-    ) {
-        let Self::Block(block) = self else {
-            return;
-        };
-        let (quads, present) = block.quads(materials, root, head);
-        output.missing_block |= !present;
-        output.attachments += u64::from(!quads.is_empty());
-        output.quads.extend(quads);
+    ) -> WornHeadIssues {
+        match self {
+            Self::Block(block) => {
+                let (quads, present) = block.quads(materials, root, head);
+                output.missing_block |= !present;
+                output.attachments += u64::from(!quads.is_empty());
+                output.quads.extend(quads);
+                WornHeadIssues::default()
+            }
+            Self::SulfurWornHead(head) => head.append(materials, root, output),
+        }
     }
 }
 

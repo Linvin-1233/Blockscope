@@ -190,25 +190,10 @@ fn sulfur_cube_replaces_its_inner_shell_with_the_body_block_only() {
             ("body", "gold_block", true, 1),
             ("body", "stick", false, 2),
             ("saddle", "gold_block", false, 2),
-            (
-                "body",
-                "player_head",
-                false,
-                if version == 5023 { 1 } else { 2 },
-            ),
         ] {
             let scene = scene(version, vec![equipped("sulfur_cube", slot, item, 1, &[])]);
             let states = collect_block_states(&scene, catalog);
             assert_eq!(states.contains(&gold), expected, "{version} {slot} {item}");
-            if item == "player_head" {
-                assert_eq!(
-                    states
-                        .iter()
-                        .any(|state| state.name == "minecraft:player_head"),
-                    version == 4903,
-                    "{version}"
-                );
-            }
             let snapshot = materials.snapshot(states);
             let mesh = build_entity_mesh(
                 &scene,
@@ -222,10 +207,8 @@ fn sulfur_cube_replaces_its_inner_shell_with_the_body_block_only() {
                 },
             )
             .unwrap();
-            if item != "player_head" || version == 5023 {
-                assert_eq!(mesh.statistics.attachments, u64::from(expected));
-                assert_eq!(mesh.statistics.boxes, boxes, "{version} {slot} {item}");
-            }
+            assert_eq!(mesh.statistics.attachments, u64::from(expected));
+            assert_eq!(mesh.statistics.boxes, boxes, "{version} {slot} {item}");
             if expected {
                 // The synthetic block publishes only the top face, above the inner floor.
                 let page = &mesh.pages[0];
@@ -234,6 +217,116 @@ fn sulfur_cube_replaces_its_inner_shell_with_the_body_block_only() {
                     assert!((p[1] - 1.0655 * 0.999).abs() < 1e-4, "{p:?}");
                 }
             }
+        }
+    }
+}
+
+#[test]
+fn sulfur_skulls_use_their_native_head_layer_and_offline_atlas() {
+    let dir = tempfile::tempdir().unwrap();
+    let textures = dir.path().join("assets/minecraft/textures/entity");
+    let saved_skin = [92, 118, 151, 255];
+    for (path, rgba) in [
+        ("skeleton/skeleton.png", [187, 190, 161, 255]),
+        ("player/slim/steve.png", saved_skin),
+    ] {
+        let path = textures.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let mut png = png::Encoder::new(fs::File::create(path).unwrap(), 64, 64);
+        png.set_color(png::ColorType::Rgba);
+        png.write_header()
+            .unwrap()
+            .write_image_data(&rgba.repeat(64 * 64))
+            .unwrap();
+    }
+    let mut source = AssetSource::new();
+    source.add_dir(dir.path()).unwrap();
+    let materials = MaterialSet::open(source.fork().unwrap()).unwrap();
+    let catalog = EntityCatalog::builtin().unwrap();
+    let entities = EntityMaterialSet::open_with_catalog(source, catalog);
+    let specials = SpecialEntityRegistry::default();
+
+    for (version, skull, baby, has_profile, bottom, faces) in [
+        (4903, "skeleton_skull", false, false, 0.0655, 6),
+        (5023, "skeleton_skull", false, false, 0.0571842, 6),
+        (5023, "skeleton_skull", true, false, -0.2028158, 6),
+        (5023, "player_head", false, true, 0.0415592, 12),
+    ] {
+        let mut entity = equipped("sulfur_cube", "body", skull, 1, &[]);
+        if baby {
+            entity.data.insert("Age".into(), NbtValue::Int(-24000));
+            entity.data.insert("Size".into(), NbtValue::Int(0));
+        }
+        if has_profile {
+            let Some(NbtValue::Compound(equipment)) = entity.data.entries.get_mut("equipment")
+            else {
+                unreachable!();
+            };
+            let Some(NbtValue::Compound(stack)) = equipment.entries.get_mut("body") else {
+                unreachable!();
+            };
+            let Some(NbtValue::Compound(components)) = stack.entries.get_mut("components") else {
+                unreachable!();
+            };
+            let mut profile = NbtCompound::default();
+            profile.insert(
+                "texture".into(),
+                NbtValue::String("https://invalid.example/never-read.png".into()),
+            );
+            components.insert("minecraft:profile".into(), NbtValue::Compound(profile));
+        }
+        let scene = scene(version, vec![entity]);
+        let states = collect_block_states(&scene, catalog);
+        assert_eq!(states.len(), 1, "{version} {skull}");
+        let snapshot = materials.snapshot(states);
+        let mesh = build_entity_mesh(
+            &scene,
+            &EntityMeshInputs {
+                materials: Some(&snapshot),
+                entities: &entities.snapshot(&scene),
+                items: None,
+                text: None,
+                specials: &specials,
+                limits: Default::default(),
+            },
+        )
+        .unwrap();
+        assert_eq!(mesh.statistics.attachments, 1, "{version} {skull}");
+        assert_eq!(mesh.statistics.boxes, 1, "{version} {skull}");
+        let page = &mesh.pages[0];
+        let head: Vec<_> = page
+            .quads
+            .iter()
+            .filter(|quad| mesh.textures.get(quad.texture).is_some())
+            .collect();
+        assert_eq!(head.len(), faces, "{version} {skull}");
+        let actual_bottom = head
+            .iter()
+            .flat_map(|quad| page.quad_positions(quad))
+            .map(|point| point[1])
+            .reduce(f32::min)
+            .unwrap();
+        assert!(
+            (actual_bottom - bottom * 0.999).abs() < 1e-4,
+            "{version} {skull}: {actual_bottom}"
+        );
+        if has_profile {
+            assert_eq!(
+                &mesh.textures.get(head[0].texture).unwrap().rgba[..4],
+                &saved_skin
+            );
+            assert!(
+                mesh.diagnostics
+                    .iter()
+                    .any(|d| d.code == "ENTITY_MESH_UNAVAILABLE_PROFILE")
+            );
+            assert!(
+                !mesh
+                    .textures
+                    .missing_paths()
+                    .iter()
+                    .any(|path| path.contains("invalid.example"))
+            );
         }
     }
 }

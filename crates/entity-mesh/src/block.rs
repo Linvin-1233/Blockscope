@@ -175,9 +175,8 @@ pub fn collect_block_states(
                     }
                 }
                 blockscope_entity::VariantModel::Parts(parts) => {
-                    if let Some(equipment) = equipped_block(entity, data_version)
-                        && let Some(state) = equipment.state()
-                    {
+                    if let Some(equipment) = equipped_block(entity, data_version) {
+                        let state = equipment.state();
                         states.insert(state.canonical(), state.clone());
                     }
                     for attachment in &parts.attachments {

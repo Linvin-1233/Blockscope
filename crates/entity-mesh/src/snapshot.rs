@@ -195,12 +195,33 @@ pub(crate) fn build_entity_mesh_for_content(
                         data_version,
                     );
                     if let Some(block) = equipped {
-                        block.append(
+                        let issues = block.append(
                             inputs.materials,
                             root,
                             output.part_transforms.get("head").copied(),
                             &mut attachments,
                         );
+                        if issues.offline_profile {
+                            diagnostics.push(EntityMeshDiagnostic::new(
+                                &region.name,
+                                &resolved.entity_type.id,
+                                Some(resolved.variant.id.clone()),
+                                entity_index,
+                                crate::block_entity::UNAVAILABLE_PROFILE,
+                                "equipment.body.components.minecraft:profile: saved skin unavailable offline; using the bundled default",
+                            ));
+                        }
+                        if issues.missing_atlas {
+                            statistics.missing_textures += 1;
+                            diagnostics.push(EntityMeshDiagnostic::new(
+                                &region.name,
+                                &resolved.entity_type.id,
+                                Some(resolved.variant.id.clone()),
+                                entity_index,
+                                MISSING_TEXTURE,
+                                "equipment.body: offline skull atlas unavailable; retained static geometry",
+                            ));
+                        }
                     }
                     statistics.attachments += attachments.attachments;
                     quads.extend(attachments.quads);
