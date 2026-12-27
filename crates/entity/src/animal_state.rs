@@ -51,7 +51,7 @@ pub(crate) fn apply(
         }
         crate::animal_historical::prepare(entity, data_version, family, variant, pose);
     }
-    apply_saved_pose(entity, data_version, builtin, &family.id, pose);
+    apply_saved_pose(entity, data_version, builtin, &family.id, pose, code_paths);
     if builtin {
         animal_small_pose::apply(
             entity,
@@ -70,7 +70,15 @@ pub(crate) fn apply(
     if modern_wolf {
         historical_companions::apply_wolf_tail(entity, data_version, pose, code_paths);
     }
-    crate::animal_equipment::apply(entity, data_version, family, variant, pose, builtin);
+    crate::animal_equipment::apply(
+        entity,
+        data_version,
+        family,
+        variant,
+        pose,
+        builtin,
+        code_paths,
+    );
     if modern_wolf {
         historical_companions::separate_wolf_overlays(&mut Arc::make_mut(family).parts);
     }
@@ -150,7 +158,7 @@ pub(crate) fn consumed_paths(
         "minecraft:fox" if (3463..=3465).contains(&data_version) => {
             &["Sitting", "Sleeping", "Type", "HandItems"]
         }
-        "minecraft:fox" => &["Sitting", "Sleeping", "Crouching", "Type"],
+        "minecraft:fox" => &["Sitting", "Sleeping", "Type"],
         "minecraft:dolphin" if (3463..=3465).contains(&data_version) => {
             &["HandItems", "LeftHanded"]
         }
@@ -182,13 +190,6 @@ pub(crate) fn consumed_paths(
         {
             &["SaddleItem", "equipment", "Passengers"]
         }
-        "minecraft:armadillo"
-            if (data_version >= COMPANIONS_26_2
-                || (builtin && crate::animal_historical::shared_layer(entity, data_version)))
-                && matches!(entity.data.get("state"), Some(NbtValue::String(state)) if matches!(state.as_str(), "idle" | "rolling" | "scared" | "unrolling")) =>
-        {
-            &["state"]
-        }
         "minecraft:goat" => &["HasLeftHorn", "HasRightHorn"],
         "minecraft:mooshroom" => &["Type"],
         "minecraft:sheep" => &["Color", "CustomName"],
@@ -202,8 +203,11 @@ fn apply_saved_pose(
     builtin: bool,
     family: &str,
     pose: &mut ResolvedPose,
+    code_paths: &mut BTreeSet<&'static str>,
 ) {
-    if builtin && crate::animal_late_land::apply_pose(entity, data_version, family, pose) {
+    if builtin
+        && crate::animal_late_land::apply_pose(entity, data_version, family, pose, code_paths)
+    {
         return;
     }
     if builtin && entity.id == "minecraft:camel" && (3578..=4556).contains(&data_version) {

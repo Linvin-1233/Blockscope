@@ -1,6 +1,7 @@
 use crate::ResolvedPose;
 use blockscope_nbt::NbtValue;
 use blockscope_scene::Entity;
+use std::collections::BTreeSet;
 
 const BAKED_BABIES: i32 = 4080;
 const HORN_DEFAULTS: i32 = 4325;
@@ -16,12 +17,14 @@ pub(crate) fn apply_pose(
     version: i32,
     family: &str,
     pose: &mut ResolvedPose,
+    code_paths: &mut BTreeSet<&'static str>,
 ) -> bool {
     if !(3578..=4556).contains(&version) {
         return false;
     }
     match (entity.id.as_str(), family) {
         ("minecraft:fox", "fox_adult" | "fox_baby") => {
+            code_paths.insert("Crouching");
             fox_pose(entity, family == "fox_baby", version, pose);
             true
         }

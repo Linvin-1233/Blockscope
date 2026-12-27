@@ -87,6 +87,7 @@ pub(crate) fn apply(
     variant: &mut Arc<EntityVariant>,
     pose: &mut ResolvedPose,
     is_builtin: bool,
+    code_paths: &mut BTreeSet<&'static str>,
 ) {
     if is_builtin && historical_equines::apply(entity, data_version, family, variant, pose) {
         return;
@@ -98,8 +99,11 @@ pub(crate) fn apply(
         return;
     }
     let historical = is_builtin && crate::animal_historical::shared_layer(entity, data_version);
-    if entity.id == "minecraft:armadillo" && (historical || data_version >= MODERN_MODELS) {
-        armadillo_shell(entity, historical, family, pose);
+    if is_builtin
+        && entity.id == "minecraft:armadillo"
+        && (historical || data_version >= MODERN_MODELS)
+    {
+        armadillo_shell(entity, historical, family, pose, code_paths);
         return;
     }
     let autumn_baby = is_builtin
@@ -372,9 +376,15 @@ fn armadillo_shell(
     historical: bool,
     family: &mut Arc<ModelFamily>,
     pose: &mut ResolvedPose,
+    code_paths: &mut BTreeSet<&'static str>,
 ) {
     let state = match entity.data.get("state") {
-        Some(NbtValue::String(state)) => state.as_str(),
+        Some(NbtValue::String(state))
+            if matches!(state.as_str(), "idle" | "rolling" | "scared" | "unrolling") =>
+        {
+            code_paths.insert("state");
+            state.as_str()
+        }
         _ => "idle",
     };
     let unrolling = state == "unrolling";
