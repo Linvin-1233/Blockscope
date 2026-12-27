@@ -264,6 +264,52 @@ fn trident_has_shaft_crossbar_and_three_distinct_prongs() {
 }
 
 #[test]
+fn shield_and_trident_choose_atlas_by_version_even_when_both_exist() {
+    let dir = tempfile::tempdir().unwrap();
+    for (id, old, new) in [
+        (
+            "shield",
+            "entity/shield_base_nopattern",
+            "entity/shield/shield_base_nopattern",
+        ),
+        ("trident", "entity/trident", "entity/trident/trident"),
+    ] {
+        special(dir.path(), id, &format!(r#"{{"type":"minecraft:{id}"}}"#));
+        texture(dir.path(), old);
+        let path = dir
+            .path()
+            .join(format!("assets/minecraft/textures/{new}.png"));
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let mut encoder = png::Encoder::new(fs::File::create(path).unwrap(), 1, 1);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder
+            .write_header()
+            .unwrap()
+            .write_image_data(&[11, 22, 33, 255])
+            .unwrap();
+
+        let mut renderer = renderer(dir.path());
+        let item = stack(id, NbtCompound::default());
+        for version in [4671, 4786, 4903] {
+            renderer.prepare(&item, version);
+            let snapshot = renderer.snapshot();
+            let mesh = snapshot.resolve(&item, version, &ItemRenderContext::default());
+            let atlas = snapshot.textures().get(mesh.quads[0].texture).unwrap();
+            assert_eq!(
+                &atlas.rgba[..4],
+                if version == 4671 {
+                    &[255; 4]
+                } else {
+                    &[11, 22, 33, 255]
+                },
+                "{id} in {version}"
+            );
+        }
+    }
+}
+
+#[test]
 fn every_static_special_family_emits_its_distinct_local_jar_layer() {
     let dir = tempfile::tempdir().unwrap();
     let cases = [
