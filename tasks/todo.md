@@ -181,7 +181,10 @@ below are approved. Existing completion and visual gates are unchanged.
       matching dependencies to reproduce; that requirement is resolved
       locally, and earlier missing-evidence records below are retained as
       history. Preserve synthetic evidence separately from private fixtures
-      and original-client visual approval.
+      and original-client visual approval. Round-2 layer inventory totals
+      7,448 readable raw layers across all 24 versions
+      (`renders/handoff/layer-inventory-round2.json`; readability only, no
+      renderer or visual acceptance).
 - [x] Fix the six 1.21.10 missing-texture cases (pig saddle adult/baby,
       three armadillo states and the spawned-pig witness) and the
       1.21.10/1.21.11 saved armadillo static poses. Restore historical
@@ -222,8 +225,9 @@ Second round (2026-12-27):
 - [x] Verify/render 1.20.1 kitten and wolf-pup sitting poses.
 - [x] Verify ordinary dropped items across 24 versions and vault displays
       in 19 versions (stated scope only, not full item-stack acceptance).
-- [ ] Cover arrow boundary cases; results are not yet recorded here and
-      remain pending verification.
+- [x] Cover arrows across 24 verified versions, including boundary cases;
+      tipped-arrow and equipment-override cases and legacy baby UV remain
+      noted caveats, not full arrow acceptance.
 - [x] Inventory across all 24 versions: registry-aligned baseline measured
       at snapshot `fb7b944` in
       `renders/handoff/catalog-baseline-registry-aligned.json` — 4
@@ -232,22 +236,35 @@ Second round (2026-12-27):
       1.21.2–1.21.3, cushion in 26.3), 41 missing default materials
       (llama 9, trader_llama 9, farm sheep/chicken/cow/pig 21, breeze 2),
       and 826 version-fallback rows. Measurement alone resolves none of
-      these.
+      these; see the round-2 re-measure below for updated counts.
+- [x] Round-2 catalog re-measure at `b29f485`
+      (`renders/handoff/catalog-round2-registry-aligned.json`): 3,425
+      official version×non-player entity pairs; registered IDs without a
+      catalog entry 5 pairs → 0, missing default entity texture slots
+      41 → 0, version-fallback rows 826 → 735 (empty-data default scope).
+      `4b44578` then cut a further 44 fallback rows for three wind/ominous
+      IDs; do not hardcode a final total until the full report is rerun.
+- [x] Wire cushions in 26.3.
+- [x] Correct llama/trader_llama decor and equipment slots, legacy farm
+      animal materials, and early Breeze layers.
 - [x] Render poplar boats in 26.3 and creaking/creaking_transient in
       1.21.2–1.21.3.
 - [x] Native GPU portal projection (`846917e`, `951c0e1`): GPU builds
       render natively (pixel-identical output not guaranteed); builds
       without GPU still fall back to CPU. 12 Metal baseline comparisons
       recorded.
-- [ ] Re-check the baseline after the fixes above and resolve the
-      remaining gaps: cushion, the 41 missing default materials
-      (llama/trader_llama, farm animals, breeze) and the 826
-      version-fallback rows. Do not mark full acceptance or a full-suite
-      pass from these counts.
+- [ ] Remaining after the round-2 re-measure: rerun the full catalog
+      report to finalize the version-fallback total; separately verify
+      the 252 item/block defaults
+      (`registeredDefaultMaterialsUnverified`); five 1.20–1.20.4
+      empty-potion colour differences are still being fixed. Do not mark
+      full acceptance or a complete gate pass yet.
 - [ ] Gateway beams, all-version completion and item-by-item human
-      acceptance remain unfinished. Glowing is deferred this round by
-      explicit user decision and remains an unfinished goal when
-      sufficient data is available.
+      acceptance remain unfinished. There are no original-client samples
+      and no formal visual acceptance in this round, and native GPU
+      output is approximate rather than pixel-identical. Glowing is
+      deferred this round by explicit user decision and remains an
+      unfinished goal when sufficient data is available.
 - [ ] Run the gallery and workspace gates for the remaining second-round
       items. Keep visual acceptance pending. (`cargo xtask check` passed
       at `fb7b944` in the previous round; that pass is not claimed for
