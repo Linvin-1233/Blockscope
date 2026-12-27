@@ -97,6 +97,10 @@ fn baby_layers_reuse_adult_atlases_at_the_1_21_2_boundary() {
             assert_eq!(model.texture_size, atlas);
             assert_eq!(model.parts[0].scale, [0.5; 3]);
             assert_eq!(part(&model.parts, "body").boxes[0].uv, body_uv);
+            if species.contains("squid") {
+                assert_eq!(family(&early).translation, [0.0, -0.7, 0.0]);
+                assert_eq!(model.translation, [0.0, -0.35, 0.0]);
+            }
         }
     }
     for version in [3578, 4080, 4556] {
@@ -104,7 +108,11 @@ fn baby_layers_reuse_adult_atlases_at_the_1_21_2_boundary() {
         let model = family(&baby);
         assert_eq!(model.texture_size, [64, 64]);
         assert_eq!(texture(&baby, version), "entity/axolotl/axolotl_lucy");
-        assert_eq!(model.parts[0].scale, [0.5; 3], "axolotl at {version}");
+        assert_eq!(
+            model.parts[0].scale.map(|scale| scale * baby.pose.scale),
+            [0.5; 3],
+            "axolotl at {version}"
+        );
         let body = &part(&model.parts, "body").boxes[0];
         assert_eq!(
             body.to[0] - body.from[0],
@@ -117,10 +125,10 @@ fn baby_layers_reuse_adult_atlases_at_the_1_21_2_boundary() {
 #[test]
 fn turtle_egg_belly_uses_the_release_saved_key_and_hides_on_babies() {
     for (version, key, wrong_key, lift) in [
-        (3578, "HasEgg", "has_egg", 1.28),
-        (4189, "HasEgg", "has_egg", 1.0),
-        (4325, "has_egg", "HasEgg", 1.0),
-        (4556, "has_egg", "HasEgg", 1.0),
+        (3578, "HasEgg", "has_egg", 0.08),
+        (4189, "HasEgg", "has_egg", 0.0625),
+        (4325, "has_egg", "HasEgg", 0.0625),
+        (4556, "has_egg", "HasEgg", 0.0625),
     ] {
         let turtle = resolve("turtle", version, &[(key, NbtValue::Byte(1))]);
         assert_eq!(turtle.variant.id, "egg", "turtle at {version}");

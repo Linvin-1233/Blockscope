@@ -128,6 +128,192 @@
       "reviewed": false,
       "sourceVersion": "26.2",
       "notes": "26.2 TURTLE_BABY baked layer; baby dimensions 0.36x0.12."
+    },
+    {
+      "id": "turtle_baby_1_21",
+      "textureSize": [128,64],
+      "parts": [
+        {
+          "name": "body",
+          "pivot": [0,2.166666,-1.6666667],
+          "scale": [0.16666667,0.16666667,0.16666667],
+          "rotation": [-90.0000042,0,0],
+          "boxes": [
+            {"from": [-9.5,-20.833334,-11.6666667],"to": [9.5,-0.833334,-5.6666667],"uv": [7,37]},
+            {"from": [-5.5,-18.833334,-14.6666667],"to": [5.5,-0.833334,-11.6666667],"uv": [31,1]}
+          ]
+        },
+        {
+          "name": "head",
+          "pivot": [0,0.833332,-1.6666667],
+          "scale": [0.16666667,0.16666667,0.16666667],
+          "boxes": [
+            {"from": [-3,-3.166668,-4.6666667],"to": [3,1.833332,1.3333333],"uv": [3,0]}
+          ]
+        },
+        {
+          "name": "left_front_leg",
+          "pivot": [0.8333334,0.5,-0.6666667],
+          "scale": [0.16666667,0.16666667,0.16666667],
+          "boxes": [
+            {"from": [0.8333334,-0.5,-2.6666667],"to": [13.8333334,0.5,2.3333333],"uv": [27,24]}
+          ]
+        },
+        {
+          "name": "left_hind_leg",
+          "pivot": [0.5833334,0.333332,1.8333334],
+          "scale": [0.16666667,0.16666667,0.16666667],
+          "boxes": [
+            {"from": [-1.4166666,-0.666668,1.8333334],"to": [2.5833334,0.333332,11.8333334],"uv": [1,12]}
+          ]
+        },
+        {
+          "name": "right_front_leg",
+          "pivot": [-0.8333334,0.5,-0.6666667],
+          "scale": [0.16666667,0.16666667,0.16666667],
+          "boxes": [
+            {"from": [-13.8333334,-0.5,-2.6666667],"to": [-0.8333334,0.5,2.3333333],"uv": [27,30]}
+          ]
+        },
+        {
+          "name": "right_hind_leg",
+          "pivot": [-0.5833334,0.333332,1.8333334],
+          "scale": [0.16666667,0.16666667,0.16666667],
+          "boxes": [
+            {"from": [-2.5833334,-0.666668,1.8333334],"to": [1.4166666,0.333332,11.8333334],"uv": [1,23]}
+          ]
+        }
+      ],
+      "reviewed": false,
+      "sourceVersion": "1.20.2–1.21.10",
+      "notes": "The old TurtleModel head/body groups and baked TURTLE_BABY both scale the same adult 128×64 cuboids by 1/6. The renderer always hides egg_belly on babies.",
+      "pose": {"headPart": "head"}
+    },
+    {
+      "id": "turtle_egg_1_20",
+      "textureSize": [128,64],
+      "parts": [
+        {
+          "name": "body",
+          "pivot": [0,13,-10],
+          "rotation": [-90.0000042,0,0],
+          "boxes": [
+            {"from": [-9.5,-10,-20],"to": [9.5,10,-14],"uv": [7,37]},
+            {"from": [-5.5,-8,-23],"to": [5.5,10,-20],"uv": [31,1]}
+          ]
+        },
+        {
+          "name": "egg_belly",
+          "pivot": [0,13,-10],
+          "rotation": [-90.0000042,0,0],
+          "boxes": [
+            {"from": [-4.5,-8,-24],"to": [4.5,10,-23],"uv": [70,33]}
+          ]
+        },
+        {
+          "name": "head",
+          "pivot": [0,5,-10],
+          "boxes": [
+            {"from": [-3,1,-13],"to": [3,6,-7],"uv": [3,0]}
+          ]
+        },
+        {
+          "name": "left_front_leg",
+          "pivot": [5,3,-4],
+          "boxes": [
+            {"from": [5,2,-6],"to": [18,3,-1],"uv": [27,24]}
+          ]
+        },
+        {
+          "name": "left_hind_leg",
+          "pivot": [3.5,2,11],
+          "boxes": [
+            {"from": [1.5,1,11],"to": [5.5,2,21],"uv": [1,12]}
+          ]
+        },
+        {
+          "name": "right_front_leg",
+          "pivot": [-5,3,-4],
+          "boxes": [
+            {"from": [-18,2,-6],"to": [-5,3,-1],"uv": [27,30]}
+          ]
+        },
+        {
+          "name": "right_hind_leg",
+          "pivot": [-3.5,2,11],
+          "boxes": [
+            {"from": [-5.5,1,11],"to": [-1.5,2,21],"uv": [1,23]}
+          ]
+        }
+      ],
+      "reviewed": false,
+      "sourceVersion": "1.20.2–1.21.1",
+      "notes": "Adult TurtleModel renders the egg belly and translates the mesh up by 0.08 blocks when gravid.",
+      "translation": [0,0.08,0],
+      "pose": {"headPart": "head"}
+    },
+    {
+      "id": "turtle_egg_1_21",
+      "textureSize": [128,64],
+      "parts": [
+        {
+          "name": "body",
+          "pivot": [0,13,-10],
+          "rotation": [-90.0000042,0,0],
+          "boxes": [
+            {"from": [-9.5,-10,-20],"to": [9.5,10,-14],"uv": [7,37]},
+            {"from": [-5.5,-8,-23],"to": [5.5,10,-20],"uv": [31,1]}
+          ]
+        },
+        {
+          "name": "egg_belly",
+          "pivot": [0,13,-10],
+          "rotation": [-90.0000042,0,0],
+          "boxes": [
+            {"from": [-4.5,-8,-24],"to": [4.5,10,-23],"uv": [70,33]}
+          ]
+        },
+        {
+          "name": "head",
+          "pivot": [0,5,-10],
+          "boxes": [
+            {"from": [-3,1,-13],"to": [3,6,-7],"uv": [3,0]}
+          ]
+        },
+        {
+          "name": "left_front_leg",
+          "pivot": [5,3,-4],
+          "boxes": [
+            {"from": [5,2,-6],"to": [18,3,-1],"uv": [27,24]}
+          ]
+        },
+        {
+          "name": "left_hind_leg",
+          "pivot": [3.5,2,11],
+          "boxes": [
+            {"from": [1.5,1,11],"to": [5.5,2,21],"uv": [1,12]}
+          ]
+        },
+        {
+          "name": "right_front_leg",
+          "pivot": [-5,3,-4],
+          "boxes": [
+            {"from": [-18,2,-6],"to": [-5,3,-1],"uv": [27,30]}
+          ]
+        },
+        {
+          "name": "right_hind_leg",
+          "pivot": [-3.5,2,11],
+          "boxes": [
+            {"from": [-5.5,1,11],"to": [-1.5,2,21],"uv": [1,23]}
+          ]
+        }
+      ],
+      "reviewed": false,
+      "sourceVersion": "1.21.2–1.21.10",
+      "notes": "Adult TurtleModel renders the egg belly and subtracts one model pixel from root Y when gravid.",
+      "translation": [0,0.0625,0],
+      "pose": {"headPart": "head"}
     }
   ]
 }

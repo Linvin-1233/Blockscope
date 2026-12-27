@@ -328,6 +328,173 @@
       "reviewed": false,
       "sourceVersion": "26.2",
       "notes": "26.2 GLOW_SQUID_BABY baked layer; geometry matches SQUID_BABY; emissive fullbright light is not representable in the current render-layer DSL."
+    },
+    {
+      "id": "squid_1_21",
+      "textureSize": [64,32],
+      "parts": [
+        {
+          "name": "body",
+          "pivot": [0,16,0],
+          "boxes": [
+            {"from": [-6,8,-6],"to": [6,24,6],"uv": [0,0],"inflate": 0.02}
+          ]
+        },
+        {
+          "name": "tentacle0",
+          "pivot": [5,9,0],
+          "rotation": [0,90.0000042,0],
+          "boxes": [
+            {"from": [4,-9,-1],"to": [6,9,1],"uv": [48,0]}
+          ]
+        },
+        {
+          "name": "tentacle1",
+          "pivot": [3.535534,9,3.535534],
+          "rotation": [0,45.0000021,0],
+          "boxes": [
+            {"from": [2.535534,-9,2.535534],"to": [4.535534,9,4.535534],"uv": [48,0]}
+          ]
+        },
+        {
+          "name": "tentacle2",
+          "pivot": [0,9,5],
+          "boxes": [
+            {"from": [-1,-9,4],"to": [1,9,6],"uv": [48,0]}
+          ]
+        },
+        {
+          "name": "tentacle3",
+          "pivot": [-3.535534,9,3.535534],
+          "rotation": [0,-45.0000021,0],
+          "boxes": [
+            {"from": [-4.535534,-9,2.535534],"to": [-2.535534,9,4.535534],"uv": [48,0]}
+          ]
+        },
+        {
+          "name": "tentacle4",
+          "pivot": [-5,9,0],
+          "rotation": [0,-90.0000042,0],
+          "boxes": [
+            {"from": [-6,-9,-1],"to": [-4,9,1],"uv": [48,0]}
+          ]
+        },
+        {
+          "name": "tentacle5",
+          "pivot": [-3.535534,9,-3.535534],
+          "rotation": [0,-135.0000006,0],
+          "boxes": [
+            {"from": [-4.535534,-9,-4.535534],"to": [-2.535534,9,-2.535534],"uv": [48,0]}
+          ]
+        },
+        {
+          "name": "tentacle6",
+          "pivot": [0,9,-5],
+          "rotation": [0,-180.0000027,0],
+          "boxes": [
+            {"from": [-1,-9,-6],"to": [1,9,-4],"uv": [48,0]}
+          ]
+        },
+        {
+          "name": "tentacle7",
+          "pivot": [3.535534,9,-3.535534],
+          "rotation": [0,-224.9999933,0],
+          "boxes": [
+            {"from": [2.535534,-9,-4.535534],"to": [4.535534,9,-2.535534],"uv": [48,0]}
+          ]
+        }
+      ],
+      "reviewed": false,
+      "sourceVersion": "1.20.2–1.21.10",
+      "notes": "Baked SQUID and GLOW_SQUID layers coincide. SquidRenderer at rest translates by +0.5 then −1.2 blocks.",
+      "translation": [0,-0.7,0]
+    },
+    {
+      "id": "squid_baby_1_21",
+      "textureSize": [64,32],
+      "parts": [
+        {
+          "name": "__jar_root__",
+          "pivot": [0,11.992,0],
+          "scale": [0.5,0.5,0.5],
+          "children": [
+            {
+              "name": "body",
+              "pivot": [0,3.992,0],
+              "boxes": [
+                {"from": [-6,-4.008,-6],"to": [6,11.992,6],"uv": [0,0],"inflate": 0.02}
+              ]
+            },
+            {
+              "name": "tentacle0",
+              "pivot": [5,-3.008,0],
+              "rotation": [0,90.0000042,0],
+              "boxes": [
+                {"from": [4,-21.008,-1],"to": [6,-3.008,1],"uv": [48,0]}
+              ]
+            },
+            {
+              "name": "tentacle1",
+              "pivot": [3.535534,-3.008,3.535534],
+              "rotation": [0,45.0000021,0],
+              "boxes": [
+                {"from": [2.535534,-21.008,2.535534],"to": [4.535534,-3.008,4.535534],"uv": [48,0]}
+              ]
+            },
+            {
+              "name": "tentacle2",
+              "pivot": [0,-3.008,5],
+              "boxes": [
+                {"from": [-1,-21.008,4],"to": [1,-3.008,6],"uv": [48,0]}
+              ]
+            },
+            {
+              "name": "tentacle3",
+              "pivot": [-3.535534,-3.008,3.535534],
+              "rotation": [0,-45.0000021,0],
+              "boxes": [
+                {"from": [-4.535534,-21.008,2.535534],"to": [-2.535534,-3.008,4.535534],"uv": [48,0]}
+              ]
+            },
+            {
+              "name": "tentacle4",
+              "pivot": [-5,-3.008,0],
+              "rotation": [0,-90.0000042,0],
+              "boxes": [
+                {"from": [-6,-21.008,-1],"to": [-4,-3.008,1],"uv": [48,0]}
+              ]
+            },
+            {
+              "name": "tentacle5",
+              "pivot": [-3.535534,-3.008,-3.535534],
+              "rotation": [0,-135.0000006,0],
+              "boxes": [
+                {"from": [-4.535534,-21.008,-4.535534],"to": [-2.535534,-3.008,-2.535534],"uv": [48,0]}
+              ]
+            },
+            {
+              "name": "tentacle6",
+              "pivot": [0,-3.008,-5],
+              "rotation": [0,-180.0000027,0],
+              "boxes": [
+                {"from": [-1,-21.008,-6],"to": [1,-3.008,-4],"uv": [48,0]}
+              ]
+            },
+            {
+              "name": "tentacle7",
+              "pivot": [3.535534,-3.008,-3.535534],
+              "rotation": [0,-224.9999933,0],
+              "boxes": [
+                {"from": [2.535534,-21.008,-4.535534],"to": [4.535534,-3.008,-2.535534],"uv": [48,0]}
+              ]
+            }
+          ]
+        }
+      ],
+      "reviewed": false,
+      "sourceVersion": "1.21.2–1.21.10",
+      "notes": "Baked SQUID_BABY and GLOW_SQUID_BABY layers coincide. SquidRenderer at rest translates by +0.25 then −0.6 blocks.",
+      "translation": [0,-0.35,0]
     }
   ]
 }

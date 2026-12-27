@@ -71,6 +71,483 @@
           "sourceVersion": "1.21.11"
         }
       ]
+    },
+    {
+      "id": "minecraft:axolotl",
+      "versions": {
+        "min": 4080,
+        "max": 4556
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.75,
+        "height": 0.42
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "when": {
+            "path": "Age",
+            "lt": 0
+          },
+          "model": {
+            "kind": "parts",
+            "family": "axolotl_baby_1_21",
+            "textures": [
+              "entity/axolotl/axolotl_lucy"
+            ],
+            "textureSelectors": [
+              {
+                "slot": 0,
+                "source": "Variant",
+                "cases": {
+                  "0": "entity/axolotl/axolotl_lucy",
+                  "1": "entity/axolotl/axolotl_wild",
+                  "2": "entity/axolotl/axolotl_gold",
+                  "3": "entity/axolotl/axolotl_cyan",
+                  "4": "entity/axolotl/axolotl_blue"
+                },
+                "default": "entity/axolotl/axolotl_lucy"
+              }
+            ],
+            "pose": {
+              "headPart": "head"
+            }
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.2–1.21.10",
+          "notes": "1.21.2–1.21.10 render the separately baked AXOLOTL_BABY layer with the adult atlas."
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "axolotl_legacy",
+            "textures": [
+              "entity/axolotl/axolotl_lucy"
+            ],
+            "textureSelectors": [
+              {
+                "slot": 0,
+                "source": "Variant",
+                "cases": {
+                  "0": "entity/axolotl/axolotl_lucy",
+                  "1": "entity/axolotl/axolotl_wild",
+                  "2": "entity/axolotl/axolotl_gold",
+                  "3": "entity/axolotl/axolotl_cyan",
+                  "4": "entity/axolotl/axolotl_blue"
+                },
+                "default": "entity/axolotl/axolotl_lucy"
+              }
+            ],
+            "pose": {
+              "headPart": "head"
+            }
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.2–1.21.10",
+          "notes": "The baked adult AXOLOTL layer and five numeric Variant textures agree across the audited releases."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:dolphin",
+      "versions": {
+        "min": 4080,
+        "max": 4556
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.9,
+        "height": 0.6
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "when": {
+            "path": "Age",
+            "lt": 0
+          },
+          "model": {
+            "kind": "parts",
+            "family": "dolphin_baby_1_21",
+            "textures": [
+              "entity/dolphin"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.2–1.21.10"
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "dolphin_adult",
+            "textures": [
+              "entity/dolphin"
+            ],
+            "pose": {
+              "headPart": "body"
+            }
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.2–1.21.10"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:squid",
+      "versions": {
+        "min": 4080,
+        "max": 4556
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.8,
+        "height": 0.8
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "when": {
+            "path": "Age",
+            "lt": 0
+          },
+          "model": {
+            "kind": "parts",
+            "family": "squid_baby_1_21",
+            "textures": [
+              "entity/squid/squid"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.2–1.21.10"
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "squid_1_21",
+            "textures": [
+              "entity/squid/squid"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.2–1.21.10"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:glow_squid",
+      "versions": {
+        "min": 4080,
+        "max": 4556
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.8,
+        "height": 0.8
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "when": {
+            "path": "Age",
+            "lt": 0
+          },
+          "model": {
+            "kind": "parts",
+            "family": "squid_baby_1_21",
+            "textures": [
+              "entity/squid/glow_squid"
+            ]
+          },
+          "reviewed": false,
+          "notes": "GlowSquidRenderer derives block light from DarkTicksRemaining and ambient light. The static renderer does not apply that light.",
+          "sourceVersion": "1.21.2–1.21.10"
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "squid_1_21",
+            "textures": [
+              "entity/squid/glow_squid"
+            ]
+          },
+          "reviewed": false,
+          "notes": "GlowSquidRenderer derives block light from DarkTicksRemaining and ambient light. The static renderer does not apply that light.",
+          "sourceVersion": "1.21.2–1.21.10"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:pufferfish",
+      "versions": {
+        "min": 4080,
+        "max": 4556
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.7,
+        "height": 0.7
+      },
+      "defaultVariant": "small",
+      "variants": [
+        {
+          "id": "big",
+          "when": {
+            "any": [
+              {
+                "path": "PuffState",
+                "lt": 0
+              },
+              {
+                "path": "PuffState",
+                "gte": 2
+              }
+            ]
+          },
+          "model": {
+            "kind": "parts",
+            "family": "pufferfish_big",
+            "textures": [
+              "entity/fish/pufferfish"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.2–1.21.10"
+        },
+        {
+          "id": "medium",
+          "when": {
+            "path": "PuffState",
+            "eq": 1
+          },
+          "model": {
+            "kind": "parts",
+            "family": "pufferfish_medium",
+            "textures": [
+              "entity/fish/pufferfish"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.2–1.21.10",
+          "notes": "The 1.21.2 baked rear lower fin uses a 5×1×0 cuboid at UV (18, 20) in place of the earlier 1×1×1 at (8, 22)."
+        },
+        {
+          "id": "small",
+          "model": {
+            "kind": "parts",
+            "family": "pufferfish_small",
+            "textures": [
+              "entity/fish/pufferfish"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.2–1.21.10",
+          "notes": "Missing PuffState reads as 0. The renderer selects small for 0, medium for 1, and big for all other saved integers."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:turtle",
+      "versions": {
+        "min": 3578,
+        "max": 3955
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 1.2,
+        "height": 0.4
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "when": {
+            "path": "Age",
+            "lt": 0
+          },
+          "model": {
+            "kind": "parts",
+            "family": "turtle_baby_1_21",
+            "textures": [
+              "entity/turtle/big_sea_turtle"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.2–1.21.1"
+        },
+        {
+          "id": "egg",
+          "when": {
+            "path": "HasEgg",
+            "eq": true
+          },
+          "model": {
+            "kind": "parts",
+            "family": "turtle_egg_1_20",
+            "textures": [
+              "entity/turtle/big_sea_turtle"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.2–1.21.1"
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "turtle_adult",
+            "textures": [
+              "entity/turtle/big_sea_turtle"
+            ],
+            "pose": {
+              "headPart": "head",
+              "hiddenParts": [
+                "egg_belly"
+              ]
+            }
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.2–1.21.1"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:turtle",
+      "versions": {
+        "min": 4080,
+        "max": 4189
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 1.2,
+        "height": 0.4
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "when": {
+            "path": "Age",
+            "lt": 0
+          },
+          "model": {
+            "kind": "parts",
+            "family": "turtle_baby_1_21",
+            "textures": [
+              "entity/turtle/big_sea_turtle"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.2–1.21.4"
+        },
+        {
+          "id": "egg",
+          "when": {
+            "path": "HasEgg",
+            "eq": true
+          },
+          "model": {
+            "kind": "parts",
+            "family": "turtle_egg_1_21",
+            "textures": [
+              "entity/turtle/big_sea_turtle"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.2–1.21.4"
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "turtle_adult",
+            "textures": [
+              "entity/turtle/big_sea_turtle"
+            ],
+            "pose": {
+              "headPart": "head",
+              "hiddenParts": [
+                "egg_belly"
+              ]
+            }
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.2–1.21.4"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:turtle",
+      "versions": {
+        "min": 4325,
+        "max": 4556
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 1.2,
+        "height": 0.4
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "when": {
+            "path": "Age",
+            "lt": 0
+          },
+          "model": {
+            "kind": "parts",
+            "family": "turtle_baby_1_21",
+            "textures": [
+              "entity/turtle/big_sea_turtle"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.5–1.21.10"
+        },
+        {
+          "id": "egg",
+          "when": {
+            "path": "has_egg",
+            "eq": true
+          },
+          "model": {
+            "kind": "parts",
+            "family": "turtle_egg_1_21",
+            "textures": [
+              "entity/turtle/big_sea_turtle"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.5–1.21.10"
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "turtle_adult",
+            "textures": [
+              "entity/turtle/big_sea_turtle"
+            ],
+            "pose": {
+              "headPart": "head",
+              "hiddenParts": [
+                "egg_belly"
+              ]
+            }
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.5–1.21.10"
+        }
+      ]
     }
   ]
 }
