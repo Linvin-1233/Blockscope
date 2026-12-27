@@ -20,8 +20,6 @@ mod llama_decor;
 /// Data version that introduced the 26.2 wolf, cat and fox catalog entries.
 const COMPANIONS_26_2: i32 = 4786;
 const COMPANIONS_1_20_1: i32 = 3465;
-/// Data version that introduced the 26.2 sheep catalog entry.
-const SHEEP_26_2: i32 = 4671;
 
 /// `DyeColor.getTextureDiffuseColor`, indexed by the saved dye id. Collars and
 /// the sheep undercoat use this palette; the wool layer uses `sheep_wool_color`.
@@ -47,15 +45,15 @@ pub(crate) fn apply(
     pose: &mut ResolvedPose,
     code_paths: &mut BTreeSet<&'static str>,
 ) {
-    if builtin
-        && historical_companions::apply(entity, data_version, family, variant, pose, code_paths)
-    {
-        return;
+    if builtin {
+        if historical_companions::apply(entity, data_version, family, variant, pose, code_paths) {
+            return;
+        }
+        crate::animal_historical::prepare(entity, data_version, family, variant, pose);
     }
-    crate::animal_historical::prepare(entity, data_version, family, variant, pose);
     apply_saved_pose(entity, data_version, &family.id, pose);
     animal_small_pose::apply(entity, data_version, &family.id, &variant.id, pose);
-    apply_saved_textures(entity, data_version, family, variant);
+    apply_saved_textures(entity, data_version, family, variant, builtin);
     historical_rabbit::apply(entity, data_version, &family.id, variant, pose);
     let modern_wolf = builtin
         && historical_companions::modern_wolf(entity, data_version)
@@ -67,13 +65,19 @@ pub(crate) fn apply(
     if modern_wolf {
         historical_companions::separate_wolf_overlays(&mut Arc::make_mut(family).parts);
     }
-    crate::animal_historical::spring_leg_uvs(entity, data_version, family);
+    if builtin {
+        crate::animal_historical::spring_leg_uvs(entity, data_version, family);
+    }
     llama_decor::apply(entity, data_version, family, variant);
     crate::animal_attachments::apply(entity, data_version, family, variant, pose);
 }
 
 /// Top-level NBT keys this module reads for the given entity.
-pub(crate) fn consumed_paths(entity: &Entity, data_version: i32) -> &'static [&'static str] {
+pub(crate) fn consumed_paths(
+    entity: &Entity,
+    data_version: i32,
+    builtin: bool,
+) -> &'static [&'static str] {
     if animal_small_pose::uses_bee_pose(entity, data_version) {
         return &["OnGround"];
     }
@@ -105,6 +109,9 @@ pub(crate) fn consumed_paths(entity: &Entity, data_version: i32) -> &'static [&'
             _ => {}
         }
     }
+    let reads_mount_equipment = data_version >= COMPANIONS_26_2
+        || (builtin
+            && (data_version == COMPANIONS_1_21_11 || (3463..=3465).contains(&data_version)));
     match entity.id.as_str() {
         "minecraft:wolf"
             if data_version >= COMPANIONS_26_2 || data_version == COMPANIONS_1_21_11 =>
@@ -143,41 +150,35 @@ pub(crate) fn consumed_paths(entity: &Entity, data_version: i32) -> &'static [&'
         }
         "minecraft:dolphin" if data_version >= COMPANIONS_26_2 => &["HandItems", "equipment"],
         "minecraft:pig" | "minecraft:strider"
-            if data_version >= COMPANIONS_26_2
-                || data_version == 4671
-                || crate::animal_historical::shared_layer(entity, data_version)
-                || crate::animal_equipment::uses_legacy_pig_saddle(entity, data_version)
-                || (3463..=3465).contains(&data_version) =>
+            if reads_mount_equipment
+                || (builtin
+                    && (crate::animal_historical::shared_layer(entity, data_version)
+                        || crate::animal_equipment::uses_legacy_pig_saddle(
+                            entity,
+                            data_version,
+                        ))) =>
         {
             &["Saddle", "equipment"]
         }
-        "minecraft:horse"
-            if data_version >= COMPANIONS_26_2
-                || data_version == 4671
-                || (3463..=3465).contains(&data_version) =>
-        {
-            &[
-                "SaddleItem",
-                "ArmorItem",
-                "body_armor_item",
-                "equipment",
-                "Passengers",
-            ]
-        }
+        "minecraft:horse" if reads_mount_equipment => &[
+            "SaddleItem",
+            "ArmorItem",
+            "body_armor_item",
+            "equipment",
+            "Passengers",
+        ],
         "minecraft:camel"
         | "minecraft:donkey"
         | "minecraft:mule"
         | "minecraft:skeleton_horse"
         | "minecraft:zombie_horse"
-            if data_version >= COMPANIONS_26_2
-                || data_version == 4671
-                || (3463..=3465).contains(&data_version) =>
+            if reads_mount_equipment =>
         {
             &["SaddleItem", "equipment", "Passengers"]
         }
         "minecraft:armadillo"
             if (data_version >= COMPANIONS_26_2
-                || crate::animal_historical::shared_layer(entity, data_version))
+                || (builtin && crate::animal_historical::shared_layer(entity, data_version)))
                 && matches!(entity.data.get("state"), Some(NbtValue::String(state)) if matches!(state.as_str(), "idle" | "rolling" | "scared" | "unrolling")) =>
         {
             &["state"]
@@ -259,6 +260,7 @@ fn apply_saved_textures(
     data_version: i32,
     family: &mut Arc<ModelFamily>,
     variant: &mut Arc<EntityVariant>,
+    builtin: bool,
 ) {
     match entity.id.as_str() {
         "minecraft:wolf" if data_version >= COMPANIONS_26_2 => {
@@ -270,19 +272,18 @@ fn apply_saved_textures(
             );
             collar_tint(entity, variant);
         }
-        "minecraft:wolf" if autumn_companion_baby(entity, data_version, &family.id) => {
+        "minecraft:wolf" if builtin && autumn_companion_baby(entity, data_version, &family.id) => {
             wolf_textures(entity, legacy_wolf_angry(entity), false, variant);
             collar_tint(entity, variant);
         }
         "minecraft:cat" if data_version >= COMPANIONS_26_2 => collar_tint(entity, variant),
         "minecraft:fox"
             if data_version >= COMPANIONS_26_2
-                || data_version == 4671
-                || (3463..=3465).contains(&data_version) =>
+                || (builtin && (data_version == 4671 || (3463..=3465).contains(&data_version))) =>
         {
             fox_textures(entity, &family.id, variant)
         }
-        "minecraft:sheep" => sheep_layers(entity, data_version, family, variant),
+        "minecraft:sheep" => sheep_layers(entity, data_version, family, variant, builtin),
         _ => {}
     }
 }
@@ -468,10 +469,13 @@ fn sheep_layers(
     data_version: i32,
     family: &mut Arc<ModelFamily>,
     variant: &mut Arc<EntityVariant>,
+    builtin: bool,
 ) {
-    let historical = crate::animal_historical::historical_sheep(data_version, &family.id);
-    let undercoat = historical || data_version >= SHEEP_26_2;
-    if !undercoat && !crate::animal_historical::legacy_farm_release(data_version) {
+    let historical =
+        builtin && crate::animal_historical::historical_sheep(data_version, &family.id);
+    let undercoat = historical || data_version > COMPANIONS_1_21_11;
+    let legacy = builtin && crate::animal_historical::legacy_farm_release(data_version);
+    if !undercoat && !legacy {
         return;
     }
     let index = saved_dye(entity.data.get("Color")).unwrap_or(0);

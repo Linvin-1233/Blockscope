@@ -91,17 +91,19 @@ pub(crate) fn apply(
     if is_builtin && historical_equines::apply(entity, data_version, family, variant, pose) {
         return;
     }
-    if (3463..=3465).contains(&data_version) || uses_legacy_pig_saddle(entity, data_version) {
+    if is_builtin
+        && ((3463..=3465).contains(&data_version) || uses_legacy_pig_saddle(entity, data_version))
+    {
         legacy_saddles(entity, family, variant, pose);
         return;
     }
-    let historical = crate::animal_historical::shared_layer(entity, data_version);
+    let historical = is_builtin && crate::animal_historical::shared_layer(entity, data_version);
     if entity.id == "minecraft:armadillo" && (historical || data_version >= MODERN_MODELS) {
         armadillo_shell(entity, historical, family, pose);
         return;
     }
-    let autumn_baby =
-        crate::animal_historical::autumn_companion_baby(entity, data_version, &family.id);
+    let autumn_baby = is_builtin
+        && crate::animal_historical::autumn_companion_baby(entity, data_version, &family.id);
     if autumn_baby
         && entity.id == "minecraft:wolf"
         && let VariantModel::Parts(parts) = &mut Arc::make_mut(variant).model
@@ -110,7 +112,7 @@ pub(crate) fn apply(
         // to remain visible in the strict depth test, before appending armor.
         materialize_overlays_with_inflate(family, parts, 0.001);
     }
-    if data_version == 4671 || historical || autumn_baby {
+    if (is_builtin && data_version == 4671) || historical || autumn_baby {
         historical_equipment(entity, family, variant, pose);
         return;
     }

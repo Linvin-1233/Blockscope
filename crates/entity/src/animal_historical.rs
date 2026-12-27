@@ -218,7 +218,6 @@ pub(crate) fn prepare(
         };
         let id = format!("{name}_1_21_farm");
         let Some(source) = LAYERS.iter().find(|source| source.id == id) else {
-            // A custom catalog can supply its own family for the same species.
             return;
         };
         source

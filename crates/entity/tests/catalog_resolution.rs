@@ -109,7 +109,10 @@ fn custom_arrow_ranges_accept_unlisted_versions_without_claiming_shake_support()
         }
         assert!(catalog.resolve(&arrow, 4557).version_fallback, "{species}");
     }
-    assert!(fallback.is_empty(), "unexpected version fallback: {fallback:?}");
+    assert!(
+        fallback.is_empty(),
+        "unexpected version fallback: {fallback:?}"
+    );
 }
 
 fn assert_custom_model(catalog: &EntityCatalog, entity: &Entity, version: i32, family_id: &str) {

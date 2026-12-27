@@ -327,10 +327,12 @@ impl EntityCatalog {
 
         let (entity_type, version_fallback) = self.select_version(candidates, data_version);
         let version_fallback = version_fallback
-            || (matches!(
-                entity.id.as_str(),
-                "minecraft:arrow" | "minecraft:spectral_arrow"
-            ) && !crate::monster_state::arrow_version_is_verified(data_version));
+            || (self.is_builtin()
+                && matches!(
+                    entity.id.as_str(),
+                    "minecraft:arrow" | "minecraft:spectral_arrow"
+                )
+                && !crate::monster_state::arrow_version_is_verified(data_version));
         let health_variant = self
             .is_builtin()
             .then(|| crate::monster_health::select_variant(&entity_type, entity, data_version))
@@ -375,7 +377,7 @@ impl EntityCatalog {
         }
         crate::equipment::apply_hands(entity, &mut variant);
         crate::armor::apply_armor(entity, data_version, &mut variant, &mut family, &mut pose);
-        let mut code_paths = code_paths(entity, data_version);
+        let mut code_paths = code_paths(entity, data_version, self.is_builtin());
         crate::animal_state::apply(
             entity,
             data_version,
@@ -590,12 +592,12 @@ impl EntityCatalog {
 }
 
 /// Top-level NBT keys read by the code-driven state modules.
-fn code_paths(entity: &Entity, data_version: i32) -> BTreeSet<&'static str> {
+fn code_paths(entity: &Entity, data_version: i32, builtin: bool) -> BTreeSet<&'static str> {
     let mut paths = BTreeSet::new();
     for source in [
         crate::equipment::consumed_paths(entity),
         crate::armor::consumed_paths(entity),
-        crate::animal_state::consumed_paths(entity, data_version),
+        crate::animal_state::consumed_paths(entity, data_version, builtin),
         crate::monster_state::consumed_paths(entity, data_version),
         crate::humanoid_state::consumed_paths(entity),
     ] {
