@@ -176,6 +176,66 @@ fn portal_surface_diagnostics_distinguish_missing_assets_limits_and_gateway_beam
 }
 
 #[test]
+fn gateway_beam_diagnostics_follow_verified_saved_age() {
+    use crate::prepare_scene_mesh;
+    use blockscope_material::MaterialSet;
+    use blockscope_mesh::MeshLimits;
+
+    let pack = tempfile::tempdir().unwrap();
+    write_png(pack.path(), "environment/end_sky", 1, 1, &[1, 2, 3, 0]);
+    write_png(
+        pack.path(),
+        "entity/end_portal/end_portal",
+        1,
+        1,
+        &[4, 5, 6, 0],
+    );
+    let materials = MaterialSet::open(assets(pack.path())).unwrap();
+    let limits = MeshLimits::default();
+    for (version, age, expected_code) in [
+        (4903, Some(NbtValue::Long(199)), Some(MISSING_CONTEXT)),
+        (4903, Some(NbtValue::Long(200)), None),
+        (3463, Some(NbtValue::Long(200)), None),
+        (5023, Some(NbtValue::Long(600)), None),
+        (4903, None, Some(MISSING_CONTEXT)),
+        (4903, Some(NbtValue::Int(200)), Some(INVALID_STATE)),
+        (
+            4903,
+            Some(NbtValue::String("200".into())),
+            Some(INVALID_STATE),
+        ),
+        (0, Some(NbtValue::Long(200)), Some(MISSING_CONTEXT)),
+        (4904, Some(NbtValue::Long(200)), Some(MISSING_CONTEXT)),
+    ] {
+        let mut data = NbtCompound::default();
+        if let Some(age) = &age {
+            data.insert("Age".into(), age.clone());
+        }
+        let mut gateway = scene("minecraft:end_gateway", data);
+        gateway.regions[0].data_version = version;
+        let result = prepare_scene_mesh(
+            &gateway,
+            Some(&materials),
+            &limits,
+            Default::default(),
+            None,
+        )
+        .unwrap();
+        let codes: Vec<_> = result
+            .report
+            .diagnostics
+            .iter()
+            .map(|entry| entry.code)
+            .collect();
+        assert_eq!(
+            codes,
+            expected_code.as_slice(),
+            "gateway DataVersion {version}, Age {age:?}",
+        );
+    }
+}
+
+#[test]
 fn visible_slots_exclude_air_zero_negative_and_out_of_range() {
     let mut data = NbtCompound::default();
     data.insert(
