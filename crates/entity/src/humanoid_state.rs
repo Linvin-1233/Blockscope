@@ -13,6 +13,8 @@ mod profile;
 pub(crate) use profile::prepare_mannequin;
 #[path = "humanoid_pose.rs"]
 mod saved_pose;
+#[path = "humanoid_wings.rs"]
+mod wings;
 
 /// `minecraft:piglin_loved` from the 26.2 jar, with `#minecraft:gold_ores`
 /// already expanded. `PiglinAi.isLovedItem` only tests membership.
@@ -103,6 +105,7 @@ pub(crate) fn apply(
     if entity.id == "minecraft:armor_stand" {
         armor_stand_equipment::apply(entity, data_version, family, variant, pose);
     }
+    wings::apply(entity, data_version, family, variant);
     apply_bogged(entity, pose);
     apply_illagers(entity, variant, pose);
 
