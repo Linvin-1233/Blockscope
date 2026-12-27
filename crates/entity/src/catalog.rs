@@ -47,7 +47,6 @@ const ENTITY_FILES: &[&str] = &[
     include_str!("../data/entities/animal_aquatic.json"),
     include_str!("../data/entities/animal_land_mammals.json"),
     include_str!("../data/entities/new26.json"),
-    include_str!("../data/entities/cushion.json"),
     include_str!("../data/entities/legacy/animal_fish.json"),
     include_str!("../data/entities/legacy/animal_aquatic.json"),
     include_str!("../data/entities/legacy/animal_small.json"),
@@ -135,7 +134,6 @@ const MODEL_FILES: &[&str] = &[
     include_str!("../data/models/misc/boats.json"),
     include_str!("../data/models/misc/armor_stand.json"),
     include_str!("../data/models/misc/leash_knot.json"),
-    include_str!("../data/models/misc/cushion.json"),
     include_str!("../data/models/misc/projectiles.json"),
     include_str!("../data/models/misc/extras_crystal.json"),
     include_str!("../data/models/misc/extras_projectiles.json"),
@@ -320,11 +318,6 @@ impl EntityCatalog {
             _ => 1.0,
         };
         let mut pose = resolve_pose(entity, pose_rules, default_scale);
-        if family.id == "cushion" {
-            // At a cardinal midpoint, Direction.fromYRot rounds toward increasing yaw.
-            let quadrant = (f64::from(pose.yaw) / 90.0 + 0.5).floor() as i32 & 3;
-            pose.yaw = quadrant as f32 * 90.0;
-        }
         let state = resolve_state(entity, data_version);
         if let crate::EntityState::Pillager(pillager) = &state {
             pillager.apply_pose(&mut pose);
