@@ -34,11 +34,6 @@ pub(super) fn process_streaming(
     let scene = file.into_scene().map_err(CliError::from)?;
     let parse_ms = parse_started.elapsed().as_secs_f64() * 1000.0;
     let content = request.content(context);
-    if blockscope_entity_mesh::requires_prepared_bounds(&scene) {
-        return Err(CliError::input(
-            "STREAM_MESH_UNSUPPORTED: streamMesh requires prepared bounds for overhanging base block geometry; use streamMesh=off",
-        ));
-    }
     if blockscope_entity_mesh::has_supplemental_geometry(&scene, content) {
         return Err(CliError::input(
             "STREAM_MESH_UNSUPPORTED: streamMesh is not supported for scenes with supplemental entity or block-entity geometry",
@@ -50,6 +45,15 @@ pub(super) fn process_streaming(
         .map(|materials| crate::material_snapshot(&scene, materials, content));
     let threads = request.threads.unwrap_or(context.default_threads);
     let mut options = options.clone();
+    let bounds_started = Instant::now();
+    let render_bounds = crate::runtime::stream_render_bounds(
+        &scene,
+        snapshot.as_ref(),
+        &context.mesh_limits,
+        context.mesh_options,
+    )?;
+    let bounds_ms = bounds_started.elapsed().as_secs_f64() * 1000.0;
+    options.render_bounds = Some(render_bounds);
     let auto_backend = options.backend == RenderBackend::Auto;
     if auto_backend {
         let estimate = crate::estimate_scene_quads(
@@ -168,6 +172,7 @@ pub(super) fn process_streaming(
 
     let statistics = output.statistics;
     let mut report = crate::empty_render_report(&scene, content);
+    report.render_bounds = render_bounds.into();
     if let Some(snapshot) = &snapshot {
         report.resources.materials = snapshot.diagnostics().clone();
         report.resources.missing_texture_paths = snapshot.textures().missing_paths().to_vec();
@@ -193,7 +198,7 @@ pub(super) fn process_streaming(
         }],
         "timings": {
             "parseMs": parse_ms,
-            "meshMs": (mesh_total_ms - render_chunk_ms).max(0.0),
+            "meshMs": bounds_ms + (mesh_total_ms - render_chunk_ms).max(0.0),
             "renderMs": render_ms,
             "pngMs": png_ms,
             "totalMs": started.elapsed().as_secs_f64() * 1000.0,

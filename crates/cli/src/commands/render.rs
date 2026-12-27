@@ -2,6 +2,7 @@ mod band;
 mod candidate;
 mod dda;
 mod output;
+mod preparation;
 mod terminal;
 use output::{print_render_stats, view_output_path, write_view_output};
 use terminal::terminal_options;
@@ -148,6 +149,7 @@ pub(crate) struct RenderArgs {
 
 pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
     let started = Instant::now();
+    let preparation_timing = std::env::var_os("BLOCKSCOPE_STREAM_TIMING").is_some();
     warn_forced(args.limits.force_limits);
     let background = parse_background(&args.background)?;
     let lighting = LightingProfile::parse(&args.lighting).ok_or_else(|| {
@@ -251,7 +253,9 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
     if use_dda {
         return dda::run(&args, &scene, &view_options[0], parse_ms, started);
     }
+    let select_timing = preparation::Stage::new(preparation_timing, "selection");
     let decision = candidate::select(&args, &scene, &mut view_options[0])?;
+    drop(select_timing);
     let backend = view_options[0].backend;
     let band_rows = decision
         .as_ref()
@@ -261,7 +265,9 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
     #[cfg(feature = "diagnostics")]
     let material_start = Instant::now();
     let materials_stage = progress.stage("Loading materials");
+    let open_timing = preparation::Stage::new(preparation_timing, "material_open");
     let materials = load_materials(&args.assets)?;
+    drop(open_timing);
     materials_stage.finish();
     #[cfg(feature = "diagnostics")]
     let materials_ms = material_start.elapsed().as_secs_f64() * 1000.;
@@ -277,21 +283,44 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
         RenderBackend::Auto => !matches!(args.stream_mesh, StreamMeshMode::Off),
     };
     let mut stream_mesh = stream_requested
-        && !blockscope_entity_mesh::requires_prepared_bounds(&scene)
         && !decision.as_ref().map_or_else(
             || blockscope_entity_mesh::has_supplemental_geometry(&scene, args.content.options()),
             |d| d.full_mesh,
         );
     let mut effective_backend = backend;
-    let mut prepared_snapshot = None;
-
-    if stream_mesh && backend == RenderBackend::Auto {
-        let snapshot = materials
+    let snapshot_timing = preparation::Stage::new(preparation_timing, "snapshot");
+    let prepared_snapshot = if stream_mesh {
+        materials
             .as_ref()
-            .map(|materials| crate::material_snapshot(&scene, materials, args.content.options()));
+            .map(|materials| crate::material_snapshot(&scene, materials, args.content.options()))
+    } else {
+        None
+    };
+    drop(snapshot_timing);
+    let bounds_started = Instant::now();
+    let bounds_timing = preparation::Stage::new(preparation_timing, "bounds");
+    let stream_bounds = if stream_mesh {
+        let bounds = crate::runtime::stream_render_bounds(
+            &scene,
+            prepared_snapshot.as_ref(),
+            &limits,
+            args.mesh.options(),
+        )?;
+        for options in &mut view_options {
+            options.render_bounds = Some(bounds);
+        }
+        bounds
+    } else {
+        scene.bounds
+    };
+    let bounds_ms = bounds_started.elapsed().as_secs_f64() * 1000.0;
+    drop(bounds_timing);
+
+    let backend_timing = preparation::Stage::new(preparation_timing, "backend_selection");
+    if stream_mesh && backend == RenderBackend::Auto {
         let estimate = crate::estimate_scene_quads(
             &scene,
-            snapshot.as_ref(),
+            prepared_snapshot.as_ref(),
             &limits,
             args.threads,
             args.mesh.options(),
@@ -301,31 +330,31 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
             &view_options[0],
             estimate,
             true,
-            snapshot.as_ref().map(|snapshot| snapshot.textures()),
+            prepared_snapshot
+                .as_ref()
+                .map(|snapshot| snapshot.textures()),
             view_count,
         );
         effective_backend = decision.backend;
         if effective_backend == RenderBackend::Gpu && view_count > 1 {
             stream_mesh = false;
         }
-        prepared_snapshot = snapshot;
     }
 
+    drop(backend_timing);
+    let scene_timing = preparation::Stage::new(preparation_timing, "scene_prepare");
     let (scene, snapshot, textures, mesh, mut mesh_ms_total, mut report) = if stream_mesh {
-        let snapshot = prepared_snapshot.or_else(|| {
-            materials.as_ref().map(|materials| {
-                crate::material_snapshot(&scene, materials, args.content.options())
-            })
-        });
+        let snapshot = prepared_snapshot;
         let textures = snapshot
             .as_ref()
             .map(|snapshot| snapshot.textures().clone());
         let mut report = crate::empty_render_report(&scene, args.content.options());
+        report.render_bounds = stream_bounds.into();
         if let Some(snapshot) = &snapshot {
             report.resources.materials = snapshot.diagnostics().clone();
             report.resources.missing_texture_paths = snapshot.textures().missing_paths().to_vec();
         }
-        (scene, snapshot, textures, None, 0.0, report)
+        (scene, snapshot, textures, None, bounds_ms, report)
     } else {
         let bar = progress.bar("Building mesh");
         let prepared = {
@@ -360,6 +389,7 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
         (scene, snapshot, textures, Some(mesh), mesh_ms, report)
     };
 
+    drop(scene_timing);
     crate::note_ignored_block_entity_nbt(&mut report, args.limits.ignore_block_entity_nbt);
     if let Some(mesh) = &mesh {
         view_options = crate::resolve_view_backends(&scene, mesh, textures.as_ref(), &view_options);
@@ -386,8 +416,10 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
     let mut results = Vec::with_capacity(view_count);
     if let Some(rows) = band_rows {
         let options = &view_options[0];
+        let init_timing = preparation::Stage::new(preparation_timing, "renderer_init");
         let mut renderer =
             blockscope_render::band::BandRenderer::new(&scene, options, textures.as_ref(), rows)?;
+        drop(init_timing);
         let start = Instant::now();
         if let Some(mesh) = &mesh {
             renderer.render_pages(&mesh.pages)?;
@@ -470,6 +502,7 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
         result?;
     } else {
         for (view_index, options) in view_options.iter().enumerate() {
+            let init_timing = preparation::Stage::new(preparation_timing, "renderer_init");
             let mut renderer = match stream_target(
                 effective_backend,
                 &scene,
@@ -490,6 +523,7 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
                 }
                 Err(error) => return Err(error),
             };
+            drop(init_timing);
             let batch_stream = renderer.is_cpu();
             let mut render_chunk_ms = 0.0;
             let mut spill_error = None;

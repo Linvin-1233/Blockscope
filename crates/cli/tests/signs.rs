@@ -440,7 +440,7 @@ fn serve_renders_sign_text_and_rejects_a_stream_that_would_drop_it() {
         stdin.flush().unwrap();
         let response: serde_json::Value =
             serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
-        if mode == "on" {
+        if mode == "on" && id != "disabled" {
             assert_eq!(response["ok"], false);
             assert_eq!(response["error"]["code"], "STREAM_MESH_UNSUPPORTED");
         } else {

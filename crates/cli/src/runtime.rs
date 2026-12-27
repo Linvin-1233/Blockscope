@@ -23,8 +23,10 @@ use blockscope_scene::{Bounds, Scene};
 use std::path::Path;
 use std::time::Instant;
 
+mod bounds;
 mod content;
 mod streaming;
+pub(crate) use bounds::stream_render_bounds;
 pub(crate) use content::{
     empty_render_report, note_ignored_block_entity_nbt, print_content_diagnostics,
     render_report_json,
