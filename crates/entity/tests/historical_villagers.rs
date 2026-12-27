@@ -5,6 +5,7 @@ use blockscope_scene::Entity;
 const RELEASES: [i32; 16] = [
     3578, 3698, 3700, 3837, 3839, 3953, 3955, 4080, 4082, 4189, 4325, 4435, 4438, 4440, 4554, 4556,
 ];
+const BOUNDARIES: [i32; 8] = [3463, 3465, 4671, 4786, 4788, 4790, 4903, 5023];
 
 fn villager(species: &str, biome: &str, profession: &str, level: i32) -> Entity {
     Entity {
@@ -149,22 +150,41 @@ fn child_geometry_and_armor_preserve_atlas_dimensions_and_saved_rotation() {
         ),
         ("Count".into(), NbtValue::Byte(1)),
     ]));
-    child.data.insert(
-        "ArmorItems".into(),
-        NbtValue::List(NbtList::new(
-            NbtTagType::Compound,
-            vec![NbtValue::Compound(NbtCompound::default()); 3]
-                .into_iter()
-                .chain([helmet.clone()])
-                .collect(),
-        )),
-    );
-    for (version, armor_texture, has_armor_hat) in [
-        (3578, "models/armor/iron_layer_1", true),
-        (4080, "entity/equipment/humanoid/iron", true),
-        (4556, "entity/equipment/humanoid/iron", false),
+    let armor_items = NbtValue::List(NbtList::new(
+        NbtTagType::Compound,
+        vec![NbtValue::Compound(NbtCompound::default()); 3]
+            .into_iter()
+            .chain([helmet.clone()])
+            .collect(),
+    ));
+    child.data.insert("ArmorItems".into(), armor_items.clone());
+    let mut widths = Vec::new();
+    let mut expected_widths = Vec::new();
+    for (version, armor_texture, expected) in [
+        (3578, "models/armor/iron_layer_1", [4.5, 8.0, 7.5, 5.5]),
+        (3955, "models/armor/iron_layer_1", [4.5, 8.0, 7.5, 5.5]),
+        (
+            4080,
+            "entity/equipment/humanoid/iron",
+            [6.75, 12.0, 7.5, 8.25],
+        ),
+        (
+            4440,
+            "entity/equipment/humanoid/iron",
+            [6.75, 12.0, 7.5, 8.25],
+        ),
+        (
+            4554,
+            "entity/equipment/humanoid/iron",
+            [6.75, 12.0, 7.5, 8.25],
+        ),
+        (
+            4556,
+            "entity/equipment/humanoid/iron",
+            [6.75, 12.0, 7.5, 8.25],
+        ),
     ] {
-        if version == 4556 {
+        if version == 4440 {
             child.data.entries.remove("ArmorItems");
             child.data.insert(
                 "equipment".into(),
@@ -184,9 +204,134 @@ fn child_geometry_and_armor_preserve_atlas_dimensions_and_saved_rotation() {
         assert_eq!(armor.pivot, head.pivot);
         assert_eq!(armor.scale, head.scale);
         assert_eq!(armor.boxes[0].to[1] - armor.boxes[0].from[1], 8.0);
-        assert_eq!(part(&resolved, "armor_head_0_hat").is_some(), has_armor_hat);
+        widths.push((
+            version,
+            [
+                base_cube_width(&resolved, "hat"),
+                base_cube_width(&resolved, "hat_rim"),
+                base_cube_width(&resolved, "armor_head_0_head"),
+                base_cube_width(&resolved, "armor_head_0_hat"),
+            ],
+        ));
+        expected_widths.push((version, expected.map(Some)));
+    }
+    assert_eq!(
+        widths, expected_widths,
+        "scaled hat, brim, helmet and helmet overlay widths"
+    );
+    for version in [4671, 3463, 3465] {
+        if version == 3463 {
+            child.data.entries.remove("equipment");
+            child.data.insert("ArmorItems".into(), armor_items.clone());
+        }
+        let resolved = catalog.resolve(&child, version);
+        assert_eq!(
+            base_cube_width(&resolved, "armor_head_0_hat"),
+            Some(if version == 4671 { 8.25 } else { 5.5 }),
+            "{version}"
+        );
     }
     child.data.insert("ConversionTime".into(), NbtValue::Int(0));
     let curing = catalog.resolve(&child, 4556);
     assert!((curing.pose.yaw - child.rotation[0] - std::f32::consts::PI * 0.4).abs() < 0.001);
+}
+
+fn base_cube_width(resolved: &ResolvedEntity, name: &str) -> Option<f32> {
+    fn find(parts: &[ModelPart], name: &str, parent_scale: f32) -> Option<f32> {
+        parts.iter().find_map(|part| {
+            let scale = parent_scale * part.scale[0];
+            if part.name == name {
+                part.boxes
+                    .first()
+                    .map(|cube| scale * (cube.to[0] - cube.from[0] + 2.0 * cube.inflate))
+            } else {
+                find(&part.children, name, scale)
+            }
+        })
+    }
+    let ResolvedModel::Parts { family } = &resolved.model else {
+        panic!("expected villager parts");
+    };
+    find(&family.parts, name, resolved.pose.scale)
+}
+
+#[test]
+fn saved_babies_use_the_atlas_of_their_release() {
+    let catalog = EntityCatalog::builtin().unwrap();
+    for version in BOUNDARIES {
+        for species in ["villager", "zombie_villager"] {
+            let mut child = villager(species, "minecraft:desert", "minecraft:farmer", 5);
+            if species == "villager" {
+                child.data.insert("Age".into(), NbtValue::Int(-24000));
+                child.data.insert("IsBaby".into(), NbtValue::Byte(0));
+            } else {
+                child.data.insert("IsBaby".into(), NbtValue::Byte(1));
+            }
+            let resolved = catalog.resolve(&child, version);
+            let (suffix, type_dir) = if version >= 4786 {
+                ("_baby", "baby")
+            } else {
+                ("", "type")
+            };
+            assert!(!resolved.version_fallback && !resolved.variant_fallback);
+            assert_eq!(resolved.variant.id, "baby", "{species}/{version}");
+            assert_eq!(
+                textures(&resolved),
+                [
+                    format!("entity/{species}/{species}{suffix}"),
+                    format!("entity/{species}/{type_dir}/desert"),
+                ],
+                "{species}/{version}"
+            );
+            assert!(
+                !part(&resolved, "head")
+                    .unwrap()
+                    .boxes
+                    .iter()
+                    .any(|b| b.texture == 1)
+            );
+        }
+
+        let mut importer = villager("villager", "snow", "none", 1);
+        importer.data.insert("IsBaby".into(), NbtValue::Byte(1));
+        assert_eq!(catalog.resolve(&importer, version).variant.id, "baby");
+        importer.data.insert("Age".into(), NbtValue::Int(0));
+        assert_eq!(catalog.resolve(&importer, version).variant.id, "default");
+    }
+}
+
+#[test]
+fn adult_profession_and_level_controls_work_at_both_atlas_boundaries() {
+    let catalog = EntityCatalog::builtin().unwrap();
+    for version in BOUNDARIES {
+        for species in ["villager", "zombie_villager"] {
+            for (profession, level, badge) in [
+                ("none", 5, None),
+                ("nitwit", 5, None),
+                ("farmer", -2, Some("stone")),
+                ("farmer", 2, Some("iron")),
+                ("farmer", 3, Some("gold")),
+                ("farmer", 4, Some("emerald")),
+                ("farmer", 20, Some("diamond")),
+            ] {
+                let adult = villager(species, "minecraft:swamp", profession, level);
+                let resolved = catalog.resolve(&adult, version);
+                let expected: Vec<_> = [
+                    Some(format!("entity/{species}/{species}")),
+                    Some(format!("entity/{species}/type/swamp")),
+                    (profession != "none")
+                        .then(|| format!("entity/{species}/profession/{profession}")),
+                    badge.map(|name| format!("entity/{species}/profession_level/{name}")),
+                ]
+                .into_iter()
+                .flatten()
+                .collect();
+                assert_eq!(
+                    textures(&resolved),
+                    expected,
+                    "{species}/{profession}/{level}/{version}"
+                );
+            }
+        }
+    }
 }
