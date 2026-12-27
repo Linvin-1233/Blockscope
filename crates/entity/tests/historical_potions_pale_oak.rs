@@ -63,21 +63,42 @@ fn pale_oak_boats_use_native_hull_and_atlas_from_1_21_2() {
 }
 
 #[test]
-fn historical_pale_oak_boats_render_paddles_at_zero_rowing_time() {
+fn static_boats_and_rafts_render_paddles_at_zero_rowing_time() {
     let catalog = EntityCatalog::builtin().unwrap();
-    for id in ["pale_oak_boat", "pale_oak_chest_boat"] {
-        let boat = entity(id, [0.0, 0.0]);
-        for version in [4080, 4082] {
-            let pose = catalog.resolve(&boat, version).pose;
-            for (paddle, expected_yaw) in [("left_paddle", 37.8653), ("right_paddle", 142.1347)] {
-                let rotation = pose
-                    .part_rotations
-                    .get(paddle)
-                    .unwrap_or_else(|| panic!("{id} at {version} uses the unposed {paddle}"));
-                assert!((rotation[0] - 37.5).abs() < 0.0001);
-                assert!((rotation[1] - expected_yaw).abs() < 0.0001);
-                assert!((rotation[2] + 11.25).abs() < 0.0001);
-            }
+    for (id, version, wood, family_id) in [
+        ("boat", 3463, Some("cherry"), "boat"),
+        ("chest_boat", 3465, Some("dark_oak"), "chest_boat"),
+        ("boat", 3465, Some("bamboo"), "raft_legacy"),
+        ("chest_boat", 3465, Some("bamboo"), "chest_raft_legacy"),
+        ("boat", 3578, Some("bamboo"), "raft"),
+        ("chest_boat", 3955, Some("bamboo"), "chest_raft"),
+        ("pale_oak_boat", 4080, None, "boat"),
+        ("pale_oak_chest_boat", 4082, None, "chest_boat"),
+        ("pale_oak_boat", 4189, None, "boat"),
+        ("pale_oak_chest_boat", 4189, None, "chest_boat"),
+        ("bamboo_raft", 4671, None, "raft"),
+        ("bamboo_chest_raft", 4903, None, "chest_raft"),
+        ("poplar_boat", 5023, None, "boat"),
+        ("poplar_chest_boat", 5023, None, "chest_boat"),
+    ] {
+        let mut boat = entity(id, [30.0, 0.0]);
+        if let Some(wood) = wood {
+            boat.data
+                .insert("Type".into(), NbtValue::String(wood.into()));
+        }
+        let resolved = catalog.resolve(&boat, version);
+        assert!(!resolved.version_fallback, "{id} at {version}");
+        let ResolvedModel::Parts { family } = &resolved.model else {
+            panic!("{id} at {version} must select the baked watercraft model");
+        };
+        assert_eq!(family.id, family_id);
+        for (paddle, expected_yaw) in [("left_paddle", 37.8653), ("right_paddle", 142.1347)] {
+            let rotation = resolved.pose.part_rotations.get(paddle).unwrap_or_else(|| {
+                panic!("{id}/{family_id} at {version} uses the unposed {paddle}")
+            });
+            assert!((rotation[0] - 37.5).abs() < 0.0001);
+            assert!((rotation[1] - expected_yaw).abs() < 0.0001);
+            assert!((rotation[2] + 11.25).abs() < 0.0001);
         }
     }
 }
