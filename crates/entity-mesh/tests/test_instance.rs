@@ -70,9 +70,15 @@ fn mesh(version: i32, original_origin: Option<[i32; 3]>, data: NbtCompound) -> E
         bounds: scene.bounds,
         diagnostics: Vec::new(),
     };
-    let replacements =
-        append_block_entity_details(&scene, &source, &items, None, &mut mesh, &Default::default())
-            .unwrap();
+    let replacements = append_block_entity_details(
+        &scene,
+        &source,
+        &items,
+        None,
+        &mut mesh,
+        &Default::default(),
+    )
+    .unwrap();
     assert!(replacements.is_empty());
     mesh
 }
