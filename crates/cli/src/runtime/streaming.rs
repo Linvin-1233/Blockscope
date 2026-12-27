@@ -3,19 +3,23 @@ use crate::CliError;
 use blockscope_material::{MaterialSnapshot, TextureSet};
 use blockscope_mesh::{
     BlockCatalog, ColorBlockCatalog, MeshBuildOptions, MeshError, MeshLimits, MeshPage,
-    MeshStatistics, NO_TEXTURE, PageProgress, SurfaceCatalog, region_palette_id, try_stream_mesh,
+    MeshStatistics, NO_TEXTURE, PageProgress, try_stream_mesh,
 };
 #[cfg(feature = "gpu")]
 use blockscope_render::GpuRenderSession;
 use blockscope_render::{
-    RenderBackend, RenderError, RenderOptions, RenderOutput, StreamingRenderer,
+    RenderBackend, RenderError, RenderOptions, RenderOutput, StreamingRenderer, uses_portal_effect,
 };
 use blockscope_scene::Scene;
+use std::ops::ControlFlow;
 
-/// Decide before drawing any chunk, using only effects on emitted block faces.
+/// Check an explicit GPU request before allocating a renderer on a no-GPU build.
 pub(crate) fn stream_requires_portal_cpu(
     scene: &Scene,
     snapshot: Option<&MaterialSnapshot>,
+    limits: &MeshLimits,
+    threads: u32,
+    options: MeshBuildOptions,
 ) -> Result<bool, MeshError> {
     if cfg!(feature = "gpu") {
         return Ok(false);
@@ -24,62 +28,24 @@ pub(crate) fn stream_requires_portal_cpu(
         return Ok(false);
     };
     let textures = snapshot.textures();
-    let is_projected = |id| id != NO_TEXTURE && textures.portal_effect(id).is_some();
-    let mut surfaces = None;
-
-    for (region_index, region) in scene.regions.iter().enumerate().rev() {
-        let mut projected = Vec::new();
-        projected
-            .try_reserve_exact(region.palette.len())
-            .map_err(|_| MeshError::limit("projected palette allocation failed"))?;
-        projected.extend(region.palette.iter().map(|state| {
-            snapshot
-                .resolve(state)
-                .model
-                .quads
-                .iter()
-                .any(|quad| is_projected(quad.texture))
-        }));
-        if !projected.contains(&true) {
-            continue;
-        }
-        let [width, _, depth] = region.size.map(u64::from);
-        for (index, id) in (0..).zip(region.states.iter()) {
-            if projected.get(id as usize) != Some(&true) {
-                continue;
-            }
-            let local = [index % width, index / width / depth, index / width % depth];
-            let position = std::array::from_fn(|axis| region.origin[axis] + local[axis] as i64);
-            // Any valid later cell wins, including air.
-            if scene.regions[region_index + 1..]
-                .iter()
-                .any(|later| region_palette_id(later, position).is_some())
-            {
-                continue;
-            }
-
-            let (catalog, scratch) = match &mut surfaces {
-                Some(surfaces) => surfaces,
-                None => {
-                    let (catalog, _) = SurfaceCatalog::try_new(scene, snapshot, |_| Ok(()))?;
-                    let scratch = catalog.scratch()?;
-                    surfaces.insert((catalog, scratch))
-                }
-            };
-            // Query one cell with the mesher's face culling (including gateway
-            // coverage). Only textures matter, so use cell-relative offsets.
-            let mut faces = scratch.faces(catalog, [0; 3], |offset| {
-                let world = std::array::from_fn(|axis| position[axis] + i64::from(offset[axis]));
-                scene.regions.iter().enumerate().rev().find_map(|(i, r)| {
-                    region_palette_id(r, world).map(|palette| [i as u32, palette])
-                })
-            });
-            if faces.any(|(quad, _, _)| is_projected(quad.texture)) {
-                return Ok(true);
-            }
-        }
+    // A cached texture or a state overwritten by a later region needn't draw
+    // the effect. Use the raw counts only to rule out a probe.
+    if !scene.statistics.blocks.keys().any(|state| {
+        snapshot.resolve(state).model.quads.iter().any(|quad| {
+            quad.texture != NO_TEXTURE && textures.portal_effect(quad.texture).is_some()
+        })
+    }) {
+        return Ok(false);
     }
-    Ok(false)
+
+    let flow = try_stream_mesh(scene, snapshot, limits, threads, options, None, |pages| {
+        if uses_portal_effect(&pages, Some(textures)) {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    })?;
+    Ok(flow.is_break())
 }
 
 /// Build a streaming mesh whose chunks are handed to `sink` by value.
@@ -118,7 +84,6 @@ pub(crate) fn try_scene_stream(
     progress: Option<PageProgress<'_>>,
     mut consume: impl FnMut(Vec<MeshPage>) -> Result<(), CliError>,
 ) -> Result<MeshStatistics, CliError> {
-    use std::ops::ControlFlow;
     let sink = |pages| match consume(pages) {
         Ok(()) => ControlFlow::Continue(()),
         Err(e) => ControlFlow::Break(e),

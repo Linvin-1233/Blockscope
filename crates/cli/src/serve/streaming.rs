@@ -55,13 +55,7 @@ pub(super) fn process_streaming(
     let bounds_ms = bounds_started.elapsed().as_secs_f64() * 1000.0;
     options.render_bounds = Some(render_bounds);
     let auto_backend = options.backend == RenderBackend::Auto;
-    if auto_backend && !cfg!(feature = "gpu") {
-        options.backend = RenderBackend::Cpu;
-    } else if options.backend == RenderBackend::Gpu
-        && crate::stream_requires_portal_cpu(&scene, snapshot.as_ref())?
-    {
-        options.backend = RenderBackend::Cpu;
-    } else if auto_backend {
+    if auto_backend {
         let estimate = crate::estimate_scene_quads(
             &scene,
             snapshot.as_ref(),
@@ -78,6 +72,16 @@ pub(super) fn process_streaming(
             1,
         )
         .backend;
+    } else if options.backend == RenderBackend::Gpu
+        && crate::stream_requires_portal_cpu(
+            &scene,
+            snapshot.as_ref(),
+            &context.mesh_limits,
+            threads,
+            context.mesh_options,
+        )?
+    {
+        options.backend = RenderBackend::Cpu;
     }
 
     let mut renderer = match crate::stream_target(

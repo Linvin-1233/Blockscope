@@ -317,14 +317,8 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
     drop(bounds_timing);
 
     let backend_timing = preparation::Stage::new(preparation_timing, "backend_selection");
-    if stream_mesh && backend == RenderBackend::Auto && !cfg!(feature = "gpu") {
-        effective_backend = RenderBackend::Cpu;
-    } else if stream_mesh && backend != RenderBackend::Cpu {
-        if backend == RenderBackend::Gpu
-            && crate::stream_requires_portal_cpu(&scene, prepared_snapshot.as_ref())?
-        {
-            effective_backend = RenderBackend::Cpu;
-        } else if backend == RenderBackend::Auto {
+    if stream_mesh && backend != RenderBackend::Cpu {
+        if backend == RenderBackend::Auto {
             let estimate = crate::estimate_scene_quads(
                 &scene,
                 prepared_snapshot.as_ref(),
@@ -343,6 +337,14 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
                 view_count,
             );
             effective_backend = decision.backend;
+        } else if crate::stream_requires_portal_cpu(
+            &scene,
+            prepared_snapshot.as_ref(),
+            &limits,
+            args.threads,
+            args.mesh.options(),
+        )? {
+            effective_backend = RenderBackend::Cpu;
         }
         if effective_backend == RenderBackend::Gpu && view_count > 1 {
             stream_mesh = false;
