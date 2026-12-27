@@ -277,6 +277,23 @@ fn one_twenty_one_four_pigs_select_the_legacy_saddle_record() {
 }
 
 #[test]
+fn farm_animals_select_explicit_records_for_each_registered_release() {
+    let catalog = EntityCatalog::builtin().unwrap();
+    for (label, version) in catalog.versions() {
+        for species in ["chicken", "cow", "mooshroom", "pig", "sheep"] {
+            for age in [0, -24000] {
+                let animal = entity(species, &[("Age", NbtValue::Int(age))]);
+                let resolved = catalog.resolve(&animal, *version);
+                let case = format!("{species}/{label}/{age}");
+                assert!(resolved.entity_type.versions.contains(*version), "{case}");
+                assert!(!resolved.version_fallback, "{case}");
+                assert!(!resolved.variant_fallback, "{case}");
+            }
+        }
+    }
+}
+
+#[test]
 fn seasonal_chicks_pitch_the_historical_head_and_the_modern_body() {
     let catalog = EntityCatalog::builtin().unwrap();
     for version in VERSIONS.into_iter().chain([4671, 4786, 4903, 5023]) {
