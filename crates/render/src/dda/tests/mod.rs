@@ -1,3 +1,4 @@
+mod eyes;
 mod index;
 mod parity;
 mod reference;
