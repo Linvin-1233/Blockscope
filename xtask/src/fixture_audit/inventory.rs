@@ -17,6 +17,7 @@ pub(super) struct TypeAudit {
     static_default: Option<&'static str>,
     geometry_evidence: BTreeMap<String, Geometry>,
     unchecked_blocks: BTreeSet<String>,
+    missing_layers: Vec<&'static str>,
     tests: Vec<&'static str>,
     pub consumed_paths: BTreeSet<String>,
     pub unchecked_paths: BTreeSet<String>,
@@ -109,8 +110,14 @@ impl TypeAudit {
                 self.unchecked_blocks.insert(block.clone());
             }
         }
+        // The beacon's three boxes and the projected gateway surface are
+        // real geometry, but neither provider builds the world-dependent beam.
+        if matches!(id, "minecraft:beacon" | "minecraft:end_gateway") {
+            self.missing_layers.push("beam");
+        }
         if !self.geometry_evidence.is_empty() {
-            self.geometry_implemented = Some(self.unchecked_blocks.is_empty());
+            self.geometry_implemented =
+                Some(self.unchecked_blocks.is_empty() && self.missing_layers.is_empty());
             self.tests.push(match id {
                 "minecraft:sign" | "minecraft:hanging_sign" => "crates/mesh/tests/signs.rs",
                 "minecraft:end_gateway" | "minecraft:end_portal" => "crates/mesh/tests/surface.rs",

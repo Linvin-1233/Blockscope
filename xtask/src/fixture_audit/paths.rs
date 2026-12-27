@@ -1,3 +1,4 @@
+use blockscope_entity_mesh::{EntityMeshDiagnostic, MISSING_ITEM, MISSING_SPECIAL, MISSING_TEXT};
 use blockscope_nbt::{NbtCompound, NbtValue};
 use std::collections::BTreeSet;
 
@@ -81,11 +82,92 @@ fn public_key(name: &str) -> &str {
     }
 }
 
-// Detail diagnostics use `block [x, y, z]: field: explanation`. Retain only
-// recognized path segments. A diagnostic is never evidence of consumption.
-pub(super) fn diagnostic(message: &str) -> Option<&str> {
-    let (_, detail) = message.strip_prefix("block [")?.split_once("]: ")?;
-    let (path, _) = detail.split_once(": ")?;
+pub(super) fn locations(
+    diagnostic: &EntityMeshDiagnostic,
+    id: &str,
+    data: &NbtCompound,
+    reads: &BTreeSet<String>,
+) -> BTreeSet<String> {
+    if diagnostic.code == MISSING_TEXT && matches!(id, "minecraft:sign" | "minecraft:hanging_sign")
+    {
+        return sign_lines(data);
+    }
+    let Some((prefix, _)) = diagnostic
+        .message
+        .strip_prefix("block [")
+        .and_then(|s| s.split_once("]: "))
+        .and_then(|(_, detail)| detail.split_once(": "))
+    else {
+        return BTreeSet::new();
+    };
+    let path = match prefix {
+        "gateway beam" if id == "minecraft:end_gateway" => Some("Age".into()),
+        "portal surface" => Some("state".into()),
+        _ if matches!(diagnostic.code, MISSING_ITEM | MISSING_SPECIAL)
+            && let Some(slot) = prefix
+                .strip_prefix("visible slot ")
+                .and_then(|s| s.parse().ok()) =>
+        {
+            visible_item(id, data, slot, reads)
+        }
+        _ => safe_path(prefix).map(str::to_owned),
+    };
+    path.into_iter().collect()
+}
+
+// The renderer reports a logical slot after duplicate resolution. The NBT
+// location is the last list element assigned to that slot, defaulting to 0.
+fn visible_item(
+    id: &str,
+    data: &NbtCompound,
+    slot: i64,
+    reads: &BTreeSet<String>,
+) -> Option<String> {
+    let path = match id {
+        "minecraft:vault" => "shared_data.display_item.id".to_owned(),
+        "minecraft:brushable_block" => "item.id".to_owned(),
+        "minecraft:campfire" | "minecraft:shelf" => {
+            let NbtValue::List(list) = data.get("Items")? else {
+                return None;
+            };
+            let index = list.values.iter().rposition(|v| {
+                matches!(v, NbtValue::Compound(item)
+                    if item.get("Slot").and_then(super::integer_value).unwrap_or(0) == slot)
+            })?;
+            format!("Items[{index}].id")
+        }
+        _ => return None,
+    };
+    reads.contains(&path).then_some(path)
+}
+
+// Missing glyphs are reported per sign. Locate its selected, nonempty lines
+// without printing the text or claiming a particular glyph failed.
+fn sign_lines(data: &NbtCompound) -> BTreeSet<String> {
+    let mut paths = BTreeSet::new();
+    let nonempty = |value: &NbtValue| !matches!(value, NbtValue::String(s) if s.is_empty());
+    for side in ["front_text", "back_text"] {
+        if let Some(NbtValue::Compound(fields)) = data.get(side) {
+            if let Some(NbtValue::List(messages)) = fields.get("messages") {
+                for (i, message) in messages.values.iter().take(4).enumerate() {
+                    if nonempty(message) {
+                        paths.insert(format!("{side}.messages[{i}]"));
+                    }
+                }
+            }
+        } else if side == "front_text" {
+            for line in ["Text1", "Text2", "Text3", "Text4"] {
+                if data.get(line).is_some_and(nonempty) {
+                    paths.insert(line.into());
+                }
+            }
+        }
+    }
+    paths
+}
+
+// Never forward arbitrary compound keys or the free-form message.
+fn safe_path(path: &str) -> Option<&str> {
     for part in path.split('.') {
         let key = if let Some((key, index)) = part.split_once('[') {
             index.strip_suffix(']')?.parse::<u16>().ok()?;

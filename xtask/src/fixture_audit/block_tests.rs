@@ -150,6 +150,8 @@ fn resource_paths_point_to_selected_lines_and_saved_indices_not_slot_numbers() {
         ),
     ]);
     let records = &report["blockEntities"]["records"];
+    assert_eq!(records[0]["consumedPaths"], json!([]));
+    assert_eq!(records[0]["uncheckedPaths"], json!(["Text3"]));
     assert_eq!(
         records[0]["diagnosticPaths"]["ENTITY_MESH_MISSING_TEXT"],
         json!(["Text3"])
@@ -311,7 +313,7 @@ fn overlapping_records_keep_local_state_version_and_only_executed_sign_fields() 
         compound("profile", &string("private-key", "private-skin")),
     ]
     .concat();
-    let report = audit_regions(&[
+    let regions = [
         sample(
             "a",
             3465,
@@ -327,10 +329,36 @@ fn overlapping_records_keep_local_state_version_and_only_executed_sign_fields() 
             "minecraft:sign",
             string("Text3", "private-third"),
         ),
-    ]);
-    let blocks = &report["blockEntities"];
+    ];
+    // Missing glyphs still execute the line decoder. A missing font snapshot
+    // would skip it entirely, so supply an actual local font.
+    let dir = tempfile::tempdir().unwrap();
+    let fonts = dir.path().join("assets/minecraft/font");
+    fs::create_dir_all(&fonts).unwrap();
+    fs::write(
+        fonts.join("default.json"),
+        r#"{"providers":[{"type":"space","advances":{" ":4}}]}"#,
+    )
+    .unwrap();
+    let mut source = AssetSource::new();
+    source.add_dir(dir.path()).unwrap();
+    let materials = MaterialSet::open(source).unwrap();
+    let scene = LitematicFile::parse_bytes(
+        &litematic(7, None, 4903, &[], &regions),
+        &DecodeLimits::default(),
+        &LitematicLimits::default(),
+    )
+    .unwrap()
+    .into_scene()
+    .unwrap();
+    let blocks = serde_json::to_value(blocks::BlockAudit::build(
+        &scene,
+        registry::Registry::default(),
+        Some(&materials),
+    ))
+    .unwrap();
     assert_eq!(blocks["observed"], 3);
-    assert!(!report.to_string().contains("private-"));
+    assert!(!blocks.to_string().contains("private-"));
     let records = &blocks["records"];
     assert_eq!(records[0]["region"], "a");
     assert_eq!(records[0]["localPos"], json!([1, 1, 0]));

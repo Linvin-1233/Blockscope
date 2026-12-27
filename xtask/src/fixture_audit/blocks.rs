@@ -2,12 +2,16 @@ use super::inventory::{Geometry, TypeAudit, geometry, inventory};
 use super::paths;
 use super::registry::{Registry, canonical_id, owner, safe_id};
 use blockscope_entity_mesh::{
-    EntityContentOptions, EntityMeshLimits, MISSING_MODEL, MISSING_TEXTURE,
-    ScenePreparationOptions, audit_block_entity_reads, prepare_entity_mesh,
+    EntityContentOptions, EntityMeshDiagnostic, EntityMeshLimits, MISSING_MODEL, MISSING_TEXTURE,
+    ScenePreparationOptions, audit_block_entity_reads, has_sign_text, has_supplemental_geometry,
+    prepare_entity_mesh,
 };
 use blockscope_material::{MaterialKind, MaterialSet};
-use blockscope_mesh::{BlockCatalog, ColorBlockCatalog, region_palette_id};
-use blockscope_scene::{BlockEntity, BlockStateKey, Region, Scene};
+use blockscope_mesh::{
+    BlockCatalog, ColorBlockCatalog, EndPortalSurface, SignGeometry, region_palette_id,
+};
+use blockscope_nbt::NbtValue;
+use blockscope_scene::{BlockStateKey, Region, Scene};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -58,6 +62,9 @@ impl BlockAudit {
             .count();
         let version_verified = ids.values().filter(|id| id.version_verified).count();
         let reviewed = ids.values().filter(|id| id.reviewed).count();
+        let preparation = Preparation::run(scene, materials);
+        let preparation_error = preparation.as_ref().err().copied();
+        let prepared = preparation.unwrap_or_default();
         let mut records = Vec::new();
         for region in &scene.regions {
             // --data-version selects the ordinary entity catalog. A registry
@@ -67,9 +74,10 @@ impl BlockAudit {
             } else {
                 scene.metadata.minecraft_data_version
             };
-            for (index, block) in region.block_entities.iter().enumerate() {
-                let record =
-                    Record::inspect(region, index, block, version, &registry, &colors, materials);
+            for index in 0..region.block_entities.len() {
+                let record = Record::inspect(
+                    region, index, version, &registry, &colors, materials, &prepared,
+                );
                 let entry = ids.entry(canonical_id(&record.id)).or_default();
                 entry.observed += 1;
                 entry
@@ -81,7 +89,6 @@ impl BlockAudit {
                 records.push(record);
             }
         }
-        let preparation_error = collect_diagnostics(scene, materials, &mut records);
         let complete = !records.is_empty()
             && registry.complete
             && registered > 0
@@ -151,12 +158,18 @@ impl Record {
     fn inspect(
         region: &Region,
         index: usize,
-        block: &BlockEntity,
         data_version: i32,
         registry: &Registry,
         colors: &ColorBlockCatalog,
         materials: Option<&MaterialSet>,
+        prepared: &Preparation,
     ) -> Self {
+        let block = &region.block_entities[index];
+        let emitted = prepared
+            .diagnostics
+            .get(&region.name)
+            .and_then(|by_index| by_index.get(&index))
+            .map_or(&[][..], Vec::as_slice);
         let mut diagnostics = BTreeSet::new();
         let mut diagnostic_paths = BTreeMap::new();
         let release = registry.for_version(data_version);
@@ -165,7 +178,10 @@ impl Record {
         let registered = release.map(|r| r.types.entries.contains_key(&canonical));
         let mut diagnose = |code, path: &str| {
             diagnostics.insert(code);
-            diagnostic_paths.insert(code, BTreeSet::from([path.to_owned()]));
+            diagnostic_paths
+                .entry(code)
+                .or_insert_with(BTreeSet::new)
+                .insert(path.to_owned());
         };
         match registered {
             Some(false) => diagnose("ENTITY_MESH_UNKNOWN_BLOCK_ENTITY", "id"),
@@ -190,10 +206,51 @@ impl Record {
         if !paired {
             diagnose("ENTITY_MESH_BLOCK_ENTITY_MISMATCH", "id");
         }
-        let matched = state.filter(|_| paired && valid && registered != Some(false));
+        let facing_valid = state.is_none_or(valid_facing);
+        if !facing_valid {
+            diagnose("ENTITY_MESH_INVALID_BLOCK_ENTITY_STATE", "state.facing");
+        }
+        let matched =
+            state.filter(|_| paired && valid && facing_valid && registered != Some(false));
+        if matched.is_some() && canonical == "minecraft:beacon" {
+            // The renderer only supplies a base. Even a saved Levels value
+            // cannot establish sky visibility, beam sections or pyramid state.
+            diagnose("ENTITY_MESH_MISSING_CONTEXT", "Levels");
+        }
+        let geometry = matched.and_then(|s| geometry(s, colors));
+        let material = matched.zip(materials).and_then(|(state, materials)| {
+            let resolved = materials.resolve(state);
+            let info = materials.info_for(state)?;
+            if info.kind == MaterialKind::Unknown || resolved.model.quads.is_empty() {
+                diagnose(MISSING_MODEL, "state");
+            } else if !info.textured {
+                diagnose(MISSING_TEXTURE, "state");
+            }
+            Some(info.kind)
+        });
+        let executed = matched.filter(|state| {
+            if SignGeometry::from_state(state).is_some() {
+                prepared.signs
+            } else {
+                prepared.details
+            }
+        });
         let (consumed_paths, unchecked_paths) =
-            match audit_block_entity_reads(matched, &block.data, data_version) {
-                Ok(paths) => {
+            match audit_block_entity_reads(executed, &block.data, data_version) {
+                Ok(mut paths) => {
+                    // Every successfully prepared gateway enters diagnose_gateway_beam.
+                    // A long reaches its numeric comparison on the spawning branch
+                    // or the silent mature branch, never on an unverified release.
+                    if executed.and_then(EndPortalSurface::from_state)
+                        == Some(EndPortalSurface::Gateway)
+                        && matches!(block.data.get("Age"), Some(NbtValue::Long(_)))
+                        && emitted.iter().all(|d| {
+                            d.code != "ENTITY_MESH_MISSING_CONTEXT"
+                                || d.message.contains("gateway beam: spawn effect")
+                        })
+                    {
+                        paths.insert("Age".into());
+                    }
                     let unchecked = paths::unchecked(&block.data, &paths);
                     (paths, unchecked)
                 }
@@ -202,17 +259,16 @@ impl Record {
                     (BTreeSet::new(), BTreeSet::from(["<unchecked>".into()]))
                 }
             };
-        let geometry = matched.and_then(|s| geometry(s, colors));
-        let material = matched.zip(materials).and_then(|(state, materials)| {
-            let resolved = materials.resolve(state);
-            let info = materials.info_for(state)?;
-            if info.kind == MaterialKind::Unknown || resolved.model.quads.is_empty() {
-                diagnostics.insert(MISSING_MODEL);
-            } else if !info.textured {
-                diagnostics.insert(MISSING_TEXTURE);
+        for diagnostic in emitted {
+            diagnostics.insert(diagnostic.code);
+            let locations = paths::locations(diagnostic, &canonical, &block.data, &consumed_paths);
+            if !locations.is_empty() {
+                diagnostic_paths
+                    .entry(diagnostic.code)
+                    .or_default()
+                    .extend(locations);
             }
-            Some(info.kind)
-        });
+        }
         Self {
             region: region.name.clone(),
             index,
@@ -235,12 +291,49 @@ impl Record {
     }
 }
 
+fn valid_facing(state: &BlockStateKey) -> bool {
+    let Some(value) = state.properties.get("facing") else {
+        return true;
+    };
+    let block = canonical_id(&state.name);
+    let horizontal = matches!(value.as_str(), "north" | "south" | "east" | "west");
+    match owner(&block).and_then(|id| id.strip_prefix("minecraft:")) {
+        Some("shulker_box" | "barrel" | "dispenser" | "dropper" | "command_block" | "piston") => {
+            horizontal || matches!(value.as_str(), "up" | "down")
+        }
+        Some("hopper") => horizontal || value == "down",
+        Some("sign" | "hanging_sign" | "skull" | "banner") => {
+            block.contains("_wall_") && horizontal
+        }
+        Some(
+            "bed"
+            | "chest"
+            | "trapped_chest"
+            | "ender_chest"
+            | "furnace"
+            | "smoker"
+            | "blast_furnace"
+            | "beehive"
+            | "campfire"
+            | "lectern"
+            | "comparator"
+            | "bell"
+            | "vault"
+            | "shelf"
+            | "copper_golem_statue"
+            | "chiseled_bookshelf"
+            | "decorated_pot"
+            | "calibrated_sculk_sensor",
+        ) => horizontal,
+        _ => false,
+    }
+}
+
 fn valid_state(state: &BlockStateKey) -> bool {
     safe_id(&state.name).is_some()
         && state.properties.iter().all(|(key, value)| {
             let v = value.as_str();
             match key.as_str() {
-                "facing" => matches!(v, "north" | "south" | "east" | "west" | "up" | "down"),
                 "rotation" => v.parse::<u8>().is_ok_and(|n| n < 16),
                 "dusted" => v.parse::<u8>().is_ok_and(|n| n < 4),
                 "attached" | "has_book" | "waterlogged" => matches!(v, "true" | "false"),
@@ -251,53 +344,53 @@ fn valid_state(state: &BlockStateKey) -> bool {
         })
 }
 
-fn collect_diagnostics(
-    scene: &Scene,
-    materials: Option<&MaterialSet>,
-    records: &mut [Record],
-) -> Option<&'static str> {
-    if records.is_empty() {
-        return None;
-    }
-    if records
-        .iter()
-        .any(|r| r.diagnostics.contains("ENTITY_MESH_LIMIT"))
-    {
-        return Some("ENTITY_MESH_LIMIT");
-    }
-    let prepared = match prepare_entity_mesh(
-        scene,
-        materials,
-        None,
-        &EntityMeshLimits::default(),
-        EntityContentOptions {
+#[derive(Default)]
+struct Preparation {
+    signs: bool,
+    details: bool,
+    diagnostics: BTreeMap<String, BTreeMap<usize, Vec<EntityMeshDiagnostic>>>,
+}
+
+impl Preparation {
+    fn run(scene: &Scene, materials: Option<&MaterialSet>) -> Result<Self, &'static str> {
+        let content = EntityContentOptions {
             include_entities: false,
             include_block_entity_details: true,
-        },
-        ScenePreparationOptions::default().max_texture_bytes,
-    ) {
-        Ok(prepared) => prepared,
-        Err(error) => return Some(error.code),
-    };
-    // The preparation messages and resource paths can contain user-controlled
-    // data. Keep stable codes and safe locations in the original Scene.
-    let mut offsets = BTreeMap::new();
-    for (i, record) in records.iter().enumerate() {
-        if record.index == 0 {
-            offsets.insert(record.region.clone(), i);
+        };
+        if !has_supplemental_geometry(scene, content) {
+            return Ok(Self::default());
         }
-    }
-    for diagnostic in prepared.mesh.diagnostics {
-        let i = offsets[&diagnostic.region] + diagnostic.entity_index;
-        let record = &mut records[i];
-        record.diagnostics.insert(diagnostic.code);
-        if let Some(path) = paths::diagnostic(&diagnostic.message) {
-            record
-                .diagnostic_paths
-                .entry(diagnostic.code)
+        // Preserve the NBT budget before resource preparation. None validates
+        // the tree without running any field decoder.
+        for region in &scene.regions {
+            for block in &region.block_entities {
+                audit_block_entity_reads(None, &block.data, region.data_version)
+                    .map_err(|e| e.code.as_str())?;
+            }
+        }
+        let prepared = prepare_entity_mesh(
+            scene,
+            materials,
+            None,
+            &EntityMeshLimits::default(),
+            content,
+            ScenePreparationOptions::default().max_texture_bytes,
+        )
+        .map_err(|e| e.code)?;
+        let mut result = Self {
+            signs: has_sign_text(scene) && prepared.resources.text.fonts_loaded != 0,
+            details: prepared.mesh.statistics.block_entities != 0,
+            ..Self::default()
+        };
+        for diagnostic in prepared.mesh.diagnostics {
+            result
+                .diagnostics
+                .entry(diagnostic.region.clone())
                 .or_default()
-                .insert(path.to_owned());
+                .entry(diagnostic.entity_index)
+                .or_default()
+                .push(diagnostic);
         }
+        Ok(result)
     }
-    None
 }
