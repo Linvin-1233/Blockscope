@@ -317,25 +317,35 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
     drop(bounds_timing);
 
     let backend_timing = preparation::Stage::new(preparation_timing, "backend_selection");
-    if stream_mesh && backend == RenderBackend::Auto {
-        let estimate = crate::estimate_scene_quads(
+    if stream_mesh && backend != RenderBackend::Cpu {
+        if backend == RenderBackend::Auto {
+            let estimate = crate::estimate_scene_quads(
+                &scene,
+                prepared_snapshot.as_ref(),
+                &limits,
+                args.threads,
+                args.mesh.options(),
+            )?;
+            let decision = crate::backend_decision(
+                &scene,
+                &view_options[0],
+                estimate,
+                true,
+                prepared_snapshot
+                    .as_ref()
+                    .map(|snapshot| snapshot.textures()),
+                view_count,
+            );
+            effective_backend = decision.backend;
+        } else if crate::stream_requires_portal_cpu(
             &scene,
             prepared_snapshot.as_ref(),
             &limits,
             args.threads,
             args.mesh.options(),
-        )?;
-        let decision = crate::backend_decision(
-            &scene,
-            &view_options[0],
-            estimate,
-            true,
-            prepared_snapshot
-                .as_ref()
-                .map(|snapshot| snapshot.textures()),
-            view_count,
-        );
-        effective_backend = decision.backend;
+        )? {
+            effective_backend = RenderBackend::Cpu;
+        }
         if effective_backend == RenderBackend::Gpu && view_count > 1 {
             stream_mesh = false;
         }
@@ -407,9 +417,7 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
         }
     } else {
         for options in &mut view_options {
-            if options.backend == RenderBackend::Auto {
-                options.backend = effective_backend;
-            }
+            options.backend = effective_backend;
         }
     }
 

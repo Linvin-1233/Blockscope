@@ -1,5 +1,6 @@
 use super::*;
-use blockscope_mesh::Rgba;
+use blockscope_material::{MaterialErrorCode, MaterialKind, MaterialSnapshot};
+use blockscope_mesh::{EndPortalSurface, Rgba};
 
 pub(super) fn prepare(
     source: &AssetSource,
@@ -7,9 +8,16 @@ pub(super) fn prepare(
     state: &BlockStateKey,
     data: &NbtCompound,
     version: i32,
+    visible: bool,
 ) -> Result<DetailOutput, EntityMeshError> {
-    let mut output = DetailOutput::new();
+    let mut output = DetailOutput::new(visible);
     let n = name(state);
+    if n == "beacon" {
+        output.diagnostic(
+            MISSING_CONTEXT,
+            "Levels: beacon beam requires pyramid and sky visibility from the source world",
+        );
+    }
     if n.ends_with("_banner") {
         banner(&mut output, source, textures, state, data, version);
     }
@@ -40,11 +48,84 @@ pub(super) fn prepare(
             output.diagnostic(INVALID_STATE, "Book: saved stack and has_book block state disagree; renderer follows the saved block state");
         }
     }
-    if matches!(n, "end_portal" | "end_gateway") {
-        output.diagnostic(MISSING_CONTEXT, "portal surface: vanilla projected multilayer shader is unavailable in the CPU quad renderer; base geometry is retained");
+    if EndPortalSurface::from_state(state) == Some(EndPortalSurface::Gateway) {
+        diagnose_gateway_beam(&mut output, data, version);
     }
     Ok(output)
 }
+
+fn diagnose_gateway_beam(output: &mut DetailOutput, data: &NbtCompound, version: i32) {
+    // In these releases vanilla saves Age as a long, spawns for 200 ticks,
+    // and starts a newly loaded gateway with no persisted cooldown.
+    const VERIFIED_VERSIONS: &[i32] = &[
+        3463, 3465, 3578, 3698, 3700, 3837, 3839, 3953, 3955, 4080, 4082, 4189, 4325, 4435, 4438,
+        4440, 4554, 4556, 4671, 4786, 4788, 4790, 4903, 5023,
+    ];
+    let (code, message) = match data.get("Age") {
+        None => (MISSING_CONTEXT, "gateway beam: saved Age is missing"),
+        Some(NbtValue::Long(_)) if !VERIFIED_VERSIONS.contains(&version) => (
+            MISSING_CONTEXT,
+            "gateway beam: saved Age semantics are unverified for this data version",
+        ),
+        Some(NbtValue::Long(age)) if *age < 200 => (
+            MISSING_CONTEXT,
+            "gateway beam: spawn effect requires live world timing and height",
+        ),
+        Some(NbtValue::Long(_)) => return,
+        Some(_) => (INVALID_STATE, "gateway beam: Age must be an NBT long"),
+    };
+    output.diagnostic(code, message);
+}
+
+pub(super) fn diagnose_portal(
+    output: &mut DetailOutput,
+    source: &AssetSource,
+    textures: &mut TextureSet,
+    state: &BlockStateKey,
+) -> Result<(), EntityMeshError> {
+    let Some(portal) = EndPortalSurface::from_state(state) else {
+        return Ok(());
+    };
+    let gateway = portal == EndPortalSurface::Gateway;
+    // Base textures are already in this set. Reuse their IDs and cached misses.
+    if let Err(error) = textures.load_portal_effect(source, gateway) {
+        if error.code == MaterialErrorCode::AssetLimit {
+            return Err(EntityMeshError::limit(error.message));
+        }
+        output.diagnostic(
+            MISSING_TEXTURE,
+            format!("portal surface: {}", error.message),
+        );
+    }
+    Ok(())
+}
+
+pub(super) fn missing_static_skull_atlas(
+    state: &BlockStateKey,
+    materials: &MaterialSnapshot,
+) -> Option<String> {
+    let n = name(state);
+    if matches!(n, "player_head" | "player_wall_head")
+        || !(n.ends_with("_head") || n.ends_with("_skull"))
+    {
+        return None;
+    }
+    let info = materials.info_for(state)?;
+    if info.kind != MaterialKind::Fallback || info.textured {
+        return None;
+    }
+    let atlas = blockscope_mesh::block_entity_geometry(state)?
+        .textures
+        .into_iter()
+        .next()?
+        .path;
+    materials
+        .textures()
+        .missing_paths()
+        .contains(&atlas)
+        .then_some(atlas)
+}
+
 fn banner(
     output: &mut DetailOutput,
     source: &AssetSource,
@@ -120,6 +201,9 @@ fn banner(
             output.missing_texture(&format!("patterns[{index}]"));
             continue;
         };
+        if !output.visible {
+            continue;
+        }
         for model_quad in geometry.model.quads.iter().filter(|q| q.texture == 1) {
             let mut q = EntityQuad::from_model_quad(model_quad, 1.0 / 16.0, RenderLayer::Cutout);
             q.texture = texture;
@@ -352,6 +436,9 @@ fn pot(
             output.missing_texture(&format!("sherds[{index}]"));
             continue;
         };
+        if !output.visible {
+            continue;
+        }
         for model in geometry
             .model
             .quads
@@ -442,6 +529,9 @@ fn skull(
         output.missing_texture("profile.default_skin");
         return;
     };
+    if !output.visible {
+        return;
+    }
     let Some(geometry) = blockscope_mesh::block_entity_geometry(state) else {
         return;
     };

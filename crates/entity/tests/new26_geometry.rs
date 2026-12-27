@@ -2,10 +2,11 @@ use blockscope_entity::{
     EntityCatalog, ModelBox, ModelFamily, ModelPart, ResolvedEntity, ResolvedModel, VariantModel,
 };
 use blockscope_mesh::RenderLayer;
-use blockscope_nbt::{NbtCompound, NbtValue};
+use blockscope_nbt::{NbtCompound, NbtList, NbtTagType, NbtValue};
 use blockscope_scene::Entity;
 
 const MODEL_FILES: &[&str] = &[
+    include_str!("../data/models/animal/historical_camel.json"),
     include_str!("../data/models/animal/new26_camel_husk.json"),
     include_str!("../data/models/animal/new26_copper_golem.json"),
     include_str!("../data/models/animal/new26_happy_ghast.json"),
@@ -101,21 +102,101 @@ fn parts_variant(resolved: &ResolvedEntity) -> &blockscope_entity::PartsVariant 
 }
 
 #[test]
+fn new26_models_resolve_only_after_their_historical_release() {
+    let catalog = catalog();
+    for (id, absent, released) in [
+        ("camel_husk", 4556, &[4671][..]),
+        ("copper_golem", 4440, &[4554, 4556, 4671]),
+        ("happy_ghast", 4325, &[4435, 4438, 4440, 4554, 4556, 4671]),
+        ("nautilus", 4556, &[4671]),
+        ("zombie_nautilus", 4556, &[4671]),
+    ] {
+        assert!(resolve(&catalog, id, absent, NbtCompound::default()).version_fallback);
+        for &version in released {
+            let resolved = resolve(&catalog, id, version, NbtCompound::default());
+            assert!(!resolved.version_fallback, "{id} at {version}");
+            assert!(matches!(resolved.model, ResolvedModel::Parts { .. }));
+        }
+    }
+}
+
+#[test]
+fn happy_ghast_requires_a_real_harness_for_the_equipped_model() {
+    let catalog = catalog();
+    for item in ["minecraft:air", "minecraft:iron_horse_armor"] {
+        let resolved = resolve(&catalog, "happy_ghast", 4435, equipment("body", item));
+        assert_eq!(resolved.variant.id, "default", "{item}");
+    }
+    let resolved = resolve(
+        &catalog,
+        "happy_ghast",
+        4435,
+        equipment("body", "minecraft:red_harness"),
+    );
+    assert_eq!(resolved.variant.id, "harnessed");
+}
+
+#[test]
+fn equipped_happy_ghast_raises_unridden_goggles() {
+    let catalog = catalog();
+    let ghast = entity("happy_ghast", equipment("body", "minecraft:blue_harness"));
+    let resolved = catalog.resolve(&ghast, 4435);
+    let ResolvedModel::Parts { family } = &resolved.model else {
+        panic!("parts required");
+    };
+    let goggles = part(&family.parts, "goggles");
+    close(goggles.pivot[1], -9.0);
+    close(goggles.rotation[0], 45.000105_f32);
+
+    let mut ridden = ghast.clone();
+    ridden.data.insert(
+        "Passengers".into(),
+        NbtValue::List(NbtList {
+            element_type: NbtTagType::Compound,
+            values: vec![NbtValue::Compound(NbtCompound::default())],
+        }),
+    );
+    assert!(!goggles.visible_when.as_ref().unwrap().evaluate(&ridden));
+    let lowered = part(&family.parts, "goggles_lowered");
+    assert!(lowered.visible_when.as_ref().unwrap().evaluate(&ridden));
+    close(lowered.pivot[1], -14.0);
+    close(lowered.rotation[0], 0.0);
+}
+
+#[test]
+fn happy_ghast_baby_uses_the_baked_double_harness_transform() {
+    let catalog = catalog();
+    let mut data = equipment("body", "minecraft:blue_harness");
+    data.insert("Age".into(), NbtValue::Int(-24000));
+    let resolved = resolve(&catalog, "happy_ghast", 4435, data);
+    let ResolvedModel::Parts { family } = &resolved.model else {
+        panic!("parts required");
+    };
+    let harness_root = part(&family.parts, "baby_harness_root");
+    close(harness_root.scale[0] * resolved.pose.scale, 0.225625);
+    close(
+        family.translation[1] + harness_root.pivot[1] * resolved.pose.scale / 16.0,
+        1.501 - 18.597391 / 16.0,
+    );
+    close3(part(&family.parts, "body").scale, [0.9375; 3]);
+}
+
+#[test]
 fn new26_ids_use_exact_versions_dimensions_and_unreviewed_provenance() {
     let catalog = catalog();
     let expected = [
-        ("camel_husk", 1.7, 2.375, "animal"),
-        ("copper_golem", 0.49, 0.98, "misc"),
-        ("happy_ghast", 4.0, 4.0, "animal"),
-        ("nautilus", 0.875, 0.95, "animal"),
-        ("sulfur_cube", 0.49, 0.49, "monster"),
-        ("zombie_nautilus", 0.875, 0.95, "monster"),
+        ("camel_husk", 4786, 1.7, 2.375, "animal"),
+        ("copper_golem", 4786, 0.49, 0.98, "misc"),
+        ("happy_ghast", 4435, 4.0, 4.0, "animal"),
+        ("nautilus", 4671, 0.875, 0.95, "animal"),
+        ("sulfur_cube", 4786, 0.49, 0.49, "monster"),
+        ("zombie_nautilus", 4671, 0.875, 0.95, "monster"),
     ];
-    for (id, width, height, category) in expected {
+    for (id, first, width, height, category) in expected {
         for data_version in [4903, 5023] {
             let resolved = resolve(&catalog, id, data_version, NbtCompound::default());
             assert!(resolved.known, "{id} at {data_version}");
-            assert_eq!(resolved.entity_type.versions.min, 4786, "{id}");
+            assert_eq!(resolved.entity_type.versions.min, first, "{id}");
             assert_eq!(resolved.entity_type.versions.max, Some(5023), "{id}");
             assert_eq!(resolved.entity_type.category.as_str(), category, "{id}");
             close(resolved.dimensions.width, width);
@@ -191,6 +272,89 @@ fn camel_husk_has_no_saved_baby_variant() {
 }
 
 #[test]
+fn camel_husk_1_21_11_uses_the_baby_scale_from_saved_age() {
+    let catalog = catalog();
+    let mut baby = equipment("saddle", "minecraft:saddle");
+    baby.insert("Age".into(), NbtValue::Int(-24000));
+    let historical = resolve(&catalog, "camel_husk", 4671, baby.clone());
+    let ResolvedModel::Parts { family } = historical.model else {
+        panic!("parts required");
+    };
+    let root = part(&family.parts, "__jar_root__");
+    close(root.scale[0] * historical.pose.scale, 0.45);
+    close(root.pivot[1], 10.7912);
+    close(resolve(&catalog, "camel_husk", 4786, baby).pose.scale, 1.0);
+}
+
+#[test]
+fn camel_husk_restores_its_saved_sitting_pose() {
+    let catalog = catalog();
+    let mut sitting = equipment("saddle", "minecraft:saddle");
+    sitting.insert("LastPoseTick".into(), NbtValue::Long(-300));
+    for version in [4671, 4786] {
+        let resolved = resolve(&catalog, "camel_husk", version, sitting.clone());
+        let ResolvedModel::Parts { family } = &resolved.model else {
+            panic!("parts required");
+        };
+        close(part(&family.parts, "body").pivot[1], 0.1);
+        close(part(&family.parts, "right_front_leg").rotation[0], 90.0);
+        assert_eq!(
+            parts_variant(&resolved).textures[1],
+            "entity/equipment/camel_husk_saddle/saddle"
+        );
+    }
+}
+
+#[test]
+fn camel_husk_only_has_reins_when_ridden() {
+    let catalog = catalog();
+    let mut camel = entity("camel_husk", equipment("saddle", "minecraft:saddle"));
+    let model = family(&catalog, "camel_husk");
+    let saddle = part(&model.parts, "saddle").visible_when.as_ref().unwrap();
+    let reins = part(&model.parts, "saddle_reins")
+        .visible_when
+        .as_ref()
+        .unwrap();
+    assert!(saddle.evaluate(&camel));
+    assert!(!reins.evaluate(&camel));
+    camel.data.insert(
+        "Passengers".into(),
+        NbtValue::List(NbtList {
+            element_type: NbtTagType::Compound,
+            values: vec![NbtValue::Compound(NbtCompound::default())],
+        }),
+    );
+    assert!(reins.evaluate(&camel));
+    let wrong_saddle = entity("camel_husk", equipment("saddle", "minecraft:air"));
+    assert!(!saddle.evaluate(&wrong_saddle));
+}
+
+#[test]
+fn copper_golem_uses_oxidation_prefixes_in_1_21() {
+    let catalog = catalog();
+    let mut data = NbtCompound::default();
+    data.insert("weather_state".into(), NbtValue::String("exposed".into()));
+    for version in [4554, 4556, 4671] {
+        let resolved = resolve(&catalog, "copper_golem", version, data.clone());
+        assert_eq!(
+            parts_variant(&resolved).textures,
+            [
+                "entity/copper_golem/exposed_copper_golem",
+                "entity/copper_golem/exposed_copper_golem_eyes"
+            ]
+        );
+    }
+    let resolved = resolve(&catalog, "copper_golem", 4786, data);
+    assert_eq!(
+        parts_variant(&resolved).textures,
+        [
+            "entity/copper_golem/copper_golem_exposed",
+            "entity/copper_golem/copper_golem_eyes_exposed"
+        ]
+    );
+}
+
+#[test]
 fn copper_golem_oxidation_and_eye_overlay_are_exact() {
     let catalog = catalog();
     let family = family(&catalog, "copper_golem");
@@ -263,7 +427,7 @@ fn happy_ghast_babies_and_adult_harness_layer_are_exact() {
     let catalog = catalog();
     let adult = family(&catalog, "happy_ghast");
     assert_eq!(adult.texture_size, [64, 64]);
-    assert_eq!(adult.translation, [0.0, 7.75, 0.0]);
+    close(adult.translation[1], 1.501 + 72.048004 / 16.0);
     let adult_variant = resolve(&catalog, "happy_ghast", 4903, NbtCompound::default());
     let adult_parts = parts_variant(&adult_variant);
     close(adult_parts.scale, 4.0);
@@ -291,7 +455,7 @@ fn happy_ghast_babies_and_adult_harness_layer_are_exact() {
         panic!("parts required");
     };
     assert_eq!(baby_family.id, "happy_ghast_baby");
-    assert_eq!(baby_family.translation, [0.0, 1.840625, 0.0]);
+    close(baby_family.translation[1], 1.501 - 1.2008 / 16.0);
     close(parts_variant(&baby).scale, 0.95);
     let baby_body = part(&baby_family.parts, "body");
     assert_eq!(baby_body.pivot, [0.0, -16.0, 0.0]);
@@ -390,7 +554,7 @@ fn nautilus_families_preserve_baby_and_zombie_coral_geometry() {
     );
     close(
         part(&warm_family.parts, "yellow_coral_second").rotation[1],
-        -std::f32::consts::FRAC_PI_4,
+        -45.000105_f32,
     );
     assert_eq!(warm_family.texture_size, [128, 128]);
 }
@@ -413,7 +577,6 @@ fn sulfur_cube_preserves_size_shell_and_baby_states() {
     );
     assert_eq!(inner.boxes[0].texture, 1);
     assert_eq!(inner.boxes[0].layer, Some(RenderLayer::Translucent));
-    assert!(inner.visible_when.is_some());
 
     let mut size_one = NbtCompound::default();
     size_one.insert("Size".to_string(), NbtValue::Int(0));

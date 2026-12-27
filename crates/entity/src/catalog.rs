@@ -47,6 +47,7 @@ const ENTITY_FILES: &[&str] = &[
     include_str!("../data/entities/animal_aquatic.json"),
     include_str!("../data/entities/animal_land_mammals.json"),
     include_str!("../data/entities/new26.json"),
+    include_str!("../data/entities/cushion.json"),
     include_str!("../data/entities/legacy/animal_fish.json"),
     include_str!("../data/entities/legacy/animal_aquatic.json"),
     include_str!("../data/entities/legacy/animal_small.json"),
@@ -55,6 +56,7 @@ const ENTITY_FILES: &[&str] = &[
     include_str!("../data/entities/legacy/animal_farm.json"),
     include_str!("../data/entities/legacy/animal_mounts.json"),
     include_str!("../data/entities/legacy/misc.json"),
+    include_str!("../data/entities/legacy/autumn_companion_babies.json"),
     include_str!("../data/entities/legacy/late_animal_farm.json"),
     include_str!("../data/entities/legacy/late_animal_land.json"),
     include_str!("../data/entities/legacy/late_animal_companions.json"),
@@ -97,6 +99,12 @@ const MODEL_FILES: &[&str] = &[
     include_str!("../data/models/animal/land_mammals_llamas.json"),
     include_str!("../data/models/animal/land_mammals_sniffer_strider.json"),
     include_str!("../data/models/animal/land_mammals_undead_horses.json"),
+    include_str!("../data/models/animal/historical_camel.json"),
+    include_str!("../data/models/animal/historical_late_animal_land.json"),
+    include_str!("../data/models/animal/historical_polar_bear.json"),
+    include_str!("../data/models/animal/historical_rabbit.json"),
+    include_str!("../data/models/animal/historical_sniffer.json"),
+    include_str!("../data/models/animal/historical_strider.json"),
     include_str!("../data/models/animal/new26_camel_husk.json"),
     include_str!("../data/models/animal/new26_copper_golem.json"),
     include_str!("../data/models/animal/new26_happy_ghast.json"),
@@ -133,6 +141,7 @@ const MODEL_FILES: &[&str] = &[
     include_str!("../data/models/misc/boats.json"),
     include_str!("../data/models/misc/armor_stand.json"),
     include_str!("../data/models/misc/leash_knot.json"),
+    include_str!("../data/models/misc/cushion.json"),
     include_str!("../data/models/misc/projectiles.json"),
     include_str!("../data/models/misc/extras_crystal.json"),
     include_str!("../data/models/misc/extras_projectiles.json"),
@@ -160,6 +169,7 @@ static BUILTIN: OnceLock<Result<EntityCatalog, EntityCatalogError>> = OnceLock::
 
 #[derive(Debug, Clone)]
 pub struct EntityCatalog {
+    builtin: bool,
     pub(crate) entity_types: BTreeMap<String, Vec<Arc<EntityType>>>,
     pub(crate) families: BTreeMap<String, Arc<ModelFamily>>,
     pub(crate) texture_aliases: Vec<TextureAliasGroup>,
@@ -171,9 +181,23 @@ pub struct EntityCatalog {
 impl EntityCatalog {
     pub fn builtin() -> Result<&'static Self, EntityCatalogError> {
         BUILTIN
-            .get_or_init(|| Self::from_json(VERSIONS_JSON, ENTITY_FILES, MODEL_FILES))
+            .get_or_init(|| {
+                let mut catalog = Self::from_json(VERSIONS_JSON, ENTITY_FILES, MODEL_FILES)?;
+                catalog.builtin = true;
+                Ok(catalog)
+            })
             .as_ref()
             .map_err(Clone::clone)
+    }
+
+    pub(crate) fn is_builtin(&self) -> bool {
+        self.builtin
+    }
+
+    fn is_listed_release(&self, data_version: i32) -> bool {
+        self.versions
+            .iter()
+            .any(|(_, version)| *version == data_version)
     }
 
     pub fn from_json(
@@ -269,6 +293,7 @@ impl EntityCatalog {
         let (fallback, fallback_family) = fallback_entity();
 
         Ok(Self {
+            builtin: false,
             entity_types,
             families,
             texture_aliases: aliases.groups,
@@ -283,8 +308,15 @@ impl EntityCatalog {
         self.texture_aliases
             .iter()
             .filter(|group| group.versions.contains(data_version))
-            .find_map(|group| group.paths.get(path))
-            .map(String::as_str)
+            .find_map(|group| {
+                let alias = group.paths.get(path)?;
+                let skip = self.is_builtin()
+                    && group
+                        .skip_on_builtin_releases_from
+                        .is_some_and(|cutoff| data_version >= cutoff)
+                    && self.is_listed_release(data_version);
+                (!skip).then_some(alias.as_str())
+            })
             .unwrap_or(path)
     }
 
@@ -294,7 +326,20 @@ impl EntityCatalog {
         };
 
         let (entity_type, version_fallback) = self.select_version(candidates, data_version);
-        let (mut variant, variant_fallback) = self.select_variant(&entity_type, entity);
+        let version_fallback = version_fallback
+            || (self.is_builtin()
+                && matches!(
+                    entity.id.as_str(),
+                    "minecraft:arrow" | "minecraft:spectral_arrow"
+                )
+                && !crate::monster_state::arrow_version_is_verified(data_version));
+        let health_variant = self
+            .is_builtin()
+            .then(|| crate::monster_health::select_variant(&entity_type, entity, data_version))
+            .flatten();
+        let (mut variant, variant_fallback) = health_variant
+            .map(|variant| (variant, false))
+            .unwrap_or_else(|| self.select_variant(&entity_type, entity));
         let profile_fallback = crate::humanoid_state::prepare_mannequin(entity, &mut variant);
 
         let parts = match &variant.model {
@@ -312,14 +357,44 @@ impl EntityCatalog {
             _ => 1.0,
         };
         let mut pose = resolve_pose(entity, pose_rules, default_scale);
+        if self.is_builtin() {
+            crate::villager_state::apply(
+                entity,
+                data_version,
+                &mut variant,
+                &mut family,
+                &mut pose,
+            );
+        }
+        if family.id == "cushion" {
+            // At a cardinal midpoint, Direction.fromYRot rounds toward increasing yaw.
+            let quadrant = (f64::from(pose.yaw) / 90.0 + 0.5).floor() as i32 & 3;
+            pose.yaw = quadrant as f32 * 90.0;
+        }
         let state = resolve_state(entity, data_version);
         if let crate::EntityState::Pillager(pillager) = &state {
             pillager.apply_pose(&mut pose);
         }
         crate::equipment::apply_hands(entity, &mut variant);
         crate::armor::apply_armor(entity, data_version, &mut variant, &mut family, &mut pose);
-        crate::animal_state::apply(entity, data_version, &mut family, &mut variant, &mut pose);
-        crate::monster_state::apply(entity, data_version, &mut family, &mut variant, &mut pose);
+        let mut code_paths = code_paths(entity, data_version, self.is_builtin());
+        crate::animal_state::apply(
+            entity,
+            data_version,
+            self.is_builtin(),
+            &mut family,
+            &mut variant,
+            &mut pose,
+            &mut code_paths,
+        );
+        crate::monster_state::apply(
+            entity,
+            data_version,
+            self.is_builtin(),
+            &mut family,
+            &mut variant,
+            &mut pose,
+        );
         crate::humanoid_state::apply(entity, data_version, &mut family, &mut variant, &mut pose);
         let living = matches!(
             entity_type.category,
@@ -331,11 +406,17 @@ impl EntityCatalog {
                 | "minecraft:snow_golem"
                 | "minecraft:copper_golem"
         );
-        pose.body_hidden = living
+        // The vanilla DragonRenderer draws its body without consulting Invisible.
+        let uses_invisible =
+            living && !(self.is_builtin() && entity.id == "minecraft:ender_dragon");
+        pose.body_hidden = uses_invisible
             && matches!(entity.data.get("Invisible"), Some(blockscope_nbt::NbtValue::Byte(value)) if *value != 0);
         let dimensions = state.dimensions().unwrap_or(entity_type.dimensions);
-        let mut code_paths = code_paths(entity, data_version);
-        if living {
+        if self.is_builtin() {
+            code_paths.extend(crate::villager_state::consumed_paths(entity, data_version));
+            code_paths.extend(crate::monster_health::consumed_paths(entity, data_version));
+        }
+        if uses_invisible {
             code_paths.insert("Invisible");
         }
 
@@ -456,7 +537,10 @@ impl EntityCatalog {
             .filter(|entry| entry.versions.contains(data_version))
             .max_by_key(|entry| entry.versions.min)
         {
-            return (entry.clone(), false);
+            // Built-in ranges share models across releases; intermediate data versions
+            // can use those models as a fallback but are not audited releases.
+            let version_fallback = self.is_builtin() && !self.is_listed_release(data_version);
+            return (entry.clone(), version_fallback);
         }
 
         let fallback = candidates
@@ -515,12 +599,12 @@ impl EntityCatalog {
 }
 
 /// Top-level NBT keys read by the code-driven state modules.
-fn code_paths(entity: &Entity, data_version: i32) -> BTreeSet<&'static str> {
+fn code_paths(entity: &Entity, data_version: i32, builtin: bool) -> BTreeSet<&'static str> {
     let mut paths = BTreeSet::new();
     for source in [
         crate::equipment::consumed_paths(entity),
         crate::armor::consumed_paths(entity),
-        crate::animal_state::consumed_paths(entity, data_version),
+        crate::animal_state::consumed_paths(entity, data_version, builtin),
         crate::monster_state::consumed_paths(entity, data_version),
         crate::humanoid_state::consumed_paths(entity),
     ] {
@@ -554,6 +638,9 @@ struct TextureAliasFile {
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub(crate) struct TextureAliasGroup {
     versions: VersionRange,
+    // A legacy stand-in can remain useful to snapshots and custom catalogs
+    // after the native asset became available in verified built-in releases.
+    skip_on_builtin_releases_from: Option<i32>,
     paths: BTreeMap<String, String>,
 }
 

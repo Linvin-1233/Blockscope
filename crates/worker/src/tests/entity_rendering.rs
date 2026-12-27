@@ -322,39 +322,158 @@ fn report_preserves_missing_context_diagnostics_and_preparation_errors() {
 
 #[test]
 fn report_exposes_offline_profile_and_unavailable_world_context() {
-    for (state, id, fields, code) in [
-        (
-            "minecraft:player_head",
-            "minecraft:skull",
-            compound(
-                "profile",
-                &string("texture", "https://example.invalid/private-skin.png"),
-            ),
+    let has_diagnostic = |metadata: &serde_json::Value, code: &str, needle: &str| {
+        metadata["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|diagnostic| {
+                diagnostic["code"].as_str() == Some(code)
+                    && diagnostic["message"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .contains(needle)
+            })
+    };
+
+    // Offline player profile stays unavailable, with its profile context.
+    let mut data = string("id", "minecraft:skull");
+    for axis in ["x", "y", "z"] {
+        data.extend(int(axis, 0));
+    }
+    data.extend(compound(
+        "profile",
+        &string("texture", "https://example.invalid/private-skin.png"),
+    ));
+    let input = fixture("minecraft:player_head", &[], &[compound_payload(&data)]);
+    let metadata = report(&input, query(), None);
+    assert!(
+        has_diagnostic(
+            &metadata,
             "ENTITY_MESH_UNAVAILABLE_PROFILE",
+            "profile: custom skin is unavailable offline",
         ),
-        (
-            "minecraft:end_portal",
-            "minecraft:end_portal",
-            Vec::new(),
-            "ENTITY_MESH_MISSING_CONTEXT",
-        ),
-    ] {
-        let mut data = string("id", id);
+        "{metadata}"
+    );
+
+    let portal_input = |state: &str| {
+        let mut data = string("id", state);
         for axis in ["x", "y", "z"] {
             data.extend(int(axis, 0));
         }
-        data.extend(fields);
-        let input = fixture(state, &[], &[compound_payload(&data)]);
-        let metadata = report(&input, query(), None);
-        assert!(
-            metadata["diagnostics"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|diagnostic| diagnostic["code"] == code),
-            "{metadata}"
-        );
+        fixture(state, &[], &[compound_payload(&data)])
+    };
+
+    // Without local portal assets the projected surface now reports the
+    // missing texture and its path, not the former missing-context state.
+    let missing_portal = report(&portal_input("minecraft:end_portal"), query(), None);
+    assert!(
+        has_diagnostic(
+            &missing_portal,
+            "ENTITY_MESH_MISSING_TEXTURE",
+            "portal surface: portal material requires a valid local texture environment/end_sky.png",
+        ),
+        "{missing_portal}"
+    );
+    assert!(
+        !missing_portal["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|diagnostic| diagnostic["code"] == "ENTITY_MESH_MISSING_CONTEXT"),
+        "{missing_portal}"
+    );
+    assert!(
+        missing_portal["resources"]["missingTexturePaths"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|path| path == "environment/end_sky"),
+        "{missing_portal}"
+    );
+
+    // Without assets a gateway reports both the missing surface texture
+    // and the retained beam context.
+    let missing_gateway = report(&portal_input("minecraft:end_gateway"), query(), None);
+    assert!(
+        has_diagnostic(
+            &missing_gateway,
+            "ENTITY_MESH_MISSING_TEXTURE",
+            "portal surface:",
+        ),
+        "{missing_gateway}"
+    );
+    assert!(
+        has_diagnostic(
+            &missing_gateway,
+            "ENTITY_MESH_MISSING_CONTEXT",
+            "gateway beam:",
+        ),
+        "{missing_gateway}"
+    );
+
+    // Known synthetic local textures resolve the static projected surface:
+    // no missing-texture and no missing-context (shader) diagnostic. PNG
+    // rendering of the effect itself is covered at the lower mesh layer.
+    let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+    for (path, color) in [
+        (
+            "assets/minecraft/textures/environment/end_sky.png",
+            [1, 2, 3, 255],
+        ),
+        (
+            "assets/minecraft/textures/entity/end_portal/end_portal.png",
+            [4, 5, 6, 255],
+        ),
+    ] {
+        writer.start_file(path, options).unwrap();
+        writer.write_all(&solid_png(1, 1, color)).unwrap();
     }
+    let pack = writer.finish().unwrap().into_inner();
+    let materials = materials_from_pack(pack).unwrap();
+
+    let textured_portal = report(
+        &portal_input("minecraft:end_portal"),
+        query(),
+        Some(&materials),
+    );
+    assert!(
+        textured_portal["diagnostics"]
+            .as_array()
+            .unwrap()
+            .is_empty(),
+        "{textured_portal}"
+    );
+    assert!(
+        textured_portal["resources"]["missingTexturePaths"]
+            .as_array()
+            .unwrap()
+            .is_empty(),
+        "{textured_portal}"
+    );
+
+    // A gateway keeps only the beam context once its surface resolves.
+    let textured_gateway = report(
+        &portal_input("minecraft:end_gateway"),
+        query(),
+        Some(&materials),
+    );
+    let diagnostics = textured_gateway["diagnostics"].as_array().unwrap();
+    assert_eq!(diagnostics.len(), 1, "{textured_gateway}");
+    assert_eq!(
+        diagnostics[0]["code"].as_str(),
+        Some("ENTITY_MESH_MISSING_CONTEXT"),
+        "{textured_gateway}"
+    );
+    assert!(
+        diagnostics[0]["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("gateway beam:"),
+        "{textured_gateway}"
+    );
 }
 
 #[test]

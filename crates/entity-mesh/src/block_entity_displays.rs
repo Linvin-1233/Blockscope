@@ -1,4 +1,5 @@
 use super::*;
+use crate::attachment::block_attachment_states;
 use blockscope_entity::{ResolvedModel, VariantModel};
 use blockscope_material::{
     EntityMaterialSet, MaterialSet, MaterialSnapshot, ResolvedEntityMaterial,
@@ -13,12 +14,28 @@ pub(super) struct DisplaySnapshot {
     textures: TextureSet,
     blocks: MaterialSnapshot,
 }
-fn saved_entity<'a>(state: &BlockStateKey, data: &'a NbtCompound) -> Option<&'a NbtCompound> {
+fn visible_spawn_data_key(state: &BlockStateKey) -> Option<&'static str> {
     match name(state) {
-        "spawner" => compound(data.get("SpawnData")).and_then(|d| compound(d.get("entity"))),
-        "trial_spawner" => compound(data.get("spawn_data")).and_then(|d| compound(d.get("entity"))),
+        "spawner" => Some("SpawnData"),
+        // TrialSpawnerState.hasSpinningMob only enables these two states.
+        // The vanilla default for an omitted property is inactive.
+        "trial_spawner"
+            if matches!(
+                state
+                    .properties
+                    .get("trial_spawner_state")
+                    .map(String::as_str),
+                Some("waiting_for_players" | "active")
+            ) =>
+        {
+            Some("spawn_data")
+        }
         _ => None,
     }
+}
+fn saved_entity<'a>(state: &BlockStateKey, data: &'a NbtCompound) -> Option<&'a NbtCompound> {
+    let spawn_data = compound(data.get(visible_spawn_data_key(state)?))?;
+    compound(spawn_data.get("entity"))
 }
 fn validate_tree(data: &NbtCompound, limits: &EntityMeshLimits) -> Result<(), EntityMeshError> {
     validate_nbt(data)?;
@@ -132,24 +149,44 @@ pub(super) fn collect_texts(
     data: &NbtCompound,
     version: i32,
 ) -> Vec<blockscope_text::TextComponent> {
+    use blockscope_text::TextComponent;
+
     let Some(data) = saved_entity(state, data) else {
         return Vec::new();
     };
+    let Some(id) = string(data.get("id")) else {
+        return Vec::new();
+    };
+    let Ok(catalog) = blockscope_entity::EntityCatalog::builtin() else {
+        return Vec::new();
+    };
+    let ids = crate::prepare::builtin_text_entity_ids(catalog);
+    let is_text_candidate = if id.contains(':') {
+        ids.contains(id)
+    } else {
+        ids.contains(format!("minecraft:{id}").as_str())
+    };
+    if !is_text_candidate {
+        return Vec::new();
+    }
     if validate_tree(data, &EntityMeshLimits::default()).is_err() {
         return Vec::new();
     }
     let Some(entity) = decode(data) else {
         return Vec::new();
     };
-    let Ok(catalog) = blockscope_entity::EntityCatalog::builtin() else {
-        return Vec::new();
-    };
     let resolved = catalog.resolve(&entity, version);
-    let values: Vec<_> = match &resolved.variant.model {
+    match &resolved.variant.model {
         VariantModel::Display(display)
             if display.display_kind == blockscope_entity::DisplayKind::Text =>
         {
-            display.source.get(&entity.data).into_iter().collect()
+            vec![
+                display
+                    .source
+                    .get(&entity.data)
+                    .map(TextComponent::from_nbt)
+                    .unwrap_or_else(|| TextComponent::literal("")),
+            ]
         }
         VariantModel::Parts(parts) => parts
             .attachments
@@ -157,13 +194,10 @@ pub(super) fn collect_texts(
             .filter(|a| a.kind == blockscope_entity::AttachmentKind::Text)
             .filter(|a| a.when.as_ref().is_none_or(|p| p.evaluate(&entity)))
             .filter_map(|a| a.source.get(&entity.data))
+            .map(TextComponent::from_nbt)
             .collect(),
         _ => Vec::new(),
-    };
-    values
-        .into_iter()
-        .map(blockscope_text::TextComponent::from_nbt)
-        .collect()
+    }
 }
 /// Resolve every internal display once. No temporary Scene or mutable source is
 /// retained by the geometry pass, and identical variants share decoded textures.
@@ -174,8 +208,9 @@ pub(super) fn prepare(
 ) -> Result<Option<DisplaySnapshot>, EntityMeshError> {
     let mut records = BTreeMap::new();
     for (r_index, r) in scene.regions.iter().enumerate() {
+        let v = version(scene, r);
         for (index, b) in r.block_entities.iter().enumerate() {
-            let Some(state) = state_at(r, b.local_pos) else {
+            let Ok(Some(state)) = dispatch_state(r, b, v) else {
                 continue;
             };
             let Some(saved) = saved_entity(state, &b.data) else {
@@ -215,7 +250,7 @@ pub(super) fn prepare(
                     .iter()
                     .filter(|a| a.kind == blockscope_entity::AttachmentKind::Block)
                     .filter(|a| a.when.as_ref().is_none_or(|p| p.evaluate(entity)))
-                    .filter_map(|a| crate::block::attachment_state(a, entity, &resolved.state)),
+                    .flat_map(|a| block_attachment_states(parts, a, entity, &resolved.state, v)),
             ),
             VariantModel::Block(block) => {
                 states.extend(crate::block::block_variant_state(block, entity))
@@ -259,16 +294,15 @@ pub(super) fn append(
     data: &NbtCompound,
     version: i32,
 ) -> Result<(), EntityMeshError> {
-    if !matches!(name(state), "spawner" | "trial_spawner") {
+    if saved_entity(state, data).is_none() {
+        if visible_spawn_data_key(state).is_some() {
+            output.diagnostic(
+                MISSING_CONTEXT,
+                "spawn_data.entity: no saved selected display entity; no random candidate is invented",
+            );
+        }
         return Ok(());
     }
-    let Some(_saved) = saved_entity(state, data) else {
-        output.diagnostic(
-            MISSING_CONTEXT,
-            "spawn_data.entity: no saved selected display entity; no random candidate is invented",
-        );
-        return Ok(());
-    };
     let Some((snapshot, entity)) = snapshot.and_then(|s| s.records.get(&key).map(|e| (s, e)))
     else {
         output.diagnostic(
@@ -308,17 +342,15 @@ pub(super) fn append(
             version,
         );
     };
-    let size = f64::from(resolved.dimensions.width.max(resolved.dimensions.height)).max(1.0);
-    let scale = 0.53125 / size;
     // Vanilla renderer spin is transient. Freeze the declared phase at zero,
     // then use the actual saved variant's dimensions, parts, poses and textures.
-    let root = Transform::scale([1.0 / 16.0; 3])
+    let local = Transform::scale([1.0 / 16.0; 3])
         .then(Transform::rotation_y(180.0 - f64::from(resolved.pose.yaw)))
         .then(Transform::scale([f64::from(resolved.pose.scale); 3]))
-        .then(Transform::translation(family.translation.map(f64::from)))
-        .then(Transform::scale([scale; 3]))
-        .then(Transform::rotation_x(-30.0))
-        .then(Transform::translation([0.5, 0.2, 0.5]));
+        .then(Transform::translation(family.translation.map(f64::from)));
+    let root = crate::projectile::root(&resolved, [0.0; 3])
+        .unwrap_or(local)
+        .then(super::display_kinds::embedding(&resolved));
     let built = crate::build_parts(&crate::PartsInput {
         entity,
         state: &resolved.state,

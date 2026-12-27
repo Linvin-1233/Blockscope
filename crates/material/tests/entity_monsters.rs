@@ -108,6 +108,25 @@ fn layered_monsters_expose_every_texture_slot() {
 }
 
 #[test]
+fn breeze_eyes_use_the_body_atlas_only_in_the_experiment() {
+    let set = set();
+    let breeze = entity("minecraft:breeze", NbtCompound::default());
+    for (version, eyes) in [
+        (3698, "entity/breeze/breeze"),
+        (3700, "entity/breeze/breeze"),
+        (3837, "entity/breeze/breeze_eyes"),
+        (3839, "entity/breeze/breeze_eyes"),
+    ] {
+        let material = set.resolve(&breeze, version);
+        assert_eq!(
+            paths(&material),
+            ["entity/breeze/breeze", eyes, "entity/breeze/breeze_wind"],
+            "{version}"
+        );
+    }
+}
+
+#[test]
 fn shulker_color_selects_the_dyed_texture() {
     let set = set();
 

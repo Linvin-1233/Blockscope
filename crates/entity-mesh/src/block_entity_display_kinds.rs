@@ -102,7 +102,7 @@ pub(super) fn append(
                 "minecraft:arrow" | "minecraft:spectral_arrow"
             ) && version < 4671
             {
-                crate::projectile::legacy_arrow(entity, material, 0, [0.0; 3])
+                crate::projectile::legacy_arrow(resolved, material, 0, [0.0; 3])
             } else {
                 vec![crate::billboard_quads(
                     variant,

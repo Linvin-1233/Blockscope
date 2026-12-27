@@ -455,8 +455,17 @@ fn late_1_21_11_records_restore_the_current_geometry() {
     puffed.insert("PuffState".to_string(), NbtValue::Int(1));
     let pufferfish = catalog.resolve(&entity("minecraft:pufferfish", puffed), 4671);
     assert_eq!(parts_family(&pufferfish).id, "pufferfish_medium");
-    let bat = catalog.resolve(&entity("minecraft:bat", NbtCompound::default()), 4671);
-    assert_eq!(parts(&bat).scale, 0.35);
+    for (version, scale, texture_size) in [(3465, 0.35, [64, 64]), (4671, 1.0, [32, 32])] {
+        let bat = catalog.resolve(&entity("minecraft:bat", NbtCompound::default()), version);
+        let model = parts(&bat);
+        assert!(!bat.version_fallback);
+        assert_eq!(model.scale, scale, "bat scale at DataVersion {version}");
+        assert_eq!(parts_family(&bat).texture_size, texture_size);
+        assert_eq!(
+            catalog.texture_path(&model.textures[0], version),
+            "entity/bat"
+        );
+    }
     let arrow = catalog.resolve(&entity("minecraft:arrow", NbtCompound::default()), 3465);
     assert_eq!(arrow.variant.model_kind(), "billboard");
 }
@@ -488,8 +497,8 @@ fn legacy_baby_transforms_switch_at_the_verified_boundary() {
             "polar_bear_baby_legacy",
             "polar_bear_baby",
         ),
-        ("minecraft:turtle", "turtle_baby_legacy", "turtle_baby"),
-        ("minecraft:axolotl", "axolotl_baby_legacy", "axolotl_baby"),
+        ("minecraft:turtle", "turtle_baby_legacy", "turtle_baby_1_21"),
+        ("minecraft:axolotl", "axolotl_legacy", "axolotl_baby_1_21"),
         ("minecraft:wolf", "wolf_baby_legacy", "wolf_baby"),
         ("minecraft:sniffer", "sniffer_baby_legacy", "sniffer_baby"),
     ] {

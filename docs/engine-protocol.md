@@ -118,7 +118,13 @@ the GPU only for a hardware adapter, a safe f32 scene span, an allocation inside
 the 60 percent VRAM working set, at least 10,000 quads, and a predicted 5 percent
 win. `auto` may therefore return approximate GPU output; exact callers must send
 `cpu`. An explicit `gpu` request returns `BACKEND_UNAVAILABLE` instead of
-silently using the CPU. `streamMesh=on` supports one view; multi-view requests
+silently using the CPU. Projected end portal and gateway materials are an
+ordinary case in a build with the `gpu` feature: they follow the normal
+adapter and budget admission, are projected at static phase zero, and
+`backendUsed` reports the backend that actually rendered them. In a build
+without the `gpu` feature, a request that actually submits such a material
+falls back to the CPU and reports `backendUsed: "cpu"`. The gateway beam
+effect is not included. `streamMesh=on` supports one view; multi-view requests
 must omit it or use `off`. Streaming bypasses the scene/mesh cache.
 
 Paths must be absolute. The worker rejects relative paths with `INVALID_REQUEST`, so behaviour does not depend on the worker's working directory.

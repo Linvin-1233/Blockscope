@@ -11,6 +11,9 @@ description = "Static entity geometry and mesh placement for Blockscope."
 keywords = ["minecraft", "litematic", "entity", "renderer"]
 categories = ["games", "graphics"]
 
+[features]
+fixture-audit = []
+
 [dependencies]
 blockscope-entity = { path = "../entity", version = "0.5.2" }
 blockscope-item = { path = "../item", version = "0.5.2" }

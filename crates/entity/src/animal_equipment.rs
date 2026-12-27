@@ -5,7 +5,38 @@ use crate::{
 use blockscope_nbt::{NbtCompound, NbtValue};
 use blockscope_scene::Entity;
 use serde::Deserialize;
+use std::collections::BTreeSet;
 use std::sync::{Arc, LazyLock};
+
+#[path = "historical_equines.rs"]
+mod historical_equines;
+
+impl crate::EntityCatalog {
+    /// Exact field reads for audited built-in historical equines.
+    ///
+    /// `None` leaves the caller's ordinary coverage rules in place. `Passengers`
+    /// indicates a list-length read; its individual entries remain unchecked.
+    pub fn equine_consumed_paths(
+        &self,
+        entity: &Entity,
+        data_version: i32,
+    ) -> Option<BTreeSet<String>> {
+        if !self.is_builtin() {
+            return None;
+        }
+        historical_equines::consumed_paths(entity, data_version)
+    }
+}
+
+pub(crate) fn record_stack_paths(paths: &mut BTreeSet<String>, key: &str, stack: &NbtCompound) {
+    paths.insert(format!("{key}.id"));
+    // Match nonempty_stack's precedence when both spellings are present.
+    if stack.get("count").is_some() {
+        paths.insert(format!("{key}.count"));
+    } else if stack.get("Count").is_some() {
+        paths.insert(format!("{key}.Count"));
+    }
+}
 
 // The companion/mount families below are independently audited against the
 // supplied 26.2 jar. Do not apply their layers to a legacy family by resemblance.
@@ -29,6 +60,7 @@ fn layer(id: &str) -> &'static ModelFamily {
             include_str!("../data/models/animal/equipment_companions.json"),
             include_str!("../data/models/animal/equipment_legacy_saddles.json"),
             include_str!("../data/models/animal/equipment_legacy_horses.json"),
+            include_str!("../data/models/animal/historical_equines.json"),
         ]
         .into_iter()
         .flat_map(|json| {
@@ -44,18 +76,47 @@ fn layer(id: &str) -> &'static ModelFamily {
         .expect("known animal layer")
 }
 
+pub(crate) fn uses_legacy_pig_saddle(entity: &Entity, version: i32) -> bool {
+    entity.id == "minecraft:pig" && crate::animal_historical::legacy_farm_release(version)
+}
+
 pub(crate) fn apply(
     entity: &Entity,
     data_version: i32,
     family: &mut Arc<ModelFamily>,
     variant: &mut Arc<EntityVariant>,
     pose: &mut ResolvedPose,
+    is_builtin: bool,
+    code_paths: &mut BTreeSet<&'static str>,
 ) {
-    if (3463..=3465).contains(&data_version) {
+    if is_builtin && historical_equines::apply(entity, data_version, family, variant, pose) {
+        return;
+    }
+    if is_builtin
+        && ((3463..=3465).contains(&data_version) || uses_legacy_pig_saddle(entity, data_version))
+    {
         legacy_saddles(entity, family, variant, pose);
         return;
     }
-    if data_version == 4671 {
+    let historical = is_builtin && crate::animal_historical::shared_layer(entity, data_version);
+    if is_builtin
+        && entity.id == "minecraft:armadillo"
+        && (historical || data_version >= MODERN_MODELS)
+    {
+        armadillo_shell(entity, historical, family, pose, code_paths);
+        return;
+    }
+    let autumn_baby = is_builtin
+        && crate::animal_historical::autumn_companion_baby(entity, data_version, &family.id);
+    if autumn_baby
+        && entity.id == "minecraft:wolf"
+        && let VariantModel::Parts(parts) = &mut Arc::make_mut(variant).model
+    {
+        // WolfCollarLayer redraws the same model. Lift the collar just enough
+        // to remain visible in the strict depth test, before appending armor.
+        materialize_overlays_with_inflate(family, parts, 0.001);
+    }
+    if (is_builtin && data_version == 4671) || historical || autumn_baby {
         historical_equipment(entity, family, variant, pose);
         return;
     }
@@ -63,10 +124,6 @@ pub(crate) fn apply(
         return;
     }
     let baby = family.id.contains("_baby");
-    if entity.id == "minecraft:armadillo" {
-        armadillo_shell(entity, baby, family, pose);
-        return;
-    }
     if entity.id == "minecraft:cat" && baby && entity.data.get("Owner").is_some() {
         let VariantModel::Parts(parts) = &mut Arc::make_mut(variant).model else {
             return;
@@ -158,6 +215,7 @@ fn historical_equipment(
             | "zombie_horse"
     ) && saddled(entity)
     {
+        let cold_pig = crate::animal_historical::cold_pig(species, variant);
         let VariantModel::Parts(parts) = &mut Arc::make_mut(variant).model else {
             return;
         };
@@ -172,6 +230,16 @@ fn historical_equipment(
             None,
             entity,
         );
+        if cold_pig {
+            // Vanilla draws the saddle over the coplanar fur. Lift its body
+            // slightly so the renderer's strict depth test keeps the saddle visible.
+            let body = Arc::make_mut(family)
+                .parts
+                .iter_mut()
+                .find(|part| part.name == "animal_saddle_body")
+                .expect("audited historical pig saddle body");
+            body.boxes[0].inflate += 0.001;
+        }
     }
     if species == "horse" {
         horse_armor(
@@ -305,25 +373,44 @@ const SADDLE_PARTS: &[&str] = &[
 /// are independently observed setupAnim outputs, not an inferred elapsed time.
 fn armadillo_shell(
     entity: &Entity,
-    baby: bool,
+    historical: bool,
     family: &mut Arc<ModelFamily>,
     pose: &mut ResolvedPose,
+    code_paths: &mut BTreeSet<&'static str>,
 ) {
-    let Some(NbtValue::String(state)) = entity.data.get("state") else {
-        return;
+    let state = match entity.data.get("state") {
+        Some(NbtValue::String(state))
+            if matches!(state.as_str(), "idle" | "rolling" | "scared" | "unrolling") =>
+        {
+            code_paths.insert("state");
+            state.as_str()
+        }
+        _ => "idle",
     };
     let unrolling = state == "unrolling";
     if state != "scared" && !unrolling {
+        if historical {
+            pose.hidden_parts.insert("cube".into());
+        }
         return;
     }
-    let source = layer(if baby {
-        "armadillo_baby_shell"
-    } else {
-        "armadillo_shell"
-    });
     let family = Arc::make_mut(family);
-    family.parts.extend(source.parts.clone());
-    if let Some(body) = family.parts.iter_mut().find(|part| part.name == "body") {
+    // Older babies scale the entire adult rig, including the built-in shell.
+    // Their reload frame uses the same peek end / roll-out start as adults.
+    let baby = !historical && family.id.contains("_baby");
+    if !historical {
+        let source = layer(if baby {
+            "armadillo_baby_shell"
+        } else {
+            "armadillo_shell"
+        });
+        family.parts.extend(source.parts.clone());
+    }
+    let limbs = match family.parts.as_mut_slice() {
+        [root] if root.name == "__jar_root__" => root.children.as_mut_slice(),
+        parts => parts,
+    };
+    if let Some(body) = limbs.iter_mut().find(|part| part.name == "body") {
         // ModelPart.skipDraw suppresses only its own cubes, not its children.
         body.boxes.clear();
     }
@@ -513,17 +600,28 @@ fn integer(value: &NbtValue) -> Option<i64> {
 }
 
 fn dye_color(stack: &NbtCompound) -> Option<u32> {
-    let modern = compound_value(stack, "components", "minecraft:dyed_color").and_then(|value| {
-        integer(value).or_else(|| match value {
-            NbtValue::Compound(color) => color.get("rgb").and_then(integer),
-            _ => None,
-        })
-    });
+    dye_color_with_path(stack).map(|(color, _)| color)
+}
+
+fn dye_color_with_path(stack: &NbtCompound) -> Option<(u32, &'static str)> {
+    let modern =
+        compound_value(stack, "components", "minecraft:dyed_color").and_then(|value| match value {
+            NbtValue::Compound(color) => color
+                .get("rgb")
+                .and_then(integer)
+                .map(|rgb| (rgb, "components.minecraft:dyed_color.rgb")),
+            _ => integer(value).map(|rgb| (rgb, "components.minecraft:dyed_color")),
+        });
     let legacy = match compound_value(stack, "tag", "display") {
-        Some(NbtValue::Compound(display)) => display.get("color").and_then(integer),
+        Some(NbtValue::Compound(display)) => display
+            .get("color")
+            .and_then(integer)
+            .map(|rgb| (rgb, "tag.display.color")),
         _ => None,
     };
-    modern.or(legacy).map(|color| color as u32 & 0x00ff_ffff)
+    modern
+        .or(legacy)
+        .map(|(color, path)| (color as u32 & 0x00ff_ffff, path))
 }
 
 fn fixed_color(color: u32) -> Tint {
@@ -563,6 +661,14 @@ fn wolf_cracks(stack: &NbtCompound) -> Option<&'static str> {
 // Horse marking overlays are full-model passes. Freeze them onto the original
 // coat before equipment is appended, so saddle/armor cubes never get repainted.
 fn materialize_overlays(family: &mut Arc<ModelFamily>, parts: &mut PartsVariant) {
+    materialize_overlays_with_inflate(family, parts, 0.0);
+}
+
+fn materialize_overlays_with_inflate(
+    family: &mut Arc<ModelFamily>,
+    parts: &mut PartsVariant,
+    inflate: f32,
+) {
     if parts.texture_overlays.is_empty() {
         return;
     }
@@ -570,6 +676,7 @@ fn materialize_overlays(family: &mut Arc<ModelFamily>, parts: &mut PartsVariant)
         nodes: &mut [ModelPart],
         texture: usize,
         layer: Option<blockscope_mesh::RenderLayer>,
+        inflate: f32,
     ) {
         for node in nodes {
             let copies: Vec<_> = node
@@ -580,11 +687,12 @@ fn materialize_overlays(family: &mut Arc<ModelFamily>, parts: &mut PartsVariant)
                     let mut cube = cube.clone();
                     cube.texture = texture;
                     cube.layer = layer;
+                    cube.inflate += inflate;
                     cube
                 })
                 .collect();
             node.boxes.extend(copies);
-            duplicate(&mut node.children, texture, layer);
+            duplicate(&mut node.children, texture, layer, inflate);
         }
     }
     let family = Arc::make_mut(family);
@@ -592,7 +700,7 @@ fn materialize_overlays(family: &mut Arc<ModelFamily>, parts: &mut PartsVariant)
         family
             .texture_sizes
             .insert(overlay.texture, family.texture_size);
-        duplicate(&mut family.parts, overlay.texture, overlay.layer);
+        duplicate(&mut family.parts, overlay.texture, overlay.layer, inflate);
     }
 }
 
@@ -619,7 +727,6 @@ fn append_layer(
         slot: usize,
         pose: &mut ResolvedPose,
         ridden: bool,
-        saddled: bool,
     ) {
         for node in nodes {
             let original = node.name.clone();
@@ -642,18 +749,17 @@ fn append_layer(
                         original.as_str(),
                         "reins" | "left_saddle_line" | "right_saddle_line"
                     ))
-                || (!saddled && SADDLE_PARTS.contains(&original.as_str()))
             {
                 pose.hidden_parts.insert(node.name.clone());
             }
             for cube in &mut node.boxes {
                 cube.texture = slot;
             }
-            rename(&mut node.children, prefix, slot, pose, ridden, saddled);
+            rename(&mut node.children, prefix, slot, pose, ridden);
         }
     }
     let ridden = matches!(entity.data.get("Passengers"), Some(NbtValue::List(list)) if !list.values.is_empty());
-    rename(&mut nodes, prefix, slot, pose, ridden, saddled(entity));
+    rename(&mut nodes, prefix, slot, pose, ridden);
     let family = Arc::make_mut(family);
     family.texture_sizes.insert(slot, source.texture_size);
     family.parts.extend(nodes);

@@ -6,6 +6,7 @@
 mod animal_attachments;
 mod animal_equipment;
 mod animal_historical;
+mod animal_late_land;
 mod animal_state;
 mod armor;
 mod attachment;
@@ -16,6 +17,7 @@ mod equipment;
 mod error;
 mod humanoid_state;
 mod model;
+mod monster_health;
 mod monster_state;
 mod path;
 mod pose;
@@ -23,6 +25,7 @@ mod predicate;
 mod resolve;
 mod state;
 mod variant;
+mod villager_state;
 
 pub use attachment::{
     Attachment, AttachmentItemContext, AttachmentKind, DisplayOffsetSpec, TransformSpec,
@@ -34,6 +37,7 @@ pub use entity_type::{
 };
 pub use error::{EntityCatalogError, EntityCatalogErrorCode};
 pub use model::{ModelBox, ModelFamily, ModelPart};
+pub use monster_state::{DragonRenderState, dragon_render_state};
 pub use path::NbtPath;
 pub use pose::{PartBinding, PoseRules, ResolvedPose, ScaleBinding, VisibilityBinding};
 pub use predicate::{Predicate, ScalarValue};

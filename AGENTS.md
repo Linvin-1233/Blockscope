@@ -52,8 +52,11 @@ All languages:
 - Test: `cargo test --workspace`
 - Format check: `cargo fmt --all --check`
 - Lint: `cargo clippy --workspace --all-targets -- -D warnings`
+- Local wasm32 worker Clippy (machine-local only; the `--sysroot` path exists only after generating the local sysroot described in `homebrew-wasm-stdlib.adr.md`): `CARGO_TARGET_DIR="$PWD/target/final-round3" RUSTFLAGS="--sysroot=$PWD/.agent/sysroots/rust-1.100.1-wasm32" cargo clippy -p blockscope-worker --target wasm32-unknown-unknown -- -D warnings`
 - Full check: `just check` or `cargo xtask check`
 - Repository automation: the `xtask` crate, run as `cargo xtask <command>`
+- Local synthetic entity visual report: build both first with `cargo build -p blockscope-cli -p xtask`, then run `target/debug/xtask entity-visual-report --bin target/debug/blockscope --fixtures fixtures/private/synthetic --cases fixtures/private/synthetic/cases.json --output renders/handoff/synthetic --size 512` (use a fresh output directory per run; do not pair a stale debug `xtask` with a newly built CLI)
+- Local 1.20.1 remap + layer audit (ignored artifacts only; never commit the tool or jars): download `AutoRenamingTool-2.0.18-all.jar` from `https://maven.neoforged.net/releases/net/neoforged/AutoRenamingTool/2.0.18/` (verify its published SHA-256) into `out/remap-1.20.1/`, then run `java -jar out/remap-1.20.1/AutoRenamingTool-2.0.18-all.jar --input fixtures/private/texture/1.20.1.jar --output out/remap-1.20.1/1.20.1-remapped.jar --map fixtures/private/texture/1.20.1.txt --reverse --ann-fix --ids-fix --src-fix --strip-sigs` (`--strip-sigs` is required with 2.0.18, which keeps codesigning signatures by default and triggers JarVerifier errors on renamed classes), then audit with `cargo xtask entity-version-audit --jar out/remap-1.20.1/1.20.1-remapped.jar --libraries cache/entity-sync/1.20.1 --version 1.20.1`
 
 ## Boundaries
 

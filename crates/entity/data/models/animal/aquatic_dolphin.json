@@ -162,6 +162,89 @@
       "reviewed": false,
       "sourceVersion": "26.2",
       "notes": "26.2 DOLPHIN_BABY baked layer; baby dimensions 0.585x0.39."
+    },
+    {
+      "id": "dolphin_baby_1_21",
+      "textureSize": [64,64],
+      "parts": [
+        {
+          "name": "__jar_root__",
+          "pivot": [0,11.992,0],
+          "scale": [0.5,0.5,0.5],
+          "children": [
+            {
+              "name": "body",
+              "pivot": [0,-10.008,-5],
+              "boxes": [
+                {"from": [-4,-10.008,-5],"to": [4,-3.008,8],"uv": [22,0]}
+              ],
+              "children": [
+                {
+                  "name": "back_fin",
+                  "pivot": [0,-10.008,-5],
+                  "rotation": [-60.0000028,0,0],
+                  "boxes": [
+                    {"from": [-0.5,-14.008,3],"to": [0.5,-10.008,8],"uv": [51,0]}
+                  ]
+                },
+                {
+                  "name": "head",
+                  "pivot": [0,-6.008,-8],
+                  "boxes": [
+                    {"from": [-4,-10.008,-11],"to": [4,-3.008,-5],"uv": [0,0]}
+                  ],
+                  "children": [
+                    {
+                      "name": "nose",
+                      "pivot": [0,-6.008,-8],
+                      "boxes": [
+                        {"from": [-1,-10.008,-15],"to": [1,-8.008,-11],"uv": [0,13]}
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "name": "left_fin",
+                  "pivot": [2,-8.008,-1],
+                  "rotation": [-60.0000028,0,-120.0000056],
+                  "boxes": [
+                    {"from": [1.5,-8.008,-1],"to": [2.5,-4.008,6],"uv": [48,20],"mirror": true}
+                  ]
+                },
+                {
+                  "name": "right_fin",
+                  "pivot": [-2,-8.008,-1],
+                  "rotation": [-60.0000028,0,120.0000056],
+                  "boxes": [
+                    {"from": [-2.5,-8.008,-1],"to": [-1.5,-4.008,6],"uv": [48,20]}
+                  ]
+                },
+                {
+                  "name": "tail",
+                  "pivot": [0,-7.508,6],
+                  "rotation": [6.0000003,0,0],
+                  "boxes": [
+                    {"from": [-2,-10.008,6],"to": [2,-5.008,17],"uv": [0,19]}
+                  ],
+                  "children": [
+                    {
+                      "name": "tail_fin",
+                      "pivot": [0,-7.508,15],
+                      "boxes": [
+                        {"from": [-5,-8.008,15],"to": [5,-7.008,21],"uv": [19,20]}
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "reviewed": false,
+      "sourceVersion": "1.21.2–1.21.10",
+      "notes": "Baked DOLPHIN_BABY half-scale root; DolphinModel applies pitch to body, not head.",
+      "pose": {"headPart": "body"}
     }
   ]
 }

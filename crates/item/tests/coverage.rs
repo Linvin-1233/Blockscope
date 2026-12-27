@@ -123,6 +123,93 @@ fn legacy_coverage_excludes_referenced_submodels() {
 }
 
 #[test]
+fn legacy_coverage_uses_only_the_matching_registry_denominator() {
+    let assets = tempfile::tempdir().unwrap();
+    write_generated_chain(assets.path());
+    write_item(assets.path(), "bow");
+    write_item(assets.path(), "trident_in_hand");
+    write(
+        &assets.path().join("assets/minecraft/models/item/bow.json"),
+        r#"{
+            "parent": "item/generated",
+            "textures": { "layer0": "item/bow" },
+            "overrides": [{ "predicate": { "custom_model_data": 1 }, "model": "item/bow" }]
+        }"#,
+    );
+    write(
+        &assets.path().join("version.json"),
+        r#"{ "world_version": 3463 }"#,
+    );
+
+    let matching = tempfile::tempdir().unwrap();
+    write(
+        &matching.path().join("version.json"),
+        r#"{ "world_version": 3463 }"#,
+    );
+    write(
+        &matching.path().join("reports/registries.json"),
+        r#"{ "minecraft:item": { "entries": {
+            "minecraft:bow": { "protocol_id": 1 },
+            "minecraft:missing_model": { "protocol_id": 2 }
+        } } }"#,
+    );
+
+    let other = tempfile::tempdir().unwrap();
+    write(
+        &other.path().join("version.json"),
+        r#"{ "world_version": 3465 }"#,
+    );
+    let unversioned = tempfile::tempdir().unwrap();
+    for dir in [&other, &unversioned] {
+        write(
+            &dir.path().join("reports/registries.json"),
+            r#"{ "minecraft:item": { "entries": {
+                "minecraft:trident_in_hand": { "protocol_id": 1 }
+            } } }"#,
+        );
+    }
+
+    let mut source = source(assets.path());
+    for dir in [&matching, &other, &unversioned] {
+        source.add_overlay_dir(dir.path()).unwrap();
+    }
+    let coverage = scan_coverage(source, 3463, SpecialItemHandlers::default()).unwrap();
+    let entries: Vec<_> = coverage
+        .entries
+        .iter()
+        .map(|entry| (entry.id.as_str(), entry.kind.as_str()))
+        .collect();
+    assert_eq!(
+        entries,
+        [
+            ("minecraft:bow", "generated"),
+            ("minecraft:missing_model", "missing"),
+        ]
+    );
+    assert_eq!(coverage.missing, 1);
+    assert!(!coverage.is_complete());
+}
+
+#[test]
+fn coverage_rejects_an_invalid_matching_registry() {
+    let dir = tempfile::tempdir().unwrap();
+    write_generated_chain(dir.path());
+    write_item(dir.path(), "apple");
+    write(
+        &dir.path().join("version.json"),
+        r#"{ "world_version": 3463 }"#,
+    );
+    write(
+        &dir.path().join("reports/registries.json"),
+        r#"{ "minecraft:item": { "entries": {} } }"#,
+    );
+
+    let error = scan_coverage(source(dir.path()), 3463, SpecialItemHandlers::default())
+        .expect_err("an empty registry cannot establish complete coverage");
+    assert!(error.message.contains("reports/registries.json"));
+}
+
+#[test]
 fn coverage_kinds_are_named() {
     assert_eq!(ItemMeshKind::Generated.as_str(), "generated");
     assert_eq!(ItemMeshKind::Special.as_str(), "special");

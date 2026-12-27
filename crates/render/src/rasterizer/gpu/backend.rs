@@ -145,7 +145,7 @@ fn init_context() -> Result<GpuContext, GpuFailure> {
         label: Some("blockscope gpu camera layout"),
         entries: &[wgpu::BindGroupLayoutEntry {
             binding: 0,
-            visibility: wgpu::ShaderStages::VERTEX,
+            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
             ty: wgpu::BindingType::Buffer {
                 ty: wgpu::BufferBindingType::Uniform,
                 has_dynamic_offset: false,
@@ -285,11 +285,20 @@ fn init_context() -> Result<GpuContext, GpuFailure> {
         });
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("blockscope gpu shader"),
-        source: wgpu::ShaderSource::Wgsl(include_str!("shader.wgsl").into()),
+        source: wgpu::ShaderSource::Wgsl(
+            concat!(include_str!("shader.wgsl"), include_str!("atlas.wgsl")).into(),
+        ),
     });
     let instance_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("blockscope gpu instance shader"),
-        source: wgpu::ShaderSource::Wgsl(include_str!("instance.wgsl").into()),
+        source: wgpu::ShaderSource::Wgsl(
+            concat!(
+                include_str!("instance.wgsl"),
+                include_str!("atlas.wgsl"),
+                include_str!("opaque.wgsl")
+            )
+            .into(),
+        ),
     });
     let translucent_pipeline = create_pipeline(
         &device,
@@ -333,7 +342,14 @@ fn init_context() -> Result<GpuContext, GpuFailure> {
     });
     let compact_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("blockscope gpu compact shader"),
-        source: wgpu::ShaderSource::Wgsl(include_str!("compact.wgsl").into()),
+        source: wgpu::ShaderSource::Wgsl(
+            concat!(
+                include_str!("compact.wgsl"),
+                include_str!("atlas.wgsl"),
+                include_str!("opaque.wgsl")
+            )
+            .into(),
+        ),
     });
     let compact_pipelines =
         super::compact::create_pipelines(&device, &compact_pipeline_layout, &compact_shader);
@@ -342,7 +358,14 @@ fn init_context() -> Result<GpuContext, GpuFailure> {
     });
     let instanced_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("blockscope gpu instanced shader"),
-        source: wgpu::ShaderSource::Wgsl(include_str!("instanced.wgsl").into()),
+        source: wgpu::ShaderSource::Wgsl(
+            concat!(
+                include_str!("instanced.wgsl"),
+                include_str!("atlas.wgsl"),
+                include_str!("opaque.wgsl")
+            )
+            .into(),
+        ),
     });
     let instanced_pipelines = super::state_table::create_pipelines(
         &device,

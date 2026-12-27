@@ -2,15 +2,51 @@
 use crate::CliError;
 use blockscope_material::{MaterialSnapshot, TextureSet};
 use blockscope_mesh::{
-    ColorBlockCatalog, MeshBuildOptions, MeshLimits, MeshPage, MeshStatistics, PageProgress,
-    try_stream_mesh,
+    BlockCatalog, ColorBlockCatalog, MeshBuildOptions, MeshError, MeshLimits, MeshPage,
+    MeshStatistics, NO_TEXTURE, PageProgress, try_stream_mesh,
 };
 #[cfg(feature = "gpu")]
 use blockscope_render::GpuRenderSession;
 use blockscope_render::{
-    RenderBackend, RenderError, RenderOptions, RenderOutput, StreamingRenderer,
+    RenderBackend, RenderError, RenderOptions, RenderOutput, StreamingRenderer, uses_portal_effect,
 };
 use blockscope_scene::Scene;
+use std::ops::ControlFlow;
+
+/// Check an explicit GPU request before allocating a renderer on a no-GPU build.
+pub(crate) fn stream_requires_portal_cpu(
+    scene: &Scene,
+    snapshot: Option<&MaterialSnapshot>,
+    limits: &MeshLimits,
+    threads: u32,
+    options: MeshBuildOptions,
+) -> Result<bool, MeshError> {
+    if cfg!(feature = "gpu") {
+        return Ok(false);
+    }
+    let Some(snapshot) = snapshot.filter(|snapshot| snapshot.textures().has_effects()) else {
+        return Ok(false);
+    };
+    let textures = snapshot.textures();
+    // A cached texture or a state overwritten by a later region needn't draw
+    // the effect. Use the raw counts only to rule out a probe.
+    if !scene.statistics.blocks.keys().any(|state| {
+        snapshot.resolve(state).model.quads.iter().any(|quad| {
+            quad.texture != NO_TEXTURE && textures.portal_effect(quad.texture).is_some()
+        })
+    }) {
+        return Ok(false);
+    }
+
+    let flow = try_stream_mesh(scene, snapshot, limits, threads, options, None, |pages| {
+        if uses_portal_effect(&pages, Some(textures)) {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    })?;
+    Ok(flow.is_break())
+}
 
 /// Build a streaming mesh whose chunks are handed to `sink` by value.
 pub(crate) fn build_scene_mesh_streaming_owned<F>(
@@ -48,7 +84,6 @@ pub(crate) fn try_scene_stream(
     progress: Option<PageProgress<'_>>,
     mut consume: impl FnMut(Vec<MeshPage>) -> Result<(), CliError>,
 ) -> Result<MeshStatistics, CliError> {
-    use std::ops::ControlFlow;
     let sink = |pages| match consume(pages) {
         Ok(()) => ControlFlow::Continue(()),
         Err(e) => ControlFlow::Break(e),

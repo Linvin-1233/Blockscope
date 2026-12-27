@@ -423,10 +423,12 @@
           ]
         }
       ],
-      "pose": {},
+      "pose": {
+        "headPart": "head"
+      },
       "reviewed": false,
       "sourceVersion": "26.2",
-      "notes": "Local 26.2 ModelLayers.COPPER_GOLEM with the full-model emissive eye pass. weather_state is the saved oxidation selector; saved antenna block equipment is a block-decoration layer that needs item-to-block conversion in shared geometry."
+      "notes": "Local 26.2 ModelLayers.COPPER_GOLEM with the full-model emissive eye pass. weather_state is the saved oxidation selector. The antenna attachment follows the same saved head pitch as the head model."
     }
   ]
 }

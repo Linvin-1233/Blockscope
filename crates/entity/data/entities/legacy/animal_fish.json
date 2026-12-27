@@ -779,6 +779,94 @@
           "notes": "1.20.1 SALMON layer. The 1.20.1 renderer does not scale saved sizes; all sizes use the same fish model."
         }
       ]
+    },
+    {
+      "id": "minecraft:salmon",
+      "versions": {
+        "min": 3578,
+        "max": 3955
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.7,
+        "height": 0.4
+      },
+      "defaultVariant": "medium",
+      "variants": [
+        {
+          "id": "medium",
+          "model": {
+            "kind": "parts",
+            "family": "salmon_legacy",
+            "textures": [
+              "entity/fish/salmon"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.2–1.21.1",
+          "notes": "The renderer uses a single SALMON layer, and Salmon does not load a saved type until 1.21.2."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:salmon",
+      "versions": {
+        "min": 4080,
+        "max": 4556
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.7,
+        "height": 0.4
+      },
+      "defaultVariant": "medium",
+      "variants": [
+        {
+          "id": "small",
+          "when": {
+            "path": "type",
+            "eq": "small"
+          },
+          "model": {
+            "kind": "parts",
+            "family": "salmon_small_1_21",
+            "textures": [
+              "entity/fish/salmon"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.2–1.21.10"
+        },
+        {
+          "id": "large",
+          "when": {
+            "path": "type",
+            "eq": "large"
+          },
+          "model": {
+            "kind": "parts",
+            "family": "salmon_large_1_21",
+            "textures": [
+              "entity/fish/salmon"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.2–1.21.10"
+        },
+        {
+          "id": "medium",
+          "model": {
+            "kind": "parts",
+            "family": "salmon",
+            "textures": [
+              "entity/fish/salmon"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.2–1.21.10",
+          "notes": "SalmonRenderer uses the medium baked layer when the saved type is absent or unrecognized; the small and large layers have their own baked root transforms."
+        }
+      ]
     }
   ]
 }

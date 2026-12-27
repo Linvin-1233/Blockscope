@@ -72,6 +72,16 @@ pub(super) fn process_streaming(
             1,
         )
         .backend;
+    } else if options.backend == RenderBackend::Gpu
+        && crate::stream_requires_portal_cpu(
+            &scene,
+            snapshot.as_ref(),
+            &context.mesh_limits,
+            threads,
+            context.mesh_options,
+        )?
+    {
+        options.backend = RenderBackend::Cpu;
     }
 
     let mut renderer = match crate::stream_target(

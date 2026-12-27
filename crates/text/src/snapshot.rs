@@ -114,6 +114,11 @@ pub struct TextSnapshot {
 }
 
 impl TextSnapshot {
+    /// Whether a nonempty text run requested a font absent from this snapshot.
+    pub fn uses_unavailable_font(&self, component: &TextComponent, options: &TextOptions) -> bool {
+        crate::layout::uses_unavailable_font(&self.fonts, component, options)
+    }
+
     pub fn layout(&self, component: &TextComponent, options: &TextOptions) -> TextLayout {
         layout(
             &self.fonts,

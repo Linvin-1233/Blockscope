@@ -241,6 +241,39 @@ fn chest_boats_share_the_26_2_chest_hull() {
 }
 
 #[test]
+fn poplar_boats_select_their_vanilla_models_only_at_26_3() {
+    let catalog = EntityCatalog::builtin().unwrap();
+    for (id, model, texture_size) in [
+        ("minecraft:poplar_boat", "boat", [128, 64]),
+        ("minecraft:poplar_chest_boat", "chest_boat", [128, 128]),
+    ] {
+        let boat = entity(id, empty(), [0.0, 0.0]);
+        let resolved = catalog.resolve(&boat, 5023);
+        assert!(resolved.known, "{id} at 26.3");
+        assert!(!resolved.version_fallback, "{id} at 26.3");
+        assert!(!resolved.variant_fallback, "{id} at 26.3");
+        assert!(!resolved.variant.reviewed, "{id}");
+
+        let family = family(&resolved);
+        assert_eq!(family.id, model, "{id}");
+        assert_eq!(family.texture_size, texture_size, "{id}");
+        assert_eq!(
+            parts(&resolved).textures,
+            [format!("entity/{model}/poplar")]
+        );
+        assert_eq!(resolved.dimensions.width, 1.375, "{id}");
+        assert_eq!(resolved.dimensions.height, 0.5625, "{id}");
+
+        for version in [4903, 5022, 5024] {
+            assert!(
+                catalog.resolve(&boat, version).version_fallback,
+                "{id} at {version}"
+            );
+        }
+    }
+}
+
+#[test]
 fn minecarts_share_the_26_2_frame() {
     let catalog = EntityCatalog::builtin().unwrap();
     for entity_id in [
@@ -502,8 +535,13 @@ fn payload_minecarts_carry_the_26_2_display_block_contract() {
         );
     }
 
-    let plain = catalog.resolve(&entity("minecraft:minecart", empty(), [0.0, 0.0]), 4903);
-    assert!(parts(&plain).attachments.is_empty());
+    let empty_cart = entity("minecraft:minecart", empty(), [0.0, 0.0]);
+    let plain = catalog.resolve(&empty_cart, 4903);
+    let [attachment] = parts(&plain).attachments.as_slice() else {
+        panic!("ordinary minecarts need a saved display block attachment");
+    };
+    assert!(attachment.default_state.is_none());
+    assert!(!attachment.when.as_ref().unwrap().evaluate(&empty_cart));
 }
 
 #[test]

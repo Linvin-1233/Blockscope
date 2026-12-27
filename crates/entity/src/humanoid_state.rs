@@ -6,11 +6,15 @@ use blockscope_nbt::NbtValue;
 use blockscope_scene::Entity;
 use std::sync::Arc;
 
+#[path = "armor_stand_equipment.rs"]
+mod armor_stand_equipment;
 #[path = "humanoid_profile.rs"]
 mod profile;
 pub(crate) use profile::prepare_mannequin;
 #[path = "humanoid_pose.rs"]
 mod saved_pose;
+#[path = "humanoid_wings.rs"]
+mod wings;
 
 /// `minecraft:piglin_loved` from the 26.2 jar, with `#minecraft:gold_ores`
 /// already expanded. `PiglinAi.isLovedItem` only tests membership.
@@ -98,6 +102,10 @@ pub(crate) fn apply(
     pose: &mut ResolvedPose,
 ) {
     saved_pose::armor_stand(entity, pose);
+    if entity.id == "minecraft:armor_stand" {
+        armor_stand_equipment::apply(entity, data_version, family, variant, pose);
+    }
+    wings::apply(entity, data_version, family, variant);
     apply_bogged(entity, pose);
     apply_illagers(entity, variant, pose);
 
@@ -115,6 +123,7 @@ pub(crate) fn apply(
     apply_piglin(entity, data_version, head_x, pose);
     apply_mannequin(entity, data_version, head_x, pose);
     saved_pose::mannequin(entity, family, pose);
+    crate::equipment::apply_skeleton_grips(entity, family, variant, pose);
     if crate::equipment::hands_apply(entity) {
         saved_pose::sync_armor(family, pose);
     }
@@ -189,17 +198,25 @@ fn crossed_arms(variant: &mut Arc<EntityVariant>, pose: &mut ResolvedPose) {
 }
 
 /// `Piglin.getArmPose` reads saved equipment twice: a loved offhand item wins
-/// over everything else, and a charged crossbow in the main hand raises the
-/// crossbow-hold pose. Dancing, melee and charging states are transient flags.
+/// over everything else. Before 1.21.2, crossbow hold also required the
+/// transient aggressive flag; since 1.21.2, saved main-hand charge suffices.
 fn apply_piglin(entity: &Entity, data_version: i32, head_x: f32, pose: &mut ResolvedPose) {
     if entity.id != "minecraft:piglin" {
         return;
+    }
+    // HumanoidModel bobs both arms before PiglinModel changes pitch or yaw.
+    for (name, roll) in [("right_arm", -0.1f32), ("left_arm", 0.1f32)] {
+        pose.part_rotations
+            .entry(name.into())
+            .or_insert([0.0, 0.0, roll.to_degrees()]);
     }
     if hand_stack(entity, true).is_some_and(loved_item) {
         admiring_item(entity, pose);
         return;
     }
-    if hand_stack(entity, false).is_some_and(|stack| charged_crossbow(stack, data_version)) {
+    if data_version >= 4080
+        && hand_stack(entity, false).is_some_and(|stack| charged_crossbow(stack, data_version))
+    {
         crossbow_hold(pose, main_hand_right(entity), head_x);
     }
 }
@@ -213,8 +230,7 @@ fn admiring_item(entity: &Entity, pose: &mut ResolvedPose) {
     } else {
         ("right_arm", -0.5f32)
     };
-    pose.part_rotations
-        .insert(name.into(), [-(-0.9f32).to_degrees(), y.to_degrees(), 0.0]);
+    set_arm_pitch_yaw(pose, name, 0.9f32.to_degrees(), y.to_degrees());
 }
 
 /// `Mannequin.readAdditionalSaveData` stores the hidden `PlayerModelPart` list
@@ -303,18 +319,24 @@ fn crossbow_hold(pose: &mut ResolvedPose, right_handed: bool, head_x: f32) {
     } else {
         (0.3f32, -0.6f32)
     };
-    pose.part_rotations.insert(
-        lead.into(),
-        [
-            (std::f32::consts::FRAC_PI_2 - 0.1).to_degrees() - head_x,
-            lead_y.to_degrees(),
-            0.0,
-        ],
+    set_arm_pitch_yaw(
+        pose,
+        lead,
+        (std::f32::consts::FRAC_PI_2 - 0.1).to_degrees() - head_x,
+        lead_y.to_degrees(),
     );
-    pose.part_rotations.insert(
-        support.into(),
-        [1.5f32.to_degrees() - head_x, support_y.to_degrees(), 0.0],
+    set_arm_pitch_yaw(
+        pose,
+        support,
+        1.5f32.to_degrees() - head_x,
+        support_y.to_degrees(),
     );
+}
+
+fn set_arm_pitch_yaw(pose: &mut ResolvedPose, arm: &str, pitch: f32, yaw: f32) {
+    let rotation = pose.part_rotations.entry(arm.into()).or_default();
+    rotation[0] = pitch;
+    rotation[1] = yaw;
 }
 
 /// Only models derived from `HumanoidModel` read the flag: `VillagerModel` and

@@ -37,14 +37,14 @@ fn source(root: &Path) -> AssetSource {
     source
 }
 
-fn scene(variant: i32) -> Scene {
+fn scene(variant: i32, version: i32) -> Scene {
     let mut data = NbtCompound::default();
     data.insert("Variant".to_string(), NbtValue::Int(variant));
     let region = Region {
         name: "main".to_string(),
         origin: [0, 0, 0],
         size: [1, 1, 1],
-        data_version: 4903,
+        data_version: version,
         palette: vec![BlockStateKey::simple("minecraft:air")],
         states: PackedIndices::new(1, vec![0], 1).unwrap(),
         block_entities: Vec::new(),
@@ -61,7 +61,7 @@ fn scene(variant: i32) -> Scene {
     Scene::new(
         SceneMetadata {
             litematic_version: 7,
-            minecraft_data_version: 4903,
+            minecraft_data_version: version,
             ..Default::default()
         },
         vec![region],
@@ -93,8 +93,8 @@ fn horse_markings_repeat_the_model_with_the_overlay_texture() {
     let dir = tempfile::tempdir().unwrap();
     pack(dir.path());
 
-    let plain = build(&scene(4), dir.path());
-    let marked = build(&scene(260), dir.path());
+    let plain = build(&scene(4, 4903), dir.path());
+    let marked = build(&scene(260, 4903), dir.path());
     assert_eq!(marked.statistics.quads, plain.statistics.quads * 2);
     assert_eq!(marked.textures.len(), 2);
     assert_eq!(plain.textures.len(), 1);
@@ -105,4 +105,20 @@ fn horse_markings_repeat_the_model_with_the_overlay_texture() {
         .flat_map(|page| page.quads.iter().map(|quad| quad.texture))
         .collect::<std::collections::BTreeSet<_>>();
     assert_eq!(textures.len(), 2);
+}
+
+#[test]
+fn historical_horse_markings_ignore_bits_above_the_marking_byte() {
+    let dir = tempfile::tempdir().unwrap();
+    pack(dir.path());
+
+    let build = |variant| build(&scene(variant, 4556), dir.path());
+    let plain = build(4);
+    let marked = build(260);
+    let high_marked = build(65536 + 260);
+    let high_plain = build(65536 + 4);
+    assert_eq!(high_marked.statistics.quads, marked.statistics.quads);
+    assert_eq!(high_marked.textures.len(), 2);
+    assert_eq!(high_plain.statistics.quads, plain.statistics.quads);
+    assert_eq!(high_plain.textures.len(), 1);
 }

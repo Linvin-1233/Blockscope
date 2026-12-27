@@ -8,7 +8,7 @@ use super::residency_encode::{COMPACT_QUAD_BYTES, PageRecords, SLOT_QUADS, encod
 use super::residency_fallback::FallbackArena;
 use super::residency_segments::Segments;
 use super::residency_select::{SelectionCache, SelectionInputs};
-use super::residency_setup::{build_face_shade_bind_group, page_geometry_cap};
+use super::residency_setup::{GpuPageMesher, build_face_shade_bind_group, page_geometry_cap};
 use super::residency_storage::{
     COMPACT_STRIDE, CachedPage, LayerAllocation, LayerArenas, charged_bytes, free_layer,
     require_wboit, upload_layer,
@@ -60,7 +60,7 @@ const UNIFORM_INCREMENT: usize = 1024;
 pub struct PageResidencySession<'a> {
     pub(super) context: Arc<backend::GpuContext>,
     atlas: atlas::CachedAtlas,
-    mesher: PageMesher<'a>,
+    mesher: GpuPageMesher<'a>,
     bounds: Bounds,
     pub(super) base_options: RenderOptions,
     width: u32,
@@ -276,8 +276,8 @@ impl<'a> PageResidencySession<'a> {
 
         Ok(Self {
             context,
+            mesher: GpuPageMesher(mesher),
             atlas,
-            mesher,
             bounds: scene.bounds,
             base_options: options.clone(),
             width,
@@ -692,10 +692,7 @@ impl<'a> PageResidencySession<'a> {
             } else if let Some(records) = self.host_cache.take(*origin) {
                 records
             } else {
-                let page = self
-                    .mesher
-                    .build_page(*origin)
-                    .map_err(|error| RenderError::invalid(format!("page mesh failed: {error}")))?;
+                let page = self.mesher.build_page(*origin)?;
                 let records = Arc::new(encode_page(&page, options, self.frame_origin, SLOT_QUADS));
                 mesh_us += elapsed_us(mesh_started);
                 records

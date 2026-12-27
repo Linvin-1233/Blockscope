@@ -1,13 +1,15 @@
+use crate::cluster::{LEGACY_CLUSTER_VERSION, StackClusterSnapshot, StackClusters};
 use crate::context::ItemRenderContext;
-use crate::definition::load_legacy_model;
+use crate::definition::load_legacy_model_with_trims;
 use crate::diagnostics::ItemDiagnostics;
 use crate::error::ItemError;
-use crate::model::{GeometryModel, ItemModel};
-use crate::modern::load_modern_definition;
+use crate::model::{GeometryModel, ItemModel, LegacySelectModel};
+use crate::modern::load_modern_definition_with_trims;
 use crate::property::legacy_matches;
 use crate::special::{SpecialItemHandlers, SpecialItemModel};
 use crate::tint::legacy_tint;
 use crate::transform::Transform;
+use crate::trim_textures::TrimTextures;
 use crate::{ItemMeshKind, ItemStack};
 use blockscope_material::{AssetSource, GuiLight, TextureSet};
 use blockscope_mesh::{FaceDirection, ModelQuad, NO_TEXTURE, RenderLayer, Rgba};
@@ -36,10 +38,19 @@ impl ItemModelKey {
 
 pub struct ItemRenderer {
     source: AssetSource,
-    models: HashMap<ItemModelKey, Arc<ItemModel>>,
+    models: HashMap<ItemModelKey, Arc<PreparedItemModel>>,
+    clusters: StackClusters,
     textures: RefCell<TextureSet>,
+    trims: TrimTextures,
     diagnostics: ItemDiagnostics,
     handlers: SpecialItemHandlers,
+}
+
+struct PreparedItemModel {
+    model: ItemModel,
+    // Indexed by the child path from the root into the prepared tree. Special
+    // geometry no longer contains the descriptor naming its baked base.
+    special_layouts: HashMap<Vec<usize>, bool>,
 }
 
 impl ItemRenderer {
@@ -48,7 +59,9 @@ impl ItemRenderer {
         Ok(Self {
             source,
             models: HashMap::new(),
+            clusters: StackClusters::default(),
             textures,
+            trims: TrimTextures::default(),
             diagnostics: ItemDiagnostics::default(),
             handlers: SpecialItemHandlers::default(),
         })
@@ -63,6 +76,7 @@ impl ItemRenderer {
     }
 
     pub fn prepare(&mut self, stack: &ItemStack, data_version: i32) {
+        self.clusters.prepare(&self.source, stack, data_version);
         let key = ItemModelKey::new(stack, data_version);
         if self.models.contains_key(&key) {
             return;
@@ -82,13 +96,14 @@ impl ItemRenderer {
                 ItemModel::Missing
             } else {
                 let mut textures = self.textures.borrow_mut();
-                load_modern_definition(
+                load_modern_definition_with_trims(
                     &self.source,
                     &stack.id,
                     stack,
                     definition,
                     &mut textures,
                     &mut self.diagnostics,
+                    &mut self.trims,
                 )
                 .unwrap_or(ItemModel::Missing)
             }
@@ -98,17 +113,18 @@ impl ItemRenderer {
                 stack.id.strip_prefix("minecraft:").unwrap_or(&stack.id)
             );
             let mut textures = self.textures.borrow_mut();
-            let loaded = load_legacy_model(
+            let loaded = load_legacy_model_with_trims(
                 &self.source,
                 &stack.id,
                 &path,
                 &mut textures,
                 &mut |index| legacy_tint(stack, index),
                 &mut self.diagnostics,
+                &mut self.trims,
             );
             loaded.unwrap_or(ItemModel::Missing)
         };
-        crate::special_geometry::prepare(
+        let special_layouts = crate::special_geometry::prepare(
             &mut model,
             stack,
             data_version,
@@ -122,13 +138,20 @@ impl ItemRenderer {
             self.diagnostics.unknown_items += 1;
         }
         if self.source.check_texture_budget().is_ok() {
-            self.models.insert(key, Arc::new(model));
+            self.models.insert(
+                key,
+                Arc::new(PreparedItemModel {
+                    model,
+                    special_layouts,
+                }),
+            );
         }
     }
 
     pub fn snapshot(&self) -> ItemSnapshot {
         ItemSnapshot {
             models: self.models.clone(),
+            clusters: self.clusters.snapshot(),
             textures: self.textures.borrow().clone(),
             diagnostics: self.diagnostics(),
             handlers: self.handlers.clone(),
@@ -149,13 +172,61 @@ impl ItemRenderer {
 }
 
 pub struct ItemSnapshot {
-    models: HashMap<ItemModelKey, Arc<ItemModel>>,
+    models: HashMap<ItemModelKey, Arc<PreparedItemModel>>,
+    clusters: StackClusterSnapshot,
     textures: TextureSet,
     diagnostics: ItemDiagnostics,
     handlers: SpecialItemHandlers,
 }
 
 impl ItemSnapshot {
+    pub fn stack_cluster_seed(&self, stack: &ItemStack, data_version: i32) -> Option<i32> {
+        self.clusters.seed(stack, data_version)
+    }
+
+    /// Z spacing of a generated 1.20.1 ground model.
+    pub fn legacy_flat_stack_step(
+        &self,
+        stack: &ItemStack,
+        context: &ItemRenderContext,
+    ) -> Option<f32> {
+        self.baked_stack_step(stack, LEGACY_CLUSTER_VERSION, context)
+            .flatten()
+    }
+
+    /// The baked-model renderers use `isGui3d` and the ground Z scale.
+    /// The outer option is absent if the resolved model metadata is unavailable.
+    pub fn baked_stack_step(
+        &self,
+        stack: &ItemStack,
+        version: i32,
+        context: &ItemRenderContext,
+    ) -> Option<Option<f32>> {
+        let model = self.models.get(&ItemModelKey::new(stack, version))?;
+        let mut path = Vec::new();
+        let first_layer = first_baked_layer(&model.model, stack, context, &mut path)??;
+        let flat = match first_layer.kind {
+            ItemMeshKind::Generated => true,
+            ItemMeshKind::Cuboid => false,
+            ItemMeshKind::Special => !model.special_layouts.get(&path)?,
+            _ => return None,
+        };
+        Some(flat.then(|| 0.09375 * first_layer.display.ground.unwrap_or_default().scale[2]))
+    }
+
+    /// Ground Y scale of the first selected baked layer, before other model transforms.
+    /// Returns `None` when that layer cannot be determined.
+    pub fn baked_ground_scale_y(
+        &self,
+        stack: &ItemStack,
+        version: i32,
+        context: &ItemRenderContext,
+    ) -> Option<f32> {
+        let model = self.models.get(&ItemModelKey::new(stack, version))?;
+        let first_layer = first_baked_layer(&model.model, stack, context, &mut Vec::new())??;
+        Some(first_layer.display.ground.unwrap_or_default().scale[1])
+    }
+
     pub fn resolve(
         &self,
         stack: &ItemStack,
@@ -171,8 +242,9 @@ impl ItemSnapshot {
         let mut special = None;
         let mut kind = ItemMeshKind::Empty;
         let mut gui_light = GuiLight::Side;
+        let mut diagnostics = self.diagnostics.clone();
         resolve_model(
-            model,
+            &model.model,
             stack,
             context,
             Transform::IDENTITY,
@@ -181,15 +253,15 @@ impl ItemSnapshot {
             &mut special,
             &mut kind,
             &mut gui_light,
+            &mut diagnostics.special_model_issues,
         );
 
-        let mut diagnostics = self.diagnostics.clone();
         if special.is_some() {
             diagnostics.missing_special_handlers += 1;
         }
 
         if quads.is_empty() && special.is_none() {
-            return match **model {
+            return match &model.model {
                 ItemModel::Missing => self.missing_mesh(context),
                 _ => ItemMesh {
                     quads,
@@ -266,6 +338,7 @@ fn resolve_model(
     special: &mut Option<SpecialItemModel>,
     kind: &mut ItemMeshKind,
     gui_light: &mut GuiLight,
+    special_model_issues: &mut Vec<String>,
 ) {
     match model {
         ItemModel::Geometry(geometry) => {
@@ -275,85 +348,51 @@ fn resolve_model(
             let parent = parent.then(composite.transformation);
             for child in &composite.children {
                 resolve_model(
-                    child, stack, context, parent, textures, quads, special, kind, gui_light,
+                    child,
+                    stack,
+                    context,
+                    parent,
+                    textures,
+                    quads,
+                    special,
+                    kind,
+                    gui_light,
+                    special_model_issues,
                 );
             }
         }
-        ItemModel::LegacySelect(select) => {
-            let selected = select
-                .overrides
-                .iter()
-                .rev()
-                .find(|entry| legacy_matches(&entry.predicate, stack, context))
-                .map(|entry| entry.model.as_ref())
-                .unwrap_or(select.base.as_ref());
-            resolve_model(
-                selected, stack, context, parent, textures, quads, special, kind, gui_light,
-            );
-        }
-        ItemModel::Select(select) => {
-            let value = select.property.select_value(stack, context);
-            let selected = value
-                .as_deref()
-                .and_then(|value| {
-                    select
-                        .cases
-                        .iter()
-                        .find(|case| case.when.iter().any(|candidate| candidate == value))
-                        .map(|case| case.model.as_ref())
-                })
-                .or(select.fallback.as_deref());
-            if let Some(selected) = selected {
-                let parent = parent.then(select.transformation);
+        ItemModel::LegacySelect(_)
+        | ItemModel::Select(_)
+        | ItemModel::Range(_)
+        | ItemModel::Condition(_) => {
+            if let Some((_, selected, transform)) = selected_branch(model, stack, context) {
+                let parent = parent.then(transform);
                 resolve_model(
-                    selected, stack, context, parent, textures, quads, special, kind, gui_light,
+                    selected,
+                    stack,
+                    context,
+                    parent,
+                    textures,
+                    quads,
+                    special,
+                    kind,
+                    gui_light,
+                    special_model_issues,
                 );
             } else if quads.is_empty() && special.is_none() {
                 *kind = ItemMeshKind::Missing;
             }
-        }
-        ItemModel::Range(range) => {
-            let value = range
-                .property
-                .range_value(stack, context)
-                .map(|value| value * range.scale);
-            let selected = value
-                .and_then(|value| {
-                    range
-                        .entries
-                        .iter()
-                        .rev()
-                        .find(|entry| entry.threshold <= value)
-                        .map(|entry| entry.model.as_ref())
-                })
-                .or(range.fallback.as_deref());
-            if let Some(selected) = selected {
-                let parent = parent.then(range.transformation);
-                resolve_model(
-                    selected, stack, context, parent, textures, quads, special, kind, gui_light,
-                );
-            } else if quads.is_empty() && special.is_none() {
-                *kind = ItemMeshKind::Missing;
-            }
-        }
-        ItemModel::Condition(condition) => {
-            let value = condition
-                .property
-                .condition_value(stack, context)
-                .unwrap_or(false);
-            let selected = if value {
-                condition.on_true.as_ref()
-            } else {
-                condition.on_false.as_ref()
-            };
-            let parent = parent.then(condition.transformation);
-            resolve_model(
-                selected, stack, context, parent, textures, quads, special, kind, gui_light,
-            );
         }
         ItemModel::Special(value) => {
-            if value.kind == "bundle/selected_item" && !context.bundle_selected {
-                return;
+            if value.kind == "bundle/selected_item" {
+                if !context.bundle_selected {
+                    return;
+                }
+                // The saved codec restores selectedItem=-1. A boolean cannot
+                // identify the transient GUI selection among saved contents.
+                special_model_issues.push(
+                    "bundle/selected_item: selected item index is transient GUI state absent from saved components and ItemRenderContext".into(),
+                );
             }
             if special.is_none() {
                 let mut value = value.clone();
@@ -376,6 +415,124 @@ fn resolve_model(
             }
         }
     }
+}
+
+// Vanilla's cluster renderer reads the first populated layer, even when later
+// layers use different models. Unknown layers cannot be treated as empty.
+fn first_baked_layer<'a>(
+    model: &'a ItemModel,
+    stack: &ItemStack,
+    context: &ItemRenderContext,
+    path: &mut Vec<usize>,
+) -> Option<Option<&'a GeometryModel>> {
+    match model {
+        ItemModel::Geometry(geometry) => Some(Some(geometry)),
+        ItemModel::Empty => Some(None),
+        ItemModel::Composite(composite) => {
+            for (index, child) in composite.children.iter().enumerate() {
+                path.push(index);
+                if let Some(layer) = first_baked_layer(child, stack, context, path)? {
+                    return Some(Some(layer));
+                }
+                path.pop();
+            }
+            Some(None)
+        }
+        ItemModel::Special(_) | ItemModel::Missing => None,
+        _ => {
+            let (index, selected, _) = selected_branch(model, stack, context)?;
+            path.push(index);
+            let layer = first_baked_layer(selected, stack, context, path)?;
+            if layer.is_none() {
+                path.pop();
+            }
+            Some(layer)
+        }
+    }
+}
+
+fn selected_branch<'a>(
+    model: &'a ItemModel,
+    stack: &ItemStack,
+    context: &ItemRenderContext,
+) -> Option<(usize, &'a ItemModel, Transform)> {
+    match model {
+        ItemModel::LegacySelect(select) => {
+            let (index, model) = select_legacy_model(select, stack, context);
+            Some((index, model, Transform::IDENTITY))
+        }
+        ItemModel::Select(select) => {
+            let value = select.property.select_value(stack, context);
+            let (index, selected) = value
+                .as_deref()
+                .and_then(|value| {
+                    select
+                        .cases
+                        .iter()
+                        .enumerate()
+                        .find(|(_, case)| case.when.iter().any(|candidate| candidate == value))
+                        .map(|(index, case)| (index, case.model.as_ref()))
+                })
+                .or_else(|| {
+                    select
+                        .fallback
+                        .as_deref()
+                        .map(|model| (select.cases.len(), model))
+                })?;
+            Some((index, selected, select.transformation))
+        }
+        ItemModel::Range(range) => {
+            let value = range
+                .property
+                .range_value(stack, context)
+                .map(|value| value * range.scale);
+            let (index, selected) = value
+                .and_then(|value| {
+                    range
+                        .entries
+                        .iter()
+                        .enumerate()
+                        .rev()
+                        .find(|(_, entry)| entry.threshold <= value)
+                        .map(|(index, entry)| (index, entry.model.as_ref()))
+                })
+                .or_else(|| {
+                    range
+                        .fallback
+                        .as_deref()
+                        .map(|model| (range.entries.len(), model))
+                })?;
+            Some((index, selected, range.transformation))
+        }
+        ItemModel::Condition(condition) => {
+            let (index, selected) = if condition
+                .property
+                .condition_value(stack, context)
+                .unwrap_or(false)
+            {
+                (0, condition.on_true.as_ref())
+            } else {
+                (1, condition.on_false.as_ref())
+            };
+            Some((index, selected, condition.transformation))
+        }
+        _ => None,
+    }
+}
+
+fn select_legacy_model<'a>(
+    select: &'a LegacySelectModel,
+    stack: &ItemStack,
+    context: &ItemRenderContext,
+) -> (usize, &'a ItemModel) {
+    select
+        .overrides
+        .iter()
+        .enumerate()
+        .rev()
+        .find(|(_, entry)| legacy_matches(&entry.predicate, stack, context))
+        .map(|(index, entry)| (index, entry.model.as_ref()))
+        .unwrap_or((select.overrides.len(), select.base.as_ref()))
 }
 
 fn resolve_geometry(

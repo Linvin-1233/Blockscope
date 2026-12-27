@@ -280,6 +280,35 @@ fn pure_block_report_keeps_missing_texture_paths() {
 }
 
 #[test]
+fn unused_portal_palette_entries_do_not_request_textures() {
+    let original = scene("minecraft:stone", false, false);
+    let mut region = original.regions[0].clone();
+    region.size = [2, 1, 1];
+    region.states = PackedIndices::from_values(2, &[0, 0]).unwrap();
+    region.palette.extend([
+        BlockStateKey::simple("minecraft:end_gateway"),
+        BlockStateKey::simple("minecraft:end_portal"),
+    ]);
+    let scene = Scene::new(original.metadata, vec![region], Vec::new()).unwrap();
+    let materials =
+        blockscope_material::MaterialSet::open(blockscope_material::AssetSource::new()).unwrap();
+    let prepared = prepare_scene_mesh(
+        &scene,
+        Some(&materials),
+        &MeshLimits::default(),
+        Default::default(),
+        None,
+    )
+    .unwrap();
+    assert_eq!(prepared.mesh.statistics.blocks_rendered, 2);
+    assert_eq!(
+        prepared.report.resources.missing_texture_paths,
+        ["block/stone"]
+    );
+    assert_eq!(materials.textures().missing_paths(), ["block/stone"]);
+}
+
+#[test]
 fn asset_free_carried_blocks_render_without_loading_unneeded_fonts() {
     let mut scene = scene("minecraft:air", true, false);
     scene.regions[0].entities[0].id = "minecraft:enderman".into();

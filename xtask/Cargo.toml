@@ -7,8 +7,10 @@ publish = false
 [dependencies]
 blockscope-core = { path = "../crates/litematic" }
 blockscope-entity = { path = "../crates/entity" }
+blockscope-entity-mesh = { path = "../crates/entity-mesh", features = ["fixture-audit"] }
 blockscope-item = { path = "../crates/item" }
 blockscope-material = { path = "../crates/material" }
+blockscope-mesh = { path = "../crates/mesh" }
 blockscope-nbt = { path = "../crates/nbt" }
 blockscope-scene = { path = "../crates/scene" }
 serde.workspace = true

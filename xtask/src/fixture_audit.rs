@@ -1,8 +1,12 @@
 //! Audit real entity NBT against the built-in catalog.
 //!
-//! This is deliberately an audit, not a renderer: it reports unknown IDs,
-//! version/variant fallbacks and NBT values that are not covered by the
-//! selected model's texture selectors.
+//! Keep the ordinary entity report stable. The versioned block section uses
+//! the scene's saved versions and never publishes arbitrary NBT values.
+
+mod blocks;
+mod inventory;
+mod paths;
+mod registry;
 
 use crate::error::{Error, Result};
 use blockscope_core::{DecodeLimits, LitematicFile, LitematicLimits};
@@ -10,7 +14,7 @@ use blockscope_entity::{
     Attachment, EntityCatalog, ModelFamily, ModelPart, PoseRules, Predicate, ResolvedEntity,
     ResolvedModel, Tint, VariantModel,
 };
-use blockscope_material::{AssetSource, EntityMaterialSet};
+use blockscope_material::{AssetSource, EntityMaterialSet, MaterialSet};
 use blockscope_nbt::NbtValue;
 use blockscope_scene::Entity;
 use serde::Serialize;
@@ -30,6 +34,8 @@ pub struct AuditReport {
     unhandled_keys: BTreeMap<String, KeyGap>,
     missing_textures: BTreeMap<String, TextureGap>,
     ids: BTreeMap<String, IdAudit>,
+    #[serde(rename = "blockEntities")]
+    block_entities: blocks::BlockAudit,
 }
 
 #[derive(Debug, Serialize)]
@@ -90,6 +96,7 @@ struct TextureGap {
 impl AuditReport {
     fn record(
         &mut self,
+        catalog: &EntityCatalog,
         entity: &Entity,
         resolved: &ResolvedEntity,
         data_version: i32,
@@ -126,9 +133,16 @@ impl AuditReport {
         }
 
         let consumed = consumed_paths(resolved);
-        for key in entity.data.entries.keys() {
+        let equine_paths = catalog.equine_consumed_paths(entity, data_version);
+        let held_item_paths =
+            catalog.held_animal_item_consumed_paths(entity, data_version, resolved);
+        let block_equipment_paths = matches!(resolved.model, ResolvedModel::Parts { .. })
+            .then(|| blockscope_entity_mesh::audit_block_equipment_reads(entity, data_version))
+            .flatten();
+        let mut unhandled = BTreeSet::new();
+        for (key, value) in &entity.data.entries {
             entry.keys.insert(key.clone());
-            if let Some(value) = entity.data.get(key).and_then(scalar_display) {
+            if let Some(value) = scalar_display(value) {
                 *entry
                     .observed
                     .entry(key.clone())
@@ -136,20 +150,32 @@ impl AuditReport {
                     .entry(value)
                     .or_default() += 1;
             }
-            if is_ignored_key(key) {
-                continue;
+            let exact = match key.as_str() {
+                "equipment" => equine_paths
+                    .as_ref()
+                    .or(held_item_paths.as_ref())
+                    .or(block_equipment_paths.as_ref()),
+                "HandItems" | "LeftHanded" => held_item_paths.as_ref(),
+                "SaddleItem" | "ArmorItem" | "body_armor_item" | "Passengers" | "Attributes"
+                | "attributes" => equine_paths.as_ref(),
+                _ => None,
+            };
+            if let Some(exact) = exact {
+                // Historical scale lives under Attributes, which the ordinary audit ignores.
+                unchecked_animal_paths(value, key, exact, &mut unhandled);
+            } else if !is_ignored_key(key) && !consumed.iter().any(|path| top_level(path) == key) {
+                unhandled.insert(key.clone());
             }
-            if !consumed.iter().any(|path| top_level(path) == key) {
-                let gap_key = format!("{id}|{key}");
-                self.unhandled_keys
-                    .entry(gap_key)
-                    .and_modify(|gap| gap.count += 1)
-                    .or_insert(KeyGap {
-                        id: id.clone(),
-                        key: key.clone(),
-                        count: 1,
-                    });
-            }
+        }
+        for key in unhandled {
+            self.unhandled_keys
+                .entry(format!("{id}|{key}"))
+                .and_modify(|gap| gap.count += 1)
+                .or_insert_with(|| KeyGap {
+                    id: id.clone(),
+                    key,
+                    count: 1,
+                });
         }
 
         if let VariantModel::Parts(parts) = &resolved.variant.model {
@@ -265,6 +291,43 @@ fn strip_namespace(value: &str) -> &str {
 fn top_level(path: &str) -> &str {
     let end = path.find(['.', '[']).unwrap_or(path.len());
     &path[..end]
+}
+
+fn unchecked_animal_paths(
+    value: &NbtValue,
+    path: &str,
+    consumed: &BTreeSet<String>,
+    unhandled: &mut BTreeSet<String>,
+) {
+    match value {
+        NbtValue::Compound(compound) if !compound.is_empty() => {
+            for (key, value) in &compound.entries {
+                // Disclose only known save keys, never arbitrary mod or user keys.
+                const PUBLIC_FIELDS: &str = "saddle body mainhand offhand head chest legs feet \
+                    id Count count tag display color Damage components minecraft:dyed_color rgb \
+                    Health Name Base Modifiers Amount Operation UUID base modifiers amount operation";
+                let child_path = format!("{path}.{key}");
+                if consumed.contains(&child_path)
+                    || PUBLIC_FIELDS
+                        .split_ascii_whitespace()
+                        .any(|field| field == key)
+                {
+                    unchecked_animal_paths(value, &child_path, consumed, unhandled);
+                } else {
+                    unhandled.insert(format!("{path}.<other>"));
+                }
+            }
+        }
+        NbtValue::List(list) if !list.values.is_empty() => {
+            for (index, entry) in list.values.iter().enumerate() {
+                unchecked_animal_paths(entry, &format!("{path}[{index}]"), consumed, unhandled);
+            }
+        }
+        _ if !consumed.contains(path) => {
+            unhandled.insert(path.into());
+        }
+        _ => {}
+    }
 }
 
 fn is_ignored_key(key: &str) -> bool {
@@ -543,6 +606,7 @@ pub fn audit(
         println!("  {kind}: {count}");
     }
     println!("use --json for per-entity observed values and keys");
+    report.block_entities.print();
     Ok(())
 }
 
@@ -551,6 +615,22 @@ pub(crate) fn build_report(
     force_limits: bool,
     data_version: Option<i32>,
     jar: Option<&str>,
+) -> Result<AuditReport> {
+    build_report_at(
+        path,
+        force_limits,
+        data_version,
+        jar,
+        &crate::process::root().join("fixtures/private/registry"),
+    )
+}
+
+fn build_report_at(
+    path: &str,
+    force_limits: bool,
+    data_version: Option<i32>,
+    jar: Option<&str>,
+    registry_root: &Path,
 ) -> Result<AuditReport> {
     let bytes = fs::read(path)?;
     let nbt_limits = if force_limits {
@@ -570,16 +650,30 @@ pub(crate) fn build_report(
         .into_scene()
         .map_err(|error| Error::message(format!("failed to build scene: {error}")))?;
     let catalog = EntityCatalog::builtin().map_err(|error| Error::message(error.to_string()))?;
-    let materials = jar
-        .map(|jar| {
-            let mut source = AssetSource::new();
-            source
-                .add_jar(Path::new(jar))
-                .map_err(|error| Error::message(error.to_string()))?;
-            Ok::<_, Error>(EntityMaterialSet::open_with_catalog(source, catalog))
-        })
-        .transpose()?;
-    let mut report = AuditReport::default();
+    let (materials, block_materials) = if let Some(jar) = jar {
+        let mut source = AssetSource::new();
+        source
+            .add_jar(Path::new(jar))
+            .map_err(|error| Error::message(error.to_string()))?;
+        let blocks = source
+            .fork()
+            .and_then(MaterialSet::open)
+            .map_err(|error| Error::message(error.to_string()))?;
+        (
+            Some(EntityMaterialSet::open_with_catalog(source, catalog)),
+            Some(blocks),
+        )
+    } else {
+        (None, None)
+    };
+    let mut report = AuditReport {
+        block_entities: blocks::BlockAudit::build(
+            &scene,
+            registry::Registry::load(registry_root, catalog),
+            block_materials.as_ref(),
+        ),
+        ..Default::default()
+    };
 
     for region in &scene.regions {
         let version = data_version.unwrap_or(if region.data_version != 0 {
@@ -589,12 +683,21 @@ pub(crate) fn build_report(
         });
         for entity in &region.entities {
             let resolved = catalog.resolve(entity, version);
-            report.record(entity, &resolved, version, materials.as_ref());
+            report.record(catalog, entity, &resolved, version, materials.as_ref());
         }
     }
     report.finish();
     Ok(report)
 }
+
+#[cfg(test)]
+mod block_tests;
+
+#[cfg(test)]
+mod animal_tests;
+
+#[cfg(test)]
+mod equipment_block_tests;
 
 #[cfg(test)]
 mod tests {

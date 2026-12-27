@@ -416,6 +416,162 @@
       "reviewed": false,
       "sourceVersion": "26.2",
       "notes": "26.2 PUFFERFISH_BIG baked layer for saved PuffState 2."
+    },
+    {
+      "id": "salmon_small_1_21",
+      "textureSize": [32,32],
+      "parts": [
+        {
+          "name": "__jar_root__",
+          "pivot": [0,11.992,0],
+          "scale": [0.5,0.5,0.5],
+          "children": [
+            {
+              "name": "body_back",
+              "pivot": [0,-8.008,0.8000002],
+              "boxes": [
+                {"from": [-1.5,-10.508,0.8000002],"to": [1.5,-5.508,8.8000002],"uv": [0,13]}
+              ],
+              "children": [
+                {
+                  "name": "back_fin",
+                  "pivot": [0,-8.008,8.8000002],
+                  "boxes": [
+                    {"from": [0,-10.508,8.8000002],"to": [0,-5.508,14.8000002],"uv": [20,10]}
+                  ]
+                },
+                {
+                  "name": "top_back_fin",
+                  "pivot": [0,-3.508,-0.1999998],
+                  "boxes": [
+                    {"from": [0,-5.508,-0.1999998],"to": [0,-3.508,3.8000002],"uv": [0,2]}
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "body_front",
+              "pivot": [0,-8.008,-7.2],
+              "boxes": [
+                {"from": [-1.5,-10.508,-7.2],"to": [1.5,-5.508,0.8],"uv": [0,0]}
+              ],
+              "children": [
+                {
+                  "name": "top_front_fin",
+                  "pivot": [0,-3.508,-2.2],
+                  "boxes": [
+                    {"from": [0,-5.508,-2.2],"to": [0,-3.508,0.8],"uv": [2,1]}
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "head",
+              "pivot": [0,-8.008,-7.2],
+              "boxes": [
+                {"from": [-1,-10.008,-10.2],"to": [1,-6.008,-7.2],"uv": [22,0]}
+              ]
+            },
+            {
+              "name": "left_fin",
+              "pivot": [1.5,-9.508,-7.2],
+              "rotation": [0,0,-45.0000021],
+              "boxes": [
+                {"from": [1.5,-9.508,-7.2],"to": [3.5,-9.508,-5.2],"uv": [0,0]}
+              ]
+            },
+            {
+              "name": "right_fin",
+              "pivot": [-1.5,-9.508,-7.2],
+              "rotation": [0,0,45.0000021],
+              "boxes": [
+                {"from": [-3.5,-9.508,-7.2],"to": [-1.5,-9.508,-5.2],"uv": [-4,0]}
+              ]
+            }
+          ]
+        }
+      ],
+      "reviewed": false,
+      "sourceVersion": "1.21.2–1.21.10",
+      "notes": "Baked SalmonModel root preserves the size-specific translation as well as scale."
+    },
+    {
+      "id": "salmon_large_1_21",
+      "textureSize": [32,32],
+      "parts": [
+        {
+          "name": "__jar_root__",
+          "pivot": [0,36.008,0],
+          "scale": [1.5,1.5,1.5],
+          "children": [
+            {
+              "name": "body_back",
+              "pivot": [0,16.008,0.8000002],
+              "boxes": [
+                {"from": [-1.5,13.508,0.8000002],"to": [1.5,18.508,8.8000002],"uv": [0,13]}
+              ],
+              "children": [
+                {
+                  "name": "back_fin",
+                  "pivot": [0,16.008,8.8000002],
+                  "boxes": [
+                    {"from": [0,13.508,8.8000002],"to": [0,18.508,14.8000002],"uv": [20,10]}
+                  ]
+                },
+                {
+                  "name": "top_back_fin",
+                  "pivot": [0,20.508,-0.1999998],
+                  "boxes": [
+                    {"from": [0,18.508,-0.1999998],"to": [0,20.508,3.8000002],"uv": [0,2]}
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "body_front",
+              "pivot": [0,16.008,-7.2],
+              "boxes": [
+                {"from": [-1.5,13.508,-7.2],"to": [1.5,18.508,0.8],"uv": [0,0]}
+              ],
+              "children": [
+                {
+                  "name": "top_front_fin",
+                  "pivot": [0,20.508,-2.2],
+                  "boxes": [
+                    {"from": [0,18.508,-2.2],"to": [0,20.508,0.8],"uv": [2,1]}
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "head",
+              "pivot": [0,16.008,-7.2],
+              "boxes": [
+                {"from": [-1,14.008,-10.2],"to": [1,18.008,-7.2],"uv": [22,0]}
+              ]
+            },
+            {
+              "name": "left_fin",
+              "pivot": [1.5,14.508,-7.2],
+              "rotation": [0,0,-45.0000021],
+              "boxes": [
+                {"from": [1.5,14.508,-7.2],"to": [3.5,14.508,-5.2],"uv": [0,0]}
+              ]
+            },
+            {
+              "name": "right_fin",
+              "pivot": [-1.5,14.508,-7.2],
+              "rotation": [0,0,45.0000021],
+              "boxes": [
+                {"from": [-3.5,14.508,-7.2],"to": [-1.5,14.508,-5.2],"uv": [-4,0]}
+              ]
+            }
+          ]
+        }
+      ],
+      "reviewed": false,
+      "sourceVersion": "1.21.2–1.21.10",
+      "notes": "Baked SalmonModel root preserves the size-specific translation as well as scale."
     }
   ]
 }

@@ -118,10 +118,7 @@ impl PageResidencySession<'_> {
                 work.phase_pages = work.pending.len();
             }
             let origin = work.pending.pop().expect("pending page");
-            let page = self
-                .mesher
-                .build_page(origin)
-                .map_err(|e| RenderError::invalid(format!("page mesh failed: {e}")))?;
+            let page = self.mesher.build_page(origin)?;
             let offset = instance::page_offset(origin, self.frame_origin);
             let mut has_glass = false;
             records.clear();

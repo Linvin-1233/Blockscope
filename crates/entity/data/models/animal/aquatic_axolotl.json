@@ -206,6 +206,98 @@
       "reviewed": false,
       "sourceVersion": "26.2",
       "notes": "26.2 AXOLOTL_BABY baked layer; adult-to-baby root transform is baked into pivots and boxes; baby dimensions 0.375x0.21."
+    },
+    {
+      "id": "axolotl_baby_1_21",
+      "textureSize": [64,64],
+      "parts": [
+        {
+          "name": "__jar_root__",
+          "pivot": [0,11.992,0],
+          "scale": [0.5,0.5,0.5],
+          "children": [
+            {
+              "name": "body",
+              "pivot": [0,-8.008,5],
+              "boxes": [
+                {"from": [-4,-10.008,-4],"to": [4,-6.008,6],"uv": [0,11]},
+                {"from": [0,-10.008,-3],"to": [0,-5.008,6],"uv": [2,17]}
+              ],
+              "children": [
+                {
+                  "name": "head",
+                  "pivot": [0,-8.008,-4],
+                  "boxes": [
+                    {"from": [-4,-10.008,-9],"to": [4,-5.008,-4],"uv": [0,1],"inflate": 0.001}
+                  ],
+                  "children": [
+                    {
+                      "name": "left_gills",
+                      "pivot": [-4,-8.008,-5],
+                      "boxes": [
+                        {"from": [-7,-10.008,-5],"to": [-4,-3.008,-5],"uv": [0,40],"inflate": 0.001}
+                      ]
+                    },
+                    {
+                      "name": "right_gills",
+                      "pivot": [4,-8.008,-5],
+                      "boxes": [
+                        {"from": [4,-10.008,-5],"to": [7,-3.008,-5],"uv": [11,40],"inflate": 0.001}
+                      ]
+                    },
+                    {
+                      "name": "top_gills",
+                      "pivot": [0,-5.008,-5],
+                      "boxes": [
+                        {"from": [-4,-5.008,-5],"to": [4,-2.008,-5],"uv": [3,37],"inflate": 0.001}
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "name": "left_front_leg",
+                  "pivot": [3.5,-9.008,-3],
+                  "boxes": [
+                    {"from": [2.5,-14.008,-3],"to": [5.5,-9.008,-3],"uv": [2,13],"inflate": 0.001}
+                  ]
+                },
+                {
+                  "name": "left_hind_leg",
+                  "pivot": [3.5,-9.008,4],
+                  "boxes": [
+                    {"from": [2.5,-14.008,4],"to": [5.5,-9.008,4],"uv": [2,13],"inflate": 0.001}
+                  ]
+                },
+                {
+                  "name": "right_front_leg",
+                  "pivot": [-3.5,-9.008,-3],
+                  "boxes": [
+                    {"from": [-5.5,-14.008,-3],"to": [-2.5,-9.008,-3],"uv": [2,13],"inflate": 0.001}
+                  ]
+                },
+                {
+                  "name": "right_hind_leg",
+                  "pivot": [-3.5,-9.008,4],
+                  "boxes": [
+                    {"from": [-5.5,-14.008,4],"to": [-2.5,-9.008,4],"uv": [2,13],"inflate": 0.001}
+                  ]
+                },
+                {
+                  "name": "tail",
+                  "pivot": [0,-8.008,6],
+                  "boxes": [
+                    {"from": [0,-10.008,6],"to": [0,-5.008,18],"uv": [2,19]}
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "reviewed": false,
+      "sourceVersion": "1.21.2–1.21.11",
+      "notes": "Baked AXOLOTL_BABY half-scale root; adult cuboids and UVs remain unscaled.",
+      "pose": {"headPart": "head"}
     }
   ]
 }

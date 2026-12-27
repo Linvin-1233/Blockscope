@@ -7,9 +7,31 @@ use blockscope_entity::{Attachment, AttachmentKind, EntityState, PartsVariant};
 use blockscope_item::ItemSnapshot;
 use blockscope_material::MaterialSnapshot;
 use blockscope_nbt::NbtValue;
-use blockscope_scene::Entity;
+use blockscope_scene::{BlockStateKey, Entity};
 use blockscope_text::{TextComponent, TextOptions, TextSnapshot};
 use std::collections::BTreeMap;
+
+mod minecart;
+use minecart::minecart_display;
+
+pub(crate) fn block_attachment_states(
+    parts: &PartsVariant,
+    attachment: &Attachment,
+    entity: &Entity,
+    state: &EntityState,
+    data_version: i32,
+) -> impl Iterator<Item = BlockStateKey> {
+    let display = minecart_display(parts, attachment, entity, state, data_version);
+    let other = if display.is_none() {
+        attachment_state(attachment, entity, state)
+    } else {
+        None
+    };
+    display
+        .into_iter()
+        .flat_map(|display| display.block_states())
+        .chain(other)
+}
 
 #[derive(Debug, Default)]
 pub struct AttachmentOutput {
@@ -45,6 +67,14 @@ pub fn build_attachments(
         {
             continue;
         }
+        let minecart_block = match minecart_display(parts, attachment, entity, state, data_version)
+        {
+            Some(display) => match display.select(materials) {
+                Some(selected) => Some(selected),
+                None => continue,
+            },
+            None => None,
+        };
         let part_transform = match &attachment.part {
             Some(part) => match part_transforms.get(part) {
                 Some(transform) => *transform,
@@ -71,9 +101,14 @@ pub fn build_attachments(
                 output.missing_special_handler |= item.missing_special_handler;
             }
             AttachmentKind::Block => {
-                if let Some(quads) =
-                    block_attachment(attachment, entity, state, materials, part_transform)
-                {
+                if let Some(quads) = block_attachment(
+                    attachment,
+                    entity,
+                    state,
+                    materials,
+                    part_transform,
+                    minecart_block,
+                ) {
                     output.quads.extend(quads);
                 } else {
                     output.missing_block = true;
@@ -107,17 +142,23 @@ fn block_attachment(
     state: &EntityState,
     materials: Option<&MaterialSnapshot>,
     part_transform: Transform,
+    minecart_block: Option<(BlockStateKey, i32)>,
 ) -> Option<Vec<EntityQuad>> {
-    let block_state = attachment_state(attachment, entity, state)?;
+    let (block_state, y_offset) = match minecart_block {
+        Some(selected) => selected,
+        None => (
+            attachment_state(attachment, entity, state)?,
+            attachment.display_offset.as_ref().map_or(0, |offset| {
+                offset
+                    .source
+                    .get(&entity.data)
+                    .and_then(integer)
+                    .unwrap_or(offset.default)
+            }),
+        ),
+    };
     let mut spec = attachment.transform.clone();
-    if let Some(offset) = &attachment.display_offset {
-        let value = offset
-            .source
-            .get(&entity.data)
-            .and_then(integer)
-            .unwrap_or(offset.default);
-        spec.translation[1] += value as f32;
-    }
+    spec.translation[1] += y_offset as f32;
     let spec_transform = if attachment.centered {
         Transform::from_model_spec(&spec)
     } else {
@@ -279,14 +320,14 @@ mod tests {
         let mut data = NbtCompound::default();
         data.insert("DisplayOffset".to_string(), NbtValue::Int(10));
         let entity = Entity {
-            id: "minecraft:chest_minecart".to_string(),
+            id: "minecraft:test".to_string(),
             local_pos: [0.0; 3],
             rotation: [0.0, 0.0],
             motion: None,
             data,
         };
         let parts = PartsVariant {
-            family: "minecart".to_string(),
+            family: "test".to_string(),
             textures: vec!["entity/minecart/minecart".to_string()],
             texture_selectors: Vec::new(),
             texture_overlays: Vec::new(),

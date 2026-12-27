@@ -3,8 +3,12 @@ use super::{
     budget::Budget,
     hit::{Order, Sample},
 };
-use crate::rasterizer::{quad_bounds, quad_misses_sample_grid};
-use crate::{Camera, RenderOptions};
+use crate::rasterizer::{
+    project::{lossless_points, visible_normal},
+    quad_bounds, quad_misses_sample_grid,
+};
+use crate::{Camera, RenderOptions, RenderPrecision};
+use blockscope_material::TextureSet;
 use blockscope_mesh::{MeshError, MeshPage, Quad};
 
 struct Surface {
@@ -25,6 +29,7 @@ impl Supplement {
         pages: &[MeshPage],
         camera: &Camera,
         options: &RenderOptions,
+        textures: Option<&TextureSet>,
         budget: &mut Budget,
     ) -> Result<Self, MeshError> {
         let w = options.internal_width() as usize;
@@ -49,16 +54,17 @@ impl Supplement {
                 {
                     return Err(MeshError::coordinate("nonfinite supplemental geometry"));
                 }
-                if normal
-                    .iter()
-                    .zip(camera.forward())
-                    .map(|(a, b)| f64::from(*a) * b)
-                    .sum::<f64>()
-                    >= 0.0
-                {
+                let Some(normal) = visible_normal(camera, normal, textures, quad.texture) else {
                     continue;
+                };
+                let pass = textures.and_then(|set| set.entity_texture_pass(quad.texture));
+                let mut projected = world.map(|p| camera.project(p));
+                if pass.is_some()
+                    && (options.precision == RenderPrecision::Fast
+                        || lossless_points(world, camera).is_none())
+                {
+                    projected = projected.map(|point| point.map(|value| f64::from(value as f32)));
                 }
-                let projected = world.map(|p| camera.project(p));
                 let bbox @ [xmin, ymin, xmax, ymax] = quad_bounds(&projected);
                 if xmax < 0.
                     || ymax < 0.
@@ -77,7 +83,6 @@ impl Supplement {
                 let y0 = ymin.floor().max(0.0) as usize / tile_size;
                 let y1 = (ymax.ceil().max(0.0) as usize).min(h - 1) / tile_size;
                 let index = out.surfaces.len();
-                let mut projected = projected;
                 let plane = crate::depth::Plane::pack(&world, camera, &mut projected);
                 let order: Order = ([i32::MAX; 3], pi as u32, 0, qi, 0);
                 budget.push(
@@ -184,13 +189,14 @@ mod tests {
             // The face spans [0, 0.25] from the bottom-left corner, between samples.
             let camera = Camera::new(&bounds, &o).unwrap();
             let mut zero = Budget::new(Some(0));
-            let _ = Supplement::new(&pages, &camera, &o, &mut zero).unwrap();
+            let _ = Supplement::new(&pages, &camera, &o, None, &mut zero).unwrap();
             assert_eq!(zero.peak(), 0);
 
             // With double sampling its far corner is exactly a sample center.
             o.supersample = 2;
             let camera = Camera::new(&bounds, &o).unwrap();
-            let geometry = Supplement::new(&pages, &camera, &o, &mut Budget::new(None)).unwrap();
+            let geometry =
+                Supplement::new(&pages, &camera, &o, None, &mut Budget::new(None)).unwrap();
             let y = o.internal_height() - 1;
             let sample = Sample {
                 camera: &camera,

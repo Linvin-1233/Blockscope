@@ -1,5 +1,5 @@
 use blockscope_entity::{
-    EntityCatalog, ModelFamily, ModelPart, ResolvedEntity, ResolvedModel, VariantModel,
+    EntityCatalog, ModelFamily, ModelPart, ResolvedEntity, ResolvedModel, Tint, VariantModel,
 };
 use blockscope_nbt::{NbtCompound, NbtValue};
 use blockscope_scene::Entity;
@@ -181,8 +181,20 @@ fn llama_spit_keeps_the_26_2_seven_box_layer_and_texture() {
 #[test]
 fn ominous_item_spawner_reads_the_saved_lowercase_item_stack() {
     let catalog = catalog();
-    let resolved = catalog.resolve(&entity("ominous_item_spawner"), 4903);
+    for version in [3837, 4080, 4325, 4671, 4903] {
+        assert_ominous_item_spawner(&catalog, version);
+    }
+    assert!(
+        catalog
+            .resolve(&entity("ominous_item_spawner"), 3700)
+            .version_fallback
+    );
+}
+
+fn assert_ominous_item_spawner(catalog: &EntityCatalog, version: i32) {
+    let resolved = catalog.resolve(&entity("ominous_item_spawner"), version);
     assert!(resolved.known);
+    assert!(!resolved.version_fallback, "at {version}");
     assert_eq!(resolved.variant.model_kind(), "item");
     assert_eq!(resolved.dimensions.width, 0.25);
     assert_eq!(resolved.dimensions.height, 0.25);
@@ -201,7 +213,7 @@ fn ominous_item_spawner_reads_the_saved_lowercase_item_stack() {
     data.insert("item".to_string(), NbtValue::Compound(stack.clone()));
     let mut saved = entity("ominous_item_spawner");
     saved.data = data;
-    let resolved = catalog.resolve(&saved, 4903);
+    let resolved = catalog.resolve(&saved, version);
     let VariantModel::Item(item) = &resolved.variant.model else {
         panic!("ominous item spawner must render its saved item");
     };
@@ -211,7 +223,6 @@ fn ominous_item_spawner_reads_the_saved_lowercase_item_stack() {
     );
     assert_eq!(item.transform.scale, [1.0; 3]);
 
-    // The 26.2 entity field is lowercase; do not read unrelated uppercase Item fields.
     let mut uppercase = entity("ominous_item_spawner");
     uppercase
         .data
@@ -253,10 +264,14 @@ fn shulker_bullet_keeps_the_spark_cross_renderer_scale_and_offset() {
 }
 
 #[test]
-fn both_wind_charges_share_the_26_2_wind_charge_layer() {
+fn both_modern_wind_charges_share_the_zero_phase_wind_charge_layer() {
     let catalog = catalog();
     for id in ["wind_charge", "breeze_wind_charge"] {
-        let resolved = catalog.resolve(&entity(id), 4903);
+        for version in [3837, 4080, 4435, 4671, 4903, 5023] {
+            let resolved = catalog.resolve(&entity(id), version);
+            assert!(!resolved.version_fallback, "{id} at {version}");
+        }
+        let resolved = catalog.resolve(&entity(id), 3837);
         assert!(resolved.known, "{id}");
         assert_eq!(resolved.variant.model_kind(), "parts", "{id}");
         assert_eq!(resolved.dimensions.width, 0.3125, "{id}");
@@ -267,6 +282,8 @@ fn both_wind_charges_share_the_26_2_wind_charge_layer() {
         assert_eq!(family.id, "wind_charge", "{id}");
         assert_eq!(family.texture_size, [64, 32], "{id}");
         assert_eq!(family.translation, [0.0; 3], "{id}");
+        assert_eq!(part(family, "bone").scale, [1.0, -1.0, 1.0], "{id}");
+        assert!(parts(&resolved).tint.is_none(), "{id}");
         assert_eq!(
             parts(&resolved).textures,
             ["entity/projectiles/wind_charge"],
@@ -279,7 +296,7 @@ fn both_wind_charges_share_the_26_2_wind_charge_layer() {
         assert_eq!(chain.boxes[0].uv, [0.0, 0.0], "{id}");
 
         let wind = part(family, "wind");
-        assert_eq!(wind.rotation, [-45.0, 0.0, 0.0], "{id}");
+        assert_eq!(wind.rotation, [0.0; 3], "{id}");
         assert_eq!(wind.boxes.len(), 2, "{id}");
         assert_eq!(wind.boxes[0].from, [-4.0, -1.0, -4.0], "{id}");
         assert_eq!(wind.boxes[0].to, [4.0, 1.0, 4.0], "{id}");
@@ -291,8 +308,46 @@ fn both_wind_charges_share_the_26_2_wind_charge_layer() {
 }
 
 #[test]
+fn experimental_wind_charge_uses_the_legacy_translucent_shell() {
+    let catalog = catalog();
+    let wind_charge = entity("wind_charge");
+    for version in [3698, 3700] {
+        let resolved = catalog.resolve(&wind_charge, version);
+        assert!(!resolved.version_fallback, "at {version}");
+        assert_eq!(resolved.dimensions.width, 0.3125);
+        assert_eq!(resolved.dimensions.height, 0.3125);
+        assert_eq!(family(&resolved).texture_size, [64, 64]);
+        assert_eq!(
+            parts(&resolved).textures,
+            ["entity/projectiles/wind_charge"]
+        );
+        assert!(matches!(
+            parts(&resolved).tint.as_ref(),
+            Some(Tint::Fixed { color }) if color == "#FFFFFF80"
+        ));
+        let wind = part(family(&resolved), "wind");
+        assert_eq!(wind.boxes.len(), 2);
+        assert_eq!(wind.boxes[0].uv, [20.0, 48.0]);
+        assert_eq!(wind.boxes[1].uv, [0.0, 8.0]);
+        let inner = part(family(&resolved), "cube_r1");
+        assert_eq!(inner.rotation, [90.0, 0.0, -90.0]);
+        assert_eq!(inner.boxes[0].inflate, -0.6);
+        assert_eq!(part(family(&resolved), "cube_r2").boxes[0].inflate, -0.3);
+    }
+    assert!(catalog.resolve(&wind_charge, 3578).version_fallback);
+    assert!(
+        catalog
+            .resolve(&entity("breeze_wind_charge"), 3700)
+            .version_fallback
+    );
+}
+
+#[test]
 fn extras_cover_only_the_inspected_release_window() {
     let catalog = catalog();
+    for id in ["end_crystal", "llama_spit", "shulker_bullet"] {
+        assert!(catalog.resolve(&entity(id), 4785).version_fallback, "{id}");
+    }
     for id in [
         "end_crystal",
         "llama_spit",
@@ -308,16 +363,10 @@ fn extras_cover_only_the_inspected_release_window() {
                 "{id} at {version}"
             );
         }
-        for version in [4785, 5024] {
-            assert!(
-                catalog.resolve(&entity, version).version_fallback,
-                "{id} at {version}"
-            );
-        }
+        assert!(catalog.resolve(&entity, 5024).version_fallback, "{id}");
     }
 
     for family in catalog.families() {
         assert!(!family.reviewed, "{} must stay unreviewed", family.id);
-        assert_eq!(family.source_version, "26.2", "{}", family.id);
     }
 }

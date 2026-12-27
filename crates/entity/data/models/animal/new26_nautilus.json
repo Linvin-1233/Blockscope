@@ -274,8 +274,18 @@
           ],
           "children": [],
           "visibleWhen": {
-            "path": "equipment.saddle",
-            "exists": true
+            "all": [
+              {
+                "path": "equipment.saddle.id",
+                "in": ["saddle", "minecraft:saddle"]
+              },
+              {
+                "not": {
+                  "path": "equipment.saddle.count",
+                  "lt": 1
+                }
+              }
+            ]
           }
         },
         {
@@ -347,15 +357,17 @@
           ],
           "children": [],
           "visibleWhen": {
-            "path": "equipment.body",
-            "exists": true
+            "not": {
+              "path": "equipment.body.count",
+              "lt": 1
+            }
           }
         }
       ],
       "pose": {},
       "reviewed": false,
       "sourceVersion": "26.2",
-      "notes": "Local 26.2 ModelLayers.NAUTILUS plus NAUTILUS_SADDLE and NAUTILUS_ARMOR. Saved saddle and BODY armor equipment layers are included; baby nautilus does not render those layers in vanilla."
+      "notes": "The 1.21.11 NAUTILUS, NAUTILUS_SADDLE, and NAUTILUS_ARMOR layers match the baked 26.2 geometry and UVs. Saddle and BODY armor use saved equipment; the renderer supplies no baby equipment models."
     },
     {
       "id": "nautilus_baby",

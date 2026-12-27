@@ -3,6 +3,12 @@ use blockscope_nbt::{NbtCompound, NbtValue};
 use blockscope_scene::Entity;
 use std::path::Path;
 
+const ARROW_RELEASES: [i32; 24] = [
+    3463, 3465, 3578, 3698, 3700, 3837, 3839, 3953, 3955, 4080, 4082, 4189, 4325, 4435, 4438, 4440,
+    4554, 4556, 4671, 4786, 4788, 4790, 4903, 5023,
+];
+const UNVERIFIED_ARROW_VERSIONS: [i32; 4] = [3464, 4081, 4785, 5024];
+
 fn catalog() -> EntityCatalog {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let models = std::fs::read_to_string(root.join("data/models/misc/projectiles.json"))
@@ -74,6 +80,108 @@ fn arrow_planes_preserve_baked_geometry_and_fractional_atlas_without_rounding() 
             panic!("parts")
         };
         assert_eq!(parts.textures.len(), 1);
+    }
+}
+
+#[test]
+fn saved_shake_rotates_both_arrow_types_at_the_saved_tick_only_on_inspected_versions() {
+    let catalog = EntityCatalog::builtin().unwrap();
+    for id in ["arrow", "spectral_arrow"] {
+        for version in ARROW_RELEASES {
+            let mut arrow = entity(id, NbtCompound::default());
+            arrow.rotation = [42.0, 12.0];
+            // At 37 ticks the float and double sine table indices differ by one.
+            let offset = if version <= 4556 {
+                31.988409
+            } else {
+                31.986626
+            };
+            for (byte, degrees) in [(7, -5.856937), (0, 0.0), (-1, 254.93747), (37, offset)] {
+                arrow.data.insert("shake".into(), NbtValue::Byte(byte));
+                let saved = catalog.resolve(&arrow, version);
+                let expected = 12.0 + degrees;
+                assert!(
+                    (saved.pose.pitch - expected).abs() < 0.0001,
+                    "{id}/{version}/{byte}: {}",
+                    saved.pose.pitch
+                );
+                assert_eq!(saved.pose.yaw, 42.0);
+                assert!(saved.code_paths.contains("shake"), "{id}/{version}");
+                assert!(!saved.version_fallback, "{id}/{version}");
+                assert_eq!(
+                    matches!(saved.model, ResolvedModel::Parts { ref family } if family.id == "arrow"),
+                    version >= 4080,
+                    "{id}/{version}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn numeric_arrow_shake_matches_vanillas_unsigned_byte_conversion() {
+    let catalog = EntityCatalog::builtin().unwrap();
+    for id in ["arrow", "spectral_arrow"] {
+        for version in ARROW_RELEASES {
+            let mut arrow = entity(id, NbtCompound::default());
+            arrow.rotation = [42.0, 12.0];
+            for (value, byte) in [
+                (NbtValue::Int(7), 7),
+                (NbtValue::Short(263), 7),
+                (NbtValue::Int(-249), 7),
+                (NbtValue::Long(0x1_0000_0007), 7),
+                (NbtValue::Float(-0.5), -1),
+                (NbtValue::Double(-0.5), -1),
+                (
+                    NbtValue::Double(f64::NEG_INFINITY),
+                    if version >= 4786 { 0 } else { -1 },
+                ),
+                (NbtValue::Float(f32::NAN), 0),
+            ] {
+                arrow.data.insert("shake".into(), NbtValue::Byte(byte));
+                let expected = catalog.resolve(&arrow, version).pose.pitch;
+                arrow.data.insert("shake".into(), value.clone());
+                let saved = catalog.resolve(&arrow, version);
+                assert_eq!(saved.pose.pitch, expected, "{id}/{version}/{value:?}");
+                assert!(saved.code_paths.contains("shake"), "{id}/{version}");
+            }
+        }
+    }
+}
+
+#[test]
+fn malformed_arrow_shake_is_unhandled_but_missing_shake_preserves_capability() {
+    let catalog = EntityCatalog::builtin().unwrap();
+    for id in ["arrow", "spectral_arrow"] {
+        for version in ARROW_RELEASES.into_iter().chain(UNVERIFIED_ARROW_VERSIONS) {
+            let mut arrow = entity(id, NbtCompound::default());
+            arrow.rotation = [42.0, 12.0];
+            let missing = catalog.resolve(&arrow, version);
+            assert_eq!(missing.pose.pitch, 12.0);
+            let verified = ARROW_RELEASES.contains(&version);
+            assert_eq!(
+                missing.code_paths.contains("shake"),
+                verified,
+                "{id}/{version}"
+            );
+            assert_eq!(missing.version_fallback, !verified, "{id}/{version}");
+
+            arrow
+                .data
+                .insert("shake".into(), NbtValue::String("7".into()));
+            let malformed = catalog.resolve(&arrow, version);
+            assert_eq!(malformed.pose.pitch, 12.0);
+            let mut expected_paths = missing.code_paths;
+            expected_paths.remove("shake");
+            assert_eq!(malformed.code_paths, expected_paths, "{id}/{version}");
+
+            if !verified {
+                arrow.data.insert("shake".into(), NbtValue::Byte(37));
+                let unverified = catalog.resolve(&arrow, version);
+                assert_eq!(unverified.pose.pitch, 12.0, "{id}/{version}");
+                assert_eq!(unverified.code_paths, expected_paths, "{id}/{version}");
+            }
+        }
     }
 }
 

@@ -5,8 +5,18 @@ use crate::special::{SpecialItemHandlers, special_kind_available};
 use crate::{ItemMeshKind, ItemRenderContext, ItemStack};
 use blockscope_material::AssetSource;
 use blockscope_nbt::{NbtCompound, NbtValue};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::BTreeMap;
+
+const REGISTRY_REPORT: &str = "reports/registries.json";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ItemCoverageDenominator {
+    Registry,
+    ModernDefinitions,
+    LegacyModels,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -40,6 +50,8 @@ pub struct ItemCoverage {
 }
 
 impl ItemCoverage {
+    /// Whether every scanned item resolved without a coverage gap.
+    /// Use [`scan_with_denominator`] to also check where the item IDs came from.
     pub fn is_complete(&self) -> bool {
         self.missing == 0
             && self.unsupported_definitions == 0
@@ -52,16 +64,31 @@ impl ItemCoverage {
     }
 }
 
-/// Scan every item definition exposed by an asset source.
+/// Scan registered items when a report matches the data version, or enumerate
+/// item models/definitions when no matching report is available.
 pub fn scan(
     source: AssetSource,
     data_version: i32,
     handlers: SpecialItemHandlers,
 ) -> Result<ItemCoverage, ItemError> {
-    let ids = if data_version >= 4189 {
-        modern_ids(&source)?
+    scan_with_denominator(source, data_version, handlers).map(|(coverage, _)| coverage)
+}
+
+/// Scan default item stacks and report how their IDs were obtained.
+pub fn scan_with_denominator(
+    source: AssetSource,
+    data_version: i32,
+    handlers: SpecialItemHandlers,
+) -> Result<(ItemCoverage, ItemCoverageDenominator), ItemError> {
+    let (ids, denominator) = if let Some(ids) = registry_ids(&source, data_version)? {
+        (ids, ItemCoverageDenominator::Registry)
+    } else if data_version >= 4189 {
+        (
+            modern_ids(&source)?,
+            ItemCoverageDenominator::ModernDefinitions,
+        )
     } else {
-        legacy_ids(&source)?
+        (legacy_ids(&source)?, ItemCoverageDenominator::LegacyModels)
     };
 
     let mut renderer = ItemRenderer::open(source)?;
@@ -116,7 +143,54 @@ pub fn scan(
         .special_model_issues
         .clone_from(&diagnostics.special_model_issues);
     coverage.missing_texture_paths = snapshot.textures().missing_paths().to_vec();
-    Ok(coverage)
+    Ok((coverage, denominator))
+}
+
+fn registry_ids(source: &AssetSource, data_version: i32) -> Result<Option<Vec<String>>, ItemError> {
+    #[derive(Deserialize)]
+    struct RegistryReport {
+        #[serde(rename = "minecraft:item")]
+        item: ItemRegistry,
+    }
+
+    #[derive(Deserialize)]
+    struct ItemRegistry {
+        entries: BTreeMap<String, RegistryEntry>,
+    }
+
+    #[derive(Deserialize)]
+    struct RegistryEntry {
+        protocol_id: i32,
+    }
+
+    let Some(bytes) = source
+        .read_versioned_report(REGISTRY_REPORT, data_version)
+        .map_err(|error| ItemError::read(error.to_string()))?
+    else {
+        return Ok(None);
+    };
+    let report: RegistryReport = serde_json::from_slice(&bytes)
+        .map_err(|error| ItemError::json(format!("{REGISTRY_REPORT}: {error}")))?;
+    let ids: Vec<_> = report
+        .item
+        .entries
+        .into_iter()
+        .filter_map(|(id, entry)| (entry.protocol_id >= 0).then_some(id))
+        .collect();
+    if ids.is_empty() {
+        return Err(ItemError::json(format!(
+            "{REGISTRY_REPORT}: minecraft:item has no registered entries"
+        )));
+    }
+    if let Some(id) = ids.iter().find(|id| {
+        id.split_once(':')
+            .is_none_or(|(namespace, path)| namespace.is_empty() || path.is_empty())
+    }) {
+        return Err(ItemError::json(format!(
+            "{REGISTRY_REPORT}: invalid item ID '{id}'"
+        )));
+    }
+    Ok(Some(ids))
 }
 
 fn default_stack(id: &str) -> ItemStack {

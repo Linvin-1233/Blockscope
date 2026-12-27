@@ -344,6 +344,7 @@ fn mooshroom_and_llama_textures_follow_persisted_type_variant_and_equipment() {
         }
     }
 
+    let builtin = EntityCatalog::builtin().unwrap();
     let llama_cases = [
         (
             "0",
@@ -374,30 +375,23 @@ fn mooshroom_and_llama_textures_follow_persisted_type_variant_and_equipment() {
                     Some(age),
                     &[("Variant", NbtValue::Int(variant.parse().unwrap()))],
                 );
-                let (parts, resolved) = resolved_parts(&catalog, &sample);
+                let (parts, resolved) = resolved_parts(builtin, &sample);
                 assert_eq!(
                     selected_texture(&parts, &sample, 0).as_deref(),
                     Some(if age < 0 { baby } else { adult })
                 );
-                let expected_textures = if name == "trader_llama" || age >= 0 {
-                    2
-                } else {
-                    1
-                };
-                assert_eq!(parts.textures.len(), expected_textures);
-                if expected_textures == 2 {
+                if name == "trader_llama" {
+                    assert_eq!(parts.textures.len(), 2);
                     assert_eq!(
                         selected_texture(&parts, &sample, 1).as_deref(),
-                        Some(if name == "trader_llama" {
-                            if age < 0 {
-                                "entity/equipment/llama_body/trader_llama_baby"
-                            } else {
-                                "entity/equipment/llama_body/trader_llama"
-                            }
+                        Some(if age < 0 {
+                            "entity/equipment/llama_body/trader_llama_baby"
                         } else {
-                            "entity/equipment/llama_body/white"
+                            "entity/equipment/llama_body/trader_llama"
                         })
                     );
+                } else {
+                    assert_eq!(parts.textures.len(), 1);
                 }
                 assert!(!resolved.variant.reviewed);
             }
@@ -407,7 +401,7 @@ fn mooshroom_and_llama_textures_follow_persisted_type_variant_and_equipment() {
             Some(0),
             &[("Variant", NbtValue::String("minecraft:unknown".to_string()))],
         );
-        let (parts, _) = resolved_parts(&catalog, &unknown);
+        let (parts, _) = resolved_parts(builtin, &unknown);
         assert_eq!(
             selected_texture(&parts, &unknown, 0).as_deref(),
             Some("entity/llama/llama_creamy")
@@ -427,44 +421,37 @@ fn mooshroom_and_llama_textures_follow_persisted_type_variant_and_equipment() {
     ];
     for (item, expected) in carpet_cases {
         let sample = entity("llama", Some(0), &[("equipment", equipment_body(item))]);
-        let (parts, resolved) = resolved_parts(&catalog, &sample);
+        let (parts, resolved) = resolved_parts(builtin, &sample);
         assert_eq!(
             selected_texture(&parts, &sample, 1).as_deref(),
             Some(expected)
         );
-        let model = family(&catalog, "llama_adult");
-        let body = part(&model.parts, "body");
-        let decor = body
-            .boxes
-            .iter()
-            .find(|cube| cube.texture == 1)
-            .expect("llama decor box");
-        let predicate = decor.visible_when.as_ref().expect("equipment visibility");
-        assert!(predicate.evaluate(&sample));
-        let bare = entity("llama", Some(0), &[]);
-        assert!(!predicate.evaluate(&bare));
+        let ResolvedModel::Parts { family } = &resolved.model else {
+            panic!("llama must use a part model");
+        };
+        let body = part(&family.parts, "body");
+        assert!(body.boxes.iter().any(|cube| cube.texture == 1));
         assert!(resolved.pose.scale > 0.0);
     }
 
     let none = entity("llama", Some(0), &[]);
-    let (_parts, _) = resolved_parts(&catalog, &none);
-    let model = family(&catalog, "llama_adult");
-    let body = part(&model.parts, "body");
-    let decor = body
-        .boxes
-        .iter()
-        .find(|cube| cube.texture == 1)
-        .expect("llama decor box");
-    assert!(!decor.visible_when.as_ref().unwrap().evaluate(&none));
+    let (_, resolved) = resolved_parts(builtin, &none);
+    let ResolvedModel::Parts { family } = &resolved.model else {
+        panic!("llama must use a part model");
+    };
+    let body = part(&family.parts, "body");
+    assert!(body.boxes.iter().all(|cube| cube.texture == 0));
 
     let trader = entity("trader_llama", Some(0), &[]);
-    let (parts, _) = resolved_parts(&catalog, &trader);
+    let (parts, resolved) = resolved_parts(builtin, &trader);
     assert_eq!(
         selected_texture(&parts, &trader, 1).as_deref(),
         Some("entity/equipment/llama_body/trader_llama")
     );
-    let trader_model = family(&catalog, "trader_llama_adult");
-    let body = part(&trader_model.parts, "body");
+    let ResolvedModel::Parts { family } = &resolved.model else {
+        panic!("trader llama must use a part model");
+    };
+    let body = part(&family.parts, "body");
     let decor = body
         .boxes
         .iter()
@@ -703,8 +690,8 @@ fn every_family_keeps_finite_uv_planes_texture_slots_and_unique_parts() {
             "{} uses unsupported texture slot {max_texture}",
             family.id
         );
-        if family.id.starts_with("llama_adult") || family.id.starts_with("trader_llama") {
-            assert_eq!(max_texture, 1, "{} decor slot", family.id);
+        if family.id.starts_with("llama") || family.id.starts_with("trader_llama") {
+            assert_eq!(max_texture, 0, "{} baked coat slot", family.id);
         }
 
         fn count_planes(part: &ModelPart) -> usize {
@@ -728,13 +715,24 @@ fn every_family_keeps_finite_uv_planes_texture_slots_and_unique_parts() {
 
 #[test]
 fn llama_decor_boxes_use_a_second_texture_slot_without_resizing_base_uvs() {
-    let catalog = catalog();
-    for (id, inflate) in [
-        ("llama_adult", 0.5),
-        ("trader_llama_adult", 0.5),
-        ("trader_llama_baby", 0.2),
+    let catalog = EntityCatalog::builtin().unwrap();
+    for (id, age, version, atlas, inflate) in [
+        ("llama", 0, 4903, [128, 64], 0.5),
+        ("trader_llama", 0, 4903, [128, 64], 0.5),
+        ("trader_llama", -1, 4903, [64, 64], 0.2),
+        ("llama", -1, 4671, [128, 64], 0.5),
+        ("trader_llama", -1, 4671, [128, 64], 0.5),
     ] {
-        let family = family(&catalog, id);
+        let sample = entity(
+            id,
+            Some(age),
+            &[("equipment", equipment_body("minecraft:red_carpet"))],
+        );
+        let resolved = catalog.resolve(&sample, version);
+        let ResolvedModel::Parts { family } = &resolved.model else {
+            panic!("llama must use a part model");
+        };
+        assert_eq!(family.texture_size, atlas);
         let body = part(&family.parts, "body");
         assert_eq!(body.boxes.len(), 2, "{id}");
         assert_eq!(body.boxes[0].texture, 0);
@@ -743,9 +741,20 @@ fn llama_decor_boxes_use_a_second_texture_slot_without_resizing_base_uvs() {
         close(body.boxes[0].to, body.boxes[1].to);
         close2(body.boxes[0].uv, body.boxes[1].uv);
         assert!((body.boxes[1].inflate - inflate).abs() < 1e-6);
+        if version == 4671 {
+            close(body.scale, [0.625, 0.45454544, 0.45454544]);
+            close(
+                std::array::from_fn(|axis| body.boxes[0].to[axis] - body.boxes[0].from[axis]),
+                [12.0, 18.0, 10.0],
+            );
+        }
     }
-    let baby = family(&catalog, "llama_baby");
-    let body = part(&baby.parts, "body");
+    let sample = entity("llama", Some(-1), &[]);
+    let resolved = catalog.resolve(&sample, 4903);
+    let ResolvedModel::Parts { family } = &resolved.model else {
+        panic!("llama must use a part model");
+    };
+    let body = part(&family.parts, "body");
     assert_eq!(body.boxes.len(), 1);
     assert!(body.boxes.iter().all(|cube| cube.texture == 0));
 }

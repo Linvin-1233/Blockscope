@@ -165,7 +165,7 @@
       "id": "minecraft:magma_cube",
       "versions": {
         "min": 3463,
-        "max": 3465
+        "max": 4082
       },
       "category": "monster",
       "dimensions": {
@@ -190,14 +190,14 @@
           },
           "reviewed": false,
           "sourceVersion": "1.20.1",
-          "notes": "1.20.1 MAGMA_CUBE layer with the 64x32 atlas and legacy UV offsets; the 1.21.11 layer matches the 26.2 family."
+          "notes": "1.20–1.21.3 use the vanilla 64x32 MAGMA_CUBE layer and its original UVs."
         }
       ]
     },
     {
       "id": "minecraft:magma_cube",
       "versions": {
-        "min": 4671,
+        "min": 4189,
         "max": 5023
       },
       "category": "monster",
@@ -222,7 +222,8 @@
             ]
           },
           "reviewed": false,
-          "sourceVersion": "26.2"
+          "sourceVersion": "1.21.4",
+          "notes": "1.21.4 replaces the 64x32 atlas and rearranges the slice and core UVs."
         }
       ]
     },
@@ -471,9 +472,9 @@
           "sourceVersion": "1.20.1",
           "when": {
             "path": "Health",
-            "lt": 150.0001
+             "lt": 150.00001525878906
           },
-          "notes": "1.20.1 WitherArmorLayer: WITHER_ARMOR draws over the whole model when PowerableMob.isPowered() (health <= max health / 2). The baked WITHER_ARMOR layer uses INNER_ARMOR_DEFORMATION (CubeDeformation(0.5)), so the family duplicates every WITHER box with inflate 0.5 instead of using textureOverlays. Wither NBT has no powered flag, so the gate uses Health < 150.0001, the default 300 max health midpoint."
+           "notes": "WitherArmorLayer uses the inflated WITHER_ARMOR family when Health <= effective max health / 2. Built-in resolution reads the saved max-health attribute; the predicate gives a fixture witness at the default max of 300, using the next f32 above 150 as the exclusive bound."
         },
         {
           "id": "default",
@@ -522,7 +523,36 @@
     {
       "id": "minecraft:ender_dragon",
       "versions": {
-        "min": 4671,
+        "min": 3578,
+        "max": 3955
+      },
+      "category": "monster",
+      "dimensions": {
+        "width": 16.0,
+        "height": 8.0
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "ender_dragon_classic",
+            "textures": [
+              "entity/enderdragon/dragon",
+              "entity/enderdragon/dragon_eyes"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.2",
+          "notes": "Legacy renderer repeats the baked neck cube for both chains; use a neutral layout with the original leg and wing geometry."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:ender_dragon",
+      "versions": {
+        "min": 4080,
         "max": 5023
       },
       "category": "monster",
@@ -543,7 +573,8 @@
             ]
           },
           "reviewed": false,
-          "sourceVersion": "26.2"
+          "sourceVersion": "1.21.2",
+          "notes": "1.21.2 ENDER_DRAGON introduces separately baked neck and tail segments. The eyes retain their own render pass."
         }
       ]
     },
@@ -655,7 +686,7 @@
           "reviewed": false,
           "sourceVersion": "26.2",
           "when": { "path": "Health", "lt": 25 },
-          "notes": "26.2 IronGolemCrackinessLayer re-draws the parent IRON_GOLEM model with the crackiness texture. IronGolem.getCrackiness() is Crackiness.GOLEM.byFraction(health / maxHealth) and GOLEM uses 0.25/0.5/0.75 fractions against a MAX_HEALTH of 100."
+           "notes": "IronGolemCrackinessLayer re-draws the parent model at health fractions below 0.25, 0.5 or 0.75. Built-in resolution divides by effective max health; the predicates give fixture witnesses at the default max of 100."
         },
         {
           "id": "crackiness_medium",
@@ -698,7 +729,7 @@
           },
           "reviewed": false,
           "sourceVersion": "26.2",
-          "notes": "Crackiness.Level.NONE draws no overlay. An absent saved Health means full health, which is also the vanilla default when LivingEntity reads no Health tag."
+           "notes": "Crackiness.Level.NONE draws no overlay."
         }
       ]
     },
@@ -748,6 +779,51 @@
     {
       "id": "minecraft:hoglin",
       "versions": {
+        "min": 3578,
+        "max": 4556
+      },
+      "category": "monster",
+      "dimensions": {
+        "width": 1.3964844,
+        "height": 1.4
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "hoglin_baby_classic",
+            "textures": [
+              "entity/hoglin/hoglin"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.2",
+          "when": {
+            "path": "Age",
+            "lt": 0
+          },
+          "notes": "Legacy HoglinModel transforms the adult atlas for babies; 1.21.2 bakes the same static transforms into the separate baby layer."
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "hoglin",
+            "textures": [
+              "entity/hoglin/hoglin"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.2",
+          "notes": "Legacy setupAnim moves the adult mane to z=-7, which is baked into the layer starting in 1.21.2."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:hoglin",
+      "versions": {
         "min": 4786,
         "max": 5023
       },
@@ -787,6 +863,51 @@
           },
           "reviewed": false,
           "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:zoglin",
+      "versions": {
+        "min": 3578,
+        "max": 4556
+      },
+      "category": "monster",
+      "dimensions": {
+        "width": 1.3964844,
+        "height": 1.4
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "hoglin_baby_classic",
+            "textures": [
+              "entity/hoglin/zoglin"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.2",
+          "when": {
+            "path": "IsBaby",
+            "eq": true
+          },
+          "notes": "Legacy HoglinModel transforms the adult atlas for babies; 1.21.2 bakes the same static transforms into the separate baby layer."
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "zoglin",
+            "textures": [
+              "entity/hoglin/zoglin"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.2",
+          "notes": "Legacy setupAnim moves the adult mane to z=-7, which is baked into the layer starting in 1.21.2."
         }
       ]
     },
@@ -890,7 +1011,36 @@
     {
       "id": "minecraft:breeze",
       "versions": {
-        "min": 3953,
+        "min": 3698,
+        "max": 3836
+      },
+      "category": "monster",
+      "dimensions": {
+        "width": 0.6,
+        "height": 1.7
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "breeze_experimental",
+            "textures": [
+              "entity/breeze/breeze",
+              "entity/breeze/breeze",
+              "entity/breeze/breeze_wind"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.3"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:breeze",
+      "versions": {
+        "min": 3837,
         "max": 5023
       },
       "category": "monster",
@@ -913,6 +1063,58 @@
           },
           "reviewed": false,
           "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:creaking_transient",
+      "versions": {
+        "min": 4080,
+        "max": 4082
+      },
+      "category": "monster",
+      "dimensions": {
+        "width": 0.9,
+        "height": 2.7
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "creaking_legacy",
+            "textures": ["entity/creaking/creaking"]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.2–1.21.3",
+          "notes": "EntityRenderers uses CreakingRenderer for both IDs. The transient type is noSave and noSummon; a static entity has no persisted heart or activation state."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:creaking",
+      "versions": {
+        "min": 4080,
+        "max": 4082
+      },
+      "category": "monster",
+      "dimensions": {
+        "width": 0.9,
+        "height": 2.7
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "creaking_legacy",
+            "textures": ["entity/creaking/creaking"]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.2–1.21.3",
+          "notes": "CreakingRenderer draws the emissive eyes only when the synchronized IS_ACTIVE flag is set. This flag defaults to false and is not saved to entity NBT."
         }
       ]
     },

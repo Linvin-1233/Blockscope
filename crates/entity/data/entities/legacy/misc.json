@@ -210,7 +210,7 @@
           },
           "reviewed": false,
           "sourceVersion": "1.20.1/1.21.11",
-          "notes": "EntityRenderers uses ThrownItemRenderer scale 3, not a fixed fire-charge billboard. Preserve saved Item overrides; missing stacks are not fabricated."
+          "notes": "ThrownItemRenderer uses scale 3 with the saved Item or the fire charge default."
         }
       ]
     },
@@ -235,7 +235,7 @@
           },
           "reviewed": false,
           "sourceVersion": "1.20.1/1.21.11",
-          "notes": "FireworkRocketEntity saves FireworksItem. Flight alignment and ShotAtAngle transforms are not reproduced by the generic item descriptor."
+          "notes": "FireworkEntityRenderer applies the camera orientation and the optional ShotAtAngle rotation to the FireworksItem ground model."
         }
       ]
     },
@@ -376,7 +376,7 @@
           },
           "reviewed": false,
           "sourceVersion": "1.20.1/1.21.11",
-          "notes": "Saved ThrowableItemProjectile.Item only. Missing-stack vanilla defaults and camera-facing item orientation need public resolver support."
+          "notes": "ThrownItemRenderer faces the whole ground model toward the camera, using the saved Item or the snowball default."
         }
       ]
     },
@@ -454,7 +454,7 @@
       "id": "minecraft:arrow",
       "versions": {
         "min": 3463,
-        "max": 3465
+        "max": 3955
       },
       "category": "misc",
       "dimensions": {
@@ -474,8 +474,8 @@
             ]
           },
           "reviewed": false,
-          "sourceVersion": "1.20.1",
-          "notes": "1.20.1 ArrowRenderer draws two crossed camera-oriented quads at 0.05625 scale. The generic billboard keeps the texture and a 0.5-block silhouette; exact quad orientation and size are not reproduced."
+          "sourceVersion": "1.20–1.21.1",
+          "notes": "The billboard record supplies the atlas; the legacy arrow mesh emits four fins and two cap faces using the projectile pose."
         }
       ]
     },
@@ -483,7 +483,7 @@
       "id": "minecraft:spectral_arrow",
       "versions": {
         "min": 3463,
-        "max": 3465
+        "max": 3955
       },
       "category": "misc",
       "dimensions": {
@@ -503,8 +503,8 @@
             ]
           },
           "reviewed": false,
-          "sourceVersion": "1.20.1",
-          "notes": "1.20.1 ArrowRenderer draws two crossed camera-oriented quads at 0.05625 scale. The generic billboard keeps the texture and a 0.5-block silhouette; exact quad orientation and size are not reproduced."
+          "sourceVersion": "1.20–1.21.1",
+          "notes": "The billboard record supplies the atlas; the legacy arrow mesh emits four fins and two cap faces using the projectile pose."
         }
       ]
     }

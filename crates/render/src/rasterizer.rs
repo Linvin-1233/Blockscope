@@ -1,7 +1,7 @@
 use crate::camera::Camera;
 use crate::{RenderBackend, RenderError, RenderOptions};
 use blockscope_material::TextureSet;
-use blockscope_mesh::Mesh;
+use blockscope_mesh::{Mesh, MeshPage, NO_TEXTURE};
 use blockscope_scene::Scene;
 use serde::{Deserialize, Serialize};
 
@@ -42,12 +42,13 @@ pub use policy::{
 
 use bin::{bin_quads, bin_triangles, effective_tile_size, tile_jobs, worker_count};
 pub(crate) use downsample::downsample;
-pub(crate) use geometry::{quad_bounds, quad_misses_sample_grid};
+pub(crate) use geometry::{open_edge, quad_bounds, quad_misses_sample_grid};
 use gpu::{GpuFailure, try_render as try_gpu_render};
 use project::{QuadRender, QuadTable, Triangle, project_mesh_pages};
 use stream::chunk_ranges;
 pub use stream::{BandRenderer, BandResult, StreamingRenderer};
 use tile::{TileProgressSink, render_tile, render_tiles_parallel};
+pub(crate) use tile::{blend, blend_additive};
 
 /// Receives `(completed_tiles, total_tiles)` from the rasterizer.
 pub type TileProgress<'a> = &'a (dyn Fn(u64, u64) + Sync);
@@ -302,6 +303,31 @@ pub fn will_stream(mesh: &Mesh, options: &RenderOptions) -> bool {
     options.force_streaming || table_bytes(mesh, options) > tile_buffer_bytes(options)
 }
 
+/// Whether any submitted quad references a projected portal effect. Texture
+/// sets can retain effects from previous scenes that are absent from these pages.
+pub fn uses_portal_effect(pages: &[MeshPage], textures: Option<&TextureSet>) -> bool {
+    textures.is_some_and(|textures| {
+        textures.has_effects()
+            && pages.iter().any(|page| {
+                page.quads.iter().any(|quad| {
+                    quad.texture != NO_TEXTURE && textures.portal_effect(quad.texture).is_some()
+                })
+            })
+    })
+}
+
+/// Whether a submitted quad needs fragment state currently implemented on the CPU.
+pub fn uses_entity_texture_passes(pages: &[MeshPage], textures: Option<&TextureSet>) -> bool {
+    textures.is_some_and(|textures| {
+        textures.has_entity_texture_passes()
+            && pages.iter().any(|page| {
+                page.quads
+                    .iter()
+                    .any(|quad| textures.entity_texture_pass(quad.texture).is_some())
+            })
+    })
+}
+
 fn render_mesh_internal(
     scene: &Scene,
     mesh: &Mesh,
@@ -316,8 +342,11 @@ fn render_mesh_internal(
     // streaming GPU request is handled by the CLI session because the library
     // entry point always receives a complete mesh.
     let backend = options.backend;
-    let has_billboards = mesh.has_billboards();
-    if backend != RenderBackend::Cpu && !has_billboards {
+    if backend != RenderBackend::Cpu
+        && !mesh.has_billboards()
+        && !uses_entity_texture_passes(&mesh.pages, textures)
+        && (cfg!(feature = "gpu") || !uses_portal_effect(&mesh.pages, textures))
+    {
         if options.force_streaming {
             if backend == RenderBackend::Gpu {
                 return Err(RenderError::invalid(
@@ -362,7 +391,8 @@ fn render_mesh_internal(
         ..Default::default()
     };
     let threads = worker_count(options.threads, mesh.pages.len());
-    let (quads, translucent) = project_mesh_pages(mesh, &camera, options, &mut statistics, threads);
+    let (quads, translucent) =
+        project_mesh_pages(mesh, &camera, options, textures, &mut statistics, threads);
     let rgba = rasterize(
         &camera,
         &quads,

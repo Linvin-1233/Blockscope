@@ -15,6 +15,7 @@ use std::thread;
 
 mod count;
 mod fluid;
+mod gateway;
 mod stream;
 mod surface;
 pub use surface::{SurfaceCatalog, SurfaceScratch};
@@ -697,6 +698,13 @@ fn should_cull(
     };
 
     let index = local_index.wrapping_add_signed(PageGrid::face_delta(cullface));
+    if block.is_end_gateway {
+        // The vanilla gateway has no occlusion shape of its own. Only a
+        // known, completely covered opposing face hides its submitted face.
+        return tables
+            .block(grid.cell_at_index(index))
+            .is_some_and(|neighbor| gateway::face_covered(neighbor, cullface.opposite()));
+    }
     if grid.occludes_index(index) {
         return true;
     }

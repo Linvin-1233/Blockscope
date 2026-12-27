@@ -1,6 +1,18 @@
-use super::backend;
-use super::compact;
+use super::{backend, compact};
+use crate::RenderError;
+use blockscope_mesh::{MeshPage, PageMesher};
 use wgpu::util::DeviceExt;
+
+#[derive(Clone)]
+pub(super) struct GpuPageMesher<'a>(pub(super) PageMesher<'a>);
+
+impl GpuPageMesher<'_> {
+    pub(super) fn build_page(&mut self, origin: [i32; 3]) -> Result<MeshPage, RenderError> {
+        self.0
+            .build_page(origin)
+            .map_err(|error| RenderError::invalid(format!("page mesh failed: {error}")))
+    }
+}
 
 pub(super) fn build_face_shade_bind_group(
     device: &wgpu::Device,

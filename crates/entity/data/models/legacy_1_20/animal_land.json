@@ -578,7 +578,7 @@
       ],
       "reviewed": false,
       "sourceVersion": "1.20.1",
-      "notes": "1.20.1 SALMON baked layer. 1.20.1 has a single fish model; the renderer does not scale saved fish sizes. 1.21.11 introduced the split small/large model."
+      "notes": "1.20–1.21.1 SALMON baked layer. SalmonRenderer’s local Z offset is applied by the historical renderer pose. The three size layers start in 1.21.2."
     }
   ]
 }

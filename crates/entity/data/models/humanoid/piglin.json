@@ -2,6 +2,78 @@
   "schemaVersion": 1,
   "families": [
     {
+      "id": "piglin_baby_pre_26",
+      "textureSize": [64, 64],
+      "parts": [
+        {
+          "name": "head", "pivot": [0, 12, 0], "scale": [0.75, 0.75, 0.75],
+          "boxes": [
+            { "from": [-5, 12, -4], "to": [5, 20, 4], "uv": [0, 0] },
+            { "from": [-2, 12, -5], "to": [2, 16, -4], "uv": [31, 1] },
+            { "from": [2, 12, -5], "to": [3, 14, -4], "uv": [2, 4] },
+            { "from": [-3, 12, -5], "to": [-2, 14, -4], "uv": [2, 0] }
+          ],
+          "children": [
+            {
+              "name": "right_ear", "pivot": [-4.5, 18, 0], "rotation": [0, 0, -30],
+              "boxes": [{ "from": [-5.5, 13, -2], "to": [-4.5, 18, 2], "uv": [39, 6] }]
+            },
+            {
+              "name": "left_ear", "pivot": [4.5, 18, 0], "rotation": [0, 0, 30],
+              "boxes": [{ "from": [4.5, 13, -2], "to": [5.5, 18, 2], "uv": [51, 6] }]
+            }
+          ]
+        },
+        {
+          "name": "right_arm", "pivot": [-2.5, 11, 0], "scale": [0.5, 0.5, 0.5],
+          "boxes": [
+            { "from": [-5.5, 1, -2], "to": [-1.5, 13, 2], "uv": [40, 16] },
+            { "from": [-5.5, 1, -2], "to": [-1.5, 13, 2], "uv": [40, 32], "inflate": 0.25 }
+          ]
+        },
+        {
+          "name": "left_arm", "pivot": [2.5, 11, 0], "scale": [0.5, 0.5, 0.5],
+          "boxes": [
+            { "from": [1.5, 1, -2], "to": [5.5, 13, 2], "uv": [32, 48] },
+            { "from": [1.5, 1, -2], "to": [5.5, 13, 2], "uv": [48, 48], "inflate": 0.25 }
+          ]
+        },
+        {
+          "name": "right_leg", "pivot": [-0.95, 6, 0], "scale": [0.5, 0.5, 0.5],
+          "boxes": [
+            { "from": [-2.95, -6, -2], "to": [1.05, 6, 2], "uv": [0, 16] },
+            { "from": [-2.95, -6, -2], "to": [1.05, 6, 2], "uv": [0, 32], "inflate": 0.25 }
+          ]
+        },
+        {
+          "name": "left_leg", "pivot": [0.95, 6, 0], "scale": [0.5, 0.5, 0.5],
+          "boxes": [
+            { "from": [-1.05, -6, -2], "to": [2.95, 6, 2], "uv": [16, 48] },
+            { "from": [-1.05, -6, -2], "to": [2.95, 6, 2], "uv": [0, 48], "inflate": 0.25 }
+          ]
+        },
+        {
+          "name": "body", "pivot": [0, 12, 0], "scale": [0.5, 0.5, 0.5],
+          "boxes": [
+            { "from": [-4, 0, -2], "to": [4, 12, 2], "uv": [16, 16] },
+            { "from": [-4, 0, -2], "to": [4, 12, 2], "uv": [16, 32], "inflate": 0.25 }
+          ]
+        }
+      ],
+      "pose": {
+        "headPart": "head",
+        "fixedRotations": {
+          "right_arm": [0, 0, -5.729578],
+          "left_arm": [0, 0, 5.729578],
+          "right_ear": [0, 0, -34.58366],
+          "left_ear": [0, 0, 34.58366]
+        }
+      },
+      "reviewed": false,
+      "sourceVersion": "1.21.2",
+      "notes": "Piglin and zombified piglin share the scaled adult meshes up to 1.21.11. The 1.21.2 baked baby layer matches the earlier AgeableListModel transform. Local scales keep the adult cuboid dimensions for UV lookup."
+    },
+    {
       "id": "piglin_adult",
       "textureSize": [64, 64],
       "translation": [0.0, 0.0, 0.0],

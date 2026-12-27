@@ -77,19 +77,13 @@
               "layer": "translucent"
             }
           ],
-          "children": [],
-          "visibleWhen": {
-            "not": {
-              "path": "equipment.body",
-              "exists": true
-            }
-          }
+          "children": []
         }
       ],
       "pose": {},
       "reviewed": false,
       "sourceVersion": "26.2",
-      "notes": "Local 26.2 ModelLayers.SULFUR_CUBE and SULFUR_CUBE_INNER. Outer shell always renders; the translucent inner shell is hidden when saved BODY equipment contains a block. Size is the saved 1..2 cube size. Contained-block geometry needs item-to-block conversion in shared attachment code."
+      "notes": "Local 26.2 ModelLayers.SULFUR_CUBE and SULFUR_CUBE_INNER. The resolved BODY block replaces the translucent inner shell. Size is the saved 1..2 cube size."
     },
     {
       "id": "sulfur_cube_small",
@@ -167,13 +161,7 @@
               "layer": "translucent"
             }
           ],
-          "children": [],
-          "visibleWhen": {
-            "not": {
-              "path": "equipment.body",
-              "exists": true
-            }
-          }
+          "children": []
         }
       ],
       "pose": {},

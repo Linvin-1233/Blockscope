@@ -2540,8 +2540,10 @@ version = "0.5.2"
 dependencies = [
  "blockscope-core",
  "blockscope-entity",
+ "blockscope-entity-mesh",
  "blockscope-item",
  "blockscope-material",
+ "blockscope-mesh",
  "blockscope-nbt",
  "blockscope-scene",
  "png",

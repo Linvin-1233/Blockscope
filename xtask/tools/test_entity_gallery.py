@@ -66,6 +66,27 @@ class GalleryTests(unittest.TestCase):
         self.assertIn(b"minecraft:pointer", first)
         self.assertEqual(first, gallery.fixture("minecraft:painting", {"variant": "minecraft:pointer"}, 4903))
 
+    def test_explicit_arrow_rotation_survives_fixture_generation(self):
+        rotation = [{"$nbt": "float", "value": angle} for angle in (45.0, -30.0)]
+        raw = gallery.fixture("minecraft:arrow", {"Rotation": rotation}, 4556)
+        self.assertIn(b"\x09\x00\x08Rotation" + gallery.nbt(rotation)[1], raw)
+
+    def test_default_samples_include_visible_block_and_item_payloads(self):
+        for name, model, field, key in [
+            ("falling_block", {"kind": "block", "state": "BlockState"}, "BlockState", "Name"),
+            ("ominous_item_spawner", {"kind": "item", "stack": "item"}, "item", "id"),
+        ]:
+            with self.subTest(name=name):
+                entry = {"id": "minecraft:" + name, "variants": [{"id": "default", "model": model}]}
+                data = next(gallery.samples(entry))[2]
+                self.assertIn(field, data)
+                self.assertNotEqual(data[field][key], "minecraft:air")
+                if field == "item":
+                    self.assertGreater(data[field]["count"], 0)
+                custom = {field: {key: "minecraft:gold_block"}}
+                explicit = next(gallery.samples(entry, {entry["id"] + "/default": custom}))[2]
+                self.assertEqual(explicit, custom)
+
     def test_unknown_predicate_cannot_silently_render_default_variant(self):
         with self.assertRaises(ValueError):
             gallery.witness({"not": {"path": "value", "eq": 1}})

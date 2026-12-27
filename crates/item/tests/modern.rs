@@ -185,6 +185,81 @@ fn range_dispatch_uses_scaled_context_value() {
 }
 
 #[test]
+fn baked_cluster_uses_the_first_active_layer_through_nested_selectors() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write_generated_chain(root);
+    write_item_model(root, "base", "base", 16, [255, 0, 0, 255]);
+    write_png(
+        &root.join("assets/minecraft/textures/item/transparent.png"),
+        16,
+        [0; 4],
+    );
+    write(
+        &root.join("assets/minecraft/models/item/flat.json"),
+        r#"{"parent":"item/base","textures":{"layer0":"item/transparent"},
+         "display":{"ground":{"scale":[0.5,0.5,0.5]}}}"#,
+    );
+    write_definition(
+        root,
+        "clock",
+        r#"{
+            "type":"minecraft:select",
+            "property":"minecraft:display_context",
+            "cases":[{"when":"ground","model":{
+                "type":"minecraft:condition","property":"minecraft:using_item",
+                "on_true":{"type":"minecraft:empty"},
+                "on_false":{
+                    "type":"minecraft:composite","models":[
+                        {"type":"minecraft:empty"},
+                        {"type":"minecraft:range_dispatch","property":"minecraft:compass",
+                         "entries":[{"threshold":0.5,"model":{"type":"minecraft:model","model":"minecraft:item/flat"}}],
+                         "fallback":{"type":"minecraft:model","model":"minecraft:item/base"}},
+                        {"type":"minecraft:model","model":"minecraft:item/base"}
+                    ]
+                }
+            }}],
+            "fallback":{"type":"minecraft:model","model":"minecraft:item/base"}
+        }"#,
+    );
+    let mut renderer = renderer(root);
+    let clock = stack("minecraft:clock", NbtCompound::default());
+    renderer.prepare(&clock, 4189);
+    let snapshot = renderer.snapshot();
+    let ground = ItemRenderContext {
+        display_context: ItemDisplayContext::Ground,
+        compass_angle: 0.75,
+        ..Default::default()
+    };
+    assert_eq!(
+        snapshot.baked_stack_step(&clock, 4189, &ground),
+        Some(Some(0.046875))
+    );
+    assert_eq!(
+        snapshot.baked_stack_step(
+            &clock,
+            4189,
+            &ItemRenderContext {
+                compass_angle: 0.25,
+                ..ground.clone()
+            }
+        ),
+        Some(Some(0.09375))
+    );
+    assert_eq!(
+        snapshot.baked_stack_step(
+            &clock,
+            4189,
+            &ItemRenderContext {
+                using_item: true,
+                ..ground
+            }
+        ),
+        None
+    );
+}
+
+#[test]
 fn select_uses_display_context_and_fallback() {
     let dir = tempfile::tempdir().unwrap();
     write_generated_chain(dir.path());

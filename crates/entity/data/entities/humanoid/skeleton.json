@@ -58,6 +58,32 @@
     },
     {
       "id": "minecraft:bogged",
+      "versions": { "min": 3837, "max": 3839 },
+      "category": "humanoid",
+      "dimensions": { "width": 0.6, "height": 1.99 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "bogged_adult",
+            "textures": ["entity/skeleton/bogged", "entity/skeleton/bogged_overlay"],
+            "pose": {
+              "headPart": "head",
+              "fixedRotations": {
+                "right_arm": [0, 0, -5.729578],
+                "left_arm": [0, 0, 5.729578]
+              }
+            }
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.5"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:bogged",
       "versions": {
         "min": 3953,
         "max": 5023
@@ -81,6 +107,32 @@
           },
           "reviewed": false,
           "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:parched",
+      "versions": { "min": 4671, "max": 4671 },
+      "category": "humanoid",
+      "dimensions": { "width": 0.6, "height": 1.99 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "parched_adult",
+            "textures": ["entity/skeleton/parched"],
+            "pose": {
+              "headPart": "head",
+              "fixedRotations": {
+                "right_arm": [0, 0, -5.729578],
+                "left_arm": [0, 0, 5.729578]
+              }
+            }
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.11"
         }
       ]
     },

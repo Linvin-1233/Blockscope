@@ -528,6 +528,254 @@
       "reviewed": false,
       "sourceVersion": "26.2",
       "notes": "Drowned baby base and outer layer from the 26.2 client jar."
+    },
+    {
+      "id": "zombie_baby_1_20_2",
+      "textureSize": [64, 64],
+      "parts": [
+        { "name": "head", "pivot": [0.0, 12.0, 0.0], "scale": [0.75, 0.75, 0.75],
+          "boxes": [{ "from": [-4.0, 12.0, -4.0], "to": [4.0, 20.0, 4.0], "uv": [0, 0] }],
+          "children": [
+            { "name": "hat", "pivot": [0.0, 12.0, 0.0], "scale": [0.6666666666666666, 0.6666666666666666, 0.6666666666666666],
+              "boxes": [{ "from": [-4.0, 12.0, -4.0], "to": [4.0, 20.0, 4.0], "uv": [32, 0], "inflate": 0.5 }]
+            }
+          ]
+        },
+        { "name": "right_arm", "pivot": [-2.5, 11.0, 0.0], "scale": [0.5, 0.5, 0.5],
+          "boxes": [{ "from": [-5.5, 1.0, -2.0], "to": [-1.5, 13.0, 2.0], "uv": [40, 16] }]
+        },
+        { "name": "left_leg", "pivot": [0.95, 6.0, 0.0], "scale": [0.5, 0.5, 0.5],
+          "boxes": [{ "from": [-1.05, -6.0, -2.0], "to": [2.95, 6.0, 2.0], "uv": [0, 16], "mirror": true }]
+        },
+        { "name": "left_arm", "pivot": [2.5, 11.0, 0.0], "scale": [0.5, 0.5, 0.5],
+          "boxes": [{ "from": [1.5, 1.0, -2.0], "to": [5.5, 13.0, 2.0], "uv": [40, 16], "mirror": true }]
+        },
+        { "name": "right_leg", "pivot": [-0.95, 6.0, 0.0], "scale": [0.5, 0.5, 0.5],
+          "boxes": [{ "from": [-2.95, -6.0, -2.0], "to": [1.05, 6.0, 2.0], "uv": [0, 16] }]
+        },
+        { "name": "body", "pivot": [0.0, 12.0, 0.0], "scale": [0.5, 0.5, 0.5],
+          "boxes": [{ "from": [-4.0, 0.0, -2.0], "to": [4.0, 12.0, 2.0], "uv": [16, 16] }]
+        }
+      ],
+      "pose": {"headPart": "head", "fixedRotations": {"right_arm": [80, -5.729578, -5.729578], "left_arm": [80, 5.729578, 5.729578]}},
+      "reviewed": false,
+      "sourceVersion": "1.20.2",
+      "notes": "AgeableListModel scales head by 0.75 and body including hat by 0.5 while retaining the adult atlas."
+    },
+    {
+      "id": "drowned_baby_1_20_2",
+      "textureSize": [64, 64],
+      "parts": [
+        { "name": "head", "pivot": [0.0, 12.0, 0.0], "scale": [0.75, 0.75, 0.75],
+          "boxes": [
+            { "from": [-4.0, 12.0, -4.0], "to": [4.0, 20.0, 4.0], "uv": [0, 0] },
+            { "from": [-4.0, 12.0, -4.0], "to": [4.0, 20.0, 4.0], "uv": [0, 0], "texture": 1, "inflate": 0.25 }
+          ],
+          "children": [
+            { "name": "hat", "pivot": [0.0, 12.0, 0.0], "scale": [0.6666666666666666, 0.6666666666666666, 0.6666666666666666],
+              "boxes": [
+                { "from": [-4.0, 12.0, -4.0], "to": [4.0, 20.0, 4.0], "uv": [32, 0], "inflate": 0.5 },
+                { "from": [-4.0, 12.0, -4.0], "to": [4.0, 20.0, 4.0], "uv": [32, 0], "texture": 1, "inflate": 0.75 }
+              ]
+            }
+          ]
+        },
+        { "name": "right_arm", "pivot": [-2.5, 11.0, 0.0], "scale": [0.5, 0.5, 0.5],
+          "boxes": [
+            { "from": [-5.5, 1.0, -2.0], "to": [-1.5, 13.0, 2.0], "uv": [40, 16] },
+            { "from": [-5.5, 1.0, -2.0], "to": [-1.5, 13.0, 2.0], "uv": [40, 16], "texture": 1, "inflate": 0.25 }
+          ]
+        },
+        { "name": "left_leg", "pivot": [0.95, 6.0, 0.0], "scale": [0.5, 0.5, 0.5],
+          "boxes": [
+            { "from": [-1.05, -6.0, -2.0], "to": [2.95, 6.0, 2.0], "uv": [16, 48] },
+            { "from": [-1.05, -6.0, -2.0], "to": [2.95, 6.0, 2.0], "uv": [16, 48], "texture": 1, "inflate": 0.25 }
+          ]
+        },
+        { "name": "left_arm", "pivot": [2.5, 11.0, 0.0], "scale": [0.5, 0.5, 0.5],
+          "boxes": [
+            { "from": [1.5, 1.0, -2.0], "to": [5.5, 13.0, 2.0], "uv": [32, 48] },
+            { "from": [1.5, 1.0, -2.0], "to": [5.5, 13.0, 2.0], "uv": [32, 48], "texture": 1, "inflate": 0.25 }
+          ]
+        },
+        { "name": "right_leg", "pivot": [-0.95, 6.0, 0.0], "scale": [0.5, 0.5, 0.5],
+          "boxes": [
+            { "from": [-2.95, -6.0, -2.0], "to": [1.05, 6.0, 2.0], "uv": [0, 16] },
+            { "from": [-2.95, -6.0, -2.0], "to": [1.05, 6.0, 2.0], "uv": [0, 16], "texture": 1, "inflate": 0.25 }
+          ]
+        },
+        { "name": "body", "pivot": [0.0, 12.0, 0.0], "scale": [0.5, 0.5, 0.5],
+          "boxes": [
+            { "from": [-4.0, 0.0, -2.0], "to": [4.0, 12.0, 2.0], "uv": [16, 16] },
+            { "from": [-4.0, 0.0, -2.0], "to": [4.0, 12.0, 2.0], "uv": [16, 16], "texture": 1, "inflate": 0.25 }
+          ]
+        }
+      ],
+      "pose": {"headPart": "head", "fixedRotations": {"right_arm": [80, -5.729578, -5.729578], "left_arm": [80, 5.729578, 5.729578]}},
+      "reviewed": false,
+      "sourceVersion": "1.20.2",
+      "notes": "AgeableListModel scales head by 0.75 and body including hat by 0.5 while retaining the adult atlas."
+    },
+    {
+      "id": "zombie_baby_1_21_2",
+      "textureSize": [64, 64],
+      "parts": [
+        { "name": "head", "pivot": [0.0, 12.0, 0.0], "scale": [0.75, 0.75, 0.75],
+          "boxes": [{ "from": [-4.0, 12.0, -4.0], "to": [4.0, 20.0, 4.0], "uv": [0, 0] }],
+          "children": [
+            { "name": "hat", "pivot": [0.0, 12.0, 0.0],
+              "boxes": [{ "from": [-4.0, 12.0, -4.0], "to": [4.0, 20.0, 4.0], "uv": [32, 0], "inflate": 0.5 }]
+            }
+          ]
+        },
+        { "name": "right_arm", "pivot": [-2.5, 11.0, 0.0], "scale": [0.5, 0.5, 0.5],
+          "boxes": [{ "from": [-5.5, 1.0, -2.0], "to": [-1.5, 13.0, 2.0], "uv": [40, 16] }]
+        },
+        { "name": "left_leg", "pivot": [0.95, 6.0, 0.0], "scale": [0.5, 0.5, 0.5],
+          "boxes": [{ "from": [-1.05, -6.0, -2.0], "to": [2.95, 6.0, 2.0], "uv": [0, 16], "mirror": true }]
+        },
+        { "name": "left_arm", "pivot": [2.5, 11.0, 0.0], "scale": [0.5, 0.5, 0.5],
+          "boxes": [{ "from": [1.5, 1.0, -2.0], "to": [5.5, 13.0, 2.0], "uv": [40, 16], "mirror": true }]
+        },
+        { "name": "right_leg", "pivot": [-0.95, 6.0, 0.0], "scale": [0.5, 0.5, 0.5],
+          "boxes": [{ "from": [-2.95, -6.0, -2.0], "to": [1.05, 6.0, 2.0], "uv": [0, 16] }]
+        },
+        { "name": "body", "pivot": [0.0, 12.0, 0.0], "scale": [0.5, 0.5, 0.5],
+          "boxes": [{ "from": [-4.0, 0.0, -2.0], "to": [4.0, 12.0, 2.0], "uv": [16, 16] }]
+        }
+      ],
+      "pose": {"headPart": "head", "fixedRotations": {"right_arm": [80, -5.729578, -5.729578], "left_arm": [80, 5.729578, 5.729578]}},
+      "reviewed": false,
+      "sourceVersion": "1.21.2",
+      "notes": "Baked baby transform keeps the full adult cuboid UVs and puts the hat under the head."
+    },
+    {
+      "id": "drowned_baby_1_21_2",
+      "textureSize": [64, 64],
+      "parts": [
+        { "name": "head", "pivot": [0.0, 12.0, 0.0], "scale": [0.75, 0.75, 0.75],
+          "boxes": [
+            { "from": [-4.0, 12.0, -4.0], "to": [4.0, 20.0, 4.0], "uv": [0, 0] },
+            { "from": [-4.0, 12.0, -4.0], "to": [4.0, 20.0, 4.0], "uv": [0, 0], "texture": 1, "inflate": 0.25 }
+          ],
+          "children": [
+            { "name": "hat", "pivot": [0.0, 12.0, 0.0],
+              "boxes": [
+                { "from": [-4.0, 12.0, -4.0], "to": [4.0, 20.0, 4.0], "uv": [32, 0], "inflate": 0.5 },
+                { "from": [-4.0, 12.0, -4.0], "to": [4.0, 20.0, 4.0], "uv": [32, 0], "texture": 1, "inflate": 0.75 }
+              ]
+            }
+          ]
+        },
+        { "name": "right_arm", "pivot": [-2.5, 11.0, 0.0], "scale": [0.5, 0.5, 0.5],
+          "boxes": [
+            { "from": [-5.5, 1.0, -2.0], "to": [-1.5, 13.0, 2.0], "uv": [40, 16] },
+            { "from": [-5.5, 1.0, -2.0], "to": [-1.5, 13.0, 2.0], "uv": [40, 16], "texture": 1, "inflate": 0.25 }
+          ]
+        },
+        { "name": "left_leg", "pivot": [0.95, 6.0, 0.0], "scale": [0.5, 0.5, 0.5],
+          "boxes": [
+            { "from": [-1.05, -6.0, -2.0], "to": [2.95, 6.0, 2.0], "uv": [16, 48] },
+            { "from": [-1.05, -6.0, -2.0], "to": [2.95, 6.0, 2.0], "uv": [16, 48], "texture": 1, "inflate": 0.25 }
+          ]
+        },
+        { "name": "left_arm", "pivot": [2.5, 11.0, 0.0], "scale": [0.5, 0.5, 0.5],
+          "boxes": [
+            { "from": [1.5, 1.0, -2.0], "to": [5.5, 13.0, 2.0], "uv": [32, 48] },
+            { "from": [1.5, 1.0, -2.0], "to": [5.5, 13.0, 2.0], "uv": [32, 48], "texture": 1, "inflate": 0.25 }
+          ]
+        },
+        { "name": "right_leg", "pivot": [-0.95, 6.0, 0.0], "scale": [0.5, 0.5, 0.5],
+          "boxes": [
+            { "from": [-2.95, -6.0, -2.0], "to": [1.05, 6.0, 2.0], "uv": [0, 16] },
+            { "from": [-2.95, -6.0, -2.0], "to": [1.05, 6.0, 2.0], "uv": [0, 16], "texture": 1, "inflate": 0.25 }
+          ]
+        },
+        { "name": "body", "pivot": [0.0, 12.0, 0.0], "scale": [0.5, 0.5, 0.5],
+          "boxes": [
+            { "from": [-4.0, 0.0, -2.0], "to": [4.0, 12.0, 2.0], "uv": [16, 16] },
+            { "from": [-4.0, 0.0, -2.0], "to": [4.0, 12.0, 2.0], "uv": [16, 16], "texture": 1, "inflate": 0.25 }
+          ]
+        }
+      ],
+      "pose": {"headPart": "head", "fixedRotations": {"right_arm": [80, -5.729578, -5.729578], "left_arm": [80, 5.729578, 5.729578]}},
+      "reviewed": false,
+      "sourceVersion": "1.21.2",
+      "notes": "Baked baby transform keeps the full adult cuboid UVs and puts the hat under the head."
+    },
+    {
+      "id": "husk_adult_1_21_2",
+      "textureSize": [64, 64],
+      "parts": [
+        { "name": "root", "pivot": [0, 25.501, 0], "scale": [1.0625, 1.0625, 1.0625],
+          "children": [
+            { "name": "head", "pivot": [0, 25.501, 0],
+              "boxes": [{ "from": [-4, 25.501, -4], "to": [4, 33.501, 4], "uv": [0, 0] }],
+              "children": [
+                { "name": "hat", "pivot": [0, 25.501, 0],
+                  "boxes": [{ "from": [-4, 25.501, -4], "to": [4, 33.501, 4], "uv": [32, 0], "inflate": 0.5 }]
+                }
+              ]
+            },
+            { "name": "right_arm", "pivot": [-5, 23.501, 0],
+              "boxes": [{ "from": [-8, 13.501, -2], "to": [-4, 25.501, 2], "uv": [40, 16] }]
+            },
+            { "name": "left_leg", "pivot": [1.9, 13.501, 0],
+              "boxes": [{ "from": [-0.1, 1.501, -2], "to": [3.9, 13.501, 2], "uv": [0, 16], "mirror": true }]
+            },
+            { "name": "left_arm", "pivot": [5, 23.501, 0],
+              "boxes": [{ "from": [4, 13.501, -2], "to": [8, 25.501, 2], "uv": [40, 16], "mirror": true }]
+            },
+            { "name": "right_leg", "pivot": [-1.9, 13.501, 0],
+              "boxes": [{ "from": [-3.9, 1.501, -2], "to": [0.1, 13.501, 2], "uv": [0, 16] }]
+            },
+            { "name": "body", "pivot": [0, 25.501, 0],
+              "boxes": [{ "from": [-4, 13.501, -2], "to": [4, 25.501, 2], "uv": [16, 16] }]
+            }
+          ]
+        }
+      ],
+      "pose": {"headPart": "head", "fixedRotations": {"right_arm": [80, -5.729578, -5.729578], "left_arm": [80, 5.729578, 5.729578]}},
+      "reviewed": false,
+      "sourceVersion": "1.21.2",
+      "notes": "Husk root transform scales by 1.0625 with a -1.501 Y-down offset. Cuboid dimensions and atlas coordinates remain unchanged."
+    },
+    {
+      "id": "husk_baby_1_21_2",
+      "textureSize": [64, 64],
+      "parts": [
+        { "name": "root", "pivot": [0, 25.501, 0], "scale": [1.0625, 1.0625, 1.0625],
+          "children": [
+            { "name": "head", "pivot": [0.0, 13.501, 0.0], "scale": [0.75, 0.75, 0.75],
+              "boxes": [{ "from": [-4.0, 13.501, -4.0], "to": [4.0, 21.501, 4.0], "uv": [0, 0] }],
+              "children": [
+                { "name": "hat", "pivot": [0.0, 13.501, 0.0],
+                  "boxes": [{ "from": [-4.0, 13.501, -4.0], "to": [4.0, 21.501, 4.0], "uv": [32, 0], "inflate": 0.5 }]
+                }
+              ]
+            },
+            { "name": "right_arm", "pivot": [-2.5, 12.501, 0.0], "scale": [0.5, 0.5, 0.5],
+              "boxes": [{ "from": [-5.5, 2.501, -2.0], "to": [-1.5, 14.501, 2.0], "uv": [40, 16] }]
+            },
+            { "name": "left_leg", "pivot": [0.95, 7.501, 0.0], "scale": [0.5, 0.5, 0.5],
+              "boxes": [{ "from": [-1.05, -4.499, -2.0], "to": [2.95, 7.501, 2.0], "uv": [0, 16], "mirror": true }]
+            },
+            { "name": "left_arm", "pivot": [2.5, 12.501, 0.0], "scale": [0.5, 0.5, 0.5],
+              "boxes": [{ "from": [1.5, 2.501, -2.0], "to": [5.5, 14.501, 2.0], "uv": [40, 16], "mirror": true }]
+            },
+            { "name": "right_leg", "pivot": [-0.95, 7.501, 0.0], "scale": [0.5, 0.5, 0.5],
+              "boxes": [{ "from": [-2.95, -4.499, -2.0], "to": [1.05, 7.501, 2.0], "uv": [0, 16] }]
+            },
+            { "name": "body", "pivot": [0.0, 13.501, 0.0], "scale": [0.5, 0.5, 0.5],
+              "boxes": [{ "from": [-4.0, 1.501, -2.0], "to": [4.0, 13.501, 2.0], "uv": [16, 16] }]
+            }
+          ]
+        }
+      ],
+      "pose": {"headPart": "head", "fixedRotations": {"right_arm": [80, -5.729578, -5.729578], "left_arm": [80, 5.729578, 5.729578]}},
+      "reviewed": false,
+      "sourceVersion": "1.21.2",
+      "notes": "Husk root transform scales by 1.0625 with a -1.501 Y-down offset. Cuboid dimensions and atlas coordinates remain unchanged."
     }
   ]
 }

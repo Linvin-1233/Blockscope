@@ -92,7 +92,7 @@
       "variants": [
         {
           "id": "big",
-          "when": {"path": "PuffState", "gte": 2},
+          "when": {"any": [{"path": "PuffState", "lt": 0}, {"path": "PuffState", "gte": 2}]},
           "model": {"kind": "parts", "family": "pufferfish_big", "textures": ["entity/fish/pufferfish"]},
           "reviewed": false,
           "sourceVersion": "26.2"
@@ -109,7 +109,7 @@
           "model": {"kind": "parts", "family": "pufferfish_small", "textures": ["entity/fish/pufferfish"]},
           "reviewed": false,
           "sourceVersion": "26.2",
-          "notes": "Missing PuffState uses the saved default 0; values above 2 clamp to the big state through gte 2."
+          "notes": "Missing PuffState reads as 0. The renderer selects small for 0, medium for 1, and big for all other saved integers."
         }
       ]
     },
@@ -449,11 +449,17 @@
           "sourceVersion": "26.2"
         },
         {
+          "id": "egg",
+          "when": {"path": "has_egg", "eq": true},
+          "model": {"kind": "parts", "family": "turtle_egg_1_21", "textures": ["entity/turtle/turtle"]},
+          "reviewed": false,
+          "sourceVersion": "26.2"
+        },
+        {
           "id": "default",
           "model": {"kind": "parts", "family": "turtle_adult", "textures": ["entity/turtle/turtle"]},
           "reviewed": false,
-          "sourceVersion": "26.2",
-          "notes": "26.2 TurtleRenderer shows egg_belly only when !isBaby && hasEgg; the adult family gates that part on saved has_egg."
+          "sourceVersion": "26.2"
         }
       ]
     }

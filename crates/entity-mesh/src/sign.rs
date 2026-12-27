@@ -1,38 +1,51 @@
+use crate::EntityMeshError;
+use crate::block_entity::{BlockDetailOwners, block_detail_owners, dispatch_state, version};
+use crate::diagnostics::{EntityMeshDiagnostic, MISSING_TEXT};
 use crate::quad::EntityQuad;
 use blockscope_mesh::{NO_TEXTURE, Rgba, SignGeometry};
 use blockscope_nbt::{NbtCompound, NbtValue};
-use blockscope_scene::{Region, Scene};
+use blockscope_scene::{BlockEntity, Region, Scene};
 use blockscope_text::{TextComponent, TextOptions, TextRenderer, TextSnapshot, TextStyle};
 use std::collections::BTreeSet;
 
-fn has_standard_lines(data: &NbtCompound) -> bool {
-    data.get("front_text").is_some()
-        || data.get("back_text").is_some()
-        || data.get("Text1").is_some()
+pub(crate) fn has_text_tags(data: &NbtCompound) -> bool {
+    [
+        "front_text",
+        "back_text",
+        "Text1",
+        "Text2",
+        "Text3",
+        "Text4",
+    ]
+    .iter()
+    .any(|key| data.get(key).is_some())
 }
 
-pub(crate) fn sign_at(region: &Region, position: [u32; 3]) -> Option<SignGeometry> {
-    let [x, y, z] = position;
-    let [w, h, d] = region.size;
-    if x >= w || y >= h || z >= d {
-        return None;
-    }
-    let index = u64::from(x) + u64::from(w) * (u64::from(z) + u64::from(d) * u64::from(y));
-    let state = region.palette.get(region.states.get(index) as usize)?;
-    SignGeometry::from_state(state)
+pub(crate) fn sign_at(region: &Region, record: &BlockEntity, version: i32) -> Option<SignGeometry> {
+    SignGeometry::from_state(dispatch_state(region, record, version).ok()??)
 }
 
-/// A legacy sign can omit Text1 while retaining a later line. Only inspect
-/// block geometry for these records, since unrelated NBT can also use Text2.
+pub(crate) fn sign_owners(
+    scene: &Scene,
+    max_records: usize,
+) -> Result<BlockDetailOwners, EntityMeshError> {
+    let positions = scene.regions.iter().flat_map(|region| {
+        let v = version(scene, region);
+        region.block_entities.iter().filter_map(move |record| {
+            sign_at(region, record, v).map(|_| Some(record.world_pos(region.origin)))
+        })
+    });
+    block_detail_owners(scene, max_records, positions)
+}
+
+/// A legacy sign can omit Text1 while retaining a later line.
 pub fn has_sign_text(scene: &Scene) -> bool {
     scene.regions.iter().any(|region| {
-        region.block_entities.iter().any(|b| {
-            has_standard_lines(&b.data)
-                || (["Text2", "Text3", "Text4"]
-                    .iter()
-                    .any(|k| b.data.get(k).is_some())
-                    && sign_at(region, b.local_pos).is_some())
-        })
+        let v = version(scene, region);
+        region
+            .block_entities
+            .iter()
+            .any(|b| has_text_tags(&b.data) && sign_at(region, b, v).is_some())
     })
 }
 
@@ -47,52 +60,150 @@ pub(crate) fn collect_component_fonts(c: &TextComponent, ids: &mut BTreeSet<Stri
 }
 
 pub fn prepare_sign_fonts(scene: &Scene, renderer: &mut TextRenderer) {
-    let mut ids = BTreeSet::new();
-    for r in &scene.regions {
+    let (fonts, _) = sign_fonts(scene, &BlockDetailOwners::default());
+    for id in fonts {
+        let _ = renderer.load_font(&id);
+    }
+}
+
+pub(crate) fn sign_fonts(
+    scene: &Scene,
+    owners: &BlockDetailOwners,
+) -> (BTreeSet<String>, BTreeSet<String>) {
+    let mut visible = BTreeSet::new();
+    let mut hidden = BTreeSet::new();
+    for (index, r) in scene.regions.iter().enumerate() {
+        let v = version(scene, r);
         for b in &r.block_entities {
+            if sign_at(r, b, v).is_none() {
+                continue;
+            }
+            let fonts = if owners.owns(index, b.world_pos(r.origin)) {
+                &mut visible
+            } else {
+                &mut hidden
+            };
             for back in [false, true] {
                 for component in components(&b.data, back).0 {
-                    collect_component_fonts(&component, &mut ids);
+                    collect_component_fonts(&component, fonts);
                 }
             }
         }
     }
     for component in crate::block_entity::collect_block_entity_text_components(scene) {
-        collect_component_fonts(&component, &mut ids);
+        collect_component_fonts(&component, &mut visible);
     }
-    for id in ids {
-        let _ = renderer.load_font(&id);
-    }
+    (visible, hidden)
 }
 
 fn components(data: &NbtCompound, back: bool) -> (Vec<TextComponent>, bool, u32) {
-    let side = match data.get(if back { "back_text" } else { "front_text" }) {
+    components_with_reads(data, back, |_| {})
+}
+
+pub(crate) fn missing_sign_font_diagnostics(
+    scene: &Scene,
+    text: &TextSnapshot,
+) -> Vec<EntityMeshDiagnostic> {
+    let mut diagnostics = Vec::new();
+    let options = TextOptions::default();
+    for region in &scene.regions {
+        let v = version(scene, region);
+        for (index, record) in region.block_entities.iter().enumerate() {
+            if !has_text_tags(&record.data) || sign_at(region, record, v).is_none() {
+                continue;
+            }
+            let mut fields = Vec::new();
+            for back in [false, true] {
+                let (key, side) = saved_side(&record.data, back);
+                for (row, line) in components(&record.data, back).0.iter().enumerate() {
+                    if text.uses_unavailable_font(line, &options) {
+                        with_line_path(side.map(|_| key), row, |path| {
+                            fields.push(path.to_string())
+                        });
+                    }
+                }
+            }
+            if !fields.is_empty() {
+                let id = if record.id.len() <= 128
+                    && record
+                        .id
+                        .bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || b"_:-./".contains(&c))
+                {
+                    &record.id
+                } else {
+                    "<invalid>"
+                };
+                diagnostics.push(EntityMeshDiagnostic::new(
+                    &region.name,
+                    id,
+                    None,
+                    index,
+                    MISSING_TEXT,
+                    format!(
+                        "block {:?}: sign font unavailable at {}",
+                        record.local_pos,
+                        fields.join(", ")
+                    ),
+                ));
+            }
+        }
+    }
+    diagnostics.sort_by(|a, b| (&a.region, a.entity_index).cmp(&(&b.region, b.entity_index)));
+    diagnostics
+}
+
+fn saved_side(data: &NbtCompound, back: bool) -> (&'static str, Option<&NbtCompound>) {
+    let key = if back { "back_text" } else { "front_text" };
+    let side = match data.get(key) {
         Some(NbtValue::Compound(side)) => Some(side),
         _ => None,
     };
+    (key, side)
+}
+
+fn with_line_path(side: Option<&str>, row: usize, read: impl FnOnce(std::fmt::Arguments<'_>)) {
+    if let Some(side) = side {
+        read(format_args!("{side}.messages[{row}]"));
+    } else {
+        read(format_args!("Text{}", row + 1));
+    }
+}
+
+pub(crate) fn components_with_reads(
+    data: &NbtCompound,
+    back: bool,
+    mut read: impl FnMut(std::fmt::Arguments<'_>),
+) -> (Vec<TextComponent>, bool, u32) {
+    let (key, side) = saved_side(data, back);
     if back && side.is_none() {
         return (Vec::new(), false, 0);
     }
-    let (color, glowing) = if let Some(side) = side {
-        (
-            side.get("color"),
-            matches!(
-                side.get("has_glowing_text"),
-                Some(NbtValue::Byte(1)) | Some(NbtValue::Int(1))
-            ),
-        )
+    let (fields, color, glow) = if let Some(side) = side {
+        (side, "color", "has_glowing_text")
     } else {
-        (
-            data.get("Color"),
-            matches!(
-                data.get("GlowingText"),
-                Some(NbtValue::Byte(1)) | Some(NbtValue::Int(1))
-            ),
-        )
+        (data, "Color", "GlowingText")
     };
-    let name = match color {
-        Some(NbtValue::String(name)) => name.as_str(),
+    let mut field = |name: &str| {
+        if side.is_some() {
+            read(format_args!("{key}.{name}"));
+        } else {
+            read(format_args!("{name}"));
+        }
+    };
+    let name = match fields.get(color) {
+        Some(NbtValue::String(name)) => {
+            field(color);
+            name.as_str()
+        }
         _ => "black",
+    };
+    let glowing = match fields.get(glow) {
+        Some(value @ (NbtValue::Byte(_) | NbtValue::Int(_))) => {
+            field(glow);
+            matches!(value, NbtValue::Byte(1) | NbtValue::Int(1))
+        }
+        _ => false,
     };
     let rgb = dye_text_color(name);
     let c = rgb_color(rgb);
@@ -110,18 +221,23 @@ fn components(data: &NbtCompound, back: bool) -> (Vec<TextComponent>, bool, u32)
     let empty = NbtValue::String(String::new());
     let values: Vec<_> = if let Some(side) = side {
         match side.get("messages") {
-            Some(NbtValue::List(list)) => list.values.iter().take(4).collect(),
+            Some(NbtValue::List(list)) => list.values.iter().take(4).map(Some).collect(),
             _ => Vec::new(),
         }
     } else {
-        (1..=4)
-            .map(|i| data.get(&format!("Text{i}")).unwrap_or(&empty))
-            .collect()
+        (1..=4).map(|i| data.get(&format!("Text{i}"))).collect()
     };
     (
         values
             .into_iter()
-            .map(|v| TextComponent::from_nbt_with_style(v, &style))
+            .enumerate()
+            .map(|(i, v)| {
+                let component = TextComponent::from_nbt_with_style(v.unwrap_or(&empty), &style);
+                if matches!(v, Some(NbtValue::String(_))) {
+                    with_line_path(side.map(|_| key), i, &mut read);
+                }
+                component
+            })
             .collect(),
         glowing,
         dark,
@@ -161,7 +277,7 @@ pub(crate) fn sign_quads(
     geometry: SignGeometry,
     data: &NbtCompound,
     text: &TextSnapshot,
-    offset: u16,
+    texture_offset: Option<u16>,
 ) -> SignOutput {
     let mut result = Vec::new();
     let resources = text.diagnostics();
@@ -183,6 +299,9 @@ pub(crate) fn sign_quads(
                     && (resources.font_errors > 0
                         || resources.missing_textures > 0
                         || resources.unsupported_providers > 0));
+            let Some(offset) = texture_offset else {
+                continue;
+            };
             let width = layout.lines.first().map_or(0.0, |l| l.width);
             // A sign displays only the first wrapped fragment of each saved line.
             for quad in &layout.quads {

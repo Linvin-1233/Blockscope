@@ -4,7 +4,8 @@ use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock, Weak};
 use wgpu::util::DeviceExt;
 
-/// One texture region inside the atlas. `xy` is the origin and `zw` the size.
+/// Ordinary textures store the origin and exclusive end. A zero end-y with
+/// nonzero z tags a projected material: [sky ID, portal ID, layers, 0].
 pub(super) type AtlasRect = [u32; 4];
 
 pub(super) struct Atlas {
@@ -24,7 +25,8 @@ const INITIAL_CACHE_BUDGET_BYTES: u64 = 0;
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct Globals {
     filter_mode: u32,
-    _padding: [u32; 3],
+    texture_count: u32,
+    _padding: [u32; 2],
 }
 
 #[derive(Clone)]
@@ -193,25 +195,29 @@ fn build_cached(
     max_texture_dimension: u32,
 ) -> Result<CachedAtlas, RenderError> {
     let atlas = build(textures, max_texture_dimension)?;
-    let bytes = atlas.rgba.len() as u64
-        + atlas.rects.len() as u64 * std::mem::size_of::<AtlasRect>() as u64
-        + 2 * std::mem::size_of::<Globals>() as u64;
-
-    let texture = upload_texture(device, queue, atlas.width, atlas.height, &atlas.rgba);
-    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-
     let mut rect_data = atlas.rects;
+    // Keep the optional layer table outside the texture ID range, even when
+    // every available u16 slot is occupied and the next ID is NO_TEXTURE.
+    let texture_count = rect_data.len() as u32;
+    if textures.is_some_and(TextureSet::has_effects) {
+        rect_data.extend_from_slice(bytemuck::cast_slice(&crate::camera::gpu_portal_layers()));
+    }
     if rect_data.is_empty() {
         rect_data.push([0; 4]);
     }
+    let bytes = atlas.rgba.len() as u64
+        + rect_data.len() as u64 * std::mem::size_of::<AtlasRect>() as u64
+        + 2 * std::mem::size_of::<Globals>() as u64;
+    let texture = upload_texture(device, queue, atlas.width, atlas.height, &atlas.rgba);
+    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
     let rect_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("blockscope gpu texture rects"),
         contents: bytemuck::cast_slice(&rect_data),
         usage: wgpu::BufferUsages::STORAGE,
     });
 
-    let nearest = binding(device, layout, &view, &rect_buffer, 0);
-    let linear = binding(device, layout, &view, &rect_buffer, 1);
+    let nearest = binding(device, layout, &view, &rect_buffer, texture_count, 0);
+    let linear = binding(device, layout, &view, &rect_buffer, texture_count, 1);
     Ok(CachedAtlas {
         _texture: texture,
         _view: view,
@@ -228,11 +234,13 @@ fn binding(
     layout: &wgpu::BindGroupLayout,
     view: &wgpu::TextureView,
     rects: &wgpu::Buffer,
+    texture_count: u32,
     filter_mode: u32,
 ) -> AtlasBinding {
     let globals = Globals {
         filter_mode,
-        _padding: [0; 3],
+        texture_count,
+        _padding: [0; 2],
     };
     let globals_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("blockscope gpu globals"),
@@ -325,12 +333,21 @@ pub(super) fn build(
     };
 
     let limit = max_texture_dimension.min(MAX_ATLAS_SIDE);
-    let entries: Vec<(u32, u32)> = (0..textures.len())
-        .map(|index| {
-            let texture = textures.get(index as u16).expect("texture ids are dense");
-            (texture.width, texture.height)
-        })
-        .collect();
+    let mut entries = Vec::with_capacity(textures.len());
+    let mut texture_ids = Vec::with_capacity(textures.len());
+    let mut rects = vec![[0u32; 4]; textures.len()];
+    for (index, rect) in rects.iter_mut().enumerate() {
+        let id = index as u16;
+        if textures.has_effects()
+            && let Some((sky, portal, layers)) = textures.portal_inputs(id)
+        {
+            *rect = [u32::from(sky), u32::from(portal), u32::from(layers), 0];
+        } else {
+            let texture = textures.get(id).expect("texture ids are dense");
+            texture_ids.push(id);
+            entries.push((texture.width, texture.height));
+        }
+    }
 
     let packed = pack(&entries, limit).ok_or_else(|| {
         RenderError::unavailable(format!(
@@ -343,10 +360,10 @@ pub(super) fn build(
     }
 
     let mut rgba = vec![0u8; (u64::from(packed.width) * u64::from(packed.height) * 4) as usize];
-    let mut rects = vec![[0u32; 4]; textures.len()];
 
     for (index, origin) in packed.origins.iter().enumerate() {
-        let texture = textures.get(index as u16).expect("texture ids are dense");
+        let id = texture_ids[index];
+        let texture = textures.get(id).expect("texture ids are dense");
         let (width, height) = entries[index];
         if origin[0] + width > packed.width || origin[1] + height > packed.height {
             return Err(RenderError::unavailable(
@@ -356,7 +373,7 @@ pub(super) fn build(
         let expected = (u64::from(width) * u64::from(height) * 4) as usize;
         if texture.rgba.len() != expected {
             return Err(RenderError::unavailable(format!(
-                "texture {index} has {} bytes, expected {expected}",
+                "texture {id} has {} bytes, expected {expected}",
                 texture.rgba.len()
             )));
         }
@@ -371,7 +388,7 @@ pub(super) fn build(
                 .copy_from_slice(&texture.rgba[source_start..source_end]);
         }
 
-        rects[index] = [origin[0], origin[1], origin[0] + width, origin[1] + height];
+        rects[usize::from(id)] = [origin[0], origin[1], origin[0] + width, origin[1] + height];
     }
 
     Ok(Atlas {

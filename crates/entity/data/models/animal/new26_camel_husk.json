@@ -437,8 +437,18 @@
           ],
           "children": [],
           "visibleWhen": {
-            "path": "equipment.saddle",
-            "exists": true
+            "all": [
+              {
+                "path": "equipment.saddle.id",
+                "in": ["saddle", "minecraft:saddle"]
+              },
+              {
+                "not": {
+                  "path": "equipment.saddle.count",
+                  "lt": 1
+                }
+              }
+            ]
           }
         },
         {
@@ -546,8 +556,18 @@
           ],
           "children": [],
           "visibleWhen": {
-            "path": "equipment.saddle",
-            "exists": true
+            "all": [
+              {
+                "path": "equipment.saddle.id",
+                "in": ["saddle", "minecraft:saddle"]
+              },
+              {
+                "not": {
+                  "path": "equipment.saddle.count",
+                  "lt": 1
+                }
+              }
+            ]
           }
         },
         {
@@ -617,15 +637,29 @@
           ],
           "children": [],
           "visibleWhen": {
-            "path": "equipment.saddle",
-            "exists": true
+            "all": [
+              {
+                "path": "equipment.saddle.id",
+                "in": ["saddle", "minecraft:saddle"]
+              },
+              {
+                "not": {
+                  "path": "equipment.saddle.count",
+                  "lt": 1
+                }
+              },
+              {
+                "path": "Passengers[0]",
+                "exists": true
+              }
+            ]
           }
         }
       ],
       "pose": {},
       "reviewed": false,
       "sourceVersion": "26.2",
-      "notes": "Local 26.2 ModelLayers.CAMEL and CAMEL_HUSK_SADDLE; CamelHusk.canBeABaby is false. Baked adult rest pose and saved saddle equipment layer. Saved LastPoseTick sitting is a runtime animation state requiring conditional part translation and is not approximated."
+      "notes": "The 26.2 standing adult uses the CAMEL and CAMEL_HUSK_SADDLE layers, with reins visible only when ridden. The matching 1.21.11 layers and the constant CAMEL_SIT_POSE share the audited camel geometry."
     }
   ]
 }

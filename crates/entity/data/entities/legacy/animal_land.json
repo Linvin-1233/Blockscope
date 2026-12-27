@@ -2,6 +2,97 @@
   "schemaVersion": 1,
   "entities": [
     {
+      "id": "minecraft:camel",
+      "versions": {"min":3578,"max":3700},
+      "category": "animal",
+      "dimensions": {"width":1.7,"height":2.375},
+      "defaultVariant": "default",
+      "variants": [
+        {"id":"baby_sitting","model":{"kind":"parts","family":"camel_baby_sitting_1_20_2","textures":["entity/camel/camel"]},"reviewed":false,"sourceVersion":"1.20.2","when":{"all":[{"any":[{"path":"Age","lt":0},{"path":"IsBaby","eq":true}]},{"path":"LastPoseTick","lt":0}]}},
+        {"id":"baby","model":{"kind":"parts","family":"camel_baby_1_20_2","textures":["entity/camel/camel"]},"reviewed":false,"sourceVersion":"1.20.2","when":{"any":[{"path":"Age","lt":0},{"path":"IsBaby","eq":true}]}},
+        {"id":"sitting","model":{"kind":"parts","family":"camel_sitting_1_20_2","textures":["entity/camel/camel"]},"reviewed":false,"sourceVersion":"1.20.2","when":{"path":"LastPoseTick","lt":0}},
+        {"id":"default","model":{"kind":"parts","family":"camel_1_20_2","textures":["entity/camel/camel"]},"reviewed":false,"sourceVersion":"1.20.2"}
+      ]
+    },
+    {
+      "id": "minecraft:camel",
+      "versions": {"min":3837,"max":3955},
+      "category": "animal",
+      "dimensions": {"width":1.7,"height":2.375},
+      "defaultVariant": "default",
+      "variants": [
+        {"id":"baby_sitting","model":{"kind":"parts","family":"camel_baby_sitting_1_20_5","textures":["entity/camel/camel"]},"reviewed":false,"sourceVersion":"1.20.5","when":{"all":[{"any":[{"path":"Age","lt":0},{"path":"IsBaby","eq":true}]},{"path":"LastPoseTick","lt":0}]}},
+        {"id":"baby","model":{"kind":"parts","family":"camel_baby_1_20_5","textures":["entity/camel/camel"]},"reviewed":false,"sourceVersion":"1.20.5","when":{"any":[{"path":"Age","lt":0},{"path":"IsBaby","eq":true}]}},
+        {"id":"sitting","model":{"kind":"parts","family":"camel_sitting_1_20_5","textures":["entity/camel/camel"]},"reviewed":false,"sourceVersion":"1.20.5","when":{"path":"LastPoseTick","lt":0}},
+        {"id":"default","model":{"kind":"parts","family":"camel_1_20_5","textures":["entity/camel/camel"]},"reviewed":false,"sourceVersion":"1.20.5"}
+      ]
+    },
+    {
+      "id": "minecraft:camel",
+      "versions": {"min":4080,"max":4189},
+      "category": "animal",
+      "dimensions": {"width":1.7,"height":2.375},
+      "defaultVariant": "default",
+      "variants": [
+        {"id":"baby_sitting","model":{"kind":"parts","family":"camel_baby_sitting_1_21_2","textures":["entity/camel/camel"]},"reviewed":false,"sourceVersion":"1.21.2","when":{"all":[{"any":[{"path":"Age","lt":0},{"path":"IsBaby","eq":true}]},{"path":"LastPoseTick","lt":0}]}},
+        {"id":"baby","model":{"kind":"parts","family":"camel_baby_1_21_2","textures":["entity/camel/camel"]},"reviewed":false,"sourceVersion":"1.21.2","when":{"any":[{"path":"Age","lt":0},{"path":"IsBaby","eq":true}]}},
+        {"id":"sitting","model":{"kind":"parts","family":"camel_sitting_1_20_5","textures":["entity/camel/camel"]},"reviewed":false,"sourceVersion":"1.21.2","when":{"path":"LastPoseTick","lt":0}},
+        {"id":"default","model":{"kind":"parts","family":"camel_1_20_5","textures":["entity/camel/camel"]},"reviewed":false,"sourceVersion":"1.21.2"}
+      ]
+    },
+    {
+      "id": "minecraft:camel",
+      "versions": {"min":4325,"max":4556},
+      "category": "animal",
+      "dimensions": {"width":1.7,"height":2.375},
+      "defaultVariant": "default",
+      "variants": [
+        {"id":"baby_sitting","model":{"kind":"parts","family":"camel_baby_sitting_1_21_5","textures":["entity/camel/camel","entity/equipment/camel_saddle/saddle"]},"reviewed":false,"sourceVersion":"1.21.5","when":{"all":[{"any":[{"path":"Age","lt":0},{"path":"IsBaby","eq":true}]},{"path":"LastPoseTick","lt":0}]}},
+        {"id":"baby","model":{"kind":"parts","family":"camel_baby_1_21_5","textures":["entity/camel/camel","entity/equipment/camel_saddle/saddle"]},"reviewed":false,"sourceVersion":"1.21.5","when":{"any":[{"path":"Age","lt":0},{"path":"IsBaby","eq":true}]}},
+        {"id":"sitting","model":{"kind":"parts","family":"camel_sitting_1_21_5","textures":["entity/camel/camel","entity/equipment/camel_saddle/saddle"]},"reviewed":false,"sourceVersion":"1.21.5","when":{"path":"LastPoseTick","lt":0}},
+        {"id":"default","model":{"kind":"parts","family":"camel_1_21_5","textures":["entity/camel/camel","entity/equipment/camel_saddle/saddle"]},"reviewed":false,"sourceVersion":"1.21.5"}
+      ]
+    },
+    {
+      "id": "minecraft:strider",
+      "versions": {"min":3578,"max":4082},
+      "category": "animal",
+      "dimensions": {"width":0.9,"height":1.7},
+      "defaultVariant": "default",
+      "variants": [
+        {"id":"baby_ridden","model":{"kind":"parts","family":"strider_baby_1_20_2","textures":["entity/strider/strider","entity/strider/strider_saddle"],"pose":{}},"reviewed":false,"sourceVersion":"1.20.2","when":{"all":[{"any":[{"path":"Age","lt":0},{"path":"IsBaby","eq":true}]},{"path":"Passengers[0]","exists":true}]}},
+        {"id":"baby","model":{"kind":"parts","family":"strider_baby_1_20_2","textures":["entity/strider/strider","entity/strider/strider_saddle"]},"reviewed":false,"sourceVersion":"1.20.2","when":{"any":[{"path":"Age","lt":0},{"path":"IsBaby","eq":true}]}},
+        {"id":"ridden","model":{"kind":"parts","family":"strider_1_20_2","textures":["entity/strider/strider","entity/strider/strider_saddle"],"pose":{}},"reviewed":false,"sourceVersion":"1.20.2","when":{"path":"Passengers[0]","exists":true}},
+        {"id":"default","model":{"kind":"parts","family":"strider_1_20_2","textures":["entity/strider/strider","entity/strider/strider_saddle"]},"reviewed":false,"sourceVersion":"1.20.2"}
+      ]
+    },
+    {
+      "id": "minecraft:strider",
+      "versions": {"min":4189,"max":4189},
+      "category": "animal",
+      "dimensions": {"width":0.9,"height":1.7},
+      "defaultVariant": "default",
+      "variants": [
+        {"id":"baby_ridden","model":{"kind":"parts","family":"strider_baby_1_21_4","textures":["entity/strider/strider","entity/strider/strider_saddle"],"pose":{}},"reviewed":false,"sourceVersion":"1.21.4","when":{"all":[{"any":[{"path":"Age","lt":0},{"path":"IsBaby","eq":true}]},{"path":"Passengers[0]","exists":true}]}},
+        {"id":"baby","model":{"kind":"parts","family":"strider_baby_1_21_4","textures":["entity/strider/strider","entity/strider/strider_saddle"]},"reviewed":false,"sourceVersion":"1.21.4","when":{"any":[{"path":"Age","lt":0},{"path":"IsBaby","eq":true}]}},
+        {"id":"ridden","model":{"kind":"parts","family":"strider_1_20_2","textures":["entity/strider/strider","entity/strider/strider_saddle"],"pose":{}},"reviewed":false,"sourceVersion":"1.21.4","when":{"path":"Passengers[0]","exists":true}},
+        {"id":"default","model":{"kind":"parts","family":"strider_1_20_2","textures":["entity/strider/strider","entity/strider/strider_saddle"]},"reviewed":false,"sourceVersion":"1.21.4"}
+      ]
+    },
+    {
+      "id": "minecraft:strider",
+      "versions": {"min":4325,"max":4556},
+      "category": "animal",
+      "dimensions": {"width":0.9,"height":1.7},
+      "defaultVariant": "default",
+      "variants": [
+        {"id":"baby_ridden","model":{"kind":"parts","family":"strider_baby_1_21_5","textures":["entity/strider/strider","entity/equipment/strider_saddle/saddle"],"pose":{}},"reviewed":false,"sourceVersion":"1.21.5","when":{"all":[{"any":[{"path":"Age","lt":0},{"path":"IsBaby","eq":true}]},{"path":"Passengers[0]","exists":true}]}},
+        {"id":"baby","model":{"kind":"parts","family":"strider_baby_1_21_5","textures":["entity/strider/strider","entity/equipment/strider_saddle/saddle"]},"reviewed":false,"sourceVersion":"1.21.5","when":{"any":[{"path":"Age","lt":0},{"path":"IsBaby","eq":true}]}},
+        {"id":"ridden","model":{"kind":"parts","family":"strider_1_21_5","textures":["entity/strider/strider","entity/equipment/strider_saddle/saddle"],"pose":{}},"reviewed":false,"sourceVersion":"1.21.5","when":{"path":"Passengers[0]","exists":true}},
+        {"id":"default","model":{"kind":"parts","family":"strider_1_21_5","textures":["entity/strider/strider","entity/equipment/strider_saddle/saddle"]},"reviewed":false,"sourceVersion":"1.21.5"}
+      ]
+    },
+    {
       "id": "minecraft:cat",
       "versions": {
         "min": 3463,

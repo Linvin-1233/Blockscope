@@ -55,7 +55,7 @@
     {
       "id": "minecraft:chicken",
       "versions": {
-        "min": 4671,
+        "min": 4325,
         "max": 4671
       },
       "category": "animal",
@@ -202,7 +202,7 @@
     {
       "id": "minecraft:cow",
       "versions": {
-        "min": 4671,
+        "min": 4325,
         "max": 4671
       },
       "category": "animal",
@@ -400,7 +400,7 @@
     {
       "id": "minecraft:mooshroom",
       "versions": {
-        "min": 4671,
+        "min": 4325,
         "max": 4671
       },
       "category": "animal",
@@ -431,7 +431,7 @@
             ]
           },
           "reviewed": false,
-          "sourceVersion": "1.21.11",
+          "sourceVersion": "1.21.5",
           "when": {
             "any": [
               {
@@ -466,7 +466,7 @@
             ]
           },
           "reviewed": false,
-          "sourceVersion": "1.21.11"
+          "sourceVersion": "1.21.5"
         }
       ]
     },
@@ -543,9 +543,58 @@
       ]
     },
     {
+      "id": "minecraft:sheep",
+      "versions": {"min": 4325, "max": 4556},
+      "category": "animal",
+      "dimensions": {"width": 0.9, "height": 1.3},
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby_sheared",
+          "model": {"kind": "parts", "family": "sheep_baby", "textures": ["entity/sheep/sheep"]},
+          "reviewed": false,
+          "sourceVersion": "1.21.6",
+          "when": {"all": [
+            {"any": [{"path": "IsBaby", "eq": true}, {"path": "Age", "lt": 0}]},
+            {"path": "Sheared", "eq": true}
+          ]}
+        },
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "sheep_baby_wool",
+            "textures": ["entity/sheep/sheep", "entity/sheep/sheep_wool"],
+            "textureTints": [null, {"kind": "dye", "path": "Color"}]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.6",
+          "when": {"any": [{"path": "IsBaby", "eq": true}, {"path": "Age", "lt": 0}]}
+        },
+        {
+          "id": "sheared",
+          "model": {"kind": "parts", "family": "sheep_adult_sheared", "textures": ["entity/sheep/sheep"]},
+          "reviewed": false,
+          "sourceVersion": "1.21.6",
+          "when": {"path": "Sheared", "eq": true}
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "sheep_adult_wool",
+            "textures": ["entity/sheep/sheep", "entity/sheep/sheep_wool"],
+            "textureTints": [null, {"kind": "dye", "path": "Color"}]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.6"
+        }
+      ]
+    },
+    {
       "id": "minecraft:pig",
       "versions": {
-        "min": 4671,
+        "min": 4325,
         "max": 4671
       },
       "category": "animal",
@@ -705,8 +754,10 @@
         {
           "id": "big",
           "when": {
-            "path": "PuffState",
-            "gte": 2
+            "any": [
+              {"path": "PuffState", "lt": 0},
+              {"path": "PuffState", "gte": 2}
+            ]
           },
           "model": {
             "kind": "parts",
@@ -745,7 +796,7 @@
           },
           "reviewed": false,
           "sourceVersion": "1.21.11",
-          "notes": "Missing PuffState uses the saved default 0; values above 2 clamp to the big state through gte 2."
+          "notes": "Missing PuffState uses the saved default 0. The renderer selects big for any saved value other than 0 and 1."
         }
       ]
     },

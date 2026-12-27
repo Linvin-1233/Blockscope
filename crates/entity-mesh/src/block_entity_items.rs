@@ -1,4 +1,5 @@
 use super::*;
+use crate::item_cluster::{copy_count, depth_stack_step, first_z, seeded_stack_offsets};
 use blockscope_item::{ItemDisplayContext, ItemMeshKind, ItemRenderContext};
 
 pub(super) struct VisibleItem {
@@ -7,17 +8,42 @@ pub(super) struct VisibleItem {
     pub context: ItemDisplayContext,
 }
 pub(super) fn nonempty(value: &NbtValue, version: i32) -> Option<ItemStack> {
+    nonempty_with_reads(value, version, |_| {})
+}
+fn nonempty_with_reads(
+    value: &NbtValue,
+    version: i32,
+    mut read: impl FnMut(&str),
+) -> Option<ItemStack> {
     let data = compound(Some(value))?;
-    if integer(data.get("count").or_else(|| data.get("Count"))).is_some_and(|n| n <= 0) {
-        return None;
+    let count = data
+        .get("count")
+        .map(|v| ("count", v))
+        .or_else(|| data.get("Count").map(|v| ("Count", v)));
+    if let Some((key, value)) = count
+        && let Some(n) = integer(Some(value))
+    {
+        read(key);
+        if n <= 0 {
+            return None;
+        }
     }
     let stack = ItemStack::from_nbt(value, version)?;
+    read("id");
     (stack.id != "minecraft:air" && stack.id != "air").then_some(stack)
 }
 pub(super) fn visible_items(
     state: &BlockStateKey,
     data: &NbtCompound,
     version: i32,
+) -> Vec<VisibleItem> {
+    visible_items_with_reads(state, data, version, |_| {})
+}
+pub(super) fn visible_items_with_reads(
+    state: &BlockStateKey,
+    data: &NbtCompound,
+    version: i32,
+    mut read: impl FnMut(std::fmt::Arguments<'_>),
 ) -> Vec<VisibleItem> {
     if state.name.contains(':') && !state.name.starts_with("minecraft:") {
         return Vec::new();
@@ -33,15 +59,20 @@ pub(super) fn visible_items(
     if slots != 0 {
         let mut saved: Vec<Option<ItemStack>> = vec![None; slots];
         if let Some(NbtValue::List(list)) = data.get("Items") {
-            for value in &list.values {
+            for (index, value) in list.values.iter().enumerate() {
+                let mut field = |key: &str| read(format_args!("Items[{index}].{key}"));
                 let Some(slot) = compound(Some(value))
-                    .map(|d| integer(d.get("Slot")).unwrap_or(0))
+                    .map(|d| {
+                        integer(d.get("Slot"))
+                            .inspect(|_| field("Slot"))
+                            .unwrap_or(0)
+                    })
                     .and_then(|n| usize::try_from(n).ok())
                     .filter(|n| *n < slots)
                 else {
                     continue;
                 };
-                saved[slot] = nonempty(value, version);
+                saved[slot] = nonempty_with_reads(value, version, field);
             }
         }
         let context = if slots == 3 {
@@ -62,9 +93,16 @@ pub(super) fn visible_items(
             .collect();
     }
     if n == "vault" {
+        if version < 3837 {
+            return Vec::new();
+        }
         let value = compound(data.get("shared_data")).and_then(|d| d.get("display_item"));
         return value
-            .and_then(|v| nonempty(v, version))
+            .and_then(|v| {
+                nonempty_with_reads(v, version, |key| {
+                    read(format_args!("shared_data.display_item.{key}"))
+                })
+            })
             .map(|stack| {
                 vec![VisibleItem {
                     stack,
@@ -84,9 +122,10 @@ pub(super) fn visible_items(
             .is_some_and(|n| (1..=3).contains(&n))
         && brush_direction(data).is_some()
     {
+        read(format_args!("hit_direction"));
         return data
             .get("item")
-            .and_then(|v| nonempty(v, version))
+            .and_then(|v| nonempty_with_reads(v, version, |key| read(format_args!("item.{key}"))))
             .map(|stack| {
                 vec![VisibleItem {
                     stack,
@@ -137,15 +176,41 @@ pub(super) fn append(
             );
             continue;
         }
-        if name(state) == "vault" && item.stack.count > 1 {
-            output.diagnostic(MISSING_CONTEXT, "shared_data.display_item.count: primary item is visible; exact seeded cluster offsets require the versioned item registry numeric ID");
+        let transform = item_transform(state, data, item.slot, mesh.bounds);
+        let vault = name(state) == "vault";
+        let copies = if vault {
+            copy_count(item.stack.count)
+        } else {
+            1
+        };
+        let depth = mesh.bounds[5] - mesh.bounds[2];
+        let seeded = if vault && copies > 1 {
+            seeded_stack_offsets(items, &item.stack, &context, version, depth)
+        } else {
+            None
+        };
+        if copies > 1 && seeded.is_none() {
+            output.diagnostic(MISSING_CONTEXT, "shared_data.display_item.count: primary item is visible; exact offsets require verified item model and seed context for this version");
         }
-        let transform = item_transform(state, data, item.slot, mesh.bounds, item.stack.count);
-        for model_quad in &mesh.quads {
-            let mut q = EntityQuad::from_model_quad(model_quad, 1.0, RenderLayer::Opaque);
-            q.texture = copy_texture(textures, items.textures(), q.texture, &mut remap)?;
-            q.transform(transform);
-            output.quads.push(q);
+        if !output.visible {
+            continue;
+        }
+        // Without context, retain just the first copy, including its centered Z offset.
+        let fallback = seeded.is_none().then(|| {
+            [
+                0.0,
+                0.0,
+                f64::from(first_z(copies, depth_stack_step(depth))),
+            ]
+        });
+        for offset in fallback.into_iter().chain(seeded.into_iter().flatten()) {
+            let copy_transform = Transform::translation(offset).then(transform);
+            for model_quad in &mesh.quads {
+                let mut q = EntityQuad::from_model_quad(model_quad, 1.0, RenderLayer::Opaque);
+                q.texture = copy_texture(textures, items.textures(), q.texture, &mut remap)?;
+                q.transform(copy_transform);
+                output.quads.push(q);
+            }
         }
     }
     if matches!(name(state), "suspicious_sand" | "suspicious_gravel")
@@ -172,7 +237,6 @@ fn item_transform(
     data: &NbtCompound,
     slot: usize,
     bounds: [f32; 6],
-    count: u32,
 ) -> Transform {
     let n = name(state);
     if matches!(n, "campfire" | "soul_campfire") {
@@ -236,21 +300,5 @@ fn item_transform(
             .then(Transform::translation(p));
     }
     // The vault's client spin is not persisted; the explicit static phase is 0.
-    // Flat clusters shift their first (unjittered) copy before rendering. Keep
-    // that exact visible copy even when the registry-dependent later offsets
-    // cannot be resolved; never move it to the cluster center instead.
-    let depth = bounds[5] - bounds[2];
-    let copies = match count {
-        0..=1 => 1,
-        2..=16 => 2,
-        17..=32 => 3,
-        33..=48 => 4,
-        _ => 5,
-    };
-    let z = if depth <= 1.0 / 16.0 {
-        -(depth * 1.5 * (copies - 1) as f32 / 2.0)
-    } else {
-        0.0
-    };
-    Transform::translation([0.5, 0.4, 0.5 + f64::from(z)])
+    Transform::translation([0.5, 0.4, 0.5])
 }

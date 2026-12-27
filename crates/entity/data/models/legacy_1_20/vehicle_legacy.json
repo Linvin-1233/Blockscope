@@ -5,6 +5,7 @@
       "id": "raft_legacy",
       "textureSize": [128, 64],
       "translation": [0.0, 0.0, 0.0],
+      "pose": { "fixedRotations": { "left_paddle": [37.5, 37.8653, -11.25], "right_paddle": [37.5, 142.1347, -11.25] } },
       "parts": [
         {
           "name": "root",
@@ -52,6 +53,7 @@
       "id": "chest_raft_legacy",
       "textureSize": [128, 128],
       "translation": [0.0, 0.0, 0.0],
+      "pose": { "fixedRotations": { "left_paddle": [37.5, 37.8653, -11.25], "right_paddle": [37.5, 142.1347, -11.25] } },
       "parts": [
         {
           "name": "root",

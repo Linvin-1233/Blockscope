@@ -44,7 +44,7 @@
     },
     {
       "id": "minecraft:ominous_item_spawner",
-      "versions": { "min": 4786, "max": 5023 },
+      "versions": { "min": 3837, "max": 5023 },
       "category": "misc",
       "dimensions": { "width": 0.25, "height": 0.25 },
       "defaultVariant": "default",
@@ -53,8 +53,8 @@
           "id": "default",
           "model": { "kind": "item", "stack": "item" },
           "reviewed": false,
-          "sourceVersion": "26.2",
-          "notes": "26.2 OminousItemSpawner saves its ItemStack under lowercase item. The renderer age scale/spin and item-cluster ground placement remain dynamic; no empty geometry."
+          "sourceVersion": "1.20.5",
+          "notes": "Official 1.20.5–26.3: OminousItemSpawner reads and saves its ItemStack under lowercase item. The static preview shows the stack at full scale without the age-dependent growth, spin, and cluster offsets."
         }
       ]
     },
@@ -81,7 +81,28 @@
     },
     {
       "id": "minecraft:wind_charge",
-      "versions": { "min": 4786, "max": 5023 },
+      "versions": { "min": 3698, "max": 3700 },
+      "category": "misc",
+      "dimensions": { "width": 0.3125, "height": 0.3125 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "wind_charge_experimental",
+            "textures": ["entity/projectiles/wind_charge"],
+            "tint": { "kind": "fixed", "color": "#FFFFFF80" }
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.3",
+          "notes": "Official 1.20.3–1.20.4 experimental WindChargeRenderer: 64x64 cubical shell with 0.5 vertex alpha and zero UV scroll."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:wind_charge",
+      "versions": { "min": 3837, "max": 5023 },
       "category": "misc",
       "dimensions": { "width": 0.3125, "height": 0.3125 },
       "defaultVariant": "default",
@@ -94,14 +115,14 @@
             "textures": ["entity/projectiles/wind_charge"]
           },
           "reviewed": false,
-          "sourceVersion": "26.2",
-          "notes": "26.2 WindChargeModel shared layer. Age yaw animation and scrolling breeze-wind texture frame are frozen at phase 0."
+          "sourceVersion": "1.20.5",
+          "notes": "Official 1.20.5–26.3 shared 64x32 WindChargeRenderer. Counter-rotation of core and shell and horizontal UV scroll are evaluated at phase 0."
         }
       ]
     },
     {
       "id": "minecraft:breeze_wind_charge",
-      "versions": { "min": 4786, "max": 5023 },
+      "versions": { "min": 3837, "max": 5023 },
       "category": "misc",
       "dimensions": { "width": 0.3125, "height": 0.3125 },
       "defaultVariant": "default",
@@ -114,8 +135,8 @@
             "textures": ["entity/projectiles/wind_charge"]
           },
           "reviewed": false,
-          "sourceVersion": "26.2",
-          "notes": "BreezeWindCharge uses the same 26.2 WindChargeRenderer and WIND_CHARGE layer as minecraft:wind_charge."
+          "sourceVersion": "1.20.5",
+          "notes": "Official 1.20.5–26.3 BreezeWindCharge uses the same WindChargeRenderer and zero-phase model as minecraft:wind_charge."
         }
       ]
     }

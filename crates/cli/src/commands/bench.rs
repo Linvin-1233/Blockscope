@@ -162,6 +162,9 @@ pub(crate) fn run(args: BenchArgs) -> Result<(), CliError> {
     options.render_bounds = render_bounds;
     apply_render_limits(args.limits.force_limits, &mut options);
     options.validate().map_err(CliError::from)?;
+    if options.backend != RenderBackend::Cpu && crate::mesh_requires_cpu(&mesh, textures.as_ref()) {
+        options.backend = RenderBackend::Cpu;
+    }
 
     let mut render_samples = Vec::with_capacity(args.iterations as usize);
     let mut png_samples = Vec::with_capacity(args.iterations as usize);

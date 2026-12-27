@@ -83,3 +83,15 @@ fn generated_portal_inputs_respect_shared_request_quota() {
     );
     assert!(!textures.has_effects());
 }
+
+#[test]
+fn portal_effect_never_uses_the_untextured_geometry_sentinel() {
+    let mut input = TextureSet::new();
+    input.insert_rgba(1, 1, vec![255; 4]).unwrap();
+    let mut full = TextureSet::new();
+    for _ in 0..blockscope_mesh::NO_TEXTURE {
+        full.append(&input).unwrap();
+    }
+    assert!(full.insert_portal_effect(0, 0, false).is_none());
+    assert!(!full.has_effects());
+}

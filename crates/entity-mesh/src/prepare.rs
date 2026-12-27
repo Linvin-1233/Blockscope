@@ -1,9 +1,15 @@
+use crate::block_entity::{
+    append_block_entity_details_with_materials, collect_block_entity_text_components,
+};
+use crate::sign::{
+    collect_component_fonts, missing_sign_font_diagnostics, sign_fonts, sign_owners,
+};
 use crate::snapshot::build_entity_mesh_for_content;
 use crate::{
     EntityContentOptions, EntityMesh, EntityMeshError, EntityMeshInputs, EntityMeshLimits,
     EntityMeshStatistics, ScenePreparationOptions, SceneRenderReport, SpecialEntityRegistry,
-    append_block_entity_details, collect_block_entity_item_stacks, collect_block_states,
-    collect_item_stacks, has_block_entity_details, has_sign_text, prepare_sign_fonts,
+    collect_block_entity_item_stacks, collect_block_states, collect_item_stacks,
+    has_block_entity_details, has_sign_text,
 };
 use blockscope_entity::EntityCatalog;
 use blockscope_item::ItemRenderer;
@@ -18,6 +24,7 @@ use blockscope_scene::{BlockStateKey, Bounds, Scene};
 use blockscope_text::TextRenderer;
 use std::collections::BTreeSet;
 use std::fmt;
+use std::sync::OnceLock;
 
 #[derive(Debug)]
 pub struct ScenePreparationError {
@@ -168,34 +175,35 @@ fn check_textures(bytes: u64, maximum: u64) -> Result<(), ScenePreparationError>
     Ok(())
 }
 
-fn text_entity_ids(catalog: &EntityCatalog) -> BTreeSet<&str> {
+pub(crate) fn builtin_text_entity_ids(
+    catalog: &'static EntityCatalog,
+) -> &'static BTreeSet<&'static str> {
     use blockscope_entity::{AttachmentKind, DisplayKind, VariantModel};
-    catalog
-        .entity_types()
-        .filter(|entity_type| {
-            entity_type
-                .variants
-                .iter()
-                .any(|variant| match &variant.model {
-                    VariantModel::Display(display) => display.display_kind == DisplayKind::Text,
-                    VariantModel::Parts(parts) => parts
-                        .attachments
-                        .iter()
-                        .any(|attachment| attachment.kind == AttachmentKind::Text),
-                    _ => false,
-                })
-        })
-        .map(|entity_type| entity_type.id.as_str())
-        .collect()
+    static IDS: OnceLock<BTreeSet<&'static str>> = OnceLock::new();
+    IDS.get_or_init(|| {
+        catalog
+            .entity_types()
+            .filter(|entity_type| {
+                entity_type
+                    .variants
+                    .iter()
+                    .any(|variant| match &variant.model {
+                        VariantModel::Display(display) => display.display_kind == DisplayKind::Text,
+                        VariantModel::Parts(parts) => parts
+                            .attachments
+                            .iter()
+                            .any(|attachment| attachment.kind == AttachmentKind::Text),
+                        _ => false,
+                    })
+            })
+            .map(|entity_type| entity_type.id.as_str())
+            .collect()
+    })
 }
 
-fn prepare_entity_fonts(
-    scene: &Scene,
-    catalog: &EntityCatalog,
-    ids: &BTreeSet<&str>,
-    renderer: &mut TextRenderer,
-) {
+fn collect_entity_fonts(scene: &Scene, catalog: &'static EntityCatalog) -> BTreeSet<String> {
     use blockscope_entity::{AttachmentKind, DisplayKind, VariantModel};
+    let ids = builtin_text_entity_ids(catalog);
     let mut fonts = BTreeSet::new();
     for region in &scene.regions {
         let version = if region.data_version == 0 {
@@ -210,8 +218,10 @@ fn prepare_entity_fonts(
             let resolved = catalog.resolve(entity, version);
             match &resolved.variant.model {
                 VariantModel::Display(display) if display.display_kind == DisplayKind::Text => {
+                    // An empty text display still lays out the vanilla empty component.
+                    fonts.insert(blockscope_text::DEFAULT_FONT.to_owned());
                     if let Some(value) = display.source.get(&entity.data) {
-                        crate::sign::collect_component_fonts(
+                        collect_component_fonts(
                             &blockscope_text::TextComponent::from_nbt(value),
                             &mut fonts,
                         );
@@ -226,7 +236,7 @@ fn prepare_entity_fonts(
                                 .is_none_or(|when| when.evaluate(entity))
                             && let Some(value) = attachment.source.get(&entity.data)
                         {
-                            crate::sign::collect_component_fonts(
+                            collect_component_fonts(
                                 &blockscope_text::TextComponent::from_nbt(value),
                                 &mut fonts,
                             );
@@ -237,44 +247,7 @@ fn prepare_entity_fonts(
             }
         }
     }
-    for font in fonts {
-        let _ = renderer.load_font(&font);
-    }
-}
-
-fn needs_text(
-    scene: &Scene,
-    catalog: &EntityCatalog,
-    ids: &BTreeSet<&str>,
-    content: EntityContentOptions,
-) -> bool {
-    use blockscope_entity::{AttachmentKind, DisplayKind, VariantModel};
-    use blockscope_nbt::NbtValue;
-    if content.include_block_entity_details && has_sign_text(scene) {
-        return true;
-    }
-    scene.regions.iter().any(|region| {
-        let version = if region.data_version == 0 { scene.metadata.minecraft_data_version } else { region.data_version };
-        (content.include_entities && region.entities.iter().any(|entity| {
-            if !ids.contains(entity.id.as_str()) { return false; }
-            let resolved = catalog.resolve(entity, version);
-            match &resolved.variant.model {
-                VariantModel::Display(display) => display.display_kind == DisplayKind::Text,
-                VariantModel::Parts(parts) => parts.attachments.iter().any(|attachment| {
-                    attachment.kind == AttachmentKind::Text
-                        && attachment.source.get(&entity.data).is_some()
-                        && attachment.when.as_ref().is_none_or(|when| when.evaluate(entity))
-                }),
-                _ => false,
-            }
-        })) || (content.include_block_entity_details && region.block_entities.iter().any(|block| {
-            ["SpawnData", "spawn_data"].iter().any(|key| {
-                let Some(NbtValue::Compound(spawn)) = block.data.get(key) else { return false };
-                let Some(NbtValue::Compound(entity)) = spawn.get("entity") else { return false };
-                matches!(entity.get("id"), Some(NbtValue::String(id)) if matches!(id.as_str(), "minecraft:text_display" | "text_display"))
-            })
-        }))
-    })
+    fonts
 }
 
 fn internal(error: impl fmt::Display) -> ScenePreparationError {
@@ -367,6 +340,11 @@ fn prepare_entity_mesh_from_source(
             );
         }
     }
+    let sign_owners = if content.include_block_entity_details {
+        sign_owners(scene, limits.max_entities)?
+    } else {
+        Default::default()
+    };
     let catalog = EntityCatalog::builtin().map_err(internal)?;
     let entity_materials = EntityMaterialSet::open_with_catalog(source.fork()?, catalog);
     let entities = if content.include_entities {
@@ -397,30 +375,56 @@ fn prepare_entity_mesh_from_source(
         )?;
     }
     let items = item_renderer.snapshot();
-    let text_ids = if content.include_entities {
-        text_entity_ids(catalog)
+    let mut fonts = if content.include_entities {
+        collect_entity_fonts(scene, catalog)
     } else {
         BTreeSet::new()
     };
-    let text = if needs_text(scene, catalog, &text_ids, content) {
+    let sign_text = content.include_block_entity_details && has_sign_text(scene);
+    // The sign font pass also collects preview text when signs are present.
+    if content.include_block_entity_details && !sign_text {
+        for component in collect_block_entity_text_components(scene) {
+            collect_component_fonts(&component, &mut fonts);
+        }
+    }
+    let text = if sign_text || !fonts.is_empty() {
         TextRenderer::open(source.fork()?).ok().map(|mut renderer| {
-            if content.include_entities {
-                prepare_entity_fonts(scene, catalog, &text_ids, &mut renderer);
+            for font in &fonts {
+                let _ = renderer.load_font(font);
             }
-            if content.include_block_entity_details {
-                prepare_sign_fonts(scene, &mut renderer);
+            let (visible, mut hidden) = if sign_text {
+                sign_fonts(scene, &sign_owners)
+            } else {
+                Default::default()
+            };
+            for font in &visible {
+                let _ = renderer.load_font(font);
             }
-            renderer.snapshot()
+            let text = renderer.snapshot();
+            hidden.retain(|font| !visible.contains(font) && !fonts.contains(font));
+            // Keep reading overwritten records' fonts for audit. Their resources
+            // and diagnostics must not end up in the visible text snapshot.
+            let audit = (!hidden.is_empty()).then(|| {
+                for font in hidden {
+                    let _ = renderer.load_font(&font);
+                }
+                renderer.snapshot()
+            });
+            (text, audit)
         })
     } else {
         None
     };
+    let visible_text = text.as_ref().map(|(visible, _)| visible);
+    let audit_text = text
+        .as_ref()
+        .map(|(visible, audit)| audit.as_ref().unwrap_or(visible));
     source.check_texture_budget()?;
     check_textures(
         base_bytes
             .saturating_add(entity_bytes)
             .saturating_add(items.textures().bytes())
-            .saturating_add(text.as_ref().map_or(0, |text| text.textures().bytes())),
+            .saturating_add(audit_text.map_or(0, |text| text.textures().bytes())),
         max_texture_bytes,
     )?;
     drop(stacks);
@@ -431,29 +435,54 @@ fn prepare_entity_mesh_from_source(
             materials: snapshot,
             entities: &entities,
             items: Some(&items),
-            text: text.as_ref(),
+            text: visible_text,
             specials: &specials,
             limits: limits.clone(),
         },
         content,
+        &sign_owners,
+        audit_text,
     )?;
     let suppressed_blocks = if content.include_block_entity_details {
-        append_block_entity_details(scene, source, &items, text.as_ref(), &mut mesh, limits)?
+        append_block_entity_details_with_materials(
+            scene,
+            source,
+            snapshot,
+            &items,
+            visible_text,
+            &mut mesh,
+            limits,
+        )?
     } else {
         BTreeSet::new()
     };
+    if sign_text && let Some(text) = audit_text {
+        mesh.diagnostics
+            .extend(missing_sign_font_diagnostics(scene, text));
+    }
     check_textures(mesh.textures.bytes(), max_texture_bytes)?;
+    let mut missing_texture_paths = mesh.textures.missing_paths().to_vec();
+    if let Some((_, Some(audit))) = &text {
+        let mut seen: BTreeSet<_> = mesh.textures.missing_paths().iter().collect();
+        missing_texture_paths.extend(
+            audit
+                .textures()
+                .missing_paths()
+                .iter()
+                .filter(|path| seen.insert(path))
+                .cloned(),
+        );
+    }
     let resources = crate::SceneResourceReport {
         materials: snapshot
             .map(|snapshot| snapshot.diagnostics().clone())
             .unwrap_or_default(),
         entities: entities.diagnostics().clone(),
         items: items.diagnostics().clone(),
-        text: text
-            .as_ref()
+        text: audit_text
             .map(|text| text.diagnostics().clone())
             .unwrap_or_default(),
-        missing_texture_paths: mesh.textures.missing_paths().to_vec(),
+        missing_texture_paths,
     };
     Ok(PreparedEntityMesh {
         mesh,
@@ -544,19 +573,17 @@ pub fn prepare_scene_mesh(
     }
     let result = (|| {
         let catalog = EntityCatalog::builtin().map_err(internal)?;
-        let palette = scene
-            .regions
-            .iter()
-            .flat_map(|region| region.palette.iter().cloned());
         let entity_states = if options.content.include_entities {
             collect_block_states(scene, catalog)
         } else {
             Vec::new()
         };
-        let states = palette.chain(entity_states);
         let snapshot = match materials {
-            Some(materials) => materials.snapshot(states),
-            None => MaterialSnapshot::color_only(states)?,
+            Some(materials) => materials.snapshot_for_scene(scene, entity_states),
+            None => {
+                let palette = scene.regions.iter().flat_map(|region| &region.palette);
+                MaterialSnapshot::color_only(palette.cloned().chain(entity_states))?
+            }
         };
         source.check_texture_budget()?;
         let entity_limits = EntityMeshLimits {

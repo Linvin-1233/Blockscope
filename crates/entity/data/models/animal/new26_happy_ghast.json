@@ -9,7 +9,7 @@
       ],
       "translation": [
         0.0,
-        7.75,
+        6.004,
         0.0
       ],
       "parts": [
@@ -348,7 +348,7 @@
       ],
       "translation": [
         0.0,
-        7.75,
+        6.004,
         0.0
       ],
       "parts": [
@@ -713,6 +713,24 @@
         },
         {
           "name": "goggles",
+          "pivot": [0.0, -9.0, -5.5],
+          "rotation": [45.000105, 0.0, 0.0],
+          "boxes": [
+            {
+              "from": [-8.0, -11.5, -8.0],
+              "to": [8.0, -6.5, -3.0],
+              "uv": [0.0, 32.0],
+              "texture": 1,
+              "inflate": 0.15
+            }
+          ],
+          "visibleWhen": {
+            "path": "Passengers[0]",
+            "exists": false
+          }
+        },
+        {
+          "name": "goggles_lowered",
           "pivot": [
             0.0,
             -14.0,
@@ -743,13 +761,16 @@
               "inflate": 0.15
             }
           ],
-          "children": []
+          "visibleWhen": {
+            "path": "Passengers[0]",
+            "exists": true
+          }
         }
       ],
       "pose": {},
       "reviewed": false,
       "sourceVersion": "26.2",
-      "notes": "Local 26.2 HAPPY_GHAST_HARNESS plus the saved BODY harness state. The body scale 0.9375 matches HappyGhastModel.setupAnim body squeeze. Ropes are not persisted NBT and are omitted rather than invented."
+      "notes": "The 1.21.6–1.21.11 HAPPY_GHAST_HARNESS meshes and pose match 26.2. Saved BODY harness squeezes the body to 0.9375 scale; a rider lowers the goggles. The rope overlay requires the runtime leash-holder relationship."
     }
   ]
 }

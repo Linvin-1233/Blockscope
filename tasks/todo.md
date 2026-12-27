@@ -1,6 +1,20 @@
+- [x] PR 48 review: overwritten signs geometry, framing and budgets
+- [x] PR 48 review: custom trader llama without added decor
+- [x] PR 48 review: custom bee/armadillo rotations
+- [x] PR 48 review: DDA dragon eyes per-sample order
+- [x] PR 48 review: empty moving piston audit
+- [x] PR 48 review: exact missing font sign paths
+- [x] PR 48 review: occluded portals backend selection
+
 # Outstanding Tasks
 
 **Status:** Active
+
+- [x] PR 48 review: overlap final cell owner
+- [x] PR 48 review: moving piston DDA supplement/replace
+- [x] PR 48 review: custom furnace minecart preload
+- [x] PR 48 review: custom catalog pig/arrow
+- [x] PR 48 review: audit consumed/unchecked keys match before redaction
 
 - [x] Preserve exact sample coverage of reversible transparent quads in table,
       tiled spill and banded CPU rendering. Check compact storage, translated
@@ -164,8 +178,205 @@ below are approved. Existing completion and visual gates are unchanged.
       and covered by targeted tests. Existing renderer inventory and approved
       contracts remain in `tasks/block-entity-inventory.md`,
       `tasks/block-entity-models-spec.md` and `tasks/block-entity-details-spec.md`.
-- [ ] Projected end-portal/end-gateway effects and gateway beams remain
-      unsupported; missing-context diagnostics are not successful rendering.
+- [ ] Static projected end-portal/end-gateway surfaces are implemented on
+      CPU/DDA and natively on GPU builds (pixel-identical output not
+      guaranteed); builds without GPU still fall back to CPU. Gateway
+      beams remain unsupported, and missing-context diagnostics are not
+      successful rendering.
+
+### Entity handoff — 2026-12-27
+
+- [x] Render saved Ender Dragon death ticks on the CPU rasterizer and DDA:
+      1.20–1.21.11 explosion threshold and equal-depth body decal;
+      26.1–26.3 independently sampled dissolve mask. Use unlit additive eyes
+      through 1.21.1 and unlit translucent eyes from 1.21.2. GPU requests
+      containing these passes use the complete CPU path. Local visual
+      evidence is in `.agent/evidence/dragon-fragments/`; original-client visual
+      approval is pending.
+- [x] Match the dragon's backface lighting on both CPU paths: flip the
+      normal for living cutouts from 1.21.9 and dissolving cutouts in 26.x.
+      Earlier cutouts and death decals retain the original normal. Upper and
+      lower views and controls are in `.agent/evidence/dragon-backfaces/`.
+- [x] Rotate thrown items and fireworks around the entity origin (`1fb28c6`).
+      Checked 24 client JARs and five CLI views of 318 synthetic saves,
+      including saved rotations and angled rockets. Sampled DDA, serve,
+      translucent tint, fixed OBJ/PLY and unaffected controls; local evidence
+      in `.agent/evidence/thrown-items/`. Original-client visual approval is pending.
+- [x] Restore and verify all 24 official clients locally: SHA-1, size and
+      DataVersion checked against the official manifest; inventory in
+      `renders/handoff/client-inventory.json` (identity evidence only, not
+      geometry/visual acceptance). With matching libraries, LegacyLayerDump
+      reads 204/415/431 raw layers for 1.20.1/1.21.10/1.21.11; 26.2
+      entity-sync validates 357 models. Historical versions still require
+      matching dependencies to reproduce; that requirement is resolved
+      locally, and earlier missing-evidence records below are retained as
+      history. Preserve synthetic evidence separately from private fixtures
+      and original-client visual approval. Round-2 layer inventory totals
+      7,448 readable raw layers across all 24 versions
+      (`renders/handoff/layer-inventory-round2.json`; readability only, no
+      renderer or visual acceptance).
+- [x] Fix the six 1.21.10 missing-texture cases (pig saddle adult/baby,
+      three armadillo states and the spawned-pig witness) and the
+      1.21.10/1.21.11 saved armadillo static poses. Restore historical
+      cold-pig fur on 1.21.10/1.21.11, inflating only its saddle body by
+      0.001 model unit so the saddle stays visible over the coplanar fur.
+- [x] Implement static sitting poses for 1.20.1/1.21.10/1.21.11 kittens
+      and wolf pups.
+- [x] Fix ordinary and spectral arrow UVs and saved shake, with CLI
+      galleries in `renders/arrow-fix-<version>/` (1.20.1, 1.21.10,
+      1.21.11, 26.2). The earlier handoff gallery batch (34 cases / 170
+      images, including falling_block and ominous_item_spawner samples and
+      excluding the separate synthetic report) remains unapproved.
+- [x] Fix 1.20.1 pillager arrow/firework crossbow model selection; evidence
+      is eight synthetic cases in `renders/handoff/pillager-1.20.1-fixed/`,
+      not private captured images.
+- [x] Use same-version official registries for 1.20.1 and 26.2 from
+      `fixtures/private/registry/<version>/` via `--assets <directory>`.
+      26.2 vault displays and dropped items in both versions now have
+      seeded offsets. `67c42f0` and `ba4f344` have since fixed the
+      registry/cache binding and world-space cluster coordinates; this
+      does not make the wider item-stack work or acceptance complete.
+- [x] The 96-region, 8-kind, 196147-entity mixed dropped-item stress test
+      has a synthetic baseline.
+- [x] Project static end-portal/end-gateway surfaces on CPU and DDA;
+      GPU builds now render them natively (see second round below), and
+      builds without GPU still fall back to CPU.
+- [x] Keep the synthetic substitute separate: the original five private
+      files are still missing, so use `fixtures/private/synthetic/cases.json`
+      instead of claiming the private corpus ran. Build both binaries first
+      so a stale debug xtask is not paired with a new CLI:
+      `cargo build -p blockscope-cli -p xtask`, then
+      `target/debug/xtask entity-visual-report --bin target/debug/blockscope --fixtures fixtures/private/synthetic --cases fixtures/private/synthetic/cases.json --output renders/handoff/synthetic --size 512`.
+      Use a fresh output directory for each actual generation run. For
+      `entity-gallery`, use the committed
+      `xtask/data/entity_animal_cases.json` and
+      `xtask/data/entity_arrow_cases.json` cases; see those files for details.
+Second round (2026-12-27):
+- [x] Verify/render 1.20.1 kitten and wolf-pup sitting poses.
+- [x] Verify ordinary dropped items across 24 versions and vault displays
+      in 19 versions (stated scope only, not full item-stack acceptance).
+- [x] Cover arrows across 24 verified versions, including boundary cases;
+      tipped-arrow and equipment-override cases and legacy baby UV remain
+      noted caveats, not full arrow acceptance.
+- [x] Inventory across all 24 versions: registry-aligned baseline measured
+      at snapshot `fb7b944` in
+      `renders/handoff/catalog-baseline-registry-aligned.json` — 4
+      registered IDs without a catalog entry (5 version-ID pairs:
+      poplar_boat and poplar_chest_boat in 26.3, creaking_transient in
+      1.21.2–1.21.3, cushion in 26.3), 41 missing default materials
+      (llama 9, trader_llama 9, farm sheep/chicken/cow/pig 21, breeze 2),
+      and 826 version-fallback rows. Measurement alone resolves none of
+      these; see the round-2 re-measure below for updated counts.
+- [x] Round-2 catalog re-measure at `b29f485`
+      (`renders/handoff/catalog-round2-registry-aligned.json`): 3,425
+      official version×non-player entity pairs; registered IDs without a
+      catalog entry 5 pairs → 0, missing default entity texture slots
+      41 → 0, version-fallback rows 826 → 735 (empty-data default scope).
+      `4b44578` then cut a further 44 fallback rows for three wind/ominous
+      IDs; do not hardcode a final total until the full report is rerun.
+- [x] Wire cushions in 26.3.
+- [x] Correct llama/trader_llama decor and equipment slots, legacy farm
+      animal materials, and early Breeze layers.
+- [x] Render poplar boats in 26.3 and creaking/creaking_transient in
+      1.21.2–1.21.3.
+- [x] Native GPU portal projection (`846917e`, `951c0e1`): GPU builds
+      render natively (pixel-identical output not guaranteed); builds
+      without GPU still fall back to CPU. 12 Metal baseline comparisons
+      recorded.
+- [x] Final catalog rerun at `9f61787`
+      (`renders/handoff/catalog-round2-final.json`): 3,425 official
+      version×non-player entity pairs measured — 691 version-fallback
+      rows, 0 registered IDs without a catalog entry, 0 variant-fallback
+      rows, and 0 missing default entity materials (empty-data default
+      scope; catalog-only unregistered IDs remain excluded from these
+      registered totals). This supersedes the provisional total above.
+- [x] Item/block default verification
+      (`renders/handoff/item-materials-round2-final.json`, snapshot
+      `cf82b47`): 252/252 success, 0 missing/unverified. The five
+      1.20–1.20.4 empty-potion colour differences are fixed in `cf82b47`.
+      This report carries forward prior unaffected samples (246 default
+      cases) and remeasures the affected defaults; it does not constitute
+      visual acceptance. No complete gate result is claimed here.
+- [ ] Gateway beams: the no-beam case with `Age>=200` as a long integer
+      is supported across 24 versions; dynamic beams still lack the
+      required timing/world-height data and remain unsupported.
+      All-version completion and item-by-item human acceptance remain
+      unfinished. There are no original-client samples and no formal
+      visual acceptance in this round, and native GPU output is
+      approximate rather than pixel-identical. Glowing is deferred this
+      round by explicit user decision and remains an unfinished goal
+      when sufficient data is available.
+- [x] Workspace gates at `dd53bf7`: `cargo xtask check`,
+      `cargo build --workspace`, GPU Clippy (`cargo clippy -p blockscope-render
+      -p blockscope-cli --features gpu --all-targets -- -D warnings`) and
+      `git diff --check origin/main...HEAD` all exit 0; the xtask check test
+      stage records 1,341 passed / 0 failed / 17 ignored. Evidence:
+      `.agent/evidence/final-round2/*round3*` (`cargo-xtask-check-round3.*`,
+      `cargo-build-workspace-round3.*`, `cargo-clippy-gpu-round3.*`,
+      `git-*-round3.*`). This is a gate result at that snapshot only, not
+      visual acceptance.
+- [ ] Gallery and human approval remain pending: the gallery covers only
+      known candidates, so do not tick manual approval on the basis of gate
+      passes or candidate images. No `reviewed` flag was changed.
+Third round (2026-12-27, integrated):
+
+- [x] Catalog at `7bb0fba` (`renders/handoff/catalog-round3.json`):
+      3,425 version×ID pairs; the 54-ID fix cuts version-fallback
+      691 → 0, with 0 registered IDs without a catalog entry, 0
+      variant-fallback rows and 0 missing default entity textures
+      (empty-data scope).
+- [x] Nonempty saved states re-verified on the original batch at
+      `4e517c4` (`renders/handoff/variants-round3-integrated/README.md`):
+      same 103,351 rows — version-fallback 11,053 → 0, missing-texture
+      requests 56 → 0 (30 rows), independent differences 1,094 → 0;
+      plus 96 supplementary samples (ender dragon, humanoid wings),
+      kept outside the original denominator.
+- [x] Block entities at `74769e0`
+      (`renders/handoff/block-entities-round3-final.json`): 1,100 pairs;
+      4,304 base cases unchanged, 4,271 legal concrete records with 0
+      false rejections. This supersedes the earlier 'remaining to fix'
+      wording for this audit: poplar sign text is resolved, moving-piston
+      saved geometry is resolved for the original case, and the vault
+      `32×diamond` case renders the normal 3 copies in 19 versions when
+      paired with the same-version registry.
+- [x] Follow-up diagnostics verified (`4564b14`, `83d971d`): four
+      classes — beacon beam context, copper chest partner, skull atlas
+      missing, unavailable sign font — now report located diagnostics
+      without changing base geometry.
+- [ ] `test_instance_block`: the saved red marker box requires
+      `Metadata.Origin`; with a known origin it draws at the correct
+      position, but labels, the status beam and the structure frame
+      still require client viewer context.
+- [x] 1.20.1 evidence: version matrix 122 used/verified families, 0
+      explicit gaps; vanilla layered audit 43/43
+      (`.agent/evidence/salmon-static-offset/formal-audit.log`, exit 0).
+- [x] Ender dragon special passes (`b651a22`): saved death/eye passes
+      are supported on CPU/DDA, with GPU requests falling back to the
+      complete CPU renderer; synthetic 5 cases / 25 images.
+- [x] Default item coverage at final code `06cc3d9`
+      (`renders/handoff/item-coverage-round3-final.json`): 24/24
+      versions, 33,687 default item pairings, and `item-coverage
+      --require-complete` passes with every denominator matched to the
+      same-version registry.
+- [ ] GUI dynamic bundle selection: default stacks run in Fixed
+      context; a hovered bundle's selection is transient GUI state with
+      no persistent saved index, so `bundle/selected_item` stays
+      unresolved and its diagnostic is retained. The strict
+      default-stack scan does not certify that GUI render.
+- [x] Final workspace gates at `06cc3d9`
+      (`.agent/evidence/final-round3/rerun3-summary.md`): `cargo xtask
+      check` (1,515 passed / 0 failed / 17 ignored), `cargo build
+      --workspace`, GPU Clippy, Worker WASM Clippy and
+      `git diff --check origin/main...HEAD` all exit 0. Python unittest
+      passed earlier (36 tests) and was unchanged, so it was not re-run.
+- [ ] Still pending, kept separate from the completed gates above:
+      the five original private files are still missing; dynamic
+      gateway beams and the other runtime-context effects above, plus
+      Glowing, remain deferred; manual item-by-item approval is not
+      done (`renders/handoff/gallery-round3/index.html`, 3,425 pairs
+      awaiting human review; no `reviewed` flag changed). The
+      measurements above cover only their stated scopes; no release or
+      overall completion is claimed.
 
 ### Local evidence refresh — 2026-12-27
 
@@ -243,10 +454,11 @@ has been approved; no `reviewed` flag was changed to true.
       preserve both failed intermediate logs and the passing r3 check log.
       Correct the earlier armor-stand X/Z consumer oracle found in misc_models.
       Thirty-three arrow candidates add 165 multi-angle PNGs; all await user review.
-- [ ] Arrow geometry/pose is not complete: 1.20.1 remains a generic billboard,
-      1.21.10 retains a version-fallback billboard, and 1.21.11 still borrows
-      unapproved 26.2 geometry. Heading, pitch and saved shake are not implemented.
-      Texture selection must not be reported as formal full-entity support.
+- [ ] Arrow geometry/pose is not complete for all versions: saved shake and
+      angled gallery samples are now covered for 3465/4556/4671/4903, but
+      modern arrow fletching and arrowhead direction remain under
+      independent review. Texture/shake selection must not be reported as
+      formal full-entity support or final acceptance.
 - [ ] Implement/verify actual glowing outline passes with required viewer/team
       context; retained opaque surfaces and transparent invisible cases do not
       constitute that effect. Other implementation and version gaps below remain
@@ -254,14 +466,19 @@ has been approved; no `reviewed` flag was changed to true.
 - [ ] User individually reviews version/state/variant candidates and supplies
       or confirms independent original-client comparisons. Previous
       implementation images are not original-client references.
-- [ ] Matching local library ABIs are missing for full 1.20.1 / 1.21.10 model
-      bootstrap (Authlib `Property.getName`, DFU `Codec.unit(Object)`). The
-      retained geometry-only startup probe also fails and is not a workaround.
-      The other 20 declared versions have no matching local JAR evidence.
-- [ ] Six 1.21.10 cases still report missing animal textures: pig saddle
-      adult/baby, three armadillo states and the spawned-pig witness.
-      Default falling-block / ominous-item-spawner witnesses also lack required
-      saved payloads; diagnostic-only images are not positive visual proof.
+- [x] Local library resolution for the historical versions: reproduction
+      still requires version-matched libraries, but that requirement is now
+      resolved locally for 1.20.1/1.21.10/1.21.11 (204/415/431 raw layers
+      read), and all 24 official clients are obtained locally. Earlier
+      missing-ABI failures (Authlib `Property.getName`, DFU
+      `Codec.unit(Object)`) and the geometry-only startup probe failure are
+      retained here as history, not current status or visual approval.
+- [x] Six 1.21.10 animal cases that earlier reported missing textures (pig
+      saddle adult/baby, three armadillo states and the spawned-pig witness)
+      are fixed, as are the saved armadillo static poses on 1.21.10/1.21.11.
+      Default falling_block and ominous_item_spawner gallery samples now
+      carry their required payloads. These are implementation/gallery
+      results only, not positive visual proof or approval.
 - [ ] Complete original multi-item scatter/seed fidelity for dropped stacks and
       vault displays, and obtain any required transient/world context. Panda
       transient sitting/held-item state must not be reconstructed from invented
@@ -492,6 +709,9 @@ Capability map: `tasks/entity-rendering-capability-map.md`
         Remaining exactness limits: tropical fish only common packed variants
         (DSL has no bitfield extraction), glow squid fullbright unavailable,
         per-variant hitbox dimensions unavailable.
+  - [x] Correct turtle baby UVs and release-specific egg rendering. Compare the
+        official layers and saved keys across 24 clients; exercise four states
+        through the CLI and inspect the underside. Individual visual approval remains open.
   - [x] Merged `entity/animals-land`: 15 land mammals and variants/babies.
         Eleven focused tests pass; includes added. Armadillo shell/rolled pose,
         camel sitting, environmental strider cold texture, saddle layers and

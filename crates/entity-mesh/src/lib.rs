@@ -8,11 +8,13 @@ mod attachment;
 mod billboard;
 mod block;
 mod block_entity;
+mod block_entity_registry;
 mod diagnostics;
 mod display;
 mod error;
 mod geometry;
 mod item;
+mod item_cluster;
 mod mesh;
 mod painting;
 mod parts;
@@ -29,12 +31,23 @@ mod transform;
 
 pub use attachment::{AttachmentOutput, build_attachments};
 pub use billboard::billboard_quads;
+#[cfg(feature = "fixture-audit")]
+#[doc(hidden)]
+pub use block::audit_block_equipment_reads;
 pub use block::{
     block_quads, block_state_from_nbt, collect_block_states, parse_block_state_string,
     quads_for_state,
 };
+#[cfg(feature = "fixture-audit")]
+#[doc(hidden)]
+pub use block_entity::audit_block_entity_reads;
 pub use block_entity::{
     append_block_entity_details, collect_block_entity_item_stacks, has_block_entity_details,
+};
+#[cfg(feature = "fixture-audit")]
+#[doc(hidden)]
+pub use block_entity_registry::{
+    BlockEntityTypeCheck, block_entity_owner, check_block_entity_type,
 };
 pub use diagnostics::{
     EntityMeshDiagnostic, INVALID_ATTACHMENT, INVALID_DISPLAY, INVALID_TRANSFORM, MISSING_ITEM,

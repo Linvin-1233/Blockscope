@@ -1,4 +1,6 @@
-use blockscope_item::{ItemMeshKind, ItemRenderContext, ItemRenderer, ItemStack};
+use blockscope_item::{
+    ItemDisplayContext, ItemMeshKind, ItemRenderContext, ItemRenderer, ItemStack,
+};
 use blockscope_material::AssetSource;
 use blockscope_mesh::{NO_TEXTURE, Rgba};
 use blockscope_nbt::{NbtCompound, NbtList, NbtTagType, NbtValue};
@@ -66,6 +68,12 @@ fn special_chest_emits_atlas_mapped_body_lid_and_latch_in_old_and_modern_formats
         renderer.prepare(&item, version);
     }
     let snapshot = renderer.snapshot();
+    for version in [3463, 4189] {
+        assert_eq!(
+            snapshot.baked_stack_step(&item, version, &ItemRenderContext::default()),
+            Some(None)
+        );
+    }
     for version in [3463, 4189, 4786, 4903] {
         let mesh = snapshot.resolve(&item, version, &ItemRenderContext::default());
         assert_eq!(mesh.kind, ItemMeshKind::Special);
@@ -84,6 +92,38 @@ fn special_chest_emits_atlas_mapped_body_lid_and_latch_in_old_and_modern_formats
         assert!(body.uv.iter().flatten().all(|v| (0.0..=1.0).contains(v)));
         assert_eq!(snapshot.textures().get(body.texture).unwrap().width, 64);
     }
+    text(
+        dir.path(),
+        "assets/minecraft/models/item/base.json",
+        r#"{"parent":"builtin/generated","display":{"ground":{"scale":[0.5,0.5,0.5]}}}"#,
+    );
+    text(
+        dir.path(),
+        "assets/minecraft/items/chest.json",
+        r#"{"model":{"type":"minecraft:condition","property":"minecraft:using_item",
+        "on_true":{"type":"minecraft:special","base":"minecraft:item/base",
+            "model":{"type":"minecraft:chest","texture":"normal"}},
+        "on_false":{"type":"minecraft:special","base":"minecraft:item/chest",
+            "model":{"type":"minecraft:chest","texture":"normal"}}}}"#,
+    );
+    let mut branched_renderer = self::renderer(dir.path());
+    branched_renderer.prepare(&item, 4189);
+    let branched = branched_renderer.snapshot();
+    assert_eq!(
+        branched.baked_stack_step(&item, 4189, &ItemRenderContext::default()),
+        Some(None)
+    );
+    assert_eq!(
+        branched.baked_stack_step(
+            &item,
+            4189,
+            &ItemRenderContext {
+                using_item: true,
+                ..Default::default()
+            },
+        ),
+        Some(Some(0.046875))
+    );
 }
 
 #[test]
@@ -223,6 +263,52 @@ fn trident_has_shaft_crossbar_and_three_distinct_prongs() {
     close(mesh.bounds[4] - mesh.bounds[1], 31.0 / 16.0);
     close(mesh.bounds[5] - mesh.bounds[2], 1.0 / 16.0);
     assert_eq!(mesh.diagnostics.missing_special_handlers, 0);
+}
+
+#[test]
+fn shield_and_trident_choose_atlas_by_version_even_when_both_exist() {
+    let dir = tempfile::tempdir().unwrap();
+    for (id, old, new) in [
+        (
+            "shield",
+            "entity/shield_base_nopattern",
+            "entity/shield/shield_base_nopattern",
+        ),
+        ("trident", "entity/trident", "entity/trident/trident"),
+    ] {
+        special(dir.path(), id, &format!(r#"{{"type":"minecraft:{id}"}}"#));
+        texture(dir.path(), old);
+        let path = dir
+            .path()
+            .join(format!("assets/minecraft/textures/{new}.png"));
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let mut encoder = png::Encoder::new(fs::File::create(path).unwrap(), 1, 1);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder
+            .write_header()
+            .unwrap()
+            .write_image_data(&[11, 22, 33, 255])
+            .unwrap();
+
+        let mut renderer = renderer(dir.path());
+        let item = stack(id, NbtCompound::default());
+        for version in [4671, 4786, 4903] {
+            renderer.prepare(&item, version);
+            let snapshot = renderer.snapshot();
+            let mesh = snapshot.resolve(&item, version, &ItemRenderContext::default());
+            let atlas = snapshot.textures().get(mesh.quads[0].texture).unwrap();
+            assert_eq!(
+                &atlas.rgba[..4],
+                if version == 4671 {
+                    &[255; 4]
+                } else {
+                    &[11, 22, 33, 255]
+                },
+                "{id} in {version}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -599,6 +685,81 @@ fn bundle_saved_contents_are_not_an_invented_selected_item() {
             .iter()
             .any(|issue| issue.contains("transient"))
     );
+}
+
+#[test]
+fn bundle_selection_is_diagnosed_only_when_its_gui_branch_resolves() {
+    let dir = tempfile::tempdir().unwrap();
+    text(
+        dir.path(),
+        "assets/minecraft/items/bundle.json",
+        r#"{"model":{
+            "type":"minecraft:select",
+            "property":"minecraft:display_context",
+            "cases":[{"when":"gui","model":{
+                "type":"minecraft:condition",
+                "property":"minecraft:bundle/has_selected_item",
+                "on_true":{"type":"minecraft:bundle/selected_item"},
+                "on_false":{"type":"minecraft:model","model":"minecraft:item/bundle"}
+            }}],
+            "fallback":{"type":"minecraft:model","model":"minecraft:item/bundle"}
+        }}"#,
+    );
+    text(
+        dir.path(),
+        "assets/minecraft/models/item/bundle.json",
+        r#"{"parent":"builtin/generated","textures":{"layer0":"item/bundle"}}"#,
+    );
+    texture(dir.path(), "item/bundle");
+    let bundle = stack("bundle", NbtCompound::default());
+    let air = stack("air", NbtCompound::default());
+    let mut renderer = renderer(dir.path());
+    renderer.prepare(&bundle, 4189);
+    renderer.prepare(&air, 4189);
+    let snapshot = renderer.snapshot();
+    let fixed = ItemRenderContext::default();
+    let gui = ItemRenderContext {
+        display_context: ItemDisplayContext::Gui,
+        ..fixed.clone()
+    };
+    let selected = snapshot.resolve(
+        &bundle,
+        4189,
+        &ItemRenderContext {
+            bundle_selected: true,
+            ..gui.clone()
+        },
+    );
+    assert_eq!(
+        selected
+            .special
+            .as_ref()
+            .map(|special| special.kind.as_str()),
+        Some("bundle/selected_item")
+    );
+    assert!(selected.quads.is_empty());
+    assert_eq!(selected.diagnostics.missing_special_handlers, 1);
+    assert_eq!(selected.diagnostics.special_model_issues.len(), 1);
+    assert!(selected.diagnostics.special_model_issues[0].contains("transient"));
+
+    assert!(snapshot.diagnostics().special_model_issues.is_empty());
+    for context in [
+        ItemRenderContext {
+            bundle_selected: true,
+            ..fixed.clone()
+        },
+        fixed,
+        gui,
+    ] {
+        let ordinary = snapshot.resolve(&bundle, 4189, &context);
+        assert_eq!(ordinary.kind, ItemMeshKind::Generated);
+        assert!(!ordinary.quads.is_empty());
+        assert_eq!(ordinary.diagnostics.missing_special_handlers, 0);
+        assert!(ordinary.diagnostics.special_model_issues.is_empty());
+        let unrelated = snapshot.resolve(&air, 4189, &context);
+        assert!(unrelated.is_empty());
+        assert!(unrelated.diagnostics.special_model_issues.is_empty());
+    }
 }
 
 #[test]

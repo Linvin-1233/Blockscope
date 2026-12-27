@@ -132,10 +132,17 @@ fn legacy_overrides_resolve_with_context() {
     write_generated_item(dir.path(), "bow", "bow", 16);
     write_generated_item(dir.path(), "bow_pulling_0", "bow_pulling_0", 8);
     write(
+        &dir.path()
+            .join("assets/minecraft/models/item/bow_pulling_0.json"),
+        r#"{"parent":"item/generated","textures":{"layer0":"item/bow_pulling_0"},
+         "display":{"ground":{"scale":[1,1,1]}}}"#,
+    );
+    write(
         &dir.path().join("assets/minecraft/models/item/bow.json"),
         r#"{
             "parent": "item/generated",
             "textures": { "layer0": "item/bow" },
+            "display": { "ground": { "scale": [0.5, 0.5, 0.5] } },
             "overrides": [
                 { "predicate": { "pulling": 1 }, "model": "item/bow_pulling_0" }
             ]
@@ -159,14 +166,11 @@ fn legacy_overrides_resolve_with_context() {
         16
     );
 
-    let pulling = snapshot.resolve(
-        &bow,
-        3463,
-        &ItemRenderContext {
-            using_item: true,
-            ..ItemRenderContext::default()
-        },
-    );
+    let pulling_context = ItemRenderContext {
+        using_item: true,
+        ..ItemRenderContext::default()
+    };
+    let pulling = snapshot.resolve(&bow, 3463, &pulling_context);
     assert_eq!(
         snapshot
             .textures()
@@ -174,6 +178,14 @@ fn legacy_overrides_resolve_with_context() {
             .unwrap()
             .width,
         8
+    );
+    assert_eq!(
+        snapshot.baked_stack_step(&bow, 3463, &ItemRenderContext::default()),
+        Some(Some(0.046875))
+    );
+    assert_eq!(
+        snapshot.baked_stack_step(&bow, 3463, &pulling_context),
+        Some(Some(0.09375))
     );
 }
 

@@ -7,6 +7,12 @@ use blockscope_nbt::NbtValue;
 use blockscope_scene::{BlockStateKey, Entity};
 use std::collections::BTreeMap;
 
+#[path = "equipment_block.rs"]
+mod equipment_block;
+#[cfg(feature = "fixture-audit")]
+pub use equipment_block::audit_block_equipment_reads;
+pub(crate) use equipment_block::equipped_block;
+
 /// Parse a block state from a `BlockState` string or a `Name`/`Properties`
 /// compound.
 pub fn block_state_from_nbt(value: &NbtValue) -> Option<BlockStateKey> {
@@ -169,11 +175,21 @@ pub fn collect_block_states(
                     }
                 }
                 blockscope_entity::VariantModel::Parts(parts) => {
+                    if let Some(equipment) = equipped_block(entity, data_version) {
+                        let state = equipment.state();
+                        states.insert(state.canonical(), state.clone());
+                    }
                     for attachment in &parts.attachments {
                         if attachment.kind != blockscope_entity::AttachmentKind::Block {
                             continue;
                         }
-                        if let Some(state) = attachment_state(attachment, entity, &resolved.state) {
+                        for state in crate::attachment::block_attachment_states(
+                            parts,
+                            attachment,
+                            entity,
+                            &resolved.state,
+                            data_version,
+                        ) {
                             states.insert(state.canonical(), state);
                         }
                     }

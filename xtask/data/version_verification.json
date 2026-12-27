@@ -20,15 +20,12 @@
           "status": "verified-renderer",
           "evidence": "1.20.1 ARMOR_STAND + ArmorStandModel AgeableListModel small transform (head 0.75/16, body 0.5/24); the family keeps per-part scales."
         },
-        "axolotl_baby_legacy": {
-          "status": "verified-renderer",
-          "evidence": "entity-model-baby parameters; geometry baked from the 1.20.1 model"
-        },
         "axolotl_legacy": {
           "status": "verified-legacy",
           "layers": [
             "AXOLOTL"
-          ]
+          ],
+          "evidence": "The 1.20.1 AXOLOTL layer matches the shared 64x64 model. AgeableListModel scales the whole body group by 0.5 for negative Age; the variant applies that draw scale without shrinking the adult atlas UVs."
         },
         "bat_legacy": {
           "status": "verified-legacy",
@@ -40,7 +37,8 @@
           "status": "verified-match",
           "layers": [
             "BEE"
-          ]
+          ],
+          "evidence": "The 1.20.1 BEE layer matches the shared 64x64 model. BeeModel renders the entire model as the body group, so AgeableListModel draws a baby at half scale with the same geometry and UVs. The saved nectar, anger, and stinger states select the corresponding adult atlas variants at either age."
         },
         "blaze": {
           "status": "verified-match",
@@ -167,12 +165,6 @@
           "status": "verified-renderer",
           "evidence": "1.20.1 GHAST child geometry is exact; family translation [0,0.0035,0] is a 1.21.11 baked-root residual; GhastRenderer scale 4.5."
         },
-        "glow_squid_adult": {
-          "status": "verified-match",
-          "layers": [
-            "GLOW_SQUID"
-          ]
-        },
         "goat_adult": {
           "status": "verified-match",
           "layers": [
@@ -224,9 +216,9 @@
         "llama_adult": {
           "status": "verified-match",
           "layers": [
-            "LLAMA:0",
-            "LLAMA_DECOR:1"
-          ]
+            "LLAMA:0"
+          ],
+          "evidence": "1.20.1 LlamaDecorLayer renders the matching 128x64 LLAMA_DECOR layer (+0.5 inflation) for a saved carpet; the renderer omits it when bare."
         },
         "llama_spit": {
           "status": "verified-renderer",
@@ -377,11 +369,13 @@
           "status": "verified-renderer",
           "evidence": "Geometry/UV exact; the family bakes the 1.20.1 default leg rotations; slot 1 eyes carry +0.01."
         },
-        "squid_adult": {
-          "status": "verified-match",
+        "squid_1_21": {
+          "status": "verified-renderer",
           "layers": [
-            "SQUID"
-          ]
+            "SQUID",
+            "GLOW_SQUID"
+          ],
+          "evidence": "The 1.20.1 SQUID and GLOW_SQUID layers match the shared 64x32 geometry and UVs. Each entity uses its own atlas and has no baby model in this release. SquidRenderer's static Y offset is +0.5 - 1.2 = -0.7 blocks, the only difference from the baked-layer audit. The static renderer does not simulate GlowSquidRenderer's DarkTicksRemaining block-light adjustment."
         },
         "stray_adult": {
           "status": "verified-renderer",
@@ -402,9 +396,9 @@
         "trader_llama_adult": {
           "status": "verified-match",
           "layers": [
-            "TRADER_LLAMA:0",
-            "LLAMA_DECOR:1"
-          ]
+            "TRADER_LLAMA:0"
+          ],
+          "evidence": "1.20.1 LlamaDecorLayer uses the matching 128x64 LLAMA_DECOR layer (+0.5 inflation) for the saved carpet, or trader decor when no carpet is equipped."
         },
         "trident": {
           "status": "verified-renderer",
@@ -428,11 +422,19 @@
           "status": "verified-match",
           "layers": [
             "TURTLE"
-          ]
+          ],
+          "evidence": "The full 1.20.1 TURTLE layer matches; the non-gravid pose hides egg_belly."
         },
         "turtle_baby_legacy": {
           "status": "verified-renderer",
-          "evidence": "entity-model-baby parameters; geometry baked from the 1.20.1 model"
+          "evidence": "The 1.20.1 TURTLE layer and AgeableListModel use the adult 128x64 atlas with 1/6 geometry scaling; the baby never renders egg_belly even when HasEgg is set. CLI witnesses with and without HasEgg render identically."
+        },
+        "turtle_egg_1_20": {
+          "status": "verified-renderer",
+          "layers": [
+            "TURTLE"
+          ],
+          "evidence": "The 1.20.1 TURTLE layer matches including egg_belly. TurtleModel shows it only for an adult with HasEgg and raises the draw transform by 0.08 blocks, the only difference from the baked-layer audit. CLI witnesses distinguish the gravid, ordinary adult, and baby poses."
         },
         "vex": {
           "status": "verified-match",
@@ -440,9 +442,9 @@
             "VEX:0"
           ]
         },
-        "villager_adult": {
+        "villager_historical": {
           "status": "verified-renderer",
-          "evidence": "1.20.1 VILLAGER x0.9375 exact; slots 1-3 are renderer profession/type/level passes, not baked layers."
+          "evidence": "The 1.20.1 VILLAGER layer retains its unscaled 64x64 UVs. VillagerRenderer scales adults by 0.9375 and babies by 0.46875; saved negative Age selects the baby. Both use the adult base and biome atlases. VillagerProfessionLayer honors type/profession hat metadata, omits profession and badge for babies and NONE, omits the badge for NITWIT, and clamps other badge levels to 1-5. CLI fixtures verify both ages, NONE, NITWIT and the badge bounds."
         },
         "wandering_trader_adult": {
           "status": "verified-renderer",
@@ -487,9 +489,9 @@
           "status": "verified-renderer",
           "evidence": "raw 1.20.1 ZOMBIE_HORSE base parts match 1.21.11"
         },
-        "zombie_villager_adult": {
+        "zombie_villager_historical": {
           "status": "verified-renderer",
-          "evidence": "1.20.1 ZOMBIE_VILLAGER exact; hat/hat_rim nesting only; slots 1-3 are renderer passes."
+          "evidence": "The 1.20.1 ZOMBIE_VILLAGER layer uses the adult base and biome atlases for both ages, with the same conditional profession, badge and hat passes as VILLAGER. Saved IsBaby selects HumanoidModel's 0.75 head and 0.5 body groups; the separate hat follows head rotation but scales with the body. ArmorItems selects ZOMBIE_VILLAGER_INNER_ARMOR for leggings and ZOMBIE_VILLAGER_OUTER_ARMOR for the other slots; the helmet retains its separate hat cube, also at body scale for a baby. Verified against the official layer dump, mapped renderer and CLI fixtures."
         },
         "zombified_piglin_adult": {
           "status": "verified-renderer",
@@ -506,14 +508,6 @@
         "piglin_baby_legacy": {
           "status": "verified-renderer",
           "evidence": "1.20.1 PIGLIN layer + humanoid baby transform; shared by zombified_piglin."
-        },
-        "villager_baby_legacy": {
-          "status": "verified-renderer",
-          "evidence": "1.20.1 VILLAGER x0.46875 (renderer 0.9375 x baby 0.5); slot 1 is the type overlay."
-        },
-        "zombie_villager_baby_legacy": {
-          "status": "verified-renderer",
-          "evidence": "1.20.1 ZOMBIE_VILLAGER layer + humanoid baby transform; slot 1 is the type overlay."
         },
         "ender_dragon_legacy": {
           "status": "verified-legacy",
@@ -534,10 +528,6 @@
             "SHULKER:0"
           ]
         },
-        "bee_baby_legacy": {
-          "status": "verified-renderer",
-          "evidence": "1.20.1 BEE + BeeModel AgeableListModel; numeric comparison 0 diffs."
-        },
         "camel_baby_legacy": {
           "status": "verified-renderer",
           "evidence": "1.20.1 CAMEL + CamelModel scale 0.45 and Y 1.834375; numeric comparison 0 diffs."
@@ -556,7 +546,7 @@
         },
         "llama_baby_legacy": {
           "status": "verified-renderer",
-          "evidence": "1.20.1 LLAMA + LlamaModel non-uniform baby groups; final-vertex max diff 9.2e-7."
+          "evidence": "1.20.1 LLAMA and TRADER_LLAMA share the same 128x64 coat geometry. LlamaModel applies three non-uniform baby group transforms, including an outer scale around the rotating head. LlamaDecorLayer applies those transforms to LLAMA_DECOR (+0.5 inflation) for a saved carpet or trader decor."
         },
         "mule_baby_legacy": {
           "status": "verified-renderer",
@@ -589,10 +579,6 @@
         "strider_baby_legacy": {
           "status": "verified-renderer",
           "evidence": "1.20.1 STRIDER + renderer scale 0.5; numeric comparison 0 diffs."
-        },
-        "trader_llama_baby_legacy": {
-          "status": "verified-renderer",
-          "evidence": "1.20.1 TRADER_LLAMA + LLAMA_DECOR + LlamaModel baby groups; final-vertex max diff 9.2e-7."
         },
         "zombie_horse_baby_legacy": {
           "status": "verified-renderer",

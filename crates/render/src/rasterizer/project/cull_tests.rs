@@ -91,7 +91,7 @@ fn visible_geometry_matches_decode_then_cull_including_billboard_fallbacks() {
                                 Some((world, normal))
                             };
                             assert_eq!(
-                                front_facing_quad(&page, quad, &camera),
+                                visible_quad(&page, quad, &camera, None),
                                 expected,
                                 "{mode:?}, {origin:?}, {floating}, {collapsed}, {yaw}, {elevation}"
                             );
@@ -122,7 +122,7 @@ fn billboard_projection_does_not_cull_using_the_stored_normal() {
     ] {
         let page = page(mode, backward, false, 0);
         let mut stats = RenderStatistics::default();
-        let (table, transparent) = project_pages(&[page], &camera, &options, &mut stats, 1);
+        let (table, transparent) = project_pages(&[page], &camera, &options, None, &mut stats, 1);
         assert_eq!(stats.culled_backfaces, 0, "{mode:?}");
         assert_eq!(stats.triangles, 2, "{mode:?}");
         assert!(transparent.is_empty());
@@ -171,7 +171,7 @@ fn cpu_projection_keeps_layer_counts_in_both_precisions() {
         let camera = camera(&options, [0; 3]);
         let mut stats = RenderStatistics::default();
         let (table, transparent) =
-            project_pages(&[layered_page()], &camera, &options, &mut stats, 1);
+            project_pages(&[layered_page()], &camera, &options, None, &mut stats, 1);
         assert_eq!(stats.culled_backfaces, 3);
         assert_eq!(
             (

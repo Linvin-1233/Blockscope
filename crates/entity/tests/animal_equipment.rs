@@ -136,16 +136,80 @@ fn one_twenty_one_eleven_uses_its_own_adult_and_baby_equipment_layers() {
 }
 
 #[test]
-fn unverified_historical_baby_sitting_poses_remain_visible_to_the_audit() {
-    for version in [3465, 4556, 4671] {
+fn autumn_pigs_use_historical_coats_and_age_specific_saddles() {
+    for age in [0, -1] {
+        for coat in ["temperate", "warm", "cold"] {
+            let pig = resolve(
+                "pig",
+                age,
+                4556,
+                &[
+                    ("variant", NbtValue::String(format!("minecraft:{coat}"))),
+                    (
+                        "equipment",
+                        compound(&[("saddle", stack("saddle", 1, true))]),
+                    ),
+                ],
+            );
+            assert_eq!(textures(&pig)[0], format!("entity/pig/{coat}_pig"));
+            assert!(!pig.version_fallback);
+            assert!(pig.code_paths.contains("equipment"));
+            assert_eq!(family(&pig).texture_size, [64, 64]);
+            assert_eq!(textures(&pig)[1], "entity/equipment/pig_saddle/saddle");
+            for name in ["body", "animal_saddle_body"] {
+                let part = family(&pig).parts.iter().find(|p| p.name == name).unwrap();
+                assert_eq!(part.scale, if age < 0 { [0.5; 3] } else { [1.0; 3] });
+            }
+        }
+    }
+}
+
+#[test]
+fn historical_armadillos_keep_the_scaled_body_children_inside_the_shell() {
+    for version in [4556, 4671] {
+        for age in [0, -1] {
+            for state in ["idle", "rolling", "scared", "unrolling"] {
+                let animal = resolve(
+                    "armadillo",
+                    age,
+                    version,
+                    &[("state", NbtValue::String(state.into()))],
+                );
+                assert_eq!(textures(&animal), ["entity/armadillo"]);
+                assert!(!animal.version_fallback);
+                assert!(animal.code_paths.contains("state"));
+                let parts = &family(&animal).parts;
+                let limbs = if age < 0 { &parts[0].children } else { parts };
+                let body = limbs.iter().find(|p| p.name == "body").unwrap();
+                let closed = matches!(state, "scared" | "unrolling");
+                assert_eq!(body.boxes.is_empty(), closed);
+                assert_eq!(animal.pose.hidden_parts.contains("cube"), !closed);
+                assert_eq!(animal.pose.hidden_parts.contains("tail"), closed);
+                assert!(body.children.iter().any(|p| p.name == "head"));
+                if closed {
+                    let expected = if state == "scared" { 5.2 } else { 5.0 };
+                    assert_eq!(animal.pose.part_translations["head"][2], expected);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn baby_sitting_is_consumed_only_for_verified_catalog_versions() {
+    for version in [3464, 3466, 4190, 4555, 4557, 4670, 4672] {
         for id in ["cat", "wolf"] {
             let saved = resolve(id, -1, version, &[("Sitting", NbtValue::Byte(1))]);
             assert!(!saved.code_paths.contains("Sitting"), "{id}/{version}");
+            assert!(saved.version_fallback, "{id}/{version}");
         }
     }
-    for id in ["cat", "wolf"] {
-        let saved = resolve(id, -1, 4903, &[("Sitting", NbtValue::Byte(1))]);
-        assert!(saved.code_paths.contains("Sitting"), "{id}/4903");
+    for &(_, version) in EntityCatalog::builtin().unwrap().versions() {
+        for id in ["cat", "wolf"] {
+            let saved = resolve(id, -1, version, &[("Sitting", NbtValue::Byte(1))]);
+            assert!(saved.code_paths.contains("Sitting"), "{id}/{version}");
+            assert!(!saved.version_fallback, "{id}/{version}");
+        }
     }
 }
 
@@ -528,6 +592,92 @@ fn fox_and_dolphin_held_items_require_nonempty_mainhand_and_panda_flags_are_not_
 }
 
 #[test]
+fn historical_fox_uses_the_release_mainhand_at_its_posed_head() {
+    for (version, source, equipment) in [
+        (3578, "HandItems[0]", false),
+        (4080, "HandItems[0]", false),
+        (4189, "HandItems[0]", false),
+        (4325, "equipment.mainhand", true),
+        (4556, "equipment.mainhand", true),
+    ] {
+        for has_item in [true, false] {
+            let main_count = i32::from(has_item);
+            let fox = resolve(
+                "fox",
+                -24000,
+                version,
+                &[
+                    ("Sleeping", NbtValue::Byte(1)),
+                    ("LeftHanded", NbtValue::Byte(1)),
+                    (
+                        "HandItems",
+                        NbtValue::List(blockscope_nbt::NbtList::new(
+                            blockscope_nbt::NbtTagType::Compound,
+                            vec![
+                                stack(
+                                    "sweet_berries",
+                                    if equipment { 1 } else { main_count },
+                                    version >= 3837,
+                                ),
+                                stack("cod", 1, version >= 3837),
+                            ],
+                        )),
+                    ),
+                    (
+                        "equipment",
+                        compound(&[
+                            (
+                                "mainhand",
+                                stack(
+                                    "sweet_berries",
+                                    if equipment { main_count } else { 1 },
+                                    true,
+                                ),
+                            ),
+                            ("offhand", stack("cod", 1, true)),
+                        ]),
+                    ),
+                ],
+            );
+            let VariantModel::Parts(parts) = &fox.variant.model else {
+                panic!("expected fox model");
+            };
+            assert_eq!(
+                parts.attachments.len(),
+                usize::from(has_item),
+                "version={version}"
+            );
+            if let Some(item) = parts.attachments.first() {
+                assert_eq!(item.source.to_string(), source);
+                assert_eq!(
+                    item.item_context,
+                    blockscope_entity::AttachmentItemContext::Ground
+                );
+                assert_eq!(item.transform.rotation, [0.0, -90.0, -90.0]);
+                assert_eq!(item.transform.scale, [0.75, -0.75, 0.75]);
+                let model = family(&fox);
+                let anchor = model
+                    .parts
+                    .iter()
+                    .find(|p| Some(p.name.as_str()) == item.part.as_deref())
+                    .unwrap();
+                let head = model.parts.iter().find(|p| p.name == "head").unwrap();
+                let saved = fox
+                    .pose
+                    .part_translations
+                    .get("head")
+                    .copied()
+                    .unwrap_or_default();
+                assert_eq!(
+                    anchor.pivot,
+                    std::array::from_fn(|axis| head.pivot[axis] + saved[axis])
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn historical_fox_pose_uses_legacy_group_scales_and_no_nonexistent_baby_texture() {
     let fox = resolve("fox", -1, 3465, &[("Sleeping", NbtValue::Byte(1))]);
     assert_eq!(textures(&fox)[0], "entity/fox/fox_sleep");
@@ -548,25 +698,97 @@ fn historical_fox_pose_uses_legacy_group_scales_and_no_nonexistent_baby_texture(
 }
 
 #[test]
-fn historical_dolphin_uses_physical_right_hand_but_modern_dolphin_uses_mainhand() {
-    let hands = NbtValue::List(blockscope_nbt::NbtList::new(
-        blockscope_nbt::NbtTagType::Compound,
-        vec![stack("cod", 1, false), stack("salmon", 1, false)],
-    ));
-    for (version, source) in [(3465, "HandItems[1]"), (4903, "HandItems[0]")] {
-        let dolphin = resolve(
-            "dolphin",
-            0,
-            version,
-            &[
-                ("HandItems", hands.clone()),
-                ("LeftHanded", NbtValue::Byte(1)),
-            ],
-        );
-        let VariantModel::Parts(parts) = &dolphin.variant.model else {
-            panic!("parts required")
-        };
-        assert_eq!(parts.attachments[0].source.to_string(), source);
+fn dolphin_selects_physical_right_until_1_21_2_then_mainhand_at_the_same_mouth_anchor() {
+    let catalog = EntityCatalog::builtin().unwrap();
+    for (version, right_handed_source, left_handed_source, uses_equipment) in [
+        (3465, "HandItems[0]", "HandItems[1]", false),
+        (3578, "HandItems[0]", "HandItems[1]", false),
+        (3955, "HandItems[0]", "HandItems[1]", false),
+        (4080, "HandItems[0]", "HandItems[0]", false),
+        (4189, "HandItems[0]", "HandItems[0]", false),
+        (4325, "equipment.mainhand", "equipment.mainhand", true),
+        (4556, "equipment.mainhand", "equipment.mainhand", true),
+        (4671, "equipment.mainhand", "equipment.mainhand", true),
+        (4903, "equipment.mainhand", "equipment.mainhand", true),
+    ] {
+        for (left_handed, expected_source) in
+            [(false, right_handed_source), (true, left_handed_source)]
+        {
+            for (main, off) in [(1, 1), (1, 0), (0, 1), (0, 0)] {
+                let mut data = NbtCompound::default();
+                data.insert("LeftHanded".into(), NbtValue::Byte(i8::from(left_handed)));
+                if uses_equipment {
+                    data.insert(
+                        "equipment".into(),
+                        compound(&[
+                            ("mainhand", stack("cod", main, true)),
+                            ("offhand", stack("salmon", off, true)),
+                        ]),
+                    );
+                } else {
+                    data.insert(
+                        "HandItems".into(),
+                        NbtValue::List(blockscope_nbt::NbtList::new(
+                            blockscope_nbt::NbtTagType::Compound,
+                            vec![
+                                stack("cod", main, version >= 3837),
+                                stack("salmon", off, version >= 3837),
+                            ],
+                        )),
+                    );
+                }
+                let selected_count = if expected_source == "HandItems[1]" {
+                    off
+                } else {
+                    main
+                };
+                for (pitch, anchor) in [
+                    (-30.0, [0.0, 12.0, -12.0]),
+                    (0.0, [0.0, 8.0, -16.0]),
+                    (30.0, [0.0, 1.6, -14.4]),
+                ] {
+                    let dolphin = catalog.resolve(
+                        &Entity {
+                            id: "minecraft:dolphin".into(),
+                            local_pos: [0.0; 3],
+                            rotation: [0.0, pitch],
+                            motion: None,
+                            data: data.clone(),
+                        },
+                        version,
+                    );
+                    let VariantModel::Parts(parts) = &dolphin.variant.model else {
+                        panic!("parts required")
+                    };
+                    assert_eq!(
+                        parts.attachments.len(),
+                        selected_count as usize,
+                        "version={version} left_handed={left_handed} main={main} off={off}"
+                    );
+                    if let Some(item) = parts.attachments.first() {
+                        assert_eq!(
+                            item.source.to_string(),
+                            expected_source,
+                            "version={version}"
+                        );
+                        assert_eq!(
+                            item.item_context,
+                            blockscope_entity::AttachmentItemContext::Ground
+                        );
+                        assert_eq!(
+                            item.part, None,
+                            "the animated body must not rotate the item"
+                        );
+                        assert_eq!(item.transform.rotation, [0.0; 3]);
+                        assert_eq!(item.transform.scale, [1.0, -1.0, 1.0]);
+                        for (actual, expected) in item.transform.translation.into_iter().zip(anchor)
+                        {
+                            assert!((actual - expected).abs() < 0.00001, "pitch={pitch}");
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

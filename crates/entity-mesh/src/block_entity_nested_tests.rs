@@ -15,6 +15,176 @@ fn nested(id: &str, mut data: NbtCompound) -> Scene {
     scene.regions[0].data_version = 4903;
     scene
 }
+
+fn trial(state: Option<&str>, saved: Option<(&str, NbtCompound)>, version: i32) -> Scene {
+    let mut root = NbtCompound::default();
+    if let Some((id, mut entity)) = saved {
+        entity.insert("id".into(), NbtValue::String(id.into()));
+        let mut spawn = NbtCompound::default();
+        spawn.insert("entity".into(), NbtValue::Compound(entity));
+        root.insert("spawn_data".into(), NbtValue::Compound(spawn));
+    }
+    let mut scene = scene("minecraft:trial_spawner", root);
+    let region = &mut scene.regions[0];
+    region.data_version = version;
+    if let Some(state) = state {
+        region.palette[0]
+            .properties
+            .insert("trial_spawner_state".into(), state.into());
+    }
+    scene
+}
+
+#[test]
+fn saved_trial_preview_only_draws_in_spinning_states() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = assets(dir.path());
+    for version in [3698, 5023] {
+        for (state, expected_quads) in [
+            (Some("waiting_for_players"), 42),
+            (Some("active"), 42),
+            (Some("inactive"), 0),
+            (Some("waiting_for_reward_ejection"), 0),
+            (Some("ejecting_reward"), 0),
+            (Some("cooldown"), 0),
+            (None, 0),
+        ] {
+            // No zombie texture is supplied: only a visible preview may report its absence.
+            let scene = trial(
+                state,
+                Some(("minecraft:zombie", NbtCompound::default())),
+                version,
+            );
+            let mut mesh = empty_mesh(&scene);
+            append(&scene, &source, &mut mesh, &Default::default()).unwrap();
+            assert_eq!(mesh.statistics.quads, expected_quads, "{version} {state:?}");
+            let expected_codes = if expected_quads == 0 {
+                &[][..]
+            } else {
+                &[MISSING_TEXTURE][..]
+            };
+            assert_eq!(
+                mesh.diagnostics.iter().map(|d| d.code).collect::<Vec<_>>(),
+                expected_codes,
+                "{version} {state:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn empty_trial_preview_only_reports_missing_context_in_spinning_states() {
+    let source = AssetSource::new();
+    for (state, expected_codes) in [
+        ("inactive", &[][..]),
+        ("waiting_for_players", &[MISSING_CONTEXT][..]),
+    ] {
+        let scene = trial(Some(state), None, 5023);
+        let mut mesh = empty_mesh(&scene);
+        append(&scene, &source, &mut mesh, &Default::default()).unwrap();
+        assert!(mesh.pages.is_empty(), "{state}");
+        assert_eq!(
+            mesh.diagnostics.iter().map(|d| d.code).collect::<Vec<_>>(),
+            expected_codes,
+            "{state}"
+        );
+    }
+}
+
+#[test]
+fn hidden_trial_preview_does_not_collect_or_prepare_resources() {
+    let mut item = NbtCompound::default();
+    item.insert("item".into(), stack("minecraft:witness", 1, 0));
+    let mut text = NbtCompound::default();
+    text.insert(
+        "text".into(),
+        NbtValue::String(r#"{"text":"witness"}"#.into()),
+    );
+    for (state, visible) in [("inactive", false), ("active", true)] {
+        let item_scene = trial(
+            Some(state),
+            Some(("minecraft:item_display", item.clone())),
+            5023,
+        );
+        let text_scene = trial(
+            Some(state),
+            Some(("minecraft:text_display", text.clone())),
+            5023,
+        );
+        let items = collect_block_entity_item_stacks(&item_scene).len();
+        let texts = collect_block_entity_text_components(&text_scene).len();
+        let prepared = displays::prepare(&item_scene, &AssetSource::new(), &Default::default())
+            .unwrap()
+            .is_some();
+        let count = usize::from(visible);
+        assert_eq!((items, texts, prepared), (count, count, visible), "{state}");
+    }
+}
+
+#[test]
+fn trial_text_font_preparation_uses_only_visible_saved_previews() {
+    let dir = tempfile::tempdir().unwrap();
+    write_json(
+        dir.path(),
+        "assets/minecraft/font/default.json",
+        r#"{"providers":[{"type":"space","advances":{" ":4}}]}"#,
+    );
+    write_json(
+        dir.path(),
+        "assets/minecraft/font/alt.json",
+        r#"{"providers":[{"type":"bitmap","file":"minecraft:font/alt.png","ascent":1,"height":1,"chars":["A"]}]}"#,
+    );
+    write_png(dir.path(), "font/alt", 1, 1, &[255; 4]);
+    let materials = blockscope_material::MaterialSet::open(assets(dir.path())).unwrap();
+    let mut text = NbtCompound::default();
+    text.insert(
+        "text".into(),
+        NbtValue::String(r#"{"text":"A","font":"minecraft:alt"}"#.into()),
+    );
+    let hidden = trial(
+        Some("inactive"),
+        Some(("minecraft:text_display", text.clone())),
+        5023,
+    );
+    let visible = trial(
+        Some("waiting_for_players"),
+        Some(("text_display", text)),
+        5023,
+    );
+    let empty = trial(
+        Some("active"),
+        Some(("minecraft:text_display", NbtCompound::default())),
+        5023,
+    );
+    let prepare = |scene, max_texture_bytes| {
+        crate::prepare_entity_mesh(
+            scene,
+            Some(&materials),
+            None,
+            &Default::default(),
+            crate::EntityContentOptions {
+                include_entities: false,
+                include_block_entity_details: true,
+            },
+            max_texture_bytes,
+        )
+    };
+    let prepared = prepare(&hidden, 4096).unwrap();
+    assert_eq!(prepared.resources.text.fonts_loaded, 0);
+    assert!(prepared.mesh.diagnostics.is_empty());
+    let budgeted = prepare(&hidden, 0).unwrap();
+    assert_eq!(budgeted.mesh.textures.bytes(), 0);
+    let prepared = prepare(&visible, 4096).unwrap();
+    assert_eq!(prepared.resources.text.fonts_loaded, 2);
+    assert_eq!(prepared.mesh.statistics.quads, 1);
+    assert!(prepared.mesh.diagnostics.is_empty());
+    assert_eq!(prepare(&visible, 0).err().unwrap().code, "ASSET_LIMIT");
+    let prepared = prepare(&empty, 4096).unwrap();
+    assert_eq!(prepared.resources.text.fonts_loaded, 1);
+    assert_eq!(prepared.mesh.statistics.quads, 0);
+    assert!(prepared.mesh.diagnostics.is_empty());
+}
+
 fn block_pack(root: &std::path::Path) {
     write_png(root, "block/witness", 1, 1, &[13, 23, 37, 255]);
     write_json(
@@ -43,6 +213,121 @@ fn centroid(mesh: &EntityMesh) -> [f32; 3] {
         positions.iter().map(|p| p[axis]).sum::<f32>() / positions.len() as f32
     })
 }
+
+#[test]
+fn furnace_minecart_preview_uses_saved_display_or_fuel_fallback() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let body = [31, 41, 59, 255];
+    let cold = [13, 23, 37, 255];
+    let lit = [241, 97, 17, 255];
+    write_png(root, "entity/minecart/minecart", 1, 1, &body);
+    write_png(root, "entity/minecart", 1, 1, &body);
+    write_json(
+        root,
+        "assets/minecraft/blockstates/furnace.json",
+        r#"{"variants":{"lit=false":{"model":"minecraft:block/cold"},"lit=true":{"model":"minecraft:block/lit"}}}"#,
+    );
+    for (name, rgba, height) in [("cold", cold, 8), ("lit", lit, 16)] {
+        write_png(root, &format!("block/{name}"), 1, 1, &rgba);
+        write_json(
+            root,
+            &format!("assets/minecraft/models/block/{name}.json"),
+            &format!(
+                r##"{{"textures":{{"all":"minecraft:block/{name}"}},
+                    "elements":[{{"from":[0,0,0],"to":[16,{height},16],"faces":{{
+                        "north":{{"texture":"#all"}},"south":{{"texture":"#all"}},
+                        "east":{{"texture":"#all"}},"west":{{"texture":"#all"}},
+                        "up":{{"texture":"#all"}},"down":{{"texture":"#all"}}
+                    }}}}]}}"##
+            ),
+        );
+    }
+    let source = assets(root);
+    let render = |version, fuel, block: Option<&str>, flag, offset| {
+        let mut data = NbtCompound::default();
+        data.insert("Fuel".into(), NbtValue::Short(fuel));
+        if let Some(block) = block {
+            let mut properties = NbtCompound::default();
+            properties.insert("facing".into(), NbtValue::String("north".into()));
+            properties.insert("lit".into(), NbtValue::String("true".into()));
+            let mut saved = NbtCompound::default();
+            saved.insert("Name".into(), NbtValue::String(block.into()));
+            saved.insert("Properties".into(), NbtValue::Compound(properties));
+            data.insert("DisplayState".into(), NbtValue::Compound(saved));
+        }
+        if let Some(flag) = flag {
+            data.insert("CustomDisplayTile".into(), NbtValue::Byte(flag));
+        }
+        if let Some(offset) = offset {
+            data.insert("DisplayOffset".into(), NbtValue::Int(offset));
+        }
+        let mut scene = nested("minecraft:furnace_minecart", data);
+        scene.regions[0].data_version = version;
+        let mut mesh = empty_mesh(&scene);
+        append(&scene, &source, &mut mesh, &Default::default()).unwrap();
+        assert!(mesh.diagnostics.is_empty(), "{:?}", mesh.diagnostics);
+        mesh
+    };
+    let payload = |mesh: EntityMesh, expected| {
+        let mut positions = Vec::new();
+        for page in &mesh.pages {
+            for quad in &page.quads {
+                let rgba = mesh
+                    .textures
+                    .get(quad.texture)
+                    .map(|tex| tex.rgba.as_slice());
+                if rgba == Some(body.as_slice()) {
+                    continue;
+                }
+                assert_eq!(
+                    rgba,
+                    Some(expected),
+                    "unexpected furnace quad color {:?} at {:?}",
+                    quad.color,
+                    quad.positions(page),
+                );
+                positions.extend(quad.positions(page));
+            }
+        }
+        assert_eq!(positions.len(), 6 * 4);
+        positions
+    };
+    let furnace = Some("minecraft:furnace");
+    let raised = payload(render(4325, 0, furnace, Some(0), Some(12)), &lit);
+    let legacy = payload(render(4189, 0, furnace, Some(1), Some(12)), &lit);
+    assert_eq!(legacy, raised);
+
+    let hot = payload(render(4325, 1, None, None, None), &lit);
+    let cold_default = payload(render(4325, 0, None, None, None), &cold);
+    let apex = |positions: &[[f32; 3]]| {
+        positions
+            .iter()
+            .map(|pos| pos[1])
+            .fold(f32::NEG_INFINITY, f32::max)
+    };
+    let shift = 0.75 * 6.0 / 16.0 * 0.53125 * 30.0f32.to_radians().cos();
+    assert!((apex(&raised) - apex(&hot) - shift).abs() < 1e-5);
+    assert_eq!(
+        payload(render(4189, 0, furnace, Some(0), Some(12)), &cold),
+        cold_default,
+    );
+    let unknown = Some("minecraft:unknown_furnace_preview");
+    assert_eq!(
+        payload(render(4325, 1, unknown, None, Some(12)), &lit),
+        raised,
+    );
+    let unknown_legacy = render(4189, 1, unknown, Some(1), Some(12));
+    assert_eq!(unknown_legacy.statistics.quads, 30);
+    assert!(
+        unknown_legacy
+            .pages
+            .iter()
+            .flat_map(|page| &page.quads)
+            .all(|quad| unknown_legacy.textures.get(quad.texture).unwrap().rgba == body)
+    );
+}
+
 #[test]
 fn falling_block_display_prepares_saved_block_and_embeds_ordinary_geometry() {
     let dir = tempfile::tempdir().unwrap();
@@ -385,6 +670,37 @@ fn missing_or_incompatible_double_chest_neighbor_only_adds_specific_diagnostic()
     append(&scene, &assets(dir.path()), &mut mesh, &Default::default()).unwrap();
     assert_eq!(mesh.diagnostics[0].code, INVALID_STATE);
     assert!(mesh.pages.is_empty());
+}
+
+#[test]
+fn copper_double_chest_uses_exact_block_and_opposite_half_in_adjacent_regions() {
+    let half = |block: &str, origin, kind| {
+        let mut region = chest_region(origin, kind, "north");
+        region.palette[0].name = block.into();
+        region
+    };
+    let left = half("minecraft:copper_chest", [0; 3], "left");
+    let right = half("minecraft:copper_chest", [1, 0, 0], "right");
+    let waxed = half("minecraft:waxed_oxidized_copper_chest", [1, 0, 0], "right");
+    for (regions, expected) in [
+        (vec![left.clone()], vec![MISSING_CONTEXT]),
+        (vec![waxed.clone()], vec![MISSING_CONTEXT]),
+        (vec![left.clone(), right], vec![]),
+        (vec![left, waxed], vec![INVALID_STATE, INVALID_STATE]),
+    ] {
+        let scene = Scene::new(Default::default(), regions, vec![]).unwrap();
+        let mut mesh = empty_mesh(&scene);
+        let replacements =
+            append(&scene, &AssetSource::new(), &mut mesh, &Default::default()).unwrap();
+        assert_eq!(
+            mesh.diagnostics.iter().map(|d| d.code).collect::<Vec<_>>(),
+            expected,
+            "{:?}",
+            scene.regions
+        );
+        assert!(mesh.pages.is_empty());
+        assert!(replacements.is_empty());
+    }
 }
 #[test]
 fn double_chest_partner_lookup_honors_later_overlapping_air_region() {

@@ -189,6 +189,14 @@ impl ColorBlockCatalog {
             };
         }
 
+        if shape::EndPortalSurface::from_state(state).is_some() {
+            return ResolvedStyle {
+                color: Rgba::rgb(26, 16, 32),
+                layer: RenderLayer::Opaque,
+                known: true,
+            };
+        }
+
         if let Some(power) = shape::redstone_power(state) {
             return ResolvedStyle {
                 color: redstone_color(power),

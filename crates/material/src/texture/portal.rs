@@ -1,4 +1,5 @@
 use super::{AssetSource, MaterialError, Texture, TextureSet};
+use blockscope_mesh::NO_TEXTURE;
 use std::sync::Arc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,14 +26,20 @@ impl TextureSet {
         self.effect_count != 0
     }
 
+    /// Sky ID, portal ID and layer count in this set, after any texture remapping.
+    pub fn portal_inputs(&self, id: u16) -> Option<(u16, u16, u8)> {
+        let effect = self.effects.get(usize::from(id)).copied().flatten()?;
+        Some((effect.sky, effect.portal, effect.layers))
+    }
+
     /// Resolve material metadata once per surface, not once per texel.
     #[inline]
     pub fn portal_effect(&self, id: u16) -> Option<PortalEffect<'_>> {
-        let effect = self.effects.get(usize::from(id)).copied().flatten()?;
+        let (sky, portal, layers) = self.portal_inputs(id)?;
         Some(PortalEffect {
-            sky: self.get(effect.sky)?,
-            portal: self.get(effect.portal)?,
-            layers: effect.layers,
+            sky: self.get(sky)?,
+            portal: self.get(portal)?,
+            layers,
         })
     }
 
@@ -68,6 +75,8 @@ impl TextureSet {
         self.budget.check().ok()?;
         if self.effects.get(usize::from(sky))?.is_some()
             || self.effects.get(usize::from(portal))?.is_some()
+            || self.entity_texture_pass(sky).is_some()
+            || self.entity_texture_pass(portal).is_some()
         {
             return None;
         }
@@ -78,6 +87,12 @@ impl TextureSet {
         };
         if let Some(id) = self.effects.iter().position(|old| *old == Some(effect)) {
             return u16::try_from(id).ok();
+        }
+        if self.textures.len() >= usize::from(NO_TEXTURE) {
+            self.budget.record_error(MaterialError::limit(
+                "portal material texture ID limit exceeded",
+            ));
+            return None;
         }
         self.check_set_capacity(0)?;
         let id = u16::try_from(self.textures.len()).ok()?;

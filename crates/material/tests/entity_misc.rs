@@ -48,9 +48,20 @@ fn legacy_entity_texture_paths_follow_the_versioned_alias_table() {
     let sheep_1_21_11 = set.resolve(&entity("minecraft:sheep", NbtCompound::default()), 4671);
     assert_eq!(sheep_1_21_11.textures[1].path, "entity/sheep/sheep_wool");
 
-    let llama_1_20 = set.resolve(&entity("minecraft:llama", NbtCompound::default()), 3465);
+    let mut carpet = NbtCompound::default();
+    carpet.insert(
+        "id".into(),
+        NbtValue::String("minecraft:white_carpet".into()),
+    );
+    let mut legacy = NbtCompound::default();
+    legacy.insert("DecorItem".into(), NbtValue::Compound(carpet.clone()));
+    let llama_1_20 = set.resolve(&entity("minecraft:llama", legacy), 3465);
     assert_eq!(llama_1_20.textures[1].path, "entity/llama/decor/white");
-    let llama_26_2 = set.resolve(&entity("minecraft:llama", NbtCompound::default()), 4903);
+    let mut equipment = NbtCompound::default();
+    equipment.insert("body".into(), NbtValue::Compound(carpet));
+    let mut modern = NbtCompound::default();
+    modern.insert("equipment".into(), NbtValue::Compound(equipment));
+    let llama_26_2 = set.resolve(&entity("minecraft:llama", modern), 4903);
     assert_eq!(
         llama_26_2.textures[1].path,
         "entity/equipment/llama_body/white"

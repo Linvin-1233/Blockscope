@@ -1,10 +1,75 @@
 use crate::{
-    Attachment, AttachmentItemContext, AttachmentKind, EntityVariant, NbtPath, TransformSpec,
-    VariantModel,
+    Attachment, AttachmentItemContext, AttachmentKind, EntityVariant, ModelFamily, ModelPart,
+    NbtPath, ResolvedPose, TransformSpec, VariantModel,
 };
-use blockscope_nbt::NbtValue;
+use blockscope_nbt::{NbtCompound, NbtValue};
 use blockscope_scene::Entity;
 use std::sync::Arc;
+
+pub(crate) const EQUIPMENT_ASSETS: i32 = 4080;
+const EQUIPPABLE_ASSET_ID: i32 = 4189;
+
+pub(crate) fn armor_slot<'a>(
+    entity: &'a Entity,
+    slot: &str,
+    legacy_index: usize,
+) -> Option<(NbtPath, &'a NbtCompound)> {
+    let source = if entity.data.get("equipment").is_some() {
+        format!("equipment.{slot}")
+    } else {
+        format!("ArmorItems[{legacy_index}]")
+    };
+    let path = NbtPath::parse(&source).expect("fixed armor slot");
+    let NbtValue::Compound(stack) = path
+        .get(&entity.data)
+        .filter(|value| nonempty_stack(value))?
+    else {
+        return None;
+    };
+    Some((path, stack))
+}
+
+/// Explicit patches replace (or remove) the item's default Equippable.
+pub(crate) fn equippable_asset<'a>(
+    stack: &'a NbtCompound,
+    data_version: i32,
+    slot: &str,
+    default: impl FnOnce() -> Option<&'a str>,
+) -> Option<&'a str> {
+    if data_version < EQUIPMENT_ASSETS {
+        return default();
+    }
+    let Some(components) = stack.get("components") else {
+        return default();
+    };
+    let NbtValue::Compound(components) = components else {
+        return None;
+    };
+    if components.get("!minecraft:equippable").is_some() {
+        return None;
+    }
+    let Some(component) = components.get("minecraft:equippable") else {
+        return default();
+    };
+    let NbtValue::Compound(component) = component else {
+        return None;
+    };
+    if !matches!(component.get("slot"), Some(NbtValue::String(value)) if value == slot) {
+        return None;
+    }
+    // 1.21.4's EquippableAssetRenameFix renamed `model` to `asset_id`.
+    let field = if data_version < EQUIPPABLE_ASSET_ID {
+        "model"
+    } else {
+        "asset_id"
+    };
+    match component.get(field) {
+        Some(NbtValue::String(asset)) if !asset.is_empty() => {
+            Some(asset.strip_prefix("minecraft:").unwrap_or(asset))
+        }
+        _ => None,
+    }
+}
 
 // The renderer reads saved equipment once, so collection and meshing share identical sources.
 pub(crate) fn apply_hands(entity: &Entity, variant: &mut Arc<EntityVariant>) {
@@ -87,6 +152,61 @@ pub(crate) fn apply_hands(entity: &Entity, variant: &mut Arc<EntityVariant>) {
         });
         // Hand equipment does not imply HumanoidModel.ArmPose.ITEM.
         // Avatar, piglin and illager saved poses are resolved separately.
+    }
+}
+
+/// `SkeletonModel.translateToHand` moves the arm pivot inward in parent space
+/// before applying its rotation. Keep the mesh and armor on the original pivot.
+pub(crate) fn apply_skeleton_grips(
+    entity: &Entity,
+    family: &mut Arc<ModelFamily>,
+    variant: &mut Arc<EntityVariant>,
+    pose: &ResolvedPose,
+) {
+    let model_scale = match entity.id.as_str() {
+        "minecraft:skeleton" | "minecraft:stray" | "minecraft:bogged" | "minecraft:parched" => 1.0,
+        // The catalog flattens the renderer/baked root scale into the body mesh.
+        "minecraft:wither_skeleton" => 1.2,
+        _ => return,
+    };
+    let VariantModel::Parts(parts) = &mut Arc::make_mut(variant).model else {
+        return;
+    };
+    for attachment in &mut parts.attachments {
+        let (arm, name, shift) = match (attachment.part.as_deref(), attachment.item_context) {
+            (Some("right_arm"), AttachmentItemContext::ThirdPersonRightHand) => {
+                ("right_arm", "right_hand", model_scale)
+            }
+            (Some("left_arm"), AttachmentItemContext::ThirdPersonLeftHand) => {
+                ("left_arm", "left_hand", -model_scale)
+            }
+            _ => continue,
+        };
+        let Some(arm_part) = family.parts.iter().find(|part| part.name == arm) else {
+            continue;
+        };
+        let mut pivot = arm_part.pivot;
+        pivot[0] += shift;
+        if let Some(offset) = pose.part_translations.get(arm) {
+            for (coordinate, delta) in pivot.iter_mut().zip(offset) {
+                *coordinate += delta;
+            }
+        }
+        let grip = ModelPart {
+            name: name.into(),
+            pivot,
+            rotation: pose
+                .part_rotations
+                .get(arm)
+                .copied()
+                .unwrap_or(arm_part.rotation),
+            scale: arm_part.scale.map(|axis| axis * model_scale),
+            boxes: Vec::new(),
+            children: Vec::new(),
+            visible_when: None,
+        };
+        Arc::make_mut(family).parts.push(grip);
+        attachment.part = Some(name.into());
     }
 }
 

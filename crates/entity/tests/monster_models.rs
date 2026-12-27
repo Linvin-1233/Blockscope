@@ -110,6 +110,41 @@ fn remaining_monsters_resolve_exact_families_and_dimensions() {
 }
 
 #[test]
+fn early_creakings_resolve_the_inactive_body_only_in_verified_releases() {
+    let catalog = EntityCatalog::builtin().unwrap();
+    for id in ["minecraft:creaking_transient", "minecraft:creaking"] {
+        let entity = entity(id, NbtCompound::default());
+        for version in [4080, 4082] {
+            let resolved = catalog.resolve(&entity, version);
+            assert!(resolved.known, "{id}/{version}");
+            assert!(!resolved.version_fallback, "{id}/{version}");
+            assert_eq!(resolved.dimensions.width, 0.9);
+            assert_eq!(resolved.dimensions.height, 2.7);
+            assert!(!resolved.variant.reviewed);
+            let VariantModel::Parts(parts) = &resolved.variant.model else {
+                panic!("{id}/{version} must resolve to a parts model");
+            };
+            assert_eq!(parts.textures, ["entity/creaking/creaking"]);
+            let family = family(&resolved);
+            assert_eq!(family.texture_size, [64, 64]);
+            assert_eq!(max_texture_index(&family.parts), 0);
+            assert_eq!(family.pose.head_part, None);
+            assert!(!family.reviewed);
+            let head = part(&family, "head");
+            assert_eq!(head.boxes.len(), 4);
+            assert_eq!(head.boxes[2].from, [-1.0, 29.0, 0.0]);
+            assert_eq!(head.boxes[2].to, [8.0, 43.0, 0.0]);
+        }
+        assert!(catalog.resolve(&entity, 3955).version_fallback, "{id}");
+    }
+
+    let transient = entity("minecraft:creaking_transient", NbtCompound::default());
+    assert!(catalog.resolve(&transient, 4189).version_fallback);
+    let regular = entity("minecraft:creaking", NbtCompound::default());
+    assert_eq!(family(&catalog.resolve(&regular, 4189)).id, "creaking");
+}
+
+#[test]
 fn hoglin_and_zoglin_babies_select_the_26_2_geometry() {
     let catalog = EntityCatalog::builtin().unwrap();
     let mut baby = NbtCompound::default();
@@ -271,7 +306,17 @@ fn phantom_size_uses_the_renderer_scale_table() {
 #[test]
 fn phantom_size_source_is_version_specific_and_wrong_types_use_the_default() {
     let catalog = EntityCatalog::builtin().unwrap();
-    for (version, source, ignored) in [(4785, "Size", "size"), (4786, "size", "Size")] {
+    for (version, source, ignored) in [
+        (4189, "Size", "size"),
+        (4325, "size", "Size"),
+        (4435, "size", "Size"),
+        (4438, "size", "Size"),
+        (4440, "size", "Size"),
+        (4554, "size", "Size"),
+        (4556, "size", "Size"),
+        (4671, "size", "Size"),
+        (4786, "size", "Size"),
+    ] {
         let mut data = NbtCompound::default();
         int(&mut data, ignored, 64);
         assert_eq!(
@@ -279,7 +324,8 @@ fn phantom_size_source_is_version_specific_and_wrong_types_use_the_default() {
                 .resolve(&entity("minecraft:phantom", data.clone()), version)
                 .pose
                 .scale,
-            1.0
+            1.0,
+            "DataVersion {version} must ignore {ignored}"
         );
         int(&mut data, source, 4);
         assert_eq!(
@@ -287,7 +333,8 @@ fn phantom_size_source_is_version_specific_and_wrong_types_use_the_default() {
                 .resolve(&entity("minecraft:phantom", data.clone()), version)
                 .pose
                 .scale,
-            1.6
+            1.6,
+            "DataVersion {version} must read {source}"
         );
         data.insert(source.into(), NbtValue::Float(4.0));
         assert_eq!(
@@ -380,13 +427,45 @@ fn ender_dragon_and_phantom_use_an_eyes_texture_slot() {
 }
 
 #[test]
+fn breeze_experiment_uses_its_registered_eyes_and_wind_geometry() {
+    let catalog = EntityCatalog::builtin().unwrap();
+    let breeze = entity("minecraft:breeze", NbtCompound::default());
+    for version in [3698, 3700] {
+        let resolved = catalog.resolve(&breeze, version);
+        let family = family(&resolved);
+        let eyes = &part(&family, "eyes").boxes;
+        let eye_boxes: Vec<_> = eyes
+            .iter()
+            .map(|cuboid| (cuboid.from, cuboid.to, cuboid.uv, cuboid.texture))
+            .collect();
+        assert_eq!(
+            eye_boxes,
+            [
+                ([-5.0, 22.0, -4.2], [5.0, 25.0, -0.2], [4.0, 24.0], 1),
+                ([-4.0, 21.0, -4.0], [4.0, 22.0, -3.0], [7.0, 16.0], 1),
+            ],
+            "{version}"
+        );
+        assert!(!resolved.version_fallback, "{version}");
+        assert_eq!(resolved.dimensions.height, 1.7, "{version}");
+        assert_eq!(part(&family, "head").boxes.len(), 1, "{version}");
+        assert_eq!(part(&family, "wind_top").boxes.len(), 3, "{version}");
+        assert_eq!(family.texture_size, [32, 32], "{version}");
+        assert_eq!(family.texture_sizes.get(&2), Some(&[128, 128]), "{version}");
+    }
+}
+
+#[test]
 fn breeze_wind_geometry_uses_its_own_texture_slot() {
     let catalog = EntityCatalog::builtin().unwrap();
-    let resolved = catalog.resolve(&entity("minecraft:breeze", NbtCompound::default()), 4903);
-    assert_eq!(texture_slots(&resolved), 3);
-    let family = family(&resolved);
-    assert_eq!(part(&family, "eyes").boxes.len(), 4);
-    assert_eq!(max_texture_index(&family.parts), 2);
-    assert_eq!(part(&family, "wind_bottom").pivot[1], 0.0);
-    assert_eq!(part(&family, "wind_top").pivot[1], 13.0);
+    let breeze = entity("minecraft:breeze", NbtCompound::default());
+    for version in [3837, 3839, 3953, 4903] {
+        let resolved = catalog.resolve(&breeze, version);
+        assert_eq!(texture_slots(&resolved), 3, "{version}");
+        let family = family(&resolved);
+        assert_eq!(part(&family, "eyes").boxes.len(), 4, "{version}");
+        assert_eq!(max_texture_index(&family.parts), 2, "{version}");
+        assert_eq!(part(&family, "wind_bottom").pivot[1], 0.0, "{version}");
+        assert_eq!(part(&family, "wind_top").pivot[1], 13.0, "{version}");
+    }
 }

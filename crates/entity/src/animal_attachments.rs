@@ -1,11 +1,54 @@
-use crate::equipment::nonempty_stack;
 use crate::{
     Attachment, AttachmentItemContext, AttachmentKind, EntityVariant, ModelFamily, ModelPart,
-    NbtPath, ResolvedPose, TransformSpec, VariantModel,
+    NbtPath, ResolvedEntity, ResolvedPose, TransformSpec, VariantModel,
 };
+use crate::{animal_equipment::record_stack_paths, equipment::nonempty_stack};
 use blockscope_nbt::NbtValue;
 use blockscope_scene::Entity;
+use std::collections::BTreeSet;
 use std::sync::Arc;
+
+const FOX_HELD_ITEM_ANCHOR: &str = "animal_held_item_anchor";
+
+impl crate::EntityCatalog {
+    /// Exact stack fields used by the built-in fox and dolphin held-item layers.
+    /// Use the resolved attachment, which already reflects saved version, hand,
+    /// nonempty stack and model availability.
+    pub fn held_animal_item_consumed_paths(
+        &self,
+        entity: &Entity,
+        data_version: i32,
+        resolved: &ResolvedEntity,
+    ) -> Option<BTreeSet<String>> {
+        if !self.is_builtin() || entity.id != resolved.entity_type.id {
+            return None;
+        }
+        let anchor = match entity.id.as_str() {
+            "minecraft:fox" => Some(FOX_HELD_ITEM_ANCHOR),
+            "minecraft:dolphin" => None,
+            _ => return None,
+        };
+        let mut paths = BTreeSet::new();
+        let VariantModel::Parts(parts) = &resolved.variant.model else {
+            return Some(paths);
+        };
+        for attachment in &parts.attachments {
+            if attachment.kind != AttachmentKind::Item
+                || attachment.item_context != AttachmentItemContext::Ground
+                || attachment.part.as_deref() != anchor
+            {
+                continue;
+            }
+            if let Some(NbtValue::Compound(stack)) = attachment.source.get(&entity.data) {
+                record_stack_paths(&mut paths, &attachment.source.to_string(), stack);
+                if anchor.is_none() && dolphin_saved_offhand(entity, data_version).is_some() {
+                    paths.insert("LeftHanded".into());
+                }
+            }
+        }
+        Some(paths)
+    }
+}
 
 pub(crate) fn apply(
     entity: &Entity,
@@ -14,18 +57,18 @@ pub(crate) fn apply(
     variant: &mut Arc<EntityVariant>,
     pose: &ResolvedPose,
 ) {
-    // The local 1.20.1, 1.21.10, 1.21.11 and 26.2 layer bytecode uses
-    // the same adult mushroom transforms; held-item version gates differ.
-    if entity.id == "minecraft:mooshroom" {
-        mushrooms(entity, family, variant);
-        return;
-    }
-    if data_version < 4786 && !(3463..=3465).contains(&data_version) {
-        return;
-    }
     match entity.id.as_str() {
-        "minecraft:fox" => fox_item(entity, family, variant, pose),
-        "minecraft:dolphin" => dolphin_item(entity, data_version, variant, pose),
+        "minecraft:mooshroom" => mushrooms(entity, family, variant),
+        "minecraft:fox"
+            if (3463..=3465).contains(&data_version)
+                || (3578..=4556).contains(&data_version)
+                || data_version >= 4786 =>
+        {
+            fox_item(entity, data_version, family, variant, pose);
+        }
+        "minecraft:dolphin" if (3463..=4671).contains(&data_version) || data_version >= 4786 => {
+            dolphin_item(entity, data_version, variant, pose);
+        }
         // PandaHoldsItemLayer requires isSitting && !isScared. Neither flag is
         // saved (Panda saves only its two genes); equipment cannot imply them.
         _ => {}
@@ -84,7 +127,11 @@ fn held_source(entity: &Entity, offhand: bool) -> Option<NbtPath> {
     } else {
         "HandItems[0]"
     };
-    let source = NbtPath::parse(source).expect("fixed animal hand path");
+    nonempty_hand_path(entity, source)
+}
+
+fn nonempty_hand_path(entity: &Entity, path: &str) -> Option<NbtPath> {
+    let source = NbtPath::parse(path).expect("fixed animal hand path");
     source
         .get(&entity.data)
         .is_some_and(nonempty_stack)
@@ -111,11 +158,19 @@ fn item_attachment(source: NbtPath, part: Option<String>, transform: TransformSp
 /// that distinction instead of inheriting the head part's -120 degree sleep yaw.
 fn fox_item(
     entity: &Entity,
+    data_version: i32,
     family: &mut Arc<ModelFamily>,
     variant: &mut Arc<EntityVariant>,
     pose: &ResolvedPose,
 ) {
-    let Some(source) = held_source(entity, false) else {
+    // Mob saved HandItems through 1.21.4; LivingEntity switched to
+    // equipment in 1.21.5. FoxHeldItemLayer reads mainhand in both eras.
+    let source = match data_version {
+        3578..=4324 => nonempty_hand_path(entity, "HandItems[0]"),
+        4325..=4556 => nonempty_hand_path(entity, "equipment.mainhand"),
+        _ => held_source(entity, false),
+    };
+    let Some(source) = source else {
         return;
     };
     let baby = family.id.contains("_baby");
@@ -131,7 +186,7 @@ fn fox_item(
         .unwrap_or([0.0; 3]);
     let pivot = std::array::from_fn(|axis| head.pivot[axis] + offset[axis]);
     Arc::make_mut(family).parts.push(ModelPart {
-        name: "animal_held_item_anchor".into(),
+        name: FOX_HELD_ITEM_ANCHOR.into(),
         pivot,
         rotation: [-pose.pitch, 0.0, 0.0],
         scale: [1.0; 3],
@@ -162,7 +217,7 @@ fn fox_item(
     };
     parts.attachments.push(item_attachment(
         source,
-        Some("animal_held_item_anchor".into()),
+        Some(FOX_HELD_ITEM_ANCHOR.into()),
         transform,
     ));
 }
@@ -176,10 +231,9 @@ fn dolphin_item(
     variant: &mut Arc<EntityVariant>,
     pose: &ResolvedPose,
 ) {
-    // The local 1.20.1 DolphinCarryingItemLayer (fsn) selects the physical
-    // right hand; HoldingEntityRenderState selects mainhand from 26.1.
-    let offhand = data_version <= 3465
-        && matches!(entity.data.get("LeftHanded"), Some(NbtValue::Byte(value)) if *value != 0);
+    // Through 1.21.1 the layer reads the physical right hand. The 1.21.2
+    // renderer reads getMainHandItem from its render state regardless of handedness.
+    let offhand = dolphin_saved_offhand(entity, data_version).unwrap_or(false);
     let Some(source) = held_source(entity, offhand) else {
         return;
     };
@@ -200,4 +254,14 @@ fn dolphin_item(
     parts
         .attachments
         .push(item_attachment(source, None, transform));
+}
+
+fn dolphin_saved_offhand(entity: &Entity, data_version: i32) -> Option<bool> {
+    if data_version >= 4080 {
+        return None;
+    }
+    match entity.data.get("LeftHanded") {
+        Some(NbtValue::Byte(flag)) => Some(*flag != 0),
+        _ => None,
+    }
 }

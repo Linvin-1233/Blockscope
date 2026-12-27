@@ -17,7 +17,8 @@ use blockscope_render::GpuRenderSession;
 use blockscope_render::{
     BackendDecision, Background, RenderBackend, RenderOptions, RenderOutput, TileProgress,
     render_mesh, render_mesh_with_progress, render_mesh_with_textures,
-    render_mesh_with_textures_and_progress, select_backend,
+    render_mesh_with_textures_and_progress, select_backend, uses_entity_texture_passes,
+    uses_portal_effect,
 };
 use blockscope_scene::{Bounds, Scene};
 use std::path::Path;
@@ -25,6 +26,8 @@ use std::time::Instant;
 
 mod bounds;
 mod content;
+#[cfg(test)]
+mod portal_tests;
 mod streaming;
 pub(crate) use bounds::stream_render_bounds;
 pub(crate) use content::{
@@ -32,7 +35,8 @@ pub(crate) use content::{
     render_report_json,
 };
 pub(crate) use streaming::{
-    StreamTarget, build_scene_mesh_streaming_owned, stream_target, try_scene_stream,
+    StreamTarget, build_scene_mesh_streaming_owned, stream_requires_portal_cpu, stream_target,
+    try_scene_stream,
 };
 
 /// Upper bound for mesh and rasterizer worker threads.
@@ -101,6 +105,14 @@ pub(crate) fn estimate_scene_quads(
     }
 }
 
+// Resolve before opening any shared GPU session, including video frames.
+// Portal materials have a native GPU path; billboards and entity passes use CPU.
+pub(crate) fn mesh_requires_cpu(mesh: &Mesh, textures: Option<&TextureSet>) -> bool {
+    mesh.has_billboards()
+        || uses_entity_texture_passes(&mesh.pages, textures)
+        || (!cfg!(feature = "gpu") && uses_portal_effect(&mesh.pages, textures))
+}
+
 /// Resolve `Auto` for a complete mesh so every view uses the same backend and
 /// multi-view GPU batching sees an explicit `Gpu` value.
 pub(crate) fn resolve_view_backends(
@@ -109,9 +121,13 @@ pub(crate) fn resolve_view_backends(
     textures: Option<&TextureSet>,
     options: &[RenderOptions],
 ) -> Vec<RenderOptions> {
-    // Billboard quads are oriented during CPU projection. Multi-view GPU
-    // batching cannot represent them yet, so resolve every view to CPU.
-    if mesh.has_billboards() {
+    // Resolve before opening a shared GPU session so all views keep geometry
+    // that requires CPU projection.
+    if options
+        .iter()
+        .any(|options| options.backend != RenderBackend::Cpu)
+        && mesh_requires_cpu(mesh, textures)
+    {
         let mut resolved = options.to_vec();
         for options in &mut resolved {
             options.backend = RenderBackend::Cpu;
@@ -490,10 +506,6 @@ pub(crate) fn material_snapshot(
     materials: &MaterialSet,
     content: EntityContentOptions,
 ) -> MaterialSnapshot {
-    let palette = scene
-        .regions
-        .iter()
-        .flat_map(|region| region.palette.iter().cloned());
     let entity_states = if content.include_entities {
         EntityCatalog::builtin()
             .map(|catalog| collect_block_states(scene, catalog))
@@ -501,7 +513,7 @@ pub(crate) fn material_snapshot(
     } else {
         Vec::new()
     };
-    materials.snapshot(palette.chain(entity_states))
+    materials.snapshot_for_scene(scene, entity_states)
 }
 
 pub(crate) fn load_materials(args: &AssetArgs) -> Result<Option<MaterialSet>, CliError> {

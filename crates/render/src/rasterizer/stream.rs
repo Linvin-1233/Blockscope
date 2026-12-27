@@ -157,6 +157,7 @@ impl<'a> StreamingRenderer<'a> {
             &slices,
             &self.camera,
             self.options,
+            self.textures,
             bins,
             &self.workers,
         );
@@ -424,12 +425,13 @@ fn project_slices(
     slices: &[(usize, usize)],
     camera: &Camera,
     options: &RenderOptions,
+    textures: Option<&TextureSet>,
     bins: Vec<BinSet>,
     workers: &Workers,
 ) -> Vec<ChunkPart> {
     workers.map(bins, |index, bins| {
         let (start, end) = slices[index];
-        project_slice(&pages[start..end], camera, options, bins)
+        project_slice(&pages[start..end], camera, options, textures, bins)
     })
 }
 
@@ -442,6 +444,7 @@ fn project_slice(
     pages: &[MeshPage],
     camera: &Camera,
     options: &RenderOptions,
+    textures: Option<&TextureSet>,
     mut bins: BinSet,
 ) -> ChunkPart {
     let mut statistics = RenderStatistics::default();
@@ -456,6 +459,7 @@ fn project_slice(
                     page,
                     camera,
                     options,
+                    textures,
                     &mut statistics,
                     &mut quads,
                     &mut translucent,
@@ -473,6 +477,7 @@ fn project_slice(
                     page,
                     camera,
                     options,
+                    textures,
                     &mut statistics,
                     &mut quads,
                     &mut translucent,

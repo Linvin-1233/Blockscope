@@ -1,9 +1,13 @@
 use crate::Transform;
 use crate::geometry::{BoxSurface, box_quads};
+use crate::item_cluster::{copy_count, seeded_stack_offsets};
 use crate::quad::EntityQuad;
-use blockscope_entity::{Attachment, AttachmentItemContext, ItemVariant, VariantModel};
+use blockscope_entity::{
+    Attachment, AttachmentItemContext, EntityState, ItemVariant, VariantModel,
+};
 use blockscope_item::{
     ItemDisplayContext, ItemMesh, ItemMeshKind, ItemRenderContext, ItemSnapshot, ItemStack,
+    uses_baked_stack_clusters,
 };
 use blockscope_mesh::{NO_TEXTURE, RenderLayer, Rgba};
 use blockscope_nbt::{NbtCompound, NbtValue};
@@ -25,6 +29,26 @@ pub fn item_entity_quads(
     data_version: i32,
     root: Transform,
 ) -> ItemOutput {
+    item_entity_quads_with_static_drop_root(
+        variant,
+        entity,
+        items,
+        item_offset,
+        data_version,
+        root,
+        root,
+    )
+}
+
+pub(crate) fn item_entity_quads_with_static_drop_root(
+    variant: &ItemVariant,
+    entity: &Entity,
+    items: Option<&ItemSnapshot>,
+    item_offset: u16,
+    data_version: i32,
+    root: Transform,
+    static_drop_root: Transform,
+) -> ItemOutput {
     let stack = if entity.id == "minecraft:item" {
         variant
             .stack
@@ -44,7 +68,6 @@ pub fn item_entity_quads(
         ..ItemRenderContext::default()
     };
     let model_transform = Transform::from_model_spec(&variant.transform);
-    let transform = model_transform.then(root);
     let Some(items) = items else {
         return ItemOutput {
             missing_item: true,
@@ -59,22 +82,33 @@ pub fn item_entity_quads(
         };
     }
     if entity.id != "minecraft:item" {
-        return item_quads_for_mesh(&mesh, items, item_offset, transform);
+        return item_quads_for_mesh(&mesh, items, item_offset, model_transform.then(root));
     }
     let mut output = ItemOutput::default();
-    // Freeze bob/spin at age=0, phase=0. The model's bottom determines hover height.
-    let hover = Transform::translation([0.0, 0.1625 - f64::from(mesh.bounds[1]), 0.0]);
-    let copies = match stack.count {
-        0..=1 => 1,
-        2..=16 => 2,
-        17..=32 => 3,
-        33..=48 => 4,
-        _ => 5,
+    // Freeze bob/spin at age=0, phase=0. Before 1.21.5 the renderer lifted the
+    // model origin using the first layer's ground scale instead of its bounds.
+    let hover_y = if uses_baked_stack_clusters(data_version)
+        && let Some(scale_y) = items.baked_ground_scale_y(&stack, data_version, &context)
+    {
+        0.1 + 0.25 * f64::from(scale_y)
+    } else {
+        0.1625 - f64::from(mesh.bounds[1])
     };
+    let hover = Transform::translation([0.0, hover_y, 0.0]);
+    let copies = copy_count(stack.count);
+    let depth = mesh.bounds[5] - mesh.bounds[2];
+    let mut seeded = seeded_stack_offsets(items, &stack, &context, data_version, depth);
+    let transform = model_transform.then(if seeded.is_some() {
+        static_drop_root
+    } else {
+        root
+    });
     for copy in 0..copies {
-        let copy_transform = stack_copy_transform(&mesh, copy, copies)
-            .then(hover)
-            .then(transform);
+        let offset = seeded
+            .as_mut()
+            .and_then(Iterator::next)
+            .unwrap_or_else(|| fallback_copy_offset(f64::from(depth), copy, copies));
+        let copy_transform = Transform::translation(offset).then(hover).then(transform);
         let item = item_quads_for_mesh(&mesh, items, item_offset, copy_transform);
         output.quads.extend(item.quads);
         output.special |= item.special;
@@ -83,11 +117,8 @@ pub fn item_entity_quads(
     output
 }
 
-fn stack_copy_transform(mesh: &ItemMesh, copy: usize, copies: usize) -> Transform {
-    // 26.2 uses ground-space depth <= 1/16 for flat stacks. Bounds also handle
-    // composite/custom models without guessing from an item id or adding public metadata.
-    let depth = f64::from(mesh.bounds[5] - mesh.bounds[2]);
-    // Fixed offsets replace vanilla's seeded jitter; static scenes never use an RNG.
+fn fallback_copy_offset(depth: f64, copy: usize, copies: usize) -> [f64; 3] {
+    // Preserve the static preview when the version or registry is unavailable.
     let jitter = [
         [0.0, 0.0, 0.0],
         [0.12, 0.04, -0.09],
@@ -95,7 +126,7 @@ fn stack_copy_transform(mesh: &ItemMesh, copy: usize, copies: usize) -> Transfor
         [0.06, -0.04, 0.13],
         [-0.08, -0.08, -0.12],
     ][copy];
-    let offset = if depth <= 1.0 / 16.0 {
+    if depth <= 1.0 / 16.0 {
         [
             jitter[0] * 0.5,
             jitter[1] * 0.5,
@@ -103,8 +134,7 @@ fn stack_copy_transform(mesh: &ItemMesh, copy: usize, copies: usize) -> Transfor
         ]
     } else {
         jitter
-    };
-    Transform::translation(offset)
+    }
 }
 
 pub fn item_attachment_quads(
@@ -409,21 +439,9 @@ pub fn collect_item_stacks(
     stacks
 }
 
-pub(crate) fn projectile_stack(
-    variant: &ItemVariant,
-    entity: &Entity,
-    data_version: i32,
-) -> Option<ItemStack> {
-    if let Some(stack) = variant
-        .stack
-        .get(&entity.data)
-        .and_then(|value| ItemStack::from_nbt(value, data_version))
-        && stack.id != "minecraft:air"
-    {
-        return Some(stack);
-    }
-    // ThrowableItemProjectile stores custom stacks only; vanilla reconstructs its default item.
-    let id = match entity.id.as_str() {
+// EntityRenderers registrations for ThrownItemRenderer and FireworkEntityRenderer.
+fn projectile_item(entity_id: &str) -> Option<&'static str> {
+    Some(match entity_id {
         "minecraft:snowball" => "snowball",
         "minecraft:egg" => "egg",
         "minecraft:ender_pearl" => "ender_pearl",
@@ -434,14 +452,51 @@ pub(crate) fn projectile_stack(
         "minecraft:fireball" | "minecraft:small_fireball" => "fire_charge",
         "minecraft:firework_rocket" => "firework_rocket",
         _ => return None,
-    };
-    ItemStack::from_compound(&NbtCompound {
+    })
+}
+
+pub(crate) fn projectile_camera_rotation(id: &str, state: &EntityState) -> Option<Transform> {
+    projectile_item(id)?;
+    // Through 1.20.6 both renderers append Y(180) to the old camera quaternion.
+    // From 1.21 the camera already includes that turn. Both give right, up, -forward.
+    if matches!(state, EntityState::FireworkRocket(rocket) if rocket.shot_at_angle) {
+        // FireworkEntityRenderer: Z(180) * Y(180) * X(90) maps (x,y,z) to (x,z,-y).
+        Some(Transform::rotation_x(-90.0))
+    } else {
+        Some(Transform::IDENTITY)
+    }
+}
+
+pub(crate) fn projectile_stack(
+    variant: &ItemVariant,
+    entity: &Entity,
+    data_version: i32,
+) -> Option<ItemStack> {
+    let saved = variant.stack.get(&entity.data);
+    if let Some(stack) = saved.and_then(|value| ItemStack::from_nbt(value, data_version))
+        && stack.id != "minecraft:air"
+    {
+        return Some(stack);
+    }
+    // ThrowableItemProjectile stores custom stacks only; vanilla reconstructs its default item.
+    let id = projectile_item(&entity.id)?;
+    let mut stack = ItemStack::from_compound(&NbtCompound {
         entries: [
             ("id".into(), NbtValue::String(format!("minecraft:{id}"))),
             ("count".into(), NbtValue::Int(1)),
         ]
         .into(),
-    })
+    })?;
+    if saved.is_none() && entity.id == "minecraft:potion" && (3463..=3700).contains(&data_version) {
+        // Pre-component PotionUtils colors the untagged default splash potion magenta.
+        stack.components.insert(
+            "minecraft:potion_contents".into(),
+            NbtValue::Compound(NbtCompound {
+                entries: [("custom_color".into(), NbtValue::Int(0xf800f8))].into(),
+            }),
+        );
+    }
+    Some(stack)
 }
 
 fn push_stack(stacks: &mut Vec<(ItemStack, i32)>, value: Option<&NbtValue>, data_version: i32) {

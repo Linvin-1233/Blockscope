@@ -3,12 +3,13 @@ use crate::definition::legacy_special_kind;
 use crate::diagnostics::ItemDiagnostics;
 use crate::model::{
     CompositeModel, ConditionModel, GeometryModel, ItemModel, RangeEntry, RangeModel, SelectCase,
-    SelectModel, build_cuboid, build_generated,
+    SelectModel, build_cuboid, build_generated_with_trims,
 };
 use crate::property::ItemProperty;
 use crate::special::{SpecialItemModel, TransformSpec};
 use crate::tint::TintSource;
 use crate::transform::Transform;
+use crate::trim_textures::TrimTextures;
 use blockscope_material::{AssetSource, GuiLight, ModelChain, TextureSet, resolve_model};
 use blockscope_mesh::Rgba;
 use serde_json::Value;
@@ -24,6 +25,26 @@ pub fn load_modern_definition(
     definition_path: &str,
     textures: &mut TextureSet,
     diagnostics: &mut ItemDiagnostics,
+) -> Option<ItemModel> {
+    load_modern_definition_with_trims(
+        source,
+        item_id,
+        stack,
+        definition_path,
+        textures,
+        diagnostics,
+        &mut TrimTextures::default(),
+    )
+}
+
+pub(crate) fn load_modern_definition_with_trims(
+    source: &AssetSource,
+    item_id: &str,
+    stack: &crate::ItemStack,
+    definition_path: &str,
+    textures: &mut TextureSet,
+    diagnostics: &mut ItemDiagnostics,
+    trims: &mut TrimTextures,
 ) -> Option<ItemModel> {
     let path = format!(
         "assets/minecraft/items/{}.json",
@@ -48,6 +69,7 @@ pub fn load_modern_definition(
         stack,
         textures,
         diagnostics,
+        trims,
         models: HashMap::new(),
     };
     Some(loader.node(item_id, model, 0))
@@ -58,6 +80,7 @@ struct ModernLoader<'a> {
     stack: &'a crate::ItemStack,
     textures: &'a mut TextureSet,
     diagnostics: &'a mut ItemDiagnostics,
+    trims: &'a mut TrimTextures,
     models: HashMap<String, Option<Arc<ModelChain>>>,
 }
 
@@ -141,33 +164,31 @@ impl ModernLoader<'_> {
                 .map(|source| source.resolve(self.stack))
                 .unwrap_or(Rgba::WHITE)
         };
-        if chain.is_generated() {
-            if let Some(quads) = build_generated(&chain, self.source, self.textures, tint) {
-                self.diagnostics.generated_models += 1;
-                return ItemModel::Geometry(GeometryModel {
-                    quads,
-                    display: chain.display.clone(),
-                    gui_light: chain.gui_light,
-                    kind: ItemMeshKind::Generated,
-                    transformation,
-                });
-            }
-            self.diagnostics.empty_models += 1;
-            return ItemModel::Empty;
+        let generated = chain.is_generated();
+        let (kind, quads) = if generated {
+            (
+                ItemMeshKind::Generated,
+                build_generated_with_trims(&chain, self.source, self.textures, self.trims, tint),
+            )
+        } else {
+            (
+                ItemMeshKind::Cuboid,
+                build_cuboid(&chain, self.source, self.textures, tint),
+            )
+        };
+        match (&quads, generated) {
+            (None, _) => self.diagnostics.empty_models += 1,
+            (Some(_), true) => self.diagnostics.generated_models += 1,
+            (Some(_), false) => self.diagnostics.cuboid_models += 1,
         }
-
-        if let Some(quads) = build_cuboid(&chain, self.source, self.textures, tint) {
-            self.diagnostics.cuboid_models += 1;
-            return ItemModel::Geometry(GeometryModel {
-                quads,
-                display: chain.display.clone(),
-                gui_light: chain.gui_light,
-                kind: ItemMeshKind::Cuboid,
-                transformation,
-            });
-        }
-        self.diagnostics.empty_models += 1;
-        ItemModel::Empty
+        // BlockModelWrapper creates a layer even if its model supplies no faces.
+        ItemModel::Geometry(GeometryModel {
+            quads: quads.unwrap_or_default(),
+            display: chain.display.clone(),
+            gui_light: chain.gui_light,
+            kind,
+            transformation,
+        })
     }
 
     fn select_node(&mut self, item_id: &str, value: &Value, depth: usize) -> ItemModel {

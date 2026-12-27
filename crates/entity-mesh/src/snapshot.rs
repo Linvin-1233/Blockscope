@@ -1,4 +1,5 @@
 use crate::Transform;
+use crate::block_entity::BlockDetailOwners;
 use crate::diagnostics::{
     EntityMeshDiagnostic, INVALID_DISPLAY, MISSING_ITEM, MISSING_MODEL, MISSING_SPECIAL,
     MISSING_TEXT, MISSING_TEXTURE, UNKNOWN_ENTITY,
@@ -29,13 +30,22 @@ pub fn build_entity_mesh(
     scene: &Scene,
     inputs: &EntityMeshInputs<'_>,
 ) -> Result<EntityMesh, EntityMeshError> {
-    build_entity_mesh_for_content(scene, inputs, crate::EntityContentOptions::default())
+    let sign_owners = crate::sign::sign_owners(scene, inputs.limits.max_entities)?;
+    build_entity_mesh_for_content(
+        scene,
+        inputs,
+        crate::EntityContentOptions::default(),
+        &sign_owners,
+        inputs.text,
+    )
 }
 
 pub(crate) fn build_entity_mesh_for_content(
     scene: &Scene,
     inputs: &EntityMeshInputs<'_>,
     content: crate::EntityContentOptions,
+    sign_owners: &BlockDetailOwners,
+    audit_text: Option<&TextSnapshot>,
 ) -> Result<EntityMesh, EntityMeshError> {
     let texture_sources = TextureSources::merge_snapshots(
         inputs.materials,
@@ -133,6 +143,7 @@ pub(crate) fn build_entity_mesh_for_content(
             };
 
             let mut quads = Vec::new();
+            let mut projectile = None;
             match (&resolved.model, &resolved.variant.model) {
                 (ResolvedModel::Parts { family }, VariantModel::Parts(parts)) => {
                     statistics.parts += 1;
@@ -144,14 +155,22 @@ pub(crate) fn build_entity_mesh_for_content(
                         1.0 / 16.0,
                         shulker_orientation(&resolved.state),
                     );
-                    let root = crate::projectile::root(entity, world).unwrap_or(root);
+                    let root = crate::projectile::root(&resolved, world).unwrap_or(root);
+                    let equipped = crate::block::equipped_block(entity, data_version);
+                    let mut pose = std::borrow::Cow::Borrowed(&resolved.pose);
+                    if equipped
+                        .as_ref()
+                        .is_some_and(|block| block.hides_sulfur_inner(inputs.materials))
+                    {
+                        pose.to_mut().hidden_parts.insert("inner_cube".into());
+                    }
                     let output = build_parts(&PartsInput {
                         entity,
                         state: &resolved.state,
                         family,
                         parts,
                         material: &material,
-                        pose: &resolved.pose,
+                        pose: &pose,
                         textures: &texture_sources.textures,
                         texture_offset: texture_sources.entity_offset,
                         root,
@@ -172,7 +191,7 @@ pub(crate) fn build_entity_mesh_for_content(
                         ));
                     }
                     quads = output.quads;
-                    let attachments = crate::attachment::build_attachments(
+                    let mut attachments = crate::attachment::build_attachments(
                         entity,
                         &resolved.state,
                         parts,
@@ -185,6 +204,35 @@ pub(crate) fn build_entity_mesh_for_content(
                         texture_sources.text_offset,
                         data_version,
                     );
+                    if let Some(block) = equipped {
+                        let issues = block.append(
+                            inputs.materials,
+                            root,
+                            output.part_transforms.get("head").copied(),
+                            &mut attachments,
+                        );
+                        if issues.offline_profile {
+                            diagnostics.push(EntityMeshDiagnostic::new(
+                                &region.name,
+                                &resolved.entity_type.id,
+                                Some(resolved.variant.id.clone()),
+                                entity_index,
+                                crate::block_entity::UNAVAILABLE_PROFILE,
+                                "equipment.body.components.minecraft:profile: saved skin unavailable offline; using the bundled default",
+                            ));
+                        }
+                        if issues.missing_atlas {
+                            statistics.missing_textures += 1;
+                            diagnostics.push(EntityMeshDiagnostic::new(
+                                &region.name,
+                                &resolved.entity_type.id,
+                                Some(resolved.variant.id.clone()),
+                                entity_index,
+                                MISSING_TEXTURE,
+                                "equipment.body: offline skull atlas unavailable; retained static geometry",
+                            ));
+                        }
+                    }
                     statistics.attachments += attachments.attachments;
                     quads.extend(attachments.quads);
                     if attachments.missing_item
@@ -257,13 +305,30 @@ pub(crate) fn build_entity_mesh_for_content(
                         )
                     } else {
                         let root = root_transform(None, &resolved.pose, world, 1.0, None);
-                        crate::item::item_entity_quads(
+                        // Keep ground geometry in model coordinates until packing: projection
+                        // needs the original offsets, while exports retain the saved pose.
+                        let root = if let Some(rotation) =
+                            crate::item::projectile_camera_rotation(&entity.id, &resolved.state)
+                        {
+                            projectile = Some((root, rotation));
+                            Transform::IDENTITY
+                        } else {
+                            root
+                        };
+                        // The verified ItemEntityRenderers use getSpin (age / 20 + bob offset),
+                        // independent of saved yaw. At the static zero phase only scale and
+                        // world position remain for a verified cluster.
+                        let static_drop_root =
+                            Transform::scale([f64::from(resolved.pose.scale); 3])
+                                .then(Transform::translation(world));
+                        crate::item::item_entity_quads_with_static_drop_root(
                             item,
                             entity,
                             inputs.items,
                             texture_sources.item_offset,
                             data_version,
                             root,
+                            static_drop_root,
                         )
                     };
                     if output.missing_item {
@@ -322,7 +387,7 @@ pub(crate) fn build_entity_mesh_for_content(
                     ) && data_version < 4671
                     {
                         quads = crate::projectile::legacy_arrow(
-                            entity,
+                            &resolved,
                             &material,
                             texture_sources.entity_offset,
                             world,
@@ -451,37 +516,79 @@ pub(crate) fn build_entity_mesh_for_content(
             if quads.is_empty() {
                 continue;
             }
-            for quad in &quads {
-                grow_bounds(&mut bounds, &quad.positions);
-                any_geometry = true;
-            }
-            for quad in &quads {
-                builder.push_entity(origin, quad)?;
+            any_geometry = true;
+            if let Some((fixed, rotation)) = projectile {
+                let pivot = std::array::from_fn(|a| (world[a] - f64::from(origin[a])) as f32);
+                let scale = Transform::scale([f64::from(resolved.pose.scale); 3]);
+                let local = rotation.then(scale);
+                let mut radius_squared = 0.0_f64;
+                for mut quad in quads {
+                    let offsets = quad.positions.map(|position| {
+                        let offset = local.apply_vector(position);
+                        radius_squared = radius_squared.max(offset.iter().map(|x| x * x).sum());
+                        offset.map(|v| v as f32)
+                    });
+                    let model = blockscope_mesh::ModelBillboard {
+                        pivot,
+                        offsets,
+                        normal: rotation.apply_vector(quad.normal).map(|v| v as f32),
+                    };
+                    quad.transform(fixed);
+                    builder.push_with_model(origin, &quad, Some(model))?;
+                }
+                // Any vertex can sweep around the entity origin, including ground translations.
+                let radius = radius_squared.sqrt();
+                grow_bounds(
+                    &mut bounds,
+                    &[world.map(|x| x - radius), world.map(|x| x + radius)],
+                );
+            } else {
+                for quad in &quads {
+                    grow_bounds(&mut bounds, &quad.positions);
+                    builder.push_entity(origin, quad)?;
+                }
             }
             statistics.rendered += 1;
         }
     }
 
-    for region in scene
+    for (region_index, region) in scene
         .regions
         .iter()
+        .enumerate()
         .filter(|_| content.include_block_entity_details)
     {
+        let version = crate::block_entity::version(scene, region);
         for (index, entity) in region.block_entities.iter().enumerate() {
-            let Some(geometry) = crate::sign::sign_at(region, entity.local_pos) else {
+            if let Some(materials) = inputs.materials
+                && let Some(diagnostic) = crate::block_entity::missing_static_skull_diagnostic(
+                    region, entity, index, version, materials,
+                )
+            {
+                statistics.missing_textures += 1;
+                diagnostics.push(diagnostic);
+            }
+            let Some(geometry) = crate::sign::sign_at(region, entity, version) else {
                 continue;
             };
-            let world = entity.world_pos(region.origin).map(|v| v as f64);
-            for quad in geometry.model().quads {
-                grow_bounds(
-                    &mut bounds,
-                    &quad
-                        .vertices
-                        .map(|p| std::array::from_fn(|a| world[a] + f64::from(p[a]) / 16.0)),
-                );
-                any_geometry = true;
+            let position = entity.world_pos(region.origin);
+            let visible = sign_owners.owns(region_index, position);
+            let world = position.map(|v| v as f64);
+            if visible {
+                for quad in geometry.model().quads {
+                    grow_bounds(
+                        &mut bounds,
+                        &quad
+                            .vertices
+                            .map(|p| std::array::from_fn(|a| world[a] + f64::from(p[a]) / 16.0)),
+                    );
+                    any_geometry = true;
+                }
             }
-            let Some(text) = inputs.text else {
+            if !crate::sign::has_text_tags(&entity.data) {
+                continue;
+            }
+            let Some(text) = (if visible { inputs.text } else { audit_text }) else {
                 diagnostics.push(EntityMeshDiagnostic::new(
                     &region.name,
                     &entity.id,
@@ -492,9 +599,12 @@ pub(crate) fn build_entity_mesh_for_content(
                 ));
                 continue;
             };
-            let origin = builder.page_origin(world)?;
-            let output =
-                crate::sign::sign_quads(geometry, &entity.data, text, texture_sources.text_offset);
+            let output = crate::sign::sign_quads(
+                geometry,
+                &entity.data,
+                text,
+                visible.then_some(texture_sources.text_offset),
+            );
             if output.missing_resources {
                 diagnostics.push(EntityMeshDiagnostic::new(
                     &region.name,
@@ -505,6 +615,10 @@ pub(crate) fn build_entity_mesh_for_content(
                     "sign font or glyph resources are unavailable",
                 ));
             }
+            if !visible {
+                continue;
+            }
+            let origin = builder.page_origin(world)?;
             for mut quad in output.quads {
                 quad.transform(Transform::translation(world));
                 grow_bounds(&mut bounds, &quad.positions);
@@ -590,7 +704,7 @@ fn count_kind(counts: &mut EntityKindCounts, model: &VariantModel) {
     }
 }
 
-fn grow_bounds(bounds: &mut Bounds, positions: &[[f64; 3]; 4]) {
+fn grow_bounds(bounds: &mut Bounds, positions: &[[f64; 3]]) {
     for position in positions {
         for (axis, value) in position.iter().enumerate() {
             if !value.is_finite() {

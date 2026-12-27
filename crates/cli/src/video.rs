@@ -56,7 +56,11 @@ pub(crate) fn render_video(
     #[cfg(not(feature = "gpu"))]
     let actual_backend = RenderBackend::Cpu;
 
-    match job.options.backend {
+    let mut requested_backend = job.options.backend;
+    if requested_backend != RenderBackend::Cpu && crate::mesh_requires_cpu(job.mesh, job.textures) {
+        requested_backend = RenderBackend::Cpu;
+    }
+    match requested_backend {
         RenderBackend::Cpu => {}
         RenderBackend::Gpu | RenderBackend::Auto => {
             #[cfg(feature = "gpu")]

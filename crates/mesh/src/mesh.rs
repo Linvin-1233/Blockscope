@@ -89,6 +89,18 @@ pub enum QuadNormal {
     Axis([i8; 3]),
     /// Index into `MeshPage::float_normals`.
     Float(u32),
+    /// First of three vectors: fixed normal, page-local pivot and model normal.
+    /// The corresponding float position pair holds fixed vertices and offsets.
+    ModelBillboard(u32),
+}
+
+/// One face of a rigid camera-facing model. Every face uses the same page-local
+/// pivot. Offsets and the normal are in camera coordinates (+Z toward the eye).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ModelBillboard {
+    pub pivot: [f32; 3],
+    pub offsets: [[f32; 3]; 4],
+    pub normal: [f32; 3],
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -189,7 +201,52 @@ impl Quad {
         }
     }
 
-    /// Mark the quad as camera-facing. Entity billboards are emitted in the
+    /// Keep the ordinary fixed pose available to camera-free consumers such as
+    /// OBJ and PLY. Only these faces pay for a second set of positions.
+    #[allow(clippy::too_many_arguments)]
+    pub fn new_model_billboard(
+        vertices: [Vertex; 4],
+        normal: [f32; 3],
+        color: [u8; 4],
+        ao: [u8; 4],
+        texture: u16,
+        layer: RenderLayer,
+        shade: bool,
+        model: ModelBillboard,
+        float_positions: &mut Vec<[[f32; 3]; 4]>,
+        float_normals: &mut Vec<[f32; 3]>,
+    ) -> Self {
+        let p = u32::try_from(float_positions.len()).expect("float position index fits u32");
+        let n = u32::try_from(float_normals.len()).expect("float normal index fits u32");
+        float_positions.extend([vertices.map(|v| v.position), model.offsets]);
+        float_normals.extend([normal, model.pivot, model.normal]);
+        Self {
+            positions: QuadPositions::Float(p),
+            normal: QuadNormal::ModelBillboard(n),
+            uvs: vertices.map(|v| v.uv),
+            color,
+            ao,
+            texture,
+            layer,
+            shade,
+            billboard: BillboardMode::Center,
+        }
+    }
+
+    pub fn model_billboard(&self, page: &MeshPage) -> Option<ModelBillboard> {
+        let (QuadNormal::ModelBillboard(n), QuadPositions::Float(p)) =
+            (&self.normal, &self.positions)
+        else {
+            return None;
+        };
+        Some(ModelBillboard {
+            pivot: page.float_normals[*n as usize + 1],
+            offsets: page.float_positions[*p as usize + 1],
+            normal: page.float_normals[*n as usize + 2],
+        })
+    }
+
+    /// Mark the quad as camera-facing. Flat billboards are emitted in the
     /// canonical bottom-left, bottom-right, top-right, top-left order.
     pub fn with_billboard(mut self, billboard: BillboardMode) -> Self {
         self.billboard = billboard;
@@ -223,7 +280,9 @@ impl Quad {
     pub fn normal_with(&self, float_normals: &[[f32; 3]]) -> [f32; 3] {
         match self.normal {
             QuadNormal::Axis(axis) => axis.map(f32::from),
-            QuadNormal::Float(index) => float_normals[index as usize],
+            QuadNormal::Float(index) | QuadNormal::ModelBillboard(index) => {
+                float_normals[index as usize]
+            }
         }
     }
 
@@ -309,9 +368,9 @@ fn pack_positions(
 pub struct MeshPage {
     pub origin: [i32; 3],
     pub quads: Vec<Quad>,
-    /// Positions for quads whose vertices are not a multiple of 1/16 block.
+    /// Non-grid positions and paired fixed/model positions for model billboards.
     pub float_positions: Vec<[[f32; 3]; 4]>,
-    /// Normals for quads that are not one of the six axis directions.
+    /// Non-axis normals and the normal/pivot records for model billboards.
     pub float_normals: Vec<[f32; 3]>,
     /// Per-block instance data, populated only by structured builds. Empty
     /// for the default quad-only build so every existing consumer is

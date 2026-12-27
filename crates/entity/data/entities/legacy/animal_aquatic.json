@@ -72,14 +72,14 @@
           "id": "default",
           "model": {
             "kind": "parts",
-            "family": "glow_squid_adult",
+            "family": "squid_1_21",
             "textures": [
               "entity/squid/glow_squid"
             ]
           },
           "reviewed": false,
-          "sourceVersion": "1.20.1/1.21.11",
-          "notes": "26.2 GlowSquidRenderer raises block light to 15; the current RenderLayer DSL has no emissive/fullbright layer, so only geometry and texture selection are encoded."
+          "sourceVersion": "1.20/1.20.1",
+          "notes": "The static renderer does not apply GlowSquidRenderer’s DarkTicksRemaining block-light adjustment."
         }
       ]
     },
@@ -100,13 +100,13 @@
           "id": "default",
           "model": {
             "kind": "parts",
-            "family": "squid_adult",
+            "family": "squid_1_21",
             "textures": [
               "entity/squid/squid"
             ]
           },
           "reviewed": false,
-          "sourceVersion": "1.20.1/1.21.11"
+          "sourceVersion": "1.20/1.20.1"
         }
       ]
     },
@@ -158,28 +158,32 @@
           },
           "model": {
             "kind": "parts",
-            "family": "axolotl_baby_legacy",
+            "family": "axolotl_legacy",
             "textures": [
-              "entity/axolotl/axolotl_lucy_baby"
+              "entity/axolotl/axolotl_lucy"
             ],
             "textureSelectors": [
               {
                 "slot": 0,
                 "source": "Variant",
                 "cases": {
-                  "0": "entity/axolotl/axolotl_lucy_baby",
-                  "1": "entity/axolotl/axolotl_wild_baby",
-                  "2": "entity/axolotl/axolotl_gold_baby",
-                  "3": "entity/axolotl/axolotl_cyan_baby",
-                  "4": "entity/axolotl/axolotl_blue_baby"
+                  "0": "entity/axolotl/axolotl_lucy",
+                  "1": "entity/axolotl/axolotl_wild",
+                  "2": "entity/axolotl/axolotl_gold",
+                  "3": "entity/axolotl/axolotl_cyan",
+                  "4": "entity/axolotl/axolotl_blue"
                 },
-                "default": "entity/axolotl/axolotl_lucy_baby"
+                "default": "entity/axolotl/axolotl_lucy"
               }
-            ]
+            ],
+            "pose": {
+              "headPart": "head"
+            },
+            "scale": 0.5
           },
           "reviewed": false,
           "sourceVersion": "1.20.1",
-          "notes": "1.20.1 baby geometry is baked from the model's AgeableListModel/AgeableHierarchicalModel parameters."
+          "notes": "AgeableListModel halves the body group on the adult 64×64 atlas; the head group is empty."
         },
         {
           "id": "default",
@@ -226,8 +230,16 @@
         {
           "id": "big",
           "when": {
-            "path": "PuffState",
-            "gte": 2
+            "any": [
+              {
+                "path": "PuffState",
+                "lt": 0
+              },
+              {
+                "path": "PuffState",
+                "gte": 2
+              }
+            ]
           },
           "model": {
             "kind": "parts",
@@ -266,7 +278,7 @@
           },
           "reviewed": false,
           "sourceVersion": "1.20.1",
-          "notes": "Missing PuffState uses the saved default 0; values above 2 clamp to the big state through gte 2."
+          "notes": "Missing PuffState reads as 0. The renderer selects small for 0, medium for 1, and big for all other saved integers."
         }
       ]
     },
@@ -293,12 +305,28 @@
             "kind": "parts",
             "family": "turtle_baby_legacy",
             "textures": [
-              "entity/turtle/turtle_baby"
+              "entity/turtle/big_sea_turtle"
             ]
           },
           "reviewed": false,
           "sourceVersion": "1.20.1",
-          "notes": "1.20.1 baby geometry is baked from the model's AgeableListModel/AgeableHierarchicalModel parameters."
+          "notes": "TurtleModel applies a 1/6 age transform to the adult cuboids and hides the egg belly on babies."
+        },
+        {
+          "id": "egg",
+          "when": {
+            "path": "HasEgg",
+            "eq": true
+          },
+          "model": {
+            "kind": "parts",
+            "family": "turtle_egg_1_20",
+            "textures": [
+              "entity/turtle/big_sea_turtle"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1"
         },
         {
           "id": "default",
@@ -306,12 +334,12 @@
             "kind": "parts",
             "family": "turtle_adult",
             "textures": [
-              "entity/turtle/turtle"
+              "entity/turtle/big_sea_turtle"
             ]
           },
           "reviewed": false,
           "sourceVersion": "1.20.1",
-          "notes": "Adult geometry and texture are shared with 1.21.11 and verified against the 1.20.1 baked layer."
+          "notes": "Non-gravid adult uses the baked TURTLE layer with the egg belly hidden."
         }
       ]
     },
@@ -379,26 +407,27 @@
           },
           "model": {
             "kind": "parts",
-            "family": "glow_squid_baby",
-            "textures": [
-              "entity/squid/glow_squid_baby"
-            ]
-          },
-          "reviewed": false,
-          "sourceVersion": "26.2"
-        },
-        {
-          "id": "default",
-          "model": {
-            "kind": "parts",
-            "family": "glow_squid_adult",
+            "family": "squid_baby_1_21",
             "textures": [
               "entity/squid/glow_squid"
             ]
           },
           "reviewed": false,
-          "sourceVersion": "26.2",
-          "notes": "26.2 GlowSquidRenderer raises block light to 15; the current RenderLayer DSL has no emissive/fullbright layer, so only geometry and texture selection are encoded."
+          "sourceVersion": "1.21.11",
+          "notes": "The static renderer does not apply GlowSquidRenderer’s DarkTicksRemaining block-light adjustment."
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "squid_1_21",
+            "textures": [
+              "entity/squid/glow_squid"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.11",
+          "notes": "The static renderer does not apply GlowSquidRenderer’s DarkTicksRemaining block-light adjustment."
         }
       ]
     },
@@ -423,25 +452,258 @@
           },
           "model": {
             "kind": "parts",
-            "family": "squid_baby",
-            "textures": [
-              "entity/squid/squid_baby"
-            ]
-          },
-          "reviewed": false,
-          "sourceVersion": "26.2"
-        },
-        {
-          "id": "default",
-          "model": {
-            "kind": "parts",
-            "family": "squid_adult",
+            "family": "squid_baby_1_21",
             "textures": [
               "entity/squid/squid"
             ]
           },
           "reviewed": false,
-          "sourceVersion": "26.2"
+          "sourceVersion": "1.21.11"
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "squid_1_21",
+            "textures": [
+              "entity/squid/squid"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.11"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:axolotl",
+      "versions": {
+        "min": 3578,
+        "max": 3955
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.75,
+        "height": 0.42
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "when": {
+            "path": "Age",
+            "lt": 0
+          },
+          "model": {
+            "kind": "parts",
+            "family": "axolotl_legacy",
+            "textures": [
+              "entity/axolotl/axolotl_lucy"
+            ],
+            "textureSelectors": [
+              {
+                "slot": 0,
+                "source": "Variant",
+                "cases": {
+                  "0": "entity/axolotl/axolotl_lucy",
+                  "1": "entity/axolotl/axolotl_wild",
+                  "2": "entity/axolotl/axolotl_gold",
+                  "3": "entity/axolotl/axolotl_cyan",
+                  "4": "entity/axolotl/axolotl_blue"
+                },
+                "default": "entity/axolotl/axolotl_lucy"
+              }
+            ],
+            "pose": {
+              "headPart": "head"
+            },
+            "scale": 0.5
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.2–1.21.1",
+          "notes": "1.20.2–1.21.1 AxolotlModel renders the body group at half scale, with the full adult 64×64 atlas; the separate head group is empty."
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "axolotl_legacy",
+            "textures": [
+              "entity/axolotl/axolotl_lucy"
+            ],
+            "textureSelectors": [
+              {
+                "slot": 0,
+                "source": "Variant",
+                "cases": {
+                  "0": "entity/axolotl/axolotl_lucy",
+                  "1": "entity/axolotl/axolotl_wild",
+                  "2": "entity/axolotl/axolotl_gold",
+                  "3": "entity/axolotl/axolotl_cyan",
+                  "4": "entity/axolotl/axolotl_blue"
+                },
+                "default": "entity/axolotl/axolotl_lucy"
+              }
+            ],
+            "pose": {
+              "headPart": "head"
+            }
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.2–1.21.1",
+          "notes": "The baked adult AXOLOTL layer and five numeric Variant textures agree across the audited releases."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:dolphin",
+      "versions": {
+        "min": 3578,
+        "max": 3955
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.9,
+        "height": 0.6
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "dolphin_adult",
+            "textures": [
+              "entity/dolphin"
+            ],
+            "pose": {
+              "headPart": "body"
+            }
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.2–1.21.1"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:squid",
+      "versions": {
+        "min": 3578,
+        "max": 3955
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.8,
+        "height": 0.8
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "squid_1_21",
+            "textures": [
+              "entity/squid/squid"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.2–1.21.1"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:glow_squid",
+      "versions": {
+        "min": 3578,
+        "max": 3955
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.8,
+        "height": 0.8
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "squid_1_21",
+            "textures": [
+              "entity/squid/glow_squid"
+            ]
+          },
+          "reviewed": false,
+          "notes": "GlowSquidRenderer derives block light from DarkTicksRemaining and ambient light. The static renderer does not apply that light.",
+          "sourceVersion": "1.20.2–1.21.1"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:pufferfish",
+      "versions": {
+        "min": 3578,
+        "max": 3955
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 0.7,
+        "height": 0.7
+      },
+      "defaultVariant": "small",
+      "variants": [
+        {
+          "id": "big",
+          "when": {
+            "any": [
+              {
+                "path": "PuffState",
+                "lt": 0
+              },
+              {
+                "path": "PuffState",
+                "gte": 2
+              }
+            ]
+          },
+          "model": {
+            "kind": "parts",
+            "family": "pufferfish_big",
+            "textures": [
+              "entity/fish/pufferfish"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.2–1.21.1"
+        },
+        {
+          "id": "medium",
+          "when": {
+            "path": "PuffState",
+            "eq": 1
+          },
+          "model": {
+            "kind": "parts",
+            "family": "pufferfish_medium_legacy",
+            "textures": [
+              "entity/fish/pufferfish"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.2–1.21.1"
+        },
+        {
+          "id": "small",
+          "model": {
+            "kind": "parts",
+            "family": "pufferfish_small",
+            "textures": [
+              "entity/fish/pufferfish"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.2–1.21.1",
+          "notes": "Missing PuffState reads as 0. The renderer selects small for 0, medium for 1, and big for all other saved integers."
         }
       ]
     }

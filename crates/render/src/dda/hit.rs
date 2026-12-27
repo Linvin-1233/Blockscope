@@ -1,6 +1,7 @@
 use super::index::Pos;
+use crate::rasterizer::{blend, blend_additive, open_edge};
 use crate::{Camera, LightingProfile, RenderOptions};
-use blockscope_material::TextureSet;
+use blockscope_material::{EntityTexturePass, TextureSet};
 use blockscope_mesh::{NO_TEXTURE, Quad, RenderLayer, decode_uv};
 
 pub(super) type Order = (Pos, u32, u16, usize, u8);
@@ -11,6 +12,7 @@ pub(super) struct Hit {
     pub order: Order,
     pub rgba: [f32; 4],
     pub opaque: bool,
+    pass: Option<EntityTexturePass>,
     #[cfg(test)]
     pub uv: [f32; 2],
 }
@@ -60,6 +62,8 @@ impl Sample<'_> {
     ) -> [Option<Hit>; 2] {
         let mut hits = [None; 2];
         let [x, y] = self.xy;
+        let textures = self.textures.filter(|_| quad.texture != NO_TEXTURE);
+        let pass = textures.and_then(|set| set.entity_texture_pass(quad.texture));
         for (tri, ix) in [[0, 1, 2], [0, 2, 3]].into_iter().enumerate() {
             let [a, b, c] = ix.map(|i| projected[i]);
             let area = edge(a, b, c[0], c[1]);
@@ -70,43 +74,63 @@ impl Sample<'_> {
             if e.iter().any(|v| if area > 0. { *v < 0. } else { *v > 0. }) {
                 continue;
             }
+            if pass.is_some()
+                && [(b, c), (c, a), (a, b)]
+                    .into_iter()
+                    .zip(e)
+                    .any(|((a, b), weight)| weight == 0.0 && open_edge(a, b, area > 0.0))
+            {
+                continue;
+            }
             let inv = 1. / area;
             let w = e.map(|v| v * inv);
             let depth = plane_for(ix).map_or_else(
                 || w[0] * a[2] + w[1] * b[2] + w[2] * c[2],
                 |plane| plane.depth(self.camera, self.xy),
             );
-            let shade = if quad.shade {
-                self.options.lighting.face_shade(normal)
-            } else {
-                1.
-            };
-            let weight = |j: usize| {
-                let ao = if self.options.lighting == LightingProfile::FlatV1 {
-                    1.
-                } else {
-                    quad.ambient_occlusion(ix[j])
-                };
-                let base = quad.color;
-                let mut color = base.map(|v| (v as f64 / 255. * shade as f64 * ao as f64) as f32);
-                color[3] = base[3] as f32 / 255.;
-                color
-            };
-            let colors = [weight(0), weight(1), weight(2)];
             let interp =
                 |v: [f32; 3]| (w[0] * v[0] as f64 + w[1] * v[1] as f64 + w[2] * v[2] as f64) as f32;
-            let mut rgba = std::array::from_fn(|j| interp(colors.map(|c| c[j])));
             let uv = std::array::from_fn(|axis| interp(ix.map(|i| decode_uv(quad.uvs[i])[axis])));
-            if quad.texture != NO_TEXTURE
-                && let Some(t) = self
-                    .textures
-                    .and_then(|s| s.sample(quad.texture, uv, self.options.texture_filter))
-            {
-                for (ch, texel) in rgba.iter_mut().zip(t) {
-                    *ch *= texel;
+            let portal = textures
+                .filter(|set| set.has_effects())
+                .and_then(|set| set.portal_effect(quad.texture));
+            let filter = self.options.texture_filter;
+            let rgba = if let Some(effect) = portal {
+                self.camera.sample_portal(effect, self.xy, filter)
+            } else {
+                let shade = if quad.shade {
+                    self.options.lighting.face_shade(normal)
+                } else {
+                    1.
+                };
+                let weight = |j: usize| {
+                    let ao = if self.options.lighting == LightingProfile::FlatV1 {
+                        1.
+                    } else {
+                        quad.ambient_occlusion(ix[j])
+                    };
+                    let base = quad.color;
+                    let mut color =
+                        base.map(|v| (v as f64 / 255. * shade as f64 * ao as f64) as f32);
+                    color[3] = base[3] as f32 / 255.;
+                    color
+                };
+                let colors = [weight(0), weight(1), weight(2)];
+                let mut rgba = std::array::from_fn(|j| interp(colors.map(|c| c[j])));
+                if let (Some(pass), Some(textures)) = (pass, textures) {
+                    let Some(fragment) = pass.sample(textures, quad.texture, uv, filter, rgba)
+                    else {
+                        continue;
+                    };
+                    rgba = fragment;
+                } else if let Some(t) = textures.and_then(|s| s.sample(quad.texture, uv, filter)) {
+                    for (ch, texel) in rgba.iter_mut().zip(t) {
+                        *ch *= texel;
+                    }
                 }
-            }
-            if !accepted(quad.layer, rgba[3]) {
+                rgba
+            };
+            if pass.is_none() && !accepted(quad.layer, rgba[3]) {
                 continue;
             }
             order.4 = tri as u8;
@@ -114,7 +138,8 @@ impl Sample<'_> {
                 depth,
                 order,
                 rgba,
-                opaque: quad.layer != RenderLayer::Translucent,
+                opaque: portal.is_some() || quad.layer != RenderLayer::Translucent,
+                pass,
                 #[cfg(test)]
                 uv,
             });
@@ -128,6 +153,9 @@ impl Sample<'_> {
 }
 
 pub(super) fn resolve(hits: &mut Vec<Hit>, background: [f32; 4]) -> [u8; 4] {
+    if hits.iter().any(|hit| hit.pass.is_some()) {
+        return resolve_entity_passes(hits, background);
+    }
     hits.sort_unstable_by(|a, b| {
         a.depth
             .total_cmp(&b.depth)
@@ -170,6 +198,54 @@ pub(super) fn resolve(hits: &mut Vec<Hit>, background: [f32; 4]) -> [u8; 4] {
     [r, g, b, a]
 }
 
+fn resolve_entity_passes(hits: &mut [Hit], background: [f32; 4]) -> [u8; 4] {
+    hits.sort_unstable_by(|a, b| {
+        b.opaque
+            .cmp(&a.opaque)
+            .then_with(|| a.depth.total_cmp(&b.depth))
+            .then_with(|| b.order.cmp(&a.order))
+    });
+    let mut color = background;
+    let mut opaque_depth = f64::INFINITY;
+    if let Some(anchor) = hits
+        .iter()
+        .position(|hit| hit.opaque && hit.pass != Some(EntityTexturePass::DragonDecal))
+    {
+        opaque_depth = hits[anchor].depth;
+        let mut depth_written = false;
+        for hit in hits
+            .iter()
+            .rev()
+            .filter(|hit| hit.opaque && hit.depth == opaque_depth)
+        {
+            let accepted = match hit.pass {
+                Some(EntityTexturePass::DragonDecal) => depth_written,
+                Some(_) => true,
+                None => !depth_written,
+            };
+            if accepted {
+                color = hit.rgba;
+                depth_written = true;
+            }
+        }
+    }
+    for hit in hits.iter().rev().filter(|hit| !hit.opaque) {
+        match hit.pass {
+            Some(EntityTexturePass::DragonEyes { additive }) if hit.depth <= opaque_depth => {
+                if additive {
+                    blend_additive(&mut color, hit.rgba);
+                } else {
+                    blend(&mut color, hit.rgba);
+                }
+            }
+            None if hit.depth < opaque_depth => blend(&mut color, hit.rgba),
+            _ => {}
+        }
+    }
+    let rgba = color.map(|value| (value.clamp(0.0, 1.0) * 255.0).round() as u8);
+    if rgba[3] == 0 { [0; 4] } else { rgba }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -179,6 +255,7 @@ mod tests {
             order: ([0; 3], 0, 0, index, 0),
             rgba,
             opaque,
+            pass: None,
             uv: [0.; 2],
         }
     }

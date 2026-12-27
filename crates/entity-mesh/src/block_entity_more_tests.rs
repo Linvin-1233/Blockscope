@@ -14,6 +14,92 @@ fn legal_empty_display_is_processed_but_not_reported_rendered() {
 }
 
 #[test]
+fn saved_positive_beacon_levels_report_missing_beam_context_without_geometry() {
+    for (level, expected) in [
+        (Some(1), &[MISSING_CONTEXT][..]),
+        (Some(0), &[][..]),
+        (None, &[][..]),
+    ] {
+        let mut data = NbtCompound::default();
+        if let Some(level) = level {
+            data.insert("Levels".into(), NbtValue::Int(level));
+        }
+        let scene = scene("minecraft:beacon", data);
+        let mut mesh = empty_mesh(&scene);
+        let replacements =
+            append(&scene, &AssetSource::new(), &mut mesh, &Default::default()).unwrap();
+        assert_eq!(
+            mesh.diagnostics.iter().map(|d| d.code).collect::<Vec<_>>(),
+            expected,
+            "saved Levels={level:?}"
+        );
+        assert!(mesh.pages.is_empty());
+        assert!(replacements.is_empty());
+    }
+}
+
+#[test]
+fn static_skull_reports_failed_atlas_only_when_its_prepared_material_used_the_fallback() {
+    let dir = tempfile::tempdir().unwrap();
+    write_json(
+        dir.path(),
+        "assets/minecraft/blockstates/skeleton_wall_skull.json",
+        r#"{"variants":{"":{"model":"minecraft:block/skull_override"}}}"#,
+    );
+    write_json(
+        dir.path(),
+        "assets/minecraft/models/block/skull_override.json",
+        r#"{"elements":[{"from":[0,0,0],"to":[8,8,8],"faces":{"north":{"texture":"minecraft:block/override_missing"}}}]}"#,
+    );
+    let mut wall = scene("minecraft:skeleton_wall_skull", NbtCompound::default())
+        .regions
+        .remove(0);
+    wall.name = "pack override".into();
+    wall.origin = [3, 0, 0];
+    let scene = Scene::new(
+        Default::default(),
+        vec![
+            scene("minecraft:skeleton_skull", NbtCompound::default())
+                .regions
+                .remove(0),
+            wall,
+        ],
+        vec![],
+    )
+    .unwrap();
+    let prepare = |include_block_entity_details| {
+        let materials = blockscope_material::MaterialSet::open(assets(dir.path())).unwrap();
+        let snapshot = materials.snapshot(scene.regions.iter().flat_map(|r| r.palette.clone()));
+        crate::prepare_entity_mesh(
+            &scene,
+            Some(&materials),
+            Some(&snapshot),
+            &Default::default(),
+            crate::EntityContentOptions {
+                include_entities: false,
+                include_block_entity_details,
+            },
+            crate::ScenePreparationOptions::default().max_texture_bytes,
+        )
+        .unwrap()
+    };
+    let prepared = prepare(true);
+    let diagnostics = &prepared.mesh.diagnostics;
+    assert_eq!(
+        diagnostics.iter().map(|d| d.code).collect::<Vec<_>>(),
+        [MISSING_TEXTURE]
+    );
+    assert_eq!(diagnostics[0].region, "details");
+    assert!(diagnostics[0].message.contains("texture:"));
+    assert!(diagnostics[0].message.contains("entity/skeleton/skeleton"));
+    assert!(prepared.suppressed_blocks.is_empty());
+    assert!(prepare(false).mesh.diagnostics.is_empty());
+
+    write_png(dir.path(), "entity/skeleton/skeleton", 1, 1, &[255; 4]);
+    assert!(prepare(true).mesh.diagnostics.is_empty());
+}
+
+#[test]
 fn missing_visible_slot_uses_vanilla_container_slot_zero_default() {
     let mut value = stack("minecraft:apple", 1, 0);
     if let NbtValue::Compound(data) = &mut value {
@@ -239,7 +325,11 @@ fn vault_reads_only_shared_visible_display_not_server_reward_inventory() {
     let mut data = NbtCompound::default();
     data.insert("shared_data".into(), NbtValue::Compound(shared));
     data.insert("server_data".into(), NbtValue::Compound(server));
-    let stacks = collect_block_entity_item_stacks(&scene("minecraft:vault", data));
+    let mut scene = scene("minecraft:vault", data);
+    scene.regions[0].data_version = 3700;
+    assert!(collect_block_entity_item_stacks(&scene).is_empty());
+    scene.regions[0].data_version = 3837;
+    let stacks = collect_block_entity_item_stacks(&scene);
     assert_eq!(
         stacks
             .iter()
@@ -248,6 +338,126 @@ fn vault_reads_only_shared_visible_display_not_server_reward_inventory() {
         ["minecraft:apple"]
     );
 }
+
+#[test]
+fn vault_renders_vanilla_flat_cluster_when_the_registry_matches() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    item_pack(root);
+    write_json(
+        root,
+        "assets/minecraft/items/apple.json",
+        r#"{"model":{"type":"minecraft:model","model":"minecraft:item/apple"}}"#,
+    );
+    write_json(
+        root,
+        "assets/minecraft/models/item/apple.json",
+        r##"{"textures":{"all":"minecraft:item/witness"},"elements":[
+        {"from":[0,0,7.75],"to":[16,16,8.25],"faces":{
+            "north":{"texture":"#all"},"south":{"texture":"#all"}}}]}"##,
+    );
+    let mut shared = NbtCompound::default();
+    shared.insert("display_item".into(), stack("minecraft:apple", 33, 0));
+    let mut data = NbtCompound::default();
+    data.insert("shared_data".into(), NbtValue::Compound(shared));
+    let mut scene = scene("minecraft:vault", data);
+    scene.regions[0].data_version = 4903;
+    let mesh_positions = |mesh: &EntityMesh| {
+        mesh.pages
+            .iter()
+            .flat_map(|page| page.quads.iter().map(|quad| quad.positions(page)))
+            .collect::<Vec<_>>()
+    };
+    let mut fallback = empty_mesh(&scene);
+    append(&scene, &assets(root), &mut fallback, &Default::default()).unwrap();
+    assert_eq!(fallback.diagnostics.len(), 1);
+    assert_eq!(fallback.diagnostics[0].code, MISSING_CONTEXT);
+    let fallback_positions = mesh_positions(&fallback);
+    assert_eq!(fallback_positions.len(), 2);
+
+    // Apple offsets captured from the official renderMultipleFromCount in each release.
+    for (versions, id, offsets) in [
+        (
+            &[4554, 4556, 4671][..],
+            893,
+            [
+                [0.029955583, 0.033552736],
+                [-0.013_270_4, -0.046_746_89],
+                [0.025682626, -0.060_517_36],
+            ],
+        ),
+        (
+            &[4786, 4788, 4790][..],
+            894,
+            [
+                [0.029995896, 0.062_488_24],
+                [0.060434625, 0.042760547],
+                [0.069_048_79, 0.062249478],
+            ],
+        ),
+        (
+            &[4903][..],
+            921,
+            [
+                [0.033019263, -0.017349109],
+                [0.038311254, 0.005818427],
+                [0.021510808, -0.030238027],
+            ],
+        ),
+        (
+            &[5023][..],
+            1007,
+            [
+                [0.031_487_42, -0.066_898_18],
+                [-0.062479574, 0.054535776],
+                [0.023596717, -0.045377694],
+            ],
+        ),
+    ] {
+        write_json(
+            root,
+            "reports/registries.json",
+            &format!(
+                r#"{{"minecraft:item":{{"entries":{{"minecraft:apple":{{"protocol_id":{id}}}}}}}}}"#
+            ),
+        );
+        for &version in versions {
+            scene.regions[0].data_version = version;
+            write_json(
+                root,
+                "version.json",
+                &format!(r#"{{"world_version":{version}}}"#),
+            );
+            let mut mesh = empty_mesh(&scene);
+            append(&scene, &assets(root), &mut mesh, &Default::default()).unwrap();
+            assert!(
+                mesh.diagnostics.is_empty(),
+                "{version}: {:?}",
+                mesh.diagnostics
+            );
+            let positions = mesh_positions(&mesh);
+            assert_eq!(positions.len(), 8);
+            assert_eq!(positions[..2], fallback_positions);
+            for ((copy, [x, y]), z) in positions
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .skip(1)
+                .zip(offsets)
+                .zip([0.046875, 0.09375, 0.140625])
+            {
+                for (axis, expected) in [x, y, z].into_iter().enumerate() {
+                    let actual = copy[0][0][axis] - positions[0][0][axis];
+                    assert!(
+                        (actual - expected).abs() < 1e-7,
+                        "{version} axis {axis}: {actual} != {expected}"
+                    );
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn existing_texture_ids_survive_new_detail_resources_and_corrupt_assets_are_diagnostic() {
     let dir = tempfile::tempdir().unwrap();

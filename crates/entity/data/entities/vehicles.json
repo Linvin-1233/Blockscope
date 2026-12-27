@@ -100,6 +100,14 @@
         "reviewed": false, "sourceVersion": "26.2" }]
     },
     {
+      "id": "minecraft:pale_oak_boat", "versions": { "min": 4080, "max": 4082 },
+      "category": "misc", "dimensions": { "width": 1.375, "height": 0.5625 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "parts", "family": "boat", "textures": ["entity/boat/pale_oak"] },
+        "reviewed": false, "sourceVersion": "1.21.2",
+        "notes": "Built-in experimental registry entry. Baked hull and UVs match the shared model." }]
+    },
+    {
       "id": "minecraft:pale_oak_boat", "versions": { "min": 4189, "max": null },
       "category": "misc", "dimensions": { "width": 1.375, "height": 0.5625 },
       "defaultVariant": "default", "variants": [{ "id": "default",
@@ -107,11 +115,33 @@
         "reviewed": false, "sourceVersion": "26.2" }]
     },
     {
+      "id": "minecraft:pale_oak_chest_boat", "versions": { "min": 4080, "max": 4082 },
+      "category": "misc", "dimensions": { "width": 1.375, "height": 0.5625 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "parts", "family": "chest_boat", "textures": ["entity/chest_boat/pale_oak"] },
+        "reviewed": false, "sourceVersion": "1.21.2",
+        "notes": "Built-in experimental registry entry. Baked hull, chest and UVs match the shared model." }]
+    },
+    {
       "id": "minecraft:pale_oak_chest_boat", "versions": { "min": 4189, "max": null },
       "category": "misc", "dimensions": { "width": 1.375, "height": 0.5625 },
       "defaultVariant": "default", "variants": [{ "id": "default",
         "model": { "kind": "parts", "family": "chest_boat", "textures": ["entity/chest_boat/pale_oak"] },
         "reviewed": false, "sourceVersion": "26.2" }]
+    },
+    {
+      "id": "minecraft:poplar_boat", "versions": { "min": 5023, "max": 5023 },
+      "category": "misc", "dimensions": { "width": 1.375, "height": 0.5625 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "parts", "family": "boat", "textures": ["entity/boat/poplar"] },
+        "reviewed": false, "sourceVersion": "26.3" }]
+    },
+    {
+      "id": "minecraft:poplar_chest_boat", "versions": { "min": 5023, "max": 5023 },
+      "category": "misc", "dimensions": { "width": 1.375, "height": 0.5625 },
+      "defaultVariant": "default", "variants": [{ "id": "default",
+        "model": { "kind": "parts", "family": "chest_boat", "textures": ["entity/chest_boat/poplar"] },
+        "reviewed": false, "sourceVersion": "26.3" }]
     },
     {
       "id": "minecraft:spruce_boat", "versions": { "min": 4080, "max": null },
@@ -225,7 +255,14 @@
       "id": "minecraft:minecart", "versions": { "min": 3463, "max": null },
       "category": "misc", "dimensions": { "width": 0.98, "height": 0.7 },
       "defaultVariant": "default", "variants": [{ "id": "default",
-        "model": { "kind": "parts", "family": "minecart", "textures": ["entity/minecart/minecart"] },
+        "model": { "kind": "parts", "family": "minecart", "textures": ["entity/minecart/minecart"],
+          "attachments": [{
+            "kind": "block", "source": "DisplayState",
+            "when": { "path": "DisplayState", "exists": true },
+            "displayOffset": { "source": "DisplayOffset", "default": 6 },
+            "centered": false,
+            "transform": { "translation": [-8, -8, 8], "rotation": [0, 90, 0], "scale": [0.75, 0.75, 0.75] }
+          }] },
         "reviewed": false, "sourceVersion": "26.2" }]
     },
     {
@@ -256,7 +293,7 @@
             "transform": { "translation": [-8, -8, 8], "rotation": [0, 90, 0], "scale": [0.75, 0.75, 0.75] }
           }] },
         "reviewed": false, "sourceVersion": "26.2",
-        "notes": "Furnace default display state is facing north; lit depends on runtime fuel and is not saved in static NBT." }]
+        "notes": "Furnace default display state is facing north; its lit property is derived from saved Fuel." }]
     },
     {
       "id": "minecraft:hopper_minecart", "versions": { "min": 3463, "max": null },

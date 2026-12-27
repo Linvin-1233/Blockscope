@@ -79,6 +79,30 @@ fn render_dda(bytes: &[u8]) -> (bool, Vec<u8>) {
 }
 
 #[test]
+fn moving_piston_with_empty_base_renders_as_supplemental_geometry() {
+    let mut piston = string("id", "minecraft:piston");
+    for axis in ["x", "y", "z"] {
+        piston.extend(int(axis, 0));
+    }
+    piston.extend(compound(
+        "blockState",
+        &string("Name", "minecraft:gold_block"),
+    ));
+    piston.extend(int("facing", 5));
+    piston.extend(named(5, "progress", &1.0_f32.to_be_bytes()));
+    piston.extend(named(1, "extending", &[1]));
+    piston.extend(named(1, "source", &[0]));
+    let records = RegionLists {
+        tile_entities: vec![compound_payload(&piston)],
+        ..Default::default()
+    };
+    let (supplemental, moving) = render_dda(&one_cell("minecraft:moving_piston", records));
+    assert!(supplemental);
+    let (_, empty) = render_dda(&one_cell("minecraft:moving_piston", RegionLists::default()));
+    assert_ne!(moving, empty, "the carried block must be visible");
+}
+
+#[test]
 fn replacement_heads_export_once_and_dda_rejects_without_overwriting_output() {
     let dir = tempfile::tempdir().unwrap();
     let texture = dir.path().join("assets/minecraft/textures/test/head.png");

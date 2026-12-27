@@ -7,7 +7,9 @@ use std::sync::Arc;
 const MAX_TEXTURE_SIZE: u32 = 2048;
 const MAX_TEXTURE_BYTES: u64 = 256 * 1024 * 1024;
 
+mod entity_pass;
 mod portal;
+pub use entity_pass::EntityTexturePass;
 pub use portal::PortalEffect;
 use portal::PortalMetadata;
 #[cfg(test)]
@@ -74,6 +76,7 @@ pub struct TextureSet {
     transparency: Vec<bool>,
     effects: Vec<Option<PortalMetadata>>,
     effect_count: usize,
+    entity_passes: HashMap<u16, entity_pass::Metadata>,
     lookup: HashMap<String, Option<u16>>,
     bytes: u64,
     missing: u64,
@@ -97,6 +100,7 @@ impl Clone for TextureSet {
             transparency: self.transparency.clone(),
             effects: self.effects.clone(),
             effect_count: self.effect_count,
+            entity_passes: self.entity_passes.clone(),
             lookup: self.lookup.clone(),
             bytes: self.bytes,
             missing: self.missing,
@@ -118,6 +122,7 @@ impl TextureSet {
             transparency: Vec::new(),
             effects: Vec::new(),
             effect_count: 0,
+            entity_passes: HashMap::new(),
             lookup: HashMap::new(),
             bytes: 0,
             missing: 0,
@@ -350,18 +355,21 @@ impl TextureSet {
     /// Share one prepared texture without copying its pixels or duplicating an existing Arc.
     pub fn append_texture(&mut self, source: &TextureSet, id: u16) -> Option<u16> {
         self.budget.check().ok()?;
+        if let Some(effect) = source.entity_passes.get(&id) {
+            let effect = effect.remap(|id| self.append_texture(source, id))?;
+            return self.insert_entity_metadata(effect);
+        }
         if let Some(effect) = source.effects.get(usize::from(id)).copied().flatten() {
             let sky = self.append_texture(source, effect.sky)?;
             let portal = self.append_texture(source, effect.portal)?;
             return self.insert_portal_effect(sky, portal, effect.layers == 16);
         }
         let texture = source.textures.get(usize::from(id))?;
-        if let Some(existing) = self
-            .textures
-            .iter()
-            .enumerate()
-            .position(|(index, old)| self.effects[index].is_none() && Arc::ptr_eq(old, texture))
-        {
+        if let Some(existing) = self.textures.iter().enumerate().position(|(index, old)| {
+            Arc::ptr_eq(old, texture)
+                && self.effects[index].is_none()
+                && !self.entity_passes.contains_key(&(index as u16))
+        }) {
             return u16::try_from(existing).ok();
         }
         let size = texture.rgba.capacity() as u64;
@@ -399,6 +407,15 @@ impl TextureSet {
             })
         }));
         self.effect_count += other.effect_count;
+        self.entity_passes
+            .extend(other.entity_passes.iter().map(|(&id, effect)| {
+                (
+                    id + offset,
+                    effect
+                        .remap(|id| Some(id + offset))
+                        .expect("validated texture IDs"),
+                )
+            }));
         self.bytes = self.bytes.saturating_add(other.bytes);
 
         for (path, id) in &other.lookup {

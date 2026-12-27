@@ -1,0 +1,303 @@
+{
+  "schemaVersion": 1,
+  "entities": [
+    {
+      "id": "minecraft:cat", "versions": {"min": 3578, "max": 4554},
+      "category": "animal", "dimensions": {"width": 0.6, "height": 0.7}, "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "when": {"path": "Age", "lt": 0},
+          "model": {
+            "kind": "parts",
+            "family": "cat_baby_legacy",
+            "textures": ["entity/cat/cat_black_baby"],
+            "textureSelectors": [{
+              "slot": 0, "source": "variant", "default": "entity/cat/cat_black_baby",
+              "cases": {
+                "minecraft:tabby": "entity/cat/cat_tabby_baby", "minecraft:black": "entity/cat/cat_black_baby",
+                "minecraft:red": "entity/cat/cat_red_baby", "minecraft:siamese": "entity/cat/cat_siamese_baby",
+                "minecraft:british_shorthair": "entity/cat/cat_british_shorthair_baby", "minecraft:calico": "entity/cat/cat_calico_baby",
+                "minecraft:persian": "entity/cat/cat_persian_baby", "minecraft:ragdoll": "entity/cat/cat_ragdoll_baby",
+                "minecraft:white": "entity/cat/cat_white_baby", "minecraft:jellie": "entity/cat/cat_jellie_baby",
+                "minecraft:all_black": "entity/cat/cat_all_black_baby"
+              }
+            }],
+            "scale": 0.8
+          },
+          "reviewed": false, "sourceVersion": "1.20.1",
+          "notes": "1.20.1 baby geometry is baked from the model's AgeableListModel/AgeableHierarchicalModel parameters."
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "cat_adult",
+            "textures": ["entity/cat/cat_black", "entity/cat/cat_collar"],
+            "textureSelectors": [{
+              "slot": 0, "source": "variant", "default": "entity/cat/cat_black",
+              "cases": {
+                "minecraft:tabby": "entity/cat/cat_tabby", "minecraft:black": "entity/cat/cat_black",
+                "minecraft:red": "entity/cat/cat_red", "minecraft:siamese": "entity/cat/cat_siamese",
+                "minecraft:british_shorthair": "entity/cat/cat_british_shorthair", "minecraft:calico": "entity/cat/cat_calico",
+                "minecraft:persian": "entity/cat/cat_persian", "minecraft:ragdoll": "entity/cat/cat_ragdoll",
+                "minecraft:white": "entity/cat/cat_white", "minecraft:jellie": "entity/cat/cat_jellie",
+                "minecraft:all_black": "entity/cat/cat_all_black"
+              }
+            }],
+            "scale": 0.8,
+            "textureTints": [null, {"kind": "dye", "path": "CollarColor"}]
+          },
+          "reviewed": false, "sourceVersion": "1.20.1",
+          "notes": "Adult geometry and texture are shared with 1.21.11 and verified against the 1.20.1 baked layer."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:wolf", "versions": {"min": 3578, "max": 4554},
+      "category": "animal", "dimensions": {"width": 0.6, "height": 0.85}, "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "tame_baby",
+          "when": {"all": [{"path": "Age", "lt": 0}, {"path": "Owner", "exists": true}]},
+          "model": {
+            "kind": "parts",
+            "family": "wolf_baby_legacy",
+            "textures": ["entity/wolf/wolf_tame_baby", "entity/wolf/wolf_collar_baby"],
+            "textureSelectors": [{
+              "slot": 0, "source": "variant", "default": "entity/wolf/wolf_tame_baby",
+              "cases": {
+                "minecraft:pale": "entity/wolf/wolf_tame_baby", "minecraft:spotted": "entity/wolf/wolf_spotted_tame_baby",
+                "minecraft:snowy": "entity/wolf/wolf_snowy_tame_baby", "minecraft:black": "entity/wolf/wolf_black_tame_baby",
+                "minecraft:ashen": "entity/wolf/wolf_ashen_tame_baby", "minecraft:rusty": "entity/wolf/wolf_rusty_tame_baby",
+                "minecraft:woods": "entity/wolf/wolf_woods_tame_baby", "minecraft:chestnut": "entity/wolf/wolf_chestnut_tame_baby",
+                "minecraft:striped": "entity/wolf/wolf_striped_tame_baby"
+              }
+            }],
+            "textureTints": [null, {"kind": "dye", "path": "CollarColor"}]
+          },
+          "reviewed": false, "sourceVersion": "1.20.1",
+          "notes": "1.20.1 baby geometry is baked from the model's AgeableListModel/AgeableHierarchicalModel parameters."
+        },
+        {
+          "id": "baby",
+          "when": {"path": "Age", "lt": 0},
+          "model": {
+            "kind": "parts",
+            "family": "wolf_baby_legacy",
+            "textures": ["entity/wolf/wolf_baby", "entity/wolf/wolf_collar_baby"],
+            "textureSelectors": [{
+              "slot": 0, "source": "variant", "default": "entity/wolf/wolf_baby",
+              "cases": {
+                "minecraft:pale": "entity/wolf/wolf_baby", "minecraft:spotted": "entity/wolf/wolf_spotted_baby",
+                "minecraft:snowy": "entity/wolf/wolf_snowy_baby", "minecraft:black": "entity/wolf/wolf_black_baby",
+                "minecraft:ashen": "entity/wolf/wolf_ashen_baby", "minecraft:rusty": "entity/wolf/wolf_rusty_baby",
+                "minecraft:woods": "entity/wolf/wolf_woods_baby", "minecraft:chestnut": "entity/wolf/wolf_chestnut_baby",
+                "minecraft:striped": "entity/wolf/wolf_striped_baby"
+              }
+            }],
+            "textureTints": [null, {"kind": "dye", "path": "CollarColor"}]
+          },
+          "reviewed": false, "sourceVersion": "1.20.1",
+          "notes": "1.20.1 baby geometry is baked from the model's AgeableListModel/AgeableHierarchicalModel parameters."
+        },
+        {
+          "id": "tame",
+          "when": {"path": "Owner", "exists": true},
+          "model": {
+            "kind": "parts",
+            "family": "wolf_legacy",
+            "textures": ["entity/wolf/wolf_tame", "entity/wolf/wolf_collar"],
+            "textureSelectors": [{
+              "slot": 0, "source": "variant", "default": "entity/wolf/wolf_tame",
+              "cases": {
+                "minecraft:pale": "entity/wolf/wolf_tame", "minecraft:spotted": "entity/wolf/wolf_spotted_tame",
+                "minecraft:snowy": "entity/wolf/wolf_snowy_tame", "minecraft:black": "entity/wolf/wolf_black_tame",
+                "minecraft:ashen": "entity/wolf/wolf_ashen_tame", "minecraft:rusty": "entity/wolf/wolf_rusty_tame",
+                "minecraft:woods": "entity/wolf/wolf_woods_tame", "minecraft:chestnut": "entity/wolf/wolf_chestnut_tame",
+                "minecraft:striped": "entity/wolf/wolf_striped_tame"
+              }
+            }],
+            "textureTints": [null, {"kind": "dye", "path": "CollarColor"}]
+          },
+          "reviewed": false, "sourceVersion": "1.20.1",
+          "notes": "1.20.1 WOLF layer with the collar pass duplicated into slot 1."
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "wolf_legacy",
+            "textures": ["entity/wolf/wolf", "entity/wolf/wolf_collar"],
+            "textureSelectors": [{
+              "slot": 0, "source": "variant", "default": "entity/wolf/wolf",
+              "cases": {
+                "minecraft:pale": "entity/wolf/wolf", "minecraft:spotted": "entity/wolf/wolf_spotted",
+                "minecraft:snowy": "entity/wolf/wolf_snowy", "minecraft:black": "entity/wolf/wolf_black",
+                "minecraft:ashen": "entity/wolf/wolf_ashen", "minecraft:rusty": "entity/wolf/wolf_rusty",
+                "minecraft:woods": "entity/wolf/wolf_woods", "minecraft:chestnut": "entity/wolf/wolf_chestnut",
+                "minecraft:striped": "entity/wolf/wolf_striped"
+              }
+            }],
+            "textureTints": [null, {"kind": "dye", "path": "CollarColor"}]
+          },
+          "reviewed": false, "sourceVersion": "1.20.1",
+          "notes": "1.20.1 WOLF layer with the collar pass duplicated into slot 1."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:cat",
+      "versions": {"min": 4556, "max": 4556},
+      "category": "animal",
+      "dimensions": {"width": 0.6, "height": 0.7},
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "when": {"path": "Age", "lt": 0},
+          "model": {
+            "kind": "parts",
+            "family": "cat_baby",
+            "textures": ["entity/cat/tabby"],
+            "textureSelectors": [{
+              "slot": 0, "source": "variant", "default": "entity/cat/tabby",
+              "cases": {
+                "minecraft:tabby": "entity/cat/tabby",
+                "minecraft:black": "entity/cat/black",
+                "minecraft:red": "entity/cat/red",
+                "minecraft:siamese": "entity/cat/siamese",
+                "minecraft:british_shorthair": "entity/cat/british_shorthair",
+                "minecraft:calico": "entity/cat/calico",
+                "minecraft:persian": "entity/cat/persian",
+                "minecraft:ragdoll": "entity/cat/ragdoll",
+                "minecraft:white": "entity/cat/white",
+                "minecraft:jellie": "entity/cat/jellie",
+                "minecraft:all_black": "entity/cat/all_black"
+              }
+            }]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.10",
+          "notes": "CAT_BABY and CAT_BABY_COLLAR match the client layers baked by 1.21.11."
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "cat_adult",
+            "textures": ["entity/cat/cat_black", "entity/cat/cat_collar"],
+            "textureSelectors": [{
+              "slot": 0, "source": "variant", "default": "entity/cat/cat_black",
+              "cases": {
+                "minecraft:tabby": "entity/cat/cat_tabby",
+                "minecraft:black": "entity/cat/cat_black",
+                "minecraft:red": "entity/cat/cat_red",
+                "minecraft:siamese": "entity/cat/cat_siamese",
+                "minecraft:british_shorthair": "entity/cat/cat_british_shorthair",
+                "minecraft:calico": "entity/cat/cat_calico",
+                "minecraft:persian": "entity/cat/cat_persian",
+                "minecraft:ragdoll": "entity/cat/cat_ragdoll",
+                "minecraft:white": "entity/cat/cat_white",
+                "minecraft:jellie": "entity/cat/cat_jellie",
+                "minecraft:all_black": "entity/cat/cat_all_black"
+              }
+            }],
+            "scale": 0.8,
+            "textureTints": [null, {"kind": "dye", "path": "CollarColor"}]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "notes": "Retains the existing adult model and materials."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:wolf",
+      "versions": {"min": 4556, "max": 4556},
+      "category": "animal",
+      "dimensions": {"width": 0.6, "height": 0.85},
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "tame_baby",
+          "when": {"all": [{"path": "Age", "lt": 0}, {"path": "Owner", "exists": true}]},
+          "model": {
+            "kind": "parts",
+            "family": "wolf_baby",
+            "textures": ["entity/wolf/wolf_tame", "entity/wolf/wolf_collar"],
+            "textureOverlays": [{"texture": 1, "layer": "cutout"}]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.10",
+          "notes": "WolfCollarLayer submits the same baby model with the dyed collar atlas."
+        },
+        {
+          "id": "baby",
+          "when": {"path": "Age", "lt": 0},
+          "model": {
+            "kind": "parts",
+            "family": "wolf_baby",
+            "textures": ["entity/wolf/wolf", "entity/wolf/wolf_collar"]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.10",
+          "notes": "WOLF_BABY and WOLF_BABY_ARMOR match the client layers baked by 1.21.11."
+        },
+        {
+          "id": "tame",
+          "when": {"path": "Owner", "exists": true},
+          "model": {
+            "kind": "parts",
+            "family": "wolf_legacy",
+            "textures": ["entity/wolf/wolf_tame", "entity/wolf/wolf_collar"],
+            "textureSelectors": [{
+              "slot": 0, "source": "variant", "default": "entity/wolf/wolf_tame",
+              "cases": {
+                "minecraft:pale": "entity/wolf/wolf_tame",
+                "minecraft:spotted": "entity/wolf/wolf_spotted_tame",
+                "minecraft:snowy": "entity/wolf/wolf_snowy_tame",
+                "minecraft:black": "entity/wolf/wolf_black_tame",
+                "minecraft:ashen": "entity/wolf/wolf_ashen_tame",
+                "minecraft:rusty": "entity/wolf/wolf_rusty_tame",
+                "minecraft:woods": "entity/wolf/wolf_woods_tame",
+                "minecraft:chestnut": "entity/wolf/wolf_chestnut_tame",
+                "minecraft:striped": "entity/wolf/wolf_striped_tame"
+              }
+            }],
+            "textureTints": [null, {"kind": "dye", "path": "CollarColor"}]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "notes": "Retains the existing adult model and materials."
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "wolf_legacy",
+            "textures": ["entity/wolf/wolf", "entity/wolf/wolf_collar"],
+            "textureSelectors": [{
+              "slot": 0, "source": "variant", "default": "entity/wolf/wolf",
+              "cases": {
+                "minecraft:pale": "entity/wolf/wolf",
+                "minecraft:spotted": "entity/wolf/wolf_spotted",
+                "minecraft:snowy": "entity/wolf/wolf_snowy",
+                "minecraft:black": "entity/wolf/wolf_black",
+                "minecraft:ashen": "entity/wolf/wolf_ashen",
+                "minecraft:rusty": "entity/wolf/wolf_rusty",
+                "minecraft:woods": "entity/wolf/wolf_woods",
+                "minecraft:chestnut": "entity/wolf/wolf_chestnut",
+                "minecraft:striped": "entity/wolf/wolf_striped"
+              }
+            }],
+            "textureTints": [null, {"kind": "dye", "path": "CollarColor"}]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "notes": "Retains the existing adult model and materials."
+        }
+      ]
+    }
+  ]
+}

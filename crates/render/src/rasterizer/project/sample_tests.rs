@@ -49,7 +49,7 @@ fn projected_records(
         &mut page.float_normals,
     ));
     let mut stats = RenderStatistics::default();
-    let (table, transparent) = project_pages(&[page], &camera, &options, &mut stats, 1);
+    let (table, transparent) = project_pages(&[page], &camera, &options, None, &mut stats, 1);
     assert_eq!(stats.triangles, 2);
     let solid = match table {
         QuadTable::Exact(quads) => quads.len(),

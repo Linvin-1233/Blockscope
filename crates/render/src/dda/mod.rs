@@ -197,7 +197,8 @@ impl<'a> DdaRenderer<'a> {
         if has_overhang {
             footprint::index_overhangs(&mut grid, scene, catalog, limits.max_pages, &mut budget)?;
         }
-        let supplement = supplement::Supplement::new(pages, &camera, &options, &mut budget)?;
+        let supplement =
+            supplement::Supplement::new(pages, &camera, &options, textures, &mut budget)?;
         Ok(Self {
             grid,
             models,
