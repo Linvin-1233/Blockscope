@@ -267,12 +267,15 @@ Second round (2026-12-27):
       This report carries forward prior unaffected samples (246 default
       cases) and remeasures the affected defaults; it does not constitute
       visual acceptance. No complete gate result is claimed here.
-- [ ] Gateway beams, all-version completion and item-by-item human
-      acceptance remain unfinished. There are no original-client samples
-      and no formal visual acceptance in this round, and native GPU
-      output is approximate rather than pixel-identical. Glowing is
-      deferred this round by explicit user decision and remains an
-      unfinished goal when sufficient data is available.
+- [ ] Gateway beams: the no-beam case with `Age>=200` as a long integer
+      is supported across 24 versions; dynamic beams still lack the
+      required timing/world-height data and remain unsupported.
+      All-version completion and item-by-item human acceptance remain
+      unfinished. There are no original-client samples and no formal
+      visual acceptance in this round, and native GPU output is
+      approximate rather than pixel-identical. Glowing is deferred this
+      round by explicit user decision and remains an unfinished goal
+      when sufficient data is available.
 - [x] Workspace gates at `dd53bf7`: `cargo xtask check`,
       `cargo build --workspace`, GPU Clippy (`cargo clippy -p blockscope-render
       -p blockscope-cli --features gpu --all-targets -- -D warnings`) and
@@ -285,6 +288,36 @@ Second round (2026-12-27):
 - [ ] Gallery and human approval remain pending: the gallery covers only
       known candidates, so do not tick manual approval on the basis of gate
       passes or candidate images. No `reviewed` flag was changed.
+- [x] Round-3 nonempty-state baseline at `dd53bf7`
+      (`renders/handoff/variants-round3-baseline/README.md`): 103,351
+      nonempty synthetic saved states audited (73,728 tropical fish);
+      30 samples have missing textures, 56 missing-texture occurrences
+      in total, including many tropical-fish cases. This baseline audit
+      rendered nothing and ran no workspace tests; it is not visual
+      acceptance.
+- [ ] Fix items beyond the known 54 IDs (7 IDs at the `dd53bf7` baseline;
+      see the table in `variants-round3-baseline/README.md` and
+      `findings.json`): `minecart`, `armor_stand`, `phantom`, `skeleton`,
+      `sulfur_cube`, `wither` and `iron_golem`. Pending fix and
+      integration re-check; do not treat the baseline as re-verified.
+- [ ] Block entities at `dd53bf7`
+      (`renders/handoff/block-entities-round3.json`): 50 types / 1,100
+      version-type pairs audited; the block-entity findings recorded
+      there remain to fix. Baseline only, pending integration re-check
+      and manual review.
+- [x] Poplar signs: saved front/back text on all four poplar sign
+      variants is fixed after the `dd53bf7` baseline (`97a4d2c`; the
+      baseline audit had all four missing the text). This does not
+      re-run the full round-3 block-entity audit.
+- [ ] Vault display detail: the `32×diamond` case is verified only when
+      paired with the same-version registry (19 versions checked); at
+      the `dd53bf7` baseline only one copy was emitted where vanilla
+      renders 3 at count 32, and the detailed offsets remain
+      incomplete. Pending fix and integration re-check.
+- [ ] Historical groupings have evidence on record from earlier batches
+      but were not re-run as a whole this round; pending integration
+      re-check and manual review. Do not treat earlier evidence as
+      re-verified after later changes.
 
 Next round (pending, unverified):
 
@@ -294,9 +327,10 @@ Next round (pending, unverified):
 - [ ] In batches, verify riding animals, zombies, other animals and the
       remaining families against the vanilla renderer/model and saved
       state for their versions.
-- [ ] Inspect whether gateway beams have complete input (saved data and
-      required context); keep beams unsupported until that input is
-      evidenced.
+- [ ] Dynamic gateway beams still lack the required timing/world-height
+      data; keep them unsupported until that input is evidenced. (The
+      24-version `Age>=200` long-integer no-beam case above is already
+      supported.)
 - [ ] Refresh the candidate gallery with version evidence, then run a full
       re-audit and the workspace gate; keep manual visual approval
       unchecked until the user reviews individually.
