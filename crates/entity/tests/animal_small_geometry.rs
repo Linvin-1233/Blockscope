@@ -583,3 +583,117 @@ fn small_animal_texture_set_is_exactly_the_26_2_jar_entity_textures() {
         "unexpected or missing 26.2 texture paths; verify every path exists in the jar"
     );
 }
+
+#[test]
+fn small_animals_have_a_versioned_renderer_in_every_intermediate_release() {
+    let catalog = EntityCatalog::builtin().unwrap();
+    let releases = [
+        3578, 3698, 3700, 3837, 3839, 3953, 3955, 4080, 4082, 4189, 4325, 4435, 4438, 4440, 4554,
+        4556,
+    ];
+    let mut missing = Vec::new();
+    for data_version in releases {
+        for id in ["bat", "bee", "parrot"] {
+            let resolved = catalog.resolve(&entity(id, NbtCompound::default()), data_version);
+            if !resolved.known || resolved.version_fallback || resolved.variant_fallback {
+                missing.push((id, data_version));
+            }
+        }
+    }
+    assert!(missing.is_empty(), "fallback renderers: {missing:?}");
+}
+
+#[test]
+fn intermediate_bats_follow_the_retexture_scale_change_and_saved_resting_bit() {
+    let catalog = EntityCatalog::builtin().unwrap();
+    for (version, size, scale) in [(3578, [64, 64], 0.35), (3698, [32, 32], 1.0)] {
+        for (flags, variant) in [(2, "default"), (3, "resting")] {
+            let mut data = NbtCompound::default();
+            data.insert("BatFlags".into(), NbtValue::Byte(flags));
+            let bat = catalog.resolve(&entity("bat", data), version);
+            assert_eq!(
+                bat.variant.id, variant,
+                "DataVersion {version} flags={flags}"
+            );
+            assert_eq!(bat.pose.scale, scale);
+            assert_eq!(parts(&bat).textures, ["entity/bat"]);
+            assert_eq!(family(&bat).texture_size, size);
+            let body = part(&family(&bat).parts, "body");
+            if flags & 1 != 0 {
+                close(body.rotation, [-180.0, 0.0, 0.0]);
+            } else if version == 3578 {
+                close(body.rotation, [-53.5944, 0.0, 0.0]);
+            }
+        }
+    }
+}
+
+#[test]
+fn intermediate_baby_bee_keeps_adult_uvs_and_all_four_materials() {
+    let catalog = EntityCatalog::builtin().unwrap();
+    for version in [3578, 3955, 4080, 4556] {
+        for (anger, nectar, texture) in [
+            (0, 0, "entity/bee/bee"),
+            (0, 1, "entity/bee/bee_nectar"),
+            (20, 0, "entity/bee/bee_angry"),
+            (20, 1, "entity/bee/bee_angry_nectar"),
+        ] {
+            let mut data = NbtCompound::default();
+            data.insert("AngerTime".into(), NbtValue::Int(anger));
+            data.insert("HasNectar".into(), NbtValue::Byte(nectar));
+            data.insert("HasStung".into(), NbtValue::Byte(1));
+            let adult = catalog.resolve(&entity("bee", data.clone()), version);
+            data.insert("Age".into(), NbtValue::Int(-24_000));
+            let entity = entity("bee", data);
+            let baby = catalog.resolve(&entity, version);
+            assert_eq!(parts(&baby).textures, [texture], "DataVersion {version}");
+            assert_eq!(parts(&adult).textures, [texture]);
+            assert_eq!(adult.dimensions.width, 0.7);
+            assert_eq!(adult.dimensions.height, 0.6);
+            assert_eq!(adult.pose.scale, 1.0);
+            assert_eq!(baby.pose.scale, 0.5);
+            let baby_family = family(&baby);
+            assert_eq!(baby_family, family(&adult));
+            assert_eq!(baby_family.texture_size, [64, 64]);
+            let stinger = part(&baby_family.parts, "stinger");
+            assert!(!stinger.visible_when.as_ref().unwrap().evaluate(&entity));
+        }
+    }
+}
+
+#[test]
+fn intermediate_parrot_stands_and_sits_with_the_variant_texture_even_with_negative_age() {
+    let catalog = EntityCatalog::builtin().unwrap();
+    for version in [3578, 3955, 4080, 4556] {
+        for (sitting, expected_pivot, wing_roll) in [
+            (0, [0.0, 8.31, -2.76], -5.0019),
+            (1, [0.0, 6.41, -2.76], -5.0019),
+        ] {
+            let mut data = NbtCompound::default();
+            data.insert("Variant".into(), NbtValue::Int(3));
+            data.insert("Sitting".into(), NbtValue::Byte(sitting));
+            data.insert("Age".into(), NbtValue::Int(-24_000));
+            let entity = entity("parrot", data);
+            let parrot = catalog.resolve(&entity, version);
+            assert_eq!(
+                parrot.variant.id,
+                if sitting == 1 { "sitting" } else { "default" }
+            );
+            assert_eq!(parrot.pose.scale, 1.0);
+            assert_eq!(
+                selected_textures(parts(&parrot), &entity),
+                ["entity/parrot/parrot_yellow_blue"]
+            );
+            let family = family(&parrot);
+            close(part(&family.parts, "head").pivot, expected_pivot);
+            close(part(&family.parts, "body").rotation, [-28.2869, 0.0, 0.0]);
+            let wing = part(&family.parts, "right_wing");
+            let rotation = parrot
+                .pose
+                .part_rotations
+                .get("right_wing")
+                .unwrap_or(&wing.rotation);
+            close(*rotation, [39.9982, -180.0, wing_roll]);
+        }
+    }
+}
