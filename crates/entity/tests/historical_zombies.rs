@@ -41,7 +41,7 @@ fn each_historical_release_resolves_adults_and_babies_without_fallback() {
     let catalog = EntityCatalog::builtin().unwrap();
     for version in [
         3578, 3698, 3700, 3837, 3839, 3953, 3955, 4080, 4082, 4189, 4325, 4435, 4438, 4440, 4554,
-        4556,
+        4556, 4671,
     ] {
         for id in ["zombie", "husk", "drowned"] {
             for baby in [false, true] {
@@ -59,7 +59,7 @@ fn each_historical_release_resolves_adults_and_babies_without_fallback() {
 #[test]
 fn historical_baby_scale_preserves_adult_cuboid_uv_dimensions() {
     let catalog = EntityCatalog::builtin().unwrap();
-    for version in [3578, 4080, 4556] {
+    for version in [3578, 4080, 4556, 4671] {
         for id in ["zombie", "husk", "drowned"] {
             let entity = resolve(&catalog, id, true, version);
             let VariantModel::Parts(model) = &entity.variant.model else {
@@ -84,7 +84,7 @@ fn historical_baby_scale_preserves_adult_cuboid_uv_dimensions() {
 #[test]
 fn drowned_outer_layer_uses_the_same_left_limb_atlas_as_its_base() {
     let catalog = EntityCatalog::builtin().unwrap();
-    for version in [3578, 4080, 4556] {
+    for version in [3578, 4080, 4556, 4671] {
         for baby in [false, true] {
             let entity = resolve(&catalog, "drowned", baby, version);
             let VariantModel::Parts(model) = &entity.variant.model else {
@@ -95,6 +95,27 @@ fn drowned_outer_layer_uses_the_same_left_limb_atlas_as_its_base() {
             assert_eq!(outer.texture, 1);
             assert_eq!(outer.uv, [32.0, 48.0]);
             assert_eq!(outer.inflate, 0.25);
+        }
+    }
+}
+
+#[test]
+fn dedicated_baby_atlases_and_geometry_start_in_26_1() {
+    let catalog = EntityCatalog::builtin().unwrap();
+    for version in [4786, 4788, 4790, 4903, 5023] {
+        for id in ["zombie", "husk", "drowned"] {
+            let entity = resolve(&catalog, id, true, version);
+            let VariantModel::Parts(model) = &entity.variant.model else {
+                panic!("expected a parts variant");
+            };
+            assert_eq!(model.textures[0], format!("entity/zombie/{id}_baby"));
+            if id == "drowned" {
+                assert_eq!(model.textures[1], "entity/zombie/drowned_outer_layer_baby");
+            }
+            let head = resolved_part(&entity, "head");
+            assert_eq!(head.scale, [1.0; 3]);
+            assert_eq!(head.boxes[0].to[0] - head.boxes[0].from[0], 6.0);
+            assert_eq!(head.boxes[0].uv, [3.0, 3.0]);
         }
     }
 }
