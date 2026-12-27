@@ -224,6 +224,12 @@ impl Record {
         let material = matched.zip(materials).and_then(|(state, materials)| {
             let resolved = materials.resolve(state);
             let info = materials.info_for(state)?;
+            // An ordinary moving piston renders its carried block as a detail.
+            // It has no static faces to check for models or textures.
+            if name.as_deref() == Some("minecraft:moving_piston") && resolved.model.quads.is_empty()
+            {
+                return Some(info.kind);
+            }
             if info.kind == MaterialKind::Unknown || resolved.model.quads.is_empty() {
                 diagnose(MISSING_MODEL, "state");
             } else if !info.textured {
@@ -267,7 +273,8 @@ impl Record {
         };
         for diagnostic in emitted {
             diagnostics.insert(diagnostic.code);
-            let locations = paths::locations(diagnostic, &canonical, &block.data, &reads);
+            let locations =
+                paths::locations(diagnostic, &canonical, block.local_pos, &block.data, &reads);
             if !locations.is_empty() {
                 diagnostic_paths
                     .entry(diagnostic.code)

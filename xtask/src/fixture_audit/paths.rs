@@ -115,15 +115,13 @@ pub(super) fn disclosed_reads(reads: &BTreeSet<String>) -> BTreeSet<String> {
 pub(super) fn locations(
     diagnostic: &EntityMeshDiagnostic,
     id: &str,
+    local_pos: [u32; 3],
     data: &NbtCompound,
     reads: &BTreeSet<String>,
 ) -> BTreeSet<String> {
     if diagnostic.code == MISSING_TEXT && matches!(id, "minecraft:sign" | "minecraft:hanging_sign")
     {
-        return sign_lines(data)
-            .into_iter()
-            .filter_map(|path| public_path(&path))
-            .collect();
+        return sign_locations(&diagnostic.message, local_pos, data);
     }
     let Some((prefix, _)) = diagnostic
         .message
@@ -176,23 +174,44 @@ fn visible_item(
     reads.contains(&path).then_some(path)
 }
 
-// Missing glyphs are reported per sign. Locate its selected, nonempty lines
-// without printing the text or claiming a particular glyph failed.
+fn sign_locations(message: &str, local_pos: [u32; 3], data: &NbtCompound) -> BTreeSet<String> {
+    if message == "sign font snapshot unavailable" {
+        // The entire text pass was skipped; report its saved inputs.
+        return sign_lines(data);
+    }
+    let prefix = format!("block {local_pos:?}: sign font unavailable at ");
+    let Some(fields) = message.strip_prefix(&prefix) else {
+        // A sign-wide glyph/resource diagnostic does not identify a line.
+        return BTreeSet::new();
+    };
+    // Only disclose fixed paths for selected input slots on this sign.
+    // The message identifies the affected slots, but contributes no output text.
+    let fields: BTreeSet<_> = fields.split(", ").collect();
+    sign_lines(data)
+        .into_iter()
+        .filter(|path| fields.contains(path.as_str()))
+        .collect()
+}
+
 fn sign_lines(data: &NbtCompound) -> BTreeSet<String> {
     let mut paths = BTreeSet::new();
-    let nonempty = |value: &NbtValue| !matches!(value, NbtValue::String(s) if s.is_empty());
+    let text_input = |value: &NbtValue| match value {
+        NbtValue::String(text) => !text.is_empty(),
+        NbtValue::Compound(_) => true,
+        _ => false,
+    };
     for side in ["front_text", "back_text"] {
         if let Some(NbtValue::Compound(fields)) = data.get(side) {
             if let Some(NbtValue::List(messages)) = fields.get("messages") {
                 for (i, message) in messages.values.iter().take(4).enumerate() {
-                    if nonempty(message) {
+                    if text_input(message) {
                         paths.insert(format!("{side}.messages[{i}]"));
                     }
                 }
             }
         } else if side == "front_text" {
             for line in ["Text1", "Text2", "Text3", "Text4"] {
-                if data.get(line).is_some_and(nonempty) {
+                if data.get(line).is_some_and(text_input) {
                     paths.insert(line.into());
                 }
             }
