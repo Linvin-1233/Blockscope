@@ -917,6 +917,58 @@
       ]
     },
     {
+      "id": "minecraft:creaking_transient",
+      "versions": {
+        "min": 4080,
+        "max": 4082
+      },
+      "category": "monster",
+      "dimensions": {
+        "width": 0.9,
+        "height": 2.7
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "creaking_legacy",
+            "textures": ["entity/creaking/creaking"]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.2–1.21.3",
+          "notes": "EntityRenderers uses CreakingRenderer for both IDs. The transient type is noSave and noSummon; a static entity has no persisted heart or activation state."
+        }
+      ]
+    },
+    {
+      "id": "minecraft:creaking",
+      "versions": {
+        "min": 4080,
+        "max": 4082
+      },
+      "category": "monster",
+      "dimensions": {
+        "width": 0.9,
+        "height": 2.7
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "creaking_legacy",
+            "textures": ["entity/creaking/creaking"]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.2–1.21.3",
+          "notes": "CreakingRenderer draws the emissive eyes only when the synchronized IS_ACTIVE flag is set. This flag defaults to false and is not saved to entity NBT."
+        }
+      ]
+    },
+    {
       "id": "minecraft:creaking",
       "versions": {
         "min": 4189,
