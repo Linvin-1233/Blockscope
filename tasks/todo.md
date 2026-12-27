@@ -671,6 +671,9 @@ Capability map: `tasks/entity-rendering-capability-map.md`
         Remaining exactness limits: tropical fish only common packed variants
         (DSL has no bitfield extraction), glow squid fullbright unavailable,
         per-variant hitbox dimensions unavailable.
+  - [x] Correct turtle baby UVs and release-specific egg rendering. Compare the
+        official layers and saved keys across 24 clients; exercise four states
+        through the CLI and inspect the underside. Individual visual approval remains open.
   - [x] Merged `entity/animals-land`: 15 land mammals and variants/babies.
         Eleven focused tests pass; includes added. Armadillo shell/rolled pose,
         camel sitting, environmental strider cold texture, saddle layers and
