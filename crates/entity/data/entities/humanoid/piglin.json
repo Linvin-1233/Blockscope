@@ -132,7 +132,100 @@
     {
       "id": "minecraft:piglin",
       "versions": {
-        "min": 4671,
+        "min": 3578,
+        "max": 4671
+      },
+      "category": "humanoid",
+      "dimensions": { "width": 0.6, "height": 1.95 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "when": { "path": "IsBaby", "eq": true },
+          "model": {
+            "kind": "parts",
+            "family": "piglin_baby_pre_26",
+            "textures": ["entity/piglin/piglin"]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.2"
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "piglin_adult",
+            "textures": ["entity/piglin/piglin"],
+            "pose": {
+              "headPart": "head",
+              "fixedRotations": {
+                "right_arm": [0, 0, -5.729578],
+                "left_arm": [0, 0, 5.729578],
+                "right_ear": [0, 0, -34.58366],
+                "left_ear": [0, 0, 34.58366]
+              }
+            }
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:zombified_piglin",
+      "versions": {
+        "min": 3578,
+        "max": 4671
+      },
+      "category": "humanoid",
+      "dimensions": { "width": 0.6, "height": 1.95 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "when": { "path": "IsBaby", "eq": true },
+          "model": {
+            "kind": "parts",
+            "family": "piglin_baby_pre_26",
+            "textures": ["entity/piglin/zombified_piglin"],
+            "pose": {
+              "headPart": "head",
+              "fixedRotations": {
+                "right_arm": [80, -5.729578, -5.729578],
+                "left_arm": [80, 5.729578, 5.729578],
+                "right_ear": [0, 0, -34.58366],
+                "left_ear": [0, 0, 34.58366]
+              }
+            }
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.2"
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "zombified_piglin_adult",
+            "textures": ["entity/piglin/zombified_piglin"],
+            "pose": {
+              "headPart": "head",
+              "fixedRotations": {
+                "right_arm": [80, -5.729578, -5.729578],
+                "left_arm": [80, 5.729578, 5.729578],
+                "right_ear": [0, 0, -34.58366],
+                "left_ear": [0, 0, 34.58366]
+              }
+            }
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:piglin",
+      "versions": {
+        "min": 4786,
         "max": 5023
       },
       "category": "humanoid",
@@ -175,7 +268,7 @@
     {
       "id": "minecraft:zombified_piglin",
       "versions": {
-        "min": 4671,
+        "min": 4786,
         "max": 5023
       },
       "category": "humanoid",
