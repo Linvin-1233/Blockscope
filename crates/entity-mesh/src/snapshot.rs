@@ -146,13 +146,21 @@ pub(crate) fn build_entity_mesh_for_content(
                         shulker_orientation(&resolved.state),
                     );
                     let root = crate::projectile::root(&resolved, world).unwrap_or(root);
+                    let equipped = crate::block::equipped_block(entity, data_version);
+                    let mut pose = std::borrow::Cow::Borrowed(&resolved.pose);
+                    if equipped
+                        .as_ref()
+                        .is_some_and(|block| block.replaces_sulfur_inner(inputs.materials))
+                    {
+                        pose.to_mut().hidden_parts.insert("inner_cube".into());
+                    }
                     let output = build_parts(&PartsInput {
                         entity,
                         state: &resolved.state,
                         family,
                         parts,
                         material: &material,
-                        pose: &resolved.pose,
+                        pose: &pose,
                         textures: &texture_sources.textures,
                         texture_offset: texture_sources.entity_offset,
                         root,
@@ -173,7 +181,7 @@ pub(crate) fn build_entity_mesh_for_content(
                         ));
                     }
                     quads = output.quads;
-                    let attachments = crate::attachment::build_attachments(
+                    let mut attachments = crate::attachment::build_attachments(
                         entity,
                         &resolved.state,
                         parts,
@@ -186,6 +194,14 @@ pub(crate) fn build_entity_mesh_for_content(
                         texture_sources.text_offset,
                         data_version,
                     );
+                    if let Some(block) = equipped {
+                        block.append(
+                            inputs.materials,
+                            root,
+                            output.part_transforms.get("head").copied(),
+                            &mut attachments,
+                        );
+                    }
                     statistics.attachments += attachments.attachments;
                     quads.extend(attachments.quads);
                     if attachments.missing_item
