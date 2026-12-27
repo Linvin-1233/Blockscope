@@ -7,13 +7,19 @@ on:
   pull_request:
     paths:
       - "xtask/**"
-      - "crates/entity/**"
+      - "crates/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
       - ".github/workflows/entity-sync.yml"
   push:
     branches: [main]
     paths:
       - "xtask/**"
-      - "crates/entity/**"
+      - "crates/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
       - ".github/workflows/entity-sync.yml"
   schedule:
     - cron: "17 4 * * *"
