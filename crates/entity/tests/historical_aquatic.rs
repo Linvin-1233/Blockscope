@@ -189,6 +189,85 @@ fn turtle_egg_belly_uses_the_release_saved_key_and_hides_on_babies() {
 }
 
 #[test]
+fn turtle_legacy_babies_keep_adult_uvs_without_the_egg_belly() {
+    for version in [3463, 3465] {
+        let baby = resolve(
+            "turtle",
+            version,
+            &[("Age", NbtValue::Int(-1)), ("HasEgg", NbtValue::Byte(1))],
+        );
+        assert_eq!(baby.variant.id, "baby");
+        assert_eq!(texture(&baby, version), "entity/turtle/big_sea_turtle");
+        let model = family(&baby);
+        assert_eq!(model.texture_size, [128, 64]);
+        let head = part(&model.parts, "head");
+        let head_box = &head.boxes[0];
+        assert_eq!(head_box.uv, [3.0, 0.0]);
+        assert_eq!(
+            head_box.to[0] - head_box.from[0],
+            6.0,
+            "UV width at {version}"
+        );
+        assert_eq!(head.scale, [1.0 / 6.0; 3]);
+        assert!(!model.all_part_names().contains(&"egg_belly"));
+        assert_eq!(model.translation, [0.0; 3]);
+    }
+}
+
+#[test]
+fn turtle_baby_atlas_changes_after_1_21_11() {
+    let saved_baby = [("Age", NbtValue::Int(-1)), ("has_egg", NbtValue::Byte(1))];
+    let before = resolve("turtle", 4556, &saved_baby);
+    let last_old = resolve("turtle", 4671, &saved_baby);
+    assert_eq!(last_old.variant.id, "baby");
+    assert_eq!(family(&last_old).texture_size, [128, 64]);
+    assert_eq!(family(&last_old).parts, family(&before).parts);
+    assert_eq!(texture(&last_old, 4671), "entity/turtle/big_sea_turtle");
+
+    let modern = resolve("turtle", 4786, &saved_baby);
+    assert_eq!(modern.variant.id, "baby");
+    assert_eq!(family(&modern).texture_size, [16, 16]);
+    assert_eq!(texture(&modern, 4786), "entity/turtle/turtle_baby");
+    assert!(!family(&modern).all_part_names().contains(&"egg_belly"));
+    assert_eq!(family(&modern).translation, [0.0; 3]);
+}
+
+fn assert_adult_egg_state(versions: &[i32], key: &str, wrong_key: &str, lift: f32) {
+    for &version in versions {
+        let egg = resolve("turtle", version, &[(key, NbtValue::Byte(1))]);
+        assert_eq!(
+            family(&egg).translation,
+            [0.0, lift, 0.0],
+            "adult with {key} at {version}"
+        );
+        assert_eq!(egg.variant.id, "egg");
+        assert!(family(&egg).all_part_names().contains(&"egg_belly"));
+        assert!(!egg.pose.hidden_parts.contains("egg_belly"));
+
+        for fields in [
+            &[][..],
+            &[(key, NbtValue::Byte(0))],
+            &[(wrong_key, NbtValue::Byte(1))],
+        ] {
+            let adult = resolve("turtle", version, fields);
+            assert_eq!(adult.variant.id, "default");
+            assert_eq!(family(&adult).translation, [0.0; 3]);
+            assert!(adult.pose.hidden_parts.contains("egg_belly"));
+        }
+    }
+}
+
+#[test]
+fn turtle_legacy_adults_lift_when_has_egg_is_saved() {
+    assert_adult_egg_state(&[3463, 3465], "HasEgg", "has_egg", 0.08);
+}
+
+#[test]
+fn turtle_adults_lift_one_pixel_when_has_egg_is_saved() {
+    assert_adult_egg_state(&[4671, 4786, 5023], "has_egg", "HasEgg", 0.0625);
+}
+
+#[test]
 fn pufferfish_puff_state_uses_the_release_fin_uv_and_nonzero_nonmedium_is_big() {
     for (version, uv, span) in [(3955, [8.0, 22.0], 1.0), (4080, [18.0, 20.0], 5.0)] {
         let medium = resolve("pufferfish", version, &[("PuffState", NbtValue::Int(1))]);
