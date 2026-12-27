@@ -334,16 +334,35 @@ Third round (2026-12-27, integrated):
       position, but labels, the status beam and the structure frame
       still require client viewer context.
 - [x] 1.20.1 evidence: version matrix 122 used/verified families, 0
-      explicit gaps; vanilla layered audit 43/43.
+      explicit gaps; vanilla layered audit 43/43
+      (`.agent/evidence/salmon-static-offset/formal-audit.log`, exit 0).
 - [x] Ender dragon special passes (`b651a22`): saved death/eye passes
       are supported on CPU/DDA, with GPU requests falling back to the
       complete CPU renderer; synthetic 5 cases / 25 images.
-- [ ] Still pending: original private scenes are still missing; dynamic
+- [x] Default item coverage at final code `06cc3d9`
+      (`renders/handoff/item-coverage-round3-final.json`): 24/24
+      versions, 33,687 default item pairings, and `item-coverage
+      --require-complete` passes with every denominator matched to the
+      same-version registry.
+- [ ] GUI dynamic bundle selection: default stacks run in Fixed
+      context; a hovered bundle's selection is transient GUI state with
+      no persistent saved index, so `bundle/selected_item` stays
+      unresolved and its diagnostic is retained. The strict
+      default-stack scan does not certify that GUI render.
+- [x] Final workspace gates at `06cc3d9`
+      (`.agent/evidence/final-round3/rerun3-summary.md`): `cargo xtask
+      check` (1,515 passed / 0 failed / 17 ignored), `cargo build
+      --workspace`, GPU Clippy, Worker WASM Clippy and
+      `git diff --check origin/main...HEAD` all exit 0. Python unittest
+      passed earlier (36 tests) and was unchanged, so it was not re-run.
+- [ ] Still pending, kept separate from the completed gates above:
+      the five original private files are still missing; dynamic
       gateway beams and the other runtime-context effects above, plus
       Glowing, remain deferred; manual item-by-item approval is not
-      done, and the full workspace gate is left to the end. The
-      measurements above cover only their stated scopes and do not
-      claim overall completion.
+      done (`renders/handoff/gallery-round3/index.html`, 3,425 pairs
+      awaiting human review; no `reviewed` flag changed). The
+      measurements above cover only their stated scopes; no release or
+      overall completion is claimed.
 
 ### Local evidence refresh — 2026-12-27
 
