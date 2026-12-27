@@ -70,6 +70,33 @@ impl Rgba {
     }
 }
 
+/// Material layer used by the future rasterizer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RenderLayer {
+    Opaque,
+    Cutout,
+    Translucent,
+}
+
+impl RenderLayer {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Opaque => "opaque",
+            Self::Cutout => "cutout",
+            Self::Translucent => "translucent",
+        }
+    }
+
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Opaque => 0,
+            Self::Cutout => 1,
+            Self::Translucent => 2,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -105,32 +132,5 @@ mod tests {
         assert!(super::redstone_color(7).r > one.r);
         assert!(super::redstone_color(7).r < high.r);
         assert_eq!(super::redstone_color(99), high);
-    }
-}
-
-/// Material layer used by the future rasterizer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum RenderLayer {
-    Opaque,
-    Cutout,
-    Translucent,
-}
-
-impl RenderLayer {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Opaque => "opaque",
-            Self::Cutout => "cutout",
-            Self::Translucent => "translucent",
-        }
-    }
-
-    pub const fn index(self) -> usize {
-        match self {
-            Self::Opaque => 0,
-            Self::Cutout => 1,
-            Self::Translucent => 2,
-        }
     }
 }

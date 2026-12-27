@@ -172,6 +172,7 @@ below are approved. Existing completion and visual gates are unchanged.
 - [x] Apply CI formatting/lint repairs for 40f113f: normalize reported Rust
       formatting, preserve lazy depth selection with an explicit match, and
       iterate mushroom quads directly without weakening the three-layer oracle.
+      Keep material-layer declarations before the mesh color test module.
       Changed-file rustfmt and native GPU/WASM Clippy pass on installed Rust 1.100;
       retain all existing remote quality gates and unrelated local changes.
 
