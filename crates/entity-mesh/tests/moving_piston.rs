@@ -232,6 +232,43 @@ fn carried_block_moves_without_inventing_a_head_and_expands_bounds() {
 }
 
 #[test]
+fn overlapping_piston_records_only_render_for_the_cell_owner() {
+    let root = tempfile::tempdir().unwrap();
+    let assets = assets(root.path());
+    let old = scene(3463, Some(payload("gold_block", &[], 5, 0.5, true, false)));
+    let new = scene(3463, Some(payload("gold_block", &[], 5, 0.25, true, false)));
+    let overlapping = |mut last: Region| {
+        last.name = "final".into();
+        Scene::new(
+            old.metadata.clone(),
+            vec![old.regions[0].clone(), last],
+            Vec::new(),
+        )
+        .unwrap()
+    };
+
+    let mut outcomes = Vec::new();
+    for block in ["stone", "air"] {
+        let mut last = new.regions[0].clone();
+        last.palette[0] = BlockStateKey::simple(format!("minecraft:{block}"));
+        last.block_entities.clear();
+        let result = prepare(&overlapping(last), Some(&assets), true);
+        outcomes.push((
+            block,
+            result.mesh.statistics.quads,
+            result.report.entities.quads,
+        ));
+    }
+    assert_eq!(outcomes, [("stone", 6, 0), ("air", 0, 0)]);
+
+    let result = prepare(&overlapping(new.regions[0].clone()), Some(&assets), true);
+    assert_eq!(
+        surfaces(&result),
+        vec![([-32.75, -31.75], [255, 192, 0, 255], RenderLayer::Opaque)]
+    );
+}
+
+#[test]
 fn extension_and_retraction_select_different_head_phases() {
     let root = tempfile::tempdir().unwrap();
     let assets = assets(root.path());
