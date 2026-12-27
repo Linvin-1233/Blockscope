@@ -131,12 +131,18 @@ fn visit_part(
             .is_some_and(|texture| {
                 texture.path.ends_with("_eyes") || texture.path.ends_with("/eyes")
             });
+        // The experimental Breeze renders eyes and wind independently of its
+        // body, even though the eyes share the body's atlas.
+        let experimental_breeze_layer = input.family.id == "breeze_experimental"
+            && texture_override.is_none()
+            && matches!(texture_index, 1 | 2);
         if !part_visible
             || (input.pose.body_hidden
                 && !part.name.starts_with("armor_")
                 && !part.name.starts_with("animal_armor_")
                 && !part.name.starts_with("animal_saddle_")
-                && !eyes)
+                && !eyes
+                && !experimental_breeze_layer)
             || visible(model_box.visible_when.as_ref(), input.entity) == Some(false)
         {
             continue;
