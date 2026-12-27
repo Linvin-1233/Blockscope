@@ -34,6 +34,17 @@ fn equippable(slot: &str, key: &'static str, asset: &str) -> NbtCompound {
 }
 
 fn resolve(id: &str, version: i32, head: NbtValue, chest: NbtValue, small: bool) -> ResolvedEntity {
+    resolve_with_age(id, version, head, chest, small, false)
+}
+
+fn resolve_with_age(
+    id: &str,
+    version: i32,
+    head: NbtValue,
+    chest: NbtValue,
+    small: bool,
+    baby: bool,
+) -> ResolvedEntity {
     let equipped = if version >= 4325 {
         (
             "equipment",
@@ -51,6 +62,7 @@ fn resolve(id: &str, version: i32, head: NbtValue, chest: NbtValue, small: bool)
     let data = compound([
         equipped,
         ("Small", NbtValue::Byte(i8::from(small))),
+        ("IsBaby", NbtValue::Byte(i8::from(baby))),
         ("Invisible", NbtValue::Byte(1)),
         (
             "Pose",
@@ -230,5 +242,117 @@ fn armor_stand_wings_use_the_versioned_layer_including_when_small_and_invisible(
         }
         let wrong_slot = resolve("armor_stand", version, elytra, empty_stack(), small);
         assert_eq!(model(&wrong_slot).textures, model(&resolved).textures[..1]);
+    }
+}
+
+const WINGS: &str = "entity/equipment/wings/elytra";
+
+#[test]
+fn humanoid_mob_renderers_use_wings_for_both_direct_and_overridden_elytra() {
+    for (version, key) in [(4080, "model"), (4903, "asset_id")] {
+        for id in ["skeleton", "zombie", "piglin", "armor_stand"] {
+            let bare = resolve(id, version, empty_stack(), empty_stack(), false);
+            let chest_overridden = |asset| {
+                stack(
+                    "minecraft:iron_chestplate",
+                    Some(equippable("chest", key, asset)),
+                )
+            };
+            for chest in [
+                stack("minecraft:elytra", None),
+                chest_overridden("minecraft:elytra"),
+            ] {
+                let rendered = resolve(id, version, empty_stack(), chest, false);
+                let appended = &model(&rendered).textures[model(&bare).textures.len()..];
+                assert_eq!(appended, [WINGS], "{id} at {version}");
+                let ResolvedModel::Parts { family } = &rendered.model else {
+                    panic!("parts required");
+                };
+                assert_eq!(
+                    family
+                        .parts
+                        .iter()
+                        .filter(|part| part.name.ends_with("_wing"))
+                        .count(),
+                    2
+                );
+            }
+            let diamond = resolve(
+                id,
+                version,
+                empty_stack(),
+                chest_overridden("minecraft:diamond"),
+                false,
+            );
+            assert_eq!(
+                model(&diamond).textures[model(&bare).textures.len()..],
+                ["entity/equipment/humanoid/diamond"]
+            );
+        }
+    }
+}
+
+#[test]
+fn baby_humanoids_use_the_baby_wings_instead_of_rescaling_the_adult_uvs() {
+    for (version, y, texture) in [
+        (3465, 12.0, "entity/elytra"),
+        (4080, 11.992, WINGS),
+        (4903, 11.992, WINGS),
+    ] {
+        for id in ["zombie", "piglin"] {
+            let baby = resolve_with_age(
+                id,
+                version,
+                empty_stack(),
+                stack("minecraft:elytra", None),
+                false,
+                true,
+            );
+            assert_eq!(baby.variant.id, "baby");
+            let textures = &model(&baby).textures;
+            assert_eq!(
+                textures.last().map(String::as_str),
+                Some(texture),
+                "{id} at {version}"
+            );
+            let ResolvedModel::Parts { family } = &baby.model else {
+                panic!("parts required");
+            };
+            let slot = textures.len() - 1;
+            assert_eq!(family.texture_sizes[&slot], [64, 32]);
+            let wing = family
+                .parts
+                .iter()
+                .find(|part| part.name == "armor_chest_elytra_left_wing")
+                .unwrap();
+            assert_eq!(wing.pivot, [2.5, y, 2.0]);
+            assert_eq!(wing.scale, [0.5; 3]);
+            assert_eq!(wing.boxes[0].uv, [22.0, 0.0]);
+            assert_eq!(wing.boxes[0].to[1] - wing.boxes[0].from[1], 20.0);
+        }
+    }
+}
+
+#[test]
+fn legacy_wings_require_elytra_and_renderers_without_a_wings_layer_never_add_it() {
+    let elytra = stack("minecraft:elytra", None);
+    let old = resolve("skeleton", 3955, empty_stack(), elytra.clone(), false);
+    assert_eq!(model(&old).textures[1..], ["entity/elytra"]);
+    let patched = stack(
+        "minecraft:iron_chestplate",
+        Some(equippable("chest", "model", "minecraft:elytra")),
+    );
+    let old = resolve("skeleton", 3955, empty_stack(), patched, false);
+    assert_eq!(model(&old).textures[1..], ["models/armor/iron_layer_1"]);
+    for id in ["villager", "pillager", "giant"] {
+        for version in [3465, 4903] {
+            let bare = resolve(id, version, empty_stack(), empty_stack(), false);
+            let chest = resolve(id, version, empty_stack(), elytra.clone(), false);
+            assert_eq!(
+                model(&chest).textures,
+                model(&bare).textures,
+                "{id} at {version}"
+            );
+        }
     }
 }
