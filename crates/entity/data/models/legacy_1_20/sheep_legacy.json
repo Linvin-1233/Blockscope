@@ -155,7 +155,7 @@
           "pivot": [-1.5, 6.0, -2.5],
           "rotation": [0.0, 0.0, 0.0],
           "boxes": [
-            { "from": [-2.5, 0.0, -3.5], "to": [-0.5, 6.0, -1.5], "uv": [0.0, 16.0] }
+            { "from": [-2.5, 0.0, -3.5], "to": [-0.5, 6.0, -1.5], "uv": [0.0, 8.0], "uvScale": [0.5, 0.5] }
           ],
           "children": []
         },
@@ -164,7 +164,7 @@
           "pivot": [-1.5, 6.0, 3.5],
           "rotation": [0.0, 0.0, 0.0],
           "boxes": [
-            { "from": [-2.5, 0.0, 2.5], "to": [-0.5, 6.0, 4.5], "uv": [0.0, 16.0] }
+            { "from": [-2.5, 0.0, 2.5], "to": [-0.5, 6.0, 4.5], "uv": [0.0, 8.0], "uvScale": [0.5, 0.5] }
           ],
           "children": []
         },
@@ -173,7 +173,7 @@
           "pivot": [1.5, 6.0, 3.5],
           "rotation": [0.0, 0.0, 0.0],
           "boxes": [
-            { "from": [0.5, 0.0, 2.5], "to": [2.5, 6.0, 4.5], "uv": [0.0, 16.0] }
+            { "from": [0.5, 0.0, 2.5], "to": [2.5, 6.0, 4.5], "uv": [0.0, 8.0], "uvScale": [0.5, 0.5] }
           ],
           "children": []
         },
@@ -182,7 +182,7 @@
           "pivot": [0.0, 9.5, 1.0],
           "rotation": [-90.000004, 0.0, 0.0],
           "boxes": [
-            { "from": [-2.0, 6.5, -2.5], "to": [2.0, 14.5, 0.5], "uv": [28.0, 8.0] }
+            { "from": [-2.0, 6.5, -2.5], "to": [2.0, 14.5, 0.5], "uv": [14.0, 4.0], "uvScale": [0.5, 0.5] }
           ],
           "children": []
         },
@@ -191,14 +191,14 @@
           "pivot": [1.5, 6.0, -2.5],
           "rotation": [0.0, 0.0, 0.0],
           "boxes": [
-            { "from": [0.5, 0.0, -3.5], "to": [2.5, 6.0, -1.5], "uv": [0.0, 16.0] }
+            { "from": [0.5, 0.0, -3.5], "to": [2.5, 6.0, -1.5], "uv": [0.0, 8.0], "uvScale": [0.5, 0.5] }
           ],
           "children": []
         }
       ],
       "reviewed": false,
       "sourceVersion": "1.20.1",
-      "notes": "1.20.1 SHEEP layer with the SheepModel AgeableListModel transform (head offset 8/4, body scale 0.5, bodyYOffset 24). Baby sheep use the adult sheep texture."
+      "notes": "1.20.1 SHEEP layer with the SheepModel AgeableListModel transform (head offset 8/4, body scale 0.5, bodyYOffset 24). Half UV origins and atlas denominator retain the original cube UVs on the baked half-size body group."
     },
     {
       "id": "sheep_baby_wool_legacy",
@@ -221,8 +221,8 @@
           "pivot": [-1.5, 6.0, -2.5],
           "rotation": [0.0, 0.0, 0.0],
           "boxes": [
-            { "from": [-2.5, 0.0, -3.5], "to": [-0.5, 6.0, -1.5], "uv": [0.0, 16.0] },
-            { "from": [-2.5, 3.0, -3.5], "to": [-0.5, 6.0, -1.5], "uv": [0.0, 16.0], "texture": 1, "inflate": 0.25 }
+            { "from": [-2.5, 0.0, -3.5], "to": [-0.5, 6.0, -1.5], "uv": [0.0, 8.0], "uvScale": [0.5, 0.5] },
+            { "from": [-2.5, 3.0, -3.5], "to": [-0.5, 6.0, -1.5], "uv": [0.0, 8.0], "uvScale": [0.5, 0.5], "texture": 1, "inflate": 0.25 }
           ],
           "children": []
         },
@@ -231,8 +231,8 @@
           "pivot": [-1.5, 6.0, 3.5],
           "rotation": [0.0, 0.0, 0.0],
           "boxes": [
-            { "from": [-2.5, 0.0, 2.5], "to": [-0.5, 6.0, 4.5], "uv": [0.0, 16.0] },
-            { "from": [-2.5, 3.0, 2.5], "to": [-0.5, 6.0, 4.5], "uv": [0.0, 16.0], "texture": 1, "inflate": 0.25 }
+            { "from": [-2.5, 0.0, 2.5], "to": [-0.5, 6.0, 4.5], "uv": [0.0, 8.0], "uvScale": [0.5, 0.5] },
+            { "from": [-2.5, 3.0, 2.5], "to": [-0.5, 6.0, 4.5], "uv": [0.0, 8.0], "uvScale": [0.5, 0.5], "texture": 1, "inflate": 0.25 }
           ],
           "children": []
         },
@@ -241,8 +241,8 @@
           "pivot": [1.5, 6.0, 3.5],
           "rotation": [0.0, 0.0, 0.0],
           "boxes": [
-            { "from": [0.5, 0.0, 2.5], "to": [2.5, 6.0, 4.5], "uv": [0.0, 16.0] },
-            { "from": [0.5, 3.0, 2.5], "to": [2.5, 6.0, 4.5], "uv": [0.0, 16.0], "texture": 1, "inflate": 0.25 }
+            { "from": [0.5, 0.0, 2.5], "to": [2.5, 6.0, 4.5], "uv": [0.0, 8.0], "uvScale": [0.5, 0.5] },
+            { "from": [0.5, 3.0, 2.5], "to": [2.5, 6.0, 4.5], "uv": [0.0, 8.0], "uvScale": [0.5, 0.5], "texture": 1, "inflate": 0.25 }
           ],
           "children": []
         },
@@ -251,8 +251,8 @@
           "pivot": [0.0, 9.5, 1.0],
           "rotation": [-90.000004, 0.0, 0.0],
           "boxes": [
-            { "from": [-2.0, 6.5, -2.5], "to": [2.0, 14.5, 0.5], "uv": [28.0, 8.0] },
-            { "from": [-2.0, 6.5, -2.5], "to": [2.0, 14.5, 0.5], "uv": [28.0, 8.0], "texture": 1, "inflate": 0.875 }
+            { "from": [-2.0, 6.5, -2.5], "to": [2.0, 14.5, 0.5], "uv": [14.0, 4.0], "uvScale": [0.5, 0.5] },
+            { "from": [-2.0, 6.5, -2.5], "to": [2.0, 14.5, 0.5], "uv": [14.0, 4.0], "uvScale": [0.5, 0.5], "texture": 1, "inflate": 0.875 }
           ],
           "children": []
         },
@@ -261,15 +261,15 @@
           "pivot": [1.5, 6.0, -2.5],
           "rotation": [0.0, 0.0, 0.0],
           "boxes": [
-            { "from": [0.5, 0.0, -3.5], "to": [2.5, 6.0, -1.5], "uv": [0.0, 16.0] },
-            { "from": [0.5, 3.0, -3.5], "to": [2.5, 6.0, -1.5], "uv": [0.0, 16.0], "texture": 1, "inflate": 0.25 }
+            { "from": [0.5, 0.0, -3.5], "to": [2.5, 6.0, -1.5], "uv": [0.0, 8.0], "uvScale": [0.5, 0.5] },
+            { "from": [0.5, 3.0, -3.5], "to": [2.5, 6.0, -1.5], "uv": [0.0, 8.0], "uvScale": [0.5, 0.5], "texture": 1, "inflate": 0.25 }
           ],
           "children": []
         }
       ],
       "reviewed": false,
       "sourceVersion": "1.20.1",
-      "notes": "1.20.1 SHEEP base layer plus SHEEP_FUR overlay in slot 1 with the baby SheepModel transform. Fur grow 0.6 on the head and 0.5/1.75 on body and legs."
+      "notes": "1.20.1 SHEEP base layer plus SHEEP_FUR overlay in slot 1 with the baby SheepModel transform. The baked half-size body group uses half UV origins and atlas denominator for both layers. Fur inflate is 0.6 on the head, 0.875 on the body, and 0.25 on the legs."
     }
   ]
 }

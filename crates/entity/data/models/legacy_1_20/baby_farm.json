@@ -22,7 +22,7 @@
           "pivot": [-2.0, 6.0, -3.0],
           "rotation": [0.0, 0.0, 0.0],
           "boxes": [
-            { "from": [-3.0, 0.0, -4.0], "to": [-1.0, 6.0, -2.0], "uv": [0.0, 16.0] }
+            { "from": [-3.0, 0.0, -4.0], "to": [-1.0, 6.0, -2.0], "uv": [0.0, 8.0], "uvScale": [0.5, 0.5] }
           ],
           "children": []
         },
@@ -31,7 +31,7 @@
           "pivot": [-2.0, 6.0, 3.5],
           "rotation": [0.0, 0.0, 0.0],
           "boxes": [
-            { "from": [-3.0, 0.0, 2.5], "to": [-1.0, 6.0, 4.5], "uv": [0.0, 16.0] }
+            { "from": [-3.0, 0.0, 2.5], "to": [-1.0, 6.0, 4.5], "uv": [0.0, 8.0], "uvScale": [0.5, 0.5] }
           ],
           "children": []
         },
@@ -40,7 +40,7 @@
           "pivot": [2.0, 6.0, 3.5],
           "rotation": [0.0, 0.0, 0.0],
           "boxes": [
-            { "from": [1.0, 0.0, 2.5], "to": [3.0, 6.0, 4.5], "uv": [0.0, 16.0] }
+            { "from": [1.0, 0.0, 2.5], "to": [3.0, 6.0, 4.5], "uv": [0.0, 8.0], "uvScale": [0.5, 0.5] }
           ],
           "children": []
         },
@@ -49,8 +49,8 @@
           "pivot": [0.0, 9.5, 1.0],
           "rotation": [-90.0, 0.0, 0.0],
           "boxes": [
-            { "from": [-3.0, 5.5, -2.5], "to": [3.0, 14.5, 2.5], "uv": [18.0, 4.0] },
-            { "from": [-1.0, 5.5, -3.0], "to": [1.0, 8.5, -2.5], "uv": [52.0, 0.0] }
+            { "from": [-3.0, 5.5, -2.5], "to": [3.0, 14.5, 2.5], "uv": [9.0, 2.0], "uvScale": [0.5, 0.5] },
+            { "from": [-1.0, 5.5, -3.0], "to": [1.0, 8.5, -2.5], "uv": [26.0, 0.0], "uvScale": [0.5, 0.5] }
           ],
           "children": []
         },
@@ -59,7 +59,7 @@
           "pivot": [2.0, 6.0, -3.0],
           "rotation": [0.0, 0.0, 0.0],
           "boxes": [
-            { "from": [1.0, 0.0, -4.0], "to": [3.0, 6.0, -2.0], "uv": [0.0, 16.0] }
+            { "from": [1.0, 0.0, -4.0], "to": [3.0, 6.0, -2.0], "uv": [0.0, 8.0], "uvScale": [0.5, 0.5] }
           ],
           "children": []
         }
@@ -67,7 +67,7 @@
       "pose": { "headPart": "head" },
       "reviewed": false,
       "sourceVersion": "1.20.1",
-      "notes": "1.20.1 baby cow from the COW layer and CowModel AgeableListModel parameters. Body scale 0.5 and head/body offsets are baked into the cuboids; MOOSHROOM shares this geometry."
+      "notes": "1.20.1 baby cow from the COW layer and CowModel AgeableListModel parameters; MOOSHROOM shares this geometry. The baked half-size body group pairs half UV origins with a half atlas denominator to retain the original cube UVs."
     },
     {
       "id": "pig_baby_legacy",
@@ -89,7 +89,7 @@
           "pivot": [-1.5, 3.0, -2.5],
           "rotation": [0.0, 0.0, 0.0],
           "boxes": [
-            { "from": [-2.5, 0.0, -3.5], "to": [-0.5, 3.0, -1.5], "uv": [0.0, 16.0] }
+            { "from": [-2.5, 0.0, -3.5], "to": [-0.5, 3.0, -1.5], "uv": [0.0, 8.0], "uvScale": [0.5, 0.5] }
           ],
           "children": []
         },
@@ -98,7 +98,7 @@
           "pivot": [-1.5, 3.0, 3.5],
           "rotation": [0.0, 0.0, 0.0],
           "boxes": [
-            { "from": [-2.5, 0.0, 2.5], "to": [-0.5, 3.0, 4.5], "uv": [0.0, 16.0] }
+            { "from": [-2.5, 0.0, 2.5], "to": [-0.5, 3.0, 4.5], "uv": [0.0, 8.0], "uvScale": [0.5, 0.5] }
           ],
           "children": []
         },
@@ -107,7 +107,7 @@
           "pivot": [1.5, 3.0, 3.5],
           "rotation": [0.0, 0.0, 0.0],
           "boxes": [
-            { "from": [0.5, 0.0, 2.5], "to": [2.5, 3.0, 4.5], "uv": [0.0, 16.0] }
+            { "from": [0.5, 0.0, 2.5], "to": [2.5, 3.0, 4.5], "uv": [0.0, 8.0], "uvScale": [0.5, 0.5] }
           ],
           "children": []
         },
@@ -116,7 +116,7 @@
           "pivot": [0.0, 6.5, 1.0],
           "rotation": [-90.0, 0.0, 0.0],
           "boxes": [
-            { "from": [-2.5, 3.5, -2.5], "to": [2.5, 11.5, 1.5], "uv": [28.0, 8.0] }
+            { "from": [-2.5, 3.5, -2.5], "to": [2.5, 11.5, 1.5], "uv": [14.0, 4.0], "uvScale": [0.5, 0.5] }
           ],
           "children": []
         },
@@ -125,7 +125,7 @@
           "pivot": [1.5, 3.0, -2.5],
           "rotation": [0.0, 0.0, 0.0],
           "boxes": [
-            { "from": [0.5, 0.0, -3.5], "to": [2.5, 3.0, -1.5], "uv": [0.0, 16.0] }
+            { "from": [0.5, 0.0, -3.5], "to": [2.5, 3.0, -1.5], "uv": [0.0, 8.0], "uvScale": [0.5, 0.5] }
           ],
           "children": []
         }
@@ -133,7 +133,7 @@
       "pose": { "headPart": "head" },
       "reviewed": false,
       "sourceVersion": "1.20.1",
-      "notes": "1.20.1 baby pig from the PIG layer and PigModel AgeableListModel parameters. Body scale 0.5 and head/body offsets are baked into the cuboids."
+      "notes": "1.20.1 baby pig from the PIG layer and PigModel AgeableListModel parameters. Half UV origins and atlas denominator retain the original cube UVs on the baked half-size body group."
     },
     {
       "id": "chicken_baby_legacy",
@@ -163,7 +163,7 @@
           "pivot": [0.5, 2.5, 0.5],
           "rotation": [0.0, 0.0, 0.0],
           "boxes": [
-            { "from": [0.0, 0.0, -1.0], "to": [1.5, 2.5, 0.5], "uv": [26.0, 0.0] }
+            { "from": [0.0, 0.0, -1.0], "to": [1.5, 2.5, 0.5], "uv": [13.0, 0.0], "uvScale": [0.5, 0.5] }
           ],
           "children": []
         },
@@ -172,7 +172,7 @@
           "pivot": [-1.0, 2.5, 0.5],
           "rotation": [0.0, 0.0, 0.0],
           "boxes": [
-            { "from": [-1.5, 0.0, -1.0], "to": [0.0, 2.5, 0.5], "uv": [26.0, 0.0] }
+            { "from": [-1.5, 0.0, -1.0], "to": [0.0, 2.5, 0.5], "uv": [13.0, 0.0], "uvScale": [0.5, 0.5] }
           ],
           "children": []
         },
@@ -181,7 +181,7 @@
           "pivot": [-2.0, 5.5, 0.0],
           "rotation": [0.0, 0.0, 0.0],
           "boxes": [
-            { "from": [-2.0, 3.5, -1.5], "to": [-1.5, 5.5, 1.5], "uv": [24.0, 13.0] }
+            { "from": [-2.0, 3.5, -1.5], "to": [-1.5, 5.5, 1.5], "uv": [12.0, 6.5], "uvScale": [0.5, 0.5] }
           ],
           "children": []
         },
@@ -190,7 +190,7 @@
           "pivot": [2.0, 5.5, 0.0],
           "rotation": [0.0, 0.0, 0.0],
           "boxes": [
-            { "from": [1.5, 3.5, -1.5], "to": [2.0, 5.5, 1.5], "uv": [24.0, 13.0] }
+            { "from": [1.5, 3.5, -1.5], "to": [2.0, 5.5, 1.5], "uv": [12.0, 6.5], "uvScale": [0.5, 0.5] }
           ],
           "children": []
         },
@@ -199,7 +199,7 @@
           "pivot": [0.0, 4.0, 0.0],
           "rotation": [-90.0, 0.0, 0.0],
           "boxes": [
-            { "from": [-1.5, 2.0, -1.5], "to": [1.5, 6.0, 1.5], "uv": [0.0, 9.0] }
+            { "from": [-1.5, 2.0, -1.5], "to": [1.5, 6.0, 1.5], "uv": [0.0, 4.5], "uvScale": [0.5, 0.5] }
           ],
           "children": []
         },
@@ -216,7 +216,7 @@
       "pose": { "headPart": "head" },
       "reviewed": false,
       "sourceVersion": "1.20.1",
-      "notes": "1.20.1 baby chicken from the CHICKEN layer and ChickenModel AgeableListModel parameters. Head parts keep scale 1; only the body group is scaled to 0.5."
+      "notes": "1.20.1 baby chicken from the CHICKEN layer and ChickenModel AgeableListModel parameters. The head group stays full size; half UV origins and atlas denominator retain the original cube UVs on the baked half-size body group."
     },
     {
       "id": "hoglin_baby_legacy",
