@@ -22,27 +22,31 @@
           },
           "model": {
             "kind": "parts",
-            "family": "axolotl_baby",
+            "family": "axolotl_baby_1_21",
             "textures": [
-              "entity/axolotl/axolotl_lucy_baby"
+              "entity/axolotl/axolotl_lucy"
             ],
             "textureSelectors": [
               {
                 "slot": 0,
                 "source": "Variant",
                 "cases": {
-                  "0": "entity/axolotl/axolotl_lucy_baby",
-                  "1": "entity/axolotl/axolotl_wild_baby",
-                  "2": "entity/axolotl/axolotl_gold_baby",
-                  "3": "entity/axolotl/axolotl_cyan_baby",
-                  "4": "entity/axolotl/axolotl_blue_baby"
+                  "0": "entity/axolotl/axolotl_lucy",
+                  "1": "entity/axolotl/axolotl_wild",
+                  "2": "entity/axolotl/axolotl_gold",
+                  "3": "entity/axolotl/axolotl_cyan",
+                  "4": "entity/axolotl/axolotl_blue"
                 },
-                "default": "entity/axolotl/axolotl_lucy_baby"
+                "default": "entity/axolotl/axolotl_lucy"
               }
-            ]
+            ],
+            "pose": {
+              "headPart": "head"
+            }
           },
           "reviewed": false,
-          "sourceVersion": "1.21.11"
+          "sourceVersion": "1.21.11",
+          "notes": "1.21.11 uses the 1.21.2–1.21.10 baked half-scale AXOLOTL_BABY layer and the adult atlas."
         },
         {
           "id": "default",

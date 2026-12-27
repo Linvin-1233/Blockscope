@@ -489,7 +489,7 @@ fn legacy_baby_transforms_switch_at_the_verified_boundary() {
             "polar_bear_baby",
         ),
         ("minecraft:turtle", "turtle_baby_legacy", "turtle_baby"),
-        ("minecraft:axolotl", "axolotl_baby_legacy", "axolotl_baby"),
+        ("minecraft:axolotl", "axolotl_legacy", "axolotl_baby_1_21"),
         ("minecraft:wolf", "wolf_baby_legacy", "wolf_baby"),
         ("minecraft:sniffer", "sniffer_baby_legacy", "sniffer_baby"),
     ] {
@@ -535,7 +535,8 @@ fn legacy_geometry_keeps_the_release_specific_boxes() {
         .iter()
         .find(|part| part.name == "body_back")
         .unwrap();
-    assert_eq!(body_back.pivot[2], 8.0);
+    // The old renderer's local Z offset shifts the raw pivot from 8 by −6.4 px.
+    assert_eq!(body_back.pivot[2], 1.6);
 
     let wolf = family("wolf_legacy");
     let leg = wolf

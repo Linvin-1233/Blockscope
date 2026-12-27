@@ -295,7 +295,7 @@
         }
       ],
       "reviewed": false,
-      "sourceVersion": "1.21.2–1.21.10",
+      "sourceVersion": "1.21.2–1.21.11",
       "notes": "Baked AXOLOTL_BABY half-scale root; adult cuboids and UVs remain unscaled.",
       "pose": {"headPart": "head"}
     }

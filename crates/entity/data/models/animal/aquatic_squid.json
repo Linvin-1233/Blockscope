@@ -4,7 +4,7 @@
     {
       "id": "squid_adult",
       "textureSize": [64, 32],
-      "translation": [0, 0, 0],
+      "translation": [0, -0.7, 0],
       "parts": [
         {
           "name": "tentacle0",
@@ -86,7 +86,7 @@
     {
       "id": "squid_baby",
       "textureSize": [32, 32],
-      "translation": [0, 0, 0],
+      "translation": [0, -0.35, 0],
       "parts": [
         {
           "name": "tentacle0",
@@ -168,7 +168,7 @@
     {
       "id": "glow_squid_adult",
       "textureSize": [64, 32],
-      "translation": [0, 0, 0],
+      "translation": [0, -0.7, 0],
       "parts": [
         {
           "name": "tentacle0",
@@ -250,7 +250,7 @@
     {
       "id": "glow_squid_baby",
       "textureSize": [32, 32],
-      "translation": [0, 0, 0],
+      "translation": [0, -0.35, 0],
       "parts": [
         {
           "name": "tentacle0",
@@ -405,7 +405,7 @@
         }
       ],
       "reviewed": false,
-      "sourceVersion": "1.20.2–1.21.10",
+      "sourceVersion": "1.20–1.21.11",
       "notes": "Baked SQUID and GLOW_SQUID layers coincide. SquidRenderer at rest translates by +0.5 then −1.2 blocks.",
       "translation": [0,-0.7,0]
     },
@@ -492,7 +492,7 @@
         }
       ],
       "reviewed": false,
-      "sourceVersion": "1.21.2–1.21.10",
+      "sourceVersion": "1.21.2–1.21.11",
       "notes": "Baked SQUID_BABY and GLOW_SQUID_BABY layers coincide. SquidRenderer at rest translates by +0.25 then −0.6 blocks.",
       "translation": [0,-0.35,0]
     }

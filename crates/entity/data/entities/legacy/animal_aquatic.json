@@ -72,14 +72,14 @@
           "id": "default",
           "model": {
             "kind": "parts",
-            "family": "glow_squid_adult",
+            "family": "squid_1_21",
             "textures": [
               "entity/squid/glow_squid"
             ]
           },
           "reviewed": false,
-          "sourceVersion": "1.20.1/1.21.11",
-          "notes": "26.2 GlowSquidRenderer raises block light to 15; the current RenderLayer DSL has no emissive/fullbright layer, so only geometry and texture selection are encoded."
+          "sourceVersion": "1.20/1.20.1",
+          "notes": "The static renderer does not apply GlowSquidRenderer’s DarkTicksRemaining block-light adjustment."
         }
       ]
     },
@@ -100,13 +100,13 @@
           "id": "default",
           "model": {
             "kind": "parts",
-            "family": "squid_adult",
+            "family": "squid_1_21",
             "textures": [
               "entity/squid/squid"
             ]
           },
           "reviewed": false,
-          "sourceVersion": "1.20.1/1.21.11"
+          "sourceVersion": "1.20/1.20.1"
         }
       ]
     },
@@ -158,28 +158,32 @@
           },
           "model": {
             "kind": "parts",
-            "family": "axolotl_baby_legacy",
+            "family": "axolotl_legacy",
             "textures": [
-              "entity/axolotl/axolotl_lucy_baby"
+              "entity/axolotl/axolotl_lucy"
             ],
             "textureSelectors": [
               {
                 "slot": 0,
                 "source": "Variant",
                 "cases": {
-                  "0": "entity/axolotl/axolotl_lucy_baby",
-                  "1": "entity/axolotl/axolotl_wild_baby",
-                  "2": "entity/axolotl/axolotl_gold_baby",
-                  "3": "entity/axolotl/axolotl_cyan_baby",
-                  "4": "entity/axolotl/axolotl_blue_baby"
+                  "0": "entity/axolotl/axolotl_lucy",
+                  "1": "entity/axolotl/axolotl_wild",
+                  "2": "entity/axolotl/axolotl_gold",
+                  "3": "entity/axolotl/axolotl_cyan",
+                  "4": "entity/axolotl/axolotl_blue"
                 },
-                "default": "entity/axolotl/axolotl_lucy_baby"
+                "default": "entity/axolotl/axolotl_lucy"
               }
-            ]
+            ],
+            "pose": {
+              "headPart": "head"
+            },
+            "scale": 0.5
           },
           "reviewed": false,
           "sourceVersion": "1.20.1",
-          "notes": "1.20.1 baby geometry is baked from the model's AgeableListModel/AgeableHierarchicalModel parameters."
+          "notes": "AgeableListModel halves the body group on the adult 64×64 atlas; the head group is empty."
         },
         {
           "id": "default",
@@ -226,8 +230,16 @@
         {
           "id": "big",
           "when": {
-            "path": "PuffState",
-            "gte": 2
+            "any": [
+              {
+                "path": "PuffState",
+                "lt": 0
+              },
+              {
+                "path": "PuffState",
+                "gte": 2
+              }
+            ]
           },
           "model": {
             "kind": "parts",
@@ -266,7 +278,7 @@
           },
           "reviewed": false,
           "sourceVersion": "1.20.1",
-          "notes": "Missing PuffState uses the saved default 0; values above 2 clamp to the big state through gte 2."
+          "notes": "Missing PuffState reads as 0. The renderer selects small for 0, medium for 1, and big for all other saved integers."
         }
       ]
     },
@@ -379,26 +391,27 @@
           },
           "model": {
             "kind": "parts",
-            "family": "glow_squid_baby",
-            "textures": [
-              "entity/squid/glow_squid_baby"
-            ]
-          },
-          "reviewed": false,
-          "sourceVersion": "26.2"
-        },
-        {
-          "id": "default",
-          "model": {
-            "kind": "parts",
-            "family": "glow_squid_adult",
+            "family": "squid_baby_1_21",
             "textures": [
               "entity/squid/glow_squid"
             ]
           },
           "reviewed": false,
-          "sourceVersion": "26.2",
-          "notes": "26.2 GlowSquidRenderer raises block light to 15; the current RenderLayer DSL has no emissive/fullbright layer, so only geometry and texture selection are encoded."
+          "sourceVersion": "1.21.11",
+          "notes": "The static renderer does not apply GlowSquidRenderer’s DarkTicksRemaining block-light adjustment."
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "squid_1_21",
+            "textures": [
+              "entity/squid/glow_squid"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.11",
+          "notes": "The static renderer does not apply GlowSquidRenderer’s DarkTicksRemaining block-light adjustment."
         }
       ]
     },
@@ -423,25 +436,25 @@
           },
           "model": {
             "kind": "parts",
-            "family": "squid_baby",
-            "textures": [
-              "entity/squid/squid_baby"
-            ]
-          },
-          "reviewed": false,
-          "sourceVersion": "26.2"
-        },
-        {
-          "id": "default",
-          "model": {
-            "kind": "parts",
-            "family": "squid_adult",
+            "family": "squid_baby_1_21",
             "textures": [
               "entity/squid/squid"
             ]
           },
           "reviewed": false,
-          "sourceVersion": "26.2"
+          "sourceVersion": "1.21.11"
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "squid_1_21",
+            "textures": [
+              "entity/squid/squid"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.11"
         }
       ]
     },
