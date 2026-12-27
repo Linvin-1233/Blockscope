@@ -10,6 +10,8 @@ fn model_box(from: [f32; 3], to: [f32; 3]) -> ModelBox {
         from,
         to,
         uv: [0.0, 0.0],
+        uv_scale: [1.0; 2],
+        visible_faces: [true; 6],
         texture: 0,
         inflate: 0.0,
         mirror: false,
@@ -93,6 +95,7 @@ fn pose(part_rotations: BTreeMap<String, [f32; 3]>) -> ResolvedPose {
         part_rotations,
         part_translations: Default::default(),
         hidden_parts: BTreeSet::new(),
+        body_hidden: false,
         scale: 1.0,
     }
 }

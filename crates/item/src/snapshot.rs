@@ -44,10 +44,11 @@ pub struct ItemRenderer {
 
 impl ItemRenderer {
     pub fn open(source: AssetSource) -> Result<Self, ItemError> {
+        let textures = RefCell::new(TextureSet::for_source(&source));
         Ok(Self {
             source,
             models: HashMap::new(),
-            textures: RefCell::new(TextureSet::new()),
+            textures,
             diagnostics: ItemDiagnostics::default(),
             handlers: SpecialItemHandlers::default(),
         })
@@ -67,7 +68,7 @@ impl ItemRenderer {
             return;
         }
 
-        let model = if stack.id == "minecraft:air" {
+        let mut model = if stack.id == "minecraft:air" {
             self.diagnostics.empty_models += 1;
             ItemModel::Empty
         } else if data_version >= 4189 {
@@ -107,11 +108,22 @@ impl ItemRenderer {
             );
             loaded.unwrap_or(ItemModel::Missing)
         };
+        crate::special_geometry::prepare(
+            &mut model,
+            stack,
+            data_version,
+            &self.source,
+            &mut self.textures.borrow_mut(),
+            &mut self.diagnostics,
+            &mut self.handlers,
+        );
         self.diagnostics.items_loaded += 1;
         if matches!(model, ItemModel::Missing) {
             self.diagnostics.unknown_items += 1;
         }
-        self.models.insert(key, Arc::new(model));
+        if self.source.check_texture_budget().is_ok() {
+            self.models.insert(key, Arc::new(model));
+        }
     }
 
     pub fn snapshot(&self) -> ItemSnapshot {
@@ -172,9 +184,7 @@ impl ItemSnapshot {
         );
 
         let mut diagnostics = self.diagnostics.clone();
-        if let Some(special) = &special
-            && !self.handlers.is_registered(&special.kind)
-        {
+        if special.is_some() {
             diagnostics.missing_special_handlers += 1;
         }
 
@@ -342,6 +352,9 @@ fn resolve_model(
             );
         }
         ItemModel::Special(value) => {
+            if value.kind == "bundle/selected_item" && !context.bundle_selected {
+                return;
+            }
             if special.is_none() {
                 let mut value = value.clone();
                 value.transformation = value.transformation.then(parent);
@@ -381,11 +394,26 @@ fn resolve_geometry(
         geometry.display.get(context.display_context),
         context.display_context,
     );
-    let transform = display.then(geometry.transformation).then(parent);
+    // Unlike cuboid JSON, special renderer vertices are native model pixels.
+    // Vanilla applies the complete special node transform before ItemTransform's
+    // centering/display matrix (ItemStackRenderState.LayerRenderState).
+    let transform = if geometry.kind == ItemMeshKind::Special {
+        Transform::scale([1.0 / 16.0; 3])
+            .then(geometry.transformation)
+            .then(parent)
+            .then(Transform::scale([16.0; 3]))
+            .then(display)
+    } else {
+        display.then(geometry.transformation).then(parent)
+    };
     let had_quads = !quads.is_empty();
     for quad in &geometry.quads {
         let mut quad = quad.clone();
-        transform_quad(&mut quad, transform);
+        if geometry.kind == ItemMeshKind::Special {
+            crate::special_shapes::map_quad(&mut quad, transform);
+        } else {
+            transform_quad(&mut quad, transform);
+        }
         if quad.texture == NO_TEXTURE {
             quad.tint = Rgba::rgb(0x9E, 0x9E, 0x9E);
             quad.layer = Some(RenderLayer::Opaque);
@@ -482,6 +510,12 @@ pub struct ItemMesh {
 }
 
 impl ItemMesh {
+    /// Only unresolved special descriptors remain here; successful built-ins
+    /// emit ordinary, transformed quads and require no downstream handler.
+    pub fn has_unresolved_special(&self) -> bool {
+        self.special.is_some()
+    }
+
     pub fn is_empty(&self) -> bool {
         self.quads.is_empty() && self.special.is_none()
     }

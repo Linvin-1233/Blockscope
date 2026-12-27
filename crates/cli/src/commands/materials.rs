@@ -14,6 +14,8 @@ pub(crate) struct MaterialsArgs {
     assets: AssetArgs,
     #[command(flatten)]
     limits: LimitArgs,
+    #[command(flatten)]
+    content: crate::EntityContentArgs,
 }
 
 pub(crate) fn run(args: MaterialsArgs) -> Result<(), CliError> {
@@ -33,14 +35,59 @@ pub(crate) fn run(args: MaterialsArgs) -> Result<(), CliError> {
     assets_stage.finish();
     let report_stage = progress.stage("Analyzing coverage");
     let report = materials.report(&scene);
+    let mut prepared = crate::prepare_scene(
+        scene,
+        Some(&materials),
+        &crate::mesh_limits(args.limits.force_limits),
+        blockscope_entity_mesh::ScenePreparationOptions {
+            content: args.content.options(),
+            ..Default::default()
+        },
+    )?;
+    crate::note_ignored_block_entity_nbt(&mut prepared.report, args.limits.ignore_block_entity_nbt);
     report_stage.finish();
+    let (textured_quads, untextured_quads) = prepared
+        .mesh
+        .pages
+        .iter()
+        .flat_map(|page| &page.quads)
+        .fold((0u64, 0u64), |(textured, untextured), quad| {
+            if quad.texture == blockscope_mesh::NO_TEXTURE {
+                (textured, untextured + 1)
+            } else {
+                (textured + 1, untextured)
+            }
+        });
+    let textures = prepared.textures.as_ref();
 
     if args.json {
-        let json = serde_json::to_string_pretty(&report).map_err(CliError::internal)?;
+        let mut value = serde_json::to_value(&report).map_err(CliError::internal)?;
+        value["renderReport"] = crate::render_report_json(&prepared.report, "none")?;
+        value["renderMaterials"] = serde_json::json!({
+            "textures": textures.map(|textures| textures.len()).unwrap_or(0),
+            "textureBytes": textures.map(|textures| textures.bytes()).unwrap_or(0),
+            "missingTextures": textures.map(|textures| textures.missing()).unwrap_or(0),
+            "missingPaths": textures.map(|textures| textures.missing_paths()).unwrap_or(&[]),
+            "texturedQuads": textured_quads,
+            "untexturedQuads": untextured_quads,
+        });
+        let json = serde_json::to_string_pretty(&value).map_err(CliError::internal)?;
         println!("{json}");
         return Ok(());
     }
 
+    crate::print_content_diagnostics(&prepared.report)?;
+    ui::outln!(
+        "{MUTED}render materials:{MUTED:#} {} textures, {} textured quads, {} color-only quads",
+        textures.map(|textures| textures.len()).unwrap_or(0),
+        textured_quads,
+        untextured_quads
+    );
+    ui::outln!(
+        "{MUTED}supplemental geometry:{MUTED:#} {} quads, {} attachments",
+        prepared.report.entities.quads,
+        prepared.report.entities.attachments
+    );
     ui::outln!(
         "{MUTED}file:{MUTED:#} {ACCENT}{}{ACCENT:#}",
         args.file.display()

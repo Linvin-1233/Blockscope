@@ -14,7 +14,7 @@ pub fn run(args: &Args) -> Result<()> {
             .arg(format!("--{name}"))
             .arg(args.require_option(name)?);
     }
-    for name in ["size", "id", "witnesses"] {
+    for name in ["size", "id", "witnesses", "cases", "views"] {
         if args.flag(name) && args.option(name).is_none() {
             return Err(Error::message(format!("missing value for --{name}")));
         }

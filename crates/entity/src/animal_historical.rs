@@ -1,0 +1,126 @@
+use crate::{EntityVariant, ModelFamily, ResolvedPose, VariantModel};
+use blockscope_scene::Entity;
+use serde::Deserialize;
+use std::sync::{Arc, LazyLock};
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Layers {
+    schema_version: u32,
+    families: Vec<ModelFamily>,
+}
+
+static LAYERS: LazyLock<Vec<ModelFamily>> = LazyLock::new(|| {
+    [
+        include_str!("../data/models/animal/historical_1_21_11_mammals.json"),
+        include_str!("../data/models/animal/historical_1_21_11_mounts.json"),
+        include_str!("../data/models/animal/historical_1_21_11_equipment.json"),
+    ]
+    .into_iter()
+    .flat_map(|json| {
+        let layers: Layers = serde_json::from_str(json).expect("audited 1.21.11 animal layers");
+        assert_eq!(layers.schema_version, 1);
+        layers.families
+    })
+    .collect()
+});
+
+pub(crate) fn layer(id: &str) -> &'static ModelFamily {
+    LAYERS
+        .iter()
+        .find(|family| family.id == id)
+        .expect("audited historical layer id")
+}
+
+/// These layers are read from the supplied 1.21.11 client, independently of
+/// the 26.2 species models. In particular its babies retain their old atlases
+/// and per-part scales, and equipment still has separate baby meshes.
+pub(crate) fn prepare(
+    entity: &Entity,
+    data_version: i32,
+    family: &mut Arc<ModelFamily>,
+    variant: &mut Arc<EntityVariant>,
+    pose: &mut ResolvedPose,
+) {
+    if data_version != 4671 {
+        return;
+    }
+    let species = entity.id.strip_prefix("minecraft:").unwrap_or("");
+    if !matches!(
+        species,
+        "pig"
+            | "strider"
+            | "camel"
+            | "horse"
+            | "donkey"
+            | "mule"
+            | "skeleton_horse"
+            | "zombie_horse"
+            | "wolf"
+            | "cat"
+            | "fox"
+            | "dolphin"
+            | "armadillo"
+            | "goat"
+            | "mooshroom"
+    ) {
+        return;
+    }
+    let id = format!(
+        "{species}{}_1_21_11",
+        if family.id.contains("_baby") {
+            "_baby"
+        } else {
+            ""
+        }
+    );
+    let source = layer(&id);
+    let family = Arc::make_mut(family);
+    family.parts.clone_from(&source.parts);
+    if species == "armadillo" {
+        // The constructor exposes the rolled cube; its idle renderer hides it.
+        // Historical saved roll animation remains a separately unverified state.
+        pose.hidden_parts.insert("cube".into());
+    }
+    family.texture_size = source.texture_size;
+    family.texture_sizes.clone_from(&source.texture_sizes);
+    family.translation = source.translation;
+    family.source_version.clone_from(&source.source_version);
+    family.notes.clone_from(&source.notes);
+    // CAT/CAT_BABY bake the renderer's 0.8 root scale into the layer.
+    pose.scale = 1.0;
+    if let VariantModel::Parts(parts) = &mut Arc::make_mut(variant).model {
+        parts.scale = 1.0;
+        for path in &mut parts.textures {
+            *path = texture_path(path);
+        }
+        for selector in &mut parts.texture_selectors {
+            for path in selector.cases.values_mut() {
+                *path = texture_path(path);
+            }
+            if let Some(path) = &mut selector.default {
+                *path = texture_path(path);
+            }
+        }
+    }
+}
+
+/// Exact older asset names from the supplied client archive. The texture atlas
+/// belongs to the historical model above; removing a baby suffix is not used as
+/// evidence that a modern baby mesh would fit the older texture.
+fn texture_path(path: &str) -> String {
+    let path = path.strip_suffix("_baby").unwrap_or(path);
+    match path {
+        "entity/pig/pig_temperate" => "entity/pig/temperate_pig".into(),
+        "entity/pig/pig_cold" => "entity/pig/cold_pig".into(),
+        "entity/pig/pig_warm" => "entity/pig/warm_pig".into(),
+        "entity/fox/fox_snow" => "entity/fox/snow_fox".into(),
+        "entity/fox/fox_snow_sleep" => "entity/fox/snow_fox_sleep".into(),
+        "entity/armadillo/armadillo" => "entity/armadillo".into(),
+        "entity/dolphin/dolphin" => "entity/dolphin".into(),
+        _ => match path.strip_prefix("entity/cat/cat_") {
+            Some("collar") | None => path.into(),
+            Some(coat) => format!("entity/cat/{coat}"),
+        },
+    }
+}

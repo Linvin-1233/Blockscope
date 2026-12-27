@@ -123,7 +123,12 @@ crates/entity/data/models/misc.json
   绕序和逆转置法线。小盔甲架由真实 head 0.75 / 其他部件 0.5 缩放表示。
 - `texture` 是变体 `textures` 数组的下标。
 - `PartsVariant.textureTints` 可为每个贴图槽覆盖 tint；长度不能超过 `textures`。
-- `inflate` 可为负值表示收缩（例如女巫的痣）；`mirror` 翻转 U。
+- box 的 `uvScale` 默认 `[1,1]`，按原版 `CubeDefinition` 缩放图集归一化分母，
+  不缩放几何或原始展开尺寸；分量必须有限且大于零。
+- box 的 `visibleFaces` 默认六个 `true`，顺序为 Y-up 的
+  down/up/north/south/west/east，在 X 镜像之前选择面；不会为原版单面补背面。
+- `inflate` 可为负值表示收缩（例如女巫的痣）；`mirror` 交换 X 边界并反转
+  顶点/UV 配对，东西图集面随之互换，不是对每个原面单独翻转 U。
 - `visibleWhen` 使用与变体相同的谓词 DSL。
 - `pose.partBindings` 从 NBT 读取三元素列表作为部件旋转；缺失时使用 `default`。
 - `pose.fixedRotations` 是按部件名固定的静态旋转（度），不依赖 NBT；
@@ -384,11 +389,34 @@ cargo xtask entity-model-audit --jar <1.20.1-remapped.jar> --libraries <dir> --v
 `VERSION_AUDIT_SPECS` 中的 1.20.1 逐族表（12 个 legacy 族和 18 个复用族）。
 映射表不是全 catalog 或全版本覆盖。
 比较器会拒绝额外部件和未映射的纹理槽，并按容差做一对一 box 匹配。
-normalizer 对非单位子部件 scale、UV scale、多 root 和 root 自带 box 明确报错；
-root 缩放后的 cube 也会报错，直到 DSL 能保留缩放前的 UV 尺寸。此前的 50-family
-通过记录不能替代这些新检查。overlay 共享部件的完整变换等价性仍需最终顶点检查，审计成功不等于
+比较器已比较 box 的 `uvScale` 和 `visibleFaces`。旧逐族 normalizer 仍对非单位
+子部件 scale、多 root、root 自带 box 和缩放 root 下的 cube 明确报错；批量提取器
+能保留这些层级，但不以生成 JSON 代替最终顶点检查。此前的 50-family 通过记录
+不能替代这些检查。overlay 共享部件的完整变换等价性仍需最终顶点检查，审计成功不等于
 最终网格、运行时姿态或人工视觉验收成功。非零 family translation 会明确报告不支持；
 overlay rotation 始终比较，有旋转时也要求 pivot 一致，不能把绝对坐标相同视为变换等价。
+
+### 本地批量提取与离线复核
+
+```powershell
+cargo xtask entity-sync --offline --jar <local-client.jar> `
+  --libraries <matching-local-libraries> --profile 1.21.11 --output <new-empty-directory>
+cargo xtask entity-sync --offline --validate-only <saved-output-directory>
+```
+
+命名类模式默认使用 `--profile named`；历史 ABI 显式支持 `1.20.1`、`1.21.10`、
+`1.21.11`，配置必须与 JAR 内版本一致。提取时 `--offline` 必须同时提供本地 JAR 与依赖目录，
+不会调用下载器；`--validate-only` 仅读取已保存候选，不启动 JVM。依赖 ABI 不匹配
+会失败并保留日志及已读取的纹理尺寸，不会补装、模拟缺失类或移除版本检查。
+
+每次在一个 JVM 中遍历全部注册模型层，包括方块实体层。`inventory.json` 保存原始
+层级、局部变换、几何、变形、面选择、UV 与 UV 倍率；`texture-inventory.json`
+保存本地 PNG 的尺寸。候选模型仍为 `reviewed=false`，不改写现有注册。
+`extractor/` 的类文件、原始结果和日志保留用于复核。
+
+历史配置暂不提取实体注册表：`entityRegistryAvailable=false` 时，空实体列表不表示
+零缺失或零移除。原始层也不能证明构造器可见性、`setupAnim`、装备、材质选择、
+保存状态与版本差异正确；这些仍需显式实现、定向测试和用户逐项最终视觉审阅。
 
 `entity-model-layer` 读取 `LayerDefinitions.createRoots()` 的 baked layer，包含
 原版的 baby transform、外层和 overlay，适合生成精确模型数据；`entity-model-dump`
@@ -437,6 +465,34 @@ cargo xtask entity-version-audit --version 1.20.1 `
 提供了 self-hosted 运行模板：runner 通过 `MINECRAFT_CLIENT_JAR` 和
 `MINECRAFT_LIBRARIES` 提供本地 jar/库，仓库不提交任何 Minecraft 资产。
 
+## 静态持物与瞬态边界
+
+悦灵持物挂在 body 空间；恼鬼持物挂在对应 arm 空间，使用各自的缩放和位移，
+再应用公共第三人称物品变换。静态帧固定 tick=0，包含模型零时刻的身体、手臂、
+翅膀姿态及悦灵浮动偏移。变换依据本地 1.20.1 与 26.2 字节码核对，
+其他版本的正式一致性仍需各自证据和用户审阅。
+
+悦灵 holding/dancing 插值进度不是保存字段，固定为 0，不因拿着物品而猜成完整持物动画。
+`VexFlags` 可作为显式渲染标志选择冲锋姿态与纹理，但不声称原版保存 NBT 含此字段，
+也不从目标、速度或物品反推冲锋。缺失的瞬态上下文不能靠合成字段补成原始保存事实。
+
+雪傀儡缺失 `Pumpkin` 时保留原版默认南瓜；只有显式 false 才视为被剪过。
+四个本地 JAR 的保存字段读取／初始化字节码均已核查，但没有据此批准视觉表现。
+
+普通 `Invisible` 会同时隐藏蘑菇牛的蘑菇和雪傀儡的南瓜，不把这些原生附加层误当作
+仍可见的装备。蘑菇牛层的数值变换已核查四个本地 JAR 的字节码；这不等于批准其
+全部模型或版本。`Glowing` 的原版描边还需要专用绘制通道与观察者／队伍上下文：
+当前保留可绘制表面并报告 `ENTITY_MESH_MISSING_CONTEXT`，隐身时不以实色附加层冒充描边。
+
+药箭的纹理状态仅在四个已取证数据版本（3465、4556、4671、4903）补齐：
+旧版保存根字段 `Color` 优先于 `Potion`／`CustomPotionEffects`；现代版读取拾取物
+`item.components.minecraft:potion_contents`，不借旧根字段或物品名称推测效果。
+四个本地 renderer 均判断有符号颜色 `> 0`，不是 `!= -1`。现代推导色带不透明
+ARGB alpha、为负数；自定义整数保持其原始有符号值。旧版空效果列表与非空但
+全隐藏的效果列表也不同。这里只切换该版本原生 tipped atlas，不给整个箭体染色。
+旧版 billboard／版本回退、1.21.11 的几何来源以及方向、俯仰、shake 仍未完成；
+纹理选择的自动测试不构成完整实体支持或任何视觉批准。
+
 ## Model Authoring Checklist
 
 每个模型和变体在标记 `reviewed: true` 前检查：
@@ -448,7 +504,7 @@ cargo xtask entity-version-audit --version 1.20.1 `
 - [ ] 变体谓词覆盖全部目标 NBT 字段。
 - [ ] 贴图路径存在，且没有提交 Minecraft 资产。
 - [ ] `sourceVersion` 记录模型来源版本。
-- [ ] 至少一个代表样本通过人工或抽样视觉验收。
+- [ ] 用户逐个批准本项版本、状态和变体的最终视觉验收；抽样不批准未审阅项。
 
 ## Boundaries
 

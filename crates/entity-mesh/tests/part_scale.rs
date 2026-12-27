@@ -38,6 +38,7 @@ fn build(parts: Value) -> Vec<EntityQuad> {
         part_rotations: Default::default(),
         part_translations: Default::default(),
         hidden_parts: Default::default(),
+        body_hidden: false,
         scale: 1.0,
     };
     build_parts(&PartsInput {

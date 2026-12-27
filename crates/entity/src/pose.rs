@@ -82,5 +82,7 @@ pub struct ResolvedPose {
     /// Saved-pose offsets in the part's parent space, in Y-up model units.
     pub part_translations: BTreeMap<String, [f32; 3]>,
     pub hidden_parts: BTreeSet<String>,
+    /// Hide the living body while retaining equipment layers and attachment transforms.
+    pub body_hidden: bool,
     pub scale: f32,
 }

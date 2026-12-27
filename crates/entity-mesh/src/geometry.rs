@@ -32,19 +32,26 @@ pub fn box_quads(
     let height = f64::from(model_box.to[1]) - f64::from(model_box.from[1]);
     let depth = f64::from(model_box.to[2]) - f64::from(model_box.from[2]);
     if [width, height, depth].iter().any(|size| *size < 0.0)
+        || model_box
+            .uv_scale
+            .iter()
+            .any(|value| !value.is_finite() || *value <= 0.0)
         || (0..3)
             .any(|axis| !from[axis].is_finite() || !to[axis].is_finite() || to[axis] < from[axis])
     {
         return Vec::new();
     }
 
-    let texture_width = f64::from(texture_size[0].max(1));
-    let texture_height = f64::from(texture_size[1].max(1));
+    let texture_width = f64::from(texture_size[0].max(1)) * f64::from(model_box.uv_scale[0]);
+    let texture_height = f64::from(texture_size[1].max(1)) * f64::from(model_box.uv_scale[1]);
     let u = f64::from(model_box.uv[0]);
     let v = f64::from(model_box.uv[1]);
 
     let mut quads = Vec::with_capacity(6);
-    for face in FaceDirection::ALL {
+    for (face_index, face) in FaceDirection::ALL.into_iter().enumerate() {
+        if !model_box.visible_faces[face_index] {
+            continue;
+        }
         // A plane keeps both opposing faces for backface culling, not the four
         // zero-area edges. Lines and points consequently produce no quads.
         let axes = match face {
@@ -55,23 +62,32 @@ pub fn box_quads(
         if axes.iter().any(|&axis| to[axis] == from[axis]) {
             continue;
         }
-        let vertices = face_vertices(face, from, to);
+        let mut vertices = face_vertices(face, from, to);
         let rect = face_rect(face, u, v, depth, width, height);
         let mut uv = [[0.0f32; 2]; 4];
         for (index, vertex) in vertices.iter().enumerate() {
-            let mut nu = face_u(face, *vertex, from, to);
+            let nu = face_u(face, *vertex, from, to);
             let nv = face_v(face, *vertex, from, to);
-            if model_box.mirror {
-                nu = 1.0 - nu;
-            }
             uv[index] = [
                 ((rect[0] + nu * (rect[2] - rect[0])) / texture_width) as f32,
                 ((rect[1] + nv * (rect[3] - rect[1])) / texture_height) as f32,
             ];
         }
+        let mut normal = face.normal().map(f64::from);
+        if model_box.mirror {
+            // Cube swaps X bounds before constructing polygons, then reverses
+            // winding. Keep UVs attached to vertices: west/east atlas faces
+            // exchange sides, unlike flipping U within each same-facing face.
+            for vertex in &mut vertices {
+                vertex[0] = from[0] + to[0] - vertex[0];
+            }
+            vertices.reverse();
+            uv.reverse();
+            normal[0] = -normal[0];
+        }
         quads.push(EntityQuad::new(
             vertices,
-            face.normal().map(f64::from),
+            normal,
             uv,
             surface.texture,
             surface.color,
@@ -177,6 +193,8 @@ mod tests {
             from: [0.0, 0.0, 0.0],
             to: [2.0, 4.0, 6.0],
             uv: [0.0, 0.0],
+            uv_scale: [1.0; 2],
+            visible_faces: [true; 6],
             texture: 0,
             inflate: 0.0,
             mirror,
@@ -256,29 +274,6 @@ mod tests {
                         "{normal:?} {position:?}"
                     );
                 }
-            }
-        }
-    }
-
-    #[test]
-    fn mirror_flips_u_within_each_face() {
-        let plain = box_quads(&model_box(false), [64, 64], surface());
-        let mirrored = box_quads(&model_box(true), [64, 64], surface());
-        for (plain, mirrored) in plain.iter().zip(&mirrored) {
-            let left = plain
-                .uv
-                .iter()
-                .map(|uv| f64::from(uv[0]) * 64.0)
-                .fold(f64::INFINITY, f64::min);
-            let right = plain
-                .uv
-                .iter()
-                .map(|uv| f64::from(uv[0]) * 64.0)
-                .fold(f64::NEG_INFINITY, f64::max);
-            for index in 0..4 {
-                let plain_u = f64::from(plain.uv[index][0]) * 64.0;
-                let mirrored_u = f64::from(mirrored.uv[index][0]) * 64.0;
-                assert!((plain_u + mirrored_u - left - right).abs() < 1e-4);
             }
         }
     }

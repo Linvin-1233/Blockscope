@@ -1,11 +1,11 @@
 ---
-title: "Engine Protocol (v4)"
-description: "The v4 stdio protocol, render DTOs, error codes, and cross-platform supervisor contract."
+title: "Engine Protocol (v5)"
+description: "The v5 stdio protocol, render DTOs, error codes, and cross-platform supervisor contract."
 ---
 
 Wire protocol between an upper-layer service/supervisor and a standalone renderer process. The goal is one transport that behaves the same on Linux and Windows, with a single job in flight per process.
 
-**Status:** Implemented for `blockscope serve` and `blockscope supervise` (protocol v4).
+**Status:** Implemented for `blockscope serve` and `blockscope supervise` (protocol v5).
 
 ## Transport
 
@@ -15,7 +15,7 @@ Wire protocol between an upper-layer service/supervisor and a standalone rendere
 - No BOM, no pretty printing, no multi-line objects.
 - `stdout` carries protocol messages only. Logs and diagnostics go to `stderr`.
 - Standard input is read as raw bytes and decoded as UTF-8; do not route it through a console code page.
-- v4 uses no sockets. stdio is identical across supported platforms and needs no port allocation, firewall rule, or named-pipe path.
+- v5 uses no sockets. stdio is identical across supported platforms and needs no port allocation, firewall rule, or named-pipe path.
 
 ## Lifecycle
 
@@ -39,7 +39,7 @@ supervisor                          worker
 ### Messages
 
 ```json
-{"type":"hello","protocolVersion":4,"engineVersion":"0.5.0","platform":"windows","cores":12,
+{"type":"hello","protocolVersion":5,"engineVersion":"0.5.0","platform":"windows","cores":12,
  "cpuQuota":null,"memoryLimitBytes":51401564160,"memoryAvailableBytes":21526179840,
  "suggestedWorkers":4,"suggestedThreads":3,"suggestedMaxQuads":54313181,
  "cacheBytes":10763089920,
@@ -58,7 +58,17 @@ supervisor                          worker
 
 `hello` is printed only after the material set is ready, so the supervisor can size its pool from `suggestedWorkers` and `suggestedThreads` instead of guessing from the host. Values come from cgroup limits on Linux and `GlobalMemoryStatusEx` on Windows; see `blockscope capacity --json` for the same data from the command line. `cacheBytes` is the effective scene/mesh cache budget; `supervise` derives it from its per-worker memory ceiling and passes it to each child, while a standalone worker receiving `0` derives it from available memory.
 
-`video` is present in v4 even when ffmpeg is unavailable. `available` is false when ffmpeg is missing or older than 4.4; the object then carries a `reason` and empty `formats`/`encoders`. `encoders` lists the H.264 encoders compiled into the local ffmpeg plus `auto` and `software`; a listed hardware encoder may still fail its device probe, and the `encoder` returned in a result is authoritative. Hardware probes are lazy and cached for the process lifetime.
+`video` is present in v5 even when ffmpeg is unavailable. `available` is false when ffmpeg is missing or older than 4.4; the object then carries a `reason` and empty `formats`/`encoders`. `encoders` lists the H.264 encoders compiled into the local ffmpeg plus `auto` and `software`; a listed hardware encoder may still fail its device probe, and the `encoder` returned in a result is authoritative. Hardware probes are lazy and cached for the process lifetime.
+
+## Content, reports, and cache identity
+
+Protocol 5 includes ordinary entities, attachments, and NBT-dependent block-entity details by default. `includeEntities` and `includeBlockEntityDetails` are independent optional booleans. Omitted values inherit the process defaults (both true unless `serve`/`supervise` was started with `--no-entities` or `--no-block-entity-details`). Disabling entities does not disable sign text. Disabling details retains base block models. `--ignore-block-entity-nbt` controls parsing separately.
+
+Successful image and video results include `renderReport`: `schemaVersion: 1`, `content` (the effective flags), `renderBounds` (`min`, `maxExclusive`), `entities` (supplemental mesh statistics), `resources` (typed block/entity/item/text diagnostics and missing texture paths), ordered `diagnostics`, and `backendUsed` (the actual renderer, including CPU fallback). This is separate from the unchanged parser manifest schema 1 and scene hash. CLI JSON includes the same report; mesh/material coverage use `backendUsed: "none"` because they do not rasterize.
+
+Cache entries distinguish the input hash and effective content flags. Mesh options, asset configuration, model/catalog code, and report version are fixed for a worker process and therefore part of its process-scoped cache identity, not rehashed per request. Asset contents must remain unchanged for the process lifetime; restart workers after changing packs, jars, models, or binaries. A caller-supplied hash still permits a matching content variant to hit without reading the path. Switching flags cannot reuse another variant.
+
+Streaming is explicitly rejected with `STREAM_MESH_UNSUPPORTED` for supplemental content and base models requiring prepared overhang bounds. Base-model rejection is independent of content flags: disable streaming for these scenes. Supplemental-only scenes may instead explicitly disable unwanted content layers. Pure-block streaming remains available. CLI DDA supports supplemental pages but rejects position-replacing block-entity scenes with `DDA_REPLACEMENT_UNSUPPORTED`; use `--backend cpu` for those scenes. No path silently drops a layer or draws a replaced block twice. Clients must accept protocol 5 before submitting requests; older protocol clients must reject the handshake.
 
 ## Render request
 
@@ -327,7 +337,7 @@ Parser errors also pass through their stable `LitematicErrorCode` names, such as
 ```json
 {
   "type": "hello",
-  "protocolVersion": 4,
+  "protocolVersion": 5,
   "engineVersion": "0.5.0",
   "platform": "linux",
   "cores": 4,

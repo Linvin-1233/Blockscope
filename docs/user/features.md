@@ -20,7 +20,7 @@ The current workspace version is `0.5.2` and supports Windows, Linux, and macOS.
 - Optional offscreen `wgpu` GPU rasterization (`--features gpu`, `--backend gpu|auto`); Windows, macOS, and Linux GNU release archives enable it, while Linux musl and wasm builds stay CPU-only
 - Keyframed camera animation to MP4 or GIF through an external ffmpeg 4.4+ executable, with optional hardware encoding
 - Supersampling 1-4, multi-view output, parallel tiles, and paged streaming
-- `serve` worker and `supervise` process pool over newline-delimited JSON, including video jobs in protocol v4
+- `serve` worker and `supervise` process pool over newline-delimited JSON, including video jobs in protocol v5
 - Stateless [Cloudflare Workers](/user/cloudflare-workers) HTTP adapter for PNG rendering (CPU-only)
 - Capacity detection, memory budgets, mesh/render limits, and stable error codes
 - Golden manifest/PNG, concurrency, and protocol tests

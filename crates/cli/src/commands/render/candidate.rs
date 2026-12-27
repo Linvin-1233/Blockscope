@@ -256,8 +256,8 @@ pub(super) fn select(
         o.backend = RenderBackend::Cpu;
     }
     let full_mesh = args.stream_mesh == StreamMeshMode::Off
-        || stats.entities > 0
-        || (stats.block_entities > 0 && blockscope_entity_mesh::has_sign_text(scene));
+        || blockscope_entity_mesh::requires_prepared_bounds(scene)
+        || blockscope_entity_mesh::has_supplemental_geometry(scene, args.content.options());
     Ok(Some(Decision {
         features,
         dda,

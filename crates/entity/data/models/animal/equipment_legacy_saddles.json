@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "families": [
+    {
+      "id": "pig_saddle_legacy",
+      "textureSize": [64,32],
+      "translation": [0.0,0.0,0.0],
+      "reviewed": false,
+      "sourceVersion": "1.20.1",
+      "notes": "Local 1.20.1: PigRenderer fqm/feb fed.aK bakes PigModel with deformation 0.5; StriderRenderer frh/feb fed.by shares the identical STRIDER layer. Baby transformations are exact renderer/AgeableListModel transforms, not resized UV boxes.",
+      "parts": [
+        {"name":"head","pivot":[0.0,12.0,-6.0],"rotation":[0.0,0.0,0.0],"boxes":[{"from":[-4.0,8.0,-14.0],"to":[4.0,16.0,-6.0],"uv":[0.0,0.0],"inflate":0.5},{"from":[-2.0,9.0,-15.0],"to":[2.0,12.0,-14.0],"uv":[16.0,16.0],"inflate":0.5}],"children":[]},
+        {"name":"right_front_leg","pivot":[-3.0,6.0,-5.0],"rotation":[0.0,0.0,0.0],"boxes":[{"from":[-5.0,0.0,-7.0],"to":[-1.0,6.0,-3.0],"uv":[0.0,16.0],"inflate":0.5}],"children":[]},
+        {"name":"right_hind_leg","pivot":[-3.0,6.0,7.0],"rotation":[0.0,0.0,0.0],"boxes":[{"from":[-5.0,0.0,5.0],"to":[-1.0,6.0,9.0],"uv":[0.0,16.0],"inflate":0.5}],"children":[]},
+        {"name":"left_hind_leg","pivot":[3.0,6.0,7.0],"rotation":[0.0,0.0,0.0],"boxes":[{"from":[1.0,0.0,5.0],"to":[5.0,6.0,9.0],"uv":[0.0,16.0],"inflate":0.5}],"children":[]},
+        {"name":"body","pivot":[0.0,13.0,2.0],"rotation":[-90.0,0.0,0.0],"boxes":[{"from":[-5.0,7.0,-5.0],"to":[5.0,23.0,3.0],"uv":[28.0,8.0],"inflate":0.5}],"children":[]},
+        {"name":"left_front_leg","pivot":[3.0,6.0,-5.0],"rotation":[0.0,0.0,0.0],"boxes":[{"from":[1.0,0.0,-7.0],"to":[5.0,6.0,-3.0],"uv":[0.0,16.0],"inflate":0.5}],"children":[]}
+      ]
+    },
+    {
+      "id": "pig_baby_saddle_legacy",
+      "textureSize": [64,32],
+      "translation": [0.0,0.0,0.0],
+      "reviewed": false,
+      "sourceVersion": "1.20.1",
+      "notes": "Local 1.20.1: PigRenderer fqm/feb fed.aK bakes PigModel with deformation 0.5; StriderRenderer frh/feb fed.by shares the identical STRIDER layer. Baby transformations are exact renderer/AgeableListModel transforms, not resized UV boxes.",
+      "parts": [
+        {"name":"__legacy_body__","pivot":[0,0,0],"scale":[0.5,0.5,0.5],"children":[{"name":"right_front_leg","pivot":[-3.0,6.0,-5.0],"rotation":[0.0,0.0,0.0],"boxes":[{"from":[-5.0,0.0,-7.0],"to":[-1.0,6.0,-3.0],"uv":[0.0,16.0],"inflate":0.5}],"children":[]},{"name":"right_hind_leg","pivot":[-3.0,6.0,7.0],"rotation":[0.0,0.0,0.0],"boxes":[{"from":[-5.0,0.0,5.0],"to":[-1.0,6.0,9.0],"uv":[0.0,16.0],"inflate":0.5}],"children":[]},{"name":"left_hind_leg","pivot":[3.0,6.0,7.0],"rotation":[0.0,0.0,0.0],"boxes":[{"from":[1.0,0.0,5.0],"to":[5.0,6.0,9.0],"uv":[0.0,16.0],"inflate":0.5}],"children":[]},{"name":"body","pivot":[0.0,13.0,2.0],"rotation":[-90.0,0.0,0.0],"boxes":[{"from":[-5.0,7.0,-5.0],"to":[5.0,23.0,3.0],"uv":[28.0,8.0],"inflate":0.5}],"children":[]},{"name":"left_front_leg","pivot":[3.0,6.0,-5.0],"rotation":[0.0,0.0,0.0],"boxes":[{"from":[1.0,0.0,-7.0],"to":[5.0,6.0,-3.0],"uv":[0.0,16.0],"inflate":0.5}],"children":[]}]},
+        {"name":"__legacy_head__","pivot":[0,-4,4],"scale":[1,1,1],"children":[{"name":"head","pivot":[0.0,8.0,-2.0],"rotation":[0.0,0.0,0.0],"boxes":[{"from":[-4.0,4.0,-10.0],"to":[4.0,12.0,-2.0],"uv":[0.0,0.0],"inflate":0.5},{"from":[-2.0,5.0,-11.0],"to":[2.0,8.0,-10.0],"uv":[16.0,16.0],"inflate":0.5}],"children":[]}]}
+      ]
+    },
+    {
+      "id": "strider_saddle_legacy",
+      "textureSize": [64,128],
+      "reviewed": false,
+      "sourceVersion": "1.20.1",
+      "notes": "Local 1.20.1: PigRenderer fqm/feb fed.aK bakes PigModel with deformation 0.5; StriderRenderer frh/feb fed.by shares the identical STRIDER layer. Baby transformations are exact renderer/AgeableListModel transforms, not resized UV boxes.",
+      "parts": [
+        {"name":"left_leg","pivot":[4.0,16.0,0.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[2.0,0.0,-2.0],"to":[6.0,16.0,2.0],"uv":[0.0,55.0]}]},
+        {"name":"right_leg","pivot":[-4.0,16.0,0.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-6.0,0.0,-2.0],"to":[-2.0,16.0,2.0],"uv":[0.0,32.0]}]},
+        {"name":"body","pivot":[0.0,23.0,0.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-8.0,15.0,-8.0],"to":[8.0,29.0,8.0],"uv":[0.0,0.0]}],"children":[{"name":"right_top_bristle","pivot":[-8.0,28.0,-8.0],"rotation":[-0.0,0.0,50.00000022934557],"boxes":[{"from":[-20.0,28.0,-8.0],"to":[-8.0,28.0,8.0],"uv":[16.0,33.0],"mirror":true}]},{"name":"right_bottom_bristle","pivot":[-8.0,19.0,-8.0],"rotation":[-0.0,0.0,70.00000135240782],"boxes":[{"from":[-20.0,19.0,-8.0],"to":[-8.0,19.0,8.0],"uv":[16.0,65.0],"mirror":true}]},{"name":"left_top_bristle","pivot":[8.0,29.0,-8.0],"rotation":[-0.0,0.0,-50.00000022934557],"boxes":[{"from":[8.0,29.0,-8.0],"to":[20.0,29.0,8.0],"uv":[16.0,33.0]}]},{"name":"left_bottom_bristle","pivot":[8.0,20.0,-8.0],"rotation":[-0.0,0.0,-70.00000135240782],"boxes":[{"from":[8.0,20.0,-8.0],"to":[20.0,20.0,8.0],"uv":[16.0,65.0]}]},{"name":"right_middle_bristle","pivot":[-8.0,24.0,-8.0],"rotation":[-0.0,0.0,64.99999920952942],"boxes":[{"from":[-20.0,24.0,-8.0],"to":[-8.0,24.0,8.0],"uv":[16.0,49.0],"mirror":true}]},{"name":"left_middle_bristle","pivot":[8.0,25.0,-8.0],"rotation":[-0.0,0.0,-64.99999920952942],"boxes":[{"from":[8.0,25.0,-8.0],"to":[20.0,25.0,8.0],"uv":[16.0,49.0]}]}]}
+      ]
+    },
+    {
+      "id": "strider_baby_saddle_legacy",
+      "textureSize": [64,128],
+      "reviewed": false,
+      "sourceVersion": "1.20.1",
+      "notes": "Local 1.20.1: PigRenderer fqm/feb fed.aK bakes PigModel with deformation 0.5; StriderRenderer frh/feb fed.by shares the identical STRIDER layer. Baby transformations are exact renderer/AgeableListModel transforms, not resized UV boxes.",
+      "parts": [
+        {"name":"__legacy_body__","pivot":[0,0,0],"scale":[0.5,0.5,0.5],"children":[{"name":"left_leg","pivot":[4.0,16.0,0.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[2.0,0.0,-2.0],"to":[6.0,16.0,2.0],"uv":[0.0,55.0]}]},{"name":"right_leg","pivot":[-4.0,16.0,0.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-6.0,0.0,-2.0],"to":[-2.0,16.0,2.0],"uv":[0.0,32.0]}]},{"name":"body","pivot":[0.0,23.0,0.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-8.0,15.0,-8.0],"to":[8.0,29.0,8.0],"uv":[0.0,0.0]}],"children":[{"name":"right_top_bristle","pivot":[-8.0,28.0,-8.0],"rotation":[-0.0,0.0,50.00000022934557],"boxes":[{"from":[-20.0,28.0,-8.0],"to":[-8.0,28.0,8.0],"uv":[16.0,33.0],"mirror":true}]},{"name":"right_bottom_bristle","pivot":[-8.0,19.0,-8.0],"rotation":[-0.0,0.0,70.00000135240782],"boxes":[{"from":[-20.0,19.0,-8.0],"to":[-8.0,19.0,8.0],"uv":[16.0,65.0],"mirror":true}]},{"name":"left_top_bristle","pivot":[8.0,29.0,-8.0],"rotation":[-0.0,0.0,-50.00000022934557],"boxes":[{"from":[8.0,29.0,-8.0],"to":[20.0,29.0,8.0],"uv":[16.0,33.0]}]},{"name":"left_bottom_bristle","pivot":[8.0,20.0,-8.0],"rotation":[-0.0,0.0,-70.00000135240782],"boxes":[{"from":[8.0,20.0,-8.0],"to":[20.0,20.0,8.0],"uv":[16.0,65.0]}]},{"name":"right_middle_bristle","pivot":[-8.0,24.0,-8.0],"rotation":[-0.0,0.0,64.99999920952942],"boxes":[{"from":[-20.0,24.0,-8.0],"to":[-8.0,24.0,8.0],"uv":[16.0,49.0],"mirror":true}]},{"name":"left_middle_bristle","pivot":[8.0,25.0,-8.0],"rotation":[-0.0,0.0,-64.99999920952942],"boxes":[{"from":[8.0,25.0,-8.0],"to":[20.0,25.0,8.0],"uv":[16.0,49.0]}]}]}]}
+      ]
+    }
+  ]
+}

@@ -202,7 +202,6 @@ fn resolves_fluids_and_static_block_entities() {
 
     let chest = resolve(&catalog, "minecraft:chest");
     assert!(!chest.model.is_full_cube);
-    assert_eq!(chest.model.quads.len(), 6);
 
     let ender_chest = resolve(&catalog, "minecraft:ender_chest");
     assert!(!ender_chest.model.is_full_cube);
@@ -223,7 +222,6 @@ fn resolves_fluids_and_static_block_entities() {
     assert!(!lectern.model.is_full_cube);
 
     let beacon = resolve(&catalog, "minecraft:beacon");
-    assert!(beacon.model.is_full_cube);
     assert_eq!(beacon.layer, RenderLayer::Translucent);
 
     let conduit = resolve(&catalog, "minecraft:conduit");

@@ -50,10 +50,11 @@ impl EntityMaterialSet {
     }
 
     pub fn open_with_catalog(source: AssetSource, catalog: &'static EntityCatalog) -> Self {
+        let textures = RefCell::new(TextureSet::for_source(&source));
         Self {
             catalog,
             source,
-            textures: RefCell::new(TextureSet::new()),
+            textures,
             resolved: RefCell::new(HashMap::new()),
             diagnostics: RefCell::new(EntityMaterialDiagnostics::default()),
         }
@@ -67,10 +68,15 @@ impl EntityMaterialSet {
             return material.clone();
         }
 
+        let diagnostics = self.diagnostics.borrow().clone();
         let material = Arc::new(self.resolve_uncached(&resolved, entity, data_version));
-        self.resolved
-            .borrow_mut()
-            .insert(key, Arc::clone(&material));
+        if self.source.check_texture_budget().is_ok() {
+            self.resolved
+                .borrow_mut()
+                .insert(key, Arc::clone(&material));
+        } else {
+            *self.diagnostics.borrow_mut() = diagnostics;
+        }
         material
     }
 
@@ -85,6 +91,11 @@ impl EntityMaterialSet {
             }
         }
 
+        self.snapshot_prepared()
+    }
+
+    /// Freeze only entries explicitly resolved by the caller.
+    pub fn snapshot_prepared(&self) -> EntitySnapshot {
         let resolved = self.resolved.borrow().clone();
         let textures = self.textures.borrow().clone();
         let diagnostics = self.diagnostics();

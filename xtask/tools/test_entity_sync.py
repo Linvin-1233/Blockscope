@@ -6,6 +6,7 @@ import math
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 
 import entity_sync
@@ -85,8 +86,19 @@ class NormalizeTests(unittest.TestCase):
         self.assertEqual(body["children"][0]["pivot"], [3, 16, 5])
         self.assertEqual(body["boxes"][0], dict(
             **{"from": [1, 10, 0], "to": [3, 14, 6]},
-            uv=[4, 8], inflate=0.1, mirror=True))
+            uv=[4, 8], inflate=0.1, mirror=True, uvScale=[1, 1], visibleFaces=[True]*6))
         self.assertFalse(value["reviewed"])
+
+    def test_directional_cube_faces_are_preserved_with_y_up_conversion(self):
+        raw = layer()
+        cube = raw["parts"][0]["children"][0]["boxes"][0]
+        cube["faces"] = ["up", "north"]
+        model = entity_sync.normalize_layer(raw, "test", "26.2")
+        self.assertEqual(model["parts"][0]["boxes"][0]["visibleFaces"],
+                         [True, False, True, False, False, False])
+        cube["faces"] = ["sideways"]
+        with self.assertRaises(ValueError):
+            entity_sync.normalize_layer(raw, "test", "26.2")
 
     def test_rotations_change_x_and_z_sign(self):
         raw = layer()
@@ -110,15 +122,19 @@ class NormalizeTests(unittest.TestCase):
         self.assertEqual([cube["to"][i]-cube["from"][i] for i in range(3)], [2, 4, 6])
         self.assertEqual(cube["uv"], [4, 8])
 
-    def test_zero_scale_and_uv_scaling_fail_closed(self):
+    def test_zero_part_scale_fails_closed_and_uv_multipliers_are_preserved(self):
         raw = layer()
         raw["parts"][0]["xScale"] = 0
         with self.assertRaises(ValueError):
             entity_sync.normalize_layer(raw, "test", "26.2")
         raw = layer()
         raw["parts"][0]["children"][0]["boxes"][0]["uScale"] = 2
-        with self.assertRaises(ValueError):
-            entity_sync.normalize_layer(raw, "test", "26.2")
+        model = entity_sync.normalize_layer(raw, "test", "26.2")
+        self.assertEqual(model["parts"][0]["boxes"][0]["uvScale"], [2, 1])
+        for invalid in [0, -1, float("inf"), float("nan")]:
+            raw["parts"][0]["children"][0]["boxes"][0]["vScale"] = invalid
+            with self.assertRaises(ValueError):
+                entity_sync.normalize_layer(raw, "test", "26.2")
 
     def test_non_uniform_deformation_uses_cube_scale_and_keeps_raw_uv_dimensions(self):
         raw = layer()
@@ -286,6 +302,50 @@ class NewEntityDetectionTests(unittest.TestCase):
 
 
 class InputTests(unittest.TestCase):
+    def test_offline_mode_rejects_missing_local_inputs_before_acquisition(self):
+        with patch.object(entity_sync, "acquire", side_effect=AssertionError("network forbidden")):
+            with self.assertRaisesRegex(ValueError, "requires --jar and --libraries"):
+                entity_sync.run(["--offline"])
+
+    def test_texture_dimensions_survive_a_model_registry_initialisation_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            jar, libraries, output = root / "local.jar", root / "libraries", root / "evidence"
+            libraries.mkdir()
+            header = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" + (16).to_bytes(4,"big") + (32).to_bytes(4,"big")
+            with zipfile.ZipFile(jar,"w") as archive:
+                archive.writestr("version.json", json.dumps(dict(id="1.21.11",world_version=4671)))
+                archive.writestr("assets/minecraft/textures/entity/probe.png", header)
+            with patch.object(entity_sync,"discover",side_effect=ValueError("incompatible local ABI")):
+                with self.assertRaisesRegex(ValueError,"incompatible local ABI"):
+                    entity_sync.run(["--offline","--jar",str(jar),"--libraries",str(libraries),
+                                     "--profile","1.21.11","--output",str(output)])
+            textures=json.loads((output / "texture-inventory.json").read_text())
+            self.assertEqual((textures[0]["width"],textures[0]["height"]),(16,32))
+            self.assertFalse((output / "entities.json").exists(), "partial assets must not masquerade as model candidates")
+
+    def test_explicit_historical_profile_is_bound_to_jar_version(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            jar = Path(tmp) / "local.jar"
+            with zipfile.ZipFile(jar, "w") as archive:
+                archive.writestr("version.json", json.dumps(dict(id="1.21.11", world_version=4671)))
+            with self.assertRaisesRegex(ValueError, "obfuscated"):
+                entity_sync.inspect_jar(jar)
+            metadata, _ = entity_sync.inspect_jar(jar, "1.21.11")
+            self.assertEqual(metadata["world_version"], 4671)
+            with self.assertRaisesRegex(ValueError, "does not match"):
+                entity_sync.inspect_jar(jar, "1.20.1")
+
+    def test_missing_historical_registry_is_not_reported_as_removed_entities(self):
+        report, _, models = entity_sync.generate(
+            dict(entityRegistryAvailable=False, entities=[],
+                 layers=[dict(location="minecraft:bee#main", model=layer())]),
+            {"minecraft:bee": []}, [], "1.21.11", 4671)
+        self.assertFalse(report["entityRegistryAvailable"])
+        self.assertEqual(report["removedEntityIds"], [])
+        self.assertTrue(entity_sync.reviews_required(report))
+        self.assertFalse(next(iter(models.values()))["reviewed"])
+
     def test_jar_inventory_reads_paths_without_extracting_assets(self):
         with tempfile.TemporaryDirectory() as tmp:
             jar = Path(tmp)/"test.jar"

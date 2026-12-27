@@ -251,6 +251,15 @@ fn normalize_legacy_tag(tag: &NbtCompound, components: &mut NbtCompound) {
         });
         insert_if_missing(components, "minecraft:charged_projectiles", Some(&value));
     }
+    if let Some(NbtValue::Compound(block)) = tag.get("BlockEntityTag") {
+        for (old, component) in [
+            ("Patterns", "minecraft:banner_patterns"),
+            ("Base", "minecraft:base_color"),
+            ("sherds", "minecraft:pot_decorations"),
+        ] {
+            insert_if_missing(components, component, block.get(old));
+        }
+    }
     if let Some(value) = tag.get("SkullOwner") {
         insert_if_missing(components, "minecraft:profile", Some(value));
     }

@@ -7,6 +7,8 @@ fn model_box() -> ModelBox {
         from: [1.0, 2.0, 3.0],
         to: [3.0, 6.0, 9.0],
         uv: [3.0, 5.0],
+        uv_scale: [1.0; 2],
+        visible_faces: [true; 6],
         texture: 0,
         inflate: 0.0,
         mirror: false,
@@ -66,17 +68,17 @@ fn all_six_uv_rectangles_use_undeformed_dimensions_for_either_inflate_sign() {
             let quads = quads(&model_box);
             assert_eq!(quads.len(), 6);
             for (face, pixels) in expected {
-                let quad = quads
-                    .iter()
-                    .find(|q| q.normal == face.normal().map(f64::from))
-                    .unwrap();
-                let u_sum = pixels.iter().map(|uv| uv[0]).fold(f32::INFINITY, f32::min)
-                    + pixels
-                        .iter()
-                        .map(|uv| uv[0])
-                        .fold(f32::NEG_INFINITY, f32::max);
-                let expected_uv =
-                    pixels.map(|[u, v]| [if mirror { u_sum - u } else { u } / 64.0, v / 32.0]);
+                // Cube mirror exchanges X faces, preserving their atlas regions,
+                // and reverses the vertex/UV pairs after reflecting geometry.
+                let mut normal = face.normal().map(f64::from);
+                if mirror {
+                    normal[0] = -normal[0];
+                }
+                let quad = quads.iter().find(|q| q.normal == normal).unwrap();
+                let mut expected_uv = pixels.map(|[u, v]| [u / 64.0, v / 32.0]);
+                if mirror {
+                    expected_uv.reverse();
+                }
                 assert_eq!(
                     quad.uv, expected_uv,
                     "{face:?}, inflate={inflate}, mirror={mirror}"
@@ -98,6 +100,47 @@ fn all_six_uv_rectangles_use_undeformed_dimensions_for_either_inflate_sign() {
                 assert_eq!(max, f64::from(model_box.to[axis] + inflate));
             }
         }
+    }
+}
+
+#[test]
+fn selected_polygons_do_not_gain_unrequested_backfaces_after_mirroring() {
+    let mut cube = model_box();
+    cube.visible_faces = [false; 6];
+    cube.visible_faces[4] = true;
+    for mirror in [false, true] {
+        cube.mirror = mirror;
+        let result = quads(&cube);
+        assert_eq!(result.len(), 1);
+        assert_eq!(
+            result[0].normal,
+            [if mirror { 1.0 } else { -1.0 }, 0.0, 0.0]
+        );
+        assert_valid_winding(&result[0]);
+    }
+    cube.visible_faces = [false; 6];
+    assert!(quads(&cube).is_empty());
+}
+
+#[test]
+fn atlas_multipliers_change_uv_denominators_without_moving_vertices() {
+    let base = model_box();
+    let expected = quads(&base);
+    let mut scaled = base.clone();
+    scaled.uv_scale = [2.0, 0.8];
+    let actual = quads(&scaled);
+    for (actual, expected) in actual.iter().zip(&expected) {
+        assert_eq!(actual.positions, expected.positions);
+        assert_eq!(actual.normal, expected.normal);
+        for (actual, expected) in actual.uv.iter().zip(expected.uv) {
+            assert!((actual[0] - expected[0] / 2.0).abs() < 1e-6);
+            assert!((actual[1] - expected[1] / 0.8).abs() < 1e-6);
+        }
+        assert_valid_winding(actual);
+    }
+    for value in [0.0, -1.0, f32::NAN, f32::INFINITY] {
+        scaled.uv_scale = [value, 1.0];
+        assert!(quads(&scaled).is_empty());
     }
 }
 
@@ -149,6 +192,67 @@ fn zero_thickness_planes_keep_only_the_two_oppositely_wound_faces_on_each_axis()
                     assert!(max > min);
                 }
             }
+        }
+    }
+}
+
+#[test]
+fn asymmetric_mirror_matches_final_cube_vertices_and_atlas_faces() {
+    // Independent final-vertex oracle for Cube(1,2,3, 2,4,6), UV(3,5),
+    // normalized to Y-up. In particular +X uses the original WEST rectangle.
+    let expected = [
+        (
+            [0., -1., 0.],
+            [[1., 2., 9.], [1., 2., 3.], [3., 2., 3.], [3., 2., 9.]],
+            [[13., 5.], [13., 11.], [11., 11.], [11., 5.]],
+        ),
+        (
+            [0., 1., 0.],
+            [[1., 6., 3.], [1., 6., 9.], [3., 6., 9.], [3., 6., 3.]],
+            [[11., 11.], [11., 5.], [9., 5.], [9., 11.]],
+        ),
+        (
+            [0., 0., -1.],
+            [[1., 2., 3.], [1., 6., 3.], [3., 6., 3.], [3., 2., 3.]],
+            [[9., 15.], [9., 11.], [11., 11.], [11., 15.]],
+        ),
+        (
+            [0., 0., 1.],
+            [[3., 2., 9.], [3., 6., 9.], [1., 6., 9.], [1., 2., 9.]],
+            [[17., 15.], [17., 11.], [19., 11.], [19., 15.]],
+        ),
+        (
+            [1., 0., 0.],
+            [[3., 2., 3.], [3., 6., 3.], [3., 6., 9.], [3., 2., 9.]],
+            [[9., 15.], [9., 11.], [3., 11.], [3., 15.]],
+        ),
+        (
+            [-1., 0., 0.],
+            [[1., 2., 9.], [1., 6., 9.], [1., 6., 3.], [1., 2., 3.]],
+            [[17., 15.], [17., 11.], [11., 11.], [11., 15.]],
+        ),
+    ];
+    for inflate in [0.0, 0.5, -0.5] {
+        let mut cube = model_box();
+        cube.mirror = true;
+        cube.inflate = inflate;
+        let actual = quads(&cube);
+        assert_eq!(actual.len(), 6);
+        for (normal, positions, pixels) in expected {
+            let face = actual.iter().find(|q| q.normal == normal).unwrap();
+            let positions = positions.map(|p: [f64; 3]| {
+                std::array::from_fn(|axis| {
+                    p[axis]
+                        + if p[axis] == f64::from(cube.from[axis]) {
+                            -f64::from(inflate)
+                        } else {
+                            f64::from(inflate)
+                        }
+                })
+            });
+            assert_eq!(face.positions, positions, "{normal:?}, inflate={inflate}");
+            assert_eq!(face.uv, pixels.map(|[u, v]| [u / 64., v / 32.]));
+            assert_valid_winding(face);
         }
     }
 }

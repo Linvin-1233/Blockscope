@@ -197,7 +197,7 @@
       "pose": {"headPart": "head"},
       "reviewed": false,
       "sourceVersion": "26.2",
-      "notes": "26.2 CAT_BABY baked layer; unscaled cuboids preserve box UV dimensions. Baby collar omitted: CAT_BABY_COLLAR root scale 1.01 needs independently scaled layers or explicit face UVs; do not resize cuboids."
+      "notes": "26.2 CAT_BABY baked layer; unscaled cuboids preserve box UV dimensions. animal_equipment adds the independently scaled CAT_BABY_COLLAR layer for saved tame cats without resizing cuboids."
     }
   ]
 }

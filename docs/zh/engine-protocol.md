@@ -1,11 +1,11 @@
 ---
-title: "引擎协议（v4）"
-description: "v4 标准输入输出协议、渲染 DTO、错误码及跨平台监督进程契约。"
+title: "引擎协议（v5）"
+description: "v5 标准输入输出协议、渲染 DTO、错误码及跨平台监督进程契约。"
 ---
 
 这是上层服务/监督进程与独立渲染进程之间的通信协议。目标是在 Linux 和 Windows 上使用行为一致的单一传输方式，每个进程同一时间只处理一个任务。
 
-**状态：** 已在 `blockscope serve` 和 `blockscope supervise` 中实现（协议 v4）。
+**状态：** 已在 `blockscope serve` 和 `blockscope supervise` 中实现（协议 v5）。
 
 ## 传输
 
@@ -15,7 +15,7 @@ description: "v4 标准输入输出协议、渲染 DTO、错误码及跨平台�
 - 不使用 BOM，不进行美化排版，不允许多行对象。
 - `stdout` 只承载协议消息。日志和诊断信息写入 `stderr`。
 - 标准输入按原始字节读取并以 UTF-8 解码；不要通过控制台代码页处理。
-- v4 不使用套接字。stdio 在所有受支持平台上保持一致，不需要分配端口、设置防火墙规则或指定命名管道路径。
+- v5 不使用套接字。stdio 在所有受支持平台上保持一致，不需要分配端口、设置防火墙规则或指定命名管道路径。
 
 ## 生命周期
 
@@ -39,7 +39,7 @@ supervisor                          worker
 ### 消息
 
 ```json
-{"type":"hello","protocolVersion":4,"engineVersion":"0.5.0","platform":"windows","cores":12,
+{"type":"hello","protocolVersion":5,"engineVersion":"0.5.0","platform":"windows","cores":12,
  "cpuQuota":null,"memoryLimitBytes":51401564160,"memoryAvailableBytes":21526179840,
  "suggestedWorkers":4,"suggestedThreads":3,"suggestedMaxQuads":54313181,
  "cacheBytes":10763089920,
@@ -58,7 +58,17 @@ supervisor                          worker
 
 `hello` 只在材质集准备就绪后输出，因此监督进程可以根据 `suggestedWorkers` 和 `suggestedThreads` 配置进程池，而不必猜测主机容量。这些值来自 Linux 上的 cgroup 限制和 Windows 上的 `GlobalMemoryStatusEx`；命令行中的相同数据见 `blockscope capacity --json`。`cacheBytes` 是有效的场景/网格缓存预算；`supervise` 根据每个工作进程的内存上限推导它，并传给每个子进程，而独立工作进程收到 `0` 时会根据可用内存推导该值。
 
-v4 中即使 ffmpeg 不可用，也会包含 `video`。ffmpeg 缺失或版本低于 4.4 时，`available` 为 false；此时对象带有 `reason`，且 `formats`/`encoders` 为空。`encoders` 列出本地 ffmpeg 编译支持的 H.264 编码器，以及 `auto` 和 `software`；列出的硬件编码器仍可能无法通过设备探测，最终以结果中返回的 `encoder` 为准。硬件探测采用延迟执行，其结果在进程生命周期内缓存。
+v5 中即使 ffmpeg 不可用，也会包含 `video`。ffmpeg 缺失或版本低于 4.4 时，`available` 为 false；此时对象带有 `reason`，且 `formats`/`encoders` 为空。`encoders` 列出本地 ffmpeg 编译支持的 H.264 编码器，以及 `auto` 和 `software`；列出的硬件编码器仍可能无法通过设备探测，最终以结果中返回的 `encoder` 为准。硬件探测采用延迟执行，其结果在进程生命周期内缓存。
+
+## 内容、报告与缓存标识
+
+协议 5 默认包含普通实体、附件和依赖 NBT 的方块实体细节。可选布尔字段 `includeEntities` 与 `includeBlockEntityDetails` 相互独立；省略时继承进程默认值（均为 true，除非启动 `serve`/`supervise` 时使用 `--no-entities` 或 `--no-block-entity-details`）。关闭实体不会关闭告示牌文字；关闭细节仍保留基础方块模型。`--ignore-block-entity-nbt` 单独控制解析。
+
+成功的图片和视频结果包含 `renderReport`：`schemaVersion: 1`、`content`（实际开关）、`renderBounds`（`min`、`maxExclusive`）、`entities`（补充网格统计）、`resources`（分类的方块/实体/物品/文字资源诊断和缺失纹理路径）、有序 `diagnostics` 和实际后端 `backendUsed`（包括 CPU 回退）。它与保持不变的解析 manifest schema 1、scene hash 独立。CLI JSON 使用相同报告；mesh/materials 不执行光栅化，后端标记为 `"none"`。
+
+缓存区分输入哈希和实际内容开关。网格选项、资产配置、模型/catalog 代码及报告版本在每个工作进程中固定，因此属于进程级缓存标识，不在每次请求中重新计算哈希。进程存活期间资产内容必须保持不变；修改资源包、jar、模型或二进制后须重启。调用方提供哈希时，匹配的内容变体仍可在不读取文件路径的情况下命中；不同开关不能复用另一变体。
+
+流式补充内容或需要预先计算越界 bounds 的基础模型明确返回 `STREAM_MESH_UNSUPPORTED`。基础模型越界不受内容开关影响，应关闭流式；仅含补充层限制的场景也可显式关闭不需要的内容层。纯方块流式路径不变。CLI DDA 可使用补充分页，但需要按位置替换基础方块的场景返回 `DDA_REPLACEMENT_UNSUPPORTED`，应使用 `--backend cpu`，不会静默丢层或重复主体。客户端提交任务前必须接受协议 5；旧协议客户端必须拒绝握手。
 
 ## 渲染请求
 
@@ -321,7 +331,7 @@ v4 中即使 ffmpeg 不可用，也会包含 `video`。ffmpeg 缺失或版本低
 ```json
 {
   "type": "hello",
-  "protocolVersion": 4,
+  "protocolVersion": 5,
   "engineVersion": "0.5.0",
   "platform": "linux",
   "cores": 4,

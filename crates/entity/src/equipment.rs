@@ -1,17 +1,13 @@
 use crate::{
-    Attachment, AttachmentItemContext, AttachmentKind, EntityVariant, NbtPath, ResolvedPose,
-    TransformSpec, VariantModel,
+    Attachment, AttachmentItemContext, AttachmentKind, EntityVariant, NbtPath, TransformSpec,
+    VariantModel,
 };
 use blockscope_nbt::NbtValue;
 use blockscope_scene::Entity;
 use std::sync::Arc;
 
 // The renderer reads saved equipment once, so collection and meshing share identical sources.
-pub(crate) fn apply_hands(
-    entity: &Entity,
-    variant: &mut Arc<EntityVariant>,
-    pose: &mut ResolvedPose,
-) {
+pub(crate) fn apply_hands(entity: &Entity, variant: &mut Arc<EntityVariant>) {
     if !hands_apply(entity) {
         return;
     }
@@ -47,13 +43,40 @@ pub(crate) fn apply_hands(
             continue;
         }
         let left = offhand != left_handed;
+        let hand_part = match (entity.id.as_str(), parts.family.as_str(), left) {
+            ("minecraft:allay", _, _) => "body",
+            (_, "mannequin_slim", false) => "right_hand",
+            (_, "mannequin_slim", true) => "left_hand",
+            (_, _, false) => "right_arm",
+            (_, _, true) => "left_arm",
+        };
+        // ArmedModel.translateToHand runs before the shared ItemInHandLayer.
+        // Allay anchors to the body, not the arm; Vex scales its arm space.
+        let transform = match entity.id.as_str() {
+            "minecraft:allay" => TransformSpec {
+                translation: [0.7, -1.0, 3.0],
+                scale: [0.7; 3],
+                ..Default::default()
+            },
+            "minecraft:vex" => TransformSpec {
+                translation: [
+                    if left { -0.75 * 0.55 } else { 0.75 * 0.55 },
+                    2.5 * 0.55,
+                    1.25 * 0.55,
+                ],
+                scale: [0.55; 3],
+                ..Default::default()
+            },
+            _ => TransformSpec::default(),
+        };
         parts.attachments.push(Attachment {
-            part: Some(if left { "left_arm" } else { "right_arm" }.into()),
+            part: Some(hand_part.into()),
             kind: AttachmentKind::Item,
             source: path,
             when: None,
-            transform: TransformSpec::default(),
+            transform,
             default_state: None,
+            fixed_state: None,
             display_offset: None,
             centered: true,
             item_context: if left {
@@ -62,21 +85,8 @@ pub(crate) fn apply_hands(
                 AttachmentItemContext::ThirdPersonRightHand
             },
         });
-        // Static ordinary held-item arm pose. Crossbow and armor-stand poses are supplied separately.
-        if !matches!(
-            entity.id.as_str(),
-            "minecraft:pillager" | "minecraft:armor_stand"
-        ) {
-            pose.part_rotations
-                .entry(if left { "left_arm" } else { "right_arm" }.into())
-                .or_insert([18.0, 0.0, 0.0]);
-        }
-        // Illagers expose individual arms when visibly carrying equipment in a static saved scene.
-        if entity.id.ends_with("vindicator") || entity.id.ends_with("illusioner") {
-            pose.hidden_parts.insert("arms".into());
-            pose.hidden_parts
-                .remove(if left { "left_arm" } else { "right_arm" });
-        }
+        // Hand equipment does not imply HumanoidModel.ArmPose.ITEM.
+        // Avatar, piglin and illager saved poses are resolved separately.
     }
 }
 
@@ -103,6 +113,8 @@ pub(crate) fn hands_apply(entity: &Entity) -> bool {
             | "minecraft:giant"
             | "minecraft:mannequin"
             | "minecraft:armor_stand"
+            | "minecraft:allay"
+            | "minecraft:vex"
     )
 }
 

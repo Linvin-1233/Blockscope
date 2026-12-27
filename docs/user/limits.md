@@ -47,7 +47,7 @@ It does not disable the thread, texture, NBT-depth, or 4096-pixel per-side limit
 
 ## Error Codes
 
-See [Engine protocol v4](/engine-protocol) for the full error table and retryability. Common errors:
+See [Engine protocol v5](/engine-protocol) for the full error table and retryability. Common errors:
 
 - `INPUT_TOO_LARGE`: input or resource limit exceeded
 - `INVALID_REQUEST`: malformed request, relative path, or non-regular file

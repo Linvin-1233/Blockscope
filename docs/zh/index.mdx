@@ -35,7 +35,7 @@ description: "高性能 Minecraft .litematic 投影文件解析器、网格生�
     分块软件光栅化器将内置纯色方块调色板或官方 Java 资源包材质渲染为抗锯齿正交 PNG。可选离屏 `wgpu` 后端复用同一套场景与网格管线；CPU 仍是逐字节参考。
   </Step>
   <Step title="4. 服务协议（阶段 4）">
-    基于 stdio JSONL 协议 v4 的隔离式单任务 worker（`serve` / `supervise`）、supervisor 进程管理、图片与视频任务，以及可预期的错误处理。
+    基于 stdio JSONL 协议 v5 的隔离式单任务 worker（`serve` / `supervise`）、supervisor 进程管理、图片与视频任务，以及可预期的错误处理。
   </Step>
   <Step title="5. 视频导出">
     关键帧相机时间线通过外部 ffmpeg 4.4+ 导出 MP4 或 GIF，可使用 CPU 或 GPU 帧会话，并可选硬件编码。

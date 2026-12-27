@@ -235,6 +235,22 @@ struct RawBox {
     u_scale: f64,
     #[serde(rename = "vScale", default = "one")]
     v_scale: f64,
+    #[serde(default)]
+    faces: Option<Vec<String>>,
+}
+
+fn visible_faces(raw: &RawBox) -> Result<[bool; 6]> {
+    let Some(faces) = &raw.faces else {
+        return Ok([true; 6]);
+    };
+    let directions = ["up", "down", "north", "south", "west", "east"];
+    if faces
+        .iter()
+        .any(|face| !directions.contains(&face.as_str()))
+    {
+        return Err(Error::message("invalid CubeDefinition face mask"));
+    }
+    Ok(directions.map(|direction| faces.iter().any(|face| face == direction)))
 }
 
 fn one() -> f64 {
@@ -253,6 +269,8 @@ struct NormalizedBox {
     from: [f64; 3],
     to: [f64; 3],
     uv: [f64; 2],
+    uv_scale: [f64; 2],
+    visible_faces: [bool; 6],
     inflate: f64,
     mirror: bool,
 }
@@ -340,9 +358,12 @@ fn normalize_part(
 
     let mut boxes = Vec::with_capacity(part.boxes.len());
     for raw_box in &part.boxes {
-        if raw_box.u_scale != 1.0 || raw_box.v_scale != 1.0 {
+        if [raw_box.u_scale, raw_box.v_scale]
+            .iter()
+            .any(|value| !value.is_finite() || *value <= 0.0)
+        {
             return Err(Error::message(format!(
-                "UV scale is not supported on part {path}"
+                "invalid UV atlas multiplier on part {path}"
             )));
         }
         if root.scale != [1.0; 3] {
@@ -368,6 +389,8 @@ fn normalize_part(
             from,
             to,
             uv: [raw_box.u, raw_box.v],
+            uv_scale: [raw_box.u_scale, raw_box.v_scale],
+            visible_faces: visible_faces(raw_box)?,
             inflate: grow + inflate_offset,
             mirror: raw_box.mirror,
         });
@@ -425,6 +448,8 @@ struct TargetBox {
     from: [f64; 3],
     to: [f64; 3],
     uv: [f64; 2],
+    uv_scale: [f64; 2],
+    visible_faces: [bool; 6],
     inflate: f64,
     mirror: bool,
 }
@@ -450,6 +475,8 @@ fn flatten_target(parts: &[ModelPart], prefix: &str, out: &mut BTreeMap<String, 
                         from: model_box.from.map(f64::from),
                         to: model_box.to.map(f64::from),
                         uv: model_box.uv.map(f64::from),
+                        uv_scale: model_box.uv_scale.map(f64::from),
+                        visible_faces: model_box.visible_faces,
                         inflate: f64::from(model_box.inflate),
                         mirror: model_box.mirror,
                     })

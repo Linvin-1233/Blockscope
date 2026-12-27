@@ -69,7 +69,7 @@ fn pack(root: &Path) {
         root,
         "items/special",
         r#"{"model":{"type":"minecraft:special",
-        "base":"minecraft:item/stone","model":{"type":"minecraft:shield"}}}"#,
+        "base":"minecraft:item/stone","model":{"type":"minecraft:end_cube"}}}"#,
     );
     write(
         root,
@@ -592,7 +592,7 @@ fn a_registered_special_name_without_an_entity_mesh_implementation_is_still_unsu
     let catalog = catalog();
     let scene = scene(entity("special", 1, true), 4189);
     let mut renderer = ItemRenderer::open(source(dir.path())).unwrap();
-    renderer.register_special_handler("shield");
+    renderer.register_special_handler("end_cube");
     for (stack, version) in collect_item_stacks(&scene, &catalog) {
         renderer.prepare(&stack, version);
     }

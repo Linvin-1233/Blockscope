@@ -23,6 +23,14 @@ fn fixture(text: &str, legacy: bool) -> Vec<u8> {
 }
 
 fn sign_fixture(text: &str, legacy_line: Option<&str>) -> Vec<u8> {
+    sign_fixture_with_entities(text, legacy_line, Vec::new())
+}
+
+fn sign_fixture_with_entities(
+    text: &str,
+    legacy_line: Option<&str>,
+    entities: Vec<Vec<u8>>,
+) -> Vec<u8> {
     let mut data = string("id", "minecraft:sign");
     for key in ["x", "y", "z"] {
         data.extend(int(key, 0));
@@ -37,6 +45,7 @@ fn sign_fixture(text: &str, legacy_line: Option<&str>) -> Vec<u8> {
     }
     let lists = RegionLists {
         tile_entities: vec![compound_payload(&data)],
+        entities,
         ..Default::default()
     };
     let mut sign = string("Name", "minecraft:oak_sign");
@@ -137,6 +146,104 @@ fn has_red_glyph(pixels: &[u8]) -> bool {
         .0
         .iter()
         .any(|p| p[0] > 200 && p[1] < 40 && p[2] < 40 && p[3] > 0)
+}
+
+#[test]
+fn entity_content_flags_are_independent_for_cpu_and_dda() {
+    let dir = tempfile::tempdir().unwrap();
+    pack(dir.path());
+    let input = write_fixture(&sign_fixture_with_entities(
+        "A",
+        None,
+        vec![entity("minecraft:armor_stand", [2.0, 0.0, 0.5], [0.0, 0.0])],
+    ));
+    for backend in ["cpu", "dda"] {
+        for (entities, details) in [(true, true), (true, false), (false, true), (false, false)] {
+            let output = dir.path().join("matrix.png");
+            let mut args = vec![
+                "render",
+                input.path().to_str().unwrap(),
+                "--assets",
+                dir.path().to_str().unwrap(),
+                "--output",
+                output.to_str().unwrap(),
+                "--width",
+                "128",
+                "--height",
+                "128",
+                "--supersample",
+                "1",
+                "--backend",
+                backend,
+                "--yaw",
+                "0",
+                "--elevation",
+                "0",
+                "--lighting",
+                "flat-v1",
+                "--json",
+            ];
+            if !entities {
+                args.push("--no-entities");
+            }
+            if !details {
+                args.push("--no-block-entity-details");
+            }
+            let result = run(&args);
+            assert!(
+                result.status.success(),
+                "{}",
+                String::from_utf8_lossy(&result.stderr)
+            );
+            let json: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+            let report = &json["renderReport"];
+            assert_eq!(report["schemaVersion"], 1);
+            assert_eq!(report["content"]["includeEntities"], entities);
+            assert_eq!(report["content"]["includeBlockEntityDetails"], details);
+            assert_eq!(report["entities"]["entities"], u64::from(entities));
+            assert_eq!(report["backendUsed"], backend);
+            let mut reader = png::Decoder::new(BufReader::new(File::open(&output).unwrap()))
+                .read_info()
+                .unwrap();
+            let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+            let frame = reader.next_frame(&mut pixels).unwrap();
+            assert_eq!(
+                has_red_glyph(&pixels[..frame.buffer_size()]),
+                details,
+                "sign text must be independent of ordinary entities: {backend} {entities} {details}"
+            );
+        }
+    }
+}
+
+#[test]
+fn ignored_block_entity_nbt_is_reported_only_when_details_are_requested() {
+    let input = write_fixture(&fixture("A", false));
+    for disabled in [false, true] {
+        let mut args = vec![
+            "mesh",
+            input.path().to_str().unwrap(),
+            "--json",
+            "--ignore-block-entity-nbt",
+        ];
+        if disabled {
+            args.push("--no-block-entity-details");
+        }
+        let output = run(&args);
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        let omitted: Vec<_> = report["renderReport"]["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|diagnostic| diagnostic["code"] == "BLOCK_ENTITY_NBT_IGNORED")
+            .collect();
+        assert_eq!(omitted.len(), usize::from(!disabled));
+    }
 }
 
 #[test]
@@ -319,28 +426,30 @@ fn serve_renders_sign_text_and_rejects_a_stream_that_would_drop_it() {
         ("off", "off", &sign),
         ("on", "on", &sign),
         ("late", "on", &later_line),
+        ("disabled", "on", &sign),
     ] {
-        writeln!(stdin,"{}",serde_json::json!({"type":"render","id":id,"input":{"path":input.path()},
+        writeln!(
+            stdin,
+            "{}",
+            serde_json::json!({"type":"render","id":id,"input":{"path":input.path()},
             "views":[0],"elevation":0,"width":256,"height":256,"supersample":1,"backend":"cpu",
-            "lighting":"flat-v1","background":"transparent","streamMesh":mode,"outputDir":temp.path().join(id)})).unwrap();
+            "lighting":"flat-v1","background":"transparent","streamMesh":mode,
+            "includeBlockEntityDetails":id != "disabled","outputDir":temp.path().join(id)})
+        )
+        .unwrap();
         stdin.flush().unwrap();
         let response: serde_json::Value =
             serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
         if mode == "on" {
             assert_eq!(response["ok"], false);
-            assert!(
-                response["error"]["message"]
-                    .as_str()
-                    .unwrap()
-                    .contains("sign text")
-            );
+            assert_eq!(response["error"]["code"], "STREAM_MESH_UNSUPPORTED");
         } else {
             assert_eq!(response["ok"], true, "{response}");
             let file = File::open(response["outputs"][0]["path"].as_str().unwrap()).unwrap();
             let mut reader = png::Decoder::new(BufReader::new(file)).read_info().unwrap();
             let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
             reader.next_frame(&mut pixels).unwrap();
-            assert!(has_red_glyph(&pixels));
+            assert_eq!(has_red_glyph(&pixels), id != "disabled");
         }
     }
     writeln!(stdin, "{{\"type\":\"shutdown\"}}").unwrap();

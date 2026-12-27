@@ -46,7 +46,7 @@ fn rejects_scaled_root_when_uv_dimensions_are_not_preserved() {
 }
 
 #[test]
-fn rejects_non_unit_uv_scale() {
+fn preserves_nonunit_uv_scale_and_rejects_nonpositive_values() {
     let mut json = serde_json::json!({
         "origin": [0, 0, 0], "dimensions": [8, 8, 8], "grow": [0, 0, 0],
         "mirror": false, "u": 0, "v": 0, "uScale": 2, "vScale": 1
@@ -54,7 +54,12 @@ fn rejects_non_unit_uv_scale() {
     let box_: RawBox = serde_json::from_value(json.take()).unwrap();
     let mut dump = layer();
     dump.parts[0].children[0].boxes = vec![box_];
-    assert!(normalize_layer(&dump, 0.0).is_err());
+    let normalized = normalize_layer(&dump, 0.0).unwrap();
+    assert_eq!(normalized["head"].boxes[0].uv_scale, [2.0, 1.0]);
+    for value in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+        dump.parts[0].children[0].boxes[0].v_scale = value;
+        assert!(normalize_layer(&dump, 0.0).is_err());
+    }
 }
 
 #[test]
@@ -91,6 +96,8 @@ fn rejects_extra_parts_and_unmapped_texture_slots() {
         from: [0.0; 3],
         to: [1.0; 3],
         uv: [0.0; 2],
+        uv_scale: [1.0; 2],
+        visible_faces: [true; 6],
         inflate: 0.0,
         mirror: false,
     });
@@ -120,7 +127,15 @@ fn compare(family: &ModelFamily) -> Vec<String> {
 fn comparator_accepts_fixture_and_rejects_each_box_mutation() {
     assert!(compare(&family()).is_empty());
     for field in [
-        "from", "to", "uv", "inflate", "mirror", "texture", "deleted",
+        "from",
+        "to",
+        "uv",
+        "uvScale",
+        "visibleFaces",
+        "inflate",
+        "mirror",
+        "texture",
+        "deleted",
     ] {
         let mut family = family();
         let box_ = &mut family.parts[0].boxes[0];
@@ -128,6 +143,8 @@ fn comparator_accepts_fixture_and_rejects_each_box_mutation() {
             "from" => box_.from[0] += 1.0,
             "to" => box_.to[0] += 1.0,
             "uv" => box_.uv[0] += 1.0,
+            "uvScale" => box_.uv_scale[0] = 2.0,
+            "visibleFaces" => box_.visible_faces[0] = false,
             "inflate" => box_.inflate += 1.0,
             "mirror" => box_.mirror = true,
             "texture" => box_.texture = 1,

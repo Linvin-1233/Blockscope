@@ -9,7 +9,6 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-import tempfile
 import zipfile
 
 from entity_sync_fetch import acquire, verify_file
@@ -72,15 +71,24 @@ def normalize_layer(raw, family_id, version):
             origin, size, grow = [finite(cube[k]) for k in ["origin", "dimensions", "grow"]]
             if len(origin) != 3 or len(size) != 3 or len(grow) != 3:
                 raise ValueError("invalid box vector")
-            if cube.get("uScale", 1) != 1 or cube.get("vScale", 1) != 1:
-                raise ValueError("UV scaling requires renderer review")
+            directions = ["down", "up", "north", "south", "west", "east"]
+            faces = cube.get("faces", directions)
+            if not isinstance(faces, list) or not set(faces) <= set(directions):
+                raise ValueError("invalid cube face mask")
+            # The stored catalog uses Y-up; CubeDefinition selects its raw
+            # Y-down polygons before mirror reflection.
+            visible_faces = [face in faces for face in ["up", "down", "north", "south", "west", "east"]]
+            uv_scale = finite([cube.get("uScale", 1), cube.get("vScale", 1)])
+            if any(value <= 0 for value in uv_scale):
+                raise ValueError("UV atlas multipliers must be positive")
             if any(value < 0 for value in size):
                 raise ValueError("negative box dimension")
             xyz = [pivot[i] + origin[i] for i in range(3)]
             box = {"from": [xyz[0], 24 - xyz[1] - size[1], xyz[2]],
                    "to": [xyz[0] + size[0], 24 - xyz[1], xyz[2] + size[2]],
                    "uv": finite([cube["u"], cube["v"]]),
-                   "inflate": grow[0], "mirror": cube["mirror"]}
+                   "inflate": grow[0], "mirror": cube["mirror"], "uvScale": uv_scale,
+                   "visibleFaces": visible_faces}
             if grow[0] == grow[1] == grow[2]:
                 cubes.append(box)
                 continue
@@ -116,7 +124,7 @@ def normalize_layer(raw, family_id, version):
                       "texture selection and visual correctness require review.")
 
 
-def inspect_jar(jar):
+def inspect_jar(jar, profile="named"):
     with zipfile.ZipFile(jar) as archive:
         names = archive.namelist()
         if len(names) != len(set(names)):
@@ -126,9 +134,11 @@ def inspect_jar(jar):
         textures = sorted(name[len(prefix):-4] for name in names
                           if name.startswith(prefix + "entity/") and name.endswith(".png"))
         # Inspect archive entries directly. Never extract paths supplied by a ZIP.
-        if "net/minecraft/client/model/geom/ModelLayers.class" not in names:
+        if profile != "named" and metadata["id"] != profile:
+            raise ValueError(f"extraction profile {profile} does not match JAR {metadata['id']}")
+        if profile == "named" and "net/minecraft/client/model/geom/ModelLayers.class" not in names:
             raise ValueError("client jar is obfuscated or incompatible: supply an officially "
-                             "mapped jar for older releases; no class-name guessing is allowed")
+                             "mapped jar or an explicit supported local extraction profile")
     return metadata, textures
 
 
@@ -142,7 +152,8 @@ def generated_id(location):
 def generate(inventory, existing, textures, version, data_version):
     entities = inventory["entities"]
     ids = [e["id"] for e in entities]
-    if not ids or len(ids) != len(set(ids)):
+    registry_available = inventory.get("entityRegistryAvailable", True)
+    if (not ids and registry_available) or len(ids) != len(set(ids)):
         raise ValueError("empty registry or duplicate entity IDs")
     if any(not IDENTIFIER.fullmatch(id) for id in ids):
         raise ValueError("unsafe or unexpected entity ID")
@@ -208,7 +219,9 @@ def generate(inventory, existing, textures, version, data_version):
                   newEntityIds=sorted(id for id in ids if id not in existing
                                       and id != "minecraft:player"),
                   newCandidateEntityIds=sorted(new_candidates),
-                  removedEntityIds=sorted(id for id in existing if id not in ids),
+                  removedEntityIds=sorted(id for id in existing if id not in ids)
+                      if registry_available else [],
+                  entityRegistryAvailable=registry_available,
                   modelLayerCount=len(seen), generatedModelCount=len(models),
                   candidateEntityCount=len(candidates), unsupportedLayers=errors,
                   unresolved=unresolved, rendererReviewRequired=reviews,
@@ -229,25 +242,48 @@ def write_json(path, value):
                     encoding="utf-8")
 
 
-def discover(jar, libraries):
+def discover(jar, libraries, work, profile="named"):
     entries = [str(jar)] + [str(p) for p in sorted(libraries.rglob("*.jar"))]
     if len(entries) == 1:
         raise ValueError("library directory contains no JARs")
     classpath = os.pathsep.join(entries)
-    with tempfile.TemporaryDirectory(prefix="blockscope-entity-sync-") as temporary:
-        work = Path(temporary)
-        sources = [TOOLS / "ModelDump.java", TOOLS / "EntityDiscovery.java"]
-        try:
-            subprocess.run(["javac", "-cp", classpath, "-d", str(work),
-                            *map(str, sources)], check=True, timeout=180)
-            output = work / "inventory.json"
+    work.mkdir(parents=True, exist_ok=True)
+    sources = ([TOOLS / "ModelDump.java", TOOLS / "EntityDiscovery.java"]
+               if profile == "named" else [TOOLS / "LegacyLayerDump.java"])
+    main = ["EntityDiscovery"] if profile == "named" else ["audit.LegacyLayerDump", profile]
+    try:
+        subprocess.run(["javac", "-cp", classpath, "-d", str(work),
+                        *map(str, sources)], check=True, timeout=180)
+        output = work / "inventory.json"
+        with (work / "java.stdout.txt").open("wb") as stdout, (
+                work / "java.stderr.txt").open("wb") as stderr:
             subprocess.run(["java", "-Djava.awt.headless=true", "-cp",
                             str(work) + os.pathsep + classpath,
-                            "EntityDiscovery", str(output)], check=True, timeout=300)
-        except subprocess.CalledProcessError as error:
-            raise ValueError("JAR discovery failed: incompatible mapped JAR/library ABI; "
-                             "see compiler/JVM diagnostics") from error
-        return json.loads(output.read_text(encoding="utf-8"))
+                            *main, str(output)], check=True, timeout=300,
+                           stdout=stdout, stderr=stderr)
+    except subprocess.CalledProcessError as error:
+        raise ValueError("JAR discovery failed: incompatible JAR/library ABI; "
+                         f"see diagnostics retained in {work}") from error
+    return json.loads(output.read_text(encoding="utf-8"))
+
+
+def texture_inventory(jar):
+    result = []
+    with zipfile.ZipFile(jar) as archive:
+        prefix = "assets/minecraft/textures/"
+        for entry in sorted(archive.infolist(), key=lambda entry: entry.filename):
+            if not entry.filename.startswith((prefix + "entity/", prefix + "block/")) or not entry.filename.endswith(".png"):
+                continue
+            with archive.open(entry) as image:
+                header = image.read(24)
+            record = {"path": entry.filename[len(prefix):], "encodedBytes": entry.file_size}
+            if len(header) == 24 and header[:8] == b"\x89PNG\r\n\x1a\n" and header[12:16] == b"IHDR":
+                record.update(width=int.from_bytes(header[16:20], "big"),
+                              height=int.from_bytes(header[20:24], "big"))
+            else:
+                record["error"] = "missing PNG IHDR"
+            result.append(record)
+    return result
 
 
 def existing_catalog():
@@ -266,20 +302,30 @@ def run(argv=None):
     parser.add_argument("--output", type=Path, default=ROOT / "out/entity-sync")
     parser.add_argument("--cache", type=Path, default=ROOT / "cache/entity-sync")
     parser.add_argument("--require-complete", action="store_true")
+    parser.add_argument("--offline", action="store_true",
+                        help="require local JAR/libraries; never invoke launcher acquisition")
+    parser.add_argument("--profile", choices=["named", "1.20.1", "1.21.10", "1.21.11"], default="named",
+                        help="explicit audited ABI for supplied obfuscated historical JARs")
     options = parser.parse_args(argv)
-    prepare_output(options.output)
     if bool(options.jar) != bool(options.libraries):
         raise ValueError("--jar and --libraries must be supplied together")
+    if (options.offline or options.profile != "named") and not options.jar:
+        raise ValueError("offline/historical extraction requires --jar and --libraries")
+    prepare_output(options.output)
     launcher = None
     if options.jar:
         jar, libraries = options.jar.resolve(), options.libraries.resolve()
     else:
         jar, libraries, launcher = acquire(options.version, options.cache)
-    metadata, textures = inspect_jar(jar)
+    metadata, textures = inspect_jar(jar, options.profile)
     version = metadata["id"]
     if options.version != "latest" and version != options.version:
         raise ValueError(f"requested version {options.version} does not match JAR {version}")
-    inventory = discover(jar, libraries)
+    # Keep independently readable asset metadata even if a historical JVM ABI
+    # cannot initialise the model registry with the supplied local libraries.
+    write_json(options.output / "texture-inventory.json", texture_inventory(jar))
+    inventory = discover(jar, libraries, options.output / "extractor", options.profile)
+    write_json(options.output / "inventory.json", inventory)
     report, candidates, models = generate(inventory, existing_catalog(), textures,
                                            version, metadata["world_version"])
     report["jarSha256"] = hashlib.sha256(jar.read_bytes()).hexdigest()
@@ -287,6 +333,11 @@ def run(argv=None):
                                 hashlib.sha256(p.read_bytes()).hexdigest()
                                 for p in sorted(libraries.rglob("*.jar"))}
     report["source"] = "official-launcher-download" if launcher else "local-user-jar"
+    report["extractionProfile"] = options.profile
+    report["visualApproval"] = "pending-user-review"
+    report["geometryScope"] = "All registered baked layers, including block-entity layers; not renderer or saved-state transforms."
+    report["rawInventory"] = "inventory.json"
+    report["textureInventory"] = "texture-inventory.json"
     for family_id, model in models.items():
         write_json(options.output / "models" / f"{family_id}.json",
                    dict(schemaVersion=1, families=[model]))
@@ -300,6 +351,8 @@ def run(argv=None):
         "entities.json contains only unambiguous main-layer/texture candidates;\n"
         "renderer transforms, NBT selectors, layers and poses require review.\n"
         "Existing source registrations have not been overwritten.\n", encoding="utf-8")
+    if not report["entityRegistryAvailable"]:
+        print("Historical profile: entity registry is not extracted; empty ID lists are not evidence of registry coverage.")
     print(f"Discovered {len(report['entityIds'])} entities, "
           f"{len(report['newEntityIds'])} new IDs, generated {len(models)} models "
           f"and {len(candidates)} entity candidates: {options.output}")
@@ -313,7 +366,7 @@ def run(argv=None):
 
 
 def reviews_required(report):
-    return bool(report["rendererReviewRequired"]) or any(
+    return not report.get("entityRegistryAvailable", True) or bool(report["rendererReviewRequired"]) or any(
         not entry["versionCovered"] for entry in report["existingRegistrations"])
 
 

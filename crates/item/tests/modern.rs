@@ -302,7 +302,7 @@ fn select_custom_model_data_and_block_state() {
 }
 
 #[test]
-fn special_model_returns_descriptor_and_base_display() {
+fn special_model_emits_geometry_with_base_display() {
     let dir = tempfile::tempdir().unwrap();
     write(
         &dir.path()
@@ -328,17 +328,10 @@ fn special_model_returns_descriptor_and_base_display() {
     let mesh = snapshot.resolve(&chest, 4189, &ItemRenderContext::default());
 
     assert_eq!(mesh.kind, ItemMeshKind::Special);
-    assert!(mesh.quads.is_empty());
-    assert!(mesh.diagnostics.missing_special_handlers >= 1);
-    let special = mesh.special.unwrap();
-    assert_eq!(special.kind, "chest");
-    assert_eq!(special.options.get("texture").unwrap(), "normal");
-    assert_eq!(
-        special
-            .display
-            .get(ItemDisplayContext::Fixed)
-            .unwrap()
-            .translation,
-        [1.0, 2.0, 3.0]
-    );
+    assert_eq!(mesh.quads.len(), 18);
+    assert_eq!(mesh.diagnostics.missing_special_handlers, 0);
+    assert!(mesh.special.is_none());
+    assert!((mesh.bounds[0] + 0.375).abs() < 0.00001);
+    assert!((mesh.bounds[1] + 0.375).abs() < 0.00001);
+    assert!((mesh.bounds[2] + 0.25).abs() < 0.00001);
 }

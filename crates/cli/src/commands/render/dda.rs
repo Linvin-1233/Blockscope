@@ -66,39 +66,66 @@ pub(super) fn run(
     let error = |e: DdaError| CliError::input(e.to_string());
     let start = Instant::now();
     let materials = crate::load_materials(&args.assets)?;
+    let content = args.content.options();
     let snapshot = materials
         .as_ref()
-        .map(|m| crate::material_snapshot(scene, m));
+        .map(|m| crate::material_snapshot(scene, m, args.content.options()));
     let colors = if snapshot.is_none() {
         let catalog = ColorBlockCatalog::new().map_err(CliError::internal)?;
         Some(catalog.snapshot(scene.regions.iter().flat_map(|r| r.palette.iter().cloned())))
     } else {
         None
     };
-    let has_records = scene
-        .regions
-        .iter()
-        .any(|r| !r.entities.is_empty() || !r.block_entities.is_empty());
-    let entities = if has_records {
-        Some(crate::runtime::build_scene_entity_mesh(
+    let has_records = blockscope_entity_mesh::has_supplemental_geometry(scene, content);
+    let (entities, resources) = if has_records {
+        let prepared = crate::runtime::build_scene_entity_mesh(
             scene,
             materials.as_ref(),
             snapshot.as_ref(),
             &crate::mesh_limits(force),
-        )?)
+            content,
+        )?;
+        (Some(prepared.mesh), prepared.resources)
     } else {
-        None
+        (None, Default::default())
     };
+    let base_bounds = if blockscope_entity_mesh::requires_prepared_bounds(scene) {
+        blockscope_entity_mesh::static_block_render_bounds(scene)
+            .map_err(|error| CliError::input(error.to_string()))?
+    } else {
+        scene.bounds
+    };
+    let render_bounds =
+        entities
+            .as_ref()
+            .map_or(base_bounds, |entities| blockscope_scene::Bounds {
+                min: std::array::from_fn(|axis| {
+                    base_bounds.min[axis].min(entities.bounds.min[axis])
+                }),
+                max_exclusive: std::array::from_fn(|axis| {
+                    base_bounds.max_exclusive[axis].max(entities.bounds.max_exclusive[axis])
+                }),
+            });
     let mut options = options.clone();
-    if let Some(e) = &entities {
-        options.render_bounds = Some(e.bounds);
-    }
+    options.render_bounds = Some(render_bounds);
     let textures = entities
         .as_ref()
         .map(|e| &e.textures)
         .or_else(|| snapshot.as_ref().map(|s| s.textures()));
     let pages = entities.as_ref().map(|e| e.pages.as_slice()).unwrap_or(&[]);
     let supplemental_geometry = pages.iter().any(|page| !page.quads.is_empty());
+    let mut report = crate::empty_render_report(scene, content);
+    report.render_bounds = render_bounds.into();
+    report.resources = resources;
+    if !has_records && let Some(snapshot) = &snapshot {
+        report.resources.materials = snapshot.diagnostics().clone();
+        report.resources.missing_texture_paths = snapshot.textures().missing_paths().to_vec();
+    }
+    if let Some(entities) = &entities {
+        report.entities = entities.statistics.clone();
+        report.diagnostics = entities.diagnostics.clone();
+    }
+    crate::note_ignored_block_entity_nbt(&mut report, args.limits.ignore_block_entity_nbt);
     let materials_ms = start.elapsed().as_secs_f64() * 1000.;
     let start = Instant::now();
     let renderer = match &snapshot {
@@ -139,6 +166,7 @@ pub(super) fn run(
         println!(
             "{}",
             serde_json::json!({
+              "renderReport":crate::render_report_json(&report, "dda")?,
               "backendUsed":"dda","supplementalGeometry":supplemental_geometry,"width":options.width,"height":options.height,"supersample":options.supersample,"bandRows":layout.rows(),
               "ignoredBlockEntityNbt":args.limits.ignore_block_entity_nbt,"rays":stats.rays,"sectionsSkipped":stats.sections_skipped,
               "cellsVisited":stats.cells_visited,"indexBytes":stats.index_bytes,"subcellsSkipped":stats.subcells_skipped,
@@ -146,6 +174,7 @@ pub(super) fn run(
             })
         );
     } else {
+        crate::print_content_diagnostics(&report)?;
         println!(
             "backend: dda (experimental CPU)\noutput: {}\nsize: {}x{}\nband rows: {}\nrays: {}\nindex bytes: {}",
             args.output.display(),

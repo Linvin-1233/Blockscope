@@ -163,6 +163,7 @@ pub(super) fn process_video(
         mesh,
         textures,
         render_bounds,
+        report: content_report,
         parse_ms,
         mesh_ms,
         cache_hit,
@@ -194,6 +195,7 @@ pub(super) fn process_video(
         "inputHash": input_hash,
         "sceneHash": scene.scene_hash().to_hex(),
         "cacheHit": cache_hit,
+        "renderReport": crate::render_report_json(&content_report, report.backend.as_str())?,
         "outputs": [{
             "kind": "video",
             "path": path.display().to_string(),

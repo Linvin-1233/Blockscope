@@ -40,7 +40,7 @@ Blockscope 是一个把 Minecraft `.litematic` 投影文件渲染成 PNG、MP4 �
 - [纯色方块网格说明](https://blockscope.linvin.net/zh/mesh-geometry)
 - [渲染与 PNG 输出](https://blockscope.linvin.net/zh/rendering)
 - [资源包材质说明](https://blockscope.linvin.net/zh/textures)
-- [引擎协议 v4](https://blockscope.linvin.net/zh/engine-protocol)
+- [引擎协议 v5](https://blockscope.linvin.net/zh/engine-protocol)
 - [部署说明](https://blockscope.linvin.net/zh/deployment)
 - [性能基线](https://blockscope.linvin.net/zh/performance)
 - [服务器预览性能](https://blockscope.linvin.net/zh/performance-preview)

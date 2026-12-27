@@ -78,9 +78,7 @@ pub fn item_entity_quads(
         let item = item_quads_for_mesh(&mesh, items, item_offset, copy_transform);
         output.quads.extend(item.quads);
         output.special |= item.special;
-        // A registered item handler name is not a callable entity-mesh handler.
-        // Until this path can emit special geometry, never report it supported.
-        output.missing_special_handler |= item.special;
+        output.missing_special_handler |= item.missing_special_handler;
     }
     output
 }
@@ -130,6 +128,9 @@ pub fn item_attachment_quads(
             ..ItemOutput::default()
         };
     };
+    if empty_stack(value) {
+        return ItemOutput::default();
+    }
     let Some(stack) = ItemStack::from_nbt(value, data_version) else {
         return ItemOutput {
             missing_item: true,
@@ -138,6 +139,7 @@ pub fn item_attachment_quads(
     };
     let display_context = match attachment.item_context {
         AttachmentItemContext::Fixed => ItemDisplayContext::Fixed,
+        AttachmentItemContext::Ground => ItemDisplayContext::Ground,
         AttachmentItemContext::ThirdPersonRightHand => ItemDisplayContext::ThirdPersonRightHand,
         AttachmentItemContext::ThirdPersonLeftHand => ItemDisplayContext::ThirdPersonLeftHand,
     };
@@ -145,7 +147,7 @@ pub fn item_attachment_quads(
     context.holder_type = Some(entity.id.clone());
     let attach = Transform::from_model_spec(&attachment.transform);
     let hand = match attachment.item_context {
-        AttachmentItemContext::Fixed => Transform::IDENTITY,
+        AttachmentItemContext::Fixed | AttachmentItemContext::Ground => Transform::IDENTITY,
         hand => {
             let left = hand == AttachmentItemContext::ThirdPersonLeftHand;
             // ItemInHandLayer: Rx(-90) * Ry(180) * T(hand/16), then Y-up conversion.
@@ -201,6 +203,8 @@ pub fn item_frame_quads(
         from: [-8.0, -8.0, -0.5],
         to: [8.0, 8.0, 0.5],
         uv: [0.0, 0.0],
+        uv_scale: [1.0; 2],
+        visible_faces: [true; 6],
         texture: 0,
         inflate: 0.0,
         mirror: false,
@@ -287,7 +291,7 @@ fn item_quads_for_stack(
 
 fn item_quads_for_mesh(
     mesh: &ItemMesh,
-    items: &ItemSnapshot,
+    _items: &ItemSnapshot,
     item_offset: u16,
     transform: Transform,
 ) -> ItemOutput {
@@ -297,13 +301,13 @@ fn item_quads_for_mesh(
             ..ItemOutput::default()
         };
     }
-    let mut output = ItemOutput::default();
-    if let Some(special) = &mesh.special {
-        output.special = true;
-        output.missing_special_handler = !items.has_special_handler(&special.kind);
-        if output.missing_special_handler {
-            return output;
-        }
+    let mut output = ItemOutput {
+        special: mesh.kind == ItemMeshKind::Special || mesh.special.is_some(),
+        missing_special_handler: mesh.has_unresolved_special(),
+        ..ItemOutput::default()
+    };
+    if output.missing_special_handler {
+        return output;
     }
     for model_quad in &mesh.quads {
         let mut quad = EntityQuad::from_model_quad(model_quad, 1.0, RenderLayer::Opaque);
@@ -373,11 +377,23 @@ pub fn collect_item_stacks(
                 VariantModel::Display(display)
                     if display.display_kind == blockscope_entity::DisplayKind::Item =>
                 {
-                    push_stack(&mut stacks, display.source.get(&entity.data), data_version);
+                    if let Some(stack) = display
+                        .source
+                        .get(&entity.data)
+                        .and_then(|value| ItemStack::from_nbt(value, data_version))
+                        .filter(|stack| stack.id != "minecraft:air")
+                    {
+                        stacks.push((stack, data_version));
+                    }
                 }
                 VariantModel::Parts(parts) => {
                     for attachment in &parts.attachments {
-                        if attachment.kind == blockscope_entity::AttachmentKind::Item {
+                        if attachment.kind == blockscope_entity::AttachmentKind::Item
+                            && attachment
+                                .when
+                                .as_ref()
+                                .is_none_or(|when| when.evaluate(entity))
+                        {
                             push_stack(
                                 &mut stacks,
                                 attachment.source.get(&entity.data),
@@ -393,7 +409,7 @@ pub fn collect_item_stacks(
     stacks
 }
 
-fn projectile_stack(
+pub(crate) fn projectile_stack(
     variant: &ItemVariant,
     entity: &Entity,
     data_version: i32,
@@ -432,12 +448,25 @@ fn push_stack(stacks: &mut Vec<(ItemStack, i32)>, value: Option<&NbtValue>, data
     let Some(value) = value else {
         return;
     };
-    if let Some(stack) = ItemStack::from_nbt(value, data_version) {
+    if !empty_stack(value)
+        && let Some(stack) = ItemStack::from_nbt(value, data_version)
+    {
         stacks.push((stack, data_version));
     }
 }
 
-fn dropped_item_stack(value: &NbtValue, data_version: i32) -> Option<ItemStack> {
+fn empty_stack(value: &NbtValue) -> bool {
+    let NbtValue::Compound(stack) = value else {
+        return false;
+    };
+    !matches!(stack.get("id"), Some(NbtValue::String(id)) if !matches!(id.as_str(), "" | "air" | "minecraft:air"))
+        || stack
+            .get("count")
+            .or_else(|| stack.get("Count"))
+            .is_some_and(|count| integer(Some(count)).is_none_or(|count| count <= 0))
+}
+
+pub(crate) fn dropped_item_stack(value: &NbtValue, data_version: i32) -> Option<ItemStack> {
     let NbtValue::Compound(compound) = value else {
         return None;
     };

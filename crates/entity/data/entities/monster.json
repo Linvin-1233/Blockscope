@@ -729,7 +729,7 @@
                 "part": "head",
                 "source": "Pumpkin",
                 "defaultState": "minecraft:carved_pumpkin[facing=north]",
-                "when": { "path": "Pumpkin", "eq": true },
+                "when": { "not": { "path": "Pumpkin", "eq": false } },
                 "centered": true,
                 "transform": {
                   "translation": [0, 0.5, 0],

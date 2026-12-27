@@ -112,6 +112,9 @@ cf deploy --prebuilt
 | `yaw`, `elevation` | 45, 30         | 角度；elevation 在 ±89.9 内                   |
 | `background`       | transparent    | `#RRGGBB` 或 `#RRGGBBAA`                      |
 | `lighting`         | `simple-ao-v1` | `simple-ao-v1` 或 `flat-v1`                   |
+| `includeEntities` | `true` | 仅接受 `true` / `false`；控制普通实体和附件 |
+| `includeBlockEntityDetails` | `true` | 仅接受 `true` / `false`；控制保留 NBT 的细节，包括告示牌文字 |
+| `format` | `png` | `png` 或 `report`；后者只返回完整 JSON 报告，不含图片 |
 
 ```bash
 curl -X POST "https://<worker>/render?width=512" \
@@ -119,7 +122,31 @@ curl -X POST "https://<worker>/render?width=512" \
   -o render.png
 ```
 
-成功响应为 `image/png`。错误响应为 JSON：
+成功响应默认仍为 `image/png`，包括只有实体、实体几何超出方块 bounds 的场景。
+两个内容开关相互独立：关闭实体不会关闭告示牌文字，关闭方块实体细节保留基础方块
+模型。必要的方块实体 NBT 在原有 NBT 限制内保留。缺少资源时使用已声明的 fallback，
+缺资源和上下文不可用不会被伪报为完整渲染；Worker 不从网络下载玩家皮肤。
+
+如需完整版本化报告，使用相同请求体和查询选项，另加 `format=report`：
+
+```bash
+curl -X POST "https://<worker>/render?width=512&format=report" \
+  --data-binary @build.litematic \
+  -o render-report.json
+```
+
+此模式准备并光栅化相同的完整几何，但只返回 JSON：`schemaVersion: 1`、
+实际 `backend: "cpu"`、`renderBounds`、`content` 开关、实体/方块实体统计、
+稳定 `diagnostics` 和分类 `resources` 诊断（方块/实体/物品/文字材质及缺失纹理路径）。
+profile、缺资源和世界上下文不可用诊断都可在报告中读取，不含原始 NBT、纹理或图片缓冲。
+默认 PNG 的 `X-Blockscope-Render-Report` 响应头说明这个接口；完整报告不会被塞进
+响应头或静默截断。图片和报告均不缓存。
+
+PNG 最多 8 MiB，JSON 报告最多 1 MiB。报告超限时两种输出都返回 HTTP 413、
+`OUTPUT_LIMIT_EXCEEDED`，不会产生无法读取完整诊断的成功 PNG。`format=json` 不受支持：内嵌或 base64
+图片会重复占用内存。非法布尔拼写、未知格式及非法渲染选项返回 HTTP 400；
+输入、网格、page 和纹理预算超限返回 HTTP 413；损坏 NBT 返回 HTTP 422。
+两种输出使用相同 JSON 错误契约：
 
 ```json
 {
@@ -132,11 +159,18 @@ curl -X POST "https://<worker>/render?width=512" \
 `GET /health` 返回引擎状态，包括 `textures: true|false`。`OPTIONS` 处理 CORS
 预检。配置资源包后，方块模型和纹理从包中解析；缺失纹理保留回退颜色。
 
-限制：输入 8 MiB、解压后 NBT 32 MiB、64,000,000 个方块、200,000 个网格 quad、
-资源包 24 MiB、输出 1,048,576 像素。请求体按上限流式读取，因此分块传输或低报
-`Content-Length` 的请求会在 8 MiB 后拒绝，而不是完整缓冲。解码资源包和纹理会消耗
-CPU 和内存；解析后的材质集缓存在 isolate 中，`RESOURCE_PACK_PATH` 变化时会替换
-缓存条目。
+限制：输入 8 MiB、解压后 NBT 32 MiB、NBT 分配预算 64 MiB、64,000,000 个方块、
+合计 200,000 个网格 quad、800,000 顶点、8,000 page、压缩资源包 24 MiB、
+输出 1,048,576 像素（超采样最多 4,194,304 像素）。资源准备和光栅化均单线程。
+方块/实体/物品/文字纹理解码后总量限制为 **8 MiB**，为保留 NBT、压缩资产、
+完整几何和光栅缓冲预留内存。超限返回 `ASSET_LIMIT`，绝不靠关闭某层内容适配。
+这些独立限制不保证每项都接近上限时仍能放入 Cloudflare 的 128 MiB isolate；
+必要时减小输入、分辨率或资源包。
+
+请求体和资源包按上限流式读取，不会先完整缓冲超限内容。光栅流式路径接收完整准备
+网格、合并纹理和实际 render bounds，不会重新构建仅方块子集。临时存储不可用等
+渲染失败会显式返回 JSON 错误，绝不返回缺层的成功图片。解码资源包和纹理会消耗
+CPU 和内存；解析后的材质集缓存在 isolate 中，`RESOURCE_PACK_PATH` 变化时替换缓存。
 
 ## 构建前端
 

@@ -5,16 +5,12 @@ use crate::{AssetArgs, CliError, read_file_limited};
 use blockscope_core::{DecodeLimits, LitematicFile, LitematicLimits};
 use blockscope_entity::EntityCatalog;
 use blockscope_entity_mesh::{
-    EntityMesh, EntityMeshInputs, EntityMeshLimits, SpecialEntityRegistry, build_entity_mesh,
-    collect_block_states, collect_item_stacks,
+    EntityContentOptions, EntityMeshLimits, PreparedEntityMesh, ScenePreparationOptions,
+    SceneRenderReport, collect_block_states, prepare_entity_mesh, prepare_scene_mesh,
 };
-use blockscope_item::ItemRenderer;
-use blockscope_material::{
-    AssetSource, EntityMaterialSet, MaterialSet, MaterialSnapshot, TextureFilter, TextureSet,
-};
+use blockscope_material::{AssetSource, MaterialSet, MaterialSnapshot, TextureFilter, TextureSet};
 use blockscope_mesh::{
-    ColorBlockCatalog, Mesh, MeshBuildOptions, MeshLimits, PageProgress, Rgba,
-    build_mesh_parallel_with_options_and_progress, estimate_mesh_quads,
+    ColorBlockCatalog, Mesh, MeshBuildOptions, MeshLimits, PageProgress, Rgba, estimate_mesh_quads,
 };
 #[cfg(feature = "gpu")]
 use blockscope_render::GpuRenderSession;
@@ -24,11 +20,15 @@ use blockscope_render::{
     render_mesh_with_textures_and_progress, select_backend,
 };
 use blockscope_scene::{Bounds, Scene};
-use blockscope_text::TextRenderer;
 use std::path::Path;
 use std::time::Instant;
 
+mod content;
 mod streaming;
+pub(crate) use content::{
+    empty_render_report, note_ignored_block_entity_nbt, print_content_diagnostics,
+    render_report_json,
+};
 pub(crate) use streaming::{
     StreamTarget, build_scene_mesh_streaming_owned, stream_target, try_scene_stream,
 };
@@ -56,34 +56,6 @@ fn join_view(
     handle
         .join()
         .unwrap_or_else(|_| Err(CliError::internal("view render worker panicked")))
-}
-
-fn build_scene_mesh_with_progress(
-    scene: &Scene,
-    snapshot: Option<&MaterialSnapshot>,
-    limits: &MeshLimits,
-    threads: u32,
-    options: MeshBuildOptions,
-    progress: Option<PageProgress<'_>>,
-) -> Result<Mesh, CliError> {
-    match snapshot {
-        Some(snapshot) => build_mesh_parallel_with_options_and_progress(
-            scene, snapshot, limits, threads, options, progress,
-        )
-        .map_err(CliError::from),
-        None => {
-            let catalog = ColorBlockCatalog::new().map_err(CliError::internal)?;
-            let states = scene
-                .regions
-                .iter()
-                .flat_map(|region| region.palette.iter().cloned());
-            let snapshot = catalog.snapshot(states);
-            build_mesh_parallel_with_options_and_progress(
-                scene, &snapshot, limits, threads, options, progress,
-            )
-            .map_err(CliError::from)
-        }
-    }
 }
 
 /// Deterministic page sample used by the `auto` policy before a streaming mesh
@@ -511,14 +483,22 @@ pub(crate) fn warn_forced(force: bool) {
 
 /// Resolve every block state used by the scene once, so meshing and rendering
 /// share one immutable material set.
-pub(crate) fn material_snapshot(scene: &Scene, materials: &MaterialSet) -> MaterialSnapshot {
+pub(crate) fn material_snapshot(
+    scene: &Scene,
+    materials: &MaterialSet,
+    content: EntityContentOptions,
+) -> MaterialSnapshot {
     let palette = scene
         .regions
         .iter()
         .flat_map(|region| region.palette.iter().cloned());
-    let entity_states = EntityCatalog::builtin()
-        .map(|catalog| collect_block_states(scene, catalog))
-        .unwrap_or_default();
+    let entity_states = if content.include_entities {
+        EntityCatalog::builtin()
+            .map(|catalog| collect_block_states(scene, catalog))
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
     materials.snapshot(palette.chain(entity_states))
 }
 
@@ -572,55 +552,44 @@ pub(crate) struct PreparedScene {
     pub(crate) textures: Option<TextureSet>,
     pub(crate) render_bounds: Option<Bounds>,
     pub(crate) mesh_ms: f64,
+    pub(crate) report: SceneRenderReport,
 }
 
 pub(crate) fn prepare_scene(
     scene: Scene,
     materials: Option<&MaterialSet>,
     limits: &MeshLimits,
-    threads: u32,
-    options: MeshBuildOptions,
+    options: ScenePreparationOptions,
 ) -> Result<PreparedScene, CliError> {
-    prepare_scene_with_progress(scene, materials, limits, threads, options, None)
+    prepare_scene_with_progress(scene, materials, limits, options, None)
 }
 
 pub(crate) fn prepare_scene_with_progress(
     scene: Scene,
     materials: Option<&MaterialSet>,
     limits: &MeshLimits,
-    threads: u32,
-    options: MeshBuildOptions,
+    options: ScenePreparationOptions,
     progress: Option<PageProgress<'_>>,
 ) -> Result<PreparedScene, CliError> {
-    if threads > MAX_THREADS {
+    if options.threads > MAX_THREADS {
         return Err(CliError::input(format!(
             "INVALID_RENDER_OPTIONS: threads must be at most {MAX_THREADS}"
         )));
     }
 
     let mesh_started = Instant::now();
-    let snapshot = materials.map(|materials| material_snapshot(&scene, materials));
-    let mut mesh = build_scene_mesh_with_progress(
-        &scene,
-        snapshot.as_ref(),
-        limits,
-        threads,
-        options,
-        progress,
-    )?;
-    let mut entity_mesh = build_scene_entity_mesh(&scene, materials, snapshot.as_ref(), limits)?;
-    let render_bounds = Some(entity_mesh.bounds);
-    entity_mesh.append_to(&mut mesh);
-    let textures = Some(entity_mesh.textures);
+    let prepared = prepare_scene_mesh(&scene, materials, limits, options, progress)
+        .map_err(|error| CliError::input(error.to_string()))?;
     let mesh_ms = mesh_started.elapsed().as_secs_f64() * 1000.0;
 
     Ok(PreparedScene {
         scene,
-        mesh,
-        snapshot,
-        textures,
-        render_bounds,
+        mesh: prepared.mesh,
+        snapshot: prepared.snapshot,
+        textures: Some(prepared.textures),
+        render_bounds: Some(prepared.render_bounds),
         mesh_ms,
+        report: prepared.report,
     })
 }
 
@@ -641,41 +610,23 @@ pub(crate) fn build_scene_entity_mesh(
     materials: Option<&MaterialSet>,
     materials_snapshot: Option<&MaterialSnapshot>,
     mesh_limits: &MeshLimits,
-) -> Result<EntityMesh, CliError> {
-    let catalog = EntityCatalog::builtin().map_err(CliError::internal)?;
-    let source = match materials {
-        Some(materials) => materials.source().fork().map_err(CliError::from)?,
-        None => AssetSource::new(),
-    };
-    let item_source = source.fork().map_err(CliError::from)?;
-    let text_source = source.fork().map_err(CliError::from)?;
-    let entity_materials = EntityMaterialSet::open_with_catalog(source, catalog);
-    let entity_snapshot = entity_materials.snapshot(scene);
-
-    let stacks = collect_item_stacks(scene, catalog);
-    let mut item_renderer = ItemRenderer::open(item_source).map_err(CliError::internal)?;
-    for (stack, data_version) in &stacks {
-        item_renderer.prepare(stack, *data_version);
-    }
-    let item_snapshot = item_renderer.snapshot();
-
-    let text_snapshot = TextRenderer::open(text_source).ok().map(|mut renderer| {
-        blockscope_entity_mesh::prepare_sign_fonts(scene, &mut renderer);
-        renderer.snapshot()
-    });
-    let specials = SpecialEntityRegistry::default();
-    build_entity_mesh(
+    content: EntityContentOptions,
+) -> Result<PreparedEntityMesh, CliError> {
+    let prepared = prepare_entity_mesh(
         scene,
-        &EntityMeshInputs {
-            materials: materials_snapshot,
-            entities: &entity_snapshot,
-            items: Some(&item_snapshot),
-            text: text_snapshot.as_ref(),
-            specials: &specials,
-            limits: entity_mesh_limits(mesh_limits),
-        },
+        materials,
+        materials_snapshot,
+        &entity_mesh_limits(mesh_limits),
+        content,
+        256 * 1024 * 1024,
     )
-    .map_err(CliError::internal)
+    .map_err(|error| CliError::input(error.to_string()))?;
+    if !prepared.suppressed_blocks.is_empty() {
+        return Err(CliError::input(
+            "DDA_REPLACEMENT_UNSUPPORTED: block-entity replacement geometry requires --backend cpu",
+        ));
+    }
+    Ok(prepared)
 }
 
 pub(crate) fn load_scene(
@@ -779,8 +730,10 @@ mod tests {
             scene,
             None,
             &MeshLimits::default(),
-            1,
-            MeshBuildOptions::default(),
+            ScenePreparationOptions {
+                threads: 1,
+                ..Default::default()
+            },
         )
         .unwrap();
         assert!(prepared.mesh.statistics.quads > 0);

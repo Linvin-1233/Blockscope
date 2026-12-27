@@ -32,7 +32,16 @@ pub struct PartsOutput {
 pub fn build_parts(input: &PartsInput<'_>) -> PartsOutput {
     let mut output = PartsOutput::default();
     for part in &input.family.parts {
-        visit_part(input, part, [0.0; 3], input.root, None, None, &mut output);
+        visit_part(
+            input,
+            part,
+            [0.0; 3],
+            input.root,
+            true,
+            None,
+            None,
+            &mut output,
+        );
     }
     for overlay in &input.parts.texture_overlays {
         let present = input
@@ -49,6 +58,7 @@ pub fn build_parts(input: &PartsInput<'_>) -> PartsOutput {
                 part,
                 [0.0; 3],
                 input.root,
+                true,
                 Some(overlay.texture),
                 overlay.layer,
                 &mut output,
@@ -64,16 +74,15 @@ fn visit_part(
     part: &ModelPart,
     parent_pivot: [f64; 3],
     parent_transform: Transform,
+    parent_visible: bool,
     texture_override: Option<usize>,
     layer_override: Option<RenderLayer>,
     output: &mut PartsOutput,
 ) {
-    if input.pose.hidden_parts.contains(&part.name) {
-        return;
-    }
-    if visible(part.visible_when.as_ref(), input.entity) == Some(false) {
-        return;
-    }
+    // Hidden models still provide hand and equipment anchors, including descendants.
+    let part_visible = parent_visible
+        && !input.pose.hidden_parts.contains(&part.name)
+        && visible(part.visible_when.as_ref(), input.entity) != Some(false);
 
     let pivot = part.pivot.map(f64::from);
     let mut rotation = input
@@ -114,7 +123,22 @@ fn visit_part(
         .insert(part.name.clone(), part_transform);
 
     for model_box in &part.boxes {
-        if visible(model_box.visible_when.as_ref(), input.entity) == Some(false) {
+        let texture_index = texture_override.unwrap_or(model_box.texture);
+        let eyes = input
+            .material
+            .textures
+            .get(texture_index)
+            .is_some_and(|texture| {
+                texture.path.ends_with("_eyes") || texture.path.ends_with("/eyes")
+            });
+        if !part_visible
+            || (input.pose.body_hidden
+                && !part.name.starts_with("armor_")
+                && !part.name.starts_with("animal_armor_")
+                && !part.name.starts_with("animal_saddle_")
+                && !eyes)
+            || visible(model_box.visible_when.as_ref(), input.entity) == Some(false)
+        {
             continue;
         }
         let Some(surface) =
@@ -142,6 +166,7 @@ fn visit_part(
             child,
             pivot,
             part_transform,
+            part_visible,
             texture_override,
             layer_override,
             output,

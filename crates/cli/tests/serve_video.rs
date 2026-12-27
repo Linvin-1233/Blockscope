@@ -86,7 +86,7 @@ fn shutdown(mut child: Child, mut stdin: ChildStdin, mut lines: Lines<BufReader<
 fn serve_reports_video_capabilities_and_unavailable_ffmpeg() {
     let (child, stdin, mut lines) = start_with(&["--ffmpeg", "definitely-not-ffmpeg"]);
     let hello = read_json(&mut lines);
-    assert_eq!(hello["protocolVersion"], 4);
+    assert_eq!(hello["protocolVersion"], 5);
     assert_eq!(hello["video"]["available"], false);
     assert_eq!(hello["video"]["formats"], json!([]));
     assert_eq!(hello["video"]["encoders"], json!([]));

@@ -344,8 +344,20 @@ public final class ModelDump {
             .append(",\"uScale\":")
             .append(number(texScale, "u"))
             .append(",\"vScale\":")
-            .append(number(texScale, "v"))
-            .append('}');
+            .append(number(texScale, "v"));
+        @SuppressWarnings("unchecked")
+        java.util.Set<Object> faces =
+            (java.util.Set<Object>) read(type, cube, "visibleFaces");
+        out.append(",\"faces\":[");
+        boolean first = true;
+        for (String face : faces.stream().map(Object::toString).sorted().toList()) {
+            if (!first) {
+                out.append(',');
+            }
+            first = false;
+            out.append(quote(face));
+        }
+        out.append("]}");
     }
 
     private static Object read(Class<?> type, Object instance, String name) throws Exception {

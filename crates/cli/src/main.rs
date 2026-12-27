@@ -97,6 +97,25 @@ impl MeshOptionArgs {
 }
 
 #[derive(Debug, Args, Clone, Copy, Default)]
+pub(crate) struct EntityContentArgs {
+    /// Omit ordinary entities and their attachments.
+    #[arg(long)]
+    no_entities: bool,
+    /// Omit NBT-dependent block-entity details, retaining base block models.
+    #[arg(long)]
+    no_block_entity_details: bool,
+}
+
+impl EntityContentArgs {
+    pub(crate) const fn options(self) -> blockscope_entity_mesh::EntityContentOptions {
+        blockscope_entity_mesh::EntityContentOptions {
+            include_entities: !self.no_entities,
+            include_block_entity_details: !self.no_block_entity_details,
+        }
+    }
+}
+
+#[derive(Debug, Args, Clone, Copy, Default)]
 pub(crate) struct LimitArgs {
     /// Disable parser, mesh, and render size limits. Can exhaust memory.
     #[arg(long)]
@@ -470,8 +489,10 @@ mod tests {
             one_block_scene(),
             None,
             &MeshLimits::default(),
-            100_000,
-            MeshBuildOptions::default(),
+            blockscope_entity_mesh::ScenePreparationOptions {
+                threads: 100_000,
+                ..Default::default()
+            },
         ) {
             Ok(_) => panic!("oversized thread request must be rejected"),
             Err(error) => error,

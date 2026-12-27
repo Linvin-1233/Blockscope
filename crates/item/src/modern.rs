@@ -298,6 +298,9 @@ impl ModernLoader<'_> {
         let base = value.get("base").and_then(Value::as_str);
         let chain = base
             .and_then(|base| resolve_model(self.source, base, &mut self.models, &mut Vec::new()));
+        if base.is_some() && chain.is_none() {
+            self.diagnostics.missing_models += 1;
+        }
         self.diagnostics.special_models += 1;
         ItemModel::Special(SpecialItemModel {
             kind,

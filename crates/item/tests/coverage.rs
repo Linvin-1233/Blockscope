@@ -67,12 +67,13 @@ fn modern_coverage_counts_generated_and_special() {
         }"#,
     );
 
+    write_png(&dir.path().join("assets/minecraft/textures/entity/chest/normal.png"));
     let coverage = scan_coverage(source(dir.path()), 4189, SpecialItemHandlers::default()).unwrap();
     assert_eq!(coverage.total, 2);
     assert_eq!(coverage.generated, 1);
     assert_eq!(coverage.special, 1);
-    assert_eq!(coverage.missing_special_handlers, 1);
-    assert!(!coverage.is_complete());
+    assert_eq!(coverage.missing_special_handlers, 0);
+    assert!(coverage.is_complete());
     assert!(special_coverage(&SpecialItemHandlers::default(), 4189).contains(&"chest"));
 
     let mut handlers = SpecialItemHandlers::default();

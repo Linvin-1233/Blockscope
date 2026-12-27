@@ -30,3 +30,124 @@ fn later_lines_require_an_in_bounds_sign_block() {
         assert_eq!(has_sign_text(&scene), expected);
     }
 }
+
+fn text_snapshot() -> (tempfile::TempDir, TextSnapshot) {
+    let dir = tempfile::tempdir().unwrap();
+    let font = dir.path().join("assets/minecraft/font");
+    let images = dir.path().join("assets/minecraft/textures/font");
+    std::fs::create_dir_all(&font).unwrap();
+    std::fs::create_dir_all(&images).unwrap();
+    std::fs::write(font.join("default.json"),
+        r#"{"providers":[{"type":"bitmap","file":"minecraft:font/witness.png","ascent":7,"height":8,"chars":["A"]}]}"#).unwrap();
+    let mut encoder = png::Encoder::new(
+        std::fs::File::create(images.join("witness.png")).unwrap(),
+        8,
+        8,
+    );
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().unwrap();
+    writer.write_image_data(&[255; 8 * 8 * 4]).unwrap();
+    writer.finish().unwrap();
+    let mut source = blockscope_material::AssetSource::new();
+    source.add_dir(dir.path()).unwrap();
+    let renderer = TextRenderer::open(source).unwrap();
+    (dir, renderer.snapshot())
+}
+
+#[test]
+fn hanging_text_has_its_own_scale_spacing_front_and_back_mounts() {
+    let (_dir, text) = text_snapshot();
+    let mut side = NbtCompound::default();
+    side.insert(
+        "messages".into(),
+        NbtValue::List(blockscope_nbt::NbtList::new(
+            blockscope_nbt::NbtTagType::String,
+            vec![NbtValue::String("A".into()), NbtValue::String("A".into())],
+        )),
+    );
+    let mut data = NbtCompound::default();
+    data.insert("front_text".into(), NbtValue::Compound(side.clone()));
+    data.insert("back_text".into(), NbtValue::Compound(side));
+    let regular = sign_quads(
+        SignGeometry::from_state(&BlockStateKey::simple("minecraft:oak_sign")).unwrap(),
+        &data,
+        &text,
+        0,
+    )
+    .quads;
+    let hanging = sign_quads(
+        SignGeometry::from_state(&BlockStateKey::simple("minecraft:oak_hanging_sign")).unwrap(),
+        &data,
+        &text,
+        0,
+    )
+    .quads;
+    assert_eq!(hanging.len(), 4);
+    let width = |q: &EntityQuad| {
+        q.positions
+            .iter()
+            .map(|p| p[0])
+            .fold(f64::NEG_INFINITY, f64::max)
+            - q.positions
+                .iter()
+                .map(|p| p[0])
+                .fold(f64::INFINITY, f64::min)
+    };
+    assert!((width(&hanging[0]) / width(&regular[0]) - 1.35).abs() < 1e-5);
+    assert!(
+        (hanging[0].positions[0][1] - hanging[1].positions[0][1] - 9.0 * 0.225 / 16.0).abs() < 1e-6
+    );
+    assert!((hanging[0].positions[0][2] - 0.573).abs() < 1e-6);
+    assert!((hanging[2].positions[0][2] - 0.427).abs() < 1e-6);
+    assert_eq!(hanging[0].normal, [0.0, 0.0, 1.0]);
+    assert_eq!(hanging[2].normal, [0.0, 0.0, -1.0]);
+}
+
+#[test]
+fn hanging_text_clips_at_sixty_pixels_instead_of_regular_ninety() {
+    let (_dir, text) = text_snapshot();
+    let mut data = NbtCompound::default();
+    data.insert("Text1".into(), NbtValue::String("AAAAAAAAAAAAAAA".into()));
+    let regular = sign_quads(
+        SignGeometry::from_state(&BlockStateKey::simple("minecraft:oak_sign")).unwrap(),
+        &data,
+        &text,
+        0,
+    )
+    .quads;
+    let hanging = sign_quads(
+        SignGeometry::from_state(&BlockStateKey::simple("minecraft:oak_hanging_sign")).unwrap(),
+        &data,
+        &text,
+        0,
+    )
+    .quads;
+    assert!(regular.len() > hanging.len());
+    let min = hanging
+        .iter()
+        .flat_map(|q| q.positions)
+        .map(|p| p[0])
+        .fold(f64::INFINITY, f64::min);
+    let max = hanging
+        .iter()
+        .flat_map(|q| q.positions)
+        .map(|p| p[0])
+        .fold(f64::NEG_INFINITY, f64::max);
+    assert!(max - min <= 60.0 * 0.225 / 16.0);
+}
+
+#[test]
+fn unavailable_sign_glyph_is_reported_without_hiding_other_text() {
+    let (_dir, text) = text_snapshot();
+    let mut data = NbtCompound::default();
+    data.insert("Text1".into(), NbtValue::String("AB".into()));
+    let output = sign_quads(
+        SignGeometry::from_state(&BlockStateKey::simple("minecraft:oak_hanging_sign")).unwrap(),
+        &data,
+        &text,
+        0,
+    );
+    assert!(output.missing_resources);
+    assert!(!output.quads.is_empty());
+}

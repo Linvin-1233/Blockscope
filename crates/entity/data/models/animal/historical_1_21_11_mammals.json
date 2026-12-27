@@ -1,0 +1,194 @@
+{
+  "schemaVersion": 1,
+  "families": [
+    {
+      "id": "armadillo_1_21_11",
+      "textureSize": [64,64],
+      "reviewed": false,
+      "sourceVersion": "1.21.11",
+      "notes": "Independent supplied 1.21.11 baked layer armadillo#main; local hdf/hdd registrations and raw builder fields audited through reflection. Renderer rest/saved poses are applied separately. Not visually reviewed.",
+      "parts": [
+        {"name":"body","pivot":[0.0,3.0,4.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-4.0,2.0,-6.0],"to":[4.0,10.0,6.0],"uv":[0.0,20.0],"inflate":0.3,"mirror":false},{"from":[-4.0,2.0,-6.0],"to":[4.0,10.0,6.0],"uv":[0.0,40.0],"inflate":0.0,"mirror":false}],"children":[{"name":"head","pivot":[0.0,5.0,-7.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[],"children":[{"name":"head_cube","pivot":[0.0,5.0,-7.0],"scale":[1.0,1.0,1.0],"rotation":[22.500052614787425,0.0,-0.0],"boxes":[{"from":[-1.5,1.0,-8.0],"to":[1.5,6.0,-6.0],"uv":[43.0,15.0],"inflate":0.0,"mirror":false}],"children":[]},{"name":"left_ear","pivot":[1.0,7.0,-7.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[],"children":[{"name":"left_ear_cube","pivot":[1.5,6.0,-7.6],"scale":[1.0,1.0,1.0],"rotation":[-10.805984016167326,22.13908920385501,-4.113836969039311],"boxes":[{"from":[1.5,4.0,-7.6],"to":[3.5,9.0,-7.6],"uv":[47.0,10.0],"inflate":0.0,"mirror":false}],"children":[]}]},{"name":"right_ear","pivot":[-1.0,6.0,-7.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[],"children":[{"name":"right_ear_cube","pivot":[-1.5,6.0,-7.6],"scale":[1.0,1.0,1.0],"rotation":[-10.805984016167326,-22.13908920385501,4.113836969039311],"boxes":[{"from":[-3.5,4.0,-7.6],"to":[-1.5,9.0,-7.6],"uv":[43.0,10.0],"inflate":0.0,"mirror":false}],"children":[]}]}]},{"name":"tail","pivot":[0.0,6.0,5.0],"scale":[1.0,1.0,1.0],"rotation":[-28.997394011570965,0.0,-0.0],"boxes":[{"from":[-0.5,0.08650000000000091,5.0933],"to":[0.5,6.086500000000001,6.0933],"uv":[44.0,53.0],"inflate":0.0,"mirror":false}],"children":[]}]},
+        {"name":"cube","pivot":[0.0,0.0,0.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-5.0,0.0,-6.0],"to":[5.0,10.0,4.0],"uv":[0.0,0.0],"inflate":0.0,"mirror":false}],"children":[]},
+        {"name":"left_front_leg","pivot":[2.0,3.0,-4.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[1.0,0.0,-5.0],"to":[3.0,3.0,-3.0],"uv":[42.0,43.0],"inflate":0.0,"mirror":false}],"children":[]},
+        {"name":"left_hind_leg","pivot":[2.0,3.0,4.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[1.0,0.0,3.0],"to":[3.0,3.0,5.0],"uv":[42.0,31.0],"inflate":0.0,"mirror":false}],"children":[]},
+        {"name":"right_front_leg","pivot":[-2.0,3.0,-4.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-3.0,0.0,-5.0],"to":[-1.0,3.0,-3.0],"uv":[51.0,43.0],"inflate":0.0,"mirror":false}],"children":[]},
+        {"name":"right_hind_leg","pivot":[-2.0,3.0,4.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-3.0,0.0,3.0],"to":[-1.0,3.0,5.0],"uv":[51.0,31.0],"inflate":0.0,"mirror":false}],"children":[]}
+      ]
+    },
+    {
+      "id": "armadillo_baby_1_21_11",
+      "textureSize": [64,64],
+      "reviewed": false,
+      "sourceVersion": "1.21.11",
+      "notes": "Independent supplied 1.21.11 baked layer armadillo_baby#main; local hdf/hdd registrations and raw builder fields audited through reflection. Renderer rest/saved poses are applied separately. Not visually reviewed.",
+      "parts": [
+        {"name":"__jar_root__","pivot":[0.0,14.3936,0.0],"scale":[0.6,0.6,0.6],"rotation":[-0.0,0.0,-0.0],"boxes":[],"children":[{"name":"body","pivot":[0.0,-6.606400000000001,4.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-4.0,-7.606400000000001,-6.0],"to":[4.0,0.3935999999999993,6.0],"uv":[0.0,20.0],"inflate":0.3,"mirror":false},{"from":[-4.0,-7.606400000000001,-6.0],"to":[4.0,0.3935999999999993,6.0],"uv":[0.0,40.0],"inflate":0.0,"mirror":false}],"children":[{"name":"head","pivot":[0.0,-4.606400000000001,-7.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[],"children":[{"name":"head_cube","pivot":[0.0,-4.606400000000001,-7.0],"scale":[1.0,1.0,1.0],"rotation":[22.500052614787425,0.0,-0.0],"boxes":[{"from":[-1.5,-8.6064,-8.0],"to":[1.5,-3.6064000000000007,-6.0],"uv":[43.0,15.0],"inflate":0.0,"mirror":false}],"children":[]},{"name":"left_ear","pivot":[1.0,-2.6064000000000007,-7.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[],"children":[{"name":"left_ear_cube","pivot":[1.5,-3.6064000000000007,-7.6],"scale":[1.0,1.0,1.0],"rotation":[-10.805984016167326,22.13908920385501,-4.113836969039311],"boxes":[{"from":[1.5,-5.606400000000001,-7.6],"to":[3.5,-0.6064000000000007,-7.6],"uv":[47.0,10.0],"inflate":0.0,"mirror":false}],"children":[]}]},{"name":"right_ear","pivot":[-1.0,-3.6064000000000007,-7.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[],"children":[{"name":"right_ear_cube","pivot":[-1.5,-3.6064000000000007,-7.6],"scale":[1.0,1.0,1.0],"rotation":[-10.805984016167326,-22.13908920385501,4.113836969039311],"boxes":[{"from":[-3.5,-5.606400000000001,-7.6],"to":[-1.5,-0.6064000000000007,-7.6],"uv":[43.0,10.0],"inflate":0.0,"mirror":false}],"children":[]}]}]},{"name":"tail","pivot":[0.0,-3.6064000000000007,5.0],"scale":[1.0,1.0,1.0],"rotation":[-28.997394011570965,0.0,-0.0],"boxes":[{"from":[-0.5,-9.5199,5.0933],"to":[0.5,-3.5199,6.0933],"uv":[44.0,53.0],"inflate":0.0,"mirror":false}],"children":[]}]},{"name":"cube","pivot":[0.0,-9.6064,0.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-5.0,-9.6064,-6.0],"to":[5.0,0.3935999999999993,4.0],"uv":[0.0,0.0],"inflate":0.0,"mirror":false}],"children":[]},{"name":"left_front_leg","pivot":[2.0,-6.606400000000001,-4.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[1.0,-9.6064,-5.0],"to":[3.0,-6.606400000000001,-3.0],"uv":[42.0,43.0],"inflate":0.0,"mirror":false}],"children":[]},{"name":"left_hind_leg","pivot":[2.0,-6.606400000000001,4.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[1.0,-9.6064,3.0],"to":[3.0,-6.606400000000001,5.0],"uv":[42.0,31.0],"inflate":0.0,"mirror":false}],"children":[]},{"name":"right_front_leg","pivot":[-2.0,-6.606400000000001,-4.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-3.0,-9.6064,-5.0],"to":[-1.0,-6.606400000000001,-3.0],"uv":[51.0,43.0],"inflate":0.0,"mirror":false}],"children":[]},{"name":"right_hind_leg","pivot":[-2.0,-6.606400000000001,4.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-3.0,-9.6064,3.0],"to":[-1.0,-6.606400000000001,5.0],"uv":[51.0,31.0],"inflate":0.0,"mirror":false}],"children":[]}]}
+      ]
+    },
+    {
+      "id": "cat_1_21_11",
+      "textureSize": [64,32],
+      "reviewed": false,
+      "sourceVersion": "1.21.11",
+      "notes": "Independent supplied 1.21.11 baked layer cat#main; local hdf/hdd registrations and raw builder fields audited through reflection. Renderer rest/saved poses are applied separately. Not visually reviewed.",
+      "parts": [
+        {"name":"__jar_root__","pivot":[0.0,19.1968,0.0],"scale":[0.8,0.8,0.8],"rotation":[-0.0,0.0,-0.0],"boxes":[],"children":[{"name":"body","pivot":[0.0,7.1968,-10.0],"scale":[1.0,1.0,1.0],"rotation":[-90.00000419434348,0.0,-0.0],"boxes":[{"from":[-2.0,-11.8032,-18.0],"to":[2.0,4.1968,-12.0],"uv":[20.0,0.0],"inflate":0.0,"mirror":false}],"children":[]},{"name":"head","pivot":[0.0,4.1968,-9.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-2.5,2.1967999999999996,-12.0],"to":[2.5,6.1968,-7.0],"uv":[0.0,0.0],"inflate":0.0,"mirror":false},{"from":[-1.5,2.197800000000001,-13.0],"to":[1.5,4.197800000000001,-11.0],"uv":[0.0,24.0],"inflate":0.0,"mirror":false},{"from":[-2.0,6.1968,-9.0],"to":[-1.0,7.1968,-7.0],"uv":[0.0,10.0],"inflate":0.0,"mirror":false},{"from":[1.0,6.1968,-9.0],"to":[2.0,7.1968,-7.0],"uv":[6.0,10.0],"inflate":0.0,"mirror":false}],"children":[]},{"name":"left_front_leg","pivot":[1.2,5.096800000000002,-5.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[0.19999999999999996,-4.903199999999998,-5.0],"to":[2.2,5.096800000000002,-3.0],"uv":[40.0,0.0],"inflate":0.0,"mirror":false}],"children":[]},{"name":"left_hind_leg","pivot":[1.1,1.1967999999999996,5.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[0.10000000000000009,-4.8032,6.0],"to":[2.1,1.1967999999999996,8.0],"uv":[8.0,13.0],"inflate":0.0,"mirror":false}],"children":[]},{"name":"right_front_leg","pivot":[-1.2,5.096800000000002,-5.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-2.2,-4.903199999999998,-5.0],"to":[-0.20000000000000018,5.096800000000002,-3.0],"uv":[40.0,0.0],"inflate":0.0,"mirror":false}],"children":[]},{"name":"right_hind_leg","pivot":[-1.1,1.1967999999999996,5.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-2.1,-4.8032,6.0],"to":[-0.10000000000000009,1.1967999999999996,8.0],"uv":[8.0,13.0],"inflate":0.0,"mirror":false}],"children":[]},{"name":"tail1","pivot":[0.0,4.1968,8.0],"scale":[1.0,1.0,1.0],"rotation":[-51.56620156177409,0.0,-0.0],"boxes":[{"from":[-0.5,-3.8032000000000004,8.0],"to":[0.5,4.1968,9.0],"uv":[0.0,15.0],"inflate":0.0,"mirror":false}],"children":[]},{"name":"tail2","pivot":[0.0,-0.8032000000000004,14.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-0.5,-8.8032,14.0],"to":[0.5,-0.8032000000000004,15.0],"uv":[4.0,15.0],"inflate":-0.02,"mirror":false}],"children":[]}]}
+      ]
+    },
+    {
+      "id": "cat_baby_1_21_11",
+      "textureSize": [64,32],
+      "reviewed": false,
+      "sourceVersion": "1.21.11",
+      "notes": "Independent supplied 1.21.11 baked layer cat_baby#main; local hdf/hdd registrations and raw builder fields audited through reflection. Renderer rest/saved poses are applied separately. Not visually reviewed.",
+      "parts": [
+        {"name":"__jar_root__","pivot":[0.0,19.1968,0.0],"scale":[0.8,0.8,0.8],"rotation":[-0.0,0.0,-0.0],"boxes":[],"children":[{"name":"body","pivot":[0.0,1.1967999999999996,-5.0],"scale":[0.5,0.5,0.5],"rotation":[-90.00000419434348,0.0,-0.0],"boxes":[{"from":[-2.0,-17.8032,-13.0],"to":[2.0,-1.8032000000000004,-7.0],"uv":[20.0,0.0],"inflate":0.0,"mirror":false}],"children":[]},{"name":"head","pivot":[0.0,0.44679999999999964,-3.75],"scale":[0.75,0.75,0.75],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-2.5,-1.5532000000000004,-6.75],"to":[2.5,2.4467999999999996,-1.75],"uv":[0.0,0.0],"inflate":0.0,"mirror":false},{"from":[-1.5,-1.5521999999999991,-7.75],"to":[1.5,0.44780000000000086,-5.75],"uv":[0.0,24.0],"inflate":0.0,"mirror":false},{"from":[-2.0,2.4467999999999996,-3.75],"to":[-1.0,3.4467999999999996,-1.75],"uv":[0.0,10.0],"inflate":0.0,"mirror":false},{"from":[1.0,2.4467999999999996,-3.75],"to":[2.0,3.4467999999999996,-1.75],"uv":[6.0,10.0],"inflate":0.0,"mirror":false}],"children":[]},{"name":"left_front_leg","pivot":[0.6,0.14679999999999893,-2.5],"scale":[0.5,0.5,0.5],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-0.4,-9.853200000000001,-2.5],"to":[1.6,0.14679999999999893,-0.5],"uv":[40.0,0.0],"inflate":0.0,"mirror":false}],"children":[]},{"name":"left_hind_leg","pivot":[0.55,-1.8032000000000004,2.5],"scale":[0.5,0.5,0.5],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-0.44999999999999996,-7.8032,3.5],"to":[1.55,-1.8032000000000004,5.5],"uv":[8.0,13.0],"inflate":0.0,"mirror":false}],"children":[]},{"name":"right_front_leg","pivot":[-0.6,0.14679999999999893,-2.5],"scale":[0.5,0.5,0.5],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-1.6,-9.853200000000001,-2.5],"to":[0.3999999999999999,0.14679999999999893,-0.5],"uv":[40.0,0.0],"inflate":0.0,"mirror":false}],"children":[]},{"name":"right_hind_leg","pivot":[-0.55,-1.8032000000000004,2.5],"scale":[0.5,0.5,0.5],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-1.55,-7.8032,3.5],"to":[0.44999999999999996,-1.8032000000000004,5.5],"uv":[8.0,13.0],"inflate":0.0,"mirror":false}],"children":[]},{"name":"tail1","pivot":[0.0,-0.30320000000000036,4.0],"scale":[0.5,0.5,0.5],"rotation":[-51.56620156177409,0.0,-0.0],"boxes":[{"from":[-0.5,-8.3032,4.0],"to":[0.5,-0.30320000000000036,5.0],"uv":[0.0,15.0],"inflate":0.0,"mirror":false}],"children":[]},{"name":"tail2","pivot":[0.0,-2.8032000000000004,7.0],"scale":[0.5,0.5,0.5],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-0.5,-10.8032,7.0],"to":[0.5,-2.8032000000000004,8.0],"uv":[4.0,15.0],"inflate":-0.02,"mirror":false}],"children":[]}]}
+      ]
+    },
+    {
+      "id": "dolphin_1_21_11",
+      "textureSize": [64,64],
+      "reviewed": false,
+      "sourceVersion": "1.21.11",
+      "notes": "Independent supplied 1.21.11 baked layer dolphin#main; local hdf/hdd registrations and raw builder fields audited through reflection. Renderer rest/saved poses are applied separately. Not visually reviewed.",
+      "parts": [
+        {"name":"body","pivot":[0.0,2.0,-5.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-4.0,2.0,-5.0],"to":[4.0,9.0,8.0],"uv":[22.0,0.0],"inflate":0.0,"mirror":false}],"children":[{"name":"back_fin","pivot":[0.0,2.0,-5.0],"scale":[1.0,1.0,1.0],"rotation":[-60.00000279622898,0.0,-0.0],"boxes":[{"from":[-0.5,-2.0,3.0],"to":[0.5,2.0,8.0],"uv":[51.0,0.0],"inflate":0.0,"mirror":false}],"children":[]},{"name":"head","pivot":[0.0,6.0,-8.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-4.0,2.0,-11.0],"to":[4.0,9.0,-5.0],"uv":[0.0,0.0],"inflate":0.0,"mirror":false}],"children":[{"name":"nose","pivot":[0.0,6.0,-8.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-1.0,2.0,-15.0],"to":[1.0,4.0,-11.0],"uv":[0.0,13.0],"inflate":0.0,"mirror":false}],"children":[]}]},{"name":"left_fin","pivot":[2.0,4.0,-1.0],"scale":[1.0,1.0,1.0],"rotation":[-60.00000279622898,0.0,-120.00000559245797],"boxes":[{"from":[1.5,4.0,-1.0],"to":[2.5,8.0,6.0],"uv":[48.0,20.0],"inflate":0.0,"mirror":true}],"children":[]},{"name":"right_fin","pivot":[-2.0,4.0,-1.0],"scale":[1.0,1.0,1.0],"rotation":[-60.00000279622898,0.0,120.00000559245797],"boxes":[{"from":[-2.5,4.0,-1.0],"to":[-1.5,8.0,6.0],"uv":[48.0,20.0],"inflate":0.0,"mirror":false}],"children":[]},{"name":"tail","pivot":[0.0,4.5,6.0],"scale":[1.0,1.0,1.0],"rotation":[6.000000279622897,0.0,-0.0],"boxes":[{"from":[-2.0,2.0,6.0],"to":[2.0,7.0,17.0],"uv":[0.0,19.0],"inflate":0.0,"mirror":false}],"children":[{"name":"tail_fin","pivot":[0.0,4.5,15.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-5.0,4.0,15.0],"to":[5.0,5.0,21.0],"uv":[19.0,20.0],"inflate":0.0,"mirror":false}],"children":[]}]}]}
+      ]
+    },
+    {
+      "id": "dolphin_baby_1_21_11",
+      "textureSize": [64,64],
+      "reviewed": false,
+      "sourceVersion": "1.21.11",
+      "notes": "Independent supplied 1.21.11 baked layer dolphin_baby#main; local hdf/hdd registrations and raw builder fields audited through reflection. Renderer rest/saved poses are applied separately. Not visually reviewed.",
+      "parts": [
+        {"name":"__jar_root__","pivot":[0.0,11.992,0.0],"scale":[0.5,0.5,0.5],"rotation":[-0.0,0.0,-0.0],"boxes":[],"children":[{"name":"body","pivot":[0.0,-10.007999999999996,-5.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-4.0,-10.007999999999996,-5.0],"to":[4.0,-3.0079999999999956,8.0],"uv":[22.0,0.0],"inflate":0.0,"mirror":false}],"children":[{"name":"back_fin","pivot":[0.0,-10.007999999999996,-5.0],"scale":[1.0,1.0,1.0],"rotation":[-60.00000279622898,0.0,-0.0],"boxes":[{"from":[-0.5,-14.007999999999996,3.0],"to":[0.5,-10.007999999999996,8.0],"uv":[51.0,0.0],"inflate":0.0,"mirror":false}],"children":[]},{"name":"head","pivot":[0.0,-6.007999999999996,-8.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-4.0,-10.007999999999996,-11.0],"to":[4.0,-3.0079999999999956,-5.0],"uv":[0.0,0.0],"inflate":0.0,"mirror":false}],"children":[{"name":"nose","pivot":[0.0,-6.007999999999996,-8.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-1.0,-10.007999999999996,-15.0],"to":[1.0,-8.007999999999996,-11.0],"uv":[0.0,13.0],"inflate":0.0,"mirror":false}],"children":[]}]},{"name":"left_fin","pivot":[2.0,-8.007999999999996,-1.0],"scale":[1.0,1.0,1.0],"rotation":[-60.00000279622898,0.0,-120.00000559245797],"boxes":[{"from":[1.5,-8.007999999999996,-1.0],"to":[2.5,-4.007999999999996,6.0],"uv":[48.0,20.0],"inflate":0.0,"mirror":true}],"children":[]},{"name":"right_fin","pivot":[-2.0,-8.007999999999996,-1.0],"scale":[1.0,1.0,1.0],"rotation":[-60.00000279622898,0.0,120.00000559245797],"boxes":[{"from":[-2.5,-8.007999999999996,-1.0],"to":[-1.5,-4.007999999999996,6.0],"uv":[48.0,20.0],"inflate":0.0,"mirror":false}],"children":[]},{"name":"tail","pivot":[0.0,-7.507999999999996,6.0],"scale":[1.0,1.0,1.0],"rotation":[6.000000279622897,0.0,-0.0],"boxes":[{"from":[-2.0,-10.007999999999996,6.0],"to":[2.0,-5.007999999999996,17.0],"uv":[0.0,19.0],"inflate":0.0,"mirror":false}],"children":[{"name":"tail_fin","pivot":[0.0,-7.507999999999996,15.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-5.0,-8.007999999999996,15.0],"to":[5.0,-7.007999999999996,21.0],"uv":[19.0,20.0],"inflate":0.0,"mirror":false}],"children":[]}]}]}]}
+      ]
+    },
+    {
+      "id": "fox_1_21_11",
+      "textureSize": [48,32],
+      "reviewed": false,
+      "sourceVersion": "1.21.11",
+      "notes": "Independent supplied 1.21.11 baked layer fox#main; local hdf/hdd registrations and raw builder fields audited through reflection. Renderer rest/saved poses are applied separately. Not visually reviewed.",
+      "parts": [
+        {"name":"body","pivot":[0.0,8.0,-6.0],"scale":[1.0,1.0,1.0],"rotation":[-90.00000419434348,0.0,-0.0],"boxes":[{"from":[-3.0,-6.998999999999999,-9.5],"to":[3.0,4.001000000000001,-3.5],"uv":[24.0,15.0],"inflate":0.0,"mirror":false}],"children":[{"name":"tail","pivot":[-4.0,-7.0,-7.0],"scale":[1.0,1.0,1.0],"rotation":[3.0000001398114486,0.0,-0.0],"boxes":[{"from":[-2.0,-16.0,-8.0],"to":[2.0,-7.0,-3.0],"uv":[30.0,0.0],"inflate":0.0,"mirror":false}],"children":[]}]},
+        {"name":"head","pivot":[-1.0,7.5,-3.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-4.0,3.5,-8.0],"to":[4.0,9.5,-2.0],"uv":[1.0,5.0],"inflate":0.0,"mirror":false}],"children":[{"name":"left_ear","pivot":[-1.0,7.5,-3.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[2.0,9.5,-7.0],"to":[4.0,11.5,-6.0],"uv":[15.0,1.0],"inflate":0.0,"mirror":false}],"children":[]},{"name":"nose","pivot":[-1.0,7.5,-3.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-2.0,3.490000000000002,-11.0],"to":[2.0,5.490000000000002,-8.0],"uv":[6.0,18.0],"inflate":0.0,"mirror":false}],"children":[]},{"name":"right_ear","pivot":[-1.0,7.5,-3.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-4.0,9.5,-7.0],"to":[-2.0,11.5,-6.0],"uv":[8.0,1.0],"inflate":0.0,"mirror":false}],"children":[]}]},
+        {"name":"left_front_leg","pivot":[-1.0,6.5,0.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[1.0,0.0,-1.0],"to":[3.0,6.0,1.0],"uv":[4.0,24.0],"inflate":0.001,"mirror":false}],"children":[]},
+        {"name":"left_hind_leg","pivot":[-1.0,6.5,7.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[1.0,0.0,6.0],"to":[3.0,6.0,8.0],"uv":[4.0,24.0],"inflate":0.001,"mirror":false}],"children":[]},
+        {"name":"right_front_leg","pivot":[-5.0,6.5,0.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-3.0,0.0,-1.0],"to":[-1.0,6.0,1.0],"uv":[13.0,24.0],"inflate":0.001,"mirror":false}],"children":[]},
+        {"name":"right_hind_leg","pivot":[-5.0,6.5,7.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-3.0,0.0,6.0],"to":[-1.0,6.0,8.0],"uv":[13.0,24.0],"inflate":0.001,"mirror":false}],"children":[]}
+      ]
+    },
+    {
+      "id": "fox_baby_1_21_11",
+      "textureSize": [48,32],
+      "reviewed": false,
+      "sourceVersion": "1.21.11",
+      "notes": "Independent supplied 1.21.11 baked layer fox_baby#main; local hdf/hdd registrations and raw builder fields audited through reflection. Renderer rest/saved poses are applied separately. Not visually reviewed.",
+      "parts": [
+        {"name":"body","pivot":[0.0,4.0,-3.0],"scale":[0.5,0.5,0.5],"rotation":[-90.00000419434348,0.0,-0.0],"boxes":[{"from":[-3.0,-10.998999999999999,-6.5],"to":[3.0,0.0010000000000012221,-0.5],"uv":[24.0,15.0],"inflate":0.0,"mirror":false}],"children":[{"name":"tail","pivot":[-4.0,-11.0,-4.0],"scale":[1.0,1.0,1.0],"rotation":[3.0000001398114486,0.0,-0.0],"boxes":[{"from":[-2.0,-20.0,-5.0],"to":[2.0,-11.0,0.0],"uv":[30.0,0.0],"inflate":0.0,"mirror":false}],"children":[]}]},
+        {"name":"head","pivot":[-0.75,5.625,0.26249993],"scale":[0.75,0.75,0.75],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-3.75,1.625,-4.73750007],"to":[4.25,7.625,1.2624999299999997],"uv":[1.0,5.0],"inflate":0.0,"mirror":false}],"children":[{"name":"left_ear","pivot":[-0.75,5.625,0.26249993],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[2.25,7.625,-3.73750007],"to":[4.25,9.625,-2.73750007],"uv":[15.0,1.0],"inflate":0.0,"mirror":false}],"children":[]},{"name":"nose","pivot":[-0.75,5.625,0.26249993],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-1.75,1.615000000000002,-7.73750007],"to":[2.25,3.615000000000002,-4.73750007],"uv":[6.0,18.0],"inflate":0.0,"mirror":false}],"children":[]},{"name":"right_ear","pivot":[-0.75,5.625,0.26249993],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-3.75,7.625,-3.73750007],"to":[-1.75,9.625,-2.73750007],"uv":[8.0,1.0],"inflate":0.0,"mirror":false}],"children":[]}]},
+        {"name":"left_front_leg","pivot":[-0.5,3.25,0.0],"scale":[0.5,0.5,0.5],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[1.5,-3.25,-1.0],"to":[3.5,2.75,1.0],"uv":[4.0,24.0],"inflate":0.001,"mirror":false}],"children":[]},
+        {"name":"left_hind_leg","pivot":[-0.5,3.25,3.5],"scale":[0.5,0.5,0.5],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[1.5,-3.25,2.5],"to":[3.5,2.75,4.5],"uv":[4.0,24.0],"inflate":0.001,"mirror":false}],"children":[]},
+        {"name":"right_front_leg","pivot":[-2.5,3.25,0.0],"scale":[0.5,0.5,0.5],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-0.5,-3.25,-1.0],"to":[1.5,2.75,1.0],"uv":[13.0,24.0],"inflate":0.001,"mirror":false}],"children":[]},
+        {"name":"right_hind_leg","pivot":[-2.5,3.25,3.5],"scale":[0.5,0.5,0.5],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-0.5,-3.25,2.5],"to":[1.5,2.75,4.5],"uv":[13.0,24.0],"inflate":0.001,"mirror":false}],"children":[]}
+      ]
+    },
+    {
+      "id": "goat_1_21_11",
+      "textureSize": [64,64],
+      "reviewed": false,
+      "sourceVersion": "1.21.11",
+      "notes": "Independent supplied 1.21.11 baked layer goat#main; local hdf/hdd registrations and raw builder fields audited through reflection. Renderer rest/saved poses are applied separately. Not visually reviewed.",
+      "parts": [
+        {"name":"body","pivot":[0.0,0.0,0.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-4.0,6.0,-7.0],"to":[5.0,17.0,9.0],"uv":[1.0,1.0],"inflate":0.0,"mirror":false},{"from":[-5.0,4.0,-8.0],"to":[6.0,18.0,3.0],"uv":[0.0,28.0],"inflate":0.0,"mirror":false}],"children":[]},
+        {"name":"head","pivot":[1.0,10.0,0.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-5.0,19.0,-10.0],"to":[-2.0,21.0,-9.0],"uv":[2.0,61.0],"inflate":0.0,"mirror":false},{"from":[3.0,19.0,-10.0],"to":[6.0,21.0,-9.0],"uv":[2.0,61.0],"inflate":0.0,"mirror":true},{"from":[0.5,6.0,-14.0],"to":[0.5,13.0,-9.0],"uv":[23.0,52.0],"inflate":0.0,"mirror":true}],"children":[{"name":"left_horn","pivot":[1.0,10.0,0.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[0.99,19.0,-10.0],"to":[2.99,26.0,-8.0],"uv":[12.0,55.0],"inflate":0.0,"mirror":false}],"children":[]},{"name":"nose","pivot":[1.0,18.0,-8.0],"scale":[1.0,1.0,1.0],"rotation":[-54.99821875460771,0.0,-0.0],"boxes":[{"from":[-2.0,15.0,-16.0],"to":[3.0,22.0,-6.0],"uv":[34.0,46.0],"inflate":0.0,"mirror":false}],"children":[]},{"name":"right_horn","pivot":[1.0,10.0,0.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-1.9900000000000002,19.0,-10.0],"to":[0.009999999999999787,26.0,-8.0],"uv":[12.0,55.0],"inflate":0.0,"mirror":false}],"children":[]}]},
+        {"name":"left_front_leg","pivot":[1.0,10.0,-6.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[1.0,0.0,-6.0],"to":[4.0,10.0,-3.0],"uv":[49.0,2.0],"inflate":0.0,"mirror":false}],"children":[]},
+        {"name":"left_hind_leg","pivot":[1.0,10.0,4.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[1.0,0.0,4.0],"to":[4.0,6.0,7.0],"uv":[36.0,29.0],"inflate":0.0,"mirror":false}],"children":[]},
+        {"name":"right_front_leg","pivot":[-3.0,10.0,-6.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-3.0,0.0,-6.0],"to":[0.0,10.0,-3.0],"uv":[35.0,2.0],"inflate":0.0,"mirror":false}],"children":[]},
+        {"name":"right_hind_leg","pivot":[-3.0,10.0,4.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-3.0,0.0,4.0],"to":[0.0,6.0,7.0],"uv":[49.0,29.0],"inflate":0.0,"mirror":false}],"children":[]}
+      ]
+    },
+    {
+      "id": "goat_baby_1_21_11",
+      "textureSize": [64,64],
+      "reviewed": false,
+      "sourceVersion": "1.21.11",
+      "notes": "Independent supplied 1.21.11 baked layer goat_baby#main; local hdf/hdd registrations and raw builder fields audited through reflection. Renderer rest/saved poses are applied separately. Not visually reviewed.",
+      "parts": [
+        {"name":"body","pivot":[0.0,0.0,0.0],"scale":[0.5,0.5,0.5],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-4.0,6.0,-7.0],"to":[5.0,17.0,9.0],"uv":[1.0,1.0],"inflate":0.0,"mirror":false},{"from":[-5.0,4.0,-8.0],"to":[6.0,18.0,3.0],"uv":[0.0,28.0],"inflate":0.0,"mirror":false}],"children":[]},
+        {"name":"head","pivot":[0.6,4.199998999999998,0.6],"scale":[0.6,0.6,0.6],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-5.4,13.199998999999998,-9.4],"to":[-2.4000000000000004,15.199998999999998,-8.4],"uv":[2.0,61.0],"inflate":0.0,"mirror":false},{"from":[2.6,13.199998999999998,-9.4],"to":[5.6,15.199998999999998,-8.4],"uv":[2.0,61.0],"inflate":0.0,"mirror":true},{"from":[0.09999999999999998,0.19999899999999826,-13.4],"to":[0.09999999999999998,7.199998999999998,-8.4],"uv":[23.0,52.0],"inflate":0.0,"mirror":true}],"children":[{"name":"left_horn","pivot":[0.6,4.199998999999998,0.6],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[0.59,13.199998999999998,-9.4],"to":[2.59,20.199999,-7.4],"uv":[12.0,55.0],"inflate":0.0,"mirror":false}],"children":[]},{"name":"nose","pivot":[0.6,12.199998999999998,-7.4],"scale":[1.0,1.0,1.0],"rotation":[-54.99821875460771,0.0,-0.0],"boxes":[{"from":[-2.4,9.199998999999998,-15.4],"to":[2.6,16.199999,-5.4],"uv":[34.0,46.0],"inflate":0.0,"mirror":false}],"children":[]},{"name":"right_horn","pivot":[0.6,4.199998999999998,0.6],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-2.39,13.199998999999998,-9.4],"to":[-0.3900000000000001,20.199999,-7.4],"uv":[12.0,55.0],"inflate":0.0,"mirror":false}],"children":[]}]},
+        {"name":"left_front_leg","pivot":[0.5,5.0,-3.0],"scale":[0.5,0.5,0.5],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[0.5,-5.0,-3.0],"to":[3.5,5.0,0.0],"uv":[49.0,2.0],"inflate":0.0,"mirror":false}],"children":[]},
+        {"name":"left_hind_leg","pivot":[0.5,5.0,2.0],"scale":[0.5,0.5,0.5],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[0.5,-5.0,2.0],"to":[3.5,1.0,5.0],"uv":[36.0,29.0],"inflate":0.0,"mirror":false}],"children":[]},
+        {"name":"right_front_leg","pivot":[-1.5,5.0,-3.0],"scale":[0.5,0.5,0.5],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-1.5,-5.0,-3.0],"to":[1.5,5.0,0.0],"uv":[35.0,2.0],"inflate":0.0,"mirror":false}],"children":[]},
+        {"name":"right_hind_leg","pivot":[-1.5,5.0,2.0],"scale":[0.5,0.5,0.5],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-1.5,-5.0,2.0],"to":[1.5,1.0,5.0],"uv":[49.0,29.0],"inflate":0.0,"mirror":false}],"children":[]}
+      ]
+    },
+    {
+      "id": "mooshroom_1_21_11",
+      "textureSize": [64,64],
+      "reviewed": false,
+      "sourceVersion": "1.21.11",
+      "notes": "Independent supplied 1.21.11 baked layer mooshroom#main; local hdf/hdd registrations and raw builder fields audited through reflection. Renderer rest/saved poses are applied separately. Not visually reviewed.",
+      "parts": [
+        {"name":"body","pivot":[0.0,19.0,2.0],"scale":[1.0,1.0,1.0],"rotation":[-90.00000419434348,0.0,-0.0],"boxes":[{"from":[-6.0,11.0,-5.0],"to":[6.0,29.0,5.0],"uv":[18.0,4.0],"inflate":0.0,"mirror":false},{"from":[-2.0,11.0,-6.0],"to":[2.0,17.0,-5.0],"uv":[52.0,0.0],"inflate":0.0,"mirror":false}],"children":[]},
+        {"name":"head","pivot":[0.0,20.0,-8.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-4.0,16.0,-14.0],"to":[4.0,24.0,-8.0],"uv":[0.0,0.0],"inflate":0.0,"mirror":false},{"from":[-3.0,16.0,-15.0],"to":[3.0,19.0,-14.0],"uv":[1.0,33.0],"inflate":0.0,"mirror":false},{"from":[-5.0,22.0,-13.0],"to":[-4.0,25.0,-12.0],"uv":[22.0,0.0],"inflate":0.0,"mirror":false},{"from":[4.0,22.0,-13.0],"to":[5.0,25.0,-12.0],"uv":[22.0,0.0],"inflate":0.0,"mirror":false}],"children":[]},
+        {"name":"left_front_leg","pivot":[4.0,12.0,-5.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[2.0,0.0,-7.0],"to":[6.0,12.0,-3.0],"uv":[0.0,16.0],"inflate":0.0,"mirror":true}],"children":[]},
+        {"name":"left_hind_leg","pivot":[4.0,12.0,7.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[2.0,0.0,5.0],"to":[6.0,12.0,9.0],"uv":[0.0,16.0],"inflate":0.0,"mirror":true}],"children":[]},
+        {"name":"right_front_leg","pivot":[-4.0,12.0,-5.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-6.0,0.0,-7.0],"to":[-2.0,12.0,-3.0],"uv":[0.0,16.0],"inflate":0.0,"mirror":false}],"children":[]},
+        {"name":"right_hind_leg","pivot":[-4.0,12.0,7.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-6.0,0.0,5.0],"to":[-2.0,12.0,9.0],"uv":[0.0,16.0],"inflate":0.0,"mirror":false}],"children":[]}
+      ]
+    },
+    {
+      "id": "mooshroom_baby_1_21_11",
+      "textureSize": [64,64],
+      "reviewed": false,
+      "sourceVersion": "1.21.11",
+      "notes": "Independent supplied 1.21.11 baked layer mooshroom_baby#main; local hdf/hdd registrations and raw builder fields audited through reflection. Renderer rest/saved poses are applied separately. Not visually reviewed.",
+      "parts": [
+        {"name":"body","pivot":[0.0,9.5,1.0],"scale":[0.5,0.5,0.5],"rotation":[-90.00000419434348,0.0,-0.0],"boxes":[{"from":[-6.0,1.5,-6.0],"to":[6.0,19.5,4.0],"uv":[18.0,4.0],"inflate":0.0,"mirror":false},{"from":[-2.0,1.5,-7.0],"to":[2.0,7.5,-6.0],"uv":[52.0,0.0],"inflate":0.0,"mirror":false}],"children":[]},
+        {"name":"head","pivot":[0.0,12.0,-2.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-4.0,8.0,-8.0],"to":[4.0,16.0,-2.0],"uv":[0.0,0.0],"inflate":0.0,"mirror":false},{"from":[-3.0,8.0,-9.0],"to":[3.0,11.0,-8.0],"uv":[1.0,33.0],"inflate":0.0,"mirror":false},{"from":[-5.0,14.0,-7.0],"to":[-4.0,17.0,-6.0],"uv":[22.0,0.0],"inflate":0.0,"mirror":false},{"from":[4.0,14.0,-7.0],"to":[5.0,17.0,-6.0],"uv":[22.0,0.0],"inflate":0.0,"mirror":false}],"children":[]},
+        {"name":"left_front_leg","pivot":[2.0,6.0,-2.5],"scale":[0.5,0.5,0.5],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[0.0,-6.0,-4.5],"to":[4.0,6.0,-0.5],"uv":[0.0,16.0],"inflate":0.0,"mirror":true}],"children":[]},
+        {"name":"left_hind_leg","pivot":[2.0,6.0,3.5],"scale":[0.5,0.5,0.5],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[0.0,-6.0,1.5],"to":[4.0,6.0,5.5],"uv":[0.0,16.0],"inflate":0.0,"mirror":true}],"children":[]},
+        {"name":"right_front_leg","pivot":[-2.0,6.0,-2.5],"scale":[0.5,0.5,0.5],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-4.0,-6.0,-4.5],"to":[0.0,6.0,-0.5],"uv":[0.0,16.0],"inflate":0.0,"mirror":false}],"children":[]},
+        {"name":"right_hind_leg","pivot":[-2.0,6.0,3.5],"scale":[0.5,0.5,0.5],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-4.0,-6.0,1.5],"to":[0.0,6.0,5.5],"uv":[0.0,16.0],"inflate":0.0,"mirror":false}],"children":[]}
+      ]
+    },
+    {
+      "id": "wolf_1_21_11",
+      "textureSize": [64,32],
+      "reviewed": false,
+      "sourceVersion": "1.21.11",
+      "notes": "Independent supplied 1.21.11 baked layer wolf#main; local hdf/hdd registrations and raw builder fields audited through reflection. Renderer rest/saved poses are applied separately. Not visually reviewed.",
+      "parts": [
+        {"name":"body","pivot":[0.0,10.0,2.0],"scale":[1.0,1.0,1.0],"rotation":[-90.00000419434348,0.0,-0.0],"boxes":[{"from":[-3.0,3.0,-1.0],"to":[3.0,12.0,5.0],"uv":[18.0,14.0],"inflate":0.0,"mirror":false}],"children":[]},
+        {"name":"head","pivot":[-1.0,10.5,-7.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[],"children":[{"name":"real_head","pivot":[-1.0,10.5,-7.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-3.0,7.5,-9.0],"to":[3.0,13.5,-5.0],"uv":[0.0,0.0],"inflate":0.0,"mirror":false},{"from":[-3.0,13.5,-7.0],"to":[-1.0,15.5,-6.0],"uv":[16.0,14.0],"inflate":0.0,"mirror":false},{"from":[1.0,13.5,-7.0],"to":[3.0,15.5,-6.0],"uv":[16.0,14.0],"inflate":0.0,"mirror":false},{"from":[-1.5,7.5009999999999994,-12.0],"to":[1.5,10.501,-8.0],"uv":[0.0,10.0],"inflate":0.0,"mirror":false}],"children":[]}]},
+        {"name":"left_front_leg","pivot":[0.5,8.0,-4.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[0.5,0.0,-5.0],"to":[2.5,8.0,-3.0],"uv":[0.0,18.0],"inflate":0.0,"mirror":false}],"children":[]},
+        {"name":"left_hind_leg","pivot":[0.5,8.0,7.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[0.5,0.0,6.0],"to":[2.5,8.0,8.0],"uv":[0.0,18.0],"inflate":0.0,"mirror":false}],"children":[]},
+        {"name":"right_front_leg","pivot":[-2.5,8.0,-4.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-2.5,0.0,-5.0],"to":[-0.5,8.0,-3.0],"uv":[0.0,18.0],"inflate":0.0,"mirror":true}],"children":[]},
+        {"name":"right_hind_leg","pivot":[-2.5,8.0,7.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-2.5,0.0,6.0],"to":[-0.5,8.0,8.0],"uv":[0.0,18.0],"inflate":0.0,"mirror":true}],"children":[]},
+        {"name":"tail","pivot":[-1.0,12.0,8.0],"scale":[1.0,1.0,1.0],"rotation":[-36.00000110477959,0.0,-0.0],"boxes":[],"children":[{"name":"real_tail","pivot":[-1.0,12.0,8.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-1.0,4.0,7.0],"to":[1.0,12.0,9.0],"uv":[9.0,18.0],"inflate":0.0,"mirror":false}],"children":[]}]},
+        {"name":"upper_body","pivot":[-1.0,10.0,-3.0],"scale":[1.0,1.0,1.0],"rotation":[-90.00000419434348,0.0,-0.0],"boxes":[{"from":[-4.0,7.0,-6.0],"to":[4.0,13.0,1.0],"uv":[21.0,0.0],"inflate":0.0,"mirror":false}],"children":[]}
+      ]
+    },
+    {
+      "id": "wolf_baby_1_21_11",
+      "textureSize": [64,32],
+      "reviewed": false,
+      "sourceVersion": "1.21.11",
+      "notes": "Independent supplied 1.21.11 baked layer wolf_baby#main; local hdf/hdd registrations and raw builder fields audited through reflection. Renderer rest/saved poses are applied separately. Not visually reviewed.",
+      "parts": [
+        {"name":"body","pivot":[0.0,5.0,1.0],"scale":[0.5,0.5,0.5],"rotation":[-90.00000419434348,0.0,-0.0],"boxes":[{"from":[-3.0,-2.0,-2.0],"to":[3.0,7.0,4.0],"uv":[18.0,14.0],"inflate":0.0,"mirror":false}],"children":[]},
+        {"name":"head","pivot":[-1.0,5.5,-5.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[],"children":[{"name":"real_head","pivot":[-1.0,5.5,-5.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-3.0,2.5,-7.0],"to":[3.0,8.5,-3.0],"uv":[0.0,0.0],"inflate":0.0,"mirror":false},{"from":[-3.0,8.5,-5.0],"to":[-1.0,10.5,-4.0],"uv":[16.0,14.0],"inflate":0.0,"mirror":false},{"from":[1.0,8.5,-5.0],"to":[3.0,10.5,-4.0],"uv":[16.0,14.0],"inflate":0.0,"mirror":false},{"from":[-1.5,2.5010000000000012,-10.0],"to":[1.5,5.501000000000001,-6.0],"uv":[0.0,10.0],"inflate":0.0,"mirror":false}],"children":[]}]},
+        {"name":"left_front_leg","pivot":[0.25,4.0,-2.0],"scale":[0.5,0.5,0.5],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[0.25,-4.0,-3.0],"to":[2.25,4.0,-1.0],"uv":[0.0,18.0],"inflate":0.0,"mirror":false}],"children":[]},
+        {"name":"left_hind_leg","pivot":[0.25,4.0,3.5],"scale":[0.5,0.5,0.5],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[0.25,-4.0,2.5],"to":[2.25,4.0,4.5],"uv":[0.0,18.0],"inflate":0.0,"mirror":false}],"children":[]},
+        {"name":"right_front_leg","pivot":[-1.25,4.0,-2.0],"scale":[0.5,0.5,0.5],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-1.25,-4.0,-3.0],"to":[0.75,4.0,-1.0],"uv":[0.0,18.0],"inflate":0.0,"mirror":true}],"children":[]},
+        {"name":"right_hind_leg","pivot":[-1.25,4.0,3.5],"scale":[0.5,0.5,0.5],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-1.25,-4.0,2.5],"to":[0.75,4.0,4.5],"uv":[0.0,18.0],"inflate":0.0,"mirror":true}],"children":[]},
+        {"name":"tail","pivot":[-0.5,6.0,4.0],"scale":[0.5,0.5,0.5],"rotation":[-36.00000110477959,0.0,-0.0],"boxes":[],"children":[{"name":"real_tail","pivot":[-0.5,6.0,4.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-0.5,-2.0,3.0],"to":[1.5,6.0,5.0],"uv":[9.0,18.0],"inflate":0.0,"mirror":false}],"children":[]}]},
+        {"name":"upper_body","pivot":[-0.5,5.0,-1.5],"scale":[0.5,0.5,0.5],"rotation":[-90.00000419434348,0.0,-0.0],"boxes":[{"from":[-3.5,2.0,-4.5],"to":[4.5,8.0,2.5],"uv":[21.0,0.0],"inflate":0.0,"mirror":false}],"children":[]}
+      ]
+    }
+  ]
+}

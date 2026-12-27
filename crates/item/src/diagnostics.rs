@@ -20,4 +20,6 @@ pub struct ItemDiagnostics {
     pub unsupported_properties: u64,
     pub unsupported_tints: u64,
     pub missing_special_handlers: u64,
+    /// Preparation gaps retain their special descriptors and are never hidden by registration.
+    pub special_model_issues: Vec<String>,
 }

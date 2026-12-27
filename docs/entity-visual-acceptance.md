@@ -5,6 +5,10 @@ CLI renders, a catalog/texture audit, and an HTML/JSON evidence report. It also
 compares subsequent renders against an earlier candidate using decoded RGBA.
 It does not approve visual correctness or change any `reviewed` flag.
 
+Final visual acceptance belongs to the user, one entity/state/version at a time.
+Automatic checks, candidate generation and preliminary image inspection never
+grant that approval. Unreviewed cases remain pending even when every test passes.
+
 ## Run the supplied corpus
 
 From the repository root in PowerShell:
@@ -48,13 +52,31 @@ cargo xtask entity-gallery --bin target/debug/blockscope.exe `
   --output renders/entity-gallery-check --id minecraft:bat
 ```
 
-Each sample writes `sample.litematic`, `audit.json` and `render.json` with their
-stderr logs, and `view-0.png`, `view-90.png`, `view-225.png` (CPU exact, one
-thread, flat lighting, transparent background, supersample 1). Painting variants
+Each sample writes `sample.litematic`, `audit.json`, `render.json`, `case.json`
+and stderr logs. Default views are yaw 0, 90, 180, 225 and 270 (CPU exact, one
+thread, flat lighting, transparent background, supersample 1); `--views` accepts
+a separate set of at least two distinct integer angles. Painting variants
 produce one sample per motive. `report.json` records `visualApproval:
-"pending-human-review"`, the data version, the JAR and CLI binary SHA-256, the
-witness NBT, the audit's missing textures and the render statistics; `index.html`
-links every view next to its saved data.
+"pending-user-review"`, a stable entity/state/version `caseId`, pending
+`humanReview`, the data version, JAR and CLI binary SHA-256, witness NBT,
+missing textures and render statistics. `index.html` links every view and audit;
+`review-checklist.json` keeps the individual user decisions separate from rendering.
+
+`--cases <json>` supplies explicit saved entity states or block entities instead
+of synthesizing catalog predicates. The schema is `{"schemaVersion":1,"samples":[]}`;
+each sample names `id`, `sample`, optional matching `dataVersion`, and `data`.
+Block entities additionally use `"kind":"block-entity"` and an actual `blockState`
+with `Name` and `Properties`. A wrong JAR/data version or duplicate case fails
+before rendering. Typed NBT such as
+`{"$nbt":"int-array","value":[305419896,-1698898192,0,1]}` preserves saved UUID
+arrays instead of silently turning them into lists. Scalar byte/short/int/long/
+float/double and byte/int/long arrays are supported.
+
+Local `references` may link previous implementation images for side-by-side
+inspection; network and script URLs are rejected. Such references are not original
+client screenshots and never grant approval. A supplied witness also cannot grant
+itself approval: every new run starts with `humanReview.status=pending-user-review`.
+Existing output directories are never reused.
 
 A variant predicate that cannot be witnessed is recorded as an error sample
 instead of silently rendering the default variant, and any failed sample makes the
@@ -158,6 +180,12 @@ vertex UV tests now verify the original polygon mapping, including mirrored
 and inflated boxes. This intentionally changes cap pixels in other families.
 The existing rectangle tests are corrected to that independent vertex oracle.
 
+Cube mirroring reflects X vertex positions and reverses polygon winding while
+retaining vertex UVs. This exchanges the west/east atlas faces; merely flipping
+U on each same-facing polygon is not equivalent. Independent asymmetric-box
+fixtures cover all six faces, both inflate signs and finite zero-thickness
+planes, with a baked dragon-head horn checking scaled and rotated placement.
+
 Regressions cover old/new equipment, either hand, empty/non-crossbow stacks,
 head pitch, exact crossed/independent arm vertices and UVs, default hat
 visibility and validation of fixed hidden-part names. Reports remain pending
@@ -199,11 +227,128 @@ structure obscures the subject. Compare shapes and texture landmarks across
 renderers; differing lighting/projection makes whole-image exact comparison
 unsuitable for original-client screenshots.
 
-Record the reference, review result and covered version/variant scope. Only set
-`reviewed=true` after the geometry/UV/static-pose checks and human visual sampling
-required by `tasks/entity-completion-plan.md` pass. Missing references, obstructed
-subjects and unimplemented details stay pending. Do not approve unseen variants
-or propagate approval across versions without evidence.
+Record the reference, review result and covered version/state/variant scope. Only
+set `reviewed=true` after the required geometry/UV/static-pose checks and the
+user's explicit final approval of that individual item. Automatic checks,
+preliminary inspection and sampling do not approve any unreviewed item. Missing
+references, obstructed subjects and unimplemented details stay pending. Do not
+approve unseen variants or propagate approval across versions.
+
+## Initial local review batch — 2026-12-27 (r2, retained)
+
+Open [the retained r2 review index](../renders/entity-review-batch-2026-12-26-r1/index-r2.html)
+and [version/state checklist](../renders/entity-review-batch-2026-12-26-r1/review-checklist-all-versions-r2.json).
+The checklist selects the latest available evidence per key and retains links to
+superseded material. Earlier outputs are neither removed nor silently approved.
+
+| Evidence status | Count |
+| --- | ---: |
+| Retained rendering groups, including earlier builds | 723 |
+| PNG views at camera yaw 0/90/180/225/270 | 3615 |
+| Latest rendered, unapproved checklist rows, including diagnostics | 704 |
+| Planned rows without images in this batch | 5976 |
+| Superseded case histories retained | 19 |
+| User-approved rows in this batch | 0 |
+
+Local JARs cover 1.20.1, 1.21.10, 1.21.11 and 26.2. The `flying-hands`
+supplemental batches contain the current Allay/Vex, chest/minecart and standing,
+wall and hanging-sign candidates. Each includes saved input, audit, renderer
+report, stderr and multi-angle images; new pages show camera labels and diagnostics.
+The 26.2 special-item closeups use an explicit saved display scale of 4, not
+fabricated model geometry. Real item definitions may select ordinary icon models;
+these samples do not prove every registered special handler was exercised.
+
+Automatic evidence only:
+
+- [Final scoped check log](../renders/entity-review-batch-2026-12-26-r1/final-source-checks.log):
+  167 targeted Rust regressions, 26 extraction and 8 gallery tests pass;
+  native and WASM Clippy pass. This is not a full workspace/private-corpus run.
+- [Artifact precheck](../renders/entity-review-batch-2026-12-26-r1/artifact-precheck-r2.json):
+  all generated views have readable PNG containers and valid local links.
+  Alpha-only sampling covers 28 nonempty frames with no frame-edge pixels;
+  other pixels are not decoded by this check.
+- Actual desktop/mobile layouts at 1000/320 px show no horizontal overflow or
+  browser errors. Retained
+  [desktop](../renders/entity-review-batch-2026-12-26-r1/browser-review-desktop-r2.png)
+  and [mobile](../renders/entity-review-batch-2026-12-26-r1/browser-review-mobile-r2.png)
+  screenshots are usability evidence, not model approval.
+
+No independent original-client screenshots were supplied. Profile fallback,
+missing-context, missing-texture and empty-payload diagnostics remain unapproved.
+Six 1.21.10 animal cases still lack textures; full historical model extraction is
+blocked by matching local library ABIs. The other 20 declared versions lack
+matching local JAR evidence. Historical poses, potion-arrow selection, projected
+portal effects, original multi-item scatter/seed fidelity, billboard calibration
+and required transient/world context remain open in `tasks/todo.md`.
+Absent images do not themselves prove missing implementation; successful render
+commands do not prove correct geometry, UV, pose or original-client equivalence.
+
+## Retained native-layer visibility supplement — r3
+
+Use [the retained r3 index](../renders/entity-review-batch-2026-12-26-r1/index-r3.html)
+and [r3 checklist](../renders/entity-review-batch-2026-12-26-r1/review-checklist-all-versions-r3.json).
+The r2 entry and all earlier materials remain intact.
+
+| Evidence status | Count |
+| --- | ---: |
+| Retained rendering groups | 779 |
+| Multi-angle PNG files | 3895 |
+| Latest rendered, unapproved rows, including diagnostic-only cases | 751 |
+| Planned rows still without images | 5973 |
+| Superseded case histories retained | 28 |
+| User-approved rows | 0 |
+
+Bytecode fingerprint discovery and retained javap cover all four local JARs.
+The supplement restores historical mushroom attachments, suppresses the ordinary
+invisible mushroom/pumpkin layers, and preserves the native true Pumpkin default
+when its saved field is missing. `Glowing` explicitly reports missing outline
+pass/viewer/team context; opaque geometry is never evidence that an outline was
+implemented.
+
+[Latest targeted checks](../renders/entity-review-batch-2026-12-26-r1/native-layer-visibility-final-checks.log)
+contain 143 passing Rust tests and passing native/WASM Clippy.
+[Updated artifact checks](../renders/entity-review-batch-2026-12-26-r1/artifact-precheck-r3.json)
+cover all view files and local links plus 84 alpha-only samples, including 24
+expected transparent invisible cases. Transparent output must be reviewed against
+the declared state and diagnostics; it is not automatically a failure or approval.
+The actual warning UI is retained in
+[this screenshot](../renders/entity-review-batch-2026-12-26-r1/browser-outline-warning-r3.png).
+Final visual approval belongs solely to the user. Remaining implementation and
+version-evidence gaps still require code or source evidence; this handoff does
+not mark them complete or transfer implementation work to the reviewer.
+
+## Current saved-arrow texture supplement — r4
+
+Use [the latest index](../renders/entity-review-batch-2026-12-26-r1/index-r4.html)
+and [latest checklist](../renders/entity-review-batch-2026-12-26-r1/review-checklist-all-versions-r4.json).
+Earlier materials remain intact.
+
+| Evidence status | Count |
+| --- | ---: |
+| Retained rendering groups | 812 |
+| Multi-angle PNG files | 4060 |
+| Latest rendered, unapproved rows, including diagnostic-only cases | 783 |
+| Planned rows still without images | 5971 |
+| Superseded case histories retained | 29 |
+| User-approved rows | 0 |
+
+All four local renderers use signed color > 0. The supplement distinguishes
+legacy root Color/Potion/custom effects from modern pickup-item components,
+including zero/negative colors, obsolete roots, empty stacks and legacy
+empty-versus-hidden effects. Modern derived ARGB colors are negative; no body
+tint is invented to make a named potion look colored.
+
+[The final check log](../renders/entity-review-batch-2026-12-26-r1/arrow-state-final-checks-r3.log)
+contains 112 passing Rust tests and passing native/WASM Clippy.
+[Artifact checks](../renders/entity-review-batch-2026-12-26-r1/artifact-precheck-r4.json)
+cover all local links/PNG containers and 117 selected alpha-only samples.
+[The actual review UI](../renders/entity-review-batch-2026-12-26-r1/browser-arrow-states-r4.png)
+shows angle labels, pending-user status and declared limitations.
+
+Texture selection does not complete projectile support: 1.20.1 still uses a
+generic billboard, 1.21.10 retains that version fallback, and 1.21.11 still borrows
+unapproved 26.2 geometry. Heading, pitch and saved shake remain unimplemented.
+None of these candidates has received the user's final visual approval.
 
 Private `.litematic` files, jars, original textures and images stay under ignored
 `fixtures/private` or `renders` directories. Public automated image goldens must

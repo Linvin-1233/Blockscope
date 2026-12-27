@@ -482,17 +482,32 @@ fn animal_state_reports_every_key_it_reads() {
             "wolf",
             &[
                 "AngerTime",
+                "BodyArmorItem",
                 "CollarColor",
+                "Invisible",
                 "Owner",
                 "Sitting",
                 "anger_end_time",
+                "body_armor_item",
+                "equipment",
                 "variant",
             ][..],
         ),
-        ("cat", &["CollarColor", "Sitting"][..]),
-        ("fox", &["Crouching", "Sitting", "Sleeping", "Type"][..]),
-        ("sheep", &["Color", "CustomName"][..]),
-        ("cow", &[][..]),
+        ("cat", &["CollarColor", "Invisible", "Owner", "Sitting"][..]),
+        (
+            "fox",
+            &[
+                "Crouching",
+                "HandItems",
+                "Invisible",
+                "Sitting",
+                "Sleeping",
+                "Type",
+                "equipment",
+            ][..],
+        ),
+        ("sheep", &["Color", "CustomName", "Invisible"][..]),
+        ("cow", &["Invisible"][..]),
     ] {
         let resolved = resolve(id, false, &[]);
         let mut actual: Vec<&str> = resolved.code_paths.iter().copied().collect();

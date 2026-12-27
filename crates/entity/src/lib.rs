@@ -3,6 +3,9 @@
 //! This crate is a pure data/resolution layer. It does not load textures, build
 //! quads, or render anything.
 
+mod animal_attachments;
+mod animal_equipment;
+mod animal_historical;
 mod animal_state;
 mod armor;
 mod attachment;

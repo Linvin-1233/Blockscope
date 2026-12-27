@@ -66,6 +66,94 @@ fn fixture_named(dir: &std::path::Path, name: &str) -> std::path::PathBuf {
 }
 
 #[test]
+fn serve_cache_distinguishes_content_variants_and_trusts_matching_hashes() {
+    let dir = tempfile::tempdir().unwrap();
+    let region = support::region_with_palette_and_lists(
+        "main",
+        [0; 3],
+        [1; 3],
+        None,
+        &[support::palette_entry("minecraft:air")],
+        &[0],
+        &support::RegionLists {
+            entities: vec![support::entity("minecraft:pig", [0.5, 0.0, 0.5], [0.0; 2])],
+            ..Default::default()
+        },
+    );
+    let input = dir.path().join("entities.litematic");
+    std::fs::write(
+        &input,
+        support::litematic(
+            7,
+            None,
+            3700,
+            &support::metadata("cache-content", [1; 3], 1, 1, 0),
+            &[region],
+        ),
+    )
+    .unwrap();
+    let hash = blockscope_scene::sha256(&std::fs::read(&input).unwrap()).to_hex();
+    let (mut child, mut stdin, mut lines) = start_with(&["--cache", "4", "--no-entities"]);
+    assert_eq!(read_json(&mut lines)["protocolVersion"], 5);
+    for cached in [false, true] {
+        if cached {
+            std::fs::remove_file(&input).unwrap();
+        }
+        for (entities, details) in [(true, true), (true, false), (false, true), (false, false)] {
+            send(
+                &mut stdin,
+                &json!({
+                    "type": "render", "id": "variant",
+                    "input": {"path": input, "hash": hash},
+                    "includeEntities": entities, "includeBlockEntityDetails": details,
+                    "width": 64, "height": 64, "supersample": 1, "backend": "cpu",
+                    "outputDir": dir.path().join("out"),
+                }),
+            );
+            let result = read_json(&mut lines);
+            assert_eq!(result["ok"], true, "{result}");
+            assert_eq!(result["cacheHit"], cached, "{result}");
+            assert_eq!(
+                result["renderReport"]["content"]["includeEntities"],
+                entities
+            );
+            assert_eq!(
+                result["renderReport"]["content"]["includeBlockEntityDetails"],
+                details
+            );
+            assert_eq!(result["renderReport"]["backendUsed"], "cpu");
+            assert_eq!(
+                result["renderReport"]["entities"]["entities"],
+                u64::from(entities)
+            );
+        }
+    }
+    // Omitted fields inherit process flags and can reuse exactly that variant
+    // even after the asserted input path has disappeared.
+    send(
+        &mut stdin,
+        &json!({
+            "type": "render", "id": "inherited", "input": {"path": input, "hash": hash},
+            "width": 64, "height": 64, "supersample": 1, "backend": "cpu",
+            "outputDir": dir.path().join("out"),
+        }),
+    );
+    let inherited = read_json(&mut lines);
+    assert_eq!(inherited["ok"], true, "{inherited}");
+    assert_eq!(inherited["cacheHit"], true);
+    assert_eq!(
+        inherited["renderReport"]["content"]["includeEntities"],
+        false
+    );
+    assert_eq!(
+        inherited["renderReport"]["content"]["includeBlockEntityDetails"],
+        true
+    );
+    send(&mut stdin, &json!({"type": "shutdown"}));
+    assert_eq!(read_json(&mut lines)["type"], "bye");
+    assert!(child.wait().unwrap().success());
+}
+#[test]
 fn serve_renders_two_jobs_and_shuts_down() {
     let dir = tempfile::tempdir().unwrap();
     let input = fixture(dir.path());
@@ -74,7 +162,7 @@ fn serve_renders_two_jobs_and_shuts_down() {
     let (mut child, mut stdin, mut lines) = start();
     let hello = read_json(&mut lines);
     assert_eq!(hello["type"], "hello");
-    assert_eq!(hello["protocolVersion"], 4);
+    assert_eq!(hello["protocolVersion"], 5);
     assert!(hello["suggestedWorkers"].as_u64().unwrap() >= 1);
     assert!(hello["defaultTier"]["width"].as_u64().unwrap() >= 1);
 

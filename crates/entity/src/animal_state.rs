@@ -32,23 +32,113 @@ pub(crate) fn apply(
     variant: &mut Arc<EntityVariant>,
     pose: &mut ResolvedPose,
 ) {
+    crate::animal_historical::prepare(entity, data_version, family, variant, pose);
     apply_saved_pose(entity, data_version, &family.id, pose);
     apply_saved_textures(entity, data_version, family, variant);
+    if entity.id == "minecraft:goat" {
+        for (key, part) in [("HasLeftHorn", "left_horn"), ("HasRightHorn", "right_horn")] {
+            if matches!(entity.data.get(key), Some(NbtValue::Byte(0))) {
+                pose.hidden_parts.insert(part.into());
+            }
+        }
+    }
+    crate::animal_equipment::apply(entity, data_version, family, variant, pose);
+    crate::animal_attachments::apply(entity, data_version, family, variant, pose);
 }
 
 /// Top-level NBT keys this module reads for the given entity.
-pub(crate) fn consumed_paths(entity: &Entity) -> &'static [&'static str] {
+pub(crate) fn consumed_paths(entity: &Entity, data_version: i32) -> &'static [&'static str] {
+    if data_version < COMPANIONS_26_2 && integer(entity.data.get("Age")).is_some_and(|age| age < 0)
+    {
+        // apply_saved_pose intentionally leaves these historical per-group baby
+        // poses untouched. Keep their saved Sitting key visible in the audit.
+        match entity.id.as_str() {
+            "minecraft:cat" => return &["CollarColor", "Owner"],
+            "minecraft:wolf" if data_version == 4671 => {
+                return &[
+                    "Owner",
+                    "variant",
+                    "anger_end_time",
+                    "AngerTime",
+                    "CollarColor",
+                    "equipment",
+                    "body_armor_item",
+                    "BodyArmorItem",
+                ];
+            }
+            "minecraft:wolf" => return &["Owner", "AngerTime", "CollarColor"],
+            _ => {}
+        }
+    }
     match entity.id.as_str() {
-        "minecraft:wolf" => &[
+        "minecraft:wolf" if data_version >= COMPANIONS_26_2 || data_version == 4671 => &[
             "Sitting",
             "Owner",
             "variant",
             "anger_end_time",
             "AngerTime",
             "CollarColor",
+            "equipment",
+            "body_armor_item",
+            "BodyArmorItem",
         ],
-        "minecraft:cat" => &["Sitting", "CollarColor"],
+        "minecraft:wolf" => &["Sitting", "Owner", "AngerTime", "CollarColor"],
+        "minecraft:cat" => &["Sitting", "CollarColor", "Owner"],
+        "minecraft:fox" if data_version >= COMPANIONS_26_2 => &[
+            "Sitting",
+            "Sleeping",
+            "Crouching",
+            "Type",
+            "HandItems",
+            "equipment",
+        ],
+        "minecraft:fox" if (3463..=3465).contains(&data_version) => {
+            &["Sitting", "Sleeping", "Type", "HandItems"]
+        }
         "minecraft:fox" => &["Sitting", "Sleeping", "Crouching", "Type"],
+        "minecraft:dolphin" if (3463..=3465).contains(&data_version) => {
+            &["HandItems", "LeftHanded"]
+        }
+        "minecraft:dolphin" if data_version >= COMPANIONS_26_2 => &["HandItems", "equipment"],
+        "minecraft:pig" | "minecraft:strider"
+            if data_version >= COMPANIONS_26_2
+                || data_version == 4671
+                || (3463..=3465).contains(&data_version) =>
+        {
+            &["Saddle", "equipment"]
+        }
+        "minecraft:horse"
+            if data_version >= COMPANIONS_26_2
+                || data_version == 4671
+                || (3463..=3465).contains(&data_version) =>
+        {
+            &[
+                "SaddleItem",
+                "ArmorItem",
+                "body_armor_item",
+                "equipment",
+                "Passengers",
+            ]
+        }
+        "minecraft:camel"
+        | "minecraft:donkey"
+        | "minecraft:mule"
+        | "minecraft:skeleton_horse"
+        | "minecraft:zombie_horse"
+            if data_version >= COMPANIONS_26_2
+                || data_version == 4671
+                || (3463..=3465).contains(&data_version) =>
+        {
+            &["SaddleItem", "equipment", "Passengers"]
+        }
+        "minecraft:armadillo"
+            if data_version >= COMPANIONS_26_2
+                && matches!(entity.data.get("state"), Some(NbtValue::String(state)) if matches!(state.as_str(), "idle" | "rolling" | "scared" | "unrolling")) =>
+        {
+            &["state"]
+        }
+        "minecraft:goat" => &["HasLeftHorn", "HasRightHorn"],
+        "minecraft:mooshroom" => &["Type"],
         "minecraft:sheep" => &["Color", "CustomName"],
         _ => &[],
     }
@@ -57,7 +147,10 @@ pub(crate) fn consumed_paths(entity: &Entity) -> &'static [&'static str] {
 fn apply_saved_pose(entity: &Entity, data_version: i32, family: &str, pose: &mut ResolvedPose) {
     let baby = family.ends_with("_baby");
     if family.ends_with("_baby_legacy") {
-        // The legacy model's per-group baby transforms require separate evidence.
+        if entity.id == "minecraft:fox" && (3463..=3465).contains(&data_version) {
+            fox_legacy_baby(entity, pose);
+        }
+        // Other legacy per-group baby poses need their own renderer evidence.
         return;
     }
     match entity.id.as_str() {
@@ -86,7 +179,11 @@ fn apply_saved_textures(
             collar_tint(entity, variant);
         }
         "minecraft:cat" if data_version >= COMPANIONS_26_2 => collar_tint(entity, variant),
-        "minecraft:fox" if data_version >= COMPANIONS_26_2 => {
+        "minecraft:fox"
+            if data_version >= COMPANIONS_26_2
+                || data_version == 4671
+                || (3463..=3465).contains(&data_version) =>
+        {
             fox_textures(entity, &family.id, variant)
         }
         "minecraft:sheep" if data_version >= SHEEP_26_2 => sheep_layers(entity, family, variant),
@@ -169,13 +266,17 @@ fn collar_tint(entity: &Entity, variant: &mut Arc<EntityVariant>) {
     else {
         return;
     };
-    let index = saved_dye(entity.data.get("CollarColor")).unwrap_or(DEFAULT_COLLAR_DYE);
     if parts.texture_tints.len() <= slot {
         parts.texture_tints.resize(slot + 1, None);
     }
-    parts.texture_tints[slot] = Some(Tint::Fixed {
+    parts.texture_tints[slot] = Some(collar_color(entity));
+}
+
+pub(crate) fn collar_color(entity: &Entity) -> Tint {
+    let index = saved_dye(entity.data.get("CollarColor")).unwrap_or(DEFAULT_COLLAR_DYE);
+    Tint::Fixed {
         color: hex(texture_dye_color(index)),
-    });
+    }
 }
 
 /// `Wolf.getTexture` picks the tame coat first, then the angry coat, then the
@@ -246,7 +347,7 @@ fn fox_textures(entity: &Entity, family: &str, variant: &mut Arc<EntityVariant>)
     if flag(entity, "Sleeping") {
         path.push_str("_sleep");
     }
-    if family.contains("_baby") {
+    if family.contains("_baby") && !family.ends_with("_legacy") {
         path.push_str("_baby");
     }
     parts.textures[0] = path;
@@ -404,6 +505,37 @@ fn fox_sitting(baby: bool, pose: &mut ResolvedPose) {
         }
         for name in ["right_hind_leg", "left_hind_leg"] {
             part(pose, name, [0.0, -4.0, -0.25], [75.0, 0.0, 0.0]);
+        }
+    }
+}
+
+/// Local 1.20.1 FoxModel (fbh) has explicit young-only sleeping body Z and
+/// sitting head positions. AgeableListModel then scales head offsets by 0.75
+/// and body offsets by 0.5; rotations must not be scaled with the cuboids.
+fn fox_legacy_baby(entity: &Entity, pose: &mut ResolvedPose) {
+    if flag(entity, "Sleeping") {
+        part(pose, "body", [0.0, -2.5, 2.0], [-90.0, 0.0, 90.0]);
+        part(pose, "tail", [0.0; 3], [125.0, 0.0, 0.0]);
+        part(pose, "head", [1.5, -2.2425, 0.0], [0.0, -120.0, -2.604354]);
+        pose.head_part = None;
+        for name in [
+            "right_front_leg",
+            "left_front_leg",
+            "right_hind_leg",
+            "left_hind_leg",
+        ] {
+            pose.hidden_parts.insert(name.into());
+        }
+    } else if flag(entity, "Sitting") {
+        part(pose, "body", [0.0, 3.5, 1.5], [-30.0, 0.0, 0.0]);
+        part(pose, "tail", [0.0, 0.0, -0.5], [-45.0, 0.0, 0.0]);
+        pose.part_translations
+            .insert("head".into(), [0.0, 2.625, -0.5625]);
+        for name in ["right_front_leg", "left_front_leg"] {
+            part(pose, name, [0.0; 3], [15.0, 0.0, 0.0]);
+        }
+        for name in ["right_hind_leg", "left_hind_leg"] {
+            part(pose, name, [0.0, -2.0, -0.125], [75.0, 0.0, 0.0]);
         }
     }
 }

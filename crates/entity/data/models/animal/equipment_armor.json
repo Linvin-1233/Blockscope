@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "families": [
+    {
+      "id": "horse_armor",
+      "textureSize": [64,64],
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "Local 26.2 HORSE_ARMOR baked layer. Independent unscaled cuboids and root transforms preserve UV dimensions; animal_equipment applies saved equipment and layer pose. Unreviewed.",
+      "parts": [
+        {"name":"__jar_root__","pivot":[0.0,26.401600600000002,0.0],"scale":[1.1,1.1,1.1],"rotation":[-0.0,0.0,-0.0],"boxes":[],"children":[{"name":"body","pivot":[0.0,15.4016006,5.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-5.0,13.401600600000002,-12.0],"to":[5.0,23.401600600000002,10.0],"uv":[0.0,32.0],"inflate":0.05,"mirror":false}],"children":[{"name":"tail","pivot":[0.0,20.401600600000002,7.0],"scale":[1.0,1.0,1.0],"rotation":[-30.00000139811449,0.0,-0.0],"boxes":[{"from":[-1.5,6.401600600000002,7.0],"to":[1.5,20.401600600000002,11.0],"uv":[42.0,36.0],"inflate":0.1,"mirror":false}],"children":[]}]},{"name":"head_parts","pivot":[0.0,22.401600600000002,-12.0],"scale":[1.0,1.0,1.0],"rotation":[-30.00000139811449,0.0,-0.0],"boxes":[{"from":[-2.05,16.401600600000002,-14.0],"to":[1.9500000000000002,28.401600600000002,-7.0],"uv":[0.0,35.0],"inflate":0.0,"mirror":false}],"children":[{"name":"head","pivot":[0.0,22.401600600000002,-12.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-3.0,28.401600600000002,-14.0],"to":[3.0,33.4016006,-7.0],"uv":[0.0,13.0],"inflate":0.1,"mirror":false}],"children":[{"name":"left_ear","pivot":[0.0,22.401600600000002,-12.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[0.55,32.4016006,-8.0],"to":[2.55,35.4016006,-7.0],"uv":[19.0,16.0],"inflate":-0.001,"mirror":false}],"children":[]},{"name":"right_ear","pivot":[0.0,22.401600600000002,-12.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-2.55,32.4016006,-8.0],"to":[-0.5499999999999998,35.4016006,-7.0],"uv":[19.0,16.0],"inflate":-0.001,"mirror":false}],"children":[]}]},{"name":"mane","pivot":[0.0,22.401600600000002,-12.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-1.0,17.401600600000002,-6.99],"to":[1.0,33.4016006,-4.99],"uv":[56.0,36.0],"inflate":0.1,"mirror":false}],"children":[]},{"name":"upper_mouth","pivot":[0.0,22.401600600000002,-12.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-2.0,28.401600600000002,-19.0],"to":[2.0,33.4016006,-14.0],"uv":[0.0,25.0],"inflate":0.1,"mirror":false}],"children":[]}]},{"name":"left_front_leg","pivot":[4.0,12.4016006,-10.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[1.0,2.4116006,-11.9],"to":[5.0,13.4116006,-7.9],"uv":[48.0,21.0],"inflate":0.1,"mirror":true}],"children":[]},{"name":"left_hind_leg","pivot":[4.0,12.4016006,7.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[1.0,2.4116006,6.0],"to":[5.0,13.4116006,10.0],"uv":[48.0,21.0],"inflate":0.1,"mirror":true}],"children":[]},{"name":"right_front_leg","pivot":[-4.0,12.4016006,-10.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-5.0,2.4116006,-11.9],"to":[-1.0,13.4116006,-7.9],"uv":[48.0,21.0],"inflate":0.1,"mirror":false}],"children":[]},{"name":"right_hind_leg","pivot":[-4.0,12.4016006,7.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-5.0,2.4116006,6.0],"to":[-1.0,13.4116006,10.0],"uv":[48.0,21.0],"inflate":0.1,"mirror":false}],"children":[]}]}
+      ]
+    },
+    {
+      "id": "wolf_armor",
+      "textureSize": [64,32],
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "Local 26.2 WOLF_ARMOR baked layer. Independent unscaled cuboids and root transforms preserve UV dimensions; animal_equipment applies saved equipment and layer pose. Unreviewed.",
+      "parts": [
+        {"name":"body","pivot":[0.0,10.0,2.0],"scale":[1.0,1.0,1.0],"rotation":[-90.00000419434348,0.0,-0.0],"boxes":[{"from":[-3.0,3.0,-1.0],"to":[3.0,12.0,5.0],"uv":[18.0,14.0],"inflate":0.2,"mirror":false}],"children":[]},
+        {"name":"head","pivot":[-1.0,10.5,-7.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[],"children":[{"name":"real_head","pivot":[-1.0,10.5,-7.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-3.0,7.5,-9.0],"to":[3.0,13.5,-5.0],"uv":[0.0,0.0],"inflate":0.2,"mirror":false},{"from":[-3.0,13.5,-7.0],"to":[-1.0,15.5,-6.0],"uv":[16.0,14.0],"inflate":0.2,"mirror":false},{"from":[1.0,13.5,-7.0],"to":[3.0,15.5,-6.0],"uv":[16.0,14.0],"inflate":0.2,"mirror":false},{"from":[-1.5,7.5009999999999994,-12.0],"to":[1.5,10.501,-8.0],"uv":[0.0,10.0],"inflate":0.2,"mirror":false}],"children":[]}]},
+        {"name":"left_front_leg","pivot":[0.5,8.0,-4.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[0.5,0.0,-5.0],"to":[2.5,8.0,-3.0],"uv":[0.0,18.0],"inflate":0.2,"mirror":false}],"children":[]},
+        {"name":"left_hind_leg","pivot":[0.5,8.0,7.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[0.5,0.0,6.0],"to":[2.5,8.0,8.0],"uv":[0.0,18.0],"inflate":0.2,"mirror":false}],"children":[]},
+        {"name":"right_front_leg","pivot":[-2.5,8.0,-4.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-2.5,0.0,-5.0],"to":[-0.5,8.0,-3.0],"uv":[0.0,18.0],"inflate":0.2,"mirror":true}],"children":[]},
+        {"name":"right_hind_leg","pivot":[-2.5,8.0,7.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-2.5,0.0,6.0],"to":[-0.5,8.0,8.0],"uv":[0.0,18.0],"inflate":0.2,"mirror":true}],"children":[]},
+        {"name":"tail","pivot":[-1.0,12.0,8.0],"scale":[1.0,1.0,1.0],"rotation":[-36.00000110477959,0.0,-0.0],"boxes":[],"children":[{"name":"real_tail","pivot":[-1.0,12.0,8.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-1.0,4.0,7.0],"to":[1.0,12.0,9.0],"uv":[9.0,18.0],"inflate":0.2,"mirror":false}],"children":[]}]},
+        {"name":"upper_body","pivot":[-1.0,10.0,-3.0],"scale":[1.0,1.0,1.0],"rotation":[-90.00000419434348,0.0,-0.0],"boxes":[{"from":[-4.0,7.0,-6.0],"to":[4.0,13.0,1.0],"uv":[21.0,0.0],"inflate":0.2,"mirror":false}],"children":[]}
+      ]
+    }
+  ]
+}

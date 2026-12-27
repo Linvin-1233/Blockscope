@@ -1,0 +1,409 @@
+use super::tests::*;
+use super::*;
+use blockscope_item::ItemRenderer;
+use blockscope_nbt::{NbtList, NbtTagType};
+use blockscope_scene::{BlockEntity, PackedIndices};
+use blockscope_text::TextRenderer;
+
+fn nested(id: &str, mut data: NbtCompound) -> Scene {
+    data.insert("id".into(), NbtValue::String(id.into()));
+    let mut spawn = NbtCompound::default();
+    spawn.insert("entity".into(), NbtValue::Compound(data));
+    let mut root = NbtCompound::default();
+    root.insert("SpawnData".into(), NbtValue::Compound(spawn));
+    let mut scene = scene("minecraft:spawner", root);
+    scene.regions[0].data_version = 4903;
+    scene
+}
+fn block_pack(root: &std::path::Path) {
+    write_png(root, "block/witness", 1, 1, &[13, 23, 37, 255]);
+    write_json(
+        root,
+        "assets/minecraft/blockstates/witness.json",
+        r#"{"variants":{"":{"model":"minecraft:block/witness"}}}"#,
+    );
+    write_json(
+        root,
+        "assets/minecraft/models/block/witness.json",
+        r##"{
+        "textures":{"all":"minecraft:block/witness"},
+        "elements":[{"from":[0,0,0],"to":[16,16,16],"faces":{
+            "north":{"texture":"#all"},"south":{"texture":"#all"},"east":{"texture":"#all"},
+            "west":{"texture":"#all"},"up":{"texture":"#all"},"down":{"texture":"#all"}}}]
+    }"##,
+    );
+}
+fn centroid(mesh: &EntityMesh) -> [f32; 3] {
+    let positions: Vec<_> = mesh
+        .pages
+        .iter()
+        .flat_map(|p| p.quads.iter().flat_map(|q| q.positions(p)))
+        .collect();
+    std::array::from_fn(|axis| {
+        positions.iter().map(|p| p[axis]).sum::<f32>() / positions.len() as f32
+    })
+}
+#[test]
+fn falling_block_display_prepares_saved_block_and_embeds_ordinary_geometry() {
+    let dir = tempfile::tempdir().unwrap();
+    block_pack(dir.path());
+    let mut block = NbtCompound::default();
+    block.insert("Name".into(), NbtValue::String("minecraft:witness".into()));
+    let mut data = NbtCompound::default();
+    data.insert("BlockState".into(), NbtValue::Compound(block));
+    let scene = nested("minecraft:falling_block", data);
+    let mut mesh = empty_mesh(&scene);
+    append(&scene, &assets(dir.path()), &mut mesh, &Default::default()).unwrap();
+    assert!(mesh.diagnostics.is_empty(), "{:?}", mesh.diagnostics);
+    assert_eq!(mesh.statistics.quads, 6);
+    for q in mesh.pages.iter().flat_map(|p| &p.quads) {
+        assert_eq!(
+            mesh.textures.get(q.texture).unwrap().rgba,
+            [13, 23, 37, 255]
+        );
+    }
+    let center = centroid(&mesh);
+    let expected = [
+        0.5,
+        0.2 + 0.265625 * 30.0f32.to_radians().cos(),
+        0.5 - 0.265625 * 0.5,
+    ];
+    for (a, b) in center.into_iter().zip(expected) {
+        assert!((a - b).abs() < 1e-5, "{center:?}");
+    }
+}
+#[test]
+fn block_display_prepares_its_own_saved_block_request() {
+    let dir = tempfile::tempdir().unwrap();
+    block_pack(dir.path());
+    let mut block = NbtCompound::default();
+    block.insert("Name".into(), NbtValue::String("minecraft:witness".into()));
+    let mut data = NbtCompound::default();
+    data.insert("block_state".into(), NbtValue::Compound(block));
+    let scene = nested("minecraft:block_display", data);
+    let mut mesh = empty_mesh(&scene);
+    append(&scene, &assets(dir.path()), &mut mesh, &Default::default()).unwrap();
+    assert!(mesh.diagnostics.is_empty(), "{:?}", mesh.diagnostics);
+    assert_eq!(mesh.statistics.quads, 6);
+    assert!(
+        mesh.pages.iter().flat_map(|p| &p.quads).all(|q| mesh
+            .textures
+            .get(q.texture)
+            .unwrap()
+            .rgba
+            == [13, 23, 37, 255])
+    );
+    let center = centroid(&mesh);
+    let y = 0.265625 * (30.0f32.to_radians().cos() + 0.5) + 0.2;
+    let z = 0.265625 * (30.0f32.to_radians().cos() - 0.5) + 0.5;
+    for (actual, expected) in center.into_iter().zip([0.765625, y, z]) {
+        assert!((actual - expected).abs() < 1e-5, "{center:?}");
+    }
+}
+#[test]
+fn item_display_collects_real_stack_and_preserves_existing_texture_ids() {
+    let dir = tempfile::tempdir().unwrap();
+    item_pack(dir.path());
+    let mut data = NbtCompound::default();
+    data.insert("item".into(), stack("minecraft:witness", 1, 0));
+    let scene = nested("minecraft:item_display", data);
+    assert_eq!(
+        collect_block_entity_item_stacks(&scene)[0].0.id,
+        "minecraft:witness"
+    );
+    let mut mesh = empty_mesh(&scene);
+    mesh.textures.insert_rgba(1, 1, vec![1, 2, 3, 255]).unwrap();
+    append(&scene, &assets(dir.path()), &mut mesh, &Default::default()).unwrap();
+    assert!(mesh.diagnostics.is_empty(), "{:?}", mesh.diagnostics);
+    assert_eq!(mesh.statistics.quads, 6);
+    assert_eq!(mesh.textures.get(0).unwrap().rgba, [1, 2, 3, 255]);
+    for q in mesh.pages.iter().flat_map(|p| &p.quads) {
+        assert_eq!(q.texture, 1);
+        assert_eq!(
+            mesh.textures.get(q.texture).unwrap().rgba,
+            [11, 22, 33, 255]
+        );
+    }
+    for (actual, expected) in centroid(&mesh).into_iter().zip([0.5, 0.2, 0.5]) {
+        assert!((actual - expected).abs() < 1e-5);
+    }
+}
+#[test]
+fn nested_item_display_empty_air_and_zero_stacks_do_not_create_geometry_or_errors() {
+    let dir = tempfile::tempdir().unwrap();
+    for value in [
+        None,
+        Some(NbtValue::Compound(NbtCompound::default())),
+        Some(stack("minecraft:air", 1, 0)),
+        Some(stack("minecraft:witness", 0, 0)),
+    ] {
+        let mut data = NbtCompound::default();
+        if let Some(value) = value {
+            data.insert("item".into(), value);
+        }
+        let scene = nested("minecraft:item_display", data);
+        assert!(collect_block_entity_item_stacks(&scene).is_empty());
+        let mut mesh = empty_mesh(&scene);
+        append(&scene, &assets(dir.path()), &mut mesh, &Default::default()).unwrap();
+        assert!(mesh.pages.is_empty());
+        assert!(mesh.diagnostics.is_empty(), "{:?}", mesh.diagnostics);
+    }
+}
+
+#[test]
+fn dropped_item_and_projectile_defaults_share_existing_item_collection() {
+    let dir = tempfile::tempdir().unwrap();
+    item_pack(dir.path());
+    let mut data = NbtCompound::default();
+    data.insert("Item".into(), stack("minecraft:witness", 1, 0));
+    let scene = nested("minecraft:item", data);
+    let mut mesh = empty_mesh(&scene);
+    append(&scene, &assets(dir.path()), &mut mesh, &Default::default()).unwrap();
+    assert!(mesh.diagnostics.is_empty(), "{:?}", mesh.diagnostics);
+    assert!(
+        mesh.pages.iter().flat_map(|p| &p.quads).all(|q| mesh
+            .textures
+            .get(q.texture)
+            .unwrap()
+            .rgba
+            == [11, 22, 33, 255])
+    );
+    let projectile = nested("minecraft:snowball", NbtCompound::default());
+    assert_eq!(
+        collect_block_entity_item_stacks(&projectile)[0].0.id,
+        "minecraft:snowball"
+    );
+}
+#[test]
+fn missing_projectile_default_item_remains_a_resource_diagnostic() {
+    let dir = tempfile::tempdir().unwrap();
+    let scene = nested("minecraft:snowball", NbtCompound::default());
+    let mut mesh = empty_mesh(&scene);
+    append(&scene, &assets(dir.path()), &mut mesh, &Default::default()).unwrap();
+    assert!(mesh.pages.is_empty());
+    assert_eq!(mesh.diagnostics[0].code, MISSING_ITEM);
+}
+
+#[test]
+fn billboard_display_keeps_sprite_uvs_texture_and_spawner_placement() {
+    let dir = tempfile::tempdir().unwrap();
+    write_png(
+        dir.path(),
+        "entity/experience/experience_orb",
+        1,
+        1,
+        &[19, 29, 39, 255],
+    );
+    let scene = nested("minecraft:experience_orb", NbtCompound::default());
+    let mut mesh = empty_mesh(&scene);
+    append(&scene, &assets(dir.path()), &mut mesh, &Default::default()).unwrap();
+    assert!(mesh.diagnostics.is_empty(), "{:?}", mesh.diagnostics);
+    assert_eq!(mesh.statistics.quads, 1);
+    let q = &mesh.pages[0].quads[0];
+    assert_eq!(
+        mesh.textures.get(q.texture).unwrap().rgba,
+        [19, 29, 39, 255]
+    );
+    assert_eq!(q.uvs, [[0, 1024], [1024, 1024], [1024, 0], [0, 0]]);
+    assert_eq!(q.billboard, blockscope_mesh::BillboardMode::Center);
+    let expected = [
+        0.5,
+        0.2 + 0.175 * 0.53125 * 30.0f32.to_radians().cos(),
+        0.5 - 0.175 * 0.53125 * 0.5,
+    ];
+    for (actual, expected) in centroid(&mesh).into_iter().zip(expected) {
+        assert!((actual - expected).abs() < 1e-5);
+    }
+}
+#[test]
+fn painting_display_reuses_saved_motive_front_and_back_materials() {
+    let dir = tempfile::tempdir().unwrap();
+    write_png(dir.path(), "painting/kebab", 1, 1, &[71, 72, 73, 255]);
+    write_png(dir.path(), "painting/back", 1, 1, &[81, 82, 83, 255]);
+    let mut data = NbtCompound::default();
+    data.insert("variant".into(), NbtValue::String("minecraft:kebab".into()));
+    let scene = nested("minecraft:painting", data);
+    let mut mesh = empty_mesh(&scene);
+    append(&scene, &assets(dir.path()), &mut mesh, &Default::default()).unwrap();
+    assert!(mesh.diagnostics.is_empty(), "{:?}", mesh.diagnostics);
+    assert_eq!(mesh.statistics.quads, 6);
+    assert_eq!(mesh.textures.len(), 2);
+    let q = &mesh.pages[0].quads;
+    assert_eq!(
+        mesh.textures.get(q[0].texture).unwrap().rgba,
+        [71, 72, 73, 255]
+    );
+    assert_eq!(
+        mesh.textures.get(q[1].texture).unwrap().rgba,
+        [81, 82, 83, 255]
+    );
+}
+#[test]
+fn internal_text_display_prepares_custom_font_before_immutable_build() {
+    let dir = tempfile::tempdir().unwrap();
+    write_json(
+        dir.path(),
+        "assets/minecraft/font/default.json",
+        r#"{"providers":[{"type":"space","advances":{" ":4}}]}"#,
+    );
+    write_json(
+        dir.path(),
+        "assets/minecraft/font/alt.json",
+        r#"{"providers":[{"type":"bitmap","file":"minecraft:font/alt.png","ascent":7,"height":8,"chars":["A"]}]}"#,
+    );
+    write_png(dir.path(), "font/alt", 8, 8, &[255; 8 * 8 * 4]);
+    let mut data = NbtCompound::default();
+    data.insert(
+        "text".into(),
+        NbtValue::String(r#"{"text":"A","font":"minecraft:alt","color":"red"}"#.into()),
+    );
+    let scene = nested("minecraft:text_display", data);
+    let source = assets(dir.path());
+    let mut text = TextRenderer::open(source.fork().unwrap()).unwrap();
+    crate::prepare_sign_fonts(&scene, &mut text);
+    let items = ItemRenderer::open(source.fork().unwrap()).unwrap();
+    let mut mesh = empty_mesh(&scene);
+    append_block_entity_details(
+        &scene,
+        &source,
+        &items.snapshot(),
+        Some(&text.snapshot()),
+        &mut mesh,
+        &Default::default(),
+    )
+    .unwrap();
+    assert!(mesh.diagnostics.is_empty(), "{:?}", mesh.diagnostics);
+    assert_eq!(mesh.statistics.quads, 1);
+    let q = &mesh.pages[0].quads[0];
+    assert_eq!(q.color, [255, 85, 85, 255]);
+    assert_eq!(mesh.textures.get(q.texture).unwrap().width, 8);
+}
+#[test]
+fn root_only_spawner_dispatch_does_not_render_or_diagnose_passenger_bodies() {
+    let dir = tempfile::tempdir().unwrap();
+    write_png(
+        dir.path(),
+        "entity/creeper/creeper",
+        1,
+        1,
+        &[31, 41, 59, 255],
+    );
+    let mut child = NbtCompound::default();
+    child.insert("id".into(), NbtValue::String("minecraft:pig".into()));
+    let mut root = NbtCompound::default();
+    root.insert(
+        "Passengers".into(),
+        NbtValue::List(NbtList::new(
+            NbtTagType::Compound,
+            vec![NbtValue::Compound(child)],
+        )),
+    );
+    let scene = nested("minecraft:creeper", root);
+    let mut mesh = empty_mesh(&scene);
+    append(&scene, &assets(dir.path()), &mut mesh, &Default::default()).unwrap();
+    assert!(mesh.diagnostics.is_empty(), "{:?}", mesh.diagnostics);
+    assert_eq!(mesh.statistics.quads, 36);
+    assert_eq!(mesh.textures.len(), 1);
+}
+fn chest_region(origin: [i64; 3], kind: &str, facing: &str) -> Region {
+    let mut state = BlockStateKey::simple("minecraft:chest");
+    state.properties.insert("type".into(), kind.into());
+    state.properties.insert("facing".into(), facing.into());
+    Region {
+        name: format!("half-{origin:?}"),
+        origin,
+        size: [1; 3],
+        data_version: 4903,
+        palette: vec![state],
+        states: PackedIndices::from_values(1, &[0]).unwrap(),
+        block_entities: vec![BlockEntity {
+            id: "minecraft:chest".into(),
+            local_pos: [0; 3],
+            data: NbtCompound::default(),
+        }],
+        entities: vec![],
+        pending_fluid_tick_count: 0,
+        pending_block_tick_count: 0,
+    }
+}
+#[test]
+fn double_chest_validation_resolves_four_directions_across_regions_without_geometry() {
+    let dir = tempfile::tempdir().unwrap();
+    for (facing, neighbor) in [
+        ("north", [1, 0, 0]),
+        ("south", [-1, 0, 0]),
+        ("east", [0, 0, 1]),
+        ("west", [0, 0, -1]),
+    ] {
+        let scene = Scene::new(
+            Default::default(),
+            vec![
+                chest_region([0; 3], "left", facing),
+                chest_region(neighbor, "right", facing),
+            ],
+            vec![],
+        )
+        .unwrap();
+        let mut mesh = empty_mesh(&scene);
+        assert!(
+            append(&scene, &assets(dir.path()), &mut mesh, &Default::default())
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            mesh.diagnostics.is_empty(),
+            "{facing}: {:?}",
+            mesh.diagnostics
+        );
+        assert!(mesh.pages.is_empty());
+        assert_eq!(mesh.statistics.rendered_block_entities, 0);
+    }
+}
+#[test]
+fn missing_or_incompatible_double_chest_neighbor_only_adds_specific_diagnostic() {
+    let dir = tempfile::tempdir().unwrap();
+    let scene = Scene::new(
+        Default::default(),
+        vec![chest_region([0; 3], "left", "north")],
+        vec![],
+    )
+    .unwrap();
+    let mut mesh = empty_mesh(&scene);
+    append(&scene, &assets(dir.path()), &mut mesh, &Default::default()).unwrap();
+    assert_eq!(mesh.diagnostics[0].code, MISSING_CONTEXT);
+    assert!(mesh.pages.is_empty());
+    let scene = Scene::new(
+        Default::default(),
+        vec![
+            chest_region([0; 3], "left", "north"),
+            chest_region([1, 0, 0], "left", "north"),
+        ],
+        vec![],
+    )
+    .unwrap();
+    let mut mesh = empty_mesh(&scene);
+    append(&scene, &assets(dir.path()), &mut mesh, &Default::default()).unwrap();
+    assert_eq!(mesh.diagnostics[0].code, INVALID_STATE);
+    assert!(mesh.pages.is_empty());
+}
+#[test]
+fn double_chest_partner_lookup_honors_later_overlapping_air_region() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut air = chest_region([1, 0, 0], "single", "north");
+    air.palette[0] = BlockStateKey::simple("minecraft:air");
+    air.block_entities.clear();
+    let scene = Scene::new(
+        Default::default(),
+        vec![
+            chest_region([0; 3], "left", "north"),
+            chest_region([1, 0, 0], "right", "north"),
+            air,
+        ],
+        vec![],
+    )
+    .unwrap();
+    let mut mesh = empty_mesh(&scene);
+    append(&scene, &assets(dir.path()), &mut mesh, &Default::default()).unwrap();
+    assert_eq!(mesh.diagnostics[0].code, INVALID_STATE);
+    assert!(mesh.pages.is_empty());
+}

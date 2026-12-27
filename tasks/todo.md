@@ -96,6 +96,20 @@ was kept. See `docs/performance.md` for the measurement ledger.
 
 ## Entity rendering
 
+Completion scope: entities **and** block entities, confirmed 2026-12-26.
+The capability map, entity-family specs and three completion specifications
+below are approved. Existing completion and visual gates are unchanged.
+
+- [x] Inspect the existing entity implementation, approved scope and local assets.
+- [x] Draft [block-entity geometry](block-entity-models-spec.md),
+      [block-entity details](block-entity-details-spec.md) and
+      [final integration](entity-integration-spec.md) specifications.
+- [x] Review and approve the three completion specifications, including draw
+      ownership, offline profile handling, independent rendering switches,
+      the versioned render report and serve protocol 5.
+- [ ] Implement and verify the full scope against the approved specifications;
+      keep missing version evidence and human visual approval explicit.
+
 - [x] Overnight completion (2026-12-07/08): saved variant/equipment/pose slices,
       automatic JAR discovery/model-configuration CI and fresh review images.
       Parallel ownership and verification: `tasks/entity-completion-plan.md`,
@@ -131,29 +145,128 @@ was kept. See `docs/performance.md` for the measurement ledger.
             `kob_packed`), so the review report has no fail-closed samples.
       - [x] Review evidence: `renders/entity-gallery-2026-12-08/` and
             `renders/entity-review-2026-12-08/`, both pending human review.
-      - [ ] Remaining saved-state gaps, each with the evidence needed:
-            saddles (pig, strider, camel, horse family) and horse armor and wolf
-            armor need baked equipment layers plus texture slots; cat baby
-            collar, armadillo shell cube and mooshroom mushrooms need the same;
-            fox, panda, dolphin, vex and allay held items need per-layer hand
-            transforms; enderman `carriedBlockState` needs an attachment
-            transform spec that can express the vanilla `PoseStack` chain;
-            tipped-arrow colour needs a potion tint kind; global `Invisible` is
-            only consumed for armor stands; 1.20.1 goat horns are still absent
-            from the legacy families; `equipment.rs` bends the arm 18 degrees for
-            every item-holding humanoid although only the 26.2 avatar renderer
-            returns that pose, and the 1.20.1/1.21.11 boundary is unverified;
-            mannequin `pose`, `profile` and the 0.9375 avatar scale remain open;
-            the armor-stand `Pose` binding needs its X/Z sign convention checked.
-- [ ] Block entities: typed geometry is unstarted; see
-      `tasks/block-entity-inventory.md` for the 26.2 renderer inventory.
+      - [x] Implementation follow-through: species/age equipment layers, horse
+            and wolf armor, baby-cat collar, armadillo shell, mooshroom blocks,
+            fox/dolphin held items, Enderman carried blocks, legacy goat horns,
+            neutral humanoid hands, mannequin profile/pose/scale and armor-stand
+            X/Z signs now have targeted regressions. Global saved invisibility
+            preserves tested armor/hand layers. These are implementation/test
+            results, not human visual approval or proof for every version.
+      - [ ] Remaining state/version evidence: historical baby cat/wolf sitting
+            and armadillo animation, 1.21.10 animal model/atlas boundaries,
+            projectile geometry/pose and other unevidenced overlay branches
+            still require renderer-specific verification. Four-local-version
+            tipped-atlas selection is covered by the later supplement. Ordinary invisible
+            mooshroom/snow-golem block layers are covered by the later supplement;
+            the actual glowing outline pass remains unsupported.
+- [x] Block entities: typed static geometry, visible saved details, offline
+      profiles, materials and shared CLI/service/Worker integration implemented
+      and covered by targeted tests. Existing renderer inventory and approved
+      contracts remain in `tasks/block-entity-inventory.md`,
+      `tasks/block-entity-models-spec.md` and `tasks/block-entity-details-spec.md`.
+- [ ] Projected end-portal/end-gateway effects and gateway beams remain
+      unsupported; missing-context diagnostics are not successful rendering.
+
+### Local evidence refresh — 2026-12-27
+
+All final visual acceptance belongs to the user, individually. No new candidate
+has been approved; no `reviewed` flag was changed to true.
+
+- [x] Reuse batch JAR extraction, including hierarchy, box layout, UV, atlas
+      dimensions, per-axis deformation/scale and face masks. The retained final
+      26.2 inventory has 358 layers / 357 candidates; 1.21.11 has 431 / 430.
+      Each excludes the invalid-atlas boat water-depth patch. The 147 ambiguous
+      26.2 automatic associations are not 147 unsupported runtime entities.
+- [x] Preserve complete raw layers, candidates, logs and earlier failed runs in
+      `renders/entity-bulk-local-2026-12-26-r3/`. Retained comparison
+      `renders/entity-review-batch-2026-12-26-r1/catalog-layer-comparison-r2.json`
+      matches 63 selected full baked layers and 2 explicitly scoped shell
+      subsets; it does not verify constructors, animation or visual correctness.
+- [x] Recover independently readable metadata despite historical JVM failures:
+      1.20.1 has 1409 entity/block PNG headers and 1.21.10 has 1711, all readable.
+      These partial asset inventories contain no extracted model-layer proof.
+- [x] Allay/Vex held items now use their own body/arm transforms and tick-zero
+      poses; both saved equipment encodings, both hands, handedness, empty
+      stacks, invisibility and explicit Vex charging have consumer regressions.
+      Holding/dancing progress is not invented from equipment. `VexFlags` is an
+      explicit renderer input, not a claim about vanilla persisted NBT.
+- [x] Fix actual pack-geometry precedence over native chest/sign atlases,
+      including loaded-but-unused atlas quota regression and the minecart
+      payload caller. Do not mask the caller failure by changing its assertion.
+- [x] Initial final targeted checks: 167 Rust regressions and 34 Python tool tests pass;
+      native and WASM Clippy pass with warnings denied. Three small local-JAR
+      regressions run explicitly. The large private all-entities/stress fixture
+      remains unrun, and Cloudflare isolate peak memory remains unmeasured.
+- [x] Prepare current multi-angle evidence and comparison links. Entry:
+      `renders/entity-review-batch-2026-12-26-r1/index-r4.html`; the matching
+      `review-checklist-all-versions-r4.json` takes the latest evidence per key
+      and retains 29 superseded histories. There are 783 rendered-unapproved
+      rows, 5971 unrendered planned rows, and zero user-approved rows.
+      812 retained evidence groups contain 4060 PNGs across five camera angles.
+- [x] Check file/link/PNG-container integrity for all generated views. The
+      initial 28 alpha-only samples are nonempty and do not touch the frame edge;
+      r3 adds 56 native-layer samples, including 24 intentionally transparent
+      invisible cases checked against their declared state.
+      r4 adds 33 nonempty arrow-state alpha samples, for 117 alpha-only checks.
+      Desktop/mobile review UI is inspected at 1000/320 px without horizontal
+      overflow or browser errors. These checks are not visual acceptance.
+- [x] Native-layer visibility supplement: batch bytecode fingerprints locate
+      mushroom layers and saved Pumpkin owners in all four local JARs without
+      game bootstrap. Retained javap confirms placement and state branches.
+      Restore historical mushroom attachments; ordinary invisibility hides
+      mushrooms/pumpkins, and missing Pumpkin retains the native true default.
+      Consumer tests cover all four data versions and signed nonzero NBT bytes.
+- [x] Visibility supplement checks: 143 targeted Rust tests plus native/WASM Clippy
+      pass after that slice's source changes. Fourteen states per local version
+      produce 280 new multi-angle views with no command failures. Glowing cases
+      explicitly report missing outline/viewer context; they are not approved.
+- [x] Arrow texture-state supplement: extend the batch local fingerprint scan
+      to locate all four tipped-arrow renderers. Retain save-reader, potion
+      color, codec and signed ARGB packing bytecode. Implement only those four
+      data versions: legacy Color precedence/Potion/custom effects versus modern
+      pickup item components, signed color > 0, no fabricated whole-body tint.
+      Three new consumer regressions cover positive/zero/negative color,
+      obsolete fields, empty stacks, no-effect and all-hidden legacy effects.
+- [x] Latest source checks: 112 targeted Rust tests plus native/WASM Clippy pass;
+      preserve both failed intermediate logs and the passing r3 check log.
+      Correct the earlier armor-stand X/Z consumer oracle found in misc_models.
+      Thirty-three arrow candidates add 165 multi-angle PNGs; all await user review.
+- [ ] Arrow geometry/pose is not complete: 1.20.1 remains a generic billboard,
+      1.21.10 retains a version-fallback billboard, and 1.21.11 still borrows
+      unapproved 26.2 geometry. Heading, pitch and saved shake are not implemented.
+      Texture selection must not be reported as formal full-entity support.
+- [ ] Implement/verify actual glowing outline passes with required viewer/team
+      context; retained opaque surfaces and transparent invisible cases do not
+      constitute that effect. Other implementation and version gaps below remain
+      open; this local handoff does not close the overall entity-support task.
+- [ ] User individually reviews version/state/variant candidates and supplies
+      or confirms independent original-client comparisons. Previous
+      implementation images are not original-client references.
+- [ ] Matching local library ABIs are missing for full 1.20.1 / 1.21.10 model
+      bootstrap (Authlib `Property.getName`, DFU `Codec.unit(Object)`). The
+      retained geometry-only startup probe also fails and is not a workaround.
+      The other 20 declared versions have no matching local JAR evidence.
+- [ ] Six 1.21.10 cases still report missing animal textures: pig saddle
+      adult/baby, three armadillo states and the spawned-pig witness.
+      Default falling-block / ominous-item-spawner witnesses also lack required
+      saved payloads; diagnostic-only images are not positive visual proof.
+- [ ] Complete original multi-item scatter/seed fidelity for dropped stacks and
+      vault displays, and obtain any required transient/world context. Panda
+      transient sitting/held-item state must not be reconstructed from invented
+      saved fields. Unverified historical poses and extra invisible layers
+      remain open as above.
+- [x] Preserve existing changes and acceptance materials. No network fetches,
+      installations, existing-file deletion, commit/push or system-setting
+      changes. Rust file grouping and existing-output reorganization deferred.
 
 
-- [ ] Render pillager crossbows through part attachments: third-person hand
-      contexts, original hand matrix, handedness, legacy/modern equipment,
-      nonempty stack filtering and static loaded arrow/firework models.
-      Verify synthetic final vertices/UVs/texture IDs, missing snapshots/models,
-      all 8 real pillagers, corpus comparison and workspace quality gates.
+- [x] Implement pillager crossbow part attachments: third-person contexts,
+      original hand matrix, handedness, old/new equipment, nonempty stacks and
+      loaded arrow/firework models. Synthetic final vertices/UVs/texture IDs,
+      absent snapshots/models and full-mesh integration have passing regressions.
+- [ ] Re-run the changed held-item rendering on all 8 real pillagers, compare
+      the private corpus and complete workspace/final-human gates. Historical
+      arm-pose-only evidence below does not approve the new attachments.
 
 - [x] Fix the reported pillager arm appearance: restore independent arms, choose
       neutral/crossbow-hold from saved equipment and follow head pitch. Preserve
@@ -245,7 +358,7 @@ Capability map: `tasks/entity-rendering-capability-map.md`
   - [x] Task 4: Resolve painting, player, and billboard materials.
   - [x] Task 5: Build `EntitySnapshot` and material report.
   - [x] Task 6: Export, document, and run the full gate.
-  - [ ] Follow-up: connect `materials` CLI output in `entity-integration`.
+  - [x] Follow-up: connect `materials` CLI output in `entity-integration`.
 - [x] `text-rendering`: font atlas and text layout shared by signs and text displays.
   Spec: `tasks/text-rendering-spec.md`.
   Plan: `tasks/text-rendering-plan.md`.
@@ -273,10 +386,12 @@ Capability map: `tasks/entity-rendering-capability-map.md`
   - [x] Task 11: Add `AssetSource::list` and the `ItemCoverage` report.
   - [x] Task 12: Wire `cargo xtask item-coverage` and real-jar scanning.
   - [x] Task 13: Export, document, real-jar checks and full gate.
-  - [ ] Follow-up: register special item handlers in `block-entity-models` and later modules.
+  - [x] Follow-up: register static special item handlers in `block-entity-models`
+        and later modules; unknown descriptors and projected `end_cube` remain
+        explicitly unsupported, not successful empty fallbacks.
   - [ ] Follow-up: synthesize missing trim variant textures or source a complete jar.
   - [ ] Follow-up: replace fixed plains grass tint with the biome colormap when world data exists.
-  - [ ] Follow-up: wire item meshes into `entity-mesh`, signs and `item_display`.
+  - [x] Follow-up: wire implemented item meshes into `entity-mesh`, signs and `item_display`.
 - [x] `entity-mesh`: placeholder-box pipeline, then exact model integration, block displays, attachments.
   Spec: `tasks/entity-mesh-spec.md`.
   Plan: `tasks/entity-mesh-plan.md`.
@@ -297,11 +412,15 @@ Capability map: `tasks/entity-rendering-capability-map.md`
   - [x] Task 15: Wire streaming fallback, combined textures, render bounds, and shared `PreparedScene` consumers.
   - [x] Task 16: Export, document, goldens, real-jar checks, changelog, full gate.
   - [ ] Follow-up: replace seed/placeholder entity families with reviewed exact models in `entity-models-*`.
-  - [ ] Follow-up: register special entity and item handlers.
-  - [ ] Follow-up: implement block-entity typed geometry and details.
+  - [ ] Follow-up: finish special-handler/version/context coverage; static
+        handlers are registered, but unknown and projected effects remain open.
+  - [x] Follow-up: implement the supported block-entity typed geometry and
+        visible saved details; projected/world-dependent effects remain open.
   - [ ] Follow-up: calibrate `vertical`/`horizontal` billboards per entity family.
-  - [ ] Follow-up: handle version-renamed texture paths (for example the 26.2 armor-stand texture).
-  - [ ] Follow-up: surface entity statistics and diagnostics in CLI/manifest (`entity-integration`).
+  - [ ] Follow-up: complete the full version-renamed texture matrix; known
+        aliases including the armor-stand path are implemented, but 1.21.10
+        animal cases and versions without local assets remain unverified.
+  - [x] Follow-up: surface entity statistics and diagnostics in CLI/manifest (`entity-integration`).
 - [ ] `entity-models-*`: humanoid, animal, monster, and misc exact models.
   Humanoid spec: `tasks/entity-models-humanoid-spec.md`.
   Humanoid plan: `tasks/entity-models-humanoid-plan.md`.
@@ -320,17 +439,23 @@ Capability map: `tasks/entity-rendering-capability-map.md`
   - [x] Task 11: piglin, baby piglin, and piglin brute families.
   - [x] Task 12: giant family with explicit renderer scale 6.
   - [x] Task 13 (partial): wide/slim mannequin model families and wide default skin.
-  - [ ] Task 13 (remaining): slim/profile mannequin skin selection and hidden layers.
-  - [ ] Task 14: hand/armor attachments and per-family static pose bindings.
+  - [x] Task 13 implementation: offline slim/profile skin selection and hidden
+        layers, with explicit unavailable-profile diagnostics; visual approval pending.
+  - [x] Task 14 implementation: supported hand/armor attachments and per-family
+        saved pose bindings; unverified historical/transient cases stay open.
   - [ ] Tasks 15-18: goldens, real-jar audit matrix, docs, and handoff.
 - [ ] `entity-models-animal`: remaining animal families.
   Approved spec: `tasks/entity-models-animal-spec.md`.
   - [x] First slice: cow, pig, chicken, sheep, horse exact families and variants.
-  - [ ] Remaining: rabbit, wolf, cat, fox, llama, panda, polar bear, goat, frog, axolotl, aquatic mobs, and variant/pose coverage.
+  - [x] Register remaining rabbit, wolf, cat, fox, llama, panda, polar bear, goat,
+        frog, axolotl and aquatic families with scoped geometry/material tests.
+  - [ ] Complete their version/variant/pose evidence and individual visual review.
 - [ ] `entity-models-monster`: remaining monster families.
   Approved spec: `tasks/entity-models-monster-spec.md`.
   - [x] First slice: creeper, spider, cave spider, enderman exact families.
-  - [ ] Remaining: slime/magma cube, blaze, ghast, phantom, guardian, shulker, wither, dragon, illager mounts, and special layers.
+  - [x] Register slime/magma cube, blaze, ghast, phantom, guardian, shulker,
+        wither, dragon and illager-mount families with scoped tests.
+  - [ ] Complete special layers, version/state evidence and individual visual review.
 - [ ] `entity-models-misc`: vehicles, projectiles, dropped items, displays, and special handlers.
   Approved spec: `tasks/entity-models-misc-spec.md`.
 - [ ] Parallel completion prerequisites (2026-11-13 investigation).
@@ -527,8 +652,11 @@ Capability map: `tasks/entity-rendering-capability-map.md`
         `HandItems`/`ArmorItems`, fox sitting/sleeping/crouching, goat horns,
         llama eating pose and creeper `ignited`.
 - [ ] `block-entity-models`: typed block-entity geometry.
+      Approved spec: `tasks/block-entity-models-spec.md`.
 - [ ] `block-entity-details`: sign text, banner patterns, skull skins, items.
+      Approved spec: `tasks/block-entity-details-spec.md`.
 - [ ] `entity-integration`: CLI/serve/worker, protocol, docs, golden corpus.
+      Approved spec: `tasks/entity-integration-spec.md`.
 - [ ] Full union gate: 1.20鈥?.21.11 and 26.1鈥?6.3, all special kinds, all block-entity details.
 - [ ] Release gate: 100% entity/variant coverage plus all block-entity details.
 

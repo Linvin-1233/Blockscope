@@ -65,6 +65,15 @@
 
 每个模块单独走 Specify -> Plan -> Tasks -> Implement，并在实现前评审该模块的 spec。
 
+2026-12-26 已确认完成范围同时包含实体和方块实体，以下补充规格已批准。
+批准规格不代表实现或视觉验收已完成：
+
+| Module id | 已批准规格 |
+| --- | --- |
+| `block-entity-models` | [类型化几何](block-entity-models-spec.md) |
+| `block-entity-details` | [文字、图案、皮肤与可见物品](block-entity-details-spec.md) |
+| `entity-integration` | [全调用端集成与完成门禁](entity-integration-spec.md) |
+
 ## 垂直切片
 
 | Slice | 可验证结果                                                                 |

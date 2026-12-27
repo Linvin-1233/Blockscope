@@ -29,6 +29,14 @@ pub fn build_entity_mesh(
     scene: &Scene,
     inputs: &EntityMeshInputs<'_>,
 ) -> Result<EntityMesh, EntityMeshError> {
+    build_entity_mesh_for_content(scene, inputs, crate::EntityContentOptions::default())
+}
+
+pub(crate) fn build_entity_mesh_for_content(
+    scene: &Scene,
+    inputs: &EntityMeshInputs<'_>,
+    content: crate::EntityContentOptions,
+) -> Result<EntityMesh, EntityMeshError> {
     let texture_sources = TextureSources::merge_snapshots(
         inputs.materials,
         inputs.entities,
@@ -47,6 +55,9 @@ pub fn build_entity_mesh(
         } else {
             scene.metadata.minecraft_data_version
         };
+        if !content.include_entities {
+            continue;
+        }
         for (entity_index, entity) in region.entities.iter().enumerate() {
             statistics.entities += 1;
             if statistics.entities as usize > inputs.limits.max_entities {
@@ -56,6 +67,27 @@ pub fn build_entity_mesh(
                 )));
             }
             let resolved = inputs.entities.resolved(entity, data_version);
+            if matches!(entity.data.get("Glowing"), Some(blockscope_nbt::NbtValue::Byte(value)) if *value != 0)
+            {
+                diagnostics.push(EntityMeshDiagnostic::new(
+                    &region.name,
+                    &entity.id,
+                    Some(resolved.variant.id.clone()),
+                    entity_index,
+                    crate::block_entity::MISSING_CONTEXT,
+                    "Glowing: the outline pass and viewer/team context are unavailable; retained surfaces are not an outline",
+                ));
+            }
+            if let Some(reason) = resolved.profile_fallback {
+                diagnostics.push(EntityMeshDiagnostic::new(
+                    &region.name,
+                    &entity.id,
+                    Some(resolved.variant.id.clone()),
+                    entity_index,
+                    "ENTITY_MESH_UNAVAILABLE_PROFILE",
+                    reason,
+                ));
+            }
             let Some(material) = inputs.entities.resolve(entity, data_version) else {
                 statistics.missing_models += 1;
                 diagnostics.push(EntityMeshDiagnostic::new(
@@ -430,7 +462,11 @@ pub fn build_entity_mesh(
         }
     }
 
-    for region in &scene.regions {
+    for region in scene
+        .regions
+        .iter()
+        .filter(|_| content.include_block_entity_details)
+    {
         for (index, entity) in region.block_entities.iter().enumerate() {
             let Some(geometry) = crate::sign::sign_at(region, entity.local_pos) else {
                 continue;
@@ -457,9 +493,19 @@ pub fn build_entity_mesh(
                 continue;
             };
             let origin = builder.page_origin(world)?;
-            for mut quad in
-                crate::sign::sign_quads(geometry, &entity.data, text, texture_sources.text_offset)
-            {
+            let output =
+                crate::sign::sign_quads(geometry, &entity.data, text, texture_sources.text_offset);
+            if output.missing_resources {
+                diagnostics.push(EntityMeshDiagnostic::new(
+                    &region.name,
+                    &entity.id,
+                    None,
+                    index,
+                    MISSING_TEXT,
+                    "sign font or glyph resources are unavailable",
+                ));
+            }
+            for mut quad in output.quads {
                 quad.transform(Transform::translation(world));
                 grow_bounds(&mut bounds, &quad.positions);
                 any_geometry = true;

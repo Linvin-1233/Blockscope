@@ -65,6 +65,14 @@ impl ModelPart {
     }
 }
 
+fn all_box_faces() -> [bool; 6] {
+    [true; 6]
+}
+
+fn unit_uv_scale() -> [f32; 2] {
+    [1.0; 2]
+}
+
 fn unit_part_scale() -> [f32; 3] {
     [1.0; 3]
 }
@@ -91,6 +99,12 @@ pub struct ModelBox {
     pub from: [f32; 3],
     pub to: [f32; 3],
     pub uv: [f32; 2],
+    /// Vanilla CubeDefinition texture-atlas multiplier, independent of geometry.
+    #[serde(default = "unit_uv_scale")]
+    pub uv_scale: [f32; 2],
+    /// Selected Y-up polygons, before X mirroring: down/up/north/south/west/east.
+    #[serde(default = "all_box_faces")]
+    pub visible_faces: [bool; 6],
     #[serde(default)]
     pub texture: usize,
     #[serde(default)]

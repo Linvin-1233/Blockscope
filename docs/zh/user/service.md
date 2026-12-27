@@ -52,7 +52,9 @@ worker 在资源包准备完成后输出一行 `hello`，之后才接受 job。`
 - `streamMesh` 为 `off`（默认）、`on` 或 `auto`，按页构建并渲染且不保留完整 mesh，每个请求只支持一个视角。`off` 保留可缓存的完整 mesh 路径；流式请求不会写入 scene/mesh 缓存
 - `auto` 下的 GPU 分配、驱动、精度或显存预算失败会在写出任何输出前回退到 CPU；第一次 GPU draw 之后的失败是致命错误，不会留下部分 PNG
 - 输出文件为 `{id}.png` 或 `{id}-{yaw}.png`；调用方必须保证 `id` 和 `outputDir` 在并发任务中唯一，重复 `id` 或重复视角会覆盖同一路径
-- 完整字段、结果和错误码见 [引擎协议 v4](/zh/engine-protocol)
+- 完整字段、结果和错误码见 [引擎协议 v5](/zh/engine-protocol)
+
+`includeEntities` 与 `includeBlockEntityDetails` 是独立布尔开关，默认均为 true，也可继承 worker/supervisor 的 `--no-entities` / `--no-block-entity-details`。成功结果包含 schema 1 的 `renderReport`，记录实际开关、渲染 bounds、补充层统计、诊断和实际后端 `backendUsed`。流式补充内容或基础模型越界 bounds 返回 `STREAM_MESH_UNSUPPORTED`。基础模型越界在内容开关关闭时仍须使用 `streamMesh: "off"`；只有补充层限制才可通过关闭不需要的内容层消除。缓存区分内容变体，保留调用方声明哈希的免读命中语义。资产、模型/catalog 和报告版本属于进程级身份；修改资产或二进制后须重启工作进程，不按请求重新计算或失效。
 
 ## 视频任务
 
@@ -126,7 +128,7 @@ blockscope supervise \
 
 ## 相关文档
 
-- [引擎协议 v4](/zh/engine-protocol)
+- [引擎协议 v5](/zh/engine-protocol)
 - [Docker](/zh/user/docker)
 - [故障排查](/zh/user/troubleshooting)
 - [English](/user/service)

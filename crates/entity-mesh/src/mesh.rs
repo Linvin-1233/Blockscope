@@ -24,6 +24,8 @@ pub struct EntityKindCounts {
 pub struct EntityMeshStatistics {
     pub entities: u64,
     pub rendered: u64,
+    pub block_entities: u64,
+    pub rendered_block_entities: u64,
     pub unknown: u64,
     pub parts: u64,
     pub boxes: u64,

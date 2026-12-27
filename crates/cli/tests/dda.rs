@@ -79,6 +79,92 @@ fn render_dda(bytes: &[u8]) -> (bool, Vec<u8>) {
 }
 
 #[test]
+fn replacement_heads_export_once_and_dda_rejects_without_overwriting_output() {
+    let dir = tempfile::tempdir().unwrap();
+    let texture = dir.path().join("assets/minecraft/textures/test/head.png");
+    fs::create_dir_all(texture.parent().unwrap()).unwrap();
+    let mut encoder = png::Encoder::new(std::fs::File::create(&texture).unwrap(), 64, 64);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().unwrap();
+    writer
+        .write_image_data(&[40, 180, 90, 255].repeat(64 * 64))
+        .unwrap();
+    writer.finish().unwrap();
+    let mut head = string("id", "minecraft:skull");
+    for axis in ["x", "y", "z"] {
+        head.extend(int(axis, 0));
+    }
+    head.extend(compound(
+        "profile",
+        &string("texture", "minecraft:test/head"),
+    ));
+    let input = write_fixture(&one_cell(
+        "minecraft:player_head",
+        RegionLists {
+            tile_entities: vec![compound_payload(&head)],
+            ..Default::default()
+        },
+    ));
+    let mesh = run(&[
+        "mesh",
+        input.path().to_str().unwrap(),
+        "--assets",
+        dir.path().to_str().unwrap(),
+        "--json",
+    ]);
+    assert!(
+        mesh.status.success(),
+        "{}",
+        String::from_utf8_lossy(&mesh.stderr)
+    );
+    let report: serde_json::Value = serde_json::from_slice(&mesh.stdout).unwrap();
+    let detail_quads = report["renderReport"]["entities"]["quads"]
+        .as_u64()
+        .unwrap();
+    assert!(detail_quads > 0);
+    assert_eq!(
+        report["quads"], detail_quads,
+        "base head must not duplicate replacement surfaces"
+    );
+    let output = dir.path().join("preserved.png");
+    fs::write(&output, b"preserve").unwrap();
+    let mut args = vec![
+        "render",
+        input.path().to_str().unwrap(),
+        "--assets",
+        dir.path().to_str().unwrap(),
+        "--backend",
+        "dda",
+        "--width",
+        "64",
+        "--height",
+        "64",
+        "--supersample",
+        "1",
+        "--output",
+        output.to_str().unwrap(),
+        "--json",
+    ];
+    let rejected = run(&args);
+    assert!(!rejected.status.success());
+    assert!(
+        String::from_utf8_lossy(&rejected.stderr).contains("DDA_REPLACEMENT_UNSUPPORTED"),
+        "{}",
+        String::from_utf8_lossy(&rejected.stderr)
+    );
+    assert_eq!(fs::read(&output).unwrap(), b"preserve");
+    args.push("--no-block-entity-details");
+    let base_only = run(&args);
+    assert!(
+        base_only.status.success(),
+        "{}",
+        String::from_utf8_lossy(&base_only.stderr)
+    );
+    let report: serde_json::Value = serde_json::from_slice(&base_only.stdout).unwrap();
+    assert_eq!(report["supplementalGeometry"], false);
+}
+#[test]
 fn empty_chest_record_does_not_report_supplemental_geometry() {
     let mut chest = string("id", "minecraft:chest");
     for axis in ["x", "y", "z"] {

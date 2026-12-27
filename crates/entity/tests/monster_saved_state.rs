@@ -34,6 +34,50 @@ fn data(entries: &[(&str, NbtValue)]) -> NbtCompound {
 }
 
 #[test]
+fn carried_enderman_blocks_select_carrying_arms_and_do_not_create_air_attachments() {
+    let path = blockscope_entity::NbtPath::parse("carriedBlockState").unwrap();
+    for version in [3465, 4671, 4903] {
+        let saved = data(&[(
+            "carriedBlockState",
+            NbtValue::Compound(data(&[(
+                "Name",
+                NbtValue::String("minecraft:stone".into()),
+            )])),
+        )]);
+        let carried = EntityCatalog::builtin()
+            .unwrap()
+            .resolve(&entity("minecraft:enderman", saved), version);
+        assert!(carried.code_paths.contains("carriedBlockState"));
+        assert!(
+            parts(&carried)
+                .attachments
+                .iter()
+                .any(
+                    |attachment| attachment.kind == blockscope_entity::AttachmentKind::Block
+                        && attachment.source == path
+                )
+        );
+        assert!((carried.pose.part_rotations["right_arm"][0] - 0.5f32.to_degrees()).abs() < 1e-5);
+        assert!((carried.pose.part_rotations["left_arm"][2] - 0.05f32.to_degrees()).abs() < 1e-5);
+        for name in ["minecraft:air", "minecraft:cave_air", "minecraft:void_air"] {
+            let empty = data(&[(
+                "carriedBlockState",
+                NbtValue::Compound(data(&[("Name", NbtValue::String(name.into()))])),
+            )]);
+            let resolved = EntityCatalog::builtin()
+                .unwrap()
+                .resolve(&entity("minecraft:enderman", empty), version);
+            assert!(
+                !parts(&resolved)
+                    .attachments
+                    .iter()
+                    .any(|attachment| attachment.source == path)
+            );
+        }
+    }
+}
+
+#[test]
 fn snow_golem_pumpkin_uses_the_vanilla_default_block_state() {
     let resolved = resolve(
         "minecraft:snow_golem",
@@ -314,13 +358,12 @@ fn ravager_reports_its_three_animation_counters_as_consumed() {
 }
 
 #[test]
-fn monsters_without_saved_renderer_state_report_no_code_paths() {
+fn monsters_without_special_state_still_apply_saved_invisibility() {
     for id in ["minecraft:creeper", "minecraft:enderman", "minecraft:blaze"] {
-        let resolved = resolve(id, NbtCompound::default());
-        assert!(
-            resolved.code_paths.is_empty(),
-            "{id}: {:?}",
-            resolved.code_paths
-        );
+        let visible = resolve(id, NbtCompound::default());
+        let invisible = resolve(id, data(&[("Invisible", NbtValue::Byte(1))]));
+        assert!(!visible.pose.body_hidden, "{id}");
+        assert!(invisible.pose.body_hidden, "{id}");
+        assert!(invisible.code_paths.contains("Invisible"), "{id}");
     }
 }

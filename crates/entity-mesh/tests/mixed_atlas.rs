@@ -60,6 +60,7 @@ fn emitted_with_root(
         part_rotations: Default::default(),
         part_translations: Default::default(),
         hidden_parts: Default::default(),
+        body_hidden: false,
         scale: 1.0,
     };
     build_parts(&PartsInput {
@@ -134,6 +135,37 @@ fn breeze_wind_uses_128_pixel_atlas_without_resizing_its_cuboid() {
         .map(|p| p[1])
         .fold(f64::NEG_INFINITY, f64::max);
     assert_eq!(max_y, 7.0);
+}
+
+#[test]
+fn dragon_head_mirrored_horn_keeps_west_atlas_after_root_scale_and_rotation() {
+    let document: serde_json::Value = serde_json::from_str(include_str!(
+        "../../entity/data/models/monster/ender_dragon.json"
+    )).unwrap();
+    let mut family: ModelFamily = serde_json::from_value(document["families"][0].clone()).unwrap();
+    family.parts.retain(|part| part.name == "head");
+    let horn = family.parts[0].boxes[2].clone();
+    assert!(horn.mirror);
+    family.parts[0].boxes = vec![horn];
+    family.parts[0].children.clear();
+    let root = Transform::scale([1.0 / 16.0; 3]).then(Transform::rotation_y(90.0));
+    let quads = emitted_with_root(&family, root);
+    assert_eq!(quads.len(), 6);
+    let face = quads.iter().find(|q| q.normal[2] < -0.999).unwrap();
+    // Original WEST atlas now lies at horn maxX (-3), facing -Z after yaw.
+    let expected = [
+        [-66.0 / 16.0, 12.0 / 16.0, 3.0 / 16.0],
+        [-66.0 / 16.0, 16.0 / 16.0, 3.0 / 16.0],
+        [-60.0 / 16.0, 16.0 / 16.0, 3.0 / 16.0],
+        [-60.0 / 16.0, 12.0 / 16.0, 3.0 / 16.0],
+    ];
+    for (point, expected) in face.positions.iter().zip(expected) {
+        for axis in 0..3 {
+            assert!((point[axis] - expected[axis]).abs() < 1e-12);
+        }
+    }
+    assert_eq!(face.uv, [[6.,10.],[6.,6.],[0.,6.],[0.,10.]]
+        .map(|uv| uv.map(|v| v / 256.0)));
 }
 
 #[test]

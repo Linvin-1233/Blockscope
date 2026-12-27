@@ -1,9 +1,9 @@
 # Block-entity rendering inventory (26.2)
 
-**Status:** inventory only. Typed block-entity geometry is a separate module
-(`block-entity-models` / `block-entity-details`) with no approved spec yet; this
-document records what vanilla draws and what Blockscope does today, so the next
-slice can be planned from evidence.
+**Status:** historical inventory only. Typed block-entity geometry and details
+remain separate modules. Approved completion contracts:
+[models](block-entity-models-spec.md) and [details](block-entity-details-spec.md).
+This document is not a current implementation audit or version-union coverage proof.
 
 Source of truth: `fixtures/private/texture/26.2-Fabric.jar`
 (`net/minecraft/client/renderer/blockentity/*`, inspected with `javap -p -c`).

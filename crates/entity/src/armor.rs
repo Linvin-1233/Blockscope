@@ -37,9 +37,14 @@ pub(crate) fn apply_armor(
     family: &mut Arc<ModelFamily>,
     pose: &mut ResolvedPose,
 ) {
-    let Some(base) = armor_base(entity) else {
+    let Some(mut base) = armor_base(entity) else {
         return;
     };
+    if entity.id == "minecraft:mannequin"
+        && matches!(&variant.model, VariantModel::Parts(parts) if parts.family == "mannequin_slim")
+    {
+        base = "PLAYER_SLIM";
+    }
     let baby = entity
         .data
         .get("IsBaby")

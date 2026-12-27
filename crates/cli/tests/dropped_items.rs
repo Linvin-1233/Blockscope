@@ -169,6 +169,80 @@ fn assert_textured_drop(path: &Path) {
 }
 
 #[test]
+fn materials_reports_actual_dropped_item_texture_usage_and_content_filtering() {
+    let pack = tempfile::tempdir().unwrap();
+    write_item_pack(pack.path());
+    let fixture = write_fixture(&dropped_item_fixture([0.5, 0.0, 0.5], true));
+    for include in [true, false] {
+        let mut args = vec![
+            "materials",
+            fixture.path().to_str().unwrap(),
+            "--assets",
+            pack.path().to_str().unwrap(),
+            "--json",
+        ];
+        if !include {
+            args.push("--no-entities");
+        }
+        let output = run(&args);
+        assert_success(&output);
+        let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(
+            report["renderReport"]["entities"]["entities"],
+            u64::from(include)
+        );
+        assert_eq!(
+            report["renderMaterials"]["texturedQuads"].as_u64().unwrap() > 0,
+            include,
+            "coverage must describe the final, enabled geometry: {report}"
+        );
+        assert_eq!(report["renderReport"]["backendUsed"], "none");
+    }
+}
+
+#[test]
+fn materials_and_dda_preserve_missing_item_resource_diagnostics() {
+    let pack = tempfile::tempdir().unwrap();
+    write_item_pack(pack.path());
+    fs::remove_file(pack.path().join("assets/minecraft/models/item/apple.json")).unwrap();
+    let fixture = write_fixture(&dropped_item_fixture([0.5, 0.0, 0.5], true));
+    let image = pack.path().join("missing-item.png");
+    for command in ["materials", "render"] {
+        let mut args = vec![
+            command,
+            fixture.path().to_str().unwrap(),
+            "--assets",
+            pack.path().to_str().unwrap(),
+            "--json",
+        ];
+        if command == "render" {
+            args.extend([
+                "--backend",
+                "dda",
+                "--width",
+                "64",
+                "--height",
+                "64",
+                "--supersample",
+                "1",
+                "--output",
+                image.to_str().unwrap(),
+            ]);
+        }
+        let output = run(&args);
+        assert_success(&output);
+        let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert!(
+            report["renderReport"]["resources"]["items"]["missingModels"]
+                .as_u64()
+                .unwrap()
+                > 0,
+            "{command} must retain preparation failures in the report: {report}"
+        );
+    }
+}
+
+#[test]
 fn modern_and_legacy_dropped_items_render_textured_and_deterministic_pngs() {
     let pack = tempfile::tempdir().unwrap();
     write_item_pack(pack.path());

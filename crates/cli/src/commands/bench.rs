@@ -60,6 +60,8 @@ pub(crate) struct BenchArgs {
     #[command(flatten)]
     mesh: MeshOptionArgs,
     #[command(flatten)]
+    content: crate::EntityContentArgs,
+    #[command(flatten)]
     limits: LimitArgs,
 }
 
@@ -121,8 +123,12 @@ pub(crate) fn run(args: BenchArgs) -> Result<(), CliError> {
             scene,
             materials.as_ref(),
             &mesh_limits(args.limits.force_limits),
-            args.threads,
-            args.mesh.options(),
+            blockscope_entity_mesh::ScenePreparationOptions {
+                threads: args.threads,
+                mesh: args.mesh.options(),
+                content: args.content.options(),
+                ..Default::default()
+            },
             Some(&update),
         )
     };
@@ -135,8 +141,9 @@ pub(crate) fn run(args: BenchArgs) -> Result<(), CliError> {
         textures,
         render_bounds,
         mesh_ms,
-        ..
+        report: mut content_report,
     } = prepared;
+    crate::note_ignored_block_entity_nbt(&mut content_report, args.limits.ignore_block_entity_nbt);
     let mut options = RenderOptions {
         width: args.width,
         height: args.height,
@@ -258,6 +265,7 @@ pub(crate) fn run(args: BenchArgs) -> Result<(), CliError> {
             "mesh": mesh.statistics,
             "meshBytes": mesh.heap_bytes(),
             "renderStatistics": output.statistics,
+            "renderReport": crate::render_report_json(&content_report, output.statistics.backend_used.as_str())?,
             "pngBytes": png_bytes,
             "rgbaBytes": output.rgba.len() as u64,
             "peakRssBytes": peak_rss,
@@ -266,6 +274,7 @@ pub(crate) fn run(args: BenchArgs) -> Result<(), CliError> {
         let json = serde_json::to_string_pretty(&report).map_err(CliError::internal)?;
         println!("{json}");
     } else {
+        crate::print_content_diagnostics(&content_report)?;
         ui::outln!(
             "{MUTED}file:{MUTED:#} {ACCENT}{}{ACCENT:#}",
             args.file.display()

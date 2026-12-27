@@ -64,10 +64,9 @@ pub fn display_quads(
                 return output;
             };
             let mesh = items.resolve(&stack, data_version, &context);
-            if let Some(special) = &mesh.special {
-                output.special = true;
-                output.missing_special_handler = !items.has_special_handler(&special.kind);
-            }
+            output.special =
+                mesh.kind == blockscope_item::ItemMeshKind::Special || mesh.special.is_some();
+            output.missing_special_handler = mesh.has_unresolved_special();
             let transform = Transform::rotation_y(180.0)
                 .then(transformation)
                 .then(orientation)

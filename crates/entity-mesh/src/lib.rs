@@ -7,6 +7,7 @@
 mod attachment;
 mod billboard;
 mod block;
+mod block_entity;
 mod diagnostics;
 mod display;
 mod error;
@@ -16,6 +17,8 @@ mod mesh;
 mod painting;
 mod parts;
 mod projectile;
+mod prepare;
+mod report;
 mod quad;
 mod sign;
 mod snapshot;
@@ -26,6 +29,9 @@ mod transform;
 
 pub use attachment::{AttachmentOutput, build_attachments};
 pub use billboard::billboard_quads;
+pub use block_entity::{
+    append_block_entity_details, collect_block_entity_item_stacks, has_block_entity_details,
+};
 pub use block::{
     block_quads, block_state_from_nbt, collect_block_states, parse_block_state_string,
     quads_for_state,
@@ -43,6 +49,14 @@ pub use item::{
 pub use mesh::{EntityKindCounts, EntityMesh, EntityMeshLimits, EntityMeshStatistics, PageBuilder};
 pub use painting::painting_quads;
 pub use parts::{PartsInput, PartsOutput, build_parts};
+pub use prepare::{
+    PreparedEntityMesh, PreparedSceneMesh, ScenePreparationError, has_supplemental_geometry,
+    prepare_entity_mesh, prepare_scene_mesh, requires_prepared_bounds, static_block_render_bounds,
+};
+pub use report::{
+    EntityContentOptions, RenderBounds, ScenePreparationOptions, SceneRenderReport,
+    SceneResourceReport,
+};
 pub use quad::EntityQuad;
 pub use sign::{
     has_sign_text, has_sign_text as has_sign_text_with_legacy_lines, prepare_sign_fonts,

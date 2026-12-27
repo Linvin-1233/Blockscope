@@ -39,22 +39,26 @@ pub fn has_sign_text(scene: &Scene) -> bool {
 #[cfg(test)]
 mod tests;
 
-pub fn prepare_sign_fonts(scene: &Scene, renderer: &mut TextRenderer) {
-    fn fonts(c: &TextComponent, ids: &mut BTreeSet<String>) {
-        ids.insert(c.style.font.clone());
-        for child in &c.extra {
-            fonts(child, ids);
-        }
+pub(crate) fn collect_component_fonts(c: &TextComponent, ids: &mut BTreeSet<String>) {
+    ids.insert(c.style.font.clone());
+    for child in &c.extra {
+        collect_component_fonts(child, ids);
     }
+}
+
+pub fn prepare_sign_fonts(scene: &Scene, renderer: &mut TextRenderer) {
     let mut ids = BTreeSet::new();
     for r in &scene.regions {
         for b in &r.block_entities {
             for back in [false, true] {
                 for component in components(&b.data, back).0 {
-                    fonts(&component, &mut ids);
+                    collect_component_fonts(&component, &mut ids);
                 }
             }
         }
+    }
+    for component in crate::block_entity::collect_block_entity_text_components(scene) {
+        collect_component_fonts(&component, &mut ids);
     }
     for id in ids {
         let _ = renderer.load_font(&id);
@@ -148,23 +152,37 @@ fn dye_text_color(name: &str) -> u32 {
     }
 }
 
+pub(crate) struct SignOutput {
+    pub quads: Vec<EntityQuad>,
+    pub missing_resources: bool,
+}
+
 pub(crate) fn sign_quads(
     geometry: SignGeometry,
     data: &NbtCompound,
     text: &TextSnapshot,
     offset: u16,
-) -> Vec<EntityQuad> {
+) -> SignOutput {
     let mut result = Vec::new();
+    let resources = text.diagnostics();
+    let mut missing_resources = false;
     for back in [false, true] {
         let (lines, glowing, dark) = components(data, back);
         for (row, line) in lines.iter().enumerate() {
             let layout = text.layout_first_line(
                 line,
                 &TextOptions {
-                    line_width: 90.0,
+                    line_width: if geometry.hanging { 60.0 } else { 90.0 },
                     ..Default::default()
                 },
             );
+            missing_resources |= layout.diagnostics.missing_glyphs > 0
+                || layout.diagnostics.font_errors > 0
+                || layout.diagnostics.missing_textures > 0
+                || (!layout.quads.is_empty()
+                    && (resources.font_errors > 0
+                        || resources.missing_textures > 0
+                        || resources.unsupported_providers > 0));
             let width = layout.lines.first().map_or(0.0, |l| l.width);
             // A sign displays only the first wrapped fragment of each saved line.
             for quad in &layout.quads {
@@ -172,9 +190,19 @@ pub(crate) fn sign_quads(
                 let make = |dx: f32, dy: f32, depth: f32, color: Rgba| {
                     let positions = order.map(|i| {
                         let [x, y] = quad.vertices[i];
-                        let x = (x - width / 2.0 + dx) / 6.0;
-                        let y = 16.0 / 3.0 - (y + row as f32 * 10.0 - 20.0 + dy) / 6.0;
-                        let z = 16.0 * 0.046666667 + depth;
+                        let (x, y, z) = if geometry.hanging {
+                            (
+                                (x - width / 2.0 + dx) * 0.225,
+                                -5.12 - (y + row as f32 * 9.0 - 18.0 + dy) * 0.225,
+                                1.168 + depth,
+                            )
+                        } else {
+                            (
+                                (x - width / 2.0 + dx) / 6.0,
+                                16.0 / 3.0 - (y + row as f32 * 10.0 - 20.0 + dy) / 6.0,
+                                16.0 * 0.046666667 + depth,
+                            )
+                        };
                         geometry
                             .transform_point([
                                 if back { -x } else { x },
@@ -213,5 +241,8 @@ pub(crate) fn sign_quads(
             }
         }
     }
-    result
+    SignOutput {
+        quads: result,
+        missing_resources,
+    }
 }

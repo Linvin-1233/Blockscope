@@ -87,6 +87,12 @@ Without `--force-limits`, a clip is limited to 60 seconds and 1,800 frames.
 
 Terminal images are fitted to the visible grid: when the rendered pixel size would exceed the window, the next cell dimension is requested so the terminal scales the image down while keeping its aspect ratio. The summary is printed first and the image last, so text cannot scroll it out of view. Inside `tmux` or `screen`, which drop graphics sequences unless passthrough is enabled, auto-detection falls back to half blocks; pass `--terminal-protocol` to override that. When stdout is not a terminal (a pipe, a log, a captured shell), a warning is printed because the escape sequences cannot be displayed.
 
+Ordinary entities and block-entity details are included by default in `render`, `mesh`, `animate`, `bench`, and `materials`. `--no-entities` omits ordinary entities and attachments without affecting signs. `--no-block-entity-details` omits NBT-dependent details while retaining base models. The flags are independent and also set inherited request defaults for `serve` and `supervise`. They do not change parsing; `--ignore-block-entity-nbt` remains separate. JSON outputs include a versioned `renderReport` with effective content flags, bounds, statistics, diagnostics, and the actual backend. DDA rejects replacement scenes with `DDA_REPLACEMENT_UNSUPPORTED`; use `--backend cpu` rather than omitting or duplicating geometry.
+
+Base models such as banners can extend outside their block even without saved block-entity NBT. CLI streaming selection retains the prepared full mesh for those models, including with both content layers disabled, so camera fitting uses their complete bounds. Service streaming rejects these scenes explicitly.
+
+`materials --json` preserves block coverage fields and adds `renderMaterials` (merged texture count/bytes, missing paths, and actual textured versus color-only quads). Its `renderReport` includes entity, attachment, item, text, and block-detail preparation diagnostics without serializing source NBT or texture pixels.
+
 ## Common Options
 
 | Option                                                         | Description                                                                                                                       |

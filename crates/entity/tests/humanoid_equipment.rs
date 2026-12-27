@@ -81,11 +81,28 @@ fn humanoid_hands_are_collected_in_both_saved_equipment_formats() {
                 parts
                     .attachments
                     .iter()
-                    .filter(|a| a.part.as_deref().is_some_and(|p| p.ends_with("_arm")))
+                    .filter(|a| a.part.as_deref().is_some_and(|p| p.ends_with("_arm") || p.ends_with("_hand")))
                     .count(),
                 2,
                 "{id}, modern={modern}"
             );
+        }
+    }
+}
+
+// 1.20.1 HumanoidModel constructor initializes EMPTY; HumanoidMobRenderer
+// does not replace it. 1.21.11 hxi.a and 26.2 HumanoidMobRenderer.getArmPose
+// also return EMPTY for ordinary items. Only the avatar renderer uses ITEM.
+#[test]
+fn ordinary_mob_equipment_does_not_replace_the_saved_rest_pose() {
+    let catalog = EntityCatalog::builtin().unwrap();
+    for version in [3465, 4671, 4903] {
+        for id in ["skeleton", "piglin", "piglin_brute", "zombie", "husk", "drowned"] {
+            let held = catalog.resolve(&entity(id, version >= 4671), version);
+            let mut empty = entity(id, version >= 4671);
+            empty.data = NbtCompound::default();
+            let rest = catalog.resolve(&empty, version);
+            assert_eq!(held.pose.part_rotations, rest.pose.part_rotations, "{id} {version}");
         }
     }
 }

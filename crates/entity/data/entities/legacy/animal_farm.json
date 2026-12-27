@@ -466,7 +466,7 @@
             "kind": "parts",
             "family": "pig_baby_legacy",
             "textures": [
-              "entity/pig/pig_cold_baby"
+              "entity/pig/pig"
             ]
           },
           "reviewed": false,
@@ -499,7 +499,7 @@
             "kind": "parts",
             "family": "pig_baby_legacy",
             "textures": [
-              "entity/pig/pig_warm_baby"
+              "entity/pig/pig"
             ]
           },
           "reviewed": false,
@@ -532,7 +532,7 @@
             "kind": "parts",
             "family": "pig_baby_legacy",
             "textures": [
-              "entity/pig/pig_temperate_baby"
+              "entity/pig/pig"
             ]
           },
           "reviewed": false,
@@ -557,7 +557,7 @@
             "kind": "parts",
             "family": "pig_legacy",
             "textures": [
-              "entity/pig/pig_cold"
+              "entity/pig/pig"
             ]
           },
           "reviewed": false,
@@ -573,7 +573,7 @@
             "kind": "parts",
             "family": "pig_legacy",
             "textures": [
-              "entity/pig/pig_warm"
+              "entity/pig/pig"
             ]
           },
           "reviewed": false,
@@ -589,7 +589,7 @@
             "kind": "parts",
             "family": "pig_legacy",
             "textures": [
-              "entity/pig/pig_temperate"
+              "entity/pig/pig"
             ]
           },
           "reviewed": false,

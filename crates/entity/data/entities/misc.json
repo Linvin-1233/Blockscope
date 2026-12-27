@@ -360,7 +360,7 @@
     },
     {
       "id": "minecraft:mannequin",
-      "versions": { "min": 4786, "max": 5023 },
+      "versions": { "min": 4554, "max": 5023 },
       "category": "humanoid",
       "dimensions": { "width": 0.6, "height": 1.8 },
       "defaultVariant": "default",
@@ -369,12 +369,13 @@
           "id": "default",
           "model": {
             "kind": "parts",
-            "family": "mannequin_wide",
-            "textures": ["entity/player/wide/steve"]
+            "family": "mannequin_slim",
+            "textures": ["entity/player/slim/alex"],
+            "scale": 0.9375
           },
           "reviewed": false,
           "sourceVersion": "26.2",
-          "notes": "Wide geometry and the offline Steve skin; slim/profile skin resolution is pending."
+          "notes": "Introduced in Java 1.21.9 (4554): https://www.minecraft.net/en-us/article/minecraft-java-edition-1-21-9 . Geometry and AvatarRenderer scale 0.9375 verified against supplied 1.21.10, 1.21.11 and 26.2 jars, not a 1.21.9 jar audit. ResolvableProfile NIL_UUID chooses slim Alex; local texture/model patches and exact offline UUID identity select wide/slim geometry. Unavailable online skins remain diagnostic."
         }
       ]
     }

@@ -141,15 +141,15 @@ fn armor_stand_body_pose_drives_the_decorative_sticks() {
 
     assert_eq!(
         resolved.pose.part_rotations.get("right_body_stick"),
-        Some(&[1.0, 2.0, 3.0])
+        Some(&[-1.0, 2.0, -3.0])
     );
     assert_eq!(
         resolved.pose.part_rotations.get("left_body_stick"),
-        Some(&[1.0, 2.0, 3.0])
+        Some(&[-1.0, 2.0, -3.0])
     );
     assert_eq!(
         resolved.pose.part_rotations.get("shoulder_stick"),
-        Some(&[1.0, 2.0, 3.0])
+        Some(&[-1.0, 2.0, -3.0])
     );
 }
 

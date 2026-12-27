@@ -6,6 +6,12 @@ use blockscope_nbt::NbtValue;
 use blockscope_scene::Entity;
 use std::sync::Arc;
 
+#[path = "humanoid_profile.rs"]
+mod profile;
+pub(crate) use profile::prepare_mannequin;
+#[path = "humanoid_pose.rs"]
+mod saved_pose;
+
 /// `minecraft:piglin_loved` from the 26.2 jar, with `#minecraft:gold_ores`
 /// already expanded. `PiglinAi.isLovedItem` only tests membership.
 const PIGLIN_LOVED: &[&str] = &[
@@ -49,6 +55,8 @@ const PIGLIN_KEYS: &[&str] = &[
     "FallFlying",
 ];
 const MANNEQUIN_KEYS: &[&str] = &[
+    "profile",
+    "pose",
     "hidden_layers",
     "HandItems",
     "equipment",
@@ -84,12 +92,12 @@ impl ArmPose {
 /// vanilla renderer reference; unverified approximations must not be added.
 pub(crate) fn apply(
     entity: &Entity,
-    _data_version: i32,
+    data_version: i32,
     family: &mut Arc<ModelFamily>,
     variant: &mut Arc<EntityVariant>,
     pose: &mut ResolvedPose,
 ) {
-    apply_armor_stand(entity, family, pose);
+    saved_pose::armor_stand(entity, pose);
     apply_bogged(entity, pose);
     apply_illagers(entity, variant, pose);
 
@@ -104,8 +112,12 @@ pub(crate) fn apply(
     if fall_flying {
         set_head_rotation(pose, [-head_x, 0.0, 0.0]);
     }
-    apply_piglin(entity, head_x, pose);
-    apply_mannequin(entity, head_x, pose);
+    apply_piglin(entity, data_version, head_x, pose);
+    apply_mannequin(entity, data_version, head_x, pose);
+    saved_pose::mannequin(entity, family, pose);
+    if crate::equipment::hands_apply(entity) {
+        saved_pose::sync_armor(family, pose);
+    }
 }
 
 /// Top-level NBT keys this module reads for the given entity.
@@ -119,21 +131,6 @@ pub(crate) fn consumed_paths(entity: &Entity) -> &'static [&'static str] {
         _ if fall_flying_applies(entity) => FALL_FLYING_KEYS,
         _ => &[],
     }
-}
-
-/// `LivingEntityRenderer.isBodyVisible` returns false for an invisible entity,
-/// so the model is never submitted while armor and hand-item layers still are.
-fn apply_armor_stand(entity: &Entity, family: &Arc<ModelFamily>, pose: &mut ResolvedPose) {
-    if entity.id != "minecraft:armor_stand" || !flag(entity, "Invisible") {
-        return;
-    }
-    let body: Vec<String> = family
-        .all_part_names()
-        .into_iter()
-        .filter(|name| !name.starts_with("armor_"))
-        .map(str::to_string)
-        .collect();
-    pose.hidden_parts.extend(body);
 }
 
 /// `BoggedModel.setupAnim` hides the mushroom group once `sheared` is saved.
@@ -194,7 +191,7 @@ fn crossed_arms(variant: &mut Arc<EntityVariant>, pose: &mut ResolvedPose) {
 /// `Piglin.getArmPose` reads saved equipment twice: a loved offhand item wins
 /// over everything else, and a charged crossbow in the main hand raises the
 /// crossbow-hold pose. Dancing, melee and charging states are transient flags.
-fn apply_piglin(entity: &Entity, head_x: f32, pose: &mut ResolvedPose) {
+fn apply_piglin(entity: &Entity, data_version: i32, head_x: f32, pose: &mut ResolvedPose) {
     if entity.id != "minecraft:piglin" {
         return;
     }
@@ -202,7 +199,7 @@ fn apply_piglin(entity: &Entity, head_x: f32, pose: &mut ResolvedPose) {
         admiring_item(entity, pose);
         return;
     }
-    if hand_stack(entity, false).is_some_and(charged_crossbow) {
+    if hand_stack(entity, false).is_some_and(|stack| charged_crossbow(stack, data_version)) {
         crossbow_hold(pose, main_hand_right(entity), head_x);
     }
 }
@@ -223,7 +220,7 @@ fn admiring_item(entity: &Entity, pose: &mut ResolvedPose) {
 /// `Mannequin.readAdditionalSaveData` stores the hidden `PlayerModelPart` list
 /// that `PlayerModel.setupAnim` turns into overlay visibility, and
 /// `AvatarRenderer.getArmPose` resolves each hand from the saved stacks.
-fn apply_mannequin(entity: &Entity, head_x: f32, pose: &mut ResolvedPose) {
+fn apply_mannequin(entity: &Entity, data_version: i32, head_x: f32, pose: &mut ResolvedPose) {
     if entity.id != "minecraft:mannequin" {
         return;
     }
@@ -237,16 +234,16 @@ fn apply_mannequin(entity: &Entity, head_x: f32, pose: &mut ResolvedPose) {
             }
         }
     }
-    avatar_arm_poses(entity, head_x, pose);
+    avatar_arm_poses(entity, data_version, head_x, pose);
 }
 
 /// `AvatarRenderer.getArmPose` resolves each hand on its own and then lets a
 /// two-handed main-hand pose override the off-hand pose.
-fn avatar_arm_poses(entity: &Entity, head_x: f32, pose: &mut ResolvedPose) {
+fn avatar_arm_poses(entity: &Entity, data_version: i32, head_x: f32, pose: &mut ResolvedPose) {
     let main_right = main_hand_right(entity);
-    let main = avatar_hand_pose(hand_stack(entity, false));
+    let main = avatar_hand_pose(hand_stack(entity, false), data_version);
     let offhand = hand_stack(entity, true);
-    let mut off = avatar_hand_pose(offhand);
+    let mut off = avatar_hand_pose(offhand, data_version);
     if main.two_handed() {
         off = if offhand.is_some() {
             ArmPose::Item
@@ -270,11 +267,11 @@ fn avatar_arm_poses(entity: &Entity, head_x: f32, pose: &mut ResolvedPose) {
     }
 }
 
-fn avatar_hand_pose(stack: Option<&NbtValue>) -> ArmPose {
+fn avatar_hand_pose(stack: Option<&NbtValue>, data_version: i32) -> ArmPose {
     let Some(stack) = stack else {
         return ArmPose::Empty;
     };
-    if charged_crossbow(stack) {
+    if charged_crossbow(stack, data_version) {
         ArmPose::CrossbowHold
     } else {
         ArmPose::Item
@@ -387,15 +384,21 @@ fn loved_item(value: &NbtValue) -> bool {
     stack_id(value).is_some_and(|id| PIGLIN_LOVED.contains(&id))
 }
 
-/// `CrossbowItem.isCharged` reads the `charged_projectiles` component, which
-/// `ChargedProjectiles.CODEC` stores as a list of item templates.
-fn charged_crossbow(value: &NbtValue) -> bool {
+/// 1.20.1 CrossbowItem.isCharged reads tag.Charged. Since item components
+/// (1.20.5), ChargedProjectiles.CODEC stores the charge as an item-template list.
+fn charged_crossbow(value: &NbtValue, data_version: i32) -> bool {
     if stack_id(value) != Some("crossbow") {
         return false;
     }
     let NbtValue::Compound(stack) = value else {
         return false;
     };
+    if data_version < 3837 {
+        return NbtPath::parse("tag.Charged")
+            .expect("fixed legacy charge path")
+            .get(stack)
+            .is_some_and(|value| matches!(value, NbtValue::Byte(value) if *value != 0));
+    }
     NbtPath::parse("components.minecraft:charged_projectiles")
         .expect("fixed component path")
         .get(stack)

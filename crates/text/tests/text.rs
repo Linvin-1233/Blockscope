@@ -5,6 +5,39 @@ use std::fs::{self, File};
 use std::io::{BufWriter, Write};
 use std::path::Path;
 
+#[test]
+fn texture_budget_preflights_generated_glyphs_and_recovers_next_request() {
+    let dir = tempfile::tempdir().unwrap();
+    let font_dir = dir.path().join("assets/minecraft/font");
+    fs::create_dir_all(&font_dir).unwrap();
+    fs::write(font_dir.join("default.json"), r#"{"providers":[]}"#).unwrap();
+    let mut source = AssetSource::new();
+    source.add_dir(dir.path()).unwrap();
+    {
+        let scope = source.texture_budget_scope(7);
+        assert!(TextRenderer::open(source.fork().unwrap()).is_err());
+        assert_eq!(scope.check().unwrap_err().code, blockscope_material::MaterialErrorCode::AssetLimit);
+    }
+    let scope = source.texture_budget_scope(8);
+    let renderer = TextRenderer::open(source.fork().unwrap()).unwrap();
+    assert_eq!(renderer.textures().bytes(), 8);
+    scope.check().unwrap();
+}
+
+#[test]
+fn texture_budget_includes_bitmap_fonts_and_generated_glyphs() {
+    let dir = tempfile::tempdir().unwrap();
+    write_font_pack(dir.path());
+    let mut source = AssetSource::new();
+    source.add_dir(dir.path()).unwrap();
+    let scope = source.texture_budget_scope(8 + 16 * 16 * 4 - 1);
+    let renderer = TextRenderer::open(source.fork().unwrap()).unwrap();
+    // Existing Option-based font loading can fall back; the request guard must
+    // reject that result instead of returning partial preparation success.
+    assert_eq!(renderer.textures().bytes(), 8);
+    assert_eq!(scope.check().unwrap_err().code, blockscope_material::MaterialErrorCode::AssetLimit);
+}
+
 fn write_png(path: &Path, width: u32, height: u32, rgba: &[u8]) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     let mut encoder = png::Encoder::new(BufWriter::new(File::create(path).unwrap()), width, height);

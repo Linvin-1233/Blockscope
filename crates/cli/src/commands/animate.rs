@@ -92,6 +92,8 @@ pub(crate) struct AnimateArgs {
     #[command(flatten)]
     mesh: MeshOptionArgs,
     #[command(flatten)]
+    content: crate::EntityContentArgs,
+    #[command(flatten)]
     limits: LimitArgs,
 }
 
@@ -214,8 +216,12 @@ pub(crate) fn run(args: AnimateArgs) -> Result<(), CliError> {
         scene,
         materials.as_ref(),
         &mesh_limits(args.limits.force_limits),
-        args.threads,
-        args.mesh.options(),
+        blockscope_entity_mesh::ScenePreparationOptions {
+            threads: args.threads,
+            mesh: args.mesh.options(),
+            content: args.content.options(),
+            ..Default::default()
+        },
     );
     mesh_stage.finish();
     let PreparedScene {
@@ -224,8 +230,10 @@ pub(crate) fn run(args: AnimateArgs) -> Result<(), CliError> {
         textures,
         render_bounds,
         mesh_ms,
+        report: mut content_report,
         ..
     } = prepared?;
+    crate::note_ignored_block_entity_nbt(&mut content_report, args.limits.ignore_block_entity_nbt);
     base_options.render_bounds = render_bounds;
     let encoder_stage = progress.stage("Encoding video");
     let render_stage = progress.stage("Rendering frames");
@@ -245,6 +253,9 @@ pub(crate) fn run(args: AnimateArgs) -> Result<(), CliError> {
     render_stage.finish();
     encoder_stage.finish();
     let bytes = render.bytes;
+    if !args.json {
+        crate::print_content_diagnostics(&content_report)?;
+    }
 
     let total_ms = started.elapsed().as_secs_f64() * 1000.0;
     if args.json {
@@ -259,6 +270,7 @@ pub(crate) fn run(args: AnimateArgs) -> Result<(), CliError> {
             "looped": plan.looped(),
             "easing": args.easing,
             "backend": render.backend.as_str(),
+            "renderReport": crate::render_report_json(&content_report, render.backend.as_str())?,
             "encoder": render.encoder,
             "bytes": bytes,
             "parseMs": parse_ms,

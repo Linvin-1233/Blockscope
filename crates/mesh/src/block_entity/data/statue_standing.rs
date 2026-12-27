@@ -1,0 +1,120 @@
+// Numeric geometry from user-supplied 26.2 baked layers; not visually reviewed.
+use super::super::primitive::{Cube, Part};
+
+pub(in crate::block_entity) const STATUE: &[Part] = &[Part {
+    name: "__jar_root__",
+    pivot: [0.0, 0.0, 0.0],
+    rotation: [-0.0, 0.0, -0.0],
+    scale: [1.0, 1.0, 1.0],
+    cubes: &[],
+    children: &[
+        Part {
+            name: "body",
+            pivot: [0.0, 5.0, 0.0],
+            rotation: [-0.0, 0.0, -0.0],
+            scale: [1.0, 1.0, 1.0],
+            cubes: &[Cube {
+                from: [-4.0, 5.0, -3.0],
+                to: [4.0, 11.0, 3.0],
+                uv: [0.0, 15.0],
+                inflate: 0.0,
+                mirror: false,
+            }],
+            children: &[
+                Part {
+                    name: "head",
+                    pivot: [0.0, 11.0, 0.0],
+                    rotation: [-0.0, 0.0, -0.0],
+                    scale: [1.0, 1.0, 1.0],
+                    cubes: &[
+                        Cube {
+                            from: [-4.0, 11.0, -5.0],
+                            to: [4.0, 16.0, 5.0],
+                            uv: [0.0, 0.0],
+                            inflate: 0.015,
+                            mirror: false,
+                        },
+                        Cube {
+                            from: [-1.0, 10.0, -6.0],
+                            to: [1.0, 13.0, -4.0],
+                            uv: [56.0, 0.0],
+                            inflate: 0.0,
+                            mirror: false,
+                        },
+                        Cube {
+                            from: [-1.0, 16.0, -1.0],
+                            to: [1.0, 20.0, 1.0],
+                            uv: [37.0, 8.0],
+                            inflate: -0.015,
+                            mirror: false,
+                        },
+                        Cube {
+                            from: [-2.0, 20.0, -2.0],
+                            to: [2.0, 24.0, 2.0],
+                            uv: [37.0, 0.0],
+                            inflate: -0.015,
+                            mirror: false,
+                        },
+                    ],
+                    children: &[],
+                },
+                Part {
+                    name: "left_arm",
+                    pivot: [4.0, 11.0, 0.0],
+                    rotation: [-0.0, 0.0, -0.0],
+                    scale: [1.0, 1.0, 1.0],
+                    cubes: &[Cube {
+                        from: [4.0, 2.0, -2.0],
+                        to: [7.0, 12.0, 2.0],
+                        uv: [50.0, 16.0],
+                        inflate: 0.0,
+                        mirror: false,
+                    }],
+                    children: &[],
+                },
+                Part {
+                    name: "right_arm",
+                    pivot: [-4.0, 11.0, 0.0],
+                    rotation: [-0.0, 0.0, -0.0],
+                    scale: [1.0, 1.0, 1.0],
+                    cubes: &[Cube {
+                        from: [-7.0, 2.0, -2.0],
+                        to: [-4.0, 12.0, 2.0],
+                        uv: [36.0, 16.0],
+                        inflate: 0.0,
+                        mirror: false,
+                    }],
+                    children: &[],
+                },
+            ],
+        },
+        Part {
+            name: "left_leg",
+            pivot: [0.0, 5.0, 0.0],
+            rotation: [-0.0, 0.0, -0.0],
+            scale: [1.0, 1.0, 1.0],
+            cubes: &[Cube {
+                from: [0.0, 0.0, -2.0],
+                to: [4.0, 5.0, 2.0],
+                uv: [16.0, 27.0],
+                inflate: 0.0,
+                mirror: false,
+            }],
+            children: &[],
+        },
+        Part {
+            name: "right_leg",
+            pivot: [0.0, 5.0, 0.0],
+            rotation: [-0.0, 0.0, -0.0],
+            scale: [1.0, 1.0, 1.0],
+            cubes: &[Cube {
+                from: [-4.0, 0.0, -2.0],
+                to: [0.0, 5.0, 2.0],
+                uv: [0.0, 27.0],
+                inflate: 0.0,
+                mirror: false,
+            }],
+            children: &[],
+        },
+    ],
+}];

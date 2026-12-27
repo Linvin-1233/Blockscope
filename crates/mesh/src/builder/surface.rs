@@ -59,6 +59,13 @@ pub(super) fn emit_cell(
         }
     }
 
+    // The original cell remains in the grid for culling, AO and fluid shaping.
+    // Waterlogged layers above are still emitted; only the shared base model
+    // (and its structured instance) is replaced by supplemental geometry.
+    if tables.suppresses_model(page.origin, local) {
+        return;
+    }
+
     // Structured builds collect the per-instance view of this
     // block alongside the quads: which model quads survived
     // face culling and the AO each one received. Fluid blocks
@@ -233,6 +240,7 @@ impl SurfaceScratch {
         page.float_positions.clear();
         page.float_normals.clear();
         page.statistics = Default::default();
+        page.origin = world.map(|p| p.div_euclid(16) * 16);
         let local = world.map(|p| p.rem_euclid(16) as usize + 1);
         self.grid.reset_count();
         for y in -1..=1 {

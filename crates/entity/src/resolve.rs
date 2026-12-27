@@ -29,6 +29,8 @@ pub struct ResolvedEntity {
     pub known: bool,
     pub version_fallback: bool,
     pub variant_fallback: bool,
+    /// Why an explicitly requested profile could not be resolved entirely offline.
+    pub profile_fallback: Option<&'static str>,
     /// Top-level NBT keys read by code paths outside the catalog data.
     /// The fixture audit uses this to separate consumed keys from real gaps.
     pub code_paths: BTreeSet<&'static str>,
@@ -98,6 +100,7 @@ pub(crate) fn resolve_pose(entity: &Entity, rules: &PoseRules, default_scale: f3
         part_rotations,
         part_translations: Default::default(),
         hidden_parts,
+        body_hidden: false,
         scale,
     }
 }

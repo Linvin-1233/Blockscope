@@ -1,10 +1,17 @@
-use crate::source::AssetSource;
+use crate::source::{AssetSource, TextureBudget, TextureReservation};
+use crate::MaterialError;
 use std::collections::HashMap;
 use std::io::Cursor;
 use std::sync::Arc;
 
 const MAX_TEXTURE_SIZE: u32 = 2048;
 const MAX_TEXTURE_BYTES: u64 = 256 * 1024 * 1024;
+
+mod portal;
+pub use portal::PortalEffect;
+use portal::PortalMetadata;
+#[cfg(test)]
+mod portal_tests;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TextureFilter {
@@ -65,6 +72,8 @@ pub struct TextureSet {
     textures: Vec<Arc<Texture>>,
     /// Per-texture alpha flag, computed once when the texture is decoded.
     transparency: Vec<bool>,
+    effects: Vec<Option<PortalMetadata>>,
+    effect_count: usize,
     lookup: HashMap<String, Option<u16>>,
     bytes: u64,
     missing: u64,
@@ -72,6 +81,7 @@ pub struct TextureSet {
     /// Identity token for process-wide GPU resource caches. A clone gets a new
     /// token because it can be mutated independently of the source set.
     identity: Arc<()>,
+    budget: TextureBudget,
 }
 
 impl Default for TextureSet {
@@ -85,26 +95,42 @@ impl Clone for TextureSet {
         Self {
             textures: self.textures.clone(),
             transparency: self.transparency.clone(),
+            effects: self.effects.clone(),
+            effect_count: self.effect_count,
             lookup: self.lookup.clone(),
             bytes: self.bytes,
             missing: self.missing,
             missing_paths: self.missing_paths.clone(),
             identity: Arc::new(()),
+            budget: self.budget.clone(),
         }
     }
 }
 
 impl TextureSet {
     pub fn new() -> Self {
+        Self::with_budget(TextureBudget::default())
+    }
+
+    fn with_budget(budget: TextureBudget) -> Self {
         Self {
             textures: Vec::new(),
             transparency: Vec::new(),
+            effects: Vec::new(),
+            effect_count: 0,
             lookup: HashMap::new(),
             bytes: 0,
             missing: 0,
             missing_paths: Vec::new(),
             identity: Arc::new(()),
+            budget,
         }
+    }
+
+    /// Bind generated textures to the source group's current and future
+    /// request scopes, including allocations made before the first load.
+    pub fn for_source(source: &AssetSource) -> Self {
+        Self::with_budget(source.texture_budget())
     }
 
     /// Weak identity used to key process-wide GPU caches without keeping the
@@ -137,12 +163,47 @@ impl TextureSet {
     /// Load a texture path such as `block/stone` or `minecraft:block/stone`.
     /// Returns `None` when the asset is missing or cannot be decoded.
     pub fn load(&mut self, source: &AssetSource, path: &str) -> Option<u16> {
-        let path = normalize_texture_path(path);
+        self.budget = source.texture_budget();
+        self.budget.check().ok()?;
+        let path = normalize_texture_path(path)?;
         if let Some(cached) = self.lookup.get(&path) {
             return *cached;
         }
 
         let id = self.load_uncached(source, &path);
+        self.budget.check().ok()?;
+        if id.is_none() {
+            self.missing += 1;
+            self.missing_paths.push(path.clone());
+        }
+        self.lookup.insert(path, id);
+        id
+    }
+
+    /// Load either spelling of a versioned atlas path. Both paths use the same
+    /// namespace validation as `load`; only a genuine miss tries the alternate
+    /// after a scoped allocation/read failure has been ruled out. Missing
+    /// diagnostics are recorded once, only when neither spelling loads.
+    pub fn load_either(&mut self, source: &AssetSource, path: &str, alternative: &str) -> Option<u16> {
+        self.budget = source.texture_budget();
+        self.budget.check().ok()?;
+        let path = normalize_texture_path(path)?;
+        let alternative = normalize_texture_path(alternative)?;
+        if let Some(cached) = self.lookup.get(&path) {
+            return *cached;
+        }
+        let mut id = self.load_uncached(source, &path);
+        self.budget.check().ok()?;
+        if id.is_none() {
+            id = if let Some(cached) = self.lookup.get(&alternative) {
+                *cached
+            } else {
+                let id = self.load_uncached(source, &alternative);
+                self.budget.check().ok()?;
+                self.lookup.insert(alternative, id);
+                id
+            };
+        }
         if id.is_none() {
             self.missing += 1;
             self.missing_paths.push(path.clone());
@@ -152,38 +213,35 @@ impl TextureSet {
     }
 
     fn load_uncached(&mut self, source: &AssetSource, path: &str) -> Option<u16> {
-        let asset = format!("assets/minecraft/textures/{path}.png");
-        let bytes = source.read(&asset).ok().flatten()?;
-        let animated = source
-            .read(&format!("{asset}.mcmeta"))
-            .ok()
-            .flatten()
+        self.check_set_capacity(0)?;
+        let (namespace, path) = path.split_once(':').unwrap_or(("minecraft", path));
+        let asset = format!("assets/{namespace}/textures/{path}.png");
+        let read = |asset: &str| match source.read(asset) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                self.budget.record_error(error);
+                None
+            }
+        };
+        let bytes = read(&asset)?;
+        let animated = read(&format!("{asset}.mcmeta"))
             .is_some_and(|bytes| has_animation(&bytes));
+        self.budget.check().ok()?;
 
-        let (width, height, rgba) = decode_png(&bytes, animated)?;
-        let size = u64::from(width) * u64::from(height) * 4;
-        if self.bytes.saturating_add(size) > MAX_TEXTURE_BYTES {
-            return None;
-        }
-        self.bytes += size;
-
-        let id = u16::try_from(self.textures.len()).ok()?;
-        let has_alpha = rgba.as_chunks::<4>().0.iter().any(|pixel| pixel[3] < 255);
-        self.textures.push(Arc::new(Texture {
-            width,
-            height,
-            rgba,
-        }));
-        self.transparency.push(has_alpha);
-        // Cached GPU resources key on this token; a texture added after a cache
-        // entry exists must not keep serving the old atlas.
-        self.identity = Arc::new(());
+        let (width, height, rgba, reservation) =
+            decode_png(&bytes, animated, &self.budget, MAX_TEXTURE_BYTES - self.bytes)?;
+        let id = self.store_rgba(width, height, rgba)?;
+        reservation.commit();
         Some(id)
     }
 
     /// Insert a decoded RGBA texture. Used for generated glyph textures.
     pub fn insert_rgba(&mut self, width: u32, height: u32, rgba: Vec<u8>) -> Option<u16> {
-        if width == 0 || height == 0 || width > MAX_TEXTURE_SIZE || height > MAX_TEXTURE_SIZE {
+        if width == 0 || height == 0 {
+            return None;
+        }
+        if width > MAX_TEXTURE_SIZE || height > MAX_TEXTURE_SIZE {
+            self.budget.record_error(MaterialError::limit("generated texture dimensions exceed limit"));
             return None;
         }
         let expected = usize::try_from(width)
@@ -193,11 +251,54 @@ impl TextureSet {
         if rgba.len() != expected {
             return None;
         }
-        let size = expected as u64;
-        if self.bytes.saturating_add(size) > MAX_TEXTURE_BYTES {
+        let size = rgba.capacity() as u64;
+        self.check_set_capacity(size)?;
+        let reservation = self.budget.reserve(size).ok()?;
+        let id = self.store_rgba(width, height, rgba)?;
+        reservation.commit();
+        Some(id)
+    }
+
+    /// Reserve dimensions before invoking an in-tree texture generator.
+    pub fn insert_generated_rgba(
+        &mut self,
+        width: u32,
+        height: u32,
+        generate: impl FnOnce() -> Vec<u8>,
+    ) -> Option<u16> {
+        if width == 0 || height == 0 {
             return None;
         }
+        if width > MAX_TEXTURE_SIZE || height > MAX_TEXTURE_SIZE {
+            self.budget.record_error(MaterialError::limit("generated texture dimensions exceed limit"));
+            return None;
+        }
+        let size = u64::from(width) * u64::from(height) * 4;
+        self.check_set_capacity(size)?;
+        u16::try_from(self.textures.len()).ok()?;
+        let reservation = self.budget.reserve(size).ok()?;
+        let rgba = generate();
+        // insert_rgba charges actual Vec capacity; the preflight reservation
+        // protected the allocation itself and is replaced without copying.
+        drop(reservation);
+        self.insert_rgba(width, height, rgba)
+    }
 
+    fn check_set_capacity(&self, size: u64) -> Option<()> {
+        self.budget.check().ok()?;
+        if u16::try_from(self.textures.len()).is_err() {
+            self.budget.record_error(MaterialError::limit("texture count exceeds limit"));
+            return None;
+        }
+        if self.bytes.checked_add(size)? > MAX_TEXTURE_BYTES {
+            self.budget.record_error(MaterialError::limit("decoded texture set exceeds byte limit"));
+            return None;
+        }
+        Some(())
+    }
+
+    fn store_rgba(&mut self, width: u32, height: u32, rgba: Vec<u8>) -> Option<u16> {
+        let size = rgba.capacity() as u64;
         let has_alpha = rgba.as_chunks::<4>().0.iter().any(|pixel| pixel[3] < 255);
         let id = u16::try_from(self.textures.len()).ok()?;
         self.textures.push(Arc::new(Texture {
@@ -206,6 +307,7 @@ impl TextureSet {
             rgba,
         }));
         self.transparency.push(has_alpha);
+        self.effects.push(None);
         self.bytes += size;
         self.identity = Arc::new(());
         Some(id)
@@ -224,24 +326,58 @@ impl TextureSet {
 
     #[inline]
     pub fn sample(&self, id: u16, uv: [f32; 2], filter: TextureFilter) -> Option<[f32; 4]> {
+        if self.effects.get(usize::from(id))?.is_some() {
+            return None;
+        }
         self.get(id)?.sample(uv, filter)
+    }
+
+    /// Share one prepared texture without copying its pixels or duplicating an existing Arc.
+    pub fn append_texture(&mut self, source: &TextureSet, id: u16) -> Option<u16> {
+        self.budget.check().ok()?;
+        if let Some(effect) = source.effects.get(usize::from(id)).copied().flatten() {
+            let sky = self.append_texture(source, effect.sky)?;
+            let portal = self.append_texture(source, effect.portal)?;
+            return self.insert_portal_effect(sky, portal, effect.layers == 16);
+        }
+        let texture = source.textures.get(usize::from(id))?;
+        if let Some(existing) = self.textures.iter().enumerate()
+            .position(|(index, old)| self.effects[index].is_none() && Arc::ptr_eq(old, texture))
+        {
+            return u16::try_from(existing).ok();
+        }
+        let size = texture.rgba.capacity() as u64;
+        self.check_set_capacity(size)?;
+        let new_id = u16::try_from(self.textures.len()).ok()?;
+        self.textures.push(Arc::clone(texture));
+        self.transparency.push(source.has_transparency(id));
+        self.effects.push(None);
+        self.bytes += size;
+        self.identity = Arc::new(());
+        Some(new_id)
     }
 
     /// Append every texture in `other` and return the ID offset. Texture ids in
     /// `other` are valid in the merged set after adding `offset`. Existing
     /// lookup paths keep their original ids.
     pub fn append(&mut self, other: &TextureSet) -> Option<u16> {
+        self.budget.check().ok()?;
         let offset = u16::try_from(self.textures.len()).ok()?;
         let total = self.textures.len().checked_add(other.textures.len())?;
         if total > usize::from(u16::MAX) {
+            self.budget.record_error(MaterialError::limit("texture count exceeds limit"));
             return None;
         }
-        if self.bytes.saturating_add(other.bytes) > MAX_TEXTURE_BYTES {
-            return None;
-        }
+        self.check_set_capacity(other.bytes)?;
 
         self.textures.extend(other.textures.iter().cloned());
         self.transparency.extend_from_slice(&other.transparency);
+        self.effects.extend(other.effects.iter().map(|effect| effect.map(|effect| PortalMetadata {
+            sky: effect.sky + offset,
+            portal: effect.portal + offset,
+            layers: effect.layers,
+        })));
+        self.effect_count += other.effect_count;
         self.bytes = self.bytes.saturating_add(other.bytes);
 
         for (path, id) in &other.lookup {
@@ -260,9 +396,23 @@ impl TextureSet {
     }
 }
 
-fn normalize_texture_path(path: &str) -> String {
-    let path = path.strip_prefix("minecraft:").unwrap_or(path);
-    path.trim_start_matches("textures/").to_string()
+fn normalize_texture_path(path: &str) -> Option<String> {
+    let (namespace, path) = path.split_once(':').unwrap_or(("minecraft", path));
+    let path = path.strip_prefix("textures/").unwrap_or(path);
+    if namespace.is_empty()
+        || matches!(namespace, "." | "..")
+        || !namespace.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || b"_.-".contains(&c))
+        || path.is_empty()
+        || !path.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || b"/_.-".contains(&c))
+        || path.split('/').any(|part| matches!(part, "" | "." | ".."))
+    {
+        return None;
+    }
+    Some(if namespace == "minecraft" {
+        path.to_string()
+    } else {
+        format!("{namespace}:{path}")
+    })
 }
 
 #[inline]
@@ -313,82 +463,75 @@ fn bilinear(texture: &Texture, x: f32, y: f32) -> [f32; 4] {
     out
 }
 
-fn decode_png(bytes: &[u8], animated: bool) -> Option<(u32, u32, Vec<u8>)> {
-    let mut decoder = png::Decoder::new(Cursor::new(bytes));
-    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
-    let mut reader = decoder.read_info().ok()?;
-
-    let width = reader.info().width;
-    let source_height = reader.info().height;
-    if width == 0
-        || source_height == 0
-        || width > MAX_TEXTURE_SIZE
-        || source_height > MAX_TEXTURE_SIZE
+fn decode_png(
+    bytes: &[u8],
+    animated: bool,
+    budget: &TextureBudget,
+    remaining: u64,
+) -> Option<(u32, u32, Vec<u8>, TextureReservation)> {
+    // IHDR is fixed-position. Check it before asking the PNG reader to allocate
+    // decoded buffers, including when a hostile stream contains no pixel data.
+    if bytes.get(..8)? != b"\x89PNG\r\n\x1a\n"
+        || bytes.get(8..12)? != 13u32.to_be_bytes()
+        || bytes.get(12..16)? != b"IHDR"
     {
         return None;
     }
-
-    let mut buffer = vec![0u8; reader.output_buffer_size()?];
-    let info = reader.next_frame(&mut buffer).ok()?;
-    let source = &buffer[..info.buffer_size()];
-    let rgba = convert_to_rgba(source, width, source_height, info.color_type)?;
-
-    let frame_height = if animated {
-        width.min(source_height)
-    } else {
-        source_height
-    };
-    let cropped = crop_first_frame(&rgba, width, source_height, frame_height);
-    Some((width, frame_height, cropped))
+    let width = u32::from_be_bytes(bytes.get(16..20)?.try_into().ok()?);
+    let source_height = u32::from_be_bytes(bytes.get(20..24)?.try_into().ok()?);
+    if width == 0 || source_height == 0 {
+        return None;
+    }
+    if width > MAX_TEXTURE_SIZE || source_height > MAX_TEXTURE_SIZE {
+        budget.record_error(MaterialError::limit("decoded texture dimensions exceed limit"));
+        return None;
+    }
+    let rgba_size = u64::from(width) * u64::from(source_height) * 4;
+    if rgba_size > remaining {
+        budget.record_error(MaterialError::limit("decoded texture set exceeds byte limit"));
+        return None;
+    }
+    let reservation = budget.reserve(rgba_size).ok()?;
+    let mut decoder = png::Decoder::new(Cursor::new(bytes));
+    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    let mut reader = decoder.read_info().ok()?;
+    let output_size = reader.output_buffer_size()?;
+    let allocation = usize::try_from(rgba_size).ok()?;
+    if output_size > allocation {
+        return None;
+    }
+    // Decode into the final allocation. Expand RGB/grayscale backwards in
+    // place rather than retaining a second decoded pixel buffer.
+    let mut rgba = vec![0u8; allocation];
+    let info = reader.next_frame(&mut rgba).ok()?;
+    expand_to_rgba(&mut rgba, width as usize * source_height as usize, info.color_type)?;
+    let frame_height = if animated { width.min(source_height) } else { source_height };
+    // Truncation keeps the original allocation; bytes() accounts for capacity.
+    rgba.truncate(width as usize * frame_height as usize * 4);
+    Some((width, frame_height, rgba, reservation))
 }
 
-fn crop_first_frame(rgba: &[u8], width: u32, source_height: u32, frame_height: u32) -> Vec<u8> {
-    if frame_height == source_height {
-        return rgba.to_vec();
+fn expand_to_rgba(rgba: &mut [u8], pixels: usize, color: png::ColorType) -> Option<()> {
+    if color == png::ColorType::Rgba {
+        return Some(());
     }
-
-    let row_bytes = width as usize * 4;
-    let mut out = Vec::with_capacity(row_bytes * frame_height as usize);
-    out.extend_from_slice(&rgba[..row_bytes * frame_height as usize]);
-    out
-}
-
-fn convert_to_rgba(
-    source: &[u8],
-    width: u32,
-    height: u32,
-    color: png::ColorType,
-) -> Option<Vec<u8>> {
-    let pixels = width as usize * height as usize;
-    match color {
-        png::ColorType::Rgba => Some(source.get(..pixels * 4)?.to_vec()),
-        png::ColorType::Rgb => {
-            let source = source.get(..pixels * 3)?;
-            let mut out = Vec::with_capacity(pixels * 4);
-            for chunk in source.as_chunks::<3>().0 {
-                out.extend_from_slice(chunk);
-                out.push(255);
+    for pixel in (0..pixels).rev() {
+        let value = match color {
+            png::ColorType::Rgb => {
+                let index = pixel * 3;
+                [rgba[index], rgba[index + 1], rgba[index + 2], 255]
             }
-            Some(out)
-        }
-        png::ColorType::GrayscaleAlpha => {
-            let source = source.get(..pixels * 2)?;
-            let mut out = Vec::with_capacity(pixels * 4);
-            for chunk in source.as_chunks::<2>().0 {
-                out.extend_from_slice(&[chunk[0], chunk[0], chunk[0], chunk[1]]);
+            png::ColorType::GrayscaleAlpha => {
+                let index = pixel * 2;
+                [rgba[index], rgba[index], rgba[index], rgba[index + 1]]
             }
-            Some(out)
-        }
-        png::ColorType::Grayscale => {
-            let source = source.get(..pixels)?;
-            let mut out = Vec::with_capacity(pixels * 4);
-            for value in source {
-                out.extend_from_slice(&[*value, *value, *value, 255]);
-            }
-            Some(out)
-        }
-        png::ColorType::Indexed => None,
+            png::ColorType::Grayscale => [rgba[pixel], rgba[pixel], rgba[pixel], 255],
+            png::ColorType::Indexed => return None,
+            png::ColorType::Rgba => unreachable!(),
+        };
+        rgba[pixel * 4..pixel * 4 + 4].copy_from_slice(&value);
     }
+    Some(())
 }
 
 fn has_animation(bytes: &[u8]) -> bool {
@@ -399,298 +542,4 @@ fn has_animation(bytes: &[u8]) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::fs::{self, File};
-    use std::io::BufWriter;
-    use std::path::Path;
-
-    fn write_png(path: &Path, width: u32, height: u32, rgba: &[u8]) {
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        let file = File::create(path).unwrap();
-        let mut encoder = png::Encoder::new(BufWriter::new(file), width, height);
-        encoder.set_color(png::ColorType::Rgba);
-        encoder.set_depth(png::BitDepth::Eight);
-        let mut writer = encoder.write_header().unwrap();
-        writer.write_image_data(rgba).unwrap();
-        writer.finish().unwrap();
-    }
-
-    #[test]
-    fn animated_texture_uses_the_first_frame() {
-        let dir = tempfile::tempdir().unwrap();
-        let texture = dir.path().join("assets/minecraft/textures/block/test.png");
-        let mut rgba = Vec::new();
-        for _ in 0..16 {
-            rgba.extend(std::iter::repeat_n([255u8, 0, 0, 255], 16).flatten());
-        }
-        for _ in 0..16 {
-            rgba.extend(std::iter::repeat_n([0u8, 255, 0, 255], 16).flatten());
-        }
-        write_png(&texture, 16, 32, &rgba);
-        fs::write(
-            texture.with_extension("png.mcmeta"),
-            r#"{"animation":{"frametime":2}}"#,
-        )
-        .unwrap();
-
-        let mut source = AssetSource::new();
-        source.add_dir(dir.path()).unwrap();
-        let mut textures = TextureSet::new();
-        let id = textures.load(&source, "block/test").unwrap();
-        assert_eq!(textures.get(id).unwrap().height, 16);
-
-        let sample = textures
-            .sample(id, [0.5, 0.5], TextureFilter::Nearest)
-            .unwrap();
-        assert!(sample[0] > 0.9 && sample[1] < 0.1);
-    }
-
-    #[test]
-    fn nearest_sampling_handles_in_range_edges() {
-        let texture = Texture {
-            width: 2,
-            height: 2,
-            rgba: vec![
-                255, 0, 0, 255, // red
-                0, 255, 0, 255, // green
-                0, 0, 255, 255, // blue
-                255, 255, 255, 255, // white
-            ],
-        };
-
-        assert_eq!(
-            texture.sample([0.0, 0.0], TextureFilter::Nearest).unwrap(),
-            [1.0, 0.0, 0.0, 1.0]
-        );
-        assert_eq!(
-            texture
-                .sample([0.999_999, 0.999_999], TextureFilter::Nearest)
-                .unwrap(),
-            [1.0, 1.0, 1.0, 1.0]
-        );
-    }
-
-    #[test]
-    fn texture_sampling_repeats_and_blends() {
-        let texture = Texture {
-            width: 2,
-            height: 2,
-            rgba: vec![
-                255, 0, 0, 255, // red
-                0, 255, 0, 255, // green
-                0, 0, 255, 255, // blue
-                255, 255, 255, 255, // white
-            ],
-        };
-
-        assert_eq!(
-            texture.sample([1.0, 0.0], TextureFilter::Nearest).unwrap(),
-            [1.0, 0.0, 0.0, 1.0]
-        );
-        assert_eq!(
-            texture
-                .sample([0.75, 0.25], TextureFilter::Nearest)
-                .unwrap(),
-            [0.0, 1.0, 0.0, 1.0]
-        );
-        let blended = texture.sample([0.5, 0.5], TextureFilter::Linear).unwrap();
-        assert!((blended[0] - 0.5).abs() < 1e-6);
-        assert!((blended[1] - 0.5).abs() < 1e-6);
-        assert!((blended[2] - 0.5).abs() < 1e-6);
-        assert!((blended[3] - 1.0).abs() < 1e-6);
-    }
-
-    #[test]
-    fn clone_shares_texture_storage() {
-        let dir = tempfile::tempdir().unwrap();
-        write_png(
-            &dir.path()
-                .join("assets/minecraft/textures/block/shared.png"),
-            1,
-            1,
-            &[255, 0, 0, 255],
-        );
-        let mut source = AssetSource::new();
-        source.add_dir(dir.path()).unwrap();
-        let mut textures = TextureSet::new();
-        let id = textures.load(&source, "block/shared").unwrap();
-        let original = textures.get(id).unwrap() as *const Texture;
-
-        let cloned = textures.clone();
-
-        assert_eq!(
-            cloned.get(id).unwrap() as *const Texture,
-            original,
-            "cloning a texture set must not copy texture storage"
-        );
-        assert_eq!(cloned.bytes(), textures.bytes());
-        assert!(
-            !std::sync::Weak::ptr_eq(&textures.identity(), &cloned.identity()),
-            "a mutable clone must get a distinct cache identity"
-        );
-    }
-
-    #[test]
-    fn loading_a_texture_changes_identity() {
-        let dir = tempfile::tempdir().unwrap();
-        let textures_dir = dir.path().join("assets/minecraft/textures/block");
-        write_png(&textures_dir.join("first.png"), 1, 1, &[255, 0, 0, 255]);
-        write_png(&textures_dir.join("second.png"), 1, 1, &[0, 255, 0, 255]);
-        let mut source = AssetSource::new();
-        source.add_dir(dir.path()).unwrap();
-        let mut textures = TextureSet::new();
-        textures.load(&source, "block/first").unwrap();
-        let first = textures.identity();
-
-        textures.load(&source, "block/second").unwrap();
-        let second = textures.identity();
-
-        assert!(
-            !std::sync::Weak::ptr_eq(&first, &second),
-            "adding a texture must invalidate the cache identity"
-        );
-    }
-
-    #[test]
-    fn transparency_is_detected_from_decoded_pixels() {
-        let dir = tempfile::tempdir().unwrap();
-        write_png(
-            &dir.path()
-                .join("assets/minecraft/textures/block/opaque.png"),
-            2,
-            2,
-            &[255u8; 16],
-        );
-        write_png(
-            &dir.path().join("assets/minecraft/textures/block/alpha.png"),
-            2,
-            2,
-            &[
-                255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 128, 255, 255, 255, 255,
-            ],
-        );
-
-        let mut source = AssetSource::new();
-        source.add_dir(dir.path()).unwrap();
-        let mut textures = TextureSet::new();
-        let opaque = textures.load(&source, "block/opaque").unwrap();
-        let alpha = textures.load(&source, "block/alpha").unwrap();
-
-        assert!(!textures.has_transparency(opaque));
-        assert!(textures.has_transparency(alpha));
-        assert!(!textures.has_transparency(u16::MAX));
-    }
-
-    #[test]
-    fn missing_texture_is_counted() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut source = AssetSource::new();
-        source.add_dir(dir.path()).unwrap();
-        let mut textures = TextureSet::new();
-        assert!(textures.load(&source, "block/missing").is_none());
-        assert_eq!(textures.missing(), 1);
-    }
-
-    #[test]
-    fn append_offsets_texture_ids_and_merges_metadata() {
-        let mut base = TextureSet::new();
-        let base_id = base.insert_rgba(1, 1, vec![255, 0, 0, 255]).unwrap();
-
-        let mut other = TextureSet::new();
-        let other_id = other.insert_rgba(1, 1, vec![0, 255, 0, 128]).unwrap();
-        let before = base.identity();
-
-        let offset = base.append(&other).unwrap();
-        assert_eq!(offset, 1);
-        assert_eq!(base.len(), 2);
-        assert_eq!(base.get(base_id).unwrap().rgba, [255, 0, 0, 255]);
-        assert_eq!(base.get(offset + other_id).unwrap().rgba, [0, 255, 0, 128]);
-        assert!(base.has_transparency(offset + other_id));
-        assert_eq!(base.bytes(), 8);
-        assert!(
-            before.upgrade().is_none(),
-            "appending must invalidate the cache identity"
-        );
-    }
-
-    #[test]
-    fn append_keeps_existing_lookup_ids_and_adds_new_paths() {
-        let dir = tempfile::tempdir().unwrap();
-        write_png(
-            &dir.path().join("assets/minecraft/textures/block/base.png"),
-            1,
-            1,
-            &[255, 0, 0, 255],
-        );
-        write_png(
-            &dir.path().join("assets/minecraft/textures/block/other.png"),
-            1,
-            1,
-            &[0, 255, 0, 255],
-        );
-        let mut source = AssetSource::new();
-        source.add_dir(dir.path()).unwrap();
-
-        let mut base = TextureSet::new();
-        let base_id = base.load(&source, "block/base").unwrap();
-        let mut other = TextureSet::new();
-        let other_id = other.load(&source, "block/other").unwrap();
-
-        let offset = base.append(&other).unwrap();
-        base.load(&source, "block/base").unwrap();
-        base.load(&source, "block/other").unwrap();
-        assert_eq!(base.load(&source, "block/base"), Some(base_id));
-        assert_eq!(base.load(&source, "block/other"), Some(offset + other_id));
-        assert_eq!(base.missing(), 0);
-    }
-
-    #[test]
-    fn append_deduplicates_missing_paths() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut source = AssetSource::new();
-        source.add_dir(dir.path()).unwrap();
-        let mut base = TextureSet::new();
-        assert!(base.load(&source, "block/missing").is_none());
-        let mut other = TextureSet::new();
-        assert!(other.load(&source, "block/missing").is_none());
-
-        base.append(&other).unwrap();
-        assert_eq!(base.missing(), 1);
-        assert_eq!(base.missing_paths(), ["block/missing"]);
-    }
-
-    #[test]
-    fn inserts_raw_rgba_textures_and_updates_identity() {
-        let mut textures = TextureSet::new();
-        let before = textures.identity();
-
-        let id = textures
-            .insert_rgba(1, 1, vec![255, 255, 255, 255])
-            .unwrap();
-        assert_eq!(textures.get(id).unwrap().rgba, [255, 255, 255, 255]);
-        assert!(!textures.has_transparency(id));
-        assert_eq!(textures.bytes(), 4);
-        // The weak identity changes when a texture is inserted.
-        assert!(before.upgrade().is_none());
-        assert!(textures.identity().upgrade().is_some());
-
-        let alpha = textures
-            .insert_rgba(1, 1, vec![255, 255, 255, 128])
-            .unwrap();
-        assert!(textures.has_transparency(alpha));
-        assert_eq!(textures.bytes(), 8);
-    }
-
-    #[test]
-    fn rejects_invalid_raw_rgba_textures() {
-        let mut textures = TextureSet::new();
-        assert!(textures.insert_rgba(0, 1, Vec::new()).is_none());
-        assert!(textures.insert_rgba(1, 1, vec![0; 3]).is_none());
-        assert!(
-            textures
-                .insert_rgba(MAX_TEXTURE_SIZE + 1, 1, vec![0; 4])
-                .is_none()
-        );
-    }
-}
+mod tests;

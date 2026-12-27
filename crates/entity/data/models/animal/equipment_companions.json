@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "families": [
+    {
+      "id": "cat_baby_collar",
+      "textureSize": [32,32],
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "Local 26.2 CAT_BABY_COLLAR baked layer. Independent unscaled cuboids and root transforms preserve UV dimensions; animal_equipment applies saved equipment and layer pose. Unreviewed.",
+      "parts": [
+        {"name":"__jar_root__","pivot":[0.0,24.24015978,0.0],"scale":[1.01,1.01,1.01],"rotation":[-0.0,0.0,-0.0],"boxes":[],"children":[{"name":"body","pivot":[0.0,3.740159779999999,0.5],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-2.0,2.240159779999999,-3.0],"to":[2.0,5.240159779999999,4.0],"uv":[0.0,8.0],"inflate":0.0,"mirror":false}],"children":[]},{"name":"head","pivot":[0.0,4.240159779999999,-3.125],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-2.5,3.240159779999999,-6.0],"to":[2.5,7.240159779999999,-2.0],"uv":[0.0,0.0],"inflate":0.0,"mirror":false},{"from":[-2.0,7.240159779999999,-4.0],"to":[-1.0,8.240159779999999,-2.0],"uv":[18.0,0.0],"inflate":0.0,"mirror":false},{"from":[1.0,7.240159779999999,-4.0],"to":[2.0,8.240159779999999,-2.0],"uv":[24.0,0.0],"inflate":0.0,"mirror":false},{"from":[-1.5,3.240159779999999,-7.0],"to":[1.5,5.240159779999999,-6.0],"uv":[18.0,3.0],"inflate":0.0,"mirror":false}],"children":[]},{"name":"left_front_leg","pivot":[1.0,2.240159779999999,-1.5],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[0.5,0.24015977999999905,-2.5],"to":[1.5,2.240159779999999,-0.5],"uv":[18.0,18.0],"inflate":0.0,"mirror":false}],"children":[]},{"name":"left_hind_leg","pivot":[1.0,2.240159779999999,2.5],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[0.5,0.24015977999999905,1.5],"to":[1.5,2.240159779999999,3.5],"uv":[18.0,22.0],"inflate":0.0,"mirror":false}],"children":[]},{"name":"right_front_leg","pivot":[-1.0,2.240159779999999,-1.5],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-1.5,0.24015977999999905,-2.5],"to":[-0.5,2.240159779999999,-0.5],"uv":[12.0,18.0],"inflate":0.0,"mirror":false}],"children":[]},{"name":"right_hind_leg","pivot":[-1.0,2.240159779999999,2.5],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-1.5,0.24015977999999905,1.5],"to":[-0.5,2.240159779999999,3.5],"uv":[12.0,22.0],"inflate":0.0,"mirror":false}],"children":[]},{"name":"tail1","pivot":[0.0,5.13315978,3.9151],"scale":[1.0,1.0,1.0],"rotation":[32.49999960476471,0.0,-0.0],"boxes":[{"from":[-0.5,4.240159779999999,4.0],"to":[0.5,5.240159779999999,9.0],"uv":[0.0,18.0],"inflate":0.0,"mirror":false}],"children":[]},{"name":"tail2","pivot":[0.0,24.24015978,0.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[],"children":[]}]}
+      ]
+    },
+    {
+      "id": "armadillo_shell",
+      "textureSize": [64,64],
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "Local 26.2 ARMADILLO shell cube, preserving undeformed box UVs. Visibility and exact reload-frame poses come from animal_equipment.",
+      "parts": [
+        {"name":"cube","pivot":[0.0,0.0,0.0],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-5.0,0.0,-6.0],"to":[5.0,10.0,4.0],"uv":[0.0,0.0],"inflate":0.0,"mirror":false}],"children":[]}
+      ]
+    },
+    {
+      "id": "armadillo_baby_shell",
+      "textureSize": [64,64],
+      "reviewed": false,
+      "sourceVersion": "26.2",
+      "notes": "Local 26.2 ARMADILLO_BABY shell cube, preserving undeformed box UVs. Visibility and exact reload-frame poses come from animal_equipment.",
+      "parts": [
+        {"name":"cube","pivot":[0.0,3.3000000000000007,0.5],"scale":[1.0,1.0,1.0],"rotation":[-0.0,0.0,-0.0],"boxes":[{"from":[-3.0,0.3000000000000007,-2.5],"to":[3.0,6.300000000000001,3.5],"uv":[0.0,25.0],"inflate":0.3,"mirror":false}],"children":[]}
+      ]
+    }
+  ]
+}

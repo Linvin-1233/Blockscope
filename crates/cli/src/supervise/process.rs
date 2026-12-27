@@ -63,6 +63,12 @@ pub(super) fn spawn_worker(
     if spec.greedy_mesh {
         command.arg("--greedy-mesh");
     }
+    if spec.content.no_entities {
+        command.arg("--no-entities");
+    }
+    if spec.content.no_block_entity_details {
+        command.arg("--no-block-entity-details");
+    }
     if spec.quantize_mesh {
         command.arg("--quantize-mesh");
     }
@@ -117,10 +123,10 @@ pub(super) fn spawn_worker(
             return Err(error);
         }
     };
-    if !hello.contains("\"hello\"") {
+    if let Err(error) = validate_hello(&hello) {
         let _ = child.kill();
         let _ = child.wait();
-        return Err(CliError::internal("worker did not send hello"));
+        return Err(error);
     }
 
     Ok(Worker {
@@ -131,6 +137,22 @@ pub(super) fn spawn_worker(
         generation,
         rss_bytes: None,
     })
+}
+
+fn validate_hello(line: &str) -> Result<(), CliError> {
+    let hello: Value = serde_json::from_str(line)
+        .map_err(|error| CliError::internal(format!("invalid worker hello: {error}")))?;
+    if hello["type"] != "hello" {
+        return Err(CliError::internal("worker did not send hello"));
+    }
+    if hello["protocolVersion"].as_u64() != Some(u64::from(crate::serve::PROTOCOL_VERSION)) {
+        return Err(CliError::input(format!(
+            "PROTOCOL_MISMATCH: worker protocol must be {}, got {}",
+            crate::serve::PROTOCOL_VERSION,
+            hello["protocolVersion"]
+        )));
+    }
+    Ok(())
 }
 
 /// Hash requests off the supervisor's event loop.
@@ -258,4 +280,26 @@ pub(super) fn route_key(line: &str) -> String {
         })
         .map(|bytes| blockscope_scene::sha256(&bytes).to_hex())
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod protocol_tests {
+    use super::validate_hello;
+
+    #[test]
+    fn workers_must_advertise_protocol_five_before_receiving_jobs() {
+        assert!(validate_hello(r#"{"type":"hello","protocolVersion":5}"#).is_ok());
+        for line in [
+            r#"{"type":"hello","protocolVersion":4}"#,
+            r#"{"type":"hello","protocolVersion":6}"#,
+            r#"{"type":"hello"}"#,
+            r#"{"type":"result","message":"hello","protocolVersion":5}"#,
+            "not JSON",
+        ] {
+            assert!(
+                validate_hello(line).is_err(),
+                "accepted invalid handshake: {line}"
+            );
+        }
+    }
 }

@@ -35,6 +35,7 @@ pub struct ItemCoverage {
     pub missing_textures: u64,
     pub missing_texture_paths: Vec<String>,
     pub missing_special_handlers: u64,
+    pub special_model_issues: Vec<String>,
     pub entries: Vec<ItemCoverageEntry>,
 }
 
@@ -47,6 +48,7 @@ impl ItemCoverage {
             && self.unsupported_tints == 0
             && self.missing_textures == 0
             && self.missing_special_handlers == 0
+            && self.special_model_issues.is_empty()
     }
 }
 
@@ -110,6 +112,7 @@ pub fn scan(
     coverage.unsupported_properties = diagnostics.unsupported_properties;
     coverage.unsupported_tints = diagnostics.unsupported_tints;
     coverage.missing_textures = diagnostics.missing_textures;
+    coverage.special_model_issues.clone_from(&diagnostics.special_model_issues);
     coverage.missing_texture_paths = snapshot.textures().missing_paths().to_vec();
     Ok(coverage)
 }

@@ -105,7 +105,7 @@
       ],
       "reviewed": false,
       "sourceVersion": "26.2",
-      "notes": "26.2 ARMADILLO baked layer; shell cube omitted because its visibility is driven by the persisted state animation."
+      "notes": "26.2 ARMADILLO idle baked layer. animal_equipment adds the exact shell cube and reloaded SCARED/UNROLLING poses from saved state."
     },
     {
       "id": "armadillo_baby",
@@ -206,7 +206,7 @@
       ],
       "reviewed": false,
       "sourceVersion": "26.2",
-      "notes": "26.2 ARMADILLO_BABY baked layer; shell cube omitted because its visibility is driven by the persisted state animation."
+      "notes": "26.2 ARMADILLO_BABY idle baked layer. animal_equipment adds the exact baby shell cube and reloaded SCARED/UNROLLING poses from saved state."
     },
     {
       "id": "goat_adult",

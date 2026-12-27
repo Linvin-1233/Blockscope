@@ -27,6 +27,16 @@ impl ResolvedBlock {
 /// Resolves a canonical block state to a renderable model.
 pub trait BlockCatalog {
     fn resolve(&self, state: &BlockStateKey) -> ResolvedBlock;
+
+    /// Whether this catalog replaces selected cell models through another geometry layer.
+    fn has_model_suppression(&self) -> bool {
+        false
+    }
+
+    /// Suppress only the base model; preserve its coverage, AO and fluid semantics.
+    fn suppress_model_at(&self, _position: [i64; 3]) -> bool {
+        false
+    }
 }
 
 /// True when a state needs the shared water style for a waterlogged layer.

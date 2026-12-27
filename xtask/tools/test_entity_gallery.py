@@ -4,6 +4,52 @@ import entity_gallery as gallery
 
 
 class GalleryTests(unittest.TestCase):
+    def test_saved_uuid_uses_int_array_not_a_list_of_integer_tags(self):
+        import struct
+        values = [305419896, -1698898192, 0, 1]
+        tag, payload = gallery.nbt({"$nbt": "int-array", "value": values})
+        self.assertEqual(tag, 11)
+        self.assertEqual(payload, struct.pack(">iiiii", 4, *values))
+        tag, payload = gallery.nbt({"$nbt": "float", "value": 20.0})
+        self.assertEqual((tag, payload), (5, struct.pack(">f", 20.0)))
+        with self.assertRaises(ValueError):
+            gallery.nbt({"$nbt": "byte", "value": 256})
+
+    def test_state_cases_cannot_grant_themselves_user_approval(self):
+        manifest = {"schemaVersion": 1, "samples": [
+            {"id": "minecraft:pig", "sample": "adult-saddled", "dataVersion": 4671,
+             "data": {"Age": 0, "Saddle": True}, "humanReview": {"status": "approved"}},
+            {"id": "minecraft:pig", "sample": "baby-saddled", "dataVersion": 4671,
+             "data": {"Age": -1, "Saddle": True}},
+        ]}
+        cases = list(gallery.review_samples([], {}, manifest, 4671))
+        self.assertEqual(cases[0]["data"]["Age"], 0)
+        self.assertEqual(cases[1]["data"]["Age"], -1)
+        self.assertTrue(all(case["humanReview"]["status"] == "pending-user-review"
+                            for case in cases))
+        self.assertEqual(manifest["samples"][0]["humanReview"]["status"], "approved")
+
+    def test_wrong_version_duplicate_cases_and_network_references_are_rejected(self):
+        first = {"id": "minecraft:pig", "sample": "saddle", "dataVersion": 4671}
+        for samples in [
+            [first, dict(first)],
+            [{**first, "dataVersion": 4903}],
+            [{**first, "references": ["https://example.invalid/reference.png"]}],
+            [{**first, "references": ["javascript:alert(1)"]}],
+        ]:
+            with self.assertRaises(ValueError):
+                list(gallery.review_samples([], {}, {"schemaVersion": 1, "samples": samples}, 4671))
+
+    def test_block_entity_cases_require_the_actual_base_state(self):
+        case = {"id": "minecraft:banner", "sample": "striped", "kind": "block-entity"}
+        with self.assertRaisesRegex(ValueError, "blockState"):
+            list(gallery.review_samples([], {}, {"schemaVersion": 1, "samples": [case]}, 4903))
+        case["blockState"] = {"Name": "minecraft:red_banner", "Properties": {"rotation": "4"}}
+        case["data"] = {"patterns": [{"pattern": "minecraft:stripe_center", "color": "white"}]}
+        planned = list(gallery.review_samples([], {}, {"schemaVersion": 1, "samples": [case]}, 4903))
+        self.assertEqual(planned[0]["blockState"]["Properties"], {"rotation": "4"})
+        self.assertEqual(planned[0]["humanReview"]["status"], "pending-user-review")
+
     def test_nested_predicate_witness_matches_packed_and_saved_values(self):
         predicate = {"all": [{"path": "Age", "lt": 0},
                               {"path": "Variant", "mask": 255, "eq": 1},

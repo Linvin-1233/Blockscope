@@ -19,6 +19,7 @@ blockscope-mesh = { path = "../mesh", version = "0.5.2" }
 blockscope-nbt = { path = "../nbt", version = "0.5.2" }
 blockscope-scene = { path = "../scene", version = "0.5.2" }
 blockscope-text = { path = "../text", version = "0.5.2" }
+md-5.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 

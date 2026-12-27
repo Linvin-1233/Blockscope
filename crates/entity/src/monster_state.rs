@@ -12,7 +12,7 @@ use std::sync::Arc;
 /// counter is evaluated at the saved tick with no interpolation.
 pub(crate) fn apply(
     entity: &Entity,
-    _data_version: i32,
+    data_version: i32,
     _family: &mut Arc<ModelFamily>,
     variant: &mut Arc<EntityVariant>,
     pose: &mut ResolvedPose,
@@ -20,16 +20,299 @@ pub(crate) fn apply(
     match entity.id.as_str() {
         "minecraft:wither" => wither(entity, variant, pose),
         "minecraft:ravager" => ravager(entity, pose),
+        "minecraft:enderman" => enderman(entity, variant, pose),
+        "minecraft:allay" => allay(pose),
+        "minecraft:vex" => vex(entity, variant, pose),
+        "minecraft:snow_golem" => snow_golem(entity, variant),
+        "minecraft:arrow" => arrow(entity, data_version, variant),
         _ => {}
     }
 }
 
 /// Top-level NBT keys this module reads for the given entity.
-pub(crate) fn consumed_paths(entity: &Entity) -> &'static [&'static str] {
+pub(crate) fn consumed_paths(entity: &Entity, data_version: i32) -> &'static [&'static str] {
     match entity.id.as_str() {
         "minecraft:wither" => &["Invul"],
         "minecraft:ravager" => &["AttackTick", "RoarTick", "StunTick"],
+        "minecraft:enderman" => &["carriedBlockState"],
+        "minecraft:vex" => &["VexFlags"],
+        "minecraft:arrow" if data_version == 3465 => &["Color", "Potion", "CustomPotionEffects"],
+        "minecraft:arrow" if matches!(data_version, 4556 | 4671 | 4903) => &["item"],
         _ => &[],
+    }
+}
+
+fn arrow(entity: &Entity, data_version: i32, variant: &mut Arc<EntityVariant>) {
+    let tipped = match data_version {
+        3465 => legacy_arrow_tipped(entity),
+        4556 | 4671 | 4903 => {
+            let item = entity.data.get("item");
+            item.is_some_and(crate::equipment::nonempty_stack)
+                && item
+                    .and_then(arrow_compound)
+                    .and_then(|item| item.get("components"))
+                    .and_then(arrow_compound)
+                    .and_then(|components| {
+                        components
+                            .get("minecraft:potion_contents")
+                            .or_else(|| components.get("potion_contents"))
+                    })
+                    .and_then(arrow_compound)
+                    .and_then(|contents| contents.get("custom_color"))
+                    .and_then(arrow_color)
+                    .is_some_and(|color| color > 0)
+        }
+        _ => false,
+    };
+    if !tipped {
+        return;
+    }
+    // All four local renderers test signed color > 0, not color != -1.
+    // Modern derived colors carry opaque alpha and are negative; custom integer
+    // colors retain their signed value. The renderer swaps an atlas, never tints.
+    let texture = if data_version == 4903 {
+        "entity/projectiles/arrow_tipped"
+    } else {
+        "entity/projectiles/tipped_arrow"
+    };
+    match &mut Arc::make_mut(variant).model {
+        VariantModel::Parts(parts) => {
+            if let Some(slot) = parts.textures.first_mut() {
+                *slot = texture.into();
+            }
+        }
+        VariantModel::Billboard(billboard) => billboard.texture = texture.into(),
+        _ => {}
+    }
+}
+
+fn legacy_arrow_tipped(entity: &Entity) -> bool {
+    if let Some(color) = entity.data.get("Color").and_then(arrow_color) {
+        return color > 0;
+    }
+    let potion = match entity.data.get("Potion") {
+        Some(NbtValue::String(potion)) => potion.strip_prefix("minecraft:").unwrap_or(potion),
+        _ => "",
+    };
+    // These are the nonempty-effect registrations in the supplied 1.20.1 JAR.
+    if matches!(
+        potion,
+        "fire_resistance"
+            | "harming"
+            | "healing"
+            | "invisibility"
+            | "leaping"
+            | "long_fire_resistance"
+            | "long_invisibility"
+            | "long_leaping"
+            | "long_night_vision"
+            | "long_poison"
+            | "long_regeneration"
+            | "long_slow_falling"
+            | "long_slowness"
+            | "long_strength"
+            | "long_swiftness"
+            | "long_turtle_master"
+            | "long_water_breathing"
+            | "long_weakness"
+            | "luck"
+            | "night_vision"
+            | "poison"
+            | "regeneration"
+            | "slow_falling"
+            | "slowness"
+            | "strength"
+            | "strong_harming"
+            | "strong_healing"
+            | "strong_leaping"
+            | "strong_poison"
+            | "strong_regeneration"
+            | "strong_slowness"
+            | "strong_strength"
+            | "strong_swiftness"
+            | "strong_turtle_master"
+            | "swiftness"
+            | "turtle_master"
+            | "water_breathing"
+            | "weakness"
+    ) {
+        return true;
+    }
+    let mut has_effect = false;
+    if let Some(NbtValue::List(effects)) = entity.data.get("CustomPotionEffects") {
+        for effect in &effects.values {
+            let Some(effect) = arrow_compound(effect) else {
+                continue;
+            };
+            if !effect
+                .get("Id")
+                .and_then(arrow_color)
+                .is_some_and(|id| (1..=33).contains(&id))
+            {
+                continue;
+            }
+            has_effect = true;
+            if !matches!(effect.get("ShowParticles"), Some(NbtValue::Byte(0))) {
+                return true;
+            }
+        }
+    }
+    // PotionUtils gives an empty effect list a positive default, but a nonempty
+    // list with no visible effects yields zero. EMPTY itself remains color -1.
+    !has_effect && matches!(potion, "water" | "mundane" | "thick" | "awkward")
+}
+
+fn arrow_compound(value: &NbtValue) -> Option<&blockscope_nbt::NbtCompound> {
+    match value {
+        NbtValue::Compound(compound) => Some(compound),
+        _ => None,
+    }
+}
+
+fn arrow_color(value: &NbtValue) -> Option<i32> {
+    Some(match value {
+        NbtValue::Byte(value) => i32::from(*value),
+        NbtValue::Short(value) => i32::from(*value),
+        NbtValue::Int(value) => *value,
+        NbtValue::Long(value) => *value as i32,
+        NbtValue::Float(value) => *value as i32,
+        NbtValue::Double(value) => *value as i32,
+        _ => return None,
+    })
+}
+
+// Local 1.20.1 and 26.2 setupAnim/translateToHand bytecode agree at the
+// static tick-zero frame. Holding/dancing interpolation is not saved NBT;
+// never infer a completed holding animation merely from a nonempty stack.
+fn allay(pose: &mut ResolvedPose) {
+    pose.part_translations
+        .insert("root".into(), [0.0, -0.25, 0.0]);
+    pose.part_rotations.insert("body".into(), [0.0; 3]);
+    for (side, sign) in [("right", 1.0), ("left", -1.0)] {
+        pose.part_rotations.insert(
+            format!("{side}_arm"),
+            [0.0, 0.0, -sign * 0.436_332_32_f32.to_degrees()],
+        );
+        pose.part_rotations
+            .insert(format!("{side}_wing"), [-25.0, -sign * 18.0, 0.0]);
+    }
+}
+
+fn vex(entity: &Entity, variant: &mut Arc<EntityVariant>, pose: &mut ResolvedPose) {
+    // Charging is an explicit renderer flag, not reconstructed from targets or motion.
+    let charging = integer(entity.data.get("VexFlags")).is_some_and(|flags| flags & 1 != 0);
+    if charging
+        && let VariantModel::Parts(parts) = &mut Arc::make_mut(variant).model
+        && let Some(texture) = parts.textures.first_mut()
+    {
+        *texture = "entity/illager/vex_charging".into();
+    }
+    let paths = if entity.data.get("equipment").is_some() {
+        ["equipment.mainhand", "equipment.offhand"]
+    } else {
+        ["HandItems[0]", "HandItems[1]"]
+    };
+    let left_handed = matches!(entity.data.get("LeftHanded"), Some(NbtValue::Byte(value)) if *value != 0)
+        || matches!(entity.data.get("main_hand"), Some(NbtValue::String(hand)) if hand == "left");
+    let mut held = paths.map(|path| {
+        crate::NbtPath::parse(path)
+            .expect("fixed hand path")
+            .get(&entity.data)
+            .is_some_and(crate::equipment::nonempty_stack)
+    });
+    if left_handed {
+        held.swap(0, 1);
+    }
+    let unarmed = !held.contains(&true);
+    pose.part_rotations
+        .insert("body".into(), [if charging { 0.0 } else { -9.0 }, 0.0, 0.0]);
+    for (index, (side, sign)) in [("right", 1.0), ("left", -1.0)].into_iter().enumerate() {
+        let rotation = if charging && (held[index] || unarmed) {
+            [
+                (if held[index] {
+                    -3.665_191_4_f32
+                } else {
+                    1.221_730_5_f32
+                })
+                .to_degrees(),
+                sign * 0.261_799_4_f32.to_degrees(),
+                sign * (0.471_238_88_f32 + 0.1).to_degrees(),
+            ]
+        } else {
+            [0.0, 0.0, -sign * (0.628_318_55_f32 + 0.1).to_degrees()]
+        };
+        pose.part_rotations.insert(format!("{side}_arm"), rotation);
+        pose.part_rotations
+            .insert(format!("{side}_wing"), [-27.0, sign * -79.2, sign * -27.0]);
+    }
+}
+
+fn snow_golem(entity: &Entity, variant: &mut Arc<EntityVariant>) {
+    if !matches!(entity.data.get("Invisible"), Some(NbtValue::Byte(value)) if *value != 0) {
+        return;
+    }
+    let VariantModel::Parts(parts) = &mut Arc::make_mut(variant).model else {
+        return;
+    };
+    // SnowGolemHeadLayer omits the opaque pumpkin for invisible golems.
+    // The outline-only branch requires viewer context, reported by meshing.
+    let pumpkin = crate::NbtPath::parse("Pumpkin").expect("fixed pumpkin source");
+    parts.attachments.retain(|attachment| {
+        attachment.kind != crate::AttachmentKind::Block || attachment.source != pumpkin
+    });
+}
+
+fn enderman(entity: &Entity, variant: &mut Arc<EntityVariant>, pose: &mut ResolvedPose) {
+    let Some(value) = entity.data.get("carriedBlockState") else {
+        return;
+    };
+    let name = match value {
+        NbtValue::Compound(state) => state.get("Name").and_then(|value| match value {
+            NbtValue::String(name) => Some(name.as_str()),
+            _ => None,
+        }),
+        NbtValue::String(name) => Some(name.as_str()),
+        _ => None,
+    };
+    if matches!(
+        name,
+        Some(
+            "air"
+                | "minecraft:air"
+                | "cave_air"
+                | "minecraft:cave_air"
+                | "void_air"
+                | "minecraft:void_air"
+        )
+    ) {
+        return;
+    }
+    let VariantModel::Parts(parts) = &mut Arc::make_mut(variant).model else {
+        return;
+    };
+    // CarriedBlockLayer has the same matrix in the supplied 1.20.1, 1.21.11
+    // and 26.2 jars. This is its collapsed Y-up transform with model origin24.
+    parts.attachments.push(crate::Attachment {
+        part: None,
+        kind: crate::AttachmentKind::Block,
+        source: crate::NbtPath::parse("carriedBlockState").expect("fixed carried-block path"),
+        when: None,
+        transform: crate::TransformSpec {
+            translation: [0.0, 10.180_922, -10.973_94],
+            rotation: [-27.236_313, -41.641_144, 18.881_721],
+            scale: [-0.5, 0.5, 0.5],
+        },
+        default_state: None,
+        fixed_state: None,
+        display_offset: None,
+        centered: true,
+        item_context: crate::AttachmentItemContext::Fixed,
+    });
+    if name.is_some() {
+        let x = 0.5f32.to_degrees();
+        let z = 0.05f32.to_degrees();
+        pose.part_rotations.insert("right_arm".into(), [x, 0.0, -z]);
+        pose.part_rotations.insert("left_arm".into(), [x, 0.0, z]);
     }
 }
 

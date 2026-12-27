@@ -169,7 +169,12 @@ fn attachments(
     let VariantModel::Parts(parts) = &resolved.variant.model else {
         panic!("parts required")
     };
-    let root = Transform::scale([0.9375 / 16.0; 3])
+    let renderer_scale = if matches!(entity.id.as_str(), "minecraft:allay" | "minecraft:vex") {
+        1.0
+    } else {
+        0.9375
+    };
+    let root = Transform::scale([renderer_scale / 16.0; 3])
         .then(Transform::rotation_y(180.0 - f64::from(entity.rotation[0])))
         .then(Transform::translation([32.5, 16.0, -31.5]));
     let material = ResolvedEntityMaterial {
@@ -206,7 +211,7 @@ fn attachments(
     )
 }
 
-fn expected_vertex(raw: [f64; 3], left: bool, pitch: f32) -> [f64; 3] {
+fn source_item_and_hand(raw: [f64; 3], left: bool) -> [f64; 3] {
     let [x, y, z] = [
         raw[0] / 16.0 - 0.5,
         raw[1] / 16.0 - 0.5,
@@ -220,11 +225,15 @@ fn expected_vertex(raw: [f64; 3], left: bool, pitch: f32) -> [f64; 3] {
         sign * x * 0.5 + 4.0 / 16.0,
     ];
     // ItemInHandLayer: raw RX(-90) * RY(180) * T(+/-1,2,-10), then arm.
-    let local = [
+    [
         -16.0 * item[0] - sign,
         -16.0 * item[2] + 10.0,
         -16.0 * item[1] - 2.0,
-    ];
+    ]
+}
+
+fn expected_vertex(raw: [f64; 3], left: bool, pitch: f32) -> [f64; 3] {
+    let local = source_item_and_hand(raw, left);
     let ax = if left {
         -1.5
     } else {
@@ -285,6 +294,129 @@ fn crossbow_vertices_uvs_and_collection_follow_saved_hand_and_original_matrices(
                     );
                 }
             }
+        }
+    }
+}
+
+fn flying_vertex(raw: [f64; 3], left: bool, allay: bool, charging: bool) -> [f64; 3] {
+    let mut local = source_item_and_hand(raw, left);
+    let sign = if left { -1.0 } else { 1.0 };
+    let point = if allay {
+        // Vanilla model-space body at Y=19.5 plus tick-zero bob=0.25.
+        [
+            local[0] * 0.7 + 0.7,
+            24.0 - (19.75 + 1.0 + local[1] * 0.7),
+            3.0 + local[2] * 0.7,
+        ]
+    } else {
+        for (value, offset) in local.iter_mut().zip([sign * 0.75, -2.5, 1.25]) {
+            *value = (*value + offset) * 0.55;
+        }
+        let [ax, ay, az]: [f64; 3] = if charging {
+            [3.6651914, sign * 0.2617994, -sign * (0.47123888 + 0.1)]
+        } else {
+            [0.0, 0.0, sign * (0.62831855 + 0.1)]
+        };
+        let (sx, cx) = ax.sin_cos();
+        let (sy, cy) = ay.sin_cos();
+        let (sz, cz) = az.sin_cos();
+        let x = cy * local[0] + sy * (sx * local[1] + cx * local[2]);
+        let y = cx * local[1] - sx * local[2];
+        let z = -sy * local[0] + cy * (sx * local[1] + cx * local[2]);
+        let arm = [cz * x - sz * y - sign * 1.75, sz * x + cz * y + 0.25, z];
+        let (s, c) = if charging {
+            (0.0, 1.0)
+        } else {
+            0.15707964_f64.sin_cos()
+        };
+        [
+            arm[0],
+            24.0 - (17.5 + c * arm[1] - s * arm[2]),
+            s * arm[1] + c * arm[2],
+        ]
+    };
+    let (sin, cos) = (180.0f64 - 37.0).to_radians().sin_cos();
+    [
+        32.5 + (cos * point[0] + sin * point[2]) / 16.0,
+        16.0 + point[1] / 16.0,
+        -31.5 + (-sin * point[0] + cos * point[2]) / 16.0,
+    ]
+}
+
+#[test]
+fn flying_mob_items_follow_original_body_and_arm_matrices_for_both_hands() {
+    let dir = tempfile::tempdir().unwrap();
+    pack(dir.path());
+    let mut renderer = ItemRenderer::open(source(dir.path())).unwrap();
+    for version in [3465, 4556, 4671, 4903] {
+        for id in ["minecraft:allay", "minecraft:vex"] {
+            let charging_states: &[_] = if id == "minecraft:allay" {
+                &[false]
+            } else {
+                &[false, true]
+            };
+            for &charging in charging_states {
+                for offhand in [false, true] {
+                    for left_handed in [false, true] {
+                        let mut scene = scene(version, offhand, left_handed, None, 1);
+                        let entity = &mut scene.regions[0].entities[0];
+                        entity.id = id.into();
+                        entity.data.insert("Invisible".into(), NbtValue::Byte(1));
+                        if charging && id == "minecraft:vex" {
+                            entity.data.insert("VexFlags".into(), NbtValue::Byte(1));
+                        }
+                        let stacks = collect_item_stacks(&scene, EntityCatalog::builtin().unwrap());
+                        assert_eq!(stacks.len(), 1);
+                        renderer.prepare(&stacks[0].0, version);
+                        let output = attachments(&scene, Some(&renderer.snapshot()));
+                        assert_eq!(output.attachments, 1);
+                        assert_eq!(output.quads.len(), 1);
+                        assert!(
+                            !output.invalid
+                                && !output.missing_item
+                                && !output.missing_special_handler
+                        );
+                        for (raw, uv) in [
+                            ([16.0, 0.0, 0.0], [0.0, 1.0]),
+                            ([16.0, 16.0, 0.0], [0.0, 0.0]),
+                            ([0.0, 16.0, 0.0], [1.0, 0.0]),
+                            ([0.0, 0.0, 0.0], [1.0, 1.0]),
+                        ] {
+                            let expected = flying_vertex(
+                                raw,
+                                offhand != left_handed,
+                                id == "minecraft:allay",
+                                charging,
+                            );
+                            let q = &output.quads[0];
+                            assert!(
+                                q.positions
+                                    .iter()
+                                    .zip(q.uv)
+                                    .any(|(p, t)| (0..3)
+                                        .all(|axis| (p[axis] - expected[axis]).abs() < 0.00001)
+                                        && t == uv),
+                                "{version} {id} left={left_handed} off={offhand} charging={charging}: {expected:?}; {:?}",
+                                q.positions
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn flying_mob_empty_equipment_never_collects_or_renders_phantom_items() {
+    for version in [3465, 4903] {
+        for id in ["minecraft:allay", "minecraft:vex"] {
+            let mut scene = scene(version, false, false, None, 0);
+            scene.regions[0].entities[0].id = id.into();
+            assert!(collect_item_stacks(&scene, EntityCatalog::builtin().unwrap()).is_empty());
+            let output = attachments(&scene, None);
+            assert!(output.quads.is_empty());
+            assert!(!output.missing_item && !output.invalid);
         }
     }
 }
@@ -413,6 +545,62 @@ fn full_mesh_preserves_item_atlas_offset_world_vertices_and_attachment_count() {
                 .iter()
                 .any(|p| (0..3).all(|i| (p[i] - expected[i]).abs() < 0.00001))
         );
+    }
+}
+
+#[test]
+fn explicit_vex_charging_flag_selects_the_body_texture_in_the_full_mesh() {
+    let dir = tempfile::tempdir().unwrap();
+    for (name, color) in [
+        ("vex", [255, 0, 0, 255]),
+        ("vex_charging", [0, 255, 0, 255]),
+    ] {
+        let path = dir.path().join(format!(
+            "assets/minecraft/textures/entity/illager/{name}.png"
+        ));
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let mut encoder = png::Encoder::new(fs::File::create(path).unwrap(), 1, 1);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder
+            .write_header()
+            .unwrap()
+            .write_image_data(&color)
+            .unwrap();
+    }
+    let materials = EntityMaterialSet::open(source(dir.path())).unwrap();
+    for charging in [false, true] {
+        let mut scene = scene(4903, false, false, None, 0);
+        let entity = &mut scene.regions[0].entities[0];
+        entity.id = "minecraft:vex".into();
+        entity
+            .data
+            .insert("VexFlags".into(), NbtValue::Byte(i8::from(charging)));
+        let snapshot = materials.snapshot(&scene);
+        let mesh = build_entity_mesh(
+            &scene,
+            &EntityMeshInputs {
+                materials: None,
+                entities: &snapshot,
+                items: None,
+                text: None,
+                specials: &SpecialEntityRegistry::default(),
+                limits: Default::default(),
+            },
+        )
+        .unwrap();
+        assert!(mesh.diagnostics.is_empty(), "{:?}", mesh.diagnostics);
+        assert!(mesh.pages.iter().any(|page| !page.quads.is_empty()));
+        let expected = if charging {
+            [0, 255, 0, 255]
+        } else {
+            [255, 0, 0, 255]
+        };
+        for page in &mesh.pages {
+            for quad in &page.quads {
+                assert_eq!(mesh.textures.get(quad.texture).unwrap().rgba, expected);
+            }
+        }
     }
 }
 

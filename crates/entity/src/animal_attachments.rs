@@ -1,0 +1,203 @@
+use crate::equipment::nonempty_stack;
+use crate::{
+    Attachment, AttachmentItemContext, AttachmentKind, EntityVariant, ModelFamily, ModelPart,
+    NbtPath, ResolvedPose, TransformSpec, VariantModel,
+};
+use blockscope_nbt::NbtValue;
+use blockscope_scene::Entity;
+use std::sync::Arc;
+
+pub(crate) fn apply(
+    entity: &Entity,
+    data_version: i32,
+    family: &mut Arc<ModelFamily>,
+    variant: &mut Arc<EntityVariant>,
+    pose: &ResolvedPose,
+) {
+    // The local 1.20.1, 1.21.10, 1.21.11 and 26.2 layer bytecode uses
+    // the same adult mushroom transforms; held-item version gates differ.
+    if entity.id == "minecraft:mooshroom" {
+        mushrooms(entity, family, variant);
+        return;
+    }
+    if data_version < 4786 && !(3463..=3465).contains(&data_version) {
+        return;
+    }
+    match entity.id.as_str() {
+        "minecraft:fox" => fox_item(entity, family, variant, pose),
+        "minecraft:dolphin" => dolphin_item(entity, data_version, variant, pose),
+        // PandaHoldsItemLayer requires isSitting && !isScared. Neither flag is
+        // saved (Panda saves only its two genes); equipment cannot imply them.
+        _ => {}
+    }
+}
+
+/// Local MushroomCowMushroomLayer uses three block models, never item sprites.
+/// The second placement collapses Ry(42)*T(0.1,0,-0.6)*Ry(-48), and the head
+/// placement follows its independently posed transform. Blocks retain their
+/// resource-pack geometry, including the crossed mushroom planes.
+fn mushrooms(entity: &Entity, family: &ModelFamily, variant: &mut Arc<EntityVariant>) {
+    if family.id.contains("_baby")
+        || matches!(entity.data.get("Invisible"), Some(NbtValue::Byte(value)) if *value != 0)
+    {
+        return;
+    }
+    let brown =
+        matches!(entity.data.get("Type"), Some(NbtValue::String(value)) if value == "brown");
+    let state = format!("minecraft:{}_mushroom", if brown { "brown" } else { "red" });
+    let VariantModel::Parts(parts) = &mut Arc::make_mut(variant).model else {
+        return;
+    };
+    for (part, translation, yaw) in [
+        (None, [3.2, 21.6, 8.0], -48.0),
+        (None, [-2.0346222, 21.6, -0.2047993], -6.0),
+        (Some("head".to_string()), [0.0, 3.2, -3.2], -78.0),
+    ] {
+        parts.attachments.push(Attachment {
+            part,
+            kind: AttachmentKind::Block,
+            source: NbtPath::parse("Type").expect("saved mooshroom variant"),
+            when: None,
+            transform: TransformSpec {
+                translation,
+                rotation: [0.0, yaw, 0.0],
+                scale: [-1.0, 1.0, 1.0],
+            },
+            default_state: None,
+            fixed_state: Some(state.clone()),
+            display_offset: None,
+            centered: true,
+            item_context: AttachmentItemContext::Fixed,
+        });
+    }
+}
+
+fn held_source(entity: &Entity, offhand: bool) -> Option<NbtPath> {
+    let source = if entity.data.get("equipment").is_some() {
+        if offhand {
+            "equipment.offhand"
+        } else {
+            "equipment.mainhand"
+        }
+    } else if offhand {
+        "HandItems[1]"
+    } else {
+        "HandItems[0]"
+    };
+    let source = NbtPath::parse(source).expect("fixed animal hand path");
+    source
+        .get(&entity.data)
+        .is_some_and(nonempty_stack)
+        .then_some(source)
+}
+
+fn item_attachment(source: NbtPath, part: Option<String>, transform: TransformSpec) -> Attachment {
+    Attachment {
+        part,
+        kind: AttachmentKind::Item,
+        source,
+        when: None,
+        transform,
+        default_state: None,
+        fixed_state: None,
+        display_offset: None,
+        centered: true,
+        item_context: AttachmentItemContext::Ground,
+    }
+}
+
+/// FoxHeldItemLayer reads the posed head position, but NOT its sleeping/crouching
+/// rotations. It applies the saved pitch itself. A separate anchor preserves
+/// that distinction instead of inheriting the head part's -120 degree sleep yaw.
+fn fox_item(
+    entity: &Entity,
+    family: &mut Arc<ModelFamily>,
+    variant: &mut Arc<EntityVariant>,
+    pose: &ResolvedPose,
+) {
+    let Some(source) = held_source(entity, false) else {
+        return;
+    };
+    let baby = family.id.contains("_baby");
+    let sleeping =
+        matches!(entity.data.get("Sleeping"), Some(NbtValue::Byte(value)) if *value != 0);
+    let Some(head) = family.parts.iter().find(|part| part.name == "head") else {
+        return;
+    };
+    let offset = pose
+        .part_translations
+        .get("head")
+        .copied()
+        .unwrap_or([0.0; 3]);
+    let pivot = std::array::from_fn(|axis| head.pivot[axis] + offset[axis]);
+    Arc::make_mut(family).parts.push(ModelPart {
+        name: "animal_held_item_anchor".into(),
+        pivot,
+        rotation: [-pose.pitch, 0.0, 0.0],
+        scale: [1.0; 3],
+        children: Vec::new(),
+        boxes: Vec::new(),
+        visible_when: None,
+    });
+    let scale = if baby { 0.75 } else { 1.0 };
+    let offset = match (baby, sleeping) {
+        (false, false) => [0.06, -0.27, -0.5],
+        (true, false) => [0.06, -0.26, -0.5],
+        (false, true) => [0.46, -0.26, 0.22],
+        (true, true) => [0.4, -0.26, 0.15],
+    };
+    let transform = TransformSpec {
+        translation: offset.map(|value| value * scale * 16.0),
+        // Vanilla Rx(90)*Rz(90) becomes Rz(-90)*Ry(-90) in the
+        // attachment's XYZ Euler order after Y-up conversion.
+        rotation: if sleeping {
+            [0.0, -90.0, -90.0]
+        } else {
+            [-90.0, 0.0, 0.0]
+        },
+        scale: [scale, -scale, scale],
+    };
+    let VariantModel::Parts(parts) = &mut Arc::make_mut(variant).model else {
+        return;
+    };
+    parts.attachments.push(item_attachment(
+        source,
+        Some("animal_held_item_anchor".into()),
+        transform,
+    ));
+}
+
+/// DolphinCarryingItemLayer translates by the saved pitch, without rotating
+/// the held item with the dolphin's animated body. Model-space Y=24 is the
+/// living-renderer's origin before its Y-down conversion.
+fn dolphin_item(
+    entity: &Entity,
+    data_version: i32,
+    variant: &mut Arc<EntityVariant>,
+    pose: &ResolvedPose,
+) {
+    // The local 1.20.1 DolphinCarryingItemLayer (fsn) selects the physical
+    // right hand; HoldingEntityRenderState selects mainhand from 26.1.
+    let offhand = data_version <= 3465
+        && matches!(entity.data.get("LeftHanded"), Some(NbtValue::Byte(value)) if *value != 0);
+    let Some(source) = held_source(entity, offhand) else {
+        return;
+    };
+    let amount = pose.pitch.abs() / 60.0;
+    let (y, z) = if pose.pitch < 0.0 {
+        (1.0 - amount * 0.5, -1.0 + amount * 0.5)
+    } else {
+        (1.0 + amount * 0.8, -1.0 + amount * 0.2)
+    };
+    let transform = TransformSpec {
+        translation: [0.0, 24.0 - y * 16.0, z * 16.0],
+        rotation: [0.0; 3],
+        scale: [1.0, -1.0, 1.0],
+    };
+    let VariantModel::Parts(parts) = &mut Arc::make_mut(variant).model else {
+        return;
+    };
+    parts
+        .attachments
+        .push(item_attachment(source, None, transform));
+}

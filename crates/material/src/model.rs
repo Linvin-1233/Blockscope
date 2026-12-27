@@ -194,7 +194,9 @@ pub fn build_model(
 
     Some(BlockModel {
         quads,
-        is_full_cube: is_full_cube(elements),
+        is_full_cube: is_full_cube(elements)
+            && x_rotation.rem_euclid(90) == 0
+            && y_rotation.rem_euclid(90) == 0,
         ambient_occlusion: chain.ambient_occlusion,
     })
 }
@@ -305,11 +307,14 @@ fn build_face_quad(
 }
 
 fn is_full_cube(elements: &[Element]) -> bool {
-    elements.iter().any(|element| {
-        element.from == [0.0, 0.0, 0.0]
-            && element.to == [16.0, 16.0, 16.0]
-            && element.faces.len() == 6
-    })
+    let [element] = elements else {
+        return false;
+    };
+    element.from == [0.0, 0.0, 0.0]
+        && element.to == [16.0, 16.0, 16.0]
+        && element.rotation.is_none()
+        && element.faces.len() == 6
+        && FaceDirection::ALL.iter().all(|face| element.faces.contains_key(face.as_str()))
 }
 
 fn face_direction(name: &str) -> Option<FaceDirection> {

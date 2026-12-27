@@ -23,7 +23,7 @@ Blockscope 是一个把 Minecraft `.litematic` 投影文件渲染成 PNG、MP4 �
   CPU 仍是默认后端和逐字节参考
 - 超采样 1-4、多视角、并行 tile、分页流式渲染
 - `serve` 长驻 worker 和 `supervise` 多进程调度，使用 newline-delimited JSON；
-  协议 v4 支持视频任务
+  协议 v5 支持视频任务
 - 无状态 [Cloudflare Workers](/zh/user/cloudflare-workers) HTTP 适配器，用于 PNG 渲染（CPU-only）
 - 容量检测、内存预算、mesh/render 上限和稳定错误码
 - 黄金 manifest/PNG、并发和协议测试

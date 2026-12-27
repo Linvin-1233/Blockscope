@@ -32,6 +32,10 @@ pub(crate) struct MeshArgs {
     #[command(flatten)]
     mesh: MeshOptionArgs,
     #[command(flatten)]
+    content: crate::EntityContentArgs,
+    #[command(flatten)]
+    assets: crate::AssetArgs,
+    #[command(flatten)]
     limits: LimitArgs,
 }
 
@@ -45,21 +49,29 @@ pub(crate) fn run(args: MeshArgs) -> Result<(), CliError> {
         args.limits.ignore_block_entity_nbt,
     )?;
     parse_stage.finish();
+    let materials = crate::load_materials(&args.assets)?;
     let bar = progress.bar("Building mesh");
     let prepared = {
         let update = |done, total| bar.update(done, total);
         crate::prepare_scene_with_progress(
             scene,
-            None,
+            materials.as_ref(),
             &mesh_limits(args.limits.force_limits),
-            args.threads,
-            args.mesh.options(),
+            blockscope_entity_mesh::ScenePreparationOptions {
+                threads: args.threads,
+                mesh: args.mesh.options(),
+                content: args.content.options(),
+                ..Default::default()
+            },
             Some(&update),
         )
     };
     bar.finish();
     let prepared = prepared?;
-    let PreparedScene { mesh, .. } = prepared;
+    let PreparedScene {
+        mesh, mut report, ..
+    } = prepared;
+    crate::note_ignored_block_entity_nbt(&mut report, args.limits.ignore_block_entity_nbt);
 
     if let Some(path) = &args.obj {
         let stage = progress.stage("Writing OBJ");
@@ -75,10 +87,13 @@ pub(crate) fn run(args: MeshArgs) -> Result<(), CliError> {
     }
 
     if args.json {
-        let json = serde_json::to_string_pretty(&mesh.statistics).map_err(CliError::internal)?;
+        let mut value = serde_json::to_value(&mesh.statistics).map_err(CliError::internal)?;
+        value["renderReport"] = crate::render_report_json(&report, "none")?;
+        let json = serde_json::to_string_pretty(&value).map_err(CliError::internal)?;
         println!("{json}");
     } else {
         print_mesh_stats(&mesh.statistics);
+        crate::print_content_diagnostics(&report)?;
     }
 
     Ok(())

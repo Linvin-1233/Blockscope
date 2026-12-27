@@ -87,6 +87,12 @@ blockscope preview model.litematic -t
 
 终端图像会先适配可见网格：渲染尺寸超过窗口时只向终端指定一个字符维度，由终端按原始宽高比缩小图像。摘要先输出、图像最后输出，后续文字不会把它顶出屏幕。在 `tmux` 或 `screen` 内（默认会丢弃图形序列，除非开启 passthrough），自动检测会退化为半块字符；需要时用 `--terminal-protocol` 覆盖。当 stdout 不是终端（管道、日志、被捕获的 shell）时会给出警告，因为转义序列无法显示。
 
+`render`、`mesh`、`animate`、`bench` 和 `materials` 默认包含普通实体与方块实体细节。`--no-entities` 仅关闭普通实体及附件，不关闭告示牌文字；`--no-block-entity-details` 关闭依赖 NBT 的细节，保留基础模型。两个开关相互独立，也用于设置 `serve` 和 `supervise` 的请求默认值。它们不改变解析；`--ignore-block-entity-nbt` 仍单独控制 NBT 保留。JSON 输出包含版本化 `renderReport`，记录实际开关、bounds、统计、诊断和实际后端。需要替换基础方块的场景在 DDA 下返回 `DDA_REPLACEMENT_UNSUPPORTED`，应改用 `--backend cpu`，不会丢层或重复主体。
+
+旗帜等基础模型即使没有方块实体 NBT，也可能伸出方块 bounds。CLI 遇到此类模型会保留预先构建的完整网格，即使两个内容层均已关闭，也按完整 bounds 取景；服务流式路径会明确拒绝此类场景。
+
+`materials --json` 保留方块覆盖字段，并增加 `renderMaterials`（合并纹理数量/字节、缺失路径、实际纹理与纯色四边形数量）。`renderReport` 包含实体、附件、物品、文字和方块细节的准备诊断，不序列化原始 NBT 或纹理像素。
+
 ## 常用选项
 
 | 选项                                                           | 说明                                                                  |

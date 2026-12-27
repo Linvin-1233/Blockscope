@@ -5,6 +5,8 @@ use blockscope_scene::BlockStateKey;
 #[derive(Debug, Clone, Copy)]
 pub struct SignGeometry {
     pub wall: bool,
+    pub hanging: bool,
+    attached: bool,
     rotation: f32,
 }
 
@@ -17,11 +19,24 @@ pub struct SignPart {
 
 impl SignGeometry {
     pub fn from_state(state: &BlockStateKey) -> Option<Self> {
-        let name = state.name.strip_prefix("minecraft:").unwrap_or(&state.name);
-        if !name.ends_with("_sign") || name.ends_with("_hanging_sign") {
+        let name = match state.name.split_once(':') {
+            Some(("minecraft", name)) => name,
+            Some(_) => return None,
+            None => &state.name,
+        };
+        let hanging = name.ends_with("_hanging_sign");
+        let wall = name.ends_with("_wall_sign") || name.ends_with("_wall_hanging_sign");
+        let suffix = match (wall, hanging) {
+            (true, true) => "_wall_hanging_sign",
+            (false, true) => "_hanging_sign",
+            (true, false) => "_wall_sign",
+            (false, false) => "_sign",
+        };
+        let wood = name.strip_suffix(suffix)?;
+        if !["oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove",
+            "cherry", "pale_oak", "bamboo", "crimson", "warped"].contains(&wood) {
             return None;
         }
-        let wall = name.ends_with("_wall_sign");
         let yaw = if wall {
             match state
                 .properties
@@ -45,6 +60,8 @@ impl SignGeometry {
         };
         Some(Self {
             wall,
+            hanging,
+            attached: state.properties.get("attached").is_some_and(|v| v == "true"),
             rotation: -yaw,
         })
     }
@@ -68,16 +85,17 @@ impl SignGeometry {
 
     /// Transform upright offsets around the renderer origin at the block center.
     pub fn transform_point(&self, mut p: [f32; 3]) -> [f32; 3] {
-        if self.wall {
+        if self.wall && !self.hanging {
             p[1] -= 5.0;
             p[2] -= 7.0;
         }
         let [x, y, z] = self.rotate(p);
-        [8.0 + x, 8.0 + y, 8.0 + z]
+        [8.0 + x, if self.hanging { 10.0 + y } else { 8.0 + y }, 8.0 + z]
     }
 
     pub fn model_point(&self, p: [f32; 3]) -> [f32; 3] {
-        self.transform_point([p[0] * 2.0 / 3.0, -p[1] * 2.0 / 3.0, -p[2] * 2.0 / 3.0])
+        let scale = if self.hanging { 1.0 } else { 2.0 / 3.0 };
+        self.transform_point([p[0] * scale, -p[1] * scale, -p[2] * scale])
     }
 
     pub fn model_normal(&self, n: [f32; 3]) -> [f32; 3] {
@@ -89,7 +107,40 @@ impl SignGeometry {
         [c * p[0] + s * p[2], p[1], -s * p[0] + c * p[2]]
     }
 
+    /// Legacy hanging-sign 64x32 atlas, including crossed planar chains.
+    /// Modern packs provide the block-model equivalents themselves.
+    pub fn hanging_model(&self, texture: u16) -> BlockModel {
+        use crate::block_entity::primitive::{Matrix, add_cube, cube, model};
+        let mut output = model();
+        let root = Matrix::scale([1.0, 1.0, -1.0])
+            .then(Matrix::rotate([0.0, self.rotation, 0.0]))
+            .then(Matrix::translate([8.0, 10.0, 8.0]));
+        add_cube(&mut output, cube([-7.0,-10.0,-1.0],[7.0,0.0,1.0],[0.0,12.0]),
+            [64.0,32.0],texture,root);
+        if self.wall {
+            add_cube(&mut output,cube([-8.0,4.0,-2.0],[8.0,6.0,2.0],[0.0,0.0]),
+                [64.0,32.0],texture,root);
+        }
+        if self.attached && !self.wall {
+            add_cube(&mut output,cube([-6.0,0.0,0.0],[6.0,6.0,0.0],[14.0,6.0]),
+                [64.0,32.0],texture,root);
+        } else {
+            for x in [-5.0,5.0] {
+                for (angle,u) in [(-45.0,0.0),(45.0,6.0)] {
+                    let matrix = Matrix::rotate([0.0,angle,0.0])
+                        .then(Matrix::translate([x,6.0,0.0])).then(root);
+                    add_cube(&mut output,cube([-1.5,-6.0,0.0],[1.5,0.0,0.0],[u,6.0]),
+                        [64.0,32.0],texture,matrix);
+                }
+            }
+        }
+        output
+    }
+
     pub fn model(&self) -> BlockModel {
+        if self.hanging {
+            return self.hanging_model(crate::NO_TEXTURE);
+        }
         let mut quads = Vec::new();
         for part in self.parts() {
             for quad in &full_cube_model().quads {

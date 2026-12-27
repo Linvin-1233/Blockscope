@@ -69,6 +69,8 @@ pub fn build_special(
         from: [-width * 8.0, 0.0, -width * 8.0],
         to: [width * 8.0, height * 16.0, width * 8.0],
         uv: [0.0, 0.0],
+        uv_scale: [1.0; 2],
+        visible_faces: [true; 6],
         texture: 0,
         inflate: 0.0,
         mirror: false,

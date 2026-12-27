@@ -94,6 +94,23 @@ pub(crate) fn redstone_power(state: &BlockStateKey) -> Option<u8> {
 pub(crate) fn model_for(state: &BlockStateKey) -> Option<BlockModel> {
     let path = strip_namespace(&state.name);
 
+    if let Some((mut model, append)) = crate::block_entity::fallback_geometry(state) {
+        if append {
+            let base = match path {
+                "lectern" => lectern(),
+                "enchanting_table" => single_box([0, 0, 0], [16, 12, 16]),
+                "bell" => bell_support(state),
+                _ => unreachable!("registered append-only block-entity layer"),
+            };
+            model.quads.extend(base.quads);
+        }
+        return Some(model);
+    }
+    if crate::block_entity::minecraft_path(&state.name) == Some("moving_piston") {
+        // The carried block and piston head belong to the saved-state renderer;
+        // the moving-piston block itself has no static visible body.
+        return Some((*crate::empty_model()).clone());
+    }
     if path == "water"
         || path == "lava"
         || path == "flowing_water"
@@ -105,23 +122,27 @@ pub(crate) fn model_for(state: &BlockStateKey) -> Option<BlockModel> {
     if path == "redstone_wire" {
         return Some(redstone_wire());
     }
-    if path == "chest" || path == "trapped_chest" || path == "ender_chest" {
-        return Some(single_box([1, 0, 1], [15, 14, 15]));
+    if matches!(crate::block_entity::minecraft_path(&state.name), Some("end_portal" | "end_gateway")) {
+        // Only the surface geometry is available without the projected portal
+        // shader. Never let this non-occluding layer hide neighboring blocks.
+        let mut model = (*crate::full_cube_model()).clone();
+        model.is_full_cube = false;
+        model.ambient_occlusion = false;
+        for q in &mut model.quads {
+            q.cullface = None;
+            q.shade = false;
+        }
+        if path == "end_portal" {
+            model.quads.retain(|q| q.face == FaceDirection::Up);
+            for p in &mut model.quads[0].vertices { p[1] = 12.0; }
+        }
+        return Some(model);
     }
-    if path == "barrel" || path.ends_with("_shulker_box") {
-        return Some(single_box([1, 0, 1], [15, 16, 15]));
+    if path == "barrel" {
+        return None;
     }
     if let Some(sign) = crate::SignGeometry::from_state(state) {
         return Some(sign.model());
-    }
-    if path.ends_with("_sign") {
-        return Some(single_box([7, 0, 0], [9, 16, 16]));
-    }
-    if path.ends_with("_banner") {
-        return Some(single_box([7, 0, 0], [9, 16, 16]));
-    }
-    if path.ends_with("skull") || path.ends_with("_head") {
-        return Some(single_box([4, 0, 4], [12, 8, 12]));
     }
     if path == "lectern" {
         return Some(lectern());
@@ -185,6 +206,31 @@ pub(crate) fn model_for(state: &BlockStateKey) -> Option<BlockModel> {
     }
 
     None
+}
+
+fn bell_support(state: &BlockStateKey) -> BlockModel {
+    let boxes = match prop(state, "attachment").unwrap_or("floor") {
+        "ceiling" => vec![ModelBox::new([7, 13, 7], [9, 16, 9])],
+        "single_wall" => vec![ModelBox::new([3, 13, 7], [16, 15, 9])],
+        "double_wall" => vec![ModelBox::new([0, 13, 7], [16, 15, 9])],
+        _ => vec![
+            ModelBox::new([2, 13, 7], [14, 15, 9]),
+            ModelBox::new([14, 0, 6], [16, 16, 10]),
+            ModelBox::new([0, 0, 6], [2, 16, 10]),
+        ],
+    };
+    let mut model = build_model(&boxes, Vec::new());
+    let facing = prop(state, "facing").unwrap_or("north");
+    let angle = match prop(state, "attachment").unwrap_or("floor") {
+        "single_wall" | "double_wall" => match facing {
+            "east" => 0.0, "south" => 90.0, "west" => 180.0, _ => 270.0,
+        },
+        _ => match facing { "east" => 90.0, "south" => 180.0, "west" => 270.0, _ => 0.0 },
+    };
+    use crate::block_entity::primitive::{Matrix, transform};
+    transform(&mut model, Matrix::translate([-8.0; 3])
+        .then(Matrix::rotate([0.0, angle, 0.0])).then(Matrix::translate([8.0; 3])));
+    model
 }
 
 fn slab(state: &BlockStateKey) -> BlockModel {

@@ -69,6 +69,10 @@ pub(crate) struct PaletteTables {
     /// and palette colour. The colour is what untextured quads render with;
     /// the model's own tint is only a fallback for textured quads.
     state_models: Option<Vec<StateModel>>,
+    /// Position-dependent model submission cannot be folded into shared state
+    /// models. Keep a sparse snapshot so detached page/surface caches preserve
+    /// it without borrowing the original catalog.
+    suppressed_models: Vec<[i64; 3]>,
 }
 
 /// One resolved state for the structured state table.
@@ -128,6 +132,60 @@ fn cache_vec<T>(
     Ok(v)
 }
 
+fn collect_model_suppression<C: BlockCatalog + ?Sized>(
+    scene: &Scene,
+    catalog: &C,
+    charge: &mut impl FnMut(usize) -> Result<(), crate::MeshError>,
+) -> Result<Vec<[i64; 3]>, crate::MeshError> {
+    let mut positions = Vec::new();
+    if !catalog.has_model_suppression() {
+        return Ok(positions);
+    }
+
+    for region in &scene.regions {
+        let mut states = region.states.iter();
+        for y in 0..region.size[1] {
+            for z in 0..region.size[2] {
+                for x in 0..region.size[0] {
+                    let palette = states.next().expect("region volume matches its dimensions");
+                    if region.palette[palette as usize].is_air() {
+                        continue;
+                    }
+                    let world = [
+                        region.origin[0] + i64::from(x),
+                        region.origin[1] + i64::from(y),
+                        region.origin[2] + i64::from(z),
+                    ];
+                    if !catalog.suppress_model_at(world) {
+                        continue;
+                    }
+                    if positions.len() == positions.capacity() {
+                        let additional = positions.capacity().max(16);
+                        let bytes =
+                            additional
+                                .checked_mul(size_of::<[i64; 3]>())
+                                .ok_or_else(|| {
+                                    crate::MeshError::limit("model suppression cache overflow")
+                                })?;
+                        charge(bytes)?;
+                        let previous = positions.capacity();
+                        positions.try_reserve_exact(additional).map_err(|_| {
+                            crate::MeshError::limit("model suppression cache allocation failed")
+                        })?;
+                        charge(
+                            (positions.capacity() - previous - additional) * size_of::<[i64; 3]>(),
+                        )?;
+                    }
+                    positions.push(world);
+                }
+            }
+        }
+    }
+    positions.sort_unstable();
+    positions.dedup();
+    Ok(positions)
+}
+
 impl PaletteTables {
     // Sorted borrowed keys avoid a hash table with an unaccounted growth policy.
     pub(crate) fn try_surfaces(
@@ -162,11 +220,13 @@ impl PaletteTables {
             regions.push(blocks);
         }
         let water_style = water.then(|| catalog.resolve(&BlockStateKey::simple("minecraft:water")));
+        let suppressed_models = collect_model_suppression(scene, catalog, &mut charge)?;
         Ok((
             Self {
                 regions,
                 water_style,
                 state_models: None,
+                suppressed_models,
             },
             temporary,
         ))
@@ -182,6 +242,7 @@ impl PaletteTables {
     }
     pub(crate) fn bytes(&self) -> usize {
         self.regions.capacity() * size_of::<Vec<PaletteBlock>>()
+            + self.suppressed_models.capacity() * size_of::<[i64; 3]>()
             + self
                 .regions
                 .iter()
@@ -236,11 +297,23 @@ impl PaletteTables {
 
         let water_style =
             needs_water_style.then(|| catalog.resolve(&BlockStateKey::simple("minecraft:water")));
+        let suppressed_models = collect_model_suppression(scene, catalog, &mut |_| Ok(()))
+            .expect("model suppression cache allocation failed");
         Self {
             regions,
             water_style,
             state_models,
+            suppressed_models,
         }
+    }
+
+    /// Suppress only this cell's model, never its neighborhood style or fluid.
+    pub(crate) fn suppresses_model(&self, origin: [i32; 3], local: [usize; 3]) -> bool {
+        if self.suppressed_models.is_empty() {
+            return false;
+        }
+        let world = std::array::from_fn(|axis| i64::from(origin[axis]) + local[axis] as i64 - 1);
+        self.suppressed_models.binary_search(&world).is_ok()
     }
 
     pub(crate) fn water_style(&self) -> Option<&ResolvedBlock> {

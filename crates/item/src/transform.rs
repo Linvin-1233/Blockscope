@@ -3,7 +3,7 @@ use blockscope_material::{ItemDisplayContext, ItemTransform};
 /// A row-major affine transform applied to item model points.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Transform {
-    matrix: [[f32; 4]; 4],
+    pub(crate) matrix: [[f32; 4]; 4],
 }
 
 impl Default for Transform {
@@ -120,7 +120,7 @@ impl Transform {
         Self { matrix }
     }
 
-    fn translate(translation: [f32; 3]) -> Self {
+    pub(crate) fn translate(translation: [f32; 3]) -> Self {
         let mut matrix = Self::IDENTITY.matrix;
         matrix[0][3] = translation[0];
         matrix[1][3] = translation[1];
@@ -128,7 +128,7 @@ impl Transform {
         Self { matrix }
     }
 
-    fn scale(scale: [f32; 3]) -> Self {
+    pub(crate) fn scale(scale: [f32; 3]) -> Self {
         let mut matrix = Self::IDENTITY.matrix;
         matrix[0][0] = scale[0];
         matrix[1][1] = scale[1];
@@ -136,14 +136,14 @@ impl Transform {
         Self { matrix }
     }
 
-    fn rotate_xyz(rotation: [f32; 3]) -> Self {
+    pub(crate) fn rotate_xyz(rotation: [f32; 3]) -> Self {
         // ItemTransform uses Quaternion.rotationXYZ: points rotate Z, Y, X.
         Self::rotate_z(rotation[2])
             .then(Self::rotate_y(rotation[1]))
             .then(Self::rotate_x(rotation[0]))
     }
 
-    fn rotate_x(degrees: f32) -> Self {
+    pub(crate) fn rotate_x(degrees: f32) -> Self {
         let (sin, cos) = degrees.to_radians().sin_cos();
         let mut matrix = Self::IDENTITY.matrix;
         matrix[1][1] = cos;
@@ -153,7 +153,7 @@ impl Transform {
         Self { matrix }
     }
 
-    fn rotate_y(degrees: f32) -> Self {
+    pub(crate) fn rotate_y(degrees: f32) -> Self {
         let (sin, cos) = degrees.to_radians().sin_cos();
         let mut matrix = Self::IDENTITY.matrix;
         matrix[0][0] = cos;
@@ -163,7 +163,7 @@ impl Transform {
         Self { matrix }
     }
 
-    fn rotate_z(degrees: f32) -> Self {
+    pub(crate) fn rotate_z(degrees: f32) -> Self {
         let (sin, cos) = degrees.to_radians().sin_cos();
         let mut matrix = Self::IDENTITY.matrix;
         matrix[0][0] = cos;

@@ -16,6 +16,7 @@ pub enum AttachmentKind {
 pub enum AttachmentItemContext {
     #[default]
     Fixed,
+    Ground,
     ThirdPersonRightHand,
     ThirdPersonLeftHand,
 }
@@ -34,6 +35,9 @@ pub struct Attachment {
     /// Block state used when the saved source path is absent.
     #[serde(default)]
     pub default_state: Option<String>,
+    /// A fixed block layer, independent of the entity's saved block-state fields.
+    #[serde(default)]
+    pub fixed_state: Option<String>,
     /// Adds a saved integer offset (in model units) to the local Y translation.
     #[serde(default)]
     pub display_offset: Option<DisplayOffsetSpec>,

@@ -53,7 +53,9 @@ backend that produced the image in `statistics.backendUsed`.
 - `streamMesh` is `off` (default), `on`, or `auto`. It builds and renders page chunks without retaining the full mesh and supports one view per request. `off` keeps the cacheable full-mesh path; streaming requests do not populate the scene/mesh cache
 - A GPU allocation, driver, precision, or VRAM-budget failure under `auto` falls back to the CPU before any output is written. A failure after the first GPU draw is fatal and never produces a partial PNG
 - Output files are `{id}.png` or `{id}-{yaw}.png`; callers must keep `id` and `outputDir` unique across concurrent jobs. Duplicate ids or yaw values overwrite the same path
-- Full fields, results, and error codes are in [Engine protocol v4](/engine-protocol)
+- Full fields, results, and error codes are in [Engine protocol v5](/engine-protocol)
+
+`includeEntities` and `includeBlockEntityDetails` are independent booleans. Both default to true, or inherit `--no-entities` / `--no-block-entity-details` from the worker or supervisor. Successful results carry `renderReport` schema 1 with effective flags, render bounds, supplemental statistics, diagnostics, and actual `backendUsed`. Streaming returns `STREAM_MESH_UNSUPPORTED` for supplemental content or base-model overhangs. Base-model overhangs still require `streamMesh: "off"` when content layers are disabled; only supplemental-only restrictions can be removed by disabling unwanted content. Caches distinguish content variants and retain caller-asserted hash semantics. Assets and model/catalog/report identity are fixed per process: restart workers after asset or binary changes, rather than expecting per-request invalidation.
 
 ## Video Jobs
 
@@ -128,7 +130,7 @@ Use `serve` and `supervise` only with trusted callers. Input paths, output direc
 
 ## See Also
 
-- [Engine protocol v4](/engine-protocol)
+- [Engine protocol v5](/engine-protocol)
 - [Docker](/user/docker)
 - [Troubleshooting](/user/troubleshooting)
 - [中文](/zh/user/service)

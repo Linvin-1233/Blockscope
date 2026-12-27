@@ -20,9 +20,9 @@ pub struct TextRenderer {
 
 impl TextRenderer {
     pub fn open(source: AssetSource) -> Result<Self, TextError> {
-        let mut textures = TextureSet::new();
+        let mut textures = TextureSet::for_source(&source);
         let white_texture = textures
-            .insert_rgba(1, 1, vec![255, 255, 255, 255])
+            .insert_generated_rgba(1, 1, || vec![255, 255, 255, 255])
             .ok_or_else(|| {
                 TextError::new(
                     TextErrorCode::FontInvalid,
@@ -30,7 +30,7 @@ impl TextRenderer {
                 )
             })?;
         let missing_texture = textures
-            .insert_rgba(1, 1, vec![255, 255, 255, 160])
+            .insert_generated_rgba(1, 1, || vec![255, 255, 255, 160])
             .ok_or_else(|| {
                 TextError::new(
                     TextErrorCode::FontInvalid,

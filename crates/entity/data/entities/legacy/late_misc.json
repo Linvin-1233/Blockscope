@@ -25,7 +25,7 @@
           },
           "reviewed": false,
           "sourceVersion": "1.21.11",
-          "notes": "26.2 baked layer and texture only; tipped-arrow color and projectile pitch/shake are not reconstructed."
+          "notes": "26.2 baked layer retained without approving 1.21.11 geometry; saved pickup components select the native tipped atlas using signed color > 0, without body tint. Projectile pitch/shake remain unimplemented."
         }
       ]
     },

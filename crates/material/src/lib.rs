@@ -1,5 +1,6 @@
 //! Minecraft resource-pack blockstate, model, and texture loading.
 
+mod block_entity;
 mod blockstate;
 mod catalog;
 mod chest;
@@ -14,6 +15,7 @@ mod texture;
 mod tint;
 mod util;
 
+pub use block_entity::load_block_entity_texture;
 pub use catalog::{
     MaterialDiagnostics, MaterialEntry, MaterialInfo, MaterialKind, MaterialReport, MaterialSet,
     MaterialSnapshot,
@@ -31,6 +33,8 @@ pub use model::{
     resolve_texture,
 };
 pub use source::{AssetSource, asset_path};
-pub use texture::{Texture, TextureFilter, TextureSet};
+pub use texture::{PortalEffect, Texture, TextureFilter, TextureSet};
+
+pub use blockscope_mesh::{BlockEntityGeometry, BlockEntityTexture, block_entity_geometry};
 
 pub const CRATE_NAME: &str = "blockscope-material";

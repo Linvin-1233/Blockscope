@@ -3,26 +3,189 @@ use std::cell::RefCell;
 use std::fs::{self, File};
 use std::io::{Cursor, Read, Seek};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use zip::ZipArchive;
 
 const MAX_ASSET_BYTES: usize = 8 * 1024 * 1024;
+
+type InMemoryArchive = RefCell<ZipArchive<Cursor<Arc<[u8]>>>>;
+
+/// Shared by a source group, not by the runtime. Inactive groups retain no
+/// request policy, so long-lived asset caches can serve later requests.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct TextureBudget(Arc<Mutex<Option<Arc<Mutex<TextureBudgetRequest>>>>>);
+
+#[derive(Debug)]
+struct TextureBudgetRequest {
+    max: u64,
+    used: u64,
+    scopes: usize,
+    error: Option<MaterialError>,
+}
+
+/// A request's decoded-texture allocation limit, shared by every source fork.
+/// Nested scopes retain the outer scope's cap and sticky error.
+pub struct TextureBudgetScope {
+    group: TextureBudget,
+    request: Arc<Mutex<TextureBudgetRequest>>,
+    outermost: bool,
+}
+
+impl TextureBudgetScope {
+    /// Whether this scope started the request (rather than joining one).
+    pub const fn is_outermost(&self) -> bool {
+        self.outermost
+    }
+
+    /// Conservatively account for decoded caches that predate this request.
+    /// Call once at the outermost preparation entry.
+    pub fn reserve_existing(&self, bytes: u64) -> Result<(), MaterialError> {
+        reserve_request(&self.request, bytes)?.commit();
+        Ok(())
+    }
+
+    /// Surface errors from texture APIs whose existing interface returns Option.
+    pub fn check(&self) -> Result<(), MaterialError> {
+        self.request
+            .lock()
+            .expect("texture budget poisoned")
+            .error
+            .clone()
+            .map_or(Ok(()), Err)
+    }
+}
+
+impl Drop for TextureBudgetScope {
+    fn drop(&mut self) {
+        let mut group = self.group.0.lock().expect("texture budget poisoned");
+        let mut request = self.request.lock().expect("texture budget poisoned");
+        request.scopes -= 1;
+        if request.scopes == 0 {
+            *group = None;
+        }
+    }
+}
+
+/// A temporary reservation rolls back on decode/insertion failure. Committing
+/// keeps actual texture allocations charged for the rest of the request.
+pub(crate) struct TextureReservation {
+    request: Option<Arc<Mutex<TextureBudgetRequest>>>,
+    bytes: u64,
+}
+
+impl TextureReservation {
+    pub(crate) fn commit(mut self) {
+        self.bytes = 0;
+    }
+}
+
+impl Drop for TextureReservation {
+    fn drop(&mut self) {
+        if let Some(request) = &self.request {
+            request.lock().expect("texture budget poisoned").used -= self.bytes;
+        }
+    }
+}
+
+fn reserve_request(
+    request: &Arc<Mutex<TextureBudgetRequest>>,
+    bytes: u64,
+) -> Result<TextureReservation, MaterialError> {
+    let mut budget = request.lock().expect("texture budget poisoned");
+    if let Some(error) = &budget.error {
+        return Err(error.clone());
+    }
+    let Some(used) = budget
+        .used
+        .checked_add(bytes)
+        .filter(|used| *used <= budget.max)
+    else {
+        let error = MaterialError::limit(format!(
+            "decoded texture allocations exceed {} byte request limit",
+            budget.max
+        ));
+        budget.error = Some(error.clone());
+        return Err(error);
+    };
+    budget.used = used;
+    Ok(TextureReservation {
+        request: Some(Arc::clone(request)),
+        bytes,
+    })
+}
+
+impl TextureBudget {
+    fn scope(&self, max: u64) -> TextureBudgetScope {
+        let mut group = self.0.lock().expect("texture budget poisoned");
+        let outermost = group.is_none();
+        let request = group.get_or_insert_with(|| {
+            Arc::new(Mutex::new(TextureBudgetRequest {
+                max,
+                used: 0,
+                scopes: 0,
+                error: None,
+            }))
+        });
+        request.lock().expect("texture budget poisoned").scopes += 1;
+        TextureBudgetScope {
+            group: self.clone(),
+            request: Arc::clone(request),
+            outermost,
+        }
+    }
+
+    pub(crate) fn reserve(&self, bytes: u64) -> Result<TextureReservation, MaterialError> {
+        let request = self.0.lock().expect("texture budget poisoned").clone();
+        match request {
+            Some(request) => reserve_request(&request, bytes),
+            None => Ok(TextureReservation {
+                request: None,
+                bytes: 0,
+            }),
+        }
+    }
+
+    pub(crate) fn check(&self) -> Result<(), MaterialError> {
+        let request = self.0.lock().expect("texture budget poisoned").clone();
+        match request {
+            Some(request) => request
+                .lock()
+                .expect("texture budget poisoned")
+                .error
+                .clone()
+                .map_or(Ok(()), Err),
+            None => Ok(()),
+        }
+    }
+
+    pub(crate) fn record_error(&self, error: MaterialError) {
+        if let Some(request) = self.0.lock().expect("texture budget poisoned").as_ref() {
+            request
+                .lock()
+                .expect("texture budget poisoned")
+                .error
+                .get_or_insert(error);
+        }
+    }
+}
 
 /// Ordered asset lookup: overlay layers first, then the base source.
 pub struct AssetSource {
     layers: Vec<Layer>,
     recipes: Vec<Recipe>,
+    texture_budget: TextureBudget,
 }
 
 enum Layer {
     Dir(PathBuf),
     Zip(RefCell<ZipArchive<File>>),
-    ZipBytes(RefCell<ZipArchive<Cursor<Vec<u8>>>>),
+    ZipBytes(InMemoryArchive),
 }
 
 enum Recipe {
     Dir(PathBuf),
     Zip(PathBuf),
-    ZipBytes,
+    ZipBytes(Arc<[u8]>),
 }
 
 impl AssetSource {
@@ -30,26 +193,41 @@ impl AssetSource {
         Self {
             layers: Vec::new(),
             recipes: Vec::new(),
+            texture_budget: TextureBudget::default(),
         }
     }
 
-    /// Recreate a source with the same file-system layers. In-memory ZIPs
-    /// cannot be forked because their bytes are not retained.
+    /// Recreate independent readers over the same layers, sharing compressed in-memory bytes.
     pub fn fork(&self) -> Result<Self, MaterialError> {
         let mut source = Self::new();
+        source.texture_budget = self.texture_budget.clone();
         for recipe in &self.recipes {
             match recipe {
                 Recipe::Dir(path) => source.add_dir(path)?,
                 Recipe::Zip(path) => source.add_jar(path)?,
-                Recipe::ZipBytes => {
-                    return Err(MaterialError::new(
-                        MaterialErrorCode::UnsupportedSource,
-                        "an in-memory ZIP cannot be forked",
-                    ));
+                Recipe::ZipBytes(bytes) => {
+                    source
+                        .layers
+                        .push(Layer::ZipBytes(open_zip_bytes(Arc::clone(bytes))?));
+                    source.recipes.push(Recipe::ZipBytes(Arc::clone(bytes)));
                 }
             }
         }
         Ok(source)
+    }
+
+    /// Limit decoded/generated texture allocations across this source and all
+    /// its forks until the last nested guard drops. This does not clear caches.
+    pub fn texture_budget_scope(&self, max: u64) -> TextureBudgetScope {
+        self.texture_budget.scope(max)
+    }
+
+    pub fn check_texture_budget(&self) -> Result<(), MaterialError> {
+        self.texture_budget.check()
+    }
+
+    pub(crate) fn texture_budget(&self) -> TextureBudget {
+        self.texture_budget.clone()
     }
 
     /// Append a base layer.
@@ -78,16 +256,19 @@ impl AssetSource {
     /// Cloudflare Workers, where the resource pack arrives as bytes from an
     /// assets or object-storage binding.
     pub fn add_zip_bytes(&mut self, bytes: Vec<u8>) -> Result<(), MaterialError> {
-        self.layers.push(Layer::ZipBytes(open_zip_bytes(bytes)?));
-        self.recipes.push(Recipe::ZipBytes);
+        let bytes: Arc<[u8]> = bytes.into();
+        self.layers
+            .push(Layer::ZipBytes(open_zip_bytes(Arc::clone(&bytes))?));
+        self.recipes.push(Recipe::ZipBytes(bytes));
         Ok(())
     }
 
     /// Append an in-memory overlay ZIP or jar in front of the existing layers.
     pub fn add_overlay_zip_bytes(&mut self, bytes: Vec<u8>) -> Result<(), MaterialError> {
+        let bytes: Arc<[u8]> = bytes.into();
         self.layers
-            .insert(0, Layer::ZipBytes(open_zip_bytes(bytes)?));
-        self.recipes.insert(0, Recipe::ZipBytes);
+            .insert(0, Layer::ZipBytes(open_zip_bytes(Arc::clone(&bytes))?));
+        self.recipes.insert(0, Recipe::ZipBytes(bytes));
         Ok(())
     }
 
@@ -336,7 +517,7 @@ fn open_zip(path: &Path) -> Result<RefCell<ZipArchive<File>>, MaterialError> {
     Ok(RefCell::new(archive))
 }
 
-fn open_zip_bytes(bytes: Vec<u8>) -> Result<RefCell<ZipArchive<Cursor<Vec<u8>>>>, MaterialError> {
+fn open_zip_bytes(bytes: Arc<[u8]>) -> Result<InMemoryArchive, MaterialError> {
     let archive = ZipArchive::new(Cursor::new(bytes)).map_err(|error| {
         MaterialError::new(
             MaterialErrorCode::UnsupportedSource,
@@ -430,6 +611,54 @@ mod tests {
 
         let bytes = read_reader_limited(reader, 8, "test", 8).unwrap();
         assert_eq!(bytes.len(), 8);
+    }
+
+    #[test]
+    fn texture_budget_does_not_apply_to_unrelated_source_groups() {
+        let source = AssetSource::new();
+        let scope = source.texture_budget_scope(0);
+        let independent = AssetSource::new();
+        let mut textures = crate::TextureSet::for_source(&independent);
+        assert!(
+            textures
+                .insert_generated_rgba(1, 1, || vec![255; 4])
+                .is_some()
+        );
+        scope.check().unwrap();
+    }
+
+    #[test]
+    fn in_memory_fork_keeps_overlay_readers_independent() {
+        fn pack(value: &[u8]) -> Vec<u8> {
+            let mut cursor = Cursor::new(Vec::new());
+            {
+                let mut writer = zip::ZipWriter::new(&mut cursor);
+                writer
+                    .start_file(
+                        "assets/minecraft/test",
+                        zip::write::SimpleFileOptions::default(),
+                    )
+                    .unwrap();
+                writer.write_all(value).unwrap();
+                writer.finish().unwrap();
+            }
+            cursor.into_inner()
+        }
+        let mut source = AssetSource::new();
+        source.add_zip_bytes(pack(b"base")).unwrap();
+        source.add_overlay_zip_bytes(pack(b"overlay")).unwrap();
+        let mut fork = source.fork().unwrap();
+        fork.add_overlay_zip_bytes(pack(b"fork")).unwrap();
+        for _ in 0..2 {
+            assert_eq!(
+                source.read("assets/minecraft/test").unwrap().unwrap(),
+                b"overlay"
+            );
+            assert_eq!(
+                fork.read("assets/minecraft/test").unwrap().unwrap(),
+                b"fork"
+            );
+        }
     }
 
     #[test]

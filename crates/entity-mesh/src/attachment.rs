@@ -241,6 +241,7 @@ mod tests {
                 when: None,
                 transform: TransformSpec::default(),
                 default_state: None,
+                fixed_state: None,
                 display_offset: None,
                 centered: true,
                 item_context: Default::default(),
@@ -305,6 +306,7 @@ mod tests {
                     scale: [0.75; 3],
                 },
                 default_state: Some("minecraft:test_block".to_string()),
+                fixed_state: None,
                 display_offset: Some(DisplayOffsetSpec {
                     source: NbtPath::parse("DisplayOffset").unwrap(),
                     default: 8,

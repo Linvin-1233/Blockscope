@@ -98,6 +98,9 @@ cf deploy --prebuilt
 | `yaw`, `elevation` | 45, 30         | Degrees; elevation within ±89.9               |
 | `background`       | transparent    | `#RRGGBB` or `#RRGGBBAA`                      |
 | `lighting`         | `simple-ao-v1` | `simple-ao-v1` or `flat-v1`                   |
+| `includeEntities` | `true` | Exactly `true` or `false`; ordinary entities and their attachments |
+| `includeBlockEntityDetails` | `true` | Exactly `true` or `false`; retained-NBT details, including sign text |
+| `format` | `png` | `png` or `report`; `report` returns complete JSON metadata, not image bytes |
 
 ```bash
 curl -X POST "https://<worker>/render?width=512" \
@@ -105,7 +108,19 @@ curl -X POST "https://<worker>/render?width=512" \
   -o render.png
 ```
 
-Successful responses are `image/png`. Errors are JSON:
+Successful responses default to `image/png`, including entity-only scenes and geometry outside the block bounds. The two content switches are independent: disabling entities does not disable sign text, and disabling block-entity details keeps the base block models. Necessary block-entity NBT is retained under the existing NBT limits. Without assets, supported geometry uses declared fallbacks; missing assets and unavailable context are reported, not presented as complete rendering. Player skins are never fetched from the network.
+
+To retrieve the full versioned render report, repeat the same POST body and query options with `format=report`:
+
+```bash
+curl -X POST "https://<worker>/render?width=512&format=report" \
+  --data-binary @build.litematic \
+  -o render-report.json
+```
+
+This mode prepares and rasterizes the same complete geometry but returns only JSON. It includes `schemaVersion: 1`, actual `backend: "cpu"`, `renderBounds`, the `content` switches, entity/block-entity statistics, stable `diagnostics`, and typed `resources` diagnostics (block/entity/item/text materials and missing texture paths). Profile, missing-resource and unavailable-world-context diagnostics remain accessible there. It contains neither raw NBT nor texture/image buffers. The default PNG response exposes an `X-Blockscope-Render-Report` header describing this opt-in contract; the full report is not squeezed into headers or silently truncated. No report or image cache is used.
+
+PNG output is capped at 8 MiB; report JSON is capped at 1 MiB. A report that exceeds its cap fails either output format with HTTP 413 and `OUTPUT_LIMIT_EXCEEDED`, rather than producing a PNG whose complete diagnostics cannot be retrieved. `format=json` is not supported: embedding or base64-encoding the PNG would duplicate image memory. Invalid boolean spellings, unknown formats and invalid render options return HTTP 400. Input, mesh, page and texture budget failures return HTTP 413; malformed NBT returns HTTP 422. Both formats use the same JSON error contract:
 
 ```json
 {
@@ -117,7 +132,9 @@ Successful responses are `image/png`. Errors are JSON:
 
 `GET /health` returns engine status, including `textures: true|false`. `OPTIONS` handles CORS preflight. When a pack is configured, block models and textures are resolved from it; missing textures keep their fallback color.
 
-Limits: 8 MiB input, 32 MiB decompressed NBT, 64,000,000 blocks, 200,000 mesh quads, 24 MiB resource pack, and 1,048,576 output pixels. The request body is read as a capped stream, so a chunked body or an under-declared `Content-Length` is rejected after 8 MiB instead of being buffered in full. Decoding a pack and its textures costs CPU and memory; the parsed material set is cached in the isolate, and a changed `RESOURCE_PACK_PATH` replaces that cache entry.
+Limits: 8 MiB input, 32 MiB decompressed NBT, 64 MiB decoded NBT allocation budget, 64,000,000 blocks, 200,000 combined mesh quads, 800,000 vertices, 8,000 pages, 24 MiB compressed resource pack, and 1,048,576 output pixels (4,194,304 supersampled pixels). Resource preparation and rasterization are single-threaded. The aggregate decoded block/entity/item/text texture cap is **8 MiB**, conservatively reserving isolate memory for retained NBT, compressed assets, complete geometry and raster buffers. Exceeding it fails with `ASSET_LIMIT`; the Worker never disables a layer to fit. These individual caps do not guarantee that every maximum-sized combination fits Cloudflare's 128 MiB isolate; use smaller inputs/resolution or packs when necessary.
+
+Request and pack bodies are read as capped streams, so oversized bodies are rejected rather than buffered in full. Raster streaming receives the complete prepared mesh, merged textures and actual render bounds; it does not rebuild a block-only subset. Missing temporary storage or another rendering failure is an explicit JSON error, not a successful incomplete image. Decoding a pack and its textures costs CPU and memory; the parsed material set is cached in the isolate, and a changed `RESOURCE_PACK_PATH` replaces that cache entry.
 
 ## Build a frontend
 

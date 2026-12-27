@@ -137,7 +137,6 @@ fn cat_keeps_root_scale_out_of_cuboid_dimensions_and_uvs() {
     assert_eq!(collar.from, head.boxes[0].from);
     assert_eq!(collar.to, head.boxes[0].to);
     assert_eq!(collar.uv, head.boxes[0].uv);
-    assert!(baby.notes.as_deref().unwrap().contains("root scale 1.01"));
     assert!(
         part(&baby.parts, "head")
             .boxes
@@ -435,7 +434,7 @@ fn actual_registry_missing_unknown_and_wrong_type_variants_use_documented_defaul
 }
 
 #[test]
-fn actual_registry_collar_texture_tints_preserve_base_and_baby_cat_blocker() {
+fn actual_registry_collar_texture_tints_preserve_base_for_both_ages() {
     for name in ["cat", "wolf"] {
         let catalog = catalog(name);
         for age in [0, -1] {
@@ -453,11 +452,6 @@ fn actual_registry_collar_texture_tints_preserve_base_and_baby_cat_blocker() {
                     panic!("parts required")
                 };
                 assert!(parts.tint.is_none());
-                if name == "cat" && age < 0 {
-                    assert_eq!(parts.textures.len(), 1);
-                    assert!(parts.texture_tints.is_empty());
-                    continue;
-                }
                 assert_eq!(parts.texture_tints.len(), 2);
                 assert!(parts.texture_tints[0].is_none());
                 // WolfCollarLayer and CatCollarLayer tint with

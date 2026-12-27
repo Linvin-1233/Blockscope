@@ -64,6 +64,8 @@ pub struct SuperviseArgs {
     #[command(flatten)]
     mesh: MeshOptionArgs,
     #[command(flatten)]
+    content: crate::EntityContentArgs,
+    #[command(flatten)]
     limits: crate::LimitArgs,
 }
 
@@ -90,6 +92,7 @@ struct Spec {
     cache_bytes: u64,
     greedy_mesh: bool,
     quantize_mesh: bool,
+    content: crate::EntityContentArgs,
     assets: Vec<OsString>,
     timeout: Option<Duration>,
     video_timeout: Option<Duration>,
@@ -166,6 +169,7 @@ pub fn run(args: SuperviseArgs) -> Result<(), CliError> {
         cache_bytes,
         greedy_mesh: args.mesh.options().greedy,
         quantize_mesh: args.mesh.options().quantize_positions,
+        content: args.content,
         assets: args.assets.cli_args(),
         timeout,
         video_timeout,

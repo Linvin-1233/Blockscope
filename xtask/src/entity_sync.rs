@@ -9,6 +9,9 @@ use crate::error::{Error, Result};
 
 // Keep launcher/network and archive processing outside the runtime dependency tree.
 pub fn run(args: &Args) -> Result<()> {
+    if args.option("validate-only").is_some() || args.flag("validate-only") {
+        return validate_candidates(Path::new(args.require_option("validate-only")?));
+    }
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .ok_or_else(|| Error::message("cannot find repository root"))?;
@@ -17,10 +20,13 @@ pub fn run(args: &Args) -> Result<()> {
         .unwrap_or(if cfg!(windows) { "python" } else { "python3" });
     let mut command = Command::new(python);
     command.arg(root.join("xtask/tools/entity_sync.py"));
-    for name in ["jar", "libraries", "version", "output", "cache"] {
+    for name in ["jar", "libraries", "version", "output", "cache", "profile"] {
         if let Some(value) = args.option(name) {
             command.arg(format!("--{name}")).arg(value);
         }
+    }
+    if args.flag("offline") {
+        command.arg("--offline");
     }
     if args.flag("require-complete") {
         command.arg("--require-complete");

@@ -63,6 +63,51 @@ fn fixture(dir: &std::path::Path) -> std::path::PathBuf {
 }
 
 #[test]
+fn supervisor_content_defaults_and_request_overrides_reach_workers() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = fixture(dir.path());
+    let (mut child, mut stdin, mut lines) = start_with(&[
+        "--workers",
+        "1",
+        "--threads",
+        "1",
+        "--cache",
+        "2",
+        "--no-entities",
+        "--no-block-entity-details",
+    ]);
+    assert_eq!(read_json(&mut lines)["protocolVersion"], 5);
+    for explicit in [false, true] {
+        let mut request = json!({
+            "type": "render", "id": "content",
+            "input": {"path": input}, "width": 64, "height": 64,
+            "supersample": 1, "backend": "cpu", "outputDir": dir.path().join("out"),
+        });
+        if explicit {
+            request["includeEntities"] = true.into();
+            request["includeBlockEntityDetails"] = true.into();
+        }
+        send(&mut stdin, &request);
+        let result = read_json(&mut lines);
+        assert_eq!(result["ok"], true, "{result}");
+        assert_eq!(
+            result["cacheHit"], false,
+            "distinct content options cannot hit: {result}"
+        );
+        assert_eq!(
+            result["renderReport"]["content"]["includeEntities"],
+            explicit
+        );
+        assert_eq!(
+            result["renderReport"]["content"]["includeBlockEntityDetails"],
+            explicit
+        );
+    }
+    send(&mut stdin, &json!({"type": "shutdown"}));
+    assert_eq!(read_json(&mut lines)["type"], "bye");
+    assert!(child.wait().unwrap().success());
+}
+#[test]
 fn supervisor_runs_jobs_on_multiple_workers() {
     let dir = tempfile::tempdir().unwrap();
     let input = fixture(dir.path());
@@ -297,7 +342,7 @@ fn supervisor_reports_video_capabilities_and_timeout() {
         "definitely-not-ffmpeg",
     ]);
     let hello = read_json(&mut lines);
-    assert_eq!(hello["protocolVersion"], 4);
+    assert_eq!(hello["protocolVersion"], 5);
     assert_eq!(hello["videoTimeoutSeconds"], Value::Null);
     assert_eq!(hello["video"]["available"], false);
     assert_eq!(hello["video"]["formats"], json!([]));

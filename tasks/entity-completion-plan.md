@@ -6,6 +6,21 @@ The user approved the animal/monster/misc specs and this separate plan location.
 Preserve the historical `tasks/plan.md` and all existing uncommitted work.
 Scope remains the approved 1.20–1.21.11 / 26.1–26.3 union; no visual approval is implied.
 
+## Current checkpoint — 2026-12-27
+
+Current implementation/test results, open version/state gaps and review entry are
+recorded in `tasks/todo.md` under “Local evidence refresh”. Older checkpoints
+below remain historical evidence, not the current implementation inventory.
+Typed block-entity geometry/details, shared integration and static item handlers
+are implemented for the documented scope; projected effects and explicit remaining
+gaps are not complete. The final gate is still open.
+
+Final visual acceptance is the user's, individually. New images, automatic
+checks, initial inspection and baked-layer equality do not approve any unseen
+version/state/variant. The current review index is
+`renders/entity-review-batch-2026-12-26-r1/index-r4.html`; every new item is pending.
+Do not start Rust file grouping or reorganize retained outputs in this task.
+
 ## Dependencies and ownership
 
 Catalog consistency → independent final-mesh/UV checks and dropped-item integration →
@@ -54,8 +69,8 @@ Update explicit version inventory, run real-jar tests for every implemented bran
 all unverified versions and visual samples remain incomplete.
 
 7. Integration and handoff.
-   Acceptance: no unsupported handlers counted complete; AI geometry verification and human
-   visual sampling before reviewed=true; full union and block-entity gates remain mandatory.
+   Acceptance: no unsupported handlers counted complete; geometry verification and the user's
+   individual final visual approval before reviewed=true; full union and block-entity gates remain mandatory.
    Verify: `cargo xtask check`, explicit ignored entity jar tests, version-specific audits,
    deterministic synthetic render fixtures and coverage report.
    Files: docs/tasks/changelog in separate small reviewable slices.
@@ -103,6 +118,50 @@ from saved item data; do not infer charging or attack animation.
 3. Check missing resources explicitly, render all eight extracted real pillagers
    and the full private corpus, then run workspace tests/Clippy/scoped formatting
    and the existing full gate. Keep private evidence ignored and reviewed=false.
+
+### Full completion slices (2026-12-26)
+
+The user approved block-entity-models, block-entity-details and entity-integration
+specifications, including offline profiles, independent switches, render reports
+and protocol 5. Preserve this plan location and the historical tasks/plan.md.
+
+Dependencies: exact state/base geometry → shared preparation/detail composition →
+CLI/service/Worker integration → targeted and original-client visual gates.
+
+1. Animal saved state/equipment: own animal state helpers, dedicated model data
+   and tests. Acceptance: real saved stacks, age/pose/armor/saddle branches and
+   version evidence. Verify animal catalog/material/final-mesh tests.
+2. Humanoid saved state: own equipment/armor/humanoid-state helpers and tests.
+   Acceptance: correct per-renderer hand poses, armor-stand angle convention,
+   offline mannequin selection and visibility preserving equipment.
+   Verify saved-state, hand/armor and final-mesh regressions.
+3. Block-entity base geometry: own mesh/material type families and tests.
+   Acceptance: exact geometry/UV/facing, one base-layer owner, correct occlusion;
+   no NBT record required for base shapes. Verify synthetic packs and jar layers.
+4. Block-entity details: own entity-mesh detail modules and tests.
+   Acceptance: ordered patterns, saved visible items/text/skins/books, bounded
+   preparation and construction; no duplicate ordinary sign text.
+   Verify NBT-to-final-mesh cases and cumulative resource limits.
+5. Shared preparation: parent owns entity-mesh preparation API and registration.
+   Acceptance: one library path collects resources, builds optional entity/detail
+   layers and returns textures/bounds/statistics/diagnostics without cloning Scene.
+   Verify switch combinations and budget errors in dedicated integration tests.
+6. CLI/service and Worker adapters depend on 5; independently own their adapter
+   files/tests after the provider contract is fixed. Acceptance: default inclusion,
+   opt-out switches, protocol/cache/report synchronization, bounded Worker output.
+   Verify each consumer's narrow tests and wasm static checks.
+7. Parent integrates all slices, runs the impacted tests and local isolated
+   renders, updates coverage/version evidence and reports every unmet visual gate.
+   No automatic reviewed flags, baseline updates, weakened checks or asset commits.
+
+Shared detail hook: append_block_entity_details takes Scene, AssetSource,
+ItemSnapshot, optional TextSnapshot, mutable EntityMesh and EntityMeshLimits.
+It prepares resources before geometry emission and preserves existing texture IDs.
+Additional item collection and streaming detection are provided by the same module.
+Base geometry remains in mesh/material catalogs; details do not redraw it.
+
+Files are assigned by module; split family batches and new files below 800 lines.
+Run narrow checks only after final edits, then integrate and verify consumers.
 
 ## Risks
 

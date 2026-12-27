@@ -52,6 +52,99 @@ fn pack(root: &Path) {
 }
 
 #[test]
+fn carried_enderman_vertices_match_the_original_layer_chain_on_all_audited_versions() {
+    use blockscope_entity::{EntityCatalog, ResolvedModel, VariantModel};
+    use blockscope_mesh::BlockCatalog;
+    let dir = tempfile::tempdir().unwrap();
+    pack(dir.path());
+    write(
+        &dir.path()
+            .join("assets/minecraft/models/block/test_block.json"),
+        r##"{
+        "textures":{"all":"block/test_block"},
+        "elements":[{"from":[2,3,4],"to":[7,11,13],"faces":{
+            "down":{"texture":"#all"},"up":{"texture":"#all"},
+            "north":{"texture":"#all"},"south":{"texture":"#all"},
+            "west":{"texture":"#all"},"east":{"texture":"#all"}
+        }}]}"##,
+    );
+    let mut source = AssetSource::new();
+    source.add_dir(dir.path()).unwrap();
+    let materials = MaterialSet::open(source).unwrap();
+    let block = BlockStateKey::simple("minecraft:test_block");
+    let snapshot = materials.snapshot([block.clone()]);
+    let style = snapshot.resolve(&block);
+    let model = style.model.as_ref();
+    for version in [3465, 4671, 4903] {
+        for yaw in [0.0, 37.0, 180.0] {
+            let mut data = NbtCompound::default();
+            let mut carried = NbtCompound::default();
+            carried.insert("Name".into(), NbtValue::String(block.name.clone()));
+            data.insert("carriedBlockState".into(), NbtValue::Compound(carried));
+            let entity = Entity {
+                id: "minecraft:enderman".into(),
+                local_pos: [0.0; 3],
+                rotation: [yaw, 0.0],
+                motion: None,
+                data,
+            };
+            let resolved = EntityCatalog::builtin().unwrap().resolve(&entity, version);
+            let ResolvedModel::Parts { .. } = &resolved.model else {
+                panic!("enderman parts")
+            };
+            let VariantModel::Parts(parts) = &resolved.variant.model else {
+                panic!("enderman parts")
+            };
+            let world = [3.0, 5.0, -7.0];
+            let root = Transform::scale([1.0 / 16.0; 3])
+                .then(Transform::rotation_y(180.0 - f64::from(yaw)))
+                .then(Transform::translation(world));
+            let output = build_attachments(
+                &entity,
+                &resolved.state,
+                parts,
+                &BTreeMap::new(),
+                Some(&snapshot),
+                None,
+                None,
+                root,
+                0,
+                0,
+                version,
+            );
+            assert!(!output.missing_block);
+            assert_eq!(output.quads.len(), 6);
+            for (actual, original) in output.quads.iter().zip(&model.quads) {
+                for vertex in &original.vertices {
+                    let [x, y, z] = vertex.map(|value| f64::from(value) / 16.0);
+                    // Apply vanilla's rightmost transform first, independently
+                    // of TransformSpec's collapsed Euler angles and centering.
+                    let [x, y, z] = [-z * 0.5 + 0.25, -y * 0.5 + 0.1875, -x * 0.5 + 0.25];
+                    let (s, c) = 45.0f64.to_radians().sin_cos();
+                    let [x, y, z] = [c * x + s * z, y, -s * x + c * z];
+                    let (s, c) = 20.0f64.to_radians().sin_cos();
+                    let [x, y, z] = [x, c * y - s * z, s * y + c * z];
+                    let [x, y, z] = [x, 1.5 - (y + 0.6875), z - 0.75];
+                    let (s, c) = (180.0 - f64::from(yaw)).to_radians().sin_cos();
+                    let expected = [
+                        c * x + s * z + world[0],
+                        y + world[1],
+                        -s * x + c * z + world[2],
+                    ];
+                    assert!(
+                        actual.positions.iter().any(|point| point
+                            .iter()
+                            .zip(expected)
+                            .all(|(a, b)| (*a - b).abs() < 2e-6)),
+                        "version={version}, yaw={yaw}, missing={expected:?}, quad={actual:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn block_attachment_translation_uses_model_units_once() {
     let dir = tempfile::tempdir().unwrap();
     pack(dir.path());
@@ -95,6 +188,7 @@ fn block_attachment_translation_uses_model_units_once() {
                 scale: [1.0; 3],
             },
             default_state: None,
+            fixed_state: None,
             display_offset: None,
             centered: true,
             item_context: Default::default(),

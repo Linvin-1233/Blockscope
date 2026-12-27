@@ -4,6 +4,8 @@ fn same_box(actual: &TargetBox, expected: &NormalizedBox) -> bool {
     close3(actual.from, expected.from)
         && close3(actual.to, expected.to)
         && (0..2).all(|axis| (actual.uv[axis] - expected.uv[axis]).abs() <= EPSILON)
+        && (0..2).all(|axis| (actual.uv_scale[axis] - expected.uv_scale[axis]).abs() <= EPSILON)
+        && actual.visible_faces == expected.visible_faces
         && (actual.inflate - expected.inflate).abs() <= EPSILON
         && actual.mirror == expected.mirror
 }

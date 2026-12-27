@@ -17,9 +17,13 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
+mod cache;
 mod video;
+use cache::{cache_budget, cache_insert, estimated_cache_bytes, take_cached};
+mod streaming;
+use streaming::process_streaming;
 
-pub const PROTOCOL_VERSION: u32 = 4;
+pub const PROTOCOL_VERSION: u32 = 5;
 const DEFAULT_SIZE: u32 = 1024;
 const DEFAULT_SUPERSAMPLE: u32 = 2;
 const DEFAULT_ELEVATION: f32 = 30.0;
@@ -62,6 +66,8 @@ pub struct ServeArgs {
     #[command(flatten)]
     mesh: MeshOptionArgs,
     #[command(flatten)]
+    content: crate::EntityContentArgs,
+    #[command(flatten)]
     limits: crate::LimitArgs,
 }
 
@@ -72,12 +78,15 @@ struct CachedScene {
     mesh: Arc<Mesh>,
     textures: Option<Arc<TextureSet>>,
     render_bounds: Option<Bounds>,
+    report: Arc<blockscope_entity_mesh::SceneRenderReport>,
+    content: blockscope_entity_mesh::EntityContentOptions,
     bytes: u64,
 }
 
 struct ServeContext<'a> {
     materials: Option<&'a MaterialSet>,
     default_threads: u32,
+    default_content: blockscope_entity_mesh::EntityContentOptions,
     force_limits: bool,
     ignore_block_entity_nbt: bool,
     cache_limit: usize,
@@ -132,6 +141,10 @@ struct RenderRequest {
     quality: Option<String>,
     #[serde(default)]
     threads: Option<u32>,
+    #[serde(default)]
+    include_entities: Option<bool>,
+    #[serde(default)]
+    include_block_entity_details: Option<bool>,
     output_dir: PathBuf,
 }
 
@@ -154,6 +167,19 @@ struct KeyframeRequest {
     time: f64,
     yaw: f32,
     elevation: f32,
+}
+
+impl RenderRequest {
+    fn content(&self, context: &ServeContext<'_>) -> blockscope_entity_mesh::EntityContentOptions {
+        blockscope_entity_mesh::EntityContentOptions {
+            include_entities: self
+                .include_entities
+                .unwrap_or(context.default_content.include_entities),
+            include_block_entity_details: self
+                .include_block_entity_details
+                .unwrap_or(context.default_content.include_block_entity_details),
+        }
+    }
 }
 
 fn default_true() -> bool {
@@ -185,6 +211,7 @@ pub fn run(args: ServeArgs) -> Result<(), CliError> {
     let cache_limit = args.cache as usize;
     let cache_bytes = cache_budget(args.cache_bytes, &capacity);
     let context = ServeContext {
+        default_content: args.content.options(),
         materials: materials.as_ref(),
         default_threads: args.threads,
         force_limits: args.limits.force_limits,
@@ -482,6 +509,7 @@ fn process(
         mesh,
         textures,
         render_bounds,
+        report,
         parse_ms,
         mesh_ms,
         cache_hit,
@@ -559,6 +587,7 @@ fn process(
         "sceneHash": scene.scene_hash().to_hex(),
         "cacheHit": cache_hit,
         "outputs": outputs,
+        "renderReport": crate::render_report_json(&report, statistics.backend_used.as_str())?,
         "timings": {
             "parseMs": parse_ms,
             "meshMs": mesh_ms,
@@ -580,6 +609,7 @@ pub(super) struct LoadedScene {
     pub mesh: Arc<Mesh>,
     pub textures: Option<Arc<TextureSet>>,
     pub render_bounds: Option<Bounds>,
+    pub report: Arc<blockscope_entity_mesh::SceneRenderReport>,
     pub parse_ms: f64,
     pub mesh_ms: f64,
     pub cache_hit: bool,
@@ -593,6 +623,7 @@ fn load_scene_for_request(
     threads: u32,
 ) -> Result<LoadedScene, CliError> {
     let limits = crate::decode_limits(context.force_limits, context.ignore_block_entity_nbt);
+    let content = request.content(context);
 
     // A caller-supplied hash is an identity, so a cache hit must not re-read the
     // file. The supervisor already hashes inputs for routing and forwards it.
@@ -603,19 +634,21 @@ fn load_scene_for_request(
         .map(|hash| hash.to_ascii_lowercase());
     if let Some(entry) = requested_hash
         .as_deref()
-        .and_then(|hash| take_cached(cache, hash))
+        .and_then(|hash| take_cached(cache, hash, content))
     {
         let input_hash = entry.hash.clone();
         let scene = Arc::clone(&entry.scene);
         let mesh = Arc::clone(&entry.mesh);
         let textures = entry.textures.clone();
         let render_bounds = entry.render_bounds;
+        let report = Arc::clone(&entry.report);
         cache.insert(0, entry);
         return Ok(LoadedScene {
             scene,
             mesh,
             textures,
             render_bounds,
+            report,
             parse_ms: 0.0,
             mesh_ms: 0.0,
             cache_hit: true,
@@ -634,17 +667,19 @@ fn load_scene_for_request(
         )));
     }
 
-    if let Some(entry) = take_cached(cache, &input_hash) {
+    if let Some(entry) = take_cached(cache, &input_hash, content) {
         let scene = Arc::clone(&entry.scene);
         let mesh = Arc::clone(&entry.mesh);
         let textures = entry.textures.clone();
         let render_bounds = entry.render_bounds;
+        let report = Arc::clone(&entry.report);
         cache.insert(0, entry);
         return Ok(LoadedScene {
             scene,
             mesh,
             textures,
             render_bounds,
+            report,
             parse_ms: 0.0,
             mesh_ms: 0.0,
             cache_hit: true,
@@ -663,17 +698,24 @@ fn load_scene_for_request(
         scene,
         context.materials,
         &context.mesh_limits,
-        threads,
-        context.mesh_options,
+        blockscope_entity_mesh::ScenePreparationOptions {
+            threads,
+            mesh: context.mesh_options,
+            content,
+            ..Default::default()
+        },
     )?;
     let crate::PreparedScene {
         scene,
         mesh,
         textures,
         render_bounds,
+        mut report,
         mesh_ms,
         ..
     } = prepared;
+    crate::note_ignored_block_entity_nbt(&mut report, context.ignore_block_entity_nbt);
+    let report = Arc::new(report);
     let scene = Arc::new(scene);
     let mesh = Arc::new(mesh);
     let textures = textures.map(Arc::new);
@@ -683,7 +725,9 @@ fn load_scene_for_request(
         mesh: Arc::clone(&mesh),
         textures: textures.clone(),
         render_bounds,
-        bytes: estimated_cache_bytes(&scene, &mesh, textures.as_deref()),
+        report: Arc::clone(&report),
+        content,
+        bytes: estimated_cache_bytes(&scene, &mesh, textures.as_deref(), &report),
     };
     cache_insert(cache, entry, context.cache_limit, context.cache_bytes);
 
@@ -692,265 +736,12 @@ fn load_scene_for_request(
         mesh,
         textures,
         render_bounds,
+        report,
         parse_ms,
         mesh_ms,
         cache_hit: false,
         input_hash,
     })
-}
-
-#[allow(clippy::too_many_arguments)]
-fn process_streaming(
-    request: &RenderRequest,
-    context: &ServeContext<'_>,
-    view_options: &[RenderOptions],
-    started: Instant,
-) -> Result<Value, CliError> {
-    let options = view_options
-        .first()
-        .ok_or_else(|| CliError::input("INVALID_RENDER_OPTIONS: views must not be empty"))?;
-    if view_options.len() != 1 {
-        return Err(CliError::input(
-            "INVALID_RENDER_OPTIONS: streamMesh supports a single view",
-        ));
-    }
-
-    let limits = crate::decode_limits(context.force_limits, context.ignore_block_entity_nbt);
-    let input = crate::read_file_limited(&request.input.path, limits.max_input_bytes)?;
-    let input_hash = sha256(&input).to_hex();
-    if let Some(expected) = &request.input.hash
-        && !input_hash.eq_ignore_ascii_case(expected)
-    {
-        return Err(CliError::input(format!(
-            "INPUT_HASH_MISMATCH: expected {expected}, got {input_hash}"
-        )));
-    }
-
-    let parse_started = Instant::now();
-    let file =
-        LitematicFile::parse_bytes(&input, &limits, &crate::scene_limits(context.force_limits))
-            .map_err(CliError::from)?;
-    let scene = file.into_scene().map_err(CliError::from)?;
-    let parse_ms = parse_started.elapsed().as_secs_f64() * 1000.0;
-    if blockscope_entity_mesh::has_sign_text(&scene)
-        || scene
-            .regions
-            .iter()
-            .any(|region| !region.entities.is_empty())
-    {
-        return Err(CliError::input(
-            "streamMesh is not supported for scenes with entities or sign text",
-        ));
-    }
-
-    let snapshot = context
-        .materials
-        .map(|materials| crate::material_snapshot(&scene, materials));
-    let threads = request.threads.unwrap_or(context.default_threads);
-    let mut options = options.clone();
-    let auto_backend = options.backend == RenderBackend::Auto;
-    if auto_backend {
-        let estimate = crate::estimate_scene_quads(
-            &scene,
-            snapshot.as_ref(),
-            &context.mesh_limits,
-            threads,
-            context.mesh_options,
-        )?;
-        options.backend = crate::backend_decision(
-            &scene,
-            &options,
-            estimate,
-            true,
-            snapshot.as_ref().map(|snapshot| snapshot.textures()),
-            1,
-        )
-        .backend;
-    }
-
-    let mut renderer = match crate::stream_target(
-        options.backend,
-        &scene,
-        &options,
-        snapshot.as_ref().map(|snapshot| snapshot.textures()),
-    ) {
-        Ok(renderer) => renderer,
-        Err(error) if auto_backend && error.is_backend_unavailable() => {
-            crate::ui::errln!(
-                "{}warning:{:#} GPU setup failed, falling back to CPU streaming: {}",
-                crate::ui::WARNING,
-                crate::ui::WARNING,
-                error.message
-            );
-            options.backend = RenderBackend::Cpu;
-            crate::stream_target(
-                RenderBackend::Cpu,
-                &scene,
-                &options,
-                snapshot.as_ref().map(|snapshot| snapshot.textures()),
-            )?
-        }
-        Err(error) => return Err(error),
-    };
-    let batch_stream = renderer.is_cpu();
-    let mut render_chunk_ms = 0.0;
-    let mut render_error = None;
-    let mut pending: Vec<MeshPage> = Vec::new();
-    let mut pending_quads = 0usize;
-    let mesh_started = Instant::now();
-    crate::build_scene_mesh_streaming_owned(
-        &scene,
-        snapshot.as_ref(),
-        &context.mesh_limits,
-        threads,
-        context.mesh_options,
-        None,
-        |pages| {
-            if !batch_stream {
-                let chunk_started = Instant::now();
-                if render_error.is_none()
-                    && let Err(error) = renderer.render_pages(&pages)
-                {
-                    render_error = Some(error);
-                }
-                render_chunk_ms += chunk_started.elapsed().as_secs_f64() * 1000.0;
-                return;
-            }
-
-            for page in pages {
-                pending_quads += page.quads.len();
-                pending.push(page);
-            }
-            if pending_quads < crate::STREAM_RENDER_QUADS {
-                return;
-            }
-            let chunk_started = Instant::now();
-            if render_error.is_none()
-                && let Err(error) = renderer.render_pages(&pending)
-            {
-                render_error = Some(error);
-            }
-            render_chunk_ms += chunk_started.elapsed().as_secs_f64() * 1000.0;
-            pending.clear();
-            pending_quads = 0;
-        },
-    )?;
-    let mesh_total_ms = mesh_started.elapsed().as_secs_f64() * 1000.0;
-    if batch_stream && render_error.is_none() && !pending.is_empty() {
-        let chunk_started = Instant::now();
-        if let Err(error) = renderer.render_pages(&pending) {
-            render_error = Some(error);
-        }
-        render_chunk_ms += chunk_started.elapsed().as_secs_f64() * 1000.0;
-    }
-    pending.clear();
-    if let Some(error) = render_error {
-        return Err(CliError::from(error));
-    }
-    let finish_started = Instant::now();
-    let output = renderer.finish().map_err(CliError::from)?;
-    let render_ms = render_chunk_ms + finish_started.elapsed().as_secs_f64() * 1000.0;
-
-    let name = format!("{}.png", request.id);
-    let path = request.output_dir.join(name);
-    let png_started = Instant::now();
-    let file = File::create(&path)
-        .map_err(|error| CliError::input(format!("IO_ERROR: {}: {error}", path.display())))?;
-    let mut writer = BufWriter::new(file);
-    write_png(&output, &mut writer).map_err(CliError::from)?;
-    writer
-        .flush()
-        .map_err(|error| CliError::input(format!("IO_ERROR: {}: {error}", path.display())))?;
-    let png_ms = png_started.elapsed().as_secs_f64() * 1000.0;
-    let bytes = fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
-
-    let statistics = output.statistics;
-    Ok(json!({
-        "type": "result",
-        "id": request.id,
-        "ok": true,
-        "inputHash": input_hash,
-        "sceneHash": scene.scene_hash().to_hex(),
-        "cacheHit": false,
-        "outputs": [{
-            "kind": "image",
-            "path": path.display().to_string(),
-            "yaw": options.yaw,
-            "width": output.width,
-            "height": output.height,
-            "bytes": bytes,
-            "renderMs": render_ms,
-            "pngMs": png_ms,
-        }],
-        "timings": {
-            "parseMs": parse_ms,
-            "meshMs": (mesh_total_ms - render_chunk_ms).max(0.0),
-            "renderMs": render_ms,
-            "pngMs": png_ms,
-            "totalMs": started.elapsed().as_secs_f64() * 1000.0,
-        },
-        "statistics": {
-            "triangles": statistics.triangles,
-            "culledBackfaces": statistics.culled_backfaces,
-            "textures": snapshot
-                .as_ref()
-                .map(|snapshot| snapshot.textures().len())
-                .unwrap_or(0),
-            "backendUsed": statistics.backend_used.as_str(),
-        },
-    }))
-}
-
-fn estimated_cache_bytes(scene: &Scene, mesh: &Mesh, textures: Option<&TextureSet>) -> u64 {
-    let texture_bytes = textures.map(TextureSet::bytes).unwrap_or(0);
-    scene
-        .heap_bytes()
-        .saturating_add(mesh.heap_bytes())
-        .saturating_add(texture_bytes)
-        .saturating_add(std::mem::size_of::<CachedScene>() as u64)
-}
-
-fn cache_insert(
-    cache: &mut Vec<CachedScene>,
-    entry: CachedScene,
-    cache_limit: usize,
-    cache_bytes: u64,
-) {
-    if cache_limit == 0 {
-        return;
-    }
-
-    let mut total = cache.iter().map(|entry| entry.bytes).sum::<u64>();
-    while !cache.is_empty() {
-        let count_over = cache.len() + 1 > cache_limit;
-        let bytes_over = cache_bytes != u64::MAX && total.saturating_add(entry.bytes) > cache_bytes;
-        if !count_over && !bytes_over {
-            break;
-        }
-        if let Some(removed) = cache.pop() {
-            total = total.saturating_sub(removed.bytes);
-        }
-    }
-
-    cache.insert(0, entry);
-    cache.truncate(cache_limit);
-}
-
-fn cache_budget(requested: u64, capacity: &Capacity) -> u64 {
-    if requested > 0 {
-        requested
-    } else if capacity.memory_available_bytes > 0 {
-        capacity.memory_available_bytes / 2
-    } else {
-        u64::MAX
-    }
-}
-
-fn take_cached(cache: &mut Vec<CachedScene>, hash: &str) -> Option<CachedScene> {
-    let index = cache
-        .iter()
-        .position(|entry| entry.hash.eq_ignore_ascii_case(hash))?;
-    Some(cache.remove(index))
 }
 
 fn validate_id(id: &str) -> Result<(), CliError> {

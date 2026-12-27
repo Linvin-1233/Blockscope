@@ -21,13 +21,13 @@ fn write_png(path: &Path) {
     writer.finish().unwrap();
 }
 
-fn pack(root: &Path) {
+fn block_pack(root: &Path, name: &str) {
     write(
-        &root.join("assets/minecraft/blockstates/carved_pumpkin.json"),
-        r#"{"variants":{"":{"model":"minecraft:block/carved_pumpkin"}}}"#,
+        &root.join(format!("assets/minecraft/blockstates/{name}.json")),
+        &format!(r#"{{"variants":{{"":{{"model":"minecraft:block/{name}"}}}}}}"#),
     );
     write(
-        &root.join("assets/minecraft/models/block/carved_pumpkin.json"),
+        &root.join(format!("assets/minecraft/models/block/{name}.json")),
         r##"{
             "textures": {"all": "block/carved_pumpkin"},
             "elements": [{
@@ -42,9 +42,15 @@ fn pack(root: &Path) {
                     "east": {"texture": "#all"}
                 }
             }]
-        }"##,
+        }"##
+        .replace("carved_pumpkin", name)
+        .as_str(),
     );
-    write_png(&root.join("assets/minecraft/textures/block/carved_pumpkin.png"));
+    write_png(&root.join(format!("assets/minecraft/textures/block/{name}.png")));
+}
+
+fn pack(root: &Path) {
+    block_pack(root, "carved_pumpkin");
     write_png(&root.join("assets/minecraft/textures/entity/snow_golem/snow_golem.png"));
 }
 
@@ -89,7 +95,16 @@ fn scene(pumpkin: bool) -> Scene {
 
 fn build(scene: &Scene, root: &Path) -> blockscope_entity_mesh::EntityMesh {
     let materials = MaterialSet::open(source(root)).unwrap();
-    let block_snapshot = materials.snapshot([BlockStateKey::simple("minecraft:carved_pumpkin")]);
+    let blocks: &[&str] = if scene.regions[0].entities[0].id == "minecraft:mooshroom" {
+        &["red_mushroom", "brown_mushroom"]
+    } else {
+        &["carved_pumpkin"]
+    };
+    let block_snapshot = materials.snapshot(
+        blocks
+            .iter()
+            .map(|name| BlockStateKey::simple(format!("minecraft:{name}"))),
+    );
     let entity_materials = EntityMaterialSet::open(source(root)).unwrap();
     let snapshot = entity_materials.snapshot(scene);
     let specials = SpecialEntityRegistry::default();
@@ -137,6 +152,126 @@ fn quads_above(mesh: &blockscope_entity_mesh::EntityMesh, y: f32) -> Vec<[f32; 3
                 .flat_map(|quad| page.quad_positions(quad))
         })
         .collect()
+}
+
+fn layer_scene(id: &str, version: i32) -> Scene {
+    let mut scene = scene(true);
+    scene.metadata.minecraft_data_version = version;
+    let region = &mut scene.regions[0];
+    region.data_version = version;
+    let entity = &mut region.entities[0];
+    entity.id = format!("minecraft:{id}");
+    if id == "mooshroom" {
+        entity.data = NbtCompound::default();
+        entity
+            .data
+            .insert("Type".into(), NbtValue::String("red".into()));
+    }
+    scene
+}
+
+fn layer_pack(scene: &Scene, root: &Path) {
+    for name in ["carved_pumpkin", "red_mushroom", "brown_mushroom"] {
+        block_pack(root, name);
+    }
+    let material = EntityMaterialSet::open(AssetSource::new())
+        .unwrap()
+        .resolve(
+            &scene.regions[0].entities[0],
+            scene.metadata.minecraft_data_version,
+        );
+    for texture in &material.textures {
+        write_png(&root.join(format!("assets/minecraft/textures/{}.png", texture.path)));
+    }
+}
+
+#[test]
+fn missing_pumpkin_flag_retains_the_native_default_instead_of_shearing_the_golem() {
+    for version in [3465, 4556, 4671, 4903] {
+        let dir = tempfile::tempdir().unwrap();
+        let explicit = layer_scene("snow_golem", version);
+        layer_pack(&explicit, dir.path());
+        let mut absent = explicit.clone();
+        absent.regions[0].entities[0].data.entries.remove("Pumpkin");
+        let expected = build(&explicit, dir.path());
+        let actual = build(&absent, dir.path());
+        assert_eq!(actual.statistics.attachments, 1, "{version}");
+        let points = quads_above(&actual, 1.75);
+        assert!(
+            !points.is_empty(),
+            "{version}: the default pumpkin head must be visible"
+        );
+        assert_eq!(points, quads_above(&expected, 1.75), "{version}");
+    }
+}
+
+#[test]
+fn invisible_native_block_layers_do_not_leak_full_colour_geometry() {
+    for version in [3465, 4556, 4671, 4903] {
+        for (id, attachments) in [("snow_golem", 1), ("mooshroom", 3)] {
+            let dir = tempfile::tempdir().unwrap();
+            let visible = layer_scene(id, version);
+            layer_pack(&visible, dir.path());
+            let mesh = build(&visible, dir.path());
+            assert_eq!(mesh.statistics.attachments, attachments, "{version} {id}");
+            assert!(mesh.pages.iter().any(|page| !page.quads.is_empty()));
+            for value in [-1, 1] {
+                let mut invisible = visible.clone();
+                invisible.regions[0].entities[0]
+                    .data
+                    .insert("Invisible".into(), NbtValue::Byte(value));
+                let hidden = build(&invisible, dir.path());
+                assert_eq!(
+                    hidden.statistics.attachments, 0,
+                    "{version} {id} Invisible={value}"
+                );
+                assert!(
+                    hidden.pages.iter().all(|page| page.quads.is_empty()),
+                    "{version} {id}"
+                );
+                assert!(hidden.diagnostics.is_empty(), "{:?}", hidden.diagnostics);
+            }
+        }
+    }
+}
+
+#[test]
+fn glowing_native_layers_are_not_misreported_as_implemented_outline_passes() {
+    for id in ["snow_golem", "mooshroom"] {
+        let dir = tempfile::tempdir().unwrap();
+        let scene = layer_scene(id, 4903);
+        layer_pack(&scene, dir.path());
+        for invisible in [false, true] {
+            let mut candidate = scene.clone();
+            let entity = &mut candidate.regions[0].entities[0];
+            entity
+                .data
+                .insert("Invisible".into(), NbtValue::Byte(i8::from(invisible)));
+            entity.data.insert("Glowing".into(), NbtValue::Byte(1));
+            let mesh = build(&candidate, dir.path());
+            if invisible {
+                assert_eq!(mesh.statistics.attachments, 0);
+                assert!(mesh.pages.iter().all(|page| page.quads.is_empty()));
+            } else {
+                assert_eq!(
+                    mesh.statistics.attachments,
+                    if id == "mooshroom" { 3 } else { 1 }
+                );
+                assert!(mesh.pages.iter().any(|page| !page.quads.is_empty()));
+            }
+            assert!(
+                mesh.diagnostics
+                    .iter()
+                    .any(|diagnostic| diagnostic.code == "ENTITY_MESH_MISSING_CONTEXT")
+            );
+            assert!(
+                !mesh
+                    .diagnostics
+                    .iter()
+                    .any(|diagnostic| diagnostic.code == "ENTITY_MESH_MISSING_MODEL")
+            );
+        }
+    }
 }
 
 #[test]

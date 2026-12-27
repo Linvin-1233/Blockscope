@@ -9,13 +9,26 @@ pub(crate) fn build_sign_model(
 ) -> Option<BlockModel> {
     let geometry = SignGeometry::from_state(state)?;
     let name = state.name.strip_prefix("minecraft:")?;
-    let wood = name.strip_suffix(if geometry.wall { "_wall_sign" } else { "_sign" })?;
-    let path = format!("entity/signs/{wood}");
+    let suffix = match (geometry.wall, geometry.hanging) {
+        (true, true) => "_wall_hanging_sign",
+        (false, true) => "_hanging_sign",
+        (true, false) => "_wall_sign",
+        (false, false) => "_sign",
+    };
+    let wood = name.strip_suffix(suffix)?;
+    let path = if geometry.hanging {
+        format!("entity/signs/hanging/{wood}")
+    } else {
+        format!("entity/signs/{wood}")
+    };
     // Modern jars supply real block models instead of this legacy entity atlas.
     source
         .read(&format!("assets/minecraft/textures/{path}.png"))
         .ok()??;
     let texture = textures.load(source, &path)?;
+    if geometry.hanging {
+        return Some(geometry.hanging_model(texture));
+    }
     let mut quads = Vec::new();
     for part in geometry.parts() {
         let mut faces = crate::model::box_quads(part.from, part.to, part.uv, 64.0, texture);

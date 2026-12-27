@@ -218,6 +218,8 @@ fn allowed_options(command: &str) -> Option<&'static [&'static str]> {
             "id",
             "python",
             "witnesses",
+            "cases",
+            "views",
         ],
         "entity-sync" => &[
             "jar",
@@ -227,6 +229,9 @@ fn allowed_options(command: &str) -> Option<&'static [&'static str]> {
             "cache",
             "python",
             "require-complete",
+            "offline",
+            "profile",
+            "validate-only",
         ],
         "entity-version-check" => &["version", "require-complete"],
         "entity-fixture-audit" => &["litematic", "json", "force-limits", "data-version", "jar"],
