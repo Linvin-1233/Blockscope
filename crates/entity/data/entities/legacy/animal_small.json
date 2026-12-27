@@ -439,8 +439,8 @@
       },
       "category": "animal",
       "dimensions": {
-        "width": 0.55,
-        "height": 0.5
+        "width": 0.7,
+        "height": 0.6
       },
       "defaultVariant": "default",
       "variants": [
@@ -448,63 +448,34 @@
           "id": "angry_nectar_baby",
           "model": {
             "kind": "parts",
-            "family": "bee_baby",
+            "family": "bee_adult",
             "textures": [
-              "entity/bee/bee_angry_nectar_baby"
-            ]
+              "entity/bee/bee_angry_nectar"
+            ],
+            "scale": 0.5
           },
           "reviewed": false,
-          "sourceVersion": "26.2",
+          "sourceVersion": "1.21.11",
           "when": {
             "all": [
               {
                 "any": [
-                  {
-                    "path": "IsBaby",
-                    "eq": true
-                  },
-                  {
-                    "path": "Age",
-                    "lt": 0
-                  }
+                  { "path": "IsBaby", "eq": true },
+                  { "path": "Age", "lt": 0 }
                 ]
               },
               {
                 "any": [
+                  { "path": "anger_end_time", "gte": 1 },
                   {
                     "all": [
-                      {
-                        "path": "anger_end_time",
-                        "exists": true
-                      },
-                      {
-                        "not": {
-                          "path": "anger_end_time",
-                          "lt": 1
-                        }
-                      }
-                    ]
-                  },
-                  {
-                    "all": [
-                      {
-                        "path": "AngerTime",
-                        "exists": true
-                      },
-                      {
-                        "not": {
-                          "path": "AngerTime",
-                          "lt": 1
-                        }
-                      }
+                      { "path": "anger_end_time", "exists": false },
+                      { "path": "AngerTime", "gte": 1 }
                     ]
                   }
                 ]
               },
-              {
-                "path": "HasNectar",
-                "eq": true
-              }
+              { "path": "HasNectar", "eq": true }
             ]
           }
         },
@@ -512,55 +483,29 @@
           "id": "angry_baby",
           "model": {
             "kind": "parts",
-            "family": "bee_baby",
+            "family": "bee_adult",
             "textures": [
-              "entity/bee/bee_angry_baby"
-            ]
+              "entity/bee/bee_angry"
+            ],
+            "scale": 0.5
           },
           "reviewed": false,
-          "sourceVersion": "26.2",
+          "sourceVersion": "1.21.11",
           "when": {
             "all": [
               {
                 "any": [
-                  {
-                    "path": "IsBaby",
-                    "eq": true
-                  },
-                  {
-                    "path": "Age",
-                    "lt": 0
-                  }
+                  { "path": "IsBaby", "eq": true },
+                  { "path": "Age", "lt": 0 }
                 ]
               },
               {
                 "any": [
+                  { "path": "anger_end_time", "gte": 1 },
                   {
                     "all": [
-                      {
-                        "path": "anger_end_time",
-                        "exists": true
-                      },
-                      {
-                        "not": {
-                          "path": "anger_end_time",
-                          "lt": 1
-                        }
-                      }
-                    ]
-                  },
-                  {
-                    "all": [
-                      {
-                        "path": "AngerTime",
-                        "exists": true
-                      },
-                      {
-                        "not": {
-                          "path": "AngerTime",
-                          "lt": 1
-                        }
-                      }
+                      { "path": "anger_end_time", "exists": false },
+                      { "path": "AngerTime", "gte": 1 }
                     ]
                   }
                 ]
@@ -572,31 +517,23 @@
           "id": "nectar_baby",
           "model": {
             "kind": "parts",
-            "family": "bee_baby",
+            "family": "bee_adult",
             "textures": [
-              "entity/bee/bee_nectar_baby"
-            ]
+              "entity/bee/bee_nectar"
+            ],
+            "scale": 0.5
           },
           "reviewed": false,
-          "sourceVersion": "26.2",
+          "sourceVersion": "1.21.11",
           "when": {
             "all": [
               {
                 "any": [
-                  {
-                    "path": "IsBaby",
-                    "eq": true
-                  },
-                  {
-                    "path": "Age",
-                    "lt": 0
-                  }
+                  { "path": "IsBaby", "eq": true },
+                  { "path": "Age", "lt": 0 }
                 ]
               },
-              {
-                "path": "HasNectar",
-                "eq": true
-              }
+              { "path": "HasNectar", "eq": true }
             ]
           }
         },
@@ -604,25 +541,21 @@
           "id": "baby",
           "model": {
             "kind": "parts",
-            "family": "bee_baby",
+            "family": "bee_adult",
             "textures": [
-              "entity/bee/bee_baby"
-            ]
+              "entity/bee/bee"
+            ],
+            "scale": 0.5
           },
           "reviewed": false,
-          "sourceVersion": "26.2",
+          "sourceVersion": "1.21.11",
           "when": {
             "any": [
-              {
-                "path": "IsBaby",
-                "eq": true
-              },
-              {
-                "path": "Age",
-                "lt": 0
-              }
+              { "path": "IsBaby", "eq": true },
+              { "path": "Age", "lt": 0 }
             ]
-          }
+          },
+          "notes": "1.21.11 BeeRenderer uses the adult textures for both ages. The BEE_BABY layer scales the mesh by 0.5 about the ground origin and preserves the adult UVs."
         },
         {
           "id": "angry_nectar",
@@ -634,45 +567,21 @@
             ]
           },
           "reviewed": false,
-          "sourceVersion": "26.2",
+          "sourceVersion": "1.21.11",
           "when": {
             "all": [
               {
                 "any": [
+                  { "path": "anger_end_time", "gte": 1 },
                   {
                     "all": [
-                      {
-                        "path": "anger_end_time",
-                        "exists": true
-                      },
-                      {
-                        "not": {
-                          "path": "anger_end_time",
-                          "lt": 1
-                        }
-                      }
-                    ]
-                  },
-                  {
-                    "all": [
-                      {
-                        "path": "AngerTime",
-                        "exists": true
-                      },
-                      {
-                        "not": {
-                          "path": "AngerTime",
-                          "lt": 1
-                        }
-                      }
+                      { "path": "anger_end_time", "exists": false },
+                      { "path": "AngerTime", "gte": 1 }
                     ]
                   }
                 ]
               },
-              {
-                "path": "HasNectar",
-                "eq": true
-              }
+              { "path": "HasNectar", "eq": true }
             ]
           }
         },
@@ -686,39 +595,19 @@
             ]
           },
           "reviewed": false,
-          "sourceVersion": "26.2",
+          "sourceVersion": "1.21.11",
           "when": {
             "any": [
+              { "path": "anger_end_time", "gte": 1 },
               {
                 "all": [
-                  {
-                    "path": "anger_end_time",
-                    "exists": true
-                  },
-                  {
-                    "not": {
-                      "path": "anger_end_time",
-                      "lt": 1
-                    }
-                  }
-                ]
-              },
-              {
-                "all": [
-                  {
-                    "path": "AngerTime",
-                    "exists": true
-                  },
-                  {
-                    "not": {
-                      "path": "AngerTime",
-                      "lt": 1
-                    }
-                  }
+                  { "path": "anger_end_time", "exists": false },
+                  { "path": "AngerTime", "gte": 1 }
                 ]
               }
             ]
-          }
+          },
+          "notes": "A saved anger_end_time takes precedence over the legacy AngerTime counter. Without world time, a positive saved deadline represents active anger."
         },
         {
           "id": "nectar",
@@ -730,11 +619,8 @@
             ]
           },
           "reviewed": false,
-          "sourceVersion": "26.2",
-          "when": {
-            "path": "HasNectar",
-            "eq": true
-          }
+          "sourceVersion": "1.21.11",
+          "when": { "path": "HasNectar", "eq": true }
         },
         {
           "id": "default",
@@ -746,7 +632,7 @@
             ]
           },
           "reviewed": false,
-          "sourceVersion": "26.2"
+          "sourceVersion": "1.21.11"
         }
       ]
     }
