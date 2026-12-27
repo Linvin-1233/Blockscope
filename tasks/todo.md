@@ -300,52 +300,46 @@ Second round (2026-12-27):
 - [ ] Gallery and human approval remain pending: the gallery covers only
       known candidates, so do not tick manual approval on the basis of gate
       passes or candidate images. No `reviewed` flag was changed.
-- [x] Round-3 nonempty-state baseline at `dd53bf7`
-      (`renders/handoff/variants-round3-baseline/README.md`): 103,351
-      nonempty synthetic saved states audited (73,728 tropical fish);
-      30 samples have missing textures, 56 missing-texture occurrences
-      in total, including many tropical-fish cases. This baseline audit
-      rendered nothing and ran no workspace tests; it is not visual
-      acceptance.
-- [ ] Fix items beyond the known 54 IDs (7 IDs at the `dd53bf7` baseline;
-      see the table in `variants-round3-baseline/README.md` and
-      `findings.json`): `minecart`, `armor_stand`, `phantom`, `skeleton`,
-      `sulfur_cube`, `wither` and `iron_golem`. Pending fix and
-      integration re-check; do not treat the baseline as re-verified.
-- [ ] Block entities at `dd53bf7`
-      (`renders/handoff/block-entities-round3.json`): 50 types / 1,100
-      version-type pairs audited; the block-entity findings recorded
-      there remain to fix. Baseline only, pending integration re-check
-      and manual review.
-- [x] Poplar signs: saved front/back text on all four poplar sign
-      variants is fixed after the `dd53bf7` baseline (`97a4d2c`; the
-      baseline audit had all four missing the text). This does not
-      re-run the full round-3 block-entity audit.
-- [ ] Vault display detail: the `32×diamond` case is verified only when
-      paired with the same-version registry (19 versions checked); at
-      the `dd53bf7` baseline only one copy was emitted where vanilla
-      renders 3 at count 32, and the detailed offsets remain
-      incomplete. Pending fix and integration re-check.
-- [ ] Historical groupings have evidence on record from earlier batches
-      but were not re-run as a whole this round; pending integration
-      re-check and manual review. Do not treat earlier evidence as
-      re-verified after later changes.
+Third round (2026-12-27, integrated):
 
-Next round (pending, unverified):
-
-- [ ] Verify the 691 version pairings: check each of the 691
-      version-fallback rows against its version pairing and evidence; do
-      not report them resolved until verified.
-- [ ] In batches, verify riding animals, zombies, other animals and the
-      remaining families against the vanilla renderer/model and saved
-      state for their versions.
-- [ ] Dynamic gateway beams still lack the required timing/world-height
-      data; keep them unsupported until that input is evidenced. (The
-      24-version `Age>=200` long-integer no-beam case above is already
-      supported.)
-- [ ] Refresh the candidate gallery with version evidence, then run a full
-      re-audit and the workspace gate; keep manual visual approval
-      unchecked until the user reviews individually.
+- [x] Catalog at `7bb0fba` (`renders/handoff/catalog-round3.json`):
+      3,425 version×ID pairs; the 54-ID fix cuts version-fallback
+      691 → 0, with 0 registered IDs without a catalog entry, 0
+      variant-fallback rows and 0 missing default entity textures
+      (empty-data scope).
+- [x] Nonempty saved states re-verified on the original batch at
+      `4e517c4` (`renders/handoff/variants-round3-integrated/README.md`):
+      same 103,351 rows — version-fallback 11,053 → 0, missing-texture
+      requests 56 → 0 (30 rows), independent differences 1,094 → 0;
+      plus 96 supplementary samples (ender dragon, humanoid wings),
+      kept outside the original denominator.
+- [x] Block entities at `74769e0`
+      (`renders/handoff/block-entities-round3-final.json`): 1,100 pairs;
+      4,304 base cases unchanged, 4,271 legal concrete records with 0
+      false rejections. This supersedes the earlier 'remaining to fix'
+      wording for this audit: poplar sign text is resolved, moving-piston
+      saved geometry is resolved for the original case, and the vault
+      `32×diamond` case renders the normal 3 copies in 19 versions when
+      paired with the same-version registry.
+- [x] Follow-up diagnostics verified (`4564b14`, `83d971d`): four
+      classes — beacon beam context, copper chest partner, skull atlas
+      missing, unavailable sign font — now report located diagnostics
+      without changing base geometry.
+- [ ] `test_instance_block`: the saved red marker box requires
+      `Metadata.Origin`; with a known origin it draws at the correct
+      position, but labels, the status beam and the structure frame
+      still require client viewer context.
+- [x] 1.20.1 evidence: version matrix 122 used/verified families, 0
+      explicit gaps; vanilla layered audit 43/43.
+- [x] Ender dragon special passes (`b651a22`): saved death/eye passes
+      are supported on CPU/DDA, with GPU requests falling back to the
+      complete CPU renderer; synthetic 5 cases / 25 images.
+- [ ] Still pending: original private scenes are still missing; dynamic
+      gateway beams and the other runtime-context effects above, plus
+      Glowing, remain deferred; manual item-by-item approval is not
+      done, and the full workspace gate is left to the end. The
+      measurements above cover only their stated scopes and do not
+      claim overall completion.
 
 ### Local evidence refresh — 2026-12-27
 
