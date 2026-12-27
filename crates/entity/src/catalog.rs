@@ -169,6 +169,7 @@ static BUILTIN: OnceLock<Result<EntityCatalog, EntityCatalogError>> = OnceLock::
 
 #[derive(Debug, Clone)]
 pub struct EntityCatalog {
+    builtin: bool,
     pub(crate) entity_types: BTreeMap<String, Vec<Arc<EntityType>>>,
     pub(crate) families: BTreeMap<String, Arc<ModelFamily>>,
     pub(crate) texture_aliases: Vec<TextureAliasGroup>,
@@ -180,9 +181,17 @@ pub struct EntityCatalog {
 impl EntityCatalog {
     pub fn builtin() -> Result<&'static Self, EntityCatalogError> {
         BUILTIN
-            .get_or_init(|| Self::from_json(VERSIONS_JSON, ENTITY_FILES, MODEL_FILES))
+            .get_or_init(|| {
+                let mut catalog = Self::from_json(VERSIONS_JSON, ENTITY_FILES, MODEL_FILES)?;
+                catalog.builtin = true;
+                Ok(catalog)
+            })
             .as_ref()
             .map_err(Clone::clone)
+    }
+
+    pub(crate) fn is_builtin(&self) -> bool {
+        self.builtin
     }
 
     pub fn from_json(
@@ -278,6 +287,7 @@ impl EntityCatalog {
         let (fallback, fallback_family) = fallback_entity();
 
         Ok(Self {
+            builtin: false,
             entity_types,
             families,
             texture_aliases: aliases.groups,
@@ -326,7 +336,15 @@ impl EntityCatalog {
             _ => 1.0,
         };
         let mut pose = resolve_pose(entity, pose_rules, default_scale);
-        crate::villager_state::apply(entity, data_version, &mut variant, &mut family, &mut pose);
+        if self.is_builtin() {
+            crate::villager_state::apply(
+                entity,
+                data_version,
+                &mut variant,
+                &mut family,
+                &mut pose,
+            );
+        }
         if family.id == "cushion" {
             // At a cardinal midpoint, Direction.fromYRot rounds toward increasing yaw.
             let quadrant = (f64::from(pose.yaw) / 90.0 + 0.5).floor() as i32 & 3;
@@ -351,11 +369,17 @@ impl EntityCatalog {
                 | "minecraft:snow_golem"
                 | "minecraft:copper_golem"
         );
-        pose.body_hidden = living
+        // The vanilla DragonRenderer draws its body without consulting Invisible.
+        let uses_invisible =
+            living && !(self.is_builtin() && entity.id == "minecraft:ender_dragon");
+        pose.body_hidden = uses_invisible
             && matches!(entity.data.get("Invisible"), Some(blockscope_nbt::NbtValue::Byte(value)) if *value != 0);
         let dimensions = state.dimensions().unwrap_or(entity_type.dimensions);
         let mut code_paths = code_paths(entity, data_version);
-        if living {
+        if self.is_builtin() {
+            code_paths.extend(crate::villager_state::consumed_paths(entity, data_version));
+        }
+        if uses_invisible {
             code_paths.insert("Invisible");
         }
 
@@ -476,7 +500,14 @@ impl EntityCatalog {
             .filter(|entry| entry.versions.contains(data_version))
             .max_by_key(|entry| entry.versions.min)
         {
-            return (entry.clone(), false);
+            // Built-in ranges share models across releases; intermediate data versions
+            // can use those models as a fallback but are not audited releases.
+            let version_fallback = self.is_builtin()
+                && !self
+                    .versions
+                    .iter()
+                    .any(|(_, released_version)| *released_version == data_version);
+            return (entry.clone(), version_fallback);
         }
 
         let fallback = candidates
@@ -543,7 +574,6 @@ fn code_paths(entity: &Entity, data_version: i32) -> BTreeSet<&'static str> {
         crate::animal_state::consumed_paths(entity, data_version),
         crate::monster_state::consumed_paths(entity, data_version),
         crate::humanoid_state::consumed_paths(entity),
-        crate::villager_state::consumed_paths(entity, data_version),
     ] {
         paths.extend(source.iter().copied());
     }
