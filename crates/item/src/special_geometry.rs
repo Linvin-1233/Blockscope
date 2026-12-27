@@ -47,6 +47,9 @@ struct Preparation<'a> {
 impl Preparation<'_> {
     fn visit(&mut self, model: &mut ItemModel, path: &mut Vec<usize>) {
         match model {
+            ItemModel::Special(special) if special.kind == "bundle/selected_item" => {
+                // The selected stack is transient GUI state, not preparation input.
+            }
             ItemModel::Special(special) => {
                 match build(
                     special,
@@ -131,11 +134,6 @@ fn build(
     }
     if special.kind == "end_cube" {
         return Err("EndCubeSpecialRenderer requires the vanilla projected multilayer endPortal/endGateway shader; ModelQuad has no effect-material contract".into());
-    }
-    if special.kind == "bundle/selected_item" {
-        // The saved codec restores selectedItem=-1. Selection is transient GUI
-        // state, and ItemRenderContext's boolean cannot identify the selected stack.
-        return Err("selected item index is transient BundleContents state absent from saved components and ItemRenderContext; never substitute invisible inventory item zero".into());
     }
     let (mut geometry, placement) = crate::special_shapes::build(special, stack, version)?;
     crate::special_components::apply(&mut geometry, special, stack, version, source, diagnostics)?;

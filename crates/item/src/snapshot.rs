@@ -242,6 +242,7 @@ impl ItemSnapshot {
         let mut special = None;
         let mut kind = ItemMeshKind::Empty;
         let mut gui_light = GuiLight::Side;
+        let mut diagnostics = self.diagnostics.clone();
         resolve_model(
             &model.model,
             stack,
@@ -252,9 +253,9 @@ impl ItemSnapshot {
             &mut special,
             &mut kind,
             &mut gui_light,
+            &mut diagnostics.special_model_issues,
         );
 
-        let mut diagnostics = self.diagnostics.clone();
         if special.is_some() {
             diagnostics.missing_special_handlers += 1;
         }
@@ -337,6 +338,7 @@ fn resolve_model(
     special: &mut Option<SpecialItemModel>,
     kind: &mut ItemMeshKind,
     gui_light: &mut GuiLight,
+    special_model_issues: &mut Vec<String>,
 ) {
     match model {
         ItemModel::Geometry(geometry) => {
@@ -346,7 +348,16 @@ fn resolve_model(
             let parent = parent.then(composite.transformation);
             for child in &composite.children {
                 resolve_model(
-                    child, stack, context, parent, textures, quads, special, kind, gui_light,
+                    child,
+                    stack,
+                    context,
+                    parent,
+                    textures,
+                    quads,
+                    special,
+                    kind,
+                    gui_light,
+                    special_model_issues,
                 );
             }
         }
@@ -357,15 +368,31 @@ fn resolve_model(
             if let Some((_, selected, transform)) = selected_branch(model, stack, context) {
                 let parent = parent.then(transform);
                 resolve_model(
-                    selected, stack, context, parent, textures, quads, special, kind, gui_light,
+                    selected,
+                    stack,
+                    context,
+                    parent,
+                    textures,
+                    quads,
+                    special,
+                    kind,
+                    gui_light,
+                    special_model_issues,
                 );
             } else if quads.is_empty() && special.is_none() {
                 *kind = ItemMeshKind::Missing;
             }
         }
         ItemModel::Special(value) => {
-            if value.kind == "bundle/selected_item" && !context.bundle_selected {
-                return;
+            if value.kind == "bundle/selected_item" {
+                if !context.bundle_selected {
+                    return;
+                }
+                // The saved codec restores selectedItem=-1. A boolean cannot
+                // identify the transient GUI selection among saved contents.
+                special_model_issues.push(
+                    "bundle/selected_item: selected item index is transient GUI state absent from saved components and ItemRenderContext".into(),
+                );
             }
             if special.is_none() {
                 let mut value = value.clone();

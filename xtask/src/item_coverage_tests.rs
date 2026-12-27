@@ -56,11 +56,11 @@ fn strict_item_coverage_reports_safe_special_model_details() {
             .contains("coverage is incomplete")
     );
     assert!(output.contains("missing textures: 0, missing special handlers: 0"));
-    assert!(output.contains("special model issues: 2"), "{output}");
-    assert!(output.contains(
-        "minecraft:blue_bundle (bundle/selected_item): selection is transient GUI state and is not stored in saves"
-    ));
-    assert!(output.contains("minecraft:trapped_chest (chest):"));
+    assert!(output.contains("special model issues: 1"), "{output}");
+    assert!(!output.contains("minecraft:blue_bundle"));
+    assert!(
+        output.contains("minecraft:trapped_chest (chest): invalid chest half in model definition")
+    );
     assert!(!output.contains("PRIVATE_VALUE"));
 }
 
