@@ -121,6 +121,70 @@ fn hidden_trial_preview_does_not_collect_or_prepare_resources() {
     }
 }
 
+#[test]
+fn trial_text_font_preparation_uses_only_visible_saved_previews() {
+    let dir = tempfile::tempdir().unwrap();
+    write_json(
+        dir.path(),
+        "assets/minecraft/font/default.json",
+        r#"{"providers":[{"type":"space","advances":{" ":4}}]}"#,
+    );
+    write_json(
+        dir.path(),
+        "assets/minecraft/font/alt.json",
+        r#"{"providers":[{"type":"bitmap","file":"minecraft:font/alt.png","ascent":1,"height":1,"chars":["A"]}]}"#,
+    );
+    write_png(dir.path(), "font/alt", 1, 1, &[255; 4]);
+    let materials = blockscope_material::MaterialSet::open(assets(dir.path())).unwrap();
+    let mut text = NbtCompound::default();
+    text.insert(
+        "text".into(),
+        NbtValue::String(r#"{"text":"A","font":"minecraft:alt"}"#.into()),
+    );
+    let hidden = trial(
+        Some("inactive"),
+        Some(("minecraft:text_display", text.clone())),
+        5023,
+    );
+    let visible = trial(
+        Some("waiting_for_players"),
+        Some(("text_display", text)),
+        5023,
+    );
+    let empty = trial(
+        Some("active"),
+        Some(("minecraft:text_display", NbtCompound::default())),
+        5023,
+    );
+    let prepare = |scene, max_texture_bytes| {
+        crate::prepare_entity_mesh(
+            scene,
+            Some(&materials),
+            None,
+            &Default::default(),
+            crate::EntityContentOptions {
+                include_entities: false,
+                include_block_entity_details: true,
+            },
+            max_texture_bytes,
+        )
+    };
+    let prepared = prepare(&hidden, 4096).unwrap();
+    assert_eq!(prepared.resources.text.fonts_loaded, 0);
+    assert!(prepared.mesh.diagnostics.is_empty());
+    let budgeted = prepare(&hidden, 0).unwrap();
+    assert_eq!(budgeted.mesh.textures.bytes(), 0);
+    let prepared = prepare(&visible, 4096).unwrap();
+    assert_eq!(prepared.resources.text.fonts_loaded, 2);
+    assert_eq!(prepared.mesh.statistics.quads, 1);
+    assert!(prepared.mesh.diagnostics.is_empty());
+    assert_eq!(prepare(&visible, 0).err().unwrap().code, "ASSET_LIMIT");
+    let prepared = prepare(&empty, 4096).unwrap();
+    assert_eq!(prepared.resources.text.fonts_loaded, 1);
+    assert_eq!(prepared.mesh.statistics.quads, 0);
+    assert!(prepared.mesh.diagnostics.is_empty());
+}
+
 fn block_pack(root: &std::path::Path) {
     write_png(root, "block/witness", 1, 1, &[13, 23, 37, 255]);
     write_json(
