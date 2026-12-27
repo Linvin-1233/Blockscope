@@ -98,15 +98,9 @@ fn arrow_shake_ticks(entity: &Entity, version: i32) -> Option<u8> {
     // default for missing tags, but leave present nonnumeric tags unhandled.
     match entity.data.get("shake") {
         None => Some(0),
-        Some(value) => numeric_byte(value, version),
-    }
-}
-
-fn numeric_byte(value: &NbtValue, version: i32) -> Option<u8> {
-    match value {
-        NbtValue::Float(value) => Some(arrow_floor(f64::from(*value), version) as u8),
-        NbtValue::Double(value) => Some(arrow_floor(*value, version) as u8),
-        value => integer(Some(value)).map(|value| value as u8),
+        Some(NbtValue::Float(value)) => Some(arrow_floor(f64::from(*value), version) as u8),
+        Some(NbtValue::Double(value)) => Some(arrow_floor(*value, version) as u8),
+        value => integer(value).map(|value| value as u8),
     }
 }
 
@@ -252,11 +246,8 @@ fn legacy_arrow_tipped(entity: &Entity, named_effects: bool) -> bool {
                 continue;
             }
             has_effect = true;
-            if effect
-                .get(particles_key)
-                .and_then(|value| numeric_byte(value, 3465))
-                != Some(0)
-            {
+            // MobEffectInstance only overrides the visible default for Byte tags.
+            if !matches!(effect.get(particles_key), Some(NbtValue::Byte(0))) {
                 return true;
             }
         }
