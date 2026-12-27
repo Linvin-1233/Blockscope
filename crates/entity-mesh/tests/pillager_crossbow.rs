@@ -111,8 +111,7 @@ fn pack(root: &Path) {
         ("arrow", [0, 255, 0, 255]),
         ("rocket", [0, 0, 255, 255]),
     ] {
-        write(
-            &root.join(format!("assets/minecraft/models/item/{name}.json")),
+        let model = if name == "crossbow" {
             json!({
                 "textures":{"all":format!("item/{name}")},
                 "display":{
@@ -121,11 +120,18 @@ fn pack(root: &Path) {
                     "fixed":{"translation":[128,128,128]}
                 },
                 "elements":[{"from":[0,0,0],"to":[16,16,16],"faces":{"north":{"texture":"#all","uv":[0,0,16,16]}}}],
-                "overrides": if name=="crossbow" { json!([
+                "overrides": [
                     {"predicate":{"charged":1},"model":"item/arrow"},
                     {"predicate":{"charged":1,"firework":1},"model":"item/rocket"}
-                ]) } else { json!([]) }
-            }),
+                ]
+            })
+        } else {
+            // Vanilla's charged models inherit the crossbow's geometry and display transforms.
+            json!({"parent":"item/crossbow","textures":{"all":format!("item/{name}")}})
+        };
+        write(
+            &root.join(format!("assets/minecraft/models/item/{name}.json")),
+            model,
         );
         let path = root.join(format!("assets/minecraft/textures/item/{name}.png"));
         fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -435,6 +441,15 @@ fn saved_arrow_and_firework_charge_select_the_correct_item_model() {
             let scene = scene(version, false, false, charge, 1);
             let stacks = collect_item_stacks(&scene, EntityCatalog::builtin().unwrap());
             assert_eq!(stacks.len(), 1);
+            let context = blockscope_item::ItemRenderContext::for_stack(
+                &stacks[0].0,
+                blockscope_item::ItemDisplayContext::ThirdPersonRightHand,
+            );
+            assert_eq!(context.charged, charge.is_some());
+            assert_eq!(
+                context.charged_firework,
+                charge == Some("minecraft:firework_rocket")
+            );
             renderer.prepare(&stacks[0].0, version);
             let snapshot = renderer.snapshot();
             let output = attachments(&scene, Some(&snapshot));
