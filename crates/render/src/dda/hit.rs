@@ -13,7 +13,6 @@ pub(super) struct Hit {
     pub rgba: [f32; 4],
     pub opaque: bool,
     pass: Option<EntityTexturePass>,
-    blend_depth: f64,
     #[cfg(test)]
     pub uv: [f32; 2],
 }
@@ -48,7 +47,7 @@ impl Sample<'_> {
         let world =
             pos.map(|v| std::array::from_fn(|i| f64::from(order.0[i]) * 16. + f64::from(v[i])));
         let projected = world.map(|p| self.camera.project(p));
-        self.hit_projected(order, quad, projected, normal, 0.0, |ix| {
+        self.hit_projected(order, quad, projected, normal, |ix| {
             crate::depth::Plane::through(&ix.map(|i| world[i]), self.camera)
         })
     }
@@ -59,7 +58,6 @@ impl Sample<'_> {
         quad: &Quad,
         projected: [[f64; 3]; 4],
         normal: [f32; 3],
-        eye_order_depth: f64,
         plane_for: impl Fn([usize; 3]) -> Option<crate::depth::Plane>,
     ) -> [Option<Hit>; 2] {
         let mut hits = [None; 2];
@@ -142,11 +140,6 @@ impl Sample<'_> {
                 rgba,
                 opaque: portal.is_some() || quad.layer != RenderLayer::Translucent,
                 pass,
-                blend_depth: if matches!(pass, Some(EntityTexturePass::DragonEyes { .. })) {
-                    eye_order_depth
-                } else {
-                    depth
-                },
                 #[cfg(test)]
                 uv,
             });
@@ -209,7 +202,7 @@ fn resolve_entity_passes(hits: &mut [Hit], background: [f32; 4]) -> [u8; 4] {
     hits.sort_unstable_by(|a, b| {
         b.opaque
             .cmp(&a.opaque)
-            .then_with(|| a.blend_depth.total_cmp(&b.blend_depth))
+            .then_with(|| a.depth.total_cmp(&b.depth))
             .then_with(|| b.order.cmp(&a.order))
     });
     let mut color = background;
@@ -263,7 +256,6 @@ mod tests {
             rgba,
             opaque,
             pass: None,
-            blend_depth: depth,
             uv: [0.; 2],
         }
     }

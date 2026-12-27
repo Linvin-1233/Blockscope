@@ -4,11 +4,11 @@ use super::{
     hit::{Order, Sample},
 };
 use crate::rasterizer::{
-    project::{eye_sort_depth, lossless_points, visible_normal},
+    project::{lossless_points, visible_normal},
     quad_bounds, quad_misses_sample_grid,
 };
 use crate::{Camera, RenderOptions, RenderPrecision};
-use blockscope_material::{EntityTexturePass, TextureSet};
+use blockscope_material::TextureSet;
 use blockscope_mesh::{MeshError, MeshPage, Quad};
 
 struct Surface {
@@ -17,7 +17,6 @@ struct Surface {
     projected: [[f64; 3]; 4],
     normal: [f32; 3],
     order: Order,
-    eye_order_depth: f64,
 }
 pub(super) struct Supplement {
     surfaces: Vec<Surface>,
@@ -60,12 +59,6 @@ impl Supplement {
                 };
                 let pass = textures.and_then(|set| set.entity_texture_pass(quad.texture));
                 let mut projected = world.map(|p| camera.project(p));
-                let eye_order_depth = if matches!(pass, Some(EntityTexturePass::DragonEyes { .. }))
-                {
-                    eye_sort_depth(&projected)
-                } else {
-                    0.0
-                };
                 if pass.is_some()
                     && (options.precision == RenderPrecision::Fast
                         || lossless_points(world, camera).is_none())
@@ -100,7 +93,6 @@ impl Supplement {
                         projected,
                         normal,
                         order,
-                        eye_order_depth,
                     },
                 )?;
                 for y in y0..=y1 {
@@ -127,14 +119,9 @@ impl Supplement {
         {
             let s = &self.surfaces[i];
             for hit in sample
-                .hit_projected(
-                    s.order,
-                    &s.quad,
-                    s.projected,
-                    s.normal,
-                    s.eye_order_depth,
-                    |_| crate::depth::Plane::unpack(s.plane, &s.projected),
-                )
+                .hit_projected(s.order, &s.quad, s.projected, s.normal, |_| {
+                    crate::depth::Plane::unpack(s.plane, &s.projected)
+                })
                 .into_iter()
                 .flatten()
             {
