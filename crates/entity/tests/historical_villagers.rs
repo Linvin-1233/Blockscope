@@ -30,11 +30,29 @@ fn compound<const N: usize>(entries: [(String, NbtValue); N]) -> NbtCompound {
     }
 }
 
-fn textures(resolved: &ResolvedEntity) -> &[String] {
+fn drawn_textures(resolved: &ResolvedEntity) -> Vec<&str> {
+    fn mark_slots(parts: &[ModelPart], used: &mut [bool]) {
+        for part in parts {
+            for cuboid in &part.boxes {
+                used[cuboid.texture] = true;
+            }
+            mark_slots(&part.children, used);
+        }
+    }
     let VariantModel::Parts(parts) = &resolved.variant.model else {
         panic!("expected villager texture slots");
     };
-    &parts.textures
+    let ResolvedModel::Parts { family } = &resolved.model else {
+        panic!("expected villager parts");
+    };
+    let mut used = vec![false; parts.textures.len()];
+    mark_slots(&family.parts, &mut used);
+    parts
+        .textures
+        .iter()
+        .zip(used)
+        .filter_map(|(texture, used)| used.then_some(texture.as_str()))
+        .collect()
 }
 
 fn part<'a>(resolved: &'a ResolvedEntity, name: &str) -> Option<&'a ModelPart> {
@@ -82,12 +100,12 @@ fn clothing_follows_profession_level_age_and_hat_metadata() {
     for species in ["villager", "zombie_villager"] {
         for version in [3578, 4556] {
             let none = catalog.resolve(&villager(species, "minecraft:snow", "none", 5), version);
-            assert_eq!(textures(&none).len(), 2);
-            assert!(textures(&none)[1].ends_with("/type/snow"));
+            assert_eq!(drawn_textures(&none).len(), 2);
+            assert!(drawn_textures(&none)[1].ends_with("/type/snow"));
 
             let nitwit = catalog.resolve(&villager(species, "snow", "nitwit", 5), version);
-            assert_eq!(textures(&nitwit).len(), 3);
-            assert!(textures(&nitwit)[2].ends_with("/profession/nitwit"));
+            assert_eq!(drawn_textures(&nitwit).len(), 3);
+            assert!(drawn_textures(&nitwit)[2].ends_with("/profession/nitwit"));
 
             for (biome, profession, level, badge, type_has_hat) in [
                 ("snow", "minecraft:farmer", 9, "diamond", false),
@@ -97,7 +115,7 @@ fn clothing_follows_profession_level_age_and_hat_metadata() {
             ] {
                 let mut entity = villager(species, biome, profession, level);
                 let adult = catalog.resolve(&entity, version);
-                assert!(textures(&adult)[3].ends_with(&format!("/profession_level/{badge}")));
+                assert!(drawn_textures(&adult)[3].ends_with(&format!("/profession_level/{badge}")));
                 let hat = part(&adult, "hat").unwrap();
                 assert_eq!(hat.boxes.iter().any(|b| b.texture == 1), type_has_hat);
                 assert!(hat.boxes.iter().any(|b| b.texture == 2));
@@ -124,7 +142,7 @@ fn clothing_follows_profession_level_age_and_hat_metadata() {
                     },
                 );
                 let child = catalog.resolve(&entity, version);
-                assert_eq!(textures(&child).len(), 2);
+                assert_eq!(drawn_textures(&child).len(), 2);
                 assert_eq!(
                     part(&child, "hat")
                         .unwrap()
@@ -199,7 +217,10 @@ fn child_geometry_and_armor_preserve_atlas_dimensions_and_saved_rotation() {
         assert_eq!(head.pivot, [0.0, 12.0, 0.0]);
         assert_eq!(head.scale, [0.75; 3]);
         assert_eq!(head.boxes[0].to[0] - head.boxes[0].from[0], 8.0);
-        assert_eq!(textures(&resolved).last().unwrap(), armor_texture);
+        assert_eq!(
+            drawn_textures(&resolved).last().copied(),
+            Some(armor_texture)
+        );
         let armor = part(&resolved, "armor_head_0_head").unwrap();
         assert_eq!(armor.pivot, head.pivot);
         assert_eq!(armor.scale, head.scale);
@@ -276,7 +297,7 @@ fn saved_babies_use_the_atlas_of_their_release() {
             assert!(!resolved.version_fallback && !resolved.variant_fallback);
             assert_eq!(resolved.variant.id, "baby", "{species}/{version}");
             assert_eq!(
-                textures(&resolved),
+                drawn_textures(&resolved),
                 [
                     format!("entity/{species}/{species}{suffix}"),
                     format!("entity/{species}/{type_dir}/desert"),
@@ -327,7 +348,7 @@ fn adult_profession_and_level_controls_work_at_both_atlas_boundaries() {
                 .flatten()
                 .collect();
                 assert_eq!(
-                    textures(&resolved),
+                    drawn_textures(&resolved),
                     expected,
                     "{species}/{profession}/{level}/{version}"
                 );

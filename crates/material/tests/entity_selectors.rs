@@ -1,4 +1,4 @@
-use blockscope_material::{AssetSource, EntityMaterialSet};
+use blockscope_material::{AssetSource, EntityMaterialSet, EntityTexture};
 use blockscope_nbt::{NbtCompound, NbtValue};
 use blockscope_scene::Entity;
 use std::sync::Arc;
@@ -59,18 +59,62 @@ fn villager_selectors_cover_type_profession_and_level_slots() {
 }
 
 #[test]
-fn level_zero_leaves_the_badge_slot_optional() {
+fn skilled_profession_levels_clamp_to_the_badge_table() {
     let set = set();
-    let material = set.resolve(
-        &entity("minecraft:villager", villager_data("farmer", 0, false)),
-        4903,
-    );
+    for (level, badge) in [
+        (-2, "stone"),
+        (0, "stone"),
+        (1, "stone"),
+        (2, "iron"),
+        (3, "gold"),
+        (4, "emerald"),
+        (5, "diamond"),
+        (9, "diamond"),
+    ] {
+        let material = set.resolve(
+            &entity("minecraft:villager", villager_data("farmer", level, false)),
+            4903,
+        );
+        assert_eq!(material.textures.len(), 4, "{level}");
+        assert_eq!(
+            material.textures[3].path,
+            format!("entity/villager/profession_level/{badge}"),
+            "{level}"
+        );
+        assert!(!material.textures[3].optional, "{level}");
+    }
+}
 
-    assert_eq!(material.textures.len(), 4);
-    assert!(material.textures[3].texture.is_none());
-    assert!(material.textures[3].optional);
-    assert!(!material.textures[3].missing);
-    assert!(material.textures[3].path.is_empty());
+fn assert_absent_slot(texture: &EntityTexture) {
+    assert!(texture.texture.is_none());
+    assert!(texture.optional);
+    assert!(!texture.missing);
+    assert!(texture.path.is_empty());
+}
+
+#[test]
+fn unassigned_adult_clothing_keeps_optional_slots_without_loading_textures() {
+    let set = set();
+    for species in ["villager", "zombie_villager"] {
+        let id = format!("minecraft:{species}");
+        for version in [3465, 4671, 4903] {
+            for data in [NbtCompound::default(), villager_data("none", 5, false)] {
+                let material = set.resolve(&entity(&id, data), version);
+                assert_eq!(material.textures.len(), 4, "{id}/{version}");
+                assert_absent_slot(&material.textures[2]);
+                assert_absent_slot(&material.textures[3]);
+            }
+
+            let nitwit = set.resolve(&entity(&id, villager_data("nitwit", 5, false)), version);
+            assert_eq!(nitwit.textures.len(), 4, "{id}/{version}");
+            assert_eq!(
+                nitwit.textures[2].path,
+                format!("entity/{species}/profession/nitwit")
+            );
+            assert!(!nitwit.textures[2].optional);
+            assert_absent_slot(&nitwit.textures[3]);
+        }
+    }
 }
 
 #[test]
@@ -116,6 +160,27 @@ fn zombie_villagers_use_their_own_texture_tree() {
 }
 
 #[test]
+fn zombie_villager_armor_follows_the_optional_clothing_slots() {
+    let set = set();
+    let mut data = villager_data("none", 5, false);
+    let mut helmet = NbtCompound::default();
+    helmet.insert(
+        "id".into(),
+        NbtValue::String("minecraft:iron_helmet".into()),
+    );
+    let mut equipment = NbtCompound::default();
+    equipment.insert("head".into(), NbtValue::Compound(helmet));
+    data.insert("equipment".into(), NbtValue::Compound(equipment));
+    let material = set.resolve(&entity("minecraft:zombie_villager", data), 4903);
+
+    assert_eq!(material.textures.len(), 5);
+    assert_absent_slot(&material.textures[2]);
+    assert_absent_slot(&material.textures[3]);
+    assert_eq!(material.textures[4].path, "entity/equipment/humanoid/iron");
+    assert!(!material.textures[4].optional);
+}
+
+#[test]
 fn different_professions_do_not_share_material_cache_entries() {
     let set = set();
     let farmer = set.resolve(
@@ -153,7 +218,6 @@ fn all_villager_selector_cases_resolve_to_jar_paths() {
         "shepherd",
         "toolsmith",
         "weaponsmith",
-        "none",
     ];
 
     for profession in professions {
@@ -161,26 +225,11 @@ fn all_villager_selector_cases_resolve_to_jar_paths() {
             &entity("minecraft:villager", villager_data(profession, 1, false)),
             4903,
         );
-        let expected = if profession == "none" {
-            "nitwit"
-        } else {
-            profession
-        };
+        assert_eq!(material.textures.len(), 4, "{profession}");
         assert_eq!(
             material.textures[2].path,
-            format!("entity/villager/profession/{expected}")
+            format!("entity/villager/profession/{profession}")
         );
-    }
-
-    for level in 1..=5 {
-        let material = set.resolve(
-            &entity("minecraft:villager", villager_data("farmer", level, false)),
-            4903,
-        );
-        assert!(
-            material.textures[3]
-                .path
-                .starts_with("entity/villager/profession_level/")
-        );
+        assert!(!material.textures[2].optional);
     }
 }
