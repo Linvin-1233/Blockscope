@@ -1,19 +1,24 @@
 use super::*;
+use crate::block_entity_registry::block_entity_owner;
 use blockscope_mesh::{MeshLimits, SceneBlockView};
 
 pub(super) fn is_paired_chest(state: &BlockStateKey) -> bool {
-    matches!(name(state), "chest" | "trapped_chest")
-        && state
-            .properties
-            .get("type")
-            .is_some_and(|kind| kind != "single")
+    state
+        .properties
+        .get("type")
+        .is_some_and(|kind| kind != "single")
+        // Use the registry union for the chest family; dispatch checks the saved version.
+        && matches!(
+            block_entity_owner(&state.name, 0),
+            Some("minecraft:chest" | "minecraft:trapped_chest")
+        )
 }
 pub(super) fn prepare(scene: &Scene) -> Result<Option<SceneBlockView<'_>>, EntityMeshError> {
     let needed = scene.regions.iter().any(|region| {
-        region
-            .block_entities
-            .iter()
-            .any(|block| state_at(region, block.local_pos).is_some_and(is_paired_chest))
+        let v = version(scene, region);
+        region.block_entities.iter().any(|block| {
+            dispatch_state(region, block, v).is_ok_and(|state| state.is_some_and(is_paired_chest))
+        })
     });
     if !needed {
         return Ok(None);

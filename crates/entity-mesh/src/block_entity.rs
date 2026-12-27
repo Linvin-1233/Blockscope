@@ -6,7 +6,7 @@ use crate::diagnostics::{
 };
 use crate::{EntityMesh, EntityMeshError, EntityMeshLimits, EntityQuad, PageBuilder, Transform};
 use blockscope_item::{ItemSnapshot, ItemStack};
-use blockscope_material::{AssetSource, TextureSet};
+use blockscope_material::{AssetSource, MaterialSnapshot, TextureSet};
 use blockscope_mesh::{BlockModel, NO_TEXTURE, RenderLayer};
 use blockscope_nbt::{NbtCompound, NbtValue};
 use blockscope_scene::{BlockEntity, BlockStateKey, Region, Scene};
@@ -152,7 +152,7 @@ pub fn audit_block_entity_reads(
         }
     } else if name(state) == "moving_piston" {
         piston::audit_reads(data, &mut read);
-    } else if supported(state) {
+    } else if supported(state, data) {
         items::visible_items_with_reads(state, data, version, &mut read);
     }
     Ok(paths)
@@ -174,12 +174,13 @@ pub(crate) fn facing(state: &BlockStateKey) -> f64 {
         _ => 180.0,
     }
 }
-fn supported(state: &BlockStateKey) -> bool {
+fn supported(state: &BlockStateKey, data: &NbtCompound) -> bool {
     if state.name.contains(':') && !state.name.starts_with("minecraft:") {
         return false;
     }
     let n = name(state);
     neighbors::is_paired_chest(state)
+        || (n == "beacon" && matches!(data.get("Levels"), Some(NbtValue::Int(1..=4))))
         || n.ends_with("_banner")
         || n.ends_with("_head")
         || n.ends_with("_skull")
@@ -210,7 +211,7 @@ pub fn has_block_entity_details(scene: &Scene) -> bool {
         r.block_entities
             .iter()
             .any(|b| match dispatch_state(r, b, v) {
-                Ok(state) => state.is_some_and(supported),
+                Ok(state) => state.is_some_and(|state| supported(state, &b.data)),
                 Err(_) => true,
             })
     })
@@ -224,7 +225,7 @@ pub fn collect_block_entity_item_stacks(scene: &Scene) -> Vec<(ItemStack, i32)> 
             let Ok(Some(state)) = dispatch_state(r, b, v) else {
                 continue;
             };
-            if !supported(state) {
+            if !supported(state, &b.data) {
                 continue;
             }
             if validate_nbt(&b.data).is_err() {
@@ -308,7 +309,7 @@ pub fn append_block_entity_details(
         let v = version(scene, r);
         for (index, b) in r.block_entities.iter().enumerate() {
             let state = match dispatch_state(r, b, v) {
-                Ok(Some(state)) if supported(state) => Ok(state),
+                Ok(Some(state)) if supported(state, &b.data) => Ok(state),
                 Err(check) => Err(check),
                 _ => continue,
             };
@@ -467,6 +468,27 @@ pub fn append_block_entity_details(
     });
     mesh.diagnostics.extend(diagnostics);
     Ok(replacements)
+}
+
+pub(crate) fn missing_static_skull_diagnostic(
+    region: &Region,
+    record: &BlockEntity,
+    index: usize,
+    version: i32,
+    materials: &MaterialSnapshot,
+) -> Option<EntityMeshDiagnostic> {
+    if materials.textures().missing_paths().is_empty() {
+        return None;
+    }
+    let state = dispatch_state(region, record, version).ok()??;
+    let atlas = surfaces::missing_static_skull_atlas(state, materials)?;
+    Some(block_diagnostic(
+        region,
+        record,
+        index,
+        MISSING_TEXTURE,
+        &format!("texture: skull atlas {atlas} unavailable; saved base geometry is retained"),
+    ))
 }
 
 fn block_diagnostic(

@@ -1,5 +1,5 @@
 use super::*;
-use blockscope_material::MaterialErrorCode;
+use blockscope_material::{MaterialErrorCode, MaterialKind, MaterialSnapshot};
 use blockscope_mesh::{EndPortalSurface, Rgba};
 
 pub(super) fn prepare(
@@ -11,6 +11,12 @@ pub(super) fn prepare(
 ) -> Result<DetailOutput, EntityMeshError> {
     let mut output = DetailOutput::new();
     let n = name(state);
+    if n == "beacon" {
+        output.diagnostic(
+            MISSING_CONTEXT,
+            "Levels: beacon beam requires pyramid and sky visibility from the source world",
+        );
+    }
     if n.ends_with("_banner") {
         banner(&mut output, source, textures, state, data, version);
     }
@@ -91,6 +97,32 @@ pub(super) fn diagnose_portal(
         );
     }
     Ok(())
+}
+
+pub(super) fn missing_static_skull_atlas(
+    state: &BlockStateKey,
+    materials: &MaterialSnapshot,
+) -> Option<String> {
+    let n = name(state);
+    if matches!(n, "player_head" | "player_wall_head")
+        || !(n.ends_with("_head") || n.ends_with("_skull"))
+    {
+        return None;
+    }
+    let info = materials.info_for(state)?;
+    if info.kind != MaterialKind::Fallback || info.textured {
+        return None;
+    }
+    let atlas = blockscope_mesh::block_entity_geometry(state)?
+        .textures
+        .into_iter()
+        .next()?
+        .path;
+    materials
+        .textures()
+        .missing_paths()
+        .contains(&atlas)
+        .then_some(atlas)
 }
 
 fn banner(

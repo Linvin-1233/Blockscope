@@ -218,11 +218,6 @@ impl Record {
                 && facing_valid
                 && registered != Some(false)
         });
-        if matched.is_some() && canonical == "minecraft:beacon" {
-            // The renderer only supplies a base. Even a saved Levels value
-            // cannot establish sky visibility, beam sections or pyramid state.
-            diagnose("ENTITY_MESH_MISSING_CONTEXT", "Levels");
-        }
         let geometry = matched.and_then(|s| geometry(s, colors));
         let material = matched.zip(materials).and_then(|(state, materials)| {
             let resolved = materials.resolve(state);

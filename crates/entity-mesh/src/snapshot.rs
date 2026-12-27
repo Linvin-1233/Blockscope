@@ -528,6 +528,14 @@ pub(crate) fn build_entity_mesh_for_content(
     {
         let version = crate::block_entity::version(scene, region);
         for (index, entity) in region.block_entities.iter().enumerate() {
+            if let Some(materials) = inputs.materials
+                && let Some(diagnostic) = crate::block_entity::missing_static_skull_diagnostic(
+                    region, entity, index, version, materials,
+                )
+            {
+                statistics.missing_textures += 1;
+                diagnostics.push(diagnostic);
+            }
             let Some(geometry) = crate::sign::sign_at(region, entity, version) else {
                 continue;
             };
