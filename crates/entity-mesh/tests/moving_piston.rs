@@ -197,6 +197,38 @@ fn carried_block_moves_without_inventing_a_head_and_expands_bounds() {
     let disabled = prepare(&scene, Some(&assets), false);
     assert_eq!(disabled.mesh.statistics.quads, 0);
     assert_eq!(disabled.render_bounds, scene.bounds);
+
+    let content = EntityContentOptions {
+        include_entities: false,
+        include_block_entity_details: true,
+    };
+    for (limits, max_texture_bytes, expected_code) in [
+        (
+            MeshLimits {
+                max_quads: 0,
+                ..Default::default()
+            },
+            u64::MAX,
+            "ENTITY_MESH_LIMIT",
+        ),
+        (MeshLimits::default(), 3, "ASSET_LIMIT"),
+    ] {
+        let error = prepare_scene_mesh(
+            &scene,
+            Some(&assets),
+            &limits,
+            ScenePreparationOptions {
+                content,
+                threads: 1,
+                max_texture_bytes,
+                ..Default::default()
+            },
+            None,
+        )
+        .err()
+        .expect("saved geometry and textures must count toward the existing budgets");
+        assert_eq!(error.code, expected_code);
+    }
 }
 
 #[test]
@@ -239,22 +271,40 @@ fn extension_and_retraction_select_different_head_phases() {
 }
 
 #[test]
-fn absent_and_empty_records_stay_empty_and_invalid_progress_is_diagnosed() {
+fn absent_and_empty_records_stay_empty_and_invalid_fields_are_diagnosed() {
     for record in [None, Some(NbtCompound::default())] {
         let result = prepare(&scene(5023, record), None, true);
         assert_eq!(result.mesh.statistics.quads, 0);
         assert!(result.report.diagnostics.is_empty());
     }
 
-    let invalid = scene(
-        5023,
-        Some(payload("gold_block", &[], 5, f32::NAN, true, false)),
-    );
-    let result = prepare(&invalid, None, true);
+    for (field, value) in [
+        ("progress", NbtValue::Float(f32::NAN)),
+        ("facing", NbtValue::Int(6)),
+        ("source", NbtValue::Byte(2)),
+        (
+            "blockState",
+            NbtValue::String("minecraft:gold_block".into()),
+        ),
+    ] {
+        let mut data = payload("gold_block", &[], 5, 0.5, true, false);
+        data.insert(field.into(), value);
+        let invalid = scene(5023, Some(data));
+        let result = prepare(&invalid, None, true);
+        assert_eq!(result.mesh.statistics.quads, 0);
+        assert_eq!(result.render_bounds, invalid.bounds);
+        assert_eq!(result.report.diagnostics.len(), 1);
+        let diagnostic = &result.report.diagnostics[0];
+        assert_eq!(diagnostic.code, "ENTITY_MESH_INVALID_BLOCK_ENTITY_STATE");
+        assert!(diagnostic.message.contains(&format!("{field}:")));
+    }
+
+    let without_assets = scene(5023, Some(payload("piston_head", &[], 5, 0.5, true, true)));
+    let result = prepare(&without_assets, None, true);
     assert_eq!(result.mesh.statistics.quads, 0);
-    assert_eq!(result.render_bounds, invalid.bounds);
     assert_eq!(result.report.diagnostics.len(), 1);
-    let diagnostic = &result.report.diagnostics[0];
-    assert_eq!(diagnostic.code, "ENTITY_MESH_INVALID_BLOCK_ENTITY_STATE");
-    assert!(diagnostic.message.contains("progress"));
+    assert_eq!(
+        result.report.diagnostics[0].code,
+        "ENTITY_MESH_MISSING_MODEL"
+    );
 }
