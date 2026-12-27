@@ -14,6 +14,10 @@ fn entity(species: &str) -> Entity {
 }
 
 fn custom_catalog(species: &str, family: &str) -> EntityCatalog {
+    custom_catalog_with_part(species, family, "body")
+}
+
+fn custom_catalog_with_part(species: &str, family: &str, part: &str) -> EntityCatalog {
     let entities = json!({
         "schemaVersion": 1,
         "entities": [{
@@ -43,8 +47,8 @@ fn custom_catalog(species: &str, family: &str) -> EntityCatalog {
             "reviewed": false,
             "sourceVersion": "custom",
             "parts": [{
-                "name": "body",
-                "boxes": [{"from": [1, 2, 3], "to": [4, 5, 6], "uv": [0, 0]}]
+                "name": part,
+                "boxes": [{"from": [1, 2, 3], "to": [4, 5, 6], "uv": [0, 0], "mirror": true}]
             }]
         }]
     });
@@ -88,6 +92,26 @@ fn custom_ranges_accept_unlisted_versions_between_their_bounds() {
     assert!(catalog.resolve(&donkey, 4557).version_fallback);
 }
 
+#[test]
+fn custom_arrow_ranges_accept_unlisted_versions_without_claiming_shake_support() {
+    let mut fallback = Vec::new();
+    for species in ["arrow", "spectral_arrow"] {
+        let catalog = custom_catalog(species, "my_arrow");
+        let mut arrow = entity(species);
+        arrow.rotation = [42.0, 12.0];
+        arrow.data.insert("shake".into(), NbtValue::Byte(7));
+        let resolved = catalog.resolve(&arrow, 4555);
+        assert!(resolved.known && !resolved.variant_fallback, "{species}");
+        assert_eq!(resolved.pose.pitch, 12.0, "{species}");
+        assert!(!resolved.code_paths.contains("shake"), "{species}");
+        if resolved.version_fallback {
+            fallback.push(species);
+        }
+        assert!(catalog.resolve(&arrow, 4557).version_fallback, "{species}");
+    }
+    assert!(fallback.is_empty(), "unexpected version fallback: {fallback:?}");
+}
+
 fn assert_custom_model(catalog: &EntityCatalog, entity: &Entity, version: i32, family_id: &str) {
     let resolved = catalog.resolve(entity, version);
     assert!(resolved.known && !resolved.version_fallback && !resolved.variant_fallback);
@@ -123,4 +147,77 @@ fn custom_cat_retains_its_own_coat_and_saved_sitting_pose() {
     assert_custom_model(&catalog, &cat, 4435, "cat_adult");
     let resolved = catalog.resolve(&cat, 4435);
     assert_eq!(resolved.pose.part_rotations["body"], [-45.0, 0.0, 0.0]);
+}
+
+#[test]
+fn custom_pig_keeps_its_geometry_atlas_and_scales() {
+    let catalog = custom_catalog("pig", "my_pig");
+    let pig = entity("pig");
+    let resolved = catalog.resolve(&pig, 4435);
+    let ResolvedModel::Parts { family } = &resolved.model else {
+        panic!("expected parts model");
+    };
+    let VariantModel::Parts(parts) = &resolved.variant.model else {
+        panic!("expected parts variant");
+    };
+    let declared = catalog
+        .families()
+        .find(|family| family.id == "my_pig")
+        .unwrap();
+    assert_eq!(
+        (
+            family.parts == declared.parts,
+            family.texture_size,
+            resolved.pose.scale,
+            parts.scale
+        ),
+        (true, [16, 16], 2.0, 2.0),
+    );
+    assert_custom_model(&catalog, &pig, 4435, "my_pig");
+}
+
+#[test]
+fn custom_armadillo_keeps_its_body_in_the_saved_shell_state() {
+    let catalog = custom_catalog("armadillo", "my_armadillo");
+    let mut armadillo = entity("armadillo");
+    armadillo
+        .data
+        .insert("state".into(), NbtValue::String("scared".into()));
+    assert_custom_model(&catalog, &armadillo, 4435, "my_armadillo");
+}
+
+#[test]
+fn custom_pig_does_not_gain_a_builtin_saddle_layer() {
+    let catalog = custom_catalog("pig", "my_pig");
+    let mut pig = entity("pig");
+    pig.data.insert("Saddle".into(), NbtValue::Byte(1));
+    let textures = [4189, 4435].map(|version| {
+        let resolved = catalog.resolve(&pig, version);
+        let VariantModel::Parts(parts) = &resolved.variant.model else {
+            panic!("expected parts variant");
+        };
+        parts.textures.clone()
+    });
+    assert_eq!(
+        textures,
+        [["example:entity/cartoon"], ["example:entity/cartoon"]]
+    );
+}
+
+#[test]
+fn custom_sheep_does_not_gain_a_historical_undercoat() {
+    let catalog = custom_catalog("sheep", "sheep_adult_wool");
+    let mut sheep = entity("sheep");
+    sheep.data.insert("Color".into(), NbtValue::Byte(14));
+    assert_custom_model(&catalog, &sheep, 4435, "sheep_adult_wool");
+}
+
+#[test]
+fn custom_sheep_retains_its_mirrored_leg_uvs() {
+    let catalog = custom_catalog_with_part("sheep", "my_sheep", "right_front_leg");
+    let resolved = catalog.resolve(&entity("sheep"), 4325);
+    let ResolvedModel::Parts { family } = &resolved.model else {
+        panic!("expected parts model");
+    };
+    assert!(family.parts[0].boxes[0].mirror);
 }
