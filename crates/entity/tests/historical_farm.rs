@@ -212,6 +212,71 @@ fn legacy_chicken_beak_and_wattle_follow_saved_head_pitch() {
 }
 
 #[test]
+fn custom_legacy_chicken_without_a_head_keeps_its_geometry() {
+    let catalog = EntityCatalog::from_json(
+        include_str!("../data/versions.json"),
+        &[r#"{
+            "schemaVersion": 1,
+            "entities": [{
+                "id": "minecraft:chicken",
+                "versions": {"min": 4189, "max": 4189},
+                "category": "animal",
+                "dimensions": {"width": 0.4, "height": 0.7},
+                "defaultVariant": "default",
+                "variants": [{
+                    "id": "default",
+                    "model": {"kind": "parts", "family": "chicken_legacy", "textures": ["entity/chicken"]},
+                    "reviewed": false,
+                    "sourceVersion": "1.21.4"
+                }]
+            }]
+        }"#],
+        &[r#"{
+            "schemaVersion": 1,
+            "families": [{
+                "id": "chicken_legacy",
+                "textureSize": [64, 32],
+                "parts": [{
+                    "name": "beak",
+                    "pivot": [0, 9, -4],
+                    "boxes": [{"from": [-2, 9, -6], "to": [2, 15, -3], "uv": [0, 0]}]
+                }],
+                "reviewed": false,
+                "sourceVersion": "1.21.4"
+            }]
+        }"#],
+    )
+    .unwrap();
+    let resolved = catalog.resolve(&entity("chicken", &[]), 4189);
+    assert!(!resolved.version_fallback);
+    let model = family(&resolved.model);
+    assert_eq!(model.parts.len(), 1);
+    assert_eq!(model.parts[0].name, "beak");
+    assert_eq!(resolved.pose.head_part, None);
+}
+
+#[test]
+fn one_twenty_one_four_pigs_select_the_legacy_saddle_record() {
+    let catalog = EntityCatalog::builtin().unwrap();
+    for (age, expected) in [(0, "pig_legacy"), (-24000, "pig_baby_legacy")] {
+        let pig = entity(
+            "pig",
+            &[("Age", NbtValue::Int(age)), ("Saddle", NbtValue::Byte(1))],
+        );
+        let resolved = catalog.resolve(&pig, 4189);
+        assert!(resolved.entity_type.versions.contains(4189));
+        assert!(!resolved.version_fallback);
+        assert_eq!(family(&resolved.model).id, expected);
+        let VariantModel::Parts(parts) = &resolved.variant.model else {
+            panic!("expected pig saddle model");
+        };
+        assert_eq!(parts.textures, ["entity/pig/pig", "entity/pig/pig_saddle"]);
+        assert!(catalog.resolve(&pig, 4188).version_fallback);
+        assert!(catalog.resolve(&pig, 4190).version_fallback);
+    }
+}
+
+#[test]
 fn legacy_sheep_wool_uses_the_native_palette_without_an_undercoat() {
     let catalog = EntityCatalog::builtin().unwrap();
     for version in [
