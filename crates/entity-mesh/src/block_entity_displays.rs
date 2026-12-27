@@ -1,4 +1,5 @@
 use super::*;
+use crate::attachment::block_attachment_states;
 use blockscope_entity::{ResolvedModel, VariantModel};
 use blockscope_material::{
     EntityMaterialSet, MaterialSet, MaterialSnapshot, ResolvedEntityMaterial,
@@ -249,7 +250,7 @@ pub(super) fn prepare(
                     .iter()
                     .filter(|a| a.kind == blockscope_entity::AttachmentKind::Block)
                     .filter(|a| a.when.as_ref().is_none_or(|p| p.evaluate(entity)))
-                    .filter_map(|a| crate::block::attachment_state(a, entity, &resolved.state)),
+                    .flat_map(|a| block_attachment_states(parts, a, entity, &resolved.state, v)),
             ),
             VariantModel::Block(block) => {
                 states.extend(crate::block::block_variant_state(block, entity))

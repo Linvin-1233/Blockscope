@@ -12,7 +12,26 @@ use blockscope_text::{TextComponent, TextOptions, TextSnapshot};
 use std::collections::BTreeMap;
 
 mod minecart;
-pub(crate) use minecart::minecart_display;
+use minecart::minecart_display;
+
+pub(crate) fn block_attachment_states(
+    parts: &PartsVariant,
+    attachment: &Attachment,
+    entity: &Entity,
+    state: &EntityState,
+    data_version: i32,
+) -> impl Iterator<Item = BlockStateKey> {
+    let display = minecart_display(parts, attachment, entity, state, data_version);
+    let other = if display.is_none() {
+        attachment_state(attachment, entity, state)
+    } else {
+        None
+    };
+    display
+        .into_iter()
+        .flat_map(|display| display.block_states())
+        .chain(other)
+}
 
 #[derive(Debug, Default)]
 pub struct AttachmentOutput {
