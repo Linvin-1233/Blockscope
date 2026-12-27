@@ -76,36 +76,43 @@ impl Sample<'_> {
                 || w[0] * a[2] + w[1] * b[2] + w[2] * c[2],
                 |plane| plane.depth(self.camera, self.xy),
             );
-            let shade = if quad.shade {
-                self.options.lighting.face_shade(normal)
-            } else {
-                1.
-            };
-            let weight = |j: usize| {
-                let ao = if self.options.lighting == LightingProfile::FlatV1 {
-                    1.
-                } else {
-                    quad.ambient_occlusion(ix[j])
-                };
-                let base = quad.color;
-                let mut color = base.map(|v| (v as f64 / 255. * shade as f64 * ao as f64) as f32);
-                color[3] = base[3] as f32 / 255.;
-                color
-            };
-            let colors = [weight(0), weight(1), weight(2)];
             let interp =
                 |v: [f32; 3]| (w[0] * v[0] as f64 + w[1] * v[1] as f64 + w[2] * v[2] as f64) as f32;
-            let mut rgba = std::array::from_fn(|j| interp(colors.map(|c| c[j])));
             let uv = std::array::from_fn(|axis| interp(ix.map(|i| decode_uv(quad.uvs[i])[axis])));
-            if quad.texture != NO_TEXTURE
-                && let Some(t) = self
-                    .textures
-                    .and_then(|s| s.sample(quad.texture, uv, self.options.texture_filter))
-            {
-                for (ch, texel) in rgba.iter_mut().zip(t) {
-                    *ch *= texel;
+            let textures = self.textures.filter(|_| quad.texture != NO_TEXTURE);
+            let portal = textures
+                .filter(|set| set.has_effects())
+                .and_then(|set| set.portal_effect(quad.texture));
+            let filter = self.options.texture_filter;
+            let rgba = if let Some(effect) = portal {
+                self.camera.sample_portal(effect, self.xy, filter)
+            } else {
+                let shade = if quad.shade {
+                    self.options.lighting.face_shade(normal)
+                } else {
+                    1.
+                };
+                let weight = |j: usize| {
+                    let ao = if self.options.lighting == LightingProfile::FlatV1 {
+                        1.
+                    } else {
+                        quad.ambient_occlusion(ix[j])
+                    };
+                    let base = quad.color;
+                    let mut color =
+                        base.map(|v| (v as f64 / 255. * shade as f64 * ao as f64) as f32);
+                    color[3] = base[3] as f32 / 255.;
+                    color
+                };
+                let colors = [weight(0), weight(1), weight(2)];
+                let mut rgba = std::array::from_fn(|j| interp(colors.map(|c| c[j])));
+                if let Some(t) = textures.and_then(|s| s.sample(quad.texture, uv, filter)) {
+                    for (ch, texel) in rgba.iter_mut().zip(t) {
+                        *ch *= texel;
+                    }
                 }
-            }
+                rgba
+            };
             if !accepted(quad.layer, rgba[3]) {
                 continue;
             }
@@ -114,7 +121,7 @@ impl Sample<'_> {
                 depth,
                 order,
                 rgba,
-                opaque: quad.layer != RenderLayer::Translucent,
+                opaque: portal.is_some() || quad.layer != RenderLayer::Translucent,
                 #[cfg(test)]
                 uv,
             });

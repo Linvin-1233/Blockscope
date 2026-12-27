@@ -399,12 +399,11 @@ impl TileBuffer<'_> {
         let local_x0 = self.x0 as i32;
         let local_y0 = self.y0 as i32;
         let width = self.width as usize;
-        let textures = self.textures;
-        let sampled_texture = if TEXTURED {
-            textures.and_then(|textures| textures.get(texture))
-        } else {
-            None
-        };
+        let textures = if TEXTURED { self.textures } else { None };
+        let portal = textures
+            .filter(|set| set.has_effects())
+            .and_then(|set| set.portal_effect(texture));
+        let sampled_texture = textures.and_then(|set| set.get(texture));
         let filter = self.filter;
         let mut tested = 0u64;
         let mut written = 0u64;
@@ -511,6 +510,13 @@ impl TileBuffer<'_> {
                 };
 
                 if depth >= *depth_slot {
+                    continue;
+                }
+
+                if let Some(effect) = portal {
+                    *color_slot = self.camera.sample_portal(effect, [sample_x, py], filter);
+                    *depth_slot = depth;
+                    written += 1;
                     continue;
                 }
 

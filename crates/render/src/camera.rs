@@ -1,6 +1,8 @@
 use crate::{RenderError, RenderOptions};
 use blockscope_scene::Bounds;
 
+mod portal;
+
 /// Orthographic camera derived from scene bounds and a yaw/elevation preset.
 ///
 /// `PartialEq` is exact and exists for the residency selection cache:
