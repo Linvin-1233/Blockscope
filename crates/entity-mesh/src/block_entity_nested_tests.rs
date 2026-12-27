@@ -15,6 +15,118 @@ fn nested(id: &str, mut data: NbtCompound) -> Scene {
     scene.regions[0].data_version = 4903;
     scene
 }
+
+fn trial(state: Option<&str>, saved: Option<(&str, NbtCompound)>, version: i32) -> Scene {
+    let mut root = NbtCompound::default();
+    if let Some((id, mut entity)) = saved {
+        entity.insert("id".into(), NbtValue::String(id.into()));
+        let mut spawn = NbtCompound::default();
+        spawn.insert("entity".into(), NbtValue::Compound(entity));
+        root.insert("spawn_data".into(), NbtValue::Compound(spawn));
+    }
+    let mut scene = scene("minecraft:trial_spawner", root);
+    let region = &mut scene.regions[0];
+    region.data_version = version;
+    if let Some(state) = state {
+        region.palette[0]
+            .properties
+            .insert("trial_spawner_state".into(), state.into());
+    }
+    scene
+}
+
+#[test]
+fn saved_trial_preview_only_draws_in_spinning_states() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = assets(dir.path());
+    for version in [3698, 5023] {
+        for (state, expected_quads) in [
+            (Some("waiting_for_players"), 42),
+            (Some("active"), 42),
+            (Some("inactive"), 0),
+            (Some("waiting_for_reward_ejection"), 0),
+            (Some("ejecting_reward"), 0),
+            (Some("cooldown"), 0),
+            (None, 0),
+        ] {
+            // No zombie texture is supplied: only a visible preview may report its absence.
+            let scene = trial(
+                state,
+                Some(("minecraft:zombie", NbtCompound::default())),
+                version,
+            );
+            let mut mesh = empty_mesh(&scene);
+            append(&scene, &source, &mut mesh, &Default::default()).unwrap();
+            assert_eq!(mesh.statistics.quads, expected_quads, "{version} {state:?}");
+            let expected_codes = if expected_quads == 0 {
+                &[][..]
+            } else {
+                &[MISSING_TEXTURE][..]
+            };
+            assert_eq!(
+                mesh.diagnostics
+                    .iter()
+                    .map(|d| d.code)
+                    .collect::<Vec<_>>(),
+                expected_codes,
+                "{version} {state:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn empty_trial_preview_only_reports_missing_context_in_spinning_states() {
+    let source = AssetSource::new();
+    for (state, expected_codes) in [
+        ("inactive", &[][..]),
+        ("waiting_for_players", &[MISSING_CONTEXT][..]),
+    ] {
+        let scene = trial(Some(state), None, 5023);
+        let mut mesh = empty_mesh(&scene);
+        append(&scene, &source, &mut mesh, &Default::default()).unwrap();
+        assert!(mesh.pages.is_empty(), "{state}");
+        assert_eq!(
+            mesh.diagnostics
+                .iter()
+                .map(|d| d.code)
+                .collect::<Vec<_>>(),
+            expected_codes,
+            "{state}"
+        );
+    }
+}
+
+#[test]
+fn hidden_trial_preview_does_not_collect_or_prepare_resources() {
+    let mut item = NbtCompound::default();
+    item.insert("item".into(), stack("minecraft:witness", 1, 0));
+    let mut text = NbtCompound::default();
+    text.insert(
+        "text".into(),
+        NbtValue::String(r#"{"text":"witness"}"#.into()),
+    );
+    for (state, visible) in [("inactive", false), ("active", true)] {
+        let item_scene = trial(
+            Some(state),
+            Some(("minecraft:item_display", item.clone())),
+            5023,
+        );
+        let text_scene = trial(
+            Some(state),
+            Some(("minecraft:text_display", text.clone())),
+            5023,
+        );
+        let items = collect_block_entity_item_stacks(&item_scene).len();
+        let texts = collect_block_entity_text_components(&text_scene).len();
+        let prepared = displays::prepare(&item_scene, &AssetSource::new(), &Default::default())
+            .unwrap()
+            .is_some();
+        let count = usize::from(visible);
+        assert_eq!((items, texts, prepared), (count, count, visible), "{state}");
+    }
+}
+
 fn block_pack(root: &std::path::Path) {
     write_png(root, "block/witness", 1, 1, &[13, 23, 37, 255]);
     write_json(
