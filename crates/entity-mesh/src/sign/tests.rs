@@ -196,3 +196,128 @@ fn unavailable_sign_glyph_is_reported_without_hiding_other_text() {
     assert!(output.missing_resources);
     assert!(!output.quads.is_empty());
 }
+
+#[test]
+fn missing_sign_fonts_report_saved_line_paths_without_changing_fallback() {
+    use crate::diagnostics::MISSING_TEXT;
+    use crate::{EntityContentOptions, ScenePreparationOptions, prepare_scene_mesh};
+    use blockscope_material::{AssetSource, MaterialSet};
+    use blockscope_mesh::MeshLimits;
+
+    let (dir, _) = text_snapshot();
+    let fonts = dir.path().join("assets/minecraft/font");
+    std::fs::copy(fonts.join("default.json"), fonts.join("custom.json")).unwrap();
+    let mut source = AssetSource::new();
+    source.add_dir(dir.path()).unwrap();
+    let materials = MaterialSet::open(source).unwrap();
+
+    let missing = r#"{"text":"","font":"private-font-name","extra":[{"text":"A"}]}"#;
+    let valid = r#"{"text":"A","font":"custom"}"#;
+    let empty = r#"{"text":"","font":"another-missing"}"#;
+    let record = |x, lines: &[(&str, &str)]| {
+        let mut data = NbtCompound::default();
+        for (field, line) in lines {
+            data.insert((*field).into(), NbtValue::String((*line).into()));
+        }
+        BlockEntity {
+            id: "minecraft:sign".into(),
+            local_pos: [x, 0, 0],
+            data,
+        }
+    };
+    let mut modern = record(2, &[]);
+    for (key, line) in [("front_text", valid), ("back_text", missing)] {
+        let mut side = NbtCompound::default();
+        side.insert(
+            "messages".into(),
+            NbtValue::List(blockscope_nbt::NbtList::new(
+                blockscope_nbt::NbtTagType::String,
+                vec![
+                    NbtValue::String(empty.into()),
+                    NbtValue::String(line.into()),
+                ],
+            )),
+        );
+        modern.data.insert(key.into(), NbtValue::Compound(side));
+    }
+    let region = Region {
+        name: "test signs".into(),
+        origin: [4, 5, 6],
+        size: [4, 1, 1],
+        data_version: 3700,
+        palette: vec![BlockStateKey::simple("minecraft:oak_sign")],
+        states: PackedIndices::from_values(1, &[0; 4]).unwrap(),
+        block_entities: vec![
+            record(0, &[]),
+            record(1, &[("Text1", empty), ("Text2", missing)]),
+            modern,
+            record(3, &[("Text1", valid)]),
+        ],
+        entities: vec![],
+        pending_fluid_tick_count: 0,
+        pending_block_tick_count: 0,
+    };
+    let scene = Scene::new(Default::default(), vec![region], vec![]).unwrap();
+    let prepare = |include_block_entity_details| {
+        prepare_scene_mesh(
+            &scene,
+            Some(&materials),
+            &MeshLimits::default(),
+            ScenePreparationOptions {
+                content: EntityContentOptions {
+                    include_entities: false,
+                    include_block_entity_details,
+                },
+                threads: 1,
+                ..Default::default()
+            },
+            None,
+        )
+        .unwrap()
+    };
+    let detailed = prepare(true);
+    let base = prepare(false);
+    assert_eq!(
+        detailed.mesh.statistics.quads - base.mesh.statistics.quads,
+        4
+    );
+    assert!(
+        base.report
+            .diagnostics
+            .iter()
+            .all(|diagnostic| diagnostic.code != MISSING_TEXT)
+    );
+    assert!(scene.diagnostics.is_empty());
+
+    let missing_diagnostics: Vec<_> = detailed
+        .report
+        .diagnostics
+        .iter()
+        .filter(|diagnostic| diagnostic.code == MISSING_TEXT)
+        .map(|diagnostic| {
+            (
+                diagnostic.region.as_str(),
+                diagnostic.entity_id.as_str(),
+                diagnostic.entity_index,
+                diagnostic.message.as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        missing_diagnostics,
+        [
+            (
+                "test signs",
+                "minecraft:sign",
+                1,
+                "block [1, 0, 0]: sign font unavailable at Text2"
+            ),
+            (
+                "test signs",
+                "minecraft:sign",
+                2,
+                "block [2, 0, 0]: sign font unavailable at back_text.messages[1]",
+            ),
+        ],
+    );
+}
