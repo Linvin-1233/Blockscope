@@ -54,6 +54,7 @@ All languages:
 - Lint: `cargo clippy --workspace --all-targets -- -D warnings`
 - Full check: `just check` or `cargo xtask check`
 - Repository automation: the `xtask` crate, run as `cargo xtask <command>`
+- Local synthetic entity visual report: build both first with `cargo build -p blockscope-cli -p xtask`, then run `target/debug/xtask entity-visual-report --bin target/debug/blockscope --fixtures fixtures/private/synthetic --cases fixtures/private/synthetic/cases.json --output renders/handoff/synthetic --size 512` (use a fresh output directory per run; do not pair a stale debug `xtask` with a newly built CLI)
 
 ## Boundaries
 

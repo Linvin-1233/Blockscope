@@ -169,14 +169,35 @@ below are approved. Existing completion and visual gates are unchanged.
 
 ### Entity handoff — 2026-12-27
 
-- [x] Restore official clients and version-specific libraries. LegacyLayerDump
-      reads 204/415/431 layers for 1.20.1/1.21.10/1.21.11; 26.2 entity-sync
-      validates 357 candidates. Preserve synthetic evidence separately from
-      private fixtures and original-client visual approval.
-- [ ] Reproduce the 1.21.10 pig, saddle, armadillo and spawner cases, then
-      verify their historical models, textures, and equipment on both ages.
-- [ ] Check native arrow layers, heading, pitch and saved shake at tick zero
-      for ordinary and spectral arrows in the four inspected versions.
+- [x] Restore all 24 official clients and version-matched libraries locally.
+      With matching libraries, LegacyLayerDump reads 204/415/431 raw layers
+      for 1.20.1/1.21.10/1.21.11; 26.2 entity-sync validates 357 models.
+      Historical versions still require matching dependencies to reproduce;
+      that requirement is resolved locally, and earlier missing-evidence
+      records below are retained as history. Preserve synthetic evidence
+      separately from private fixtures and original-client visual approval.
+- [x] Fix the six 1.21.10 missing-texture cases (pig saddle adult/baby,
+      three armadillo states and the spawned-pig witness) and the
+      1.21.10/1.21.11 saved armadillo static poses.
+- [x] Apply saved arrow shake and add angled gallery samples for
+      3465/4556/4671/4903, plus default falling_block and
+      ominous_item_spawner samples. The gallery output under
+      `renders/handoff/` (excluding the separate synthetic report below)
+      contains 34 cases / 170 images, all pending human review; none has
+      been accepted.
+- [x] Keep the synthetic substitute separate: the original five private
+      files are still missing, so use `fixtures/private/synthetic/cases.json`
+      instead of claiming the private corpus ran. Build both binaries first
+      so a stale debug xtask is not paired with a new CLI:
+      `cargo build -p blockscope-cli -p xtask`, then
+      `target/debug/xtask entity-visual-report --bin target/debug/blockscope --fixtures fixtures/private/synthetic --cases fixtures/private/synthetic/cases.json --output renders/handoff/synthetic --size 512`.
+      Use a fresh output directory for each actual generation run. For
+      `entity-gallery`, use the committed
+      `xtask/data/entity_animal_cases.json` and
+      `xtask/data/entity_arrow_cases.json` cases; see those files for details.
+- [ ] Modern arrow fletching and arrowhead direction remain under
+      independent review; all-version arrow support and final visual
+      acceptance are not complete.
 - [ ] Run the gallery and workspace gates. Keep visual acceptance pending.
 
 ### Local evidence refresh — 2026-12-27
@@ -255,10 +276,11 @@ has been approved; no `reviewed` flag was changed to true.
       preserve both failed intermediate logs and the passing r3 check log.
       Correct the earlier armor-stand X/Z consumer oracle found in misc_models.
       Thirty-three arrow candidates add 165 multi-angle PNGs; all await user review.
-- [ ] Arrow geometry/pose is not complete: 1.20.1 remains a generic billboard,
-      1.21.10 retains a version-fallback billboard, and 1.21.11 still borrows
-      unapproved 26.2 geometry. Heading, pitch and saved shake are not implemented.
-      Texture selection must not be reported as formal full-entity support.
+- [ ] Arrow geometry/pose is not complete for all versions: saved shake and
+      angled gallery samples are now covered for 3465/4556/4671/4903, but
+      modern arrow fletching and arrowhead direction remain under
+      independent review. Texture/shake selection must not be reported as
+      formal full-entity support or final acceptance.
 - [ ] Implement/verify actual glowing outline passes with required viewer/team
       context; retained opaque surfaces and transparent invisible cases do not
       constitute that effect. Other implementation and version gaps below remain
@@ -266,14 +288,19 @@ has been approved; no `reviewed` flag was changed to true.
 - [ ] User individually reviews version/state/variant candidates and supplies
       or confirms independent original-client comparisons. Previous
       implementation images are not original-client references.
-- [ ] Matching local library ABIs are missing for full 1.20.1 / 1.21.10 model
-      bootstrap (Authlib `Property.getName`, DFU `Codec.unit(Object)`). The
-      retained geometry-only startup probe also fails and is not a workaround.
-      The other 20 declared versions have no matching local JAR evidence.
-- [ ] Six 1.21.10 cases still report missing animal textures: pig saddle
-      adult/baby, three armadillo states and the spawned-pig witness.
-      Default falling-block / ominous-item-spawner witnesses also lack required
-      saved payloads; diagnostic-only images are not positive visual proof.
+- [x] Local library resolution for the historical versions: reproduction
+      still requires version-matched libraries, but that requirement is now
+      resolved locally for 1.20.1/1.21.10/1.21.11 (204/415/431 raw layers
+      read), and all 24 official clients are obtained locally. Earlier
+      missing-ABI failures (Authlib `Property.getName`, DFU
+      `Codec.unit(Object)`) and the geometry-only startup probe failure are
+      retained here as history, not current status or visual approval.
+- [x] Six 1.21.10 animal cases that earlier reported missing textures (pig
+      saddle adult/baby, three armadillo states and the spawned-pig witness)
+      are fixed, as are the saved armadillo static poses on 1.21.10/1.21.11.
+      Default falling_block and ominous_item_spawner gallery samples now
+      carry their required payloads. These are implementation/gallery
+      results only, not positive visual proof or approval.
 - [ ] Complete original multi-item scatter/seed fidelity for dropped stacks and
       vault displays, and obtain any required transient/world context. Panda
       transient sitting/held-item state must not be reconstructed from invented
