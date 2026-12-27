@@ -3,6 +3,7 @@
   "families": [
     {
       "id": "boat", "textureSize": [128, 64], "sourceVersion": "26.2", "reviewed": false,
+      "pose": { "fixedRotations": { "left_paddle": [37.5, 37.8653, -11.25], "right_paddle": [37.5, 142.1347, -11.25] } },
       "parts": [{
         "name": "root", "pivot": [0, 0, 0], "scale": [-1, 1, 1], "rotation": [0, -90, 0],
         "children": [
@@ -24,6 +25,7 @@
     },
     {
       "id": "chest_boat", "textureSize": [128, 128], "sourceVersion": "26.2", "reviewed": false,
+      "pose": { "fixedRotations": { "left_paddle": [37.5, 37.8653, -11.25], "right_paddle": [37.5, 142.1347, -11.25] } },
       "parts": [{
         "name": "root", "pivot": [0, 0, 0], "scale": [-1, 1, 1], "rotation": [0, -90, 0],
         "children": [
@@ -48,6 +50,7 @@
     },
     {
       "id": "raft", "textureSize": [128, 64], "sourceVersion": "26.2", "reviewed": false,
+      "pose": { "fixedRotations": { "left_paddle": [37.5, 37.8653, -11.25], "right_paddle": [37.5, 142.1347, -11.25] } },
       "parts": [{
         "name": "root", "pivot": [0, 0, 0], "scale": [-1, 1, 1], "rotation": [0, -90, 0],
         "children": [
@@ -68,6 +71,7 @@
     },
     {
       "id": "chest_raft", "textureSize": [128, 128], "sourceVersion": "26.2", "reviewed": false,
+      "pose": { "fixedRotations": { "left_paddle": [37.5, 37.8653, -11.25], "right_paddle": [37.5, 142.1347, -11.25] } },
       "parts": [{
         "name": "root", "pivot": [0, 0, 0], "scale": [-1, 1, 1], "rotation": [0, -90, 0],
         "children": [
