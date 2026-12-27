@@ -14,19 +14,20 @@ use blockscope_scene::Scene;
 
 /// Decide before drawing any chunk. Only block states used by this scene can
 /// require the effect; the snapshot may retain unrelated cached textures.
-pub(crate) fn stream_uses_portal_effect(
+pub(crate) fn stream_requires_portal_cpu(
     scene: &Scene,
     snapshot: Option<&MaterialSnapshot>,
 ) -> bool {
-    snapshot.is_some_and(|snapshot| {
-        let textures = snapshot.textures();
-        textures.has_effects()
-            && scene.statistics.blocks.keys().any(|state| {
-                snapshot.resolve(state).model.quads.iter().any(|quad| {
-                    quad.texture != NO_TEXTURE && textures.portal_effect(quad.texture).is_some()
+    !cfg!(feature = "gpu")
+        && snapshot.is_some_and(|snapshot| {
+            let textures = snapshot.textures();
+            textures.has_effects()
+                && scene.statistics.blocks.keys().any(|state| {
+                    snapshot.resolve(state).model.quads.iter().any(|quad| {
+                        quad.texture != NO_TEXTURE && textures.portal_effect(quad.texture).is_some()
+                    })
                 })
-            })
-    })
+        })
 }
 
 /// Build a streaming mesh whose chunks are handed to `sink` by value.

@@ -56,7 +56,7 @@ pub(super) fn process_streaming(
     options.render_bounds = Some(render_bounds);
     let auto_backend = options.backend == RenderBackend::Auto;
     if options.backend != RenderBackend::Cpu
-        && crate::stream_uses_portal_effect(&scene, snapshot.as_ref())
+        && crate::stream_requires_portal_cpu(&scene, snapshot.as_ref())
     {
         options.backend = RenderBackend::Cpu;
     } else if auto_backend {

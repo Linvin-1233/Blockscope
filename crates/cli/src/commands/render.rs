@@ -318,7 +318,7 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
 
     let backend_timing = preparation::Stage::new(preparation_timing, "backend_selection");
     if stream_mesh && backend != RenderBackend::Cpu {
-        if crate::stream_uses_portal_effect(&scene, prepared_snapshot.as_ref()) {
+        if crate::stream_requires_portal_cpu(&scene, prepared_snapshot.as_ref()) {
             effective_backend = RenderBackend::Cpu;
         } else if backend == RenderBackend::Auto {
             let estimate = crate::estimate_scene_quads(

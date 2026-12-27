@@ -7,7 +7,7 @@ use crate::{
 use blockscope_render::{
     Background, LightingProfile, RenderBackend, RenderOptions, RenderPrecision, render_mesh,
     render_mesh_with_progress, render_mesh_with_textures, render_mesh_with_textures_and_progress,
-    uses_portal_effect, will_stream, write_png,
+    will_stream, write_png,
 };
 use clap::Args;
 use std::path::PathBuf;
@@ -162,7 +162,8 @@ pub(crate) fn run(args: BenchArgs) -> Result<(), CliError> {
     options.render_bounds = render_bounds;
     apply_render_limits(args.limits.force_limits, &mut options);
     options.validate().map_err(CliError::from)?;
-    if options.backend != RenderBackend::Cpu && uses_portal_effect(&mesh.pages, textures.as_ref()) {
+    if options.backend != RenderBackend::Cpu && crate::portal_requires_cpu(&mesh, textures.as_ref())
+    {
         options.backend = RenderBackend::Cpu;
     }
 

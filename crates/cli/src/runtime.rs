@@ -34,7 +34,7 @@ pub(crate) use content::{
     render_report_json,
 };
 pub(crate) use streaming::{
-    StreamTarget, build_scene_mesh_streaming_owned, stream_target, stream_uses_portal_effect,
+    StreamTarget, build_scene_mesh_streaming_owned, stream_requires_portal_cpu, stream_target,
     try_scene_stream,
 };
 
@@ -104,6 +104,12 @@ pub(crate) fn estimate_scene_quads(
     }
 }
 
+// Builds without wgpu historically accept explicit GPU requests for projected
+// materials on the CPU. A GPU build uses normal adapter and budget admission.
+pub(crate) fn portal_requires_cpu(mesh: &Mesh, textures: Option<&TextureSet>) -> bool {
+    !cfg!(feature = "gpu") && uses_portal_effect(&mesh.pages, textures)
+}
+
 /// Resolve `Auto` for a complete mesh so every view uses the same backend and
 /// multi-view GPU batching sees an explicit `Gpu` value.
 pub(crate) fn resolve_view_backends(
@@ -117,7 +123,7 @@ pub(crate) fn resolve_view_backends(
     if options
         .iter()
         .any(|options| options.backend != RenderBackend::Cpu)
-        && (mesh.has_billboards() || uses_portal_effect(&mesh.pages, textures))
+        && (mesh.has_billboards() || portal_requires_cpu(mesh, textures))
     {
         let mut resolved = options.to_vec();
         for options in &mut resolved {

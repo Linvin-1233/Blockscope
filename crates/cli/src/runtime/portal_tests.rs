@@ -5,7 +5,7 @@ use blockscope_render::{RenderBackend, RenderOptions};
 use blockscope_scene::{BlockStateKey, PackedIndices, Region, Scene, SceneMetadata};
 
 #[test]
-fn gpu_view_batches_fall_back_only_for_referenced_portal_effects() {
+fn projected_view_batches_use_the_compiled_backend_and_keep_ordinary_gpu_requests() {
     let scene = Scene::new(
         SceneMetadata::default(),
         vec![Region {
@@ -33,7 +33,9 @@ fn gpu_view_batches_fall_back_only_for_referenced_portal_effects() {
     let sky = textures.insert_rgba(1, 1, vec![10, 20, 30, 255]).unwrap();
     let layers = textures.insert_rgba(1, 1, vec![50, 60, 70, 255]).unwrap();
     let portal = textures.insert_portal_effect(sky, layers, true).unwrap();
-    mesh.pages[0].quads[0].texture = portal;
+    for quad in &mut mesh.pages[0].quads {
+        quad.texture = portal;
+    }
 
     let first = RenderOptions {
         backend: RenderBackend::Gpu,
@@ -45,7 +47,7 @@ fn gpu_view_batches_fall_back_only_for_referenced_portal_effects() {
     second.yaw += 90.0;
     let views = [first, second];
     let mut backends = Vec::new();
-    render_views_with(
+    let result = render_views_with(
         &scene,
         &mesh,
         Some(&textures),
@@ -53,14 +55,28 @@ fn gpu_view_batches_fall_back_only_for_referenced_portal_effects() {
         2,
         None,
         |output, _, _| {
+            assert!(output.statistics.textured_triangles > 0);
+            assert!(output.rgba.as_chunks::<4>().0.iter().any(|p| p[3] == 255));
             backends.push(output.statistics.backend_used);
             Ok(())
         },
-    )
-    .unwrap();
-    assert_eq!(backends, [RenderBackend::Cpu; 2]);
+    );
+    #[cfg(feature = "gpu")]
+    if blockscope_render::gpu_adapter_info().is_none_or(|info| info.software) {
+        assert!(result.unwrap_err().is_backend_unavailable());
+    } else {
+        result.unwrap();
+        assert_eq!(backends, [RenderBackend::Gpu; 2]);
+    }
+    #[cfg(not(feature = "gpu"))]
+    {
+        result.unwrap();
+        assert_eq!(backends, [RenderBackend::Cpu; 2]);
+    }
 
-    mesh.pages[0].quads[0].texture = sky;
+    for quad in &mut mesh.pages[0].quads {
+        quad.texture = sky;
+    }
     let resolved = resolve_view_backends(&scene, &mesh, Some(&textures), &views);
     assert_eq!(
         resolved.iter().map(|view| view.backend).collect::<Vec<_>>(),
