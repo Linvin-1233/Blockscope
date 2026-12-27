@@ -596,6 +596,92 @@ fn fox_and_dolphin_held_items_require_nonempty_mainhand_and_panda_flags_are_not_
 }
 
 #[test]
+fn historical_fox_uses_the_release_mainhand_at_its_posed_head() {
+    for (version, source, equipment) in [
+        (3578, "HandItems[0]", false),
+        (4080, "HandItems[0]", false),
+        (4189, "HandItems[0]", false),
+        (4325, "equipment.mainhand", true),
+        (4556, "equipment.mainhand", true),
+    ] {
+        for has_item in [true, false] {
+            let main_count = i32::from(has_item);
+            let fox = resolve(
+                "fox",
+                -24000,
+                version,
+                &[
+                    ("Sleeping", NbtValue::Byte(1)),
+                    ("LeftHanded", NbtValue::Byte(1)),
+                    (
+                        "HandItems",
+                        NbtValue::List(blockscope_nbt::NbtList::new(
+                            blockscope_nbt::NbtTagType::Compound,
+                            vec![
+                                stack(
+                                    "sweet_berries",
+                                    if equipment { 1 } else { main_count },
+                                    version >= 3837,
+                                ),
+                                stack("cod", 1, version >= 3837),
+                            ],
+                        )),
+                    ),
+                    (
+                        "equipment",
+                        compound(&[
+                            (
+                                "mainhand",
+                                stack(
+                                    "sweet_berries",
+                                    if equipment { main_count } else { 1 },
+                                    true,
+                                ),
+                            ),
+                            ("offhand", stack("cod", 1, true)),
+                        ]),
+                    ),
+                ],
+            );
+            let VariantModel::Parts(parts) = &fox.variant.model else {
+                panic!("expected fox model");
+            };
+            assert_eq!(
+                parts.attachments.len(),
+                usize::from(has_item),
+                "version={version}"
+            );
+            if let Some(item) = parts.attachments.first() {
+                assert_eq!(item.source.to_string(), source);
+                assert_eq!(
+                    item.item_context,
+                    blockscope_entity::AttachmentItemContext::Ground
+                );
+                assert_eq!(item.transform.rotation, [0.0, -90.0, -90.0]);
+                assert_eq!(item.transform.scale, [0.75, -0.75, 0.75]);
+                let model = family(&fox);
+                let anchor = model
+                    .parts
+                    .iter()
+                    .find(|p| Some(p.name.as_str()) == item.part.as_deref())
+                    .unwrap();
+                let head = model.parts.iter().find(|p| p.name == "head").unwrap();
+                let saved = fox
+                    .pose
+                    .part_translations
+                    .get("head")
+                    .copied()
+                    .unwrap_or_default();
+                assert_eq!(
+                    anchor.pivot,
+                    std::array::from_fn(|axis| head.pivot[axis] + saved[axis])
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn historical_fox_pose_uses_legacy_group_scales_and_no_nonexistent_baby_texture() {
     let fox = resolve("fox", -1, 3465, &[("Sleeping", NbtValue::Byte(1))]);
     assert_eq!(textures(&fox)[0], "entity/fox/fox_sleep");
