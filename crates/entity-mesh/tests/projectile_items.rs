@@ -1,23 +1,24 @@
 use blockscope_entity::{EntityCatalog, VariantModel};
 use blockscope_entity_mesh::{Transform, collect_item_stacks, item_entity_quads};
-use blockscope_item::ItemRenderer;
+use blockscope_item::{ItemRenderer, legacy_tint};
 use blockscope_material::AssetSource;
+use blockscope_mesh::Rgba;
 use blockscope_nbt::{NbtCompound, NbtValue};
 use blockscope_scene::{BlockStateKey, Entity, PackedIndices, Region, Scene, SceneMetadata};
 use std::fs;
 use std::io::{BufWriter, Write};
 
-fn scene(entity: Entity) -> Scene {
+fn scene(entity: Entity, data_version: i32) -> Scene {
     Scene::new(
         SceneMetadata {
-            minecraft_data_version: 3465,
+            minecraft_data_version: data_version,
             ..Default::default()
         },
         vec![Region {
             name: "test".into(),
             origin: [0; 3],
             size: [1; 3],
-            data_version: 3465,
+            data_version,
             palette: vec![BlockStateKey::simple("minecraft:air")],
             states: PackedIndices::new(1, vec![0], 1).unwrap(),
             entities: vec![entity],
@@ -79,7 +80,7 @@ fn thrown_items_default_from_entity_type_without_saved_item_compounds() {
     ];
     for (entity_id, item_id) in cases {
         write_item_model(dir.path(), item_id);
-        let scene = scene(entity(entity_id));
+        let scene = scene(entity(entity_id), 3465);
         let stacks = collect_item_stacks(&scene, catalog);
         assert_eq!(stacks.len(), 1, "{entity_id}");
         assert_eq!(stacks[0].0.id, format!("minecraft:{item_id}"));
@@ -119,6 +120,45 @@ fn thrown_items_default_from_entity_type_without_saved_item_compounds() {
 }
 
 #[test]
+fn empty_thrown_potion_uses_the_default_tint_for_its_version() {
+    let catalog = EntityCatalog::builtin().unwrap();
+    let empty_legacy = Rgba::rgb(0xf8, 0x00, 0xf8);
+    let component_default = Rgba::rgb(0x38, 0x5d, 0xc6);
+    for (version, expected) in [
+        (3463, empty_legacy),
+        (3700, empty_legacy),
+        (3837, component_default),
+    ] {
+        let stacks = collect_item_stacks(&scene(entity("potion"), version), catalog);
+        assert_eq!(
+            legacy_tint(&stacks[0].0, Some(0)),
+            expected,
+            "empty potion at DataVersion {version}"
+        );
+    }
+}
+
+#[test]
+fn saved_thrown_potion_keeps_its_item_and_custom_tint() {
+    let catalog = EntityCatalog::builtin().unwrap();
+    let color = Rgba::rgb(0x5a, 0xa1, 0x46);
+    let mut stack = NbtCompound::default();
+    stack.insert(
+        "id".into(),
+        NbtValue::String("minecraft:lingering_potion".into()),
+    );
+    stack.insert("Count".into(), NbtValue::Byte(1));
+    let mut tag = NbtCompound::default();
+    tag.insert("CustomPotionColor".into(), NbtValue::Int(0x5aa146));
+    stack.insert("tag".into(), NbtValue::Compound(tag));
+    let mut saved = entity("potion");
+    saved.data.insert("Item".into(), NbtValue::Compound(stack));
+    let stacks = collect_item_stacks(&scene(saved, 3700), catalog);
+    assert_eq!(stacks[0].0.id, "minecraft:lingering_potion");
+    assert_eq!(legacy_tint(&stacks[0].0, Some(0)), color);
+}
+
+#[test]
 fn saved_projectile_stack_overrides_the_default_without_fabricating_unknown_items() {
     let catalog = EntityCatalog::builtin().unwrap();
     let mut saved = entity("snowball");
@@ -132,8 +172,8 @@ fn saved_projectile_stack_overrides_the_default_without_fabricating_unknown_item
             .into(),
         }),
     );
-    let stacks = collect_item_stacks(&scene(saved), catalog);
+    let stacks = collect_item_stacks(&scene(saved, 3465), catalog);
     assert_eq!(stacks[0].0.id, "minecraft:apple");
     assert_eq!(stacks[0].0.count, 17);
-    assert!(collect_item_stacks(&scene(entity("item")), catalog).is_empty());
+    assert!(collect_item_stacks(&scene(entity("item"), 3465), catalog).is_empty());
 }
