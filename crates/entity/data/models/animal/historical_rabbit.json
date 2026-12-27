@@ -1,0 +1,677 @@
+{
+  "schemaVersion": 1,
+  "families": [
+    {
+      "id": "rabbit_historical_flat_adult_1_20",
+      "textureSize": [64, 32],
+      "translation": [0, 0.0004, 0],
+      "parts": [
+        {
+          "name": "body",
+          "pivot": [0, 5.016, 8],
+          "rotation": [20, 0, 0],
+          "boxes": [
+            { "from": [-3, 2.016, -2], "to": [3, 7.016, 8], "uv": [0, 0] }
+          ]
+        },
+        {
+          "name": "head",
+          "pivot": [0, 8.016, -1],
+          "boxes": [
+            { "from": [-2.5, 8.016, -6], "to": [2.5, 12.016, -1], "uv": [32, 0] }
+          ]
+        },
+        {
+          "name": "left_ear",
+          "pivot": [0, 8.016, -1],
+          "rotation": [0, 15, 0],
+          "boxes": [
+            { "from": [0.5, 12.016, -2], "to": [2.5, 17.016, -1], "uv": [58, 0] }
+          ]
+        },
+        {
+          "name": "left_front_leg",
+          "pivot": [3, 7.016, -1],
+          "rotation": [11, 0, 0],
+          "boxes": [
+            { "from": [2, 0.016, -2], "to": [4, 7.016, 0], "uv": [8, 15] }
+          ]
+        },
+        {
+          "name": "left_haunch",
+          "pivot": [3, 6.516, 3.7],
+          "rotation": [21, 0, 0],
+          "boxes": [
+            { "from": [2, 2.516, 3.7], "to": [4, 6.516, 8.7], "uv": [30, 15] }
+          ]
+        },
+        {
+          "name": "left_hind_foot",
+          "pivot": [3, 6.516, 3.7],
+          "boxes": [
+            { "from": [2, 0.016, 0], "to": [4, 1.016, 7], "uv": [26, 24] }
+          ]
+        },
+        {
+          "name": "nose",
+          "pivot": [0, 8.016, -1],
+          "boxes": [
+            { "from": [-0.5, 9.516, -6.5], "to": [0.5, 10.516, -5.5], "uv": [32, 9] }
+          ]
+        },
+        {
+          "name": "right_ear",
+          "pivot": [0, 8.016, -1],
+          "rotation": [0, -15, 0],
+          "boxes": [
+            { "from": [-2.5, 12.016, -2], "to": [-0.5, 17.016, -1], "uv": [52, 0] }
+          ]
+        },
+        {
+          "name": "right_front_leg",
+          "pivot": [-3, 7.016, -1],
+          "rotation": [11, 0, 0],
+          "boxes": [
+            { "from": [-4, 0.016, -2], "to": [-2, 7.016, 0], "uv": [0, 15] }
+          ]
+        },
+        {
+          "name": "right_haunch",
+          "pivot": [-3, 6.516, 3.7],
+          "rotation": [21, 0, 0],
+          "boxes": [
+            { "from": [-4, 2.516, 3.7], "to": [-2, 6.516, 8.7], "uv": [16, 15] }
+          ]
+        },
+        {
+          "name": "right_hind_foot",
+          "pivot": [-3, 6.516, 3.7],
+          "boxes": [
+            { "from": [-4, 0.016, 0], "to": [-2, 1.016, 7], "uv": [8, 24] }
+          ]
+        },
+        {
+          "name": "tail",
+          "pivot": [0, 4.016, 7],
+          "rotation": [20, 0, 0],
+          "boxes": [
+            { "from": [-1.5, 2.516, 7], "to": [1.5, 5.516, 9], "uv": [52, 6] }
+          ]
+        }
+      ],
+      "pose": {
+        "headPart": "head"
+      },
+      "reviewed": false,
+      "sourceVersion": "1.20.2",
+      "notes": "Flat RABBIT layer with the idle RabbitModel limb angles. The model renders at 0.6 scale with a 16-pixel Y offset."
+    },
+    {
+      "id": "rabbit_historical_flat_adult",
+      "textureSize": [64, 32],
+      "parts": [
+        {
+          "name": "body",
+          "pivot": [0, 5.016, 8],
+          "rotation": [20, 0, 0],
+          "boxes": [
+            { "from": [-3, 2.016, -2], "to": [3, 7.016, 8], "uv": [0, 0] }
+          ]
+        },
+        {
+          "name": "head",
+          "pivot": [0, 8.016, -1],
+          "boxes": [
+            { "from": [-2.5, 8.016, -6], "to": [2.5, 12.016, -1], "uv": [32, 0] }
+          ]
+        },
+        {
+          "name": "left_ear",
+          "pivot": [0, 8.016, -1],
+          "rotation": [0, 15, 0],
+          "boxes": [
+            { "from": [0.5, 12.016, -2], "to": [2.5, 17.016, -1], "uv": [58, 0] }
+          ]
+        },
+        {
+          "name": "left_front_leg",
+          "pivot": [3, 7.016, -1],
+          "rotation": [11, 0, 0],
+          "boxes": [
+            { "from": [2, 0.016, -2], "to": [4, 7.016, 0], "uv": [8, 15] }
+          ]
+        },
+        {
+          "name": "left_haunch",
+          "pivot": [3, 6.516, 3.7],
+          "rotation": [21, 0, 0],
+          "boxes": [
+            { "from": [2, 2.516, 3.7], "to": [4, 6.516, 8.7], "uv": [30, 15] }
+          ]
+        },
+        {
+          "name": "left_hind_foot",
+          "pivot": [3, 6.516, 3.7],
+          "boxes": [
+            { "from": [2, 0.016, 0], "to": [4, 1.016, 7], "uv": [26, 24] }
+          ]
+        },
+        {
+          "name": "nose",
+          "pivot": [0, 8.016, -1],
+          "boxes": [
+            { "from": [-0.5, 9.516, -6.5], "to": [0.5, 10.516, -5.5], "uv": [32, 9] }
+          ]
+        },
+        {
+          "name": "right_ear",
+          "pivot": [0, 8.016, -1],
+          "rotation": [0, -15, 0],
+          "boxes": [
+            { "from": [-2.5, 12.016, -2], "to": [-0.5, 17.016, -1], "uv": [52, 0] }
+          ]
+        },
+        {
+          "name": "right_front_leg",
+          "pivot": [-3, 7.016, -1],
+          "rotation": [11, 0, 0],
+          "boxes": [
+            { "from": [-4, 0.016, -2], "to": [-2, 7.016, 0], "uv": [0, 15] }
+          ]
+        },
+        {
+          "name": "right_haunch",
+          "pivot": [-3, 6.516, 3.7],
+          "rotation": [21, 0, 0],
+          "boxes": [
+            { "from": [-4, 2.516, 3.7], "to": [-2, 6.516, 8.7], "uv": [16, 15] }
+          ]
+        },
+        {
+          "name": "right_hind_foot",
+          "pivot": [-3, 6.516, 3.7],
+          "boxes": [
+            { "from": [-4, 0.016, 0], "to": [-2, 1.016, 7], "uv": [8, 24] }
+          ]
+        },
+        {
+          "name": "tail",
+          "pivot": [0, 4.016, 7],
+          "rotation": [20, 0, 0],
+          "boxes": [
+            { "from": [-1.5, 2.516, 7], "to": [1.5, 5.516, 9], "uv": [52, 6] }
+          ]
+        }
+      ],
+      "pose": {
+        "headPart": "head"
+      },
+      "reviewed": false,
+      "sourceVersion": "1.21.2",
+      "notes": "Flat RABBIT layer with the idle RabbitModel limb angles and baked scale 0.6 expressed at variant level."
+    },
+    {
+      "id": "rabbit_historical_flat_baby_1_20",
+      "textureSize": [64, 32],
+      "parts": [
+        {
+          "name": "body",
+          "pivot": [0, 2.016, 3.2],
+          "rotation": [20, 0, 0],
+          "scale": [0.4, 0.4, 0.4],
+          "boxes": [
+            { "from": [-3, -0.984, -6.8], "to": [3, 4.016, 3.2], "uv": [0, 0] }
+          ]
+        },
+        {
+          "name": "head",
+          "pivot": [0, 2.4826669, 0.5666667],
+          "scale": [0.5666667, 0.5666667, 0.5666667],
+          "boxes": [
+            { "from": [-2.5, 2.4826669, -4.4333333], "to": [2.5, 6.4826669, 0.5666667], "uv": [32, 0] }
+          ]
+        },
+        {
+          "name": "left_ear",
+          "pivot": [0, 2.4826669, 0.5666667],
+          "rotation": [0, 15, 0],
+          "scale": [0.5666667, 0.5666667, 0.5666667],
+          "boxes": [
+            { "from": [0.5, 6.4826669, -0.4333333], "to": [2.5, 11.4826669, 0.5666667], "uv": [58, 0] }
+          ]
+        },
+        {
+          "name": "left_front_leg",
+          "pivot": [1.2, 2.816, -0.4],
+          "rotation": [11, 0, 0],
+          "scale": [0.4, 0.4, 0.4],
+          "boxes": [
+            { "from": [0.2, -4.184, -1.4], "to": [2.2, 2.816, 0.6], "uv": [8, 15] }
+          ]
+        },
+        {
+          "name": "left_haunch",
+          "pivot": [1.2, 2.616, 1.48],
+          "rotation": [21, 0, 0],
+          "scale": [0.4, 0.4, 0.4],
+          "boxes": [
+            { "from": [0.2, -1.384, 1.48], "to": [2.2, 2.616, 6.48], "uv": [30, 15] }
+          ]
+        },
+        {
+          "name": "left_hind_foot",
+          "pivot": [1.2, 2.616, 1.48],
+          "scale": [0.4, 0.4, 0.4],
+          "boxes": [
+            { "from": [0.2, -3.884, -2.22], "to": [2.2, -2.884, 4.78], "uv": [26, 24] }
+          ]
+        },
+        {
+          "name": "nose",
+          "pivot": [0, 2.4826669, 0.5666667],
+          "scale": [0.5666667, 0.5666667, 0.5666667],
+          "boxes": [
+            { "from": [-0.5, 3.9826669, -4.9333333], "to": [0.5, 4.9826669, -3.9333333], "uv": [32, 9] }
+          ]
+        },
+        {
+          "name": "right_ear",
+          "pivot": [0, 2.4826669, 0.5666667],
+          "rotation": [0, -15, 0],
+          "scale": [0.5666667, 0.5666667, 0.5666667],
+          "boxes": [
+            { "from": [-2.5, 6.4826669, -0.4333333], "to": [-0.5, 11.4826669, 0.5666667], "uv": [52, 0] }
+          ]
+        },
+        {
+          "name": "right_front_leg",
+          "pivot": [-1.2, 2.816, -0.4],
+          "rotation": [11, 0, 0],
+          "scale": [0.4, 0.4, 0.4],
+          "boxes": [
+            { "from": [-2.2, -4.184, -1.4], "to": [-0.2, 2.816, 0.6], "uv": [0, 15] }
+          ]
+        },
+        {
+          "name": "right_haunch",
+          "pivot": [-1.2, 2.616, 1.48],
+          "rotation": [21, 0, 0],
+          "scale": [0.4, 0.4, 0.4],
+          "boxes": [
+            { "from": [-2.2, -1.384, 1.48], "to": [-0.2, 2.616, 6.48], "uv": [16, 15] }
+          ]
+        },
+        {
+          "name": "right_hind_foot",
+          "pivot": [-1.2, 2.616, 1.48],
+          "scale": [0.4, 0.4, 0.4],
+          "boxes": [
+            { "from": [-2.2, -3.884, -2.22], "to": [-0.2, -2.884, 4.78], "uv": [8, 24] }
+          ]
+        },
+        {
+          "name": "tail",
+          "pivot": [0, 1.616, 2.8],
+          "rotation": [20, 0, 0],
+          "scale": [0.4, 0.4, 0.4],
+          "boxes": [
+            { "from": [-1.5, 0.116, 2.8], "to": [1.5, 3.116, 4.8], "uv": [52, 6] }
+          ]
+        }
+      ],
+      "pose": {
+        "headPart": "head"
+      },
+      "reviewed": false,
+      "sourceVersion": "1.20.2",
+      "notes": "RabbitModel.renderToBuffer scales the head group by 0.56666666 and the body group by 0.4. The adult UV dimensions remain intact."
+    },
+    {
+      "id": "rabbit_historical_flat_baby",
+      "textureSize": [64, 32],
+      "parts": [
+        {
+          "name": "body",
+          "pivot": [0, 2.016, 3.2],
+          "rotation": [20, 0, 0],
+          "scale": [0.4, 0.4, 0.4],
+          "boxes": [
+            { "from": [-3, -0.984, -6.8], "to": [3, 4.016, 3.2], "uv": [0, 0] }
+          ]
+        },
+        {
+          "name": "head",
+          "pivot": [0, 2.506566, 0.5660377],
+          "scale": [0.5660377, 0.5660377, 0.5660377],
+          "boxes": [
+            { "from": [-2.5, 2.506566, -4.4339623], "to": [2.5, 6.506566, 0.5660377], "uv": [32, 0] }
+          ]
+        },
+        {
+          "name": "left_ear",
+          "pivot": [0, 2.506566, 0.5660377],
+          "rotation": [0, 15, 0],
+          "scale": [0.5660377, 0.5660377, 0.5660377],
+          "boxes": [
+            { "from": [0.5, 6.506566, -0.4339623], "to": [2.5, 11.506566, 0.5660377], "uv": [58, 0] }
+          ]
+        },
+        {
+          "name": "left_front_leg",
+          "pivot": [1.2, 2.816, -0.4],
+          "rotation": [11, 0, 0],
+          "scale": [0.4, 0.4, 0.4],
+          "boxes": [
+            { "from": [0.2, -4.184, -1.4], "to": [2.2, 2.816, 0.6], "uv": [8, 15] }
+          ]
+        },
+        {
+          "name": "left_haunch",
+          "pivot": [1.2, 2.616, 1.48],
+          "rotation": [21, 0, 0],
+          "scale": [0.4, 0.4, 0.4],
+          "boxes": [
+            { "from": [0.2, -1.384, 1.48], "to": [2.2, 2.616, 6.48], "uv": [30, 15] }
+          ]
+        },
+        {
+          "name": "left_hind_foot",
+          "pivot": [1.2, 2.616, 1.48],
+          "scale": [0.4, 0.4, 0.4],
+          "boxes": [
+            { "from": [0.2, -3.884, -2.22], "to": [2.2, -2.884, 4.78], "uv": [26, 24] }
+          ]
+        },
+        {
+          "name": "nose",
+          "pivot": [0, 2.506566, 0.5660377],
+          "scale": [0.5660377, 0.5660377, 0.5660377],
+          "boxes": [
+            { "from": [-0.5, 4.006566, -4.9339623], "to": [0.5, 5.006566, -3.9339623], "uv": [32, 9] }
+          ]
+        },
+        {
+          "name": "right_ear",
+          "pivot": [0, 2.506566, 0.5660377],
+          "rotation": [0, -15, 0],
+          "scale": [0.5660377, 0.5660377, 0.5660377],
+          "boxes": [
+            { "from": [-2.5, 6.506566, -0.4339623], "to": [-0.5, 11.506566, 0.5660377], "uv": [52, 0] }
+          ]
+        },
+        {
+          "name": "right_front_leg",
+          "pivot": [-1.2, 2.816, -0.4],
+          "rotation": [11, 0, 0],
+          "scale": [0.4, 0.4, 0.4],
+          "boxes": [
+            { "from": [-2.2, -4.184, -1.4], "to": [-0.2, 2.816, 0.6], "uv": [0, 15] }
+          ]
+        },
+        {
+          "name": "right_haunch",
+          "pivot": [-1.2, 2.616, 1.48],
+          "rotation": [21, 0, 0],
+          "scale": [0.4, 0.4, 0.4],
+          "boxes": [
+            { "from": [-2.2, -1.384, 1.48], "to": [-0.2, 2.616, 6.48], "uv": [16, 15] }
+          ]
+        },
+        {
+          "name": "right_hind_foot",
+          "pivot": [-1.2, 2.616, 1.48],
+          "scale": [0.4, 0.4, 0.4],
+          "boxes": [
+            { "from": [-2.2, -3.884, -2.22], "to": [-0.2, -2.884, 4.78], "uv": [8, 24] }
+          ]
+        },
+        {
+          "name": "tail",
+          "pivot": [0, 1.616, 2.8],
+          "rotation": [20, 0, 0],
+          "scale": [0.4, 0.4, 0.4],
+          "boxes": [
+            { "from": [-1.5, 0.116, 2.8], "to": [1.5, 3.116, 4.8], "uv": [52, 6] }
+          ]
+        }
+      ],
+      "pose": {
+        "headPart": "head"
+      },
+      "reviewed": false,
+      "sourceVersion": "1.21.2",
+      "notes": "RABBIT_BABY with flat head and legs, BabyModelTransform 2.65 head divisor, and idle RabbitModel limb angles."
+    },
+    {
+      "id": "rabbit_historical_nested_adult",
+      "textureSize": [64, 32],
+      "parts": [
+        {
+          "name": "body",
+          "pivot": [0, 5.016, 8],
+          "rotation": [20, 0, 0],
+          "boxes": [
+            { "from": [-3, 2.016, -2], "to": [3, 7.016, 8], "uv": [0, 0] }
+          ]
+        },
+        {
+          "name": "head",
+          "pivot": [0, 8.016, -1],
+          "boxes": [
+            { "from": [-2.5, 8.016, -6], "to": [2.5, 12.016, -1], "uv": [32, 0] }
+          ],
+          "children": [
+            {
+              "name": "left_ear",
+              "pivot": [0, 8.016, -1],
+              "rotation": [0, 15, 0],
+              "boxes": [
+                { "from": [0.5, 12.016, -2], "to": [2.5, 17.016, -1], "uv": [58, 0] }
+              ]
+            },
+            {
+              "name": "nose",
+              "pivot": [0, 8.016, -1],
+              "boxes": [
+                { "from": [-0.5, 9.516, -6.5], "to": [0.5, 10.516, -5.5], "uv": [32, 9] }
+              ]
+            },
+            {
+              "name": "right_ear",
+              "pivot": [0, 8.016, -1],
+              "rotation": [0, -15, 0],
+              "boxes": [
+                { "from": [-2.5, 12.016, -2], "to": [-0.5, 17.016, -1], "uv": [52, 0] }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "left_front_leg",
+          "pivot": [3, 7.016, -1],
+          "rotation": [11, 0, 0],
+          "boxes": [
+            { "from": [2, 0.016, -2], "to": [4, 7.016, 0], "uv": [8, 15] }
+          ]
+        },
+        {
+          "name": "left_haunch",
+          "pivot": [3, 6.516, 3.7],
+          "rotation": [21, 0, 0],
+          "boxes": [
+            { "from": [2, 2.516, 3.7], "to": [4, 6.516, 8.7], "uv": [30, 15] }
+          ],
+          "children": [
+            {
+              "name": "left_hind_foot",
+              "pivot": [3, 6.516, 3.7],
+              "rotation": [-21, 0, 0],
+              "boxes": [
+                { "from": [2, 0.016, 0], "to": [4, 1.016, 7], "uv": [26, 24] }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "right_front_leg",
+          "pivot": [-3, 7.016, -1],
+          "rotation": [11, 0, 0],
+          "boxes": [
+            { "from": [-4, 0.016, -2], "to": [-2, 7.016, 0], "uv": [0, 15] }
+          ]
+        },
+        {
+          "name": "right_haunch",
+          "pivot": [-3, 6.516, 3.7],
+          "rotation": [21, 0, 0],
+          "boxes": [
+            { "from": [-4, 2.516, 3.7], "to": [-2, 6.516, 8.7], "uv": [16, 15] }
+          ],
+          "children": [
+            {
+              "name": "right_hind_foot",
+              "pivot": [-3, 6.516, 3.7],
+              "rotation": [-21, 0, 0],
+              "boxes": [
+                { "from": [-4, 0.016, 0], "to": [-2, 1.016, 7], "uv": [8, 24] }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "tail",
+          "pivot": [0, 4.016, 7],
+          "rotation": [20, 0, 0],
+          "boxes": [
+            { "from": [-1.5, 2.516, 7], "to": [1.5, 5.516, 9], "uv": [52, 6] }
+          ]
+        }
+      ],
+      "pose": {
+        "headPart": "head"
+      },
+      "reviewed": false,
+      "sourceVersion": "1.21.4",
+      "notes": "RABBIT groups the ears and nose under the head and the feet under the haunches. Its baked 0.6 root scale is expressed at variant level."
+    },
+    {
+      "id": "rabbit_historical_nested_baby",
+      "textureSize": [64, 32],
+      "parts": [
+        {
+          "name": "body",
+          "pivot": [0, 2.016, 3.2],
+          "rotation": [20, 0, 0],
+          "scale": [0.4, 0.4, 0.4],
+          "boxes": [
+            { "from": [-3, -0.984, -6.8], "to": [3, 4.016, 3.2], "uv": [0, 0] }
+          ]
+        },
+        {
+          "name": "head",
+          "pivot": [0, 2.506566, 0.5660377],
+          "scale": [0.5660377, 0.5660377, 0.5660377],
+          "boxes": [
+            { "from": [-2.5, 2.506566, -4.4339623], "to": [2.5, 6.506566, 0.5660377], "uv": [32, 0] }
+          ],
+          "children": [
+            {
+              "name": "left_ear",
+              "pivot": [0, 2.506566, 0.5660377],
+              "rotation": [0, 15, 0],
+              "boxes": [
+                { "from": [0.5, 6.506566, -0.4339623], "to": [2.5, 11.506566, 0.5660377], "uv": [58, 0] }
+              ]
+            },
+            {
+              "name": "nose",
+              "pivot": [0, 2.506566, 0.5660377],
+              "boxes": [
+                { "from": [-0.5, 4.006566, -4.9339623], "to": [0.5, 5.006566, -3.9339623], "uv": [32, 9] }
+              ]
+            },
+            {
+              "name": "right_ear",
+              "pivot": [0, 2.506566, 0.5660377],
+              "rotation": [0, -15, 0],
+              "boxes": [
+                { "from": [-2.5, 6.506566, -0.4339623], "to": [-0.5, 11.506566, 0.5660377], "uv": [52, 0] }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "left_front_leg",
+          "pivot": [1.2, 2.816, -0.4],
+          "rotation": [11, 0, 0],
+          "scale": [0.4, 0.4, 0.4],
+          "boxes": [
+            { "from": [0.2, -4.184, -1.4], "to": [2.2, 2.816, 0.6], "uv": [8, 15] }
+          ]
+        },
+        {
+          "name": "left_haunch",
+          "pivot": [1.2, 2.616, 1.48],
+          "rotation": [21, 0, 0],
+          "scale": [0.4, 0.4, 0.4],
+          "boxes": [
+            { "from": [0.2, -1.384, 1.48], "to": [2.2, 2.616, 6.48], "uv": [30, 15] }
+          ],
+          "children": [
+            {
+              "name": "left_hind_foot",
+              "pivot": [1.2, 2.616, 1.48],
+              "rotation": [-21, 0, 0],
+              "boxes": [
+                { "from": [0.2, -3.884, -2.22], "to": [2.2, -2.884, 4.78], "uv": [26, 24] }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "right_front_leg",
+          "pivot": [-1.2, 2.816, -0.4],
+          "rotation": [11, 0, 0],
+          "scale": [0.4, 0.4, 0.4],
+          "boxes": [
+            { "from": [-2.2, -4.184, -1.4], "to": [-0.2, 2.816, 0.6], "uv": [0, 15] }
+          ]
+        },
+        {
+          "name": "right_haunch",
+          "pivot": [-1.2, 2.616, 1.48],
+          "rotation": [21, 0, 0],
+          "scale": [0.4, 0.4, 0.4],
+          "boxes": [
+            { "from": [-2.2, -1.384, 1.48], "to": [-0.2, 2.616, 6.48], "uv": [16, 15] }
+          ],
+          "children": [
+            {
+              "name": "right_hind_foot",
+              "pivot": [-1.2, 2.616, 1.48],
+              "rotation": [-21, 0, 0],
+              "boxes": [
+                { "from": [-2.2, -3.884, -2.22], "to": [-0.2, -2.884, 4.78], "uv": [8, 24] }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "tail",
+          "pivot": [0, 1.616, 2.8],
+          "rotation": [20, 0, 0],
+          "scale": [0.4, 0.4, 0.4],
+          "boxes": [
+            { "from": [-1.5, 0.116, 2.8], "to": [1.5, 3.116, 4.8], "uv": [52, 6] }
+          ]
+        }
+      ],
+      "pose": {
+        "headPart": "head"
+      },
+      "reviewed": false,
+      "sourceVersion": "1.21.4",
+      "notes": "RABBIT_BABY inherits head and haunch transforms at their children without changing cuboid UV dimensions."
+    }
+  ]
+}

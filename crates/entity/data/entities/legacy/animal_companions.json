@@ -238,6 +238,318 @@
       ]
     },
     {
+      "id": "minecraft:rabbit",
+      "versions": { "min": 3578, "max": 3955 },
+      "category": "animal",
+      "dimensions": { "width": 0.4, "height": 0.5 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "rabbit_historical_flat_baby_1_20",
+            "textures": ["entity/rabbit/brown"],
+            "textureSelectors": [{
+              "slot": 0, "source": "RabbitType", "mask": 4294967295,
+              "cases": {
+                "0": "entity/rabbit/brown",
+                "1": "entity/rabbit/white",
+                "2": "entity/rabbit/black",
+                "3": "entity/rabbit/white_splotched",
+                "4": "entity/rabbit/gold",
+                "5": "entity/rabbit/salt",
+                "99": "entity/rabbit/caerbannog"
+              },
+              "default": "entity/rabbit/brown"
+            }]
+          },
+          "reviewed": false, "sourceVersion": "1.20.2",
+          "when": { "path": "Age", "lt": 0 }
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "rabbit_historical_flat_adult_1_20",
+            "textures": ["entity/rabbit/brown"],
+            "textureSelectors": [{
+              "slot": 0, "source": "RabbitType", "mask": 4294967295,
+              "cases": {
+                "0": "entity/rabbit/brown",
+                "1": "entity/rabbit/white",
+                "2": "entity/rabbit/black",
+                "3": "entity/rabbit/white_splotched",
+                "4": "entity/rabbit/gold",
+                "5": "entity/rabbit/salt",
+                "99": "entity/rabbit/caerbannog"
+              },
+              "default": "entity/rabbit/brown"
+            }],
+            "scale": 0.6
+          },
+          "reviewed": false, "sourceVersion": "1.20.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:rabbit",
+      "versions": { "min": 4080, "max": 4082 },
+      "category": "animal",
+      "dimensions": { "width": 0.4, "height": 0.5 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "rabbit_historical_flat_baby",
+            "textures": ["entity/rabbit/brown"],
+            "textureSelectors": [{
+              "slot": 0, "source": "RabbitType", "mask": 4294967295,
+              "cases": {
+                "0": "entity/rabbit/brown",
+                "1": "entity/rabbit/white",
+                "2": "entity/rabbit/black",
+                "3": "entity/rabbit/white_splotched",
+                "4": "entity/rabbit/gold",
+                "5": "entity/rabbit/salt",
+                "99": "entity/rabbit/caerbannog"
+              },
+              "default": "entity/rabbit/brown"
+            }]
+          },
+          "reviewed": false, "sourceVersion": "1.21.2",
+          "when": { "path": "Age", "lt": 0 }
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "rabbit_historical_flat_adult",
+            "textures": ["entity/rabbit/brown"],
+            "textureSelectors": [{
+              "slot": 0, "source": "RabbitType", "mask": 4294967295,
+              "cases": {
+                "0": "entity/rabbit/brown",
+                "1": "entity/rabbit/white",
+                "2": "entity/rabbit/black",
+                "3": "entity/rabbit/white_splotched",
+                "4": "entity/rabbit/gold",
+                "5": "entity/rabbit/salt",
+                "99": "entity/rabbit/caerbannog"
+              },
+              "default": "entity/rabbit/brown"
+            }],
+            "scale": 0.6
+          },
+          "reviewed": false, "sourceVersion": "1.21.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:rabbit",
+      "versions": { "min": 4189, "max": 4556 },
+      "category": "animal",
+      "dimensions": { "width": 0.4, "height": 0.5 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "rabbit_historical_nested_baby",
+            "textures": ["entity/rabbit/brown"],
+            "textureSelectors": [{
+              "slot": 0, "source": "RabbitType", "mask": 4294967295,
+              "cases": {
+                "0": "entity/rabbit/brown",
+                "1": "entity/rabbit/white",
+                "2": "entity/rabbit/black",
+                "3": "entity/rabbit/white_splotched",
+                "4": "entity/rabbit/gold",
+                "5": "entity/rabbit/salt",
+                "99": "entity/rabbit/caerbannog"
+              },
+              "default": "entity/rabbit/brown"
+            }]
+          },
+          "reviewed": false, "sourceVersion": "1.21.4",
+          "when": { "path": "Age", "lt": 0 }
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "rabbit_historical_nested_adult",
+            "textures": ["entity/rabbit/brown"],
+            "textureSelectors": [{
+              "slot": 0, "source": "RabbitType", "mask": 4294967295,
+              "cases": {
+                "0": "entity/rabbit/brown",
+                "1": "entity/rabbit/white",
+                "2": "entity/rabbit/black",
+                "3": "entity/rabbit/white_splotched",
+                "4": "entity/rabbit/gold",
+                "5": "entity/rabbit/salt",
+                "99": "entity/rabbit/caerbannog"
+              },
+              "default": "entity/rabbit/brown"
+            }],
+            "scale": 0.6
+          },
+          "reviewed": false, "sourceVersion": "1.21.4"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:polar_bear",
+      "versions": { "min": 3578, "max": 3955 },
+      "category": "animal",
+      "dimensions": { "width": 1.4, "height": 1.4 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "polar_bear_historical_baby",
+            "textures": ["entity/bear/polarbear"],
+            "scale": 1.2
+          },
+          "reviewed": false, "sourceVersion": "1.20.2",
+          "when": { "path": "Age", "lt": 0 }
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "polar_bear_historical_adult",
+            "textures": ["entity/bear/polarbear"],
+            "scale": 1.2
+          },
+          "reviewed": false, "sourceVersion": "1.20.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:polar_bear",
+      "versions": { "min": 4080, "max": 4189 },
+      "category": "animal",
+      "dimensions": { "width": 1.4, "height": 1.4 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "polar_bear_historical_baby",
+            "textures": ["entity/bear/polarbear"]
+          },
+          "reviewed": false, "sourceVersion": "1.21.2",
+          "when": { "path": "Age", "lt": 0 }
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "polar_bear_historical_adult",
+            "textures": ["entity/bear/polarbear"],
+            "scale": 1.2
+          },
+          "reviewed": false, "sourceVersion": "1.21.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:polar_bear",
+      "versions": { "min": 4325, "max": 4556 },
+      "category": "animal",
+      "dimensions": { "width": 1.4, "height": 1.4 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "polar_bear_historical_baby",
+            "textures": ["entity/bear/polarbear"],
+            "scale": 1.2
+          },
+          "reviewed": false, "sourceVersion": "1.21.5",
+          "when": { "path": "Age", "lt": 0 }
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "polar_bear_historical_adult",
+            "textures": ["entity/bear/polarbear"],
+            "scale": 1.2
+          },
+          "reviewed": false, "sourceVersion": "1.21.5"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:sniffer",
+      "versions": { "min": 3578, "max": 3955 },
+      "category": "animal",
+      "dimensions": { "width": 1.9, "height": 1.75 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "sniffer_historical_baby_1_20",
+            "textures": ["entity/sniffer/sniffer"],
+            "scale": 0.5
+          },
+          "reviewed": false, "sourceVersion": "1.20.2",
+          "when": { "path": "Age", "lt": 0 }
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "sniffer_historical_adult",
+            "textures": ["entity/sniffer/sniffer"]
+          },
+          "reviewed": false, "sourceVersion": "1.20.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:sniffer",
+      "versions": { "min": 4080, "max": 4556 },
+      "category": "animal",
+      "dimensions": { "width": 1.9, "height": 1.75 },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "sniffer_historical_baby",
+            "textures": ["entity/sniffer/sniffer"],
+            "scale": 0.5
+          },
+          "reviewed": false, "sourceVersion": "1.21.2",
+          "when": { "path": "Age", "lt": 0 }
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "sniffer_historical_adult",
+            "textures": ["entity/sniffer/sniffer"]
+          },
+          "reviewed": false, "sourceVersion": "1.21.2"
+        }
+      ]
+    },
+    {
       "id": "minecraft:wolf",
       "versions": {
         "min": 3463,

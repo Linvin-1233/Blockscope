@@ -1,0 +1,129 @@
+{
+  "schemaVersion": 1,
+  "families": [
+    {
+      "id": "polar_bear_historical_adult",
+      "textureSize": [128, 64],
+      "parts": [
+        {
+          "name": "body",
+          "pivot": [-2, 15.016, 12],
+          "rotation": [-90, 0, 0],
+          "boxes": [
+            { "from": [-7, 14.016, 5], "to": [7, 28.016, 16], "uv": [0, 19] },
+            { "from": [-6, 28.016, 5], "to": [6, 40.016, 15], "uv": [39, 0] }
+          ]
+        },
+        {
+          "name": "head",
+          "pivot": [0, 14.016, -16],
+          "boxes": [
+            { "from": [-3.5, 10.016, -19], "to": [3.5, 17.016, -12], "uv": [0, 0] },
+            { "from": [-2.5, 10.016, -22], "to": [2.5, 13.016, -19], "uv": [0, 44] },
+            { "from": [-4.5, 16.016, -17], "to": [-2.5, 18.016, -16], "uv": [26, 0] },
+            { "from": [2.5, 16.016, -17], "to": [4.5, 18.016, -16], "uv": [26, 0], "mirror": true }
+          ]
+        },
+        {
+          "name": "left_front_leg",
+          "pivot": [3.5, 10.016, -8],
+          "boxes": [
+            { "from": [1.5, 0.016, -10], "to": [5.5, 10.016, -4], "uv": [50, 40] }
+          ]
+        },
+        {
+          "name": "left_hind_leg",
+          "pivot": [4.5, 10.016, 6],
+          "boxes": [
+            { "from": [2.5, 0.016, 4], "to": [6.5, 10.016, 12], "uv": [50, 22] }
+          ]
+        },
+        {
+          "name": "right_front_leg",
+          "pivot": [-3.5, 10.016, -8],
+          "boxes": [
+            { "from": [-5.5, 0.016, -10], "to": [-1.5, 10.016, -4], "uv": [50, 40] }
+          ]
+        },
+        {
+          "name": "right_hind_leg",
+          "pivot": [-4.5, 10.016, 6],
+          "boxes": [
+            { "from": [-6.5, 0.016, 4], "to": [-2.5, 10.016, 12], "uv": [50, 22] }
+          ]
+        }
+      ],
+      "pose": {
+        "headPart": "head"
+      },
+      "reviewed": false,
+      "sourceVersion": "1.20.2",
+      "notes": "POLAR_BEAR layer, neutral standing progress. Renderer scale 1.2 moved into the layer in 1.21.2 and is expressed at variant level."
+    },
+    {
+      "id": "polar_bear_historical_baby",
+      "textureSize": [128, 64],
+      "parts": [
+        {
+          "name": "body",
+          "pivot": [-1, 7.516, 6],
+          "rotation": [-90, 0, 0],
+          "scale": [0.5, 0.5, 0.5],
+          "boxes": [
+            { "from": [-6, 6.516, -1], "to": [8, 20.516, 10], "uv": [0, 19] },
+            { "from": [-5, 20.516, -1], "to": [7, 32.516, 9], "uv": [39, 0] }
+          ]
+        },
+        {
+          "name": "head",
+          "pivot": [0, 6.682666, -8],
+          "scale": [0.6666667, 0.6666667, 0.6666667],
+          "boxes": [
+            { "from": [-3.5, 2.682666, -11], "to": [3.5, 9.682666, -4], "uv": [0, 0] },
+            { "from": [-2.5, 2.682666, -14], "to": [2.5, 5.682666, -11], "uv": [0, 44] },
+            { "from": [-4.5, 8.682666, -9], "to": [-2.5, 10.682666, -8], "uv": [26, 0] },
+            { "from": [2.5, 8.682666, -9], "to": [4.5, 10.682666, -8], "uv": [26, 0], "mirror": true }
+          ]
+        },
+        {
+          "name": "left_front_leg",
+          "pivot": [1.75, 5.016, -4],
+          "scale": [0.5, 0.5, 0.5],
+          "boxes": [
+            { "from": [-0.25, -4.984, -6], "to": [3.75, 5.016, 0], "uv": [50, 40] }
+          ]
+        },
+        {
+          "name": "left_hind_leg",
+          "pivot": [2.25, 5.016, 3],
+          "scale": [0.5, 0.5, 0.5],
+          "boxes": [
+            { "from": [0.25, -4.984, 1], "to": [4.25, 5.016, 9], "uv": [50, 22] }
+          ]
+        },
+        {
+          "name": "right_front_leg",
+          "pivot": [-1.75, 5.016, -4],
+          "scale": [0.5, 0.5, 0.5],
+          "boxes": [
+            { "from": [-3.75, -4.984, -6], "to": [0.25, 5.016, 0], "uv": [50, 40] }
+          ]
+        },
+        {
+          "name": "right_hind_leg",
+          "pivot": [-2.25, 5.016, 3],
+          "scale": [0.5, 0.5, 0.5],
+          "boxes": [
+            { "from": [-4.25, -4.984, 1], "to": [-0.25, 5.016, 9], "uv": [50, 22] }
+          ]
+        }
+      ],
+      "pose": {
+        "headPart": "head"
+      },
+      "reviewed": false,
+      "sourceVersion": "1.21.2",
+      "notes": "POLAR_BEAR_BABY has head scale 2/3 and body scale 1/2, matching the earlier AgeableListModel. The variant accounts for the 1.2 outer scale before 1.21.2 and from 1.21.5."
+    }
+  ]
+}

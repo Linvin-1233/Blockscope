@@ -1,0 +1,335 @@
+{
+  "schemaVersion": 1,
+  "families": [
+    {
+      "id": "sniffer_historical_adult",
+      "textureSize": [192, 192],
+      "parts": [
+        {
+          "name": "bone",
+          "pivot": [0, 19.016, 0],
+          "children": [
+            {
+              "name": "body",
+              "pivot": [0, 19.016, 0],
+              "boxes": [
+                { "from": [-12.5, 4.016, -20], "to": [12.5, 33.016, 20], "uv": [62, 68] },
+                { "from": [-12.5, 9.016, -20], "to": [12.5, 33.016, 20], "uv": [62, 0], "inflate": 0.5 },
+                { "from": [-12.5, 7.016, -20], "to": [12.5, 7.016, 20], "uv": [87, 68] }
+              ],
+              "children": [
+                {
+                  "name": "head",
+                  "pivot": [0, 12.516, -19.48],
+                  "boxes": [
+                    { "from": [-6.5, 2.016, -30.98], "to": [6.5, 20.016, -19.98], "uv": [8, 15] },
+                    { "from": [-6.5, 5.016, -30.98], "to": [6.5, 5.016, -19.98], "uv": [8, 4] }
+                  ],
+                  "children": [
+                    {
+                      "name": "left_ear",
+                      "pivot": [6.51, 20.016, -23.99],
+                      "boxes": [
+                        { "from": [6.51, 1.016, -26.99], "to": [7.51, 20.016, -19.99], "uv": [2, 0] }
+                      ]
+                    },
+                    {
+                      "name": "lower_beak",
+                      "pivot": [0, 10.016, -31.98],
+                      "boxes": [
+                        { "from": [-6.5, 5.016, -39.98], "to": [6.5, 17.016, -30.98], "uv": [10, 57] }
+                      ]
+                    },
+                    {
+                      "name": "nose",
+                      "pivot": [0, 17.016, -30.98],
+                      "boxes": [
+                        { "from": [-6.5, 17.016, -39.98], "to": [6.5, 19.016, -30.98], "uv": [10, 45] }
+                      ]
+                    },
+                    {
+                      "name": "right_ear",
+                      "pivot": [-6.51, 20.016, -23.99],
+                      "boxes": [
+                        { "from": [-7.51, 1.016, -26.99], "to": [-6.51, 20.016, -19.99], "uv": [48, 0] }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "left_front_leg",
+              "pivot": [7.5, 9.016, -15],
+              "boxes": [
+                { "from": [4, 0.016, -19], "to": [11, 10.016, -11], "uv": [0, 87] }
+              ]
+            },
+            {
+              "name": "left_hind_leg",
+              "pivot": [7.5, 9.016, 15],
+              "boxes": [
+                { "from": [4, 0.016, 11], "to": [11, 10.016, 19], "uv": [0, 123] }
+              ]
+            },
+            {
+              "name": "left_mid_leg",
+              "pivot": [7.5, 9.016, 0],
+              "boxes": [
+                { "from": [4, 0.016, -4], "to": [11, 10.016, 4], "uv": [0, 105] }
+              ]
+            },
+            {
+              "name": "right_front_leg",
+              "pivot": [-7.5, 9.016, -15],
+              "boxes": [
+                { "from": [-11, 0.016, -19], "to": [-4, 10.016, -11], "uv": [32, 87] }
+              ]
+            },
+            {
+              "name": "right_hind_leg",
+              "pivot": [-7.5, 9.016, 15],
+              "boxes": [
+                { "from": [-11, 0.016, 11], "to": [-4, 10.016, 19], "uv": [32, 123] }
+              ]
+            },
+            {
+              "name": "right_mid_leg",
+              "pivot": [-7.5, 9.016, 0],
+              "boxes": [
+                { "from": [-11, 0.016, -4], "to": [-4, 10.016, 4], "uv": [32, 105] }
+              ]
+            }
+          ]
+        }
+      ],
+      "pose": {
+        "headPart": "head"
+      },
+      "reviewed": false,
+      "sourceVersion": "1.20.2",
+      "notes": "SNIFFER layer. The pre-1.21.2 identity wrapper is folded into the bone pivot; later layers already use that bone pivot."
+    },
+    {
+      "id": "sniffer_historical_baby_1_20",
+      "textureSize": [192, 192],
+      "translation": [0, 0.0005, 0],
+      "parts": [
+        {
+          "name": "bone",
+          "pivot": [0, 19.016, 0],
+          "children": [
+            {
+              "name": "body",
+              "pivot": [0, 19.016, 0],
+              "boxes": [
+                { "from": [-12.5, 4.016, -20], "to": [12.5, 33.016, 20], "uv": [62, 68] },
+                { "from": [-12.5, 9.016, -20], "to": [12.5, 33.016, 20], "uv": [62, 0], "inflate": 0.5 },
+                { "from": [-12.5, 7.016, -20], "to": [12.5, 7.016, 20], "uv": [87, 68] }
+              ],
+              "children": [
+                {
+                  "name": "head",
+                  "pivot": [0, 13.516, -18.48],
+                  "scale": [1.2, 1.2, 1.2],
+                  "boxes": [
+                    { "from": [-6.5, 3.016, -29.98], "to": [6.5, 21.016, -18.98], "uv": [8, 15] },
+                    { "from": [-6.5, 6.016, -29.98], "to": [6.5, 6.016, -18.98], "uv": [8, 4] }
+                  ],
+                  "children": [
+                    {
+                      "name": "left_ear",
+                      "pivot": [6.51, 21.016, -22.99],
+                      "boxes": [
+                        { "from": [6.51, 2.016, -25.99], "to": [7.51, 21.016, -18.99], "uv": [2, 0] }
+                      ]
+                    },
+                    {
+                      "name": "lower_beak",
+                      "pivot": [0, 11.016, -30.98],
+                      "boxes": [
+                        { "from": [-6.5, 6.016, -38.98], "to": [6.5, 18.016, -29.98], "uv": [10, 57] }
+                      ]
+                    },
+                    {
+                      "name": "nose",
+                      "pivot": [0, 18.016, -29.98],
+                      "boxes": [
+                        { "from": [-6.5, 18.016, -38.98], "to": [6.5, 20.016, -29.98], "uv": [10, 45] }
+                      ]
+                    },
+                    {
+                      "name": "right_ear",
+                      "pivot": [-6.51, 21.016, -22.99],
+                      "boxes": [
+                        { "from": [-7.51, 2.016, -25.99], "to": [-6.51, 21.016, -18.99], "uv": [48, 0] }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "left_front_leg",
+              "pivot": [7.5, 9.016, -15],
+              "boxes": [
+                { "from": [4, 0.016, -19], "to": [11, 10.016, -11], "uv": [0, 87] }
+              ]
+            },
+            {
+              "name": "left_hind_leg",
+              "pivot": [7.5, 9.016, 15],
+              "boxes": [
+                { "from": [4, 0.016, 11], "to": [11, 10.016, 19], "uv": [0, 123] }
+              ]
+            },
+            {
+              "name": "left_mid_leg",
+              "pivot": [7.5, 9.016, 0],
+              "boxes": [
+                { "from": [4, 0.016, -4], "to": [11, 10.016, 4], "uv": [0, 105] }
+              ]
+            },
+            {
+              "name": "right_front_leg",
+              "pivot": [-7.5, 9.016, -15],
+              "boxes": [
+                { "from": [-11, 0.016, -19], "to": [-4, 10.016, -11], "uv": [32, 87] }
+              ]
+            },
+            {
+              "name": "right_hind_leg",
+              "pivot": [-7.5, 9.016, 15],
+              "boxes": [
+                { "from": [-11, 0.016, 11], "to": [-4, 10.016, 19], "uv": [32, 123] }
+              ]
+            },
+            {
+              "name": "right_mid_leg",
+              "pivot": [-7.5, 9.016, 0],
+              "boxes": [
+                { "from": [-11, 0.016, -4], "to": [-4, 10.016, 4], "uv": [32, 105] }
+              ]
+            }
+          ]
+        }
+      ],
+      "pose": {
+        "headPart": "head"
+      },
+      "reviewed": false,
+      "sourceVersion": "1.20.2",
+      "notes": "AgeableHierarchicalModel renders at 0.5 scale with a 24-pixel Y offset. The always-applied BABY_TRANSFORM enlarges and offsets the head."
+    },
+    {
+      "id": "sniffer_historical_baby",
+      "textureSize": [192, 192],
+      "parts": [
+        {
+          "name": "bone",
+          "pivot": [0, 19.016, 0],
+          "children": [
+            {
+              "name": "body",
+              "pivot": [0, 19.016, 0],
+              "boxes": [
+                { "from": [-12.5, 4.016, -20], "to": [12.5, 33.016, 20], "uv": [62, 68] },
+                { "from": [-12.5, 9.016, -20], "to": [12.5, 33.016, 20], "uv": [62, 0], "inflate": 0.5 },
+                { "from": [-12.5, 7.016, -20], "to": [12.5, 7.016, 20], "uv": [87, 68] }
+              ],
+              "children": [
+                {
+                  "name": "head",
+                  "pivot": [0, 13.516, -18.48],
+                  "scale": [1.2, 1.2, 1.2],
+                  "boxes": [
+                    { "from": [-6.5, 3.016, -29.98], "to": [6.5, 21.016, -18.98], "uv": [8, 15] },
+                    { "from": [-6.5, 6.016, -29.98], "to": [6.5, 6.016, -18.98], "uv": [8, 4] }
+                  ],
+                  "children": [
+                    {
+                      "name": "left_ear",
+                      "pivot": [6.51, 21.016, -22.99],
+                      "boxes": [
+                        { "from": [6.51, 2.016, -25.99], "to": [7.51, 21.016, -18.99], "uv": [2, 0] }
+                      ]
+                    },
+                    {
+                      "name": "lower_beak",
+                      "pivot": [0, 11.016, -30.98],
+                      "boxes": [
+                        { "from": [-6.5, 6.016, -38.98], "to": [6.5, 18.016, -29.98], "uv": [10, 57] }
+                      ]
+                    },
+                    {
+                      "name": "nose",
+                      "pivot": [0, 18.016, -29.98],
+                      "boxes": [
+                        { "from": [-6.5, 18.016, -38.98], "to": [6.5, 20.016, -29.98], "uv": [10, 45] }
+                      ]
+                    },
+                    {
+                      "name": "right_ear",
+                      "pivot": [-6.51, 21.016, -22.99],
+                      "boxes": [
+                        { "from": [-7.51, 2.016, -25.99], "to": [-6.51, 21.016, -18.99], "uv": [48, 0] }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "left_front_leg",
+              "pivot": [7.5, 9.016, -15],
+              "boxes": [
+                { "from": [4, 0.016, -19], "to": [11, 10.016, -11], "uv": [0, 87] }
+              ]
+            },
+            {
+              "name": "left_hind_leg",
+              "pivot": [7.5, 9.016, 15],
+              "boxes": [
+                { "from": [4, 0.016, 11], "to": [11, 10.016, 19], "uv": [0, 123] }
+              ]
+            },
+            {
+              "name": "left_mid_leg",
+              "pivot": [7.5, 9.016, 0],
+              "boxes": [
+                { "from": [4, 0.016, -4], "to": [11, 10.016, 4], "uv": [0, 105] }
+              ]
+            },
+            {
+              "name": "right_front_leg",
+              "pivot": [-7.5, 9.016, -15],
+              "boxes": [
+                { "from": [-11, 0.016, -19], "to": [-4, 10.016, -11], "uv": [32, 87] }
+              ]
+            },
+            {
+              "name": "right_hind_leg",
+              "pivot": [-7.5, 9.016, 15],
+              "boxes": [
+                { "from": [-11, 0.016, 11], "to": [-4, 10.016, 19], "uv": [32, 123] }
+              ]
+            },
+            {
+              "name": "right_mid_leg",
+              "pivot": [-7.5, 9.016, 0],
+              "boxes": [
+                { "from": [-11, 0.016, -4], "to": [-4, 10.016, 4], "uv": [32, 105] }
+              ]
+            }
+          ]
+        }
+      ],
+      "pose": {
+        "headPart": "head"
+      },
+      "reviewed": false,
+      "sourceVersion": "1.21.2",
+      "notes": "SNIFFER_BABY preserves the 192x192 adult atlas. BABY_TRANSFORM enlarges the head by 1.2 and offsets it one pixel up and one pixel along +Z."
+    }
+  ]
+}
