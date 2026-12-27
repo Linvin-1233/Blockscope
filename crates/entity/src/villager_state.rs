@@ -1,4 +1,4 @@
-//! Saved state for villagers using the historical 64x64 clothing atlases.
+//! Saved age, clothing, and model transforms for villagers.
 
 use crate::{EntityVariant, ModelFamily, ModelPart, ResolvedPose, VariantModel};
 use blockscope_nbt::NbtValue;
@@ -6,11 +6,11 @@ use blockscope_scene::Entity;
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 
-const FIRST_HISTORICAL: i32 = 3578;
-const NEXT_FAMILY: i32 = 4671;
+const FIRST_HISTORICAL: i32 = 3463; // 1.20
+const NEW_BABY_ATLAS: i32 = 4786; // 26.1
 const VILLAGER_ROOT_SCALE: i32 = 4080; // 1.21.2: scale moves from renderer to model.
 const VILLAGER_BABY_LAYER: i32 = 4189; // 1.21.4: renderer selects a dedicated baby layer.
-const SLOT_ARMOR: i32 = 4554; // 1.21.9: the helmet model drops the extra hat cube.
+const NESTED_ZOMBIE_HAT: i32 = 4080; // 1.21.2: the hat moves under the head.
 
 pub(crate) fn apply(
     entity: &Entity,
@@ -19,9 +19,11 @@ pub(crate) fn apply(
     family: &mut Arc<ModelFamily>,
     pose: &mut ResolvedPose,
 ) {
-    let species = match family.id.as_str() {
-        "villager_historical" => "villager",
-        "zombie_villager_historical" => "zombie_villager",
+    let (species, historical) = match family.id.as_str() {
+        "villager_historical" => ("villager", true),
+        "zombie_villager_historical" => ("zombie_villager", true),
+        "villager_adult" | "villager_baby" => ("villager", false),
+        "zombie_villager_adult" | "zombie_villager_baby" => ("zombie_villager", false),
         _ => return,
     };
     let baby = variant.id == "baby";
@@ -29,7 +31,7 @@ pub(crate) fn apply(
         return;
     };
     let family = Arc::make_mut(family);
-    if species == "villager" {
+    if historical && species == "villager" {
         // The historical baby layer has the adult proportions at half scale.
         pose.scale *= if baby { 0.46875 } else { 0.9375 };
         if data_version >= VILLAGER_ROOT_SCALE {
@@ -41,17 +43,11 @@ pub(crate) fn apply(
             };
             family.translation[1] = offset / 16.0;
         }
-    } else {
-        if baby {
-            // The 1.21.2 BabyModelTransform bakes the same head/body groups as
-            // HumanoidModel's earlier AgeableListModel render.
-            family.parts.iter_mut().for_each(scale_zombie_baby_part);
-        }
-        if integer(entity.data.get("ConversionTime")).is_some_and(|time| time >= 0) {
-            // ZombieVillagerRenderer activates the living renderer's cure shake.
-            // A saved snapshot has no animation clock, so it uses frame zero.
-            pose.yaw += std::f32::consts::PI * 0.4;
-        }
+    } else if historical && integer(entity.data.get("ConversionTime")).is_some_and(|time| time >= 0)
+    {
+        // ZombieVillagerRenderer activates the living renderer's cure shake.
+        // A saved snapshot has no animation clock, so it uses frame zero.
+        pose.yaw += std::f32::consts::PI * 0.4;
     }
 
     let data = match entity.data.get("VillagerData") {
@@ -82,9 +78,10 @@ pub(crate) fn apply(
         _ => false,
     };
 
+    let type_dir = if baby && !historical { "baby" } else { "type" };
     parts
         .textures
-        .push(format!("entity/{species}/type/{biome}"));
+        .push(format!("entity/{species}/{type_dir}/{biome}"));
     let visible_profession = profession.filter(|_| !baby).map(|(name, _)| name);
     if let Some(name) = visible_profession {
         parts
@@ -111,6 +108,24 @@ pub(crate) fn apply(
             parts.textures.len(),
             skip_type_head && part.name == "head",
         );
+    }
+
+    if historical && species == "zombie_villager" {
+        if data_version < NESTED_ZOMBIE_HAT {
+            // The old HumanoidModel copies the head rotation to the separate
+            // hat, but renders it with the body scale.
+            detach_hat(&mut family.parts);
+            let pitch = if matches!(entity.data.get("FallFlying"), Some(NbtValue::Byte(flag)) if *flag != 0)
+            {
+                45.0
+            } else {
+                -pose.pitch
+            };
+            pose.part_rotations.insert("hat".into(), [pitch, 0.0, 0.0]);
+        }
+        if baby {
+            family.parts.iter_mut().for_each(scale_zombie_baby_part);
+        }
     }
 }
 
@@ -153,6 +168,20 @@ fn scale_zombie_baby_part(part: &mut ModelPart) {
     part.scale = [scale; 3];
 }
 
+fn detach_hat(parts: &mut Vec<ModelPart>) {
+    let head = parts
+        .iter_mut()
+        .find(|part| part.name == "head")
+        .expect("villager head");
+    let index = head
+        .children
+        .iter()
+        .position(|part| part.name == "hat")
+        .expect("villager hat");
+    let hat = head.children.remove(index);
+    parts.push(hat);
+}
+
 fn translate_part(part: &mut ModelPart, delta: [f32; 3]) {
     for (coord, shift) in part.pivot.iter_mut().zip(delta) {
         *coord += shift;
@@ -177,7 +206,7 @@ pub(crate) fn armor_parts(
     slot: &str,
 ) -> Option<Vec<ModelPart>> {
     if entity.id != "minecraft:zombie_villager"
-        || !(FIRST_HISTORICAL..NEXT_FAMILY).contains(&data_version)
+        || !(FIRST_HISTORICAL..NEW_BABY_ATLAS).contains(&data_version)
     {
         return None;
     }
@@ -191,8 +220,8 @@ pub(crate) fn armor_parts(
         })
         .get(slot)?
         .clone();
-    if slot == "head" && data_version >= SLOT_ARMOR {
-        parts[0].children.clear();
+    if slot == "head" && data_version < NESTED_ZOMBIE_HAT {
+        detach_hat(&mut parts);
     }
     if baby {
         parts.iter_mut().for_each(scale_zombie_baby_part);
@@ -201,12 +230,12 @@ pub(crate) fn armor_parts(
 }
 
 pub(crate) fn consumed_paths(entity: &Entity, data_version: i32) -> &'static [&'static str] {
-    if !(FIRST_HISTORICAL..NEXT_FAMILY).contains(&data_version) {
-        return &[];
-    }
     match entity.id.as_str() {
-        "minecraft:villager" => &["Age", "VillagerData"],
-        "minecraft:zombie_villager" => &["IsBaby", "VillagerData", "ConversionTime"],
+        "minecraft:villager" => &["Age", "IsBaby", "VillagerData"],
+        "minecraft:zombie_villager" if data_version < NEW_BABY_ATLAS => {
+            &["IsBaby", "VillagerData", "ConversionTime"]
+        }
+        "minecraft:zombie_villager" => &["IsBaby", "VillagerData"],
         _ => &[],
     }
 }
