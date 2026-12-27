@@ -1,4 +1,4 @@
-use crate::{EntityVariant, ModelFamily, ResolvedPose, VariantModel};
+use crate::{EntityVariant, ModelFamily, ModelPart, ResolvedPose, VariantModel};
 use blockscope_nbt::NbtValue;
 use blockscope_scene::Entity;
 use std::sync::Arc;
@@ -13,7 +13,7 @@ use std::sync::Arc;
 pub(crate) fn apply(
     entity: &Entity,
     data_version: i32,
-    _family: &mut Arc<ModelFamily>,
+    family: &mut Arc<ModelFamily>,
     variant: &mut Arc<EntityVariant>,
     pose: &mut ResolvedPose,
 ) {
@@ -24,6 +24,12 @@ pub(crate) fn apply(
         "minecraft:allay" => allay(pose),
         "minecraft:vex" => vex(entity, variant, pose),
         "minecraft:snow_golem" => snow_golem(entity, variant),
+        "minecraft:ender_dragon" if (3578..=4556).contains(&data_version) => {
+            historical_dragon(family, pose)
+        }
+        "minecraft:magma_cube" if (3578..=4556).contains(&data_version) => {
+            historical_magma_cube(entity, pose)
+        }
         "minecraft:arrow" | "minecraft:spectral_arrow" => {
             if entity.id == "minecraft:arrow" {
                 arrow(entity, data_version, variant);
@@ -33,6 +39,41 @@ pub(crate) fn apply(
             }
         }
         _ => {}
+    }
+}
+
+fn historical_dragon(family: &mut Arc<ModelFamily>, pose: &mut ResolvedPose) {
+    // The renderer uses flight-history yaw and pitch, neither saved. Use the
+    // saved yaw as the heading and keep the neutral head pose.
+    pose.head_part = None;
+
+    // With Y already converted by the baked model, mirroring Z under the
+    // usual 180°−yaw root produces the dragon renderer's −yaw and X mirror.
+    // Combine the renderer's +1 Z and model's −3 Z before turning, with the
+    // constant +2 Y model offset and the renderer's 1.501 origin.
+    let family = Arc::make_mut(family);
+    let name = "dragon_renderer_origin".to_owned();
+    pose.part_translations
+        .insert(name.clone(), [0.0, 32.016, 32.0]);
+    family.parts = vec![ModelPart {
+        name,
+        pivot: [0.0; 3],
+        rotation: [0.0; 3],
+        scale: [1.0, 1.0, -1.0],
+        children: std::mem::take(&mut family.parts),
+        boxes: Vec::new(),
+        visible_when: None,
+    }];
+}
+
+fn historical_magma_cube(entity: &Entity, pose: &mut ResolvedPose) {
+    if let Some(size) = integer(entity.data.get("Size")) {
+        // Slime reads a Java int and adds one before setSize clamps the result.
+        // The catalog binding instead uses a saturating 64-bit offset.
+        let narrowed = size as i32;
+        if i64::from(narrowed) != size || narrowed == i32::MAX {
+            pose.scale = narrowed.wrapping_add(1).clamp(1, 127) as f32;
+        }
     }
 }
 

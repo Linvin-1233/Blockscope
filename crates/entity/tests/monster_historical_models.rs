@@ -121,3 +121,31 @@ fn historical_dragon_draws_all_neck_and_tail_segments_and_an_eye_pass() {
         }));
     }
 }
+
+#[test]
+fn historical_dragon_rest_uses_the_renderer_origin_instead_of_generic_head_pitch() {
+    let catalog = EntityCatalog::builtin().unwrap();
+    for version in [3578, 4080] {
+        let dragon = catalog.resolve(&entity("ender_dragon", &[]), version);
+        assert_eq!(dragon.pose.head_part, None);
+        let ResolvedModel::Parts { family } = dragon.model else {
+            panic!("{version}: expected dragon parts");
+        };
+        let origin = &family.parts[0];
+        assert_eq!(origin.scale, [1.0, 1.0, -1.0]);
+        let offset = dragon.pose.part_translations[&origin.name];
+        assert_eq!(offset, [0.0, 32.016, 32.0]);
+    }
+}
+
+#[test]
+fn historical_magma_size_wraps_before_vanilla_clamps_the_saved_integer() {
+    let catalog = EntityCatalog::builtin().unwrap();
+    for (size, expected) in [(-2, 1.0), (126, 127.0), (127, 127.0), (i32::MAX, 1.0)] {
+        let magma = catalog.resolve(
+            &entity("magma_cube", &[("Size", NbtValue::Int(size))]),
+            4556,
+        );
+        assert_eq!(magma.pose.scale, expected, "Size={size}");
+    }
+}

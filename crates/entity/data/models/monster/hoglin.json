@@ -27,5 +27,20 @@
       {"name":"body","pivot":[0,0,0],"boxes":[{"from":[-4,6,-7],"to":[4,14,7],"uv":[0,16],"inflate":0.02},{"from":[0,12,-8],"to":[0,18,3],"uv":[24,39],"inflate":0.02}]},
       {"name":"left_front_leg","pivot":[2.5,6,-4.5],"boxes":[{"from":[1,0,-6],"to":[4,6,-3],"uv":[12,38]}]}
     ]}
-  ]
+,
+    {"id":"hoglin_baby_classic","textureSize":[128,64],"pose":{"headPart":"head"},"reviewed":false,"sourceVersion":"1.21.2","notes":"1.21.2 HOGLIN_BABY and ZOGLIN_BABY share the same baked layer. The 1.20.2\u20131.21.1 HoglinModel baby branches yield the same head and body transforms at rest, using the adult atlas.","parts":[
+      {"name":"body","pivot":[0,8.5,0],"scale":[0.5,0.5,0.5],"boxes":[{"from":[-8.0,1.5,-13.0],"to":[8.0,15.5,13.0],"uv":[1.0,1.0]}],"children":[
+        {"name":"mane","pivot":[0,22.5,-3.0],"boxes":[{"from":[0,12.5,-12.0],"to":[0,22.5,7.0],"uv":[90.0,33.0],"inflate":0.001}]}
+      ]},
+      {"name":"head","pivot":[0,16.1052628,-4.736842],"rotation":[-50.0000002,0,0],"scale":[0.7894737,0.7894737,0.7894737],"boxes":[{"from":[-7.0,13.1052628,-23.736842],"to":[7.0,19.1052628,-4.736842],"uv":[61.0,1.0]}],"children":[
+        {"name":"left_ear","pivot":[6.0,18.1052628,-7.736842],"rotation":[0,0,-40.0],"boxes":[{"from":[6.0,18.1052628,-9.736842],"to":[12.0,19.1052628,-5.736842],"uv":[1.0,6.0]}]},
+        {"name":"left_horn","pivot":[7.0,14.1052628,-16.736842],"boxes":[{"from":[6.0,14.1052628,-17.736842],"to":[8.0,25.1052628,-15.736842],"uv":[1.0,13.0]}]},
+        {"name":"right_ear","pivot":[-6.0,18.1052628,-7.736842],"rotation":[0,0,40.0],"boxes":[{"from":[-12.0,18.1052628,-9.736842],"to":[-6.0,19.1052628,-5.736842],"uv":[1.0,1.0]}]},
+        {"name":"right_horn","pivot":[-7.0,14.1052628,-16.736842],"boxes":[{"from":[-8.0,14.1052628,-17.736842],"to":[-6.0,25.1052628,-15.736842],"uv":[10.0,13.0]}]}
+      ]},
+      {"name":"left_front_leg","pivot":[2.0,7.0,-4.25],"scale":[0.5,0.5,0.5],"boxes":[{"from":[-1.0,-7.0,-7.25],"to":[5.0,7.0,-1.25],"uv":[41.0,42.0]}]},
+      {"name":"left_hind_leg","pivot":[2.5,5.5,5.0],"scale":[0.5,0.5,0.5],"boxes":[{"from":[0,-5.5,2.5],"to":[5.0,5.5,7.5],"uv":[0.0,45.0]}]},
+      {"name":"right_front_leg","pivot":[-2.0,7.0,-4.25],"scale":[0.5,0.5,0.5],"boxes":[{"from":[-5.0,-7.0,-7.25],"to":[1.0,7.0,-1.25],"uv":[66.0,42.0]}]},
+      {"name":"right_hind_leg","pivot":[-2.5,5.5,5.0],"scale":[0.5,0.5,0.5],"boxes":[{"from":[-5.0,-5.5,2.5],"to":[0,5.5,7.5],"uv":[21.0,45.0]}]}
+    ]}  ]
 }
