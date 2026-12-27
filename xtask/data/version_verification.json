@@ -224,9 +224,9 @@
         "llama_adult": {
           "status": "verified-match",
           "layers": [
-            "LLAMA:0",
-            "LLAMA_DECOR:1"
-          ]
+            "LLAMA:0"
+          ],
+          "evidence": "1.20.1 LlamaDecorLayer renders the matching 128x64 LLAMA_DECOR layer (+0.5 inflation) for a saved carpet; the renderer omits it when bare."
         },
         "llama_spit": {
           "status": "verified-renderer",
@@ -402,9 +402,9 @@
         "trader_llama_adult": {
           "status": "verified-match",
           "layers": [
-            "TRADER_LLAMA:0",
-            "LLAMA_DECOR:1"
-          ]
+            "TRADER_LLAMA:0"
+          ],
+          "evidence": "1.20.1 LlamaDecorLayer uses the matching 128x64 LLAMA_DECOR layer (+0.5 inflation) for the saved carpet, or trader decor when no carpet is equipped."
         },
         "trident": {
           "status": "verified-renderer",
@@ -556,7 +556,7 @@
         },
         "llama_baby_legacy": {
           "status": "verified-renderer",
-          "evidence": "1.20.1 LLAMA + LlamaModel non-uniform baby groups; final-vertex max diff 9.2e-7."
+          "evidence": "1.20.1 LLAMA and TRADER_LLAMA share the same 128x64 coat geometry. LlamaModel applies three non-uniform baby group transforms, including an outer scale around the rotating head. LlamaDecorLayer applies those transforms to LLAMA_DECOR (+0.5 inflation) for a saved carpet or trader decor."
         },
         "mule_baby_legacy": {
           "status": "verified-renderer",
@@ -589,10 +589,6 @@
         "strider_baby_legacy": {
           "status": "verified-renderer",
           "evidence": "1.20.1 STRIDER + renderer scale 0.5; numeric comparison 0 diffs."
-        },
-        "trader_llama_baby_legacy": {
-          "status": "verified-renderer",
-          "evidence": "1.20.1 TRADER_LLAMA + LLAMA_DECOR + LlamaModel baby groups; final-vertex max diff 9.2e-7."
         },
         "zombie_horse_baby_legacy": {
           "status": "verified-renderer",

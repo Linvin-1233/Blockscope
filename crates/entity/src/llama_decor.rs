@@ -172,6 +172,9 @@ pub(super) fn apply(
         _ => return,
     };
     let baby = variant.id == "baby";
+    if data_version < EQUIPMENT_ASSETS && family.id == "llama_baby_legacy" {
+        apply_legacy_head_scale(family);
+    }
     let dedicated_baby = baby && data_version >= DEDICATED_BABY_DECOR;
     let Some(decor) = decor_texture(entity, data_version, trader, baby) else {
         return;
@@ -191,6 +194,28 @@ pub(super) fn apply(
     // atlas. The inflation is applied before the historical baby part scales.
     let inflate = if dedicated_baby { 0.2 } else { 0.5 };
     add_decor_boxes(&mut Arc::make_mut(family).parts, slot, inflate);
+}
+
+fn apply_legacy_head_scale(family: &mut Arc<ModelFamily>) {
+    let Some(head) = Arc::make_mut(family)
+        .parts
+        .iter_mut()
+        .find(|part| part.name == "head")
+    else {
+        return;
+    };
+    // The old renderer scales and translates the whole baby head group
+    // before drawing the rotating head. PartPose's local scale is too late.
+    let scale = std::mem::replace(&mut head.scale, [1.0; 3]);
+    *head = ModelPart {
+        name: "head_baby_scale".into(),
+        pivot: head.pivot,
+        rotation: [0.0; 3],
+        scale,
+        children: vec![head.clone()],
+        boxes: Vec::new(),
+        visible_when: None,
+    };
 }
 
 fn add_decor_boxes(parts: &mut [ModelPart], slot: usize, inflate: f32) {
