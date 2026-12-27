@@ -175,8 +175,6 @@ pub fn entity_coverage(require_complete: bool) -> Result<()> {
 }
 
 pub fn item_coverage(jar: &str, version: Option<&str>, require_complete: bool) -> Result<()> {
-    use blockscope_item::ItemCoverageDenominator;
-
     #[derive(serde::Deserialize)]
     struct ClientVersion {
         world_version: i32,
@@ -225,13 +223,30 @@ pub fn item_coverage(jar: &str, version: Option<&str>, require_complete: bool) -
                 .map_err(|error| Error::message(error.to_string()))?;
         }
     }
+    write_item_coverage(
+        source,
+        data_version,
+        require_complete,
+        std::io::stdout().lock(),
+    )
+}
+
+fn write_item_coverage(
+    source: blockscope_material::AssetSource,
+    data_version: i32,
+    require_complete: bool,
+    mut output: impl Write,
+) -> Result<()> {
+    use blockscope_item::ItemCoverageDenominator;
+
     let handlers = blockscope_item::SpecialItemHandlers::default();
     let (report, denominator) =
         blockscope_item::scan_coverage_with_denominator(source, data_version, handlers)
             .map_err(|error| Error::message(error.to_string()))?;
 
-    println!("items: {}", report.total);
-    println!(
+    writeln!(output, "items: {}", report.total)?;
+    writeln!(
+        output,
         "denominator: {}",
         match denominator {
             ItemCoverageDenominator::Registry => "same-version item registry",
@@ -242,8 +257,9 @@ pub fn item_coverage(jar: &str, version: Option<&str>, require_complete: bool) -
                 "legacy model heuristic (no same-version registry; registered coverage unverified)"
             }
         }
-    );
-    println!(
+    )?;
+    writeln!(
+        output,
         "generated: {}, cuboid: {}, composite: {}, special: {}, empty: {}, missing: {}",
         report.generated,
         report.cuboid,
@@ -251,24 +267,27 @@ pub fn item_coverage(jar: &str, version: Option<&str>, require_complete: bool) -
         report.special,
         report.empty,
         report.missing
-    );
-    println!(
+    )?;
+    writeln!(
+        output,
         "unsupported: definitions {}, namespaces {}, properties {}, tints {}",
         report.unsupported_definitions,
         report.unsupported_namespaces,
         report.unsupported_properties,
         report.unsupported_tints
-    );
-    println!(
+    )?;
+    writeln!(
+        output,
         "missing textures: {}, missing special handlers: {}",
         report.missing_textures, report.missing_special_handlers
-    );
+    )?;
     for path in &report.missing_texture_paths {
-        println!("  texture {path}");
+        writeln!(output, "  texture {path}")?;
     }
     for entry in &report.entries {
         if entry.kind == "missing" || entry.missing_handler || entry.missing_texture {
-            println!(
+            writeln!(
+                output,
                 "  {} ({}{}{})",
                 entry.id,
                 entry.kind,
@@ -282,7 +301,7 @@ pub fn item_coverage(jar: &str, version: Option<&str>, require_complete: bool) -
                 } else {
                     ""
                 }
-            );
+            )?;
         }
     }
 
@@ -298,6 +317,10 @@ pub fn item_coverage(jar: &str, version: Option<&str>, require_complete: bool) -
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "item_coverage_tests.rs"]
+mod item_coverage_tests;
 
 pub fn verify_tag(tag: &str) -> Result<()> {
     let version = workspace_version()?;
