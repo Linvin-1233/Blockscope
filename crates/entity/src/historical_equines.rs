@@ -1,8 +1,8 @@
 use super::{
     SADDLE_PARTS, append_layer, dye_color, dye_color_with_path, fixed_color, item_id, layer,
-    materialize_overlays, stack_at,
+    materialize_overlays, record_stack_paths, stack_at,
 };
-use crate::{EntityVariant, ModelFamily, PartsVariant, ResolvedPose, VariantModel};
+use crate::{EntityVariant, ModelFamily, ModelPart, PartsVariant, ResolvedPose, VariantModel};
 use blockscope_nbt::{NbtCompound, NbtValue};
 use blockscope_scene::Entity;
 use std::collections::BTreeSet;
@@ -45,17 +45,13 @@ fn audited_species(entity: &Entity, version: i32) -> Option<&'static str> {
 
 /// Exact saved values used by the cross-version equine renderer. `Passengers`
 /// represents reading list length; its descendants are never consumed by this.
-#[allow(
-    dead_code,
-    reason = "fixture audit exact-path hook awaits shared wiring"
-)]
-pub(crate) fn consumed_paths(entity: &Entity, version: i32) -> Option<BTreeSet<String>> {
+pub(super) fn consumed_paths(entity: &Entity, version: i32) -> Option<BTreeSet<String>> {
     let species = audited_species(entity, version)?;
     let mut paths = BTreeSet::new();
     let saddle_key = saddle_key(version);
     let saddle = saddle_stack(entity, saddle_key);
     if let Some(stack) = saddle {
-        stack_paths(&mut paths, saddle_key, stack);
+        record_stack_paths(&mut paths, saddle_key, stack);
     }
     if (version < SEPARATE_SADDLE_ATLAS || saddle.is_some())
         && matches!(entity.data.get("Passengers"), Some(NbtValue::List(_)))
@@ -65,7 +61,7 @@ pub(crate) fn consumed_paths(entity: &Entity, version: i32) -> Option<BTreeSet<S
     if species == "horse" {
         let armor_key = armor_key(version);
         if let Some((stack, material)) = armor_stack(entity, armor_key, version) {
-            stack_paths(&mut paths, armor_key, stack);
+            record_stack_paths(&mut paths, armor_key, stack);
             if material == "leather"
                 && let Some((_, path)) = dye_color_with_path(stack)
             {
@@ -75,16 +71,6 @@ pub(crate) fn consumed_paths(entity: &Entity, version: i32) -> Option<BTreeSet<S
     }
     saved_scale(entity, version, Some(&mut paths));
     Some(paths)
-}
-
-fn stack_paths(paths: &mut BTreeSet<String>, key: &str, stack: &NbtCompound) {
-    paths.insert(format!("{key}.id"));
-    // Match nonempty_stack's precedence when both spellings are supplied.
-    if stack.get("count").is_some() {
-        paths.insert(format!("{key}.count"));
-    } else if stack.get("Count").is_some() {
-        paths.insert(format!("{key}.Count"));
-    }
 }
 
 pub(super) fn apply(
@@ -250,7 +236,23 @@ fn apply_armor(
     materialize_overlays(family, parts);
     // The historical leather equipment asset has one dyed horse-body pass.
     let tint = (material == "leather").then(|| fixed_color(dye_color(stack).unwrap_or(0xa06540)));
+    let first_armor_part = family.parts.len();
     append_layer(family, parts, pose, &source, "armor", texture, tint, entity);
+    lift_armor_torso(&mut Arc::make_mut(family).parts[first_armor_part..]);
+}
+
+fn lift_armor_torso(parts: &mut [ModelPart]) {
+    for part in parts {
+        if part.name == "animal_armor_body" {
+            // The baked coat and armor both inflate the torso by 0.05.
+            // Lift only the armor torso so the later pass survives strict depth.
+            for cube in &mut part.boxes {
+                cube.inflate += 0.001;
+            }
+            return;
+        }
+        lift_armor_torso(&mut part.children);
+    }
 }
 
 fn saved_scale(

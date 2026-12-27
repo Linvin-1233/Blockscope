@@ -5,13 +5,38 @@ use crate::{
 use blockscope_nbt::{NbtCompound, NbtValue};
 use blockscope_scene::Entity;
 use serde::Deserialize;
+use std::collections::BTreeSet;
 use std::sync::{Arc, LazyLock};
 
 #[path = "historical_equines.rs"]
 mod historical_equines;
 
-#[allow(unused_imports, reason = "hook for the exact-path fixture audit")]
-pub(crate) use historical_equines::consumed_paths;
+impl crate::EntityCatalog {
+    /// Exact field reads for audited built-in historical equines.
+    ///
+    /// `None` leaves the caller's ordinary coverage rules in place. `Passengers`
+    /// indicates a list-length read; its individual entries remain unchecked.
+    pub fn equine_consumed_paths(
+        &self,
+        entity: &Entity,
+        data_version: i32,
+    ) -> Option<BTreeSet<String>> {
+        if !self.is_builtin() {
+            return None;
+        }
+        historical_equines::consumed_paths(entity, data_version)
+    }
+}
+
+pub(crate) fn record_stack_paths(paths: &mut BTreeSet<String>, key: &str, stack: &NbtCompound) {
+    paths.insert(format!("{key}.id"));
+    // Match nonempty_stack's precedence when both spellings are present.
+    if stack.get("count").is_some() {
+        paths.insert(format!("{key}.count"));
+    } else if stack.get("Count").is_some() {
+        paths.insert(format!("{key}.Count"));
+    }
+}
 
 // The companion/mount families below are independently audited against the
 // supplied 26.2 jar. Do not apply their layers to a legacy family by resemblance.
@@ -61,8 +86,9 @@ pub(crate) fn apply(
     family: &mut Arc<ModelFamily>,
     variant: &mut Arc<EntityVariant>,
     pose: &mut ResolvedPose,
+    is_builtin: bool,
 ) {
-    if historical_equines::apply(entity, data_version, family, variant, pose) {
+    if is_builtin && historical_equines::apply(entity, data_version, family, variant, pose) {
         return;
     }
     if (3463..=3465).contains(&data_version) || uses_legacy_pig_saddle(entity, data_version) {

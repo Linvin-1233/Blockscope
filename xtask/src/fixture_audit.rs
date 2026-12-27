@@ -96,6 +96,7 @@ struct TextureGap {
 impl AuditReport {
     fn record(
         &mut self,
+        catalog: &EntityCatalog,
         entity: &Entity,
         resolved: &ResolvedEntity,
         data_version: i32,
@@ -132,9 +133,13 @@ impl AuditReport {
         }
 
         let consumed = consumed_paths(resolved);
-        for key in entity.data.entries.keys() {
+        let equine_paths = catalog.equine_consumed_paths(entity, data_version);
+        let held_item_paths =
+            catalog.held_animal_item_consumed_paths(entity, data_version, resolved);
+        let mut unhandled = BTreeSet::new();
+        for (key, value) in &entity.data.entries {
             entry.keys.insert(key.clone());
-            if let Some(value) = entity.data.get(key).and_then(scalar_display) {
+            if let Some(value) = scalar_display(value) {
                 *entry
                     .observed
                     .entry(key.clone())
@@ -142,20 +147,29 @@ impl AuditReport {
                     .entry(value)
                     .or_default() += 1;
             }
-            if is_ignored_key(key) {
-                continue;
+            let exact = match key.as_str() {
+                "equipment" => equine_paths.as_ref().or(held_item_paths.as_ref()),
+                "HandItems" | "LeftHanded" => held_item_paths.as_ref(),
+                "SaddleItem" | "ArmorItem" | "body_armor_item" | "Passengers" | "Attributes"
+                | "attributes" => equine_paths.as_ref(),
+                _ => None,
+            };
+            if let Some(exact) = exact {
+                // Historical scale lives under Attributes, which the ordinary audit ignores.
+                unchecked_animal_paths(value, key, exact, &mut unhandled);
+            } else if !is_ignored_key(key) && !consumed.iter().any(|path| top_level(path) == key) {
+                unhandled.insert(key.clone());
             }
-            if !consumed.iter().any(|path| top_level(path) == key) {
-                let gap_key = format!("{id}|{key}");
-                self.unhandled_keys
-                    .entry(gap_key)
-                    .and_modify(|gap| gap.count += 1)
-                    .or_insert(KeyGap {
-                        id: id.clone(),
-                        key: key.clone(),
-                        count: 1,
-                    });
-            }
+        }
+        for key in unhandled {
+            self.unhandled_keys
+                .entry(format!("{id}|{key}"))
+                .and_modify(|gap| gap.count += 1)
+                .or_insert_with(|| KeyGap {
+                    id: id.clone(),
+                    key,
+                    count: 1,
+                });
         }
 
         if let VariantModel::Parts(parts) = &resolved.variant.model {
@@ -271,6 +285,41 @@ fn strip_namespace(value: &str) -> &str {
 fn top_level(path: &str) -> &str {
     let end = path.find(['.', '[']).unwrap_or(path.len());
     &path[..end]
+}
+
+fn unchecked_animal_paths(
+    value: &NbtValue,
+    path: &str,
+    consumed: &BTreeSet<String>,
+    unhandled: &mut BTreeSet<String>,
+) {
+    match value {
+        NbtValue::Compound(compound) if !compound.is_empty() => {
+            for (key, value) in &compound.entries {
+                // Disclose only known save keys, never arbitrary mod or user keys.
+                const PUBLIC_FIELDS: &str = "saddle body mainhand offhand head chest legs feet \
+                    id Count count tag display color Damage components minecraft:dyed_color rgb \
+                    Health Name Base Modifiers Amount Operation UUID base modifiers amount operation";
+                if PUBLIC_FIELDS
+                    .split_ascii_whitespace()
+                    .any(|field| field == key)
+                {
+                    unchecked_animal_paths(value, &format!("{path}.{key}"), consumed, unhandled);
+                } else {
+                    unhandled.insert(format!("{path}.<other>"));
+                }
+            }
+        }
+        NbtValue::List(list) if !list.values.is_empty() => {
+            for (index, entry) in list.values.iter().enumerate() {
+                unchecked_animal_paths(entry, &format!("{path}[{index}]"), consumed, unhandled);
+            }
+        }
+        _ if !consumed.contains(path) => {
+            unhandled.insert(path.into());
+        }
+        _ => {}
+    }
 }
 
 fn is_ignored_key(key: &str) -> bool {
@@ -626,7 +675,7 @@ fn build_report_at(
         });
         for entity in &region.entities {
             let resolved = catalog.resolve(entity, version);
-            report.record(entity, &resolved, version, materials.as_ref());
+            report.record(catalog, entity, &resolved, version, materials.as_ref());
         }
     }
     report.finish();
@@ -635,6 +684,9 @@ fn build_report_at(
 
 #[cfg(test)]
 mod block_tests;
+
+#[cfg(test)]
+mod animal_tests;
 
 #[cfg(test)]
 mod tests {

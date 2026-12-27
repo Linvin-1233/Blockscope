@@ -191,7 +191,9 @@ fn horse_armor_reads_each_saved_slot_and_keeps_the_foal_rig() {
             "entity/horse/armor/horse_armor_iron",
         ),
         (4080, "body_armor_item", "entity/equipment/horse_body/iron"),
+        (4189, "body_armor_item", "entity/equipment/horse_body/iron"),
         (4325, "equipment", "entity/equipment/horse_body/iron"),
+        (4556, "equipment", "entity/equipment/horse_body/iron"),
     ] {
         let armor = stack("iron_horse_armor", version);
         let armor = if key == "equipment" {
@@ -199,6 +201,16 @@ fn horse_armor_reads_each_saved_slot_and_keeps_the_foal_rig() {
         } else {
             armor
         };
+        for age in [0, -24000] {
+            let horse = resolve("horse", version, age, &[(key, armor.clone())]);
+            let coat = &find(parts(&horse), "body").unwrap().boxes[0];
+            let armor_body = &find(parts(&horse), "animal_armor_body").unwrap().boxes[0];
+            assert_eq!((armor_body.from, armor_body.to), (coat.from, coat.to));
+            assert!(
+                armor_body.inflate > coat.inflate,
+                "{version}/{age}: armor torso must clear the coat in the strict depth test"
+            );
+        }
         let horse = resolve("horse", version, -24000, &[(key, armor)]);
         assert_eq!(textures(&horse).last().unwrap(), path, "{version}");
         let leg = if version < 4080 {
@@ -328,4 +340,43 @@ fn saved_scale_multiplies_either_renderer_or_baked_species_scale() {
         let donkey = resolve("donkey", version, -24000, &[(list, attributes)]);
         assert!((donkey.pose.scale - 3.75 * scale).abs() < 1e-6, "{version}");
     }
+}
+
+#[test]
+fn exact_equine_audit_does_not_claim_reads_for_custom_catalogs() {
+    let custom = EntityCatalog::from_json(
+        r#"{"schemaVersion":1,"versions":[{"label":"1.21.10","dataVersion":4556}]}"#,
+        &[r#"{"schemaVersion":1,"entities":[{
+            "id":"minecraft:horse", "versions":{"min":4556,"max":4556}, "category":"animal",
+            "dimensions":{"width":1.3964844,"height":1.6}, "defaultVariant":"default",
+            "variants":[{"id":"default","model":{"kind":"parts","family":"horse_adult",
+                "scale":0.7,"textures":["entity/horse/horse_white"]},"reviewed":false,"sourceVersion":"custom"}]
+        }]}"#],
+        &[include_str!("../data/models/animal/horse.json")],
+    )
+    .unwrap();
+    let mut data = NbtCompound::default();
+    data.insert(
+        "equipment".into(),
+        compound(&[("saddle", stack("saddle", 4556))]),
+    );
+    let horse = Entity {
+        id: "minecraft:horse".into(),
+        local_pos: [0.0; 3],
+        rotation: [0.0; 2],
+        motion: None,
+        data,
+    };
+    let builtin = EntityCatalog::builtin().unwrap();
+    assert!(
+        builtin
+            .equine_consumed_paths(&horse, 4556)
+            .unwrap()
+            .contains("equipment.saddle.id")
+    );
+    let resolved = custom.resolve(&horse, 4556);
+    assert!(!resolved.variant_fallback);
+    assert_eq!(resolved.pose.scale, 0.7);
+    assert_eq!(textures(&resolved), ["entity/horse/horse_white"]);
+    assert!(custom.equine_consumed_paths(&horse, 4556).is_none());
 }
