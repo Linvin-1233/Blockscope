@@ -2,6 +2,12 @@
 
 **Status:** Active
 
+- [ ] PR 48 review: overlap final cell owner
+- [ ] PR 48 review: moving piston DDA supplement/replace
+- [ ] PR 48 review: custom furnace minecart preload
+- [ ] PR 48 review: custom catalog pig/arrow
+- [ ] PR 48 review: audit consumed/unchecked keys match before redaction
+
 - [x] Preserve exact sample coverage of reversible transparent quads in table,
       tiled spill and banded CPU rendering. Check compact storage, translated
       scenes and the fast path.
