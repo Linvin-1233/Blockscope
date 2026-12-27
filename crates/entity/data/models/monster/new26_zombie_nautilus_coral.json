@@ -127,7 +127,7 @@
                           ],
                           "rotation": [
                             0.0,
-                            -0.7854,
+                    -45.000105,
                             0.0
                           ],
                           "boxes": [
@@ -159,7 +159,7 @@
                           ],
                           "rotation": [
                             0.0,
-                            0.7854,
+                    45.000105,
                             0.0
                           ],
                           "boxes": [
@@ -207,7 +207,7 @@
                           ],
                           "rotation": [
                             0.0,
-                            -0.829,
+                    -47.4982,
                             0.0
                           ],
                           "boxes": [
@@ -239,7 +239,7 @@
                           ],
                           "rotation": [
                             0.0,
-                            0.7854,
+                    45.000105,
                             0.0
                           ],
                           "boxes": [
@@ -287,7 +287,7 @@
                           ],
                           "rotation": [
                             0.0,
-                            0.7854,
+                    45.000105,
                             0.0
                           ],
                           "boxes": [
@@ -319,7 +319,7 @@
                           ],
                           "rotation": [
                             0.0,
-                            -0.7854,
+                    -45.000105,
                             0.0
                           ],
                           "boxes": [
@@ -385,7 +385,7 @@
                           "rotation": [
                             0.0,
                             0.0,
-                            1.5708
+                    -90.00021
                           ],
                           "boxes": [
                             {
@@ -596,8 +596,18 @@
           ],
           "children": [],
           "visibleWhen": {
-            "path": "equipment.saddle",
-            "exists": true
+            "all": [
+              {
+                "path": "equipment.saddle.id",
+                "in": ["saddle", "minecraft:saddle"]
+              },
+              {
+                "not": {
+                  "path": "equipment.saddle.count",
+                  "lt": 1
+                }
+              }
+            ]
           }
         },
         {
@@ -669,8 +679,10 @@
           ],
           "children": [],
           "visibleWhen": {
-            "path": "equipment.body",
-            "exists": true
+            "not": {
+              "path": "equipment.body.count",
+              "lt": 1
+            }
           }
         }
       ],

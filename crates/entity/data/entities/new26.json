@@ -4,6 +4,87 @@
     {
       "id": "minecraft:camel_husk",
       "versions": {
+        "min": 4671,
+        "max": 4671
+      },
+      "category": "animal",
+      "dimensions": {
+        "width": 1.7,
+        "height": 2.375
+      },
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby_sitting",
+          "model": {
+            "kind": "parts",
+            "family": "camel_baby_sitting_1_21_5",
+            "textures": [
+              "entity/camel/camel_husk",
+              "entity/equipment/camel_husk_saddle/saddle"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.11",
+          "when": {
+            "all": [
+              {"path": "Age", "lt": 0},
+              {"path": "LastPoseTick", "lt": 0}
+            ]
+          }
+        },
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "camel_baby_1_21_5",
+            "textures": [
+              "entity/camel/camel_husk",
+              "entity/equipment/camel_husk_saddle/saddle"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.11",
+          "when": {
+            "path": "Age",
+            "lt": 0
+          }
+        },
+        {
+          "id": "sitting",
+          "model": {
+            "kind": "parts",
+            "family": "camel_sitting_1_21_5",
+            "textures": [
+              "entity/camel/camel_husk",
+              "entity/equipment/camel_husk_saddle/saddle"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.11",
+          "when": {
+            "path": "LastPoseTick",
+            "lt": 0
+          }
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "camel_1_21_5",
+            "textures": [
+              "entity/camel/camel_husk",
+              "entity/equipment/camel_husk_saddle/saddle"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.11"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:camel_husk",
+      "versions": {
         "min": 4786,
         "max": 5023
       },
@@ -14,6 +95,23 @@
       },
       "defaultVariant": "default",
       "variants": [
+        {
+          "id": "sitting",
+          "model": {
+            "kind": "parts",
+            "family": "camel_sitting_1_21_5",
+            "textures": [
+              "entity/camel/camel_husk",
+              "entity/equipment/camel_husk_saddle/saddle"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "when": {
+            "path": "LastPoseTick",
+            "lt": 0
+          }
+        },
         {
           "id": "default",
           "model": {
@@ -26,6 +124,85 @@
           },
           "reviewed": false,
           "sourceVersion": "26.2"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:copper_golem",
+      "versions": {
+        "min": 4554,
+        "max": 4671
+      },
+      "category": "misc",
+      "dimensions": {
+        "width": 0.49,
+        "height": 0.98
+      },
+      "defaultVariant": "unaffected",
+      "variants": [
+        {
+          "id": "exposed",
+          "model": {
+            "kind": "parts",
+            "family": "copper_golem",
+            "textures": [
+              "entity/copper_golem/exposed_copper_golem",
+              "entity/copper_golem/exposed_copper_golem_eyes"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.9",
+          "when": {
+            "path": "weather_state",
+            "eq": "exposed"
+          }
+        },
+        {
+          "id": "weathered",
+          "model": {
+            "kind": "parts",
+            "family": "copper_golem",
+            "textures": [
+              "entity/copper_golem/weathered_copper_golem",
+              "entity/copper_golem/weathered_copper_golem_eyes"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.9",
+          "when": {
+            "path": "weather_state",
+            "eq": "weathered"
+          }
+        },
+        {
+          "id": "oxidized",
+          "model": {
+            "kind": "parts",
+            "family": "copper_golem",
+            "textures": [
+              "entity/copper_golem/oxidized_copper_golem",
+              "entity/copper_golem/oxidized_copper_golem_eyes"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.9",
+          "when": {
+            "path": "weather_state",
+            "eq": "oxidized"
+          }
+        },
+        {
+          "id": "unaffected",
+          "model": {
+            "kind": "parts",
+            "family": "copper_golem",
+            "textures": [
+              "entity/copper_golem/copper_golem",
+              "entity/copper_golem/copper_golem_eyes"
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.21.9"
         }
       ]
     },
@@ -111,7 +288,7 @@
     {
       "id": "minecraft:happy_ghast",
       "versions": {
-        "min": 4786,
+        "min": 4435,
         "max": 5023
       },
       "category": "animal",
@@ -121,6 +298,95 @@
       },
       "defaultVariant": "default",
       "variants": [
+        {
+          "id": "baby_harnessed",
+          "model": {
+            "kind": "parts",
+            "family": "happy_ghast_baby_harnessed",
+            "textures": [
+              "entity/ghast/happy_ghast_baby",
+              "entity/equipment/happy_ghast_body/black_harness"
+            ],
+            "scale": 0.95,
+            "textureSelectors": [
+              {
+                "slot": 1,
+                "source": "equipment.body.id",
+                "cases": {
+                  "black_harness": "entity/equipment/happy_ghast_body/black_harness",
+                  "blue_harness": "entity/equipment/happy_ghast_body/blue_harness",
+                  "brown_harness": "entity/equipment/happy_ghast_body/brown_harness",
+                  "cyan_harness": "entity/equipment/happy_ghast_body/cyan_harness",
+                  "gray_harness": "entity/equipment/happy_ghast_body/gray_harness",
+                  "green_harness": "entity/equipment/happy_ghast_body/green_harness",
+                  "light_blue_harness": "entity/equipment/happy_ghast_body/light_blue_harness",
+                  "light_gray_harness": "entity/equipment/happy_ghast_body/light_gray_harness",
+                  "lime_harness": "entity/equipment/happy_ghast_body/lime_harness",
+                  "magenta_harness": "entity/equipment/happy_ghast_body/magenta_harness",
+                  "orange_harness": "entity/equipment/happy_ghast_body/orange_harness",
+                  "pink_harness": "entity/equipment/happy_ghast_body/pink_harness",
+                  "purple_harness": "entity/equipment/happy_ghast_body/purple_harness",
+                  "red_harness": "entity/equipment/happy_ghast_body/red_harness",
+                  "white_harness": "entity/equipment/happy_ghast_body/white_harness",
+                  "yellow_harness": "entity/equipment/happy_ghast_body/yellow_harness"
+                }
+              }
+            ]
+          },
+          "reviewed": false,
+          "sourceVersion": "26.2",
+          "when": {
+            "all": [
+              {
+                "path": "Age",
+                "lt": 0
+              },
+              {
+                "path": "equipment.body.id",
+                "in": [
+                  "minecraft:black_harness",
+                  "black_harness",
+                  "minecraft:blue_harness",
+                  "blue_harness",
+                  "minecraft:brown_harness",
+                  "brown_harness",
+                  "minecraft:cyan_harness",
+                  "cyan_harness",
+                  "minecraft:gray_harness",
+                  "gray_harness",
+                  "minecraft:green_harness",
+                  "green_harness",
+                  "minecraft:light_blue_harness",
+                  "light_blue_harness",
+                  "minecraft:light_gray_harness",
+                  "light_gray_harness",
+                  "minecraft:lime_harness",
+                  "lime_harness",
+                  "minecraft:magenta_harness",
+                  "magenta_harness",
+                  "minecraft:orange_harness",
+                  "orange_harness",
+                  "minecraft:pink_harness",
+                  "pink_harness",
+                  "minecraft:purple_harness",
+                  "purple_harness",
+                  "minecraft:red_harness",
+                  "red_harness",
+                  "minecraft:white_harness",
+                  "white_harness",
+                  "minecraft:yellow_harness",
+                  "yellow_harness"
+                ]
+              },
+              {
+                "not": {
+                  "path": "equipment.body.count",
+                  "lt": 1
+                }
+              }
+            ]
+          }
+        },
         {
           "id": "baby",
           "model": {
@@ -177,8 +443,51 @@
           "reviewed": false,
           "sourceVersion": "26.2",
           "when": {
-            "path": "equipment.body",
-            "exists": true
+            "all": [
+              {
+                "path": "equipment.body.id",
+                "in": [
+                  "minecraft:black_harness",
+                  "black_harness",
+                  "minecraft:blue_harness",
+                  "blue_harness",
+                  "minecraft:brown_harness",
+                  "brown_harness",
+                  "minecraft:cyan_harness",
+                  "cyan_harness",
+                  "minecraft:gray_harness",
+                  "gray_harness",
+                  "minecraft:green_harness",
+                  "green_harness",
+                  "minecraft:light_blue_harness",
+                  "light_blue_harness",
+                  "minecraft:light_gray_harness",
+                  "light_gray_harness",
+                  "minecraft:lime_harness",
+                  "lime_harness",
+                  "minecraft:magenta_harness",
+                  "magenta_harness",
+                  "minecraft:orange_harness",
+                  "orange_harness",
+                  "minecraft:pink_harness",
+                  "pink_harness",
+                  "minecraft:purple_harness",
+                  "purple_harness",
+                  "minecraft:red_harness",
+                  "red_harness",
+                  "minecraft:white_harness",
+                  "white_harness",
+                  "minecraft:yellow_harness",
+                  "yellow_harness"
+                ]
+              },
+              {
+                "not": {
+                  "path": "equipment.body.count",
+                  "lt": 1
+                }
+              }
+            ]
           }
         },
         {
@@ -199,7 +508,7 @@
     {
       "id": "minecraft:nautilus",
       "versions": {
-        "min": 4786,
+        "min": 4671,
         "max": 5023
       },
       "category": "animal",
@@ -245,8 +554,7 @@
                   "iron_nautilus_armor": "entity/equipment/nautilus_body/iron",
                   "diamond_nautilus_armor": "entity/equipment/nautilus_body/diamond",
                   "netherite_nautilus_armor": "entity/equipment/nautilus_body/netherite"
-                },
-                "default": "entity/equipment/nautilus_body/copper"
+                }
               }
             ]
           },
@@ -258,7 +566,7 @@
     {
       "id": "minecraft:zombie_nautilus",
       "versions": {
-        "min": 4786,
+        "min": 4671,
         "max": 5023
       },
       "category": "monster",
@@ -288,8 +596,7 @@
                   "iron_nautilus_armor": "entity/equipment/nautilus_body/iron",
                   "diamond_nautilus_armor": "entity/equipment/nautilus_body/diamond",
                   "netherite_nautilus_armor": "entity/equipment/nautilus_body/netherite"
-                },
-                "default": "entity/equipment/nautilus_body/copper"
+                }
               }
             ]
           },
@@ -323,8 +630,7 @@
                   "iron_nautilus_armor": "entity/equipment/nautilus_body/iron",
                   "diamond_nautilus_armor": "entity/equipment/nautilus_body/diamond",
                   "netherite_nautilus_armor": "entity/equipment/nautilus_body/netherite"
-                },
-                "default": "entity/equipment/nautilus_body/copper"
+                }
               }
             ]
           },
