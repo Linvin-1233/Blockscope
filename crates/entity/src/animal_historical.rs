@@ -39,6 +39,17 @@ pub(crate) fn shared_layer(entity: &Entity, version: i32) -> bool {
         && matches!(entity.id.as_str(), "minecraft:pig" | "minecraft:armadillo")
 }
 
+pub(crate) const COMPANIONS_1_21_10: i32 = 4556;
+pub(crate) const COMPANIONS_1_21_11: i32 = 4671;
+
+// Both clients bake the same cat and wolf baby layers, including the
+// collar and wolf armor used by their renderers.
+pub(crate) fn autumn_companion_baby(entity: &Entity, version: i32, family: &str) -> bool {
+    version == COMPANIONS_1_21_10
+        && family.ends_with("_baby")
+        && matches!(entity.id.as_str(), "minecraft:cat" | "minecraft:wolf")
+}
+
 pub(crate) fn cold_pig(species: &str, variant: &EntityVariant) -> bool {
     species == "pig" && matches!(variant.id.as_str(), "cold" | "cold_baby")
 }
@@ -53,7 +64,10 @@ pub(crate) fn prepare(
     variant: &mut Arc<EntityVariant>,
     pose: &mut ResolvedPose,
 ) {
-    if data_version != 4671 && !shared_layer(entity, data_version) {
+    if data_version != 4671
+        && !shared_layer(entity, data_version)
+        && !autumn_companion_baby(entity, data_version, &family.id)
+    {
         return;
     }
     let species = entity.id.strip_prefix("minecraft:").unwrap_or("");

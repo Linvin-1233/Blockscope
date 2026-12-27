@@ -60,7 +60,17 @@ pub(crate) fn apply(
         armadillo_shell(entity, historical, family, pose);
         return;
     }
-    if data_version == 4671 || historical {
+    let autumn_baby =
+        crate::animal_historical::autumn_companion_baby(entity, data_version, &family.id);
+    if autumn_baby
+        && entity.id == "minecraft:wolf"
+        && let VariantModel::Parts(parts) = &mut Arc::make_mut(variant).model
+    {
+        // WolfCollarLayer redraws the same model. Lift the collar just enough
+        // to remain visible in the strict depth test, before appending armor.
+        materialize_overlays_with_inflate(family, parts, 0.001);
+    }
+    if data_version == 4671 || historical || autumn_baby {
         historical_equipment(entity, family, variant, pose);
         return;
     }
@@ -588,6 +598,14 @@ fn wolf_cracks(stack: &NbtCompound) -> Option<&'static str> {
 // Horse marking overlays are full-model passes. Freeze them onto the original
 // coat before equipment is appended, so saddle/armor cubes never get repainted.
 fn materialize_overlays(family: &mut Arc<ModelFamily>, parts: &mut PartsVariant) {
+    materialize_overlays_with_inflate(family, parts, 0.0);
+}
+
+fn materialize_overlays_with_inflate(
+    family: &mut Arc<ModelFamily>,
+    parts: &mut PartsVariant,
+    inflate: f32,
+) {
     if parts.texture_overlays.is_empty() {
         return;
     }
@@ -595,6 +613,7 @@ fn materialize_overlays(family: &mut Arc<ModelFamily>, parts: &mut PartsVariant)
         nodes: &mut [ModelPart],
         texture: usize,
         layer: Option<blockscope_mesh::RenderLayer>,
+        inflate: f32,
     ) {
         for node in nodes {
             let copies: Vec<_> = node
@@ -605,11 +624,12 @@ fn materialize_overlays(family: &mut Arc<ModelFamily>, parts: &mut PartsVariant)
                     let mut cube = cube.clone();
                     cube.texture = texture;
                     cube.layer = layer;
+                    cube.inflate += inflate;
                     cube
                 })
                 .collect();
             node.boxes.extend(copies);
-            duplicate(&mut node.children, texture, layer);
+            duplicate(&mut node.children, texture, layer, inflate);
         }
     }
     let family = Arc::make_mut(family);
@@ -617,7 +637,7 @@ fn materialize_overlays(family: &mut Arc<ModelFamily>, parts: &mut PartsVariant)
         family
             .texture_sizes
             .insert(overlay.texture, family.texture_size);
-        duplicate(&mut family.parts, overlay.texture, overlay.layer);
+        duplicate(&mut family.parts, overlay.texture, overlay.layer, inflate);
     }
 }
 

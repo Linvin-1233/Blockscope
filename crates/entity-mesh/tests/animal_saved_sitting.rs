@@ -6,7 +6,7 @@ use blockscope_nbt::{NbtCompound, NbtValue};
 use blockscope_scene::Entity;
 use std::collections::BTreeMap;
 
-fn transforms(species: &str, sitting: bool) -> BTreeMap<String, Transform> {
+fn transforms(species: &str, sitting: bool, version: i32) -> BTreeMap<String, Transform> {
     let mut data = NbtCompound::default();
     data.insert("Age".into(), NbtValue::Int(-24000));
     data.insert("Sitting".into(), NbtValue::Byte(i8::from(sitting)));
@@ -18,7 +18,7 @@ fn transforms(species: &str, sitting: bool) -> BTreeMap<String, Transform> {
         motion: None,
         data,
     };
-    let resolved = EntityCatalog::builtin().unwrap().resolve(&entity, 4671);
+    let resolved = EntityCatalog::builtin().unwrap().resolve(&entity, version);
     let ResolvedModel::Parts { family } = &resolved.model else {
         panic!("expected historical animal parts");
     };
@@ -64,12 +64,19 @@ fn check_parts(transforms: &BTreeMap<String, Transform>, expected: &[(&str, [f64
     }
 }
 
-// Part origins and local up vectors from the official 1.21.11 baby models
+// Part origins and local up vectors from the official 1.21.10 and 1.21.11 baby models
 // submitted by CatRenderer and WolfRenderer, in Y-up model pixels.
 #[test]
 fn historical_kitten_sitting_moves_the_body_head_tails_and_all_four_legs() {
+    for version in [4556, 4671] {
+        check_kitten(version);
+    }
+}
+
+fn check_kitten(version: i32) {
+    let standing = transforms("cat", false, version);
     check_parts(
-        &transforms("cat", false),
+        &standing,
         &[
             ("body", [0.0, 4.7968, -4.0], [0.0, 0.0, -0.4]),
             ("left_front_leg", [0.48, 3.9568, -2.0], [0.0, 0.4, 0.0]),
@@ -78,8 +85,14 @@ fn historical_kitten_sitting_moves_the_body_head_tails_and_all_four_legs() {
             ("right_hind_leg", [-0.44, 2.3968, 2.0], [0.0, 0.4, 0.0]),
         ],
     );
+    if version == 4556 {
+        check_parts(
+            &standing,
+            &[("tail2", [0.0, 1.5968, 5.6], [0.0, -0.062574, -0.395075])],
+        );
+    }
     check_parts(
-        &transforms("cat", true),
+        &transforms("cat", true, version),
         &[
             ("body", [0.0, 6.3968, -2.0], [0.0, 0.282843, -0.282843]),
             ("head", [0.0, 5.5168, -2.6], [0.0, 0.6, 0.0]),
@@ -103,8 +116,15 @@ fn historical_kitten_sitting_moves_the_body_head_tails_and_all_four_legs() {
 
 #[test]
 fn historical_wolf_pup_sitting_moves_the_torso_tail_and_all_four_legs() {
+    for version in [4556, 4671] {
+        check_wolf_pup(version);
+    }
+}
+
+fn check_wolf_pup(version: i32) {
+    let standing = transforms("wolf", false, version);
     check_parts(
-        &transforms("wolf", false),
+        &standing,
         &[
             ("body", [0.0, 5.0, 1.0], [0.0, 0.0, -0.5]),
             ("left_front_leg", [0.25, 4.0, -2.0], [0.0, 0.5, 0.0]),
@@ -113,8 +133,14 @@ fn historical_wolf_pup_sitting_moves_the_torso_tail_and_all_four_legs() {
             ("right_hind_leg", [-1.25, 4.0, 3.5], [0.0, 0.5, 0.0]),
         ],
     );
+    if version == 4556 {
+        check_parts(
+            &standing,
+            &[("tail", [-0.5, 6.0, 4.0], [0.0, -0.078217, -0.493844])],
+        );
+    }
     check_parts(
-        &transforms("wolf", true),
+        &transforms("wolf", true, version),
         &[
             ("body", [0.0, 3.0, 0.0], [0.0, 0.353553, -0.353553]),
             ("upper_body", [-0.5, 4.0, -1.5], [0.0, 0.154508, -0.475528]),

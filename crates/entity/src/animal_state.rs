@@ -1,3 +1,4 @@
+use crate::animal_historical::{COMPANIONS_1_21_10, COMPANIONS_1_21_11, autumn_companion_baby};
 use crate::{EntityVariant, ModelBox, ModelFamily, ModelPart, ResolvedPose, Tint, VariantModel};
 use blockscope_nbt::NbtValue;
 use blockscope_scene::Entity;
@@ -5,8 +6,6 @@ use std::sync::Arc;
 
 /// Data version that introduced the 26.2 wolf, cat and fox catalog entries.
 const COMPANIONS_26_2: i32 = 4786;
-/// Data version of the audited pre-26.2 companion baby layers and poses.
-const COMPANIONS_1_21_11: i32 = 4671;
 /// Data version that introduced the 26.2 sheep catalog entry.
 const SHEEP_26_2: i32 = 4671;
 
@@ -48,9 +47,20 @@ pub(crate) fn apply(
 
 /// Top-level NBT keys this module reads for the given entity.
 pub(crate) fn consumed_paths(entity: &Entity, data_version: i32) -> &'static [&'static str] {
+    let baby = integer(entity.data.get("Age")).is_some_and(|age| age < 0);
+    if baby && data_version == COMPANIONS_1_21_10 && entity.id == "minecraft:wolf" {
+        return &[
+            "Sitting",
+            "Owner",
+            "variant",
+            "AngerTime",
+            "CollarColor",
+            "equipment",
+        ];
+    }
     if data_version < COMPANIONS_26_2
-        && data_version != COMPANIONS_1_21_11
-        && integer(entity.data.get("Age")).is_some_and(|age| age < 0)
+        && !matches!(data_version, COMPANIONS_1_21_10 | COMPANIONS_1_21_11)
+        && baby
     {
         // Keep Sitting visible in the audit for unverified baby poses.
         match entity.id.as_str() {
@@ -148,16 +158,25 @@ fn apply_saved_pose(entity: &Entity, data_version: i32, family: &str, pose: &mut
         // Other legacy per-group baby poses need their own renderer evidence.
         return;
     }
+    let autumn_baby = autumn_companion_baby(entity, data_version, family);
+    let historical_baby = autumn_baby || (baby && data_version == COMPANIONS_1_21_11);
     match entity.id.as_str() {
-        "minecraft:wolf"
-            if baby && data_version == COMPANIONS_1_21_11 && flag(entity, "Sitting") =>
-        {
-            historical_wolf_pup_sitting(entity, pose);
+        "minecraft:wolf" if historical_baby && flag(entity, "Sitting") => {
+            historical_wolf_pup_sitting(entity, data_version, pose);
         }
-        "minecraft:cat"
-            if baby && data_version == COMPANIONS_1_21_11 && flag(entity, "Sitting") =>
-        {
+        "minecraft:cat" if historical_baby && flag(entity, "Sitting") => {
             historical_kitten_sitting(pose);
+        }
+        "minecraft:wolf" if autumn_baby => {
+            pose.part_rotations.insert(
+                "tail".into(),
+                [historical_wolf_tail_pitch(entity, data_version), 0.0, 0.0],
+            );
+        }
+        "minecraft:cat" if autumn_baby => {
+            // At zero walk speed FelineModel still rotates the second tail segment.
+            pose.part_rotations
+                .insert("tail2".into(), [-99.0, 0.0, 0.0]);
         }
         "minecraft:wolf" if flag(entity, "Sitting") => wolf_sitting(baby, pose),
         "minecraft:cat" if flag(entity, "Sitting") => cat_sitting(baby, pose),
@@ -180,7 +199,16 @@ fn apply_saved_textures(
 ) {
     match entity.id.as_str() {
         "minecraft:wolf" if data_version >= COMPANIONS_26_2 => {
-            wolf_textures(entity, &family.id, variant);
+            wolf_textures(
+                entity,
+                wolf_angry(entity),
+                family.id.contains("_baby"),
+                variant,
+            );
+            collar_tint(entity, variant);
+        }
+        "minecraft:wolf" if autumn_companion_baby(entity, data_version, &family.id) => {
+            wolf_textures(entity, autumn_wolf_angry(entity), false, variant);
             collar_tint(entity, variant);
         }
         "minecraft:cat" if data_version >= COMPANIONS_26_2 => collar_tint(entity, variant),
@@ -285,8 +313,13 @@ pub(crate) fn collar_color(entity: &Entity) -> Tint {
 }
 
 /// `Wolf.getTexture` picks the tame coat first, then the angry coat, then the
-/// wild coat, and every coat has a baby sprite.
-fn wolf_textures(entity: &Entity, family: &str, variant: &mut Arc<EntityVariant>) {
+/// wild coat. The dedicated baby sprites are only used by the modern model.
+fn wolf_textures(
+    entity: &Entity,
+    angry: bool,
+    baby_texture: bool,
+    variant: &mut Arc<EntityVariant>,
+) {
     let VariantModel::Parts(parts) = &mut Arc::make_mut(variant).model else {
         return;
     };
@@ -294,7 +327,6 @@ fn wolf_textures(entity: &Entity, family: &str, variant: &mut Arc<EntityVariant>
         return;
     }
     let tame = entity.data.get("Owner").is_some();
-    let angry = !tame && wolf_angry(entity);
     let mut path = match wolf_variant(entity) {
         "pale" => "entity/wolf/wolf".to_string(),
         other => format!("entity/wolf/wolf_{other}"),
@@ -304,7 +336,7 @@ fn wolf_textures(entity: &Entity, family: &str, variant: &mut Arc<EntityVariant>
     } else if angry {
         path.push_str("_angry");
     }
-    if family.contains("_baby") {
+    if baby_texture {
         path.push_str("_baby");
     }
     parts.textures[0] = path;
@@ -331,8 +363,12 @@ fn wolf_variant(entity: &Entity) -> &'static str {
 fn wolf_angry(entity: &Entity) -> bool {
     match integer(entity.data.get("anger_end_time")) {
         Some(end) => end > 0,
-        None => integer(entity.data.get("AngerTime")).is_some_and(|ticks| ticks > 0),
+        None => autumn_wolf_angry(entity),
     }
+}
+
+fn autumn_wolf_angry(entity: &Entity) -> bool {
+    integer(entity.data.get("AngerTime")).is_some_and(|ticks| ticks > 0)
 }
 
 /// `FoxRenderer.getTextureLocation` swaps to the closed-eye coat while sleeping.
@@ -416,7 +452,7 @@ fn part(pose: &mut ResolvedPose, name: &str, translation: [f32; 3], rotation: [f
     pose.part_rotations.insert(name.into(), rotation);
 }
 
-// Measured from the baby models submitted by the 1.21.11 renderers at rest.
+// Measured from the baby models submitted by the 1.21.10 and 1.21.11 renderers.
 // These are Y-up offsets from the baked pivots, before the cat's 0.8 root scale.
 fn historical_kitten_sitting(pose: &mut ResolvedPose) {
     part(pose, "body", [0.0, 2.0, 2.5], [-45.0, 0.0, 0.0]);
@@ -432,23 +468,32 @@ fn historical_kitten_sitting(pose: &mut ResolvedPose) {
     }
 }
 
-fn historical_wolf_pup_sitting(entity: &Entity, pose: &mut ResolvedPose) {
+fn historical_wolf_pup_sitting(entity: &Entity, data_version: i32, pose: &mut ResolvedPose) {
     part(pose, "body", [0.0, -2.0, -1.0], [-45.0, 0.0, 0.0]);
     part(pose, "upper_body", [0.0, -1.0, 0.0], [-72.0, 0.0, 0.0]);
-    // Wolf.getTailAngle at rest, using the full-health angle for tame wolves.
-    let tail_pitch = if wolf_angry(entity) {
-        -88.2
-    } else if entity.data.get("Owner").is_some() {
-        -99.0
-    } else {
-        -36.0
-    };
+    let tail_pitch = historical_wolf_tail_pitch(entity, data_version);
     part(pose, "tail", [0.0, -4.5, -1.0], [tail_pitch, 0.0, 0.0]);
     for (name, x) in [("right_front_leg", 0.005), ("left_front_leg", -0.005)] {
         part(pose, name, [x, -0.5, 0.0], [27.0, 0.0, 0.0]);
     }
     for name in ["right_hind_leg", "left_hind_leg"] {
         part(pose, name, [0.0, -3.35, -2.5], [90.0, 0.0, 0.0]);
+    }
+}
+
+// Wolf.getTailAngle at rest, using the full-health angle for tame wolves.
+fn historical_wolf_tail_pitch(entity: &Entity, data_version: i32) -> f32 {
+    let angry = if data_version == COMPANIONS_1_21_10 {
+        autumn_wolf_angry(entity)
+    } else {
+        wolf_angry(entity)
+    };
+    if angry {
+        -88.2
+    } else if entity.data.get("Owner").is_some() {
+        -99.0
+    } else {
+        -36.0
     }
 }
 

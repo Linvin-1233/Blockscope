@@ -55,6 +55,7 @@ const ENTITY_FILES: &[&str] = &[
     include_str!("../data/entities/legacy/animal_farm.json"),
     include_str!("../data/entities/legacy/animal_mounts.json"),
     include_str!("../data/entities/legacy/misc.json"),
+    include_str!("../data/entities/legacy/autumn_companion_babies.json"),
     include_str!("../data/entities/legacy/late_animal_farm.json"),
     include_str!("../data/entities/legacy/late_animal_land.json"),
     include_str!("../data/entities/legacy/late_animal_companions.json"),
