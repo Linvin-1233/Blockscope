@@ -27,10 +27,10 @@ fn scans_a_real_client_jar() {
     assert_eq!(report.missing, 0);
     assert_eq!(report.unsupported_definitions, 0);
     assert_eq!(report.unsupported_properties, 0);
-    if data_version == 4903 {
+    if matches!(data_version, 4903 | 5023) {
+        check_selected_trim_palettes(&source, data_version);
         assert_eq!(report.missing_texture_paths, Vec::<String>::new());
         assert_eq!(report.missing_special_handlers, 0);
-        check_selected_trim_palettes(&source);
     }
     if matches!(data_version, 4671 | 4903) {
         check_selected_special_atlases(&source, data_version);
@@ -78,12 +78,15 @@ fn check_selected_special_atlases(source: &AssetSource, version: i32) {
     }
 }
 
-fn check_selected_trim_palettes(source: &AssetSource) {
+fn check_selected_trim_palettes(source: &AssetSource, version: i32) {
     let mut renderer = ItemRenderer::open(source.fork().unwrap()).unwrap();
     let mut reference = TextureSet::for_source(source);
-    let key = reference
-        .load(source, "trims/color_palettes/trim_palette")
-        .unwrap();
+    let (key, palette_dir) = if version == 5023 {
+        ("palettes/trim_base", "palettes/trim")
+    } else {
+        ("trims/color_palettes/trim_palette", "trims/color_palettes")
+    };
+    let key = reference.load(source, key).unwrap();
     // Independently identify each palette entry by vanilla's ordered gray ramp.
     assert_eq!(
         reference.get(key).unwrap().rgba,
@@ -128,7 +131,7 @@ fn check_selected_trim_palettes(source: &AssetSource) {
                 ("leather", palette)
             };
             let target = reference
-                .load(source, &format!("trims/color_palettes/{palette}"))
+                .load(source, &format!("{palette_dir}/{palette}"))
                 .unwrap();
             let target = reference.get(target).unwrap().rgba.as_chunks::<4>().0;
             let mask = reference.get(mask).unwrap();
@@ -146,9 +149,9 @@ fn check_selected_trim_palettes(source: &AssetSource) {
             );
             stack.insert("components".into(), NbtValue::Compound(components));
             let stack = ItemStack::from_compound(&stack).unwrap();
-            renderer.prepare(&stack, 4903);
+            renderer.prepare(&stack, version);
             let snapshot = renderer.snapshot();
-            let mesh = snapshot.resolve(&stack, 4903, &ItemRenderContext::default());
+            let mesh = snapshot.resolve(&stack, version, &ItemRenderContext::default());
             let quad = mesh.quads.last().expect("armor has generated geometry");
             let sprite = snapshot.textures().get(quad.texture).unwrap_or_else(|| {
                 panic!("missing selected trim sprite for {base}_{part} with {palette}")
