@@ -13,12 +13,28 @@ pub(super) struct DisplaySnapshot {
     textures: TextureSet,
     blocks: MaterialSnapshot,
 }
-fn saved_entity<'a>(state: &BlockStateKey, data: &'a NbtCompound) -> Option<&'a NbtCompound> {
+fn visible_spawn_data_key(state: &BlockStateKey) -> Option<&'static str> {
     match name(state) {
-        "spawner" => compound(data.get("SpawnData")).and_then(|d| compound(d.get("entity"))),
-        "trial_spawner" => compound(data.get("spawn_data")).and_then(|d| compound(d.get("entity"))),
+        "spawner" => Some("SpawnData"),
+        // TrialSpawnerState.hasSpinningMob only enables these two states.
+        // The vanilla default for an omitted property is inactive.
+        "trial_spawner"
+            if matches!(
+                state
+                    .properties
+                    .get("trial_spawner_state")
+                    .map(String::as_str),
+                Some("waiting_for_players" | "active")
+            ) =>
+        {
+            Some("spawn_data")
+        }
         _ => None,
     }
+}
+fn saved_entity<'a>(state: &BlockStateKey, data: &'a NbtCompound) -> Option<&'a NbtCompound> {
+    let spawn_data = compound(data.get(visible_spawn_data_key(state)?))?;
+    compound(spawn_data.get("entity"))
 }
 fn validate_tree(data: &NbtCompound, limits: &EntityMeshLimits) -> Result<(), EntityMeshError> {
     validate_nbt(data)?;
@@ -259,16 +275,15 @@ pub(super) fn append(
     data: &NbtCompound,
     version: i32,
 ) -> Result<(), EntityMeshError> {
-    if !matches!(name(state), "spawner" | "trial_spawner") {
+    if saved_entity(state, data).is_none() {
+        if visible_spawn_data_key(state).is_some() {
+            output.diagnostic(
+                MISSING_CONTEXT,
+                "spawn_data.entity: no saved selected display entity; no random candidate is invented",
+            );
+        }
         return Ok(());
     }
-    let Some(_saved) = saved_entity(state, data) else {
-        output.diagnostic(
-            MISSING_CONTEXT,
-            "spawn_data.entity: no saved selected display entity; no random candidate is invented",
-        );
-        return Ok(());
-    };
     let Some((snapshot, entity)) = snapshot.and_then(|s| s.records.get(&key).map(|e| (s, e)))
     else {
         output.diagnostic(

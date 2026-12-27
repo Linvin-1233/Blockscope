@@ -64,10 +64,7 @@ fn saved_trial_preview_only_draws_in_spinning_states() {
                 &[MISSING_TEXTURE][..]
             };
             assert_eq!(
-                mesh.diagnostics
-                    .iter()
-                    .map(|d| d.code)
-                    .collect::<Vec<_>>(),
+                mesh.diagnostics.iter().map(|d| d.code).collect::<Vec<_>>(),
                 expected_codes,
                 "{version} {state:?}"
             );
@@ -87,10 +84,7 @@ fn empty_trial_preview_only_reports_missing_context_in_spinning_states() {
         append(&scene, &source, &mut mesh, &Default::default()).unwrap();
         assert!(mesh.pages.is_empty(), "{state}");
         assert_eq!(
-            mesh.diagnostics
-                .iter()
-                .map(|d| d.code)
-                .collect::<Vec<_>>(),
+            mesh.diagnostics.iter().map(|d| d.code).collect::<Vec<_>>(),
             expected_codes,
             "{state}"
         );
