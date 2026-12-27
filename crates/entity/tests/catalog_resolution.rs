@@ -200,6 +200,59 @@ fn custom_armadillo_keeps_its_body_in_the_saved_shell_state() {
 }
 
 #[test]
+fn custom_modern_armadillo_keeps_geometry_and_pose_in_saved_shell_states() {
+    let catalog = EntityCatalog::from_json(
+        include_str!("../data/versions.json"),
+        &[r#"{"schemaVersion":1,"entities":[{
+            "id":"minecraft:armadillo","versions":{"min":4786,"max":4903},
+            "category":"animal","dimensions":{"width":1,"height":1},"defaultVariant":"adult",
+            "variants":[{"id":"adult","model":{
+                "kind":"parts","family":"armadillo_adult","textures":["example:entity/cartoon"],
+                "pose":{
+                    "headPart":"head",
+                    "fixedRotations":{"body":[0,30,0],"head":[0,0,60]}
+                }
+            },"reviewed":false,"sourceVersion":"custom"}]
+        }]}"#],
+        &[r#"{"schemaVersion":1,"families":[{
+            "id":"armadillo_adult","textureSize":[16,16],"reviewed":false,"sourceVersion":"custom",
+            "parts":[
+                {"name":"body","boxes":[{"from":[-2,0,-2],"to":[2,4,2],"uv":[0,0]}]},
+                {"name":"head","boxes":[{"from":[-1,1,-3],"to":[1,3,-2],"uv":[0,0]}]}
+            ]
+        }]}"#],
+    )
+    .unwrap();
+    let mut armadillo = entity("armadillo");
+    let baseline = catalog.resolve(&armadillo, 4786);
+    let ResolvedModel::Parts { family: declared } = &baseline.model else {
+        panic!("expected parts model");
+    };
+    let actual = [(4786, "scared"), (4903, "unrolling")].map(|(version, state)| {
+        armadillo
+            .data
+            .insert("state".into(), NbtValue::String(state.into()));
+        let resolved = catalog.resolve(&armadillo, version);
+        assert!(resolved.known && !resolved.version_fallback && !resolved.variant_fallback);
+        let ResolvedModel::Parts { family } = &resolved.model else {
+            panic!("expected parts model");
+        };
+        (
+            family.parts == declared.parts,
+            resolved.pose == baseline.pose,
+            resolved.pose.part_rotations["body"],
+            resolved.pose.part_rotations["head"],
+            resolved.pose.head_part.as_deref() == Some("head"),
+            resolved.code_paths.contains("state"),
+        )
+    });
+    assert_eq!(
+        actual,
+        [(true, true, [0.0, 30.0, 0.0], [0.0, 0.0, 60.0], true, false); 2]
+    );
+}
+
+#[test]
 fn custom_llamas_keep_their_geometry_and_declared_texture_slots() {
     let legacy_carpet = NbtValue::Compound(NbtCompound {
         entries: [
@@ -344,9 +397,16 @@ fn custom_armadillo_and_bee_keep_declared_poses_and_do_not_claim_builtin_state()
 
 #[test]
 fn custom_historical_fox_uses_the_shared_saved_sitting_and_sleeping_poses() {
-    let catalog = custom_catalog("fox", "fox_baby");
+    let catalog = custom_catalog_with_entry("fox", "fox_baby", "body", |entry| {
+        entry["versions"]["max"] = json!(4903);
+        entry["variants"][0]["model"]["pose"] = json!({
+            "fixedRotations": {"body": [0.0, 0.0, 60.0]},
+        });
+    });
     let mut fox = entity("fox");
     fox.data.insert("Crouching".into(), NbtValue::Byte(1));
+    let historical = catalog.resolve(&fox, 4435);
+    let modern = catalog.resolve(&fox, 4903);
     fox.data.insert("Sitting".into(), NbtValue::Byte(1));
     let sitting = catalog.resolve(&fox, 4435);
     fox.data.insert("Sleeping".into(), NbtValue::Byte(1));
@@ -361,6 +421,12 @@ fn custom_historical_fox_uses_the_shared_saved_sitting_and_sleeping_poses() {
     assert!(sitting.code_paths.contains("Sitting"));
     assert!(sleeping.code_paths.contains("Sleeping"));
     assert!(sleeping.pose.hidden_parts.contains("right_front_leg"));
+    assert_eq!(historical.pose.part_rotations["body"], [0.0, 0.0, 60.0]);
+    assert_eq!(modern.pose.part_rotations["body"][0], -6.0);
+    assert_eq!(
+        [historical, sitting, sleeping, modern].map(|fox| fox.code_paths.contains("Crouching")),
+        [false, false, false, true],
+    );
 }
 
 #[test]
