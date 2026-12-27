@@ -203,3 +203,40 @@ fn named_legacy_effects_replace_the_numeric_effect_list_before_pickup_components
         }
     }
 }
+
+#[test]
+fn legacy_arrows_hide_effect_particles_only_for_byte_zero() {
+    let set = EntityMaterialSet::open(AssetSource::new()).unwrap();
+    for version in ROOT_COLOR_VERSIONS {
+        let (effects_key, id_key, id, particles_key) = match version {
+            3463 | 3465 => (
+                "CustomPotionEffects",
+                "Id",
+                NbtValue::Int(1),
+                "ShowParticles",
+            ),
+            _ => (
+                "custom_potion_effects",
+                "id",
+                NbtValue::String("minecraft:speed".into()),
+                "show_particles",
+            ),
+        };
+        for (visibility, texture) in [
+            (NbtValue::Byte(0), "entity/projectiles/arrow"),
+            (NbtValue::Int(0), "entity/projectiles/tipped_arrow"),
+        ] {
+            let effect = compound(&[(id_key, id.clone()), (particles_key, visibility.clone())]);
+            let effects = NbtValue::List(NbtList::new(
+                NbtTagType::Compound,
+                vec![NbtValue::Compound(effect)],
+            ));
+            let saved = arrow(compound(&[(effects_key, effects)]));
+            assert_eq!(
+                set.resolve(&saved, version).textures[0].path,
+                texture,
+                "{version}/{particles_key}/{visibility:?}"
+            );
+        }
+    }
+}
