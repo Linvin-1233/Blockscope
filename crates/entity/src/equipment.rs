@@ -2,9 +2,74 @@ use crate::{
     Attachment, AttachmentItemContext, AttachmentKind, EntityVariant, ModelFamily, ModelPart,
     NbtPath, ResolvedPose, TransformSpec, VariantModel,
 };
-use blockscope_nbt::NbtValue;
+use blockscope_nbt::{NbtCompound, NbtValue};
 use blockscope_scene::Entity;
 use std::sync::Arc;
+
+pub(crate) const EQUIPMENT_ASSETS: i32 = 4080;
+const EQUIPPABLE_ASSET_ID: i32 = 4189;
+
+pub(crate) fn armor_slot<'a>(
+    entity: &'a Entity,
+    slot: &str,
+    legacy_index: usize,
+) -> Option<(NbtPath, &'a NbtCompound)> {
+    let source = if entity.data.get("equipment").is_some() {
+        format!("equipment.{slot}")
+    } else {
+        format!("ArmorItems[{legacy_index}]")
+    };
+    let path = NbtPath::parse(&source).expect("fixed armor slot");
+    let NbtValue::Compound(stack) = path
+        .get(&entity.data)
+        .filter(|value| nonempty_stack(value))?
+    else {
+        return None;
+    };
+    Some((path, stack))
+}
+
+/// Explicit patches replace (or remove) the item's default Equippable.
+pub(crate) fn equippable_asset<'a>(
+    stack: &'a NbtCompound,
+    data_version: i32,
+    slot: &str,
+    default: impl FnOnce() -> Option<&'a str>,
+) -> Option<&'a str> {
+    if data_version < EQUIPMENT_ASSETS {
+        return default();
+    }
+    let Some(components) = stack.get("components") else {
+        return default();
+    };
+    let NbtValue::Compound(components) = components else {
+        return None;
+    };
+    if components.get("!minecraft:equippable").is_some() {
+        return None;
+    }
+    let Some(component) = components.get("minecraft:equippable") else {
+        return default();
+    };
+    let NbtValue::Compound(component) = component else {
+        return None;
+    };
+    if !matches!(component.get("slot"), Some(NbtValue::String(value)) if value == slot) {
+        return None;
+    }
+    // 1.21.4's EquippableAssetRenameFix renamed `model` to `asset_id`.
+    let field = if data_version < EQUIPPABLE_ASSET_ID {
+        "model"
+    } else {
+        "asset_id"
+    };
+    match component.get(field) {
+        Some(NbtValue::String(asset)) if !asset.is_empty() => {
+            Some(asset.strip_prefix("minecraft:").unwrap_or(asset))
+        }
+        _ => None,
+    }
+}
 
 // The renderer reads saved equipment once, so collection and meshing share identical sources.
 pub(crate) fn apply_hands(entity: &Entity, variant: &mut Arc<EntityVariant>) {

@@ -6,6 +6,8 @@ use blockscope_nbt::NbtValue;
 use blockscope_scene::Entity;
 use std::sync::Arc;
 
+#[path = "armor_stand_equipment.rs"]
+mod armor_stand_equipment;
 #[path = "humanoid_profile.rs"]
 mod profile;
 pub(crate) use profile::prepare_mannequin;
@@ -98,6 +100,9 @@ pub(crate) fn apply(
     pose: &mut ResolvedPose,
 ) {
     saved_pose::armor_stand(entity, pose);
+    if entity.id == "minecraft:armor_stand" {
+        armor_stand_equipment::apply(entity, data_version, family, variant, pose);
+    }
     apply_bogged(entity, pose);
     apply_illagers(entity, variant, pose);
 

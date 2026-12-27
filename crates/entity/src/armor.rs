@@ -1,4 +1,4 @@
-use crate::equipment::nonempty_stack;
+use crate::equipment::{EQUIPMENT_ASSETS, armor_slot, equippable_asset};
 use crate::{EntityVariant, ModelFamily, ModelPart, NbtPath, ResolvedPose, Tint, VariantModel};
 use blockscope_nbt::{NbtCompound, NbtValue};
 use blockscope_scene::Entity;
@@ -79,41 +79,35 @@ pub(crate) fn apply_armor(
     } else {
         base.to_string()
     };
-    let modern = entity.data.get("equipment").is_some();
     for (slot, index, suffix) in [
         ("head", 3, "helmet"),
         ("chest", 2, "chestplate"),
         ("legs", 1, "leggings"),
         ("feet", 0, "boots"),
     ] {
-        let source = if modern {
-            format!("equipment.{slot}")
+        let Some((_, stack)) = armor_slot(entity, slot, index) else {
+            continue;
+        };
+        let Some(material) = equippable_asset(stack, data_version, slot, || {
+            default_armor_asset(stack, slot, suffix)
+        }) else {
+            continue;
+        };
+        let layer_type = if baby && data_version >= 4786 {
+            "humanoid_baby"
+        } else if slot == "legs" {
+            "humanoid_leggings"
         } else {
-            format!("ArmorItems[{index}]")
+            "humanoid"
         };
-        let path = NbtPath::parse(&source).expect("fixed armor path");
-        let Some(value) = path.get(&entity.data).filter(|v| nonempty_stack(v)) else {
-            continue;
-        };
-        let NbtValue::Compound(stack) = value else {
-            continue;
-        };
-        let Some(NbtValue::String(id)) = stack.get("id") else {
-            continue;
-        };
-        let id = id.strip_prefix("minecraft:").unwrap_or(id);
-        let material = if slot == "head" && id == "turtle_helmet" {
-            "turtle_scute"
-        } else {
-            let Some(name) = id.strip_suffix(&format!("_{suffix}")) else {
-                continue;
-            };
-            match name {
-                "golden" => "gold",
-                "leather" | "chainmail" | "iron" | "diamond" | "netherite" | "copper" => name,
-                _ => continue,
-            }
-        };
+        // These built-in assets have matching atlas layers in the client JAR.
+        // A custom asset ID is a recipe key, not a texture path.
+        match material {
+            "leather" | "chainmail" | "iron" | "gold" | "diamond" | "netherite" => {}
+            "copper" if data_version >= 4554 => {}
+            "turtle_scute" if layer_type != "humanoid_leggings" => {}
+            _ => continue,
+        }
         let key = format!("{model}_ARMOR.{slot}");
         let historical =
             crate::villager_state::armor_parts(entity, data_version, variant.id == "baby", slot);
@@ -124,14 +118,7 @@ pub(crate) fn apply_armor(
         } else {
             continue;
         };
-        let layer_type = if baby && data_version >= 4786 {
-            "humanoid_baby"
-        } else if slot == "legs" {
-            "humanoid_leggings"
-        } else {
-            "humanoid"
-        };
-        let texture = if data_version >= 4080 {
+        let texture = if data_version >= EQUIPMENT_ASSETS {
             format!("entity/equipment/{layer_type}/{material}")
         } else {
             let name = if material == "turtle_scute" {
@@ -185,6 +172,25 @@ pub(crate) fn apply_armor(
                 family.parts.push(part);
             }
         }
+    }
+}
+
+fn default_armor_asset<'a>(stack: &'a NbtCompound, slot: &str, suffix: &str) -> Option<&'a str> {
+    let NbtValue::String(id) = stack.get("id")? else {
+        return None;
+    };
+    let id = id.strip_prefix("minecraft:").unwrap_or(id);
+    if slot == "head" && id == "turtle_helmet" {
+        return Some("turtle_scute");
+    }
+    let (material, item_suffix) = id.rsplit_once('_')?;
+    if item_suffix != suffix {
+        return None;
+    }
+    match material {
+        "golden" => Some("gold"),
+        "leather" | "chainmail" | "iron" | "diamond" | "netherite" | "copper" => Some(material),
+        _ => None,
     }
 }
 
