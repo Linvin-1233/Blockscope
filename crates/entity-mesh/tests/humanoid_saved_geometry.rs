@@ -218,7 +218,7 @@ fn world(point: [f64; 3], scale: f64) -> [f64; 3] {
 }
 
 #[test]
-fn ordinary_held_item_keeps_neutral_hand_at_all_three_client_boundaries() {
+fn skeleton_grip_shifts_inward_at_all_three_client_boundaries() {
     let assets = assets();
     for version in [3465, 4671, 4903] {
         let mesh = build(
@@ -229,9 +229,10 @@ fn ordinary_held_item_keeps_neutral_hand_at_all_three_client_boundaries() {
         let actual = positions(&mesh, 240);
         assert_eq!(actual.len(), 4, "{version}: item must render");
         // Item geometry is centered at (8,8,8); vanilla hand transforms give
-        // (-16*x - 1, 16*z - 10, -16*y - 2), then the neutral (-5,22,0) joint.
+        // (-16*x - 1, 16*z - 10, -16*y - 2), then the skeleton's
+        // inward-shifted right-arm joint (-4,22,0).
         for (x, y) in [(2.0, 3.0), (7.0, 3.0), (7.0, 11.0), (2.0, 11.0)] {
-            let expected = world([-x + 2.0, 8.0, 6.0 - y], 1.0);
+            let expected = world([-x + 3.0, 8.0, 6.0 - y], 1.0);
             assert!(
                 actual.iter().any(|point| near(*point, expected)),
                 "{version}: missing {expected:?}; {actual:?}"
@@ -259,9 +260,36 @@ fn ordinary_held_item_keeps_neutral_hand_at_all_three_client_boundaries() {
 }
 
 #[test]
-fn piglin_saved_charge_formats_reach_the_final_crossbow_hand_vertices() {
+fn skeleton_grip_moves_the_joint_before_arm_roll_and_inherits_wither_scale() {
     let assets = assets();
-    for version in [3465, 4671, 4903] {
+    for (id, version, pivot, roll, scale) in [
+        ("bogged", 3837, [4.0, 22.0, 0.0], 0.1f64.to_degrees(), 1.0),
+        ("parched", 4671, [4.5, 22.0, 0.0], 0.1f64.to_degrees(), 1.0),
+        ("stray", 4903, [4.0, 22.0, 0.0], 0.0, 1.0),
+        ("wither_skeleton", 3465, [4.8, 26.4, 0.0], 0.0, 1.2),
+        ("wither_skeleton", 4080, [4.8, 26.4, 0.0], 0.0, 1.2),
+    ] {
+        let mut data = saved_equipment(version, None, Some("probe"));
+        data.insert("LeftHanded".into(), NbtValue::Byte(1));
+        let mesh = build(assets.path(), entity(id, data), version);
+        let actual = positions(&mesh, 240);
+        assert_eq!(actual.len(), 4, "{id} {version}");
+        let rotated = rotation([7.0, -14.0, 3.0], [0.0, 0.0, roll]);
+        let expected = world(
+            std::array::from_fn(|axis| pivot[axis] + rotated[axis] * scale),
+            1.0,
+        );
+        assert!(
+            actual.iter().any(|point| near(*point, expected)),
+            "{id} {version}: missing {expected:?}; {actual:?}"
+        );
+    }
+}
+
+#[test]
+fn piglin_saved_charge_version_and_idle_roll_reach_the_final_item_vertices() {
+    let assets = assets();
+    for version in [3465, 3955, 4080, 4671, 4903] {
         let NbtValue::Compound(mut crossbow) = stack("crossbow") else {
             unreachable!()
         };
@@ -299,7 +327,12 @@ fn piglin_saved_charge_formats_reach_the_final_crossbow_hand_vertices() {
         let mesh = build(assets.path(), entity("piglin", data), version);
         let hand = positions(&mesh, 240);
         assert_eq!(hand.len(), 4, "{version}");
-        let lead = [90.0 - 0.1f64.to_degrees(), -0.3f64.to_degrees(), 0.0];
+        let roll = -0.1f64.to_degrees();
+        let lead = if version < 4080 {
+            [0.0, 0.0, roll]
+        } else {
+            [90.0 - 0.1f64.to_degrees(), -0.3f64.to_degrees(), roll]
+        };
         let rotated = rotation([5.0, -14.0, 3.0], lead);
         let expected = world([rotated[0] - 5.0, rotated[1] + 22.0, rotated[2]], 1.0);
         assert!(

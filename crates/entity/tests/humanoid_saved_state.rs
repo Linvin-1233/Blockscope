@@ -239,9 +239,16 @@ fn piglin_admires_a_loved_offhand_item() {
     );
     close(
         resolved.pose.part_rotations["left_arm"],
-        [-(-0.9f32).to_degrees(), 0.5f32.to_degrees(), 0.0],
+        [
+            0.9f32.to_degrees(),
+            0.5f32.to_degrees(),
+            0.1f32.to_degrees(),
+        ],
     );
-    assert!(!resolved.pose.part_rotations.contains_key("right_arm"));
+    close(
+        resolved.pose.part_rotations["right_arm"],
+        [0.0, 0.0, -0.1f32.to_degrees()],
+    );
 
     let plain = catalog.resolve(
         &entity(
@@ -271,12 +278,16 @@ fn piglin_holds_a_charged_crossbow() {
         [
             (std::f32::consts::FRAC_PI_2 - 0.1).to_degrees(),
             -0.3f32.to_degrees(),
-            0.0,
+            -0.1f32.to_degrees(),
         ],
     );
     close(
         resolved.pose.part_rotations["left_arm"],
-        [1.5f32.to_degrees(), 0.6f32.to_degrees(), 0.0],
+        [
+            1.5f32.to_degrees(),
+            0.6f32.to_degrees(),
+            0.1f32.to_degrees(),
+        ],
     );
 
     let uncharged = catalog.resolve(
@@ -289,13 +300,16 @@ fn piglin_holds_a_charged_crossbow() {
         ),
         MODERN,
     );
-    assert!(!uncharged.pose.part_rotations.contains_key("left_arm"));
+    close(
+        uncharged.pose.part_rotations["left_arm"],
+        [0.0, 0.0, 0.1f32.to_degrees()],
+    );
 }
 
-// CrossbowItem.isCharged in the 1.20.1 jar reads tag.Charged, whereas both
-// 1.21.11 and 26.2 CrossbowItem use the charged_projectiles component.
+// 1.21.2 removed the live aggression requirement and instead checks the
+// charged main-hand stack. 1.21.1 already stores charge as a component.
 #[test]
-fn piglin_crossbow_charge_uses_the_saved_format_for_its_client_version() {
+fn saved_charge_only_raises_the_piglin_crossbow_starting_in_1_21_2() {
     let catalog = EntityCatalog::builtin().unwrap();
     let legacy_crossbow = NbtValue::Compound(compound([
         ("id".into(), NbtValue::String("minecraft:crossbow".into())),
@@ -312,30 +326,33 @@ fn piglin_crossbow_charge_uses_the_saved_format_for_its_client_version() {
             vec![legacy_crossbow, stack("air")],
         )),
     )]);
-    let legacy = catalog.resolve(&entity("piglin", data.clone()), LEGACY);
-    close(
-        legacy.pose.part_rotations["right_arm"],
-        [
-            (std::f32::consts::FRAC_PI_2 - 0.1).to_degrees(),
-            -0.3f32.to_degrees(),
-            0.0,
-        ],
-    );
-    for version in [4671, MODERN] {
+    for version in [LEGACY, 4080, 4671, MODERN] {
         let stale_tag = catalog.resolve(&entity("piglin", data.clone()), version);
-        assert!(!stale_tag.pose.part_rotations.contains_key("right_arm"));
+        close(
+            stale_tag.pose.part_rotations["right_arm"],
+            [0.0, 0.0, -0.1f32.to_degrees()],
+        );
+    }
+    for version in [3955, 4080] {
         let data = compound([(
-            "equipment".into(),
-            equipment([("mainhand", charged_crossbow()), ("offhand", stack("air"))]),
+            "HandItems".into(),
+            NbtValue::List(NbtList::new(
+                NbtTagType::Compound,
+                vec![charged_crossbow(), stack("air")],
+            )),
         )]);
         let component = catalog.resolve(&entity("piglin", data), version);
         close(
             component.pose.part_rotations["right_arm"],
-            [
-                (std::f32::consts::FRAC_PI_2 - 0.1).to_degrees(),
-                -0.3f32.to_degrees(),
-                0.0,
-            ],
+            if version == 4080 {
+                [
+                    (std::f32::consts::FRAC_PI_2 - 0.1).to_degrees(),
+                    -0.3f32.to_degrees(),
+                    -0.1f32.to_degrees(),
+                ]
+            } else {
+                [0.0, 0.0, -0.1f32.to_degrees()]
+            },
         );
     }
 }
@@ -509,13 +526,18 @@ fn fall_flying_feeds_the_pinned_pitch_into_the_crossbow_hold() {
     ]);
     for id in ["mannequin", "piglin"] {
         let resolved = catalog.resolve(&entity(id, data.clone()), MODERN);
+        let roll = if id == "piglin" {
+            0.1f32.to_degrees()
+        } else {
+            0.0
+        };
         close(
             resolved.pose.part_rotations["right_arm"],
             [
                 (std::f32::consts::FRAC_PI_2 - 0.1).to_degrees()
                     + std::f32::consts::FRAC_PI_4.to_degrees(),
                 -0.3f32.to_degrees(),
-                0.0,
+                -roll,
             ],
         );
         close(
@@ -523,7 +545,7 @@ fn fall_flying_feeds_the_pinned_pitch_into_the_crossbow_hold() {
             [
                 1.5f32.to_degrees() + std::f32::consts::FRAC_PI_4.to_degrees(),
                 0.6f32.to_degrees(),
-                0.0,
+                roll,
             ],
         );
     }
