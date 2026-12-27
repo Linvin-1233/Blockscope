@@ -2,11 +2,11 @@
 
 **Status:** Active
 
-- [ ] PR 48 review: overlap final cell owner
-- [ ] PR 48 review: moving piston DDA supplement/replace
-- [ ] PR 48 review: custom furnace minecart preload
-- [ ] PR 48 review: custom catalog pig/arrow
-- [ ] PR 48 review: audit consumed/unchecked keys match before redaction
+- [x] PR 48 review: overlap final cell owner
+- [x] PR 48 review: moving piston DDA supplement/replace
+- [x] PR 48 review: custom furnace minecart preload
+- [x] PR 48 review: custom catalog pig/arrow
+- [x] PR 48 review: audit consumed/unchecked keys match before redaction
 
 - [x] Preserve exact sample coverage of reversible transparent quads in table,
       tiled spill and banded CPU rendering. Check compact storage, translated
