@@ -62,49 +62,6 @@ impl<'a> SceneBlockView<'a> {
         Ok(Self { scene, page_index })
     }
 
-    /// Index only pages containing the supplied world positions, including air
-    /// owners. Use this for sparse lookups without scanning block occupancy.
-    pub fn for_positions(
-        scene: &'a Scene,
-        positions: impl IntoIterator<Item = [i64; 3]>,
-    ) -> Result<Self, MeshError> {
-        let mut view = Self {
-            scene,
-            page_index: BTreeMap::new(),
-        };
-        let mut pages: BTreeMap<_, BTreeMap<_, BTreeMap<_, Vec<usize>>>> = BTreeMap::new();
-        for [x, y, z] in positions.into_iter().filter_map(|pos| view.page_key(pos)) {
-            pages
-                .entry(x)
-                .or_default()
-                .entry(y)
-                .or_default()
-                .entry(z)
-                .or_default();
-        }
-        for (region_index, region) in scene.regions.iter().enumerate() {
-            if region.size.contains(&0) {
-                continue;
-            }
-            let (min, max) = region_page_bounds(region)?;
-            for (_, ys) in pages.range_mut(min[0]..=max[0]) {
-                for (_, zs) in ys.range_mut(min[1]..=max[1]) {
-                    for (_, regions) in zs.range_mut(min[2]..=max[2]) {
-                        regions.push(region_index);
-                    }
-                }
-            }
-        }
-        for (x, ys) in pages {
-            for (y, zs) in ys {
-                for (z, regions) in zs {
-                    view.page_index.insert([x, y, z], regions);
-                }
-            }
-        }
-        Ok(view)
-    }
-
     pub fn resolve(&self, position: [i64; 3]) -> Option<ResolvedBlockRef<'a>> {
         let page = self.page_key(position)?;
         if let Some(regions) = self.page_index.get(&page) {

@@ -192,6 +192,9 @@ pub(super) fn append(
         if copies > 1 && seeded.is_none() {
             output.diagnostic(MISSING_CONTEXT, "shared_data.display_item.count: primary item is visible; exact offsets require verified item model and seed context for this version");
         }
+        if !output.visible {
+            continue;
+        }
         // Without context, retain just the first copy, including its centered Z offset.
         let fallback = seeded.is_none().then(|| {
             [

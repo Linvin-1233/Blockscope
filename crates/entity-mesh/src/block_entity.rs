@@ -7,7 +7,7 @@ use crate::diagnostics::{
 use crate::{EntityMesh, EntityMeshError, EntityMeshLimits, EntityQuad, PageBuilder, Transform};
 use blockscope_item::{ItemSnapshot, ItemStack};
 use blockscope_material::{AssetSource, MaterialSnapshot, TextureSet};
-use blockscope_mesh::{BlockModel, NO_TEXTURE, RenderLayer, SceneBlockView};
+use blockscope_mesh::{BlockModel, NO_TEXTURE, RenderLayer, region_palette_id};
 use blockscope_nbt::{NbtCompound, NbtValue};
 use blockscope_scene::{BlockEntity, BlockStateKey, Region, Scene};
 use blockscope_text::TextSnapshot;
@@ -262,13 +262,15 @@ pub(crate) struct DetailOutput {
     pub quads: Vec<EntityQuad>,
     pub diagnostics: Vec<(&'static str, String)>,
     pub replaces_base: bool,
+    pub visible: bool,
 }
 impl DetailOutput {
-    pub fn new() -> Self {
+    pub fn new(visible: bool) -> Self {
         Self {
             quads: Vec::new(),
             diagnostics: Vec::new(),
             replaces_base: false,
+            visible,
         }
     }
     pub fn diagnostic(&mut self, code: &'static str, message: impl Into<String>) {
@@ -280,6 +282,60 @@ impl DetailOutput {
             format!("{field}: local texture resource unavailable"),
         );
     }
+}
+
+fn block_detail_owners(
+    scene: &Scene,
+    mut remaining_records: usize,
+) -> Result<BTreeMap<[i64; 3], usize>, EntityMeshError> {
+    // Index only exact record positions. Removing resolved cells also keeps
+    // overlapping earlier regions from revisiting positions they cannot own.
+    let mut pending = BTreeMap::<_, BTreeMap<_, BTreeSet<_>>>::new();
+    for region in &scene.regions {
+        let v = version(scene, region);
+        for block in &region.block_entities {
+            let position = match dispatch_state(region, block, v) {
+                Ok(Some(state)) if supported(state, &block.data) => {
+                    Some(block.world_pos(region.origin))
+                }
+                Err(_) => None,
+                _ => continue,
+            };
+            remaining_records = remaining_records
+                .checked_sub(1)
+                .ok_or_else(|| EntityMeshError::limit("block detail record limit exceeded"))?;
+            if let Some([x, y, z]) = position {
+                pending
+                    .entry(x)
+                    .or_default()
+                    .entry(y)
+                    .or_default()
+                    .insert(z);
+            }
+        }
+    }
+
+    let mut owners = BTreeMap::new();
+    for (index, region) in scene.regions.iter().enumerate().rev() {
+        if pending.is_empty() {
+            break;
+        }
+        let [min_x, min_y, min_z] = region.origin;
+        let [max_x, max_y, max_z] =
+            std::array::from_fn(|a| region.origin[a] + i64::from(region.size[a]));
+        for _ in pending.extract_if(min_x..max_x, |&x, ys| {
+            for _ in ys.extract_if(min_y..max_y, |&y, zs| {
+                for z in zs.extract_if(min_z..max_z, |&z| {
+                    region_palette_id(region, [x, y, z]).is_some()
+                }) {
+                    owners.insert([x, y, z], index);
+                }
+                zs.is_empty()
+            }) {}
+            ys.is_empty()
+        }) {}
+    }
+    Ok(owners)
 }
 
 /// Prepare local resources first, then append only immutable snapshot geometry.
@@ -307,47 +363,27 @@ pub(crate) fn append_block_entity_details_with_materials(
     if !has_block_entity_details(scene) {
         return Ok(BTreeSet::new());
     }
+    let mut records = usize::try_from(mesh.statistics.entities)
+        .map_err(|_| EntityMeshError::limit("existing entity count exceeds platform budget"))?;
+    let owners = (scene.regions.len() > 1)
+        .then(|| block_detail_owners(scene, limits.max_entities.saturating_sub(records)))
+        .transpose()?;
     let displays = displays::prepare(scene, source, limits)?;
     let neighbors = neighbors::prepare(scene)?;
-    let owners = if neighbors.is_none() && scene.regions.len() > 1 {
-        let positions = scene.regions.iter().flat_map(|region| {
-            let v = version(scene, region);
-            region.block_entities.iter().filter_map(move |block| {
-                let state = dispatch_state(region, block, v).ok()??;
-                supported(state, &block.data).then(|| block.world_pos(region.origin))
-            })
-        });
-        Some(
-            SceneBlockView::for_positions(scene, positions)
-                .map_err(|error| EntityMeshError::limit(error.to_string()))?,
-        )
-    } else {
-        None
-    };
-    let owners = owners.as_ref().or(neighbors.as_ref());
     let mut piston_models = piston::Models::new(base_materials);
     let mut textures = TextureSet::new();
+    let mut hidden_textures = TextureSet::new();
+    let mut hidden_portal_textures = TextureSet::new();
     let mut merged = mesh.textures.clone();
     let mut prepared = Vec::new();
     let mut diagnostics = Vec::new();
-    let mut records = usize::try_from(mesh.statistics.entities)
-        .map_err(|_| EntityMeshError::limit("existing entity count exceeds platform budget"))?;
+    let mut block_entities = 0u64;
     let mut prepared_quads = mesh.pages.iter().map(|p| p.quads.len()).sum::<usize>();
     for (r_index, r) in scene.regions.iter().enumerate() {
         let v = version(scene, r);
         for (index, b) in r.block_entities.iter().enumerate() {
             let state = match dispatch_state(r, b, v) {
-                Ok(Some(state)) if supported(state, &b.data) => {
-                    let world = b.world_pos(r.origin);
-                    // A later region can own this cell even when its state is air.
-                    if owners.is_some_and(|view| {
-                        view.resolve(world)
-                            .is_none_or(|owner| owner.region_index != r_index)
-                    }) {
-                        continue;
-                    }
-                    Ok((state, world))
-                }
+                Ok(Some(state)) if supported(state, &b.data) => Ok(state),
                 Err(check) => Err(check),
                 _ => continue,
             };
@@ -357,7 +393,7 @@ pub(crate) fn append_block_entity_details_with_materials(
             if records > limits.max_entities {
                 return Err(EntityMeshError::limit("block detail record limit exceeded"));
             }
-            let (state, world_pos) = match state {
+            let state = match state {
                 Ok(state) => state,
                 Err((code, expected)) => {
                     let message = match (code, expected) {
@@ -374,7 +410,20 @@ pub(crate) fn append_block_entity_details_with_materials(
                 }
             };
             validate_nbt(&b.data)?;
-            let mut output = surfaces::prepare(source, &mut textures, state, &b.data, v)?;
+            block_entities += 1;
+            let world_pos = b.world_pos(r.origin);
+            let visible = owners
+                .as_ref()
+                .is_none_or(|owners| owners.get(&world_pos) == Some(&r_index));
+            // Hidden records still contribute diagnostics, but their textures
+            // and geometry do not belong to the rendered scene.
+            let (detail_textures, portal_textures) = if visible {
+                (&mut textures, &mut merged)
+            } else {
+                (&mut hidden_textures, &mut hidden_portal_textures)
+            };
+            let mut output =
+                surfaces::prepare(source, detail_textures, state, &b.data, v, visible)?;
             let placed_markers = name(state) == "test_instance_block";
             if placed_markers {
                 test_instance::append(
@@ -385,12 +434,12 @@ pub(crate) fn append_block_entity_details_with_materials(
                     scene.metadata.original_origin,
                 );
             }
-            surfaces::diagnose_portal(&mut output, source, &mut merged, state)?;
+            surfaces::diagnose_portal(&mut output, source, portal_textures, state)?;
             neighbors::validate(&mut output, neighbors.as_ref(), state, world_pos);
-            items::append(&mut output, &mut textures, items, state, &b.data, v)?;
+            items::append(&mut output, detail_textures, items, state, &b.data, v)?;
             displays::append(
                 &mut output,
-                &mut textures,
+                detail_textures,
                 displays.as_ref(),
                 (r_index, index),
                 items,
@@ -399,7 +448,16 @@ pub(crate) fn append_block_entity_details_with_materials(
                 &b.data,
                 v,
             )?;
-            piston_models.append(&mut output, source, &mut textures, state, &b.data)?;
+            piston_models.append(&mut output, source, detail_textures, state, &b.data)?;
+            diagnostics.extend(
+                output
+                    .diagnostics
+                    .drain(..)
+                    .map(|(code, message)| block_diagnostic(r, b, index, code, &message)),
+            );
+            if !visible {
+                continue;
+            }
             prepared_quads = prepared_quads
                 .checked_add(output.quads.len())
                 .ok_or_else(|| EntityMeshError::limit("block detail quad count overflow"))?;
@@ -413,7 +471,7 @@ pub(crate) fn append_block_entity_details_with_materials(
             for q in &mut output.quads {
                 q.transform(placement);
             }
-            prepared.push((r, b, index, world, placed_markers, output));
+            prepared.push((world_pos, world, placed_markers, output));
         }
     }
     // Limits are cumulative with the caller's existing geometry, not reset for details.
@@ -440,13 +498,11 @@ pub(crate) fn append_block_entity_details_with_materials(
     let mut remap = BTreeMap::new();
     let mut bounds = mesh.bounds;
     let mut replacements = BTreeSet::new();
-    let mut block_entities = 0u64;
     let mut rendered_block_entities = 0u64;
-    for (r, b, index, world, placed_markers, output) in prepared {
-        block_entities += 1;
+    for (world_pos, world, placed_markers, output) in prepared {
         rendered_block_entities += u64::from(!output.quads.is_empty());
         if output.replaces_base {
-            replacements.insert(b.world_pos(r.origin));
+            replacements.insert(world_pos);
         }
         for mut q in output.quads {
             if q.texture != NO_TEXTURE {
@@ -467,9 +523,6 @@ pub(crate) fn append_block_entity_details_with_materials(
                         bounds.max_exclusive[axis].max(coordinate.ceil() as i64);
                 }
             }
-        }
-        for (code, message) in output.diagnostics {
-            diagnostics.push(block_diagnostic(r, b, index, code, &message));
         }
     }
     let pages = builder.finish();

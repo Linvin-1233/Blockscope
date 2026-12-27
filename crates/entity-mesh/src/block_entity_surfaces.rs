@@ -8,8 +8,9 @@ pub(super) fn prepare(
     state: &BlockStateKey,
     data: &NbtCompound,
     version: i32,
+    visible: bool,
 ) -> Result<DetailOutput, EntityMeshError> {
-    let mut output = DetailOutput::new();
+    let mut output = DetailOutput::new(visible);
     let n = name(state);
     if n == "beacon" {
         output.diagnostic(
@@ -200,6 +201,9 @@ fn banner(
             output.missing_texture(&format!("patterns[{index}]"));
             continue;
         };
+        if !output.visible {
+            continue;
+        }
         for model_quad in geometry.model.quads.iter().filter(|q| q.texture == 1) {
             let mut q = EntityQuad::from_model_quad(model_quad, 1.0 / 16.0, RenderLayer::Cutout);
             q.texture = texture;
@@ -432,6 +436,9 @@ fn pot(
             output.missing_texture(&format!("sherds[{index}]"));
             continue;
         };
+        if !output.visible {
+            continue;
+        }
         for model in geometry
             .model
             .quads
@@ -522,6 +529,9 @@ fn skull(
         output.missing_texture("profile.default_skin");
         return;
     };
+    if !output.visible {
+        return;
+    }
     let Some(geometry) = blockscope_mesh::block_entity_geometry(state) else {
         return;
     };

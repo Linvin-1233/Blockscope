@@ -201,6 +201,16 @@ impl<'a> Models<'a> {
             }
         };
 
+        if !motion.carried.name.starts_with("minecraft:") {
+            output.diagnostic(
+                MISSING_MODEL,
+                "blockState: unsupported carried block namespace",
+            );
+            return Ok(());
+        }
+        if !output.visible {
+            return Ok(());
+        }
         let old_quads = output.quads.len();
         // PistonMovingBlockEntity loads saved progress into both interpolation endpoints.
         let mut carried = motion.carried;
@@ -264,13 +274,6 @@ impl<'a> Models<'a> {
         state: &BlockStateKey,
         placement: Transform,
     ) -> Result<(), EntityMeshError> {
-        if !state.name.starts_with("minecraft:") {
-            output.diagnostic(
-                MISSING_MODEL,
-                "blockState: unsupported carried block namespace",
-            );
-            return Ok(());
-        }
         if self.materials.is_none() {
             self.materials =
                 Some(MaterialSet::open(source.fork().map_err(asset_error)?).map_err(asset_error)?);

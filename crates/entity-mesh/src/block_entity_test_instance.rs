@@ -49,7 +49,7 @@ pub(super) fn append(
             continue;
         }
         has_marker = true;
-        if let Some(origin) = original_origin {
+        if let Some(origin) = original_origin.filter(|_| output.visible) {
             // The saved position is in the source world, not relative to the test block.
             // Append receives block-local geometry and places it into schematic space.
             let offset = std::array::from_fn(|axis| {
