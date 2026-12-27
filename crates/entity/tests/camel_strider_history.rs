@@ -128,6 +128,28 @@ fn camel_reloads_the_settled_sit_pose_and_shows_reins_only_when_ridden() {
 }
 
 #[test]
+fn camel_clamps_static_head_pitch_in_each_audited_release() {
+    let catalog = EntityCatalog::builtin().unwrap();
+    for version in RELEASES {
+        for (age, sitting) in [(0, false), (-24000, true)] {
+            let mut camel = sample("camel", age);
+            if sitting {
+                camel.data.insert("LastPoseTick".into(), NbtValue::Long(-1));
+            }
+            let pitches = [-70.0, 12.0, 70.0].map(|pitch| {
+                camel.rotation = [37.0, pitch];
+                let resolved = catalog.resolve(&camel, version);
+                assert!(!resolved.version_fallback);
+                assert_eq!(resolved.pose.head_part.as_deref(), Some("head"));
+                assert_eq!(resolved.pose.yaw, 37.0);
+                resolved.pose.pitch
+            });
+            assert_eq!(pitches, [-25.0, 12.0, 45.0], "{version}, age {age}");
+        }
+    }
+}
+
+#[test]
 fn strider_baby_saddle_uses_the_equipment_slot_after_the_sprite_moves() {
     let catalog = EntityCatalog::builtin().unwrap();
     for (version, texture) in [
