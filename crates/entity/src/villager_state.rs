@@ -1,6 +1,8 @@
 //! Saved age, clothing, and model transforms for villagers.
 
-use crate::{EntityVariant, ModelFamily, ModelPart, ResolvedPose, VariantModel};
+use crate::{
+    EntityVariant, ModelFamily, ModelPart, NbtPath, ResolvedPose, TextureSelector, VariantModel,
+};
 use blockscope_nbt::NbtValue;
 use blockscope_scene::Entity;
 use std::collections::BTreeMap;
@@ -106,12 +108,27 @@ pub(crate) fn apply(
         }
     }
 
+    let drawn_slots = parts.textures.len();
+    if !baby {
+        // Adult clothing slots keep their indices even when the renderer omits
+        // a pass. An unmatched selector makes the reserved slot optional.
+        for (slot, source) in [(2, "VillagerData.profession"), (3, "VillagerData.level")] {
+            if slot >= drawn_slots {
+                parts.textures.push(parts.textures[0].clone());
+                parts.texture_selectors.push(TextureSelector {
+                    slot,
+                    source: NbtPath::parse(source).expect("fixed villager clothing path"),
+                    cases: BTreeMap::new(),
+                    mask: None,
+                    shift: 0,
+                    default: None,
+                });
+            }
+        }
+    }
+
     for part in &mut family.parts {
-        add_clothing(
-            part,
-            parts.textures.len(),
-            skip_type_head && part.name == "head",
-        );
+        add_clothing(part, drawn_slots, skip_type_head && part.name == "head");
     }
 
     if historical && species == "zombie_villager" {
