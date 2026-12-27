@@ -82,7 +82,7 @@ fn spring_sheep_use_separate_wool_and_undercoat_for_both_ages() {
     for (version, ages) in VERSIONS
         .into_iter()
         .map(|version| (version, [0, -1].as_slice()))
-        .chain([(4671, [-1].as_slice())])
+        .chain([(4671, [0, -1].as_slice())])
     {
         for &age in ages {
             for (sheared, dye) in [(false, 0), (false, 14), (true, 14)] {
@@ -120,6 +120,14 @@ fn spring_sheep_use_separate_wool_and_undercoat_for_both_ages() {
                     assert_eq!(leg.boxes[1].inflate, 0.5);
                     assert!(!leg.boxes[1].mirror);
                 }
+                if dye != 0 {
+                    let undercoat = leg.boxes.last().unwrap();
+                    assert_eq!(undercoat.texture, textures.len() - 1);
+                    assert!(
+                        undercoat.inflate > leg.boxes[0].inflate,
+                        "undercoat must clear the skin surface at {age}/{version}"
+                    );
+                }
                 if textures.len() > 1 {
                     let color = if dye == 0 { "e6e6e6" } else { "84221c" };
                     assert_eq!(
@@ -128,6 +136,75 @@ fn spring_sheep_use_separate_wool_and_undercoat_for_both_ages() {
                             color: color.into()
                         }))
                     );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn historical_mooshrooms_use_the_cow_atlas_of_their_release_and_keep_adult_mushrooms() {
+    let catalog = EntityCatalog::builtin().unwrap();
+    for version in VERSIONS.into_iter().chain([4671]) {
+        for (age, kind) in [(0, "red"), (0, "brown"), (-24000, "brown")] {
+            let animal = entity(
+                "mooshroom",
+                &[
+                    ("Age", NbtValue::Int(age)),
+                    ("Type", NbtValue::String(kind.into())),
+                ],
+            );
+            let resolved = catalog.resolve(&animal, version);
+            let model = family(&resolved.model);
+            let VariantModel::Parts(parts) = &resolved.variant.model else {
+                panic!("expected mooshroom coat");
+            };
+            assert_eq!(model.texture_size, [64, 64], "{age}/{kind}/{version}");
+            assert!(!resolved.version_fallback, "{age}/{kind}/{version}");
+            let path = parts.texture_selectors[0].cases.get(kind).unwrap();
+            assert_eq!(
+                catalog.texture_path(path, version),
+                format!("entity/cow/{kind}_mooshroom")
+            );
+            let head = model.parts.iter().find(|part| part.name == "head").unwrap();
+            assert_eq!(
+                head.pivot,
+                if age < 0 {
+                    [0.0, 12.0, -2.0]
+                } else {
+                    [0.0, 20.0, -8.0]
+                }
+            );
+            if age < 0 {
+                assert!(parts.attachments.is_empty());
+            } else {
+                let mushroom = format!("minecraft:{kind}_mushroom");
+                assert_eq!(parts.attachments.len(), 3);
+                assert_eq!(parts.attachments[2].part.as_deref(), Some("head"));
+                for attachment in &parts.attachments {
+                    assert_eq!(attachment.fixed_state.as_deref(), Some(mushroom.as_str()));
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn legacy_chicken_beak_and_wattle_follow_saved_head_pitch() {
+    let catalog = EntityCatalog::builtin().unwrap();
+    for version in [3465, 4082, 4189] {
+        for age in [0, -24000] {
+            let mut chicken = entity("chicken", &[("Age", NbtValue::Int(age))]);
+            chicken.rotation[1] = 38.0;
+            let resolved = catalog.resolve(&chicken, version);
+            assert_eq!(resolved.pose.head_part.as_deref(), Some("head"));
+            let model = family(&resolved.model);
+            let head = model.parts.iter().find(|part| part.name == "head").unwrap();
+            for name in ["beak", "red_thing"] {
+                if version == 4189 {
+                    assert!(head.children.iter().any(|part| part.name == name));
+                } else {
+                    assert_eq!(resolved.pose.part_rotations[name], [-38.0, 0.0, 0.0]);
                 }
             }
         }
