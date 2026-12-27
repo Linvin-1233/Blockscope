@@ -320,6 +320,7 @@ impl EntityCatalog {
             _ => 1.0,
         };
         let mut pose = resolve_pose(entity, pose_rules, default_scale);
+        crate::villager_state::apply(entity, data_version, &mut variant, &mut family, &mut pose);
         if family.id == "cushion" {
             // At a cardinal midpoint, Direction.fromYRot rounds toward increasing yaw.
             let quadrant = (f64::from(pose.yaw) / 90.0 + 0.5).floor() as i32 & 3;
@@ -536,6 +537,7 @@ fn code_paths(entity: &Entity, data_version: i32) -> BTreeSet<&'static str> {
         crate::animal_state::consumed_paths(entity, data_version),
         crate::monster_state::consumed_paths(entity, data_version),
         crate::humanoid_state::consumed_paths(entity),
+        crate::villager_state::consumed_paths(entity, data_version),
     ] {
         paths.extend(source.iter().copied());
     }

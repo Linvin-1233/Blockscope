@@ -6,6 +6,9 @@ use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 
+#[path = "zombie_armor.rs"]
+mod zombie_armor;
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ArmorLayer {
@@ -45,16 +48,21 @@ pub(crate) fn apply_armor(
     {
         base = "PLAYER_SLIM";
     }
-    let baby = entity
-        .data
-        .get("IsBaby")
-        .and_then(integer)
-        .is_some_and(|v| v != 0)
-        || entity
+    let historical_zombie = zombie_armor::applies(base, data_version);
+    let baby = if historical_zombie {
+        variant.id == "baby"
+    } else {
+        entity
             .data
-            .get("Age")
+            .get("IsBaby")
             .and_then(integer)
-            .is_some_and(|v| v < 0);
+            .is_some_and(|v| v != 0)
+            || entity
+                .data
+                .get("Age")
+                .and_then(integer)
+                .is_some_and(|v| v < 0)
+    };
     let small = entity.id == "minecraft:armor_stand"
         && entity
             .data
@@ -65,6 +73,9 @@ pub(crate) fn apply_armor(
         "ARMOR_STAND_SMALL".into()
     } else if baby && data_version >= 4786 {
         format!("{base}_BABY")
+    } else if historical_zombie && base == "HUSK" && data_version < 4080 {
+        // The historical HuskRenderer scales the entire renderer, armor included.
+        "ZOMBIE".into()
     } else {
         base.to_string()
     };
@@ -104,7 +115,13 @@ pub(crate) fn apply_armor(
             }
         };
         let key = format!("{model}_ARMOR.{slot}");
-        let Some(layer) = layers().get(&key) else {
+        let historical =
+            crate::villager_state::armor_parts(entity, data_version, variant.id == "baby", slot);
+        let (texture_size, armor_parts) = if let Some(parts) = historical.as_deref() {
+            ([64, 32], parts)
+        } else if let Some(layer) = layers().get(&key) {
+            (layer.texture_size, layer.parts.as_slice())
+        } else {
             continue;
         };
         let layer_type = if baby && data_version >= 4786 {
@@ -148,13 +165,21 @@ pub(crate) fn apply_armor(
                     None
                 });
             let family = Arc::make_mut(family);
-            family.texture_sizes.insert(slot_index, layer.texture_size);
+            family.texture_sizes.insert(slot_index, texture_size);
             let prefix = format!("armor_{slot}_{overlay}_");
-            for source in &layer.parts {
+            for source in armor_parts {
                 let mut part = source.clone();
+                if historical_zombie {
+                    zombie_armor::historical_part(
+                        &mut part,
+                        baby,
+                        data_version,
+                        base == "DROWNED" && slot != "legs",
+                    );
+                }
                 rename_part(&mut part, &prefix, slot_index, pose);
                 // Pre-26.1 babies use AgeableListModel group scales, independently of UVs.
-                if baby && data_version < 4786 {
+                if historical.is_none() && !historical_zombie && baby && data_version < 4786 {
                     legacy_baby(&mut part);
                 }
                 family.parts.push(part);

@@ -23,6 +23,7 @@ mod predicate;
 mod resolve;
 mod state;
 mod variant;
+mod villager_state;
 
 pub use attachment::{
     Attachment, AttachmentItemContext, AttachmentKind, DisplayOffsetSpec, TransformSpec,
