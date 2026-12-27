@@ -136,6 +136,63 @@ fn one_twenty_one_eleven_uses_its_own_adult_and_baby_equipment_layers() {
 }
 
 #[test]
+fn autumn_pigs_use_historical_coats_and_age_specific_saddles() {
+    for age in [0, -1] {
+        for coat in ["temperate", "warm", "cold"] {
+            let pig = resolve(
+                "pig",
+                age,
+                4556,
+                &[
+                    ("variant", NbtValue::String(format!("minecraft:{coat}"))),
+                    ("equipment", compound(&[("saddle", stack("saddle", 1, true))])),
+                ],
+            );
+            assert_eq!(textures(&pig)[0], format!("entity/pig/{coat}_pig"));
+            assert!(!pig.version_fallback);
+            assert!(pig.code_paths.contains("equipment"));
+            assert_eq!(family(&pig).texture_size, [64, 64]);
+            assert_eq!(textures(&pig)[1], "entity/equipment/pig_saddle/saddle");
+            for name in ["body", "animal_saddle_body"] {
+                let part = family(&pig).parts.iter().find(|p| p.name == name).unwrap();
+                assert_eq!(part.scale, if age < 0 { [0.5; 3] } else { [1.0; 3] });
+            }
+        }
+    }
+}
+
+#[test]
+fn historical_armadillos_keep_the_scaled_body_children_inside_the_shell() {
+    for version in [4556, 4671] {
+        for age in [0, -1] {
+            for state in ["idle", "rolling", "scared", "unrolling"] {
+                let animal = resolve(
+                    "armadillo",
+                    age,
+                    version,
+                    &[("state", NbtValue::String(state.into()))],
+                );
+                assert_eq!(textures(&animal), ["entity/armadillo"]);
+                assert!(!animal.version_fallback);
+                assert!(animal.code_paths.contains("state"));
+                let parts = &family(&animal).parts;
+                let limbs = if age < 0 { &parts[0].children } else { parts };
+                let body = limbs.iter().find(|p| p.name == "body").unwrap();
+                let closed = matches!(state, "scared" | "unrolling");
+                assert_eq!(body.boxes.is_empty(), closed);
+                assert_eq!(animal.pose.hidden_parts.contains("cube"), !closed);
+                assert_eq!(animal.pose.hidden_parts.contains("tail"), closed);
+                assert!(body.children.iter().any(|p| p.name == "head"));
+                if closed {
+                    let expected = if state == "scared" { 5.2 } else { 5.0 };
+                    assert_eq!(animal.pose.part_translations["head"][2], expected);
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn unverified_historical_baby_sitting_poses_remain_visible_to_the_audit() {
     for version in [3465, 4556, 4671] {
         for id in ["cat", "wolf"] {
