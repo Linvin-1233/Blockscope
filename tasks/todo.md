@@ -1,4 +1,10 @@
-Pending PR #48 review acceptance: overwritten signs geometry+framing+budgets; custom trader llama without added decor; custom bee/armadillo rotations; DDA dragon eyes per-sample order; empty moving piston audit; exact missing font sign paths; occluded portals backend selection.
+- [x] PR 48 review: overwritten signs geometry, framing and budgets
+- [x] PR 48 review: custom trader llama without added decor
+- [x] PR 48 review: custom bee/armadillo rotations
+- [x] PR 48 review: DDA dragon eyes per-sample order
+- [x] PR 48 review: empty moving piston audit
+- [x] PR 48 review: exact missing font sign paths
+- [x] PR 48 review: occluded portals backend selection
 
 # Outstanding Tasks
 
