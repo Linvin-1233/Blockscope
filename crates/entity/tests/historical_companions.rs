@@ -28,8 +28,86 @@ fn released_companions_resolve_without_version_fallback() {
                 let result = catalog.resolve(&companion(species, age, true), *version);
                 assert!(!result.version_fallback, "{species}/{age}/{version}");
                 assert!(!result.variant_fallback, "{species}/{age}/{version}");
+                assert!(
+                    result.entity_type.versions.contains(*version),
+                    "{species}/{age}/{version}: {:?}",
+                    result.entity_type.versions,
+                );
             }
         }
+    }
+}
+
+#[test]
+fn unverified_snapshots_retain_the_previous_companion_fallback_entry() {
+    let catalog = EntityCatalog::builtin().unwrap();
+    for (version, previous) in [
+        (3577, 3463),
+        (4188, 3463),
+        (4190, 3463),
+        (4555, 3463),
+        (4557, 4556),
+        (4672, 4671),
+    ] {
+        for species in ["cat", "wolf"] {
+            let result = catalog.resolve(&companion(species, -24000, true), version);
+            let previous = catalog
+                .entity_types()
+                .find(|entry| entry.id == result.entity_type.id && entry.versions.min == previous)
+                .unwrap();
+            let template = previous
+                .variants
+                .iter()
+                .find(|variant| variant.id == result.variant.id)
+                .unwrap();
+            assert!(result.version_fallback, "{species}/{version}");
+            assert_eq!(&result.variant, template, "{species}/{version}");
+            assert!(
+                !result.code_paths.contains("Sitting"),
+                "{species}/{version}"
+            );
+        }
+    }
+}
+
+#[test]
+fn custom_companion_families_keep_their_own_parts_and_textures() {
+    let catalog = EntityCatalog::from_json(
+        include_str!("../data/versions.json"),
+        &[r#"{"schemaVersion":1,"entities":[{
+            "id":"minecraft:cat","versions":{"min":4554,"max":4554},"category":"animal",
+            "dimensions":{"width":0.6,"height":0.7},"defaultVariant":"default",
+            "variants":[{"id":"default","model":{"kind":"parts","family":"cat_baby",
+            "textures":["entity/cat/blue"]},"reviewed":false,"sourceVersion":"1.21.9"}]
+        }]}"#],
+        &[r#"{"schemaVersion":1,"families":[{
+            "id":"cat_baby","textureSize":[16,16],"parts":[{"name":"custom_head",
+            "boxes":[{"from":[0,0,0],"to":[1,1,1],"uv":[0,0]}]}],
+            "reviewed":false,"sourceVersion":"1.21.9"
+        }]}"#],
+    )
+    .unwrap();
+    let result = catalog.resolve(&companion("cat", -24000, true), 4554);
+    let ResolvedModel::Parts { family } = &result.model else {
+        panic!("expected custom cat parts");
+    };
+    let VariantModel::Parts(parts) = &result.variant.model else {
+        panic!("expected custom cat texture");
+    };
+    assert_eq!(family.all_part_names(), ["custom_head"]);
+    assert_eq!(parts.textures, ["entity/cat/blue"]);
+    assert!(!result.version_fallback);
+}
+
+#[test]
+fn kitten_without_a_saved_variant_uses_the_default_black_coat() {
+    let catalog = EntityCatalog::builtin().unwrap();
+    for version in [3463, 4080, 4556, 4671] {
+        let result = catalog.resolve(&companion("cat", -24000, false), version);
+        let VariantModel::Parts(parts) = &result.variant.model else {
+            panic!("expected cat parts");
+        };
+        assert_eq!(parts.textures, ["entity/cat/black"], "{version}");
     }
 }
 
@@ -53,6 +131,13 @@ fn adult_wolf_armor_uses_the_equipped_era_texture_and_sitting_pose() {
         ),
         (
             4435,
+            "equipment",
+            "entity/equipment/wolf_body/armadillo_scute",
+            "entity/equipment/wolf_body/armadillo_scute_overlay",
+            true,
+        ),
+        (
+            4786,
             "equipment",
             "entity/equipment/wolf_body/armadillo_scute",
             "entity/equipment/wolf_body/armadillo_scute_overlay",
@@ -113,6 +198,21 @@ fn adult_wolf_armor_uses_the_equipped_era_texture_and_sitting_pose() {
             .find(|part| part.name == "animal_armor_right_front_leg")
             .unwrap();
         assert_eq!(right_leg.boxes[0].mirror, mirrored, "{version}");
+        let body = family
+            .parts
+            .iter()
+            .find(|part| part.name == "animal_armor_body")
+            .unwrap();
+        let dye = family
+            .parts
+            .iter()
+            .find(|part| part.name == "animal_armor_overlay_body")
+            .unwrap_or(body)
+            .boxes
+            .iter()
+            .find(|cube| cube.texture == 3)
+            .unwrap();
+        assert!(dye.inflate > body.boxes[0].inflate, "{version}");
     }
 }
 
@@ -137,4 +237,14 @@ fn angry_wolves_use_the_saved_variant_only_after_the_registry_was_added() {
         assert!(result.code_paths.contains(anger_key), "{version}");
         assert_eq!(result.pose.part_rotations["tail"], [-88.2, 0.0, 0.0]);
     }
+}
+
+#[test]
+fn modern_wolf_tail_uses_saved_health_when_tame() {
+    let catalog = EntityCatalog::builtin().unwrap();
+    let mut wolf = companion("wolf", 0, true);
+    wolf.data.insert("Health".into(), NbtValue::Float(20.0));
+    let result = catalog.resolve(&wolf, 4786);
+    assert_eq!(result.pose.part_rotations["tail"], [-63.0, 0.0, 0.0]);
+    assert!(result.code_paths.contains("Health"));
 }

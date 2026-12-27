@@ -4,6 +4,15 @@ use blockscope_nbt::NbtValue;
 use blockscope_scene::Entity;
 use std::sync::Arc;
 
+#[path = "animal_small_pose.rs"]
+mod animal_small_pose;
+
+#[path = "historical_companions.rs"]
+mod historical_companions;
+
+#[path = "historical_rabbit.rs"]
+mod historical_rabbit;
+
 #[path = "llama_decor.rs"]
 mod llama_decor;
 
@@ -31,21 +40,29 @@ const WOLF_VARIANTS: &[&str] = &[
 pub(crate) fn apply(
     entity: &Entity,
     data_version: i32,
+    builtin: bool,
     family: &mut Arc<ModelFamily>,
     variant: &mut Arc<EntityVariant>,
     pose: &mut ResolvedPose,
 ) {
+    if builtin && historical_companions::apply(entity, data_version, family, variant, pose) {
+        return;
+    }
     crate::animal_historical::prepare(entity, data_version, family, variant, pose);
     apply_saved_pose(entity, data_version, &family.id, pose);
+    animal_small_pose::apply(entity, data_version, &family.id, &variant.id, pose);
     apply_saved_textures(entity, data_version, family, variant);
-    if entity.id == "minecraft:goat" {
-        for (key, part) in [("HasLeftHorn", "left_horn"), ("HasRightHorn", "right_horn")] {
-            if matches!(entity.data.get(key), Some(NbtValue::Byte(0))) {
-                pose.hidden_parts.insert(part.into());
-            }
-        }
+    historical_rabbit::apply(entity, data_version, &family.id, variant, pose);
+    let modern_wolf = builtin
+        && historical_companions::modern_wolf(entity, data_version)
+        && matches!(family.id.as_str(), "wolf_adult" | "wolf_baby");
+    if modern_wolf {
+        historical_companions::apply_wolf_tail(entity, data_version, pose);
     }
     crate::animal_equipment::apply(entity, data_version, family, variant, pose);
+    if modern_wolf {
+        historical_companions::separate_wolf_overlays(&mut Arc::make_mut(family).parts);
+    }
     crate::animal_historical::spring_leg_uvs(entity, data_version, family);
     llama_decor::apply(entity, data_version, family, variant);
     crate::animal_attachments::apply(entity, data_version, family, variant, pose);
@@ -53,6 +70,12 @@ pub(crate) fn apply(
 
 /// Top-level NBT keys this module reads for the given entity.
 pub(crate) fn consumed_paths(entity: &Entity, data_version: i32) -> &'static [&'static str] {
+    if animal_small_pose::uses_bee_pose(entity, data_version) {
+        return &["OnGround"];
+    }
+    if let Some(paths) = historical_companions::consumed_paths(entity, data_version) {
+        return paths;
+    }
     let baby = integer(entity.data.get("Age")).is_some_and(|age| age < 0);
     if baby && data_version == COMPANIONS_1_21_10 && entity.id == "minecraft:wolf" {
         return &[
@@ -96,6 +119,9 @@ pub(crate) fn consumed_paths(entity: &Entity, data_version: i32) -> &'static [&'
         }
         "minecraft:wolf" => &["Sitting", "Owner", "AngerTime", "CollarColor"],
         "minecraft:cat" => &["Sitting", "CollarColor", "Owner"],
+        "minecraft:rabbit" if (3578..=4556).contains(&data_version) => {
+            &["CustomName", "RabbitType"]
+        }
         "minecraft:fox" if data_version >= COMPANIONS_26_2 => &[
             "Sitting",
             "Sleeping",
@@ -161,6 +187,19 @@ pub(crate) fn consumed_paths(entity: &Entity, data_version: i32) -> &'static [&'
 }
 
 fn apply_saved_pose(entity: &Entity, data_version: i32, family: &str, pose: &mut ResolvedPose) {
+    if crate::animal_late_land::apply_pose(entity, data_version, family, pose) {
+        return;
+    }
+    if entity.id == "minecraft:camel" && (3578..=4556).contains(&data_version) {
+        pose.pitch = pose.pitch.clamp(-25.0, 45.0);
+    }
+    if entity.id == "minecraft:goat" {
+        for (key, part) in [("HasLeftHorn", "left_horn"), ("HasRightHorn", "right_horn")] {
+            if matches!(entity.data.get(key), Some(NbtValue::Byte(0))) {
+                pose.hidden_parts.insert(part.into());
+            }
+        }
+    }
     let baby = family.ends_with("_baby");
     if family.ends_with("_baby_legacy") {
         match entity.id.as_str() {

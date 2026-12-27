@@ -67,9 +67,8 @@ fn check_parts(transforms: &BTreeMap<String, Transform>, expected: &[(&str, [f64
     }
 }
 
-// 1.20.1 scales the cuboids in head/body groups at render time. The legacy
-// catalog has that scale baked into its cuboids, so check a rendered vertex
-// as well as the pivots and orientations of the resulting scaled parts.
+// 1.20.1 scales the head and body groups at render time, leaving the texture
+// rectangles unchanged. Check a rendered vertex alongside the part transforms.
 fn check_vertex(mesh: &PartsOutput, expected: [f64; 3]) {
     assert!(
         mesh.quads
@@ -99,22 +98,22 @@ fn check_legacy_kitten(version: i32) {
     check_parts(
         &sitting.part_transforms,
         &[
-            ("body", [0.0, 6.4, -2.0], [0.0, 0.565685, -0.565685]),
-            ("head", [0.0, 6.18, -2.4], [0.0, 0.8, 0.0]),
+            ("body", [0.0, 6.4, -2.0], [0.0, 0.282843, -0.282843]),
+            ("head", [0.0, 6.18, -2.4], [0.0, 0.6, 0.0]),
             (
                 "left_front_leg",
                 [0.48, 3.16, -2.8],
-                [0.0, 0.790151, 0.125148],
+                [0.0, 0.395075, 0.062574],
             ),
             (
                 "right_front_leg",
                 [-0.48, 3.16, -2.8],
-                [0.0, 0.790151, 0.125148],
+                [0.0, 0.395075, 0.062574],
             ),
-            ("left_hind_leg", [0.44, 1.2, 0.4], [0.0, 0.0, 0.8]),
-            ("right_hind_leg", [-0.44, 1.2, 0.4], [0.0, 0.0, 0.8]),
-            ("tail1", [0.0, 0.4, 2.4], [0.0, -0.125148, -0.790151]),
-            ("tail2", [0.0, 0.8, 5.28], [0.0, -0.712805, -0.363192]),
+            ("left_hind_leg", [0.44, 1.2, 0.4], [0.0, 0.0, 0.4]),
+            ("right_hind_leg", [-0.44, 1.2, 0.4], [0.0, 0.0, 0.4]),
+            ("tail1", [0.0, 0.4, 2.4], [0.0, -0.062574, -0.395075]),
+            ("tail2", [0.0, 0.8, 5.28], [0.0, -0.356403, -0.181596]),
         ],
     );
     check_vertex(&sitting, [0.8, 4.985787, -1.717157]);
@@ -134,30 +133,22 @@ fn check_legacy_wolf_pup(version: i32) {
     check_parts(
         &sitting.part_transforms,
         &[
-            (
-                "body",
-                [0.0, 3.0, 0.0],
-                [
-                    0.0,
-                    std::f64::consts::FRAC_1_SQRT_2,
-                    -std::f64::consts::FRAC_1_SQRT_2,
-                ],
-            ),
-            ("upper_body", [-0.5, 4.0, -1.5], [0.0, 0.309017, -0.951057]),
+            ("body", [0.0, 3.0, 0.0], [0.0, 0.353553, -0.353553]),
+            ("upper_body", [-0.5, 4.0, -1.5], [0.0, 0.154508, -0.475528]),
             ("real_head", [-1.0, 5.5, -5.0], [0.0, 1.0, 0.0]),
             (
                 "left_front_leg",
                 [0.255, 3.5, -2.0],
-                [0.0, 0.891007, 0.453991],
+                [0.0, 0.445503, 0.226995],
             ),
             (
                 "right_front_leg",
                 [-1.245, 3.5, -2.0],
-                [0.0, 0.891007, 0.453991],
+                [0.0, 0.445503, 0.226995],
             ),
-            ("left_hind_leg", [0.25, 0.65, 1.0], [0.0, 0.0, 1.0]),
-            ("right_hind_leg", [-1.25, 0.65, 1.0], [0.0, 0.0, 1.0]),
-            ("real_tail", [-0.5, 1.5, 3.0], [0.0, -0.156434, -0.987688]),
+            ("left_hind_leg", [0.25, 0.65, 1.0], [0.0, 0.0, 0.5]),
+            ("right_hind_leg", [-1.25, 0.65, 1.0], [0.0, 0.0, 0.5]),
+            ("real_tail", [-0.5, 1.5, 3.0], [0.0, -0.078217, -0.493844]),
         ],
     );
     check_vertex(&sitting, [1.5, 4.767767, 0.353553]);
@@ -169,6 +160,27 @@ fn check_legacy_wolf_pup(version: i32) {
 fn historical_kitten_sitting_moves_the_body_head_tails_and_all_four_legs() {
     for version in [4189, 4325, 4435, 4438, 4440, 4554, 4556, 4671] {
         check_kitten(version);
+    }
+}
+
+#[test]
+fn first_baked_kitten_and_its_collar_keep_the_unscaled_root() {
+    for version in [4080, 4082] {
+        check_parts(
+            &transforms("cat", false, version),
+            &[
+                ("head", [0.0, 5.25, -3.75], [0.0, 0.75, 0.0]),
+                ("body", [0.0, 6.0, -5.0], [0.0, 0.0, -0.5]),
+            ],
+        );
+        check_parts(
+            &transforms("cat", true, version),
+            &[
+                ("head", [0.0, 6.9, -3.25], [0.0, 0.75, 0.0]),
+                ("animal_collar_head", [0.0, 6.9, -3.25], [0.0, 0.75, 0.0]),
+                ("body", [0.0, 8.0, -2.5], [0.0, 0.353553, -0.353553]),
+            ],
+        );
     }
 }
 

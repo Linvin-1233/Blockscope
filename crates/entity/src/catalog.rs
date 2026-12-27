@@ -356,7 +356,14 @@ impl EntityCatalog {
         }
         crate::equipment::apply_hands(entity, &mut variant);
         crate::armor::apply_armor(entity, data_version, &mut variant, &mut family, &mut pose);
-        crate::animal_state::apply(entity, data_version, &mut family, &mut variant, &mut pose);
+        crate::animal_state::apply(
+            entity,
+            data_version,
+            self.is_builtin(),
+            &mut family,
+            &mut variant,
+            &mut pose,
+        );
         crate::monster_state::apply(entity, data_version, &mut family, &mut variant, &mut pose);
         crate::humanoid_state::apply(entity, data_version, &mut family, &mut variant, &mut pose);
         let living = matches!(
