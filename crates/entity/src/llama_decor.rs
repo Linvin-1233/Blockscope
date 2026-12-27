@@ -40,7 +40,7 @@ impl CarpetSlot {
     fn for_version(data_version: i32) -> Self {
         match data_version {
             ..BODY_ARMOR_NBT => Self::DecorItem,
-            ..EQUIPMENT_NBT => Self::BodyArmorItem,
+            BODY_ARMOR_NBT..EQUIPMENT_NBT => Self::BodyArmorItem,
             _ => Self::Equipment,
         }
     }
