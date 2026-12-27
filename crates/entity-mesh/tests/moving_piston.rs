@@ -269,6 +269,50 @@ fn overlapping_piston_records_only_render_for_the_cell_owner() {
 }
 
 #[test]
+fn hidden_piston_records_keep_validation_without_loading_carried_models() {
+    let root = tempfile::tempdir().unwrap();
+    let assets = assets(root.path());
+    let mut valid = scene(3463, Some(payload("gold_block", &[], 5, 0.5, true, false)));
+    let mut invalid = valid.regions[0].clone();
+    invalid.name = "invalid".into();
+    invalid.block_entities[0]
+        .data
+        .insert("facing".into(), NbtValue::Int(6));
+    let mut air = invalid.clone();
+    air.name = "air".into();
+    air.palette[0] = BlockStateKey::simple("minecraft:air");
+    air.block_entities.clear();
+    valid.regions.extend([invalid, air]);
+    let scene = Scene::new(valid.metadata, valid.regions, Vec::new()).unwrap();
+
+    let result = prepare_scene_mesh(
+        &scene,
+        Some(&assets),
+        &MeshLimits::default(),
+        ScenePreparationOptions {
+            content: EntityContentOptions {
+                include_entities: false,
+                include_block_entity_details: true,
+            },
+            max_texture_bytes: 3,
+            threads: 1,
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+
+    assert_eq!(result.mesh.statistics.quads, 0);
+    assert_eq!(result.report.entities.block_entities, 2);
+    assert_eq!(result.report.entities.rendered_block_entities, 0);
+    assert_eq!(result.report.diagnostics.len(), 1);
+    let diagnostic = &result.report.diagnostics[0];
+    assert_eq!(diagnostic.region, "invalid");
+    assert_eq!(diagnostic.code, "ENTITY_MESH_INVALID_BLOCK_ENTITY_STATE");
+    assert!(diagnostic.message.contains("facing:"));
+}
+
+#[test]
 fn extension_and_retraction_select_different_head_phases() {
     let root = tempfile::tempdir().unwrap();
     let assets = assets(root.path());
