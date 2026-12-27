@@ -174,6 +174,33 @@ fn portal_surface_diagnostics_distinguish_missing_assets_limits_and_gateway_beam
             .portal_effect(q.texture)
             .is_some_and(|effect| effect.layers == 15)
     }));
+
+    let mut hidden_gateway = gateway.regions[0].clone();
+    hidden_gateway.name = "hidden_gateway".into();
+    let mut cover = scene("minecraft:stone", NbtCompound::default())
+        .regions
+        .remove(0);
+    cover.name = "cover".into();
+    cover.block_entities.clear();
+    let mut visible_portal = no_record.regions[0].clone();
+    visible_portal.origin[0] = 2;
+    let overlap = Scene::new(
+        Default::default(),
+        vec![hidden_gateway, cover, visible_portal],
+        vec![],
+    )
+    .unwrap();
+    let result = prepare_scene_mesh(&overlap, Some(&materials), &limits, options, None)
+        .unwrap_or_else(|error| {
+            panic!("the hidden gateway must reuse the 8-byte portal inputs: {error}")
+        });
+    assert_eq!(result.textures.bytes(), 8);
+    assert_eq!(result.mesh.statistics.quads, 8);
+    assert_eq!(result.report.entities.block_entities, 1);
+    assert_eq!(result.report.entities.rendered_block_entities, 0);
+    assert_eq!(result.report.diagnostics.len(), 1);
+    assert_eq!(result.report.diagnostics[0].region, "hidden_gateway");
+    assert_eq!(result.report.diagnostics[0].code, MISSING_CONTEXT);
 }
 
 #[test]
