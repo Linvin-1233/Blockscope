@@ -213,6 +213,121 @@ fn centroid(mesh: &EntityMesh) -> [f32; 3] {
         positions.iter().map(|p| p[axis]).sum::<f32>() / positions.len() as f32
     })
 }
+
+#[test]
+fn furnace_minecart_preview_uses_saved_display_or_fuel_fallback() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let body = [31, 41, 59, 255];
+    let cold = [13, 23, 37, 255];
+    let lit = [241, 97, 17, 255];
+    write_png(root, "entity/minecart/minecart", 1, 1, &body);
+    write_png(root, "entity/minecart", 1, 1, &body);
+    write_json(
+        root,
+        "assets/minecraft/blockstates/furnace.json",
+        r#"{"variants":{"lit=false":{"model":"minecraft:block/cold"},"lit=true":{"model":"minecraft:block/lit"}}}"#,
+    );
+    for (name, rgba, height) in [("cold", cold, 8), ("lit", lit, 16)] {
+        write_png(root, &format!("block/{name}"), 1, 1, &rgba);
+        write_json(
+            root,
+            &format!("assets/minecraft/models/block/{name}.json"),
+            &format!(
+                r##"{{"textures":{{"all":"minecraft:block/{name}"}},
+                    "elements":[{{"from":[0,0,0],"to":[16,{height},16],"faces":{{
+                        "north":{{"texture":"#all"}},"south":{{"texture":"#all"}},
+                        "east":{{"texture":"#all"}},"west":{{"texture":"#all"}},
+                        "up":{{"texture":"#all"}},"down":{{"texture":"#all"}}
+                    }}}}]}}"##
+            ),
+        );
+    }
+    let source = assets(root);
+    let render = |version, fuel, block: Option<&str>, flag, offset| {
+        let mut data = NbtCompound::default();
+        data.insert("Fuel".into(), NbtValue::Short(fuel));
+        if let Some(block) = block {
+            let mut properties = NbtCompound::default();
+            properties.insert("facing".into(), NbtValue::String("north".into()));
+            properties.insert("lit".into(), NbtValue::String("true".into()));
+            let mut saved = NbtCompound::default();
+            saved.insert("Name".into(), NbtValue::String(block.into()));
+            saved.insert("Properties".into(), NbtValue::Compound(properties));
+            data.insert("DisplayState".into(), NbtValue::Compound(saved));
+        }
+        if let Some(flag) = flag {
+            data.insert("CustomDisplayTile".into(), NbtValue::Byte(flag));
+        }
+        if let Some(offset) = offset {
+            data.insert("DisplayOffset".into(), NbtValue::Int(offset));
+        }
+        let mut scene = nested("minecraft:furnace_minecart", data);
+        scene.regions[0].data_version = version;
+        let mut mesh = empty_mesh(&scene);
+        append(&scene, &source, &mut mesh, &Default::default()).unwrap();
+        assert!(mesh.diagnostics.is_empty(), "{:?}", mesh.diagnostics);
+        mesh
+    };
+    let payload = |mesh: EntityMesh, expected| {
+        let mut positions = Vec::new();
+        for page in &mesh.pages {
+            for quad in &page.quads {
+                let rgba = mesh
+                    .textures
+                    .get(quad.texture)
+                    .map(|tex| tex.rgba.as_slice());
+                if rgba == Some(body.as_slice()) {
+                    continue;
+                }
+                assert_eq!(
+                    rgba,
+                    Some(expected),
+                    "unexpected furnace quad color {:?} at {:?}",
+                    quad.color,
+                    quad.positions(page),
+                );
+                positions.extend(quad.positions(page));
+            }
+        }
+        assert_eq!(positions.len(), 6 * 4);
+        positions
+    };
+    let furnace = Some("minecraft:furnace");
+    let raised = payload(render(4325, 0, furnace, Some(0), Some(12)), &lit);
+    let legacy = payload(render(4189, 0, furnace, Some(1), Some(12)), &lit);
+    assert_eq!(legacy, raised);
+
+    let hot = payload(render(4325, 1, None, None, None), &lit);
+    let cold_default = payload(render(4325, 0, None, None, None), &cold);
+    let apex = |positions: &[[f32; 3]]| {
+        positions
+            .iter()
+            .map(|pos| pos[1])
+            .fold(f32::NEG_INFINITY, f32::max)
+    };
+    let shift = 0.75 * 6.0 / 16.0 * 0.53125 * 30.0f32.to_radians().cos();
+    assert!((apex(&raised) - apex(&hot) - shift).abs() < 1e-5);
+    assert_eq!(
+        payload(render(4189, 0, furnace, Some(0), Some(12)), &cold),
+        cold_default,
+    );
+    let unknown = Some("minecraft:unknown_furnace_preview");
+    assert_eq!(
+        payload(render(4325, 1, unknown, None, Some(12)), &lit),
+        raised,
+    );
+    let unknown_legacy = render(4189, 1, unknown, Some(1), Some(12));
+    assert_eq!(unknown_legacy.statistics.quads, 30);
+    assert!(
+        unknown_legacy
+            .pages
+            .iter()
+            .flat_map(|page| &page.quads)
+            .all(|quad| unknown_legacy.textures.get(quad.texture).unwrap().rgba == body)
+    );
+}
+
 #[test]
 fn falling_block_display_prepares_saved_block_and_embeds_ordinary_geometry() {
     let dir = tempfile::tempdir().unwrap();
