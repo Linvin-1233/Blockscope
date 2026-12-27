@@ -294,6 +294,20 @@ fn farm_animals_select_explicit_records_for_each_registered_release() {
 }
 
 #[test]
+fn farm_animals_keep_fallback_between_registered_releases() {
+    let catalog = EntityCatalog::builtin().unwrap();
+    for version in [4081, 4555, 4672, 4787] {
+        for species in ["chicken", "cow", "mooshroom", "pig", "sheep"] {
+            let animal = entity(species, &[("Age", NbtValue::Int(-24000))]);
+            assert!(
+                catalog.resolve(&animal, version).version_fallback,
+                "{species}/{version}"
+            );
+        }
+    }
+}
+
+#[test]
 fn seasonal_chicks_pitch_the_historical_head_and_the_modern_body() {
     let catalog = EntityCatalog::builtin().unwrap();
     for version in VERSIONS.into_iter().chain([4671, 4786, 4903, 5023]) {

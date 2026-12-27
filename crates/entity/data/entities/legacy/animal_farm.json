@@ -5,7 +5,7 @@
       "id": "minecraft:chicken",
       "versions": {
         "min": 3463,
-        "max": 3465
+        "max": 4189
       },
       "category": "animal",
       "dimensions": {
@@ -155,7 +155,7 @@
       "id": "minecraft:cow",
       "versions": {
         "min": 3463,
-        "max": 3465
+        "max": 4189
       },
       "category": "animal",
       "dimensions": {
@@ -305,7 +305,7 @@
       "id": "minecraft:mooshroom",
       "versions": {
         "min": 3463,
-        "max": 3465
+        "max": 4189
       },
       "category": "animal",
       "dimensions": {
@@ -451,7 +451,7 @@
       "id": "minecraft:pig",
       "versions": {
         "min": 3463,
-        "max": 3465
+        "max": 4082
       },
       "category": "animal",
       "dimensions": {
@@ -650,6 +650,55 @@
           "model": {"kind": "parts", "family": "pig_legacy", "textures": ["entity/pig/pig"]},
           "reviewed": false,
           "sourceVersion": "1.21.4"
+        }
+      ]
+    },
+    {
+      "id": "minecraft:sheep",
+      "versions": {"min": 3578, "max": 4189},
+      "category": "animal",
+      "dimensions": {"width": 0.9, "height": 1.3},
+      "defaultVariant": "default",
+      "variants": [
+        {
+          "id": "baby_sheared",
+          "model": {"kind": "parts", "family": "sheep_baby_legacy", "textures": ["entity/sheep/sheep"]},
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "when": {"all": [
+            {"any": [{"path": "IsBaby", "eq": true}, {"path": "Age", "lt": 0}]},
+            {"path": "Sheared", "eq": true}
+          ]}
+        },
+        {
+          "id": "baby",
+          "model": {
+            "kind": "parts",
+            "family": "sheep_baby_wool_legacy",
+            "textures": ["entity/sheep/sheep", "entity/sheep/sheep_fur"],
+            "textureTints": [null, {"kind": "dye", "path": "Color"}]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "when": {"any": [{"path": "IsBaby", "eq": true}, {"path": "Age", "lt": 0}]}
+        },
+        {
+          "id": "sheared",
+          "model": {"kind": "parts", "family": "sheep_adult_sheared_legacy", "textures": ["entity/sheep/sheep"]},
+          "reviewed": false,
+          "sourceVersion": "1.20.1",
+          "when": {"path": "Sheared", "eq": true}
+        },
+        {
+          "id": "default",
+          "model": {
+            "kind": "parts",
+            "family": "sheep_adult_wool_legacy",
+            "textures": ["entity/sheep/sheep", "entity/sheep/sheep_fur"],
+            "textureTints": [null, {"kind": "dye", "path": "Color"}]
+          },
+          "reviewed": false,
+          "sourceVersion": "1.20.1"
         }
       ]
     }
