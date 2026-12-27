@@ -24,7 +24,11 @@ impl PageResidencySession<'_> {
     pub fn refinement_progress(&self) -> Option<f64> {
         if self.ram.is_some() {
             let (ready, total) = self.prepared_ram_pages();
-            return (ready < total).then(|| ready as f64 / total as f64);
+            return if ready < total {
+                Some(ready as f64 / total as f64)
+            } else {
+                None
+            };
         }
         self.refinement.as_ref().map(|work| {
             let done = work.phase_pages - work.pending.len();

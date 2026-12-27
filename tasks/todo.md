@@ -170,7 +170,7 @@ below are approved. Existing completion and visual gates are unchanged.
 ### Local evidence refresh — 2026-12-27
 
 - [x] Apply CI formatting/lint repairs for 40f113f: normalize reported Rust
-      formatting, preserve lazy depth selection with an explicit match, and
+      formatting, preserve lazy depth/GPU-progress calculations with branches, and
       iterate mushroom quads directly without weakening the three-layer oracle.
       Keep material-layer declarations before the mesh color test module.
       Align armor-stand geometry/general-resolution oracles with Y-up X/Z signs;
