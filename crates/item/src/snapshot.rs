@@ -1,4 +1,4 @@
-use crate::cluster::{LEGACY_CLUSTER_VERSION, RegistryReport};
+use crate::cluster::{LEGACY_CLUSTER_VERSION, StackClusterSnapshot, StackClusters};
 use crate::context::ItemRenderContext;
 use crate::definition::load_legacy_model;
 use crate::diagnostics::ItemDiagnostics;
@@ -38,8 +38,7 @@ impl ItemModelKey {
 pub struct ItemRenderer {
     source: AssetSource,
     models: HashMap<ItemModelKey, Arc<ItemModel>>,
-    cluster_registries: HashMap<i32, Option<RegistryReport>>,
-    cluster_seeds: HashMap<ItemModelKey, Option<i32>>,
+    clusters: StackClusters,
     textures: RefCell<TextureSet>,
     diagnostics: ItemDiagnostics,
     handlers: SpecialItemHandlers,
@@ -51,8 +50,7 @@ impl ItemRenderer {
         Ok(Self {
             source,
             models: HashMap::new(),
-            cluster_registries: HashMap::new(),
-            cluster_seeds: HashMap::new(),
+            clusters: StackClusters::default(),
             textures,
             diagnostics: ItemDiagnostics::default(),
             handlers: SpecialItemHandlers::default(),
@@ -68,17 +66,8 @@ impl ItemRenderer {
     }
 
     pub fn prepare(&mut self, stack: &ItemStack, data_version: i32) {
+        self.clusters.prepare(&self.source, stack, data_version);
         let key = ItemModelKey::new(stack, data_version);
-        if stack.count > 1
-            && let Some(registry) = self
-                .cluster_registries
-                .entry(data_version)
-                .or_insert_with(|| RegistryReport::load(&self.source, data_version))
-        {
-            self.cluster_seeds
-                .entry(key.clone())
-                .or_insert_with(|| registry.seed(&self.source, stack, data_version));
-        }
         if self.models.contains_key(&key) {
             return;
         }
@@ -144,7 +133,7 @@ impl ItemRenderer {
     pub fn snapshot(&self) -> ItemSnapshot {
         ItemSnapshot {
             models: self.models.clone(),
-            cluster_seeds: self.cluster_seeds.clone(),
+            clusters: self.clusters.snapshot(),
             textures: self.textures.borrow().clone(),
             diagnostics: self.diagnostics(),
             handlers: self.handlers.clone(),
@@ -166,7 +155,7 @@ impl ItemRenderer {
 
 pub struct ItemSnapshot {
     models: HashMap<ItemModelKey, Arc<ItemModel>>,
-    cluster_seeds: HashMap<ItemModelKey, Option<i32>>,
+    clusters: StackClusterSnapshot,
     textures: TextureSet,
     diagnostics: ItemDiagnostics,
     handlers: SpecialItemHandlers,
@@ -174,13 +163,7 @@ pub struct ItemSnapshot {
 
 impl ItemSnapshot {
     pub fn stack_cluster_seed(&self, stack: &ItemStack, data_version: i32) -> Option<i32> {
-        if stack.count <= 1 {
-            return None;
-        }
-        self.cluster_seeds
-            .get(&ItemModelKey::new(stack, data_version))
-            .copied()
-            .flatten()
+        self.clusters.seed(stack, data_version)
     }
 
     /// 1.20.1 uses the selected model's `isGui3d` flag rather than its bounds.

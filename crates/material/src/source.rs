@@ -317,24 +317,47 @@ impl AssetSource {
         path: &str,
         world_version: i32,
     ) -> Result<Option<Vec<u8>>, MaterialError> {
+        Ok(self
+            .find_versioned_report(path, world_version)?
+            .map(|(_, report)| report))
+    }
+
+    /// Return the report and its layer index for related same-layer reads.
+    pub fn find_versioned_report(
+        &self,
+        path: &str,
+        world_version: i32,
+    ) -> Result<Option<(usize, Vec<u8>)>, MaterialError> {
         #[derive(serde::Deserialize)]
         struct Version {
             world_version: i32,
         }
 
-        let path = normalize_asset_path(path)
-            .filter(|path| path.starts_with("reports/"))
-            .ok_or_else(|| MaterialError::read(format!("unsafe report path '{path}'")))?;
-        for layer in &self.layers {
-            if let Some(report) = layer.read(&path, MAX_ASSET_BYTES)?
-                && let Some(version) = layer.read("version.json", MAX_ASSET_BYTES)?
+        let path = normalize_report_path(path)?;
+        for (index, layer) in self.layers.iter().enumerate() {
+            if let Ok(Some(version)) = layer.read("version.json", MAX_ASSET_BYTES)
                 && serde_json::from_slice::<Version>(&version)
                     .is_ok_and(|version| version.world_version == world_version)
+                && let Some(report) = layer.read(&path, MAX_ASSET_BYTES)?
             {
-                return Ok(Some(report));
+                return Ok(Some((index, report)));
             }
         }
         Ok(None)
+    }
+
+    /// Read a related report from the layer returned by `find_versioned_report`
+    /// on this source. The source's layer order must not have changed.
+    pub fn read_report_in_layer(
+        &self,
+        layer: usize,
+        path: &str,
+    ) -> Result<Option<Vec<u8>>, MaterialError> {
+        let layer = self
+            .layers
+            .get(layer)
+            .ok_or_else(|| MaterialError::read("report layer is not in the source"))?;
+        layer.read(&normalize_report_path(path)?, MAX_ASSET_BYTES)
     }
 
     /// List normalized asset paths under `prefix`, in deterministic order.
@@ -552,6 +575,12 @@ fn open_zip_bytes(bytes: Arc<[u8]>) -> Result<InMemoryArchive, MaterialError> {
         )
     })?;
     Ok(RefCell::new(archive))
+}
+
+fn normalize_report_path(path: &str) -> Result<String, MaterialError> {
+    normalize_asset_path(path)
+        .filter(|path| path.starts_with("reports/"))
+        .ok_or_else(|| MaterialError::read(format!("unsafe report path '{path}'")))
 }
 
 fn normalize_asset_path(path: &str) -> Option<String> {
