@@ -273,10 +273,33 @@ Second round (2026-12-27):
       output is approximate rather than pixel-identical. Glowing is
       deferred this round by explicit user decision and remains an
       unfinished goal when sufficient data is available.
-- [ ] Run the gallery and workspace gates for the remaining second-round
-      items. Keep visual acceptance pending. (`cargo xtask check` passed
-      at `fb7b944` in the previous round; that pass is not claimed for
-      items still pending verification above.)
+- [x] Workspace gates at `dd53bf7`: `cargo xtask check`,
+      `cargo build --workspace`, GPU Clippy (`cargo clippy -p blockscope-render
+      -p blockscope-cli --features gpu --all-targets -- -D warnings`) and
+      `git diff --check origin/main...HEAD` all exit 0; the xtask check test
+      stage records 1,341 passed / 0 failed / 17 ignored. Evidence:
+      `.agent/evidence/final-round2/*round3*` (`cargo-xtask-check-round3.*`,
+      `cargo-build-workspace-round3.*`, `cargo-clippy-gpu-round3.*`,
+      `git-*-round3.*`). This is a gate result at that snapshot only, not
+      visual acceptance.
+- [ ] Gallery and human approval remain pending: the gallery covers only
+      known candidates, so do not tick manual approval on the basis of gate
+      passes or candidate images. No `reviewed` flag was changed.
+
+Next round (pending, unverified):
+
+- [ ] Verify the 691 version pairings: check each of the 691
+      version-fallback rows against its version pairing and evidence; do
+      not report them resolved until verified.
+- [ ] In batches, verify riding animals, zombies, other animals and the
+      remaining families against the vanilla renderer/model and saved
+      state for their versions.
+- [ ] Inspect whether gateway beams have complete input (saved data and
+      required context); keep beams unsupported until that input is
+      evidenced.
+- [ ] Refresh the candidate gallery with version evidence, then run a full
+      re-audit and the workspace gate; keep manual visual approval
+      unchecked until the user reviews individually.
 
 ### Local evidence refresh — 2026-12-27
 
