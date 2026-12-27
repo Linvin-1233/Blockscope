@@ -2,7 +2,9 @@ use crate::diagnostics::EntityMeshDiagnostic;
 use crate::error::EntityMeshError;
 use crate::quad::EntityQuad;
 use blockscope_material::TextureSet;
-use blockscope_mesh::{BillboardMode, Mesh, MeshPage, Quad, RenderLayer, Vertex, encode_uv};
+use blockscope_mesh::{
+    BillboardMode, Mesh, MeshPage, ModelBillboard, Quad, RenderLayer, Vertex, encode_uv,
+};
 use blockscope_scene::Bounds;
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -161,6 +163,35 @@ impl PageBuilder {
         shade: bool,
         billboard: BillboardMode,
     ) -> Result<(), EntityMeshError> {
+        self.push_entity(
+            origin,
+            &EntityQuad {
+                positions,
+                normal,
+                uv,
+                texture,
+                color,
+                layer,
+                shade,
+                billboard,
+            },
+        )
+    }
+
+    pub fn push_entity(
+        &mut self,
+        origin: [i32; 3],
+        quad: &EntityQuad,
+    ) -> Result<(), EntityMeshError> {
+        self.push_with_model(origin, quad, None)
+    }
+
+    pub(crate) fn push_with_model(
+        &mut self,
+        origin: [i32; 3],
+        quad: &EntityQuad,
+        model: Option<ModelBillboard>,
+    ) -> Result<(), EntityMeshError> {
         if self.quads + 1 > self.limits.max_quads {
             return Err(EntityMeshError::limit(format!(
                 "entity mesh exceeds {} quads",
@@ -186,47 +217,43 @@ impl PageBuilder {
             float_normals: Vec::new(),
         });
         let vertices = std::array::from_fn(|index| Vertex {
-            position: [
-                (positions[index][0] - f64::from(origin[0])) as f32,
-                (positions[index][1] - f64::from(origin[1])) as f32,
-                (positions[index][2] - f64::from(origin[2])) as f32,
-            ],
-            uv: encode_uv(uv[index]),
+            position: std::array::from_fn(|a| {
+                (quad.positions[index][a] - f64::from(origin[a])) as f32
+            }),
+            uv: encode_uv(quad.uv[index]),
         });
-        let quad = Quad::new(
-            vertices,
-            [normal[0] as f32, normal[1] as f32, normal[2] as f32],
-            color,
-            [3; 4],
-            texture,
-            layer,
-            shade,
-            &mut page.float_positions,
-            &mut page.float_normals,
-        )
-        .with_billboard(billboard);
+        let normal = quad.normal.map(|v| v as f32);
+        let quad = if let Some(model) = model {
+            Quad::new_model_billboard(
+                vertices,
+                normal,
+                quad.color,
+                [3; 4],
+                quad.texture,
+                quad.layer,
+                quad.shade,
+                model,
+                &mut page.float_positions,
+                &mut page.float_normals,
+            )
+        } else {
+            Quad::new(
+                vertices,
+                normal,
+                quad.color,
+                [3; 4],
+                quad.texture,
+                quad.layer,
+                quad.shade,
+                &mut page.float_positions,
+                &mut page.float_normals,
+            )
+            .with_billboard(quad.billboard)
+        };
         page.quads.push(quad);
         self.quads += 1;
         self.vertices += 4;
         Ok(())
-    }
-
-    pub fn push_entity(
-        &mut self,
-        origin: [i32; 3],
-        quad: &EntityQuad,
-    ) -> Result<(), EntityMeshError> {
-        self.push(
-            origin,
-            quad.positions,
-            quad.normal,
-            quad.uv,
-            quad.texture,
-            quad.color,
-            quad.layer,
-            quad.shade,
-            quad.billboard,
-        )
     }
 
     pub fn finish(mut self) -> Vec<MeshPage> {

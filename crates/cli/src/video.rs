@@ -57,8 +57,7 @@ pub(crate) fn render_video(
     let actual_backend = RenderBackend::Cpu;
 
     let mut requested_backend = job.options.backend;
-    if requested_backend != RenderBackend::Cpu && crate::portal_requires_cpu(job.mesh, job.textures)
-    {
+    if requested_backend != RenderBackend::Cpu && crate::mesh_requires_cpu(job.mesh, job.textures) {
         requested_backend = RenderBackend::Cpu;
     }
     match requested_backend {

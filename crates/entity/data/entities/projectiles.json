@@ -47,7 +47,7 @@
       "defaultVariant": "default", "variants": [{ "id": "default",
         "model": { "kind": "item", "stack": "Item" },
         "reviewed": false, "sourceVersion": "26.2",
-        "notes": "Saved ThrowableItemProjectile.Item only. Missing-stack vanilla defaults and camera-facing item orientation need public resolver support." }]
+        "notes": "ThrownItemRenderer faces the whole ground model toward the camera, using the saved Item or the snowball default." }]
     },
     {
       "id": "minecraft:egg", "versions": { "min": 4786, "max": 5023 },
@@ -83,7 +83,7 @@
       "defaultVariant": "default", "variants": [{ "id": "default",
         "model": { "kind": "item", "stack": "Item" },
         "reviewed": false, "sourceVersion": "1.21.5",
-        "notes": "Separate entity ID from 1.21.5. ThrownItemRenderer uses the saved Item or its splash potion default at scale 1 in ground context. Camera-facing orientation requires item renderer support." }]
+        "notes": "Separate entity ID from 1.21.5. ThrownItemRenderer uses the saved Item or its splash potion default at scale 1 in ground context." }]
     },
     {
       "id": "minecraft:splash_potion", "versions": { "min": 4786, "max": 5023 },
@@ -98,7 +98,7 @@
       "defaultVariant": "default", "variants": [{ "id": "default",
         "model": { "kind": "item", "stack": "Item" },
         "reviewed": false, "sourceVersion": "1.21.5",
-        "notes": "Separate entity ID from 1.21.5. ThrownItemRenderer uses the saved Item or its lingering potion default at scale 1 in ground context. Camera-facing orientation requires item renderer support." }]
+        "notes": "Separate entity ID from 1.21.5. ThrownItemRenderer uses the saved Item or its lingering potion default at scale 1 in ground context." }]
     },
     {
       "id": "minecraft:lingering_potion", "versions": { "min": 4786, "max": 5023 },
@@ -121,7 +121,7 @@
       "defaultVariant": "default", "variants": [{ "id": "default",
         "model": { "kind": "item", "stack": "Item", "transform": { "scale": [3, 3, 3] } },
         "reviewed": false, "sourceVersion": "26.2",
-        "notes": "EntityRenderers uses ThrownItemRenderer scale 3, not a fixed fire-charge billboard. Preserve saved Item overrides; missing stacks are not fabricated." }]
+        "notes": "ThrownItemRenderer uses scale 3 with the saved Item or the fire charge default." }]
     },
     {
       "id": "minecraft:small_fireball", "versions": { "min": 4786, "max": 5023 },
@@ -136,7 +136,7 @@
       "defaultVariant": "default", "variants": [{ "id": "default",
         "model": { "kind": "item", "stack": "FireworksItem" },
         "reviewed": false, "sourceVersion": "26.2",
-        "notes": "FireworkRocketEntity saves FireworksItem. Flight alignment and ShotAtAngle transforms are not reproduced by the generic item descriptor." }]
+        "notes": "FireworkEntityRenderer applies the camera orientation and the optional ShotAtAngle rotation to the FireworksItem ground model." }]
     },
     {
       "id": "minecraft:dragon_fireball", "versions": { "min": 4786, "max": 5023 },

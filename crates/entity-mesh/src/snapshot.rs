@@ -133,6 +133,7 @@ pub(crate) fn build_entity_mesh_for_content(
             };
 
             let mut quads = Vec::new();
+            let mut projectile = None;
             match (&resolved.model, &resolved.variant.model) {
                 (ResolvedModel::Parts { family }, VariantModel::Parts(parts)) => {
                     statistics.parts += 1;
@@ -257,6 +258,16 @@ pub(crate) fn build_entity_mesh_for_content(
                         )
                     } else {
                         let root = root_transform(None, &resolved.pose, world, 1.0, None);
+                        // Keep ground geometry in model coordinates until packing: projection
+                        // needs the original offsets, while exports retain the saved pose.
+                        let root = if let Some(rotation) =
+                            crate::item::projectile_camera_rotation(&entity.id, &resolved.state)
+                        {
+                            projectile = Some((root, rotation));
+                            Transform::IDENTITY
+                        } else {
+                            root
+                        };
                         // The verified ItemEntityRenderers use getSpin (age / 20 + bob offset),
                         // independent of saved yaw. At the static zero phase only scale and
                         // world position remain for a verified cluster.
@@ -458,12 +469,37 @@ pub(crate) fn build_entity_mesh_for_content(
             if quads.is_empty() {
                 continue;
             }
-            for quad in &quads {
-                grow_bounds(&mut bounds, &quad.positions);
-                any_geometry = true;
-            }
-            for quad in &quads {
-                builder.push_entity(origin, quad)?;
+            any_geometry = true;
+            if let Some((fixed, rotation)) = projectile {
+                let pivot = std::array::from_fn(|a| (world[a] - f64::from(origin[a])) as f32);
+                let scale = Transform::scale([f64::from(resolved.pose.scale); 3]);
+                let local = rotation.then(scale);
+                let mut radius_squared = 0.0_f64;
+                for mut quad in quads {
+                    let offsets = quad.positions.map(|position| {
+                        let offset = local.apply_vector(position);
+                        radius_squared = radius_squared.max(offset.iter().map(|x| x * x).sum());
+                        offset.map(|v| v as f32)
+                    });
+                    let model = blockscope_mesh::ModelBillboard {
+                        pivot,
+                        offsets,
+                        normal: rotation.apply_vector(quad.normal).map(|v| v as f32),
+                    };
+                    quad.transform(fixed);
+                    builder.push_with_model(origin, &quad, Some(model))?;
+                }
+                // Any vertex can sweep around the entity origin, including ground translations.
+                let radius = radius_squared.sqrt();
+                grow_bounds(
+                    &mut bounds,
+                    &[world.map(|x| x - radius), world.map(|x| x + radius)],
+                );
+            } else {
+                for quad in &quads {
+                    grow_bounds(&mut bounds, &quad.positions);
+                    builder.push_entity(origin, quad)?;
+                }
             }
             statistics.rendered += 1;
         }
@@ -597,7 +633,7 @@ fn count_kind(counts: &mut EntityKindCounts, model: &VariantModel) {
     }
 }
 
-fn grow_bounds(bounds: &mut Bounds, positions: &[[f64; 3]; 4]) {
+fn grow_bounds(bounds: &mut Bounds, positions: &[[f64; 3]]) {
     for position in positions {
         for (axis, value) in position.iter().enumerate() {
             if !value.is_finite() {

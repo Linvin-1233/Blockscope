@@ -339,6 +339,24 @@ pub(crate) fn quad_world_positions(
     quad: &blockscope_mesh::Quad,
     camera: &Camera,
 ) -> ([[f64; 3]; 4], [f32; 3]) {
+    if quad.billboard == BillboardMode::Center
+        && let Some(model) = quad.model_billboard(page)
+    {
+        let right = camera.right();
+        let up = camera.up();
+        let forward = camera.forward();
+        let rotate = |v: [f32; 3]| -> [f64; 3] {
+            let [x, y, z] = v.map(f64::from);
+            std::array::from_fn(|a| right[a] * x + up[a] * y - forward[a] * z)
+        };
+        let world = model.offsets.map(|offset| {
+            let delta = rotate(offset);
+            std::array::from_fn(|a| {
+                f64::from(page.origin[a]) + f64::from(model.pivot[a]) + delta[a]
+            })
+        });
+        return (world, rotate(model.normal).map(|v| v as f32));
+    }
     let mut world = world_positions(page, quad);
     if quad.billboard == BillboardMode::None {
         return (world, page.quad_normal(quad));

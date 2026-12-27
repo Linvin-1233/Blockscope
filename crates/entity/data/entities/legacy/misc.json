@@ -210,7 +210,7 @@
           },
           "reviewed": false,
           "sourceVersion": "1.20.1/1.21.11",
-          "notes": "EntityRenderers uses ThrownItemRenderer scale 3, not a fixed fire-charge billboard. Preserve saved Item overrides; missing stacks are not fabricated."
+          "notes": "ThrownItemRenderer uses scale 3 with the saved Item or the fire charge default."
         }
       ]
     },
@@ -235,7 +235,7 @@
           },
           "reviewed": false,
           "sourceVersion": "1.20.1/1.21.11",
-          "notes": "FireworkRocketEntity saves FireworksItem. Flight alignment and ShotAtAngle transforms are not reproduced by the generic item descriptor."
+          "notes": "FireworkEntityRenderer applies the camera orientation and the optional ShotAtAngle rotation to the FireworksItem ground model."
         }
       ]
     },
@@ -376,7 +376,7 @@
           },
           "reviewed": false,
           "sourceVersion": "1.20.1/1.21.11",
-          "notes": "Saved ThrowableItemProjectile.Item only. Missing-stack vanilla defaults and camera-facing item orientation need public resolver support."
+          "notes": "ThrownItemRenderer faces the whole ground model toward the camera, using the saved Item or the snowball default."
         }
       ]
     },

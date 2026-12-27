@@ -2,7 +2,9 @@ use crate::Transform;
 use crate::geometry::{BoxSurface, box_quads};
 use crate::item_cluster::{copy_count, seeded_stack_offsets};
 use crate::quad::EntityQuad;
-use blockscope_entity::{Attachment, AttachmentItemContext, ItemVariant, VariantModel};
+use blockscope_entity::{
+    Attachment, AttachmentItemContext, EntityState, ItemVariant, VariantModel,
+};
 use blockscope_item::{
     ItemDisplayContext, ItemMesh, ItemMeshKind, ItemRenderContext, ItemSnapshot, ItemStack,
     uses_baked_stack_clusters,
@@ -437,6 +439,34 @@ pub fn collect_item_stacks(
     stacks
 }
 
+// EntityRenderers registrations for ThrownItemRenderer and FireworkEntityRenderer.
+fn projectile_item(entity_id: &str) -> Option<&'static str> {
+    Some(match entity_id {
+        "minecraft:snowball" => "snowball",
+        "minecraft:egg" => "egg",
+        "minecraft:ender_pearl" => "ender_pearl",
+        "minecraft:eye_of_ender" => "ender_eye",
+        "minecraft:experience_bottle" => "experience_bottle",
+        "minecraft:potion" | "minecraft:splash_potion" => "splash_potion",
+        "minecraft:lingering_potion" => "lingering_potion",
+        "minecraft:fireball" | "minecraft:small_fireball" => "fire_charge",
+        "minecraft:firework_rocket" => "firework_rocket",
+        _ => return None,
+    })
+}
+
+pub(crate) fn projectile_camera_rotation(id: &str, state: &EntityState) -> Option<Transform> {
+    projectile_item(id)?;
+    // Through 1.20.6 both renderers append Y(180) to the old camera quaternion.
+    // From 1.21 the camera already includes that turn. Both give right, up, -forward.
+    if matches!(state, EntityState::FireworkRocket(rocket) if rocket.shot_at_angle) {
+        // FireworkEntityRenderer: Z(180) * Y(180) * X(90) maps (x,y,z) to (x,z,-y).
+        Some(Transform::rotation_x(-90.0))
+    } else {
+        Some(Transform::IDENTITY)
+    }
+}
+
 pub(crate) fn projectile_stack(
     variant: &ItemVariant,
     entity: &Entity,
@@ -449,18 +479,7 @@ pub(crate) fn projectile_stack(
         return Some(stack);
     }
     // ThrowableItemProjectile stores custom stacks only; vanilla reconstructs its default item.
-    let id = match entity.id.as_str() {
-        "minecraft:snowball" => "snowball",
-        "minecraft:egg" => "egg",
-        "minecraft:ender_pearl" => "ender_pearl",
-        "minecraft:eye_of_ender" => "ender_eye",
-        "minecraft:experience_bottle" => "experience_bottle",
-        "minecraft:potion" | "minecraft:splash_potion" => "splash_potion",
-        "minecraft:lingering_potion" => "lingering_potion",
-        "minecraft:fireball" | "minecraft:small_fireball" => "fire_charge",
-        "minecraft:firework_rocket" => "firework_rocket",
-        _ => return None,
-    };
+    let id = projectile_item(&entity.id)?;
     let mut stack = ItemStack::from_compound(&NbtCompound {
         entries: [
             ("id".into(), NbtValue::String(format!("minecraft:{id}"))),

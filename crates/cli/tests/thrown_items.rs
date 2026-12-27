@@ -34,8 +34,8 @@ fn pack(root: &std::path::Path) -> MaterialSet {
           "display":{"ground":{"translation":[1,1,0]}},
           "textures":{"back":"item/red","front":"item/green","bottom":"item/blue"},
           "elements":[
-            {"from":[8,4,10],"to":[14,12,12],"faces":{"south":{"texture":"#front"}}},
             {"from":[2,4,4],"to":[14,12,6],"faces":{"south":{"texture":"#back"}}},
+            {"from":[8,4,10],"to":[14,12,12],"faces":{"south":{"texture":"#front"}}},
             {"from":[2,4,4],"to":[14,12,12],"faces":{"down":{"texture":"#bottom"}}}
           ]
         }"##,
