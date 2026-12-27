@@ -440,9 +440,9 @@
             "VEX:0"
           ]
         },
-        "villager_adult": {
+        "villager_historical": {
           "status": "verified-renderer",
-          "evidence": "1.20.1 VILLAGER x0.9375 exact; slots 1-3 are renderer profession/type/level passes, not baked layers."
+          "evidence": "The 1.20.1 VILLAGER layer retains its unscaled 64x64 UVs. VillagerRenderer scales adults by 0.9375 and babies by 0.46875; saved negative Age selects the baby. Both use the adult base and biome atlases. VillagerProfessionLayer honors type/profession hat metadata, omits profession and badge for babies and NONE, omits the badge for NITWIT, and clamps other badge levels to 1-5. CLI fixtures verify both ages, NONE, NITWIT and the badge bounds."
         },
         "wandering_trader_adult": {
           "status": "verified-renderer",
@@ -487,9 +487,9 @@
           "status": "verified-renderer",
           "evidence": "raw 1.20.1 ZOMBIE_HORSE base parts match 1.21.11"
         },
-        "zombie_villager_adult": {
+        "zombie_villager_historical": {
           "status": "verified-renderer",
-          "evidence": "1.20.1 ZOMBIE_VILLAGER exact; hat/hat_rim nesting only; slots 1-3 are renderer passes."
+          "evidence": "The 1.20.1 ZOMBIE_VILLAGER layer uses the adult base and biome atlases for both ages, with the same conditional profession, badge and hat passes as VILLAGER. Saved IsBaby selects HumanoidModel's 0.75 head and 0.5 body groups; the separate hat follows head rotation but scales with the body. ArmorItems selects ZOMBIE_VILLAGER_INNER_ARMOR for leggings and ZOMBIE_VILLAGER_OUTER_ARMOR for the other slots; the helmet retains its separate hat cube, also at body scale for a baby. Verified against the official layer dump, mapped renderer and CLI fixtures."
         },
         "zombified_piglin_adult": {
           "status": "verified-renderer",
@@ -506,14 +506,6 @@
         "piglin_baby_legacy": {
           "status": "verified-renderer",
           "evidence": "1.20.1 PIGLIN layer + humanoid baby transform; shared by zombified_piglin."
-        },
-        "villager_baby_legacy": {
-          "status": "verified-renderer",
-          "evidence": "1.20.1 VILLAGER x0.46875 (renderer 0.9375 x baby 0.5); slot 1 is the type overlay."
-        },
-        "zombie_villager_baby_legacy": {
-          "status": "verified-renderer",
-          "evidence": "1.20.1 ZOMBIE_VILLAGER layer + humanoid baby transform; slot 1 is the type overlay."
         },
         "ender_dragon_legacy": {
           "status": "verified-legacy",
