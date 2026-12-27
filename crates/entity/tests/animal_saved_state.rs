@@ -73,50 +73,6 @@ fn boxes_with_texture(family: &ModelFamily, entity: &Entity, slot: usize) -> usi
         .sum()
 }
 
-/// Mirror of `blockscope_material`'s texture selector resolution.
-fn selected_texture(parts: &PartsVariant, entity: &Entity, slot: usize) -> Option<String> {
-    let selector = parts
-        .texture_selectors
-        .iter()
-        .find(|selector| selector.slot == slot)?;
-    let key = selector
-        .source
-        .get(&entity.data)
-        .and_then(|value| match value {
-            NbtValue::String(value) => Some(value.clone()),
-            other => match selector.mask {
-                Some(mask) => {
-                    let integer = match other {
-                        NbtValue::Byte(value) => i64::from(*value),
-                        NbtValue::Short(value) => i64::from(*value),
-                        NbtValue::Int(value) => i64::from(*value),
-                        NbtValue::Long(value) => *value,
-                        _ => return None,
-                    };
-                    Some(((integer as u64 & mask) >> selector.shift).to_string())
-                }
-                None => match other {
-                    NbtValue::Byte(value) => Some(value.to_string()),
-                    NbtValue::Short(value) => Some(value.to_string()),
-                    NbtValue::Int(value) => Some(value.to_string()),
-                    NbtValue::Long(value) => Some(value.to_string()),
-                    _ => None,
-                },
-            },
-        });
-    let lookup = |key: &str| {
-        selector.cases.get(key).or_else(|| {
-            selector
-                .cases
-                .get(key.strip_prefix("minecraft:").unwrap_or(key))
-        })
-    };
-    key.as_deref()
-        .and_then(lookup)
-        .cloned()
-        .or_else(|| selector.default.clone())
-}
-
 fn owner() -> NbtValue {
     NbtValue::List(blockscope_nbt::NbtList::new(
         blockscope_nbt::NbtTagType::Int,
@@ -407,30 +363,24 @@ fn sheep_wool_undercoat_layer_only_covers_adult_non_white_wool() {
 
 #[test]
 fn trader_llama_carpet_replaces_the_trader_decor() {
-    let bare = entity("trader_llama", false, &[]);
     let bare_resolved = resolve("trader_llama", false, &[]);
     assert_eq!(
-        selected_texture(parts(&bare_resolved), &bare, 1).as_deref(),
-        Some("entity/equipment/llama_body/trader_llama")
+        parts(&bare_resolved).textures[1],
+        "entity/equipment/llama_body/trader_llama"
     );
 
     let mut equipment = NbtCompound::default();
     let mut carpet = NbtCompound::default();
     carpet.insert("id".into(), NbtValue::String("minecraft:red_carpet".into()));
     equipment.insert("body".into(), NbtValue::Compound(carpet));
-    let carpeted = entity(
-        "trader_llama",
-        false,
-        &[("equipment", NbtValue::Compound(equipment.clone()))],
-    );
     let carpeted_resolved = resolve(
         "trader_llama",
         false,
         &[("equipment", NbtValue::Compound(equipment))],
     );
     assert_eq!(
-        selected_texture(parts(&carpeted_resolved), &carpeted, 1).as_deref(),
-        Some("entity/equipment/llama_body/red"),
+        parts(&carpeted_resolved).textures[1],
+        "entity/equipment/llama_body/red",
         "a carpeted trader llama shows the carpet instead of the trader decor"
     );
 
@@ -469,8 +419,8 @@ fn llama_without_body_equipment_draws_no_carpet() {
         &[("equipment", NbtValue::Compound(equipment))],
     );
     assert_eq!(
-        selected_texture(parts(&carpeted_resolved), &carpeted, 1).as_deref(),
-        Some("entity/equipment/llama_body/blue")
+        parts(&carpeted_resolved).textures[1],
+        "entity/equipment/llama_body/blue"
     );
     assert!(boxes_with_texture(family(&carpeted_resolved), &carpeted, 1) > 0);
 }
