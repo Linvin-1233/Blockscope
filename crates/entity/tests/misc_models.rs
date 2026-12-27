@@ -535,8 +535,13 @@ fn payload_minecarts_carry_the_26_2_display_block_contract() {
         );
     }
 
-    let plain = catalog.resolve(&entity("minecraft:minecart", empty(), [0.0, 0.0]), 4903);
-    assert!(parts(&plain).attachments.is_empty());
+    let empty_cart = entity("minecraft:minecart", empty(), [0.0, 0.0]);
+    let plain = catalog.resolve(&empty_cart, 4903);
+    let [attachment] = parts(&plain).attachments.as_slice() else {
+        panic!("ordinary minecarts need a saved display block attachment");
+    };
+    assert!(attachment.default_state.is_none());
+    assert!(!attachment.when.as_ref().unwrap().evaluate(&empty_cart));
 }
 
 #[test]

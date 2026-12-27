@@ -14,13 +14,13 @@ fn write(path: &Path, text: &str) {
     fs::write(path, text).unwrap();
 }
 
-fn write_png(path: &Path) {
+fn write_png(path: &Path, rgba: [u8; 4]) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     let mut encoder = png::Encoder::new(BufWriter::new(File::create(path).unwrap()), 16, 16);
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
     let mut writer = encoder.write_header().unwrap();
-    writer.write_image_data(&[255u8; 16 * 16 * 4]).unwrap();
+    writer.write_image_data(&rgba.repeat(16 * 16)).unwrap();
     writer.finish().unwrap();
 }
 
@@ -82,9 +82,16 @@ fn pack(root: &Path) {
             ]
         }"##,
     );
-    write_png(&root.join("assets/minecraft/textures/block/furnace.png"));
-    write_png(&root.join("assets/minecraft/textures/entity/minecart/minecart.png"));
-    write_png(&root.join("assets/minecraft/textures/entity/minecart.png"));
+    write_png(
+        &root.join("assets/minecraft/textures/block/furnace.png"),
+        [255, 0, 0, 255],
+    );
+    for texture in ["minecart", "minecart/minecart"] {
+        write_png(
+            &root.join(format!("assets/minecraft/textures/entity/{texture}.png")),
+            [255; 4],
+        );
+    }
     write(
         &root.join("assets/minecraft/blockstates/gold_block.json"),
         r#"{"variants":{"":{"model":"minecraft:block/furnace_off"}}}"#,
@@ -154,7 +161,11 @@ fn payload_y(mesh: &blockscope_entity_mesh::EntityMesh) -> Vec<f32> {
         .flat_map(|page| {
             page.quads
                 .iter()
-                .filter(|quad| quad.layer == blockscope_mesh::RenderLayer::Opaque)
+                .filter(|quad| {
+                    mesh.textures
+                        .get(quad.texture)
+                        .is_some_and(|texture| texture.rgba.starts_with(&[255, 0, 0, 255]))
+                })
                 .flat_map(|quad| page.quad_positions(quad))
                 .map(|vertex| vertex[1] + page.origin[1] as f32)
         })
