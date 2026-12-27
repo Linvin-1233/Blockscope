@@ -89,7 +89,13 @@ fn check_vertex(mesh: &PartsOutput, expected: [f64; 3]) {
 fn legacy_kitten_sitting_moves_the_head_and_body_groups_at_their_own_scale() {
     let standing = mesh("cat", false, 3465);
     check_vertex(&standing, [0.8, 4.0, -2.8]);
-    let sitting = mesh("cat", true, 3465);
+    for version in [3463, 3465, 3578, 3698, 3700, 3837, 3839, 3953, 3955] {
+        check_legacy_kitten(version);
+    }
+}
+
+fn check_legacy_kitten(version: i32) {
+    let sitting = mesh("cat", true, version);
     check_parts(
         &sitting.part_transforms,
         &[
@@ -118,7 +124,13 @@ fn legacy_kitten_sitting_moves_the_head_and_body_groups_at_their_own_scale() {
 fn legacy_wolf_pup_sitting_moves_the_group_scaled_torso_and_asymmetric_legs() {
     let standing = mesh("wolf", false, 3465);
     check_vertex(&standing, [1.5, 6.5, 0.0]);
-    let sitting = mesh("wolf", true, 3465);
+    for version in [3463, 3465, 3578, 3698, 3700, 3837, 3839, 3953, 3955] {
+        check_legacy_wolf_pup(version);
+    }
+}
+
+fn check_legacy_wolf_pup(version: i32) {
+    let sitting = mesh("wolf", true, version);
     check_parts(
         &sitting.part_transforms,
         &[
@@ -151,11 +163,11 @@ fn legacy_wolf_pup_sitting_moves_the_group_scaled_torso_and_asymmetric_legs() {
     check_vertex(&sitting, [1.5, 4.767767, 0.353553]);
 }
 
-// Part origins and local up vectors from the official 1.21.10 and 1.21.11 baby models
-// submitted by CatRenderer and WolfRenderer, in Y-up model pixels.
+// Part origins and local up vectors from the official age-specific baked models
+// selected by CatRenderer and WolfRenderer, in Y-up model pixels.
 #[test]
 fn historical_kitten_sitting_moves_the_body_head_tails_and_all_four_legs() {
-    for version in [4556, 4671] {
+    for version in [4189, 4325, 4435, 4438, 4440, 4554, 4556, 4671] {
         check_kitten(version);
     }
 }
@@ -172,12 +184,10 @@ fn check_kitten(version: i32) {
             ("right_hind_leg", [-0.44, 2.3968, 2.0], [0.0, 0.4, 0.0]),
         ],
     );
-    if version == 4556 {
-        check_parts(
-            &standing,
-            &[("tail2", [0.0, 1.5968, 5.6], [0.0, -0.062574, -0.395075])],
-        );
-    }
+    check_parts(
+        &standing,
+        &[("tail2", [0.0, 1.5968, 5.6], [0.0, -0.062574, -0.395075])],
+    );
     check_parts(
         &transforms("cat", true, version),
         &[
@@ -203,7 +213,7 @@ fn check_kitten(version: i32) {
 
 #[test]
 fn historical_wolf_pup_sitting_moves_the_torso_tail_and_all_four_legs() {
-    for version in [4556, 4671] {
+    for version in [4080, 4082, 4189, 4325, 4435, 4438, 4440, 4554, 4556, 4671] {
         check_wolf_pup(version);
     }
 }
@@ -220,12 +230,10 @@ fn check_wolf_pup(version: i32) {
             ("right_hind_leg", [-1.25, 4.0, 3.5], [0.0, 0.5, 0.0]),
         ],
     );
-    if version == 4556 {
-        check_parts(
-            &standing,
-            &[("tail", [-0.5, 6.0, 4.0], [0.0, -0.078217, -0.493844])],
-        );
-    }
+    check_parts(
+        &standing,
+        &[("tail", [-0.5, 6.0, 4.0], [0.0, -0.078217, -0.493844])],
+    );
     check_parts(
         &transforms("wolf", true, version),
         &[
