@@ -59,14 +59,7 @@ fn streaming_gpu_requires_an_emitted_gateway_face_to_fall_back() {
         cells[13] = 1;
         cells[22] = top;
         let states = blockscope_scene::PackedIndices::from_values(2, &cells).unwrap();
-        let region = region_with_palette(
-            "gateway",
-            [0; 3],
-            [3; 3],
-            None,
-            &palette,
-            states.longs(),
-        );
+        let region = region_with_palette("gateway", [0; 3], [3; 3], None, &palette, states.longs());
         let fixture = litematic(
             7,
             None,

@@ -3,7 +3,7 @@ use crate::CliError;
 use blockscope_material::{MaterialSnapshot, TextureSet};
 use blockscope_mesh::{
     BlockCatalog, ColorBlockCatalog, MeshBuildOptions, MeshLimits, MeshPage, MeshStatistics,
-    NO_TEXTURE, PageProgress, try_stream_mesh,
+    NO_TEXTURE, PageProgress, SurfaceCatalog, region_palette_id, try_stream_mesh,
 };
 #[cfg(feature = "gpu")]
 use blockscope_render::GpuRenderSession;
@@ -12,22 +12,71 @@ use blockscope_render::{
 };
 use blockscope_scene::Scene;
 
-/// Decide before drawing any chunk. Only block states used by this scene can
-/// require the effect; the snapshot may retain unrelated cached textures.
+/// Decide before drawing any chunk, using only effects on emitted block faces.
 pub(crate) fn stream_requires_portal_cpu(
     scene: &Scene,
     snapshot: Option<&MaterialSnapshot>,
 ) -> bool {
-    !cfg!(feature = "gpu")
-        && snapshot.is_some_and(|snapshot| {
-            let textures = snapshot.textures();
-            textures.has_effects()
-                && scene.statistics.blocks.keys().any(|state| {
-                    snapshot.resolve(state).model.quads.iter().any(|quad| {
-                        quad.texture != NO_TEXTURE && textures.portal_effect(quad.texture).is_some()
-                    })
+    if cfg!(feature = "gpu") {
+        return false;
+    }
+    let Some(snapshot) = snapshot.filter(|snapshot| snapshot.textures().has_effects()) else {
+        return false;
+    };
+    let textures = snapshot.textures();
+    let is_projected = |id| id != NO_TEXTURE && textures.portal_effect(id).is_some();
+    let mut surfaces = None;
+
+    for (region_index, region) in scene.regions.iter().enumerate().rev() {
+        let projected: Vec<_> = region
+            .palette
+            .iter()
+            .map(|state| {
+                snapshot
+                    .resolve(state)
+                    .model
+                    .quads
+                    .iter()
+                    .any(|quad| is_projected(quad.texture))
+            })
+            .collect();
+        if !projected.contains(&true) {
+            continue;
+        }
+        let [width, _, depth] = region.size.map(u64::from);
+        for (index, id) in (0..).zip(region.states.iter()) {
+            if projected.get(id as usize) != Some(&true) {
+                continue;
+            }
+            let local = [index % width, index / width / depth, index / width % depth];
+            let position = std::array::from_fn(|axis| region.origin[axis] + local[axis] as i64);
+            // Any valid later cell wins, including air.
+            if scene.regions[region_index + 1..]
+                .iter()
+                .any(|later| region_palette_id(later, position).is_some())
+            {
+                continue;
+            }
+
+            let (catalog, scratch) = surfaces.get_or_insert_with(|| {
+                let catalog = SurfaceCatalog::new(scene, snapshot);
+                let scratch = catalog.scratch().expect("cell surface allocation failed");
+                (catalog, scratch)
+            });
+            // Query one cell with the mesher's face culling (including gateway
+            // coverage). Only textures matter, so use cell-relative offsets.
+            let mut faces = scratch.faces(catalog, [0; 3], |offset| {
+                let world = std::array::from_fn(|axis| position[axis] + i64::from(offset[axis]));
+                scene.regions.iter().enumerate().rev().find_map(|(i, r)| {
+                    region_palette_id(r, world).map(|palette| [i as u32, palette])
                 })
-        })
+            });
+            if faces.any(|(quad, _, _)| is_projected(quad.texture)) {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// Build a streaming mesh whose chunks are handed to `sink` by value.
