@@ -727,7 +727,7 @@ fn nested_spawner_entity_input_fails_before_preparing_resources() {
     spawn.insert("entity".into(), NbtValue::Compound(saved));
     let mut data = NbtCompound::default();
     data.insert("SpawnData".into(), NbtValue::Compound(spawn));
-    let scene = scene("minecraft:spawner", data);
+    let mut scene = scene("minecraft:spawner", data);
     assert!(
         append(
             &scene,
@@ -737,6 +737,11 @@ fn nested_spawner_entity_input_fails_before_preparing_resources() {
         )
         .is_err()
     );
+    scene.regions[0].block_entities[0].id = "minecraft:bell".into();
+    let mut mesh = empty_mesh(&scene);
+    append(&scene, &AssetSource::new(), &mut mesh, &Default::default()).unwrap();
+    assert_eq!(mesh.diagnostics[0].code, BLOCK_ENTITY_MISMATCH);
+    assert!(mesh.pages.is_empty());
 }
 
 #[test]

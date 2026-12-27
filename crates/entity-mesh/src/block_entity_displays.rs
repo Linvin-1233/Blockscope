@@ -207,8 +207,9 @@ pub(super) fn prepare(
 ) -> Result<Option<DisplaySnapshot>, EntityMeshError> {
     let mut records = BTreeMap::new();
     for (r_index, r) in scene.regions.iter().enumerate() {
+        let v = version(scene, r);
         for (index, b) in r.block_entities.iter().enumerate() {
-            let Some(state) = state_at(r, b.local_pos) else {
+            let Ok(Some(state)) = dispatch_state(r, b, v) else {
                 continue;
             };
             let Some(saved) = saved_entity(state, &b.data) else {
