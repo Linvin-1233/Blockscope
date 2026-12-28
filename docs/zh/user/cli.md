@@ -5,7 +5,7 @@ description: "投影检查、相机与画质设置、图片和视频导出及内
 
 将 `model.litematic` 替换为输入文件路径。路径含空格时，使用双引号。`blockscope help render` 列出 `render` 参数；替换命令名可查询其他命令。
 
-标有“源码版”的功能不在 v0.5.2 发布包中。`blockscope render --help` 未列出的参数需要[从源码构建](/zh/user/getting-started)。
+本文描述 v0.6.0，包括实体、告示牌文字、分带输出、实验性 DDA 和自动后端诊断。若 `blockscope render --help` 未列出某个参数，请检查已安装版本并[升级至 v0.6.0](/zh/user/getting-started)。
 
 ## 文件校验与方块统计
 
@@ -114,7 +114,7 @@ MP4 使用 H.264，宽高必须是偶数，背景必须不透明。视频默认�
 
 默认 `--encoder auto` 按输出尺寸探测硬件编码器，不可用时回退到 libx264。`software` 强制使用 libx264。显式指定 `nvenc`、`qsv`、`amf`、`videotoolbox` 或 `vaapi` 时，若该编码器无法处理任务，命令返回 `ENCODER_UNAVAILABLE`。
 
-## 实体和告示牌文字（源码版）
+## 实体和告示牌文字
 
 `render`、`mesh`、`animate`、`bench` 和 `materials` 默认包含普通实体和方块实体细节。`--no-entities` 隐藏普通实体，但保留告示牌文字。
 
@@ -142,9 +142,9 @@ blockscope render model.litematic --stream-mesh --greedy-mesh --threads 4 --outp
 
 `--threads 0` 使用可用并行度，最多 256 个线程。多个任务同时运行时，可减少每个任务的线程数。
 
-CLI 和服务端均将旗帜等模型伸出方块的部分计入流式渲染的取景范围。源码版的实体、告示牌文字等补充几何需要完整网格，CLI 会自动选择完整网格；服务端对不兼容的流式请求返回 `STREAM_MESH_UNSUPPORTED`。
+CLI 和服务端均将旗帜等模型伸出方块的部分计入流式渲染的取景范围。实体、告示牌文字等补充几何需要完整网格，CLI 会自动选择完整网格；服务端对不兼容的流式请求返回 `STREAM_MESH_UNSUPPORTED`。
 
-### 像素缓冲内存（源码版）
+### 像素缓冲内存
 
 ```sh
 blockscope render model.litematic --backend cpu --band-rows 64 --output bands.png
@@ -166,7 +166,7 @@ blockscope render model.litematic --backend cpu --band-rows 64 --output bands.pn
 
 `--precision fast` 使用单精度存储屏幕坐标以减少内存占用，但可能改变边缘覆盖和最近邻采样结果。GPU 后端忽略该选项，其输出也可能随驱动变化。
 
-### 实验性 DDA 后端（源码版）
+### 实验性 DDA 后端
 
 ```sh
 blockscope render model.litematic --backend dda --output experimental.png --json
@@ -178,7 +178,7 @@ DDA 仅输出单视角 PNG，每带 64 行；图像不足 64 行时取整图高�
 
 JSON 报告包含实际后端、带高、射线数、跳过的区段和内存峰值。`supplementalGeometry` 为 `true` 表示至少生成了一个补充四边形，即使其被遮挡。仅有空箱子的方块实体记录时，该值为 `false`。
 
-### 自动选择（源码版）
+### 自动选择
 
 默认策略为 `--auto-policy existing`。`--auto-policy cost` 报告渲染路径并应用像素缓冲预算，要求使用 `--backend auto`、单张 PNG 输出，且不得指定终端选项或 `--band-rows`。
 

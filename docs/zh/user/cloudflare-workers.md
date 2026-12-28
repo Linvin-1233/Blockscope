@@ -3,7 +3,7 @@ title: "Cloudflare Workers"
 description: "将无状态 CPU PNG 渲染器部署为 Cloudflare Workers HTTP 端点。"
 ---
 
-`blockscope-worker` 在 CPU 上渲染 HTTP 请求体中的原始 `.litematic` 字节，默认返回 PNG；`format=report` 返回包含资源和实体诊断的 JSON。本页描述当前源码构建的适配器，不适用于 v0.5.2 发布版程序。
+`blockscope-worker` 在 CPU 上渲染 HTTP 请求体中的原始 `.litematic` 字节，默认返回 PNG；`format=report` 返回包含资源和实体诊断的 JSON。本页描述 v0.6.0 源码中的适配器，需单独构建和部署，不包含在 CLI 发布二进制中。
 
 资源包可作为 Workers 静态资源，通过 `ASSETS` 绑定加载。ZIP 在内存中读取，无需文件系统。未配置资源包时，Worker 使用内置颜色目录表。
 

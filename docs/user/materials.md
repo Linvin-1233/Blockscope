@@ -45,7 +45,7 @@ The `entries` fields distinguish model source from texture status:
 - `fallback` means the renderer used built-in geometry, not necessarily that textures are missing. A model with no elements can supply a `particle` texture for that geometry. `textured` indicates whether a texture is present.
 - `unknown` marks unrecognized blocks, shown in magenta.
 
-Source builds also list missing texture paths in `renderMaterials.missingPaths`. For missing items or text, check `renderReport` diagnostics. The complete lookup rules are documented in [resource-pack materials](/textures).
+`renderMaterials.missingPaths` also lists missing texture paths. For missing items or text, check `renderReport` diagnostics. The complete lookup rules are documented in [resource-pack materials](/textures).
 
 Client jars and resource packs must be supplied separately. The repository does not distribute Minecraft assets. Their use is subject to the Minecraft EULA and the pack's license.
 

@@ -7,258 +7,85 @@
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-29
+
 ### 新增
 
-- 单视角 PNG 支持 `--backend cpu --band-rows N` 逐带输出，另可显式选择实验性
-  `--backend dda`。分层射线遍历保留擦边命中，并按暂存数据的实际生命周期核算内存。
-
-- 新增 `cargo xtask entity-sync` 与定时/手动 CI 工作流：自动获取客户端 jar，
-  枚举实体注册表与烘焙模型层，报告尚未登记的实体 ID，并生成可审阅的模型
-  配置候选（始终 `reviewed: false`，不覆盖既有登记，不提交游戏资源）。
-  `cargo xtask entity-gallery` 新增 `--witnesses`，为谓词无法自动合成的变体
-  提供保存数据，使逐项 review 报告不再有 fail-closed 样本。
-- 实体渲染读取更多保存状态（均对照 26.2 客户端字节码验证）：
-  动物（狼愤怒毛色、项圈染色、狐狸睡眠毛色与 `Crouching` 姿态、绵羊羊毛
-  调色与 26.2 羊毛底绒层、行商羊驼地毯）、怪物与杂项（雪傀儡南瓜默认方块
-  状态、凋灵 `Invul` 缩放与无敌贴图、铁傀儡裂纹、劫掠兽攻击/眩晕/咆哮姿态）、
-  人形（盔甲架 `Invisible`、沼骸 `sheared`、唤魔者与幻术师施法姿态、
-  猪灵端详物品与上弦弩姿态、假人隐藏层与手臂姿态、`FallFlying` 头部俯仰）、
-  以及隐形物品展示框（不绘制框体，物品外移 1/16）。
-- `cargo xtask entity-fixture-audit` 现在识别由代码状态模块消费的 NBT 键
-  （装备、盔甲、保存姿态），只把真正未消费的键报告为缺口。
-- 新增 `cargo xtask entity-visual-report`：使用对应版本的本地 jar 渲染实体测试
-  投影，生成五视角 HTML/JSON 验收报告；记录输入、资源和程序哈希、NBT/贴图
-  审计，并支持前后候选的 RGBA 像素比较和差异图。报告不会自动批准视觉验收。
-- 页面常驻会话新增可选 GPU 队列时间戳与 CPU 分阶段计时，以及完整画面性能探针
-  `residency_profile`。计时默认关闭，保持窗口异步呈现。
-- 页面常驻会话新增 GPU surface 呈现，在 GPU 上完成超采样缩小和窗口背景合成；
-  图片捕获继续使用显式回读。新增可选的后台 RAM 几何准备，结果队列限制页数与
-  字节数，支持取消和事件循环唤醒。本地调试窗口已接入，减少显示开销和输入线程工作。
-- 解析 `.litematic` 的 `Entities` 列表到 Scene IR：支持 v1 wrapper 和 v2+
-  直接格式，保留 id、位置、朝向、Motion 和原始 NBT；负尺寸 region 的位置
-  归一化到最小角点；`inspect`、`stats` 和 manifest 报告真实实体数量，
-  scene hash 覆盖实体数据。
-- 新增 `blockscope-entity` 实体注册表和模型 DSL：版本化 JSON、NBT 变体谓词、
-  精确部件模型、静态姿态、附件、7 种 model kind，以及
-  `cargo xtask entity-coverage` 覆盖率门禁。
-- 新增实体材质层：多贴图槽、per-texture tint、16 色 dye 表、painting motive、
-  billboard，以及无 IO 的 `EntitySnapshot`。实体贴图缺失时已知实体回退中性灰，
-  未知实体回退洋红。Litematica 保存时不包含玩家，因此玩家不在实体范围内。
-- 新增 `blockscope-text` 文本层：`reference`/`space`/`bitmap`/`unihex` 字体、
-  JSON 文本组件、legacy `§` 格式码、换行/对齐、阴影/粗体/斜体/下划线/
-  删除线、背景，以及无 IO 的 `TextSnapshot`。
-- 新增 `blockscope-item` 物品层：旧版 `tag`/新版 `components` 物品栈、
-  `minecraft:item_model` 查找、1.20–1.21.3 `overrides`、1.21.4+ 模型树、
-  generated/cuboid 几何、display 变换、物品 tint、special 描述符和无 IO 的
-  `ItemSnapshot`。新增 `cargo xtask item-coverage` 覆盖率报告。
-- 新增 `blockscope-entity-mesh` 实体网格层：parts box UV/姿态、block/item/
-  painting/billboard/display/special 七种模型、物品/方块/文本附件、真实
-  `text_display` 文本、相机 billboard、纹理合并、实体 page 合并和渲染包围盒。
-  `render`、`mesh`、`animate`、`bench` 和 `serve` 已接入实体几何。
-- 新增 humanoid 精确模型的第一批数据和本地反射审计工具：标准
-  `humanoid_adult`/`skeleton_adult` family、26.1+ 僵尸接入、条件贴图
-  selector（村民职业/类型/等级）和 `cargo xtask entity-model-dump`。该工具
-  只使用本地 client jar 和库目录，不向仓库写入游戏代码或资产。
-- 从 26.2 client jar 的 baked `ModelLayers` 补齐 humanoid 几何：僵尸/尸壳/
-  溺尸/巨人、骷髅/流浪者/沼泽骷髅/焦骸/凋灵骷髅、村民/流浪商人/僵尸村民、
-  灾厄村民/女巫、猪灵/猪灵蛮兵/僵尸猪灵，以及 wide/slim 假人模型。新增
-  `cargo xtask entity-model-layer`，并修正 Y-up 转换中的部件旋转符号、baked
-  root 缩放/偏移和僵尸手臂静态姿态；村民/僵尸村民的叠加贴图层略微外扩以
-  避免共面深度冲突。村民和僵尸村民按 `VillagerData` 的类型、职业、等级选择
-  贴图层；等级 0 的徽章槽保持可选。新增 `cargo xtask entity-model-audit`，
-  将 baked layer 归一化后逐项比较内置 family；最初 50 个 family 通过原有检查，
-  新增加的严格检查会明确拒绝尚未支持的 scale/UV 情况，不再将其算作验证通过。
-- 新增动物和怪物精确模型：牛、猪、鸡（temperate/cold/warm 及 baby）、
-  羊（剪毛、羊毛层、dye tint）、马（7 种毛色及 baby）、苦力怕（充能外层）、
-  蜘蛛/洞穴蜘蛛（发光眼睛层）和末影人（发光眼睛层）。这些 family 均从
-  26.2 baked `ModelLayers` 生成并纳入审计。
-- 完成 26.2 非玩家实体清单：157/157 个唯一 ID、161 条版本记录、270 个变体、
-  167 个 family。补齐剩余水生、陆生、小型动物、26.x 新生物、投射物、载具、
-  载荷矿车和不可见实体模型，并为拴绳结接入真实几何和变体选择。
-  这是 26.2 覆盖；旧目标版本和视觉验收仍未完成。
-- 新增交互式 GPU 会话 `GpuFrameSession::new_interactive`（`blockscope-render`
-  的 `gpu` feature）：不透明和裁切 quad 一次性编码为 32 字节紧凑记录，按
-  256x64x256 区域和面朝向分组，绘制时做视锥和面组剔除，帧留在 GPU 上直到
-  回读。每 pass 的 GPU 时间通过时间戳查询上报（`gpuOpaqueUs`、
-  `gpuTranslucentUs`、`gpuFrameUs`、`gpuTimeSource`）。含公告牌的场景以
-  `BILLBOARD_UNSUPPORTED` 拒绝，而不是渲染错误。
-- 新增紧凑 WBOIT 半透明（`new_interactive_wboit`）：半透明 quad 以 32 字节
-  记录存放在逐区域 arena 中并使用同样的剔除，半透明字节数比完整记录基线
-  少 2.9 倍。
-- 新增基于单一共享 arena 的页面常驻会话（`PageResidencySession`）：常驻页
-  按槽位寻址，每帧两次顶点缓冲绑定，而不再是每页一次。
-- 新增页级遮挡剔除：每页 6 位封闭面掩码，从相机出发广度优先遍历。它正确
-  且便宜，但只有在页面而非区域成为绘制单位后才改变帧时间。
-- 新增 `MeshBuildOptions::structured`：mesh builder 为每个渲染方块输出一条
-  `BlockInstance`（位置、规范状态 id、可见模型 quad 索引、逐 quad AO、
-  页 quad 范围），并暴露每个状态的 `StateGeometry`。quad 流不变。贪心合并
-  与结构化输出不能同时开启（`INVALID_MESH_OPTIONS`）。
+- 实体渲染：读取 `.litematic` 保存的实体位置、朝向和 NBT，按版本解析模型、
+  材质、变体与静态姿态；支持已登记的生物、盔甲架、掉落物、展示框、画作、
+  载具和展示实体，以及物品、方块和文本附件。`render`、`mesh`、`animate`、
+  `bench` 与 `serve` 接入实体几何，`inspect`、`stats` 与 manifest 报告实体数量。
+- 方块实体与文本：保留方块实体 NBT，绘制告示牌文字等已支持细节；支持正反面
+  文字、染色、发光描边与 `text_display`。文本层支持 JSON 组件、legacy `§`
+  格式码、字体资源、换行和对齐。`--no-entities` 与 `--no-block-entity-details`
+  可分别关闭普通实体和方块实体细节，`renderReport` 提供内容、资源与诊断报告。
+- 物品模型：兼容旧版 `tag` 与新版 `components` 物品栈，解析旧版模型 overrides
+  和 1.21.4+ 模型树，提供 generated/cuboid 几何、显示变换、染色与已支持的
+  special 模型，供掉落物、装备附件和展示实体共用。
+- 实验性 CPU DDA 后端：显式使用 `--backend dda`，以分层射线遍历跳过空区域，
+  为单视角 PNG 提供另一条可见性与透明合成路径。
+- CPU 分带 PNG：`--backend cpu --band-rows N` 逐带写出图像，降低像素缓冲
+  内存；分带不消除场景、几何和材质的内存开销，也不绕过输出尺寸限制。
+- 交互式 3D GPU 库会话：`blockscope-render` 的 `gpu` feature 提供
+  `GpuFrameSession::new_interactive`、紧凑 WBOIT 与 `PageResidencySession`。
+  紧凑几何、视锥/面组剔除、共享常驻 arena 和分页缓存供相机连续更新复用。
+- 页面常驻会话支持 GPU surface 呈现，在 GPU 上缩小超采样图像并合成窗口背景；
+  图片捕获仍需显式回读。另提供有界、可取消的后台 RAM 几何准备、可选 GPU
+  时间戳和 `residency_profile` 诊断例程。
+- 实体、物品和模型的覆盖率、版本审计及视觉报告工具，供维护者使用本地资源
+  检查缺口；候选数据和自动报告不会自动取得人工视觉批准。
 
 ### 变更
 
-- 流式不透明路径的深度带数从 12 改为 16，staging 积压等待阈值从 32 MiB 改为
-  128 MiB。两个默认值都来自 2–24 带与 32/64/128 MiB 的扫描；`000001` 在 720p
-  下的同一组三轮测试中，帧时间中位数从 189.9 ms 降到 185.8 ms，p95 从 217.1 ms
-  降到 204.3 ms，导出 PNG 与旧默认值字节级一致。详见
-  `docs/depth-bands-sweep-results.md`。两个环境变量旋钮保留为诊断开关。
-- RAM 几何流式上传直接填充 wgpu staging 内存，省去中间字节数组的分配与复制，
-  保持上传窗口和积压上限。在同一硬件、720p 的两轮完整 `000001` 测试中，
-  帧时间中位数从 339–363 ms 降至 197–207 ms，上传量一致且导出 PNG 完全相同。
-- 复用常驻紧凑不透明页面的绘制命令，保持原有几何和绘制顺序；相机可见范围、
-  绑定或页面上传变化时失效。在 GTX 1650 SUPER、720p 的两轮完整 `vss` 测试中，
-  帧时间中位数从约 16.1 ms 降至 13.2–13.7 ms，详见
-  `docs/residency-framerate-results.md`。
-- **破坏性（0.x）：** `MeshPage` 新增 `instances: Vec<BlockInstance>`，
-  `Mesh` 新增 `states: Vec<StateGeometry>` 和 `state_names: Vec<String>`。
-  用结构体字面量构造它们代码必须补上这些字段；默认构建下它们为空。
-- **破坏性（0.x）：** `MeshBuildOptions` 新增 `structured: bool`。填满每个
-  字段的结构体字面量必须设置它；使用 `..Default::default()` 的代码不受影响。
-  `RenderStatistics` 新增 `residentLayout`、`arenaCandidateBytes`、
-  `stateCandidateBytes`、`pagesTotal`、`pagesFrustum`、`pagesOccluded`、
-  `pagesDrawn` 和四个 `gpu*Us` 计时字段；全部带 `#[serde(default)]`，既有
-  JSON 仍可解析。
-- `RenderErrorCode` 新增 `BillboardUnsupported`。worker 将其映射为 422。
-- 新增 `entity-version-check` / `entity-version-audit` 和
-  `xtask/data/version_verification.json`：逐族记录 1.20.1 的
-  `verified-match` / `verified-legacy` / `verified-renderer` / `explicit-gap`
-  状态。`entity-version-check` 不需要 jar，已接入 `cargo xtask check`；
-  未登记、缺证据或超出 `gapBudget` 都会失败。`entity-version-audit` 读取矩阵，
-  用真实 1.20.1 jar 审计所有带 layer 的 family；新增 self-hosted CI 模板。
-  当前 1.20.1 矩阵覆盖 127 个 family：全部已验证，0 个显式缺口，
-  `--require-complete` 通过。
-- 新增 1.20.1/1.21.11 逐族模型层对比和 1.20.1 版本化几何：从本地重映射的
-  1.20.1/1.21.11 client jar 生成 humanoid/monster/animal/horse/sheep/raft 的
-  legacy family 和 1.20.1 baby family，拆分对应实体记录，并补齐 1.21.11 记录。
-  真实 1.20.1 全实体 fixture 的版本回退 ID 从 55 降到 0，0 缺失贴图；1.20.1
-  矩阵 127/127 通过。视觉验收、动画、shader 和方块实体仍不在该门禁内。
+- 增强既有的自动 CPU/GPU 选择，而非首次引入自动后端：结合网格规模、内部
+  像素数、线程、视角数、流式模式、设备初始化状态、精度与显存预算评估路径。
+  `auto` 默认仍只选择 CPU/GPU；固定成本模型不保证在每台机器上选中最快后端。
+- `render --auto-policy cost --pixel-budget-mib N` 可在整帧 CPU 像素缓冲超过
+  预算时改用 CPU 分带。`auto-decision` 诊断升级为 schema 2；`dda.reference`
+  仅保留历史参考机比较，不根据 CPU 型号推荐，也绝不调度 DDA。
+- CPU 流式网格/渲染复用同线程预算的 worker，提前剔除普通背面并复用相机原点；
+  GPU 常驻与上传路径减少重复命令和中间复制。性能记录仅适用于所列输入、
+  构建和硬件，不构成跨机器加速或帧率保证。
 
 ### 修复
 
-- `render --auto-policy cost` 不再检查 CPU 型号。`auto-decision` 诊断格式更新为
-  第 2 版：参考机的耗时估算移至 `dda.reference`，不再作为本机的后端建议。
-- `BLOCKSCOPE_STREAM_TIMING` 补充材质打开、快照、边界及渲染器初始化计时，
-  便于区分准备开销与 worker 执行；默认 JSON 和 PNG 输出不变。
-- 流式 CPU 网格与渲染复用同线程预算的常驻 worker，减少小批次的线程启动开销；
-  保留绘制顺序、取消语义和原有内存窗口，空任务不启动线程。
-- 精确 CPU 顶点打包与透明回放复用相机的舍入原点，减少重复计算；
-  保持像素结果，不引入逐像素或逐三角形缓存。
-- CPU 投影与 GPU 透明面准备先剔除普通背面，再解码顶点，减少不可见面的计算；
-  保留 billboard 相机取向、退化回退、透明精度与原有剔除统计。
-- 修复含告示牌、旗帜等越界基础模型的大场景强制保留完整网格造成的性能和内存退化；
-  CLI 与服务流式路径保留正确取景，补充实体与方块实体层的限制不变。
-- 旧版告示牌缺少第一行字段时，自动渲染、CPU 和分带输出仍保留后续行的文字。
-- 修正 DDA 侧视时沿方块边缘漏画的问题，并在 CPU 精确模式下保留可无损还原的透明面边界。
-- 修正 CPU 与 DDA 在轴对齐共面表面上的遮挡。箱体与箱盖重合区域按原始提交顺序稳定取色，透明层仍使用各自的排序规则。
+- 修复实体/物品 UV、合并贴图集偏移、显示变换、保存装备与部分静态姿态选择，
+  以及分页交互预览缺失玻璃、水和冰等半透明几何的问题。
+- 修复 CPU/DDA 轴对齐共面表面的遮挡与 DDA 擦边漏画；修复旧告示牌缺少首行
+  字段时丢失后续文字，以及越界基础模型迫使大场景保留完整网格的问题。
+- 修复 supervisor 握手、worker 回收与关停时结果丢失/重复；限制 ffmpeg 等待，
+  隔离多视角任务的 panic，并拒绝会覆盖同一输出文件的重复视角。
+- 兼容 SlopeCraft 5.x 的全零 `BlockStates` 尾部填充并报告警告；默认解压后
+  NBT 上限提高到 512 MiB，`--force-limits` 同时提高实体网格和 NBT tag 上限。
 
-- 补齐掠夺者手持弩：使用第三人称左右手变换和手臂关节，兼容两种装备格式、
-  左右惯用手和已装填箭/烟花模型。修正物品 display 的旋转、缩放和平移顺序；
-  缺失物品模型时明确诊断。
-- 修复掠夺者误用透明抱臂贴图而丢失手臂：恢复左右独立手臂，按旧版/新版
-  保存装备选择垂臂或持弩静态姿态，并跟随头部俯仰。灾厄村民保留原始像素
-  尺寸以正确展开 UV，整体缩放交给渲染层；默认隐藏帽子层，幻术师除外。
-  同时修正实体方盒在 Y-up 转换后交换的顶面/底面 UV 区域。
-- 修复普通立式/墙上告示牌的牌面、立柱、方向和旧版实体贴图 UV；接入正反面
-  与旧格式文字、染色、发光描边及长行截断。渲染默认保留方块实体 NBT，显式
-  `--ignore-block-entity-nbt` 可禁用文字；含文字时关闭 CLI 网格流式渲染，服务
-  对显式流式请求返回错误。悬挂告示牌仍待实现。
-- 修复 supervisor 关机时任务结果丢失或重复的问题，覆盖待哈希请求、空闲 worker
-  提前退出和结果读取线程的竞态；溢出的内存与超时参数现在会在启动 worker 前被拒绝。
-- `render` 与 `serve` 现在拒绝解析后重复的视角角度，避免同一请求覆盖自己的输出文件。
+### 兼容性与限制
 
-- 修复 `PageMesher` 未校验构建选项：`greedy + structured` 现在返回
-  `INVALID_MESH_OPTIONS`，不再产生 quad range 为空的实例。
-- 修复物品模型 `transformation` 的组合顺序为 vanilla 的 `T * L * R * S`。
-- 修复文本 `center`/`right` 对齐改为按最宽行计算，而不是换行宽度。
-- 修复实体上表面的 UV 方向：按 vanilla 的 box-unwrap 映射。
-- 修复 GPU f32 安全检查只限制场景跨度：相机中心到场景的距离同样受限，
-  远处 `camera_target` 回退到 CPU。
-- 修复多视图会话接受无法共享编码缓冲的视图组合：frame origin 或光照
-  不一致时拒绝，而不是静默错位。
-- 修复视频编码没有超时：所有 ffmpeg 等待都有截止时间，停止读取的编码器
-  会被看门狗终止；临时文件只在超过一小时后才作为残留清理。
-- 修复 `xtask` 接受未知参数并忽略 `--flag=false`，覆盖率门禁不再可能空跑；
-  实体模型转储改用每次运行独立的临时目录并始终重新编译。
-- 修复多视图渲染中某个视角 panic 会直接终止 `serve` 进程：该视角现在只让
-  本批次返回 `INTERNAL_ERROR`。
-- 修复 `supervise` 的 worker 握手与回收会卡死事件循环：等待 `hello` 现在有
-  30 秒上限，worker 关闭 stdout 后先 kill 再回收；关停时在途任务不再被静默
-  丢弃，全部返回 `SHUTDOWN`。`format` 判定改为与 worker 一致的大小写不敏感，
-  `"MP4"` 不会再拿到图片超时。
-- 修复物品 quad 采样合并贴图集时未加 `item_offset`：带方块或实体贴图时，掉落物、
-  物品展示框、物品附件和物品展示实体都会采样到错误的贴图。
-- 修复 state 实例化布局在多 region 场景下除首个 region 外全部读错 side table
-  （可见性 mask 与 AO 都取自第一个 region）：逐 region 顶点缓冲改为在 side
-  offset 重定位之后创建。新增跨两个 region key 的字节一致性测试。
-- 修复分页交互预览丢失玻璃、水和冰等半透明方块：接入 WBOIT 合成，
-  半透明页面与不透明页面共用常驻预算，换入换出与主机缓存保留完整材质层；
-  预算不足时整页保持缺失，避免只显示同页的不透明部分。
-- 实体 box 的正负 inflate 不再改变 UV 展开尺寸，零厚度部件保留有效面。
-  已注册动物增加保存的负数 `Age` 幼体选择。
-- 补齐已引用怪物的静态模型，恢复 builtin catalog 加载；ghast/elder 用 renderer
-  scale 保留原始 UV 尺寸，Breeze 支持按纹理槽指定图集尺寸。接入船/竹筏、普通矿车
-  和载荷矿车；完整版本并集和视觉验收仍未完成。
-- 模型审计拒绝额外部件/纹理槽、未支持的部件和 UV scale、family translation
-  以及不一致的 overlay 变换；box 使用容差内一对一匹配。
-- 注册掉落物，接入 ground 模型和确定性数量堆叠；空栈不再修复成伪造物品，
-  特殊物品几何缺失仍有明确诊断。已用 26.2 苹果/石头贴图验证，完整版本和视觉验收待补。
-- `--force-limits` 现在同时提高 entity mesh 的 quad/vertex 上限。96 个 region、
-  196,147 个掉落物的压测 fixture 已成功渲染 550 万个三角形，不再被默认实体上限拒绝。
-- 载荷矿车支持默认方块状态、保存的 `DisplayOffset` 和 vanilla block-display
-  变换顺序；补入 TNT、发光展示框、钓鱼浮标和不可见实体。新增包含边界的
-  数值 `gte` 谓词，修正河豚膨胀状态的钳制。
-- texture selector case 现在同时匹配带/不带 `minecraft:` 前缀，修正猫/狼变体
-  和羊驼地毯装备；selector 支持位域 mask/shift，用于打包的马毛色，并兼容
-  画作的 `Facing`/`facing`。
-- 支持 1.20-1.21.1 旧实体 ID：通用 boat/chest_boat 按 `Type` 选木材并区分
-  竹筏几何，旧版 potion 投射物，display 实体版本下限回到 1.20，以及画作的
-  `variant`/旧版 `Motive` 字段。新增 124 个 region、198,556 个实体的 1.20.1
-  投影 opt-in 测试，渲染超过 1300 万三角形。
-- 新增 `cargo xtask entity-fixture-audit`：直接解析真实 litematic 的实体 NBT，
-  报告未知 ID、版本/变体回退、selector 未覆盖值和模型未消费的 NBT key。
-  1.20.1 全实体投影当时报告 124 个 ID、55 个版本回退 ID、0 个 selector 未覆盖值，
-  并列出剩余的动态/附件缺口；后续 1.20.1 逐族对比把版本回退降为 0。
-- 新增第一层类型化 `EntityState`：经验球按 `Value` 选择 vanilla 16px sprite，
-  使用 0.3 渲染缩放和垂直中心，并按版本解析旧/26.2 贴图路径；interaction
-  的保存 `width`/`height` 覆盖 registry 0x0 碰撞箱，缺失时使用 vanilla 1x1。
-- 雪傀儡保存的 `Pumpkin` 现在渲染为 vanilla 雕刻南瓜头部层：head 部件变换、
-  0.34375 格抬升、180 度 Y 旋转和 0.625 缩放。数值型 attachment source
-  不再被当成损坏的方块 NBT，而是回退到声明的默认方块状态。
-- 熔炉矿车根据保存的 `Fuel` 推导熔炉 `lit` 显示状态，block-state 收集阶段
-  会提前包含点亮模型。
-- 新增整模型贴图 overlay，并接入 1.20.1 马匹打包 `Variant` 高位的纹路：
-  white、whitefield、whitedots、blackdots，baby 使用独立纹路贴图。没有
-  `default` 的可选 selector 不再被 audit 误报为未覆盖值。
-- 按 26.2 baked layer 重建 shulker 模型（`y_up = 24 - y_down`），并用保存的
-  `Peek` 实现 vanilla 的 lid 枢轴抬升和 PI/8 旋转。`AttachFace` 使用 26.2
-  的反向面四元数绕方块中心铰点旋转。
-- 把剩余观测到的 NBT 状态纳入类型化层：区域云 color/duration/particle/radius、
-  唤魔者尖牙 warmup、烟花 `ShotAtAngle` 和掉落物 `Age`。这些是动态、粒子或
-  相机相关值，不产生独立静态几何。1.20.1 fixture audit 现在为 0 个未消费 key。
-- 新增版本化实体贴图别名表和 `entity-fixture-audit --jar` 贴图校验。应用各版本
-  路径后，1.20.1、1.21.11 和 26.2 client jar 对该 fixture 都报告 0 个缺失实体
-  贴图。material cache key 现在包含 data version。
-- 本地模型 dumper 兼容旧版没有 `xScale`/`yScale`/`zScale` 的 `PartPose`。
-  本地重映射后的 1.20.1 和 1.21.11 client jar 均已能 dump
-  `ModelLayers.SHULKER`，几何都与 26.2 层一致。
-- 将 26.1、26.2、26.3 视为同一实体契约：26.2-only 记录下探到 data version
-  4786，26.2 上限记录扩展到 5023。新增回归测试确认所有 26.2 非玩家 ID 在
-  4786、4903、5023 都无版本回退且解析结果一致。旧版经验球和 phantom 记录
-  在 26.1 前拆分。
+- **服务协议 v4 → v5：** 客户端须检查 `hello.protocolVersion`。v5 默认启用
+  实体和方块实体细节，支持请求级 `includeEntities` / `includeBlockEntityDetails`
+  及 `renderReport`，缓存区分内容开关。需要补充几何的服务请求不能网格流式
+  渲染，请使用 `streamMesh: "off"`；CLI 则保留完整网格。
+- **Rust API 破坏性变更（0.x）：** `MeshPage` 新增 `instances`，`Mesh` 新增
+  `states` / `state_names`，`MeshBuildOptions` 新增 `structured`，
+  `RenderStatistics` 扩展统计字段；显式结构体字面量需适配。
+  `MeshBuildOptions` 可用 `..Default::default()` 保留默认行为；
+  `structured` 不能与 greedy 合并同时开启。新增统计字段使用 serde 默认值，
+  不代表 Rust 结构体字面量源代码兼容。
+- Minecraft 模型、贴图和字体**不随发布包提供**，需自行提供合法的客户端 jar
+  或资源包。缺失资源可能回退、跳过内容或产生诊断；成功输出不代表资源齐全。
+- 渲染保存的静态状态，不运行游戏模拟或重建瞬时动画；玩家不在实体支持范围。
+  26.2 的非玩家 ID 清单覆盖和 1.20.1 基础几何审计不等于全部版本、变体、
+  动画、shader、方块实体或最终视觉验收完成。
+- DDA 仍为实验性，要求单视角 PNG、`--precision exact --stream-mesh auto`；
+  不支持终端、`--no-file`、greedy 或 quantize，也不参与 `auto` 或服务协议。
+  需要替换基础方块几何的场景返回 `DDA_REPLACEMENT_UNSUPPORTED`，须改用 CPU
+  光栅渲染；DDA 与 CPU 光栅化的命中、边缘和透明排序可能不同。
+- 交互式 3D 仅提供 GPU 库会话和开发诊断例程；独立 GUI 仍为本地未发布工具，
+  本版不提供通用桌面客户端或 `blockscope view` 命令。紧凑交互会话不支持的
+  billboard 内容会明确拒绝，而非静默绘错。
+- GPU 与 CPU 输出不保证逐字节相同。需要字节比较时，固定构建、输入、资源和
+  参数并显式使用 `--backend cpu --precision exact`。
 
-- 兼容 SlopeCraft 5.x 写出的 `.litematic`：当 `BlockStates` 长度超过 packed
-  word 数且尾部全为零时，截断填充并继续解析，产出
-  `BLOCK_STATE_PADDING_IGNORED` 警告；默认解压后 NBT 上限提高到 512 MiB。
-- `--force-limits` 现在把 NBT tag 上限提高到 100,000,000，便于加载实体密集的
-  压测文件。
-
-### 已知问题
-
-- 2026-12-07 的实体投影测试发现：雪傀儡的 `Pumpkin` 方块附件默认状态缺少
-  `facing`，而 1.20.1 的 `minecraft:carved_pumpkin` 只定义 `facing=...`
-  变体，导致模型解析失败并退化为颜色方块（渲染报告 `missing models 1`）。
-  计划改为 `minecraft:carved_pumpkin[facing=north]`，并让雪傀儡测试使用真实
-  `facing` 变体资源包。告示牌文字和类型化几何仍属于待办的
-  `block-entity-details`，因此 `sign_test` 目前只验证 fallback 板状几何。
+[Full Changelog](https://github.com/Linvin-1233/Blockscope/compare/v0.5.2...v0.6.0)
 
 ## [0.5.2] - 2026-11-10
 

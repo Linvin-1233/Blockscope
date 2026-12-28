@@ -12,9 +12,9 @@ keywords = ["minecraft", "litematic", "text", "font"]
 categories = ["games", "graphics"]
 
 [dependencies]
-blockscope-material = { path = "../material", version = "0.5.2" }
-blockscope-mesh = { path = "../mesh", version = "0.5.2" }
-blockscope-nbt = { path = "../nbt", version = "0.5.2" }
+blockscope-material = { path = "../material", version = "0.6.0" }
+blockscope-mesh = { path = "../mesh", version = "0.6.0" }
+blockscope-nbt = { path = "../nbt", version = "0.6.0" }
 serde.workspace = true
 serde_json.workspace = true
 zip.workspace = true

@@ -1,6 +1,6 @@
 ---
 title: "功能与限制"
-description: "投影数据支持范围、资源要求，以及发布包与源码版的功能差异。"
+description: "发布版功能、资源要求、实验性后端与 GPU 渲染库会话。"
 ---
 
 Blockscope 在 Windows、Linux 和 macOS 上读取 `.litematic` v1–v7 文件，渲染已保存的数据，不运行游戏模拟。红石线按保存的信号强度着色，电路状态不会继续更新。
@@ -16,7 +16,7 @@ Blockscope 在 Windows、Linux 和 macOS 上读取 `.litematic` v1–v7 文件�
 | 导出三维模型 | `mesh` 导出 OBJ 或带顶点颜色的 PLY，不打包游戏贴图 |
 | 导出环绕建筑的视频 | `animate` 按关键帧移动相机，调用 ffmpeg 4.4 或更新版本导出 MP4 或 GIF |
 
-命令用法见[命令参考](/zh/user/cli)。[服务模式](/zh/user/service)接收连续的图片或视频任务。独立的 [Cloudflare Workers 接口](/zh/user/cloudflare-workers)使用 CPU，默认返回 PNG；源码版也支持单独返回 JSON 报告。
+命令用法见[命令参考](/zh/user/cli)。[服务模式](/zh/user/service)接收连续的图片或视频任务。独立的 [Cloudflare Workers 适配器](/zh/user/cloudflare-workers)需从源码构建并部署，不作为 CLI 发布二进制分发。它使用 CPU，默认返回 PNG，也可单独返回 JSON 报告。
 
 ## 资源要求与显示差异
 
@@ -24,14 +24,14 @@ Blockscope 在 Windows、Linux 和 macOS 上读取 `.litematic` v1–v7 文件�
 
 草、树叶和水使用固定的平原颜色，不随生物群系变化。动画贴图只取首帧。光照可选 `flat-v1` 或带环境光遮蔽的 `simple-ao-v1`，不支持实时阴影、完整光照传播、泛光或多级渐远纹理。
 
-## 源码版功能
-
-当前工作区版本号为 `0.5.2`，但以下功能不在 v0.5.2 发布包中，需要[从源码构建](/zh/user/getting-started)。由于版本号相同，应通过 `blockscope render --help` 确认参数是否可用。
+## v0.6.0 新增功能
 
 - **实体和文字**：渲染受支持的生物、盔甲架、物品展示框，以及立式和墙式告示牌文字。具体外观取决于保存的数据、模型、贴图和字体。相机可以移动，实体保持静态姿势。
-- **服务协议 v5**：按请求控制实体和方块实体细节，结果中附带 `renderReport`。发布包使用 v4，连接时应检查 `hello.protocolVersion`。
-- **分带输出**：按行带写出单视角 PNG，减少像素缓冲占用。场景、网格和贴图仍占用内存。
-- **实验性 DDA**：使用 CPU 射线遍历生成单视角 PNG，仅在显式指定 `--backend dda` 时启用。`--auto-policy cost` 中的历史耗时对比不影响后端选择。
+- **实验性 DDA**：使用 CPU 射线遍历生成单视角 PNG，仅在显式指定 `--backend dda` 时启用，`auto` 不会选择 DDA。它可将受支持的实体、物品和告示牌文字与方块合成，但需要替换基础方块几何的场景须使用 CPU 光栅渲染。限制见 [CLI 参数](/zh/user/cli#实验性-dda-后端)。
+- **自动选后端与内存预算**：默认 `--auto-policy existing` 在 CPU 和 GPU 光栅器之间选择。显式启用 `--auto-policy cost` 可获取执行路径诊断，并通过 `--pixel-budget-mib` 在整帧像素缓冲超出预算时选择 CPU 分带。手动 `--band-rows` 也可减少单视角 PNG 的像素内存。场景、网格、贴图、编码器和临时文件不计入该像素预算。历史 DDA 估值不影响后端选择，也不预测当前主机性能。
+- **GPU 3D 渲染库会话**：`gpu` feature 提供可复用的渲染会话，包括通过分页几何驻留支持相机视角变化的 `PageResidencySession`。仓库的[诊断示例](/zh/performance-interactive)可测量无需逐帧编码 PNG 的完整帧。这些是库 API 和示例，不是 `blockscope view` 命令或已发布的独立桌面客户端；需要从源码集成 GPU 支持，并具备可用硬件和驱动。
+
+本版服务使用**协议 v5**，支持按请求控制实体和方块实体细节，并返回 `renderReport`。v0.5.2 发布包使用 v4。连接时应检查 `hello.protocolVersion`，仅支持 v4 的客户端需先适配 v5。
 
 ## GPU 支持与可复现性
 

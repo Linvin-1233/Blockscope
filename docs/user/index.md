@@ -8,7 +8,7 @@ description: "Installation, rendering, deployment, and troubleshooting guides."
 | Task | Guide |
 | --- | --- |
 | Install Blockscope and render a PNG | [Installation and quick start](/user/getting-started) |
-| Check release and source-build support for entities and sign text | [Features and limitations](/user/features) |
+| Check support and limitations for entities, sign text, and rendering backends | [Features and limitations](/user/features) |
 | Load vanilla or custom textures | [Materials and resource packs](/user/materials) |
 | Count blocks, adjust the camera, or export a mesh or video | [CLI reference](/user/cli) |
 | Diagnose errors or unexpected output | [Troubleshooting](/user/troubleshooting) |

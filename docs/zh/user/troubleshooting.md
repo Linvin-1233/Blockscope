@@ -10,7 +10,7 @@ blockscope --version
 blockscope render --help
 ```
 
-[发布包与源码版](/zh/user/features)可能显示相同的版本号。分带输出、实体开关和 DDA 等源码版功能应通过帮助中的 `--band-rows`、`--no-entities` 或 `dda` 确认可用性。
+[v0.6.0 发布包](/zh/user/features)已包含 `--band-rows`、`--no-entities` 和实验性 `dda` 渲染。帮助中缺少这些选项时，应检查 `PATH` 是否选中了旧版程序。
 
 运行源码构建时，应直接指定 `target/release/blockscope`，Windows 下为 `target\release\blockscope.exe`，避免调用 `PATH` 中的旧版程序。
 
@@ -36,7 +36,7 @@ blockscope materials model.litematic --client-jar client.jar --json
 
 `ASSET_SOURCE_REQUIRED` 表示 `materials` 没有可检查的资源来源，需传入 `--client-jar`、`--assets` 或包含所需资源的 `--resource-pack`。客户端 jar 版本不符或叠加资源包不完整均可能导致贴图缺失。若仅自定义资源包渲染异常，可按[材质与资源包](/zh/user/materials)比较两种结果。
 
-源码版支持普通告示牌文字。文字缺失时，检查字体资源，并移除 `--ignore-block-entity-nbt` 或 `--no-block-entity-details`。`--no-entities` 不会隐藏告示牌文字。
+支持普通告示牌文字。文字缺失时，检查字体资源，并移除 `--ignore-block-entity-nbt` 或 `--no-block-entity-details`。`--no-entities` 不会隐藏告示牌文字。
 
 ## 资源限制与渲染耗时
 

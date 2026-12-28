@@ -22,10 +22,10 @@ diagnostics = []
 
 [dependencies]
 bytemuck = { workspace = true, optional = true }
-blockscope-material = { path = "../material", version = "0.5.2" }
-blockscope-mesh = { path = "../mesh", version = "0.5.2" }
-blockscope-parallel = { path = "../parallel", version = "0.5.2" }
-blockscope-scene = { path = "../scene", version = "0.5.2" }
+blockscope-material = { path = "../material", version = "0.6.0" }
+blockscope-mesh = { path = "../mesh", version = "0.6.0" }
+blockscope-parallel = { path = "../parallel", version = "0.6.0" }
+blockscope-scene = { path = "../scene", version = "0.6.0" }
 png.workspace = true
 flate2.workspace = true
 pollster = { workspace = true, optional = true }
@@ -42,5 +42,5 @@ windows = { workspace = true, features = [
 ] }
 
 [dev-dependencies]
-blockscope-core = { path = "../litematic", version = "0.5.2" }
+blockscope-core = { path = "../litematic", version = "0.6.0" }
 serde_json.workspace = true

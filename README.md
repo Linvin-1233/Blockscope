@@ -12,7 +12,7 @@ Blockscope 是用 Rust 编写的 Minecraft 投影渲染器。它直接读取 Lit
 
 画面取自投影保存时的状态。相机可以绕着建筑移动，但红石电路不会运行，水也不会继续流动。导出 MP4 或 GIF 需要另装 ffmpeg 4.4 或更新版本。
 
-[当前发布版 v0.5.2](https://github.com/Linvin-1233/Blockscope/releases/latest) 支持 Windows、Linux 和 macOS。安装和使用方法见[中文文档](https://blockscope.linvin.net/zh/index)。
+[当前发布版 v0.6.0](https://github.com/Linvin-1233/Blockscope/releases/latest) 支持 Windows、Linux 和 macOS。此版加入实体与告示牌文字、显式选择的实验性 DDA 后端、自动选后端诊断与像素预算，以及启用 `gpu` feature 的 3D 渲染库会话与诊断示例（不是新的 CLI 查看器命令）。功能范围与限制见[中文文档](https://blockscope.linvin.net/zh/user/features)。
 
 ## 参与开发
 

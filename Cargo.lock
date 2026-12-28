@@ -150,7 +150,7 @@ dependencies = [
 
 [[package]]
 name = "blockscope-cli"
-version = "0.5.2"
+version = "0.6.0"
 dependencies = [
  "anstream",
  "anstyle",
@@ -176,7 +176,7 @@ dependencies = [
 
 [[package]]
 name = "blockscope-core"
-version = "0.5.2"
+version = "0.6.0"
 dependencies = [
  "blockscope-nbt",
  "blockscope-scene",
@@ -185,7 +185,7 @@ dependencies = [
 
 [[package]]
 name = "blockscope-entity"
-version = "0.5.2"
+version = "0.6.0"
 dependencies = [
  "blockscope-mesh",
  "blockscope-nbt",
@@ -197,7 +197,7 @@ dependencies = [
 
 [[package]]
 name = "blockscope-entity-mesh"
-version = "0.5.2"
+version = "0.6.0"
 dependencies = [
  "blockscope-entity",
  "blockscope-item",
@@ -216,7 +216,7 @@ dependencies = [
 
 [[package]]
 name = "blockscope-item"
-version = "0.5.2"
+version = "0.6.0"
 dependencies = [
  "blockscope-material",
  "blockscope-mesh",
@@ -232,7 +232,7 @@ dependencies = [
 
 [[package]]
 name = "blockscope-material"
-version = "0.5.2"
+version = "0.6.0"
 dependencies = [
  "blockscope-entity",
  "blockscope-mesh",
@@ -247,7 +247,7 @@ dependencies = [
 
 [[package]]
 name = "blockscope-mesh"
-version = "0.5.2"
+version = "0.6.0"
 dependencies = [
  "blockscope-parallel",
  "blockscope-scene",
@@ -257,7 +257,7 @@ dependencies = [
 
 [[package]]
 name = "blockscope-nbt"
-version = "0.5.2"
+version = "0.6.0"
 dependencies = [
  "flate2",
  "proptest",
@@ -265,14 +265,14 @@ dependencies = [
 
 [[package]]
 name = "blockscope-parallel"
-version = "0.5.2"
+version = "0.6.0"
 dependencies = [
  "rayon",
 ]
 
 [[package]]
 name = "blockscope-render"
-version = "0.5.2"
+version = "0.6.0"
 dependencies = [
  "blockscope-core",
  "blockscope-material",
@@ -292,7 +292,7 @@ dependencies = [
 
 [[package]]
 name = "blockscope-scene"
-version = "0.5.2"
+version = "0.6.0"
 dependencies = [
  "blockscope-nbt",
  "proptest",
@@ -303,7 +303,7 @@ dependencies = [
 
 [[package]]
 name = "blockscope-text"
-version = "0.5.2"
+version = "0.6.0"
 dependencies = [
  "blockscope-material",
  "blockscope-mesh",
@@ -317,14 +317,14 @@ dependencies = [
 
 [[package]]
 name = "blockscope-video"
-version = "0.5.2"
+version = "0.6.0"
 dependencies = [
  "tempfile",
 ]
 
 [[package]]
 name = "blockscope-worker"
-version = "0.5.2"
+version = "0.6.0"
 dependencies = [
  "blockscope-core",
  "blockscope-entity-mesh",
@@ -2536,7 +2536,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "xtask"
-version = "0.5.2"
+version = "0.6.0"
 dependencies = [
  "blockscope-core",
  "blockscope-entity",

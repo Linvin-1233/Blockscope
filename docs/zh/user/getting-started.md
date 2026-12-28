@@ -22,7 +22,7 @@ Windows、macOS 和 Linux GNU 发布包包含 GPU 支持。Linux GNU 版需要 g
 
 ## 安装
 
-以下命令下载 [v0.5.2](https://github.com/Linvin-1233/Blockscope/releases/tag/v0.5.2)，校验 SHA-256 后安装或解压。安装其他版本时，修改第一行的版本号。
+以下命令下载 [v0.6.0](https://github.com/Linvin-1233/Blockscope/releases/tag/v0.6.0)，校验 SHA-256 后安装或解压。安装其他版本时，修改第一行的版本号。
 
 <Tabs>
 <Tab title="Windows · MSI">
@@ -30,7 +30,7 @@ Windows、macOS 和 Linux GNU 发布包包含 GPU 支持。Linux GNU 版需要 g
 在 PowerShell 中运行。安装程序仅为当前用户安装，无需管理员权限。
 
 ```powershell
-$tag = "v0.5.2"
+$tag = "v0.6.0"
 $name = "blockscope-$tag-x86_64-pc-windows-msvc"
 $url = "https://github.com/Linvin-1233/Blockscope/releases/download/$tag"
 $file = "$name.msi"
@@ -53,7 +53,7 @@ msiexec /i $file
 在 PowerShell 中运行：
 
 ```powershell
-$tag = "v0.5.2"
+$tag = "v0.6.0"
 $name = "blockscope-$tag-x86_64-pc-windows-msvc"
 $url = "https://github.com/Linvin-1233/Blockscope/releases/download/$tag"
 $file = "$name.zip"
@@ -75,7 +75,7 @@ ZIP 不会自动配置 `PATH`。在解压目录运行后续示例时，使用 `.
 此示例使用 x86_64 CPU 版。其他平台需将第二行的 `x86_64-unknown-linux-musl` 替换为表中对应的标识。
 
 ```bash
-tag=v0.5.2
+tag=v0.6.0
 name="blockscope-$tag-x86_64-unknown-linux-musl"
 url="https://github.com/Linvin-1233/Blockscope/releases/download/$tag"
 curl -fLO "$url/$name.tar.gz" &&
@@ -93,7 +93,7 @@ curl -fLO "$url/$name.tar.gz" &&
 此示例使用 Apple 芯片版。Intel Mac 需将第二行的 `aarch64-apple-darwin` 替换为 `x86_64-apple-darwin`。
 
 ```bash
-tag=v0.5.2
+tag=v0.6.0
 name="blockscope-$tag-aarch64-apple-darwin"
 url="https://github.com/Linvin-1233/Blockscope/releases/download/$tag"
 curl -fLO "$url/$name.tar.gz" &&
@@ -143,7 +143,7 @@ blockscope inspect model.litematic --json
 
 ## 从源码构建
 
-实体渲染、告示牌文字、分带输出和 DDA 等[尚未发布的功能](/zh/user/features)需要使用 Rust 1.100 或更新的稳定版构建源码：
+实体渲染、告示牌文字、分带输出和实验性 DDA 已包含在 [v0.6.0](/zh/user/features) 中，无需为这些功能构建源码。自行构建 CLI 时，使用 Rust 1.100 或更新的稳定版：
 
 ```sh
 git clone https://github.com/Linvin-1233/Blockscope.git

@@ -3,7 +3,7 @@ title: "引擎协议（v5）"
 description: "通过标准输入输出调用 serve 或 supervise：握手、渲染请求、文件结果、缓存、重试与关闭。"
 ---
 
-本文描述当前源码中的协议 v5。**发布包 v0.5.2 使用 v4。** 客户端提交任务前必须检查 `hello.protocolVersion`；`engineVersion` 不表示协议版本。
+本文描述 **v0.6.0 发布包使用的协议 v5**。v0.5.2 发布包使用 v4。客户端提交任务前必须检查 `hello.protocolVersion`，升级引擎前须先适配仅支持 v4 的集成；`engineVersion` 不表示协议版本。
 
 每条 `render` 请求对应一条 `result`，包含同一 `.litematic` 文件的多视角请求。引擎将输出文件写入磁盘，管道仅传输 JSON 消息，不传输文件内容。`blockscope serve` 顺序执行任务，`blockscope supervise` 提供队列、并行工作进程和超时控制。启动示例见[常驻服务](/zh/user/service)。
 

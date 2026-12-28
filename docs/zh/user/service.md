@@ -5,7 +5,7 @@ description: "通过标准输入输出工作进程及进程管理器运行隔离
 
 `serve` 在任务之间保留已加载资源，`supervise` 将请求分配给多个工作进程。两者均不监听网络端口。
 
-启动子进程后，从标准输出读取 `hello` 并检查 `protocolVersion`。发布包 v0.5.2 使用协议 v4，当前源码使用 v5。下文的实体开关和 `renderReport` 需要 v5。
+启动子进程后，从标准输出读取 `hello` 并检查 `protocolVersion`。v0.6.0 发布包使用协议 v5，v0.5.2 使用 v4。下文的实体开关和 `renderReport` 需要 v5。升级引擎前，应先适配仅支持 v4 的客户端。
 
 每个请求以单行 JSON 对象写入标准输入，并以换行符结束。示例为便于阅读采用多行格式，发送前需序列化为单行。
 
@@ -66,7 +66,7 @@ blockscope serve --client-jar client.jar --threads 4 --cache 2
 
 更改资源、模型、目录表或程序后，必须重启工作进程。工作进程不会在请求之间检查这些变化。
 
-### 实体与文字（源码版）
+### 实体与文字
 
 `includeEntities` 控制普通实体，`includeBlockEntityDetails` 控制告示牌文字等细节。两项默认为 `true`，可分别通过工作进程或管理器启动参数 `--no-entities` 和 `--no-block-entity-details` 更改默认值。不同组合使用独立缓存。
 

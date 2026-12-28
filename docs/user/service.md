@@ -5,7 +5,7 @@ description: "Run stdio workers and supervisors for isolated image and video job
 
 `serve` keeps assets loaded between jobs. `supervise` distributes requests across worker processes. Neither listens on a network port.
 
-After starting the child process, read `hello` from standard output and check `protocolVersion`. Release v0.5.2 uses v4; the current source uses v5. The entity options and `renderReport` described below require v5.
+After starting the child process, read `hello` from standard output and check `protocolVersion`. Release v0.6.0 uses v5; v0.5.2 used v4. The entity options and `renderReport` described below require v5. Update v4-only clients before upgrading the engine.
 
 Send one JSON object per line to standard input, ending each request with a newline. The examples are formatted across multiple lines for readability; serialize them on one line before sending.
 
@@ -66,7 +66,7 @@ Under `auto`, a GPU allocation, driver, precision, or VRAM-budget failure falls 
 
 Restart workers after changing assets, models, catalogs, or the binary. Workers do not check for those changes between requests.
 
-### Entities and text (source builds)
+### Entities and text
 
 `includeEntities` controls ordinary entities. `includeBlockEntityDetails` controls details such as sign text. Both default to true unless the worker or supervisor starts with `--no-entities` or `--no-block-entity-details`, respectively. The cache keeps each combination separate.
 

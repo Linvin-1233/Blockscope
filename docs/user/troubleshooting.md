@@ -10,7 +10,7 @@ blockscope --version
 blockscope render --help
 ```
 
-The [release binary and source build](/user/features) can report the same version. Check the help output for source-build options such as `--band-rows`, `--no-entities`, or `dda`.
+[Release v0.6.0](/user/features) includes `--band-rows`, `--no-entities`, and experimental `dda` rendering. If these options are missing from the help output, check that `PATH` is not selecting an older binary.
 
 For source builds, run `target/release/blockscope` directly (`target\release\blockscope.exe` on Windows) to avoid selecting an older binary on `PATH`.
 
@@ -36,7 +36,7 @@ blockscope materials model.litematic --client-jar client.jar --json
 
 `ASSET_SOURCE_REQUIRED` means `materials` has no asset source to inspect. Supply `--client-jar`, `--assets`, or a self-contained `--resource-pack`. Missing textures can result from a client jar version mismatch or an incomplete overlay pack. If the vanilla render is correct but the custom render is not, compare the results as described in [materials and resource packs](/user/materials).
 
-Source builds support ordinary sign text. For missing text, check font assets and remove `--ignore-block-entity-nbt` or `--no-block-entity-details`. `--no-entities` does not hide sign text.
+Ordinary sign text is supported. For missing text, check font assets and remove `--ignore-block-entity-nbt` or `--no-block-entity-details`. `--no-entities` does not hide sign text.
 
 ## Resource limits and rendering time
 

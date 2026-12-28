@@ -1,3 +1,14 @@
+## 0.6.0 发布准备
+
+- [x] 核对上一发布 `v0.5.2`、GitHub Release 说明提取和 crates.io 发布依赖顺序。
+- [x] 将工作区、内部路径依赖版本与锁文件同步为 `0.6.0`；补入发布列表缺失的 `blockscope-parallel`。
+- [x] 整理中英文 `0.6.0` 发布说明，包含实体支持、实验性 DDA、自动后端选择和 3D GPU 库会话。
+- [x] 将 Full Changelog 改为 `v0.5.2...v0.6.0` 提交比较链接，同步安装和协议文档。
+- [x] 验证 15 个工作区包和 55 条内部依赖声明；锁文件仅改工作区版本，未更新外部依赖。发布脚本的实际元数据预检通过，缺少发布依赖和旧版本约束两种错误均被拒绝。
+- [x] 中英文 `0.6.0` 版本节与 Full Changelog 链接提取通过；`cargo fmt --all --check`、CLI/xtask 全目标 Clippy（`gpu,diagnostics`，拒绝警告）和 `cargo xtask verify-tag v0.6.0` 通过，旧标签版本被拒绝。本轮未执行全量测试或跨平台打包。
+
+本轮仅准备文件，不创建标签、不推送、不发布；保留其他已有未提交修改。
+
 - [x] 修复 `crates/cli/src/runtime/bounds.rs` 测试辅助函数的 `needless_range_loop`：改用 `into_iter().enumerate()`，保留坐标顺序和边界计算，不屏蔽 lint。
 
 ## 剩余超长文件拆分

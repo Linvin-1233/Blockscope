@@ -45,7 +45,7 @@ blockscope materials model.litematic --client-jar client.jar --resource-pack ./p
 - `fallback` 表示使用内置形状，不代表一定缺少贴图。例如，未定义几何元素的模型可提供 `particle` 贴图供内置形状使用。`textured` 表示是否使用了贴图。
 - `unknown` 表示无法识别的方块，渲染为品红色。
 
-源码版的 `renderMaterials.missingPaths` 还会列出缺失的贴图路径。物品或文字缺失时，应检查 `renderReport` 诊断。完整的资源查找规则见[资源包材质](/zh/textures)。
+`renderMaterials.missingPaths` 还会列出缺失的贴图路径。物品或文字缺失时，应检查 `renderReport` 诊断。完整的资源查找规则见[资源包材质](/zh/textures)。
 
 客户端 jar 和资源包需要另行提供。仓库不分发 Minecraft 资产，使用时应遵守 Minecraft EULA 和资源包许可。
 

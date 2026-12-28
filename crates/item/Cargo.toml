@@ -12,10 +12,10 @@ keywords = ["minecraft", "litematic", "item", "renderer"]
 categories = ["games", "graphics"]
 
 [dependencies]
-blockscope-material = { path = "../material", version = "0.5.2" }
-blockscope-mesh = { path = "../mesh", version = "0.5.2" }
-blockscope-nbt = { path = "../nbt", version = "0.5.2" }
-blockscope-scene = { path = "../scene", version = "0.5.2" }
+blockscope-material = { path = "../material", version = "0.6.0" }
+blockscope-mesh = { path = "../mesh", version = "0.6.0" }
+blockscope-nbt = { path = "../nbt", version = "0.6.0" }
+blockscope-scene = { path = "../scene", version = "0.6.0" }
 md-5.workspace = true
 serde.workspace = true
 serde_json.workspace = true

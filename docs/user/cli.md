@@ -5,7 +5,7 @@ description: "Inspect schematics, adjust the camera, export images and video, an
 
 Replace `model.litematic` with the input file path. Quote paths that contain spaces. `blockscope help render` lists `render` options; substitute another command name for its reference.
 
-Sections marked “source builds” describe features absent from the v0.5.2 release. Options missing from `blockscope render --help` require a [source build](/user/getting-started).
+This reference describes v0.6.0, including entities, sign text, banded output, experimental DDA, and automatic backend diagnostics. If an option is missing from `blockscope render --help`, check the installed version and [upgrade to v0.6.0](/user/getting-started).
 
 ## File validation and block counts
 
@@ -114,7 +114,7 @@ By default, clips must fit both limits: 60 seconds and 1,800 frames. `animate` r
 
 The default, `--encoder auto`, probes hardware encoders at the output size and falls back to libx264. `software` forces libx264. An explicit `nvenc`, `qsv`, `amf`, `videotoolbox`, or `vaapi` request returns `ENCODER_UNAVAILABLE` if that encoder cannot handle the job.
 
-## Entities and sign text (source builds)
+## Entities and sign text
 
 `render`, `mesh`, `animate`, `bench`, and `materials` include ordinary entities and block-entity details by default. `--no-entities` hides ordinary entities while preserving sign text.
 
@@ -142,9 +142,9 @@ blockscope render model.litematic --stream-mesh --greedy-mesh --threads 4 --outp
 
 `--threads 0` uses the available parallelism, up to 256 threads. Reduce the count per job when running several jobs at once.
 
-Both the CLI and the service account for overhanging models such as banners when framing a streamed render. In source builds, extra geometry such as entities and sign text requires a full mesh. The CLI selects it automatically. The service returns `STREAM_MESH_UNSUPPORTED` for incompatible streaming requests.
+Both the CLI and the service account for overhanging models such as banners when framing a streamed render. Extra geometry such as entities and sign text requires a full mesh. The CLI selects it automatically. The service returns `STREAM_MESH_UNSUPPORTED` for incompatible streaming requests.
 
-### Pixel buffer memory (source builds)
+### Pixel buffer memory
 
 ```sh
 blockscope render model.litematic --backend cpu --band-rows 64 --output bands.png
@@ -166,7 +166,7 @@ For byte comparisons, keep the same build, input, and assets and use `--backend 
 
 `--precision fast` saves memory by storing screen coordinates in single precision. It can change edge coverage and nearest-neighbor sampling. GPU backends ignore this setting, and their output may differ across drivers.
 
-### Experimental DDA rendering (source builds)
+### Experimental DDA rendering
 
 ```sh
 blockscope render model.litematic --backend dda --output experimental.png --json
@@ -178,7 +178,7 @@ DDA writes one PNG in bands of 64 rows, or fewer if the image is shorter. Keep `
 
 The JSON report includes the backend, band height, ray count, skipped sections, and peak memory. `supplementalGeometry` is true if the renderer produced at least one extra quad, even if hidden. An empty chest record alone leaves it false.
 
-### Automatic selection (source builds)
+### Automatic selection
 
 The default policy is `--auto-policy existing`. `--auto-policy cost` reports the render path and applies a pixel buffer budget. It requires `--backend auto`, a single PNG output, and no terminal options or `--band-rows`.
 

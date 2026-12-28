@@ -8,7 +8,7 @@ description: "安装、渲染、部署与故障排查指南。"
 | 任务 | 文档 |
 | --- | --- |
 | 安装程序并渲染 PNG | [安装与快速开始](/zh/user/getting-started) |
-| 确认发布包与源码版对实体、告示牌文字的支持范围 | [功能与限制](/zh/user/features) |
+| 确认实体、告示牌文字和渲染后端的支持范围 | [功能与限制](/zh/user/features) |
 | 加载原版贴图或自定义资源包 | [材质与资源包](/zh/user/materials) |
 | 统计方块、调整视角、导出网格或视频 | [命令参考](/zh/user/cli) |
 | 排查报错或画面异常 | [故障排查](/zh/user/troubleshooting) |
