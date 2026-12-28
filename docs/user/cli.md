@@ -5,7 +5,7 @@ description: "Inspect schematics, adjust the camera, export images and video, an
 
 Replace `model.litematic` with the input file path. Quote paths that contain spaces. `blockscope help render` lists `render` options; substitute another command name for its reference.
 
-This reference describes v0.6.0, including entities, sign text, banded output, experimental DDA, and automatic backend diagnostics. If an option is missing from `blockscope render --help`, check the installed version and [upgrade to v0.6.0](/user/getting-started).
+This reference describes v0.6.1, including entities, sign text, banded output, experimental DDA, and automatic backend diagnostics. If an option is missing from `blockscope render --help`, check the installed version and [upgrade to v0.6.1](/user/getting-started).
 
 ## File validation and block counts
 

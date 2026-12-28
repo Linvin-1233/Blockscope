@@ -5,7 +5,7 @@ description: "投影检查、相机与画质设置、图片和视频导出及内
 
 将 `model.litematic` 替换为输入文件路径。路径含空格时，使用双引号。`blockscope help render` 列出 `render` 参数；替换命令名可查询其他命令。
 
-本文描述 v0.6.0，包括实体、告示牌文字、分带输出、实验性 DDA 和自动后端诊断。若 `blockscope render --help` 未列出某个参数，请检查已安装版本并[升级至 v0.6.0](/zh/user/getting-started)。
+本文描述 v0.6.1，包括实体、告示牌文字、分带输出、实验性 DDA 和自动后端诊断。若 `blockscope render --help` 未列出某个参数，请检查已安装版本并[升级至 v0.6.1](/zh/user/getting-started)。
 
 ## 文件校验与方块统计
 

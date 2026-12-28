@@ -3,7 +3,7 @@ title: "Cloudflare Workers"
 description: "Deploy the stateless CPU PNG renderer as a Cloudflare Workers HTTP endpoint."
 ---
 
-`blockscope-worker` renders raw `.litematic` bytes from the HTTP request body on the CPU. It returns a PNG by default; `format=report` returns JSON containing resource and entity diagnostics. This page describes the adapter in the v0.6.0 source. Build and deploy it separately; it is not included in the CLI release binaries.
+`blockscope-worker` renders raw `.litematic` bytes from the HTTP request body on the CPU. It returns a PNG by default; `format=report` returns JSON containing resource and entity diagnostics. This page describes the adapter in the v0.6.1 source. Build and deploy it separately; it is not included in the CLI release binaries.
 
 A resource pack can be bundled as a Workers Static Asset and read through the `ASSETS` binding. The ZIP is loaded in memory without a filesystem. Without a pack, the Worker uses the built-in color catalog.
 

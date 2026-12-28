@@ -8,6 +8,20 @@ User-facing changes are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-29
+
+### Fixed
+
+- Make golden manifest regression inputs independent of release versions so
+  version bumps no longer fail the publication gate. Golden tests use a fixed
+  parser-version input; a separate CLI assertion checks the current package
+  version. All other golden fields and the complete JSON comparison stay intact.
+- Retain the entities, experimental DDA, automatic CPU/GPU selection and 3D GPU
+  library sessions documented in [0.6.0](https://github.com/Linvin-1233/Blockscope/releases/tag/v0.6.0),
+  without changing rendering behavior. Preserve the published `v0.6.0` tag.
+
+[Full Changelog](https://github.com/Linvin-1233/Blockscope/compare/v0.6.0...v0.6.1)
+
 ## [0.6.0] - 2026-12-29
 
 ### Added

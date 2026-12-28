@@ -56,6 +56,6 @@ If the estimate is too high, set `BLOCKSCOPE_GPU_VRAM_BYTES` to a positive integ
 
 ## Cost diagnostics and DDA
 
-In v0.6.0, `render --auto-policy cost` writes an `auto-decision` line to standard error. The top-level `executed` field identifies the execution path. With `--pixel-budget-mib`, the policy can select banded CPU rendering to fit the pixel buffers. The default remains `--auto-policy existing`; neither policy automatically selects the experimental DDA backend.
+In v0.6.1, `render --auto-policy cost` writes an `auto-decision` line to standard error. The top-level `executed` field identifies the execution path. With `--pixel-budget-mib`, the policy can select banded CPU rendering to fit the pixel buffers. The default remains `--auto-policy existing`; neither policy automatically selects the experimental DDA backend.
 
 In diagnostic schema 2, `dda.reference` describes [a contributor's thin-slab experiment](/performance#hierarchical-dda). It is `null` outside the experiment's conditions. Its estimates and recommendation do not describe your machine or affect the top-level recommendation. Only `--backend dda` runs DDA. See the [CLI reference](/user/cli) for restrictions.

@@ -24,7 +24,7 @@ Schematics do not contain client assets. Without assets, the renderer uses built
 
 Grass, leaves, and water use fixed plains colors rather than biome-specific tints. Animated textures use the first frame. Lighting options are `flat-v1` and `simple-ao-v1` with ambient occlusion. There are no real-time shadows, full light propagation, bloom, or mipmaps.
 
-## New in v0.6.0
+## v0.6.1 capabilities
 
 - **Entities and text:** The renderer can draw supported mobs, armor stands, item frames, and text on standing and wall signs. The result depends on the saved data, models, textures, and fonts. The camera can move, but entity poses are static.
 - **Experimental DDA:** Use CPU ray traversal for a single-view PNG. Only `--backend dda` enables it; `auto` never selects DDA. DDA can combine supported entities, items, and sign text with blocks, but scenes requiring replacement of base block geometry need CPU rasterization. See the [CLI restrictions](/user/cli#experimental-dda-rendering).

@@ -7,6 +7,19 @@
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-29
+
+### 修复
+
+- 修复黄金 manifest 回归用例绑定旧发布版本、导致升级版本后发布门禁失败的问题。
+  测试使用固定的版本输入，CLI 则单独验证输出的解析器版本与当前包版本一致，
+  其余黄金字段和完整 JSON 比较保持不变。
+- 本版继承 [0.6.0](https://github.com/Linvin-1233/Blockscope/releases/tag/v0.6.0)
+  的实体支持、实验性 DDA、自动 CPU/GPU 选择和 3D GPU 库会话；不改变渲染行为。
+  保留已公开的 `v0.6.0` 标签，不改写该版本历史。
+
+[Full Changelog](https://github.com/Linvin-1233/Blockscope/compare/v0.6.0...v0.6.1)
+
 ## [0.6.0] - 2026-12-29
 
 ### 新增

@@ -9,6 +9,8 @@ fn inspect_json_prints_manifest() {
     assert!(output.status.success());
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(stdout.contains("\"schemaVersion\": 1"));
+    let manifest: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(manifest["parser"]["version"], env!("CARGO_PKG_VERSION"));
     assert!(stdout.contains("\"sceneHash\""));
     assert!(stdout.contains("\"minecraft:stone\": 1"));
 }

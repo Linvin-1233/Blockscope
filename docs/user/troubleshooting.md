@@ -10,7 +10,7 @@ blockscope --version
 blockscope render --help
 ```
 
-[Release v0.6.0](/user/features) includes `--band-rows`, `--no-entities`, and experimental `dda` rendering. If these options are missing from the help output, check that `PATH` is not selecting an older binary.
+[Release v0.6.1](/user/features) includes `--band-rows`, `--no-entities`, and experimental `dda` rendering. If these options are missing from the help output, check that `PATH` is not selecting an older binary.
 
 For source builds, run `target/release/blockscope` directly (`target\release\blockscope.exe` on Windows) to avoid selecting an older binary on `PATH`.
 

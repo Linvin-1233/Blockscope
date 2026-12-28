@@ -56,6 +56,6 @@ GPU 上下文未初始化时，`setup` 为 200,000；已初始化时为 3,000。
 
 ## `cost` 诊断和 DDA
 
-v0.6.0 的 `render --auto-policy cost` 在标准错误输出一行 `auto-decision`，顶层 `executed` 标识实际执行路径。指定 `--pixel-budget-mib` 时，策略可按像素缓冲预算选择 CPU 分带绘制。默认仍为 `--auto-policy existing`，两种策略均不会自动选择实验性 DDA 后端。
+v0.6.1 的 `render --auto-policy cost` 在标准错误输出一行 `auto-decision`，顶层 `executed` 标识实际执行路径。指定 `--pixel-budget-mib` 时，策略可按像素缓冲预算选择 CPU 分带绘制。默认仍为 `--auto-policy existing`，两种策略均不会自动选择实验性 DDA 后端。
 
 诊断模式第 2 版的 `dda.reference` 仅用于对照[贡献者的薄板场景历史实验](/zh/performance#分层-dda)。不符合实验条件时，该字段为 `null`。其中的估算与建议不描述运行主机，也不影响顶层建议。只有显式指定 `--backend dda` 才会运行 DDA，限制见 [CLI 参数](/zh/user/cli)。

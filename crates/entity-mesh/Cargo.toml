@@ -15,13 +15,13 @@ categories = ["games", "graphics"]
 fixture-audit = []
 
 [dependencies]
-blockscope-entity = { path = "../entity", version = "0.6.0" }
-blockscope-item = { path = "../item", version = "0.6.0" }
-blockscope-material = { path = "../material", version = "0.6.0" }
-blockscope-mesh = { path = "../mesh", version = "0.6.0" }
-blockscope-nbt = { path = "../nbt", version = "0.6.0" }
-blockscope-scene = { path = "../scene", version = "0.6.0" }
-blockscope-text = { path = "../text", version = "0.6.0" }
+blockscope-entity = { path = "../entity", version = "0.6.1" }
+blockscope-item = { path = "../item", version = "0.6.1" }
+blockscope-material = { path = "../material", version = "0.6.1" }
+blockscope-mesh = { path = "../mesh", version = "0.6.1" }
+blockscope-nbt = { path = "../nbt", version = "0.6.1" }
+blockscope-scene = { path = "../scene", version = "0.6.1" }
+blockscope-text = { path = "../text", version = "0.6.1" }
 md-5.workspace = true
 serde.workspace = true
 serde_json.workspace = true

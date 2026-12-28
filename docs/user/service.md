@@ -5,7 +5,7 @@ description: "Run stdio workers and supervisors for isolated image and video job
 
 `serve` keeps assets loaded between jobs. `supervise` distributes requests across worker processes. Neither listens on a network port.
 
-After starting the child process, read `hello` from standard output and check `protocolVersion`. Release v0.6.0 uses v5; v0.5.2 used v4. The entity options and `renderReport` described below require v5. Update v4-only clients before upgrading the engine.
+After starting the child process, read `hello` from standard output and check `protocolVersion`. Release v0.6.1 uses v5; v0.5.2 used v4. The entity options and `renderReport` described below require v5. Update v4-only clients before upgrading the engine.
 
 Send one JSON object per line to standard input, ending each request with a newline. The examples are formatted across multiple lines for readability; serialize them on one line before sending.
 

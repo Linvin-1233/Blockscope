@@ -10,7 +10,7 @@ blockscope --version
 blockscope render --help
 ```
 
-[v0.6.0 发布包](/zh/user/features)已包含 `--band-rows`、`--no-entities` 和实验性 `dda` 渲染。帮助中缺少这些选项时，应检查 `PATH` 是否选中了旧版程序。
+[v0.6.1 发布包](/zh/user/features)已包含 `--band-rows`、`--no-entities` 和实验性 `dda` 渲染。帮助中缺少这些选项时，应检查 `PATH` 是否选中了旧版程序。
 
 运行源码构建时，应直接指定 `target/release/blockscope`，Windows 下为 `target\release\blockscope.exe`，避免调用 `PATH` 中的旧版程序。
 

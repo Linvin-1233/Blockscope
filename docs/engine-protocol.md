@@ -3,7 +3,7 @@ title: "Engine Protocol (v5)"
 description: "Standard-I/O protocol for serve and supervise: handshake, request fields, output files, caching, retries, and shutdown."
 ---
 
-This reference describes **protocol v5 in release v0.6.0**. Release v0.5.2 used v4. Clients must check `hello.protocolVersion` before submitting work and update v4-only integrations before upgrading the engine; `engineVersion` does not identify the protocol version.
+This reference describes **protocol v5 in release v0.6.1**. Release v0.5.2 used v4. Clients must check `hello.protocolVersion` before submitting work and update v4-only integrations before upgrading the engine; `engineVersion` does not identify the protocol version.
 
 Each `render` request produces one `result`, including requests for multiple views of a `.litematic` file. The engine writes output files to disk; pipes carry JSON messages, not file contents. `blockscope serve` executes jobs sequentially. `blockscope supervise` adds queuing, parallel workers, and deadlines. Startup examples are in the [service guide](/user/service).
 

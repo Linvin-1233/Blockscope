@@ -22,7 +22,7 @@ Windows, macOS, and Linux GNU binaries include GPU support. The GNU build requir
 
 ## Install
 
-The following commands download [v0.6.0](https://github.com/Linvin-1233/Blockscope/releases/tag/v0.6.0) and verify the SHA-256 checksum before installation or extraction. To install another release, change the tag on the first line.
+The following commands download [v0.6.1](https://github.com/Linvin-1233/Blockscope/releases/tag/v0.6.1) and verify the SHA-256 checksum before installation or extraction. To install another release, change the tag on the first line.
 
 <Tabs>
 <Tab title="Windows · MSI">
@@ -30,7 +30,7 @@ The following commands download [v0.6.0](https://github.com/Linvin-1233/Blocksco
 Run in PowerShell. The installer installs for the current user without administrator privileges.
 
 ```powershell
-$tag = "v0.6.0"
+$tag = "v0.6.1"
 $name = "blockscope-$tag-x86_64-pc-windows-msvc"
 $url = "https://github.com/Linvin-1233/Blockscope/releases/download/$tag"
 $file = "$name.msi"
@@ -53,7 +53,7 @@ For a silent install, use `msiexec /i $file /qn` on the last line. Uninstalling 
 Run in PowerShell:
 
 ```powershell
-$tag = "v0.6.0"
+$tag = "v0.6.1"
 $name = "blockscope-$tag-x86_64-pc-windows-msvc"
 $url = "https://github.com/Linvin-1233/Blockscope/releases/download/$tag"
 $file = "$name.zip"
@@ -75,7 +75,7 @@ The ZIP does not change `PATH`. From the extracted directory, use `.\blockscope.
 This example uses the x86_64 CPU build. For another target, replace `x86_64-unknown-linux-musl` on the second line with the identifier from the table.
 
 ```bash
-tag=v0.6.0
+tag=v0.6.1
 name="blockscope-$tag-x86_64-unknown-linux-musl"
 url="https://github.com/Linvin-1233/Blockscope/releases/download/$tag"
 curl -fLO "$url/$name.tar.gz" &&
@@ -93,7 +93,7 @@ Add the extracted directory to `PATH` or run `./blockscope` from that directory.
 This example uses Apple Silicon. On Intel Macs, replace `aarch64-apple-darwin` on the second line with `x86_64-apple-darwin`.
 
 ```bash
-tag=v0.6.0
+tag=v0.6.1
 name="blockscope-$tag-aarch64-apple-darwin"
 url="https://github.com/Linvin-1233/Blockscope/releases/download/$tag"
 curl -fLO "$url/$name.tar.gz" &&
@@ -143,7 +143,7 @@ Error codes and corrective actions are listed in [troubleshooting](/user/trouble
 
 ## Build from source
 
-Entity rendering, sign text, banded output, and experimental DDA are included in [v0.6.0](/user/features); they do not require a source build. To build the CLI yourself, use stable Rust 1.100 or later:
+Entity rendering, sign text, banded output, and experimental DDA are included in [v0.6.1](/user/features); they do not require a source build. To build the CLI yourself, use stable Rust 1.100 or later:
 
 ```sh
 git clone https://github.com/Linvin-1233/Blockscope.git

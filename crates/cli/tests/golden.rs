@@ -130,7 +130,8 @@ fn build_manifest(bytes: &[u8]) -> Manifest {
         LitematicFile::parse_bytes(bytes, &DecodeLimits::default(), &LitematicLimits::default())
             .unwrap();
     let scene = file.into_scene().unwrap();
-    Manifest::from_scene(&scene, sha256(bytes), env!("CARGO_PKG_VERSION"))
+    // Keep fixture input stable across releases; CLI version reporting is tested separately.
+    Manifest::from_scene(&scene, sha256(bytes), "golden")
 }
 
 #[test]
