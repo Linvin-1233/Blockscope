@@ -262,8 +262,8 @@ mod tests {
         for page in &mesh.pages {
             for quad in &page.quads {
                 for vertex in quad.positions(page) {
-                    for axis in 0..3 {
-                        let value = f64::from(page.origin[axis]) + f64::from(vertex[axis]);
+                    for (axis, coordinate) in vertex.into_iter().enumerate() {
+                        let value = f64::from(page.origin[axis]) + f64::from(coordinate);
                         bounds.min[axis] = bounds.min[axis].min(value.floor() as i64);
                         bounds.max_exclusive[axis] =
                             bounds.max_exclusive[axis].max(value.ceil() as i64);
