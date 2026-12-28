@@ -1,292 +1,131 @@
 ---
 title: "Litematic 格式"
-description: "支持的 Litematic 结构、坐标归一化、方块状态位打包、诊断和输入限制。"
+description: "NBT 容器结构、方块索引打包、有符号区域坐标、实体原点、重叠语义与场景哈希。"
 ---
 
-本文记录第一阶段已验证或明确采用的 `.litematic` 语义。实现参考 Litematica 上游（LGPL-3.0）的公开源码，不复制其代码：
+Litematic 文件按名称保存区域，每个区域具有独立的调色板、打包方块索引和实体记录。解析阶段校验容器，场景转换阶段归一化坐标并计算统计。区域统计分别累计存储的格子，网格生成则在输出面之前解析区域覆盖关系。
 
-- [LitematicaSchematic.java](https://github.com/maruohon/litematica/blob/dc426db5b2ff93cc56790287d203d03944facf5d/src/main/java/fi/dy/masa/litematica/schematic/LitematicaSchematic.java)
-- [LitematicaBitArray.java](https://github.com/maruohon/litematica/blob/dc426db5b2ff93cc56790287d203d03944facf5d/src/main/java/fi/dy/masa/litematica/schematic/container/LitematicaBitArray.java)
-- [SchematicMetadata.java](https://github.com/maruohon/litematica/blob/dc426db5b2ff93cc56790287d203d03944facf5d/src/main/java/fi/dy/masa/litematica/schematic/SchematicMetadata.java)
-- 旧版紧密打包对照：[TightLongBackedIntArray.java](https://github.com/maruohon/litematica/blob/27efd02b5f691a8999f1ac3854269f9fa202b5ca/src/main/java/litematica/schematic/container/TightLongBackedIntArray.java)
+本文以含一块石头的区域 `A` 为例，计算坐标和打包索引，再加入重叠的空气区域，说明非空气存储计数与可见几何的区别。
 
-`Standalone-Litematic-Renderer` 没有 LICENSE，只用于观察行为，不作为代码或资产来源。
+## 容器解码与字段
 
-## 1. 顶层结构
+`LitematicFile::parse_bytes` 按文件头识别 gzip、zlib 或未压缩的 NBT。数值按大端序读取；字符串支持 Java 修改版 UTF-8 和标准 UTF-8 四字节序列。正常解码要求根标签后没有多余的解压数据。解压失败、NBT 损坏或超出解码预算时，解析器返回 `INVALID_NBT`。
 
-根标签是复合标签：
+根标签和每个区域都是 `Compound`。下表列出常用写法；标量整数字段也接受值在目标范围内的 `Byte`、`Short`、`Int` 或 `Long`。
 
-```text
-Version                 Int
-SubVersion              Int，可选，v7 引入
-MinecraftDataVersion    Int
-Metadata                Compound
-Regions                 Compound<regionName, Region>
-```
+| 位置 | 字段 | 类型与要求 |
+| --- | --- | --- |
+| 根 | `Version` | 必填 `Int`，支持 1–7。缺失或类型错误为 `INVALID_LITEMATIC`，版本超出范围为 `UNSUPPORTED_LITEMATIC_VERSION` |
+| 根 | `SubVersion`、`MinecraftDataVersion` | 可选 `Int`。前者从 v7 引入；后者缺失时记为 `-1` |
+| 根 | `Metadata`、`Regions` | 必填 `Compound`。前者可为空；后者按名称保存区域，至少一个。结构错误为 `INVALID_LITEMATIC` |
+| 区域 | `Position`、`Size` | 必填 `Compound{x,y,z}` 或恰好含三个 `Int` 的 `List`。`Size` 可为负，不能为零 |
+| 区域 | `DataVersion` | 可选 `Int`，优先于根标签的 `MinecraftDataVersion` |
+| 区域 | `BlockStatePalette` | 非空 `List<Compound>`，每项描述一个方块状态 |
+| 区域 | `BlockStates` | 必填 `LongArray`，按格子顺序紧密存放调色板索引 |
+| 区域 | `TileEntities`、`Entities` | 可选 `List<Compound>`，分别保存方块实体和普通实体 |
+| 区域 | `PendingBlockTicks`、`PendingFluidTicks` | 可选 `List<Compound>`，分别从 v3、v5 引入。只计数，不执行；非空时报告 `PENDING_TICKS_IGNORED` |
 
-`Version` 当前实现支持 `1..=7`。缺失或超出范围返回 `UNSUPPORTED_LITEMATIC_VERSION`。`MinecraftDataVersion` 缺失时记为 `-1`。
+`parse_bytes` 成功仅表示容器有效。`LitematicFile::into_scene` 还会校验调色板、所有索引和实体，再计算边界、统计和诊断。`blockscope validate model.litematic` 执行这两个阶段。
 
-`Metadata` 和 `Regions` 缺失、类型错误或 `Regions` 为空时返回 `INVALID_LITEMATIC`。
+## 区域坐标与格子顺序
 
-## 2. 元数据
+设 `A` 的 `Position = [10,20,30]`，`Size = [-2,-3,-4]`。`Size` 包含起始格。每个轴的起点为 `p`、有符号尺寸为 `s`，另一端坐标为 `p + s - sign(s)`。归一化后，`origin` 取两端较小值，`size` 取 `abs(s)`。零尺寸、端点越界或区域体积溢出返回 `INVALID_REGION_BOUNDS`。
 
-我们读取以下字段，缺失时保留 `None`。这些值只作为提示，统计以实际方块数据为准：
+| 核对项 | 区域 A 的结果 |
+| --- | --- |
+| 最小角 `origin`、尺寸 `size` | `[9,18,27]`、`[2,3,4]`，共 24 格 |
+| 上界 `origin + size` | `[11,21,31]`，不含这一端 |
+| 场景坐标 `[10,20,29]` 减去 `origin` | 局部坐标 `[1,2,2]` |
+| 从 0 开始的序号 `i = (y × sizeZ + z) × sizeX + x` | `(2 × 4 + 2) × 2 + 1 = 21` |
 
-```text
-Name, Author, Description
-EnclosingSize       Compound{x,y,z} 或 IntList[3]
-Origin              Compound{x,y,z}
-TimeCreated, TimeModified
-RegionCount
-TotalVolume, TotalBlocks
-BlockEntityCount, BlockTickCount
-McDataVersion, McVersion
-PreviewImageData    IntArray，只记录长度
-```
+**负尺寸只改变起点到最小角的偏移，不反转索引。** 索引总是先沿 X 递增，再沿 Z，最后沿 Y。`Metadata.Origin` 不参与这次换算。
 
-`RegionCount`、`TotalVolume`、`TotalBlocks`、`BlockEntityCount`、`BlockTickCount` 与实际计算不一致时，产出 `METADATA_MISMATCH` 诊断。`EnclosingSize` 与场景边界不一致时同样产出诊断。
+### 调色板校验与跨字索引
 
-## 3. 区域字段
+`BlockStatePalette` 每项必须有字符串 `Name`。缺少命名空间时补 `minecraft:`。名称为空、含空白、冒号两侧为空或出现多个冒号，都会触发 `UNSUPPORTED_PALETTE_FORMAT`。可选的 `Properties` 是值为字符串的复合标签；按键排序后得到如 `minecraft:oak_stairs[facing=east,half=top]` 的规范状态。调色板结构或属性类型错误为 `INVALID_PALETTE`。
 
-每个区域是复合标签：
+设调色板总项数为 `N`，包括未引用的项。每格占 `b = max(2, ceil(log2(N)))` 位，`PackedIndices` 最多支持 32 位。体积为 `V` 时，需要 `ceil(V × b / 64)` 个 `long`。
 
-```text
-Position            Compound{x,y,z}
-Size                Compound{x,y,z}，允许负数
-DataVersion         Int，可选
-BlockStatePalette   List<Compound>
-BlockStates         LongArray
-TileEntities        List<Compound>，可选
-Entities            List<Compound>，可选
-PendingBlockTicks   List<Compound>，v3+
-PendingFluidTicks   List<Compound>，v5+
-```
+| 调色板项数 | 1–4 | 5–8 | 9–16 | 17–32 | 33–64 | 65–128 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 每格位数 | 2 | 3 | 4 | 5 | 6 | 7 |
 
-`Position` 和 `Size` 也接受 `List<Int>[3]` 作为兼容形式。
+将每个已解码的 `long` 视为 64 位无符号位串，从低位向高位读。第 `i` 格从第 `floor(i × b / 64)` 个字的第 `(i × b) mod 64` 位开始。若一个字放不下，剩余高位从下一个字的低位继续读，字间不留空隙。
 
-### 3.1 负尺寸与坐标归一化
+区域 `A` 使用 6 项调色板，其中索引 0 为空气，索引 5 为石头。24 格共占 72 位，需要两个 `long`。第 21 格从第 63 位开始，索引 `5` 的二进制为 `101`：最低位 `1` 占第一个字的最高位，其余 `10` 占第二个字的最低两位。其他格均为空气时，NBT 有符号数值为 `[-9223372036854775808, 2]`。
 
-Litematica 的 `Size` 是从 `Position` 指向对角的方向向量，因此可以是负数。归一化规则：
+- 数组为空、太短，或多出的整字含非零值：`BLOCK_STATE_DATA_LENGTH_MISMATCH`。
+- 多出的整字全为零：截掉并报告 `BLOCK_STATE_PADDING_IGNORED`。这兼容把数组长度写成 `V × b` 个 `long` 的 SlopeCraft 5.x 文件。
+- 索引不小于 `N`：`INVALID_PALETTE_INDEX`，错误中有区域名、局部坐标、序号和调色板索引。
 
-```text
-end_offset = size > 0 ? size - 1 : size + 1
-end        = position + end_offset
-min        = min(position, end)
-max        = max(position, end)
-abs_size   = max - min + 1
-```
+## 方块实体与普通实体坐标
 
-示例：`Position = [10,20,30]`，`Size = [-2,-3,-4]`，则 `origin = [9,18,27]`，`size = [2,3,4]`，体积 `24`。
+场景位置 `[10,20,29]` 对应方块实体的局部整数坐标 `[1,2,2]`，以及普通实体相对 `Position` 的 `Pos = [0,0,-1]`。普通实体按 `local_pos = Pos + Position - origin` 转换，负尺寸轴增加 `abs(Size) - 1`。该偏移不适用于方块实体。
 
-任一轴 `Size == 0`、坐标超出配置范围或体积溢出时返回 `INVALID_REGION_BOUNDS`。
+| 规则 | `TileEntities` | `Entities` |
+| --- | --- | --- |
+| v1 载荷 | 包装项内的 `TileNBT` | 包装项内的 `EntityData` |
+| v2 起 | 整个列表项 | 整个列表项 |
+| 位置 | 整数 `x,y,z`，也接受三项整数列表 `Pos` | 三项数值列表 `Pos`，通常为 `Double`；允许落在区域外，如画和展示框 |
+| 缺少 ID | `unknown`，报告 `MISSING_BLOCK_ENTITY_ID` | 补默认命名空间；缺失或非法时用 `minecraft:unknown`，报告 `MISSING_ENTITY_ID` |
+| 同一区域内位置重复 | 后一项覆盖前一项，报告 `DUPLICATE_BLOCK_ENTITY`；结果按坐标排序 | 保留所有有效项和原顺序 |
 
-### 3.2 索引顺序
+两类记录的 `data` 都保留原始载荷。v1 优先从包装项取位置，从载荷取 `id`，缺失时再查另一处。非空列表的元素类型必须是 `Compound`；普通实体列表类型错误会使整个文件报 `INVALID_LITEMATIC`。
 
-局部方块索引使用 x 最快、z 次之、y 最慢：
+- 方块实体缺少有效位置、v1 缺少 `TileNBT` 或列表结构错误：`INVALID_BLOCK_ENTITY`。位置超出 `[0, size)` 则只丢弃该项，报告 `OUT_OF_BOUNDS_BLOCK_ENTITY`。
+- 普通实体缺少有效载荷或位置、坐标非有限或归一化后超过坐标上限：丢弃该项，报告 `INVALID_ENTITY`。`Rotation` 是以度为单位的 `[yaw,pitch]`，默认 `[0,0]`；`Motion` 是可选的三分量速度。两者格式错误时也报告 `INVALID_ENTITY`，但保留实体，分别采用默认朝向或不记录速度。
 
-```text
-index = y * sizeX * sizeZ + z * sizeX + x
-```
+源码版的 `--no-entities` 隐藏普通实体及其附属物，`--no-block-entity-details` 隐藏依赖 NBT 的细节，如告示牌文字。`--ignore-block-entity-nbt` 则在解码时把 `TileEntities` 读成空列表。若解压后的数据恰在被跳过的列表内截断，之前读到的方块数据仍可能可用；它不能修复损坏的压缩流，也不能恢复跳过的文字。
 
-## 4. BlockStatePalette 与 BlockStates
+## 区域覆盖与清单统计
 
-### 4.1 调色板
+示例中的区域 `B` 在 `[10,20,29]` 包含一格空气，覆盖 `A` 中的石头。文件中的区域按名称字典序进入场景；查询方块时，最后一个覆盖该坐标的区域具有优先权，**空气也参与覆盖**。直接构造 `Scene` 的调用方通过传入的区域顺序决定优先级。
 
-每个调色板项是复合标签：
+- `statistics.volume = 25`，`air = 24`，`nonAir = 1`。统计逐区域相加，`statistics.blocks` 按规范状态合并计数，包括空气。空气由 `minecraft:air`、`minecraft:cave_air`、`minecraft:void_air` 的名称判定，不看索引是否为 0。
+- `bounds.volume = 24`。包围盒按 `[min, maxExclusive)` 计算，重叠不重复计入，分离区域之间的空隙也在盒内；体积超出 `u64` 时为 `null`。
+- `REGION_OVERLAP` 按区域包围盒计算交叠体积，最多列出 64 对，余下只报数量。只有整个调色板都是空气的区域才报告 `EMPTY_REGION`。
+- 如果没有实体等额外几何，`blockscope mesh model.litematic --json` 的 `quads` 为 0。移除 `B`，这块石头就有 6 个面。详见[网格几何](/zh/mesh-geometry)。
 
-```text
-Name        String，例如 minecraft:oak_stairs
-Properties  Compound<String, String>，可选
-```
+### 元数据校验
 
-规则：
+`Metadata` 内各字段均可省略，已知字段类型错误为 `INVALID_METADATA`。声明与实算结果不同会报告 `METADATA_MISMATCH`，不会改写场景。
 
-- 没有命名空间时补 `minecraft:`。
-- `Properties` 按键排序存入 `BTreeMap`，形成规范 `BlockStateKey`。
-- 空名称、含空白、多个冒号或非字符串属性返回 `UNSUPPORTED_PALETTE_FORMAT` / `INVALID_PALETTE`。
-- 不执行 Minecraft 数据修复器重命名。早于 1.13.2 的数据版本保留原始名称并产出 `UNSUPPORTED_DATA_VERSION` 诊断。
+| 字段 | 处理方式 |
+| --- | --- |
+| `RegionCount`、`TotalVolume`、`TotalBlocks` | 分别核对区域数、各区域体积之和、非空气格数；不核对负数声明 |
+| `BlockEntityCount`、`BlockTickCount` | 非负时分别核对保留的方块实体数和待处理方块刻数，不含流体刻 |
+| `EnclosingSize`、`Origin` | 写法同 `Position`。前者逐轴取绝对值后与场景尺寸比较；后者仅记录 |
+| `Name`、`Author`、`Description`、`TimeCreated`、`TimeModified`、`McDataVersion`、`McVersion` | 保留声明值。`PreviewImageData` 为 `IntArray`，只记录长度 |
 
-### 4.2 位宽
+根标签的 `MinecraftDataVersion` 在 0–1630 时报告 `UNSUPPORTED_DATA_VERSION`。这些数据早于 1.13.2，解析器保留原名，不执行 Minecraft 的数据升级或重命名。
 
-```text
-bits = max(2, ceil(log2(palette_len)))
-```
+## 清单与哈希语义
 
-| 调色板项数 | bits |
-| ---------- | ---- |
-| 1-4        | 2    |
-| 5-8        | 3    |
-| 9-16       | 4    |
-| 17-32      | 5    |
-| 33-64      | 6    |
-| 65-128     | 7    |
+`inspect --json` 输出 `schemaVersion: 1` 的清单。两个哈希均为小写十六进制 SHA-256，覆盖范围不同：
 
-### 4.3 打包
+- `inputHash` 针对原始文件字节。重新压缩或修改作者名都可能改变它。
+- `sceneHash` 按 `blockscope-scene-v1` 计算，包含 `Version`、根数据版本、场景边界，以及各区域的顺序、名称、归一化边界、数据版本、完整有序调色板、位宽、体积和保留的打包字。还包括两类实体的解析字段和原始载荷，以及两类待处理刻的数量。
 
-`BlockStates` 使用最低有效位优先的紧密打包，条目可以跨 64 位边界：
+仅修改作者、`SubVersion`、诊断或允许的零填充，不改变 `sceneHash`。重排调色板并同步重映射索引，即使图像相同，也可能改变该哈希。资源包、相机和绘制选项不在其覆盖范围内，因此 `sceneHash` 不能单独作为图像缓存键。
 
-```text
-start_offset = index * bits
-start_array  = start_offset / 64
-start_bit    = start_offset % 64
-end_array    = ((index + 1) * bits - 1) / 64
-```
+## 默认输入限制
 
-同一 long 内直接右移取值；跨 long 时把下一个 long 左移 `64 - start_bit` 后拼接。`bits` 最大为 32，掩码为 `(1 << bits) - 1`。
-
-`LongArray` 长度必须至少等于：
-
-```text
-ceil(volume * bits / 64)
-```
-
-短于该长度时返回 `BLOCK_STATE_DATA_LENGTH_MISMATCH`。SlopeCraft 5.x 会多写 `volume * bits` 个 long，并把超出部分全部留为 0；为兼容这些文件，只接受**尾部全为零**的多余 long，截断后继续解析并产出 `BLOCK_STATE_PADDING_IGNORED` 警告。尾部包含非零数据时仍返回 `BLOCK_STATE_DATA_LENGTH_MISMATCH`。每个索引必须小于调色板长度，否则返回 `INVALID_PALETTE_INDEX`，错误信息包含局部坐标。
-
-示例：`bits = 2`，值 `[0,1,2]`，打包结果为 `0b10_01_00 = 36`。
-
-## 5. 方块实体
-
-### 5.1 v1
-
-`TileEntities` 元素是包装结构：
-
-```text
-TileNBT     Compound，真正的方块实体 NBT
-x, y, z     Int，区域局部坐标
-```
-
-### 5.2 v2+
-
-`TileEntities` 元素直接是方块实体 NBT：
-
-```text
-id          String
-x, y, z     Int，区域局部坐标
-...         其余方块实体字段
-```
-
-位置也接受 `Pos: List<Int>[3]` 作为兼容形式。
-
-### 5.3 策略
-
-- 坐标必须在 `[0, size)` 内。越界条目产出 `OUT_OF_BOUNDS_BLOCK_ENTITY` 警告并丢弃，不让整个任务失败。
-- 同一坐标重复时后一个覆盖前一个，产出 `DUPLICATE_BLOCK_ENTITY` 警告。
-- 缺少 `id` 时使用 `unknown`，产出 `MISSING_BLOCK_ENTITY_ID` 警告。
-- 缺少位置或 `TileNBT` 等结构错误返回 `INVALID_BLOCK_ENTITY`。
-- `BlockEntity.data` 保留完整原始 NBT，`id` 和 `local_pos` 是提取出的索引。
-
-## 6. 实体与待处理刻
-
-### 6.1 实体格式
-
-- **v1：**`Entities` 元素是包装结构：
-
-  ```text
-  Pos          List<Double>[3]，相对区域的 Position 角点
-  EntityData   Compound，完整实体 NBT
-  id           String，可选，作为 EntityData.id 的回退
-  ```
-
-- **v2+：**`Entities` 元素直接是实体 NBT 复合标签：
-
-  ```text
-  id           String
-  Pos          List<Double>[3]，相对区域的 Position 角点
-  Rotation     List<Float>[2]，偏航角/俯仰角，单位度，可选
-  Motion       List<Double>[3]，可选
-  ...          其余实体字段
-  ```
-
-解析结果保存到 `Region.entities`。`Entity` 字段：
-
-- `id`：规范化资源位置；无命名空间的标识符补 `minecraft:`。
-- `local_pos`：归一化到 `Region.origin`（最小角点）的区域局部坐标。
-- `rotation`：`[yaw, pitch]`，缺失或非法时使用 `[0, 0]`。
-- `motion`：可选速度向量，缺失或非法时为 `None`。
-- `data`：实体载荷原始 NBT；v1 为 `EntityData`，v2+ 为整个复合标签。
-
-### 6.2 坐标归一化
-
-Litematica 的 `Pos` 相对区域的 `Position` 角点，而场景中间表示的 `origin` 是最小角点。逐轴换算：
-
-```text
-local = raw_pos                              if Size > 0
-local = raw_pos + (abs(Size) - 1)            if Size < 0
-```
-
-实体允许位于方块区域之外（例如画、物品展示框）；只要求位置有限且绝对值不超过 `max_coordinate`。
-
-### 6.3 诊断
-
-- 缺少或非法 `id`：使用 `minecraft:unknown`，产出 `MISSING_ENTITY_ID` 警告。
-- 元素不是复合标签、缺少/非法 `Pos`、非有限位置或超出坐标限制：跳过该实体，产出 `INVALID_ENTITY` 警告。
-- 非法 `Rotation` / `Motion`：保留实体，使用默认值/`None`，产出 `INVALID_ENTITY` 警告。
-- 单个实体损坏不会中止整个文件；`Entities` 列表类型错误仍由容器层返回硬错误。
-- `PENDING_TICKS_IGNORED` 仍用于待处理方块刻/流体刻；`ENTITIES_IGNORED` 已删除。
-
-区域的调色板只包含空气状态时产出 `EMPTY_REGION` 信息诊断。
-
-## 7. 区域顺序与重叠
-
-`Regions` 在 NBT 中是复合标签，解码后按键名字典序排序。该顺序是确定性的：
-
-- 渲染时按排序后的区域顺序覆盖，**后面的区域覆盖前面的区域**。
-- 每对重叠区域产出 `REGION_OVERLAP` 警告，包含重叠体积；最多输出 64 条，其余合并为一条汇总诊断。
-- 材料统计按区域分别计数，重叠部分会在每个区域中各计一次。清单中的 `statistics.volume` 是各区域体积之和，`bounds.volume` 是联合包围盒体积，两者可能不同。
-
-## 8. 输入限制
-
-默认值定义在 `LitematicLimits` 和 `DecodeLimits`：
-
-| 限制 | 默认值 |
+| 作用范围 | `DecodeLimits` / `LitematicLimits` 默认值 |
 | --- | --- |
 | 原始输入 | 64 MiB |
-| 解压后 NBT | 512 MiB |
-| NBT 深度 | 64 |
-| NBT 标签数 | 4,000,000 |
-| 区域数 | 1024 |
-| 单区域体积 | 100,000,000 |
-| 总体积 | 200,000,000 |
-| 调色板项数 | 1,000,000 |
-| 坐标绝对值 | 30,000,000 |
-| 方块实体数 | 1,000,000 |
-| 实体数 | 1,000,000 |
-| 待处理刻数 | 1,000,000 |
+| 解压后的数据、解码分配预算 | 各 512 MiB，分别检查 |
+| NBT 深度、标签数 | 64、4,000,000 |
+| 单个列表、单个数组 | 4,000,000 项、64,000,000 项 |
+| 单个字符串 | 配置上限 1 MiB；文件中的 `u16` 长度最多表示 65,535 字节 |
+| 区域数、坐标绝对值 | 1,024、30,000,000 |
+| 单区域体积、各区域总体积 | 100,000,000 格、200,000,000 格 |
+| 每区域的调色板、方块实体、普通实体、方块刻、流体刻 | 每个列表分别限 1,000,000 项 |
 
-所有乘法、偏移和长度检查使用受检算术。超限返回 `RESOURCE_LIMIT` 或对应的专用错误。
+区域数量、体积或列表超限通常返回 `RESOURCE_LIMIT`，方块实体数量超限为 `BLOCK_ENTITY_LIMIT_EXCEEDED`。CLI 的 `--force-limits` 只提高部分预算，不解除坐标、嵌套深度或各类列表的限制。
 
-## 9. 错误码
+## 验证与格式来源
 
-| 错误码 | 含义 |
-| --- | --- |
-| `INVALID_NBT` | 底层 NBT/压缩解析失败 |
-| `INVALID_LITEMATIC` | 顶层结构缺失或类型错误 |
-| `UNSUPPORTED_LITEMATIC_VERSION` | `Version` 不在 1-7 |
-| `INVALID_METADATA` | 元数据字段类型错误 |
-| `INVALID_REGION_BOUNDS` | 零尺寸、坐标越界或边界溢出 |
-| `RESOURCE_LIMIT` | 超过配置预算 |
-| `INVALID_PALETTE` | 调色板结构或属性类型错误 |
-| `UNSUPPORTED_PALETTE_FORMAT` | 非现代 `Name`/`Properties` 调色板 |
-| `BLOCK_STATE_DATA_LENGTH_MISMATCH` | `BlockStates` 长度与体积/位宽不符 |
-| `INVALID_PALETTE_INDEX` | 方块索引超出调色板范围 |
-| `INVALID_BLOCK_ENTITY` | 方块实体结构错误 |
-| `BLOCK_ENTITY_LIMIT_EXCEEDED` | 方块实体数量超限 |
+- 压缩、截断和限额：`crates/nbt/tests/decode.rs`、`crates/litematic/tests/container.rs`。位打包往返见 `crates/scene/tests/properties.rs`。
+- 实体、填充、统计和重叠：`crates/litematic/tests/region_data.rs`、`scene.rs`、`crates/mesh/tests/view.rs`。哈希和清单对照见 `crates/scene/tests/hash.rs`、`crates/cli/tests/golden.rs`。
 
-## 10. 验证
-
-- `crates/litematic/tests/container.rs`：容器、元数据、负尺寸、限额。
-- `crates/litematic/tests/region_data.rs`：调色板、打包、方块实体。
-- `crates/litematic/tests/scene.rs`：场景、统计、元数据诊断、重叠。
-- `crates/cli/tests/golden.rs`：v1/v6/v7、多区域、负尺寸、全空气、33 项调色板的黄金清单。
-- `crates/litematic/tests/real_files.rs`：通过 `LITEMATIC_FIXTURES_DIR` 运行私有真实文件，默认忽略。
-- `crates/nbt/tests/properties.rs` 与 `crates/scene/tests/properties.rs`：随机字节不触发恐慌、打包索引往返。
-
-## 11. 已知未覆盖
-
-- 早于 1.13 的数据修复器重命名和旧调色板变体。
-- 实体与待处理刻的执行/渲染。
-- 方块实体类型化渲染（箱子已支持；告示牌、旗帜、头颅等仍需后续阶段）。
-- 材质动画播放（当前只采样首帧）。
-- 超过 64 对区域重叠时诊断会汇总；完整重叠图需要后续阶段。
-
-这些边界不影响第一阶段的“解析、统计、诊断、清单”目标。
+格式依据 Litematica（LGPL-3.0）的 [文件读写](https://github.com/maruohon/litematica/blob/dc426db5b2ff93cc56790287d203d03944facf5d/src/main/java/fi/dy/masa/litematica/schematic/LitematicaSchematic.java)、[位数组](https://github.com/maruohon/litematica/blob/dc426db5b2ff93cc56790287d203d03944facf5d/src/main/java/fi/dy/masa/litematica/schematic/container/LitematicaBitArray.java)、[元数据](https://github.com/maruohon/litematica/blob/dc426db5b2ff93cc56790287d203d03944facf5d/src/main/java/fi/dy/masa/litematica/schematic/SchematicMetadata.java) 和[旧版紧密打包](https://github.com/maruohon/litematica/blob/27efd02b5f691a8999f1ac3854269f9fa202b5ca/src/main/java/litematica/schematic/container/TightLongBackedIntArray.java)实现，未复制其代码。`Standalone-Litematic-Renderer` 未提供许可证，仅用于观察行为，不作为代码或资产来源。

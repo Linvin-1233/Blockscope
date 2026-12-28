@@ -1,66 +1,52 @@
 ---
 title: "材质与资源包"
-description: "配置内置色块、客户端 jar、解压资产与资源包覆盖。"
+description: "加载原版贴图、应用自定义资源包并诊断模型或贴图缺失。"
 ---
 
-## 内置色块
+`blockscope render model.litematic` 无需外部资源即可渲染建筑布局。原版贴图需要与投影所用游戏版本相符的 Minecraft Java 版客户端 jar。
 
-不提供资源包时，引擎使用内置色块 catalog。它适合快速预览、CI 和回归测试，但不会还原真实贴图。
+## 加载原版贴图
 
-```bash
-blockscope render model.litematic --output out.png
+将 `client.jar` 替换为客户端 jar 路径。Blockscope 直接读取 jar，不会将其解压到当前目录。
+
+```sh
+blockscope render model.litematic --client-jar client.jar --output vanilla.png
 ```
 
-## 使用客户端 jar
+使用已解压的资源时，需要定位 `assets/minecraft/` 目录。例如，当前目录包含 `assets/minecraft/textures/` 时，运行：
 
-```bash
-blockscope render model.litematic --output out.png --client-jar client.jar
+```sh
+blockscope render model.litematic --assets ./assets --output vanilla.png
 ```
 
-客户端 jar 中可以包含 `assets/minecraft/blockstates`、`models` 和 `textures`。引擎直接读取 jar，不会解压到工作目录。
+`--assets` 也接受包含 `assets/` 的目录。
 
-## 使用已解压 assets
+## 应用自定义资源包
 
-```bash
-blockscope render model.litematic --output out.png --assets ./assets
+资源包可能只替换部分贴图。保留 `--client-jar` 可为资源包未包含的文件提供原版资源。
+
+```sh
+blockscope render model.litematic --client-jar client.jar --resource-pack ./packs/my-pack.zip --output custom.png
 ```
 
-`--assets` 指向包含 `assets/minecraft/...` 的目录，或已解压的 `assets/` 目录。
+`--resource-pack` 接受目录、ZIP 或 jar。资源包中的同名方块状态定义、模型和贴图优先于原版资源。默认的 `nearest` 采样保留像素边缘；`--texture-filter linear` 可对高清资源包进行插值采样。
 
-## 叠加资源包
+## 诊断模型与贴图缺失
 
-```bash
-blockscope render model.litematic --output out.png \
-  --client-jar client.jar \
-  --resource-pack ./packs/my-pack
+比较 `vanilla.png` 和 `custom.png` 可定位资源包覆盖造成的差异。如果只有自定义资源包的渲染结果异常，应检查被覆盖的文件。使用与渲染相同的资源参数生成 `materials` 报告：
+
+```sh
+blockscope materials model.litematic --client-jar client.jar --resource-pack ./packs/my-pack.zip --json
 ```
 
-`--resource-pack` 可以是目录，也可以是 zip/jar。overlay 中的同名 blockstate、 model 或 texture 会覆盖 base。
+`entries` 中的字段分别描述模型来源和贴图状态：
 
-## 回退行为
+- `pack-model` 表示找到资源包模型。`chest` 使用内置箱体、箱盖和锁扣模型。
+- `fallback` 表示使用内置形状，不代表一定缺少贴图。例如，未定义几何元素的模型可提供 `particle` 贴图供内置形状使用。`textured` 表示是否使用了贴图。
+- `unknown` 表示无法识别的方块，渲染为品红色。
 
-资源包缺失模型或贴图时，引擎会按以下顺序回退：
+源码版的 `renderMaterials.missingPaths` 还会列出缺失的贴图路径。物品或文字缺失时，应检查 `renderReport` 诊断。完整的资源查找规则见[资源包材质](/zh/textures)。
 
-1. 资源包模型
-2. 内置 partial shape 或色块
-3. 资源包 `particle` 纹理（如果可用）
-4. 品红色 unknown 方块
+客户端 jar 和资源包需要另行提供。仓库不分发 Minecraft 资产，使用时应遵守 Minecraft EULA 和资源包许可。
 
-使用 `materials --json` 查看覆盖率和缺失统计：
-
-```bash
-blockscope materials model.litematic --client-jar client.jar --json
-```
-
-非 JSON 的 `render` 输出也会打印材质诊断。完整材质规则见 [资源包材质说明](/zh/textures)。
-
-## 资产政策
-
-资源包、客户端 jar 由使用者自行提供；请确保其使用符合 Minecraft EULA。本仓库不包含 `.jar`、`resourcepacks/`、Minecraft 贴图或其他 Minecraft 资产。
-
-## 相关文档
-
-- [CLI 命令](/zh/user/cli)
-- [限制与安全](/zh/user/limits)
-- [故障排查](/zh/user/troubleshooting)
-- [English](/user/materials)
+[命令参考](/zh/user/cli) · [限制与安全](/zh/user/limits) · [故障排查](/zh/user/troubleshooting) · [English](/user/materials)

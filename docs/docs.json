@@ -58,19 +58,30 @@
             ]
           },
           {
-            "tab": "Technical Specs",
+            "tab": "Technical guide",
             "groups": [
               {
-                "group": "Pipeline Architecture",
-                "pages": ["litematic-format", "mesh-geometry", "rendering", "textures"]
+                "group": "Rendering a schematic",
+                "pages": ["litematic-format", "textures", "mesh-geometry", "rendering"]
               },
               {
-                "group": "System & Protocol",
+                "group": "Service and deployment",
                 "pages": ["engine-protocol", "deployment"]
               },
               {
-                "group": "Performance",
-                "pages": ["performance", "performance-preview", "performance-interactive"]
+                "group": "Measuring performance",
+                "pages": ["backend-selection", "performance-preview", "performance-interactive"]
+              },
+              {
+                "group": "Benchmark archive",
+                "pages": [
+                  "performance-2026-12-28",
+                  "performance",
+                  "performance-cpu-history",
+                  "performance-baselines-history",
+                  "performance-geometry-history",
+                  "performance-interactive-history"
+                ]
               }
             ]
           }
@@ -120,28 +131,37 @@
             ]
           },
           {
-            "tab": "技术规格",
+            "tab": "技术文档",
             "groups": [
               {
-                "group": "管线架构",
+                "group": "从投影到图像",
                 "pages": [
                   "zh/litematic-format",
+                  "zh/textures",
                   "zh/mesh-geometry",
-                  "zh/rendering",
-                  "zh/textures"
+                  "zh/rendering"
                 ]
               },
               {
-                "group": "系统与协议",
+                "group": "服务与部署",
                 "pages": ["zh/engine-protocol", "zh/deployment"]
               },
               {
-                "group": "性能",
+                "group": "性能分析",
                 "pages": [
-                  "zh/performance",
-                  "zh/performance-baselines-history",
+                  "zh/backend-selection",
                   "zh/performance-preview",
-                  "zh/performance-interactive",
+                  "zh/performance-interactive"
+                ]
+              },
+              {
+                "group": "实验记录",
+                "pages": [
+                  "zh/performance-2026-12-28",
+                  "zh/performance",
+                  "zh/performance-cpu-history",
+                  "zh/performance-baselines-history",
+                  "zh/performance-geometry-history",
                   "zh/performance-interactive-history"
                 ]
               }

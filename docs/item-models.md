@@ -1,17 +1,7 @@
 # Item Models
 
-`ItemRenderContext::for_stack(stack, display_context)` derives saved crossbow
-charge state from legacy `Charged` / `ChargedProjectiles` or normalized
-`minecraft:charged_projectiles`, including the firework model branch. It leaves
-use/charge animation inputs at their static defaults. Item attachments use this
-context and supply their holder type.
-
-Item display transforms follow vanilla `T * RX * RY * RZ * S * T(-0.5)`:
-translation stays outside rotation/scale; left-hand X translation and Y/Z angles
-are mirrored. This differs from part-pose Euler composition.
-
-`blockscope-item` 把物品栈解析为静态物品几何，供实体附件、物品展示框、`item_display`
-和方块实体物品共用。模块输出方块单位的 `ModelQuad`，世界放置留给 mesh 层。
+`blockscope-item` 将物品栈解析为静态物品几何，供实体附件、物品展示框、`item_display`
+和方块实体物品共用。模块输出以方块为单位的 `ModelQuad`；mesh 层负责世界坐标放置。
 
 ## API
 
@@ -24,9 +14,20 @@ let mesh = snapshot.resolve(&stack, data_version, &ItemRenderContext::default())
 
 - `ItemRenderer` 加载物品定义、模型和贴图。
 - `ItemSnapshot` 不可变、`Send + Sync`、无 IO/无锁。
-- `ItemMesh.quads` 已应用显示上下文变换；`special` 非空时由后续 handler 生成几何。
+- `ItemMesh.quads` 已应用显示上下文变换。成功生成的内置特殊模型也直接输出 quad；
+  `special` 非空表示仍有未解析描述符。
 - `ItemRenderContext` 的默认值确定：`Fixed`、时间 0、主世界、无 local time、
   compass 0、未使用物品。
+
+## Render Context and Transforms
+
+`ItemRenderContext::for_stack(stack, display_context)` 从旧版
+`Charged` / `ChargedProjectiles` 或归一化的 `minecraft:charged_projectiles`
+派生弩的保存装填状态，包括烟花模型分支。使用/装填动画输入保持静态默认值。
+物品附件使用该上下文，并提供 holder type。
+
+物品显示变换按原版 `T * RX * RY * RZ * S * T(-0.5)` 组合：平移不参与旋转和缩放；
+左手的 X 平移及 Y/Z 角度取反。该顺序不同于部件姿态的欧拉角组合。
 
 ## Item Stack
 
@@ -88,7 +89,7 @@ let mesh = snapshot.resolve(&stack, data_version, &ItemRenderContext::default())
 
 ## Special Models
 
-`special` 只返回 `SpecialItemModel` 描述符：
+特殊模型定义先解析为 `SpecialItemModel` 描述符，包含：
 
 - `kind`
 - `base` 模型（提供 display、gui light、particle）
@@ -99,8 +100,15 @@ let mesh = snapshot.resolve(&stack, data_version, &ItemRenderContext::default())
 copper_golem_statue、decorated_pot、end_cube、hanging_sign、head、player_head、
 shield、shulker_box、standing_sign、trident。
 
-实际几何由后续模块注册；未注册 handler 会保留描述符并计入
-`missingSpecialHandlers`。
+`prepare` 尝试将可处理的描述符转换为内置几何，加载其贴图和组件，并在成功后注册
+对应 handler。`resolve` 直接输出这些几何的变换后 quad，不要求下游再次生成。
+未解析描述符保留在 `ItemMesh.special` 中，并计入 `missingSpecialHandlers`；
+仅手动注册名称不会生成几何。
+
+支持范围受 data version、模型选项、组件和资源可用性限制。`end_cube` 需要原版
+投影多层 portal/gateway shader，当前 quad 材质契约不能表示该效果，因此产生诊断。
+`bundle/selected_item` 依赖瞬态 GUI 选择状态，不根据保存栈推断。handler 覆盖扫描
+不替代最终网格或视觉验证。
 
 ## Snapshot and Coverage
 
@@ -117,9 +125,12 @@ cargo xtask item-coverage --jar <client.jar> --version 26.2 --require-complete
 definition/property/tint/namespace、缺失贴图和缺失 special handler。旧版扫描
 `models/item` 根模型，排除被 parent/override 引用的子模型。
 
-当前 26.2 结构扫描：1537 个 item，0 个 missing model，62 个 special handler
-未注册，另有 64 个 trim 变体贴图在本地 Fabric jar 中缺失。`--require-complete`
-因此在 special handler 和 trim 贴图完成前保持红色。
+### 26.2 结构扫描记录
+
+一次本地 Fabric JAR 扫描记录了 1537 个 item、0 个 missing model、62 个未注册
+special handler，以及 64 个缺失的 trim 变体贴图。该次 `--require-complete`
+未通过。这是当时输入与注册状态的结果，不代表当前 handler 数量，也不构成完整
+物品几何或视觉验收。
 
 ## Boundaries
 

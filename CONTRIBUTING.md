@@ -24,7 +24,7 @@
 
 ## 开发环境
 
-需要 Rust stable 工具链。项目使用 edition 2024，建议 Rust 1.85 或更新。
+项目使用 Rust 2024 edition，需要 Rust 1.100 或更新的稳定版。
 
 ```bash
 git clone https://github.com/Linvin-1233/Blockscope.git

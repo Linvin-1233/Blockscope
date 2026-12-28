@@ -1,50 +1,33 @@
 ---
 title: "Blockscope 文档"
-description: "高性能 Minecraft .litematic 投影文件解析器、网格生成器、CPU/GPU 渲染器与 MP4/GIF 视频导出工具"
+description: "渲染 Minecraft 投影、统计方块用量并导出相机动画。"
 ---
 
-## 欢迎使用 Blockscope
+Blockscope 读取 `.litematic` 文件，无需运行 Minecraft。[安装后](/zh/user/getting-started)，在投影文件所在目录执行以下命令，将 `model.litematic` 替换为输入文件名：
 
-**Blockscope** 是一个用 Rust 编写的离线、独立 Minecraft 投影文件检查与渲染引擎。它将 `.litematic` 文件转换为 Scene IR，生成纯色方块或带材质网格（OBJ/PLY），并在 CPU 或可选离屏 GPU 后端上生成正交 PNG，还可通过外部 ffmpeg 导出关键帧 MP4/GIF。无需运行中的 Minecraft 客户端。
+```sh
+blockscope render model.litematic --views 45,225 --output view.png
+```
+
+该命令渲染相差 180° 的两个视角，输出 `view-45.png` 和 `view-225.png`。
 
 <CardGroup cols={2}>
-  <Card title="快速开始" icon="rocket" href="/zh/user/getting-started">
-    安装预编译程序，几秒内渲染第一个投影。
+  <Card title="安装与快速开始" icon="download" href="/zh/user/getting-started">
+    安装发布版程序并渲染 PNG。
   </Card>
-  <Card title="CLI 参考" icon="terminal" href="/zh/user/cli">
-    了解检查、校验、网格化与渲染所用的命令。
+  <Card title="材质与资源包" icon="palette" href="/zh/user/materials">
+    使用原版或自定义贴图替代纯色显示。
   </Card>
-  <Card title="用户指南" icon="book-open" href="/zh/user/index">
-    查阅安装、材质、部署与故障排查指南。
+  <Card title="命令参考" icon="terminal" href="/zh/user/cli">
+    统计方块、调整相机、导出网格或视频。
   </Card>
-  <Card title="技术规格" icon="microchip" href="/zh/rendering">
-    深入了解 CPU/GPU 渲染、网格几何、性能与 stdio 协议。
+  <Card title="故障排查" icon="wrench" href="/zh/user/troubleshooting">
+    排查文件读取、贴图缺失和内存不足等问题。
   </Card>
 </CardGroup>
 
-## 核心能力
+## 应用集成
 
-<Steps>
-  <Step title="1. 容器解析（阶段 1）">
-    流式、内存受限的 NBT 读取器，可解析 `.litematic` 文件（v1 至 v7）。重建区域层级、解析调色板，并将方块状态规范化为可查询的 `Scene`。
-  </Step>
-  <Step title="2. 网格几何（阶段 2）">
-    将场景几何分页为 16³ 体素区块，自动执行面剔除、平滑环境光遮蔽（AO）与四边形去重，并导出为标准 Wavefront OBJ 与 Stanford PLY。
-  </Step>
-  <Step title="3. 光栅化（阶段 3）">
-    分块软件光栅化器将内置纯色方块调色板或官方 Java 资源包材质渲染为抗锯齿正交 PNG。可选离屏 `wgpu` 后端复用同一套场景与网格管线；CPU 仍是逐字节参考。
-  </Step>
-  <Step title="4. 服务协议（阶段 4）">
-    基于 stdio JSONL 协议 v5 的隔离式单任务 worker（`serve` / `supervise`）、supervisor 进程管理、图片与视频任务，以及可预期的错误处理。
-  </Step>
-  <Step title="5. 视频导出">
-    关键帧相机时间线通过外部 ffmpeg 4.4+ 导出 MP4 或 GIF，可使用 CPU 或 GPU 帧会话，并可选硬件编码。
-  </Step>
-</Steps>
+[服务模式](/zh/user/service)通过标准输入输出收发 [JSON 消息](/zh/engine-protocol)，处理连续任务。[Cloudflare Workers](/zh/user/cloudflare-workers)提供独立的 HTTP PNG 渲染接口。
 
-## 文档导航
-
-- **用户指南**：安装、CLI 参数、资源包、视频导出、Docker、Cloudflare Workers 与服务模式的完整中文指南。
-- **技术规格**：渲染数学、网格格式、性能基线、引擎协议与部署资源的详细说明。
-
-通过语言选择器切换简体中文和英文。
+[用户指南](/zh/user/index) · [投影文件格式](/zh/litematic-format) · [网格几何](/zh/mesh-geometry) · [渲染过程](/zh/rendering)

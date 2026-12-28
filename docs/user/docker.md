@@ -1,41 +1,22 @@
 ---
 title: "Docker"
-description: "Build and run the Blockscope container with mounted assets and job directories."
+description: "Container builds, filesystem mounts, resource allocation, and rendering dependencies."
 ---
 
-The image contains only `blockscope`; it does not include Minecraft assets. Mount the client jar, resource packs, and job directory at runtime.
+## Image build and startup check
 
-## Build
+Build the default CPU image from the repository root. The second command starts a worker and sends a shutdown request to check startup and exit behavior.
 
-```bash
+```sh
 docker build -t blockscope .
+printf '%s\n' '{"type":"shutdown"}' | docker run --rm -i blockscope serve
 ```
 
-The default image is CPU-only. GPU builds need the host driver, device
-passthrough, and the optional feature:
+The container runs as `render` (UID `10001`) in `/data`. The image contains no Minecraft assets. Replace `/host/client.jar` and `/host/jobs` with actual host paths.
 
-```bash
-docker build --build-arg GPU=1 -t blockscope:gpu .
-```
+## Single worker
 
-On Linux this requires a Vulkan or D3D12-capable host and the corresponding
-device nodes (for example `--device /dev/dri`); the container does not bundle
-drivers. GPU output is approximate and `auto` still falls back to the CPU when
-no adapter is visible.
-
-MP4/GIF jobs need an ffmpeg 4.4+ executable inside the container. The default
-image does not bundle ffmpeg; install it in a derived image or mount a static
-binary and pass `--ffmpeg` when it is not on `PATH`.
-
-## Capacity
-
-```bash
-docker run --rm --cpus=1 --memory=1g blockscope capacity --json
-```
-
-## Run a Worker
-
-```bash
+```sh
 docker run --rm -i \
   --cpus=2 --memory=2g \
   -v /host/client.jar:/assets/client.jar:ro \
@@ -43,35 +24,38 @@ docker run --rm -i \
   blockscope serve --client-jar /assets/client.jar
 ```
 
-The container working directory is `/data`. Input paths and `outputDir` must be absolute paths visible inside the container.
+`-i` keeps standard input open. After the worker sends `hello`, send one [JSON request](/user/service) per line.
 
-## Run a Supervisor
+Use absolute paths inside the container. For example, if the host file is `/host/jobs/model.litematic`, set `input.path` to `/data/model.litematic`. Set `outputDir` to `/data/out` to write images to `/host/jobs/out` on the host. Give `render` permission to read the schematic and write to the output directory. Mount the client jar read-only.
 
-```bash
+## Allocate CPU and memory
+
+`capacity` reports suggested worker counts, thread counts, and resolution for the configured container limits:
+
+```sh
+docker run --rm --cpus=1 --memory=1g blockscope capacity --json
+```
+
+For one CPU and 1 GiB of memory, the recommended starting configuration is one worker, one thread, and a lower resolution. The following example allocates four CPUs and 4 GiB of memory to two workers with two threads each:
+
+```sh
 docker run --rm -i \
   --cpus=4 --memory=4g \
   -v /host/client.jar:/assets/client.jar:ro \
   -v /host/jobs:/data \
-  blockscope supervise \
-    --workers 2 --threads 2 \
-    --client-jar /assets/client.jar
+  blockscope supervise --workers 2 --threads 2 --client-jar /assets/client.jar
 ```
 
-## Smoke Test
+## GPU and video dependencies
 
-```bash
-printf '%s\n' '{"type":"shutdown"}' |
-  docker run --rm -i blockscope serve
+GPU support requires `--build-arg GPU=1`:
+
+```sh
+docker build --build-arg GPU=1 -t blockscope:gpu .
 ```
 
-## Sizing
+The image contains no GPU drivers. Linux hosts require installed drivers and container access to the Vulkan device. For devices under `/dev/dri`, add `--device /dev/dri` before the image name and use `blockscope:gpu` as the image. If no adapter is available, `auto` uses the CPU. Output pixels can vary across drivers.
 
-`capacity` reads cgroup CPU/memory limits and suggests worker, thread, and default-resolution settings. On a 1 CPU / 1 GiB host, prefer one worker, one thread, and a smaller resolution; increase concurrency only on larger hosts.
+MP4 and GIF export require ffmpeg 4.4 or later inside the container. The default image omits ffmpeg. Install it in a derived image or mount a static binary. If the binary isn't on `PATH`, pass its container path to `--ffmpeg`.
 
-See [Deployment](/deployment) for the full deployment guide.
-
-## See Also
-
-- [Service Mode](/user/service)
-- [Limits and Security](/user/limits)
-- [中文](/zh/user/docker)
+[Deployment](/deployment) · [Limits and security](/user/limits) · [简体中文](/zh/user/docker)

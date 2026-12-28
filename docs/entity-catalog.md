@@ -1,7 +1,8 @@
 # Entity Catalog
 
-`blockscope-entity` 是实体渲染的注册表和模型数据层。它把 Scene IR 中的
-`Entity` 解析为 `ResolvedEntity`，但不加载贴图、不生成 quad、不渲染。
+`blockscope-entity` 提供实体注册表、模型族和静态状态解析，将 Scene IR 中的
+`Entity` 转换为 `ResolvedEntity`。贴图加载、quad 生成和渲染由下游模块负责。
+本文分别说明数据契约、解析规则、版本验证范围和模型验收要求。
 
 ## 数据文件
 
@@ -63,7 +64,7 @@ crates/entity/data/models/misc.json
 
 - `versions.min` / `versions.max` 是 Minecraft data version，包含端点。
 - 26.1、26.2、26.3 使用同一实体契约：26.2 记录覆盖 4786..5023。
-- 同一 id 可以有多个不重叠的版本范围，用于更早版本的模型变化。
+- 同一 id 可以有多个不重叠的版本范围，用于表示不同版本的模型。
 - `defaultVariant` 必须存在、不能带 `when`，并且必须是变体列表的最后一项。
 - 非默认变体必须带 `when`，否则永远不可达。
 
@@ -111,7 +112,7 @@ crates/entity/data/models/misc.json
   使用 `"textureSizes": { "2": [128, 128] }`，基础/眼睛仍使用 32×32。
   覆盖只影响 UV 归一化，不改变 cuboid 尺寸；零尺寸会被拒绝。
 - `translation` 是 root 缩放之后的方块单位偏移。ghast/elder 使用未缩放的 box
-  与变体 `scale` 保留原始 UV 尺寸，再应用 baked root 的残余 Y 偏移。
+  和变体 `scale`，以保留原始 UV 尺寸，再应用 baked root 的残余 Y 偏移。
 - `pose.numericScaleBindings` 对整数 NBT 执行 `clamp(value + offset)` 后的
   `value * multiplier + addend`，再乘入模型 scale；缺失/错误类型使用 `default`。
   offset 使用饱和整数加法；clamp 必须有序、区间端点缩放必须为有限正数。
@@ -191,8 +192,8 @@ crates/entity/data/models/misc.json
 }
 ```
 
-没有 `default` 的 selector 在未命中时表示该槽位按设计缺失，fixture audit
-不会把这种可选覆盖层视为未覆盖值。
+没有 `default` 的 selector 在未命中时表示该槽位按设计缺失。fixture audit
+不将这种可选覆盖层计为未覆盖值。
 
 ## Versioned Texture Aliases
 
@@ -209,17 +210,19 @@ crates/entity/data/models/misc.json
 加载贴图前应用别名，`EntityMaterialKey` 也包含 `data_version`，避免同一
 snapshot 内跨版本复用错误材质。
 
-`entity-fixture-audit --jar` 会用真实 client jar 检查所有已解析实体材质路径，
-并把缺失贴图按 ID/variant/path 报告。当前结果：
+`entity-fixture-audit --jar` 使用指定 client JAR 检查已解析实体材质路径，
+并按 ID/variant/path 报告缺失贴图。已记录的本地测试结果如下：
 
 - 1.20.1 fixture + 1.20.1 jar：0 个缺失实体贴图
 - 同一 fixture 强制 data version 4671 + 1.21.11 jar：0 个缺失实体贴图
 - 同一 fixture 强制 data version 4903 + 26.2 jar：0 个缺失实体贴图
 
-1.20.1、1.21.11、1.12.2 的原始 jar 是未重映射的官方 client jar；26.2-Fabric
-已经带可读类名。资源路径和 data version 可以直接验证，但模型反射需要先重映射。
+上述本地资源中，1.20.1、1.21.11、1.12.2 为未重映射的官方 client JAR，
+26.2-Fabric 带可读类名。资源路径和 data version 可直接检查。
+按可读类名反射模型前，需要重映射旧版 JAR；支持的历史 ABI 也可使用下文的
+显式提取 profile。
 
-本地重映射流程（产物只放临时目录，不提交）：
+本地重映射流程如下，产物仅保存在临时目录：
 
 ```powershell
 # 1. 官方 mappings 的 class 行是 named -> obf，ART 需要 --reverse
@@ -233,11 +236,11 @@ cargo xtask entity-model-layer `
 ```
 
 `ModelDump` 对缺少 `xScale`/`yScale`/`zScale` 的旧 `PartPose` 使用 1.0 默认值。
-本地已用同样流程重映射 1.20.1 和 1.21.11。1.20.1 与 1.21.11 的层通过
-`entity-model-audit --version 1.20.1` 逐族比较；12 个 1.20.1 专用族和 18 个
-跨版本族在该表中与 baked layer 完全一致。其余依赖 renderer 级 root scale、
-透明包装部件或 renderer 级贴图偏移的族（马/驴/骆驼、北极熊、猫、青蛙、嗅探兽、
-弹射物）改用原始 1.20.1 与 1.21.11 dump 对比，不在该表中强行归一化。
+本地记录使用上述流程重映射了 1.20.1 和 1.21.11，并通过
+`entity-model-audit --version 1.20.1` 的逐族表比较模型层：12 个 1.20.1 专用族
+和 18 个跨版本族与对应 baked layer 一致。依赖 renderer 级 root scale、
+透明包装部件或贴图偏移的族（马/驴/骆驼、北极熊、猫、青蛙、嗅探兽、弹射物）
+使用原始 1.20.1 与 1.21.11 dump 对比，不纳入该归一化表。
 
 1.20/1.21.11 旧版几何放在 `data/models/legacy_1_20/` 和
 `data/models/legacy_1_21_11.json`，对应实体记录放在
@@ -258,12 +261,12 @@ goat、panda、polar bear、turtle、axolotl、wolf、sniffer 幼体已经按 1.
 turtle 的预测 pivot/scale 与 1.21.11 对应 `*_BABY` baked layer 完全一致。
 `entity-model-baby` 会从 1.20.1 模型类反射出分组路径和参数，供该转换复现。
 
-已知剩余差异：1.20.1 的 127 个 family 已验证，矩阵缺口为 0；但以下内容不在
-该矩阵范围内：`reviewed` 仍为 0（无视觉验收）；运行时动画、坐/躺姿态、马铠、
-成年 donkey/mule 的鞍/箱覆盖层、warden 的自发光 shader、wither 的加法 shader、
-船的 water patch、部分 1.21.11 baby 仍使用 26.2 几何、箭矢双平面 quad 的精确
-朝向，以及 49 类方块实体。矩阵只证明 1.20.1 基础几何和记录选择，不等于最终
-渲染或视觉验收。
+1.20.1 矩阵的记录覆盖 127 个 family，矩阵缺口为 0，`reviewed` 计数仍为 0。
+该结论仅限 1.20.1 基础几何和记录选择，不包含运行时动画、坐/躺姿态、马铠、
+成年 donkey/mule 的鞍/箱覆盖层、warden 自发光 shader、wither 加法 shader、
+船的 water patch、箭矢双平面 quad 的精确朝向或 49 类方块实体。
+部分 1.21.11 baby 仍复用 26.2 几何，也不属于该版本矩阵的证明范围。
+最终网格和视觉表现使用独立验收流程。
 
 ## Predicates
 
@@ -295,9 +298,13 @@ turtle 的预测 pivot/scale 与 1.21.11 对应 `*_BABY` baked layer 完全一�
 
 `EntityCatalog::resolve(entity, data_version)`：
 
-1. 按 id 查找版本条目；选择包含 `data_version` 且 `min` 最大的条目。
-2. 没有匹配范围时选择最近的较低版本，并设置 `version_fallback`。
-3. 按顺序匹配变体；没有命中时使用默认变体并设置 `variant_fallback`。
+1. 按 id 查找版本条目，选择包含 `data_version` 且 `min` 最大的条目。
+   内置 catalog 对未列为正式 release 的 data version 仍设置 `version_fallback`；
+   箭矢还要求该版本具有纹理状态取证。
+2. 没有匹配范围时选择 `min` 不大于目标版本的最近条目；若目标早于全部条目，
+   选择最早条目。两种情况均设置 `version_fallback`。
+3. 按声明顺序匹配变体；默认项本身是不带谓词的最终匹配项。
+   异常情况下没有任何匹配项时，使用默认变体并设置 `variant_fallback`。
 4. 未知 id 使用通用盒模型，`known = false`。
 5. `parts` 变体解析到模型族；其他 kind 只返回描述符。
 6. 解析静态姿态：`Rotation`、部件绑定、可见性、缩放。
@@ -306,9 +313,9 @@ turtle 的预测 pivot/scale 与 1.21.11 对应 `*_BABY` baked layer 完全一�
 
 ## Typed State
 
-`EntityState` 不属于 variant：variant 决定模型/贴图，state 决定同一模型内部的
-渲染值。它目前覆盖经验球、熔炉矿车、interaction 和 attachment 数值状态，
-后续继续吸收其余 NBT 视觉字段。
+variant 决定模型和贴图，`EntityState` 保存同一模型内部的渲染状态。
+状态解析包括经验球、interaction、掠夺者、熔炉矿车、shulker 及 attachment
+数值状态，也保留部分不直接生成静态几何的动态字段。
 
 - `ExperienceOrb` 保存 `Value`、`Age`，并按 vanilla 阈值映射到 4x4、
   16px 网格中的 11 个 sprite。billboard 直接使用该 sprite 的 UV 子矩形。
@@ -338,7 +345,7 @@ turtle 的预测 pivot/scale 与 1.21.11 对应 `*_BABY` baked layer 完全一�
   烟花 `ShotAtAngle` 和掉落物 `Age` 也会进入类型化状态，但它们是动态、
   粒子或相机相关值，不单独生成静态模型。
 
-## Coverage
+## Coverage and Audit Commands
 
 ```powershell
 cargo xtask entity-coverage
@@ -350,21 +357,23 @@ cargo xtask entity-fixture-audit --litematic <file> --force-limits --data-versio
 cargo xtask entity-model-audit --jar <1.20.1-remapped.jar> --libraries <dir> --version 1.20.1
 ```
 
-当前 26.2 基线：157/157 个非玩家唯一 ID、269 条版本记录（含 1.20.1/1.21.11
-legacy 记录）、535 个变体、222 个 family、0 个缺失 special handler。`reviewed`
-仍为 0，因此 `entity-coverage --require-complete` 会继续失败；26.2 ID 覆盖不等于
-视觉、变体或旧版本验收完成。1.20-1.21.1 的 `boat`/`chest_boat`/`potion` 旧 ID 已单独注册；
-1.20.1 的 124 个 fixture ID 现在都有 3465 覆盖记录，版本回退为 0。
+已记录的 26.2 catalog 基线为：157/157 个非玩家唯一 ID、269 条版本记录
+（含 1.20.1/1.21.11 legacy 记录）、535 个变体、222 个 family、0 个缺失
+special handler，`reviewed` 计数为 0。该次 `entity-coverage --require-complete`
+未通过。26.2 ID 覆盖不代表视觉、全部变体或旧版本验收完成。
+1.20-1.21.1 的 `boat`/`chest_boat`/`potion` 旧 ID 单独注册；该次 1.20.1
+fixture 的 124 个 ID 均有 3465 覆盖记录，版本回退为 0。
 
 `entity-fixture-audit` 直接读取真实投影实体 NBT，按 region 的 data version 解析，
 并报告未知 ID、版本/变体回退、selector 未覆盖值以及模型没有消费的 NBT key。
-本地 1.20.1 全实体投影结果：198,556 个实体、124 个唯一 ID、1 个 player 未知、
-0 个 ID 走版本回退、0 个 selector 未覆盖值、0 个未消费 key。经验球
-sprite、interaction 尺寸、雪傀儡南瓜、熔炉矿车燃料、马匹纹路、shulker
-朝向/Peek 以及剩余动态/粒子/相机状态都已进入类型化解析。0 个未消费 key
-不等于视觉验收：`reviewed` 仍为 0，且动态动画没有离线逐帧证明。
+已记录的本地 1.20.1 全实体投影审计包含 198,556 个实体、124 个唯一 ID、
+1 个未知 player、0 个 ID 版本回退、0 个 selector 未覆盖值和 0 个未消费 key。
+解析范围包括经验球 sprite、interaction 尺寸、雪傀儡南瓜、熔炉矿车燃料、
+马匹纹路、shulker 朝向/Peek，以及保留的动态/粒子/相机状态。
+未消费 key 为 0 只说明字段已进入解析或分类；该次 `reviewed` 计数为 0，
+动态动画也没有离线逐帧验证结果。
 
-本地精确模型审计使用反射 dumper；需要 `javac`/`java` 和 26.2 的库目录：
+本地精确模型审计使用反射 dumper，需要 `javac`/`java` 和与目标 JAR 匹配的库目录：
 
 ```powershell
 cargo xtask entity-model-dump --jar <client.jar> `
@@ -389,12 +398,13 @@ cargo xtask entity-model-audit --jar <1.20.1-remapped.jar> --libraries <dir> --v
 `VERSION_AUDIT_SPECS` 中的 1.20.1 逐族表（12 个 legacy 族和 18 个复用族）。
 映射表不是全 catalog 或全版本覆盖。
 比较器会拒绝额外部件和未映射的纹理槽，并按容差做一对一 box 匹配。
-比较器已比较 box 的 `uvScale` 和 `visibleFaces`。旧逐族 normalizer 仍对非单位
-子部件 scale、多 root、root 自带 box 和缩放 root 下的 cube 明确报错；批量提取器
-能保留这些层级，但不以生成 JSON 代替最终顶点检查。此前的 50-family 通过记录
-不能替代这些检查。overlay 共享部件的完整变换等价性仍需最终顶点检查，审计成功不等于
-最终网格、运行时姿态或人工视觉验收成功。非零 family translation 会明确报告不支持；
-overlay rotation 始终比较，有旋转时也要求 pivot 一致，不能把绝对坐标相同视为变换等价。
+比较项还包括 box 的 `uvScale` 和 `visibleFaces`。旧逐族 normalizer 不支持非单位
+子部件 scale、多 root、root 自带 box 或缩放 root 下的 cube，并对此报错。
+批量提取器可保留相关层级，但候选 JSON 和此前的 50-family 通过记录均不能替代
+最终顶点检查。overlay 共享部件的完整变换等价性也需最终顶点验证。
+非零 family translation 会报告不支持；overlay rotation 始终参与比较，
+有旋转时还要求 pivot 一致，绝对坐标相同不足以证明变换等价。
+这些审计不覆盖最终网格、运行时姿态或人工视觉验收。
 
 ### 本地批量提取与离线复核
 
@@ -415,8 +425,8 @@ cargo xtask entity-sync --offline --validate-only <saved-output-directory>
 `extractor/` 的类文件、原始结果和日志保留用于复核。
 
 历史配置暂不提取实体注册表：`entityRegistryAvailable=false` 时，空实体列表不表示
-零缺失或零移除。原始层也不能证明构造器可见性、`setupAnim`、装备、材质选择、
-保存状态与版本差异正确；这些仍需显式实现、定向测试和用户逐项最终视觉审阅。
+零缺失或零移除。原始层不包含构造器可见性、`setupAnim`、装备、材质选择、
+保存状态及版本差异的完整行为；这些行为使用独立实现、定向测试和逐项视觉验收。
 
 `entity-model-layer` 读取 `LayerDefinitions.createRoots()` 的 baked layer，包含
 原版的 baby transform、外层和 overlay，适合生成精确模型数据；`entity-model-dump`
@@ -427,14 +437,15 @@ cargo xtask entity-sync --offline --validate-only <saved-output-directory>
 
 库版本从官方 `26.2.json` 的 `libraries` 列表获取；仓库不提交 jar 或库文件。
 
-报告包含实体数、变体数、模型族数、reviewed 计数、未 reviewed 条目和缺失的
-special handler。`--require-complete` 是发布门禁；开发期允许未完成条目。
+覆盖报告包含实体数、变体数、模型族数、reviewed 计数、未 reviewed 条目和缺失的
+special handler。默认报告允许列出未完成项；`entity-coverage --require-complete`
+将这些项作为门禁失败条件。
 
 ## Version Verification Matrix
 
-`xtask/data/version_verification.json` 记录每个版本实际引用的 family 及其验证状态。
-`version_fallback` 只说明实体有版本记录，不能说明 family 与旧版 baked layer 一致；
-该矩阵补上这一层证据。
+`xtask/data/version_verification.json` 记录各版本实际引用的 family 及其验证状态。
+未触发 `version_fallback` 只说明命中了可用版本记录，不能证明 family 与目标版本的
+baked layer 一致；矩阵单独记录几何来源和验证证据。
 
 状态：
 
@@ -454,11 +465,12 @@ cargo xtask entity-version-audit --version 1.20.1 `
 
 `entity-version-check` 不需要 jar，已接入 `cargo xtask check` / `just check`：
 新出现的未登记 family、失效的矩阵条目、缺少 layer/evidence 的条目都会失败。
-`gapBudget` 是已知缺口的棘轮：实际缺口超过预算失败；低于预算会提示调低。
-`--require-complete` 供发布门禁使用，要求 `explicit-gap` 为 0。
-当前 1.20.1 矩阵：127 个 family，29 个 match、16 个 legacy、81 个 renderer、
-1 个 no-geometry，0 个 explicit-gap；`--require-complete` 通过。该门禁只覆盖
-基础几何和记录选择，不覆盖视觉验收、动画、shader 或方块实体。
+`gapBudget` 限制已登记缺口数量：实际缺口超过预算时失败，低于预算时提示降低预算。
+`--require-complete` 要求 `explicit-gap` 为 0。
+已记录的 1.20.1 矩阵结果为：127 个 family，29 个 match、16 个 legacy、
+81 个 renderer、1 个 no-geometry、0 个 explicit-gap；
+该次 `--require-complete` 通过。其范围仅限基础几何和记录选择，
+不覆盖视觉验收、动画、shader 或方块实体。
 
 `entity-version-audit` 读取矩阵中所有带 `layers` 的 `verified-match` /
 `verified-legacy` 条目，对真实 1.20.1 jar 逐族比较。`.github/workflows/entity-audit.yml`
@@ -470,44 +482,47 @@ cargo xtask entity-version-audit --version 1.20.1 `
 悦灵持物挂在 body 空间；恼鬼持物挂在对应 arm 空间，使用各自的缩放和位移，
 再应用公共第三人称物品变换。静态帧固定 tick=0，包含模型零时刻的身体、手臂、
 翅膀姿态及悦灵浮动偏移。变换依据本地 1.20.1 与 26.2 字节码核对，
-其他版本的正式一致性仍需各自证据和用户审阅。
+该来源不证明其他版本的一致性；各版本的证据和视觉验收分别记录。
 
-悦灵 holding/dancing 插值进度不是保存字段，固定为 0，不因拿着物品而猜成完整持物动画。
-`VexFlags` 可作为显式渲染标志选择冲锋姿态与纹理，但不声称原版保存 NBT 含此字段，
-也不从目标、速度或物品反推冲锋。缺失的瞬态上下文不能靠合成字段补成原始保存事实。
+悦灵 holding/dancing 插值进度不是保存字段，静态渲染固定为 0，不根据持物状态推断
+动画进度。`VexFlags` 可作为显式渲染标志选择冲锋姿态与纹理，但它不属于这里确认的
+原版保存字段。渲染器不从目标、速度或物品推断冲锋，也不将合成瞬态值视为保存事实。
 
 雪傀儡缺失 `Pumpkin` 时保留原版默认南瓜；只有显式 false 才视为被剪过。
-四个本地 JAR 的保存字段读取／初始化字节码均已核查，但没有据此批准视觉表现。
+本地四个 JAR 的保存字段读取和初始化字节码已有核查记录；该记录仅证明字段语义，
+不授予视觉批准。
 
-普通 `Invisible` 会同时隐藏蘑菇牛的蘑菇和雪傀儡的南瓜，不把这些原生附加层误当作
-仍可见的装备。蘑菇牛层的数值变换已核查四个本地 JAR 的字节码；这不等于批准其
-全部模型或版本。`Glowing` 的原版描边还需要专用绘制通道与观察者／队伍上下文：
-当前保留可绘制表面并报告 `ENTITY_MESH_MISSING_CONTEXT`，隐身时不以实色附加层冒充描边。
+普通 `Invisible` 同时隐藏蘑菇牛的蘑菇和雪傀儡的南瓜；这两类原生附加层不按
+可见装备处理。蘑菇牛层的数值变换已有本地四个 JAR 的字节码核查记录，
+范围不包含全部模型或其他版本。`Glowing` 描边需要专用绘制通道及观察者/队伍上下文；
+当前保留可绘制表面并报告 `ENTITY_MESH_MISSING_CONTEXT`，
+隐身时不以实色附加层替代描边。
 
 药箭的纹理状态仅在四个已取证数据版本（3465、4556、4671、4903）补齐：
 旧版保存根字段 `Color` 优先于 `Potion`／`CustomPotionEffects`；现代版读取拾取物
 `item.components.minecraft:potion_contents`，不借旧根字段或物品名称推测效果。
-四个本地 renderer 均判断有符号颜色 `> 0`，不是 `!= -1`。现代推导色带不透明
-ARGB alpha、为负数；自定义整数保持其原始有符号值。旧版空效果列表与非空但
-全隐藏的效果列表也不同。这里只切换该版本原生 tipped atlas，不给整个箭体染色。
-旧版 billboard／版本回退、1.21.11 的几何来源以及方向、俯仰、shake 仍未完成；
-纹理选择的自动测试不构成完整实体支持或任何视觉批准。
+四个本地 renderer 均判断有符号颜色 `> 0`，不是 `!= -1`。现代推导色含不透明
+ARGB alpha，因此为负数；自定义整数保持原始有符号值。旧版空效果列表与非空但
+全隐藏的效果列表也采用不同规则。解析结果仅选择该版本原生 tipped atlas，
+不对整个箭体染色。旧版 billboard/版本回退、1.21.11 几何来源及方向、俯仰、shake
+仍有未完成项；纹理选择测试不覆盖完整箭矢几何或视觉验收。
 
-## Model Authoring Checklist
+## Model Acceptance Criteria
 
-每个模型和变体在标记 `reviewed: true` 前检查：
+模型和变体标记为 `reviewed: true` 必须满足以下条件：
 
-- [ ] 部件名、层级和 pivot 与原版一致。
-- [ ] box 的 `from`/`to`、`inflate`、`mirror` 正确。
-- [ ] UV 原点、贴图尺寸和贴图索引正确。
-- [ ] 静态姿态、`Pose` 绑定、可见性和缩放正确。
-- [ ] 变体谓词覆盖全部目标 NBT 字段。
-- [ ] 贴图路径存在，且没有提交 Minecraft 资产。
-- [ ] `sourceVersion` 记录模型来源版本。
-- [ ] 用户逐个批准本项版本、状态和变体的最终视觉验收；抽样不批准未审阅项。
+- 部件名、层级和 pivot 与原版一致。
+- box 的 `from`/`to`、`inflate`、`mirror` 正确。
+- UV 原点、贴图尺寸和贴图索引正确。
+- 静态姿态、`Pose` 绑定、可见性和缩放正确。
+- 变体谓词覆盖全部目标 NBT 字段。
+- 贴图路径存在，且未提交 Minecraft 资产。
+- `sourceVersion` 记录模型来源版本。
+- 用户明确批准该版本、状态和变体的最终视觉结果；抽样结果不扩展到未审阅项。
 
 ## Boundaries
 
 - 不加载贴图、不生成网格、不做动画。
-- 不静默回退未 reviewed 模型；发布门禁会失败。
+- `reviewed` 是验收元数据，不阻止运行时解析；`entity-coverage --require-complete`
+  对未验收项返回失败。
 - 不复制 Mojang 代码或资产；只记录几何事实和资源路径。

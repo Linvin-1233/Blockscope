@@ -1,292 +1,131 @@
 ---
 title: "Litematic Format"
-description: "Supported Litematic structures, coordinate normalization, packed block states, diagnostics, and input limits."
+description: "NBT container structure, packed block indices, signed region coordinates, entity origins, overlap semantics, and scene hashes."
 ---
 
-This document records the `.litematic` semantics verified or explicitly adopted in Phase 1. The implementation refers to the public source of upstream Litematica (LGPL-3.0) without copying its code:
+A Litematic file stores named regions with independent palettes, packed block indices, and entity records. Parsing validates the container before scene conversion normalizes coordinates and computes statistics. Region statistics count stored cells independently; mesh generation resolves overlaps before emitting faces.
 
-- [LitematicaSchematic.java](https://github.com/maruohon/litematica/blob/dc426db5b2ff93cc56790287d203d03944facf5d/src/main/java/fi/dy/masa/litematica/schematic/LitematicaSchematic.java)
-- [LitematicaBitArray.java](https://github.com/maruohon/litematica/blob/dc426db5b2ff93cc56790287d203d03944facf5d/src/main/java/fi/dy/masa/litematica/schematic/container/LitematicaBitArray.java)
-- [SchematicMetadata.java](https://github.com/maruohon/litematica/blob/dc426db5b2ff93cc56790287d203d03944facf5d/src/main/java/fi/dy/masa/litematica/schematic/SchematicMetadata.java)
-- Legacy tight-packing reference: [TightLongBackedIntArray.java](https://github.com/maruohon/litematica/blob/27efd02b5f691a8999f1ac3854269f9fa202b5ca/src/main/java/litematica/schematic/container/TightLongBackedIntArray.java)
+The examples use a region `A` containing one stone block. They derive its coordinates and packed index, then add an overlapping air region to distinguish stored non-air counts from visible geometry.
 
-`Standalone-Litematic-Renderer` has no LICENSE. It is used only to observe behavior, not as a source of code or assets.
+## Container decoding and fields
 
-## 1. Top-Level Structure
+`LitematicFile::parse_bytes` detects gzip, zlib, or uncompressed NBT from the header. It reads big-endian numbers and accepts Java modified UTF-8 as well as standard four-byte UTF-8 sequences. Normal decoding rejects extra decompressed bytes after the root tag. Decompression failures, malformed NBT, and decoder budget errors surface as `INVALID_NBT`.
 
-The root tag is a Compound:
+The root and each region are `Compound` tags. The table shows common encodings. Scalar integer fields also accept `Byte`, `Short`, `Int`, or `Long` values that fit the target range.
 
-```text
-Version                 Int
-SubVersion              Int, optional, introduced in v7
-MinecraftDataVersion    Int
-Metadata                Compound
-Regions                 Compound<regionName, Region>
-```
+| Scope | Field | Type and requirements |
+| --- | --- | --- |
+| Root | `Version` | Required `Int`, 1–7. Missing or mistyped: `INVALID_LITEMATIC`. Outside the supported range: `UNSUPPORTED_LITEMATIC_VERSION` |
+| Root | `SubVersion`, `MinecraftDataVersion` | Optional `Int`. The former appeared in v7. The latter defaults to `-1` |
+| Root | `Metadata`, `Regions` | Required `Compound` tags. Metadata can be empty. `Regions` must contain at least one named region. Invalid structure: `INVALID_LITEMATIC` |
+| Region | `Position`, `Size` | Required `Compound{x,y,z}` or a `List` of exactly three `Int` values. Sizes can be negative but not zero |
+| Region | `DataVersion` | Optional `Int`. Overrides the root `MinecraftDataVersion` for this region |
+| Region | `BlockStatePalette` | Nonempty `List<Compound>`, one entry per palette slot |
+| Region | `BlockStates` | Required `LongArray` of tightly packed palette indices in cell order |
+| Region | `TileEntities`, `Entities` | Optional `List<Compound>` for block entities and ordinary entities, respectively |
+| Region | `PendingBlockTicks`, `PendingFluidTicks` | Optional `List<Compound>`, introduced in v3 and v5 respectively. Nonempty lists trigger `PENDING_TICKS_IGNORED`. The parser counts ticks but never runs them |
 
-The implementation supports `Version` values `1..=7`. A missing or out-of-range value returns `UNSUPPORTED_LITEMATIC_VERSION`. A missing `MinecraftDataVersion` is recorded as `-1`.
+A successful `parse_bytes` call establishes container validity only. `LitematicFile::into_scene` validates the palette, every index, and the entities before computing bounds, statistics, and diagnostics. `blockscope validate model.litematic` performs both steps.
 
-Missing or incorrectly typed `Metadata` or `Regions`, or an empty `Regions`, returns `INVALID_LITEMATIC`.
+## Region coordinates and cell order
 
-## 2. Metadata
+Let `A` have `Position = [10,20,30]` and `Size = [-2,-3,-4]`. The size includes the starting cell. On each axis, a starting position `p` and signed size `s` put the opposite cell at `p + s - sign(s)`. Take the smaller endpoint as `origin` and `abs(s)` as `size`. A zero extent, an endpoint outside the coordinate limit, or region volume overflow produces `INVALID_REGION_BOUNDS`.
 
-The following fields are read and remain `None` when absent. They are hints only; statistics come from the actual block data:
+| Check | Result for A |
+| --- | --- |
+| Minimum corner `origin` and dimensions `size` | `[9,18,27]` and `[2,3,4]`, for 24 cells |
+| Exclusive upper bound `origin + size` | `[11,21,31]` |
+| Scene position `[10,20,29]` minus `origin` | Local position `[1,2,2]` |
+| Zero-based index `i = (y × sizeZ + z) × sizeX + x` | `(2 × 4 + 2) × 2 + 1 = 21` |
 
-```text
-Name, Author, Description
-EnclosingSize       Compound{x,y,z} or IntList[3]
-Origin              Compound{x,y,z}
-TimeCreated, TimeModified
-RegionCount
-TotalVolume, TotalBlocks
-BlockEntityCount, BlockTickCount
-McDataVersion, McVersion
-PreviewImageData    IntArray, only its length is recorded
-```
+**Negative sizes shift the minimum corner without reversing the indices.** X advances first, then Z, then Y. `Metadata.Origin` does not enter the calculation.
 
-A `METADATA_MISMATCH` diagnostic is emitted when `RegionCount`, `TotalVolume`, `TotalBlocks`, `BlockEntityCount`, or `BlockTickCount` differs from the computed value. A mismatch between `EnclosingSize` and scene bounds also emits a diagnostic.
+### Palette validation and cross-word indices
 
-## 3. Region Fields
+Each `BlockStatePalette` entry needs a string `Name`. A bare name gets the `minecraft:` namespace. Empty names, whitespace, an empty namespace or path, and multiple colons trigger `UNSUPPORTED_PALETTE_FORMAT`. Optional `Properties` is a compound of string values. Sorting its keys gives a canonical state such as `minecraft:oak_stairs[facing=east,half=top]`. Invalid palette structure or property types produce `INVALID_PALETTE`.
 
-Each region is a Compound:
+Let `N` count all palette entries, even unused ones. Each cell occupies `b = max(2, ceil(log2(N)))` bits. `PackedIndices` accepts up to 32 bits. A volume of `V` cells needs `ceil(V × b / 64)` longs.
 
-```text
-Position            Compound{x,y,z}
-Size                Compound{x,y,z}, negative values allowed
-DataVersion         Int, optional
-BlockStatePalette   List<Compound>
-BlockStates         LongArray
-TileEntities        List<Compound>, optional
-Entities            List<Compound>, optional
-PendingBlockTicks   List<Compound>, v3+
-PendingFluidTicks   List<Compound>, v5+
-```
+| Palette entries | 1–4 | 5–8 | 9–16 | 17–32 | 33–64 | 65–128 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Bits per cell | 2 | 3 | 4 | 5 | 6 | 7 |
 
-`Position` and `Size` also accept `List<Int>[3]` for compatibility.
+Treat each decoded `long` as an unsigned 64-bit pattern and read from least to most significant bit. Cell `i` starts in word `floor(i × b / 64)` at bit `(i × b) mod 64`. If the entry crosses the boundary, read its remaining high bits from the low end of the next word. There is no alignment gap.
 
-### 3.1 Negative Sizes and Coordinate Normalization
+For a six-entry palette in `A`, with air at slot 0 and stone at slot 5, the 24 cells need 72 bits, or two longs. Cell 21 starts at bit 63. Its palette index `5` is binary `101`: the low bit `1` occupies the highest bit of the first word, and `10` occupies the lowest two bits of the second. With every other cell set to air, the signed NBT values are `[-9223372036854775808, 2]`.
 
-Litematica's `Size` is a directional vector from `Position` to the opposite corner, so its components may be negative. Normalization uses:
+- Empty or short array, or any nonzero extra word: `BLOCK_STATE_DATA_LENGTH_MISMATCH`.
+- Extra words all zero: discard them and report `BLOCK_STATE_PADDING_IGNORED`. This accepts SlopeCraft 5.x files that allocate `V × b` longs instead of that many bits.
+- Index at least `N`: `INVALID_PALETTE_INDEX`. The error gives the region, local coordinates, cell index, and palette ID.
 
-```text
-end_offset = size > 0 ? size - 1 : size + 1
-end        = position + end_offset
-min        = min(position, end)
-max        = max(position, end)
-abs_size   = max - min + 1
-```
+## Block-entity and ordinary-entity coordinates
 
-For example, `Position = [10,20,30]` and `Size = [-2,-3,-4]` produce `origin = [9,18,27]`, `size = [2,3,4]`, and volume `24`.
+At `[10,20,29]`, a block entity stores integer local coordinates `[1,2,2]`. An ordinary entity stores `Pos = [0,0,-1]` relative to `Position`. For ordinary entities, `local_pos = Pos + Position - origin`: add `abs(Size) - 1` on each negative axis. Do not apply this offset to block entities.
 
-`Size == 0` on any axis, coordinates outside the configured range, or volume overflow returns `INVALID_REGION_BOUNDS`.
+| Rule | `TileEntities` | `Entities` |
+| --- | --- | --- |
+| v1 payload | `TileNBT` inside a wrapper | `EntityData` inside a wrapper |
+| v2 onward | Entire list entry | Entire list entry |
+| Position | Integer `x,y,z` or a three-integer `Pos` list | Three-number `Pos` list, usually `Double`. May fall outside the region, as with paintings and item frames |
+| Missing ID | `unknown` and `MISSING_BLOCK_ENTITY_ID` | Bare IDs get the default namespace. Missing or invalid IDs become `minecraft:unknown` with `MISSING_ENTITY_ID` |
+| Duplicate position in a region | Last entry wins with `DUPLICATE_BLOCK_ENTITY`. Results are sorted by position | Keep all valid entries in their original order |
 
-### 3.2 Index Order
+Both kinds keep the original payload in `data`. For v1, the parser looks first in the wrapper for position and in the payload for `id`, then checks the other location if absent. Nonempty lists must have element type `Compound`. A mistyped ordinary entity list fails the file with `INVALID_LITEMATIC`.
 
-Local block indices advance fastest along x, then z, then y:
+- A missing valid block entity position, missing v1 `TileNBT`, or malformed block entity list produces `INVALID_BLOCK_ENTITY`. A position outside `[0, size)` only drops that entry and reports `OUT_OF_BOUNDS_BLOCK_ENTITY`.
+- A missing or malformed ordinary entity payload or position, a non-finite position, or a normalized position beyond the coordinate limit drops that entry with `INVALID_ENTITY`. `Rotation` is `[yaw,pitch]` in degrees, defaulting to `[0,0]`. `Motion` is an optional three-component velocity. Malformed optional fields also trigger `INVALID_ENTITY`, but the parser keeps the entity and uses the default rotation or omits velocity.
 
-```text
-index = y * sizeX * sizeZ + z * sizeX + x
-```
+In source builds, `--no-entities` hides ordinary entities and their attachments. `--no-block-entity-details` hides NBT-dependent details such as sign text. By contrast, `--ignore-block-entity-nbt` decodes `TileEntities` as an empty list. If the decompressed data ends inside the skipped list, earlier block data may still be usable. This cannot repair a broken compression stream or recover the skipped text.
 
-## 4. BlockStatePalette and BlockStates
+## Region overlap and manifest statistics
 
-### 4.1 Palette
+In the example, region `B` contains one air cell at `[10,20,29]`, covering the stone in `A`. Regions from a file enter the scene in lexicographic name order. The last region covering a block position takes precedence, **including air cells**. Callers building a `Scene` directly control precedence through the order of the regions they pass in.
 
-Each palette entry is a Compound:
+- `statistics.volume = 25`, `air = 24`, `nonAir = 1`. Statistics sum the regions independently. `statistics.blocks` combines counts by canonical state, including air. Air means `minecraft:air`, `minecraft:cave_air`, or `minecraft:void_air`, regardless of palette slot.
+- `bounds.volume = 24`. The enclosing box uses `[min, maxExclusive)`. It counts overlaps once and includes gaps between disjoint regions. Volume is `null` if it overflows `u64`.
+- `REGION_OVERLAP` measures the intersection of region boxes. It lists at most 64 pairs and reports the number omitted. `EMPTY_REGION` requires the entire palette to contain only air states.
+- Without entities or other extra geometry, `blockscope mesh model.litematic --json` reports 0 `quads`. Remove `B` and the stone has 6 faces. See [Mesh Geometry](/mesh-geometry).
 
-```text
-Name        String, for example minecraft:oak_stairs
-Properties  Compound<String, String>, optional
-```
+### Metadata validation
 
-Rules:
+Every field inside `Metadata` is optional. A wrong type for a recognized field produces `INVALID_METADATA`. A discrepancy produces `METADATA_MISMATCH` without changing the scene.
 
-- Names without a namespace receive `minecraft:`.
-- `Properties` are sorted by key into a `BTreeMap` to form a canonical `BlockStateKey`.
-- Empty names, whitespace, multiple colons, or non-string properties return `UNSUPPORTED_PALETTE_FORMAT` / `INVALID_PALETTE`.
-- Minecraft datafixer renaming is not performed. Data versions before 1.13.2 retain their original names and emit an `UNSUPPORTED_DATA_VERSION` diagnostic.
+| Fields | Interpretation |
+| --- | --- |
+| `RegionCount`, `TotalVolume`, `TotalBlocks` | Compare with region count, sum of region volumes, and non-air cell count, respectively. Ignore negative declarations |
+| `BlockEntityCount`, `BlockTickCount` | Compare nonnegative values with retained block entities and pending block ticks, excluding fluid ticks |
+| `EnclosingSize`, `Origin` | Same encoding as `Position`. Compare absolute extents with the scene dimensions. Record `Origin` only |
+| `Name`, `Author`, `Description`, `TimeCreated`, `TimeModified`, `McDataVersion`, `McVersion` | Preserve declared values. For the `PreviewImageData` `IntArray`, keep only the length |
 
-### 4.2 Bit Width
+A root `MinecraftDataVersion` of 0–1630 triggers `UNSUPPORTED_DATA_VERSION`. This predates 1.13.2. The parser preserves the names and does not apply Minecraft data upgrades or renames.
 
-```text
-bits = max(2, ceil(log2(palette_len)))
-```
+## Manifest and hash semantics
 
-| Palette entries | bits |
-| --------------- | ---- |
-| 1-4             | 2    |
-| 5-8             | 3    |
-| 9-16            | 4    |
-| 17-32           | 5    |
-| 33-64           | 6    |
-| 65-128          | 7    |
+`inspect --json` produces a manifest with `schemaVersion: 1`. Both hashes are lowercase hexadecimal SHA-256 values with different scopes:
 
-### 4.3 Packing
+- `inputHash` covers the original file bytes. Recompression or an author edit can change it.
+- `sceneHash` uses `blockscope-scene-v1`. It covers `Version`, the root data version, scene bounds, and the ordered regions with their names, normalized bounds, data versions, full ordered palettes, bit widths, volumes, and retained packed words. It also covers parsed fields and original payloads of both kinds of entities and the counts of both kinds of pending ticks.
 
-`BlockStates` uses tight LSB-first packing; entries may cross 64-bit boundaries:
+Changing only the author, `SubVersion`, diagnostics, or accepted zero padding does not change `sceneHash`. Reordering the palette and remapping the indices can change it even when the image looks identical. Resource packs, cameras, and drawing options are absent, so the hash alone is not a cache key for an image.
 
-```text
-start_offset = index * bits
-start_array  = start_offset / 64
-start_bit    = start_offset % 64
-end_array    = ((index + 1) * bits - 1) / 64
-```
+## Default input limits
 
-Within one long, values are extracted by shifting right. Across longs, the next long is shifted left by `64 - start_bit` and combined. `bits` is at most 32; the mask is `(1 << bits) - 1`.
+| Scope | `DecodeLimits` / `LitematicLimits` defaults |
+| --- | --- |
+| Raw input | 64 MiB |
+| Decompressed data and decoded allocation budget | 512 MiB each, checked separately |
+| NBT depth and tag count | 64 and 4,000,000 |
+| Single list and single array | 4,000,000 and 64,000,000 elements |
+| Single string | Configured limit 1 MiB. The file's `u16` length can encode at most 65,535 bytes |
+| Region count and absolute coordinate | 1,024 and 30,000,000 |
+| Single region and total region volume | 100,000,000 and 200,000,000 cells |
+| Palette, block entities, ordinary entities, block ticks, fluid ticks | 1,000,000 entries per list, per region |
 
-The `LongArray` length must be at least:
+Excess region counts, volumes, and list lengths generally produce `RESOURCE_LIMIT`. Excess block entities produce `BLOCK_ENTITY_LIMIT_EXCEEDED`. The CLI's `--force-limits` raises selected budgets but leaves coordinate, nesting, and list limits in place.
 
-```text
-ceil(volume * bits / 64)
-```
+## Verification and format sources
 
-A shorter array returns `BLOCK_STATE_DATA_LENGTH_MISMATCH`. SlopeCraft 5.x writes `volume * bits` extra longs and leaves the excess as 0. For compatibility, extra longs are accepted **only when all trailing values are zero**; parsing continues after truncation and emits a `BLOCK_STATE_PADDING_IGNORED` warning. Nonzero trailing data still returns `BLOCK_STATE_DATA_LENGTH_MISMATCH`. Every index must be smaller than the palette length; otherwise `INVALID_PALETTE_INDEX` is returned with the local coordinates in the error message.
+- Compression, truncation, and limits: `crates/nbt/tests/decode.rs` and `crates/litematic/tests/container.rs`. For packed index round trips, see `crates/scene/tests/properties.rs`.
+- Entities, padding, counts, and overlaps: `crates/litematic/tests/region_data.rs`, `scene.rs` in the same directory, and `crates/mesh/tests/view.rs`. For hash and manifest comparisons, see `crates/scene/tests/hash.rs` and `crates/cli/tests/golden.rs`.
 
-For example, `bits = 2` and values `[0,1,2]` pack as `0b10_01_00 = 36`.
-
-## 5. Block Entities
-
-### 5.1 v1
-
-`TileEntities` elements are wrappers:
-
-```text
-TileNBT     Compound, the actual block entity NBT
-x, y, z     Int, region-local coordinates
-```
-
-### 5.2 v2+
-
-`TileEntities` elements are the block entity NBT directly:
-
-```text
-id          String
-x, y, z     Int, region-local coordinates
-...         remaining block entity fields
-```
-
-Positions also accept `Pos: List<Int>[3]` for compatibility.
-
-### 5.3 Policy
-
-- Coordinates must lie in `[0, size)`. Out-of-bounds entries emit an `OUT_OF_BOUNDS_BLOCK_ENTITY` warning and are discarded without failing the whole job.
-- At duplicate coordinates, the later entry replaces the earlier one and emits a `DUPLICATE_BLOCK_ENTITY` warning.
-- A missing `id` becomes `unknown` and emits a `MISSING_BLOCK_ENTITY_ID` warning.
-- Structural errors such as a missing position or `TileNBT` return `INVALID_BLOCK_ENTITY`.
-- `BlockEntity.data` preserves the full original NBT; `id` and `local_pos` are extracted indices.
-
-## 6. Entities and Pending Ticks
-
-### 6.1 Entity Format
-
-- **v1:** `Entities` elements are wrappers:
-
-  ```text
-  Pos          List<Double>[3], relative to the region's Position corner
-  EntityData   Compound, full entity NBT
-  id           String, optional fallback for EntityData.id
-  ```
-
-- **v2+:** `Entities` elements are entity NBT compounds directly:
-
-  ```text
-  id           String
-  Pos          List<Double>[3], relative to the region's Position corner
-  Rotation     List<Float>[2], yaw/pitch in degrees, optional
-  Motion       List<Double>[3], optional
-  ...          remaining entity fields
-  ```
-
-Parsed results are stored in `Region.entities`. `Entity` fields:
-
-- `id`: normalized resource location; IDs without a namespace receive `minecraft:`.
-- `local_pos`: region-local coordinates normalized to `Region.origin` (the minimum corner).
-- `rotation`: `[yaw, pitch]`, defaulting to `[0, 0]` when missing or invalid.
-- `motion`: optional velocity vector; `None` when missing or invalid.
-- `data`: original entity payload NBT; `EntityData` for v1 and the entire compound for v2+.
-
-### 6.2 Coordinate Normalization
-
-Litematica's `Pos` is relative to the region's `Position` corner, whereas the Scene IR's `origin` is the minimum corner. Convert each axis as follows:
-
-```text
-local = raw_pos                              if Size > 0
-local = raw_pos + (abs(Size) - 1)            if Size < 0
-```
-
-Entities may lie outside the block region (for example paintings and item frames). Positions need only be finite and have an absolute value no greater than `max_coordinate`.
-
-### 6.3 Diagnostics
-
-- Missing or invalid `id`: use `minecraft:unknown` and emit a `MISSING_ENTITY_ID` warning.
-- Non-compound element, missing/invalid `Pos`, non-finite position, or coordinates beyond the limit: skip the entity and emit an `INVALID_ENTITY` warning.
-- Invalid `Rotation` / `Motion`: retain the entity with defaults/`None` and emit an `INVALID_ENTITY` warning.
-- One damaged entity does not abort the file; an incorrectly typed `Entities` list still produces a hard error at the container layer.
-- `PENDING_TICKS_IGNORED` still applies to pending block/fluid ticks; `ENTITIES_IGNORED` has been removed.
-
-A region whose palette contains only air states emits an `EMPTY_REGION` informational diagnostic.
-
-## 7. Region Order and Overlap
-
-`Regions` is an NBT Compound and is sorted lexicographically by key after decoding. This order is deterministic:
-
-- Rendering overlays regions in sorted order: **later regions overwrite earlier regions**.
-- Each overlapping pair emits a `REGION_OVERLAP` warning with the overlap volume. At most 64 are emitted; the rest are combined into one summary diagnostic.
-- Material statistics count each region separately, so overlaps are counted once in every participating region. Manifest `statistics.volume` sums region volumes, whereas `bounds.volume` is the union bounding-box volume; they may differ.
-
-## 8. Input Limits
-
-Defaults are defined in `LitematicLimits` and `DecodeLimits`:
-
-| Limit                | Default     |
-| -------------------- | ----------- |
-| Raw input            | 64 MiB      |
-| Decompressed NBT     | 512 MiB     |
-| NBT depth            | 64          |
-| NBT tags             | 4,000,000   |
-| Regions              | 1024        |
-| Single-region volume | 100,000,000 |
-| Total volume         | 200,000,000 |
-| Palette entries      | 1,000,000   |
-| Absolute coordinate  | 30,000,000  |
-| Block entities       | 1,000,000   |
-| Entities             | 1,000,000   |
-| Pending ticks        | 1,000,000   |
-
-All multiplication, offset, and length checks use checked arithmetic. Exceeding a limit returns `RESOURCE_LIMIT` or the corresponding dedicated error.
-
-## 9. Error Codes
-
-| Error code                         | Meaning                                             |
-| ---------------------------------- | --------------------------------------------------- |
-| `INVALID_NBT`                      | Underlying NBT/compression parsing failed            |
-| `INVALID_LITEMATIC`                | Missing or incorrectly typed top-level structure    |
-| `UNSUPPORTED_LITEMATIC_VERSION`    | `Version` is outside 1-7                             |
-| `INVALID_METADATA`                 | Incorrect metadata field type                       |
-| `INVALID_REGION_BOUNDS`            | Zero size, out-of-range coordinate, or bound overflow |
-| `RESOURCE_LIMIT`                   | Configured budget exceeded                          |
-| `INVALID_PALETTE`                  | Incorrect palette structure or property type        |
-| `UNSUPPORTED_PALETTE_FORMAT`       | Palette is not the modern `Name`/`Properties` format |
-| `BLOCK_STATE_DATA_LENGTH_MISMATCH` | `BlockStates` length does not match volume/bit width |
-| `INVALID_PALETTE_INDEX`            | Block index outside the palette                     |
-| `INVALID_BLOCK_ENTITY`             | Incorrect block entity structure                    |
-| `BLOCK_ENTITY_LIMIT_EXCEEDED`      | Block entity count exceeds the limit                |
-
-## 10. Validation
-
-- `crates/litematic/tests/container.rs`: container, metadata, negative sizes, limits.
-- `crates/litematic/tests/region_data.rs`: palette, packing, block entities.
-- `crates/litematic/tests/scene.rs`: Scene, statistics, metadata diagnostics, overlaps.
-- `crates/cli/tests/golden.rs`: golden manifests for v1/v6/v7, multiple regions, negative sizes, all-air regions, and a 33-entry palette.
-- `crates/litematic/tests/real_files.rs`: private real files via `LITEMATIC_FIXTURES_DIR`; ignored by default.
-- `crates/nbt/tests/properties.rs` and `crates/scene/tests/properties.rs`: random bytes do not panic; packed indices round-trip.
-
-## 11. Known Gaps
-
-- Pre-1.13 datafixer renaming and legacy palette variants.
-- Entity and pending-tick execution/rendering.
-- Typed block entity rendering (chests are supported; signs, banners, heads, and others need later phases).
-- Texture animation playback (only the first frame is sampled).
-- Diagnostics summarize overlaps beyond 64 region pairs; a complete overlap graph needs a later phase.
-
-These boundaries do not affect Phase 1's parsing, statistics, diagnostics, and manifest goals.
+The format references are Litematica's LGPL-3.0 [file reader and writer](https://github.com/maruohon/litematica/blob/dc426db5b2ff93cc56790287d203d03944facf5d/src/main/java/fi/dy/masa/litematica/schematic/LitematicaSchematic.java), [bit array](https://github.com/maruohon/litematica/blob/dc426db5b2ff93cc56790287d203d03944facf5d/src/main/java/fi/dy/masa/litematica/schematic/container/LitematicaBitArray.java), [metadata](https://github.com/maruohon/litematica/blob/dc426db5b2ff93cc56790287d203d03944facf5d/src/main/java/fi/dy/masa/litematica/schematic/SchematicMetadata.java), and [legacy tight packing](https://github.com/maruohon/litematica/blob/27efd02b5f691a8999f1ac3854269f9fa202b5ca/src/main/java/litematica/schematic/container/TightLongBackedIntArray.java). Blockscope does not copy their code. `Standalone-Litematic-Renderer` has no license and serves only as a behavioral reference, not a source of code or assets.

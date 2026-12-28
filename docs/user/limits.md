@@ -1,65 +1,59 @@
 ---
 title: "Limits and Security"
-description: "Understand default resource caps, trusted-input overrides, and protocol errors."
+description: "Sample-count calculations, resource caps, and security requirements for uploaded schematics."
 ---
 
-## Default Limits
+## Output dimensions and sample counts
 
-| Item                                        | Default                                                   |
-| ------------------------------------------- | --------------------------------------------------------- |
-| Input file                                  | 64 MiB, regular files only                                |
-| Decompressed NBT                            | 512 MiB                                                   |
-| NBT depth / tags                            | 64 / 4,000,000                                            |
-| NBT string / list / array                   | 1 MiB / 4,000,000 / 64,000,000                            |
-| Total NBT allocation budget                 | 512 MiB                                                   |
-| Regions                                     | 1,024                                                     |
-| Volume per region                           | 100,000,000 blocks                                        |
-| Total region volume                         | 200,000,000 blocks                                        |
-| Palette / block entities / entities / ticks | 1,000,000 per region                                      |
-| Region coordinate range                     | ±30,000,000                                               |
-| Mesh                                        | 5,000,000 quads / 20,000,000 vertices / 65,536 pages      |
-| Render pixels                               | 16,777,216; 33,554,432 after supersampling; 4096 per side |
-| Views per request                           | At most 64                                                |
-| Threads                                     | At most 256                                               |
-| Textures                                    | 2048x2048, 256 MiB decoded, 8 MiB per asset               |
+The renderer checks both the output dimensions and the total sample count. The sample count is `width × height × supersampling factor²`.
 
-Mesh limits are further reduced by the available-memory budget.
+At the default 2× supersampling, a 4096 × 4096 PNG requires 67,108,864 samples, twice the default limit. `--supersample 1` retains the output dimensions and reduces the sample count to 16,777,216.
 
-## `--force-limits`
+## Default limits
 
-`--force-limits` raises:
+| Resource | Limit |
+| --- | --- |
+| Input file | 64 MiB, regular files only |
+| Decompressed NBT | 512 MiB |
+| Memory allocated during NBT decoding | 512 MiB |
+| NBT nesting depth and tag count | 64 levels and 4,000,000 tags |
+| Individual NBT values | 1 MiB per string, 4,000,000 entries per list, 64,000,000 elements per array |
+| Regions and coordinates | 1,024 regions, coordinates within ±30,000,000 |
+| Volume | 100,000,000 blocks per region, 200,000,000 across all regions |
+| Palette entries, block entities, entities, and pending ticks | 1,000,000 of each per region |
+| Block mesh | 5,000,000 quads, 20,000,000 vertices, and 65,536 pages |
+| Output size | 4096 pixels per side, 16,777,216 pixels total |
+| Supersampling | 33,554,432 samples |
+| Request | 64 views and 256 threads |
+| Textures and assets | 2048 × 2048 pixels per texture, 256 MiB of decoded textures in total, 8 MiB per asset |
 
-- input size, decompressed NBT, and total NBT allocation budget
-- NBT tag count (to 100,000,000)
-- scene/region volume
-- block and entity mesh quads, vertices, and pages
-- render pixel limits
+Blockscope lowers the quad and vertex limits when available memory is low. `blockscope capacity --json` reports recommendations for the current environment.
 
-It does not disable the thread, texture, NBT-depth, or 4096-pixel per-side limits. The option can exhaust memory; use it only with trusted input.
+## `--force-limits` scope
 
-## Security Boundary
+Use this flag only for trusted input with sufficient memory available. It raises limits on file size, decompressed NBT, NBT allocations, region volume, mesh size, and pixel counts. It also raises the NBT tag limit to 100,000,000. For `animate`, it skips the 60-second and 1,800-frame checks.
 
-- `serve`/`supervise` communicate over stdio only; there is no network listener
-- Inputs must be regular files; directories, FIFOs, devices, and oversized files are rejected
-- Input paths and output directories are controlled by the caller; run the process as a dedicated low-privilege user
-- Do not expose the service to untrusted clients without validating paths and resource packs
-- Resource packs and client jars are supplied by the deployer; the repository does not distribute Minecraft assets
+Thread, texture, NBT depth, and 4096-pixel dimension limits still apply. Keep the defaults for uploads. Raising the limits can exhaust memory.
 
-## Error Codes
+## Accepting uploads
 
-See [Engine protocol v5](/engine-protocol) for the full error table and retryability. Common errors:
+`serve` and `supervise` communicate only over standard input and output. Callers can specify file paths, so run workers under a dedicated low-privilege account. Validate input paths, output directories, and resource packs in the calling application. Reject directories, named pipes, and device files as schematic inputs.
 
-- `INPUT_TOO_LARGE`: input or resource limit exceeded
-- `INVALID_REQUEST`: malformed request, relative path, or non-regular file
-- `INVALID_RENDER_OPTIONS`: bad size, lighting, background, or thread count
-- `MESH_LIMIT_EXCEEDED` / `PAGE_LIMIT_EXCEEDED`: block mesh limits
-- `ENTITY_MESH_LIMIT`: entity mesh quad, vertex, page, or entity-count limit
-- `INVALID_NBT` / `INVALID_LITEMATIC`: corrupt or unsupported file
-- `ASSET_SOURCE_REQUIRED`: `materials` needs a resource pack or client jar
+Client jars and resource packs must be supplied separately. The repository does not distribute Minecraft assets.
 
-## See Also
+## Error codes
 
-- [CLI Reference](/user/cli)
-- [Service Mode](/user/service)
-- [Troubleshooting](/user/troubleshooting)
-- [中文](/zh/user/limits)
+| Code | What to check |
+| --- | --- |
+| `INPUT_TOO_LARGE` | Input size and decompressed data size |
+| `INVALID_REQUEST` | Request format, absolute paths, and file type |
+| `INVALID_RENDER_OPTIONS` | Dimensions, lighting, background, thread count, and conflicting options |
+| `OUTPUT_TOO_LARGE` | Dimensions, sample count, or pixel buffer budget |
+| `MESH_LIMIT_EXCEEDED`, `PAGE_LIMIT_EXCEEDED` | Block mesh size and page count |
+| `ENTITY_MESH_LIMIT` | Entity count, quads, vertices, and pages in the entity mesh |
+| `INVALID_NBT`, `INVALID_LITEMATIC` | File integrity and format version |
+| `ASSET_SOURCE_REQUIRED` | Whether `materials` received a client jar, asset directory, or resource pack |
+
+Corrective actions are listed in [troubleshooting](/user/troubleshooting). [Engine protocol v5](/engine-protocol) defines which errors permit retries.
+
+[CLI reference](/user/cli) · [Service mode](/user/service) · [简体中文](/zh/user/limits)

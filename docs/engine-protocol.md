@@ -1,426 +1,171 @@
 ---
 title: "Engine Protocol (v5)"
-description: "The v5 stdio protocol, render DTOs, error codes, and cross-platform supervisor contract."
+description: "Standard-I/O protocol for serve and supervise: handshake, request fields, output files, caching, retries, and shutdown."
 ---
 
-Wire protocol between an upper-layer service/supervisor and a standalone renderer process. The goal is one transport that behaves the same on Linux and Windows, with a single job in flight per process.
+This reference describes protocol v5 in the current source. **Release v0.5.2 uses v4.** Clients must check `hello.protocolVersion` before submitting work; `engineVersion` does not identify the protocol version.
 
-**Status:** Implemented for `blockscope serve` and `blockscope supervise` (protocol v5).
+Each `render` request produces one `result`, including requests for multiple views of a `.litematic` file. The engine writes output files to disk; pipes carry JSON messages, not file contents. `blockscope serve` executes jobs sequentially. `blockscope supervise` adds queuing, parallel workers, and deadlines. Startup examples are in the [service guide](/user/service).
 
-## Transport
+## Connection and `hello` handshake
 
-- Newline-delimited JSON over the worker's standard input and output.
-- One UTF-8 JSON object per line, terminated by a single `\n`. Readers must accept `\r\n` but writers emit `\n` only.
-- One line is limited to 1 MiB including its terminator. An overlong or invalid UTF-8 line returns `INVALID_REQUEST`; the worker/supervisor keeps running.
-- No BOM, no pretty printing, no multi-line objects.
-- `stdout` carries protocol messages only. Logs and diagnostics go to `stderr`.
-- Standard input is read as raw bytes and decoded as UTF-8; do not route it through a console code page.
-- v5 uses no sockets. stdio is identical across supported platforms and needs no port allocation, firewall rule, or named-pipe path.
+Attach separate pipes for stdin, stdout, and stderr. Read and write UTF-8 without a BOM, bypassing the console code page on Windows. Send **one JSON object per line**, append `\n`, and flush. Readers also accept `\r\n`. Keep reading protocol messages from stdout and collect diagnostics separately from stderr.
 
-## Lifecycle
+- Each **request** line can occupy at most 1 MiB (1,048,576 bytes), including the terminator. Leave room for `supervise` to add a hash when forwarding a request. Do not impose the request limit on results.
+- Blank lines get no reply. Readers discard overlong lines through the next newline. Overlong lines, invalid UTF-8, malformed JSON, and unknown message types return `INVALID_REQUEST` without ending the session.
+- `serve` sends one `hello` after initializing materials and checking video support. `supervise` starts its `serve` children in sequence, waits up to 30 seconds for each child's `hello`, and validates each one before sending its own. If the process exits before the handshake, check its exit status and stderr for errors such as a resource pack that failed to open or `PROTOCOL_MISMATCH`. There is no job result to wait for.
 
-```text
-supervisor                          worker
-    | ---- spawn (client jar, dirs) ---> |
-    | <--- hello ----------------------- |
-    | ---- render ----------------------> |
-    | <--- result ----------------------- |
-    | ---- render ----------------------> |
-    | <--- result ----------------------- |
-    | ---- shutdown ---------------------> |
-    | <--- bye -------------------------- |
-```
-
-- The worker prints exactly one `hello` line after its material set is ready. The supervisor must not send jobs before `hello`.
-- One job at a time. The worker processes lines sequentially; the supervisor owns the queue and the concurrency policy.
-- Closing stdin is equivalent to `shutdown`. The worker finishes the current job, prints `bye`, and exits 0.
-- During supervisor shutdown, queued and hashing requests receive `SHUTDOWN`; active jobs may finish within the 10-second grace period. Every accepted request receives one terminal result before `bye`, including when a worker exits before its stdout reader delivers the result.
-
-### Messages
+This excerpt shows the two fields a v5 client must check:
 
 ```json
-{"type":"hello","protocolVersion":5,"engineVersion":"0.5.0","platform":"windows","cores":12,
- "cpuQuota":null,"memoryLimitBytes":51401564160,"memoryAvailableBytes":21526179840,
- "suggestedWorkers":4,"suggestedThreads":3,"suggestedMaxQuads":54313181,
- "cacheBytes":10763089920,
- "backends":["cpu","auto"],
- "defaultTier":{"width":2048,"height":2048,"supersample":2},
- "video":{"available":true,"formats":["mp4","gif"],
-          "encoders":["auto","software","nvenc","qsv","amf"],
-          "ffmpegVersion":"7.0","maxFrames":1800,"maxDurationSeconds":60,
-          "hardwareProbe":"lazy"}}
-{"type":"render","id":"...","input":{...},...}
-{"type":"result","id":"...","ok":true,...}
-{"type":"result","id":"...","ok":false,...}
-{"type":"shutdown"}
-{"type":"bye"}
+{"type":"hello","protocolVersion":5}
 ```
 
-`hello` is printed only after the material set is ready, so the supervisor can size its pool from `suggestedWorkers` and `suggestedThreads` instead of guessing from the host. Values come from cgroup limits on Linux and `GlobalMemoryStatusEx` on Windows; see `blockscope capacity --json` for the same data from the command line. `cacheBytes` is the effective scene/mesh cache budget; `supervise` derives it from its per-worker memory ceiling and passes it to each child, while a standalone worker receiving `0` derives it from available memory.
+Requests carry no protocol version. A v5-only client should stop if the version differs. Adding optional request fields or response fields does not require a version bump. Readers should tolerate extra fields. Removing or renaming fields or changing default semantics requires a new protocol version.
 
-`video` is present in v5 even when ffmpeg is unavailable. `available` is false when ffmpeg is missing or older than 4.4; the object then carries a `reason` and empty `formats`/`encoders`. `encoders` lists the H.264 encoders compiled into the local ffmpeg plus `auto` and `software`; a listed hardware encoder may still fail its device probe, and the `encoder` returned in a result is authoritative. Hardware probes are lazy and cached for the process lifetime.
+| `hello` fields | Interpretation |
+| --- | --- |
+| `engineVersion`, `platform`, `cores`, `memoryLimitBytes`, `memoryAvailableBytes` | Version, platform, and capacity at startup. `cores` is the available parallelism, not a physical core count. |
+| `backends`, `video` | `cpu` and `auto` are always listed. `gpu` indicates a GPU-enabled build, not a usable device. See below for video capabilities. |
+| `defaultTier`, `defaultLod`, `suggestedMaxQuads`, `cacheBytes` | `defaultTier` recommends `width`, `height`, and `supersample`; it does not set request defaults. `defaultLod` is 1. The quad count is a budget suggestion, not a guaranteed capacity. `cacheBytes` is per worker. |
+| `serve` only: `suggestedWorkers`, `suggestedThreads`, `cpuQuota` | Suggested pool settings. `cpuQuota` is in CPU units or `null` when unknown or unlimited. `blockscope capacity --json` reports `cpuQuotaMilli` in thousandths of a CPU. |
+| `supervise` only: `workers`, `threadsPerWorker`, `queueLimit`, `cacheEntries`, `memoryLimitPerWorkerBytes`, `timeoutSeconds`, `videoTimeoutSeconds` | Active pool settings. Disabled deadlines and an unset per-worker memory ceiling appear as `null`. |
 
-## Content, reports, and cache identity
+## `render` request
 
-Protocol 5 includes ordinary entities, attachments, and NBT-dependent block-entity details by default. `includeEntities` and `includeBlockEntityDetails` are independent optional booleans. Omitted values inherit the process defaults (both true unless `serve`/`supervise` was started with `--no-entities` or `--no-block-entity-details`). Disabling entities does not disable sign text. Disabling details retains base block models. `--ignore-block-entity-nbt` controls parsing separately.
-
-Successful image and video results include `renderReport`: `schemaVersion: 1`, `content` (the effective flags), `renderBounds` (`min`, `maxExclusive`), `entities` (supplemental mesh statistics), `resources` (typed block/entity/item/text diagnostics and missing texture paths), ordered `diagnostics`, and `backendUsed` (the actual renderer, including CPU fallback). This is separate from the unchanged parser manifest schema 1 and scene hash. CLI JSON includes the same report; mesh/material coverage use `backendUsed: "none"` because they do not rasterize.
-
-Cache entries distinguish the input hash and effective content flags. Mesh options, asset configuration, model/catalog code, and report version are fixed for a worker process and therefore part of its process-scoped cache identity, not rehashed per request. Asset contents must remain unchanged for the process lifetime; restart workers after changing packs, jars, models, or binaries. A caller-supplied hash still permits a matching content variant to hit without reading the path. Switching flags cannot reuse another variant.
-
-Streaming is explicitly rejected with `STREAM_MESH_UNSUPPORTED` for supplemental content. Explicitly disable unwanted content layers to stream the remaining blocks. Base models with overhangs retain expanded render bounds without requiring a full mesh. CLI DDA supports supplemental pages but rejects position-replacing block-entity scenes with `DDA_REPLACEMENT_UNSUPPORTED`; use `--backend cpu` for those scenes. No path silently drops a layer or draws a replaced block twice. Clients must accept protocol 5 before submitting requests; older protocol clients must reject the handshake.
-
-## Render request
-
-| Field           | Type     | Default        | Notes                                                                                                                                                  |
-| --------------- | -------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `type`          | string   | required       | `"render"`                                                                                                                                             |
-| `id`            | string   | required       | 1-64 characters of `[A-Za-z0-9_-]`, echoed in the result                                                                                               |
-| `input.path`    | string   | required       | Absolute path to a `.litematic`                                                                                                                        |
-| `input.hash`    | string   | optional       | Caller-asserted SHA-256 identity; on a cache hit the worker trusts it and does not read the path, on a miss it verifies the file and fails on mismatch |
-| `views`         | number[] | `[45]`         | Unique yaw angles in degrees, finite, `0..=360`; at most 64 entries                                                                                           |
-| `width`         | integer  | `1024`         | `1..=4096`                                                                                                                                             |
-| `height`        | integer  | `1024`         | `1..=4096`                                                                                                                                             |
-| `supersample`   | integer  | `2`            | `1..=4`; internal pixels must stay under the limit                                                                                                     |
-| `lighting`      | string   | `simple-ao-v1` | `flat-v1` or `simple-ao-v1`                                                                                                                            |
-| `background`    | string   | `transparent`  | `transparent`, `#RRGGBB`, or `#RRGGBBAA`                                                                                                               |
-| `textureFilter` | string   | `nearest`      | `nearest` or `linear`                                                                                                                                  |
-| `format`        | string   | `png`          | `png`, `mp4`, or `gif`                                                                                                                                 |
-| `animation`     | object   | absent         | Required for `mp4`/`gif`; rejected for `png`                                                                                                           |
-| `encoder`       | string   | `auto`         | `auto`, `software`, `nvenc`, `qsv`, `amf`, `videotoolbox`, or `vaapi`; video only                                                                     |
-| `quality`       | string   | `medium`       | `low`, `medium`, or `high`; video only                                                                                                                 |
-| `outputDir`     | string   | required       | Absolute directory; created if missing                                                                                                                 |
-| `threads`       | integer  | `0`            | Mesh and rasterizer threads; `0` uses all cores, capped at 256                                                                                         |
-| `backend`       | string   | `auto`         | `cpu`, `gpu`, or `auto`; `cpu` is byte-exact, `gpu` fails when no hardware adapter is usable                                                           |
-| `streamMesh`    | string   | `off`          | `off`, `on`, or `auto`; page streaming without the full mesh, single view only                                                                         |
-| `elevation`     | number   | `30`           | Degrees, `-89.9..=89.9`                                                                                                                                |
-
-`width * height` must not exceed 16,777,216 output pixels. Supersampling multiplies both sides, so the internal image must not exceed 33,554,432 pixels. The worker validates all render options and creates `outputDir` before parsing the input or building a mesh.
-
-### Animation requests
-
-`animation` has the same shape as the CLI timeline:
-
-| Field              | Type     | Default             | Notes                                                               |
-| ------------------ | -------- | ------------------- | ------------------------------------------------------------------- |
-| `keyframes`        | object[] | required            | 1..=64 `{time, yaw, elevation}` entries; times strictly increase    |
-| `duration`         | number   | last keyframe time  | `0 < duration <= 60`; must cover the last keyframe                  |
-| `fps`              | integer  | 30 MP4 / 15 GIF     | `1..=60`                                                             |
-| `loop`             | boolean  | `true`              | A looping clip excludes the duplicate endpoint                     |
-| `easing`           | string   | `linear`            | `linear` or `smooth`                                                |
-
-Video jobs always use the complete mesh, so `streamMesh` must be omitted or `off`. `views` and `animation` are mutually exclusive, and `elevation` comes from the keyframes rather than the render options. MP4 requires an opaque background and even dimensions because it uses H.264 `yuv420p`; GIF accepts `transparent`. The default background for video is opaque black, unlike the transparent PNG default. `encoder` and `quality` are rejected for `png`.
-
-`auto` probes hardware encoders at the requested output size on first use, then falls back to `libx264`. An explicit hardware encoder must be compiled into ffmpeg and usable at that size; it returns `ENCODER_UNAVAILABLE` instead of falling back silently.
-
-`backend` defaults to `auto`. The worker uses a deterministic policy: it chooses
-the GPU only for a hardware adapter, a safe f32 scene span, an allocation inside
-the 60 percent VRAM working set, at least 10,000 quads, and a predicted 5 percent
-win. `auto` may therefore return approximate GPU output; exact callers must send
-`cpu`. An explicit `gpu` request returns `BACKEND_UNAVAILABLE` instead of
-silently using the CPU. Projected end portal and gateway materials are an
-ordinary case in a build with the `gpu` feature: they follow the normal
-adapter and budget admission, are projected at static phase zero, and
-`backendUsed` reports the backend that actually rendered them. In a build
-without the `gpu` feature, a request that actually submits such a material
-falls back to the CPU and reports `backendUsed: "cpu"`. The gateway beam
-effect is not included. `streamMesh=on` supports one view; multi-view requests
-must omit it or use `off`. Streaming bypasses the scene/mesh cache.
-
-Paths must be absolute. The worker rejects relative paths with `INVALID_REQUEST`, so behaviour does not depend on the worker's working directory.
-
-`timeoutMs` is deliberately absent: the supervisor enforces timeouts by killing and restarting the worker. The engine cannot reliably interrupt its own rasterizer mid-tile.
-
-### Example: single view
+Substitute a readable file and writable directory on the engine host. On Windows, use a path such as `C:/data/model.litematic` or escape backslashes as `\\` in JSON.
 
 ```json
-{
-  "type": "render",
-  "id": "a1",
-  "input": { "path": "/data/model.litematic" },
-  "views": [45],
-  "width": 1024,
-  "height": 1024,
-  "supersample": 2,
-  "lighting": "simple-ao-v1",
-  "background": "transparent",
-  "format": "png",
-  "outputDir": "/tmp/jobs/a1"
-}
+{"type":"render","id":"pair","input":{"path":"/data/model.litematic"},"views":[45,225],"width":512,"height":512,"supersample":1,"backend":"cpu","outputDir":"/jobs/pair"}
 ```
 
-### Example: multi-view
+### Paths and permissions
+
+Set `type` to `render`. The strings `id`, `input.path`, and `outputDir` are required. An `id` must contain 1–64 ASCII characters from `[A-Za-z0-9_-]`. Allocate a separate ID and output directory for each job. The engine does not deduplicate jobs and can overwrite existing files.
+
+Both paths must be absolute. When read, the input must be a regular file, at most 64 MiB by default. The worker can create `outputDir` even if later validation fails. Optional `input.hash` is the full SHA-256 of the raw file bytes, expressed as 64 case-insensitive hexadecimal digits. Omit it if unknown; do not send an empty string.
+
+**Absolute paths do not provide a sandbox.** The process reads and writes with its own permissions. For external uploads, let a trusted service assign paths, control directories and links, validate options, and decide whether to supply a hash. Do not forward external requests verbatim: the supervisor may read an input before the worker validates the request, and cache hits can bypass file reads. Isolate processes and caches across trust boundaries. Error messages may expose local paths.
+
+### Image and shared options
+
+| Field | Default | Values and behavior |
+| --- | --- | --- |
+| `format` | `png` | `png`, `mp4`, or `gif`, ASCII case-insensitive. |
+| `views` | `[45]` | For PNG, omitting the field or sending `[]` selects the default. Up to 64 finite yaw angles from 0° through 360°, unique after conversion to `f32`. |
+| `elevation` | `30` | Elevation shared by all PNG views, −89.9° through 89.9°. |
+| `width`, `height` | `1024` each | Integer pixels. Fixed padding of 16 pixels on each side requires both dimensions to exceed 32. Neither may exceed 4096. |
+| `supersample` | `2` | Integer 1–4. Scales both dimensions. |
+| `lighting`, `textureFilter` | `simple-ao-v1`, `nearest` | Alternatives are `flat-v1` for lighting and `linear` for texture filtering. |
+| `background` | `transparent` for PNG, `#000000` for video | `transparent`, `#RRGGBB`, or `#RRGGBBAA`. MP4 does not retain alpha. |
+| `threads` | Worker setting | Integer 0–256. Explicit `0` selects available parallelism rather than inheriting the pool's thread count. |
+| `backend` | `auto` | `cpu`, `gpu`, or `auto`. Choose `cpu` for byte comparisons of PNGs. |
+| `streamMesh` | `off` | `off` builds a full mesh. `on` requires a single-view PNG. `auto` streams single-view PNGs and builds a full mesh for multiple views. |
+| `includeEntities`, `includeBlockEntityDetails` | Inherit independently | Booleans, both `true` by default. `--no-entities` and `--no-block-entity-details` change the respective defaults. Requests can override them. |
+
+For each view or frame, the default limits are `width × height ≤ 16,777,216` and `width × height × supersample² ≤ 33,554,432`. For example, 4096 × 4096 fits at 1× sampling but returns `OUTPUT_TOO_LARGE` at 2×.
+
+The content switches are independent. Hiding ordinary entities and attachments does not hide sign text. Hiding block-entity details leaves the base models intact. A request cannot restore NBT skipped at startup with `--ignore-block-entity-nbt`. The report records `BLOCK_ENTITY_NBT_IGNORED` if the request asks for those details.
+
+Mesh streaming changes internal processing, not how the client receives images. Streaming expands the camera bounds when a base model extends beyond its block. If the scene requires supplemental entity or block-entity geometry, even `auto` returns `STREAM_MESH_UNSUPPORTED` for a streamed view. Use `off` to retain that content.
+
+For PNG, `auto` considers the device, coordinate precision, VRAM budget, mesh size, internal pixels, threads, and view count. The [rendering policy](/rendering) is not a protocol guarantee. Billboards, special entity texture passes, and projected portal effects in builds without GPU support can select the CPU even for explicit `gpu` requests. Otherwise, an unusable GPU generally returns `BACKEND_UNAVAILABLE` when explicitly requested.
+
+### Video capability and request fields
+
+Check `hello.video` first. At startup, the process checks `--ffmpeg PATH` or `ffmpeg` on `PATH`. `supervise` passes the configured path to each worker. Requests cannot change the executable. If discovery fails, for example because ffmpeg is missing, unrecognized, or older than 4.4, `available` is `false`, `reason` explains why, `formats` and `encoders` are empty, and `ffmpegVersion` is `null`. PNG remains available.
+
+This request moves the camera from 45° to 405° over two seconds, sampling 20 frames. The last sample is at 1.9 seconds so the loop does not repeat the starting pose.
 
 ```json
-{
-  "type": "render",
-  "id": "a2",
-  "input": { "path": "/data/model.litematic", "hash": "578cffa3..." },
-  "views": [45, 225],
-  "width": 2048,
-  "height": 2048,
-  "supersample": 2,
-  "background": "#202830",
-  "textureFilter": "nearest",
-  "outputDir": "/tmp/jobs/a2"
-}
+{"type":"render","id":"orbit","input":{"path":"/data/model.litematic"},"format":"mp4","width":512,"height":512,"supersample":1,"animation":{"keyframes":[{"time":0,"yaw":45,"elevation":30},{"time":2,"yaw":405,"elevation":30}],"fps":10},"outputDir":"/jobs/orbit"}
 ```
 
-### Example: video
+MP4 and GIF require `animation`. Omit `views` and top-level `elevation`, and omit `streamMesh` or set it to `off`. PNG rejects `animation`, `encoder`, and `quality`.
+
+| Field | Constraints |
+| --- | --- |
+| `animation.keyframes` | 1–64 `{time,yaw,elevation}` objects. Times in seconds must be nonnegative and strictly increasing. Yaw must be finite and interpolates without wrapping. Elevation has the same range as for PNG. Outside the keyframe interval, the camera holds the first or last pose. |
+| `animation.duration` | Defaults to the last keyframe time. Must be positive and cover the last keyframe. Supply a duration for a single keyframe at time 0. |
+| `animation.fps`, `animation.loop` | Integer frame rate 1–60, default 30 for MP4 and 15 for GIF. `loop` defaults to `true`. |
+| `animation.easing` | Defaults to `linear`. `smooth` maps normalized progress `t` within each segment to `t²(3−2t)`. |
+| Top-level `encoder`, `quality` | Encoder defaults to `auto`. Quality is `low`, `medium` (default), or `high`. The encoder is independent of the rendering `backend`. |
+
+Frame `i` samples `i / fps` seconds, starting at 0. A loop has `floor(duration × fps)` frames and needs at least two. A non-looping clip adds one frame. The default limits are 60 seconds and 1,800 frames, reported as `video.maxDurationSeconds` and `video.maxFrames`. A 60-second non-looping clip at 30 fps therefore exceeds the limit with 1,801 frames.
+
+- **MP4:** Both dimensions must be even. Use an opaque background; `transparent` is rejected. `video.encoders` lists `auto`, `software`, and hardware options compiled into ffmpeg from `nvenc`, `qsv`, `amf`, `videotoolbox`, and `vaapi`. With `hardwareProbe` set to `lazy`, `auto` probes hardware at the output size, caches the outcome per process and size, and selects `libx264` if none works. An unavailable explicit hardware choice returns `ENCODER_UNAVAILABLE` rather than switching encoders. `loop` controls sampling, not MP4 player behavior.
+- **GIF:** Supports `transparent` and accepts only `auto` or `software`, both resolving to `gif`. The temporary RGBA file in the output directory needs `width × height × 4 × frames` bytes, capped at 4 GiB. Allow additional space for the palette and final output.
+
+Only camera animation is supported. There is no scene animation, audio, subtitle, or overlay track.
+
+## Admission, caching, and resource limits
+
+`serve` processes lines sequentially, one job at a time. `supervise` accepts the same requests, runs one job per worker at a time, and can return results out of order. There is no separate acceptance acknowledgment, batch message, or per-job cancellation message.
+
+1. **Admission.** `--workers` and `--threads` default to `0`, using capacity suggestions. Explicit values are capped at 256 each. The supervisor warns if their product exceeds `cores`. With `--queue 0`, `queueLimit = 2 × workers`. When hashing, queued, and running jobs together reach `workers + queueLimit`, the next request gets `BUSY` without a file read.
+2. **Routing.** If `input.hash` is absent, a separate supervisor thread reads the file with a 64 MiB cap and inserts the hash on success. If hashing fails, the worker handles the request. An idle worker prefers queued inputs it handled previously. This does not guarantee a cache hit or strict arrival order.
+3. **Cache lookup.** Full meshes are keyed by the input hash and both effective content flags. Workers trust a supplied hash: a hit bypasses the file read and can succeed even if the path no longer exists. On a miss, the worker reads the file and returns `INPUT_HASH_MISMATCH` if the digest differs. Direct `serve` requests without a hash read the file before lookup. Mesh streaming always reads the file and bypasses the scene cache entirely. Keep inputs stable during jobs and restart the pool after changing packs, jars, models, or binaries.
+4. **Execution.** Each attempt gets its own deadline starting at dispatch, excluding routing and queue time. `--timeout` defaults to 60 seconds. MP4 and GIF use `--video-timeout` instead, default 600 seconds. Set either to `0` to disable that supervisor deadline. There is no request-level `timeoutMs`. For an end-to-end deadline, account for queuing, restarts, and retries on the client.
+
+`--memory` sets the per-worker ceiling in MiB. At the default `0`, divide available bytes by the worker count using integer division, then take `max(256 MiB, floor(share × 0.85))`. Zero available bytes disables the automatic ceiling. About every 500 ms, the supervisor samples busy workers' resident memory: `VmRSS` on Linux, working set on Windows, and `pti_resident_size` on macOS. Without a sample it cannot detect an overrun. This is not hard isolation and does not include separate ffmpeg processes or VRAM.
+
+`--cache` defaults to one entry per worker; `0` disables it. With `--cache-bytes 0`, the pool normally assigns half the per-worker memory ceiling. Without a ceiling it delegates to `serve`, which uses half the available memory or no byte limit if unknown. This is an estimated eviction budget. With caching enabled, the newest entry is retained even if it alone exceeds the budget.
+
+Both commands accept `--force-limits` and warn on stderr. It relaxes selected parser, scene, mesh, pixel, duration, and frame limits. It does not change request line length, the 4096 dimension cap, the sampling factor range, or the GIF temporary file cap. Reserve it for trusted offline work.
+
+## `result` response
+
+Match by `id`, then inspect `ok`. This **excerpt** of a successful `pair` result omits hashes, measurements, statistics, and the report:
 
 ```json
-{
-  "type": "render",
-  "id": "v1",
-  "input": { "path": "/data/model.litematic" },
-  "format": "mp4",
-  "background": "#000000",
-  "width": 1024,
-  "height": 1024,
-  "animation": {
-    "keyframes": [
-      { "time": 0, "yaw": 45, "elevation": 30 },
-      { "time": 6, "yaw": 405, "elevation": 30 }
-    ],
-    "fps": 30
-  },
-  "encoder": "auto",
-  "quality": "medium",
-  "outputDir": "/tmp/jobs/v1"
-}
+{"type":"result","id":"pair","ok":true,"outputs":[{"kind":"image","path":"/jobs/pair/pair-45.png","yaw":45,"width":512,"height":512},{"kind":"image","path":"/jobs/pair/pair-225.png","yaw":225,"width":512,"height":512}]}
 ```
 
-## Render result
+- Every `outputs` entry carries `kind`, `path`, `width`, `height`, `bytes`, and `renderMs`. Use the returned path rather than formatting angles yourself.
+- PNG entries follow `views` order and add `yaw` and `pngMs`. The filename is `{id}.png` for one view or `{id}-{yaw}.png` for multiple views.
+- Video returns one `kind: "video"` entry named `{id}.mp4` or `{id}.gif`. It adds `format`, `frames`, `fps`, `durationSeconds`, `looped`, `easing`, `encoder`, and `encodeMs`. `encoder` names the ffmpeg encoder that ran. Do not use byte equality of video files to judge rendering correctness.
+
+| Success field | What to check |
+| --- | --- |
+| `inputHash`, `sceneHash`, `cacheHit` | Raw file hash, parsed scene hash, and whether the scene and mesh were reused. The scene hash is not an output hash. A hit sets `parseMs` and `meshMs` to 0 but still renders and writes files. |
+| `timings` | `parseMs`, `meshMs`, `renderMs`, `pngMs` or `encodeMs`, and `totalMs`, all in milliseconds. `totalMs` covers this worker attempt, not supervisor waiting or earlier attempts. Views may run in parallel, so per-image times need not sum to elapsed time. |
+| `statistics` | `triangles`, `culledBackfaces`, `textures`, and `backendUsed`. Statistics refer to the last PNG view or first video frame, not a sum across the job. |
+| `renderReport` | A report with `schemaVersion: 1`, separate from the parser manifest. `content` gives effective flags, `renderBounds` uses `min` and `maxExclusive`, `entities` counts supplemental geometry, and `backendUsed` identifies the actual renderer. |
+| `renderReport.resources`, `renderReport.diagnostics` | The former contains `materials`, `entities`, `items`, `text`, and `missingTexturePaths`. The latter is an ordered diagnostic list. A successful job may still have missing resources or skipped content. |
+
+## Failures and retries
+
+A request using `views: [45,45]` fails option validation before scene parsing:
 
 ```json
-{
-  "type": "result",
-  "id": "0f8f...",
-  "ok": true,
-  "inputHash": "578cffa3...",
-  "sceneHash": "fc8e1419...",
-  "cacheHit": false,
-  "outputs": [
-    {
-      "kind": "image",
-      "path": "/tmp/jobs/0f8f/a-45.png",
-      "yaw": 45,
-      "width": 1024,
-      "height": 1024,
-      "bytes": 1484,
-      "renderMs": 204.1,
-      "pngMs": 5.2
-    }
-  ],
-  "timings": {
-    "parseMs": 24.1,
-    "meshMs": 148.2,
-    "renderMs": 409.0,
-    "pngMs": 10.4,
-    "totalMs": 592.5
-  },
-  "statistics": {
-    "triangles": 359110,
-    "culledBackfaces": 146996,
-    "textures": 206,
-    "backendUsed": "cpu"
-  }
-}
+{"type":"result","id":"pair","ok":false,"error":{"code":"INVALID_RENDER_OPTIONS","message":"INVALID_RENDER_OPTIONS: duplicate view angle '45'","retryable":false}}
 ```
 
-- `outputs` preserves `views` order, one entry per view.
-- Output files are `{id}.png` for a single view and `{id}-{yaw}.png` for multiple views. Callers must use a unique `id` (and `outputDir`) per job; duplicate ids overwrite the same path. Duplicate yaw values within a request are rejected with `INVALID_RENDER_OPTIONS`, including distinct JSON numbers that parse to the same `f32` angle.
-- `cacheHit` is `true` when the worker reused a parsed scene and mesh for the same `inputHash`; `parseMs` and `meshMs` are then `0`. When the request includes `input.hash`, a cache hit is resolved before reading the file. The supervisor fills `input.hash` with the hash it computed for routing when the caller omitted it.
-- `sceneHash` describes the scene that was rendered.
-- `timings` are wall-clock aggregates for the whole job.
-- `statistics` is advisory; consumers must not depend on fields beyond `triangles`.
+Branch on `error.code`; keep `message` for diagnostics. If the request cannot be decoded, `id` may be an empty string even when the JSON contained an ID. Do not assign such a response to the oldest pending job.
 
-### Video result
+**Automatic retries and `retryable` are different.** During normal operation, worker exit mid-job, timeout, and memory overrun share one supervisor retry. The supervisor reaps and replaces the worker and puts the job back at the front of the queue. A second such failure returns `INTERNAL_ERROR`, `TIMEOUT`, or `MEMORY_LIMIT` according to the last cause. The supervisor forwards worker error results unchanged, without automatically retrying even when `retryable` is `true`. Standalone `serve` has no supervisor retry.
 
-A video job returns one output entry:
+| Codes | `retryable` | Client action |
+| --- | --- | --- |
+| `BUSY`, `SHUTDOWN` | `true` | Back off for `BUSY`. For `SHUTDOWN`, submit to a ready process. |
+| `TIMEOUT`, `MEMORY_LIMIT` | `true` | Reduce views, dimensions, or supersampling. Check deadlines, concurrency, and memory budgets. |
+| `IO_ERROR`, `TEMP_STORAGE_FAILED`, `VIDEO_TEMP_FAILED` | `true` | Check paths, permissions, free space, translucent spill storage, and video file replacement. |
+| `PNG_ENCODE_FAILED`, `FFMPEG_FAILED`, `INTERNAL_ERROR` | `true` | Keep diagnostics and bound retries. Record the version and a sanitized request for persistent failures. |
+| `INVALID_REQUEST`, `INVALID_RENDER_OPTIONS`, `ANIMATION_INVALID` | `false` | Check message shape, ID, paths, and format; rendering options and incompatible fields; or timeline, video dimensions, and background, respectively. |
+| `INPUT_HASH_MISMATCH`, `INPUT_TOO_LARGE`, `OUTPUT_TOO_LARGE`, `VIDEO_TOO_LARGE` | `false` | Check the raw bytes and digest, or reduce input size, internal pixels, or GIF frame storage. |
+| `INVALID_NBT`, `INVALID_LITEMATIC`, `UNSUPPORTED_LITEMATIC_VERSION`, `RESOURCE_LIMIT`, and others | `false` | Check [file structure and parsing limits](/litematic-format). The parser also returns specific codes such as `INVALID_PALETTE`, `INVALID_REGION_BOUNDS`, and `BLOCK_STATE_DATA_LENGTH_MISMATCH`. |
+| `MESH_LIMIT_EXCEEDED`, `PAGE_LIMIT_EXCEEDED`, `COORDINATE_OVERFLOW`, `INVALID_MESH_OPTIONS` | `false` | Check scene bounds, mesh budgets, and build options. |
+| `STREAM_MESH_UNSUPPORTED`, `TRANSLUCENT_BUDGET_EXCEEDED` | `false` | Switch to a full mesh for the former. For the latter, check translucent geometry volume and platform support for spill storage. |
+| `BACKEND_UNAVAILABLE`, `GPU_RENDER_FAILED` | `false` | Distinguish device availability from draw failure. Check the build, drivers, precision, and VRAM, or select `cpu`. |
+| `FFMPEG_NOT_FOUND`, `FFMPEG_VERSION_UNSUPPORTED`, `ENCODER_UNAVAILABLE` | `false` | Check the ffmpeg path, version, encoder, and device support at the requested size. |
 
-```json
-{
-  "type": "result",
-  "id": "v1",
-  "ok": true,
-  "inputHash": "578cffa3...",
-  "sceneHash": "fc8e1419...",
-  "cacheHit": false,
-  "outputs": [
-    {
-      "kind": "video",
-      "path": "/tmp/jobs/v1/v1.mp4",
-      "format": "mp4",
-      "width": 1024,
-      "height": 1024,
-      "frames": 180,
-      "fps": 30,
-      "durationSeconds": 6,
-      "looped": true,
-      "easing": "linear",
-      "bytes": 148400,
-      "encoder": "h264_nvenc",
-      "renderMs": 2400.1,
-      "encodeMs": 180.4
-    }
-  ],
-  "timings": {
-    "parseMs": 24.1,
-    "meshMs": 148.2,
-    "renderMs": 2400.1,
-    "encodeMs": 180.4,
-    "totalMs": 2760.4
-  },
-  "statistics": {
-    "triangles": 359110,
-    "culledBackfaces": 146996,
-    "textures": 206,
-    "backendUsed": "gpu"
-  }
-}
-```
+`retryable` is advice, not a guarantee of no side effects. PNGs are written directly, one at a time. Some files may exist after failure. Video uses temporary files, but if a rename fails, replacement can remove the destination before trying again. Publish files only after success. If the connection breaks without a result, the job's outcome is unknown. Use a fresh output directory for a client retry.
 
-- Output files are `{id}.mp4` or `{id}.gif` in `outputDir`.
-- `encoder` is the ffmpeg encoder name that actually ran, including when `auto` selected hardware.
-- `statistics` describes the first rendered frame.
-- Video output is visually deterministic for a pinned ffmpeg build and encoder, but it is not byte-exact and does not enter the PNG golden suite.
+## Shutdown and integration validation
 
-## Errors
+Clients that require every job result must wait for all results before sending `{"type":"shutdown"}` or closing stdin, then continue reading until `{"type":"bye"}`. Closing a supervisor's stdin immediately after submitting jobs initiates shutdown rather than draining the queue.
 
-```json
-{
-  "type": "result",
-  "id": "0f8f...",
-  "ok": false,
-  "error": { "code": "OUTPUT_TOO_LARGE", "message": "...", "retryable": false }
-}
-```
+- `serve` processes lines in order through shutdown or EOF, emits `bye`, and exits normally.
+- `supervise` immediately answers hashing and queued requests with `SHUTDOWN`. Active jobs get a 10-second grace period. If a worker exits without delivering a result or the grace period expires, outstanding work also gets `SHUTDOWN`. During orderly shutdown, each accepted job receives exactly one terminal result before `bye`.
 
-| Code                          | Retryable | Cause                                                                                           |
-| ----------------------------- | --------- | ----------------------------------------------------------------------------------------------- |
-| `INVALID_REQUEST`             | no        | Malformed JSON, missing field, relative path, non-regular input                                 |
-| `INVALID_RENDER_OPTIONS`      | no        | Bad size, elevation, lighting, background, or thread count                                      |
-| `OUTPUT_TOO_LARGE`            | no        | Output pixel limit, supersampled limit, or 4096-per-side limit exceeded                         |
-| `INPUT_TOO_LARGE`             | no        | Raw input exceeds the parser input cap                                                          |
-| `INVALID_NBT`                 | no        | NBT decode failure                                                                              |
-| `RESOURCE_LIMIT`              | no        | Parser or scene resource limit                                                                  |
-| `INVALID_LITEMATIC`           | no        | Corrupt or unsupported file                                                                     |
-| `ASSET_SOURCE_REQUIRED`       | no        | `materials` needs a pack or client jar                                                          |
-| `ASSET_READ_FAILED`           | no        | Pack or jar asset cannot be read                                                                |
-| `ASSET_LIMIT`                 | no        | Asset exceeds its size limit                                                                    |
-| `ASSET_SOURCE_UNSUPPORTED`    | no        | Pack or jar format is unsupported                                                               |
-| `INPUT_HASH_MISMATCH`         | no        | `input.hash` does not match the file                                                            |
-| `MESH_LIMIT_EXCEEDED`         | no        | Mesh limits exceeded                                                                            |
-| `PAGE_LIMIT_EXCEEDED`         | no        | Mesh page limit exceeded                                                                        |
-| `BUSY`                        | yes       | Supervisor queue is full                                                                        |
-| `SHUTDOWN`                    | yes       | Supervisor is draining and stopped accepting work                                               |
-| `MEMORY_LIMIT`                | yes       | Worker exceeded its per-worker memory ceiling                                                   |
-| `PNG_ENCODE_FAILED`           | maybe     | Encoder failure; retry once                                                                     |
-| `TEMP_STORAGE_FAILED`         | yes       | Translucent spill could not create, write, or read its temporary bucket files                   |
-| `TRANSLUCENT_BUDGET_EXCEEDED` | no        | Translucent geometry exceeded the in-memory budget on a target without spill storage            |
-| `BACKEND_UNAVAILABLE`         | no        | Explicit `gpu` has no usable hardware adapter, safe precision, or VRAM budget                   |
-| `GPU_RENDER_FAILED`           | no        | GPU device loss or a failure after a draw was submitted                                         |
-| `ANIMATION_INVALID`           | no        | Bad keyframes, duration, fps, easing, format combination, or video size/background              |
-| `FFMPEG_NOT_FOUND`            | no        | ffmpeg is missing or `--ffmpeg` does not point to an executable                                 |
-| `FFMPEG_VERSION_UNSUPPORTED`  | no        | ffmpeg is older than 4.4 or its version cannot be parsed                                        |
-| `ENCODER_UNAVAILABLE`         | no        | The requested hardware encoder is not compiled or not usable at the output size                 |
-| `VIDEO_TOO_LARGE`             | no        | GIF frame storage would exceed the 4 GiB temporary budget                                       |
-| `VIDEO_TEMP_FAILED`           | yes       | Video temporary storage or atomic output replacement failed                                     |
-| `FFMPEG_FAILED`               | yes       | ffmpeg exited non-zero or its input pipe closed                                                 |
-| `IO_ERROR`                    | maybe     | Input or output file access failed                                                              |
-| `INTERNAL_ERROR`              | maybe     | Bug; retry once, then report                                                                    |
-| `TIMEOUT`                     | yes       | Emitted by the supervisor, not the engine                                                       |
-
-Parser errors also pass through their stable `LitematicErrorCode` names, such as `INVALID_PALETTE`, `INVALID_REGION_BOUNDS`, and `BLOCK_STATE_DATA_LENGTH_MISMATCH`.
-
-`retryable` is advisory. A retried job must be idempotent: outputs are written to a fresh directory or overwritten in place, and no state survives a job.
-
-## Supervisor
-
-`blockscope supervise` speaks the same protocol on its own stdio and owns a pool of `blockscope serve` children:
-
-```json
-{
-  "type": "hello",
-  "protocolVersion": 5,
-  "engineVersion": "0.5.0",
-  "platform": "linux",
-  "cores": 4,
-  "memoryLimitBytes": 8589934592,
-  "workers": 2,
-  "threadsPerWorker": 2,
-  "queueLimit": 4,
-  "cacheEntries": 1,
-  "timeoutSeconds": 60,
-  "videoTimeoutSeconds": 600,
-  "memoryLimitPerWorkerBytes": 3650722201,
-  "suggestedMaxQuads": 17000000,
-  "defaultTier": { "width": 2048, "height": 2048, "supersample": 2 },
-  "video": {
-    "available": true,
-    "formats": ["mp4", "gif"],
-    "encoders": ["auto", "software", "nvenc"],
-    "ffmpegVersion": "7.0",
-    "maxFrames": 1800,
-    "maxDurationSeconds": 60,
-    "hardwareProbe": "lazy"
-  }
-}
-```
-
-- Pool size and threads default to `blockscope capacity`; `--workers`, `--threads`, `--queue`, and `--cache` override them.
-- Jobs are queued and dispatched to idle workers. The queue is bounded; a full queue returns `BUSY`.
-- Repeated inputs are routed to the worker that already cached them, so a second render of the same file skips parsing and meshing.
-- A worker that exits mid-job produces `INTERNAL_ERROR` and is restarted.
-- A job that exceeds `--timeout` (default 60 seconds, `0` disables) is killed, retried once on a fresh worker, then answered with `TIMEOUT`. Requests with `format` `mp4` or `gif` use `--video-timeout` instead (default 600 seconds).
-- `--ffmpeg PATH` is resolved once by the supervisor, reported in `hello.video`, and passed to every worker. Requests cannot override the executable path.
-- A worker that exceeds its memory ceiling (85 percent of the available memory divided by the pool size, or `--memory` in MiB) is killed the same way with `MEMORY_LIMIT`.
-- Memory and timeout options that cannot be represented safely are rejected with `INVALID_RENDER_OPTIONS` before workers start.
-- Results may arrive out of order because workers run in parallel; match them by `id`.
-- Killed workers are reaped before replacement, so the pool does not accumulate zombies. A supervisor that dies closes the worker pipes, which makes the workers exit on stdin EOF.
-
-## Cross-platform rules
-
-| Concern             | Linux                                    | Windows                                           | macOS                                    |
-| ------------------- | ---------------------------------------- | ------------------------------------------------- | ---------------------------------------- |
-| Protocol I/O        | pipe bytes                               | pipe bytes                                        | pipe bytes                               |
-| Graceful stop       | stdin EOF or `shutdown`                  | stdin EOF or `shutdown`                           | stdin EOF or `shutdown`                  |
-| Kill policy         | `SIGKILL` after a 10 s grace             | `TerminateProcess` after a 10 s grace             | `SIGKILL` after a 10 s grace             |
-| Child cleanup       | reaped by supervisor; exit on pipe close | reaped by supervisor; exit on pipe close          | reaped by supervisor; exit on pipe close |
-| RSS source          | `/proc/<pid>/status` `VmRSS`             | `K32GetProcessMemoryInfo` working set             | `proc_pidinfo` `pti_resident_size`       |
-| Temp directory      | `$TMPDIR`                                | `%TEMP%`                                          | `$TMPDIR`                                |
-| Path separator      | `/`                                      | `/` or `\`; absolute drive paths required         | `/`                                      |
-| Non-UTF-8 paths     | rejected                                 | not possible; all paths are UTF-16, sent as UTF-8 | rejected                                 |
-| Atomic file replace | rename                                   | delete then rename, or `ReplaceFile`              | rename                                   |
-
-Chinese and other non-ASCII file names are supported because every path crosses the pipe as UTF-8. Supervisors on Windows must read the pipe as UTF-8, not through the console code page.
-
-The engine must never depend on a console: no colour codes, no interactive prompts, no reading from a TTY.
-
-## Supervisor contract
-
-- Start `N` workers, each with `T` rasterizer threads, such that `N * T <= physical cores`. Reference: `2 x 6` on a 12-thread machine.
-- Route jobs by `inputHash` so a repeated input lands on the worker that already holds its snapshot and mesh cache. A cold worker pays the material load once.
-- Queue depth is bounded. When full, reject with a busy response rather than growing memory.
-- Timeout per job, kill and restart the worker, retry once, then surface `TIMEOUT`.
-- On worker crash, restart it; an in-flight job is retried once.
-- Never write protocol data to a worker's stdin while a job is in flight.
-
-## Versioning
-
-- `protocolVersion` is an integer, incremented for breaking changes.
-- New optional request fields and new response fields are not breaking.
-- Removing fields, renaming fields, or changing defaults is breaking.
-- Requests do not carry `protocolVersion`; clients compare the value in `hello` before sending jobs. An unknown request `type` returns `INVALID_REQUEST` and leaves the worker running.
-
-## Non-goals
-
-- Cancellation of a running job.
-- Streaming or progressive output.
-- Audio, subtitles, overlays, or scene animation.
-- In-process job queues or multi-job batching.
-
-## Overrides
-
-`serve` and `supervise` accept `--force-limits`, which raises the parser, mesh, and render caps for that process. It prints a warning on stderr and is meant for offline work on oversized schematics, not for the default service profile.
+To check an integration, run `pair` on a fresh `serve` with default caching. Repeat with a new ID and output directory. Verify output order, `cacheHit` on the second request, and zero parse and mesh times. Then send the duplicate-angle request and confirm that the session closes normally after the error. See `crates/cli/tests/serve.rs`, `serve_video.rs`, and `supervise.rs` for protocol cases and `crates/cli/src/supervise/tests.rs` for shutdown ordering.

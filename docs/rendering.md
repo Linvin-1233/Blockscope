@@ -1,505 +1,151 @@
 ---
 title: "Rendering and PNG Output"
-description: "CPU, experimental DDA, and GPU rendering, camera controls, streaming, performance measurements, and determinism."
+description: "Orthographic projection, CPU/GPU/DDA visibility and transparency, pixel budgets, and PNG output semantics."
 ---
 
-Phase 3 renders the Phase 2 mesh to an RGBA PNG. The default path uses an orthographic camera and a tile rasterizer on the CPU; an optional offscreen GPU backend shares the same scene and mesh pipeline. No Minecraft client is required.
+The rendering pipeline projects scene geometry, resolves visibility and transparency, downsamples internal samples, and encodes PNG output. CPU, GPU, and experimental DDA paths differ in precision and blending; backend selection and projection precision are independent options.
 
-Textures are optional: without a resource pack the renderer uses flat block colors; with one it samples the pack textures. See [Resource-Pack Materials](/textures).
+This reference configuration renders a building with a pool and stone steps to a 512 × 512 transparent PNG using the CPU and exact projection:
 
-## Pipeline
+```bash
+blockscope render scene.litematic --backend cpu --precision exact --width 512 --height 512 --supersample 2 --output reference.png --json
+```
+
+The image has 512² output pixels; framing, visibility tests, and texture sampling use a 1024 × 1024 internal canvas. Image comparisons require matching `backendUsed`, `internalWidth`, `internalHeight`, and `renderReport.renderBounds` from stdout before evaluating water colors or stair edges. The default `--backend auto` chooses between CPU and GPU. `--precision exact` alone does not force CPU execution.
+
+## World coordinates and sample projection
+
+The camera uses orthographic projection. Yaw 0° looks north from the south (+Z), 45° looks from the southwest, and 225° looks from the northeast. The defaults are 45° yaw and 30° elevation. A vertex's world position is `MeshPage.origin` plus its page-local position.
+
+`Camera::new` uses `RenderOptions.render_bounds` when supplied and `Scene.bounds` otherwise. Render bounds can include protruding models and supplemental geometry without changing the original scene. For example, a banner in a single cell can extend above that cell even without block-entity NBT. When streaming the mesh, the CLI checks models that could extend the bounds before drawing, without retaining a full mesh just to frame the scene.
+
+Let `W` and `H` be the output dimensions, `S` the supersampling factor, and `C` the center of the render bounds. Convert yaw `y` and elevation `e` to radians. The default fit projects the eight bounding-box corners onto the camera's right and up axes to find spans `dx` and `dy`. The padding `p` is 16 output pixels on each side:
 
 ```text
-Scene + Mesh
-  -> Camera (orthographic fit, internal supersampled size)
-  -> triangle build (page origin, lighting, AO, UV)
-  -> backend
-       CPU: tile rasterizer (depth, culling, alpha, texture sampling)
-       GPU: wgpu render pass (depth, alpha, atlas texture sampling)
-  -> RGBA8 buffer (supersampled)
-  -> box-filter downsample
-  -> PNG
+F = normalize([cos(e) sin(y), -sin(e), -cos(e) cos(y)])
+R = normalize(cross(F, [0, 1, 0]))
+U = cross(R, F)
+k = S × min((W - 2p) / dx, (H - 2p) / dy)
+q = world - C
+x = W × S / 2 + k × dot(q, R)
+y_screen = H × S / 2 - k × dot(q, U)
+depth = dot(q, F)
 ```
+
+Screen Y runs opposite to `U` because PNG coordinates start at the top left. Smaller depth is closer. The plane through `C` has depth zero, so negative depths are visible. `--sphere-fit` replaces both spans with the bounding sphere's diameter. This keeps scale constant during an orbit but can leave more space around a still. Library callers can override the center with `camera_target` and multiply `k` by a positive `camera_zoom`.
+
+The default output is 1024 × 1024 with `S = 2` and a transparent background. `S` ranges from 1 to 4. Each dimension must exceed twice the padding and cannot exceed 4096. Angles must be finite, with elevation within ±89.9°. The default limits are 16,777,216 output pixels and 33,554,432 internal samples. For example, 4096² at `S = 2` exceeds only the latter. Bands do not bypass validation. `--force-limits` relaxes the pixel counts, not the dimension cap. See [Resource limits](/user/limits).
+
+## Surface preparation
+
+The mesh builder divides the scene into 16 × 16 × 16 block pages. Workers read models from an immutable material snapshot and use a one-block border to evaluate occlusion and vertex ambient occlusion (AO). Page order, not worker completion order, determines which coplanar surface draws first. Blocks use built-in colors without external assets. See [Resource-pack materials](/textures) for texture and model sources.
+
+- **Water and lava.** Source and falling columns have height `8/9`, levels 1–7 have height `(8 - level) / 9`, and a column with the same fluid above has height 1. Adjacent columns of the same fluid omit shared faces. Each top corner uses a weighted average of nearby columns, with weight 10 for source-height columns and 1 for lower columns. A pool edge need not be exactly `8/9` high. Waterlogged partial blocks retain their model and add a water surface. The renderer uses still textures, without flow animation or the water overlay.
+- **Redstone wire.** Both the built-in plane and pack tint use `power=0..15`. The built-in plane does not depict connection directions. The resource-pack model supplies that shape.
+- **Textures and lighting.** UVs use Q12: round `uv × 4096` and clamp to `i16`, giving a range of `[-8, 8)`. Sampling defaults to `nearest`; `--texture-filter linear` uses bilinear filtering. Neither uses mipmaps. The default `simple-ao-v1` sets `shade = 0.55 + 0.45 × max(dot(normal, [1,2,1] / √6), 0)` on shaded faces and 1 otherwise. Vertex RGB is multiplied by `shade` and one of four AO levels, then interpolated and multiplied by the texture color. Lighting does not change alpha. `flat-v1` ignores orientation and AO. There is no sky or block light propagation, cast shadow, or bloom.
+
+Two optional mesh optimizations change the geometry that reaches projection. `--greedy-mesh` merges only coplanar axis-aligned unit faces within a page, with the same orientation, material, UV mapping, and uniform AO. It excludes translucent faces. To avoid UV overflow, textured merges span at most 7 blocks per axis, untextured merges 16. `--quantize-mesh` attempts to round off-grid positions to `1/1440` of a block instead of always retaining their original floating-point positions. Edge-pixel comparisons require both options to be disabled.
+
+## CPU visibility and transparency
+
+The rasterizer culls ordinary single-sided quads when `dot(normal, F) >= 0`. It bins projected faces into the screen tiles they overlap. The default tile side is `clamp(ceil(√(W × H × S² / 1024)), 8, 64)` internal pixels, independent of thread count. The example uses 32-pixel tiles. Each tile owns four `f32` color channels and an `f64` depth buffer.
+
+1. Triangle edge functions narrow each scanline to a candidate span. The rasterizer tests coverage at `(i + 0.5, j + 0.5)` and interpolates attributes with barycentric weights. `pixelsTested` counts fragments in the clipped spans; `pixelsWritten` counts writes. One location can be covered multiple times. Neither counter measures final visible pixels.
+2. Opaque and cutout surfaces draw first. Cutout fragments with sampled alpha below 0.5 are discarded. Passing fragments write color and depth if closer than the stored depth. For ordinary surfaces at equal depth, the first write wins.
+3. Each tile stably sorts translucent triangles far to near by the mean depth of their three vertices. A water fragment blends only if strictly in front of the steps, without writing depth. This order is approximate when two surfaces cross within a triangle. Special entity passes such as decals and eyes have their own depth and blending rules.
+
+CPU rasterization and DDA share a depth formula for axis-aligned faces. For a face at `axis = a`, sample ray origin `O`, and a direction component not close to zero, `depth = (a - O[axis]) / F[axis]`. This prevents independent interpolation errors on coplanar triangles from letting water show through stone. Sloped faces still use interpolated depths.
+
+`exact` stores ordinary opaque and cutout screen points in `f64` at 128 bytes per projected quad. `fast` uses `f32` at 80 bytes and can change edge coverage and nearest-neighbor sampling. Translucent triangles keep a separate `f64` sort key. In `exact` mode, vertices that round-trip relative to the rounded camera center retain their local positions for `f64` projection during binning and replay. Others use compact `f32` screen points, as in `fast` mode. `exact` identifies the regression reference, not a promise of double precision for every intermediate value.
+
+## GPU backend
+
+Build from source with `cargo build --release -p blockscope-cli --features gpu`. The release workflow enables GPU rendering on Windows, macOS, and Linux GNU. Linux musl and WebAssembly use the CPU. The offscreen `wgpu` backend rejects software adapters and does not need a display window.
+
+`auto` uses the full mesh's quad count or a deterministic page sample before streaming. It compares costs using the internal pixel count, threads, views, streaming mode, and whether the device is already initialized. Small meshes, single views that cannot amortize setup, and scenes that fail precision or memory checks stay on the CPU. See [Performance](/performance) for calibration and measurements.
+
+- **Precision.** The shader uses camera-relative `f32` coordinates. The GPU rejects a span over 16,777,216 blocks on any axis, or a distance over that limit from the camera center to either bound on that axis. Large absolute world coordinates alone do not rule out the GPU.
+- **VRAM.** The working set is 60% of total VRAM. It covers internal color and depth targets, two optional transparency targets, row-aligned readback, upload staging, and the atlas. Windows queries dedicated memory through DXGI. Linux takes the largest readable VRAM total from sysfs, which can refer to another adapter on a multi-GPU host. Without a reading, the estimate is 2 GiB for discrete GPUs and 1 GiB otherwise. Set `BLOCKSCOPE_GPU_VRAM_BYTES` to a positive integer to override the **total bytes** before applying 60%. This is a budget, not a measurement of free VRAM.
+- **Exceptions to an explicit request.** For ordinary scenes, `--backend gpu` returns `BACKEND_UNAVAILABLE` if GPU support or hardware is missing or the checks above fail. Before opening a GPU session, however, the CLI routes full meshes with camera-facing models (billboards) or special entity texture passes to the CPU. GPU-enabled builds draw projected end portals and gateways at static phase zero, without the gateway beam. Builds without GPU support route scenes that actually submit those materials to the CPU as well. Check `backendUsed`.
+
+The offscreen session uploads opaque and cutout quads as 92-byte `GpuQuad` instances. The vertex shader expands each into two triangles. The process can reuse the device, pipelines, and material atlas. Sampling wraps inside each texture's rectangle so bilinear taps cannot bleed into a neighboring texture.
+
+Translucent triangles are projected separately for each view. Up to 262,144 records stay in memory. Beyond that, the renderer spills to 128 temporary depth buckets, reads them far to near, and sorts each batch. Check `gpu.wboitUsed` to distinguish the two blending paths:
+
+- With weighted blended order-independent transparency (WBOIT), two `Rgba16Float` targets accumulate color and remaining transmittance. The approximate color is `Σ(rgb × alpha × weight) / Σ(alpha × weight)`, with a depth-dependent weight. Combined alpha is `1 - Π(1 - alpha)`. The result is composited over the opaque image.
+- Without WBOIT, the GPU blends premultiplied colors in submission order. A large bucket can span multiple batches, so do not assume one global sort across all transparent surfaces.
+
+GPU parity is visual, not byte-for-byte. Even with identical alpha coverage, quantization, edge rules, and transparency can change colors. Historical driver comparisons did not meet the 0.1% differing-pixel target; that target is not a current guarantee. GPU output is not interchangeable with CPU golden images.
 
 ## Experimental CPU DDA
 
-`blockscope render scene.litematic --backend dda --output scene.png` selects a
-single-view CPU renderer explicitly. It shares the original camera, block
-surface rules, material snapshots, quantization, downsampler and row writer.
-The CLI prepares entity, item and sign geometry before creating the destination.
-The library's block-only constructor still rejects retained records. See the
-[CLI guide](/user/cli) for asset requirements and geometry reporting.
+```bash
+blockscope render scene.litematic --backend dda --width 512 --height 512 --supersample 2 --output rays.png --json
+```
 
-The sparse index stores local palettes for 16³ sections and a 64-bit mask
-of occupied 4³ subcells. Later regions can overwrite earlier ones with air.
-Geometry protruding outside its source cell is also indexed at candidate
-destinations. Only the traversal bounds expand. Framing uses the scene bounds.
-Ray intervals include negative camera depths. When a ray lies on a grid plane
-or crosses an edge, it tests adjacent owners before advancing. When slab
-intersections round a tangent in opposite directions, the walker rechecks
-the entry point against the closed bounds using the same coordinate-scaled
-tolerance as cell traversal. A grazing interval gets a single boundary visit.
-When the origin lies on a grid plane within that tolerance and the normalized
-direction has only roundoff along its normal, clipping and stepping both treat
-the ray as parallel to the plane. A ray starting away from the plane retains
-its slope so that it can still enter a distant section.
+DDA casts one parallel ray per internal sample and skips empty grid regions hierarchically instead of building a full block projection table. The example has `rays = 1048576`. DDA requires one PNG file view, `--precision exact`, and `--stream-mesh auto`. It rejects greedy merging, position quantization, terminal output, and `--no-file`. Neither automatic selection nor the service protocol uses DDA.
 
-The overhang builder frees the per-section span buffer before reserving
-additional sections. A separate allocation test measures the construction
-peak, then checks the exact byte limit and a one-byte shortfall.
+Each 16³ section holds a local palette and a 64-bit mask, one bit per occupied 4³ subcell. Later regions take precedence in overlaps, even when they contain air. A face that protrudes from its source cell is also indexed in potential destination cells. Extending traversal does not itself change framing. The CLI separately computes render bounds for static models and supplemental geometry.
 
-The CPU rasterizer orders translucent triangles by average depth. DDA orders
-actual intersections at each internal sample. A shared quad diagonal is
-counted once. Folded faces can have two distinct intersections. Passing
-cutout samples terminate the ray at alpha ≥ 0.5. Transparent hits strictly
-in front of that sample are accumulated front to back. The remaining
-transmittance is applied to the terminating surface or the background.
+The walker checks adjacent cells at grid planes, edges, and corners. If roundoff puts a grazing ray's entry just after its exit, it visits the boundary once only if the entry point lies within all three closed intervals to coordinate-scaled tolerance. A nearly parallel ray counts as parallel only when it starts on the grid plane and the normal component is just roundoff. A ray starting off the plane can still reach a distant block.
 
-For depth testing against an axis-aligned plane, both paths intersect the
-camera ray with the constant world coordinate. Coplanar translucent fragments
-cannot leak through an opaque surface just because the two triangles have
-different interpolation errors. A genuinely closer layer still blends. The
-CPU keeps its original f64 transparency sort keys. In exact mode, translucent
-quads whose vertices round-trip relative to the rounded camera center store
-those local positions. Binning, spill and tile replay project them in f64 so
-a rounded screen edge cannot move onto a sample center. Other quads and fast
-mode retain compact projected points. The triangle and spill sizes are unchanged.
-Sloped faces retain their interpolated depths. Exact CPU and DDA colors can
-still differ at projected edges or where translucent layers exchange depth.
+For ordinary surfaces, DDA sorts actual intersections along each ray. It counts a shared quad diagonal once but can retain two distinct hits on a folded face. The nearest opaque hit or passing cutout ends the visible list. Nearer translucent layers accumulate front to back: starting at transmittance `T = 1`, each layer contributes `T × alpha × rgb`, then `T = T × (1 - alpha)`. Remaining transmittance applies to the terminating surface, or to the background if none exists. Hit order, shared edges, and projection precision can all make DDA differ from CPU rasterization.
 
-The side-on 3 × 2 × 1 stone regression at 65 × 64 now retains all 32 boundary
-pixels and leaves the adjacent background clear. In the synthetic textured
-golden, 76 pixels change where the chest lid and body coincide. The two faces
-now resolve consistently in submission order. No other golden changed.
+The CLI prepares entity, item, and sign-text geometry before opening the output and calls `DdaRenderer::new_with_supplement`. The block-only library constructor `DdaRenderer::new` rejects retained entities or block entities with `DDA_UNSUPPORTED_CONTENT`. `--ignore-block-entity-nbt` omits details such as sign text. Recovery from truncated `TileEntities` can also lose later records. See the [CLI guide](/user/cli) for asset requirements.
 
-The same DDA build must produce identical PNG bytes across thread counts
-and band heights. The comparison tests (`crates/render/src/dda/tests/parity.rs`)
-separately check an independent world-space solver and replay the CPU's
-ordering, diagonal coverage and f32 projection. DDA stays outside automatic
-selection and the shared service protocol.
+DDA JSON reports `supplementalGeometry`, `sectionsSkipped`, `subcellsSkipped`, and `cellsVisited`. `indexBytes` records the preparation allocation peak, `peakWorkingBytes` includes tracked worker memory, and `peakPixelBytes` reports pixel buffers separately. Adding them does not give process peak memory.
 
-## GPU Backend
+## Mesh, projection, and pixel memory
 
-GPU rendering is a runtime-selected feature. Windows, macOS, and Linux GNU
-release artifacts compile it; source builds enable it with `--features gpu`.
-Linux musl and wasm stay CPU-only.
+Mesh retention, projection batching, and pixel banding are independent decisions. With `--stream-mesh off`, the CPU can still project a full mesh in chunks. Page-by-page mesh construction can still retain a full frame of pixels.
+
+| Object | When it can be released | Costs and limits |
+| --- | --- | --- |
+| Mesh pages | The CLI defaults to `--stream-mesh auto`. `on` and bare `--stream-mesh` also request streaming. The builder emits up to 32 pages per chunk. Regular CPU streaming groups small chunks until about 150,000 quads, then submits them and eventually any remainder. | `off` retains the mesh. When entities, sign text, or other supplemental geometry are needed, the CLI retains the full mesh even with `on`. |
+| CPU projection table | If `quad count × bytes per entry` exceeds `24 × W × H × S²`, even a full mesh is projected in chunks. Ordinary opaque and cutout records can be dropped after each chunk draws. | Color and depth persist across chunks. Translucent blending waits for opaque visibility. Above 262,144 triangles by default, streaming spills 76-byte records into temporary buckets of 4 × 4 screen tiles, preserving tile order on replay. |
+| CPU pixels | `--backend cpu --band-rows B` processes `B` **output** rows at a time and writes PNG rows incrementally. DDA defaults to `min(64, H)` rows. | `B` must be between 1 and `H`. Manual bands require a single CPU or DDA PNG file view, not `auto`, GPU, terminal output, or `--no-file`. |
+
+CPU banding computes the camera and tile grid once. The rasterizer assigns opaque and cutout faces to every band they overlap, spilling to disk when necessary. Translucent faces retain the full image's tile order. Each band replays only the intersecting rows, keeping supersample groups intact. Smaller bands reduce pixel memory but can reread geometry. Set `BLOCKSCOPE_STREAM_TIMING=1` to see `pixel_bytes`, `spool_bytes`, `replayed_quads`, and `translucent_spilled` on stderr.
+
+### Automatic band height from a pixel budget
 
 ```bash
-cargo build --release -p blockscope-cli --features gpu
-cargo run --release -p blockscope-cli --features gpu -- render model.litematic --backend auto
+blockscope render scene.litematic --backend auto --auto-policy cost --pixel-budget-mib 1 --width 512 --height 512 --supersample 2 --output bounded.png --json
 ```
 
-The default backend is `auto`, which runs a deterministic policy and reports
-the backend that produced the image through `backendUsed`. `--backend cpu` is
-the byte-exact reference and the explicit exactness override; `--backend gpu`
-still forces the GPU and fails with `BACKEND_UNAVAILABLE` when no hardware
-adapter exists. Projected end portal and gateway materials need no special
-case in a build with the `gpu` feature: the GPU renders them natively at
-static phase zero, under the ordinary adapter and budget admission, so their
-presence alone does not force a CPU fallback. A build without that feature
-still falls back to the CPU for a render that actually submits such a
-material; `--backend cpu` remains the byte-exact reference. The gateway beam
-effect is not included. The service protocol accepts the same `backend` value (`cpu`,
-`gpu`, or `auto`; default `auto`) and advertises `backends` in its `hello`
-message.
-
-`auto` chooses the GPU only when the estimated render is faster: at least
-10,000 quads, a hardware adapter, a safe f32 scene span, an allocation inside
-the 60 percent VRAM working set, and a predicted 5 percent win over the CPU
-cost model. When the GPU context is uninitialized and the CPU has eight or more
-threads, `auto` prefers the exact CPU for single-view one-shot jobs because
-shader compilation and device setup cannot be amortized; multi-view jobs and
-weak CPUs can still choose the GPU. The model uses the resolved thread count,
-internal pixel count, view count, and streaming mode; the measured R1/R2
-results are in
-[Performance Baselines](/performance#gpu-performance-path-final-results-2026-11-06).
-When detection is uncertain the policy prefers the CPU.
-
-The backend is offscreen: it creates an instance, a high-performance adapter,
-a device, a color target, and a depth target, then reads the RGBA pixels back.
-It rejects software adapters (`DeviceType::Cpu`), so explicit `gpu` fails with
-`BACKEND_UNAVAILABLE` instead of silently using a slow fallback. The device,
-pipelines, and texture atlas are cached for the process lifetime; the first GPU
-render pays adapter and shader-compilation setup, later renders do not.
-
-For frame sequences, `GpuFrameSession` uploads the opaque/cutout instance table
-once and keeps it resident. Each `render_frame` call rewrites only the camera
-uniform and re-projects the translucent layer, so a video loop does not rebuild
-or re-upload the solid mesh. Resident geometry is bounded by the 60 percent VRAM
-working set; large scenes still use the streaming `GpuRenderSession`.
-
-Video encoding runs in an external ffmpeg process. MP4 frames are streamed over
-a pipe; GIF frames are written to a bounded temporary raw file and encoded with
-two palette passes. `--encoder auto` probes NVENC, Quick Sync, AMF,
-VideoToolbox, or VAAPI at the requested output size on first use and falls back
-to libx264. An explicit hardware encoder never falls back silently. Hardware
-encoding is independent of the rasterization backend, so `--backend gpu` and a
-software encoder (or the reverse) are both valid.
-
-Implementation notes:
-
-- Opaque and cutout geometry uploads one 92-byte `GpuQuad` per quad and uses a
-  6-vertex instanced draw. The vertex shader performs the camera-relative
-  transform, UV decode, AO, and quad expansion. Backface culling remains a CPU
-  dot product for a single view and runs in the shader for shared multi-view
-  uploads.
-- Translucent triangles are quantized into 128 camera-depth buckets, spilled to
-  temporary files above the 262,144-record cap, and drawn far-to-near into
-  `Rgba16Float` accumulation and revealage targets. A full-screen composite
-  resolves Weighted Blended OIT over the opaque target. Within a bucket the
-  result is order-independent; across intersecting translucent surfaces it is
-  visually approximate, not the CPU's per-tile order.
-- Textures are shelf-packed into one RGBA8 atlas. Nearest and bilinear sampling
-  are implemented in WGSL with the CPU's wrap and half-texel rules, which keeps
-  atlas neighbors from bleeding. The atlas and bind groups are cached per
-  material snapshot; the cache is one quarter of the VRAM working set, clamped
-  to 64-512 MiB.
-- The color target stores premultiplied alpha. Source-over blending matches the
-  CPU accumulator, and the resolve pass box-filters supersamples before
-  dividing by alpha, the same order as the CPU downsampler.
-- Solid backgrounds are cleared premultiplied; transparent backgrounds clear to
-  zero.
-- GPU rendering supports page streaming with `--backend gpu` and
-  `--stream-mesh=auto|on`: chunks feed `GpuRenderSession` and are dropped after
-  their draw. `auto` estimates the quad count from a deterministic page sample
-  before choosing the backend. Multi-view GPU jobs retain the full mesh so one
-  upload feeds every view; GPU streaming is single-view in v1.
-- GPU allocations are admitted inside 60 percent of adapter VRAM. The platform
-  probe reads sysfs on Linux; other platforms use a conservative 2 GiB
-  (discrete) or 1 GiB (integrated/virtual) floor. `BLOCKSCOPE_GPU_VRAM_BYTES`
-  overrides it. Instance uploads are split into 32 MiB batches so the
-  three-slot staging ring stays bounded.
-- The GPU vertex shader uses camera-relative f32 coordinates. Scenes whose
-  largest bounding-box span exceeds 16,777,216 blocks fall back to the CPU
-  (`auto`) or return `BACKEND_UNAVAILABLE` (explicit `gpu`). The precision test
-  keeps the projection error below 0.05 pixels at that limit.
-
-Parity with the CPU reference is visual, not byte-exact. On the R1 D3D12 host,
-the 96x96 parity scenes keep a maximum channel delta of 1 with exact alpha
-coverage, but the differing-pixel counts are 11.3 percent for the translucent
-hybrid, 9.1 percent for opaque/cutout, and 2.7 percent for textured opaque. The
-spec's 0.1 percent differing-pixel target is recorded as not met; the maximum
-delta target is met. GPU output therefore does not participate in the byte-exact
-golden PNG suite; the CPU backend remains the reference for goldens and for
-callers that require exact output.
-
-## Camera
-
-- Orthographic projection.
-- Default preset: `isometric_preview_v1`, yaw 45°, elevation 30°.
-- Yaw follows the reference Litematic viewer: yaw 0 looks from +Z (south), yaw 45 looks from the south-west, and yaw 225 looks from the north-east. The default view therefore shows the south and west faces of the structure.
-- The camera looks at the center of the scene bounds.
-- The scene is fitted with padding; default padding is 16 px.
-- `--sphere-fit` switches the fit from the yaw-dependent projected silhouette to
-  the rotation-invariant bounding sphere. Use it for turntables or animated
-  camera orbits so the framing does not pulse as yaw changes.
-- World positions are `MeshPage.origin + page-local vertex`.
-- Screen Y is flipped so image coordinates follow PNG top-left origin.
-- Smaller camera depth means closer to the camera.
-
-The camera basis:
+The default policy is `existing`. `cost` requires `--backend auto`, a single PNG file view, and automatic band height. Only `cost` accepts `--pixel-budget-mib`, a positive integer. It checks whether the full-frame CPU pixel buffers fit using these byte counts:
 
 ```text
-forward = normalize([cos(elev)*sin(yaw), -sin(elev), -cos(elev)*cos(yaw)])
-right   = normalize(cross(forward, world_up))
-up      = cross(right, forward)
+fullPixelBytes = 28 × W × H × S²
+rowBytes       = W × (28 × S² + 4)
+bandRows       = min(H, floor(pixelBudgetBytes / rowBytes))
 ```
 
-## Mesh Inputs
+Each internal sample reserves 16 bytes for color, 8 for depth, and 4 for RGBA8. Bands reserve 4 additional bytes per output pixel. Only when `fullPixelBytes` **exceeds** the budget does the CLI compute a band height and switch to CPU bands. If even one row cannot fit, it returns `OUTPUT_TOO_LARGE`. With no budget or enough room for a full frame, ordinary CPU/GPU selection still applies. The budget excludes geometry, textures, tile lists, compression, temporary disk, and VRAM.
 
-The mesh builder splits the scene into 16x16x16 pages and can build pages in parallel (`--threads`, `0` uses all cores). Pages are merged in origin order, so output is byte-identical to a single-threaded build. Both the asset-backed and color-block paths resolve states into an immutable snapshot before workers start, because the mutable catalogs are not `Sync`.
+The example reserves 28 MiB for a full frame and 59,392 bytes per band row, so 1 MiB fits 17 rows. On success, stdout reports `backendUsed` as `cpu`. A separate JSON line on stderr starts with `auto-decision `. Its `schemaVersion` is 2, both `executed` and the top-level `recommendation` are `cpu-banded`, and `bandRows` is 17. `mesh` reports `full` or `streamed` independently of banding.
 
-The rasterizer consumes the Phase 2 mesh:
+**`dda.reference` is a historical comparison only. It never schedules a renderer.** Only scenes and settings close to the historical thin-slab samples get `dda.reason` set to `reference-only` and CPU/DDA time estimates from that model. Even `dda.reference.recommendation` of `dda` does not run DDA. Otherwise `reference` is `null` and `dda.reason` explains why. See [Performance](/performance) for the model's scope.
 
-- page-local positions,
-- face normals,
-- straight RGBA block colors or texture tint,
-- texture id and per-vertex UVs,
-- render layer and shade flag,
-- per-vertex ambient occlusion.
+## Sample compositing and PNG encoding
 
-### Fluid and redstone surfaces
+For ordinary source-over blending, let `Cs` and `Cd` be straight source and destination colors, with alphas `As` and `Ad`. The result has `A = As + Ad × (1 - As)` and premultiplied color `A × C = As × Cs + Ad × (1 - As) × Cd`.
 
-Water and lava use a surface built from the neighboring fluid columns rather than the cached per-state box. The mesher computes four top corner heights with vanilla's weighted averaging, hides faces shared with the same fluid, and promotes a column to a full block when the same fluid sits above it. A flowing channel therefore becomes one continuous slope, and internal translucent faces no longer introduce seams. The resting heights are `8/9` for source and falling levels and `(8-level)/9` for levels 1-7.
+CPU rasterization and DDA first quantize internal samples to straight RGBA8, then box-filter each `S × S` group. Output alpha is `ΣA / S²`, and RGB is `Σ(A × C) / ΣA`. A zero alpha sum yields all zeros. The GPU reads a premultiplied RGBA8 target, sums the samples, then divides by alpha. For example, one opaque red sample and three transparent samples should produce `(255, 0, 0, 64)`, not dark red. This is not a full linear-light color management pipeline.
 
-Waterlogged blocks keep their own model and add the same shaped water layer. This covers stairs, slabs, walls, leaves, signs, coral, and the always-water kelp/seagrass blocks; waterlogged full opaque blocks skip the layer because it would be hidden. Bubble columns use the fluid surface directly.
+Banded CPU and DDA output share a row writer. One adaptive filter history and one zlib stream span all bands. The writer patches the IDAT length in a temporary file beside the destination, replacing the destination only on success. A failure leaves an existing file intact. The ordinary full-frame CLI path creates the output directly and does not offer that replacement guarantee.
 
-Redstone wire resolves to a flat dust plane. Textured renders tint it through the pack model's `tintindex`; the built-in color catalog uses the same `power=0..15` gradient, so redstone remains readable without a resource pack. The gradient spreads the low-power steps apart so power 0 and 1 are visibly different.
+## Multiple views and frame sequences
 
-### Greedy merging
+`--views 45,225 --output pool.png` replaces the single yaw and writes `pool-45.png` and `pool-225.png` in request order, not a contact sheet. The CLI accepts at most 64 finite angles and rejects duplicates by parsed value. Single-view `--json` returns an object. Multiple views return an array with `output`, `statistics`, and `renderReport` in each entry. Read `statistics.backendUsed` for the actual backend.
 
-`--greedy-mesh` runs a conservative merge pass after face culling. It only combines axis-aligned unit faces that share the same normal direction, plane, texture, color, render layer, shade flag, uniform ambient-occlusion value, and UV mapping. Translucent faces are never merged because their draw order matters.
+- CPU mesh streaming rebuilds the mesh for each view in sequence. A retained mesh permits parallel batches that divide threads among views. The 256 MiB batch budget covers output RGBA buffers, not internal canvases. `--threads 0` uses available parallelism. An explicit count cannot exceed 256.
+- GPU mesh streaming supports one view. Multiple views retain the full mesh and share opaque and cutout uploads within a batch. Each view projects its own translucent faces. VRAM also limits batch size.
+- Service protocol v5 defaults `streamMesh` to `off`. Streaming requires a single view and returns `STREAM_MESH_UNSUPPORTED` for supplemental geometry instead of retaining a full mesh as the CLI does. See [Service mode](/user/service).
+- Video uses a separate `GpuFrameSession` to reuse resident geometry. If session creation fails, `auto` can switch to CPU. External ffmpeg encoding is independent of rasterization. For MP4, `--encoder auto` probes hardware at the output size and falls back to `libx264`. An explicit hardware choice never falls back silently. GIF uses software encoding and two palette passes.
 
-Textured merges are capped at seven blocks per axis so Q12 UVs stay inside `i16`; untextured faces can merge across a whole 16-block page. Plane merging is page-local, so a flat surface is split at 16-block boundaries.
+## Image-difference diagnostics
 
-The pass is opt-in: random-palette stress scenes see less than 1% fewer quads and pay extra mesh time, while large flat or repetitive builds can drop quads by about 28x on a full textured 16x16 page (up to 49x for a 7x7 rectangle) and up to 256x for untextured pages. Merged quads may change a small number of edge pixels because rasterization and UV rounding differ from the original per-block quads.
-
-Backface culling uses the camera forward vector:
-
-```text
-dot(quad_normal, camera_forward) >= 0 -> cull
-```
-
-Cross-plant quads are emitted as double-sided pairs, so one side survives the cull.
-
-## Rasterizer
-
-- The image is split into square tiles, at most 64x64. The target is about 1024 tiles, so small outputs use smaller tiles (32px at a 1024x1024 internal image, 8px at 256x256); `tiles` therefore stays independent of worker count.
-- Each tile owns an RGBA f32 color buffer and an f64 depth buffer.
-- Triangles are rasterized with edge functions and barycentric weights.
-- Depth is interpolated linearly, which is correct for orthographic projection.
-- Opaque and cutout triangles run first and write depth.
-- Cutout fragments with alpha `< 0.5` are discarded.
-- Textured fragments sample the texture, multiply by tint, face shade, and AO, then apply the same cutout/translucent rules.
-- Translucent triangles are sorted far-to-near per tile and blended without writing depth.
-- Solid backgrounds are filled before rasterization; transparent backgrounds start at `[0, 0, 0, 0]`.
-- Final RGBA8 conversion clamps and rounds; fully transparent pixels are written as zero RGB.
-
-### Row spans
-
-Each edge function is affine in screen x on a fixed scanline, so the rasterizer solves the three zero crossings to bound the row, then walks the two endpoints in with the exact per-pixel edge test. A row only visits the pixels inside the triangle instead of the whole bounding box. Barycentric weights, depth, and color interpolation still use the same expressions in the same order, so accepted fragments are bit-identical while most rejected pixels are never visited. `pixelsTested` counts the fragments that remain after this clipping.
-
-### Projection precision
-
-The CPU projection table stores screen points as f64 by default. `--precision fast` stores them as f32, which shrinks `QuadRender` from 128 bytes to 80 bytes and reduces projection writes and tile reads. The exact path remains the byte-exact reference; golden PNGs and hash comparisons should stay on `exact`. Fast mode also stores depth as f32 and can change edge coverage and nearest-neighbor texture sampling on a small fraction of pixels. On the client-jar fixtures it changed 0.028% of pixels for `000002` (max channel delta 21) and 6.4% for `000001` (max delta 180, 73 alpha pixels). Use it for previews and throughput, not for exact parity.
-
-### Untextured triangles
-
-The triangle loop is monomorphized on whether the quad has a texture. The untextured specialization drops the per-pixel texture-sample branch and UV interpolation entirely. On the 77.6M-quad color-only fixture, the 1024x1024 supersample-2 render dropped from 4.1 s to 3.9 s with identical output.
-
-### Block entity NBT
-
-`render` retains `TileEntities` by default, including sign text. Pass
-`--ignore-block-entity-nbt` to omit that payload. If the stream ends inside
-`TileEntities`, skipping can recover the preceding block data while discarding
-later records.
-
-### Compact mesh attributes
-
-The mesh stores fixed-point attributes instead of full floats. Texture coordinates are Q12 (`i16`); the builder emits UVs on a 1/16 or 1/32 grid for the tested material sets, so the round trip is exact. Ambient occlusion is one of four levels. Quads also share their color, normal, texture, and shade, which the builder already emits once per quad. Reconstruction uses the same float expressions as before, so rendered output is bit-identical.
-
-| Structure                  | Before | After |
-| -------------------------- | ------ | ----- |
-| `Vertex`                   | 36 B   | 16 B  |
-| `Quad`                     | 148 B  | 64 B  |
-| projected quad table entry | 200 B  | 128 B exact / 80 B fast |
-| translucent triangle       | 160 B  | 72 B  |
-
-Grid quads use the 64-byte packed form; fluid and rotated quads add per-page float position/normal side-table entries. The projected table is 128 bytes per quad on the exact path and 80 bytes with `--precision fast`.
-
-### Geometry table
-
-Opaque and cutout geometry is projected once per quad and stored in a compact quad table (about 128 bytes per quad on the exact path, 80 bytes with `--precision fast`: four screen points, one color and shade pair, four AO levels, four Q12 UVs, texture id, layer). Triangles are formed only while a tile rasterizes a quad, so the render table is roughly half the size of storing two full triangles per quad. Translucent triangles are kept separately because they need a per-tile depth sort. Output stays byte-identical.
-
-Measured on the 370x370 fixture at 1024x1024 and supersample 2: peak memory dropped from 19.6 GB to 6.3 GB and render time from 13.5 s to 4.0 s; the PNG hash did not change.
-
-### Page streaming
-
-When the projected quad table would be larger than the persistent tile buffers, the rasterizer streams mesh pages instead. It projects a chunk of pages, bins them to the tiles they touch, renders those tiles into buffers that stay resident for the whole image, and drops the chunk. Only one chunk of geometry is alive at a time. Output is byte-identical to the table path.
-
-Chunks are sized by projected quad count rather than page count, because page sizes differ by orders of magnitude between meshes; a page-count cap would spawn a worker scope per handful of fine-grained pages. Within a chunk, scoped workers project contiguous page slices and bin the result; the projection workers are joined, then the touched tiles are rasterized in parallel. Slice and part order follow page order, which keeps the draw order and therefore the output deterministic, and a projection panic propagates instead of leaving a barrier waiting forever.
-
-Historical full-mesh comparison, measured before the review fixes on the test host at 1024x1024 and supersample 2:
-
-| Scene          | Peak working set | Wall   | Render |
-| -------------- | ---------------- | ------ | ------ |
-| `000002` exact | 6.3 GB           | 30.4 s | 4.0 s  |
-| `000001` exact | 18.9 GB          | 36.6 s | 10.1 s |
-
-Both used to need the full per-quad table (13.5 GB and roughly 45 GB respectively). A small-scene equality test forces streaming and compares RGBA and statistics against the table path.
-
-### Banded CPU PNG output
-
-For `render --backend cpu --band-rows 64` the camera and tile grid are fitted
-once for the whole image. Page batches are projected in order. Opaque and
-cutout quads are assigned to the bands they touch, and can spill to private
-temporary files. Translucent triangles retain the global tile ordering and
-spill format. Each band resolves a clipped window of those tiles and feeds
-complete supersample groups to the original downsampler. Projection counters
-are collected once. Pixel counters cover disjoint rows.
-
-The output writer uses one adaptive filter history and one continuous zlib
-stream across all bands. It backpatches the IDAT length in a seekable sibling
-temporary file, then publishes the completed PNG. A failed write leaves an
-existing target intact. The CLI returns the original CPU statistics.
-`BLOCKSCOPE_STREAM_TIMING=1` reports pixel capacity, opaque spool bytes,
-replayed quads, timings and whether the translucent path spilled on stderr.
-
-At output width W, supersampling S and band height B, live pixel capacity is
-bounded by `28 × W × B × S² + 4 × W × B` bytes. Geometry, textures, compression,
-bin lists and temporary disk are separate. Small bands can increase repeated
-reads. Full-frame callers of `StreamingRenderer::finish` still keep at least
-`4 × width × height` bytes of resolved RGBA. See [measurements](/performance#banded-cpu-png).
-
-### Mesh page cache
-
-Culling and ambient occlusion used to resolve the same block and its neighbours through the region index and the material catalog for every model quad. The builder now resolves a 16x16x16 page plus its one-block border once, then serves culling and AO from an array. Each region palette is also resolved to an immutable material table up front, so the inner loop indexes by palette id instead of hashing a block-state key and cloning a model `Arc`.
-
-The grid also caches one occlusion bit per cell and converts culling and AO offsets to flat index deltas, so the inner loop does not re-check page bounds or chase the palette table. A full-cube block whose six neighbours all occlude is skipped without visiting its model quads. Equal states are assigned one canonical id across regions, so the existing same-state culling still works across region and page boundaries. Region order and y/z/x block order are unchanged; mesh statistics and PNG output stay byte-identical for dense scenes.
-
-Page discovery scans the packed block stream once and indexes only pages that contain a non-air block. Sparse structures therefore no longer scan empty pages or count them against `max_pages`; a scene with no air keeps the bounding-box fast path. `blocksVisited` now counts cells in indexed pages, so an all-air mesh reports zero visited blocks.
-
-Each worker estimates the next page's capacity from the median of the last eight quads-per-non-air-block ratios plus a 15% margin. Growth adds a quarter of the current capacity instead of doubling, and a page that still ends up far below its reservation is shrunk. On `000001` the mesh pass dropped from 4.0-4.3 s to 3.1-3.2 s and the resident mesh from 10.7 GB to 7.9 GB; `000002` dropped from 310 MB to 261 MB while the mesh pass moved from 0.20-0.21 s to about 0.22 s.
-
-Measured on the test host with the color-only catalog, 1024x1024, supersample 2, 12 threads:
-
-| Scene                        | Before mesh | After mesh  | Before/after render | Peak working set  |
-| ---------------------------- | ----------- | ----------- | ------------------- | ----------------- |
-| `000001` exact, 77.6M quads  | 17.3-20.4 s | 5.7-5.9 s   | 4.6 s / 4.0 s       | 7.16 GB / 7.16 GB |
-| `000002` exact, 50.7M blocks | 11.7 s      | 0.24-0.25 s | 0.21 s / 0.19 s     | 471 MB / 497 MB   |
-
-The page cache costs about 53 KB per worker and does not change the mesh representation, so peak memory is still dominated by the resident `Mesh`. The PNG SHA-256 values for both exact fixtures were unchanged.
-
-### Streaming mesh construction
-
-`--stream-mesh` builds 32-page chunks and drops each chunk after rendering. `render` and the CPU `serve` path buffer small chunks until 150,000 quads before handing them to the streaming renderer, so page-dense meshes do not pay a projection and tile barrier per 32-page chunk; larger chunks pass through unchanged. The page capacity hint is kept across chunks, and per-tile bin lists reuse their allocations while large lists are shrunk on reuse to bound the peak. The full `Mesh` is never materialized. The default is `auto`, which streams like `on`; `--stream-mesh=off` opts back into the full mesh, and `--stream-mesh` or `--stream-mesh=on` forces streaming. Multiple views rebuild the streamed mesh once per view.
-
-Translucent triangles stay in memory below 262,144 entries. Above that, the streamed renderer writes exact 76-byte records to temporary bucket files and processes one bucket at a time, so the tile sort still produces the same image without retaining every triangle. The temporary directory is deleted at the end of the render.
-
-Measured end to end on the test host (parse + mesh + render + PNG, 1024x1024, supersample 2, 12 threads, color-only materials). Both columns were re-measured after the review fixes on 2026-10-28:
-
-| Scene          | Peak working set (full mesh / streamed) | Wall (full mesh / streamed) |
-| -------------- | --------------------------------------- | --------------------------- |
-| `000001` exact | 7.68 GB / **433-435 MB**                | 11.94 s / **11.1-11.4 s**   |
-| `000002` exact | 461 MB / **182 MB**                     | 0.78 s / **1.39 s**         |
-
-The `000001` color stream was measured three times; the variation is host noise, not a review regression (the pre-review binary measured 11.65-11.75 s). The streamed and full-mesh PNG SHA-256 values are identical for both fixtures; for `000001` the streamed hash is `0D7F4FE90A6EA7637890EBE786109C98C1420DC8EDA9C9F238B13B1072B6610A`.
-
-### Triangle binning
-
-Before rasterization, each triangle is inserted into every tile its screen-space bounding box covers. A tile only visits its own candidate list instead of the whole mesh. Bins preserve triangle order, so rendering stays deterministic.
-
-### Parallel tiles
-
-Tiles are independent. The rasterizer takes work from a shared atomic cursor and spawns up to `threads` scoped workers; each worker owns its tile color and depth buffers and returns a finished tile. Results are sorted by tile index before assembly, so pixel output and statistics do not depend on scheduling order.
-
-The tiling is an implementation detail: every pixel sees the same candidate quads in the same order, so shrinking tiles does not change the image. The rasterizer therefore targets about 1024 tiles instead of always using 64x64. A fixed 64px tile leaves only 16 tiles at 256x256 and 64 at 512x512; with 12 workers the slowest runs two tiles while the rest idle, and small previews came out slower than 1024x1024. At a 1024x1024 internal image this yields 32px tiles, which measured faster than 64px; at 2048x2048 it keeps 64px, which measured faster than 32px. Measured on the 77.6M-quad fixture at 12 threads:
-
-| Output         | Tiles before/after | Render before/after       |
-| -------------- | ------------------ | ------------------------- |
-| 256x256, ss1   | 16 / 1024          | 5.7-6.4 s / **3.1-3.2 s** |
-| 512x512, ss1   | 64 / 1024          | 4.5-4.6 s / **3.1-3.2 s** |
-| 512x512, ss2   | 256 / 1024         | 3.8 s / **3.2 s**         |
-| 1024x1024, ss1 | 256 / 1024         | 3.7 s / **3.2 s**         |
-| 1024x1024, ss2 | 1024 / 1024        | 4.1 s / **3.9 s**         |
-
-The 1024x1024/ss2 row keeps the same tiling; its difference comes from the textured/untextured triangle specialization described below.
-
-The `tiles` statistic reports the effective tiling. It stays independent of the worker count because the target is fixed.
-
-`threads = 0` chooses `available_parallelism()`. The default is 0.
-
-### Parallel views
-
-When a complete mesh is available and a request has multiple yaw angles, views render concurrently. The `threads` budget is split across the views in a batch, so `12` threads and two views means about six threads per view. Outputs keep the requested view order. Batches are also capped by a 256 MiB output-byte budget, and each view is written and released before the next batch. At 1024x1024 and 2048x2048 the thread budget still decides the batch size, so normal parallelism is unchanged; very large outputs trade concurrent views for bounded memory. Streaming mesh mode remains sequential and rebuilds the mesh per view.
-
-### Supersampling
-
-`supersample` renders at `width * factor` by `height * factor`, then box-filters down to the requested output size. The filter works in premultiplied alpha so transparent edges do not darken. Supported factors are 1-4; default is 2. `max_supersampled_pixels` limits the internal buffer separately from the output pixel limit.
-
-## Lighting
-
-Two profiles are available:
-
-### `flat-v1`
-
-All face orientations use the same brightness. AO is ignored. This is the fastest and most uniform profile.
-
-### `simple-ao-v1`
-
-```text
-shade = 0.55 + 0.45 * max(dot(normal, light_dir), 0)
-color = block_color * shade * vertex_ao
-```
-
-`light_dir` is a fixed normalized direction `[1, 2, 1] / sqrt(6)`. Vertex AO is computed in the mesh builder from the three neighboring cells at boundary corners. Interior and cross quads default to `ao = 1.0`.
-
-This is an approximation. It does not run Minecraft sky/block light propagation, shadows, or biome tinting. It is stable and deterministic.
-
-## Options
-
-| Option                                   | Default      |
-| ---------------------------------------- | ------------ |
-| width                                    | 1024         |
-| height                                   | 1024         |
-| yaw                                      | 45°          |
-| elevation                                | 30°          |
-| background                               | transparent  |
-| lighting                                 | simple-ao-v1 |
-| tile size (maximum; targets ~1024 tiles) | 64           |
-| padding                                  | 16 px        |
-| supersample                              | 2            |
-| threads                                  | 0 (auto)     |
-| texture filter                           | nearest      |
-| precision                                | exact        |
-| max pixels                               | 16,777,216   |
-| max supersampled pixels                  | 33,554,432   |
-
-Validation rejects zero dimensions, dimensions above 4096, elevation beyond ±89.9°, non-finite values, padding that leaves no drawable area, and outputs above the pixel limit.
-
-For CLI rendering flags, multi-view output naming, and options reference, see [CLI Reference - render](/user/cli). Resource limits and `--force-limits` behavior are detailed in [Limits and Security](/user/limits).
-
-## Benchmark
-
-```powershell
-cargo run -p blockscope-cli --release -- bench path\to\model.litematic --iterations 5
-cargo run -p blockscope-cli --release -- bench path\to\model.litematic --width 2048 --height 2048 --supersample 2 --json
-```
-
-`blockscope bench` parses and meshes once, then renders and PNG-encodes `--iterations` times. It reports min/median/mean/max for render, PNG, and their sum, plus mesh and render counters, buffer sizes, and peak RSS on Linux and macOS (`null` on Windows and other platforms).
-
-Allocation-peak baselines and the streamed-versus-full-mesh diagnostic live in [Performance Baselines](/performance).
-
-For rasterizer-only scaling, use the synthetic example:
-
-```powershell
-cargo run --release -p blockscope-render --example tile_bench -- --iterations 5
-cargo run --release -p blockscope-render --example tile_bench -- --width 2048 --height 2048 --supersample 1
-cargo run --release -p blockscope-render --features gpu --example tile_bench -- --backend gpu --iterations 5
-```
-
-It prints single-thread, two-thread, and auto-thread timings. With
-`--features gpu`, `--backend gpu` measures the offscreen path including readback
-and resolve. See [Performance Baselines](/performance) for measured GPU and
-CPU comparisons.
-
-Reference run on a 12-core Windows host (`tile_bench` synthetic scene, 96,882 quads, 1024x1024 output, supersample 2, median of 3): 1 thread 300 ms, 2 threads 174 ms, auto threads 81 ms. Treat these as a scaling sanity check, not a CI threshold.
-
-Measured and rejected on the same host:
-
-- Replacing `chunks_mut(..).skip(row_start)` with a pre-sliced row iterator: within run-to-run noise.
-- Greedy merging on the 77.6M-quad stress fixture: 77.58M to 77.45M quads (-0.16%) for about 1 s more mesh time, so it stays opt-in.
-- Front-to-back opaque ordering: pixel writes are about 12% of render time (supersample 1 vs 2 on the same scene), so sorting cost is unlikely to pay back.
-
-## Render Statistics
-
-`RenderStatistics` records:
-
-- output width/height, supersample factor, and internal dimensions;
-- the backend that produced the image (`backendUsed`);
-- tile count;
-- total triangles and culled backfaces;
-- opaque/cutout/translucent triangle counts;
-- textured triangle count;
-- pixels tested (fragments inside the clipped row spans) and pixels written.
-
-Golden PNGs for cube, partial shapes, water, negative coordinates, AO, textured cube, stairs, cutout, glass, and chest live in `fixtures/golden/render/`. Regenerate them with `UPDATE_GOLDEN=1` after an intentional renderer change. Textured goldens use project-owned synthetic assets only.
-
-## Known Limitations
-
-- Multi-view output writes separate PNGs; it does not compose a contact sheet.
-- Textures require a user-provided resource pack or client jar.
-- No mipmaps; nearest or bilinear sampling only.
-- No shadows, full light propagation, or emissive bloom.
-- Fluid surfaces use the still texture; flow animation and the water overlay are not reproduced.
-- The built-in redstone dust model does not fold connection directions into its flat plane; textured renders use the pack model for that.
-- Translucent sorting is per tile and approximate.
-- The CPU path keeps PNG encoding on the calling thread; tile rasterization and mesh page builds are parallel. The optional GPU path is not byte-exact.
-- Texture coordinates are Q12 fixed point; UVs outside [-8, 8) are clamped.
-- Color management is approximate; output is treated as sRGB.
-- Golden PNGs cover small synthetic scenes, not large real structures.
-- Performance thresholds still need a real workload and deployment target.
-
-## Determinism
-
-Given the same Scene, Mesh, options, and renderer build, the RGBA buffer and PNG bytes are deterministic. Triangle order follows page/quad order, translucent sorting is stable, and the worker count does not change the output. Statistics are accumulated in tile order after workers join.
+1. **CPU banding and scheduling.** With the same build, input, assets, and rendering options, `reference.png` and `bounded.png` should have identical bytes. Varying only CPU threads, mesh streaming, or manual band height should preserve that equality. Regression cases are in `crates/cli/tests/auto_cost.rs`, `band_output.rs`, and `crates/render/tests/render.rs`.
+2. **Geometry and framing.** A translation or scale change requires comparing `renderReport.renderBounds` and supplemental geometry; `crates/cli/tests/base_bounds.rs` covers this behavior. A focused side-view coverage case in `crates/render/src/dda/tests/parity.rs` uses a 3 × 2 × 1 stone slab at 65 × 64, `S = 1`, yaw 90°, elevation 0°. In zero-based coordinates, pixel `(40,16)` should be covered and `(41,16)` transparent.
+3. **Backend differences.** Within one DDA build, changing threads and band height should preserve PNG bytes; regression cases are in `crates/render/src/dda/tests/render.rs`. Cross-backend comparisons require decoded coverage, differing-pixel fraction, and maximum channel delta as separate measures. GPU cases in `crates/render/tests/gpu.rs` can skip without an adapter. The small synthetic golden images in `fixtures/golden/render/` do not replace validation on real scenes.

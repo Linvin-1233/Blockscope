@@ -1,7 +1,8 @@
 # Entity Materials
 
-`blockscope-material` 的实体材质层把 `ResolvedEntity` 的贴图路径和 tint 解析为
-可并行使用的 `EntitySnapshot`。它不生成 quad，也不渲染。
+`blockscope-material` 的实体材质层根据 `ResolvedEntity` 解析贴图路径和 tint，
+并生成供并行网格构建使用的 `EntitySnapshot`。该层负责资源加载、缓存和材质诊断，
+不生成 quad 或执行渲染。
 
 ## API
 
@@ -29,10 +30,13 @@ pub struct EntityTexture {
     pub tint: Rgba,
     pub transparent: bool,
     pub missing: bool,
+    pub optional: bool,
 }
 ```
 
-- `texture == None` 时 `missing = true`，mesh 使用 `fallback_color`。
+- `optional = true` 表示该槽在当前变体中按设计不存在；引用该槽的 box 不生成几何，
+  也不计入缺失贴图。
+- 普通槽加载失败时 `texture = None`、`missing = true`，mesh 使用 `fallback_color`。
 - `transparent` 来自 `TextureSet::has_transparency`；模型 box 的显式 `layer`
   仍然优先。
 - 实际贴图尺寸可以不同于模型 `textureSize`；UV 仍按模型尺寸解释。
@@ -64,7 +68,7 @@ pub struct EntityTexture {
 | `foliage` | 固定 plains 叶色 |
 | `water` | 固定水色 |
 
-Dye 使用实体/羊毛颜色表（16 色）。缺失或非法 tint 回退白色并计入
+`dye` 使用实体/羊毛颜色表（16 色）。缺失或非法 tint 回退白色，并计入
 `invalid_tints`。
 
 ## Special Kinds
@@ -83,16 +87,17 @@ Dye 使用实体/羊毛颜色表（16 色）。缺失或非法 tint 回退白色
 
 `EntityMaterialDiagnostics` 记录 resolved、textured、missing textures、invalid
 tints 和 fallback materials。`EntityMaterialReport` 按 kind 统计场景实体。
-CLI `materials` 的实体部分在 `entity-integration` 接入。
+CLI `materials --json` 另行输出 `renderReport` 和 `renderMaterials`，记录场景准备后的
+实体诊断、合并纹理数量、缺失路径及有贴图/纯色 quad 数量。
 
 ## Snapshot
 
-`snapshot(scene)` 遍历全部实体，按 `EntityMaterialKey` 去重后加载贴图，最后
-克隆 `TextureSet`。所有贴图在克隆前加载完成，避免 GPU atlas identity 失效。
+`snapshot(scene)` 遍历全部实体，按 `EntityMaterialKey` 去重并加载贴图，然后
+克隆 `TextureSet`。贴图必须在克隆前加载完成，以保持 GPU atlas identity 有效。
 
 ## Boundaries
 
 - 不在 mesh 阶段加载贴图。
 - 不静默隐藏已知实体的缺失贴图。
 - 不提交 Minecraft 资产。
-- 生物群系 colormap 仍未实现；tint 使用固定 plains 颜色。
+- 不解析生物群系 colormap；草和树叶 tint 使用固定 plains 颜色。

@@ -1,21 +1,22 @@
 ---
-title: "User Documentation"
-description: "Find Blockscope installation, CLI, materials, deployment, and troubleshooting guides."
+title: "User Guide"
+description: "Installation, rendering, deployment, and troubleshooting guides."
 ---
 
-Welcome to the Blockscope User Guide. Blockscope is an offline, standalone Minecraft schematic inspection and rendering engine written in Rust that produces PNG renders and MP4/GIF clips on the CPU or an optional GPU backend.
+## Local schematics
 
-This guide covers everything needed to install, configure, operate, and troubleshoot Blockscope across desktop and server environments.
+| Task | Guide |
+| --- | --- |
+| Install Blockscope and render a PNG | [Installation and quick start](/user/getting-started) |
+| Check release and source-build support for entities and sign text | [Features and limitations](/user/features) |
+| Load vanilla or custom textures | [Materials and resource packs](/user/materials) |
+| Count blocks, adjust the camera, or export a mesh or video | [CLI reference](/user/cli) |
+| Diagnose errors or unexpected output | [Troubleshooting](/user/troubleshooting) |
 
-## Guide Overview
+## Batch rendering
 
-- **Getting Started**: Understand [Features and Limitations](/user/features), install prebuilt binaries with [Installation and Quick Start](/user/getting-started), and explore all subcommands in the [CLI Reference](/user/cli).
-- **Materials**: Configure textures and client jars in [Materials and Resource Packs](/user/materials).
-- **Service & Deployment**: Run headless image and video jobs over stdin/stdout in [Service Mode](/user/service), containerize workloads using the [Docker Guide](/user/docker), and deploy the HTTP adapter with [Cloudflare Workers](/user/cloudflare-workers).
-- **Reference & Operations**: Review resource constraints in [Limits and Security](/user/limits), and resolve issues with the [Troubleshooting Guide](/user/troubleshooting).
+[Service mode](/user/service) processes repeated image or video jobs. `serve` starts one worker, and `supervise` manages a worker pool. Both can run in [Docker](/user/docker).
 
-## Project Links
+[Cloudflare Workers](/user/cloudflare-workers) provides PNG rendering over HTTP. Deployments that accept uploads must account for the [resource limits and security boundary](/user/limits).
 
-- [Contributing Guidelines](https://github.com/Linvin-1233/Blockscope/blob/main/CONTRIBUTING.en.md)
-- [Code of Conduct](https://github.com/Linvin-1233/Blockscope/blob/main/CODE_OF_CONDUCT.en.md)
-- [Changelog](https://github.com/Linvin-1233/Blockscope/blob/main/CHANGELOG.en.md)
+[Changelog](https://github.com/Linvin-1233/Blockscope/blob/main/CHANGELOG.en.md) · [Contributing](https://github.com/Linvin-1233/Blockscope/blob/main/CONTRIBUTING.en.md) · [Code of conduct](https://github.com/Linvin-1233/Blockscope/blob/main/CODE_OF_CONDUCT.en.md)

@@ -1,414 +1,171 @@
 ---
 title: "引擎协议（v5）"
-description: "v5 标准输入输出协议、渲染 DTO、错误码及跨平台监督进程契约。"
+description: "通过标准输入输出调用 serve 或 supervise：握手、渲染请求、文件结果、缓存、重试与关闭。"
 ---
 
-这是上层服务/监督进程与独立渲染进程之间的通信协议。目标是在 Linux 和 Windows 上使用行为一致的单一传输方式，每个进程同一时间只处理一个任务。
+本文描述当前源码中的协议 v5。**发布包 v0.5.2 使用 v4。** 客户端提交任务前必须检查 `hello.protocolVersion`；`engineVersion` 不表示协议版本。
 
-**状态：** 已在 `blockscope serve` 和 `blockscope supervise` 中实现（协议 v5）。
+每条 `render` 请求对应一条 `result`，包含同一 `.litematic` 文件的多视角请求。引擎将输出文件写入磁盘，管道仅传输 JSON 消息，不传输文件内容。`blockscope serve` 顺序执行任务，`blockscope supervise` 提供队列、并行工作进程和超时控制。启动示例见[常驻服务](/zh/user/service)。
 
-## 传输
+## 连接与 `hello` 握手
 
-- 通过工作进程的标准输入和标准输出传输以换行分隔的 JSON。
-- 每行一个 UTF-8 JSON 对象，以单个 `\n` 结尾。读取端必须接受 `\r\n`，但写入端只输出 `\n`。
-- 每行（包括终止符）限制为 1 MiB。行过长或 UTF-8 无效时返回 `INVALID_REQUEST`；工作进程/监督进程继续运行。
-- 不使用 BOM，不进行美化排版，不允许多行对象。
-- `stdout` 只承载协议消息。日志和诊断信息写入 `stderr`。
-- 标准输入按原始字节读取并以 UTF-8 解码；不要通过控制台代码页处理。
-- v5 不使用套接字。stdio 在所有受支持平台上保持一致，不需要分配端口、设置防火墙规则或指定命名管道路径。
+子进程的 stdin、stdout 和 stderr 应使用独立管道。管道按无 BOM 的 UTF-8 直接读写，不经过 Windows 控制台代码页。每条消息为**一行 JSON 对象**，以 `\n` 结尾并刷新；读取端也接受 `\r\n`。客户端须持续读取 stdout 协议消息，并独立收集 stderr 诊断。
 
-## 生命周期
+- 每行**请求**最多 1 MiB（1,048,576 字节，含行尾）。请求须为 `supervise` 转发时可能补入的哈希预留空间。此上限不适用于结果。
+- 空白行不产生响应。读取端将超长行读至行尾并丢弃；超长行、无效 UTF-8、错误 JSON 或未知 `type` 返回 `INVALID_REQUEST`，不终止会话。
+- `serve` 初始化材质和视频能力后发送一次 `hello`。`supervise` 依次启动 `serve` 子进程，逐个等待并校验 `hello`，每个最多 30 秒，全部就绪后发送自己的 `hello`。握手前退出不会产生任务结果；诊断依据为退出状态和 stderr，例如资源包打开失败或 `PROTOCOL_MISMATCH`。
 
-```text
-supervisor                          worker
-    | ---- spawn (client jar, dirs) ---> |
-    | <--- hello ----------------------- |
-    | ---- render ----------------------> |
-    | <--- result ----------------------- |
-    | ---- render ----------------------> |
-    | <--- result ----------------------- |
-    | ---- shutdown ---------------------> |
-    | <--- bye -------------------------- |
-```
-
-- 工作进程在材质集准备就绪后输出且仅输出一行 `hello`。监督进程不得在收到 `hello` 前发送任务。
-- 同一时间只处理一个任务。工作进程逐行顺序处理；队列和并发策略由监督进程管理。
-- 关闭 stdin 等同于 `shutdown`。工作进程完成当前任务、输出 `bye`，然后以退出码 0 退出。
-- 监督进程关闭期间，排队中和正在计算哈希的请求收到 `SHUTDOWN`；活动任务可在 10 秒宽限期内完成。每个已接受请求都会在 `bye` 前收到一个终态结果，包括工作进程在其 stdout 读取器交付结果之前退出的情况。
-
-### 消息
+以下只摘录客户端必须检查的两个字段：
 
 ```json
-{"type":"hello","protocolVersion":5,"engineVersion":"0.5.0","platform":"windows","cores":12,
- "cpuQuota":null,"memoryLimitBytes":51401564160,"memoryAvailableBytes":21526179840,
- "suggestedWorkers":4,"suggestedThreads":3,"suggestedMaxQuads":54313181,
- "cacheBytes":10763089920,
- "backends":["cpu","auto"],
- "defaultTier":{"width":2048,"height":2048,"supersample":2},
- "video":{"available":true,"formats":["mp4","gif"],
-          "encoders":["auto","software","nvenc","qsv","amf"],
-          "ffmpegVersion":"7.0","maxFrames":1800,"maxDurationSeconds":60,
-          "hardwareProbe":"lazy"}}
-{"type":"render","id":"...","input":{...},...}
-{"type":"result","id":"...","ok":true,...}
-{"type":"result","id":"...","ok":false,...}
-{"type":"shutdown"}
-{"type":"bye"}
+{"type":"hello","protocolVersion":5}
 ```
 
-`hello` 只在材质集准备就绪后输出，因此监督进程可以根据 `suggestedWorkers` 和 `suggestedThreads` 配置进程池，而不必猜测主机容量。这些值来自 Linux 上的 cgroup 限制和 Windows 上的 `GlobalMemoryStatusEx`；命令行中的相同数据见 `blockscope capacity --json`。`cacheBytes` 是有效的场景/网格缓存预算；`supervise` 根据每个工作进程的内存上限推导它，并传给每个子进程，而独立工作进程收到 `0` 时会根据可用内存推导该值。
+请求不带版本号。只实现 v5 的客户端遇到其他版本应停止发送。新增可选请求字段或响应字段不要求升级协议，读取端应容忍额外字段；删除、重命名字段或改变默认语义需要升级协议。
 
-v5 中即使 ffmpeg 不可用，也会包含 `video`。ffmpeg 缺失或版本低于 4.4 时，`available` 为 false；此时对象带有 `reason`，且 `formats`/`encoders` 为空。`encoders` 列出本地 ffmpeg 编译支持的 H.264 编码器，以及 `auto` 和 `software`；列出的硬件编码器仍可能无法通过设备探测，最终以结果中返回的 `encoder` 为准。硬件探测采用延迟执行，其结果在进程生命周期内缓存。
+| `hello` 字段 | 语义 |
+| --- | --- |
+| `engineVersion`、`platform`、`cores`、`memoryLimitBytes`、`memoryAvailableBytes` | 进程启动时的版本、平台和容量。`cores` 是可用并行度，不是物理核心数。 |
+| `backends`、`video` | `cpu`、`auto` 始终列出，编译了 GPU 支持才列出 `gpu`。列出不代表设备可用。视频能力见下文。 |
+| `defaultTier`、`defaultLod`、`suggestedMaxQuads`、`cacheBytes` | `defaultTier` 是建议的 `width`、`height`、`supersample`，不会自动填入请求。`defaultLod` 为 1；四边形数是建议预算，不是保证可处理的数量。`cacheBytes` 按工作进程计。 |
+| 仅 `serve`：`suggestedWorkers`、`suggestedThreads`、`cpuQuota` | 进程池配置建议。`cpuQuota` 以核为单位，未知或不限为 `null`；`blockscope capacity --json` 的 `cpuQuotaMilli` 以千分之一核为单位。 |
+| 仅 `supervise`：`workers`、`threadsPerWorker`、`queueLimit`、`cacheEntries`、`memoryLimitPerWorkerBytes`、`timeoutSeconds`、`videoTimeoutSeconds` | 实际进程池配置。超时或单进程内存上限未启用时，相应字段为 `null`。 |
 
-## 内容、报告与缓存标识
+## `render` 请求
 
-协议 5 默认包含普通实体、附件和依赖 NBT 的方块实体细节。可选布尔字段 `includeEntities` 与 `includeBlockEntityDetails` 相互独立；省略时继承进程默认值（均为 true，除非启动 `serve`/`supervise` 时使用 `--no-entities` 或 `--no-block-entity-details`）。关闭实体不会关闭告示牌文字；关闭细节仍保留基础方块模型。`--ignore-block-entity-nbt` 单独控制解析。
-
-成功的图片和视频结果包含 `renderReport`：`schemaVersion: 1`、`content`（实际开关）、`renderBounds`（`min`、`maxExclusive`）、`entities`（补充网格统计）、`resources`（分类的方块/实体/物品/文字资源诊断和缺失纹理路径）、有序 `diagnostics` 和实际后端 `backendUsed`（包括 CPU 回退）。它与保持不变的解析 manifest schema 1、scene hash 独立。CLI JSON 使用相同报告；mesh/materials 不执行光栅化，后端标记为 `"none"`。
-
-缓存区分输入哈希和实际内容开关。网格选项、资产配置、模型/catalog 代码及报告版本在每个工作进程中固定，因此属于进程级缓存标识，不在每次请求中重新计算哈希。进程存活期间资产内容必须保持不变；修改资源包、jar、模型或二进制后须重启。调用方提供哈希时，匹配的内容变体仍可在不读取文件路径的情况下命中；不同开关不能复用另一变体。
-
-流式补充内容明确返回 `STREAM_MESH_UNSUPPORTED`；可显式关闭不需要的内容层，以流式渲染剩余方块。基础模型越界仍保留扩展渲染 bounds，无须完整 mesh。CLI DDA 可使用补充分页，但需要按位置替换基础方块的场景返回 `DDA_REPLACEMENT_UNSUPPORTED`，应使用 `--backend cpu`，不会静默丢层或重复主体。客户端提交任务前必须接受协议 5；旧协议客户端必须拒绝握手。
-
-## 渲染请求
-
-| 字段 | 类型 | 默认值 | 说明 |
-| --- | --- | --- | --- |
-| `type` | string | 必填 | `"render"` |
-| `id` | string | 必填 | 1-64 个 `[A-Za-z0-9_-]` 字符，结果中原样返回 |
-| `input.path` | string | 必填 | `.litematic` 的绝对路径 |
-| `input.hash` | string | 可选 | 调用方声明的 SHA-256 标识；缓存命中时工作进程信任该值且不读取路径，未命中时验证文件，不匹配则失败 |
-| `views` | number[] | `[45]` | 互不重复的偏航角，单位为度，必须有限，范围 `0..=360`；最多 64 项 |
-| `width` | integer | `1024` | `1..=4096` |
-| `height` | integer | `1024` | `1..=4096` |
-| `supersample` | integer | `2` | `1..=4`；内部像素数必须在限制内 |
-| `lighting` | string | `simple-ao-v1` | `flat-v1` 或 `simple-ao-v1` |
-| `background` | string | `transparent` | `transparent`、`#RRGGBB` 或 `#RRGGBBAA` |
-| `textureFilter` | string | `nearest` | `nearest` 或 `linear` |
-| `format` | string | `png` | `png`、`mp4` 或 `gif` |
-| `animation` | object | 不提供 | `mp4`/`gif` 必填；`png` 拒绝此字段 |
-| `encoder` | string | `auto` | `auto`、`software`、`nvenc`、`qsv`、`amf`、`videotoolbox` 或 `vaapi`；仅限视频 |
-| `quality` | string | `medium` | `low`、`medium` 或 `high`；仅限视频 |
-| `outputDir` | string | 必填 | 绝对目录；不存在时创建 |
-| `threads` | integer | `0` | 网格和光栅器线程数；`0` 使用全部核心，上限为 256 |
-| `backend` | string | `auto` | `cpu`、`gpu` 或 `auto`；`cpu` 保证字节级一致，`gpu` 在没有可用硬件适配器时失败 |
-| `streamMesh` | string | `off` | `off`、`on` 或 `auto`；不保留完整网格的分页流式处理，仅支持单视图 |
-| `elevation` | number | `30` | 单位为度，范围 `-89.9..=89.9` |
-
-`width * height` 不得超过 16,777,216 个输出像素。超采样会同时放大两条边，因此内部图像不得超过 33,554,432 个像素。工作进程在解析输入或构建网格之前，会验证所有渲染选项并创建 `outputDir`。
-
-### 动画请求
-
-`animation` 与 CLI 时间线具有相同结构：
-
-| 字段 | 类型 | 默认值 | 说明 |
-| --- | --- | --- | --- |
-| `keyframes` | object[] | 必填 | 1..=64 个 `{time, yaw, elevation}` 条目；时间严格递增 |
-| `duration` | number | 最后一个关键帧的时间 | `0 < duration <= 60`；必须覆盖最后一个关键帧 |
-| `fps` | integer | MP4 为 30 / GIF 为 15 | `1..=60` |
-| `loop` | boolean | `true` | 循环片段不包含重复的终点 |
-| `easing` | string | `linear` | `linear` 或 `smooth` |
-
-视频任务始终使用完整网格，因此必须省略 `streamMesh` 或将其设为 `off`。`views` 与 `animation` 互斥，`elevation` 来自关键帧，而不是渲染选项。MP4 使用 H.264 `yuv420p`，因此要求不透明背景和偶数尺寸；GIF 接受 `transparent`。视频默认背景是不透明黑色，不同于 PNG 的透明默认值。`png` 会拒绝 `encoder` 和 `quality`。
-
-`auto` 首次使用时按请求的输出尺寸探测硬件编码器，然后回退到 `libx264`。显式指定的硬件编码器必须已编译进 ffmpeg，且在该尺寸下可用；否则返回 `ENCODER_UNAVAILABLE`，不会静默回退。
-
-`backend` 默认为 `auto`。工作进程采用确定性策略：只有存在硬件适配器、场景跨度在 f32 安全范围内、分配量在显存 60% 的工作集内、至少有 10,000 个四边形，且预测有 5% 的性能收益时，才选择 GPU。因此 `auto` 可能返回近似的 GPU 输出；要求精确结果的调用方必须发送 `cpu`。显式 `gpu` 请求会返回 `BACKEND_UNAVAILABLE`，而不是静默使用 CPU。投影末地传送门及末地网关材质在启用 `gpu` 功能的构建中按普通规则处理：遵循正常的适配器与预算准入，以静态第零相位投影，`backendUsed` 报告实际渲染的后端。未启用 `gpu` 功能的构建中，实际提交此类材质的请求会回退到 CPU，并报告 `backendUsed: "cpu"`。网关光柱效果不包括在内。`streamMesh=on` 支持一个视图；多视图请求必须省略它或使用 `off`。流式处理绕过场景/网格缓存。
-
-路径必须是绝对路径。工作进程以 `INVALID_REQUEST` 拒绝相对路径，因此行为不依赖工作进程的工作目录。
-
-协议有意不提供 `timeoutMs`：监督进程通过终止并重启工作进程实施超时。引擎无法在图块处理过程中可靠地中断自身的光栅器。
-
-### 示例：单视图
+示例路径须对应引擎主机上可读的文件和可写的目录。Windows 路径可使用 `C:/data/model.litematic`，或在 JSON 中以 `\\` 转义反斜杠。
 
 ```json
-{
-  "type": "render",
-  "id": "a1",
-  "input": { "path": "/data/model.litematic" },
-  "views": [45],
-  "width": 1024,
-  "height": 1024,
-  "supersample": 2,
-  "lighting": "simple-ao-v1",
-  "background": "transparent",
-  "format": "png",
-  "outputDir": "/tmp/jobs/a1"
-}
+{"type":"render","id":"pair","input":{"path":"/data/model.litematic"},"views":[45,225],"width":512,"height":512,"supersample":1,"backend":"cpu","outputDir":"/jobs/pair"}
 ```
 
-### 示例：多视图
+### 路径和权限
 
-```json
-{
-  "type": "render",
-  "id": "a2",
-  "input": { "path": "/data/model.litematic", "hash": "578cffa3..." },
-  "views": [45, 225],
-  "width": 2048,
-  "height": 2048,
-  "supersample": 2,
-  "background": "#202830",
-  "textureFilter": "nearest",
-  "outputDir": "/tmp/jobs/a2"
-}
-```
+`type` 必须为 `render`。`id`、`input.path`、`outputDir` 是必填字符串。`id` 限 1–64 个 ASCII 字符，取自 `[A-Za-z0-9_-]`。每个任务应使用独立 ID 和输出目录；引擎不去重，可能覆盖已有文件。
 
-### 示例：视频
+`input.path` 和 `outputDir` 必须是绝对路径。读取时要求输入为普通文件，默认最多 64 MiB。工作进程可能在后续校验失败前创建输出目录。可选的 `input.hash` 为原始文件字节的完整 SHA-256，以 64 位十六进制字符串表示，不区分大小写；未知时应省略，不接受空字符串。
 
-```json
-{
-  "type": "render",
-  "id": "v1",
-  "input": { "path": "/data/model.litematic" },
-  "format": "mp4",
-  "background": "#000000",
-  "width": 1024,
-  "height": 1024,
-  "animation": {
-    "keyframes": [
-      { "time": 0, "yaw": 45, "elevation": 30 },
-      { "time": 6, "yaw": 405, "elevation": 30 }
-    ],
-    "fps": 30
-  },
-  "encoder": "auto",
-  "quality": "medium",
-  "outputDir": "/tmp/jobs/v1"
-}
-```
+**绝对路径检查不是沙箱。** 进程以自己的权限读写文件。对外接收上传时，由可信服务分配路径、控制目录和链接、校验参数并决定是否传哈希。不要把外部请求原样转发：监督进程可能在工作进程校验参数之前读取输入，缓存命中还可能跳过读文件。不同信任域应隔离进程和缓存。错误消息可能包含本机路径。
 
-## 渲染结果
+### 图片和通用选项
 
-```json
-{
-  "type": "result",
-  "id": "0f8f...",
-  "ok": true,
-  "inputHash": "578cffa3...",
-  "sceneHash": "fc8e1419...",
-  "cacheHit": false,
-  "outputs": [
-    {
-      "kind": "image",
-      "path": "/tmp/jobs/0f8f/a-45.png",
-      "yaw": 45,
-      "width": 1024,
-      "height": 1024,
-      "bytes": 1484,
-      "renderMs": 204.1,
-      "pngMs": 5.2
-    }
-  ],
-  "timings": {
-    "parseMs": 24.1,
-    "meshMs": 148.2,
-    "renderMs": 409.0,
-    "pngMs": 10.4,
-    "totalMs": 592.5
-  },
-  "statistics": {
-    "triangles": 359110,
-    "culledBackfaces": 146996,
-    "textures": 206,
-    "backendUsed": "cpu"
-  }
-}
-```
-
-- `outputs` 保持 `views` 的顺序，每个视图对应一个条目。
-- 单视图输出文件为 `{id}.png`，多视图为 `{id}-{yaw}.png`。调用方必须为每个任务使用唯一的 `id`（及 `outputDir`）；重复 id 会覆盖相同路径。请求中重复的偏航角会被以 `INVALID_RENDER_OPTIONS` 拒绝，包括解析为同一 `f32` 角度的不同 JSON 数字。
-- 工作进程为相同 `inputHash` 复用已解析场景和网格时，`cacheHit` 为 `true`；此时 `parseMs` 和 `meshMs` 均为 `0`。请求包含 `input.hash` 时，会在读取文件之前判断缓存命中。调用方省略该字段时，监督进程会用为路由计算的哈希填充 `input.hash`。
-- `sceneHash` 描述实际渲染的场景。
-- `timings` 是整个任务按墙钟时间汇总的耗时。
-- `statistics` 仅供参考；使用方不得依赖 `triangles` 以外的字段。
-
-### 视频结果
-
-视频任务返回一个输出条目：
-
-```json
-{
-  "type": "result",
-  "id": "v1",
-  "ok": true,
-  "inputHash": "578cffa3...",
-  "sceneHash": "fc8e1419...",
-  "cacheHit": false,
-  "outputs": [
-    {
-      "kind": "video",
-      "path": "/tmp/jobs/v1/v1.mp4",
-      "format": "mp4",
-      "width": 1024,
-      "height": 1024,
-      "frames": 180,
-      "fps": 30,
-      "durationSeconds": 6,
-      "looped": true,
-      "easing": "linear",
-      "bytes": 148400,
-      "encoder": "h264_nvenc",
-      "renderMs": 2400.1,
-      "encodeMs": 180.4
-    }
-  ],
-  "timings": {
-    "parseMs": 24.1,
-    "meshMs": 148.2,
-    "renderMs": 2400.1,
-    "encodeMs": 180.4,
-    "totalMs": 2760.4
-  },
-  "statistics": {
-    "triangles": 359110,
-    "culledBackfaces": 146996,
-    "textures": 206,
-    "backendUsed": "gpu"
-  }
-}
-```
-
-- 输出文件位于 `outputDir` 中，名称为 `{id}.mp4` 或 `{id}.gif`。
-- `encoder` 是实际运行的 ffmpeg 编码器名称，包括 `auto` 选择硬件的情况。
-- `statistics` 描述第一个渲染帧。
-- 固定 ffmpeg 构建和编码器时，视频输出在视觉上具有确定性，但不保证字节级一致，也不纳入 PNG 黄金测试套件。
-
-## 错误
-
-```json
-{
-  "type": "result",
-  "id": "0f8f...",
-  "ok": false,
-  "error": { "code": "OUTPUT_TOO_LARGE", "message": "...", "retryable": false }
-}
-```
-
-| 错误码 | 可重试 | 原因 |
+| 字段 | 默认值 | 取值和作用 |
 | --- | --- | --- |
-| `INVALID_REQUEST` | 否 | JSON 格式错误、缺少字段、相对路径、输入不是普通文件 |
-| `INVALID_RENDER_OPTIONS` | 否 | 尺寸、仰角、光照、背景或线程数无效 |
-| `OUTPUT_TOO_LARGE` | 否 | 超过输出像素限制、超采样限制或单边 4096 限制 |
-| `INPUT_TOO_LARGE` | 否 | 原始输入超过解析器输入上限 |
-| `INVALID_NBT` | 否 | NBT 解码失败 |
-| `RESOURCE_LIMIT` | 否 | 达到解析器或场景资源限制 |
-| `INVALID_LITEMATIC` | 否 | 文件损坏或不受支持 |
-| `ASSET_SOURCE_REQUIRED` | 否 | `materials` 需要资源包或客户端 jar |
-| `ASSET_READ_FAILED` | 否 | 无法读取资源包或 jar 中的资源 |
-| `ASSET_LIMIT` | 否 | 资源超过大小限制 |
-| `ASSET_SOURCE_UNSUPPORTED` | 否 | 不支持该资源包或 jar 格式 |
-| `INPUT_HASH_MISMATCH` | 否 | `input.hash` 与文件不匹配 |
-| `MESH_LIMIT_EXCEEDED` | 否 | 超过网格限制 |
-| `PAGE_LIMIT_EXCEEDED` | 否 | 超过网格页限制 |
-| `BUSY` | 是 | 监督进程队列已满 |
-| `SHUTDOWN` | 是 | 监督进程正在排空任务，已停止接受新任务 |
-| `MEMORY_LIMIT` | 是 | 工作进程超过其内存上限 |
-| `PNG_ENCODE_FAILED` | 可能 | 编码器失败；重试一次 |
-| `TEMP_STORAGE_FAILED` | 是 | 半透明溢写无法创建、写入或读取临时桶文件 |
-| `TRANSLUCENT_BUDGET_EXCEEDED` | 否 | 在没有溢写存储的目标上，半透明几何体超过内存预算 |
-| `BACKEND_UNAVAILABLE` | 否 | 显式 `gpu` 没有可用硬件适配器、安全精度或显存预算 |
-| `GPU_RENDER_FAILED` | 否 | GPU 设备丢失，或提交绘制后发生失败 |
-| `ANIMATION_INVALID` | 否 | 关键帧、时长、fps、缓动、格式组合或视频尺寸/背景无效 |
-| `FFMPEG_NOT_FOUND` | 否 | ffmpeg 缺失，或 `--ffmpeg` 未指向可执行文件 |
-| `FFMPEG_VERSION_UNSUPPORTED` | 否 | ffmpeg 低于 4.4，或无法解析其版本 |
-| `ENCODER_UNAVAILABLE` | 否 | 请求的硬件编码器未编译，或在该输出尺寸下不可用 |
-| `VIDEO_TOO_LARGE` | 否 | GIF 帧存储将超过 4 GiB 临时预算 |
-| `VIDEO_TEMP_FAILED` | 是 | 视频临时存储或原子输出替换失败 |
-| `FFMPEG_FAILED` | 是 | ffmpeg 以非零退出码退出，或其输入管道已关闭 |
-| `IO_ERROR` | 可能 | 输入或输出文件访问失败 |
-| `INTERNAL_ERROR` | 可能 | 程序缺陷；重试一次，然后报告 |
-| `TIMEOUT` | 是 | 由监督进程发出，而非引擎 |
+| `format` | `png` | `png`、`mp4`、`gif`，不区分 ASCII 大小写。 |
+| `views` | `[45]` | PNG 省略或传 `[]` 都用默认值。最多 64 个有限偏航角，范围 0°–360°，按 `f32` 转换后的值判重。 |
+| `elevation` | `30` | PNG 共用的仰角，范围 −89.9°–89.9°。 |
+| `width`、`height` | 各 `1024` | 整数，单位为像素。每边固定留白 16 像素，宽高都必须大于 32 且不超过 4096。 |
+| `supersample` | `2` | 整数 1–4，宽高同时放大。 |
+| `lighting`、`textureFilter` | `simple-ao-v1`、`nearest` | 光照也可用 `flat-v1`，纹理过滤也可用 `linear`。 |
+| `background` | PNG 为 `transparent`，视频为 `#000000` | `transparent`、`#RRGGBB` 或 `#RRGGBBAA`。MP4 不保留透明度。 |
+| `threads` | 继承工作进程 | 整数 0–256。显式传 `0` 按可用并行度自动选择，并非继承进程池的线程数。 |
+| `backend` | `auto` | `cpu`、`gpu`、`auto`。逐字节比较 PNG 时选 `cpu`。 |
+| `streamMesh` | `off` | `off` 构建完整网格；`on` 仅限单视角 PNG；`auto` 对单视角 PNG 启用流式网格，多视角仍用完整网格。 |
+| `includeEntities`、`includeBlockEntityDetails` | 分别继承进程设置 | 布尔值，默认都为 `true`。`--no-entities` 和 `--no-block-entity-details` 分别改变默认值，请求可以覆盖。 |
 
-解析器错误还会透传其稳定的 `LitematicErrorCode` 名称，例如 `INVALID_PALETTE`、`INVALID_REGION_BOUNDS` 和 `BLOCK_STATE_DATA_LENGTH_MISMATCH`。
+按每个视角或每帧计算，默认要求 `width × height ≤ 16,777,216`，且 `width × height × supersample² ≤ 33,554,432`。例如 4096 × 4096 在 1 倍采样下符合限制，2 倍会返回 `OUTPUT_TOO_LARGE`。
 
-`retryable` 仅供参考。重试任务必须是幂等的：输出写入新目录或原地覆盖，且任务结束后不保留状态。
+两个内容开关相互独立。关闭普通实体和附属物不会关闭告示牌文字；关闭方块实体细节仍会绘制基础模型。启动时若指定 `--ignore-block-entity-nbt`，请求不能恢复已跳过的 NBT，要求显示细节时报告会记录 `BLOCK_ENTITY_NBT_IGNORED`。
 
-## 监督进程
+流式网格只改变内部处理方式，不会逐块回传图片。基础模型伸出方块时，流式路径会扩大取景范围；需要额外实体或方块实体几何时，即使选 `auto` 也会返回 `STREAM_MESH_UNSUPPORTED`。改用 `off` 可保留这些内容。
 
-`blockscope supervise` 在自身 stdio 上使用相同协议，并管理由 `blockscope serve` 子进程组成的进程池：
+PNG 的 `auto` 综合考虑设备、坐标精度、显存预算、网格规模、采样像素、线程数和视角数。选择策略见[渲染](/zh/rendering)，不是协议保证。面向相机的模型、需要特殊纹理处理的实体，以及未编译 GPU 支持时的传送门投影效果，都可能让显式 `gpu` 请求先改用 CPU。其他情况下，无法使用指定的 GPU 通常会返回 `BACKEND_UNAVAILABLE`。
+
+### 视频能力与请求字段
+
+视频请求应以 `hello.video` 为能力依据。进程启动时探测 `--ffmpeg PATH` 或 `PATH` 中的 `ffmpeg`，`supervise` 将配置路径传给各工作进程，请求不能替换可执行文件。ffmpeg 缺失、版本无法识别或低于 4.4 等情况使 `available` 为 `false`，由 `reason` 说明原因；`formats` 和 `encoders` 为空，`ffmpegVersion` 为 `null`。PNG 不受影响。
+
+以下请求在 2 秒内将相机偏航从 45° 插值至 405°，共采样 20 帧。最后一帧位于 1.9 秒，循环不重复起始姿态。
 
 ```json
-{
-  "type": "hello",
-  "protocolVersion": 5,
-  "engineVersion": "0.5.0",
-  "platform": "linux",
-  "cores": 4,
-  "memoryLimitBytes": 8589934592,
-  "workers": 2,
-  "threadsPerWorker": 2,
-  "queueLimit": 4,
-  "cacheEntries": 1,
-  "timeoutSeconds": 60,
-  "videoTimeoutSeconds": 600,
-  "memoryLimitPerWorkerBytes": 3650722201,
-  "suggestedMaxQuads": 17000000,
-  "defaultTier": { "width": 2048, "height": 2048, "supersample": 2 },
-  "video": {
-    "available": true,
-    "formats": ["mp4", "gif"],
-    "encoders": ["auto", "software", "nvenc"],
-    "ffmpegVersion": "7.0",
-    "maxFrames": 1800,
-    "maxDurationSeconds": 60,
-    "hardwareProbe": "lazy"
-  }
-}
+{"type":"render","id":"orbit","input":{"path":"/data/model.litematic"},"format":"mp4","width":512,"height":512,"supersample":1,"animation":{"keyframes":[{"time":0,"yaw":45,"elevation":30},{"time":2,"yaw":405,"elevation":30}],"fps":10},"outputDir":"/jobs/orbit"}
 ```
 
-- 进程池大小和线程数默认取自 `blockscope capacity`；`--workers`、`--threads`、`--queue` 和 `--cache` 可以覆盖这些值。
-- 任务先排队，再分发给空闲工作进程。队列有界；队列满时返回 `BUSY`。
-- 重复输入会路由到已缓存它的工作进程，因此第二次渲染相同文件会跳过解析和网格构建。
-- 工作进程在任务中途退出时，产生 `INTERNAL_ERROR` 并重启。
-- 超过 `--timeout`（默认 60 秒，`0` 禁用）的任务会被终止，并在新工作进程上重试一次，之后返回 `TIMEOUT`。`format` 为 `mp4` 或 `gif` 的请求改用 `--video-timeout`（默认 600 秒）。
-- 监督进程只解析一次 `--ffmpeg PATH`，在 `hello.video` 中报告，并将其传给每个工作进程。请求不能覆盖可执行文件路径。
-- 工作进程超过内存上限（可用内存的 85% 除以进程池大小，或通过 `--memory` 以 MiB 指定）时，会以相同方式被终止，并返回 `MEMORY_LIMIT`。
-- 无法安全表示的内存和超时选项会在工作进程启动前被以 `INVALID_RENDER_OPTIONS` 拒绝。
-- 工作进程并行运行，因此结果可能乱序到达；请按 `id` 匹配。
-- 被终止的工作进程会在替换前被回收，因此进程池不会积累僵尸进程。监督进程死亡会关闭工作进程的管道，使工作进程在 stdin EOF 时退出。
+MP4 和 GIF 必须提供 `animation`，省略 `views` 和顶层 `elevation`，`streamMesh` 只能省略或为 `off`。PNG 不接受 `animation`、`encoder` 或 `quality`。
 
-## 跨平台规则
+| 字段 | 约束 |
+| --- | --- |
+| `animation.keyframes` | 1–64 个 `{time,yaw,elevation}` 对象。时间以秒计，非负且严格递增。偏航角必须有限，按原值插值，不归一到一圈；仰角与 PNG 同范围。关键帧范围外保持首帧或末帧姿态。 |
+| `animation.duration` | 默认取最后一个关键帧的时间，必须大于 0 且覆盖最后一个关键帧。只有一个 0 秒关键帧时须显式指定时长。 |
+| `animation.fps`、`animation.loop` | 帧率为整数 1–60，MP4 默认 30，GIF 默认 15。`loop` 默认 `true`。 |
+| `animation.easing` | 默认 `linear`。`smooth` 在每段内把归一化进度 `t` 映射为 `t²(3−2t)`。 |
+| 顶层 `encoder`、`quality` | 编码器默认 `auto`；质量为 `low`、`medium`（默认）或 `high`。编码器与渲染 `backend` 相互独立。 |
 
-| 项目 | Linux | Windows | macOS |
-| --- | --- | --- | --- |
-| 协议 I/O | 管道字节 | 管道字节 | 管道字节 |
-| 优雅停止 | stdin EOF 或 `shutdown` | stdin EOF 或 `shutdown` | stdin EOF 或 `shutdown` |
-| 终止策略 | 10 秒宽限后 `SIGKILL` | 10 秒宽限后 `TerminateProcess` | 10 秒宽限后 `SIGKILL` |
-| 子进程清理 | 由监督进程回收；管道关闭时退出 | 由监督进程回收；管道关闭时退出 | 由监督进程回收；管道关闭时退出 |
-| RSS 来源 | `/proc/<pid>/status` `VmRSS` | `K32GetProcessMemoryInfo` 工作集 | `proc_pidinfo` `pti_resident_size` |
-| 临时目录 | `$TMPDIR` | `%TEMP%` | `$TMPDIR` |
-| 路径分隔符 | `/` | `/` 或 `\`；要求绝对驱动器路径 | `/` |
-| 非 UTF-8 路径 | 拒绝 | 不可能；所有路径都是 UTF-16，以 UTF-8 发送 | 拒绝 |
-| 原子文件替换 | 重命名 | 先删除再重命名，或 `ReplaceFile` | 重命名 |
+帧号从 0 开始，第 `i` 帧在 `i / fps` 秒采样。循环时帧数为 `floor(duration × fps)`，至少 2 帧；非循环时再加 1 帧。默认上限为 60 秒和 1800 帧，见 `video.maxDurationSeconds` 和 `video.maxFrames`。因此 60 秒、30 fps 的非循环请求有 1801 帧，会被拒绝。
 
-支持中文和其他非 ASCII 文件名，因为所有路径都以 UTF-8 通过管道传输。Windows 上的监督进程必须以 UTF-8 读取管道，不能使用控制台代码页。
+- **MP4**：宽高必须为偶数；使用不透明背景，`transparent` 会被拒绝。`video.encoders` 列出 `auto`、`software` 及 ffmpeg 编译支持的硬件选项：`nvenc`、`qsv`、`amf`、`videotoolbox`、`vaapi`。`hardwareProbe` 为 `lazy`：`auto` 按输出尺寸探测硬件，按进程和尺寸缓存结果，没有可用设备则选 `libx264`。指定硬件不可用时返回 `ENCODER_UNAVAILABLE`，不自动换编码器。`loop` 控制采样，不保证播放器循环播放 MP4。
+- **GIF**：支持 `transparent`，只接受 `auto` 或 `software`，实际编码器为 `gif`。输出目录中的临时 RGBA 帧文件需要 `width × height × 4 × 帧数` 字节，上限 4 GiB；还需为调色板和成品预留空间。
 
-引擎绝不能依赖控制台：不输出颜色码，不显示交互提示，不从 TTY 读取。
+只支持相机动画，不支持场景动画、音频、字幕或叠加层。
 
-## 监督进程契约
+## 请求接收、缓存与资源限制
 
-- 启动 `N` 个工作进程，每个使用 `T` 个光栅器线程，使 `N * T <= physical cores`。参考：12 线程机器使用 `2 x 6`。
-- 按 `inputHash` 路由任务，使重复输入落到已持有其快照和网格缓存的工作进程。冷工作进程只需承担一次材质加载开销。
-- 队列深度有界。队列满时返回繁忙响应，而不是不断增加内存。
-- 每个任务设置超时，超时后终止并重启工作进程，重试一次，然后返回 `TIMEOUT`。
-- 工作进程崩溃时重启；正在执行的任务重试一次。
-- 任务正在执行时，绝不向该工作进程的 stdin 写入协议数据。
+`serve` 逐行顺序处理，一次执行一个任务。`supervise` 使用相同请求格式，每个工作进程一次执行一个任务，结果可能乱序。协议不提供独立的接收确认、批量请求或单任务取消消息。
 
-## 版本管理
+1. **接收。** `--workers` 和 `--threads` 默认为 `0`，由容量建议决定，显式设置各自最多 256。两者乘积超过 `cores` 时会告警。`--queue 0` 表示 `queueLimit = 2 × workers`。若正在算哈希、排队和执行的任务总数已达到 `workers + queueLimit`，新请求直接收到 `BUSY`，不读取文件。
+2. **路由。** 若未提供 `input.hash`，监督进程在单独的线程中按 64 MiB 上限读文件并求哈希，成功则补入请求；失败则交给工作进程处理。分发时优先让空闲进程处理它上次接过的同哈希输入，不保证命中或严格先来先服务。
+3. **查缓存。** 完整网格按输入哈希和两个实际内容开关区分。工作进程信任给定哈希，命中时不打开输入文件，路径已失效也可能成功。未命中则读取并核对哈希，不符返回 `INPUT_HASH_MISMATCH`。直接调用 `serve` 且不传哈希时，先读文件再查缓存。流式网格始终读文件，不查也不写场景缓存。任务期间不要改输入；更换资源包、jar、模型或程序后重启进程池。
+4. **执行。** 从分发开始，每次尝试单独计时，不含路由和排队。`--timeout` 默认 60 秒，MP4/GIF 改用 `--video-timeout`，默认 600 秒；各自设 `0` 可禁用对应的监督超时。没有请求级 `timeoutMs`。需要端到端时限时，客户端应另计排队、重启和重试时间。
 
-- `protocolVersion` 是整数，在发生破坏性变更时递增。
-- 新增可选请求字段和新增响应字段不属于破坏性变更。
-- 删除字段、重命名字段或更改默认值属于破坏性变更。
-- 请求不携带 `protocolVersion`；客户端在发送任务前比较 `hello` 中的值。未知请求 `type` 返回 `INVALID_REQUEST`，工作进程继续运行。
+`--memory` 以 MiB 指定单个工作进程的内存上限。默认 `0` 时，先将可用字节数按进程数整除，再取 `max(256 MiB, floor(每份 × 0.85))`；可用量为 0 时不设自动上限。监督进程约每 500 毫秒采样忙碌进程的常驻内存：Linux 读 `VmRSS`，Windows 读工作集，macOS 读 `pti_resident_size`。取不到样本就无法据此判定超限。这不是硬隔离，也不涵盖独立的 ffmpeg 进程或显存。
 
-## 非目标
+`--cache` 默认每进程保留 1 项，`0` 关闭。`--cache-bytes 0` 在进程池中通常取单进程内存上限的一半；未设上限时交给 `serve`，后者默认取可用内存的一半，未知时不限字节数。该预算用于估算和淘汰旧项，开启缓存时即使最新一项单独超出预算也会保留。
 
-- 取消正在运行的任务。
-- 流式或渐进式输出。
-- 音频、字幕、叠加层或场景动画。
-- 进程内任务队列或多任务批处理。
+两个命令都接受 `--force-limits`，会在 stderr 告警。它放宽部分解析、场景、网格、像素和视频时长/帧数限制，不改变请求行长度、4096 单边上限、采样倍数或 GIF 临时文件上限。仅用于可信的离线任务。
 
-## 覆盖限制
+## `result` 响应
 
-`serve` 和 `supervise` 接受 `--force-limits`，它会提高该进程的解析器、网格和渲染上限。该选项在 stderr 输出警告，适用于离线处理超大原理图，而不是默认服务配置。
+客户端按 `id` 匹配结果，由 `ok` 判断成功或失败。以下为 `pair` 成功结果的**字段节选**，省略哈希、耗时、统计和报告：
+
+```json
+{"type":"result","id":"pair","ok":true,"outputs":[{"kind":"image","path":"/jobs/pair/pair-45.png","yaw":45,"width":512,"height":512},{"kind":"image","path":"/jobs/pair/pair-225.png","yaw":225,"width":512,"height":512}]}
+```
+
+- `outputs` 中每项都有 `kind`、`path`、`width`、`height`、`bytes` 和 `renderMs`。按返回的路径取文件，不要自行拼接角度字符串。
+- PNG 按 `views` 顺序返回，每项另有 `yaw`、`pngMs`。单视角文件名为 `{id}.png`，多视角为 `{id}-{yaw}.png`。
+- 视频只有一项，`kind` 为 `video`，文件名为 `{id}.mp4` 或 `{id}.gif`。另有 `format`、`frames`、`fps`、`durationSeconds`、`looped`、`easing`、`encoder` 和 `encodeMs`。`encoder` 是实际使用的 ffmpeg 编码器名。不要用视频文件的字节一致性判断渲染是否正确。
+
+| 成功结果字段 | 语义 |
+| --- | --- |
+| `inputHash`、`sceneHash`、`cacheHit` | 分别是原始文件哈希、解析后的场景哈希和是否复用了场景与网格。场景哈希不是成品哈希。命中时 `parseMs`、`meshMs` 都是 0，仍会重新渲染和写文件。 |
+| `timings` | `parseMs`、`meshMs`、`renderMs`、`pngMs` 或 `encodeMs`、`totalMs`，均为毫秒。`totalMs` 只涵盖本次工作进程处理，不含监督进程的等待和此前尝试。多个视角可并行，不能把各图耗时相加当作总耗时。 |
+| `statistics` | `triangles`、`culledBackfaces`、`textures`、`backendUsed`。多视角取最后一个视角，视频取第一帧；不是全任务累计值。 |
+| `renderReport` | 独立于解析清单的报告，`schemaVersion` 为 1。`content` 给出实际开关，`renderBounds` 用 `min` 和 `maxExclusive` 表示取景范围，`entities` 统计补充网格，`backendUsed` 给出实际渲染后端。 |
+| `renderReport.resources`、`renderReport.diagnostics` | 前者含 `materials`、`entities`、`items`、`text` 和 `missingTexturePaths`；后者是有序诊断列表。即使 `ok` 为 `true`，也可能有资源缺失或内容被跳过。 |
+
+## 失败与重试
+
+`views: [45,45]` 在场景解析前触发选项校验错误：
+
+```json
+{"type":"result","id":"pair","ok":false,"error":{"code":"INVALID_RENDER_OPTIONS","message":"INVALID_RENDER_OPTIONS: duplicate view angle '45'","retryable":false}}
+```
+
+客户端应按 `error.code` 分支处理，将 `message` 用于诊断。请求结构无法解析时，即使原始 JSON 包含 ID，响应 `id` 也可能为空字符串；此类响应不能归属于最早提交的任务。
+
+**监督重试机制独立于 `retryable` 字段。** 正常运行时，执行中工作进程退出、超时和内存超限共用一次监督重试机会。监督进程回收并替换工作进程，将任务放回队首；再次失败时，按最后原因返回 `INTERNAL_ERROR`、`TIMEOUT` 或 `MEMORY_LIMIT`。工作进程返回的错误结果原样转发，即使 `retryable` 为 `true` 也不自动重试。独立 `serve` 不提供监督重试。
+
+| 错误码 | `retryable` | 客户端处理 |
+| --- | --- | --- |
+| `BUSY`、`SHUTDOWN` | `true` | 前者退避后重发，后者换到就绪的进程。 |
+| `TIMEOUT`、`MEMORY_LIMIT` | `true` | 减少视角、尺寸或采样倍数，检查超时、并发和内存预算。 |
+| `IO_ERROR`、`TEMP_STORAGE_FAILED`、`VIDEO_TEMP_FAILED` | `true` | 检查路径、权限、可用空间、半透明数据临时存储和视频文件替换。 |
+| `PNG_ENCODE_FAILED`、`FFMPEG_FAILED`、`INTERNAL_ERROR` | `true` | 保留诊断，确认原因后有限次重试。持续失败时记录版本和脱敏请求。 |
+| `INVALID_REQUEST`、`INVALID_RENDER_OPTIONS`、`ANIMATION_INVALID` | `false` | 分别检查消息结构、ID、路径及格式，渲染参数及互斥选项，时间线及视频尺寸或背景。 |
+| `INPUT_HASH_MISMATCH`、`INPUT_TOO_LARGE`、`OUTPUT_TOO_LARGE`、`VIDEO_TOO_LARGE` | `false` | 核对原始字节和哈希，或缩小输入、内部像素数、GIF 帧文件。 |
+| `INVALID_NBT`、`INVALID_LITEMATIC`、`UNSUPPORTED_LITEMATIC_VERSION`、`RESOURCE_LIMIT` 等 | `false` | 检查[文件结构与解析限制](/zh/litematic-format)。解析器还会返回 `INVALID_PALETTE`、`INVALID_REGION_BOUNDS`、`BLOCK_STATE_DATA_LENGTH_MISMATCH` 等具体错误码。 |
+| `MESH_LIMIT_EXCEEDED`、`PAGE_LIMIT_EXCEEDED`、`COORDINATE_OVERFLOW`、`INVALID_MESH_OPTIONS` | `false` | 检查场景范围、网格预算和构建选项。 |
+| `STREAM_MESH_UNSUPPORTED`、`TRANSLUCENT_BUDGET_EXCEEDED` | `false` | 前者改用完整网格，后者检查半透明几何量和目标平台的临时存储支持。 |
+| `BACKEND_UNAVAILABLE`、`GPU_RENDER_FAILED` | `false` | 区分设备不可用和绘制失败。检查构建、驱动、精度与显存，或改用 `cpu`。 |
+| `FFMPEG_NOT_FOUND`、`FFMPEG_VERSION_UNSUPPORTED`、`ENCODER_UNAVAILABLE` | `false` | 检查 ffmpeg 路径、版本、编码器和设备对该尺寸的支持。 |
+
+`retryable` 只是建议，不表示操作没有副作用。PNG 逐张直接写入，失败时可能已有部分文件；视频先写临时文件，重命名失败时可能先删除已有目标再重试替换。只在成功后发布文件。连接中断且未收到结果时，任务状态未知，客户端重试应使用新的输出目录。
+
+## 关闭与集成验证
+
+需要保留全部任务结果的客户端，必须等待所有结果返回，再发送 `{"type":"shutdown"}` 或关闭 stdin，并持续读取至 `{"type":"bye"}`。提交任务后立即关闭 `supervise` 的 stdin 会触发关闭流程，而非排空队列。
+
+- `serve` 顺序处理到关闭消息或 EOF，返回 `bye` 后正常退出。
+- `supervise` 立即以 `SHUTDOWN` 结束排队和计算哈希中的请求。正在执行的任务有 10 秒宽限期；进程提前退出且未交付结果，或宽限期结束仍未完成时，也返回 `SHUTDOWN`。正常关闭时，每个已接受任务在 `bye` 前都有且只有一个最终结果。
+
+集成验证应在新启动的 `serve` 中保留默认缓存，执行 `pair` 后以新 ID 和新输出目录重复请求。验证项包括输出顺序、第二次请求的 `cacheHit`、归零的解析与建网格耗时，以及重复角度请求失败后的正常关闭。协议用例见 `crates/cli/tests/serve.rs`、`serve_video.rs`、`supervise.rs`，关闭时序见 `crates/cli/src/supervise/tests.rs`。

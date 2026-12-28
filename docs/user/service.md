@@ -3,31 +3,31 @@ title: "Service Mode"
 description: "Run stdio workers and supervisors for isolated image and video jobs."
 ---
 
-`serve` speaks newline-delimited JSON over stdin/stdout. It does not listen on a network port. It is designed to be spawned as a child process by a trusted upper-layer service, batch tool, or automation pipeline.
+`serve` keeps assets loaded between jobs. `supervise` distributes requests across worker processes. Neither listens on a network port.
 
-## Start a Worker
+After starting the child process, read `hello` from standard output and check `protocolVersion`. Release v0.5.2 uses v4; the current source uses v5. The entity options and `renderReport` described below require v5.
+
+Send one JSON object per line to standard input, ending each request with a newline. The examples are formatted across multiple lines for readability; serialize them on one line before sending.
+
+## Worker startup
 
 ```bash
 blockscope serve --client-jar client.jar --threads 4 --cache 2
 ```
 
-- `--threads`: default thread count for requests that omit `threads`; capped at 256
-- `--cache`: maximum number of parsed scenes/meshes to keep
-- `--cache-bytes`: estimated cache budget in bytes; `0` uses half of available memory. The oldest entries are evicted first; one oversized entry is still allowed to remain. When started by `supervise` without an explicit value, the supervisor derives it from the per-worker memory ceiling
-- `--greedy-mesh`: merge coplanar unit faces with identical material and lighting; disabled by default
-- `--ffmpeg`: external ffmpeg executable for MP4/GIF jobs; default is `ffmpeg` on `PATH`
-- `--force-limits`: raise resource caps; trusted input only
-- `--ignore-block-entity-nbt`: skip block-entity NBT, including visible sign text
+This command loads `client.jar`, defaults each job to four threads, and keeps at most two parsed scenes/meshes in the cache.
 
-The worker prints one `hello` line after materials are ready, then accepts jobs.
-`hello.backends` lists `cpu`, `auto`, and (when compiled) `gpu`. Requests default
-to `auto`: the worker uses the CPU for small scenes and the GPU only when the
-hardware adapter, f32 precision guard, 60 percent VRAM budget, and measured cost
-model predict a win. `cpu` is the byte-exact override; `gpu` forces hardware and
-fails with `BACKEND_UNAVAILABLE` when none is usable. Every result reports the
-backend that produced the image in `statistics.backendUsed`.
+- `--threads`: default thread count for requests that omit `threads`; capped at 256.
+- `--cache`: maximum number of parsed scenes/meshes to keep.
+- `--cache-bytes`: estimated cache budget in bytes. For a standalone worker, `0` uses half of available memory. The oldest entries are evicted first; one oversized entry may remain. When started by `supervise` without an explicit budget, the supervisor derives it from the per-worker memory ceiling.
+- `--greedy-mesh`: merge coplanar unit faces with identical materials and lighting; disabled by default.
+- `--ffmpeg`: external ffmpeg executable for MP4/GIF jobs; defaults to `ffmpeg` on `PATH`.
+- `--force-limits`: raise resource caps; trusted input only.
+- `--ignore-block-entity-nbt`: skip block-entity NBT, including sign text.
 
-## Request Example
+The worker prints one `hello` line after materials are ready, then accepts jobs. `hello.backends` lists `cpu`, `auto`, and `gpu` when GPU support is compiled in. A listed `gpu` backend does not establish that usable hardware is present.
+
+## Request example
 
 ```json
 {
@@ -44,22 +44,39 @@ backend that produced the image in `statistics.backendUsed`.
 }
 ```
 
-- `input.path` and `outputDir` must be absolute
-- The input must be a regular file
-- `input.hash` is optional and is a caller-asserted SHA-256 identity; on a cache hit the worker trusts it and does not read the file, on a miss it recomputes and verifies the digest
-- `supervise` injects the hash it computed for routing, so repeated inputs also take the no-read cache path
-- An empty `views` array defaults to `[45]`; at most 64 unique angles are accepted; multiple views render concurrently when a complete mesh is available. Duplicate parsed angles return `INVALID_RENDER_OPTIONS`.
-- `backend` is `cpu`, `gpu`, or `auto`; default `auto`. `cpu` is byte-exact, `gpu` returns `BACKEND_UNAVAILABLE` when no hardware adapter is usable, and `auto` may return approximate GPU output. Match the returned `statistics.backendUsed` when exactness matters
-- `streamMesh` is `off` (default), `on`, or `auto`. It builds and renders page chunks without retaining the full mesh and supports one view per request. `off` keeps the cacheable full-mesh path; streaming requests do not populate the scene/mesh cache
-- A GPU allocation, driver, precision, or VRAM-budget failure under `auto` falls back to the CPU before any output is written. A failure after the first GPU draw is fatal and never produces a partial PNG
-- Output files are `{id}.png` or `{id}-{yaw}.png`; callers must keep `id` and `outputDir` unique across concurrent jobs. Duplicate ids or yaw values overwrite the same path
-- Full fields, results, and error codes are in [Engine protocol v5](/engine-protocol)
+The request writes `job-1-45.png` and `job-1-225.png` in `/data/out`. A single view writes `job-1.png`. Concurrent jobs must use distinct IDs or output directories to avoid overwriting the same file.
 
-`includeEntities` and `includeBlockEntityDetails` are independent booleans. Both default to true, or inherit `--no-entities` / `--no-block-entity-details` from the worker or supervisor. Successful results carry `renderReport` schema 1 with effective flags, render bounds, supplemental statistics, diagnostics, and actual `backendUsed`. Streaming returns `STREAM_MESH_UNSUPPORTED` for supplemental content; explicitly disable unwanted content layers to stream the remaining blocks. Base-model overhangs retain their expanded framing without requiring a full mesh. Caches distinguish content variants and retain caller-asserted hash semantics. Assets and model/catalog/report identity are fixed per process: restart workers after asset or binary changes, rather than expecting per-request invalidation.
+`input.path` and `outputDir` must be absolute paths accessible to the service process. The input must be a regular file. An empty `views` array defaults to `[45]`; at most 64 unique angles are accepted. Duplicate parsed angles return `INVALID_RENDER_OPTIONS`.
 
-## Video Jobs
+### Backend selection
 
-Set `format` to `mp4` or `gif` and provide `animation`:
+`backend` defaults to `auto`, which normally uses the CPU for small scenes. GPU selection requires a usable hardware adapter, compliance with the f32 precision guard and 60% VRAM budget, and a cost-model prediction of lower runtime. `statistics.backendUsed` reports the actual backend.
+
+Use `cpu` for byte comparisons. Content that requires the CPU, such as billboards, selects it even for an explicit `gpu` request. Otherwise, an explicit `gpu` request without usable hardware returns `BACKEND_UNAVAILABLE`.
+
+Under `auto`, a GPU allocation, driver, precision, or VRAM-budget failure falls back to the CPU before output is written. A failure after the first GPU draw is fatal and does not produce a partial PNG.
+
+### Cache and mesh streaming
+
+- `streamMesh: "off"` is the default. It builds a cacheable full mesh. Multiple views render concurrently when a complete mesh is available.
+- `streamMesh: "on"` streams a single view in mesh pages and bypasses the scene/mesh cache. It does not accept multiple views.
+- `streamMesh: "auto"` streams single-view PNGs and uses a full mesh for multiple views.
+
+`input.hash` is an optional caller-asserted SHA-256 identity. On a cache hit, the worker trusts it and does not read the file. On a miss, the worker recomputes and verifies the digest. `supervise` forwards the hash it computed for routing, so repeated inputs can also use the no-read cache path.
+
+Restart workers after changing assets, models, catalogs, or the binary. Workers do not check for those changes between requests.
+
+### Entities and text (source builds)
+
+`includeEntities` controls ordinary entities. `includeBlockEntityDetails` controls details such as sign text. Both default to true unless the worker or supervisor starts with `--no-entities` or `--no-block-entity-details`, respectively. The cache keeps each combination separate.
+
+Incompatible streaming requests return `STREAM_MESH_UNSUPPORTED`. Set `streamMesh` to `off` to retain supplemental geometry, or disable the content not required by the job. Base models that extend beyond their blocks remain compatible with streaming and are included in the render bounds.
+
+Successful results include `renderReport` (schema 1) with the effective flags, render bounds, supplemental statistics, diagnostics, and `backendUsed`. Complete fields, results, and error codes are documented in [Engine protocol v5](/engine-protocol).
+
+## Video jobs
+
+Video requests set `format` to `mp4` or `gif` and provide `animation`:
 
 ```json
 {
@@ -86,14 +103,14 @@ Set `format` to `mp4` or `gif` and provide `animation`:
 ```
 
 - Video defaults to an opaque black background. MP4 also requires even dimensions; GIF accepts `transparent`.
-- `views`, `streamMesh`, and explicit `elevation` are rejected for video jobs.
+- Video jobs take camera angles from keyframes. Omit `views` and `elevation`; omit `streamMesh` or set it to `"off"`.
 - `encoder` is `auto` (default), `software`, or a hardware family such as `nvenc`. `auto` probes at the requested size and falls back to `libx264`; explicit hardware requests fail with `ENCODER_UNAVAILABLE`.
 - Output is `{id}.mp4` or `{id}.gif`. The result has `kind: "video"` and reports frames, fps, duration, bytes, the encoder actually used, and render/encode timings.
 - A missing or too-old ffmpeg appears in `hello.video` with `available: false`; video requests then fail before the input is parsed.
 
 ## Supervisor
 
-`supervise` manages a worker pool, queue, timeouts, and memory ceilings:
+`supervise` manages a worker pool, queue, timeouts, and memory ceilings. This example starts two workers with four threads each, a per-worker ceiling of 2048 MiB, a 120-second image-job timeout, and a queue of four waiting jobs:
 
 ```bash
 blockscope supervise \
@@ -124,11 +141,11 @@ active jobs have 10 seconds to finish. Each accepted request receives one result
 before `bye`. Unrepresentable memory or timeout values are rejected before
 workers start.
 
-## Security Boundary
+## Security boundary
 
-Use `serve` and `supervise` only with trusted callers. Input paths, output directories, and resource-pack paths are controlled by the caller. Do not expose the stdio service directly to untrusted network clients.
+`serve` and `supervise` require trusted callers. Input paths, output directories, and resource-pack paths are controlled by the caller. Do not expose the stdio service directly to untrusted network clients.
 
-## See Also
+## Related documentation
 
 - [Engine protocol v5](/engine-protocol)
 - [Docker](/user/docker)

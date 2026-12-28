@@ -1,160 +1,164 @@
 ---
 title: "Installation and Quick Start"
-description: "Install prebuilt binaries or build from source, then render your first schematic."
+description: "Install a release binary, render a PNG, and load Minecraft textures."
 ---
 
-## Requirements
+PNG rendering requires a `.litematic` file and a [release binary](https://github.com/Linvin-1233/Blockscope/releases). Rust and a running Minecraft instance are not required. MP4 and GIF export additionally require ffmpeg 4.4 or later.
 
-- Windows x86_64, Linux x86_64 / aarch64, or macOS aarch64 / x86_64
-- No Rust toolchain is needed when using prebuilt binaries
-- Rust stable (edition 2024; Rust 1.85 or newer recommended) when building from source
-- Optional: a Minecraft client jar, an extracted `assets/` directory, or a resource pack
-- Optional: ffmpeg 4.4 or newer on `PATH` for MP4/GIF export
-- Optional: Docker
-- At least 1 GiB of memory is recommended for a regular 1024x1024 preview. Supersampling, larger images, or huge structures need more.
+## Release packages
 
-## Download prebuilt binaries (recommended)
+Select a package by the platform identifier in its filename. On Windows, the MSI configures `PATH`; the ZIP runs without installation.
 
-Download the installer or archive for your platform from [Releases](https://github.com/Linvin-1233/Blockscope/releases):
+| System | Platform identifier | Format |
+| --- | --- | --- |
+| Windows x86_64 | `x86_64-pc-windows-msvc` | MSI or ZIP |
+| macOS, Apple Silicon | `aarch64-apple-darwin` | tar.gz |
+| macOS, Intel | `x86_64-apple-darwin` | tar.gz |
+| Linux x86_64, CPU only | `x86_64-unknown-linux-musl` | tar.gz |
+| Linux ARM64, CPU only | `aarch64-unknown-linux-musl` | tar.gz |
+| Linux x86_64 with GPU support | `x86_64-unknown-linux-gnu` | tar.gz |
 
-| Platform              | Target triple                | Format          |
-| --------------------- | ---------------------------- | --------------- |
-| Linux x86_64 (musl)   | `x86_64-unknown-linux-musl`  | `.tar.gz`       |
-| Linux aarch64 (musl)  | `aarch64-unknown-linux-musl` | `.tar.gz`       |
-| Linux x86_64 (glibc)  | `x86_64-unknown-linux-gnu`   | `.tar.gz`       |
-| Windows x86_64        | `x86_64-pc-windows-msvc`     | `.msi` / `.zip` |
-| macOS aarch64         | `aarch64-apple-darwin`       | `.tar.gz`       |
-| macOS x86_64          | `x86_64-apple-darwin`        | `.tar.gz`       |
+Windows, macOS, and Linux GNU binaries include GPU support. The GNU build requires glibc and the Vulkan loader. Statically linked musl builds support CPU-only Linux hosts.
 
-Names look like `blockscope-v0.5.0-x86_64-unknown-linux-musl.tar.gz`, and each file has a `.sha256` next to it with the extension removed (`blockscope-v0.5.0-x86_64-unknown-linux-musl.sha256`). Linux musl artifacts are linked statically against musl, the Linux GNU artifact requires glibc and the platform Vulkan loader, and the Windows artifact uses the static CRT. Windows, macOS, and Linux GNU archives enable the optional GPU feature; Linux musl archives are CPU-only.
+## Install
 
-### Linux
+The following commands download [v0.5.2](https://github.com/Linvin-1233/Blockscope/releases/tag/v0.5.2) and verify the SHA-256 checksum before installation or extraction. To install another release, change the tag on the first line.
 
-```bash
-curl -LO https://github.com/Linvin-1233/Blockscope/releases/download/v0.5.0/blockscope-v0.5.0-x86_64-unknown-linux-musl.tar.gz
-curl -LO https://github.com/Linvin-1233/Blockscope/releases/download/v0.5.0/blockscope-v0.5.0-x86_64-unknown-linux-musl.sha256
-sha256sum -c blockscope-v0.5.0-x86_64-unknown-linux-musl.sha256
-tar -xzf blockscope-v0.5.0-x86_64-unknown-linux-musl.tar.gz
-./blockscope-v0.5.0-x86_64-unknown-linux-musl/blockscope --version
-```
+<Tabs>
+<Tab title="Windows · MSI">
 
-For the GPU-enabled glibc archive, use the same commands with `x86_64-unknown-linux-gnu` in place of `x86_64-unknown-linux-musl`.
-
-### macOS
-
-Use `aarch64-apple-darwin` for Apple Silicon (M-series) or `x86_64-apple-darwin` for Intel Macs:
-
-```bash
-curl -LO https://github.com/Linvin-1233/Blockscope/releases/download/v0.5.0/blockscope-v0.5.0-aarch64-apple-darwin.tar.gz
-curl -LO https://github.com/Linvin-1233/Blockscope/releases/download/v0.5.0/blockscope-v0.5.0-aarch64-apple-darwin.sha256
-shasum -a 256 -c blockscope-v0.5.0-aarch64-apple-darwin.sha256
-tar -xzf blockscope-v0.5.0-aarch64-apple-darwin.tar.gz
-./blockscope-v0.5.0-aarch64-apple-darwin/blockscope --version
-```
-
-### Windows: MSI installer (recommended)
-
-Installs per user, so no administrator rights are required:
+Run in PowerShell. The installer installs for the current user without administrator privileges.
 
 ```powershell
-$tag = "v0.5.0"
+$tag = "v0.5.2"
 $name = "blockscope-$tag-x86_64-pc-windows-msvc"
-Invoke-WebRequest "https://github.com/Linvin-1233/Blockscope/releases/download/$tag/$name.msi" -OutFile "$name.msi"
-Invoke-WebRequest "https://github.com/Linvin-1233/Blockscope/releases/download/$tag/$name.msi.sha256" -OutFile "$name.msi.sha256"
-Get-FileHash "$name.msi" -Algorithm SHA256
-Get-Content "$name.msi.sha256"
-msiexec /i "$name.msi"
+$url = "https://github.com/Linvin-1233/Blockscope/releases/download/$tag"
+$file = "$name.msi"
+$check = "$file.sha256"
+Invoke-WebRequest "$url/$file" -OutFile $file -ErrorAction Stop
+Invoke-WebRequest "$url/$check" -OutFile $check -ErrorAction Stop
+if ((Get-FileHash $file -Algorithm SHA256).Hash -ne ((Get-Content $check -Raw) -split '\s+')[0]) {
+    throw "SHA-256 mismatch: $file"
+}
+msiexec /i $file
 ```
 
-It installs to `%LOCALAPPDATA%\Programs\Blockscope` and appends that directory to the current user's `PATH`; open a new terminal and `blockscope --version` works. Uninstall from Settings > Apps, which also removes the `PATH` entry. Use `msiexec /i "$name.msi" /qn` for a silent install.
+The installer adds `%LOCALAPPDATA%\Programs\Blockscope` to your user `PATH`. Open a new terminal and run `blockscope --version`.
 
-### Windows: portable zip
+For a silent install, use `msiexec /i $file /qn` on the last line. Uninstalling from Settings → Apps removes the path entry.
 
-Unpack it instead if you do not want an installed copy:
+</Tab>
+<Tab title="Windows · ZIP">
+
+Run in PowerShell:
 
 ```powershell
-$tag = "v0.5.0"
+$tag = "v0.5.2"
 $name = "blockscope-$tag-x86_64-pc-windows-msvc"
-Invoke-WebRequest "https://github.com/Linvin-1233/Blockscope/releases/download/$tag/$name.zip" -OutFile "$name.zip"
-Invoke-WebRequest "https://github.com/Linvin-1233/Blockscope/releases/download/$tag/$name.sha256" -OutFile "$name.sha256"
-Get-FileHash "$name.zip" -Algorithm SHA256
-Get-Content "$name.sha256"
-Expand-Archive "$name.zip" -DestinationPath .
-.\$name\blockscope.exe --version
+$url = "https://github.com/Linvin-1233/Blockscope/releases/download/$tag"
+$file = "$name.zip"
+$check = "$name.sha256"
+Invoke-WebRequest "$url/$file" -OutFile $file -ErrorAction Stop
+Invoke-WebRequest "$url/$check" -OutFile $check -ErrorAction Stop
+if ((Get-FileHash $file -Algorithm SHA256).Hash -ne ((Get-Content $check -Raw) -split '\s+')[0]) {
+    throw "SHA-256 mismatch: $file"
+}
+Expand-Archive $file -DestinationPath . -ErrorAction Stop
+& ".\$name\blockscope.exe" --version
 ```
 
-The hash printed by `Get-FileHash` must match the one in the `.sha256` file. Add the extracted directory to `PATH`; the examples below use `blockscope` for that executable.
+The ZIP does not change `PATH`. From the extracted directory, use `.\blockscope.exe` instead of `blockscope` in the following examples.
+
+</Tab>
+<Tab title="Linux">
+
+This example uses the x86_64 CPU build. For another target, replace `x86_64-unknown-linux-musl` on the second line with the identifier from the table.
+
+```bash
+tag=v0.5.2
+name="blockscope-$tag-x86_64-unknown-linux-musl"
+url="https://github.com/Linvin-1233/Blockscope/releases/download/$tag"
+curl -fLO "$url/$name.tar.gz" &&
+  curl -fLO "$url/$name.sha256" &&
+  sha256sum -c "$name.sha256" &&
+  tar -xzf "$name.tar.gz" &&
+  "./$name/blockscope" --version
+```
+
+Add the extracted directory to `PATH` or run `./blockscope` from that directory.
+
+</Tab>
+<Tab title="macOS">
+
+This example uses Apple Silicon. On Intel Macs, replace `aarch64-apple-darwin` on the second line with `x86_64-apple-darwin`.
+
+```bash
+tag=v0.5.2
+name="blockscope-$tag-aarch64-apple-darwin"
+url="https://github.com/Linvin-1233/Blockscope/releases/download/$tag"
+curl -fLO "$url/$name.tar.gz" &&
+  curl -fLO "$url/$name.sha256" &&
+  shasum -a 256 -c "$name.sha256" &&
+  tar -xzf "$name.tar.gz" &&
+  "./$name/blockscope" --version
+```
+
+Add the extracted directory to `PATH` or run `./blockscope` from that directory.
+
+</Tab>
+</Tabs>
+
+## Render a PNG
+
+Replace `model.litematic` with the input file path. Quote paths containing spaces, such as `"My House 2.litematic"`.
+
+```sh
+blockscope render model.litematic --output preview.png
+```
+
+The command writes `preview.png` in the current directory. The default image measures 1024 × 1024 pixels and has a transparent background.
+
+Reserve at least 1 GiB of memory for a typical preview. For large builds, `--supersample 1` reduces pixel buffer memory.
+
+## Load vanilla textures
+
+The schematic records block types and positions, not textures. Replace `client.jar` with the path to a Minecraft Java Edition client jar that matches the schematic's game version:
+
+```sh
+blockscope render model.litematic --client-jar client.jar --output textured.png
+```
+
+The command writes the textured image to `textured.png`. For extracted assets, replace `--client-jar client.jar` with `--assets ./assets`. Custom textures are covered in [materials and resource packs](/user/materials).
+
+## File diagnostics
+
+`validate` checks whether Blockscope can read the file; `inspect` reports detailed diagnostics:
+
+```sh
+blockscope validate model.litematic
+blockscope inspect model.litematic --json
+```
+
+Error codes and corrective actions are listed in [troubleshooting](/user/troubleshooting).
 
 ## Build from source
 
-Use this for development or when you need to modify the engine:
+[Unreleased features](/user/features), including entity rendering, sign text, banded output, and DDA, require a source build with stable Rust 1.100 or later:
 
-```bash
+```sh
 git clone https://github.com/Linvin-1233/Blockscope.git
 cd Blockscope
 cargo build --release -p blockscope-cli
 ```
 
-Artifacts:
+The binary is written to `target/release/blockscope` (`target/release/blockscope.exe` on Windows). Run this path directly when a release binary is also on `PATH`.
 
-- Linux: `target/release/blockscope`
-- Windows: `target/release/blockscope.exe`
-- macOS: `target/release/blockscope`
+The default build is CPU-only. The offscreen GPU backend requires a hardware adapter, drivers, and the following build option:
 
-Add `target/release` to `PATH` or use the full path.
-
-The default source build is CPU-only. To add the optional offscreen GPU
-rasterizer (requires a hardware adapter and platform GPU drivers):
-
-```bash
+```sh
 cargo build --release -p blockscope-cli --features gpu
 ```
 
-The resulting binary defaults to `--backend auto`, which uses the GPU only when
-the policy predicts a win; `--backend cpu` is the byte-exact override. Windows,
-macOS, and Linux GNU release archives enable this feature. Static Linux musl
-release binaries are built without it because they cannot load the Vulkan
-loader at runtime.
+The default `--backend auto` selects a backend at runtime. It does not force GPU use. To run the workspace tests, use `cargo test --workspace`.
 
-## Test
-
-```bash
-cargo test --workspace
-```
-
-## First Render
-
-The built-in color catalog works without a resource pack:
-
-```bash
-blockscope inspect model.litematic --json
-blockscope validate model.litematic
-blockscope render model.litematic --output out.png
-```
-
-Use a Minecraft client jar for real materials:
-
-```powershell
-blockscope render model.litematic `
-  --output out.png `
-  --client-jar "C:\path\to\client.jar"
-```
-
-```bash
-blockscope render model.litematic \
-  --output out.png \
-  --client-jar /path/to/client.jar
-```
-
-You can also point at an extracted assets directory:
-
-```bash
-blockscope render model.litematic --output out.png --assets /path/to/assets
-```
-
-## Next
-
-- [CLI Reference](/user/cli)
-- [Materials and Resource Packs](/user/materials)
-- [Troubleshooting](/user/troubleshooting)
-- [中文](/zh/user/getting-started)
+[CLI reference](/user/cli) · [简体中文](/zh/user/getting-started)

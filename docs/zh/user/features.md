@@ -1,46 +1,42 @@
 ---
 title: "功能与限制"
-description: "了解支持的文件格式、渲染后端、视频导出与当前功能边界。"
+description: "投影数据支持范围、资源要求，以及发布包与源码版的功能差异。"
 ---
 
-Blockscope 是一个把 Minecraft `.litematic` 投影文件渲染成 PNG、MP4 和 GIF 的无头 Rust 图像渲染引擎，面向通用后端服务、批处理工具和自动化管线。
+Blockscope 在 Windows、Linux 和 macOS 上读取 `.litematic` v1–v7 文件，渲染已保存的数据，不运行游戏模拟。红石线按保存的信号强度着色，电路状态不会继续更新。
 
-当前 workspace 版本为 `0.5.2`，支持 Windows、Linux 和 macOS。仓库包含解析、材质、网格、CPU 光栅化（可选 GPU 后端）、外部 ffmpeg 视频编码、CLI 和 stdio 服务；不包含特定聊天平台或机器人适配层。
+## 发布包功能
 
-## 功能
+| 任务 | 命令 |
+| --- | --- |
+| 检查文件能否读取，查看尺寸、区域和诊断 | `validate` 输出摘要，`inspect --json` 输出详情、输入哈希和场景哈希 |
+| 清点方块 | `stats` 按方块状态统计，同种方块的不同朝向会分开计数 |
+| 生成透明背景的正交图，或在终端预览 | `render` 可调角度、光照和超采样，也可一次输出多个视角 |
+| 检查哪些方块找不到贴图 | `materials` 列出资源包覆盖情况 |
+| 导出三维模型 | `mesh` 导出 OBJ 或带顶点颜色的 PLY，不打包游戏贴图 |
+| 导出环绕建筑的视频 | `animate` 按关键帧移动相机，调用 ffmpeg 4.4 或更新版本导出 MP4 或 GIF |
 
-- 解析 `.litematic` v1-v7：metadata、regions、palette、packed block states、 block entities、entities 和 pending ticks
-- 生成规范 Scene IR、材料统计、诊断、稳定 manifest 和 SHA-256 哈希
-- 内置色块 catalog：无需资源包即可渲染常见方块、partial shapes 和流体
-- 资源包材质：blockstate/model、parent 链、multipart、UV、旋转、tint、 cutout/translucent、PNG 贴图和 overlay
-- 内置箱子 body/lid/lock 模型和 entity 贴图
-- 网格导出：OBJ、带顶点颜色的 PLY
-- 可选 `--greedy-mesh` 共面合并，降低大平面和重复结构的 quad 数
-- CPU 正交相机、tile 光栅化、`flat-v1` / `simple-ao-v1` 光照、PNG 输出
-- 关键帧相机动画输出 MP4/GIF，使用外部 ffmpeg 4.4+，可选硬件编码
-- 可选离屏 `wgpu` 光栅化（`--features gpu`，`--backend gpu` 或 `auto`）；
-  Windows、macOS 和 Linux GNU 发布包已启用，Linux musl 和 wasm 保持 CPU-only；
-  CPU 仍是默认后端和逐字节参考
-- 超采样 1-4、多视角、并行 tile、分页流式渲染
-- `serve` 长驻 worker 和 `supervise` 多进程调度，使用 newline-delimited JSON；
-  协议 v5 支持视频任务
-- 无状态 [Cloudflare Workers](/zh/user/cloudflare-workers) HTTP 适配器，用于 PNG 渲染（CPU-only）
-- 容量检测、内存预算、mesh/render 上限和稳定错误码
-- 黄金 manifest/PNG、并发和协议测试
+命令用法见[命令参考](/zh/user/cli)。[服务模式](/zh/user/service)接收连续的图片或视频任务。独立的 [Cloudflare Workers 接口](/zh/user/cloudflare-workers)使用 CPU，默认返回 PNG；源码版也支持单独返回 JSON 报告。
 
-## 当前限制
+## 资源要求与显示差异
 
-- 不包含特定聊天平台/机器人适配层；本仓库提供渲染引擎、stdio 协议和 Cloudflare Workers 适配器
-- 不渲染通用实体模型、实体动画、block entity 文本/图标、banner pattern 或 skull skin
-- 材质 tint 使用固定 plains 色，不读取 biome colormap
-- 没有阴影、完整光照传播、emissive bloom 或 mipmap
-- GPU 输出随厂商和驱动变化，不保证逐字节一致；Windows、macOS 和 Linux GNU 发布包已启用，Linux musl 和 wasm 保持 CPU-only
-- 资源包、客户端 jar 和私有 `.litematic` 不随仓库提交
-- `serve`/`supervise` 不监听网络端口，只通过 stdio 与上层服务通信；Cloudflare Workers 适配器是独立的 HTTP 端点
+投影不包含客户端资源。未指定资源时，渲染器使用内置形状和颜色表示常见方块、楼梯和流体。[客户端 jar 或资源包](/zh/user/materials)提供方块状态对应的模型和贴图，包括箱盖、锁扣和半透明玻璃等细节。
 
-## 下一步
+草、树叶和水使用固定的平原颜色，不随生物群系变化。动画贴图只取首帧。光照可选 `flat-v1` 或带环境光遮蔽的 `simple-ao-v1`，不支持实时阴影、完整光照传播、泛光或多级渐远纹理。
 
-- [安装与快速开始](/zh/user/getting-started)
-- [CLI 命令](/zh/user/cli)
-- [限制与安全](/zh/user/limits)
-- [English](/user/features)
+## 源码版功能
+
+当前工作区版本号为 `0.5.2`，但以下功能不在 v0.5.2 发布包中，需要[从源码构建](/zh/user/getting-started)。由于版本号相同，应通过 `blockscope render --help` 确认参数是否可用。
+
+- **实体和文字**：渲染受支持的生物、盔甲架、物品展示框，以及立式和墙式告示牌文字。具体外观取决于保存的数据、模型、贴图和字体。相机可以移动，实体保持静态姿势。
+- **服务协议 v5**：按请求控制实体和方块实体细节，结果中附带 `renderReport`。发布包使用 v4，连接时应检查 `hello.protocolVersion`。
+- **分带输出**：按行带写出单视角 PNG，减少像素缓冲占用。场景、网格和贴图仍占用内存。
+- **实验性 DDA**：使用 CPU 射线遍历生成单视角 PNG，仅在显式指定 `--backend dda` 时启用。`--auto-policy cost` 中的历史耗时对比不影响后端选择。
+
+## GPU 支持与可复现性
+
+GPU 不是必需条件。`render` 默认使用 `--backend auto`。Windows、macOS 和 Linux GNU 发布包支持离屏 GPU 渲染；Linux musl 和 WebAssembly 版本仅支持 CPU。
+
+不同显卡和驱动的输出像素可能不同。比较 PNG 字节时，应固定程序版本、输入和资源，并使用 `--backend cpu --precision exact`。
+
+[限制与安全](/zh/user/limits) · [English](/user/features)

@@ -1,50 +1,33 @@
 ---
 title: "Blockscope Documentation"
-description: "High-performance Minecraft .litematic parser, mesh generator, CPU/GPU renderer, and MP4/GIF video exporter"
+description: "Render Minecraft schematics, count blocks, and export camera animations."
 ---
 
-## Welcome to Blockscope
+Blockscope reads `.litematic` files without running Minecraft. After [installation](/user/getting-started), run the following command from the schematic's directory, replacing `model.litematic` with the input filename:
 
-**Blockscope** is an offline, standalone Minecraft schematic inspection and rendering engine written in Rust. It turns `.litematic` files into Scene IR, generates color-block or textured meshes (OBJ/PLY), and produces orthographic PNG renders on the CPU or an optional offscreen GPU backend, plus keyframed MP4/GIF clips through an external ffmpeg. It does not require a running Minecraft client.
+```sh
+blockscope render model.litematic --views 45,225 --output view.png
+```
+
+The command renders two views 180° apart and writes `view-45.png` and `view-225.png`.
 
 <CardGroup cols={2}>
-  <Card title="Quick Start" icon="rocket" href="/user/getting-started">
-    Install prebuilt binaries and render your first schematic in seconds.
+  <Card title="Installation and quick start" icon="download" href="/user/getting-started">
+    Install a release binary and render a PNG.
   </Card>
-  <Card title="CLI Reference" icon="terminal" href="/user/cli">
-    Explore commands for inspecting, validating, meshing, and rendering.
+  <Card title="Materials and resource packs" icon="palette" href="/user/materials">
+    Replace solid colors with vanilla or custom textures.
   </Card>
-  <Card title="User Guide" icon="book-open" href="/user/index">
-    Find installation, materials, deployment, and troubleshooting guides.
+  <Card title="CLI reference" icon="terminal" href="/user/cli">
+    Count blocks, adjust the camera, or export a mesh or video.
   </Card>
-  <Card title="Technical Specs" icon="microchip" href="/rendering">
-    Deep-dive into CPU/GPU rendering, mesh geometry, performance, and the stdio protocol.
+  <Card title="Troubleshooting" icon="wrench" href="/user/troubleshooting">
+    Diagnose unreadable files, missing textures, and memory problems.
   </Card>
 </CardGroup>
 
-## Core Capabilities
+## Application integration
 
-<Steps>
-  <Step title="1. Container Parsing (Phase 1)">
-    Streaming, memory-bounded NBT reader capable of parsing `.litematic` files (v1 through v7). Reconstructs region hierarchy, resolves palettes, and normalizes block states into a queryable `Scene`.
-  </Step>
-  <Step title="2. Mesh Geometry (Phase 2)">
-    Paginates scene geometry into 16³ voxel chunks with automatic face culling, smooth ambient occlusion (AO), and quad deduplication. Exports to standard Wavefront OBJ and Stanford PLY.
-  </Step>
-  <Step title="3. Rasterization (Phase 3)">
-    Tiled software rasterizer producing anti-aliased orthographic PNGs from built-in color-block palettes or official Java resource-pack textures. An optional offscreen `wgpu` backend shares the same scene and mesh pipeline; the CPU remains the byte-exact reference.
-  </Step>
-  <Step title="4. Service Protocol (Phase 4)">
-    Single-job worker isolation with stdio JSONL protocol v5 (`serve` / `supervise`), supervisor process management, image and video jobs, and predictable error handling.
-  </Step>
-  <Step title="5. Video Export">
-    A keyframed camera timeline renders MP4 or GIF through an external ffmpeg 4.4+ executable, with CPU or GPU frame sessions and optional hardware encoding.
-  </Step>
-</Steps>
+[Service mode](/user/service) processes repeated jobs through [JSON messages](/engine-protocol) over standard input and output. [Cloudflare Workers](/user/cloudflare-workers) provides a separate HTTP endpoint for PNG rendering.
 
-## Navigation
-
-- **User Guide**: Guides for installation, CLI flags, resource packs, video export, Docker, Cloudflare Workers, and service mode.
-- **Technical Specs**: Rendering mathematics, mesh formats, performance baselines, engine protocols, and deployment assets.
-
-Use the language selector to switch between English and Simplified Chinese.
+[User guide](/user/index) · [Schematic format](/litematic-format) · [Mesh geometry](/mesh-geometry) · [Rendering](/rendering)

@@ -10,7 +10,7 @@ The user-facing goals are lower frame time and lower input-to-display latency.
 GPU utilization percentage is not an acceptance metric. This review inspects
 source and architecture; Choryx was not built or benchmarked against Blockscope.
 
-## What the reference provides
+## Reference scope
 
 Choryx is a C++ schematic parsing, conversion and CPU tessellation library.
 The reviewed recursive repository tree contains 411 entries and no GPU renderer,
@@ -29,26 +29,30 @@ The useful references are its geometry stream and scheduling:
 
 These are architectural references, not measured speedups for Blockscope.
 
-## Existing Blockscope behavior
+## Blockscope baseline at the time of review
 
-The main display cost remains the synchronous readback and CPU pixel path
-documented in [the GPU diagnosis](interactive-gpu-diagnosis.md). Choryx supplies
-no surface implementation to adapt for that stage.
+The baseline viewer used synchronous readback and a CPU pixel path, as
+documented in [the GPU diagnosis](interactive-gpu-diagnosis.md). The reviewed
+Choryx revision supplied no surface implementation for that stage.
 
-The local viewer's `App::redraw` first calls
-`prepare_ram_geometry(Duration::from_millis(12))`, then renders and presents.
-In `crates/render/src/rasterizer/gpu/residency_ram.rs`, the method builds and
-encodes pages on the calling thread and checks elapsed time only after each
-completed page. The slice is therefore not a hard deadline. A costly page can
-delay the next input event beyond 12 ms. This is a code-level scheduling
-dependency; its actual contribution to input latency has not been measured.
+The local viewer's `App::redraw` first called
+`prepare_ram_geometry(Duration::from_millis(12))`, then rendered and presented.
+In `crates/render/src/rasterizer/gpu/residency_ram.rs`, that method built and
+encoded pages on the calling thread and checked elapsed time only after each
+completed page. The slice was not a hard deadline: a costly page could delay
+the next input event beyond 12 ms. This was a source-level scheduling
+dependency; the review did not measure its contribution to input latency.
 
-Blockscope already has a 16-cube `PageGrid` with a one-block border, prepared
-palette tables, camera-independent RAM geometry, and compact GPU records.
-Those mechanisms do not need replacement merely because the reference also
-uses chunk windows and prepared tables.
+Blockscope already had a 16-cube `PageGrid` with a one-block border, prepared
+palette tables, camera-independent RAM geometry and compact GPU records.
+The assessment did not identify a reason to replace those mechanisms merely
+because the reference also used chunk windows and prepared tables.
 
-## Order of work and verification
+## Recommendations from the review
+
+The following sequence records the review's recommendations, not pending
+implementation work. Subsequent presentation and preparation results are
+reported separately in [interactive latency results](interactive-latency-results.md).
 
 1. **GPU presentation.** Present through a surface using the renderer's device
    and an adapter compatible with the window. Keep readback for explicit image
@@ -70,10 +74,11 @@ uses chunk windows and prepared tables.
 3. **Conditional geometry sharing.** First measure duplicate rate, fingerprint
    cost and potential bytes saved on real builds. A key must represent resolved
    states and neighbors, resource/model selection, lighting, fluids and relevant
-   block-entity data. Confirm equality after a hash match. Current compact
-   records are page-local, but fallback records include the page offset relative
-   to the session origin; direct reuse across placements would draw them at the
-   wrong position. Handle placement separately before attempting GPU sharing.
+   block-entity data. Confirm equality after a hash match. Compact records in
+   the reviewed implementation were page-local, but fallback records included
+   the page offset relative to the session origin; direct reuse across
+   placements would draw them at the wrong position. Handle placement
+   separately before attempting GPU sharing.
    Sharing storage alone does not reduce draw calls or transformed geometry;
    measure those costs independently. Skip this work if the measured gain is
    within noise.
@@ -82,5 +87,5 @@ Input event-to-submission measures application scheduling, not physical
 input-to-photon latency. GPU timestamps likewise do not measure compositor or
 display delay. Record these distinctions with the results.
 
-Only the reference assessment and follow-up notes changed in this review.
-The rendering and window behavior remain as measured in the GPU diagnosis.
+The reference review changed no rendering or window behavior and claimed no
+measured Choryx-derived speedup.

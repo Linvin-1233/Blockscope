@@ -3,25 +3,75 @@ title: "Troubleshooting"
 description: "Diagnose rendering, asset, resource-limit, and service-mode failures."
 ---
 
-## Common Problems
+## Option availability
 
-| Symptom                                       | Action                                                                                              |
-| --------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `ASSET_SOURCE_REQUIRED`                       | `materials` needs `--client-jar`, `--assets`, or a self-contained pack                              |
-| `INPUT_TOO_LARGE`                             | File exceeds the input cap; check integrity, or use `--force-limits` with trusted input             |
-| `MESH_LIMIT_EXCEEDED` / `PAGE_LIMIT_EXCEEDED` | Split the structure, or use `--force-limits` with trusted input                                     |
-| Everything renders as flat colors             | No resource pack, or missing models/textures; run `materials --json`                                |
-| Many missing textures                         | Client jar version mismatch, or an incomplete overlay pack                                          |
-| `INVALID_RENDER_OPTIONS: threads`             | `--threads` or the request exceeds 256                                                              |
-| `INVALID_NBT` / `INVALID_LITEMATIC`           | Corrupt, unsupported, or malformed file; run `validate` first                                       |
-| `serve` never prints `hello`                  | Check worker stderr and resource-pack paths                                                         |
-| `FFMPEG_NOT_FOUND` / `FFMPEG_VERSION_UNSUPPORTED` | Install ffmpeg 4.4+ on `PATH`, or pass `--ffmpeg` to `animate`/`serve`/`supervise`              |
-| `ENCODER_UNAVAILABLE`                         | The requested hardware encoder is not compiled or not usable at this size; use `--encoder auto` or `software` |
-| `ANIMATION_INVALID`                           | Check keyframe order and times, duration, fps, MP4 even dimensions, and the opaque background       |
-| Cannot write output                           | Ensure the container/service user can write to `outputDir`                                          |
-| Slow render or out of memory                  | Use `capacity`, reduce resolution/supersampling, lower concurrency, or keep `--stream-mesh` enabled |
+```sh
+blockscope --version
+blockscope render --help
+```
 
-## Diagnostic Commands
+The [release binary and source build](/user/features) can report the same version. Check the help output for source-build options such as `--band-rows`, `--no-entities`, or `dda`.
+
+For source builds, run `target/release/blockscope` directly (`target\release\blockscope.exe` on Windows) to avoid selecting an older binary on `PATH`.
+
+## File parsing and incomplete geometry
+
+```sh
+blockscope validate model.litematic
+blockscope inspect model.litematic --json
+```
+
+For `INVALID_NBT` or `INVALID_LITEMATIC`, check file integrity and whether the file uses a supported `.litematic` version. If parsing succeeds but geometry is incomplete, inspect `regions` and `diagnostics` for overlapping regions, metadata mismatches, and skipped entities or ticks.
+
+`blockscope stats model.litematic --json` reports block counts. Each block state is counted separately.
+
+## Solid colors and missing textures
+
+Without asset arguments, solid colors are expected. To isolate asset failures, render with a client jar matching the schematic's game version and omit custom packs:
+
+```sh
+blockscope render model.litematic --client-jar client.jar --output vanilla.png
+blockscope materials model.litematic --client-jar client.jar --json
+```
+
+`ASSET_SOURCE_REQUIRED` means `materials` has no asset source to inspect. Supply `--client-jar`, `--assets`, or a self-contained `--resource-pack`. Missing textures can result from a client jar version mismatch or an incomplete overlay pack. If the vanilla render is correct but the custom render is not, compare the results as described in [materials and resource packs](/user/materials).
+
+Source builds support ordinary sign text. For missing text, check font assets and remove `--ignore-block-entity-nbt` or `--no-block-entity-details`. `--no-entities` does not hide sign text.
+
+## Resource limits and rendering time
+
+`blockscope capacity --json` reports available resources. Reduce concurrency and establish a single-view baseline at lower resolution and sampling before increasing either:
+
+```sh
+blockscope render model.litematic --width 512 --height 512 --supersample 1 --output small.png
+```
+
+Lower resolution reduces pixel buffer memory, not mesh size. Select the corrective action by error code:
+
+| Code | Action |
+| --- | --- |
+| `INPUT_TOO_LARGE` | Check file integrity, input size, and decompressed data size. Resolution does not change input size. |
+| `OUTPUT_TOO_LARGE` | Check dimensions and [sample counts](/user/limits). For a 4096 × 4096 PNG, use `--supersample 1`. If the pixel budget cannot hold one row, increase `--pixel-budget-mib` or reduce the width. |
+| `MESH_LIMIT_EXCEEDED`, `PAGE_LIMIT_EXCEEDED`, `ENTITY_MESH_LIMIT` | Split the structure. `--greedy-mesh` can reduce coplanar repeated block geometry. |
+| `INVALID_RENDER_OPTIONS: threads` | `--threads` or request `threads` must not exceed 256. |
+| `BACKEND_UNAVAILABLE` | Use `--backend auto` or `--backend cpu`. For GPU rendering, check build support, drivers, and hardware. |
+| `DDA_REPLACEMENT_UNSUPPORTED` | Use `--backend cpu` for scenes that replace base block geometry. |
+
+For input or block-mesh limits, `--force-limits` is an option only for trusted input with sufficient memory. It does not remove all [resource limits](/user/limits).
+
+## MP4 and GIF export failures
+
+- `FFMPEG_NOT_FOUND` or `FFMPEG_VERSION_UNSUPPORTED`: run `ffmpeg -version` and verify version 4.4 or later. Put ffmpeg on `PATH` or pass its executable path through `--ffmpeg` to `animate`, `serve`, or `supervise`.
+- `ENCODER_UNAVAILABLE`: the requested hardware encoder is not compiled in, unavailable, or unable to handle the output size. For MP4, use `--encoder auto` or `--encoder software`.
+- `ANIMATION_INVALID`: check strictly increasing keyframe times, duration covering the final keyframe, and fps within 1–60. MP4 requires even dimensions and an opaque background.
+
+## Service responses and output files
+
+If `hello` is missing, inspect worker standard error, startup options, and asset paths. If `hello` arrives but no result follows, check newline termination, absolute input/output paths, and write permissions on `outputDir` for the container or service user.
+
+`STREAM_MESH_UNSUPPORTED` requires `"streamMesh": "off"` to retain entities and text. Request examples are documented in [service mode](/user/service).
+
+## Diagnostic commands
 
 ```bash
 blockscope validate model.litematic
@@ -31,21 +81,22 @@ blockscope materials model.litematic --client-jar client.jar --json
 blockscope capacity --json
 ```
 
-The manifest diagnostics from `inspect` report metadata mismatches, overlapping regions, ignored entities/ticks, and similar issues. `validate` is the quickest first check. For video jobs, confirm the external encoder with `ffmpeg -version`; the minimum supported version is 4.4.
+These commands check file validity, the manifest, block counts, asset coverage, and available capacity. Video export additionally requires `ffmpeg -version` to report version 4.4 or later.
 
-## Reporting
+## Issue reports
 
-Include:
+Include the following in an [issue](https://github.com/Linvin-1233/Blockscope/issues):
 
-- OS, Rust version, and `blockscope --version`
-- The full command or protocol request, with sensitive paths removed
-- Actual and expected behavior
-- Error code and relevant stderr
-- A minimal, shareable synthetic fixture when possible
+- Operating system, installation method, and `blockscope --version`.
+- Rust version and commit ID for source builds.
+- The full command or protocol request, with private paths and sensitive information removed.
+- Actual and expected behavior.
+- Error code and relevant standard error.
+- A minimal, shareable synthetic fixture when possible.
 
-For security issues, contact the maintainer through the GitHub profile instead of opening a public issue with sensitive details.
+For security issues, contact the maintainer through the GitHub profile rather than disclosing sensitive details in a public issue.
 
-## See Also
+## Related documentation
 
 - [Limits and Security](/user/limits)
 - [Service Mode](/user/service)

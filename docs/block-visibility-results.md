@@ -1,22 +1,27 @@
 # Block-level visibility results
 
 Date: 2026-12-06. Host: Windows 11, Ryzen 5 5500, GTX 1650 SUPER.
-Scope: the real block-level visibility ratio in the production session, measured
-to price the GPU cull and compaction proposal in
+Scope: sampled block-level visibility in the 2026-12-06 production-session
+implementation, measured to estimate the GPU cull and compaction proposal in
 `tasks/gpu-cull-compaction-spec.md`.
 Spec: `tasks/block-visibility-diagnostic-spec.md`.
 Plan: `tasks/block-visibility-diagnostic-plan.md`.
 
+This is a historical diagnostic report. The source revision and binary hash
+were not recorded here. Visibility ratios are sampled observations; the cost
+projection below is not a measured implementation speedup.
+
 ## Method
 
-`BLOCKSCOPE_RESIDENCY_BLOCK_VISIBILITY=1` enables the diagnostic in
-`crates/render/src/rasterizer/gpu/block_visibility.rs`. It changes nothing that
-is staged, culled or drawn. For each drawn page it counts the opaque quads per
-block once, caches the table, then samples 64 blocks per page and frame and
-tests each block cube against the depth tiles with production's own footprint
-rule (2-pixel pad and precision error included). The resident unit is tested
-against the probe taken after the resident opaque draw; each depth band against
-the probe taken before that band's draws.
+In the measured implementation, `BLOCKSCOPE_RESIDENCY_BLOCK_VISIBILITY=1`
+enabled the diagnostic in
+`crates/render/src/rasterizer/gpu/block_visibility.rs`. It did not change
+staging, culling or drawing decisions. For each drawn page it counted opaque
+quads per block once and cached the table. It then sampled 64 blocks per page
+and frame, testing each block cube against the production depth-tile footprint
+rule, including the 2-pixel pad and precision error. The resident unit was
+tested against the probe taken after the resident opaque draw; each depth band
+was tested against the probe taken before that band's draws.
 
 36 cameras: 12 yaw values (0 to 330 degrees in steps of 30) at elevations 10,
 30 and 60. 1280x720, supersample one, 128 MiB backlog threshold, one window.
@@ -64,30 +69,34 @@ frame range from 475,472 to 624,223.
 ## Measurement cost
 
 Diagnostic CPU time per frame over the 36 measured frames: **p50 15.3 ms, p95
-24.9 ms, maximum 51.9 ms**. The ratios do not depend on it; the diagnostic only
-reads. The frame time of this run is therefore not a production measurement.
+24.9 ms, maximum 51.9 ms**. The diagnostic only read rendering data and did not
+change visibility decisions, but its overhead affected the measured frame
+interval. Frame time from this run is not an uninstrumented production result.
 
-## What this does to the cull and compaction estimate
+## Cull and compaction cost estimate
 
 The `cull_probe.rs` measurement used a synthetic mask keeping 20% of blocks and
-measured a 5.2x draw reduction. Production keeps 63.3% of the streamed quads
-and 35.6% of the resident quads:
+measured a 5.2x draw reduction. This production-session sample retained 63.3%
+of the streamed quads and 35.6% of the resident quads:
 
 | Path | Probe assumption | Production measurement |
 | --- | --- | --- |
 | Streamed bands | 5.2x | **1.58x** |
 | Resident | not modelled | 2.81x |
 
-Applying the streamed ratio to the measured 45 ms streamed opaque draw gives
-about 28.4 ms, a gross saving of 16.6 ms. Against that: compaction of 11.9M
-quads (about 1.3 ms), 12 bands of GPU tile reduction and block test (about
-4.7 ms), and the unmeasured per-quad page-origin cost. The net is about 10 ms,
-roughly 5% of the 197 ms frame.
+Assuming draw cost scales with retained quad count, applying the streamed ratio
+to the measured 45 ms streamed opaque draw gives about 28.4 ms, a gross saving
+of 16.6 ms. Estimated costs were compaction of 11.9M quads (about 1.3 ms) and
+12 bands of GPU tile reduction and block testing (about 4.7 ms). Per-quad
+page-origin cost was unmeasured. Excluding that unknown cost, the projected net
+saving was about 10 ms, roughly 5% of the 197 ms frame. This estimate does not
+establish linear scaling or a measured complete-frame improvement.
 
-The resident ratio is larger but is not usable inside one frame as the session
-is ordered today: resident pages are drawn first, with nothing in front of
-them. Exploiting it needs either a draw reordering or the previous frame's
-tiles, which is the staleness decision the cull spec already lists.
+The resident reduction ratio was larger, but the measured session drew resident
+pages first, without a preceding occluder. Its post-draw visibility ratio was
+therefore unavailable for culling those same draws. Using it would require
+draw reordering or previous-frame tiles, with the staleness trade-off recorded
+in the cull specification.
 
 ## Limits of this measurement
 

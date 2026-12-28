@@ -1,15 +1,21 @@
 # Interactive GPU utilization diagnosis
 
 Date: 2026-12-05. Scope: the local `blockscope-view` client and
-`PageResidencySession`, including the uncommitted RAM geometry path.
+`PageResidencySession`, including the then-uncommitted RAM geometry path.
+The source revision and binary hash were not recorded here.
 
-The renderer uses hardware GPU rasterization. The interactive client still
-requires CPU work and synchronous transfers before presenting each frame.
-Low GPU utilization alone does not identify which stage limits interaction.
+This historical diagnosis describes the readback-based viewer before GPU
+presentation and background preparation. The subsequent implementation is
+measured in [interactive latency results](interactive-latency-results.md);
+the dependencies below are not a statement of current viewer behavior.
 
-## Confirmed dependencies
+The evaluated renderer used hardware GPU rasterization. Its interactive client
+also required CPU work and synchronous transfers before presenting each frame.
+Low GPU utilization alone did not identify the limiting stage.
 
-| Stage | Current behavior | Consequence |
+## Confirmed baseline dependencies
+
+| Stage | Baseline behavior | Consequence |
 | --- | --- | --- |
 | Adapter | `backend::request_adapter` requests high performance, disables forced fallback; `create_device` rejects CPU adapters | The interactive session does not silently rasterize on a software adapter |
 | Window | `App::redraw` calls `session.render_frame`, converts RGBA with `pack_xrgb`, then presents with softbuffer | Every displayed frame passes through host memory |
@@ -26,31 +32,32 @@ per frame, about 211 MiB/s at 60 frames/s. That payload alone does not prove
 a bandwidth bottleneck: the synchronization and subsequent CPU processing
 must be measured separately. Geometry uploads can be much larger.
 
-The measurements below explicitly request a 512 MiB page cache. The current
-local window defaults to the maximum request (`u64::MAX`), then clamps it to
-the existing working-set policy, fixed allocations, driver headroom and
-arena limits. `--budget` can lower the request. Removing those bounds is not
-an established performance fix.
+The measurements below explicitly requested a 512 MiB page cache. At the time
+of diagnosis, the local window's default request was `u64::MAX`, clamped by
+the working-set policy, fixed allocations, driver headroom and arena limits.
+`--budget` could lower the request. The diagnosis did not establish that
+removing those bounds would improve performance.
 
 ## Diagnostic method
 
-A temporary diagnostic at
-`C:/Users/weizh/AppData/Local/Temp/opencode/gpu-pipeline-probe` compares
+A temporary diagnostic at the local path
+`C:/Users/weizh/AppData/Local/Temp/opencode/gpu-pipeline-probe` compared
 the same prepared RAM geometry and camera sequence with:
 
 1. `render_frame_no_readback` followed by `wait_for_gpu`.
 2. `render_frame` followed by the window's RGBA-to-XRGB calculation.
 
-Each variant warms five frames and records sixty samples. It reports frame
-p50/p95, CPU submission time, selection, readback/wait, resolve, pixel
-packing, geometry upload bytes, and residency/completeness counters. The
-probe excludes softbuffer presentation, window compositor timing and input
-latency. Submission-plus-wait is wall time, not a GPU timestamp measurement;
-`readback_us` also includes waiting for rendering to finish.
+Each variant warmed five frames and recorded sixty samples. It reported frame
+p50/p95, CPU submission time, selection, readback/wait, resolve, pixel packing,
+geometry upload bytes and residency/completeness counters. The probe excluded
+softbuffer presentation, window compositor timing and input latency.
+Submission-plus-wait was wall time, not a GPU timestamp measurement;
+`readback_us` also included waiting for rendering to finish.
 
 The first run used the viewer's release build settings and dependency graph.
-The probe source was then moved into its own temporary crate so the viewer's
-normal `cargo run` still selects its original binary.
+Subsequent runs used a standalone temporary crate, separate from the viewer's
+normal `cargo run` binary. The local diagnostic is not a distributed
+reproduction dependency.
 
 ## Measurements
 
@@ -68,7 +75,7 @@ measurements, not before/after results for an implemented fix.
 | 000003, still, run 2 | 4.140 / 5.471 ms | 9.050 / 12.377 ms | 240 / 453 us | 0 |
 | 000003, orbit, run 2 | 5.774 / 7.638 ms | 12.226 / 21.807 ms | 587 / 895 us | 0 |
 
-This scene had all 24 wanted pages resident, zero missing pages, and
+`四边形大宗` had all 24 wanted pages resident, zero missing pages, and
 179,429 drawn quads at the last sampled camera. On the orbit with readback,
 stage medians were 0.838 ms readback/wait, 1.593 ms alpha resolve and
 2.119 ms CPU pixel packing. Stage medians do not sum to the frame median.
@@ -90,16 +97,18 @@ wanted pages with zero missing pages, and uploaded 15,155,200 bytes
 10.403/12.268 ms; readback plus CPU pixels was 15.099/16.348 ms.
 The 10.373 ms CPU submission median in this case includes the streaming
 path's internal GPU waits; it must not be interpreted as pure CPU compute.
-This is deliberately a tiny-cache stress case, not the default viewer's
-512 MiB behavior. It verifies that full RAM preparation and zero missing
-pages do not imply zero per-frame geometry transfers.
+This was a deliberate tiny-cache stress case, not a measurement of the
+viewer's default cache request or the main 512 MiB configuration. It showed
+that full RAM preparation and zero missing pages did not imply zero per-frame
+geometry transfers.
 
-### Repeat against the current source
+### Repeat against the diagnosis-stage source
 
-The standalone probe was rebuilt offline in release mode against the current
-workspace source, then run twice with the same fixture and explicit 512 MiB
-budget. Each row still has five warm-up frames and sixty measured frames;
-the adapter again reported hardware GTX 1650 SUPER (`software=false`).
+The standalone probe was rebuilt offline in release mode against the workspace
+source available during this diagnosis, then run twice with the same fixture
+and explicit 512 MiB budget. Each row had five warm-up frames and sixty
+measured frames; the adapter again reported hardware GTX 1650 SUPER
+(`software=false`). No source revision was recorded for these repeats.
 
 | 四边形大宗, orbit | Submit + completion p50 / p95 | Readback + CPU pixels p50 / p95 |
 | --- | --- | --- |
@@ -115,25 +124,29 @@ the display-path overhead on this small scene; it does not measure window
 presentation, input latency, GPU utilization percentage or the eventual
 speedup of a GPU surface implementation.
 
-## Follow-up order
+## Recommendations from the diagnosis
+
+These recommendations record the order proposed at the time, not outstanding
+development tasks or present API limitations.
 
 1. Present the color texture through a GPU surface sharing the renderer's
    device; keep readback for screenshots and exports. This removes the
    displayed frame's mandatory GPU-to-CPU round trip.
 2. Measure CPU command submission and selection against GPU timestamps on
-   `PageResidencySession`. Its current statistics default to zero for GPU
-   pass timestamps, even though `GpuFrameSession` has timestamp support.
+   `PageResidencySession`. Its statistics at the time defaulted to zero for GPU
+   pass timestamps, even though `GpuFrameSession` had timestamp support.
 3. On scenes exceeding the cache, record `streamed_geometry_bytes` and
    `cache_upload_bytes` alongside frame time before changing cache policy
    or upload scheduling.
 4. Consider batched or indirect draws and GPU culling only when measurement
     shows CPU selection or draw submission is the limiting stage.
 
-The [Choryx source assessment](choryx-interactive-reference.md) identifies a
-separate loading-time issue: RAM geometry preparation runs on the window event
-thread, and its 12 ms slice is checked only after an entire page. Background
-workers with bounded result delivery are a relevant reference for that stage.
-Choryx does not provide a GPU presentation backend in the reviewed revision.
+The [Choryx source assessment](choryx-interactive-reference.md) identified a
+separate baseline loading dependency: RAM geometry preparation ran on the
+window event thread, and its 12 ms slice was checked only after an entire page.
+Background workers with bounded result delivery provided an architectural
+reference for that stage. The reviewed Choryx revision contained no GPU
+presentation backend.
 
 The original diagnosis changed no rendering behavior. The subsequent GPU
 presentation and background preparation implementation, approved by the

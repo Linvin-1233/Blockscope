@@ -24,8 +24,7 @@ goal and scope.
 
 ## Development Environment
 
-Rust stable is required. The project uses edition 2024; Rust 1.85 or newer is
-recommended.
+Use stable Rust 1.100 or later. The workspace uses the 2024 edition.
 
 ```bash
 git clone https://github.com/Linvin-1233/Blockscope.git

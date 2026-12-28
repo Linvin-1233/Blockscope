@@ -173,6 +173,9 @@ User-facing changes are recorded here. The format follows
 
 ### Fixed
 
+- `render --auto-policy cost` no longer checks the CPU model. Version 2 of
+  `auto-decision` moves reference-machine estimates to `dda.reference` and
+  no longer uses them to recommend a backend on your machine.
 - Extend `BLOCKSCOPE_STREAM_TIMING` with material opening, snapshot, bounds and
   renderer-initialization timings, separating preparation from worker execution
   without changing default JSON or PNG output.

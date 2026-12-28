@@ -3,15 +3,15 @@ title: "Cloudflare Workers"
 description: "Deploy the stateless CPU PNG renderer as a Cloudflare Workers HTTP endpoint."
 ---
 
-The `blockscope-worker` crate exposes the CPU renderer as a stateless HTTP endpoint. It accepts a `.litematic` body and renders a PNG in a single request.
+`blockscope-worker` renders raw `.litematic` bytes from the HTTP request body on the CPU. It returns a PNG by default; `format=report` returns JSON containing resource and entity diagnostics. This page describes the adapter built from the current source, not the v0.5.2 release binary.
 
-A resource pack can be bundled as a Workers Static Asset and read through the `ASSETS` binding. The pack ZIP is loaded in memory, so the Worker still does not need a filesystem. Without a pack, the Worker falls back to the built-in color catalog.
+A resource pack can be bundled as a Workers Static Asset and read through the `ASSETS` binding. The ZIP is loaded in memory without a filesystem. Without a pack, the Worker uses the built-in color catalog.
 
-Static assets are bundled with each Worker version. To change the pack, rebuild and redeploy; runtime pack selection needs R2 or another object store, which this adapter does not support yet.
+Static assets belong to a Worker deployment version. Replacing the pack requires rebuilding and redeploying. This adapter does not support runtime pack selection through R2 or another object store.
 
 ## Deploy
 
-Prerequisites: Rust, the `wasm32-unknown-unknown` target, and an authenticated `cf` CLI. `cargo xtask worker` installs `worker-build` 0.8.7 on first use.
+Prerequisites are Rust, the `wasm32-unknown-unknown` target, and an authenticated `cf` CLI. `cargo xtask worker` installs `worker-build` 0.8.7 if `worker-build` is not available.
 
 ```bash
 rustup target add wasm32-unknown-unknown
@@ -19,11 +19,11 @@ cargo xtask worker
 cf deploy --prebuilt
 ```
 
-`cargo xtask worker` writes the Cloudflare Build Output to `.cloudflare/output/v0` and runs the same way on Windows, Linux, and macOS. If the account has more than one account, set `CLOUDFLARE_ACCOUNT_ID` before deploying. `just worker` and `just worker-deploy` run the same commands.
+`cargo xtask worker` writes Cloudflare Build Output to `.cloudflare/output/v0` on Windows, Linux, and macOS. If the authenticated user has access to multiple Cloudflare accounts, set `CLOUDFLARE_ACCOUNT_ID` before deploying. `just worker` and `just worker-deploy` provide shortcuts for these commands.
 
 ### Bundle a resource pack
 
-Put the pack at `pack.zip` in the repository root, or point at it explicitly:
+Place the pack at `pack.zip` in the repository root, or specify its source path:
 
 ```bash
 RESOURCE_PACK=~/packs/vanilla.zip cargo xtask worker
@@ -38,15 +38,20 @@ cargo xtask worker
 cf deploy --prebuilt
 ```
 
-The build copies the pack to the Worker's `assets/` directory, enables the `ASSETS` binding, and exposes it internally at `/pack.zip`. The committed default is `RESOURCE_PACK_PATH=/pack.zip`; override the URL without moving the file:
+The build copies the pack to the generated Worker's `assets/pack.zip`, enables `ASSETS`, and sets `RESOURCE_PACK_PATH=/pack.zip`. `RESOURCE_PACK_PATH` changes only the lookup binding; it does not rename the generated asset. A custom lookup path requires moving the generated file to the matching asset path before deployment:
 
 ```bash
 RESOURCE_PACK_PATH=/packs/vanilla.zip cargo xtask worker
+mkdir -p .cloudflare/output/v0/workers/default/assets/packs
+mv .cloudflare/output/v0/workers/default/assets/pack.zip .cloudflare/output/v0/workers/default/assets/packs/vanilla.zip
+cf deploy --prebuilt
 ```
 
-`pack.zip` is ignored by git. Do not commit Minecraft assets. If the file is missing, the build produces a color-only Worker and logs a warning.
+This example requires a source pack at `pack.zip` or a path supplied through `RESOURCE_PACK`. Each build recreates the generated assets directory, so the move must be repeated after rebuilding.
 
-Limits: static assets allow 25 MiB per file and 20,000 files on Free (100,000 on Paid). This adapter caps the pack at 24 MiB so the runtime check fails before the isolate runs out of memory. A full client jar is usually too large; use a resource-pack ZIP.
+`pack.zip` is ignored by git. Do not commit Minecraft assets. A missing source pack produces a color-only Worker and a build warning.
+
+Static assets allow 25 MiB per file and 20,000 files on Free (100,000 on Paid). The adapter enforces a 24 MiB compressed-pack cap at build time and while reading the pack at runtime. That cap does not guarantee sufficient isolate memory. A full client jar is usually too large; use a resource-pack ZIP.
 
 The Worker URL is printed by `cf deploy`:
 
@@ -70,17 +75,17 @@ Edit `crates/worker/worker.config.json`:
 }
 ```
 
-Or override at build time without editing the file:
+Build-time environment variables override the configuration:
 
 ```bash
 ENDPOINT=/api/render ALLOWED_ORIGIN=https://example.com cargo xtask worker
 ```
 
-`ENDPOINT` must start with `/`. `ALLOWED_ORIGIN` controls the CORS header for the render and health routes. Setting `RESOURCE_PACK_PATH` to an empty string disables texture loading and forces color-only output. `runWorkerFirst` keeps the pack off the public asset routes; the Worker reads it through `ASSETS`.
+`ENDPOINT` must start with `/`, contain more than one character, and not end with `/`. An invalid value falls back to `/render`. `ALLOWED_ORIGIN` sets the CORS response header for the render and health routes; it is not authentication. An empty `RESOURCE_PACK_PATH` disables texture loading and selects color-only output. `runWorkerFirst` prevents direct public asset serving; the Worker reads the pack through `ASSETS`.
 
 ### CPU limits
 
-The Workers Free plan uses a 10 ms CPU limit and rejects custom limits. Small previews can finish, but larger structures need a paid plan. On a paid plan, add a CPU limit at build time:
+The Workers Free plan has a 10 ms CPU limit and rejects custom limits. Workloads that exceed this budget require a paid plan with a sufficient configured CPU limit. On a paid plan, set the limit at build time:
 
 ```bash
 CPU_MS=30000 cargo xtask worker
@@ -108,9 +113,15 @@ curl -X POST "https://<worker>/render?width=512" \
   -o render.png
 ```
 
-Successful responses default to `image/png`, including entity-only scenes and geometry outside the block bounds. The two content switches are independent: disabling entities does not disable sign text, and disabling block-entity details keeps the base block models. Necessary block-entity NBT is retained under the existing NBT limits. Without assets, supported geometry uses declared fallbacks; missing assets and unavailable context are reported, not presented as complete rendering. Player skins are never fetched from the network.
+### PNG output
 
-To retrieve the full versioned render report, repeat the same POST body and query options with `format=report`:
+Successful responses default to `image/png`. Rendering includes entity-only scenes and geometry outside the block bounds. The content switches are independent: disabling entities preserves sign text, and disabling block-entity details preserves base block models. Necessary block-entity NBT remains subject to the NBT limits.
+
+Without assets, supported geometry uses declared fallbacks. Diagnostics identify missing assets and unavailable world context. Player skins are not fetched from the network.
+
+### Render report
+
+Repeat the same POST body and query options with `format=report` to retrieve the complete versioned report:
 
 ```bash
 curl -X POST "https://<worker>/render?width=512&format=report" \
@@ -118,9 +129,20 @@ curl -X POST "https://<worker>/render?width=512&format=report" \
   -o render-report.json
 ```
 
-This mode prepares and rasterizes the same complete geometry but returns only JSON. It includes `schemaVersion: 1`, actual `backend: "cpu"`, `renderBounds`, the `content` switches, entity/block-entity statistics, stable `diagnostics`, and typed `resources` diagnostics (block/entity/item/text materials and missing texture paths). Profile, missing-resource and unavailable-world-context diagnostics remain accessible there. It contains neither raw NBT nor texture/image buffers. The default PNG response exposes an `X-Blockscope-Render-Report` header describing this opt-in contract; the full report is not squeezed into headers or silently truncated. No report or image cache is used.
+Report mode prepares and rasterizes the same complete geometry as PNG mode but returns only JSON. The report includes:
 
-PNG output is capped at 8 MiB; report JSON is capped at 1 MiB. A report that exceeds its cap fails either output format with HTTP 413 and `OUTPUT_LIMIT_EXCEEDED`, rather than producing a PNG whose complete diagnostics cannot be retrieved. `format=json` is not supported: embedding or base64-encoding the PNG would duplicate image memory. Invalid boolean spellings, unknown formats and invalid render options return HTTP 400. Input, mesh, page and texture budget failures return HTTP 413; malformed NBT returns HTTP 422. Both formats use the same JSON error contract:
+- `schemaVersion: 1` and the actual `backend: "cpu"`.
+- `renderBounds`, effective `content` switches, and entity/block-entity statistics.
+- Stable `diagnostics`, including profile, missing-resource, and unavailable-world-context diagnostics.
+- Typed `resources` diagnostics for block, entity, item, and text materials, including missing texture paths.
+
+The report excludes raw NBT and texture/image buffers. PNG responses expose `X-Blockscope-Render-Report`, which describes how to request the report. The complete report is neither stored in headers nor truncated. Images and reports are not cached.
+
+### Output limits and errors
+
+PNG output is capped at 8 MiB; report JSON is capped at 1 MiB. An oversized report makes either output format fail with HTTP 413 and `OUTPUT_LIMIT_EXCEEDED`, so a successful PNG always has retrievable complete diagnostics. `format=json` is unsupported because embedding or base64-encoding a PNG would duplicate image memory.
+
+Invalid boolean spellings, unknown formats, and invalid render options return HTTP 400. Input, mesh, page, and texture budget failures return HTTP 413; malformed NBT returns HTTP 422. Both formats use the same JSON error contract:
 
 ```json
 {
@@ -130,15 +152,23 @@ PNG output is capped at 8 MiB; report JSON is capped at 1 MiB. A report that exc
 }
 ```
 
-`GET /health` returns engine status, including `textures: true|false`. `OPTIONS` handles CORS preflight. When a pack is configured, block models and textures are resolved from it; missing textures keep their fallback color.
+### Health and preflight
 
-Limits: 8 MiB input, 32 MiB decompressed NBT, 64 MiB decoded NBT allocation budget, 64,000,000 blocks, 200,000 combined mesh quads, 800,000 vertices, 8,000 pages, 24 MiB compressed resource pack, and 1,048,576 output pixels (4,194,304 supersampled pixels). Resource preparation and rasterization are single-threaded. The aggregate decoded block/entity/item/text texture cap is **8 MiB**, conservatively reserving isolate memory for retained NBT, compressed assets, complete geometry and raster buffers. Exceeding it fails with `ASSET_LIMIT`; the Worker never disables a layer to fit. These individual caps do not guarantee that every maximum-sized combination fits Cloudflare's 128 MiB isolate; use smaller inputs/resolution or packs when necessary.
+`GET /health` returns engine status, including `textures: true|false`. `OPTIONS` handles CORS preflight. When a pack is configured, block models and textures are resolved from it; missing textures retain their fallback color.
 
-Request and pack bodies are read as capped streams, so oversized bodies are rejected rather than buffered in full. Raster streaming receives the complete prepared mesh, merged textures and actual render bounds; it does not rebuild a block-only subset. Missing temporary storage or another rendering failure is an explicit JSON error, not a successful incomplete image. Decoding a pack and its textures costs CPU and memory; the parsed material set is cached in the isolate, and a changed `RESOURCE_PACK_PATH` replaces that cache entry.
+## Resource limits
 
-## Build a frontend
+The adapter limits are 8 MiB input, 32 MiB decompressed NBT, a 64 MiB decoded NBT allocation budget, 64,000,000 blocks, 200,000 combined mesh quads, 800,000 vertices, 8,000 pages, a 24 MiB compressed resource pack, and 1,048,576 output pixels (4,194,304 supersampled pixels). Resource preparation and rasterization are single-threaded.
 
-Host the UI separately (Cloudflare Pages, a static bucket, or another Worker) and call the render endpoint. CORS is enabled, so no proxy is required.
+Decoded block, entity, item, and text textures share an **8 MiB** cap, reserving isolate memory for retained NBT, compressed assets, complete geometry, and raster buffers. Exceeding the cap returns `ASSET_LIMIT`; the Worker does not disable content layers to fit. These individual caps do not guarantee that every maximum-sized combination fits Cloudflare's 128 MiB isolate. Inputs, resolution, or packs may need to be smaller.
+
+Request and pack bodies are read as capped streams; oversized bodies are rejected without buffering them in full. Raster streaming uses the complete prepared mesh, merged textures, and actual render bounds rather than rebuilding a block-only subset. Missing temporary storage or another rendering failure returns an explicit JSON error, not an incomplete successful image.
+
+Pack and texture decoding consume CPU and memory. The parsed material set is cached within the isolate; changing `RESOURCE_PACK_PATH` replaces that entry.
+
+## Frontend integration
+
+Host the UI separately on Cloudflare Pages, a static bucket, or another Worker, and call the render endpoint. Direct browser requests require an `ALLOWED_ORIGIN` value that permits the frontend's origin.
 
 ```html
 <input id="file" type="file" accept=".litematic" />
@@ -169,9 +199,9 @@ Host the UI separately (Cloudflare Pages, a static bucket, or another Worker) an
 </script>
 ```
 
-Keep the frontend out of this crate: it is a separate deployment artifact. Send the file as the raw request body (not `multipart/form-data`) and read the response as a blob. For large structures, expose the `width`/`height` controls so callers can stay within the CPU and pixel budgets.
+The frontend is a separate deployment artifact, outside this crate. Send the file as the raw request body, not `multipart/form-data`, and read the response as a blob. Expose `width` and `height` controls to let callers reduce CPU use and pixel counts for large structures.
 
-## See Also
+## Related documentation
 
 - [Service Mode](/user/service)
 - [Limits and Security](/user/limits)

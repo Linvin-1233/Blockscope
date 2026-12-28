@@ -1,66 +1,52 @@
 ---
 title: "Materials and Resource Packs"
-description: "Configure built-in colors, client jars, extracted assets, and resource-pack overlays."
+description: "Load vanilla textures, apply a custom pack, and find missing models or textures."
 ---
 
-## Built-in Colors
+`blockscope render model.litematic` renders the layout without external assets. Vanilla textures require a Minecraft Java Edition client jar matching the schematic's game version.
 
-Without a resource pack, the engine uses its built-in color catalog. This is useful for quick previews, CI, and golden tests, but it does not reproduce real textures.
+## Load vanilla textures
 
-```bash
-blockscope render model.litematic --output out.png
+Replace `client.jar` with the client jar path. Blockscope reads the jar without extracting it into the working directory.
+
+```sh
+blockscope render model.litematic --client-jar client.jar --output vanilla.png
 ```
 
-## Minecraft Client Jar
+For extracted assets, locate `assets/minecraft/`. If the working directory contains `assets/minecraft/textures/`, use:
 
-```bash
-blockscope render model.litematic --output out.png --client-jar client.jar
+```sh
+blockscope render model.litematic --assets ./assets --output vanilla.png
 ```
 
-The jar may contain `assets/minecraft/blockstates`, `models`, and `textures`. The engine reads the jar directly and does not extract it into the working directory.
+`--assets` also accepts the directory containing `assets/`.
 
-## Extracted Assets
+## Apply a custom pack
 
-```bash
-blockscope render model.litematic --output out.png --assets ./assets
+Resource packs may replace only a subset of textures. Keep `--client-jar` to provide vanilla assets for files not included in the pack.
+
+```sh
+blockscope render model.litematic --client-jar client.jar --resource-pack ./packs/my-pack.zip --output custom.png
 ```
 
-`--assets` points to a directory containing `assets/minecraft/...` (or a directory whose root maps to the Minecraft asset tree).
+`--resource-pack` accepts a directory, ZIP, or jar. Matching blockstate definitions, models, and textures in the pack take precedence. The default `nearest` filter preserves pixel edges; `--texture-filter linear` interpolates samples for high-resolution packs.
 
-## Resource-Pack Overlays
+## Diagnose missing models and textures
 
-```bash
-blockscope render model.litematic --output out.png \
-  --client-jar client.jar \
-  --resource-pack ./packs/my-pack
+Compare `vanilla.png` and `custom.png` to isolate resource-pack overrides. If only the custom render is incorrect, check the files overridden by the pack. Generate a `materials` report with the same asset arguments as the render:
+
+```sh
+blockscope materials model.litematic --client-jar client.jar --resource-pack ./packs/my-pack.zip --json
 ```
 
-`--resource-pack` may be a directory, zip, or jar. Matching blockstates, models, and textures in the overlay replace the base.
+The `entries` fields distinguish model source from texture status:
 
-## Fallback Behavior
+- `pack-model` means the renderer found a pack model. `chest` uses the built-in body, lid, and latch.
+- `fallback` means the renderer used built-in geometry, not necessarily that textures are missing. A model with no elements can supply a `particle` texture for that geometry. `textured` indicates whether a texture is present.
+- `unknown` marks unrecognized blocks, shown in magenta.
 
-When a model or texture is missing, the engine falls back in this order:
+Source builds also list missing texture paths in `renderMaterials.missingPaths`. For missing items or text, check `renderReport` diagnostics. The complete lookup rules are documented in [resource-pack materials](/textures).
 
-1. Pack model
-2. Built-in partial shape or color
-3. Pack `particle` texture, if available
-4. Magenta unknown block
+Client jars and resource packs must be supplied separately. The repository does not distribute Minecraft assets. Their use is subject to the Minecraft EULA and the pack's license.
 
-Use `materials --json` to inspect coverage:
-
-```bash
-blockscope materials model.litematic --client-jar client.jar --json
-```
-
-Non-JSON `render` output also prints material diagnostics. See [Resource-pack materials](/textures) for the full contract.
-
-## Asset Policy
-
-Resource packs, client jars, and private `.litematic` files must be supplied by the deployer. The repository does not commit `.jar` files, `resourcepacks/`, Minecraft textures, or user uploads.
-
-## See Also
-
-- [CLI Reference](/user/cli)
-- [Limits and Security](/user/limits)
-- [Troubleshooting](/user/troubleshooting)
-- [中文](/zh/user/materials)
+[CLI reference](/user/cli) · [Limits and security](/user/limits) · [Troubleshooting](/user/troubleshooting) · [简体中文](/zh/user/materials)

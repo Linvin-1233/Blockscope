@@ -1,11 +1,13 @@
 # V6 integrated renderer
 
-V6 is an integration build of Blockscope 0.5.2. It combines the shared banded PNG
+V6 was an integration build of Blockscope 0.5.2. It combined the shared banded PNG
 and DDA renderer (#44), retained entity rendering (#41), CPU sample culling (#40),
 palette footprint reuse (#42) and optional cost selection (#43). The PR numbers
 refer to [the upstream project](https://github.com/Linvin-1233/Blockscope/pulls).
+The measurements below describe that build and its local validation inputs, not
+a performance guarantee for later builds.
 
-## Choosing a path
+## Renderer selection
 
 ```sh
 blockscope render model.litematic --backend cpu --output reference.png
@@ -13,19 +15,19 @@ blockscope render model.litematic --auto-policy cost --pixel-budget-mib 4 --outp
 blockscope render model.litematic --backend dda --output experimental.png
 ```
 
-The first command gives the CPU reference. The second can select CPU bands under
+The first command selects the CPU reference path. The second can select CPU bands under
 a pixel-buffer budget. The budget excludes scene, geometry, texture, encoder and
-temporary file storage. The third explicitly requests experimental DDA. A cost
-recommendation alone never enables DDA. Its estimates still use the earlier
-thin-slab calibration and can be inaccurate for the integrated renderer.
+temporary file storage. The third explicitly requests experimental DDA.
+The V6 estimates used an earlier thin-slab fit. Current builds report that fit
+under `dda.reference` only. It does not predict local timings or select DDA.
 
-## Local correctness update
+## Plane-depth correction and validation
 
-The CLI now detects legacy sign text on any of the four lines before selecting
-streaming. The same decision applies to cost selection and the service guard.
-Both CPU and DDA evaluate depth against a shared plane for axis-aligned faces.
-The interpolation fallback remains in use for sloped surfaces. The compact
-CPU records and spill files retain their previous sizes.
+The validated correction detected legacy sign text on any of the four lines
+before selecting streaming; cost selection and the service guard used the same
+decision. CPU and DDA evaluated axis-aligned face depth against a shared plane,
+while sloped surfaces retained interpolation. Compact CPU record and spill-file
+sizes did not change.
 
 On the 20-input 128 × 128 corpus, the CPU/DDA differences fell from 301 to
 18 pixels. A replay using the original projected triangles reproduced each
@@ -33,11 +35,11 @@ pixel on both paths. All 283 differences at coincident surfaces disappeared.
 The remaining 18 are due to average versus per-sample depth ordering. No new
 locations differed and the alpha channels matched.
 
-In exact CPU mode, a translucent quad can retain compact positions relative
-to the rounded camera center if all four vertices round-trip without loss.
-The renderer projects them in f64 for sample culling, binning and tile replay.
-Other quads retain the projected f32 representation. Replaying the slab now
-matches DDA at both 768² and 1536², including the 11 formerly rounded samples.
+The corrected exact CPU path retained compact translucent-quad positions relative
+to the rounded camera center when all four vertices round-tripped without loss.
+It projected those positions in f64 for sample culling, binning and tile replay;
+other quads retained projected f32 coordinates. The slab replay matched DDA at
+768² and 1536², including the 11 formerly rounded samples.
 
 On a 1024² building view the paths differed at 903 pixels before these fixes
 and 444 afterward. All 459 coplanar differences disappeared. Replaying the
@@ -45,19 +47,19 @@ remaining samples isolated 389 order differences and 55 differences from
 compositing with the same layer order. The latter changed a channel by at most
 one unit. That comparison used single sampling and four threads.
 
-The corrected CPU results can differ from older builds. The synthetic texture
-golden changed only at 76 samples on the chest body/lid overlap. The separate
-65 × 64 side-on cuboid and 65 × 65 grazing cube tests cover boundary rays.
+The correction changed the CPU output relative to older builds. The synthetic
+texture golden changed at 76 samples on the chest body/lid overlap. Separate
+65 × 64 side-on cuboid and 65 × 65 grazing cube tests covered boundary rays.
 
 ## Earlier V6 measurements
 
-With retained geometry, a projected quad can occupy memory in several bins even
-when it lies between sample centers. The DDA path now uses the CPU sample-gap
-test on the internal pixel grid before storing a supplemental quad. The
-roundoff allowance covers the entire bin and uses the smaller projected
-triangle area. Uncertain edges stay in the hit test. Bins are allocated only
-when a face survives. The JSON flag `supplementalGeometry` continues to describe
-generated geometry, including a face later culled or occluded.
+A retained projected quad could occupy several bins even when it lay between
+sample centers. The measured optimization applied the CPU sample-gap test to
+the internal pixel grid before storing a supplemental DDA quad. Its roundoff
+allowance covered the entire bin and used the smaller projected triangle area.
+Uncertain edges remained in the hit test; bins were allocated only for surviving
+faces. The JSON flag `supplementalGeometry` described generated geometry,
+including faces later culled or occluded.
 
 On a retained-entity stress input, the directly merged build at `fd79b34` and
 the same build with this optimization had the following local medians.
@@ -86,8 +88,8 @@ isolates supplemental culling on a single input. Results will vary by scene.
 - The 4 MiB budget selected 128 rows at 1024² with 1× sampling and 40 rows at
   888 × 377 with 2× sampling. Both PNGs matched full CPU output. A truncated
   input returned exit 2 and left the previous output intact.
-- The 65 × 65 grazing cube matches CPU and independent ray coverage at all
-  4,225 samples. The overhang test measures actual heap usage and checks the
+- The 65 × 65 grazing cube matched CPU and independent ray coverage at all
+  4,225 samples. The overhang test measured actual heap usage and checked the
   exact budget and the one-byte shortfall.
 
 ## Reproduce with synthetic inputs
@@ -105,4 +107,5 @@ target/release/examples/dda_compare --bin target/release/blockscope --synthetic 
 
 Use the corresponding `.exe` filenames on Windows. The diagnostic run covers
 sparse, dense, transparent and entity-only fixtures, four rounds each. The
-private inputs used for the performance measurements are not included.
+private performance inputs are not included; these synthetic commands do not
+reproduce the private-input timing comparison.

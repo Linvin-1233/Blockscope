@@ -4,37 +4,44 @@ Subsequent residency command/upload optimizations and diagnostic GPU queue
 timestamps are recorded in [residency frame-time results](residency-framerate-results.md).
 The original presentation measurements below retain their CPU wall-time contract.
 
-Date: 2026-12-05. Host: Windows 11, Ryzen 5 5500, NVIDIA GTX 1650 SUPER.
-The local debug window uses GPU presentation and background RAM geometry
-preparation by default. Both are additive engine APIs behind the `gpu` feature.
+Initial measurements: 2026-12-05; large-scene extension: 2026-12-06.
+Host: Windows 11, Ryzen 5 5500, NVIDIA GTX 1650 SUPER.
 
-## Changes
+This historical report evaluates GPU presentation and background RAM geometry
+preparation in the local debug window. Both were additive engine APIs behind
+the `gpu` feature and were enabled by default in the evaluated client. The
+report does not identify source revisions or binary hashes for the compared
+builds; implementation descriptions refer to those builds, not a current
+release contract.
 
-`PageResidencySession::create_presenter` creates a `GpuPresenter` using the
-session's instance, adapter and device. Adapter/surface compatibility is
-checked explicitly. Normal frames acquire surface capacity before submitting
-scene work, then resolve supersamples and composite premultiplied pixels over
-black on the GPU. The shader compensates for sRGB attachments to preserve
-display RGB. Mailbox is preferred over FIFO where supported, with requested
-maximum frame latency one. Zero dimensions suspend presentation, outdated
-surfaces reconfigure, and lost surfaces are recreated by the client. PNG capture
-still explicitly reads back the current frame.
+## Evaluated implementation
 
-`start_ram_geometry_background_with_wakeup` starts one mesher/encoder worker.
-Mesher clones share immutable palette tables and the scene index; capacity hints
-remain independent. Results arrive in deterministic page order through a queue
-bounded by both encoded bytes and 256 pages. The client requests 64 MiB of
-pending records. Retained, queued and completed in-flight records share the RAM
-geometry budget. Transient meshing/encoding scratch is separate. A page larger
-than the pending-byte limit fails explicitly. Cancellation wakes a blocked
-producer; drop does not join on the window thread. Background preparation
-requires static scene data; borrowed scenes retain synchronous preparation.
+`PageResidencySession::create_presenter` created a `GpuPresenter` using the
+session's instance, adapter and device, with explicit adapter/surface
+compatibility checks. Normal frames acquired surface capacity before submitting
+scene work, then resolved supersamples and composited premultiplied pixels over
+black on the GPU. The shader compensated for sRGB attachments to preserve
+display RGB. The implementation preferred mailbox over FIFO where supported
+and requested maximum frame latency one. Zero dimensions suspended
+presentation; outdated surfaces reconfigured, and the client recreated lost
+surfaces. PNG capture explicitly read back the current frame.
 
-The window consumes ready results for up to 1 ms per redraw, caps cache promotion
-at 32 pages with a 2 ms soft time slice, and handles worker wakeups without
-waiting for an unfinished page. A single upload or streamed overflow frame can
-still take longer than the slice. Stable, complete views stop drawing when idle.
-The local window uses the current winit application lifecycle for creation.
+`start_ram_geometry_background_with_wakeup` started one mesher/encoder worker.
+Mesher clones shared immutable palette tables and the scene index; capacity
+hints remained independent. Results arrived in deterministic page order
+through a queue bounded by both encoded bytes and 256 pages. The client
+requested 64 MiB of pending records. Retained, queued and completed in-flight
+records shared the RAM geometry budget; transient meshing/encoding scratch was
+separate. A page larger than the pending-byte limit failed explicitly.
+Cancellation woke a blocked producer; drop did not join on the window thread.
+Background preparation required static scene data; borrowed scenes retained
+synchronous preparation.
+
+The window consumed ready results for up to 1 ms per redraw, capped cache
+promotion at 32 pages with a 2 ms soft time slice, and handled worker wakeups
+without waiting for an unfinished page. A single upload or streamed overflow
+frame could exceed the slice. Stable, complete views stopped drawing when idle.
+Window creation used winit's application lifecycle.
 
 ## Display comparison
 
@@ -64,8 +71,9 @@ Small-scene surface stage medians in runs 1/2: acquisition 47/46 us, render
 submission 654/649 us, blit plus presentation call 335/312 us. Stage medians do
 not sum to the frame median. For `000003` they are 50 us, 2,514 us and 324 us.
 These are CPU wall intervals; submission can include streaming backpressure
-when the cache does not hold the scene. Residency GPU pass timestamps remain a
-separate profiling follow-up.
+when the cache does not hold the scene. Residency GPU pass timestamps were
+not part of this comparison; later queue attribution is reported in
+[residency frame-time results](residency-framerate-results.md).
 
 ## Loading and synthetic input
 
@@ -96,7 +104,7 @@ loading interval falls about 17%. Steady-state surface p50 remains within the
 observed range: 3.085/3.123 ms synchronous versus 3.036/3.164 ms background.
 Background preparation is not credited with a steady-state rendering speedup.
 
-Queue tuning ledger, including discarded attempts:
+Queue-capacity evaluation, including rejected configurations:
 
 | Pending page cap, all with a byte bound | Observation | Decision |
 | --- | --- | --- |
@@ -110,20 +118,23 @@ The extended measurements use the same 1280x720, supersample-one, five-warm-up /
 120-sample camera sequence. `vss` is the local
 `fixtures/private/test-No2/vss.litematic` (1,265,185 bytes), not the much larger
 Space Valkyria download discussed in Choryx's README. An independently named
-`blockscope-large-probe` binary uses the viewer's exact source and release
-profile so the maintainer's running `vss --zoom 2` window can keep its executable.
-That separate viewer remained open; these numbers describe the current desktop
-environment rather than an isolated machine. Large-scene runs are sequential.
+`blockscope-large-probe` binary used the viewer's exact source and release
+profile. A separate `vss --zoom 2` viewer remained open, so these measurements
+describe that desktop workload rather than an isolated machine. Large-scene
+runs were sequential.
 
 The original benchmark waited for cumulative page loads to stop increasing.
-That condition starves a cache that continuously replaces pages: a default-budget
-`000001` attempt rendered 991 frames with zero benchmark samples and was closed
-after diagnosis. The benchmark now waits for five frames without an increase in
-the resident-page high-water mark, then samples the orbit even if replacement
-continues. Two unit tests cover replacement progress and initial cache growth;
-the replacement test failed before this diagnostic-only fix. Fully resident
-scenes keep the same warm-up behavior. The independent probe's four unit tests
-and strict all-target clippy pass. No renderer behavior changed in this extension.
+That condition prevented sampling when the cache continuously replaced pages:
+a default-budget `000001` attempt rendered 991 frames with zero benchmark
+samples and was terminated. The extended benchmark instead waited for five
+frames without an increase in the resident-page high-water mark, then sampled
+the orbit even if replacement continued. Fully resident scenes retained the
+same warm-up behavior.
+
+Two unit tests covered replacement progress and initial cache growth; the
+replacement test detected the original sampling failure. The independent
+probe's four unit tests and strict all-target clippy passed at the time.
+This extension changed benchmark sampling, not renderer behavior.
 
 | vss / cache | Readback p50 / p95 | GPU surface p50 / p95 | Residency / geometry traffic |
 | --- | --- | --- | --- |
@@ -179,8 +190,8 @@ including overflow uploads, depth probes, draw preparation and internal GPU
 waits. It cannot be interpreted as pure CPU compute or PCIe link time. The
 observed frame median difference is 18.334 ms (5.4%); one pair with different
 cache membership does not establish a stable percentage improvement. This
-scene remains hundreds of milliseconds per complete frame despite the display
-upgrade. It needs less geometry traffic/draw work for smooth interaction.
+scene still required hundreds of milliseconds per complete frame in this
+experiment. The display change alone did not provide low-latency interaction.
 
 The following `vss` loading comparison uses the default budget and the same
 synthetic 4 ms input feeder as the earlier loading experiment:
@@ -201,24 +212,28 @@ not describe every event's waiting time. In particular, the incomplete
 loading-time stalls even though its coalesced event-to-presentation median was
 only 18.207 ms. No paired loading-latency speedup is claimed for that scene.
 
-## Verification and reproduction
+## Recorded verification and reproduction
 
-Actual on-screen capture after minimize, resize and restore matched the exported
+An on-screen capture after minimize, resize and restore matched the exported
 frame composited over black throughout the content. The only 36 differing
 pixels were in Windows' rounded bottom corners; the interior had zero RGB
-differences. The earlier same-camera GPU/readback PNG exports were byte-identical
+differences. This was a captured-view comparison, not continuous verification
+of every displayed frame. The earlier same-camera GPU/readback PNG exports
+were byte-identical
 (SHA-256 `6532f98350d4047ff10ba23901506816a9563608ea92995a23e7f5b5a6a0a9be`).
-Window close completed without a blocked worker. This validates this Windows
-host; forced device loss and other platform/adapter combinations were not tested.
+Window close completed without a blocked worker. These observations cover only
+the tested Windows host; forced device loss and other platform/adapter
+combinations were not tested.
 
-The real-GPU shader regression covers RGBA/BGRA, unorm/sRGB, partial alpha,
+The real-GPU shader regression covered RGBA/BGRA, unorm/sRGB, partial alpha,
 supersample averaging and physical window scaling. Reversing its sRGB condition
 made the test fail (expected channel 64, observed 13); restoring it passed.
-Background regressions compare final opaque/glass/water images across cameras,
-check progress and wakeups, and cover RAM failure, callback panic, byte/count
-backpressure and cancellation of a full queue. Existing tests are retained.
+Background regressions compared final opaque/glass/water images across cameras,
+checked progress and wakeups, and covered RAM failure, callback panic,
+byte/count backpressure and cancellation of a full queue. The implementation
+retained existing tests.
 
-Final validation passed:
+Validation recorded for the evaluated implementation:
 
 - `cargo test --workspace --features blockscope-cli/gpu,blockscope-cli/diagnostics --offline`:
   1,192 passed, zero failed, 13 existing ignored tests, including the unchanged
@@ -229,11 +244,14 @@ Final validation passed:
 - CPU-only render crate check, and GPU render API documentation with warnings
   denied. No GUI dependency was added to the engine.
 
-The diagnostics feature is explicit above because the repository's previously
-recorded default `cost_attribution` example feature-gating issue remains a
-separate task; this is not a claim that the unmodified `cargo xtask check` passed.
+The diagnostics feature was explicit because a default `cost_attribution`
+example feature-gating issue had been recorded at the time. These results do
+not establish that the unmodified `cargo xtask check` passed.
 
-From the repository directory:
+The following commands are the original local reproduction record, run from
+the repository directory. Their absolute manifest paths identify temporary
+clients, not distributed tools or site links; those clients and the private
+inputs are required to reproduce the measurements.
 
 ```powershell
 cargo run --release --manifest-path C:/Users/weizh/AppData/Local/Temp/opencode/blockscope-view/Cargo.toml -- fixtures/private/四边形大宗.litematic fixtures/private/texture/26.2-Fabric.jar --budget 512 --benchmark 120

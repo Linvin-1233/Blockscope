@@ -1,7 +1,7 @@
 # Text Rendering
 
-`blockscope-text` 解析原版字体、文本组件和布局，并生成文本局部坐标的
-`TextQuad`。告示牌和 `text_display` 共用这一层；世界变换留给 mesh 层。
+`blockscope-text` 解析原版字体和文本组件，计算布局，并在文本局部坐标中生成
+`TextQuad`。告示牌和 `text_display` 共用该模块；mesh 层负责世界坐标变换。
 
 ## API
 
@@ -22,15 +22,16 @@ let quads = layout.quads;
 
 ## Font Providers
 
-支持：
+支持以下 provider：
 
 - `reference`：展开并去重其他字体文件。
 - `space`：只提供 advance。
 - `bitmap`：PNG 网格、alpha 宽度扫描、`ascent`/`height`。
 - `unihex`：ZIP 内 `.hex` 字形，16px 高，0.5 缩放，像素 run 输出。
 
-不支持 `ttf` 和 `legacy_unicode`，会跳过并计入 `unsupportedProviders`。字体
-`filter.uniform` / `filter.jp` 默认 false，可通过 `FontOptions` 覆盖。
+`ttf` 和 `legacy_unicode` provider 不受支持；加载器跳过它们，并计入
+`unsupportedProviders`。字体 `filter.uniform` / `filter.jp` 默认 false，
+可通过 `FontOptions` 覆盖。
 
 ## Text Components
 
@@ -53,9 +54,10 @@ let quads = layout.quads;
 - `background`；
 - `see_through`。
 
-行高 9 字体像素。显式 `\n` 和空格处自动换行；行尾空格不计入宽度。阴影使用
-RGB/4，粗体重复偏移，斜体顶部 shear，下划线在 y=8、删除线在 y=3.5 生成 1px
-矩形。背景覆盖文本 bounds 并向四周扩 1 像素，同时乘以 `opacity`。
+行高为 9 字体像素。显式 `\n` 产生换行，自动换行在空格处断开；行尾空格不计入宽度。
+阴影颜色为 RGB/4；粗体通过偏移副本绘制，斜体通过顶部顶点剪切实现。
+下划线在 y=8、删除线在 y=3.5 生成 1px 矩形。背景覆盖文本 bounds，
+向四周扩展 1 像素，并乘以 `opacity`。
 
 ## Missing Data
 
@@ -63,13 +65,13 @@ RGB/4，粗体重复偏移，斜体顶部 shear，下划线在 y=8、删除线�
   `Translucent` 层。
 - 缺失字体/贴图/provider、字体引用错误和 obfuscated 替换计入
   `TextDiagnostics`（`missingTextures`、`fontErrors` 等）。
-- Obfuscated 文本固定替换为 `?`，保证确定性。
+- `obfuscated` 文本固定替换为 `?`，不使用随机字形。
 - Unihex 用 1x1 白色贴图 + tint 输出像素 run，不生成大图集；`sizeOverrides`
   会裁剪并平移像素 run。
 
 ## Boundaries
 
-- 不解析告示牌/`text_display` NBT；版本差异在 `block-entity-details`。
+- 不解析告示牌/`text_display` NBT；调用方负责版本字段解析及 `TextOptions` 配置。
 - 不做世界坐标变换、billboard 或 transformation。
 - `TextRenderer::open` 需要 `minecraft:default` 字体；缺少时返回
   `FONT_NOT_FOUND`，由调用方决定是否跳过文本渲染。

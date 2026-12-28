@@ -1,30 +1,31 @@
 ---
 title: "服务模式"
-description: "通过 stdio worker 与 supervisor 运行隔离的图片和视频任务。"
+description: "通过标准输入输出工作进程及进程管理器运行隔离的图片和视频任务。"
 ---
 
-`serve` 在 stdin/stdout 上使用 newline-delimited JSON，不监听网络端口。它适合由受信任的上层服务、批处理工具或自动化管线作为子进程启动。
+`serve` 在任务之间保留已加载资源，`supervise` 将请求分配给多个工作进程。两者均不监听网络端口。
 
-## 启动 worker
+启动子进程后，从标准输出读取 `hello` 并检查 `protocolVersion`。发布包 v0.5.2 使用协议 v4，当前源码使用 v5。下文的实体开关和 `renderReport` 需要 v5。
+
+每个请求以单行 JSON 对象写入标准输入，并以换行符结束。示例为便于阅读采用多行格式，发送前需序列化为单行。
+
+## 工作进程启动
 
 ```bash
 blockscope serve --client-jar client.jar --threads 4 --cache 2
 ```
 
-- `--threads`：请求未指定 `threads` 时使用的默认线程数；最多 256
-- `--cache`：缓存的 scene/mesh 条数上限
-- `--cache-bytes`：缓存预算（估算字节）；`0` 使用可用内存的一半。超出预算时按最旧优先淘汰，单个超大条目仍允许单独保留。由 `supervise` 启动时，若未显式指定，supervisor 会按每个 worker 的内存上限派生并传入该值
-- `--greedy-mesh`：合并同材质、同光照的共面单位面；默认关闭
-- `--ffmpeg`：MP4/GIF 任务使用的外部 ffmpeg 可执行文件；默认为 `PATH` 中的 `ffmpeg`
-- `--force-limits`：提高资源上限；只应对可信输入使用
-- `--ignore-block-entity-nbt`：跳过方块实体 NBT，包括可见的告示牌文字
+此命令加载 `client.jar`，每个任务默认使用 4 个线程，最多缓存 2 份已解析场景和网格。
 
-worker 在资源包准备完成后输出一行 `hello`，之后才接受 job。`hello.backends`
-列出 `cpu`、`auto`，以及编译了 `gpu` 特性时的 `gpu`。请求默认使用 `auto`：
-小场景走 CPU，只有硬件适配器、f32 精度保护、60% 显存预算和成本模型都
-预测有收益时才使用 GPU。`cpu` 是逐字节精确的显式覆盖；`gpu` 强制硬件，
-不可用时返回 `BACKEND_UNAVAILABLE`。每个结果都通过
-`statistics.backendUsed` 报告实际后端。
+- `--threads`：请求未指定 `threads` 时使用的默认线程数，上限为 256。
+- `--cache`：缓存的已解析场景和网格数量上限。
+- `--cache-bytes`：缓存估算字节预算。独立工作进程设为 `0` 时使用可用内存的一半。超出预算时先淘汰最早的条目，单个超大条目仍可保留。由 `supervise` 启动且未显式指定预算时，管理器根据每个进程的内存上限计算。
+- `--greedy-mesh`：合并材质和光照相同的共面单位面，默认关闭。
+- `--ffmpeg`：MP4/GIF 任务使用的外部 ffmpeg 程序，默认从 `PATH` 查找 `ffmpeg`。
+- `--force-limits`：放宽资源上限，仅适用于可信输入。
+- `--ignore-block-entity-nbt`：跳过方块实体 NBT，包括告示牌文字。
+
+资源加载完成后，工作进程输出一行 `hello` 并开始接收任务。`hello.backends` 列出 `cpu`、`auto`；编译时启用 GPU 支持才会列出 `gpu`。列出 `gpu` 不代表当前环境存在可用硬件。
 
 ## 请求示例
 
@@ -43,22 +44,39 @@ worker 在资源包准备完成后输出一行 `hello`，之后才接受 job。`
 }
 ```
 
-- `input.path` 和 `outputDir` 必须是绝对路径
-- 输入必须是普通文件
-- `input.hash` 可选，是调用方声明的 SHA-256 身份；命中缓存时 worker 信任该值并不再读取文件，未命中时才重新计算并校验
-- `supervise` 会把为路由计算出的 hash 注入请求，因此经 supervisor 的重复输入也能走免读缓存路径
-- `views` 为空时默认 `[45]`，最多 64 个不重复角度；有完整 mesh 时多视角并行渲染。解析后重复的角度返回 `INVALID_RENDER_OPTIONS`。
-- `backend` 为 `cpu`、`gpu` 或 `auto`，默认 `auto`。`cpu` 逐字节精确；`gpu` 在无可用硬件适配器时返回 `BACKEND_UNAVAILABLE`；`auto` 可能返回近似 GPU 输出，需要精确结果时请检查 `statistics.backendUsed`
-- `streamMesh` 为 `off`（默认）、`on` 或 `auto`，按页构建并渲染且不保留完整 mesh，每个请求只支持一个视角。`off` 保留可缓存的完整 mesh 路径；流式请求不会写入 scene/mesh 缓存
-- `auto` 下的 GPU 分配、驱动、精度或显存预算失败会在写出任何输出前回退到 CPU；第一次 GPU draw 之后的失败是致命错误，不会留下部分 PNG
-- 输出文件为 `{id}.png` 或 `{id}-{yaw}.png`；调用方必须保证 `id` 和 `outputDir` 在并发任务中唯一，重复 `id` 或重复视角会覆盖同一路径
-- 完整字段、结果和错误码见 [引擎协议 v5](/zh/engine-protocol)
+该请求在 `/data/out` 下生成 `job-1-45.png` 和 `job-1-225.png`。单视角输出为 `job-1.png`。并发任务必须使用不同的 `id` 或输出目录，避免覆盖同一文件。
 
-`includeEntities` 与 `includeBlockEntityDetails` 是独立布尔开关，默认均为 true，也可继承 worker/supervisor 的 `--no-entities` / `--no-block-entity-details`。成功结果包含 schema 1 的 `renderReport`，记录实际开关、渲染 bounds、补充层统计、诊断和实际后端 `backendUsed`。流式补充内容返回 `STREAM_MESH_UNSUPPORTED`；可显式关闭不需要的内容层，以流式渲染剩余方块。基础模型越界仍保留扩展取景，无须完整 mesh。缓存区分内容变体，保留调用方声明哈希的免读命中语义。资产、模型/catalog 和报告版本属于进程级身份；修改资产或二进制后须重启工作进程，不按请求重新计算或失效。
+`input.path` 和 `outputDir` 必须为服务进程可访问的绝对路径，输入必须是普通文件。`views` 为空时默认为 `[45]`，最多接受 64 个不重复的角度。解析后的角度重复时，返回 `INVALID_RENDER_OPTIONS`。
+
+### 后端选择
+
+`backend` 默认为 `auto`，通常使用 CPU 处理小场景。选择 GPU 需要可用硬件适配器、符合 f32 精度保护和 60% 显存预算，并且成本模型预测耗时更低。`statistics.backendUsed` 报告实际后端。
+
+逐字节比较图片时应指定 `cpu`。必须由 CPU 绘制的内容，例如始终朝向相机的模型，即使显式指定 `gpu` 也会选择 CPU。其他场景显式请求 `gpu` 而没有可用硬件时，返回 `BACKEND_UNAVAILABLE`。
+
+在 `auto` 下，GPU 内存分配、驱动、精度或显存预算失败会在写入输出前回退到 CPU。首次 GPU 绘制之后的失败属于致命错误，不会产生部分 PNG。
+
+### 缓存与网格流式渲染
+
+- `streamMesh: "off"` 为默认值，构建可缓存的完整网格。具有完整网格时，多个视角可并行渲染。
+- `streamMesh: "on"` 按网格页处理单个视角，不使用场景和网格缓存，不接受多视角。
+- `streamMesh: "auto"` 对单视角 PNG 使用流式网格，对多视角使用完整网格。
+
+`input.hash` 是调用方声明的可选 SHA-256 标识。命中缓存时，工作进程信任该值，不再读取文件；未命中时重新计算并校验摘要。`supervise` 转发为任务分配而计算的哈希，因此重复输入也可通过缓存跳过文件读取。
+
+更改资源、模型、目录表或程序后，必须重启工作进程。工作进程不会在请求之间检查这些变化。
+
+### 实体与文字（源码版）
+
+`includeEntities` 控制普通实体，`includeBlockEntityDetails` 控制告示牌文字等细节。两项默认为 `true`，可分别通过工作进程或管理器启动参数 `--no-entities` 和 `--no-block-entity-details` 更改默认值。不同组合使用独立缓存。
+
+不兼容的流式请求返回 `STREAM_MESH_UNSUPPORTED`。保留补充几何时，应将 `streamMesh` 设为 `off`；也可关闭任务不需要的内容。伸出方块的基础模型仍兼容流式渲染，且计入取景范围。
+
+成功结果包含 `renderReport`（schema 1），记录实际开关、取景范围、补充内容统计、诊断和 `backendUsed`。完整字段、结果与错误码见[引擎协议 v5](/zh/engine-protocol)。
 
 ## 视频任务
 
-把 `format` 设为 `mp4` 或 `gif`，并提供 `animation`：
+视频请求将 `format` 设为 `mp4` 或 `gif`，并提供 `animation`：
 
 ```json
 {
@@ -84,15 +102,15 @@ worker 在资源包准备完成后输出一行 `hello`，之后才接受 job。`
 }
 ```
 
-- 视频默认使用不透明黑色背景。MP4 还要求宽高为偶数；GIF 支持 `transparent`
-- 视频任务会拒绝 `views`、`streamMesh` 和显式 `elevation`
-- `encoder` 可为 `auto`（默认）、`software` 或 `nvenc` 等硬件编码器。`auto` 会按目标尺寸探测硬件，失败时回退到 `libx264`；显式硬件编码器不可用时返回 `ENCODER_UNAVAILABLE`
-- 输出为 `{id}.mp4` 或 `{id}.gif`。结果中的输出项带 `kind: "video"`，并报告帧数、fps、时长、字节数、实际使用的编码器以及渲染/编码耗时
-- ffmpeg 缺失或版本过低时，`hello.video` 的 `available` 为 `false`；视频请求会在解析输入前失败
+- 视频默认使用不透明黑色背景。MP4 还要求宽高为偶数；GIF 支持 `transparent`。
+- 视频任务从关键帧读取相机角度。省略 `views` 和 `elevation`；省略 `streamMesh` 或将其设为 `"off"`。
+- `encoder` 可为 `auto`（默认）、`software` 或 `nvenc` 等硬件编码器。`auto` 按目标尺寸探测硬件，不可用时回退到 `libx264`；显式硬件编码器不可用时返回 `ENCODER_UNAVAILABLE`。
+- 输出为 `{id}.mp4` 或 `{id}.gif`。结果输出项包含 `kind: "video"`，并报告帧数、fps、时长、字节数、实际编码器及渲染和编码耗时。
+- ffmpeg 缺失或版本过低时，`hello.video` 中的 `available` 为 `false`；视频请求在解析输入前失败。
 
-## Supervisor
+## 进程管理器
 
-`supervise` 管理 worker 池、队列、超时和内存上限：
+`supervise` 管理工作进程池、队列、超时和内存上限。以下示例启动两个工作进程，每个进程使用 4 个线程，内存上限为 2048 MiB；图片任务超时为 120 秒，队列容纳 4 个等待任务：
 
 ```bash
 blockscope supervise \
@@ -118,13 +136,11 @@ blockscope supervise \
 | `--cache-bytes` | 每个 worker 的缓存预算（估算字节）；`0` 使用该 worker 内存上限的一半 |
 | `--greedy-mesh` | 在每个 worker 中启用贪心网格合并；默认关闭                           |
 
-关机或 stdin EOF 时，排队和待哈希请求会收到 `SHUTDOWN`；正在执行的任务有
-10 秒宽限期。每个已接收请求都会在 `bye` 前收到一次结果。无法安全表示的内存
-或超时参数会在启动 worker 前被拒绝。
+服务关闭或标准输入到达 EOF 时，排队和正在计算哈希的请求收到 `SHUTDOWN`，活动任务有 10 秒宽限期。每个已接收请求在 `bye` 前收到一次结果。无法安全表示的内存或超时参数会在启动工作进程前被拒绝。
 
 ## 安全边界
 
-`serve` 和 `supervise` 只应被可信调用方使用。输入路径、输出目录和资源包路径由调用方控制；不要把 stdio 服务直接暴露给不可信网络客户端。
+`serve` 和 `supervise` 要求调用方可信。输入路径、输出目录和资源包路径由调用方控制，不得将标准输入输出服务直接暴露给不可信网络客户端。
 
 ## 相关文档
 

@@ -134,6 +134,8 @@
 
 ### 修复
 
+- `render --auto-policy cost` 不再检查 CPU 型号。`auto-decision` 诊断格式更新为
+  第 2 版：参考机的耗时估算移至 `dda.reference`，不再作为本机的后端建议。
 - `BLOCKSCOPE_STREAM_TIMING` 补充材质打开、快照、边界及渲染器初始化计时，
   便于区分准备开销与 worker 执行；默认 JSON 和 PNG 输出不变。
 - 流式 CPU 网格与渲染复用同线程预算的常驻 worker，减少小批次的线程启动开销；

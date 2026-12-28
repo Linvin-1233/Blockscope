@@ -1,0 +1,971 @@
+{
+  "$schema": "https://mintlify.com/docs.json",
+  "theme": "mint",
+  "version": 2,
+  "name": "Blockscope",
+  "colors": {
+    "primary": "#16A34A"
+  },
+  "navigation": {
+    "groups": [
+      {
+        "group": "Introduction",
+        "pages": [
+          "AGENTS",
+          "CHANGELOG.en",
+          "CODE_OF_CONDUCT",
+          "CODE_OF_CONDUCT.en",
+          "CONTRIBUTING.en",
+          "homebrew-wasm-stdlib.adr",
+          "no-goals-md-and-static-glowing-outline.adr",
+          "performence-optimazition",
+          "README.en"
+        ]
+      },
+      {
+        "group": "Data",
+        "pages": [
+          {
+            "group": "Skills",
+            "pages": [
+              {
+                "group": "Writing clearly and concisely",
+                "pages": [
+                  "data/skills/writing-clearly-and-concisely/signs-of-ai-writing",
+                  "data/skills/writing-clearly-and-concisely/SKILL",
+                  {
+                    "group": "Elements of style",
+                    "pages": [
+                      "data/skills/writing-clearly-and-concisely/elements-of-style/01-introductory",
+                      "data/skills/writing-clearly-and-concisely/elements-of-style/02-elementary-rules-of-usage",
+                      "data/skills/writing-clearly-and-concisely/elements-of-style/03-elementary-principles-of-composition",
+                      "data/skills/writing-clearly-and-concisely/elements-of-style/04-a-few-matters-of-form",
+                      "data/skills/writing-clearly-and-concisely/elements-of-style/05-words-and-expressions-commonly-misused"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "group": "Docs",
+        "pages": [
+          "docs/index",
+          "docs/backend-selection",
+          "docs/block-visibility-results",
+          "docs/choryx-interactive-reference",
+          "docs/cpu-sample-culling",
+          "docs/dda-complete-scene",
+          "docs/dda-footprint-reuse",
+          "docs/deployment",
+          "docs/depth-bands-sweep-results",
+          "docs/engine-protocol",
+          "docs/entity-catalog",
+          "docs/entity-materials",
+          "docs/entity-mesh",
+          "docs/entity-sync",
+          "docs/entity-visual-acceptance",
+          "docs/interactive-gpu-diagnosis",
+          "docs/interactive-latency-results",
+          "docs/item-models",
+          "docs/litematic-format",
+          "docs/mesh-geometry",
+          "docs/performance",
+          "docs/performance-baselines-history",
+          "docs/performance-cpu-history",
+          "docs/performance-geometry-history",
+          "docs/performance-interactive",
+          "docs/performance-interactive-history",
+          "docs/performance-preview",
+          "docs/rendering",
+          "docs/residency-framerate-results",
+          "docs/text-rendering",
+          "docs/textures",
+          "docs/v6-validation",
+          {
+            "group": "Ideas",
+            "pages": [
+              "docs/ideas/3d-preview"
+            ]
+          },
+          {
+            "group": "User",
+            "pages": [
+              "docs/user/index",
+              "docs/user/cli",
+              "docs/user/cloudflare-workers",
+              "docs/user/docker",
+              "docs/user/features",
+              "docs/user/getting-started",
+              "docs/user/limits",
+              "docs/user/materials",
+              "docs/user/service",
+              "docs/user/troubleshooting"
+            ]
+          },
+          {
+            "group": "Zh",
+            "pages": [
+              "docs/zh/index",
+              "docs/zh/backend-selection",
+              "docs/zh/deployment",
+              "docs/zh/engine-protocol",
+              "docs/zh/litematic-format",
+              "docs/zh/mesh-geometry",
+              "docs/zh/performance",
+              "docs/zh/performance-baselines-history",
+              "docs/zh/performance-cpu-history",
+              "docs/zh/performance-geometry-history",
+              "docs/zh/performance-interactive",
+              "docs/zh/performance-interactive-history",
+              "docs/zh/performance-preview",
+              "docs/zh/rendering",
+              "docs/zh/textures",
+              {
+                "group": "User",
+                "pages": [
+                  "docs/zh/user/index",
+                  "docs/zh/user/cli",
+                  "docs/zh/user/cloudflare-workers",
+                  "docs/zh/user/docker",
+                  "docs/zh/user/features",
+                  "docs/zh/user/getting-started",
+                  "docs/zh/user/limits",
+                  "docs/zh/user/materials",
+                  "docs/zh/user/service",
+                  "docs/zh/user/troubleshooting"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "group": "Out",
+        "pages": [
+          "out/perf-cpu-gpu-2026-11-07",
+          {
+            "group": "Bench",
+            "pages": [
+              "out/bench/000001-interactive-baseline"
+            ]
+          },
+          {
+            "group": "Bench current",
+            "pages": [
+              "out/bench-current/environment",
+              "out/bench-current/report.zh",
+              "out/bench-current/summary"
+            ]
+          },
+          {
+            "group": "Perf a1 20261228 001617",
+            "pages": [
+              "out/perf-a1-20261228-001617/a2-ledger",
+              "out/perf-a1-20261228-001617/ledger"
+            ]
+          },
+          {
+            "group": "Perf b0 d152bb4 20261227 222132",
+            "pages": [
+              "out/perf-b0-d152bb4-20261227-222132/ledger"
+            ]
+          },
+          {
+            "group": "Perf c1 20261227 231259",
+            "pages": [
+              "out/perf-c1-20261227-231259/ledger"
+            ]
+          },
+          {
+            "group": "Perf c3 20261228 000925",
+            "pages": [
+              "out/perf-c3-20261228-000925/ledger"
+            ]
+          },
+          {
+            "group": "Perf c4 20261228 003621",
+            "pages": [
+              "out/perf-c4-20261228-003621/ledger"
+            ]
+          },
+          {
+            "group": "Perf g1 20261227 233535",
+            "pages": [
+              "out/perf-g1-20261227-233535/ledger"
+            ]
+          },
+          {
+            "group": "Perf g2 20261227 234512",
+            "pages": [
+              "out/perf-g2-20261227-234512/ledger"
+            ]
+          },
+          {
+            "group": "Perf g4 20261227 235916",
+            "pages": [
+              "out/perf-g4-20261227-235916/ledger"
+            ]
+          },
+          {
+            "group": "Perf hopper 20261228 160322",
+            "pages": [
+              "out/perf-hopper-20261228-160322/ledger"
+            ]
+          },
+          {
+            "group": "Perf v1 20261228 004642",
+            "pages": [
+              "out/perf-v1-20261228-004642/ledger"
+            ]
+          },
+          {
+            "group": "Pr50 bench 20261228 203609",
+            "pages": [
+              {
+                "group": "Local",
+                "pages": [
+                  "out/pr50-bench-20261228-203609/local/AGENTS",
+                  "out/pr50-bench-20261228-203609/local/CHANGELOG.en",
+                  "out/pr50-bench-20261228-203609/local/CODE_OF_CONDUCT",
+                  "out/pr50-bench-20261228-203609/local/CODE_OF_CONDUCT.en",
+                  "out/pr50-bench-20261228-203609/local/CONTRIBUTING.en",
+                  "out/pr50-bench-20261228-203609/local/homebrew-wasm-stdlib.adr",
+                  "out/pr50-bench-20261228-203609/local/no-goals-md-and-static-glowing-outline.adr",
+                  "out/pr50-bench-20261228-203609/local/README.en",
+                  {
+                    "group": "Docs",
+                    "pages": [
+                      "out/pr50-bench-20261228-203609/local/docs/index",
+                      "out/pr50-bench-20261228-203609/local/docs/block-visibility-results",
+                      "out/pr50-bench-20261228-203609/local/docs/choryx-interactive-reference",
+                      "out/pr50-bench-20261228-203609/local/docs/cpu-sample-culling",
+                      "out/pr50-bench-20261228-203609/local/docs/dda-complete-scene",
+                      "out/pr50-bench-20261228-203609/local/docs/dda-footprint-reuse",
+                      "out/pr50-bench-20261228-203609/local/docs/deployment",
+                      "out/pr50-bench-20261228-203609/local/docs/depth-bands-sweep-results",
+                      "out/pr50-bench-20261228-203609/local/docs/engine-protocol",
+                      "out/pr50-bench-20261228-203609/local/docs/entity-catalog",
+                      "out/pr50-bench-20261228-203609/local/docs/entity-materials",
+                      "out/pr50-bench-20261228-203609/local/docs/entity-mesh",
+                      "out/pr50-bench-20261228-203609/local/docs/entity-sync",
+                      "out/pr50-bench-20261228-203609/local/docs/entity-visual-acceptance",
+                      "out/pr50-bench-20261228-203609/local/docs/interactive-gpu-diagnosis",
+                      "out/pr50-bench-20261228-203609/local/docs/interactive-latency-results",
+                      "out/pr50-bench-20261228-203609/local/docs/item-models",
+                      "out/pr50-bench-20261228-203609/local/docs/litematic-format",
+                      "out/pr50-bench-20261228-203609/local/docs/mesh-geometry",
+                      "out/pr50-bench-20261228-203609/local/docs/performance",
+                      "out/pr50-bench-20261228-203609/local/docs/performance-interactive",
+                      "out/pr50-bench-20261228-203609/local/docs/performance-preview",
+                      "out/pr50-bench-20261228-203609/local/docs/rendering",
+                      "out/pr50-bench-20261228-203609/local/docs/residency-framerate-results",
+                      "out/pr50-bench-20261228-203609/local/docs/text-rendering",
+                      "out/pr50-bench-20261228-203609/local/docs/textures",
+                      "out/pr50-bench-20261228-203609/local/docs/v6-validation",
+                      {
+                        "group": "Ideas",
+                        "pages": [
+                          "out/pr50-bench-20261228-203609/local/docs/ideas/3d-preview"
+                        ]
+                      },
+                      {
+                        "group": "User",
+                        "pages": [
+                          "out/pr50-bench-20261228-203609/local/docs/user/index",
+                          "out/pr50-bench-20261228-203609/local/docs/user/cli",
+                          "out/pr50-bench-20261228-203609/local/docs/user/cloudflare-workers",
+                          "out/pr50-bench-20261228-203609/local/docs/user/docker",
+                          "out/pr50-bench-20261228-203609/local/docs/user/features",
+                          "out/pr50-bench-20261228-203609/local/docs/user/getting-started",
+                          "out/pr50-bench-20261228-203609/local/docs/user/limits",
+                          "out/pr50-bench-20261228-203609/local/docs/user/materials",
+                          "out/pr50-bench-20261228-203609/local/docs/user/service",
+                          "out/pr50-bench-20261228-203609/local/docs/user/troubleshooting"
+                        ]
+                      },
+                      {
+                        "group": "Zh",
+                        "pages": [
+                          "out/pr50-bench-20261228-203609/local/docs/zh/index",
+                          "out/pr50-bench-20261228-203609/local/docs/zh/deployment",
+                          "out/pr50-bench-20261228-203609/local/docs/zh/engine-protocol",
+                          "out/pr50-bench-20261228-203609/local/docs/zh/litematic-format",
+                          "out/pr50-bench-20261228-203609/local/docs/zh/mesh-geometry",
+                          "out/pr50-bench-20261228-203609/local/docs/zh/performance",
+                          "out/pr50-bench-20261228-203609/local/docs/zh/performance-baselines-history",
+                          "out/pr50-bench-20261228-203609/local/docs/zh/performance-interactive",
+                          "out/pr50-bench-20261228-203609/local/docs/zh/performance-interactive-history",
+                          "out/pr50-bench-20261228-203609/local/docs/zh/performance-preview",
+                          "out/pr50-bench-20261228-203609/local/docs/zh/rendering",
+                          "out/pr50-bench-20261228-203609/local/docs/zh/textures",
+                          {
+                            "group": "User",
+                            "pages": [
+                              "out/pr50-bench-20261228-203609/local/docs/zh/user/index",
+                              "out/pr50-bench-20261228-203609/local/docs/zh/user/cli",
+                              "out/pr50-bench-20261228-203609/local/docs/zh/user/cloudflare-workers",
+                              "out/pr50-bench-20261228-203609/local/docs/zh/user/docker",
+                              "out/pr50-bench-20261228-203609/local/docs/zh/user/features",
+                              "out/pr50-bench-20261228-203609/local/docs/zh/user/getting-started",
+                              "out/pr50-bench-20261228-203609/local/docs/zh/user/limits",
+                              "out/pr50-bench-20261228-203609/local/docs/zh/user/materials",
+                              "out/pr50-bench-20261228-203609/local/docs/zh/user/service",
+                              "out/pr50-bench-20261228-203609/local/docs/zh/user/troubleshooting"
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "group": "Tasks",
+                    "pages": [
+                      "out/pr50-bench-20261228-203609/local/tasks/3d-engine-mvp-plan",
+                      "out/pr50-bench-20261228-203609/local/tasks/3d-engine-mvp-spec",
+                      "out/pr50-bench-20261228-203609/local/tasks/3d-interactive-engine-feasibility",
+                      "out/pr50-bench-20261228-203609/local/tasks/block-entity-details-spec",
+                      "out/pr50-bench-20261228-203609/local/tasks/block-entity-inventory",
+                      "out/pr50-bench-20261228-203609/local/tasks/block-entity-models-spec",
+                      "out/pr50-bench-20261228-203609/local/tasks/block-state-instancing-plan",
+                      "out/pr50-bench-20261228-203609/local/tasks/block-state-instancing-spec",
+                      "out/pr50-bench-20261228-203609/local/tasks/block-visibility-diagnostic-plan",
+                      "out/pr50-bench-20261228-203609/local/tasks/block-visibility-diagnostic-spec",
+                      "out/pr50-bench-20261228-203609/local/tasks/cli-ux-plan",
+                      "out/pr50-bench-20261228-203609/local/tasks/cli-ux-spec",
+                      "out/pr50-bench-20261228-203609/local/tasks/compact-wboit-spec",
+                      "out/pr50-bench-20261228-203609/local/tasks/cost-attribution-diagnostic-plan",
+                      "out/pr50-bench-20261228-203609/local/tasks/cost-attribution-diagnostic-spec",
+                      "out/pr50-bench-20261228-203609/local/tasks/crates-io-publishing",
+                      "out/pr50-bench-20261228-203609/local/tasks/debug-view-spec",
+                      "out/pr50-bench-20261228-203609/local/tasks/entity-catalog-plan",
+                      "out/pr50-bench-20261228-203609/local/tasks/entity-catalog-spec",
+                      "out/pr50-bench-20261228-203609/local/tasks/entity-completion-plan",
+                      "out/pr50-bench-20261228-203609/local/tasks/entity-data-plan",
+                      "out/pr50-bench-20261228-203609/local/tasks/entity-data-spec",
+                      "out/pr50-bench-20261228-203609/local/tasks/entity-integration-spec",
+                      "out/pr50-bench-20261228-203609/local/tasks/entity-materials-plan",
+                      "out/pr50-bench-20261228-203609/local/tasks/entity-materials-spec",
+                      "out/pr50-bench-20261228-203609/local/tasks/entity-mesh-plan",
+                      "out/pr50-bench-20261228-203609/local/tasks/entity-mesh-spec",
+                      "out/pr50-bench-20261228-203609/local/tasks/entity-models-animal-spec",
+                      "out/pr50-bench-20261228-203609/local/tasks/entity-models-humanoid-plan",
+                      "out/pr50-bench-20261228-203609/local/tasks/entity-models-humanoid-spec",
+                      "out/pr50-bench-20261228-203609/local/tasks/entity-models-misc-spec",
+                      "out/pr50-bench-20261228-203609/local/tasks/entity-models-monster-spec",
+                      "out/pr50-bench-20261228-203609/local/tasks/entity-rendering-capability-map",
+                      "out/pr50-bench-20261228-203609/local/tasks/existing-auto-validation-results",
+                      "out/pr50-bench-20261228-203609/local/tasks/gpu-cull-compaction-spec",
+                      "out/pr50-bench-20261228-203609/local/tasks/gpu-feasibility",
+                      "out/pr50-bench-20261228-203609/local/tasks/gpu-geometry-cost-calibration-plan",
+                      "out/pr50-bench-20261228-203609/local/tasks/gpu-geometry-cost-calibration-spec",
+                      "out/pr50-bench-20261228-203609/local/tasks/gpu-performance-plan",
+                      "out/pr50-bench-20261228-203609/local/tasks/gpu-performance-spec",
+                      "out/pr50-bench-20261228-203609/local/tasks/hierarchical-dda-backend-plan",
+                      "out/pr50-bench-20261228-203609/local/tasks/hierarchical-dda-backend-spec",
+                      "out/pr50-bench-20261228-203609/local/tasks/interactive-framerate-layers-spec",
+                      "out/pr50-bench-20261228-203609/local/tasks/interactive-latency-plan",
+                      "out/pr50-bench-20261228-203609/local/tasks/interactive-latency-spec",
+                      "out/pr50-bench-20261228-203609/local/tasks/interactive-region-pipeline-plan",
+                      "out/pr50-bench-20261228-203609/local/tasks/interactive-region-pipeline-spec",
+                      "out/pr50-bench-20261228-203609/local/tasks/item-models-plan",
+                      "out/pr50-bench-20261228-203609/local/tasks/item-models-spec",
+                      "out/pr50-bench-20261228-203609/local/tasks/layer3-residency-plan",
+                      "out/pr50-bench-20261228-203609/local/tasks/memory-baseline-spec",
+                      "out/pr50-bench-20261228-203609/local/tasks/memory-capability-map",
+                      "out/pr50-bench-20261228-203609/local/tasks/memory-plan",
+                      "out/pr50-bench-20261228-203609/local/tasks/page-impostor-feasibility",
+                      "out/pr50-bench-20261228-203609/local/tasks/parser-simd-plan",
+                      "out/pr50-bench-20261228-203609/local/tasks/parser-simd-spec",
+                      "out/pr50-bench-20261228-203609/local/tasks/phase-2-plan",
+                      "out/pr50-bench-20261228-203609/local/tasks/phase-2-todo",
+                      "out/pr50-bench-20261228-203609/local/tasks/phase-3-plan",
+                      "out/pr50-bench-20261228-203609/local/tasks/phase-3-todo",
+                      "out/pr50-bench-20261228-203609/local/tasks/phase-3c-textures-plan",
+                      "out/pr50-bench-20261228-203609/local/tasks/phase-3c-textures-spec",
+                      "out/pr50-bench-20261228-203609/local/tasks/phase-3c-textures-todo",
+                      "out/pr50-bench-20261228-203609/local/tasks/phase-4-engine-plan",
+                      "out/pr50-bench-20261228-203609/local/tasks/phase-4-engine-todo",
+                      "out/pr50-bench-20261228-203609/local/tasks/phase-5-huge-structures",
+                      "out/pr50-bench-20261228-203609/local/tasks/plan",
+                      "out/pr50-bench-20261228-203609/local/tasks/projection-memory-and-dda-capability-map",
+                      "out/pr50-bench-20261228-203609/local/tasks/render-memory-plan",
+                      "out/pr50-bench-20261228-203609/local/tasks/residency-arena-growth-plan",
+                      "out/pr50-bench-20261228-203609/local/tasks/residency-arena-growth-spec",
+                      "out/pr50-bench-20261228-203609/local/tasks/residency-byte-arena-plan",
+                      "out/pr50-bench-20261228-203609/local/tasks/residency-byte-arena-spec",
+                      "out/pr50-bench-20261228-203609/local/tasks/residency-framerate-spec",
+                      "out/pr50-bench-20261228-203609/local/tasks/residency-host-cache-plan",
+                      "out/pr50-bench-20261228-203609/local/tasks/residency-host-cache-spec",
+                      "out/pr50-bench-20261228-203609/local/tasks/residency-occlusion-requests-plan",
+                      "out/pr50-bench-20261228-203609/local/tasks/residency-occlusion-requests-spec",
+                      "out/pr50-bench-20261228-203609/local/tasks/residency-retention-spec",
+                      "out/pr50-bench-20261228-203609/local/tasks/residency-selection-cache-plan",
+                      "out/pr50-bench-20261228-203609/local/tasks/residency-selection-cache-spec",
+                      "out/pr50-bench-20261228-203609/local/tasks/residency-translucent-layer-spec",
+                      "out/pr50-bench-20261228-203609/local/tasks/row-band-output-plan",
+                      "out/pr50-bench-20261228-203609/local/tasks/row-band-output-spec",
+                      "out/pr50-bench-20261228-203609/local/tasks/scene-aware-render-selection-results",
+                      "out/pr50-bench-20261228-203609/local/tasks/scene-aware-render-selection-spec",
+                      "out/pr50-bench-20261228-203609/local/tasks/server-preview-contract",
+                      "out/pr50-bench-20261228-203609/local/tasks/server-preview-spec",
+                      "out/pr50-bench-20261228-203609/local/tasks/sparse-litematic-spec",
+                      "out/pr50-bench-20261228-203609/local/tasks/text-rendering-plan",
+                      "out/pr50-bench-20261228-203609/local/tasks/text-rendering-spec",
+                      "out/pr50-bench-20261228-203609/local/tasks/todo",
+                      "out/pr50-bench-20261228-203609/local/tasks/translucent-spill-spec",
+                      "out/pr50-bench-20261228-203609/local/tasks/video-export-spec"
+                    ]
+                  }
+                ]
+              },
+              {
+                "group": "Main",
+                "pages": [
+                  "out/pr50-bench-20261228-203609/main/AGENTS",
+                  "out/pr50-bench-20261228-203609/main/CHANGELOG.en",
+                  "out/pr50-bench-20261228-203609/main/CODE_OF_CONDUCT",
+                  "out/pr50-bench-20261228-203609/main/CODE_OF_CONDUCT.en",
+                  "out/pr50-bench-20261228-203609/main/CONTRIBUTING.en",
+                  "out/pr50-bench-20261228-203609/main/homebrew-wasm-stdlib.adr",
+                  "out/pr50-bench-20261228-203609/main/no-goals-md-and-static-glowing-outline.adr",
+                  "out/pr50-bench-20261228-203609/main/README.en",
+                  {
+                    "group": "Docs",
+                    "pages": [
+                      "out/pr50-bench-20261228-203609/main/docs/index",
+                      "out/pr50-bench-20261228-203609/main/docs/block-visibility-results",
+                      "out/pr50-bench-20261228-203609/main/docs/choryx-interactive-reference",
+                      "out/pr50-bench-20261228-203609/main/docs/cpu-sample-culling",
+                      "out/pr50-bench-20261228-203609/main/docs/dda-complete-scene",
+                      "out/pr50-bench-20261228-203609/main/docs/dda-footprint-reuse",
+                      "out/pr50-bench-20261228-203609/main/docs/deployment",
+                      "out/pr50-bench-20261228-203609/main/docs/depth-bands-sweep-results",
+                      "out/pr50-bench-20261228-203609/main/docs/engine-protocol",
+                      "out/pr50-bench-20261228-203609/main/docs/entity-catalog",
+                      "out/pr50-bench-20261228-203609/main/docs/entity-materials",
+                      "out/pr50-bench-20261228-203609/main/docs/entity-mesh",
+                      "out/pr50-bench-20261228-203609/main/docs/entity-sync",
+                      "out/pr50-bench-20261228-203609/main/docs/entity-visual-acceptance",
+                      "out/pr50-bench-20261228-203609/main/docs/interactive-gpu-diagnosis",
+                      "out/pr50-bench-20261228-203609/main/docs/interactive-latency-results",
+                      "out/pr50-bench-20261228-203609/main/docs/item-models",
+                      "out/pr50-bench-20261228-203609/main/docs/litematic-format",
+                      "out/pr50-bench-20261228-203609/main/docs/mesh-geometry",
+                      "out/pr50-bench-20261228-203609/main/docs/performance",
+                      "out/pr50-bench-20261228-203609/main/docs/performance-interactive",
+                      "out/pr50-bench-20261228-203609/main/docs/performance-preview",
+                      "out/pr50-bench-20261228-203609/main/docs/rendering",
+                      "out/pr50-bench-20261228-203609/main/docs/residency-framerate-results",
+                      "out/pr50-bench-20261228-203609/main/docs/text-rendering",
+                      "out/pr50-bench-20261228-203609/main/docs/textures",
+                      "out/pr50-bench-20261228-203609/main/docs/v6-validation",
+                      {
+                        "group": "Ideas",
+                        "pages": [
+                          "out/pr50-bench-20261228-203609/main/docs/ideas/3d-preview"
+                        ]
+                      },
+                      {
+                        "group": "User",
+                        "pages": [
+                          "out/pr50-bench-20261228-203609/main/docs/user/index",
+                          "out/pr50-bench-20261228-203609/main/docs/user/cli",
+                          "out/pr50-bench-20261228-203609/main/docs/user/cloudflare-workers",
+                          "out/pr50-bench-20261228-203609/main/docs/user/docker",
+                          "out/pr50-bench-20261228-203609/main/docs/user/features",
+                          "out/pr50-bench-20261228-203609/main/docs/user/getting-started",
+                          "out/pr50-bench-20261228-203609/main/docs/user/limits",
+                          "out/pr50-bench-20261228-203609/main/docs/user/materials",
+                          "out/pr50-bench-20261228-203609/main/docs/user/service",
+                          "out/pr50-bench-20261228-203609/main/docs/user/troubleshooting"
+                        ]
+                      },
+                      {
+                        "group": "Zh",
+                        "pages": [
+                          "out/pr50-bench-20261228-203609/main/docs/zh/index",
+                          "out/pr50-bench-20261228-203609/main/docs/zh/deployment",
+                          "out/pr50-bench-20261228-203609/main/docs/zh/engine-protocol",
+                          "out/pr50-bench-20261228-203609/main/docs/zh/litematic-format",
+                          "out/pr50-bench-20261228-203609/main/docs/zh/mesh-geometry",
+                          "out/pr50-bench-20261228-203609/main/docs/zh/performance",
+                          "out/pr50-bench-20261228-203609/main/docs/zh/performance-baselines-history",
+                          "out/pr50-bench-20261228-203609/main/docs/zh/performance-interactive",
+                          "out/pr50-bench-20261228-203609/main/docs/zh/performance-interactive-history",
+                          "out/pr50-bench-20261228-203609/main/docs/zh/performance-preview",
+                          "out/pr50-bench-20261228-203609/main/docs/zh/rendering",
+                          "out/pr50-bench-20261228-203609/main/docs/zh/textures",
+                          {
+                            "group": "User",
+                            "pages": [
+                              "out/pr50-bench-20261228-203609/main/docs/zh/user/index",
+                              "out/pr50-bench-20261228-203609/main/docs/zh/user/cli",
+                              "out/pr50-bench-20261228-203609/main/docs/zh/user/cloudflare-workers",
+                              "out/pr50-bench-20261228-203609/main/docs/zh/user/docker",
+                              "out/pr50-bench-20261228-203609/main/docs/zh/user/features",
+                              "out/pr50-bench-20261228-203609/main/docs/zh/user/getting-started",
+                              "out/pr50-bench-20261228-203609/main/docs/zh/user/limits",
+                              "out/pr50-bench-20261228-203609/main/docs/zh/user/materials",
+                              "out/pr50-bench-20261228-203609/main/docs/zh/user/service",
+                              "out/pr50-bench-20261228-203609/main/docs/zh/user/troubleshooting"
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "group": "Tasks",
+                    "pages": [
+                      "out/pr50-bench-20261228-203609/main/tasks/3d-engine-mvp-plan",
+                      "out/pr50-bench-20261228-203609/main/tasks/3d-engine-mvp-spec",
+                      "out/pr50-bench-20261228-203609/main/tasks/3d-interactive-engine-feasibility",
+                      "out/pr50-bench-20261228-203609/main/tasks/block-entity-details-spec",
+                      "out/pr50-bench-20261228-203609/main/tasks/block-entity-inventory",
+                      "out/pr50-bench-20261228-203609/main/tasks/block-entity-models-spec",
+                      "out/pr50-bench-20261228-203609/main/tasks/block-state-instancing-plan",
+                      "out/pr50-bench-20261228-203609/main/tasks/block-state-instancing-spec",
+                      "out/pr50-bench-20261228-203609/main/tasks/block-visibility-diagnostic-plan",
+                      "out/pr50-bench-20261228-203609/main/tasks/block-visibility-diagnostic-spec",
+                      "out/pr50-bench-20261228-203609/main/tasks/cli-ux-plan",
+                      "out/pr50-bench-20261228-203609/main/tasks/cli-ux-spec",
+                      "out/pr50-bench-20261228-203609/main/tasks/compact-wboit-spec",
+                      "out/pr50-bench-20261228-203609/main/tasks/cost-attribution-diagnostic-plan",
+                      "out/pr50-bench-20261228-203609/main/tasks/cost-attribution-diagnostic-spec",
+                      "out/pr50-bench-20261228-203609/main/tasks/crates-io-publishing",
+                      "out/pr50-bench-20261228-203609/main/tasks/debug-view-spec",
+                      "out/pr50-bench-20261228-203609/main/tasks/entity-catalog-plan",
+                      "out/pr50-bench-20261228-203609/main/tasks/entity-catalog-spec",
+                      "out/pr50-bench-20261228-203609/main/tasks/entity-completion-plan",
+                      "out/pr50-bench-20261228-203609/main/tasks/entity-data-plan",
+                      "out/pr50-bench-20261228-203609/main/tasks/entity-data-spec",
+                      "out/pr50-bench-20261228-203609/main/tasks/entity-integration-spec",
+                      "out/pr50-bench-20261228-203609/main/tasks/entity-materials-plan",
+                      "out/pr50-bench-20261228-203609/main/tasks/entity-materials-spec",
+                      "out/pr50-bench-20261228-203609/main/tasks/entity-mesh-plan",
+                      "out/pr50-bench-20261228-203609/main/tasks/entity-mesh-spec",
+                      "out/pr50-bench-20261228-203609/main/tasks/entity-models-animal-spec",
+                      "out/pr50-bench-20261228-203609/main/tasks/entity-models-humanoid-plan",
+                      "out/pr50-bench-20261228-203609/main/tasks/entity-models-humanoid-spec",
+                      "out/pr50-bench-20261228-203609/main/tasks/entity-models-misc-spec",
+                      "out/pr50-bench-20261228-203609/main/tasks/entity-models-monster-spec",
+                      "out/pr50-bench-20261228-203609/main/tasks/entity-rendering-capability-map",
+                      "out/pr50-bench-20261228-203609/main/tasks/gpu-cull-compaction-spec",
+                      "out/pr50-bench-20261228-203609/main/tasks/gpu-feasibility",
+                      "out/pr50-bench-20261228-203609/main/tasks/gpu-geometry-cost-calibration-plan",
+                      "out/pr50-bench-20261228-203609/main/tasks/gpu-geometry-cost-calibration-spec",
+                      "out/pr50-bench-20261228-203609/main/tasks/gpu-performance-plan",
+                      "out/pr50-bench-20261228-203609/main/tasks/gpu-performance-spec",
+                      "out/pr50-bench-20261228-203609/main/tasks/hierarchical-dda-backend-plan",
+                      "out/pr50-bench-20261228-203609/main/tasks/hierarchical-dda-backend-spec",
+                      "out/pr50-bench-20261228-203609/main/tasks/interactive-framerate-layers-spec",
+                      "out/pr50-bench-20261228-203609/main/tasks/interactive-latency-plan",
+                      "out/pr50-bench-20261228-203609/main/tasks/interactive-latency-spec",
+                      "out/pr50-bench-20261228-203609/main/tasks/interactive-region-pipeline-plan",
+                      "out/pr50-bench-20261228-203609/main/tasks/interactive-region-pipeline-spec",
+                      "out/pr50-bench-20261228-203609/main/tasks/item-models-plan",
+                      "out/pr50-bench-20261228-203609/main/tasks/item-models-spec",
+                      "out/pr50-bench-20261228-203609/main/tasks/layer3-residency-plan",
+                      "out/pr50-bench-20261228-203609/main/tasks/memory-baseline-spec",
+                      "out/pr50-bench-20261228-203609/main/tasks/memory-capability-map",
+                      "out/pr50-bench-20261228-203609/main/tasks/memory-plan",
+                      "out/pr50-bench-20261228-203609/main/tasks/page-impostor-feasibility",
+                      "out/pr50-bench-20261228-203609/main/tasks/parser-simd-plan",
+                      "out/pr50-bench-20261228-203609/main/tasks/parser-simd-spec",
+                      "out/pr50-bench-20261228-203609/main/tasks/phase-2-plan",
+                      "out/pr50-bench-20261228-203609/main/tasks/phase-2-todo",
+                      "out/pr50-bench-20261228-203609/main/tasks/phase-3-plan",
+                      "out/pr50-bench-20261228-203609/main/tasks/phase-3-todo",
+                      "out/pr50-bench-20261228-203609/main/tasks/phase-3c-textures-plan",
+                      "out/pr50-bench-20261228-203609/main/tasks/phase-3c-textures-spec",
+                      "out/pr50-bench-20261228-203609/main/tasks/phase-3c-textures-todo",
+                      "out/pr50-bench-20261228-203609/main/tasks/phase-4-engine-plan",
+                      "out/pr50-bench-20261228-203609/main/tasks/phase-4-engine-todo",
+                      "out/pr50-bench-20261228-203609/main/tasks/phase-5-huge-structures",
+                      "out/pr50-bench-20261228-203609/main/tasks/plan",
+                      "out/pr50-bench-20261228-203609/main/tasks/projection-memory-and-dda-capability-map",
+                      "out/pr50-bench-20261228-203609/main/tasks/render-memory-plan",
+                      "out/pr50-bench-20261228-203609/main/tasks/residency-arena-growth-plan",
+                      "out/pr50-bench-20261228-203609/main/tasks/residency-arena-growth-spec",
+                      "out/pr50-bench-20261228-203609/main/tasks/residency-byte-arena-plan",
+                      "out/pr50-bench-20261228-203609/main/tasks/residency-byte-arena-spec",
+                      "out/pr50-bench-20261228-203609/main/tasks/residency-framerate-spec",
+                      "out/pr50-bench-20261228-203609/main/tasks/residency-host-cache-plan",
+                      "out/pr50-bench-20261228-203609/main/tasks/residency-host-cache-spec",
+                      "out/pr50-bench-20261228-203609/main/tasks/residency-occlusion-requests-plan",
+                      "out/pr50-bench-20261228-203609/main/tasks/residency-occlusion-requests-spec",
+                      "out/pr50-bench-20261228-203609/main/tasks/residency-retention-spec",
+                      "out/pr50-bench-20261228-203609/main/tasks/residency-selection-cache-plan",
+                      "out/pr50-bench-20261228-203609/main/tasks/residency-selection-cache-spec",
+                      "out/pr50-bench-20261228-203609/main/tasks/residency-translucent-layer-spec",
+                      "out/pr50-bench-20261228-203609/main/tasks/row-band-output-plan",
+                      "out/pr50-bench-20261228-203609/main/tasks/row-band-output-spec",
+                      "out/pr50-bench-20261228-203609/main/tasks/scene-aware-render-selection-results",
+                      "out/pr50-bench-20261228-203609/main/tasks/scene-aware-render-selection-spec",
+                      "out/pr50-bench-20261228-203609/main/tasks/server-preview-contract",
+                      "out/pr50-bench-20261228-203609/main/tasks/server-preview-spec",
+                      "out/pr50-bench-20261228-203609/main/tasks/sparse-litematic-spec",
+                      "out/pr50-bench-20261228-203609/main/tasks/text-rendering-plan",
+                      "out/pr50-bench-20261228-203609/main/tasks/text-rendering-spec",
+                      "out/pr50-bench-20261228-203609/main/tasks/todo",
+                      "out/pr50-bench-20261228-203609/main/tasks/translucent-spill-spec",
+                      "out/pr50-bench-20261228-203609/main/tasks/video-export-spec"
+                    ]
+                  }
+                ]
+              },
+              {
+                "group": "Pr",
+                "pages": [
+                  "out/pr50-bench-20261228-203609/pr/AGENTS",
+                  "out/pr50-bench-20261228-203609/pr/CHANGELOG.en",
+                  "out/pr50-bench-20261228-203609/pr/CODE_OF_CONDUCT",
+                  "out/pr50-bench-20261228-203609/pr/CODE_OF_CONDUCT.en",
+                  "out/pr50-bench-20261228-203609/pr/CONTRIBUTING.en",
+                  "out/pr50-bench-20261228-203609/pr/homebrew-wasm-stdlib.adr",
+                  "out/pr50-bench-20261228-203609/pr/no-goals-md-and-static-glowing-outline.adr",
+                  "out/pr50-bench-20261228-203609/pr/README.en",
+                  {
+                    "group": "Crates",
+                    "pages": [
+                      {
+                        "group": "Cli",
+                        "pages": [
+                          {
+                            "group": "Src",
+                            "pages": [
+                              "out/pr50-bench-20261228-203609/pr/crates/cli/src/auto-stream-mesh.adr"
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "group": "Render",
+                        "pages": [
+                          {
+                            "group": "Src",
+                            "pages": [
+                              {
+                                "group": "Rasterizer",
+                                "pages": [
+                                  "out/pr50-bench-20261228-203609/pr/crates/render/src/rasterizer/wasm-streaming.adr",
+                                  {
+                                    "group": "Gpu",
+                                    "pages": [
+                                      "out/pr50-bench-20261228-203609/pr/crates/render/src/rasterizer/gpu/metal-timestamp-resolve.adr"
+                                    ]
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "group": "Docs",
+                    "pages": [
+                      "out/pr50-bench-20261228-203609/pr/docs/index",
+                      "out/pr50-bench-20261228-203609/pr/docs/block-visibility-results",
+                      "out/pr50-bench-20261228-203609/pr/docs/choryx-interactive-reference",
+                      "out/pr50-bench-20261228-203609/pr/docs/cpu-sample-culling",
+                      "out/pr50-bench-20261228-203609/pr/docs/dda-complete-scene",
+                      "out/pr50-bench-20261228-203609/pr/docs/dda-footprint-reuse",
+                      "out/pr50-bench-20261228-203609/pr/docs/deployment",
+                      "out/pr50-bench-20261228-203609/pr/docs/depth-bands-sweep-results",
+                      "out/pr50-bench-20261228-203609/pr/docs/engine-protocol",
+                      "out/pr50-bench-20261228-203609/pr/docs/entity-catalog",
+                      "out/pr50-bench-20261228-203609/pr/docs/entity-materials",
+                      "out/pr50-bench-20261228-203609/pr/docs/entity-mesh",
+                      "out/pr50-bench-20261228-203609/pr/docs/entity-sync",
+                      "out/pr50-bench-20261228-203609/pr/docs/entity-visual-acceptance",
+                      "out/pr50-bench-20261228-203609/pr/docs/interactive-gpu-diagnosis",
+                      "out/pr50-bench-20261228-203609/pr/docs/interactive-latency-results",
+                      "out/pr50-bench-20261228-203609/pr/docs/item-models",
+                      "out/pr50-bench-20261228-203609/pr/docs/litematic-format",
+                      "out/pr50-bench-20261228-203609/pr/docs/mesh-geometry",
+                      "out/pr50-bench-20261228-203609/pr/docs/performance",
+                      "out/pr50-bench-20261228-203609/pr/docs/performance-interactive",
+                      "out/pr50-bench-20261228-203609/pr/docs/performance-preview",
+                      "out/pr50-bench-20261228-203609/pr/docs/rendering",
+                      "out/pr50-bench-20261228-203609/pr/docs/residency-framerate-results",
+                      "out/pr50-bench-20261228-203609/pr/docs/text-rendering",
+                      "out/pr50-bench-20261228-203609/pr/docs/textures",
+                      "out/pr50-bench-20261228-203609/pr/docs/v6-validation",
+                      {
+                        "group": "Ideas",
+                        "pages": [
+                          "out/pr50-bench-20261228-203609/pr/docs/ideas/3d-preview"
+                        ]
+                      },
+                      {
+                        "group": "User",
+                        "pages": [
+                          "out/pr50-bench-20261228-203609/pr/docs/user/index",
+                          "out/pr50-bench-20261228-203609/pr/docs/user/cli",
+                          "out/pr50-bench-20261228-203609/pr/docs/user/cloudflare-workers",
+                          "out/pr50-bench-20261228-203609/pr/docs/user/docker",
+                          "out/pr50-bench-20261228-203609/pr/docs/user/features",
+                          "out/pr50-bench-20261228-203609/pr/docs/user/getting-started",
+                          "out/pr50-bench-20261228-203609/pr/docs/user/limits",
+                          "out/pr50-bench-20261228-203609/pr/docs/user/materials",
+                          "out/pr50-bench-20261228-203609/pr/docs/user/service",
+                          "out/pr50-bench-20261228-203609/pr/docs/user/troubleshooting"
+                        ]
+                      },
+                      {
+                        "group": "Zh",
+                        "pages": [
+                          "out/pr50-bench-20261228-203609/pr/docs/zh/index",
+                          "out/pr50-bench-20261228-203609/pr/docs/zh/deployment",
+                          "out/pr50-bench-20261228-203609/pr/docs/zh/engine-protocol",
+                          "out/pr50-bench-20261228-203609/pr/docs/zh/litematic-format",
+                          "out/pr50-bench-20261228-203609/pr/docs/zh/mesh-geometry",
+                          "out/pr50-bench-20261228-203609/pr/docs/zh/performance",
+                          "out/pr50-bench-20261228-203609/pr/docs/zh/performance-baselines-history",
+                          "out/pr50-bench-20261228-203609/pr/docs/zh/performance-interactive",
+                          "out/pr50-bench-20261228-203609/pr/docs/zh/performance-interactive-history",
+                          "out/pr50-bench-20261228-203609/pr/docs/zh/performance-preview",
+                          "out/pr50-bench-20261228-203609/pr/docs/zh/rendering",
+                          "out/pr50-bench-20261228-203609/pr/docs/zh/textures",
+                          {
+                            "group": "User",
+                            "pages": [
+                              "out/pr50-bench-20261228-203609/pr/docs/zh/user/index",
+                              "out/pr50-bench-20261228-203609/pr/docs/zh/user/cli",
+                              "out/pr50-bench-20261228-203609/pr/docs/zh/user/cloudflare-workers",
+                              "out/pr50-bench-20261228-203609/pr/docs/zh/user/docker",
+                              "out/pr50-bench-20261228-203609/pr/docs/zh/user/features",
+                              "out/pr50-bench-20261228-203609/pr/docs/zh/user/getting-started",
+                              "out/pr50-bench-20261228-203609/pr/docs/zh/user/limits",
+                              "out/pr50-bench-20261228-203609/pr/docs/zh/user/materials",
+                              "out/pr50-bench-20261228-203609/pr/docs/zh/user/service",
+                              "out/pr50-bench-20261228-203609/pr/docs/zh/user/troubleshooting"
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "group": "Tasks",
+                    "pages": [
+                      "out/pr50-bench-20261228-203609/pr/tasks/3d-engine-mvp-plan",
+                      "out/pr50-bench-20261228-203609/pr/tasks/3d-engine-mvp-spec",
+                      "out/pr50-bench-20261228-203609/pr/tasks/3d-interactive-engine-feasibility",
+                      "out/pr50-bench-20261228-203609/pr/tasks/block-entity-details-spec",
+                      "out/pr50-bench-20261228-203609/pr/tasks/block-entity-inventory",
+                      "out/pr50-bench-20261228-203609/pr/tasks/block-entity-models-spec",
+                      "out/pr50-bench-20261228-203609/pr/tasks/block-state-instancing-plan",
+                      "out/pr50-bench-20261228-203609/pr/tasks/block-state-instancing-spec",
+                      "out/pr50-bench-20261228-203609/pr/tasks/block-visibility-diagnostic-plan",
+                      "out/pr50-bench-20261228-203609/pr/tasks/block-visibility-diagnostic-spec",
+                      "out/pr50-bench-20261228-203609/pr/tasks/cli-ux-plan",
+                      "out/pr50-bench-20261228-203609/pr/tasks/cli-ux-spec",
+                      "out/pr50-bench-20261228-203609/pr/tasks/compact-wboit-spec",
+                      "out/pr50-bench-20261228-203609/pr/tasks/cost-attribution-diagnostic-plan",
+                      "out/pr50-bench-20261228-203609/pr/tasks/cost-attribution-diagnostic-spec",
+                      "out/pr50-bench-20261228-203609/pr/tasks/crates-io-publishing",
+                      "out/pr50-bench-20261228-203609/pr/tasks/debug-view-spec",
+                      "out/pr50-bench-20261228-203609/pr/tasks/entity-catalog-plan",
+                      "out/pr50-bench-20261228-203609/pr/tasks/entity-catalog-spec",
+                      "out/pr50-bench-20261228-203609/pr/tasks/entity-completion-plan",
+                      "out/pr50-bench-20261228-203609/pr/tasks/entity-data-plan",
+                      "out/pr50-bench-20261228-203609/pr/tasks/entity-data-spec",
+                      "out/pr50-bench-20261228-203609/pr/tasks/entity-integration-spec",
+                      "out/pr50-bench-20261228-203609/pr/tasks/entity-materials-plan",
+                      "out/pr50-bench-20261228-203609/pr/tasks/entity-materials-spec",
+                      "out/pr50-bench-20261228-203609/pr/tasks/entity-mesh-plan",
+                      "out/pr50-bench-20261228-203609/pr/tasks/entity-mesh-spec",
+                      "out/pr50-bench-20261228-203609/pr/tasks/entity-models-animal-spec",
+                      "out/pr50-bench-20261228-203609/pr/tasks/entity-models-humanoid-plan",
+                      "out/pr50-bench-20261228-203609/pr/tasks/entity-models-humanoid-spec",
+                      "out/pr50-bench-20261228-203609/pr/tasks/entity-models-misc-spec",
+                      "out/pr50-bench-20261228-203609/pr/tasks/entity-models-monster-spec",
+                      "out/pr50-bench-20261228-203609/pr/tasks/entity-rendering-capability-map",
+                      "out/pr50-bench-20261228-203609/pr/tasks/gpu-cull-compaction-spec",
+                      "out/pr50-bench-20261228-203609/pr/tasks/gpu-feasibility",
+                      "out/pr50-bench-20261228-203609/pr/tasks/gpu-geometry-cost-calibration-plan",
+                      "out/pr50-bench-20261228-203609/pr/tasks/gpu-geometry-cost-calibration-spec",
+                      "out/pr50-bench-20261228-203609/pr/tasks/gpu-performance-plan",
+                      "out/pr50-bench-20261228-203609/pr/tasks/gpu-performance-spec",
+                      "out/pr50-bench-20261228-203609/pr/tasks/hierarchical-dda-backend-plan",
+                      "out/pr50-bench-20261228-203609/pr/tasks/hierarchical-dda-backend-spec",
+                      "out/pr50-bench-20261228-203609/pr/tasks/interactive-framerate-layers-spec",
+                      "out/pr50-bench-20261228-203609/pr/tasks/interactive-latency-plan",
+                      "out/pr50-bench-20261228-203609/pr/tasks/interactive-latency-spec",
+                      "out/pr50-bench-20261228-203609/pr/tasks/interactive-region-pipeline-plan",
+                      "out/pr50-bench-20261228-203609/pr/tasks/interactive-region-pipeline-spec",
+                      "out/pr50-bench-20261228-203609/pr/tasks/item-models-plan",
+                      "out/pr50-bench-20261228-203609/pr/tasks/item-models-spec",
+                      "out/pr50-bench-20261228-203609/pr/tasks/layer3-residency-plan",
+                      "out/pr50-bench-20261228-203609/pr/tasks/memory-baseline-spec",
+                      "out/pr50-bench-20261228-203609/pr/tasks/memory-capability-map",
+                      "out/pr50-bench-20261228-203609/pr/tasks/memory-plan",
+                      "out/pr50-bench-20261228-203609/pr/tasks/page-impostor-feasibility",
+                      "out/pr50-bench-20261228-203609/pr/tasks/parser-simd-plan",
+                      "out/pr50-bench-20261228-203609/pr/tasks/parser-simd-spec",
+                      "out/pr50-bench-20261228-203609/pr/tasks/phase-2-plan",
+                      "out/pr50-bench-20261228-203609/pr/tasks/phase-2-todo",
+                      "out/pr50-bench-20261228-203609/pr/tasks/phase-3-plan",
+                      "out/pr50-bench-20261228-203609/pr/tasks/phase-3-todo",
+                      "out/pr50-bench-20261228-203609/pr/tasks/phase-3c-textures-plan",
+                      "out/pr50-bench-20261228-203609/pr/tasks/phase-3c-textures-spec",
+                      "out/pr50-bench-20261228-203609/pr/tasks/phase-3c-textures-todo",
+                      "out/pr50-bench-20261228-203609/pr/tasks/phase-4-engine-plan",
+                      "out/pr50-bench-20261228-203609/pr/tasks/phase-4-engine-todo",
+                      "out/pr50-bench-20261228-203609/pr/tasks/phase-5-huge-structures",
+                      "out/pr50-bench-20261228-203609/pr/tasks/plan",
+                      "out/pr50-bench-20261228-203609/pr/tasks/projection-memory-and-dda-capability-map",
+                      "out/pr50-bench-20261228-203609/pr/tasks/render-memory-plan",
+                      "out/pr50-bench-20261228-203609/pr/tasks/residency-arena-growth-plan",
+                      "out/pr50-bench-20261228-203609/pr/tasks/residency-arena-growth-spec",
+                      "out/pr50-bench-20261228-203609/pr/tasks/residency-byte-arena-plan",
+                      "out/pr50-bench-20261228-203609/pr/tasks/residency-byte-arena-spec",
+                      "out/pr50-bench-20261228-203609/pr/tasks/residency-framerate-spec",
+                      "out/pr50-bench-20261228-203609/pr/tasks/residency-host-cache-plan",
+                      "out/pr50-bench-20261228-203609/pr/tasks/residency-host-cache-spec",
+                      "out/pr50-bench-20261228-203609/pr/tasks/residency-occlusion-requests-plan",
+                      "out/pr50-bench-20261228-203609/pr/tasks/residency-occlusion-requests-spec",
+                      "out/pr50-bench-20261228-203609/pr/tasks/residency-retention-spec",
+                      "out/pr50-bench-20261228-203609/pr/tasks/residency-selection-cache-plan",
+                      "out/pr50-bench-20261228-203609/pr/tasks/residency-selection-cache-spec",
+                      "out/pr50-bench-20261228-203609/pr/tasks/residency-translucent-layer-spec",
+                      "out/pr50-bench-20261228-203609/pr/tasks/row-band-output-plan",
+                      "out/pr50-bench-20261228-203609/pr/tasks/row-band-output-spec",
+                      "out/pr50-bench-20261228-203609/pr/tasks/scene-aware-render-selection-results",
+                      "out/pr50-bench-20261228-203609/pr/tasks/scene-aware-render-selection-spec",
+                      "out/pr50-bench-20261228-203609/pr/tasks/server-preview-contract",
+                      "out/pr50-bench-20261228-203609/pr/tasks/server-preview-spec",
+                      "out/pr50-bench-20261228-203609/pr/tasks/sparse-litematic-spec",
+                      "out/pr50-bench-20261228-203609/pr/tasks/text-rendering-plan",
+                      "out/pr50-bench-20261228-203609/pr/tasks/text-rendering-spec",
+                      "out/pr50-bench-20261228-203609/pr/tasks/todo",
+                      "out/pr50-bench-20261228-203609/pr/tasks/translucent-spill-spec",
+                      "out/pr50-bench-20261228-203609/pr/tasks/video-export-spec"
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "group": "Vss 20261208",
+            "pages": [
+              "out/vss-20261208/RESULTS"
+            ]
+          }
+        ]
+      },
+      {
+        "group": "Renders",
+        "pages": [
+          "renders/REVIEW-2026-12-08"
+        ]
+      },
+      {
+        "group": "Tasks",
+        "pages": [
+          "tasks/3d-engine-mvp-plan",
+          "tasks/3d-engine-mvp-spec",
+          "tasks/3d-interactive-engine-feasibility",
+          "tasks/block-entity-details-spec",
+          "tasks/block-entity-inventory",
+          "tasks/block-entity-models-spec",
+          "tasks/block-state-instancing-plan",
+          "tasks/block-state-instancing-spec",
+          "tasks/block-visibility-diagnostic-plan",
+          "tasks/block-visibility-diagnostic-spec",
+          "tasks/cli-ux-plan",
+          "tasks/cli-ux-spec",
+          "tasks/compact-wboit-spec",
+          "tasks/cost-attribution-diagnostic-plan",
+          "tasks/cost-attribution-diagnostic-spec",
+          "tasks/crates-io-publishing",
+          "tasks/debug-view-spec",
+          "tasks/entity-catalog-plan",
+          "tasks/entity-catalog-spec",
+          "tasks/entity-completion-plan",
+          "tasks/entity-data-plan",
+          "tasks/entity-data-spec",
+          "tasks/entity-integration-spec",
+          "tasks/entity-materials-plan",
+          "tasks/entity-materials-spec",
+          "tasks/entity-mesh-plan",
+          "tasks/entity-mesh-spec",
+          "tasks/entity-models-animal-spec",
+          "tasks/entity-models-humanoid-plan",
+          "tasks/entity-models-humanoid-spec",
+          "tasks/entity-models-misc-spec",
+          "tasks/entity-models-monster-spec",
+          "tasks/entity-rendering-capability-map",
+          "tasks/existing-auto-validation-results",
+          "tasks/gpu-cull-compaction-spec",
+          "tasks/gpu-feasibility",
+          "tasks/gpu-geometry-cost-calibration-plan",
+          "tasks/gpu-geometry-cost-calibration-spec",
+          "tasks/gpu-performance-plan",
+          "tasks/gpu-performance-spec",
+          "tasks/hierarchical-dda-backend-plan",
+          "tasks/hierarchical-dda-backend-spec",
+          "tasks/interactive-framerate-layers-spec",
+          "tasks/interactive-latency-plan",
+          "tasks/interactive-latency-spec",
+          "tasks/interactive-region-pipeline-plan",
+          "tasks/interactive-region-pipeline-spec",
+          "tasks/item-models-plan",
+          "tasks/item-models-spec",
+          "tasks/layer3-residency-plan",
+          "tasks/memory-baseline-spec",
+          "tasks/memory-capability-map",
+          "tasks/memory-plan",
+          "tasks/page-impostor-feasibility",
+          "tasks/parser-simd-plan",
+          "tasks/parser-simd-spec",
+          "tasks/phase-2-plan",
+          "tasks/phase-2-todo",
+          "tasks/phase-3-plan",
+          "tasks/phase-3-todo",
+          "tasks/phase-3c-textures-plan",
+          "tasks/phase-3c-textures-spec",
+          "tasks/phase-3c-textures-todo",
+          "tasks/phase-4-engine-plan",
+          "tasks/phase-4-engine-todo",
+          "tasks/phase-5-huge-structures",
+          "tasks/plan",
+          "tasks/projection-memory-and-dda-capability-map",
+          "tasks/render-memory-plan",
+          "tasks/residency-arena-growth-plan",
+          "tasks/residency-arena-growth-spec",
+          "tasks/residency-byte-arena-plan",
+          "tasks/residency-byte-arena-spec",
+          "tasks/residency-framerate-spec",
+          "tasks/residency-host-cache-plan",
+          "tasks/residency-host-cache-spec",
+          "tasks/residency-occlusion-requests-plan",
+          "tasks/residency-occlusion-requests-spec",
+          "tasks/residency-retention-spec",
+          "tasks/residency-selection-cache-plan",
+          "tasks/residency-selection-cache-spec",
+          "tasks/residency-translucent-layer-spec",
+          "tasks/row-band-output-plan",
+          "tasks/row-band-output-spec",
+          "tasks/scene-aware-render-selection-results",
+          "tasks/scene-aware-render-selection-spec",
+          "tasks/server-preview-contract",
+          "tasks/server-preview-spec",
+          "tasks/sparse-litematic-spec",
+          "tasks/text-rendering-plan",
+          "tasks/text-rendering-spec",
+          "tasks/todo",
+          "tasks/translucent-spill-spec",
+          "tasks/video-export-spec"
+        ]
+      }
+    ]
+  }
+}

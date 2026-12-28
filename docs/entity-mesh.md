@@ -2,8 +2,7 @@
 
 `blockscope-entity-mesh` 把 `ResolvedEntity`、实体材质、物品和文本快照转换为
 page-local `Quad`，并追加到方块 `Mesh`。它负责静态实体几何、世界变换、附件、
-展示实体、billboard、纹理合并和渲染包围盒；具体实体模型数据仍由
-`entity-models-*` 维护。
+展示实体、billboard、纹理合并和渲染包围盒。模型族及变体数据由实体 catalog 提供。
 
 ## API
 
@@ -39,7 +38,8 @@ let textures = entity_mesh.textures; // material + entity + item + text
 实体空间：Y 向上，脚底 `y = 0`，1 单位 = 1/16 方块。
 
 - `parts`：部件层级、pivot、静态 rotation、pose bindings、隐藏部件、scale。
-- box 使用 vanilla box-unwrap UV；`mirror` 面内翻转 U；`inflate` 扩张六面，
+- box 使用 vanilla box-unwrap UV；`mirror` 反射 X 顶点并反转多边形绕序，
+  保留顶点与 UV 的配对，同时交换东西图集面；它不等于逐面翻转 U。`inflate` 扩张六面，
   负值表示收缩。UV 展开使用膨胀前的尺寸，不随 inflate 拉伸；零厚度平面保留
   两个相反朝向的有效面，线、点和非有限/反向边界不生成无效 quad。
   Y-up 转换同时交换原始 DOWN/UP 面与顶面/底面的对应关系，UV 跟随原始顶点。
@@ -90,16 +90,22 @@ T = translate(region.origin + entity.local_pos)
 薄物品沿深度堆叠，立体物品使用固定偏移。hover 固定在 bob/spin 的静态零相位，
 不执行 tick、不读系统时间；固定偏移不等同于原版 seeded jitter 的逐像素结果。
 
-缺失/非法/非正数量或 air 栈不生成伪造物品。特殊物品没有实际几何 handler 时
-明确诊断，注册了 handler 名称也不代表这条网格路径能绘制它。
-26.2 jar 的苹果和石头已测试 collection → prepare → textured mesh 和 stack copies；
-完整版本并集、特殊物品几何和人工视觉验收仍未完成。
-CLI 的合成 air-only litematic 测试同时覆盖旧/新栈格式、真实 builtin 注册、
-连续运行 PNG 字节一致性，以及越出区域边界的掉落物仍可见；这不替代视觉 golden。
-另有一个 opt-in 压测：96 个 region、196,147 个 count=1 的掉落物（苹果、钻石、泥土、
-绿宝石、金锭、铁锭、红石、石头）通过 `--force-limits` 渲染成功。实体网格预算现在
-跟随强制 mesh 预算；1024px 约 27 秒、4096px 约 36 秒，输出 550 万三角形且无洋红
-缺纹理回退。测试需要 `BLOCKSCOPE_STRESS_LITEMATIC` 和 `MINECRAFT_CLIENT_JAR`。
+缺失、非法、非正数量或 air 栈不生成几何。特殊物品缺少实际几何 handler 时产生诊断；
+仅注册 handler 名称不代表该网格路径能绘制对应模型。
+
+### 掉落物验证记录
+
+26.2 本地 JAR 的苹果和石头测试覆盖了 collection → prepare → textured mesh 及
+stack copies。该结果未覆盖全部版本、全部特殊物品几何或人工视觉验收。
+CLI 的合成 air-only litematic 测试覆盖了旧/新栈格式、builtin 注册、
+连续运行 PNG 字节一致性及区域边界外掉落物的可见性。
+
+可选压力测试使用了 96 个 region、196,147 个 count=1 的掉落物（苹果、钻石、泥土、
+绿宝石、金锭、铁锭、红石、石头），通过 `--force-limits` 完成渲染。实体网格预算
+使用强制 mesh 预算；该次 1024px 输出约 27 秒、4096px 输出约 36 秒，
+产生 550 万三角形，未出现洋红缺纹理回退。测试需要
+`BLOCKSCOPE_STRESS_LITEMATIC` 和 `MINECRAFT_CLIENT_JAR`。
+这些记录不构成原版视觉一致性或其他输入的性能保证。
 
 ## Billboard
 
@@ -120,9 +126,8 @@ CLI 的合成 air-only litematic 测试同时覆盖旧/新栈格式、真实 bui
 物品 display 变换按 `T * RX * RY * RZ * S * T(-0.5)` 组合，平移不被缩放，
 左手按原版翻转 X 平移和 Y/Z 旋转。`ItemRenderContext::for_stack` 从保存的
 `Charged` / `charged_projectiles` 派生已装填箭/烟花模型，不启动使用动画。
-附件会设置 holder type；缺失 snapshot 或物品模型时跳过并诊断。
-
-附件 quad 使用合并后的纹理 offset；缺失 snapshot 只跳过该附件并诊断。
+附件会设置 holder type，并使用合并后的纹理 offset。缺失 snapshot 或物品模型时，
+只跳过受影响的附件并产生诊断。
 
 ## Textures
 
@@ -155,19 +160,21 @@ offset。实体/物品/文本 quad 在生成时加上对应 offset；方块 quad
   `render_bounds`。
 - `mesh` 命令没有资源包时实体使用颜色回退，但仍写入 OBJ/PLY。
 
-## Known Gaps
+## Support Boundaries
 
-- Humanoid 几何和首批 animal/monster 几何已从 26.2 baked `ModelLayers`
-  生成，但所有 family 仍标记为 `reviewed: false`；其余动物、怪物和杂项模型
-  仍使用 seed family。
-- 假人当前只使用 wide 模型和离线 Steve 皮肤；slim/profile 皮肤选择待补。
-- 灾厄村民使用静态交叉手臂，隐藏的帽子/武器手臂部件暂不生成。
-- special handler 注册表为空；`leash_knot` 已改为真实 parts family，其余特殊几何由后续模块注册。
-- 普通立式/墙上告示牌已有牌面、立柱、旋转、旧版实体贴图及正反面文字；
-  其他方块实体类型化几何和细节、悬挂告示牌仍待完成。
-- `vertical` / `horizontal` billboard 使用相机基向量近似；逐实体校准留给
-  模型模块。
-- 草/树叶 tint 仍使用固定 plains 颜色。
+- 模型来源、版本记录和基础几何验证范围见 [Entity Catalog](entity-catalog.md)；
+  基础几何审计不等于静态姿态、附件或最终图像验收。未获用户逐项批准的模型保持
+  `reviewed: false`。
+- 假人支持 wide/slim 模型和本地 profile 资源引用；无法离线解析的 profile
+  产生诊断，不下载远程皮肤。
+- 灾厄村民默认使用交叉手臂；掠夺者按保存的装备选择独立垂臂或静态持弩姿态，
+  幻术师启用帽子。瞬时攻击、装填和庆祝动画不由保存数据推断。
+- `SpecialEntityRegistry::default()` 为空；调用方可显式注册几何 handler。
+  `leash_knot` 使用 parts family，不依赖该注册表。
+- 普通及悬挂告示牌支持正反面文字；各版本方块实体几何、状态和材质的验收范围
+  独立于实体 ID 覆盖率。
+- `vertical` / `horizontal` billboard 使用相机基向量近似，尚无逐实体校准结论。
+- 草/树叶 tint 使用固定 plains 颜色，不读取生物群系 colormap。
 
 ## Commands
 
