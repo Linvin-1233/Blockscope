@@ -1,6 +1,9 @@
+mod hidden;
+pub(super) use hidden::DepthTile;
+
 use super::TileProgress;
 use super::bin::{BinSet, TileJob};
-use super::geometry::{bounds, edge, open_edge, to_u8};
+use super::geometry::{edge, open_edge, sample_bounds, to_u8};
 use super::project::{QuadPoint, QuadRender, QuadTable, Triangle, vertex_color};
 use crate::{Background, RenderOptions};
 use blockscope_material::{EntityTexturePass, TextureFilter, TextureSet};
@@ -85,6 +88,7 @@ pub(super) fn render_tiles_parallel(
 }
 
 pub(super) struct TileOutput {
+    pub(super) samples: [SampleClassCounters; 4],
     pub(super) index: usize,
     pub(super) x0: u32,
     pub(super) y0: u32,
@@ -118,7 +122,7 @@ pub(super) fn render_tile(
         colors.fill(fill);
     }
     let mut depths = vec![f64::INFINITY; pixel_count];
-    let mut counters = TileCounters::default();
+    let mut counters = TileCounters::new();
 
     {
         let mut tile = TileBuffer {
@@ -175,6 +179,7 @@ pub(super) fn render_tile(
     }
 
     TileOutput {
+        samples: counters.samples,
         index: job.index,
         x0: job.x0,
         y0: job.y0,
@@ -186,10 +191,29 @@ pub(super) fn render_tile(
     }
 }
 
+#[derive(Default, Clone, Copy)]
+pub(super) struct SampleClassCounters {
+    pub(super) tested: u64,
+    pub(super) depth_rejected: u64,
+    pub(super) texture_rejected: u64,
+    pub(super) written: u64,
+}
+
 #[derive(Default)]
 pub(super) struct TileCounters {
     pub(super) pixels_tested: u64,
     pub(super) pixels_written: u64,
+    pub(super) samples: [SampleClassCounters; 4],
+    pub(super) samples_enabled: bool,
+}
+
+impl TileCounters {
+    pub(super) fn new() -> Self {
+        Self {
+            samples_enabled: std::env::var_os("BLOCKSCOPE_PIXEL_COUNTS").is_some(),
+            ..Default::default()
+        }
+    }
 }
 
 pub(super) struct TileBuffer<'a> {
@@ -205,9 +229,14 @@ pub(super) struct TileBuffer<'a> {
     pub(super) filter: TextureFilter,
 }
 
-/// Extra pixels kept around a row span estimated from edge zero crossings, so
-/// the exact per-pixel test only ever trims the span instead of widening it.
-const SPAN_MARGIN: f64 = 2.0;
+// On short rows the three crossings and their rounding cost more than walking
+// directly to the first and last covered sample.
+const DIRECT_SCAN_WIDTH: i32 = 4;
+
+// For coordinates within the i32 raster range, crossing and edge evaluation
+// differ by O(epsilon * 2^32) pixels near a sample. Leave much more slack
+// than that and use the exact closed-edge test to trim both endpoints.
+const SPAN_MARGIN: f64 = 1.0 / 256.0;
 
 /// One triangle edge prepared for per-row span estimation.
 ///
@@ -225,6 +254,7 @@ struct RowEdge {
     dy: f64,
     /// `dx / dy`, used only to estimate the zero crossing of the row.
     slide: f64,
+    base: f64,
     bound: RowBound,
 }
 
@@ -237,7 +267,7 @@ enum RowBound {
 }
 
 impl RowEdge {
-    fn new(from: [f64; 3], to: [f64; 3], inside_positive: f64) -> Self {
+    fn new(from: [f64; 3], to: [f64; 3], inside_positive: f64, estimate_span: bool) -> Self {
         let dx = to[0] - from[0];
         let dy = to[1] - from[1];
         let bound = if dy == 0.0 {
@@ -247,19 +277,31 @@ impl RowEdge {
         } else {
             RowBound::Upper
         };
+        // At nonnegative sample indices, truncating (crossing + 0.5)
+        // rounds the lower bound up; subtracting 0.5 rounds the upper down.
+        // Shift both outward so a sample exactly on the edge is retained.
+        let bias = 0.5 - SPAN_MARGIN;
         Self {
             ax: from[0],
             ay: from[1],
             dx,
             dy,
-            slide: if dy == 0.0 { 0.0 } else { dx / dy },
+            base: if bound == RowBound::Lower {
+                from[0] + bias
+            } else {
+                from[0] - bias
+            },
+            slide: if estimate_span && dy != 0.0 {
+                dx / dy
+            } else {
+                0.0
+            },
             bound,
         }
     }
 
-    /// Continuous x where this edge changes sign on the row through `py`.
-    fn root_x(&self, py: f64) -> f64 {
-        self.ax - 0.5 + self.slide * (py - self.ay)
+    fn endpoint(&self, py: f64) -> i32 {
+        (self.base + self.slide * (py - self.ay)) as i32
     }
 }
 
@@ -297,63 +339,60 @@ impl TileBuffer<'_> {
     }
 
     pub(super) fn rasterize_quad<P: QuadPoint>(&mut self, quad: &QuadRender<P>) {
+        let [a, b, c, d] = quad.points.map(QuadPoint::to_f64);
+        let plane = crate::depth::Plane::unpack(quad.plane, &[a, b, c]);
+        let ordinary = quad.texture == NO_TEXTURE
+            || self.textures.is_none_or(|set| {
+                set.entity_texture_pass(quad.texture).is_none()
+                    && (!set.has_effects() || set.portal_effect(quad.texture).is_none())
+            });
+        let first = !ordinary || !self.reject_hidden(&[a, b, c], plane, quad.layer);
+        let second = !ordinary || !self.reject_hidden(&[a, c, d], plane, quad.layer);
+        if !first && !second {
+            return;
+        }
+
         let colors = [
             vertex_color(quad.color, quad.shade, quad.ao[0]),
             vertex_color(quad.color, quad.shade, quad.ao[1]),
             vertex_color(quad.color, quad.shade, quad.ao[2]),
             vertex_color(quad.color, quad.shade, quad.ao[3]),
         ];
-        // Untextured quads never sample uvs; the culling and shading path only
-        // needs the color table.
-        let uvs = if quad.texture == NO_TEXTURE {
+        let textured = quad.texture != NO_TEXTURE;
+        let uvs = if textured {
+            quad.uvs.map(decode_uv)
+        } else {
             [[0.0; 2]; 4]
-        } else {
-            [
-                decode_uv(quad.uvs[0]),
-                decode_uv(quad.uvs[1]),
-                decode_uv(quad.uvs[2]),
-                decode_uv(quad.uvs[3]),
-            ]
         };
-
-        if quad.texture == NO_TEXTURE {
-            self.rasterize_quad_triangles::<false, P>(quad, &colors, &uvs);
-        } else {
-            self.rasterize_quad_triangles::<true, P>(quad, &colors, &uvs);
+        let mut draw = |points, i, j| {
+            let colors = [colors[0], colors[i], colors[j]];
+            let uvs = [uvs[0], uvs[i], uvs[j]];
+            if textured {
+                self.rasterize_triangle::<true>(
+                    &points,
+                    &colors,
+                    &uvs,
+                    quad.texture,
+                    quad.layer,
+                    plane,
+                );
+            } else {
+                self.rasterize_triangle::<false>(
+                    &points,
+                    &colors,
+                    &uvs,
+                    quad.texture,
+                    quad.layer,
+                    plane,
+                );
+            }
+        };
+        if first {
+            draw([a, b, c], 1, 2);
         }
-    }
-
-    fn rasterize_quad_triangles<const TEXTURED: bool, P: QuadPoint>(
-        &mut self,
-        quad: &QuadRender<P>,
-        colors: &[[f32; 4]; 4],
-        uvs: &[[f32; 2]; 4],
-    ) {
-        let projected = quad.points.map(QuadPoint::to_f64);
-        let plane = crate::depth::Plane::unpack(quad.plane, &projected);
-        let points = [projected[0], projected[1], projected[2]];
-        let triangle_colors = [colors[0], colors[1], colors[2]];
-        let triangle_uvs = [uvs[0], uvs[1], uvs[2]];
-        self.rasterize_triangle::<TEXTURED>(
-            &points,
-            &triangle_colors,
-            &triangle_uvs,
-            quad.texture,
-            quad.layer,
-            plane,
-        );
-
-        let points = [projected[0], projected[2], projected[3]];
-        let triangle_colors = [colors[0], colors[2], colors[3]];
-        let triangle_uvs = [uvs[0], uvs[2], uvs[3]];
-        self.rasterize_triangle::<TEXTURED>(
-            &points,
-            &triangle_colors,
-            &triangle_uvs,
-            quad.texture,
-            quad.layer,
-            plane,
-        );
+        if second {
+            draw([a, c, d], 2, 3);
+        }
     }
 
     pub(super) fn rasterize_triangle<const TEXTURED: bool>(
@@ -365,33 +404,52 @@ impl TileBuffer<'_> {
         layer: RenderLayer,
         plane: Option<crate::depth::Plane>,
     ) {
-        let bbox = bounds(points);
-        let min_x = bbox[0].floor().max(f64::from(self.x0)) as i32;
-        let min_y = bbox[1].floor().max(f64::from(self.y0)) as i32;
-        let max_x = bbox[2].ceil().min(f64::from(self.x0 + self.width) - 1.0) as i32;
-        let max_y = bbox[3].ceil().min(f64::from(self.y0 + self.height) - 1.0) as i32;
-
-        if max_x < min_x || max_y < min_y {
-            return;
+        if self.counters.samples_enabled {
+            self.rasterize_triangle_impl::<TEXTURED, true>(
+                points, colors, uvs, texture, layer, plane,
+            );
+        } else {
+            self.rasterize_triangle_impl::<TEXTURED, false>(
+                points, colors, uvs, texture, layer, plane,
+            );
         }
+    }
 
-        let p0 = points[0];
-        let p1 = points[1];
-        let p2 = points[2];
+    fn rasterize_triangle_impl<const TEXTURED: bool, const DIAGNOSTIC: bool>(
+        &mut self,
+        points: &[[f64; 3]; 3],
+        colors: &[[f32; 4]; 3],
+        uvs: &[[f32; 2]; 3],
+        texture: u16,
+        layer: RenderLayer,
+        plane: Option<crate::depth::Plane>,
+    ) {
+        let [p0, p1, p2] = *points;
         let area = edge(p0, p1, p2);
         if area.abs() < 1e-12 {
+            return;
+        }
+        let [min_x, min_y, max_x, max_y] = sample_bounds(points, area);
+        // Saturated coordinates can lose the subpixel margin on cancellation.
+        let bounded = min_x.min(min_y) > i32::MIN && max_x.max(max_y) < i32::MAX;
+        let min_x = min_x.max(self.x0 as i32);
+        let min_y = min_y.max(self.y0 as i32);
+        let max_x = max_x.min((self.x0 + self.width - 1) as i32);
+        let max_y = max_y.min((self.y0 + self.height - 1) as i32);
+        if max_x < min_x || max_y < min_y {
             return;
         }
 
         // Barycentric weights, depth, and color interpolation stay in the same
         // order as the full bounding-box scan; only the visited pixel span is
         // narrowed, so accepted fragments are bit-identical.
+        let estimate_span = bounded && max_x - min_x >= DIRECT_SCAN_WIDTH;
         let inverse = 1.0 / area;
         let positive = area > 0.0;
         let inside_positive = if positive { 1.0 } else { -1.0 };
-        let edge0 = RowEdge::new(p1, p2, inside_positive);
-        let edge1 = RowEdge::new(p2, p0, inside_positive);
-        let edge2 = RowEdge::new(p0, p1, inside_positive);
+        let edge0 = RowEdge::new(p1, p2, inside_positive, estimate_span);
+        let edge1 = RowEdge::new(p2, p0, inside_positive, estimate_span);
+        let edge2 = RowEdge::new(p0, p1, inside_positive, estimate_span);
         let depth0 = p0[2];
         let depth1 = p1[2];
         let depth2 = p2[2];
@@ -412,6 +470,7 @@ impl TileBuffer<'_> {
         let sampled_texture = textures.and_then(|set| set.get(texture));
         let filter = self.filter;
         let mut tested = 0u64;
+        let mut depth_rejected = 0u64;
         let mut written = 0u64;
 
         let row_start = (min_y - local_y0) as usize;
@@ -427,6 +486,9 @@ impl TileBuffer<'_> {
             .skip(row_start)
             .take(row_count);
         let mut row_py = f64::from(min_y) + 0.5;
+        let nearest = plane.map_or(f64::NEG_INFINITY, |p| {
+            p.nearest_depth(self.camera, [min_x, min_y], [max_x, max_y])
+        });
 
         for (colors_row, depths_row) in colors_rows.zip(depths_rows) {
             let py = row_py;
@@ -439,33 +501,18 @@ impl TileBuffer<'_> {
 
             let mut lo = min_x;
             let mut hi = max_x;
-            let mut empty = false;
-            for (edge, t) in [(&edge0, t0), (&edge1, t1), (&edge2, t2)] {
-                match edge.bound {
-                    RowBound::Lower => {
-                        lo = lo.max((edge.root_x(py) - SPAN_MARGIN).ceil() as i32);
-                    }
-                    RowBound::Upper => {
-                        hi = hi.min((edge.root_x(py) + SPAN_MARGIN).floor() as i32);
-                    }
-                    RowBound::Constant => {
-                        if inside_positive * t < 0.0 {
-                            empty = true;
-                        }
+            if estimate_span {
+                let mut empty = false;
+                for (edge, t) in [(&edge0, t0), (&edge1, t1), (&edge2, t2)] {
+                    match edge.bound {
+                        RowBound::Lower => lo = lo.max(edge.endpoint(py)),
+                        RowBound::Upper => hi = hi.min(edge.endpoint(py)),
+                        RowBound::Constant => empty |= inside_positive * t < 0.0,
                     }
                 }
-            }
-            if empty {
-                continue;
-            }
-
-            let mut lo = lo.clamp(min_x, max_x);
-            let mut hi = hi.clamp(min_x, max_x);
-            if hi < lo {
-                // The crossing estimates disagreed; every bounding-box row of a
-                // triangle is reachable, so widen instead of trusting them.
-                lo = min_x;
-                hi = max_x;
+                if empty || hi < lo {
+                    continue;
+                }
             }
 
             let passes = |x: i32| -> bool {
@@ -485,22 +532,34 @@ impl TileBuffer<'_> {
             while lo <= hi && !passes(lo) {
                 lo += 1;
             }
-            while hi >= lo && !passes(hi) {
-                hi -= 1;
-            }
             if hi < lo {
                 continue;
             }
+            // The first loop already proved that `lo` passes.
+            while hi > lo && !passes(hi) {
+                hi -= 1;
+            }
 
-            let start = (lo - local_x0) as usize;
+            let mut start = (lo - local_x0) as usize;
             let end = (hi - local_x0) as usize;
-            let mut px = f64::from(lo) + 0.5;
+            tested += (end - start + 1) as u64;
 
+            // Skip a hidden prefix before computing any weights or ray depths.
+            // Leave ties to the pass-specific depth test, including decals.
+            while start <= end && depths_row[start] < nearest {
+                start += 1;
+                if DIAGNOSTIC {
+                    depth_rejected += 1;
+                }
+            }
+            if start > end {
+                continue;
+            }
+            let mut px = (start + self.x0 as usize) as f64 + 0.5;
             for (color_slot, depth_slot) in colors_row[start..=end]
                 .iter_mut()
                 .zip(&mut depths_row[start..=end])
             {
-                tested += 1;
                 let w0 = t0 - edge0.dy * (px - edge0.ax);
                 let w1 = t1 - edge1.dy * (px - edge1.ax);
                 let w2 = t2 - edge2.dy * (px - edge2.ax);
@@ -521,6 +580,9 @@ impl TileBuffer<'_> {
                     None => depth >= *depth_slot,
                 };
                 if occluded {
+                    if DIAGNOSTIC {
+                        depth_rejected += 1;
+                    }
                     continue;
                 }
 
@@ -604,6 +666,22 @@ impl TileBuffer<'_> {
 
         self.counters.pixels_tested += tested;
         self.counters.pixels_written += written;
+        if DIAGNOSTIC {
+            let class = if portal.is_some() || pass.is_some() {
+                3
+            } else {
+                match layer {
+                    RenderLayer::Opaque => 0,
+                    RenderLayer::Cutout => 1,
+                    RenderLayer::Translucent => 2,
+                }
+            };
+            let counters = &mut self.counters.samples[class];
+            counters.tested += tested;
+            counters.depth_rejected += depth_rejected;
+            counters.texture_rejected += tested - depth_rejected - written;
+            counters.written += written;
+        }
     }
 }
 
@@ -637,5 +715,83 @@ pub(crate) fn blend_additive(destination: &mut [f32; 4], source: [f32; 4]) {
             *dst = ((*dst * dest_alpha + src) / out_alpha).min(1.0);
         }
         destination[3] = out_alpha;
+    }
+}
+
+#[cfg(test)]
+mod coverage;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Camera;
+    use blockscope_scene::Bounds;
+
+    #[test]
+    fn local_reject_counters_reconstruct_every_tested_sample() {
+        let options = RenderOptions {
+            width: 64,
+            height: 64,
+            yaw: 0.0,
+            elevation: 0.0,
+            supersample: 1,
+            ..Default::default()
+        };
+        let camera = Camera::new(
+            &Bounds {
+                min: [0; 3],
+                max_exclusive: [1, 1, 1],
+            },
+            &options,
+        )
+        .unwrap();
+        let mut colors = vec![[0.0; 4]; 64 * 64];
+        let mut depths = vec![f64::INFINITY; 64 * 64];
+        let mut counters = TileCounters::new();
+        // Exercise the diagnostic implementation even though the process-wide
+        // switch is normally absent under parallel tests.
+        counters.samples_enabled = true;
+        let mut tile = TileBuffer {
+            camera: &camera,
+            x0: 0,
+            y0: 0,
+            width: 64,
+            height: 64,
+            colors: &mut colors,
+            depths: &mut depths,
+            counters: &mut counters,
+            textures: None,
+            filter: TextureFilter::Nearest,
+        };
+        let color = [[1.0; 4]; 3];
+        let uvs = [[0.0; 2]; 3];
+        let near = [[0., 0., 1.], [0., 1., 1.], [1., 1., 1.]].map(|p| camera.project(p));
+        let far = [[0., 0., 0.], [0., 1., 0.], [1., 1., 0.]].map(|p| camera.project(p));
+        tile.rasterize_triangle::<false>(
+            &near,
+            &color,
+            &uvs,
+            NO_TEXTURE,
+            RenderLayer::Opaque,
+            None,
+        );
+        tile.rasterize_triangle::<false>(&far, &color, &uvs, NO_TEXTURE, RenderLayer::Opaque, None);
+        tile.depths.fill(f64::INFINITY);
+        tile.rasterize_triangle::<false>(
+            &far,
+            &[[1., 1., 1., 0.]; 3],
+            &uvs,
+            NO_TEXTURE,
+            RenderLayer::Cutout,
+            None,
+        );
+        assert!(counters.samples[0].depth_rejected > 0);
+        assert!(counters.samples[1].texture_rejected > 0);
+        for class in counters.samples {
+            assert_eq!(
+                class.tested,
+                class.depth_rejected + class.texture_rejected + class.written
+            );
+        }
     }
 }

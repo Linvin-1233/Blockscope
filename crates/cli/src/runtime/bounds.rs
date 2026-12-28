@@ -57,9 +57,8 @@ fn render_bounds<C: BlockCatalog>(
             continue;
         }
         let models: Vec<Option<ModelBounds>> = region
-            .palette
-            .iter()
-            .map(|state| {
+            .used_palette()
+            .map(|(_, state)| {
                 let block = catalog.resolve(state);
                 let mut bounds = [[f32::INFINITY; 3], [f32::NEG_INFINITY; 3]];
                 for quad in &block.model.quads {
@@ -82,7 +81,11 @@ fn render_bounds<C: BlockCatalog>(
         let size_x = u64::from(region.size[0]);
         let size_z = u64::from(region.size[2]);
         for (index, id) in (0..region.volume()).zip(region.states.iter()) {
-            let Some(Some(model)) = usize::try_from(id).ok().and_then(|id| models.get(id)) else {
+            let Some(Some(model)) = usize::try_from(id)
+                .ok()
+                .and_then(|id| region.used_palette_index(id))
+                .and_then(|index| models.get(index))
+            else {
                 continue;
             };
             let offsets = [

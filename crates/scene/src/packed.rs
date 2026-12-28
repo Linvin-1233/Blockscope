@@ -1,9 +1,42 @@
+use std::collections::BTreeSet;
+use std::sync::OnceLock;
+
 /// Tightly packed palette indices in the litematic `BlockStates` layout.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct PackedIndices {
     bits: u8,
     longs: Vec<i64>,
     volume: u64,
+    used: OnceLock<UsedIds>,
+}
+
+impl PartialEq for PackedIndices {
+    fn eq(&self, other: &Self) -> bool {
+        self.bits == other.bits && self.volume == other.volume && self.longs == other.longs
+    }
+}
+
+impl Eq for PackedIndices {}
+
+// IDs before the first gap are their own dense indices and need no storage.
+#[derive(Debug, Clone)]
+struct UsedIds {
+    prefix: usize,
+    sparse: Box<[u32]>,
+}
+
+impl UsedIds {
+    fn from_sorted(ids: impl Iterator<Item = u32>) -> Self {
+        let mut ids = ids.peekable();
+        let mut prefix = 0;
+        while ids.next_if(|&id| id as usize == prefix).is_some() {
+            prefix += 1;
+        }
+        Self {
+            prefix,
+            sparse: ids.collect(),
+        }
+    }
 }
 
 impl PackedIndices {
@@ -24,6 +57,7 @@ impl PackedIndices {
             bits,
             longs,
             volume,
+            used: OnceLock::new(),
         })
     }
 
@@ -71,9 +105,59 @@ impl PackedIndices {
         self.volume
     }
 
-    /// Estimated heap bytes held by the packed words.
+    /// Estimated heap bytes held by the packed words and cached palette IDs.
     pub fn heap_bytes(&self) -> u64 {
-        self.longs.capacity() as u64 * std::mem::size_of::<i64>() as u64
+        let ids = self.used.get().map_or(0, |used| size_of_val(&*used.sparse));
+        self.longs.capacity() as u64 * size_of::<i64>() as u64 + ids as u64
+    }
+
+    pub(crate) fn cache_used_ids(&self, counts: &[u64]) {
+        self.used.get_or_init(|| {
+            UsedIds::from_sorted(
+                counts
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(id, &count)| (count != 0).then_some(id as u32)),
+            )
+        });
+    }
+
+    #[inline]
+    fn usage(&self) -> &UsedIds {
+        // Standalone regions may never go through scene statistics. Bound
+        // temporary storage by distinct IDs, not the packed bit width.
+        self.used.get_or_init(|| {
+            let mut ids = BTreeSet::new();
+            for id in self.iter() {
+                ids.insert(id);
+            }
+            UsedIds::from_sorted(ids.into_iter())
+        })
+    }
+
+    pub(crate) fn used_ids(&self, palette_len: usize) -> impl ExactSizeIterator<Item = usize> + '_ {
+        let used = self.usage();
+        let sparse_len = used
+            .sparse
+            .partition_point(|&id| (id as usize) < palette_len);
+        let len = used.prefix.min(palette_len) + sparse_len;
+        (0..len).map(move |index| {
+            if index < used.prefix {
+                index
+            } else {
+                used.sparse[index - used.prefix] as usize
+            }
+        })
+    }
+
+    #[inline]
+    pub(crate) fn used_index(&self, id: usize) -> Option<usize> {
+        let used = self.usage();
+        if id < used.prefix {
+            return Some(id);
+        }
+        let position = used.sparse.binary_search(&u32::try_from(id).ok()?).ok()?;
+        Some(used.prefix + position)
     }
 
     /// Read one entry. `index` must be lower than `volume`.

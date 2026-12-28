@@ -44,6 +44,8 @@ pub use rasterizer::{
     select_backend, uses_entity_texture_passes, uses_portal_effect, will_stream,
 };
 #[cfg(feature = "gpu")]
+pub use rasterizer::{ResidencyLayerUpload, ResidencyUploadDiagnostics};
+#[cfg(feature = "gpu")]
 pub use rasterizer::{StreamSegmentLayer, StreamSegments};
 #[cfg(feature = "gpu")]
 pub use rasterizer::{gpu_adapter_info, gpu_working_set_bytes};

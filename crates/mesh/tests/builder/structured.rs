@@ -216,6 +216,72 @@ fn structured_mode_shares_state_ids_across_regions() {
 }
 
 #[test]
+fn sparse_structured_pages_share_full_palette_ids_with_the_full_builder() {
+    let first = make_region(
+        "first",
+        [0; 3],
+        [2, 1, 1],
+        &[
+            "minecraft:air",
+            "minecraft:white_wool",
+            "minecraft:stone",
+            "minecraft:glass",
+        ],
+        &[2, 3],
+    );
+    let later = make_region(
+        "later",
+        [16, 0, 0],
+        [3, 1, 1],
+        &[
+            "minecraft:dirt",
+            "minecraft:stone",
+            "minecraft:white_wool",
+            "example:unused",
+        ],
+        &[0, 1, 2],
+    );
+    let scene = make_scene(vec![first, later]);
+    let catalog = ColorBlockCatalog::default();
+    let limits = MeshLimits::default();
+    let options = MeshBuildOptions {
+        structured: true,
+        ..Default::default()
+    };
+    let full = build_mesh_with_options(&scene, &catalog, &limits, options).unwrap();
+    assert_eq!(full.state_id("minecraft:air"), Some(0));
+    assert_eq!(full.state_id("minecraft:white_wool"), Some(1));
+    assert_eq!(full.state_id("minecraft:stone"), Some(2));
+    assert_eq!(full.state_id("minecraft:glass"), Some(3));
+    assert_eq!(full.state_id("minecraft:dirt"), Some(4));
+    assert_eq!(full.state_id("example:unused"), Some(5));
+    assert!(!full.state_model(1).unwrap().quads.is_empty());
+    let unused = blockscope_mesh::BlockCatalog::resolve(
+        &catalog,
+        &blockscope_scene::BlockStateKey::simple("example:unused"),
+    );
+    assert_eq!(full.state_model(5).unwrap(), unused.model.as_ref());
+    assert_eq!(full.states[5].color, unused.color);
+    assert!(!unused.model.quads.is_empty());
+
+    let mut mesher = PageMesher::new(&scene, &catalog, &limits, options).unwrap();
+    let origins: Vec<_> = mesher.page_origins().collect();
+    let pages: Vec<_> = origins
+        .into_iter()
+        .map(|origin| mesher.build_page(origin).unwrap())
+        .collect();
+    assert_eq!(pages, full.pages);
+
+    let plain = build_mesh(&scene, &catalog, &limits).unwrap();
+    assert_eq!(plain.statistics, full.statistics);
+    for (plain, structured) in plain.pages.iter().zip(&full.pages) {
+        assert_eq!(plain.quads, structured.quads);
+        assert_eq!(plain.float_positions, structured.float_positions);
+        assert_eq!(plain.float_normals, structured.float_normals);
+    }
+}
+
+#[test]
 fn structured_mode_refuses_greedy_merging() {
     // Greedy merging collapses quads across blocks, so per-block instances
     // would no longer describe the quad stream. The combination is refused.

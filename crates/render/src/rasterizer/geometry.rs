@@ -50,14 +50,44 @@ fn misses_grid(bbox: [f64; 4], margin: f64, area: impl FnOnce() -> f64) -> bool 
     if gap <= 0.0 {
         return false;
     }
+    exceeds_edge_error(bbox, margin, area(), gap)
+}
+
+fn exceeds_edge_error(
+    [xmin, ymin, xmax, ymax]: [f64; 4],
+    margin: f64,
+    area: f64,
+    gap: f64,
+) -> bool {
     // A nearly collinear triangle can pass a floating-point edge test just
     // outside its mathematical box. In the tile's floor/ceil scan window an
     // edge determinant has O(eps * span²) absolute error. Dividing by the
     // area gives the barycentric error; one further span bounds its position
     // error. Leave uncertain candidates to the original closed-edge tests.
     let span = (xmax - xmin).max(ymax - ymin) + margin;
-    let area = area();
     area.is_finite() && gap * area > 64.0 * f64::EPSILON * span * span * span
+}
+
+// Samples are at i + 0.5. After clipping to nonnegative tile coordinates,
+// truncating these shifted bounds keeps a quarter pixel of slack on each side.
+// Retain the full scan window if edge roundoff could consume that slack.
+pub(super) fn sample_bounds(points: &[[f64; 3]; 3], area: f64) -> [i32; 4] {
+    let bbox @ [x0, y0, x1, y1] = bounds(points);
+    if exceeds_edge_error(bbox, 2.0, area.abs(), 0.25) {
+        [
+            (x0 + 0.25) as i32,
+            (y0 + 0.25) as i32,
+            (x1 - 0.25) as i32,
+            (y1 - 0.25) as i32,
+        ]
+    } else {
+        [
+            x0.floor() as i32,
+            y0.floor() as i32,
+            x1.ceil() as i32,
+            y1.ceil() as i32,
+        ]
+    }
 }
 
 pub(crate) fn quad_bounds(points: &[[f64; 3]; 4]) -> [f64; 4] {

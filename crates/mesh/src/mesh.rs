@@ -292,7 +292,7 @@ impl Quad {
     }
 }
 
-fn axis_normal(normal: [f32; 3]) -> Option<[i8; 3]> {
+pub(crate) fn axis_normal(normal: [f32; 3]) -> Option<[i8; 3]> {
     let mut axis = [0i8; 3];
     for (component, packed) in normal.iter().zip(&mut axis) {
         *packed = if *component == 0.0 {
@@ -314,53 +314,36 @@ fn grid_positions(
     vertices: &[Vertex; 4],
     packing: PositionPacking,
 ) -> Option<(u16, [[i16; 3]; 4])> {
-    match packing {
-        PositionPacking::Exact => pack_positions(vertices, 16, false),
-        // 1440 is the least common multiple of the common model denominators
-        // (2, 3, 4, 5, 8, 9, 16), so vanilla fluid and plant fractions stay
-        // exact. Arbitrary rotations land within 1/2880 block.
-        PositionPacking::Quantize => pack_positions(vertices, 1440, true),
-    }
-}
-
-/// Pack page-local positions at `scale`, either exactly or by rounding.
-fn pack_positions(
-    vertices: &[Vertex; 4],
-    scale: u16,
-    quantize: bool,
-) -> Option<(u16, [[i16; 3]; 4])> {
     let mut positions = [[0i16; 3]; 4];
+    if packing == PositionPacking::Exact {
+        // Every i16 / 16 is exactly representable. A single round trip rejects
+        // fractions, saturation and non-finite inputs, accepting either zero sign.
+        for (vertex, position) in vertices.iter().zip(&mut positions) {
+            *position = vertex.position.map(|value| (value * 16.0) as i16);
+            if position.map(|value| f32::from(value) / 16.0) != vertex.position {
+                return None;
+            }
+        }
+        return Some((16, positions));
+    }
+
+    // 1440 is the least common multiple of the common model denominators
+    // (2, 3, 4, 5, 8, 9, 16), so vanilla fluid and plant fractions stay
+    // exact. Arbitrary rotations land within 1/2880 block.
     for (vertex, position) in vertices.iter().zip(&mut positions) {
         for (axis, slot) in position.iter_mut().enumerate() {
-            let scaled = vertex.position[axis] * f32::from(scale);
+            let scaled = vertex.position[axis] * 1440.0;
             if !scaled.is_finite() {
                 return None;
             }
-            let packed = if quantize {
-                let rounded = scaled.round();
-                if rounded < f32::from(i16::MIN) || rounded > f32::from(i16::MAX) {
-                    return None;
-                }
-                rounded as i16
-            } else {
-                if scaled.fract() != 0.0
-                    || scaled < f32::from(i16::MIN)
-                    || scaled > f32::from(i16::MAX)
-                {
-                    return None;
-                }
-                let packed = scaled as i16;
-                // Division must reproduce the original f32 value. Signed zero
-                // canonicalizes to +0.0, which does not change rendering.
-                if f32::from(packed) / f32::from(scale) != vertex.position[axis] {
-                    return None;
-                }
-                packed
-            };
-            *slot = packed;
+            let rounded = scaled.round();
+            if rounded < f32::from(i16::MIN) || rounded > f32::from(i16::MAX) {
+                return None;
+            }
+            *slot = rounded as i16;
         }
     }
-    Some((scale, positions))
+    Some((1440, positions))
 }
 
 /// A 16x16x16 mesh page. Vertex positions are local to `origin`.
@@ -642,6 +625,34 @@ mod tests {
         assert_eq!(std::mem::size_of::<QuadPositions>(), 28);
         assert_eq!(std::mem::size_of::<QuadNormal>(), 8);
         assert_eq!(std::mem::size_of::<Quad>(), 68);
+    }
+
+    #[test]
+    fn exact_grid_requires_a_round_trip_even_at_the_last_coordinate() {
+        let min = f32::from(i16::MIN) / 16.0;
+        let max = f32::from(i16::MAX) / 16.0;
+        let mut vertices = [Vertex {
+            position: [min, -0.0, max],
+            uv: [0; 2],
+        }; 4];
+        assert_eq!(
+            grid_positions(&vertices, PositionPacking::Exact),
+            Some((16, [[i16::MIN, 0, i16::MAX]; 4]))
+        );
+
+        for value in [
+            min.next_down(),
+            max.next_up(),
+            max + 1.0 / 16.0,
+            1.0_f32.next_down(),
+            f32::from_bits(1),
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+            f32::NAN,
+        ] {
+            vertices[3].position[2] = value;
+            assert!(grid_positions(&vertices, PositionPacking::Exact).is_none());
+        }
     }
 
     #[test]

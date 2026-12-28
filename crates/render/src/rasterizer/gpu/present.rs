@@ -268,7 +268,7 @@ impl Blit {
         });
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("presentation shader"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("present.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(include_str!("shaders/present.wgsl").into()),
         });
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("presentation pipeline"),

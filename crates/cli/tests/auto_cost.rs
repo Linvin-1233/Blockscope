@@ -45,7 +45,9 @@ fn candidate_is_opt_in_and_budget_selects_byte_exact_bands() {
     let report = decision(&advisory);
     assert_eq!(report["executed"], "cpu");
     assert_eq!(report["dda"]["reason"], "outside-scene-profile");
-    assert!(report["dda"]["cpuMs"].is_null());
+    assert_eq!(report["schemaVersion"], 2);
+    assert_eq!(report["dda"].get("reference"), Some(&Value::Null));
+    assert_eq!(report["recommendation"], "cpu");
     assert_eq!(advisory.stdout, original.stdout);
     assert_eq!(fs::read(&path).unwrap(), bytes);
 
@@ -54,6 +56,8 @@ fn candidate_is_opt_in_and_budget_selects_byte_exact_bands() {
     let report = decision(&bounded);
     assert_eq!(report["executed"], "cpu-banded");
     assert_eq!(report["recommendation"], "cpu-banded");
+    assert_eq!(report["dda"]["reason"], "pixel-budget");
+    assert_eq!(report["dda"].get("reference"), Some(&Value::Null));
     assert_eq!(report["bandRows"], 128);
     assert_eq!(report["pixelBudgetBytes"], 1_048_576);
     assert_eq!(bounded.stdout, original.stdout);

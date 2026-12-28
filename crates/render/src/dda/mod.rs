@@ -166,7 +166,7 @@ impl<'a> DdaRenderer<'a> {
         let mut budget = Budget::new(limits.max_bytes);
         let mut has_overhang = false;
         for r in &scene.regions {
-            for state in &r.palette {
+            for (_, state) in r.used_palette() {
                 let block = catalog.resolve(state);
                 for q in &block.model.quads {
                     if q.normal

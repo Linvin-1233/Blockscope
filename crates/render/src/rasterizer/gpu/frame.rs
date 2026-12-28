@@ -472,10 +472,17 @@ pub(super) fn build_region_uniforms(
         bytes.extend_from_slice(bytemuck::bytes_of(origin));
         bytes.resize(bytes.len() + (stride - slot_bytes) as usize, 0);
     }
+    let mut usage = wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST;
+    if device
+        .features()
+        .contains(wgpu::Features::MULTI_DRAW_INDIRECT_COUNT)
+    {
+        usage |= wgpu::BufferUsages::STORAGE;
+    }
     let origin_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some(label),
         contents: &bytes,
-        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        usage,
     });
     let size =
         wgpu::BufferSize::new(u64::from(slot_bytes)).expect("region uniform size is a valid size");

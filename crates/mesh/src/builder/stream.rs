@@ -172,6 +172,16 @@ where
     }
 }
 
+/// Inputs shared by mesh streams, including one-view consumers that can
+/// discard model faces before allocating vertex data.
+pub struct MeshStream<'a> {
+    pub scene: &'a Scene,
+    pub limits: &'a MeshLimits,
+    pub threads: u32,
+    pub options: MeshBuildOptions,
+    pub progress: Option<PageProgress<'a>>,
+}
+
 /// Deliver ordered batches and stop before starting the next batch if the sink fails.
 pub fn try_stream_mesh<C, F, E>(
     scene: &Scene,
@@ -180,84 +190,127 @@ pub fn try_stream_mesh<C, F, E>(
     threads: u32,
     options: MeshBuildOptions,
     progress: Option<PageProgress<'_>>,
-    mut sink: F,
+    sink: F,
 ) -> Result<ControlFlow<E, MeshStatistics>, MeshError>
 where
     C: BlockCatalog + Sync,
     F: FnMut(Vec<MeshPage>) -> ControlFlow<E>,
 {
-    options.validate()?;
-    let view = SceneBlockView::new(scene, limits)?;
-    let keys = view.page_keys().collect::<Vec<_>>();
-    let total_pages = keys.len() as u64;
-    if let Some(progress) = progress {
-        progress(0, total_pages);
+    MeshStream {
+        scene,
+        limits,
+        threads,
+        options,
+        progress,
     }
-    let tables = if options.structured {
-        PaletteTables::new_structured(scene, catalog)
-    } else {
-        PaletteTables::new(scene, catalog)
-    };
-    let worker_count = worker_count(threads, keys.len().min(STREAM_PAGES_PER_CHUNK));
-    let workers = Workers::new(worker_count);
-    let mut hints = (0..worker_count)
-        .map(|_| PageCapacityHint::default())
-        .collect::<Vec<_>>();
-    let mut statistics = MeshStatistics::default();
-    let mut completed_pages = 0u64;
+    .try_for_each(catalog, None, sink)
+}
 
-    for chunk in keys.chunks(STREAM_PAGES_PER_CHUNK) {
-        let pages = build_page_chunk(scene, &view, &tables, chunk, &workers, options, &mut hints)?;
-        let mut mesh_pages = Vec::new();
-        for page in pages {
-            accumulate_statistics(&mut statistics, &page.statistics);
-            if statistics.quads > limits.max_quads as u64 {
-                return Err(MeshError::limit(format!(
-                    "mesh exceeds {} quads",
-                    limits.max_quads
-                )));
-            }
-            if statistics.vertices > limits.max_vertices as u64 {
-                return Err(MeshError::limit(format!(
-                    "mesh exceeds {} vertices",
-                    limits.max_vertices
-                )));
-            }
-            if page.quads.is_empty() {
-                continue;
-            }
-            if statistics.pages + 1 > limits.max_pages as u64 {
-                return Err(MeshError::page_limit(format!(
-                    "mesh exceeds {} pages",
-                    limits.max_pages
-                )));
-            }
-
-            statistics.pages += 1;
-            mesh_pages.push(MeshPage {
-                origin: page.origin,
-                quads: page.quads,
-                float_positions: page.float_positions,
-                float_normals: page.float_normals,
-                // The streaming path builds pages without a structured mode.
-                instances: page.instances,
-            });
-        }
-
-        completed_pages += chunk.len() as u64;
-
-        if !mesh_pages.is_empty()
-            && let ControlFlow::Break(err) = sink(mesh_pages)
-        {
-            return Ok(ControlFlow::Break(err));
-        }
-
+impl MeshStream<'_> {
+    /// Stream in page order. `keep` is a conservative hint evaluated once per
+    /// model face, not per block. Generated fluid, greedy and structured
+    /// geometry is always submitted. Limits and statistics cover the full
+    /// mesh even if every face of a page is discarded.
+    pub fn try_for_each<C, F, E>(
+        self,
+        catalog: &C,
+        keep: Option<&dyn Fn(&crate::ModelQuad) -> bool>,
+        mut sink: F,
+    ) -> Result<ControlFlow<E, MeshStatistics>, MeshError>
+    where
+        C: BlockCatalog + Sync,
+        F: FnMut(Vec<MeshPage>) -> ControlFlow<E>,
+    {
+        let Self {
+            scene,
+            limits,
+            threads,
+            options,
+            progress,
+        } = self;
+        options.validate()?;
+        let view = SceneBlockView::new(scene, limits)?;
+        let keys = view.page_keys().collect::<Vec<_>>();
+        let total_pages = keys.len() as u64;
         if let Some(progress) = progress {
-            progress(completed_pages.min(total_pages), total_pages);
+            progress(0, total_pages);
         }
-    }
+        let mut tables = if options.structured {
+            PaletteTables::new_structured(scene, catalog)
+        } else {
+            PaletteTables::new(scene, catalog)
+        };
+        if let Some(keep) = keep
+            && !options.structured
+            && !options.greedy
+        {
+            tables.filter_faces(keep);
+        }
+        let worker_count = worker_count(threads, keys.len().min(STREAM_PAGES_PER_CHUNK));
+        let workers = Workers::new(worker_count);
+        let mut hints = (0..worker_count)
+            .map(|_| PageCapacityHint::default())
+            .collect::<Vec<_>>();
+        let mut statistics = MeshStatistics::default();
+        let mut completed_pages = 0u64;
 
-    Ok(ControlFlow::Continue(statistics))
+        for chunk in keys.chunks(STREAM_PAGES_PER_CHUNK) {
+            let pages =
+                build_page_chunk(scene, &view, &tables, chunk, &workers, options, &mut hints)?;
+            let mut mesh_pages = Vec::new();
+            for page in pages {
+                accumulate_statistics(&mut statistics, &page.statistics);
+                if statistics.quads > limits.max_quads as u64 {
+                    return Err(MeshError::limit(format!(
+                        "mesh exceeds {} quads",
+                        limits.max_quads
+                    )));
+                }
+                if statistics.vertices > limits.max_vertices as u64 {
+                    return Err(MeshError::limit(format!(
+                        "mesh exceeds {} vertices",
+                        limits.max_vertices
+                    )));
+                }
+                if page.statistics.quads == 0 {
+                    continue;
+                }
+                if statistics.pages + 1 > limits.max_pages as u64 {
+                    return Err(MeshError::page_limit(format!(
+                        "mesh exceeds {} pages",
+                        limits.max_pages
+                    )));
+                }
+
+                statistics.pages += 1;
+                if page.quads.is_empty() {
+                    continue;
+                }
+                mesh_pages.push(MeshPage {
+                    origin: page.origin,
+                    quads: page.quads,
+                    float_positions: page.float_positions,
+                    float_normals: page.float_normals,
+                    // The streaming path builds pages without a structured mode.
+                    instances: page.instances,
+                });
+            }
+
+            completed_pages += chunk.len() as u64;
+
+            if !mesh_pages.is_empty()
+                && let ControlFlow::Break(err) = sink(mesh_pages)
+            {
+                return Ok(ControlFlow::Break(err));
+            }
+
+            if let Some(progress) = progress {
+                progress(completed_pages.min(total_pages), total_pages);
+            }
+        }
+
+        Ok(ControlFlow::Continue(statistics))
+    }
 }
 
 fn build_page_chunk(

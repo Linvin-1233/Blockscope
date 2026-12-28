@@ -6,14 +6,10 @@ use blockscope_nbt::NbtValue;
 use blockscope_scene::Entity;
 use std::sync::Arc;
 
-#[path = "armor_stand_equipment.rs"]
 mod armor_stand_equipment;
-#[path = "humanoid_profile.rs"]
 mod profile;
 pub(crate) use profile::prepare_mannequin;
-#[path = "humanoid_pose.rs"]
 mod saved_pose;
-#[path = "humanoid_wings.rs"]
 mod wings;
 
 /// `minecraft:piglin_loved` from the 26.2 jar, with `#minecraft:gold_ores`

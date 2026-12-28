@@ -13,30 +13,21 @@ use blockscope_scene::{BlockEntity, BlockStateKey, Region, Scene};
 use blockscope_text::TextSnapshot;
 use std::collections::{BTreeMap, BTreeSet};
 
-#[path = "block_entity_display_kinds.rs"]
 mod display_kinds;
-#[path = "block_entity_displays.rs"]
 mod displays;
-#[path = "block_entity_items.rs"]
 mod items;
 #[cfg(test)]
-#[path = "block_entity_more_tests.rs"]
 mod more_tests;
-#[path = "block_entity_neighbors.rs"]
 mod neighbors;
 #[cfg(test)]
-#[path = "block_entity_nested_tests.rs"]
 mod nested_tests;
-#[path = "block_entity_piston.rs"]
 mod piston;
-#[path = "block_entity_profile.rs"]
 mod profile;
-#[path = "block_entity_surfaces.rs"]
 mod surfaces;
-#[path = "block_entity_test_instance.rs"]
 mod test_instance;
 #[cfg(test)]
-#[path = "block_entity_tests.rs"]
+mod test_instance_tests;
+#[cfg(test)]
 mod tests;
 
 pub(crate) const INVALID_STATE: &str = "ENTITY_MESH_INVALID_BLOCK_ENTITY_STATE";

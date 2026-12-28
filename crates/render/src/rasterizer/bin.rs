@@ -42,11 +42,9 @@ pub(super) struct BinSet {
     bins: Vec<Vec<u32>>,
     rows: std::ops::Range<u32>,
     tiles_x: u32,
-    tile_size: f64,
+    tile_size: u32,
     width: f64,
     height: f64,
-    max_tile_x: f64,
-    max_tile_y: f64,
 }
 
 impl BinSet {
@@ -60,16 +58,13 @@ impl BinSet {
         rows: std::ops::Range<u32>,
     ) -> Self {
         let tiles_x = width.div_ceil(tile_size);
-        let tiles_y = height.div_ceil(tile_size);
         Self {
-            rows: rows.clone(),
             bins: vec![Vec::new(); tiles_x as usize * rows.len()],
+            rows,
             tiles_x,
-            tile_size: f64::from(tile_size),
+            tile_size,
             width: f64::from(width),
             height: f64::from(height),
-            max_tile_x: f64::from(tiles_x - 1),
-            max_tile_y: f64::from(tiles_y - 1),
         }
     }
 
@@ -102,57 +97,38 @@ impl BinSet {
     pub(super) fn push_quads<P: QuadPoint>(&mut self, quads: &[QuadRender<P>], start: usize) {
         for (offset, quad) in quads.iter().enumerate() {
             let bbox = quad_bounds(&quad.points.map(QuadPoint::to_f64));
-            if bbox[2] < 0.0 || bbox[0] >= self.width || bbox[3] < 0.0 || bbox[1] >= self.height {
-                continue;
-            }
-            let min_x = (bbox[0] / self.tile_size)
-                .floor()
-                .clamp(0.0, self.max_tile_x) as u32;
-            let max_x = (bbox[2] / self.tile_size)
-                .floor()
-                .clamp(0.0, self.max_tile_x) as u32;
-            let min_y = (bbox[1] / self.tile_size)
-                .floor()
-                .clamp(0.0, self.max_tile_y) as u32;
-            let max_y = (bbox[3] / self.tile_size)
-                .floor()
-                .clamp(0.0, self.max_tile_y) as u32;
-            let index = (start + offset) as u32;
-
-            for tile_y in min_y.max(self.rows.start)..(max_y + 1).min(self.rows.end) {
-                for tile_x in min_x..=max_x {
-                    self.bins[((tile_y - self.rows.start) * self.tiles_x + tile_x) as usize]
-                        .push(index);
-                }
-            }
+            self.push_bounds(bbox, (start + offset) as u32);
         }
     }
 
     pub(super) fn push_triangles(&mut self, triangles: &[Triangle], camera: &crate::Camera) {
         for (index, triangle) in triangles.iter().enumerate() {
             let (points, _) = triangle.cpu_geometry(camera);
-            let bbox = bounds(&points);
-            if bbox[2] < 0.0 || bbox[0] >= self.width || bbox[3] < 0.0 || bbox[1] >= self.height {
-                continue;
-            }
-            let min_x = (bbox[0] / self.tile_size)
-                .floor()
-                .clamp(0.0, self.max_tile_x) as u32;
-            let max_x = (bbox[2] / self.tile_size)
-                .floor()
-                .clamp(0.0, self.max_tile_x) as u32;
-            let min_y = (bbox[1] / self.tile_size)
-                .floor()
-                .clamp(0.0, self.max_tile_y) as u32;
-            let max_y = (bbox[3] / self.tile_size)
-                .floor()
-                .clamp(0.0, self.max_tile_y) as u32;
+            self.push_bounds(bounds(&points), index as u32);
+        }
+    }
 
-            for tile_y in min_y.max(self.rows.start)..(max_y + 1).min(self.rows.end) {
-                for tile_x in min_x..=max_x {
-                    self.bins[((tile_y - self.rows.start) * self.tiles_x + tile_x) as usize]
-                        .push(index as u32);
-                }
+    #[inline]
+    pub(super) fn push_bounds(&mut self, bbox: [f64; 4], index: u32) {
+        if bbox[2] < 0.0 || bbox[0] >= self.width || bbox[3] < 0.0 || bbox[1] >= self.height {
+            return;
+        }
+
+        // A saturating cast floors nonnegative screen coordinates and clips
+        // negatives to zero. A power-of-two grid needs only the high bits;
+        // even u32::MAX is at least as far out as the last pixel of the image.
+        let [min_x, min_y, max_x, max_y] = if self.tile_size.is_power_of_two() {
+            let shift = self.tile_size.trailing_zeros();
+            bbox.map(|v| (v as u32) >> shift)
+        } else {
+            bbox.map(|v| (v / f64::from(self.tile_size)) as u32)
+        };
+        let end_x = max_x.saturating_add(1).min(self.tiles_x);
+        let end_y = max_y.saturating_add(1).min(self.rows.end);
+        for tile_y in min_y.max(self.rows.start)..end_y {
+            let row = ((tile_y - self.rows.start) * self.tiles_x) as usize;
+            for bin in &mut self.bins[row + min_x as usize..row + end_x as usize] {
+                bin.push(index);
             }
         }
     }
@@ -204,6 +180,26 @@ pub(super) fn effective_tile_size(width: u32, height: u32, requested: u32) -> u3
 mod band_tests {
     use super::*;
     use blockscope_mesh::RenderLayer;
+
+    #[test]
+    fn closed_edges_and_clipped_records_keep_order_in_partial_tiles() {
+        for size in [7, 64] {
+            let width = 2 * size + 1;
+            let edge = f64::from(size);
+            let below = edge.next_down();
+            let mut bins = BinSet::window(width, width, size, 1..3);
+            bins.push_bounds([-1.0, below, below, edge], 7);
+            bins.push_bounds([edge, edge, 2.0 * edge, 2.0 * edge], 8);
+            bins.push_bounds([-1.0, edge, f64::MAX, f64::MAX], 9);
+            bins.push_bounds([f64::from(width), edge, f64::MAX, f64::MAX], 10);
+            assert_eq!(bins.get(3), &[7, 9]);
+            assert_eq!(bins.get(6), &[9]);
+            for tile in [4, 5, 7, 8] {
+                assert_eq!(bins.get(tile), &[8, 9]);
+            }
+        }
+    }
+
     #[test]
     fn band_bins_keep_only_active_tile_rows() {
         let quad = QuadRender {

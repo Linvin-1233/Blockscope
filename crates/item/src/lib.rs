@@ -14,9 +14,13 @@ mod modern;
 mod property;
 mod snapshot;
 mod special;
+#[path = "special/components.rs"]
 mod special_components;
+#[path = "special/geometry.rs"]
 mod special_geometry;
+#[path = "special/profile.rs"]
 mod special_profile;
+#[path = "special/shapes.rs"]
 mod special_shapes;
 mod stack;
 mod tint;

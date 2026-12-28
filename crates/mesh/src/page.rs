@@ -37,17 +37,90 @@ impl Cell {
 
 /// Per-model-quad values that do not depend on the block position.
 ///
-/// Every block that shares a palette entry reuses these quantized texture
-/// coordinates instead of re-encoding them for every emitted quad.
+/// Reuse vertex packing and the AO stencil as well as texture coordinates.
 #[derive(Clone, Copy)]
 pub(crate) struct CachedQuad {
     pub(crate) uvs: [[i16; 2]; 4],
+    pub(crate) grid: Option<GridFace>,
+    pub(crate) probes: [u8; 4],
+    pub(crate) skip: bool,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct GridFace {
+    pub(crate) corners: [[i8; 3]; 4],
+    pub(crate) normal: [i8; 3],
+}
+
+impl GridFace {
+    fn new(model: &crate::model::ModelQuad) -> Option<Self> {
+        let normal = crate::mesh::axis_normal(model.normal)?;
+        // Signed model units allow overhangs. Integer translation by at most
+        // 15 blocks still fits i16 and is exact in the original f32 arithmetic.
+        let corners = model.vertices.map(|p| p.map(|x| x as i8));
+        (corners.map(|p| p.map(f32::from)) == model.vertices).then_some(Self { corners, normal })
+    }
+}
+
+const LIT: u8 = 24;
+
+// Each direction has four possible pairs of tangential signs. Map them to
+// flat neighbour offsets once, rather than rebuilding three vectors per vertex.
+const AO_OFFSETS: [[isize; 3]; 24] = {
+    let mut offsets = [[0; 3]; 24];
+    let mut i = 0;
+    while i < 24 {
+        let face = FaceDirection::ALL[i / 4];
+        let (u, v) = face.tangents();
+        let stride = [1, (GRID * GRID) as isize, GRID as isize];
+        let du = if i & 1 == 0 { -stride[u] } else { stride[u] };
+        let dv = if i & 2 == 0 { -stride[v] } else { stride[v] };
+        let n = PageGrid::face_delta(face);
+        offsets[i] = [n + du, n + dv, n + du + dv];
+        i += 1;
+    }
+    offsets
+};
+
+impl CachedQuad {
+    fn probes(q: &crate::model::ModelQuad) -> [u8; 4] {
+        let Some(face) = q.cullface else {
+            return [LIT; 4];
+        };
+        let (u, v) = face.tangents();
+        q.vertices.map(|p| {
+            if (p[u] == 0.0 || p[u] == 16.0) && (p[v] == 0.0 || p[v] == 16.0) {
+                4 * face as u8 + u8::from(p[u] == 16.0) + 2 * u8::from(p[v] == 16.0)
+            } else {
+                LIT
+            }
+        })
+    }
+
+    pub(crate) fn ao(&self, grid: &PageGrid, index: usize) -> [u8; 4] {
+        if self.probes == [LIT; 4] {
+            return [3; 4];
+        }
+        self.probes.map(|probe| {
+            let Some(deltas) = AO_OFFSETS.get(probe as usize) else {
+                return 3;
+            };
+            let [a, b, c] = deltas.map(|d| grid.occludes_index(index.wrapping_add_signed(d)));
+            if a && b {
+                0
+            } else {
+                3 - a as u8 - b as u8 - c as u8
+            }
+        })
+    }
 }
 
 /// One region palette entry after material resolution.
 pub(crate) struct PaletteBlock {
     pub(crate) block: ResolvedBlock,
     pub(crate) quad_cache: Vec<CachedQuad>,
+    /// Original region-local slot; only referenced slots have a cache entry.
+    slot: u32,
     /// Canonical state id shared by equal states in every region.
     pub(crate) state_id: u32,
     pub(crate) is_air: bool,
@@ -84,6 +157,7 @@ pub(crate) struct StateModel {
 }
 
 fn prepare_block(
+    slot: usize,
     state: &BlockStateKey,
     state_id: u32,
     block: ResolvedBlock,
@@ -104,13 +178,21 @@ fn prepare_block(
     });
 
     quad_cache.extend(block.model.quads.iter().map(|q| CachedQuad {
+        skip: false,
         uvs: q.uv.map(encode_uv),
+        grid: GridFace::new(q),
+        probes: if block.model.ambient_occlusion {
+            CachedQuad::probes(q)
+        } else {
+            [LIT; 4]
+        },
     }));
     debug_assert_eq!(quad_cache.len(), block.model.quads.len());
 
     PaletteBlock {
         block,
         quad_cache,
+        slot: slot as u32,
         state_id,
         is_air,
         occludes,
@@ -199,24 +281,30 @@ impl PaletteTables {
         let count = scene
             .regions
             .iter()
-            .try_fold(0usize, |n, r| n.checked_add(r.palette.len()))
+            .try_fold(0usize, |n, r| n.checked_add(r.used_palette().len()))
             .ok_or_else(|| crate::MeshError::limit("state count overflow"))?;
         let mut states = cache_vec(count, &mut charge)?;
-        states.extend(scene.regions.iter().flat_map(|r| r.palette.iter()));
+        states.extend(
+            scene
+                .regions
+                .iter()
+                .flat_map(|r| r.used_palette().map(|(_, state)| state)),
+        );
         let temporary = states.capacity() * size_of::<&BlockStateKey>();
         states.sort_unstable();
         states.dedup();
         let mut regions = cache_vec(scene.regions.len(), &mut charge)?;
         let mut water = false;
         for r in &scene.regions {
-            let mut blocks = cache_vec(r.palette.len(), &mut charge)?;
-            for state in &r.palette {
+            let used = r.used_palette();
+            let mut blocks = cache_vec(used.len(), &mut charge)?;
+            for (slot, state) in used {
                 let id = states.binary_search(&state).expect("indexed palette state");
                 let id = u32::try_from(id)
                     .map_err(|_| crate::MeshError::limit("too many DDA states"))?;
                 let block = catalog.resolve(state);
                 let cache = cache_vec(block.model.quads.len(), &mut charge)?;
-                let prepared = prepare_block(state, id, block, cache);
+                let prepared = prepare_block(slot, state, id, block, cache);
                 water |= prepared.waterlogged;
                 blocks.push(prepared);
             }
@@ -276,8 +364,9 @@ impl PaletteTables {
         let mut needs_water_style = false;
 
         for region in &scene.regions {
-            let mut blocks = Vec::with_capacity(region.palette.len());
-            for state in &region.palette {
+            let used = region.used_palette();
+            let mut blocks = Vec::with_capacity(used.len());
+            let mut prepare = |slot, state| {
                 let next_id = state_ids.len() as u32;
                 let state_id = *state_ids.entry(state).or_insert(next_id);
                 let block = catalog.resolve(state);
@@ -290,10 +379,23 @@ impl PaletteTables {
                         color: block.color,
                     });
                 }
-                let cache = Vec::with_capacity(block.model.quads.len());
-                let prepared = prepare_block(state, state_id, block, cache);
-                needs_water_style |= prepared.waterlogged;
-                blocks.push(prepared);
+                if !structured || region.used_palette_index(slot).is_some() {
+                    let cache = Vec::with_capacity(block.model.quads.len());
+                    let prepared = prepare_block(slot, state, state_id, block, cache);
+                    needs_water_style |= prepared.waterlogged;
+                    blocks.push(prepared);
+                }
+            };
+            if structured {
+                // Public structured state models/colors and IDs cover the full
+                // original palettes, including unused non-air entries.
+                for (slot, state) in region.palette.iter().enumerate() {
+                    prepare(slot, state);
+                }
+            } else {
+                for (slot, state) in used {
+                    prepare(slot, state);
+                }
             }
             regions.push(blocks);
         }
@@ -307,6 +409,14 @@ impl PaletteTables {
             water_style,
             state_models,
             suppressed_models,
+        }
+    }
+
+    pub(crate) fn filter_faces(&mut self, keep: &dyn Fn(&crate::ModelQuad) -> bool) {
+        for block in self.regions.iter_mut().flatten() {
+            for (cached, face) in block.quad_cache.iter_mut().zip(&block.block.model.quads) {
+                cached.skip = !keep(face);
+            }
         }
     }
 
@@ -333,9 +443,19 @@ impl PaletteTables {
         if cell.is_empty() {
             return None;
         }
-        self.regions
-            .get(cell.region as usize)?
-            .get(cell.palette as usize)
+        let blocks = self.regions.get(cell.region as usize)?;
+        // Detached surface caches cannot borrow Region. Dense original slots
+        // still index directly; after a gap the retained slots remain sorted.
+        let index = cell.palette as usize;
+        if let Some(block) = blocks.get(index)
+            && block.slot == cell.palette
+        {
+            return Some(block);
+        }
+        let index = blocks
+            .binary_search_by_key(&cell.palette, |block| block.slot)
+            .ok()?;
+        Some(&blocks[index])
     }
 }
 
@@ -449,12 +569,12 @@ impl PageGrid {
     }
 
     /// Flat index delta for an offset whose components are in `-1..=1`.
-    pub(crate) fn offset_delta(offset: [i32; 3]) -> isize {
+    pub(crate) const fn offset_delta(offset: [i32; 3]) -> isize {
         offset[0] as isize
             + GRID as isize * (offset[2] as isize + GRID as isize * offset[1] as isize)
     }
 
-    pub(crate) fn face_delta(face: FaceDirection) -> isize {
+    pub(crate) const fn face_delta(face: FaceDirection) -> isize {
         let offset = face.offset();
         Self::offset_delta([offset[0] as i32, offset[1] as i32, offset[2] as i32])
     }

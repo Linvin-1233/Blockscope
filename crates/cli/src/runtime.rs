@@ -35,8 +35,7 @@ pub(crate) use content::{
     render_report_json,
 };
 pub(crate) use streaming::{
-    StreamTarget, build_scene_mesh_streaming_owned, stream_requires_portal_cpu, stream_target,
-    try_scene_stream,
+    StreamTarget, stream_requires_portal_cpu, stream_target, try_scene_stream,
 };
 
 /// Upper bound for mesh and rasterizer worker threads.
@@ -90,7 +89,7 @@ pub(crate) fn estimate_scene_quads(
             let states = scene
                 .regions
                 .iter()
-                .flat_map(|region| region.palette.iter().cloned());
+                .flat_map(|region| region.used_palette().map(|(_, state)| state.clone()));
             let snapshot = catalog.snapshot(states);
             estimate_mesh_quads(
                 scene,
@@ -706,6 +705,32 @@ mod tests {
             usize::MAX
         );
         assert!(entity_mesh_limits(&mesh_limits(false)).max_quads <= 5_000_000);
+    }
+
+    #[test]
+    fn auto_page_estimate_preserves_limits_not_checked_by_stream_bounds() {
+        use blockscope_scene::{BlockStateKey, PackedIndices, Region, SceneMetadata};
+        let region = Region {
+            name: "main".to_string(),
+            origin: [0, 0, 0],
+            size: [1, 1, 1],
+            data_version: 3700,
+            palette: vec![BlockStateKey::simple("minecraft:stone")],
+            states: PackedIndices::new(1, vec![0], 1).unwrap(),
+            block_entities: Vec::new(),
+            entities: Vec::new(),
+            pending_block_tick_count: 0,
+            pending_fluid_tick_count: 0,
+        };
+        let scene = Scene::new(SceneMetadata::default(), vec![region], Vec::new()).unwrap();
+        let limits = MeshLimits {
+            max_pages: 0,
+            ..Default::default()
+        };
+        stream_render_bounds(&scene, None, &limits, MeshBuildOptions::default()).unwrap();
+        let error = estimate_scene_quads(&scene, None, &limits, 1, MeshBuildOptions::default())
+            .unwrap_err();
+        assert!(error.message.contains("PAGE_LIMIT_EXCEEDED"), "{error}");
     }
 
     #[test]

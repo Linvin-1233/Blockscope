@@ -7,7 +7,6 @@ use blockscope_nbt::NbtValue;
 use blockscope_scene::{BlockStateKey, Entity};
 use std::collections::BTreeMap;
 
-#[path = "equipment_block.rs"]
 mod equipment_block;
 #[cfg(feature = "fixture-audit")]
 pub use equipment_block::audit_block_equipment_reads;

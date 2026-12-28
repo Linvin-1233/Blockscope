@@ -59,7 +59,7 @@ impl Grid {
         };
         let mut keys = Vec::new();
         for region in &scene.regions {
-            let scratch = region.palette.len();
+            let scratch = region.used_palette().len();
             budget.charge(scratch)?;
             visit_occupied_pages(region, max_pages, |key| budget.push(&mut keys, key))?;
             budget.release(scratch);

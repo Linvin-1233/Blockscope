@@ -90,7 +90,7 @@ pub(super) fn emit_cell(
 
         let layer = model_quad.layer.unwrap_or(palette_block.block.layer);
         page.statistics.add_quad(layer);
-        if mode == PageMode::Count {
+        if mode == PageMode::Count || cached.skip {
             continue;
         }
 
@@ -99,17 +99,37 @@ pub(super) fn emit_cell(
         } else {
             model_quad.tint
         };
-        let ao = if palette_block.block.model.ambient_occlusion {
-            std::array::from_fn(|index| {
-                let corner = model_quad.vertices[index];
-                vertex_ao(grid, local_index, model_quad, corner)
-            })
-        } else {
-            [3, 3, 3, 3]
-        };
+        let ao = cached.ao(grid, local_index);
         if collecting {
             visible_quads.push(quad_index as u8);
             instance_ao.push(ao);
+        }
+        if let Some(face) = cached.grid
+            && pending.is_none()
+            && page.position_packing == PositionPacking::Exact
+        {
+            let origin = local.map(|i| (i as i16 - 1) * 16);
+            let positions = face
+                .corners
+                .map(|p| std::array::from_fn(|axis| origin[axis] + i16::from(p[axis])));
+            push_quad(
+                &mut page.quads,
+                Quad {
+                    positions: crate::QuadPositions::Grid {
+                        scale: 16,
+                        positions,
+                    },
+                    normal: crate::mesh::QuadNormal::Axis(face.normal),
+                    uvs: cached.uvs,
+                    color: color.to_array(),
+                    ao,
+                    texture: model_quad.texture,
+                    layer,
+                    shade: model_quad.shade,
+                    billboard: crate::BillboardMode::None,
+                },
+            );
+            continue;
         }
         let vertices = std::array::from_fn(|index| {
             let corner = model_quad.vertices[index];

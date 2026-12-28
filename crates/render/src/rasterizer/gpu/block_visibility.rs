@@ -99,14 +99,14 @@ fn block_of_fallback(positions: [[f32; 3]; 4]) -> usize {
     block_index(axis(min[0]), axis(min[1]), axis(min[2]))
 }
 
-fn build_table(records: &PageRecords) -> Box<[u32; BLOCKS_PER_PAGE]> {
+fn build_table(records: &PageRecords, rows: &[[u32; 4]]) -> Box<[u32; BLOCKS_PER_PAGE]> {
     let mut table = Box::new([0u32; BLOCKS_PER_PAGE]);
     for record in &records.opaque.compact {
         table[block_of_compact(record.origin)] += 1;
     }
-    for record in &records.opaque.fallback {
-        table[block_of_fallback(record.positions)] += 1;
-    }
+    records.opaque.fallback.visit_positions(rows, |positions| {
+        table[block_of_fallback(positions)] += 1;
+    });
     table
 }
 
@@ -157,6 +157,7 @@ pub(super) fn sample_unit(
     tiles: &DepthTiles,
     camera: &GpuCamera,
     frame_origin: [i32; 3],
+    rows: &[[u32; 4]],
 ) {
     if !enabled() || pages.is_empty() {
         return;
@@ -179,7 +180,7 @@ pub(super) fn sample_unit(
             let table = state
                 .tables
                 .entry(*origin)
-                .or_insert_with(|| build_table(records));
+                .or_insert_with(|| build_table(records, rows));
             for index in &indices {
                 let quads = u64::from(table[*index]);
                 unit.sampled_blocks += 1;
@@ -272,7 +273,7 @@ mod tests {
             compact: Vec::new(),
             compact_ranges: [(0, 0); crate::rasterizer::gpu::compact::COMPACT_FACE_GROUPS],
             compact_cutout: [0; crate::rasterizer::gpu::compact::COMPACT_FACE_GROUPS],
-            fallback: Vec::new(),
+            fallback: super::super::indexed::Fallback::Full(Vec::new()),
             fallback_ranges: [(0, 0); crate::rasterizer::gpu::instance::FACE_GROUP_COUNT],
             fallback_cutout: [0; crate::rasterizer::gpu::instance::FACE_GROUP_COUNT],
         }
@@ -330,7 +331,7 @@ mod tests {
             opaque,
             translucent: empty_layer(),
         };
-        let table = build_table(&records);
+        let table = build_table(&records, &[]);
         assert_eq!(table[0], 2);
         assert_eq!(table[block_index(2, 0, 0)], 1);
         assert_eq!(table.iter().sum::<u32>(), 3);

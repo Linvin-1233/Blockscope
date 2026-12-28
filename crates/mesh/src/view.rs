@@ -136,6 +136,10 @@ fn bbox_page_index(
 }
 
 fn region_page_bounds(region: &Region) -> Result<([i32; 3], [i32; 3]), MeshError> {
+    if region.size.contains(&0) {
+        // Empty inclusive ranges also keep the dense index from adding a page.
+        return Ok(([0; 3], [-1; 3]));
+    }
     let min = [
         page_coord(region.origin[0])?,
         page_coord(region.origin[1])?,
@@ -189,10 +193,14 @@ fn visit_region_pages(
         return Ok(());
     }
 
+    let used = region.used_palette();
     let mut air = Vec::new();
-    air.try_reserve_exact(region.palette.len())
+    air.try_reserve_exact(used.len())
         .map_err(|_| MeshError::limit("page occupancy allocation failed"))?;
-    air.extend(region.palette.iter().map(BlockStateKey::is_air));
+    air.extend(used.map(|(_, state)| state.is_air()));
+    if air.iter().all(|&is_air| is_air) {
+        return Ok(());
+    }
     if !air.iter().any(|is_air| *is_air) {
         let (min, max) = bounds;
         let count = (0..3)
@@ -217,6 +225,7 @@ fn visit_region_pages(
         let start = i64::from(p) * 16 - region.origin[axis];
         start.max(0) as u64..(start + 16).min(i64::from(region.size[axis])) as u64
     };
+    let zero_is_air = region.used_palette_index(0).is_some_and(|index| air[index]);
     let bits = u64::from(region.states.bits());
     let words = region.states.longs();
     for py in min[1]..=max[1] {
@@ -231,7 +240,7 @@ fn visit_region_pages(
                         if start >= end {
                             return false;
                         }
-                        if air[0]
+                        if zero_is_air
                             && words
                                 [(start * bits / 64) as usize..((end * bits).div_ceil(64)) as usize]
                                 .iter()
@@ -239,7 +248,12 @@ fn visit_region_pages(
                         {
                             return false;
                         }
-                        (start..end).any(|i| air.get(region.states.get(i) as usize) == Some(&false))
+                        (start..end).any(|i| {
+                            let id = region.states.get(i) as usize;
+                            region
+                                .used_palette_index(id)
+                                .is_some_and(|index| !air[index])
+                        })
                     })
                 });
                 if occupied {

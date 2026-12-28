@@ -8,7 +8,6 @@ use serde::Deserialize;
 use std::collections::BTreeSet;
 use std::sync::{Arc, LazyLock};
 
-#[path = "historical_equines.rs"]
 mod historical_equines;
 
 impl crate::EntityCatalog {

@@ -5,16 +5,9 @@ use blockscope_scene::Entity;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-#[path = "animal_small_pose.rs"]
 mod animal_small_pose;
-
-#[path = "historical_companions.rs"]
 mod historical_companions;
-
-#[path = "historical_rabbit.rs"]
 mod historical_rabbit;
-
-#[path = "llama_decor.rs"]
 mod llama_decor;
 
 /// Data version that introduced the 26.2 wolf, cat and fox catalog entries.

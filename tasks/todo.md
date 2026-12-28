@@ -1,3 +1,37 @@
+- [x] 修复 `crates/cli/src/runtime/bounds.rs` 测试辅助函数的 `needless_range_loop`：改用 `into_iter().enumerate()`，保留坐标顺序和边界计算，不屏蔽 lint。
+
+## 剩余超长文件拆分
+
+只拆分文件与模块，保留公开 API、诊断输出、原测试断言、条件编译和忽略条件。
+所有入口与新增模块均须不超过 800 行；不处理本文既有冲突。
+
+- [x] `crates/render/tests/gpu.rs`：按渲染、交互、驻留和遮挡回归拆分。
+- [x] `crates/cli/examples/cost_attribution.rs`：分离配置、报告数据、执行与输出。
+- [x] `crates/entity-mesh/tests/animal_equipment.rs`：按装备与历史模型回归拆分。
+- [x] `crates/cli/tests/cli.rs`：分离检查、网格、渲染、材质与输入验证测试。
+- [x] `crates/entity/tests/humanoid_saved_state.rs`：按人形状态与模型回归拆分。
+- [x] `crates/entity-mesh/tests/dropped_items.rs`：分离掉落物回归，保留原 hover 子模块。
+- [x] `crates/entity/tests/animal_equipment.rs`：按装备解析与历史版本回归拆分。
+- [x] `crates/video/src/encoder.rs`：将编码器测试移入 `encoder/tests.rs`。
+- [x] `crates/render/src/visibility/pyramid.rs`：将金字塔测试移入 `pyramid/tests.rs`。
+- [x] `crates/render/src/visibility/coverage.rs`：将覆盖测试移入 `coverage/tests.rs`。
+- [x] `crates/render/src/visibility/attribution.rs`：将归因测试移入 `attribution/tests.rs`。
+- [x] `crates/material/src/source.rs`：将资源读取与预算测试移入 `source/tests.rs`。
+- [x] 验证 `crates/` 与 `xtask/` 的 660 个 Rust 文件均不超过 800 行（最大 797 行）；工作区格式、相关库全目标 Clippy、CLI 的 cli 集成测试和 cost_attribution 示例 Clippy，以及 CLI 全目标 cargo check 均通过，覆盖 diagnostics 与 gpu,diagnostics。CLI 全目标 Clippy 另被未改动的 `crates/cli/src/runtime/bounds.rs:268` 中既有 needless_range_loop 阻塞，本次未修改该处。
+
+## 代码规范与功能目录整理
+
+保持现有行为、公开 API、协议和资源内容；只调整文件归属、模块声明和相对引用。
+保留本文既有冲突与其他任务，不混入历史冲突处理。
+
+- [x] 检查 rustfmt、Clippy、800 行约定及平级目录中的模块归属。
+- [x] 将实体状态子模块、物品特殊模型和方块实体实现及测试移入各自功能目录。
+- [x] 将 GPU 后端、遮挡剔除、分页驻留、诊断探针和 WGSL 着色器分别归档；将 compact、cull、state_table 的测试拆到所属目录。
+- [x] 将 xtask 的模型审计、实体同步和物品覆盖测试归入所属目录，并拆分过长的审计模块。
+- [x] 检查迁移后的格式与受影响 crate 的全部目标编译、Clippy：工作区 rustfmt、entity/item/entity-mesh/render/xtask 全目标 Clippy，以及 render 的 gpu,diagnostics 配置均通过，警告视为错误；fixture-audit 由 xtask 依赖启用。
+
+## 已有任务
+
 - [x] PR 48 review: overwritten signs geometry, framing and budgets
 - [x] PR 48 review: custom trader llama without added decor
 - [x] PR 48 review: custom bee/armadillo rotations

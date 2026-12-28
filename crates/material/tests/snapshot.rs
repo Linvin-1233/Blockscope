@@ -402,6 +402,42 @@ fn scene(states: &[&str]) -> Scene {
 }
 
 #[test]
+fn scene_snapshot_ignores_unused_high_palette_slots_and_keeps_entity_states() {
+    let (pack, baseline_materials) = fixture();
+    let original = scene(&["minecraft:test_cube", "minecraft:stone"]);
+    let baseline = baseline_materials.snapshot_for_scene(&original, []);
+    let mut padded = original.clone();
+    padded.regions[0].palette = (0..4096)
+        .map(|id| state(&format!("example:unused_{id}")))
+        .collect();
+    padded.regions[0].palette[2] = state("minecraft:test_cube");
+    padded.regions[0].palette[3072] = state("minecraft:stone");
+    padded.regions[0].palette[4095] = state("minecraft:end_gateway");
+    padded.regions[0].states = PackedIndices::from_values(12, &[2, 3072]).unwrap();
+    let padded = Scene::new(padded.metadata, padded.regions, Vec::new()).unwrap();
+    let padded_materials = materials(pack.path());
+    let snapshot = padded_materials.snapshot_for_scene(&padded, []);
+    assert_eq!(snapshot.len(), baseline.len());
+    assert_eq!(snapshot.diagnostics(), baseline.diagnostics());
+    assert_eq!(
+        snapshot.textures().missing_paths(),
+        baseline.textures().missing_paths()
+    );
+    assert_eq!(snapshot.textures().bytes(), baseline.textures().bytes());
+    assert!(!snapshot.contains(&state("example:unused_4000")));
+    assert!(!snapshot.contains(&state("minecraft:end_gateway")));
+    assert_eq!(
+        build_mesh(&padded, &snapshot, &MeshLimits::default()).unwrap(),
+        build_mesh(&original, &baseline, &MeshLimits::default()).unwrap()
+    );
+
+    let entity_state = state("example:unused_4000");
+    let snapshot = padded_materials.snapshot_for_scene(&padded, [entity_state.clone()]);
+    assert!(snapshot.contains(&entity_state));
+    assert!(!snapshot.contains(&state("minecraft:end_gateway")));
+}
+
+#[test]
 fn snapshot_builds_the_same_mesh_as_the_live_set() {
     let (_pack, materials) = fixture();
     let scene = scene(&["minecraft:test_cube", "minecraft:stone", "minecraft:water"]);

@@ -2,9 +2,9 @@
 
 mod support;
 
-use blockscope_mesh::{ColorBlockCatalog, MeshLimits, PageMesher, build_mesh};
+use blockscope_mesh::{ColorBlockCatalog, MeshLimits, PageMesher, Rgba, build_mesh};
 use blockscope_render::{
-    PageResidencySession, RenderBackend, RenderErrorCode, RenderOptions, render_mesh,
+    Background, PageResidencySession, RenderBackend, RenderErrorCode, RenderOptions, render_mesh,
 };
 use support::{region, scene};
 
@@ -86,6 +86,73 @@ fn residency_keeps_glass_ice_and_fluid_coverage_at_four_yaws() {
             covered > 100,
             "the comparison must draw translucent surfaces"
         );
+    }
+}
+
+#[test]
+fn residency_upload_diagnostics_reconcile_stream_and_cache_bytes() {
+    let scene = scene(vec![region(
+        "layers",
+        [0, 0, 0],
+        [3, 1, 1],
+        &["minecraft:stone", "minecraft:glass", "minecraft:water"],
+        &[0, 1, 2],
+    )]);
+    let options = RenderOptions {
+        width: 96,
+        height: 96,
+        supersample: 1,
+        ..Default::default()
+    };
+    let Some(mut session) = open(&scene, &options, PageResidencySession::min_class_bytes()) else {
+        return;
+    };
+    session.set_upload_diagnostics_enabled(true);
+    session.enable_ram_geometry(1 << 20).unwrap();
+    while !session
+        .prepare_ram_geometry(std::time::Duration::ZERO)
+        .unwrap()
+    {}
+    let first = session.render_frame(&options).unwrap();
+    assert_eq!(first.statistics.missing_pages, 0);
+    let streamed = first.statistics.streamed_geometry_bytes;
+    let cached = first.statistics.cache_upload_bytes;
+    let first = session.residency_upload_diagnostics();
+    let cache = [first.opaque_cache, first.translucent_cache];
+    let stream = [first.opaque_stream, first.translucent_stream];
+    for layer in cache.into_iter().chain(stream) {
+        assert_eq!(
+            layer.compact_bytes + layer.fallback_bytes,
+            layer.vertex_bytes
+        );
+    }
+    assert_eq!(
+        cache.iter().map(|layer| layer.vertex_bytes).sum::<u64>(),
+        cached
+    );
+    assert_eq!(
+        stream.iter().map(|layer| layer.vertex_bytes).sum::<u64>(),
+        streamed
+    );
+    assert_eq!(first.host_bytes, cached + streamed + first.origin_bytes);
+    assert!(first.host_bytes > cached + streamed);
+    let second = session.render_frame(&options).unwrap();
+    assert_eq!(second.statistics.missing_pages, 0);
+    let streamed = second.statistics.streamed_geometry_bytes;
+    let cached = second.statistics.cache_upload_bytes;
+    let second = session.residency_upload_diagnostics();
+    assert_eq!(
+        second.opaque_cache.vertex_bytes + second.translucent_cache.vertex_bytes,
+        cached
+    );
+    assert_eq!(
+        second.opaque_stream.vertex_bytes + second.translucent_stream.vertex_bytes,
+        streamed
+    );
+    assert_eq!(second.host_bytes, cached + streamed + second.origin_bytes);
+    if streamed != 0 {
+        assert!(second.repeated_stream_bytes > 0);
+        assert!(second.repeated_stream_bytes <= streamed);
     }
 }
 
@@ -236,6 +303,97 @@ fn residency_draw_bundles_match_direct_draws_after_camera_and_cache_changes() {
 }
 
 #[test]
+fn resident_orbit_matches_direct_across_axis_crossings_and_selection_changes() {
+    let world = scene(
+        [-32, 0, 32, 64]
+            .into_iter()
+            .map(|x| {
+                region(
+                    &format!("mixed{x}"),
+                    [x, 0, 0],
+                    [5, 1, 1],
+                    &[
+                        "minecraft:stone",
+                        "minecraft:glass",
+                        "minecraft:water",
+                        "minecraft:ice",
+                        "minecraft:oak_leaves",
+                    ],
+                    &[0, 1, 2, 3, 4],
+                )
+            })
+            .collect(),
+    );
+    let mut options = RenderOptions {
+        width: 256,
+        height: 128,
+        supersample: 1,
+        sphere_fit: true,
+        ..Default::default()
+    };
+    let Some(mut direct) = open(&world, &options, 32 << 20) else {
+        return;
+    };
+    let Some(mut cached) = open(&world, &options, 32 << 20) else {
+        return;
+    };
+    direct.set_draw_bundles_enabled(false);
+    cached.enable_ram_geometry(4 << 20).unwrap();
+    while !cached
+        .prepare_ram_geometry(std::time::Duration::ZERO)
+        .unwrap()
+    {}
+    for (index, (yaw, elevation, target)) in [
+        (45., 30., None),
+        (50., 20., None),
+        (0., 0., None),
+        (90., -15., None),
+        (135., -30., None),
+        (225., 15., None),
+        (315., 45., None),
+        (315., 45., Some([-31., 0., 0.])),
+        (315., 45., Some([65., 0., 0.])),
+        (315., 45., None),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        options.background = if index % 2 == 0 {
+            Background::Transparent
+        } else {
+            Background::Solid(Rgba::new(30, 60, 90, 128))
+        };
+        options.yaw = yaw;
+        options.elevation = elevation;
+        options.camera_target = target;
+        options.camera_zoom = target.map(|_| 12.);
+        let expected = direct.render_frame(&options).unwrap();
+        let actual = cached.render_frame(&options).unwrap();
+        let stats = &actual.statistics;
+        assert_eq!(stats.missing_pages, 0);
+        assert_eq!(stats.streamed_geometry_bytes, 0);
+        if index == 0 {
+            assert_eq!(stats.resident_pages, 4);
+            assert!(stats.opaque_triangles > 0 && stats.translucent_triangles > 0);
+        } else {
+            assert_eq!(stats.cache_upload_bytes, 0);
+        }
+        assert_eq!(stats.visible_quads, expected.statistics.visible_quads);
+        assert_eq!(stats.pages_drawn, expected.statistics.pages_drawn);
+        assert_eq!(stats.opaque_triangles, expected.statistics.opaque_triangles);
+        assert_eq!(stats.cutout_triangles, expected.statistics.cutout_triangles);
+        assert_eq!(
+            stats.translucent_triangles,
+            expected.statistics.translucent_triangles
+        );
+        assert_eq!(
+            actual.rgba, expected.rgba,
+            "{yaw} / {elevation} / {target:?}"
+        );
+    }
+}
+
+#[test]
 fn residency_translucent_eviction_reuses_budget_and_host_cache() {
     let scene = scene(vec![
         region("near", [0, 0, 0], [1, 1, 1], &["minecraft:ice"], &[0]),
@@ -253,6 +411,7 @@ fn residency_translucent_eviction_reuses_budget_and_host_cache() {
     let Some(mut session) = open(&scene, &options, PageResidencySession::min_class_bytes()) else {
         return;
     };
+    session.set_upload_diagnostics_enabled(true);
     let first = session.render_frame(&options).unwrap();
     assert_eq!(first.statistics.missing_pages, 0);
     assert!(first.statistics.translucent_triangles > 0);
@@ -266,6 +425,10 @@ fn residency_translucent_eviction_reuses_budget_and_host_cache() {
     let returned = session.render_frame(&options).unwrap();
     assert_eq!(returned.rgba, first.rgba);
     assert!(returned.statistics.host_cache_hits > 0);
+    let upload = session.residency_upload_diagnostics();
+    assert!(upload.reloads > 0);
+    assert!(upload.reload_bytes > 0);
+    assert!(upload.reload_interval_frames > 0);
     assert_eq!(session.resident_bytes(), bytes);
     assert_eq!(session.record_bytes(), 6 * 32);
 }
@@ -406,6 +569,7 @@ fn moving_frame_streams_nonresident_pages_from_ram_and_matches_full_geometry() {
     let Some(mut limited) = open(&world, &camera, 2 * unit) else {
         return;
     };
+    limited.set_upload_diagnostics_enabled(true);
     limited.enable_ram_geometry(1024 * 1024).unwrap();
     while !limited
         .prepare_ram_geometry(std::time::Duration::ZERO)
@@ -420,6 +584,22 @@ fn moving_frame_streams_nonresident_pages_from_ram_and_matches_full_geometry() {
         assert_eq!(actual.statistics.ram_geometry_pages, 3);
         assert!(actual.statistics.resident_pages < 3);
         assert!(actual.statistics.streamed_geometry_bytes > 0);
+        let upload = limited.residency_upload_diagnostics();
+        assert_eq!(
+            upload.opaque_stream.vertex_bytes + upload.translucent_stream.vertex_bytes,
+            actual.statistics.streamed_geometry_bytes
+        );
+        assert_eq!(
+            upload.opaque_cache.vertex_bytes + upload.translucent_cache.vertex_bytes,
+            actual.statistics.cache_upload_bytes
+        );
+        assert_eq!(
+            upload.host_bytes,
+            actual.statistics.streamed_geometry_bytes
+                + actual.statistics.cache_upload_bytes
+                + upload.origin_bytes
+        );
+        assert!(upload.origin_bytes > 0);
         assert_eq!(actual.statistics.residency_mesh_us, 0);
         assert_eq!(
             actual.statistics.visible_quads,
@@ -492,6 +672,52 @@ fn page_larger_than_both_the_cache_and_transfer_buffer_draws_in_one_frame() {
         expected.statistics.visible_quads
     );
     assert_eq!(actual.rgba, expected.rgba);
+}
+
+#[test]
+fn indexed_water_and_solid_pages_match_full_records_across_views() {
+    let world = scene(vec![
+        region("bank", [-16, 0, 0], [1; 3], &["minecraft:stone"], &[0]),
+        region(
+            "water",
+            [0, 0, 0],
+            [2, 1, 1],
+            &["minecraft:water", "minecraft:glass"],
+            &[0, 1],
+        ),
+    ]);
+    let mut camera = RenderOptions {
+        width: 160,
+        height: 128,
+        supersample: 1,
+        ..Default::default()
+    };
+    let Some(mut full) = open(&world, &camera, 32 << 20) else {
+        return;
+    };
+    let Some(mut ram) = open(&world, &camera, 32 << 20) else {
+        return;
+    };
+    ram.enable_ram_geometry(1 << 20).unwrap();
+    ram.set_upload_diagnostics_enabled(true);
+    while !ram.prepare_ram_geometry(std::time::Duration::ZERO).unwrap() {}
+    for yaw in [45., 135., 215., 315.] {
+        camera.yaw = yaw;
+        let expected = full.render_frame(&camera).unwrap();
+        let actual = ram.render_frame(&camera).unwrap();
+        assert_eq!(actual.statistics.missing_pages, 0);
+        assert_eq!(
+            actual.statistics.visible_quads,
+            expected.statistics.visible_quads
+        );
+        assert_eq!(actual.rgba, expected.rgba, "yaw {yaw}");
+        if yaw == 45. {
+            let uploads = ram.residency_upload_diagnostics();
+            assert!(uploads.translucent_cache.fallback_bytes > 0);
+            assert!(actual.statistics.cache_upload_bytes < expected.statistics.cache_upload_bytes);
+            assert_eq!(ram.resident_bytes(), full.resident_bytes());
+        }
+    }
 }
 
 #[test]

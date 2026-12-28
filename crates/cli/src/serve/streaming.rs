@@ -84,7 +84,7 @@ pub(super) fn process_streaming(
         options.backend = RenderBackend::Cpu;
     }
 
-    let mut renderer = match crate::stream_target(
+    let renderer = match crate::stream_target(
         options.backend,
         &scene,
         &options,
@@ -108,61 +108,19 @@ pub(super) fn process_streaming(
         }
         Err(error) => return Err(error),
     };
-    let batch_stream = renderer.is_cpu();
-    let mut render_chunk_ms = 0.0;
-    let mut render_error = None;
-    let mut pending: Vec<MeshPage> = Vec::new();
-    let mut pending_quads = 0usize;
     let mesh_started = Instant::now();
-    crate::build_scene_mesh_streaming_owned(
-        &scene,
-        snapshot.as_ref(),
-        &context.mesh_limits,
-        threads,
-        context.mesh_options,
-        None,
-        |pages| {
-            if !batch_stream {
-                let chunk_started = Instant::now();
-                if render_error.is_none()
-                    && let Err(error) = renderer.render_pages(&pages)
-                {
-                    render_error = Some(error);
-                }
-                render_chunk_ms += chunk_started.elapsed().as_secs_f64() * 1000.0;
-                return;
-            }
-
-            for page in pages {
-                pending_quads += page.quads.len();
-                pending.push(page);
-            }
-            if pending_quads < crate::STREAM_RENDER_QUADS {
-                return;
-            }
-            let chunk_started = Instant::now();
-            if render_error.is_none()
-                && let Err(error) = renderer.render_pages(&pending)
-            {
-                render_error = Some(error);
-            }
-            render_chunk_ms += chunk_started.elapsed().as_secs_f64() * 1000.0;
-            pending.clear();
-            pending_quads = 0;
+    let renderer = renderer.draw(
+        blockscope_mesh::MeshStream {
+            scene: &scene,
+            limits: &context.mesh_limits,
+            threads,
+            options: context.mesh_options,
+            progress: None,
         },
+        snapshot.as_ref(),
     )?;
     let mesh_total_ms = mesh_started.elapsed().as_secs_f64() * 1000.0;
-    if batch_stream && render_error.is_none() && !pending.is_empty() {
-        let chunk_started = Instant::now();
-        if let Err(error) = renderer.render_pages(&pending) {
-            render_error = Some(error);
-        }
-        render_chunk_ms += chunk_started.elapsed().as_secs_f64() * 1000.0;
-    }
-    pending.clear();
-    if let Some(error) = render_error {
-        return Err(CliError::from(error));
-    }
+    let render_chunk_ms = renderer.chunk_ms;
     let finish_started = Instant::now();
     let output = renderer.finish().map_err(CliError::from)?;
     let render_ms = render_chunk_ms + finish_started.elapsed().as_secs_f64() * 1000.0;

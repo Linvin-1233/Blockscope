@@ -105,8 +105,8 @@ pub fn requires_prepared_bounds(scene: &Scene) -> bool {
     scene
         .regions
         .iter()
-        .flat_map(|region| &region.palette)
-        .any(|state| static_model_overhang(state).is_some())
+        .flat_map(|region| region.used_palette())
+        .any(|(_, state)| static_model_overhang(state).is_some())
 }
 
 /// Bounds for static typed layers on ray/streaming paths which have no complete block mesh.
@@ -115,9 +115,7 @@ pub fn static_block_render_bounds(scene: &Scene) -> Result<Bounds, ScenePreparat
     let mut bounds = scene.bounds;
     for (region_index, region) in scene.regions.iter().enumerate() {
         let models: std::collections::BTreeMap<_, _> = region
-            .palette
-            .iter()
-            .enumerate()
+            .used_palette()
             .filter_map(|(id, state)| {
                 static_model_overhang(state).map(|bounds| (id as u32, bounds))
             })
@@ -519,8 +517,8 @@ fn build_blocks<C: BlockCatalog + Sync + ?Sized>(
     let overhang = scene
         .regions
         .iter()
-        .flat_map(|region| &region.palette)
-        .any(|state| {
+        .flat_map(|region| region.used_palette())
+        .any(|(_, state)| {
             catalog.resolve(state).model.quads.iter().any(|quad| {
                 quad.vertices
                     .iter()
@@ -579,9 +577,26 @@ pub fn prepare_scene_mesh(
             Vec::new()
         };
         let snapshot = match materials {
-            Some(materials) => materials.snapshot_for_scene(scene, entity_states),
-            None => {
+            Some(materials) if options.mesh.structured => {
+                // Structured meshes expose all original palette models. Retain
+                // the existing exception for unused projected portal assets.
                 let palette = scene.regions.iter().flat_map(|region| &region.palette);
+                let states = palette.filter(|state| {
+                    blockscope_mesh::EndPortalSurface::from_state(state).is_none()
+                        || scene.statistics.blocks.contains_key(*state)
+                });
+                materials.snapshot(states.cloned().chain(entity_states))
+            }
+            Some(materials) => materials.snapshot_for_scene(scene, entity_states),
+            None if options.mesh.structured => {
+                let palette = scene.regions.iter().flat_map(|region| &region.palette);
+                MaterialSnapshot::color_only(palette.cloned().chain(entity_states))?
+            }
+            None => {
+                let palette = scene
+                    .regions
+                    .iter()
+                    .flat_map(|region| region.used_palette().map(|(_, state)| state));
                 MaterialSnapshot::color_only(palette.cloned().chain(entity_states))?
             }
         };

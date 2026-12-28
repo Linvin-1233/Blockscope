@@ -21,9 +21,10 @@ pub use block_entity::{
     block_entity_geometry,
 };
 pub use builder::{
-    PageMesher, PageProgress, SurfaceCatalog, SurfaceScratch, build_mesh, build_mesh_parallel,
-    build_mesh_parallel_with_options, build_mesh_parallel_with_options_and_progress,
-    build_mesh_streaming, build_mesh_streaming_owned, build_mesh_streaming_owned_with_options,
+    MeshStream, PageMesher, PageProgress, SurfaceCatalog, SurfaceScratch, build_mesh,
+    build_mesh_parallel, build_mesh_parallel_with_options,
+    build_mesh_parallel_with_options_and_progress, build_mesh_streaming,
+    build_mesh_streaming_owned, build_mesh_streaming_owned_with_options,
     build_mesh_streaming_owned_with_options_and_progress, build_mesh_streaming_with_options,
     build_mesh_streaming_with_options_and_progress, build_mesh_with_options, count_mesh_quads,
     estimate_mesh_quads, try_stream_mesh,

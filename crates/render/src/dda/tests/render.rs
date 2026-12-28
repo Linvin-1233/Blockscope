@@ -101,6 +101,74 @@ fn index_reports_preparation_peak_separately_from_worker_memory() {
 }
 
 #[test]
+fn unused_sparse_palette_slots_preserve_dda_pixels_and_exact_budget() {
+    use crate::band::Rows;
+    use blockscope_mesh::{BlockCatalog, ResolvedBlock};
+    use std::{cell::Cell, sync::Arc};
+
+    struct Catalog {
+        stone: ResolvedBlock,
+        colors: ColorBlockCatalog,
+        unused: Cell<usize>,
+    }
+
+    impl BlockCatalog for Catalog {
+        fn resolve(&self, state: &BlockStateKey) -> ResolvedBlock {
+            if state.name == "minecraft:stone" {
+                self.stone.clone()
+            } else {
+                self.unused.set(self.unused.get() + 1);
+                self.colors.resolve(state)
+            }
+        }
+    }
+
+    let colors = ColorBlockCatalog::default();
+    let mut stone = colors.resolve(&BlockStateKey::simple("minecraft:stone"));
+    Arc::make_mut(&mut stone.model).quads[0].vertices[0][0] = 17.;
+    let catalog = Catalog {
+        stone,
+        colors,
+        unused: Cell::new(0),
+    };
+    let plain = scene(vec![region(
+        "one",
+        [0; 3],
+        [1; 3],
+        &["minecraft:stone"],
+        &[0],
+    )]);
+    let mut palette = vec!["test:unused"; 33];
+    palette[31] = "minecraft:stone";
+    let padded = scene(vec![region("one", [0; 3], [1; 3], &palette, &[31])]);
+    let opts = options();
+    let layout = BandLayout::new(&opts, 7).unwrap();
+    let draw = |scene: &Scene, max_bytes| {
+        let mut pixels = Vec::new();
+        let stats = DdaRenderer::new(
+            scene,
+            &catalog,
+            None,
+            &opts,
+            DdaLimits {
+                max_pages: 1,
+                max_bytes,
+            },
+        )?
+        .render(Rows::new(layout, |rgba: &[u8]| {
+            pixels.extend_from_slice(rgba);
+            Ok(())
+        }))?;
+        Ok::<_, crate::dda::DdaError>((pixels, stats))
+    };
+    let (expected, budget) = draw(&plain, None).unwrap();
+    let (actual, stats) = draw(&padded, Some(budget.peak_bytes)).unwrap();
+    assert_eq!(actual, expected);
+    assert_eq!(stats.index_bytes, budget.index_bytes);
+    assert_eq!(stats.peak_bytes, budget.peak_bytes);
+    assert_eq!(catalog.unused.get(), 0);
+}
+#[test]
 fn real_budget_boundaries_and_sink_errors() {
     use crate::band::Rows;
     let s = scene(vec![region(

@@ -49,6 +49,63 @@ fn portal_and_gateway_faces_follow_their_distinct_neighbor_rules() {
 }
 
 #[test]
+fn detached_surface_caches_keep_original_sparse_palette_ids() {
+    let scene = scene(vec![region(
+        "sparse",
+        [0; 3],
+        [3, 1, 1],
+        &[
+            "example:unused",
+            "example:unused",
+            "example:unused",
+            "minecraft:stone",
+            "example:unused",
+            "minecraft:glass",
+            "example:unused",
+            "minecraft:water",
+        ],
+        &[3, 5, 7],
+    )]);
+    let catalog = ColorBlockCatalog::default();
+    let full = build_mesh(&scene, &catalog, &MeshLimits::default()).unwrap();
+    let page = &full.pages[0];
+    let (charged, _) = SurfaceCatalog::try_new(&scene, &catalog, |_| Ok(())).unwrap();
+    for surfaces in [SurfaceCatalog::new(&scene, &catalog), charged] {
+        let mut scratch = surfaces.scratch().unwrap();
+        let mut index = 0;
+        for x in 0..3 {
+            for (quad, positions, normal) in scratch.faces(&surfaces, [x, 0, 0], |p| {
+                region_palette_id(&scene.regions[0], p.map(i64::from)).map(|id| [0, id])
+            }) {
+                let expected = &page.quads[index];
+                assert_eq!(positions, expected.positions(page));
+                assert_eq!(normal, expected.normal(page));
+                assert_eq!(
+                    (
+                        quad.color,
+                        quad.uvs,
+                        quad.ao,
+                        quad.layer,
+                        quad.texture,
+                        quad.shade,
+                    ),
+                    (
+                        expected.color,
+                        expected.uvs,
+                        expected.ao,
+                        expected.layer,
+                        expected.texture,
+                        expected.shade,
+                    )
+                );
+                index += 1;
+            }
+        }
+        assert_eq!(index, page.quads.len());
+    }
+}
+
+#[test]
 fn each_cell_returns_the_original_ordered_surfaces_including_page_seams_and_fluids() {
     let mut values = vec![0; 18 * 2 * 3];
     for (i, v) in values.iter_mut().enumerate() {

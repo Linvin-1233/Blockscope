@@ -115,5 +115,4 @@ fn approved_path(value: &Value) -> Option<String> {
 }
 
 #[cfg(test)]
-#[path = "entity_sync_tests.rs"]
 mod tests;

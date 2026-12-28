@@ -111,6 +111,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err("GPU cache did not settle within 1000 frames".into());
     }
     session.set_gpu_timing_enabled(timing);
+    let upload_diagnostics = std::env::var_os("BLOCKSCOPE_RESIDENCY_UPLOADS").is_some();
+    session.set_upload_diagnostics_enabled(upload_diagnostics);
+    let mut upload_rows = Vec::with_capacity(samples);
     let mut rows = Vec::with_capacity(samples);
     let mut segment_rows: Vec<[u64; 12]> = Vec::with_capacity(samples);
     let mut last = Default::default();
@@ -139,6 +142,30 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             return Err(format!("incomplete frame: {} missing pages", stats.missing_pages).into());
         }
         if step >= 5 {
+            if upload_diagnostics {
+                let diagnostics = session.residency_upload_diagnostics();
+                upload_rows.push(serde_json::json!({
+                    "index": index,
+                    "yaw": options.yaw,
+                    "opaqueStreamCompactBytes": diagnostics.opaque_stream.compact_bytes,
+                    "opaqueStreamFallbackBytes": diagnostics.opaque_stream.fallback_bytes,
+                    "translucentStreamCompactBytes": diagnostics.translucent_stream.compact_bytes,
+                    "translucentStreamFallbackBytes": diagnostics.translucent_stream.fallback_bytes,
+                    "opaqueCacheCompactBytes": diagnostics.opaque_cache.compact_bytes,
+                    "opaqueCacheFallbackBytes": diagnostics.opaque_cache.fallback_bytes,
+                    "translucentCacheCompactBytes": diagnostics.translucent_cache.compact_bytes,
+                    "translucentCacheFallbackBytes": diagnostics.translucent_cache.fallback_bytes,
+                    "streamBytes": diagnostics.opaque_stream.vertex_bytes + diagnostics.translucent_stream.vertex_bytes,
+                    "cacheBytes": diagnostics.opaque_cache.vertex_bytes + diagnostics.translucent_cache.vertex_bytes,
+                    "originBytes": diagnostics.origin_bytes,
+                    "hostBytes": diagnostics.host_bytes,
+                    "repeatedStreamBytes": diagnostics.repeated_stream_bytes,
+                    "reloadBytes": diagnostics.reload_bytes,
+                    "reloads": diagnostics.reloads,
+                    "reloadIntervalFrames": diagnostics.reload_interval_frames,
+                    "legacyUploadBytes": stats.streamed_geometry_bytes + stats.cache_upload_bytes,
+                }));
+            }
             rows.push([
                 frame_us,
                 submit_us,
@@ -196,6 +223,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ];
     let mut report = serde_json::json!({
         "scene": args[1], "samples": samples, "gpuTimeSource": last.gpu.gpu_time_source,
+        "uploadDiagnostics": upload_rows,
         "budgetBytes": session.effective_budget_bytes(), "ramBytes": last.ram_geometry_bytes,
         "resident": last.resident_pages, "wanted": last.total_regions,
         "missing": last.missing_pages, "quads": last.visible_quads,

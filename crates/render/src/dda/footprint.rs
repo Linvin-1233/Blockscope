@@ -48,7 +48,7 @@ pub(super) fn index_overhangs(
     // Store only exceptions, and discard them as soon as the index is built.
     let mut entries = Vec::new();
     for (r, region) in scene.regions.iter().enumerate() {
-        for (s, state) in region.palette.iter().enumerate() {
+        for (s, state) in region.used_palette() {
             if let Some(span) = Footprint::outside_cell(&catalog.resolve(state).model) {
                 budget.push(&mut entries, ([r, s], span))?;
             }

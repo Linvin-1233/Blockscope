@@ -9,6 +9,7 @@ mod bin;
 mod downsample;
 mod geometry;
 mod gpu;
+mod pixel_counters;
 mod policy;
 pub(crate) mod project;
 mod spill;
@@ -33,8 +34,8 @@ pub(crate) use gpu::production_wall_summary;
 #[cfg(feature = "gpu")]
 pub use gpu::{
     GpuAdapterInfo, GpuFrameSession, GpuPresenter, GpuRenderSession, LayoutDecision,
-    PageResidencySession, PresentationTimings, StreamSegmentLayer, StreamSegments,
-    host_cache_budget,
+    PageResidencySession, PresentationTimings, ResidencyLayerUpload, ResidencyUploadDiagnostics,
+    StreamSegmentLayer, StreamSegments, host_cache_budget,
 };
 pub use policy::{
     BackendDecision, BackendPolicyInput, GpuAdapterKind, decide_backend, select_backend,
@@ -44,6 +45,7 @@ use bin::{bin_quads, bin_triangles, effective_tile_size, tile_jobs, worker_count
 pub(crate) use downsample::downsample;
 pub(crate) use geometry::{open_edge, quad_bounds, quad_misses_sample_grid};
 use gpu::{GpuFailure, try_render as try_gpu_render};
+use pixel_counters::PixelCounters;
 use project::{QuadRender, QuadTable, Triangle, project_mesh_pages};
 use stream::chunk_ranges;
 pub use stream::{BandRenderer, BandResult, StreamingRenderer};
@@ -470,7 +472,9 @@ fn rasterize(
     };
 
     let mut output = vec![0u8; (u64::from(width) * u64::from(height) * 4) as usize];
+    let mut pixel_counters = PixelCounters::default();
     for tile in &tiles {
+        pixel_counters.add(&tile.samples);
         statistics.pixels_tested += tile.pixels_tested;
         statistics.pixels_written += tile.pixels_written;
 
@@ -483,6 +487,7 @@ fn rasterize(
                 .copy_from_slice(&tile.rgba[source_start..source_start + row_bytes]);
         }
     }
+    pixel_counters.print();
 
     if options.supersample > 1 {
         downsample(

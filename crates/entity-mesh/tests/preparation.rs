@@ -280,7 +280,54 @@ fn pure_block_report_keeps_missing_texture_paths() {
 }
 
 #[test]
-fn unused_portal_palette_entries_do_not_request_textures() {
+fn structured_preparation_keeps_unused_palette_models_and_portal_asset_policy() {
+    let original = scene("minecraft:stone", false, false);
+    let unused = BlockStateKey::simple("minecraft:oak_slab");
+    let portal = BlockStateKey::simple("minecraft:end_gateway");
+    let mut region = original.regions[0].clone();
+    region.palette.extend([unused.clone(), portal.clone()]);
+    let scene = Scene::new(original.metadata, vec![region], Vec::new()).unwrap();
+    let materials =
+        blockscope_material::MaterialSet::open(blockscope_material::AssetSource::new()).unwrap();
+    for source in [None, Some(&materials)] {
+        let prepared = prepare_scene_mesh(
+            &scene,
+            source,
+            &MeshLimits::default(),
+            ScenePreparationOptions {
+                mesh: blockscope_mesh::MeshBuildOptions {
+                    structured: true,
+                    ..Default::default()
+                },
+                threads: 1,
+                ..Default::default()
+            },
+            None,
+        )
+        .unwrap();
+        assert_eq!(prepared.snapshot.is_some(), source.is_some());
+        if let Some(snapshot) = &prepared.snapshot {
+            assert!(snapshot.contains(&unused));
+            assert!(!snapshot.contains(&portal));
+        }
+        let direct = match source {
+            Some(materials) => blockscope_mesh::BlockCatalog::resolve(materials, &unused),
+            None => blockscope_mesh::BlockCatalog::resolve(
+                &blockscope_mesh::ColorBlockCatalog::default(),
+                &unused,
+            ),
+        };
+        let id = prepared.mesh.state_id(&unused.name).unwrap();
+        assert_eq!(
+            prepared.mesh.state_model(id).unwrap(),
+            direct.model.as_ref()
+        );
+        assert_eq!(prepared.mesh.states[id as usize].color, direct.color);
+    }
+}
+
+#[test]
+fn unused_palette_entries_do_not_request_textures_or_expand_bounds() {
     let original = scene("minecraft:stone", false, false);
     let mut region = original.regions[0].clone();
     region.size = [2, 1, 1];
@@ -288,6 +335,8 @@ fn unused_portal_palette_entries_do_not_request_textures() {
     region.palette.extend([
         BlockStateKey::simple("minecraft:end_gateway"),
         BlockStateKey::simple("minecraft:end_portal"),
+        BlockStateKey::simple("minecraft:red_banner"),
+        BlockStateKey::simple("example:unused_missing_model"),
     ]);
     let scene = Scene::new(original.metadata, vec![region], Vec::new()).unwrap();
     let materials =
@@ -306,6 +355,12 @@ fn unused_portal_palette_entries_do_not_request_textures() {
         ["block/stone"]
     );
     assert_eq!(materials.textures().missing_paths(), ["block/stone"]);
+    assert_eq!(prepared.render_bounds, scene.bounds);
+    assert!(!blockscope_entity_mesh::requires_prepared_bounds(&scene));
+    assert_eq!(
+        blockscope_entity_mesh::static_block_render_bounds(&scene).unwrap(),
+        scene.bounds
+    );
 }
 
 #[test]

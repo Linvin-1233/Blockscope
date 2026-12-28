@@ -14,52 +14,65 @@ mod budget;
 #[cfg(feature = "gpu")]
 mod compact;
 #[cfg(all(feature = "gpu", test))]
-#[path = "compute_probe.rs"]
+#[path = "probes/compute_probe.rs"]
 mod compute_probe;
 #[cfg(feature = "gpu")]
 mod cull;
 #[cfg(all(feature = "gpu", test))]
-#[path = "cull_probe.rs"]
+#[path = "probes/cull_probe.rs"]
 mod cull_probe;
 #[cfg(feature = "gpu")]
 mod draw;
 #[cfg(all(feature = "gpu", test))]
-#[path = "draw_call_probe.rs"]
+#[path = "probes/draw_call_probe.rs"]
 mod draw_call_probe;
 #[cfg(feature = "gpu")]
 mod frame;
 #[cfg(feature = "gpu")]
+mod indexed;
+#[cfg(feature = "gpu")]
 mod instance;
 #[cfg(all(feature = "gpu", test))]
-#[path = "occlusion_probe.rs"]
+#[path = "probes/occlusion_probe.rs"]
 mod occlusion_probe;
 #[cfg(all(feature = "gpu", test))]
-#[path = "overlap_probe.rs"]
+#[path = "probes/overlap_probe.rs"]
 mod overlap_probe;
 #[cfg(feature = "gpu")]
 mod present;
 #[cfg(all(feature = "gpu", test))]
-#[path = "record_compress_probe.rs"]
+#[path = "probes/record_compress_probe.rs"]
 mod record_compress_probe;
 #[cfg(feature = "gpu")]
 mod residency;
 #[cfg(feature = "gpu")]
+pub use residency::{ResidencyLayerUpload, ResidencyUploadDiagnostics};
+#[cfg(feature = "gpu")]
+#[path = "residency/alloc.rs"]
 mod residency_alloc;
 #[cfg(feature = "gpu")]
+#[path = "residency/cache.rs"]
 mod residency_cache;
 #[cfg(feature = "gpu")]
+#[path = "residency/encode.rs"]
 mod residency_encode;
 #[cfg(feature = "gpu")]
+#[path = "residency/fallback.rs"]
 mod residency_fallback;
 #[cfg(feature = "gpu")]
+#[path = "residency/segments.rs"]
 mod residency_segments;
 #[cfg(feature = "gpu")]
+#[path = "residency/select.rs"]
 mod residency_select;
 #[cfg(feature = "gpu")]
+#[path = "residency/setup.rs"]
 mod residency_setup;
 #[cfg(feature = "gpu")]
+#[path = "residency/storage.rs"]
 mod residency_storage;
 #[cfg(feature = "gpu")]
+#[path = "residency/wboit.rs"]
 mod residency_wboit;
 #[cfg(feature = "gpu")]
 mod resolve;
@@ -75,10 +88,10 @@ mod targets;
 #[cfg(feature = "gpu")]
 mod translucent;
 #[cfg(all(feature = "gpu", test))]
-#[path = "unpack_probe.rs"]
+#[path = "probes/unpack_probe.rs"]
 mod unpack_probe;
 #[cfg(all(feature = "gpu", test))]
-#[path = "upload_probe.rs"]
+#[path = "probes/upload_probe.rs"]
 mod upload_probe;
 #[cfg(feature = "gpu")]
 mod vertex;

@@ -1,12 +1,12 @@
 use super::geometry::bounds;
 use super::project::Triangle;
-use std::collections::BTreeMap;
 use std::fs::File;
-use std::io::{self, BufReader, BufWriter, Read, Write};
+use std::io::{self, BufWriter, Read, Write};
 use std::path::PathBuf;
 use std::sync::mpsc::{SyncSender, sync_channel};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
 
 /// Triangles retained in memory before translucent spill starts.
 pub(super) const DEFAULT_TRANSLUCENT_BUDGET: usize = 262_144;
@@ -16,8 +16,10 @@ const WRITER_QUEUE: usize = 16;
 
 /// Tiles per bucket edge. A bucket is read and rendered as one bounded batch.
 const BUCKET_TILES: u32 = 4;
-const WRITE_BUFFER: usize = 64 * 1024;
-const READ_BUFFER: usize = 64 * 1024;
+type BucketCounts = [usize; (BUCKET_TILES * BUCKET_TILES) as usize];
+// Pay for the exact tile capacities out of the existing per-bucket buffer.
+const WRITE_BUFFER: usize = 64 * 1024 - size_of::<BucketCounts>();
+const READ_RECORDS: usize = 64 * 1024 / Triangle::RECORD_BYTES;
 
 pub(super) struct TranslucentStore {
     camera: crate::Camera,
@@ -99,6 +101,13 @@ impl TranslucentStore {
     }
 }
 
+#[derive(Default)]
+pub(super) struct WriterTiming {
+    pub(super) total: Duration,
+    pub(super) join: Duration,
+    pub(super) flush: Duration,
+}
+
 pub(super) enum TranslucentParts {
     Memory(Vec<Triangle>),
     Spilled(SpillReader),
@@ -162,13 +171,27 @@ impl TranslucentWriter {
         }
     }
 
-    pub(super) fn finish(mut self) -> io::Result<TranslucentParts> {
+    pub(super) fn finish(mut self) -> io::Result<(TranslucentParts, WriterTiming)> {
+        let total_started = Instant::now();
         drop(self.sender.take());
         let handle = self.handle.take().expect("translucent writer is active");
-        match handle.join() {
-            Ok(result) => result?.finish(),
-            Err(_) => Err(io::Error::other("translucent writer panicked")),
-        }
+        let started = (std::env::var_os("BLOCKSCOPE_STREAM_TIMING").is_some()).then(Instant::now);
+        let result = match handle.join() {
+            Ok(result) => result?,
+            Err(_) => return Err(io::Error::other("translucent writer panicked")),
+        };
+        let join = started.map_or(Duration::ZERO, |started| started.elapsed());
+        let flush_started = started.map(|_| Instant::now());
+        let parts = result.finish()?;
+        let flush = flush_started.map_or(Duration::ZERO, |started| started.elapsed());
+        Ok((
+            parts,
+            WriterTiming {
+                total: total_started.elapsed(),
+                join,
+                flush,
+            },
+        ))
     }
 }
 
@@ -184,6 +207,7 @@ impl Drop for TranslucentWriter {
 struct SpillStore {
     dir: tempfile::TempDir,
     writers: Vec<BufWriter<File>>,
+    counts: Vec<BucketCounts>,
     tiles_x: u32,
     tiles_y: u32,
     tile_size: f64,
@@ -207,6 +231,7 @@ impl SpillStore {
 
         Ok(Self {
             dir,
+            counts: vec![BucketCounts::default(); writers.len()],
             writers,
             tiles_x,
             tiles_y,
@@ -225,14 +250,16 @@ impl SpillStore {
         let min_y = (bbox[1] / self.tile_size).floor().clamp(0.0, max_tile_y) as u32;
         let max_y = (bbox[3] / self.tile_size).floor().clamp(0.0, max_tile_y) as u32;
 
-        // Encode the triangle once; only the tile index changes per record.
+        // The tile field is local to the bucket, so the reader can scatter
+        // directly into pre-sized lists without searching a map per record.
         let mut record = triangle.encode_record(0);
         for tile_y in min_y..=max_y {
             for tile_x in min_x..=max_x {
-                let tile_index = tile_y * self.tiles_x + tile_x;
+                let slot = (tile_y % BUCKET_TILES) * BUCKET_TILES + tile_x % BUCKET_TILES;
                 let bucket = (tile_y / BUCKET_TILES) * self.bucket_cols + tile_x / BUCKET_TILES;
-                record[0..4].copy_from_slice(&tile_index.to_le_bytes());
+                record[0..4].copy_from_slice(&slot.to_le_bytes());
                 self.writers[bucket as usize].write_all(&record)?;
+                self.counts[bucket as usize][slot as usize] += 1;
             }
         }
         Ok(())
@@ -242,31 +269,32 @@ impl SpillStore {
         let Self {
             dir,
             mut writers,
+            counts,
             tiles_x,
-            tiles_y,
-            tile_size: _,
-            bucket_cols,
+            ..
         } = self;
         for writer in &mut writers {
             writer.flush()?;
         }
         drop(writers);
 
-        let bucket_rows = tiles_y.div_ceil(BUCKET_TILES);
         Ok(SpillReader {
-            _dir: dir,
+            dir,
             tiles_x,
-            tiles_y,
-            bucket_count: bucket_cols * bucket_rows,
+            counts,
         })
     }
 }
 
 pub(super) struct SpillReader {
-    _dir: tempfile::TempDir,
+    dir: tempfile::TempDir,
     tiles_x: u32,
-    tiles_y: u32,
-    bucket_count: u32,
+    counts: Vec<BucketCounts>,
+}
+
+pub(super) struct SpillBucket {
+    pub(super) tiles: Vec<(usize, Vec<Triangle>)>,
+    pub(super) bytes: u64,
 }
 
 impl SpillReader {
@@ -276,41 +304,95 @@ impl SpillReader {
     }
 
     pub(super) fn bucket_count(&self) -> u32 {
-        self.bucket_count
+        self.counts.len() as u32
     }
 
     /// Read one bucket. Buckets own disjoint tile sets, so independent readers
     /// can render in parallel without changing per-tile order.
-    pub(super) fn read_bucket(&self, bucket: u32) -> io::Result<BTreeMap<u32, Vec<Triangle>>> {
-        if bucket >= self.bucket_count {
+    pub(super) fn read_bucket(&self, bucket: u32) -> io::Result<SpillBucket> {
+        let Some(counts) = self.counts.get(bucket as usize) else {
             return Err(invalid("translucent spill has an invalid bucket"));
-        }
-        let path: PathBuf = self._dir.path().join(format!("bucket-{bucket}.bin"));
-        let file = File::open(path)?;
-        let length = file.metadata()?.len();
-        let record_size = Triangle::RECORD_BYTES as u64;
-        if length % record_size != 0 {
+        };
+        let path: PathBuf = self.dir.path().join(format!("bucket-{bucket}.bin"));
+        let mut file = File::open(path)?;
+        let bytes = file.metadata()?.len();
+        let mut remaining = counts.iter().sum::<usize>();
+        if bytes != remaining as u64 * Triangle::RECORD_BYTES as u64 {
             return Err(invalid("translucent spill has a truncated record"));
         }
 
-        let mut reader = BufReader::with_capacity(READ_BUFFER, file);
-        let mut records = BTreeMap::new();
-        let mut buffer = [0u8; Triangle::RECORD_BYTES];
-        for _ in 0..length / record_size {
-            reader.read_exact(&mut buffer)?;
-            let (tile_index, triangle) = Triangle::decode_record(&buffer);
-            if tile_index >= self.tiles_x * self.tiles_y {
-                return Err(invalid("translucent spill has an invalid tile"));
+        let mut bins = counts.map(Vec::with_capacity);
+        let mut buffer = vec![[0u8; Triangle::RECORD_BYTES]; READ_RECORDS.min(remaining)];
+        while remaining != 0 {
+            let count = remaining.min(buffer.len());
+            let batch = &mut buffer[..count];
+            file.read_exact(batch.as_flattened_mut())?;
+            for record in batch {
+                let (slot, triangle) = Triangle::decode_record(record);
+                let slot = slot as usize;
+                if slot >= bins.len() || bins[slot].len() == counts[slot] {
+                    return Err(invalid("translucent spill has an invalid tile"));
+                }
+                bins[slot].push(triangle);
             }
-            records
-                .entry(tile_index)
-                .or_insert_with(Vec::new)
-                .push(triangle);
+            remaining -= count;
         }
-        Ok(records)
+
+        let cols = self.tiles_x.div_ceil(BUCKET_TILES);
+        let x0 = bucket % cols * BUCKET_TILES;
+        let y0 = bucket / cols * BUCKET_TILES;
+        let mut tiles = Vec::with_capacity(counts.iter().filter(|&&n| n != 0).count());
+        for (slot, triangles) in bins.into_iter().enumerate() {
+            if !triangles.is_empty() {
+                let x = x0 + slot as u32 % BUCKET_TILES;
+                let y = y0 + slot as u32 / BUCKET_TILES;
+                tiles.push(((y * self.tiles_x + x) as usize, triangles));
+            }
+        }
+        Ok(SpillBucket { tiles, bytes })
     }
 }
 
 fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use blockscope_scene::Bounds;
+
+    #[test]
+    fn interleaved_partial_buckets_preserve_equal_depth_order_across_reads() {
+        let camera = crate::Camera::new(
+            &Bounds {
+                min: [0; 3],
+                max_exclusive: [1; 3],
+            },
+            &Default::default(),
+        )
+        .unwrap();
+        let mut spill = SpillStore::new(6, 6, 8).unwrap();
+        for i in 0..1024u32 {
+            let mut triangle = Triangle::for_test(1.0);
+            triangle.points = [[31., 31., 1.], [42., 31., 1.], [31., 42., 1.]];
+            triangle.color = i.to_le_bytes();
+            spill.push(triangle, &camera).unwrap();
+        }
+        let reader = spill.finish().unwrap();
+        let mut indices = Vec::new();
+        for bucket in reader.buckets_for_rows(3..6) {
+            for (index, triangles) in reader.read_bucket(bucket).unwrap().tiles {
+                indices.push(index);
+                assert!(
+                    triangles
+                        .iter()
+                        .map(|t| u32::from_le_bytes(t.color))
+                        .eq(0..1024u32)
+                );
+            }
+        }
+        indices.sort_unstable();
+        assert_eq!(indices, [21, 22, 23, 27, 28, 29, 33, 34, 35]);
+    }
 }

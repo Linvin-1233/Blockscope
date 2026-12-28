@@ -22,9 +22,10 @@ pub use surface::{SurfaceCatalog, SurfaceScratch};
 
 pub use count::{count_mesh_quads, estimate_mesh_quads};
 pub use stream::{
-    build_mesh_streaming, build_mesh_streaming_owned, build_mesh_streaming_owned_with_options,
-    build_mesh_streaming_owned_with_options_and_progress, build_mesh_streaming_with_options,
-    build_mesh_streaming_with_options_and_progress, try_stream_mesh,
+    MeshStream, build_mesh_streaming, build_mesh_streaming_owned,
+    build_mesh_streaming_owned_with_options, build_mesh_streaming_owned_with_options_and_progress,
+    build_mesh_streaming_with_options, build_mesh_streaming_with_options_and_progress,
+    try_stream_mesh,
 };
 
 /// Whether a page build emits geometry or only counts what it would emit.
@@ -376,7 +377,11 @@ impl<'a> PageMesher<'a> {
         // greedy merging keeps every quad in the pending list.
         options.validate()?;
         let view = SceneBlockView::new(scene, limits)?;
-        let tables = PaletteTables::new(scene, catalog);
+        let tables = if options.structured {
+            PaletteTables::new_structured(scene, catalog)
+        } else {
+            PaletteTables::new(scene, catalog)
+        };
         Ok(Self {
             scene,
             view: Arc::new(view),
@@ -716,52 +721,4 @@ fn should_cull(
     }
 
     neighbor.state_id == block.state_id
-}
-
-fn vertex_ao(grid: &PageGrid, local_index: usize, quad: &ModelQuad, corner: [f32; 3]) -> u8 {
-    let Some(face) = quad.cullface else {
-        return 3;
-    };
-
-    let (u_axis, v_axis) = face.tangents();
-    let u = corner[u_axis];
-    let v = corner[v_axis];
-    if !(u == 0.0 || u == 16.0) || !(v == 0.0 || v == 16.0) {
-        return 3;
-    }
-
-    let du = if u == 16.0 { 1 } else { -1 };
-    let dv = if v == 16.0 { 1 } else { -1 };
-    let normal = face.offset();
-    let side1 = shifted(normal, u_axis, du);
-    let side2 = shifted(normal, v_axis, dv);
-    let corner_pos = {
-        let mut offset = shifted(normal, u_axis, du);
-        offset[v_axis] += dv as i32;
-        offset
-    };
-
-    let s1 = occludes_offset(grid, local_index, side1);
-    let s2 = occludes_offset(grid, local_index, side2);
-    let c = occludes_offset(grid, local_index, corner_pos);
-    if s1 && s2 {
-        return 0;
-    }
-
-    match u8::from(s1) + u8::from(s2) + u8::from(c) {
-        0 => 3,
-        1 => 2,
-        2 => 1,
-        _ => 0,
-    }
-}
-
-fn occludes_offset(grid: &PageGrid, local_index: usize, offset: [i32; 3]) -> bool {
-    grid.occludes_index(local_index.wrapping_add_signed(PageGrid::offset_delta(offset)))
-}
-
-fn shifted(base: [i64; 3], axis: usize, delta: i64) -> [i32; 3] {
-    let mut position = [base[0] as i32, base[1] as i32, base[2] as i32];
-    position[axis] += delta as i32;
-    position
 }

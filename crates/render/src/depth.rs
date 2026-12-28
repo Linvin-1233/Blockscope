@@ -28,6 +28,25 @@ impl Plane {
         (self.coordinate - camera.ray_origin_component(a, xy)) / camera.forward()[a]
     }
 
+    // Ray depth is monotone in each screen coordinate. Evaluate it at the
+    // nearest sample corner, with exactly the same rounding as the pixel loop.
+    pub fn nearest_depth(self, camera: &Camera, min: [i32; 2], max: [i32; 2]) -> f64 {
+        let a = self.axis;
+        let forward = camera.forward()[a].is_sign_negative();
+        let x = if camera.right()[a].is_sign_negative() == forward {
+            max[0]
+        } else {
+            min[0]
+        };
+        // Increasing screen y goes against camera up.
+        let y = if camera.up()[a].is_sign_negative() == forward {
+            min[1]
+        } else {
+            max[1]
+        };
+        self.depth(camera, [f64::from(x) + 0.5, f64::from(y) + 0.5])
+    }
+
     // An axis-aligned face needs one world coordinate instead of separate vertex
     // depths. Store an exact expansion in the existing three depth slots,
     // including on the compact f32 path. XY and the sort key stay unchanged.
@@ -40,11 +59,16 @@ impl Plane {
             return 0;
         };
         let high = f64::from(plane.coordinate as f32);
-        let low = f64::from((plane.coordinate - high) as f32);
-        let tail = f64::from((plane.coordinate - high - low) as f32);
-        if high + low + tail != plane.coordinate {
-            return 0;
-        }
+        let (low, tail) = if high == plane.coordinate {
+            (0., 0.)
+        } else {
+            let low = f64::from((plane.coordinate - high) as f32);
+            let tail = f64::from((plane.coordinate - high - low) as f32);
+            if high + low + tail != plane.coordinate {
+                return 0;
+            }
+            (low, tail)
+        };
         points[0][2] = high;
         points[1][2] = low;
         points[2][2] = tail;
@@ -64,6 +88,44 @@ mod tests {
     use super::*;
     use crate::RenderOptions;
     use blockscope_scene::Bounds;
+
+    #[test]
+    fn nearest_sample_matches_exhaustive_plane_depth_for_each_view_direction() {
+        let bounds = Bounds {
+            min: [29_000_000, -10, -29_000_000],
+            max_exclusive: [29_000_032, 22, -28_999_968],
+        };
+        for yaw in [0.0, 37.0, 130.0, 225.0, 310.0] {
+            for elevation in [-42.0, 0.0, 31.0] {
+                let camera = Camera::new(
+                    &bounds,
+                    &RenderOptions {
+                        yaw,
+                        elevation,
+                        ..RenderOptions::default()
+                    },
+                )
+                .unwrap();
+                for (axis, min) in bounds.min.into_iter().enumerate() {
+                    if camera.forward()[axis].abs() <= 8.0 * f64::EPSILON {
+                        continue;
+                    }
+                    let plane = Plane {
+                        axis,
+                        coordinate: min as f64 + 0.125,
+                    };
+                    let mut nearest = f64::INFINITY;
+                    for y in 27..=39 {
+                        for x in 13..=29 {
+                            let xy = [f64::from(x) + 0.5, f64::from(y) + 0.5];
+                            nearest = nearest.min(plane.depth(&camera, xy));
+                        }
+                    }
+                    assert_eq!(plane.nearest_depth(&camera, [13, 27], [29, 39]), nearest);
+                }
+            }
+        }
+    }
 
     #[test]
     fn packed_coordinate_survives_f32_storage_without_collapsing_close_faces() {

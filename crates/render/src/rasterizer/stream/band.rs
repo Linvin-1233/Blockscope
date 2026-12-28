@@ -111,12 +111,16 @@ impl<'a> BandRenderer<'a> {
         for page in pages {
             push_page_quads::<P>(
                 page,
-                &self.camera,
-                self.options,
-                self.textures,
+                &page.quads,
+                &super::Projection {
+                    camera: &self.camera,
+                    options: self.options,
+                    textures: self.textures,
+                },
                 &mut self.stats,
                 &mut opaque,
                 &mut trans,
+                None,
             );
             for q in opaque.drain(..) {
                 let bounds = crate::rasterizer::geometry::quad_bounds(&q.points.map(P::to_f64));
@@ -169,6 +173,7 @@ impl<'a> BandRenderer<'a> {
         let mut last_bucket = None;
         let opaque_capacity = self.geometry.capacity();
         let mut peak = 0;
+        let mut pixel_counters = PixelCounters::default();
         let mut replay_time = Duration::ZERO;
         let mut encode_time = Duration::ZERO;
         for (i, band) in self.layout.bands().enumerate() {
@@ -192,6 +197,8 @@ impl<'a> BandRenderer<'a> {
                         bins,
                         quads,
                         translucent: vec![],
+                        hidden_glass: 0,
+                        rejected: Default::default(),
                         statistics: Default::default(),
                     }];
                     workers.for_each(&touched, |&idx| {
@@ -225,8 +232,7 @@ impl<'a> BandRenderer<'a> {
                         reader.buckets_for_rows(win.start / self.size..win.end.div_ceil(self.size))
                     {
                         let records = reader.read_bucket(bucket).map_err(storage_error)?;
-                        let bytes = records.values().map(|r| r.len() as u64).sum::<u64>()
-                            * Triangle::RECORD_BYTES as u64;
+                        let bytes = records.bytes;
                         translucent_read += bytes;
                         if last_bucket.is_none_or(|b| bucket > b) {
                             translucent_written += bytes;
@@ -244,7 +250,8 @@ impl<'a> BandRenderer<'a> {
                     }
                 }
             }
-            let (pixels, bytes) = resolve_tiles(tiles, o, win, &mut self.stats);
+            let (pixels, bytes) =
+                resolve_tiles(tiles, o, win, &mut self.stats, &mut pixel_counters);
             peak = peak.max(bytes);
             replay_time += start.elapsed();
             let start = Instant::now();
@@ -254,6 +261,7 @@ impl<'a> BandRenderer<'a> {
         let start = Instant::now();
         sink.finish()?;
         encode_time += start.elapsed();
+        pixel_counters.print();
         Ok(BandResult {
             statistics: self.stats,
             peak_pixel_bytes: peak,
@@ -296,6 +304,7 @@ fn resolve_tiles(
     options: &RenderOptions,
     win: Range<u32>,
     stats: &mut RenderStatistics,
+    pixel_counters: &mut PixelCounters,
 ) -> (Vec<u8>, usize) {
     let width = options.internal_width();
     let height = win.end - win.start;
@@ -303,6 +312,7 @@ fn resolve_tiles(
     let mut peak = pixels.capacity();
     for tile in tiles {
         let mut tile = tile.into_inner().expect("stream tile mutex poisoned");
+        pixel_counters.add(&tile.counters.samples);
         peak += tile.colors.capacity() * size_of::<[f32; 4]>()
             + tile.depths.capacity() * size_of::<f64>();
         stats.pixels_tested += tile.counters.pixels_tested;
@@ -350,7 +360,8 @@ mod tests {
                 tile.colors[0] = [1.0, 0., 0., 1. / 255.];
             }
             assert_eq!(count, 74 * win.len());
-            let (bytes, peak) = resolve_tiles(tiles, &opts, win, &mut stats);
+            let (bytes, peak) =
+                resolve_tiles(tiles, &opts, win, &mut stats, &mut PixelCounters::default());
             assert_eq!(&bytes[..4], &[255, 0, 0, 0]);
             assert_eq!(bytes.len(), band.len() * 37 * 4);
             assert!(peak <= count * 28 + bytes.len());

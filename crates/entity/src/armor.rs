@@ -6,7 +6,6 @@ use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 
-#[path = "zombie_armor.rs"]
 mod zombie_armor;
 
 #[derive(Deserialize)]

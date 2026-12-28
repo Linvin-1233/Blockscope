@@ -1,21 +1,30 @@
 mod band;
+mod early_depth;
+#[cfg(test)]
+mod occlusion_tests;
+mod timing;
 pub use band::{BandRenderer, BandResult};
+use timing::ResolveTiming;
 
 use super::RenderStatistics;
 use super::bin::{BinSet, TileJob, bin_triangles, effective_tile_size, tile_jobs, worker_count};
 use super::downsample::downsample;
 use super::geometry::to_u8;
-use super::project::{QuadTable, Triangle, merge_page_statistics, push_page_quads};
-use super::spill::{
-    DEFAULT_TRANSLUCENT_BUDGET, TranslucentParts, TranslucentStore, TranslucentWriter,
+use super::pixel_counters::PixelCounters;
+use super::project::occlusion::{CompletedDepth, DepthBounds, RejectedCoverage};
+use super::project::{
+    Projection, QuadPoint, QuadRender, QuadTable, Triangle, merge_page_statistics, push_page_quads,
+    push_page_quads_with_depth,
 };
-use super::tile::{TileBuffer, TileCounters};
+use super::spill::{
+    DEFAULT_TRANSLUCENT_BUDGET, SpillBucket, TranslucentParts, TranslucentStore, TranslucentWriter,
+};
+use super::tile::{DepthTile, TileBuffer, TileCounters};
 use crate::{Background, Camera, RenderError, RenderOptions, RenderOutput, RenderPrecision};
 use blockscope_material::TextureSet;
 use blockscope_mesh::{MeshPage, RenderLayer};
 use blockscope_parallel::Workers;
 use blockscope_scene::Scene;
-use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -35,8 +44,12 @@ pub struct StreamingRenderer<'a> {
     options: &'a RenderOptions,
     textures: Option<&'a TextureSet>,
     tiles: Vec<Mutex<StreamTile>>,
+    completed_depth: DepthBounds,
+    pending_depth_tiles: Vec<usize>,
     translucent: TranslucentWriter,
-    bin_pool: Vec<BinSet>,
+    hidden_glass: u64,
+    hidden_samples: [u64; 4],
+    parts: Vec<ChunkPart>,
     statistics: RenderStatistics,
     threads: usize,
     workers: Workers,
@@ -104,11 +117,15 @@ impl<'a> StreamingRenderer<'a> {
             options,
             textures,
             tiles,
+            completed_depth: DepthBounds::new(width, height, tile_size),
+            pending_depth_tiles: Vec::new(),
             translucent: TranslucentWriter::new(TranslucentStore::new(
                 budget, tiles_x, tiles_y, tile_size, &camera,
             )),
             camera,
-            bin_pool: Vec::new(),
+            hidden_glass: 0,
+            hidden_samples: [0; 4],
+            parts: Vec::new(),
             statistics,
             threads,
             workers: Workers::new(threads),
@@ -140,42 +157,88 @@ impl<'a> StreamingRenderer<'a> {
         ))
     }
 
+    /// A one-view palette predicate for `MeshStream::try_for_each`. Use the
+    /// same camera and material exceptions as per-quad projection. The caller
+    /// counts omitted faces as culled backfaces in the final statistics.
+    pub fn model_face_filter(&self) -> impl Fn(&blockscope_mesh::ModelQuad) -> bool + use<'a> {
+        let camera = self.camera.clone();
+        let textures = self.textures;
+        move |face| {
+            super::project::visible_normal(&camera, face.normal, textures, face.texture).is_some()
+        }
+    }
+
     /// Project and rasterize the next contiguous run of mesh pages.
     pub fn render_pages(&mut self, pages: &[MeshPage]) -> Result<(), RenderError> {
         if pages.is_empty() {
             return Ok(());
         }
 
-        // Each worker projects a contiguous run of pages, so merging the parts
+        // The last batch needs no summary unless another projection follows.
+        // Refresh only its touched tiles, with all raster workers already joined.
+        let depth_started = Instant::now();
+        for index in self.pending_depth_tiles.drain(..) {
+            let tile = self.tiles[index]
+                .get_mut()
+                .expect("stream tile mutex poisoned");
+            self.completed_depth.update(tile.job, &tile.depths);
+        }
+        self.tile_time += depth_started.elapsed();
+
+        // Each worker projects a contiguous run of faces, so merging the parts
         // in worker order keeps the draw order identical to the serial path.
         // Projection joins before the tile pass, including when a worker panics.
-        let slices = page_slices(pages, self.threads);
-        let bins = self.take_bins(slices.len());
+        let slices = projection_slices(pages, self.threads);
         let project_started = Instant::now();
-        let mut parts = project_slices(
-            pages,
-            &slices,
-            &self.camera,
-            self.options,
-            self.textures,
-            bins,
-            &self.workers,
-        );
+        self.parts.resize_with(slices.len(), || ChunkPart {
+            bins: BinSet::new(self.width, self.height, self.tile_size),
+            quads: match self.options.precision {
+                RenderPrecision::Exact => QuadTable::Exact(Vec::new()),
+                RenderPrecision::Fast => QuadTable::Fast(Vec::new()),
+            },
+            translucent: Vec::new(),
+            hidden_glass: 0,
+            rejected: RejectedCoverage::default(),
+            statistics: RenderStatistics::default(),
+        });
+        let completed_depth = self.completed_depth.ready().then(|| {
+            let tiles = self
+                .tiles
+                .iter_mut()
+                .map(|tile| {
+                    let tile = tile.get_mut().expect("stream tile mutex poisoned");
+                    DepthTile {
+                        camera: &self.camera,
+                        depths: &tile.depths,
+                        x0: tile.job.x0,
+                        y0: tile.job.y0,
+                        width: tile.job.width,
+                        height: tile.job.height,
+                    }
+                })
+                .collect();
+            CompletedDepth::new(&self.completed_depth, tiles, self.tile_size)
+        });
+        let parts = std::mem::take(&mut self.parts);
+        let mut parts = self.workers.map(parts, |index, mut part| {
+            part.project(
+                slices[index],
+                &self.camera,
+                self.options,
+                self.textures,
+                completed_depth.as_ref(),
+            );
+            part
+        });
+        drop(completed_depth);
         self.project_time += project_started.elapsed();
 
         for part in &parts {
             merge_page_statistics(&mut self.statistics, &part.statistics);
+            for (total, count) in self.hidden_samples.iter_mut().zip(part.rejected.samples) {
+                *total += count;
+            }
         }
-
-        // Hand translucent geometry to the writer before the tile pass so the
-        // spill I/O overlaps opaque rasterization. Parts stay in page order.
-        let spill_started = Instant::now();
-        for part in &mut parts {
-            self.translucent
-                .push_many(std::mem::take(&mut part.translucent))
-                .map_err(storage_error)?;
-        }
-        self.spill_time += spill_started.elapsed();
 
         let tile_started = Instant::now();
         let touched: Vec<usize> = (0..self.tiles.len())
@@ -191,25 +254,35 @@ impl<'a> StreamingRenderer<'a> {
         }
         self.tile_time += tile_started.elapsed();
 
-        for part in parts {
-            self.bin_pool.push(part.bins);
+        // Subsequent opaque draws can only bring the nearest depth closer.
+        // Discard fully hidden glass before it consumes a spill record, keeping
+        // each worker's remaining triangles in their original submission order.
+        let spill_started = Instant::now();
+        // Rejected opaque quads would still have populated the old bins. Keep
+        // this batch's original filter activation even if every bin vanished,
+        // so glass storage selection remains identical at budget boundaries.
+        let had_opaque = !touched.is_empty() || parts.iter().any(|part| part.rejected.quads != 0);
+        if !cfg!(target_arch = "wasm32") && had_opaque {
+            self.hidden_glass += self.filter_glass(&mut parts);
         }
+        for part in &mut parts {
+            self.translucent
+                .push_many(std::mem::take(&mut part.translucent))
+                .map_err(storage_error)?;
+            // A single oversized page must not become a permanent high-water
+            // allocation on every worker. Retain at most two chunks of scratch.
+            let cap = (2 * STREAM_QUADS_PER_CHUNK).div_ceil(self.threads);
+            match &mut part.quads {
+                QuadTable::Exact(v) if v.capacity() > cap => *v = Vec::new(),
+                QuadTable::Fast(v) if v.capacity() > cap => *v = Vec::new(),
+                _ => {}
+            }
+        }
+        self.parts = parts;
+        self.pending_depth_tiles = touched;
+        self.spill_time += spill_started.elapsed();
 
         Ok(())
-    }
-
-    /// Take one bin set per projection slice, reusing the previous chunk's
-    /// allocations when possible.
-    fn take_bins(&mut self, count: usize) -> Vec<BinSet> {
-        while self.bin_pool.len() < count {
-            self.bin_pool
-                .push(BinSet::new(self.width, self.height, self.tile_size));
-        }
-        let mut bins: Vec<BinSet> = self.bin_pool.drain(..count).collect();
-        for bin in &mut bins {
-            bin.clear();
-        }
-        bins
     }
 
     /// Resolve translucent geometry, assemble tiles, and downsample.
@@ -218,8 +291,12 @@ impl<'a> StreamingRenderer<'a> {
             options,
             textures,
             tiles,
+            completed_depth,
+            pending_depth_tiles,
             translucent,
-            bin_pool: _,
+            hidden_glass,
+            hidden_samples,
+            parts,
             mut statistics,
             threads,
             workers,
@@ -232,11 +309,20 @@ impl<'a> StreamingRenderer<'a> {
             tile_time,
             camera,
         } = self;
+        drop(parts);
+        drop(completed_depth);
+        drop(pending_depth_tiles);
 
         let resolve_started = Instant::now();
-        let writer_started = Instant::now();
-        let translucent_parts = translucent.finish().map_err(storage_error)?;
-        let writer_wait = writer_started.elapsed();
+        let mut resolve_timing = ResolveTiming::new(timing);
+        let translucent_parts = {
+            let (parts, writer) = translucent.finish().map_err(storage_error)?;
+            let total = writer.total;
+            resolve_timing.writer_join = writer.join;
+            resolve_timing.writer_flush = writer.flush;
+            (parts, total)
+        };
+        let (translucent_parts, writer_wait) = translucent_parts;
         let mut bucket_read_time = Duration::ZERO;
         let mut bucket_render_time = Duration::ZERO;
         match translucent_parts {
@@ -260,39 +346,71 @@ impl<'a> StreamingRenderer<'a> {
                 }
             }
             TranslucentParts::Spilled(reader) => {
-                let reader = &reader;
                 let bucket_count = reader.bucket_count();
+                let scope_timer = resolve_timing.timer();
                 if bucket_count > 0 {
+                    let reader = &reader;
                     std::thread::scope(|scope| -> Result<(), RenderError> {
                         let mut next = Some(scope.spawn(move || reader.read_bucket(0)));
                         for bucket_index in 0..bucket_count {
-                            let read_started = Instant::now();
+                            let read_started = resolve_timing.timer();
                             let bucket = join_bucket(next.take().expect("bucket reader"))?;
-                            bucket_read_time += read_started.elapsed();
+                            let bucket_read = ResolveTiming::elapsed(read_started);
+                            bucket_read_time += bucket_read;
                             let handle = (bucket_index + 1 < bucket_count)
                                 .then(|| scope.spawn(move || reader.read_bucket(bucket_index + 1)));
-                            let render_started = Instant::now();
+                            let render_started = resolve_timing.timer();
                             render_translucent_bucket(
                                 &tiles, 0, &bucket, options, &workers, textures, &camera,
                             );
-                            bucket_render_time += render_started.elapsed();
+                            let bucket_render = ResolveTiming::elapsed(render_started);
+                            bucket_render_time += bucket_render;
+                            let bytes = bucket.bytes;
+                            let drop_started = resolve_timing.timer();
+                            drop(bucket);
+                            let bucket_drop = ResolveTiming::elapsed(drop_started);
+                            resolve_timing.bucket_drop += bucket_drop;
+                            resolve_timing.bucket(
+                                bucket_index,
+                                bytes,
+                                bucket_read,
+                                bucket_render,
+                                bucket_drop,
+                            );
                             next = handle;
                         }
                         Ok(())
                     })?;
                 }
+                resolve_timing.scope_exit = ResolveTiming::elapsed(scope_timer);
+                let cleanup_started = resolve_timing.timer();
+                drop(reader);
+                resolve_timing.tempdir_cleanup = ResolveTiming::elapsed(cleanup_started);
             }
         }
         let resolve_time = resolve_started.elapsed();
+        resolve_timing.print(resolve_time);
 
         let assembly_started = Instant::now();
         let mut output = vec![0u8; (u64::from(width) * u64::from(height) * 4) as usize];
+        let mut pixel_counters = PixelCounters::default();
+        for (samples, count) in pixel_counters.samples.iter_mut().zip(hidden_samples) {
+            samples.tested = count;
+            samples.depth_rejected = count;
+            statistics.pixels_tested += count;
+        }
+        let glass = &mut pixel_counters.samples[RenderLayer::Translucent.index()];
+        glass.tested = hidden_glass;
+        glass.depth_rejected = hidden_glass;
+        statistics.pixels_tested += hidden_glass;
         for tile in tiles {
             let tile = tile.into_inner().expect("stream tile mutex poisoned");
+            pixel_counters.add(&tile.counters.samples);
             statistics.pixels_tested += tile.counters.pixels_tested;
             statistics.pixels_written += tile.counters.pixels_written;
             copy_tile(&tile.job, &tile.colors, &mut output, width);
         }
+        pixel_counters.print();
 
         let assembly_time = assembly_started.elapsed();
         let downsample_started = Instant::now();
@@ -335,27 +453,31 @@ impl<'a> StreamingRenderer<'a> {
     }
 }
 
-/// Split a chunk into contiguous page slices of roughly equal quad counts, so
-/// projection workers finish together instead of waiting on a page-dense tail.
-fn page_slices(pages: &[MeshPage], threads: usize) -> Vec<(usize, usize)> {
+/// A contiguous run of faces starting at `pages[0].quads[skip]`.
+#[derive(Clone, Copy)]
+struct ProjectionSlice<'a> {
+    pages: &'a [MeshPage],
+    skip: usize,
+    count: usize,
+}
+
+// One dense page can outweigh the rest of the batch. Split the face stream,
+// not the pages, while keeping each face's original page-local lookup tables.
+fn projection_slices(pages: &[MeshPage], threads: usize) -> Vec<ProjectionSlice<'_>> {
     let total: usize = pages.iter().map(|page| page.quads.len()).sum();
     let target = total.div_ceil(threads).max(1);
     let mut slices = Vec::with_capacity(threads);
-    let mut start = 0;
-    let mut quads = 0;
-
-    for (index, page) in pages.iter().enumerate() {
-        quads += page.quads.len();
-        if slices.len() + 1 < threads && quads >= target * (slices.len() + 1) {
-            slices.push((start, index + 1));
-            start = index + 1;
+    let mut skip = 0;
+    let mut pages = pages;
+    for start in (0..total).step_by(target) {
+        while skip >= pages[0].quads.len() {
+            skip -= pages[0].quads.len();
+            pages = &pages[1..];
         }
+        let count = target.min(total - start);
+        slices.push(ProjectionSlice { pages, skip, count });
+        skip += count;
     }
-
-    while slices.len() + 1 < threads {
-        slices.push((start, start));
-    }
-    slices.push((start, pages.len()));
     slices
 }
 
@@ -405,7 +527,7 @@ impl StreamTile {
             job,
             colors,
             depths: vec![f64::INFINITY; count],
-            counters: TileCounters::default(),
+            counters: TileCounters::new(),
         }
     }
 }
@@ -415,83 +537,90 @@ struct ChunkPart {
     quads: QuadTable,
     bins: BinSet,
     translucent: Vec<Triangle>,
+    hidden_glass: u64,
+    rejected: RejectedCoverage,
     statistics: RenderStatistics,
 }
 
-/// Project each contiguous page slice, preserving slice order.
-#[allow(clippy::too_many_arguments)]
-fn project_slices(
-    pages: &[MeshPage],
-    slices: &[(usize, usize)],
-    camera: &Camera,
-    options: &RenderOptions,
-    textures: Option<&TextureSet>,
-    bins: Vec<BinSet>,
-    workers: &Workers,
-) -> Vec<ChunkPart> {
-    workers.map(bins, |index, bins| {
-        let (start, end) = slices[index];
-        project_slice(&pages[start..end], camera, options, textures, bins)
-    })
+impl ChunkPart {
+    fn project(
+        &mut self,
+        slice: ProjectionSlice<'_>,
+        camera: &Camera,
+        options: &RenderOptions,
+        textures: Option<&TextureSet>,
+        completed_depth: Option<&CompletedDepth<'_>>,
+    ) {
+        self.statistics = RenderStatistics::default();
+        self.hidden_glass = 0;
+        self.rejected = RejectedCoverage::default();
+        self.bins.clear();
+        let projection = Projection {
+            camera,
+            options,
+            textures,
+        };
+        let bin = &mut self.bins;
+        let stats = &mut self.statistics;
+        let trans = &mut self.translucent;
+        match &mut self.quads {
+            QuadTable::Exact(q) => project_slice(
+                slice,
+                &projection,
+                q,
+                trans,
+                stats,
+                bin,
+                completed_depth,
+                &mut self.rejected,
+            ),
+            QuadTable::Fast(q) => project_slice(
+                slice,
+                &projection,
+                q,
+                trans,
+                stats,
+                bin,
+                completed_depth,
+                &mut self.rejected,
+            ),
+        }
+    }
 }
 
-/// Project and bin one worker's pages.
-///
-/// Binning runs page by page so the freshly projected quads are still hot in
-/// cache. Reserving the page quad count avoids repeated growth copies; culling
-/// only ever makes this an upper bound.
-fn project_slice(
-    pages: &[MeshPage],
-    camera: &Camera,
-    options: &RenderOptions,
-    textures: Option<&TextureSet>,
-    mut bins: BinSet,
-) -> ChunkPart {
-    let mut statistics = RenderStatistics::default();
-    let capacity: usize = pages.iter().map(|page| page.quads.len()).sum();
-    let (quads, translucent) = match options.precision {
-        RenderPrecision::Exact => {
-            let mut quads = Vec::with_capacity(capacity);
-            let mut translucent = Vec::new();
-            for page in pages {
-                let start = quads.len();
-                push_page_quads::<[f64; 3]>(
-                    page,
-                    camera,
-                    options,
-                    textures,
-                    &mut statistics,
-                    &mut quads,
-                    &mut translucent,
-                );
-                bins.push_quads(&quads[start..], start);
-            }
-            (QuadTable::Exact(quads), translucent)
+#[allow(clippy::too_many_arguments)]
+fn project_slice<P: QuadPoint>(
+    slice: ProjectionSlice<'_>,
+    projection: &Projection<'_>,
+    quads: &mut Vec<QuadRender<P>>,
+    translucent: &mut Vec<Triangle>,
+    statistics: &mut RenderStatistics,
+    bins: &mut BinSet,
+    completed_depth: Option<&CompletedDepth<'_>>,
+    rejected: &mut RejectedCoverage,
+) {
+    quads.clear();
+    let mut skip = slice.skip;
+    let mut remaining = slice.count;
+    quads.reserve_exact(remaining);
+    for page in slice.pages {
+        let count = remaining.min(page.quads.len() - skip);
+        let faces = &page.quads[skip..skip + count];
+        push_page_quads_with_depth(
+            page,
+            faces,
+            projection,
+            statistics,
+            quads,
+            translucent,
+            Some(bins),
+            completed_depth.map(|depth| (depth, &mut *rejected)),
+        );
+        remaining -= count;
+        if remaining == 0 {
+            break;
         }
-        RenderPrecision::Fast => {
-            let mut quads = Vec::with_capacity(capacity);
-            let mut translucent = Vec::new();
-            for page in pages {
-                let start = quads.len();
-                push_page_quads::<[f32; 3]>(
-                    page,
-                    camera,
-                    options,
-                    textures,
-                    &mut statistics,
-                    &mut quads,
-                    &mut translucent,
-                );
-                bins.push_quads(&quads[start..], start);
-            }
-            (QuadTable::Fast(quads), translucent)
-        }
-    };
-    ChunkPart {
-        quads,
-        bins,
-        translucent,
-        statistics,
+        skip = 0;
     }
 }
 
@@ -544,110 +673,79 @@ fn render_stream_translucent(
     textures: Option<&TextureSet>,
     camera: &Camera,
 ) {
-    let work = |&tile_index: &usize| {
-        let mut guard = tiles[tile_index]
+    workers.for_each(touched, |&tile_index| {
+        let mut tile = tiles[tile_index]
             .lock()
             .expect("stream tile mutex poisoned");
-        let StreamTile {
-            job,
-            colors,
-            depths,
-            counters,
-        } = &mut *guard;
-        let job = *job;
-        let mut buffer = TileBuffer {
-            camera,
-            x0: job.x0,
-            y0: job.y0,
-            width: job.width,
-            height: job.height,
-            colors,
-            depths,
-            counters,
-            textures,
-            filter: options.texture_filter,
-        };
-
-        let mut translucent: Vec<(u32, &Triangle)> = bins
-            .get(job.index)
-            .iter()
-            .enumerate()
-            .map(|(order, &index)| (order as u32, &triangles[index as usize]))
-            .collect();
-        translucent.sort_unstable_by(|(left_order, left), (right_order, right)| {
-            right
-                .depth_key
-                .total_cmp(&left.depth_key)
-                .then_with(|| left_order.cmp(right_order))
-        });
-
-        for (_, triangle) in translucent {
-            buffer.rasterize_translucent(triangle);
-        }
-    };
-
-    workers.for_each(touched, work);
+        let indices = bins.get(tile.job.index).iter().map(|&index| index as usize);
+        render_translucent_tile(&mut tile, triangles, indices, options, textures, camera);
+    });
 }
 
 fn render_translucent_bucket(
     tiles: &[Mutex<StreamTile>],
     first_tile: usize,
-    bucket: &BTreeMap<u32, Vec<Triangle>>,
+    bucket: &SpillBucket,
     options: &RenderOptions,
     workers: &Workers,
     textures: Option<&TextureSet>,
     camera: &Camera,
 ) {
-    let indices: Vec<usize> = bucket
-        .keys()
-        .map(|&index| index as usize)
-        .filter(|i| (first_tile..first_tile + tiles.len()).contains(i))
-        .collect();
-    let work = |&tile_index: &usize| {
-        let Some(triangles) = bucket.get(&(tile_index as u32)) else {
+    workers.for_each(&bucket.tiles, |(index, triangles)| {
+        if !(first_tile..first_tile + tiles.len()).contains(index) {
             return;
-        };
-        let mut guard = tiles[tile_index - first_tile]
+        }
+        let mut tile = tiles[*index - first_tile]
             .lock()
             .expect("stream tile mutex poisoned");
-        let StreamTile {
-            job,
-            colors,
-            depths,
-            counters,
-        } = &mut *guard;
-        let job = *job;
-        let mut buffer = TileBuffer {
-            camera,
-            x0: job.x0,
-            y0: job.y0,
-            width: job.width,
-            height: job.height,
-            colors,
-            depths,
-            counters,
+        render_translucent_tile(
+            &mut tile,
+            triangles,
+            0..triangles.len(),
+            options,
             textures,
-            filter: options.texture_filter,
-        };
+            camera,
+        );
+    });
+}
 
-        let mut visible: Vec<(u32, &Triangle)> = triangles
-            .iter()
-            .enumerate()
-            .map(|(order, triangle)| (order as u32, triangle))
-            .collect();
-        visible.sort_unstable_by(|(left_order, left), (right_order, right)| {
-            right
-                .depth_key
-                .total_cmp(&left.depth_key)
-                .then_with(|| left_order.cmp(right_order))
-        });
-
-        for (_, triangle) in visible {
-            buffer.rasterize_translucent(triangle);
-        }
+fn render_translucent_tile(
+    tile: &mut StreamTile,
+    triangles: &[Triangle],
+    indices: impl ExactSizeIterator<Item = usize>,
+    options: &RenderOptions,
+    textures: Option<&TextureSet>,
+    camera: &Camera,
+) {
+    let has_depth = tile.counters.pixels_written != 0;
+    let mut buffer = TileBuffer {
+        camera,
+        x0: tile.job.x0,
+        y0: tile.job.y0,
+        width: tile.job.width,
+        height: tile.job.height,
+        colors: &mut tile.colors,
+        depths: &mut tile.depths,
+        counters: &mut tile.counters,
+        textures,
+        filter: options.texture_filter,
     };
 
-    workers.for_each(&indices, work);
+    // Both the in-memory bins and the spill lists are in submission order.
+    // Test in that contiguous order and only sort potentially visible records.
+    let mut visible = Vec::with_capacity(indices.len());
+    for index in indices {
+        let triangle = &triangles[index];
+        if !has_depth || !buffer.reject_translucent(triangle) {
+            visible.push((index, triangle));
+        }
+    }
+    visible.sort_unstable_by(|(i, a), (j, b)| {
+        b.depth_key.total_cmp(&a.depth_key).then_with(|| i.cmp(j))
+    });
+    for (_, triangle) in visible {
+        buffer.rasterize_translucent(triangle);
+    }
 }
 
 fn storage_error(error: std::io::Error) -> RenderError {
@@ -660,8 +758,8 @@ fn storage_error(error: std::io::Error) -> RenderError {
 }
 
 fn join_bucket(
-    handle: std::thread::ScopedJoinHandle<'_, std::io::Result<BTreeMap<u32, Vec<Triangle>>>>,
-) -> Result<BTreeMap<u32, Vec<Triangle>>, RenderError> {
+    handle: std::thread::ScopedJoinHandle<'_, std::io::Result<SpillBucket>>,
+) -> Result<SpillBucket, RenderError> {
     match handle.join() {
         Ok(Ok(bucket)) => Ok(bucket),
         Ok(Err(error)) => Err(storage_error(error)),

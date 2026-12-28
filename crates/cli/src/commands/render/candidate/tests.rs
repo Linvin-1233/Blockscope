@@ -36,6 +36,39 @@ fn slab(size: u64) -> Features {
 }
 
 #[test]
+fn a_matching_slab_reports_reference_costs_without_recommending_a_local_switch() {
+    let o = RenderOptions {
+        width: 768,
+        height: 768,
+        supersample: 1,
+        ..Default::default()
+    };
+    let features = slab(768);
+    let dda = advise(&args(&[]), &o, &features, false);
+    let decision = Decision {
+        features,
+        dda,
+        pixel_budget_bytes: None,
+        full_pixel_bytes: 28 * 768 * 768,
+        band_rows: None,
+        full_mesh: false,
+        decision_us: 0.0,
+    };
+    for backend in [RenderBackend::Cpu, RenderBackend::Gpu] {
+        let record = decision.record(backend);
+        assert_eq!(record["executed"], backend.as_str());
+        assert_eq!(record["recommendation"], backend.as_str());
+        let advice = &record["dda"];
+        assert_eq!(advice["reason"], "reference-only");
+        assert_eq!(advice["reference"]["recommendation"], "dda");
+        assert!(advice["reference"]["predictedSavingMs"].as_f64().unwrap() > 300.);
+        for field in ["cpuMs", "ddaMs", "predictedSavingMs"] {
+            assert!(advice.get(field).is_none());
+        }
+    }
+}
+
+#[test]
 fn frozen_costs_and_ten_percent_margin_match_the_holdouts() {
     for (size, expected) in [
         (128, true),
@@ -47,16 +80,12 @@ fn frozen_costs_and_ten_percent_margin_match_the_holdouts() {
         (1792, false),
         (2048, false),
     ] {
-        let advice = DdaAdvice::estimate(slab(size).internal_samples);
-        assert_eq!(
-            advice.reason == DdaReason::PredictedGain,
-            expected,
-            "{size}"
-        );
+        let fit = ReferenceEstimate::estimate(slab(size).internal_samples);
+        assert_eq!(fit.recommendation == "dda", expected, "{size}");
     }
-    let at_one_megasample = DdaAdvice::estimate(1_000_000);
-    assert!((at_one_megasample.cpu_ms.unwrap() - 1468.134).abs() < 0.001);
-    assert!((at_one_megasample.dda_ms.unwrap() - 1276.402).abs() < 0.001);
+    let at_one_megasample = ReferenceEstimate::estimate(1_000_000);
+    assert!((at_one_megasample.cpu_ms - 1468.134).abs() < 0.001);
+    assert!((at_one_megasample.dda_ms - 1276.402).abs() < 0.001);
 }
 
 #[test]
@@ -93,7 +122,7 @@ fn only_measurements_near_the_reference_receive_estimates() {
     ] {
         let advice = advise(&args(flags), &o, &slab(768), false);
         assert_eq!(advice.reason, expected);
-        assert!(advice.dda_ms.is_none());
+        assert!(advice.reference.is_none());
     }
     let config = args(&[]);
     let f = slab(768);

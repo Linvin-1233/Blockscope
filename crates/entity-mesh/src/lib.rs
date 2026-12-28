@@ -8,6 +8,7 @@ mod attachment;
 mod billboard;
 mod block;
 mod block_entity;
+#[path = "block_entity/registry.rs"]
 mod block_entity_registry;
 mod diagnostics;
 mod display;

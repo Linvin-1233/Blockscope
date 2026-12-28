@@ -34,6 +34,89 @@ fn region(
 }
 
 #[test]
+fn used_palette_preserves_original_sparse_slots_and_aliases() {
+    let mut palette = vec![BlockStateKey::simple("example:unused"); 8194];
+    palette[2] = BlockStateKey::simple("minecraft:stone");
+    palette[5] = BlockStateKey::simple("minecraft:stone");
+    palette[8192] = BlockStateKey::simple("minecraft:glass");
+    let region = region(
+        "sparse",
+        [0; 3],
+        [5, 1, 1],
+        palette,
+        PackedIndices::from_values(14, &[8192, 2, 8192, 5, 2]).unwrap(),
+    );
+    let cold = region.clone();
+    assert_eq!(
+        region.used_palette().map(|(id, _)| id).collect::<Vec<_>>(),
+        [2, 5, 8192]
+    );
+    for (dense, id) in [2, 5, 8192].into_iter().enumerate() {
+        assert_eq!(region.used_palette_index(id), Some(dense));
+    }
+    for id in [0, 3, 8193, 8194, usize::MAX] {
+        assert_eq!(region.used_palette_index(id), None);
+    }
+    assert_eq!(region, cold, "cached usage must not change scene identity");
+
+    let scene = Scene::new(metadata(), vec![cold], Vec::new()).unwrap();
+    assert_eq!(
+        scene.regions[0], region,
+        "statistics and standalone usage agree"
+    );
+    assert_eq!(scene.regions[0].used_palette().len(), 3);
+    assert_eq!(
+        scene.statistics.blocks[&BlockStateKey::simple("minecraft:stone")],
+        3
+    );
+    assert_eq!(
+        scene.statistics.blocks[&BlockStateKey::simple("minecraft:glass")],
+        2
+    );
+}
+
+#[test]
+fn used_palette_excludes_invalid_ids_without_hiding_scene_validation_errors() {
+    let region = region(
+        "invalid",
+        [0; 3],
+        [4, 1, 1],
+        vec![
+            BlockStateKey::simple("minecraft:air"),
+            BlockStateKey::simple("minecraft:stone"),
+            BlockStateKey::simple("minecraft:glass"),
+        ],
+        PackedIndices::from_values(32, &[u32::MAX, 2, 0, 2]).unwrap(),
+    );
+    assert_eq!(
+        region.used_palette().map(|(id, _)| id).collect::<Vec<_>>(),
+        [0, 2]
+    );
+    assert_eq!(region.used_palette_index(1), None);
+    assert_eq!(region.used_palette_index(2), Some(1));
+    assert_eq!(region.used_palette_index(u32::MAX as usize), None);
+    let error = Scene::new(metadata(), vec![region], Vec::new()).unwrap_err();
+    assert_eq!(error.code, SceneErrorCode::StatisticsOverflow);
+    assert_eq!(error.message, "palette index outside region palette");
+}
+
+#[test]
+fn empty_regions_have_no_referenced_palette_slots() {
+    let region = region(
+        "empty",
+        [0; 3],
+        [0, 1, 1],
+        vec![BlockStateKey::simple("minecraft:stone")],
+        PackedIndices::from_values(2, &[]).unwrap(),
+    );
+    assert_eq!(region.used_palette().len(), 0);
+    assert_eq!(region.used_palette_index(0), None);
+    let scene = Scene::new(metadata(), vec![region], Vec::new()).unwrap();
+    assert_eq!(scene.statistics.volume, 0);
+    assert!(scene.statistics.blocks.is_empty());
+}
+
+#[test]
 fn statistics_count_air_and_blocks() {
     let palette = vec![
         BlockStateKey::simple("minecraft:air"),

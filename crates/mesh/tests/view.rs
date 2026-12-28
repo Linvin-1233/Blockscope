@@ -71,6 +71,54 @@ fn air_only_pages_resolve_but_are_not_meshed() {
 }
 
 #[test]
+fn sparse_later_air_still_overwrites_earlier_solid_cells() {
+    let first = make_region(
+        "first",
+        [0; 3],
+        [2, 1, 1],
+        &["example:unused", "minecraft:stone"],
+        &[1, 1],
+    );
+    let later = make_region(
+        "later",
+        [0; 3],
+        [1; 3],
+        &["example:unused", "minecraft:glass", "minecraft:air"],
+        &[2],
+    );
+    let scene = make_scene(vec![first, later]);
+    let view = SceneBlockView::new(&scene, &MeshLimits::default()).unwrap();
+    assert_eq!(view.pages(), 1);
+    let hidden = view.resolve([0; 3]).unwrap();
+    assert_eq!(hidden.region_index, 1);
+    assert!(hidden.state.is_air());
+    assert_eq!(
+        view.resolve([1, 0, 0]).unwrap().state.name,
+        "minecraft:stone"
+    );
+}
+
+#[test]
+fn zero_size_regions_do_not_add_phantom_pages() {
+    for size in [[0, 1, 1], [1, 0, 1], [1, 1, 0]] {
+        let scene = make_scene(vec![make_region(
+            "empty",
+            [1; 3],
+            size,
+            &["minecraft:stone"],
+            &[],
+        )]);
+        let limits = MeshLimits {
+            max_pages: 0,
+            ..Default::default()
+        };
+        let view = SceneBlockView::new(&scene, &limits).unwrap();
+        assert_eq!(view.pages(), 0);
+        assert!(view.resolve([1; 3]).is_none());
+    }
+}
+
+#[test]
 fn counts_pages_and_enforces_page_limit() {
     let values = vec![1u32; 17];
     let region = make_region(
@@ -101,8 +149,19 @@ fn counts_pages_and_enforces_page_limit() {
 fn sparse_page_index_handles_clipped_pages_and_nonzero_air_indices() {
     let size = [39, 19, 21];
     for (palette, air, stone) in [
-        (["minecraft:air", "minecraft:stone"], 0, 1),
-        (["minecraft:stone", "minecraft:air"], 1, 0),
+        (&["minecraft:air", "minecraft:stone"][..], 0, 1),
+        (&["minecraft:stone", "minecraft:air"][..], 1, 0),
+        (
+            &[
+                "example:unused",
+                "minecraft:air",
+                "example:unused",
+                "minecraft:stone",
+                "example:unused",
+            ][..],
+            1,
+            3,
+        ),
     ] {
         let mut values = vec![air; 39 * 19 * 21];
         let positions = [[0, 0, 0], [16, 16, 16], [38, 18, 20]];
@@ -119,7 +178,7 @@ fn sparse_page_index_handles_clipped_pages_and_nonzero_air_indices() {
             "clipped",
             [-3, -2, 7],
             size,
-            &palette,
+            palette,
             &values,
         )]);
         let view = SceneBlockView::new(&scene, &MeshLimits::default()).unwrap();

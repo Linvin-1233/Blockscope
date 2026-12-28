@@ -3,7 +3,7 @@ use crate::CliError;
 use blockscope_material::{MaterialSnapshot, TextureSet};
 use blockscope_mesh::{
     BlockCatalog, ColorBlockCatalog, MeshBuildOptions, MeshError, MeshLimits, MeshPage,
-    MeshStatistics, NO_TEXTURE, PageProgress, try_stream_mesh,
+    MeshStatistics, MeshStream, ModelQuad, NO_TEXTURE, PageProgress, try_stream_mesh,
 };
 #[cfg(feature = "gpu")]
 use blockscope_render::GpuRenderSession;
@@ -12,6 +12,7 @@ use blockscope_render::{
 };
 use blockscope_scene::Scene;
 use std::ops::ControlFlow;
+use std::time::{Duration, Instant};
 
 /// Check an explicit GPU request before allocating a renderer on a no-GPU build.
 pub(crate) fn stream_requires_portal_cpu(
@@ -48,33 +49,6 @@ pub(crate) fn stream_requires_portal_cpu(
     Ok(flow.is_break())
 }
 
-/// Build a streaming mesh whose chunks are handed to `sink` by value.
-pub(crate) fn build_scene_mesh_streaming_owned<F>(
-    scene: &Scene,
-    snapshot: Option<&MaterialSnapshot>,
-    limits: &MeshLimits,
-    threads: u32,
-    options: MeshBuildOptions,
-    progress: Option<PageProgress<'_>>,
-    mut sink: F,
-) -> Result<MeshStatistics, CliError>
-where
-    F: FnMut(Vec<MeshPage>),
-{
-    try_scene_stream(
-        scene,
-        snapshot,
-        limits,
-        threads,
-        options,
-        progress,
-        |pages| {
-            sink(pages);
-            Ok(())
-        },
-    )
-}
-
 pub(crate) fn try_scene_stream(
     scene: &Scene,
     snapshot: Option<&MaterialSnapshot>,
@@ -82,6 +56,26 @@ pub(crate) fn try_scene_stream(
     threads: u32,
     options: MeshBuildOptions,
     progress: Option<PageProgress<'_>>,
+    consume: impl FnMut(Vec<MeshPage>) -> Result<(), CliError>,
+) -> Result<MeshStatistics, CliError> {
+    stream_pages(
+        MeshStream {
+            scene,
+            limits,
+            threads,
+            options,
+            progress,
+        },
+        snapshot,
+        None,
+        consume,
+    )
+}
+
+fn stream_pages(
+    stream: MeshStream<'_>,
+    snapshot: Option<&MaterialSnapshot>,
+    keep: Option<&dyn Fn(&ModelQuad) -> bool>,
     mut consume: impl FnMut(Vec<MeshPage>) -> Result<(), CliError>,
 ) -> Result<MeshStatistics, CliError> {
     let sink = |pages| match consume(pages) {
@@ -89,19 +83,16 @@ pub(crate) fn try_scene_stream(
         Err(e) => ControlFlow::Break(e),
     };
     let flow = match snapshot {
-        Some(snapshot) => {
-            try_stream_mesh(scene, snapshot, limits, threads, options, progress, sink)
-                .map_err(CliError::from)
-        }
+        Some(snapshot) => stream.try_for_each(snapshot, keep, sink),
         None => {
             let catalog = ColorBlockCatalog::new().map_err(CliError::internal)?;
-            let states = scene
+            let states = stream
+                .scene
                 .regions
                 .iter()
                 .flat_map(|region| region.palette.iter().cloned());
             let snapshot = catalog.snapshot(states);
-            try_stream_mesh(scene, &snapshot, limits, threads, options, progress, sink)
-                .map_err(CliError::from)
+            stream.try_for_each(&snapshot, keep, sink)
         }
     }?;
     match flow {
@@ -117,25 +108,78 @@ pub(crate) enum StreamTarget<'a> {
     Gpu(Box<GpuRenderSession>),
 }
 
-impl StreamTarget<'_> {
-    pub(crate) fn is_cpu(&self) -> bool {
-        matches!(self, Self::Cpu(_))
-    }
+pub(crate) struct DrawnStream<'a> {
+    renderer: StreamTarget<'a>,
+    culled: u64,
+    pub(crate) chunk_ms: f64,
+}
 
-    pub(crate) fn render_pages(&mut self, pages: &[MeshPage]) -> Result<(), RenderError> {
-        match self {
-            Self::Cpu(renderer) => renderer.render_pages(pages),
+impl<'a> StreamTarget<'a> {
+    pub(crate) fn draw(
+        mut self,
+        stream: MeshStream<'_>,
+        snapshot: Option<&MaterialSnapshot>,
+    ) -> Result<DrawnStream<'a>, CliError> {
+        let mut elapsed = Duration::ZERO;
+        let culled = match &mut self {
+            Self::Cpu(renderer) => {
+                let filter = renderer.model_face_filter();
+                let mut pending = Vec::new();
+                let mut count = 0;
+                let mut submitted = 0;
+                let mut draw = |pages: &[MeshPage]| -> Result<(), RenderError> {
+                    let start = Instant::now();
+                    renderer.render_pages(pages)?;
+                    elapsed += start.elapsed();
+                    Ok(())
+                };
+                let stats = stream_pages(stream, snapshot, Some(&filter), |pages| {
+                    for page in pages {
+                        count += page.quads.len();
+                        pending.push(page);
+                    }
+                    if count >= super::STREAM_RENDER_QUADS {
+                        draw(&pending)?;
+                        submitted += count as u64;
+                        pending.clear();
+                        count = 0;
+                    }
+                    Ok(())
+                })?;
+                if !pending.is_empty() {
+                    draw(&pending)?;
+                    submitted += count as u64;
+                }
+                stats.quads - submitted
+            }
             #[cfg(feature = "gpu")]
-            Self::Gpu(renderer) => renderer.render_pages(pages),
-        }
+            Self::Gpu(renderer) => {
+                stream_pages(stream, snapshot, None, |pages| {
+                    let start = Instant::now();
+                    renderer.render_pages(&pages)?;
+                    elapsed += start.elapsed();
+                    Ok(())
+                })?;
+                0
+            }
+        };
+        Ok(DrawnStream {
+            renderer: self,
+            culled,
+            chunk_ms: elapsed.as_secs_f64() * 1000.,
+        })
     }
+}
 
+impl DrawnStream<'_> {
     pub(crate) fn finish(self) -> Result<RenderOutput, RenderError> {
-        match self {
-            Self::Cpu(renderer) => (*renderer).finish(),
+        let mut output = match self.renderer {
+            StreamTarget::Cpu(renderer) => (*renderer).finish(),
             #[cfg(feature = "gpu")]
-            Self::Gpu(renderer) => (*renderer).finish(),
-        }
+            StreamTarget::Gpu(renderer) => (*renderer).finish(),
+        }?;
+        output.statistics.culled_backfaces += self.culled;
+        Ok(output)
     }
 }
 

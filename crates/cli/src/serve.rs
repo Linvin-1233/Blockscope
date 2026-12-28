@@ -4,7 +4,7 @@ use crate::{
 };
 use blockscope_core::LitematicFile;
 use blockscope_material::{MaterialSet, TextureSet};
-use blockscope_mesh::{Mesh, MeshLimits, MeshPage};
+use blockscope_mesh::{Mesh, MeshLimits};
 use blockscope_render::{LightingProfile, RenderBackend, RenderOptions, write_png};
 use blockscope_scene::{Bounds, Scene, sha256};
 use blockscope_video::{Ffmpeg, VideoFormat};

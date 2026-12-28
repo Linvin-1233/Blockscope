@@ -52,6 +52,60 @@ fn assert_stream_recovers(scene: &blockscope_scene::Scene, snapshot: &ColorSnaps
 }
 
 #[test]
+fn filtered_pages_keep_model_order_and_charge_the_complete_mesh() {
+    use blockscope_mesh::{MeshErrorCode, MeshStream};
+    use std::ops::ControlFlow;
+
+    let scene = page_scene();
+    let (_, snapshot) = snapshot(&scene);
+    let limits = MeshLimits::default();
+    let full = blockscope_mesh::build_mesh(&scene, &snapshot, &limits).unwrap();
+    let stream = |limits| MeshStream {
+        scene: &scene,
+        limits,
+        threads: 2,
+        options: MeshBuildOptions::default(),
+        progress: None,
+    };
+    let mut actual = Vec::new();
+    let stats = stream(&limits)
+        .try_for_each(&snapshot, Some(&|q| q.normal[1] > 0.), |pages| {
+            actual.extend(pages);
+            ControlFlow::<()>::Continue(())
+        })
+        .unwrap();
+    assert_eq!(stats, ControlFlow::Continue(full.statistics.clone()));
+    let page = &full.pages[0];
+    let expected: Vec<_> = page
+        .quads
+        .iter()
+        .filter(|q| page.quad_normal(q)[1] > 0.)
+        .collect();
+    assert_eq!(actual[0].quads.iter().collect::<Vec<_>>(), expected);
+
+    let hidden = |_: Vec<blockscope_mesh::MeshPage>| -> ControlFlow<()> {
+        panic!("no model face was requested")
+    };
+    assert_eq!(
+        stream(&limits)
+            .try_for_each(&snapshot, Some(&|_| false), hidden)
+            .unwrap(),
+        ControlFlow::Continue(full.statistics)
+    );
+    let zero_pages = MeshLimits {
+        max_pages: 0,
+        ..Default::default()
+    };
+    assert_eq!(
+        stream(&zero_pages)
+            .try_for_each(&snapshot, Some(&|_| false), hidden)
+            .unwrap_err()
+            .code,
+        MeshErrorCode::PageLimitExceeded
+    );
+}
+
+#[test]
 fn stopped_second_batch_has_no_later_sink_or_progress_callbacks() {
     use std::cell::RefCell;
     use std::ops::ControlFlow;

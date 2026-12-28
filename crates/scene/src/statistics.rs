@@ -47,10 +47,9 @@ impl BlockStatistics {
                     SceneError::new(SceneErrorCode::StatisticsOverflow, "total volume overflow")
                 })?;
 
-            for (state, count) in region.palette.iter().zip(counts) {
-                if count == 0 {
-                    continue;
-                }
+            region.states.cache_used_ids(&counts);
+            for (id, state) in region.used_palette() {
+                let count = counts[id];
                 if state.is_air() {
                     statistics.air = statistics.air.checked_add(count).ok_or_else(|| {
                         SceneError::new(SceneErrorCode::StatisticsOverflow, "air count overflow")

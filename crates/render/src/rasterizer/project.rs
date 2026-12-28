@@ -1,4 +1,6 @@
 mod compact;
+mod coverage;
+pub(in crate::rasterizer) mod occlusion;
 pub(crate) use compact::lossless_points;
 
 use super::RenderStatistics;
@@ -7,7 +9,8 @@ use crate::camera::Camera;
 use crate::{LightingProfile, RenderOptions, RenderPrecision};
 use blockscope_material::{EntityTexturePass, TextureSet};
 use blockscope_mesh::{
-    BillboardMode, Mesh, MeshPage, NO_TEXTURE, RenderLayer, ambient_occlusion_level, decode_uv,
+    BillboardMode, Mesh, MeshPage, NO_TEXTURE, QuadPositions, RenderLayer, ambient_occlusion_level,
+    decode_uv,
 };
 
 #[cfg(test)]
@@ -60,21 +63,28 @@ fn project_pages_typed<P: QuadPoint>(
     statistics: &mut RenderStatistics,
     threads: usize,
 ) -> (Vec<QuadRender<P>>, Vec<Triangle>) {
-    if threads <= 1 || pages.len() <= 1 {
+    let project = |pages: &[MeshPage], statistics: &mut RenderStatistics| {
         let mut quads = Vec::new();
         let mut translucent = Vec::new();
         for page in pages {
             push_page_quads::<P>(
                 page,
-                camera,
-                options,
-                textures,
+                &page.quads,
+                &Projection {
+                    camera,
+                    options,
+                    textures,
+                },
                 statistics,
                 &mut quads,
                 &mut translucent,
+                None,
             );
         }
-        return (quads, translucent);
+        (quads, translucent)
+    };
+    if threads <= 1 || pages.len() <= 1 {
+        return project(pages, statistics);
     }
 
     let workers = threads.clamp(1, pages.len());
@@ -85,21 +95,9 @@ fn project_pages_typed<P: QuadPoint>(
                 .chunks(chunk_size)
                 .map(|chunk| {
                     scope.spawn(move || {
-                        let mut local_quads = Vec::new();
-                        let mut local_translucent = Vec::new();
-                        let mut local_stats = RenderStatistics::default();
-                        for page in chunk {
-                            push_page_quads::<P>(
-                                page,
-                                camera,
-                                options,
-                                textures,
-                                &mut local_stats,
-                                &mut local_quads,
-                                &mut local_translucent,
-                            );
-                        }
-                        (local_quads, local_translucent, local_stats)
+                        let mut stats = RenderStatistics::default();
+                        let (quads, translucent) = project(chunk, &mut stats);
+                        (quads, translucent, stats)
                     })
                 })
                 .collect();
@@ -146,40 +144,62 @@ pub(crate) fn visible_normal(
     }
 }
 
+pub(super) struct Projection<'a> {
+    pub(super) camera: &'a Camera,
+    pub(super) options: &'a RenderOptions,
+    pub(super) textures: Option<&'a TextureSet>,
+}
+
 pub(super) fn push_page_quads<P: QuadPoint>(
     page: &MeshPage,
-    camera: &Camera,
-    options: &RenderOptions,
-    textures: Option<&TextureSet>,
+    faces: &[blockscope_mesh::Quad],
+    projection: &Projection<'_>,
     statistics: &mut RenderStatistics,
     quads: &mut Vec<QuadRender<P>>,
     translucent: &mut Vec<Triangle>,
+    bins: Option<&mut super::bin::BinSet>,
 ) {
-    for quad in &page.quads {
+    push_page_quads_with_depth(
+        page,
+        faces,
+        projection,
+        statistics,
+        quads,
+        translucent,
+        bins,
+        None,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn push_page_quads_with_depth<P: QuadPoint>(
+    page: &MeshPage,
+    faces: &[blockscope_mesh::Quad],
+    projection: &Projection<'_>,
+    statistics: &mut RenderStatistics,
+    quads: &mut Vec<QuadRender<P>>,
+    translucent: &mut Vec<Triangle>,
+    mut bins: Option<&mut super::bin::BinSet>,
+    mut rejected: Option<(
+        &occlusion::CompletedDepth<'_>,
+        &mut occlusion::RejectedCoverage,
+    )>,
+) {
+    let Projection {
+        camera,
+        options,
+        textures,
+    } = *projection;
+    let textures = textures.filter(|set| set.has_entity_texture_passes());
+    for quad in faces {
         let Some((world, normal)) = visible_quad(page, quad, camera, textures) else {
             statistics.culled_backfaces += 1;
             continue;
         };
-        let pass = textures.and_then(|textures| textures.entity_texture_pass(quad.texture));
-
-        let mut projected = [[0.0f64; 3]; 4];
-        for (index, position) in world.iter().enumerate() {
-            projected[index] = camera.project(*position);
-        }
-
-        let shade = if quad.shade {
-            options.lighting.face_shade(normal)
-        } else {
-            1.0
-        };
-        let color = quad.color;
-        let ao = match options.lighting {
-            LightingProfile::FlatV1 => [3u8; 4],
-            LightingProfile::SimpleAoV1 => quad.ao,
-        };
-        let uvs = quad.uvs();
         let texture = quad.texture;
         let layer = quad.layer;
+        let pass = textures.and_then(|set| set.entity_texture_pass(texture));
+        let mut projected = world.map(|p| camera.project(p));
         let shared_projection = pass.is_some() || layer == RenderLayer::Translucent;
         let local = if shared_projection && options.precision == RenderPrecision::Exact {
             lossless_points(world, camera)
@@ -194,31 +214,32 @@ pub(super) fn push_page_quads<P: QuadPoint>(
         } else {
             projected.map(|p| P::from_f64(p).to_f64())
         };
-        let mut keep = false;
-
-        for indices in [[0usize, 1, 2], [0, 2, 3]] {
-            let points = indices.map(|i| raster_points[i]);
-            let bbox = bounds(&points);
-            if bbox[0] > bbox[2] || bbox[1] > bbox[3] {
-                continue;
-            }
-
-            match layer {
-                RenderLayer::Opaque => statistics.opaque_triangles += 1,
-                RenderLayer::Cutout => statistics.cutout_triangles += 1,
-                RenderLayer::Translucent => statistics.translucent_triangles += 1,
-            }
-            if texture != NO_TEXTURE {
-                statistics.textured_triangles += 1;
-            }
-            statistics.triangles += 1;
-
-            // Statistics count projected geometry, including subpixel misses.
-            if misses_sample_grid(&points, bbox) {
-                continue;
-            }
-            keep = true;
-            if layer == RenderLayer::Translucent {
+        let Some(coverage) = coverage::classify(&raster_points, layer, texture, statistics) else {
+            continue;
+        };
+        // Glass stays on the existing post-opaque, pre-spill filter: removing
+        // it here could change the spill threshold or stable submission order
+        // when this batch has no opaque tiles. Special passes keep their own
+        // tie, edge and depth semantics in tile replay.
+        if layer != RenderLayer::Translucent
+            && pass.is_none()
+            && projection
+                .textures
+                .is_none_or(|set| !set.has_effects() || set.portal_effect(texture).is_none())
+            && let Some((depth, rejected)) = rejected.as_mut()
+            && let Some(count) = depth.hidden_count::<P>(camera, &world, &raster_points)
+        {
+            rejected.samples[layer.index()] += count;
+            rejected.quads += 1;
+            continue;
+        }
+        let (shade, ao) = lighting(quad, normal, options.lighting);
+        if let coverage::Coverage::Translucent(keep) = coverage {
+            for (indices, keep) in coverage::TRIANGLES.into_iter().zip(keep) {
+                if !keep {
+                    continue;
+                }
+                let points = indices.map(|i| raster_points[i]);
                 let [a, b, c] = indices;
                 // Vanilla sorts the two triangles of an eye quad together.
                 let depth_key = if matches!(pass, Some(EntityTexturePass::DragonEyes { .. })) {
@@ -231,17 +252,23 @@ pub(super) fn push_page_quads<P: QuadPoint>(
                 translucent.push(Triangle {
                     plane,
                     points,
-                    color,
+                    color: quad.color,
                     shade,
-                    ao: [ao[indices[0]], ao[indices[1]], ao[indices[2]]],
-                    uvs: [uvs[indices[0]], uvs[indices[1]], uvs[indices[2]]],
+                    ao: indices.map(|i| ao[i]),
+                    uvs: indices.map(|i| quad.uvs[i]),
                     texture,
                     depth_key,
                 });
             }
-        }
-
-        if keep && layer != RenderLayer::Translucent {
+        } else {
+            // Bin while the XY values are hot. Packing replaces only depth;
+            // it cannot affect this precision-specific bounding box.
+            if let Some(bins) = bins.as_deref_mut() {
+                bins.push_bounds(
+                    super::geometry::quad_bounds(&raster_points),
+                    quads.len() as u32,
+                );
+            }
             if pass.is_some() {
                 projected = raster_points;
             }
@@ -249,15 +276,32 @@ pub(super) fn push_page_quads<P: QuadPoint>(
             quads.push(QuadRender {
                 plane,
                 points: projected.map(P::from_f64),
-                color,
+                color: quad.color,
                 shade,
                 ao,
-                uvs,
+                uvs: quad.uvs,
                 texture,
                 layer,
             });
         }
     }
+}
+
+fn lighting(
+    quad: &blockscope_mesh::Quad,
+    normal: [f32; 3],
+    profile: LightingProfile,
+) -> (f32, [u8; 4]) {
+    let shade = if quad.shade {
+        profile.face_shade(normal)
+    } else {
+        1.0
+    };
+    let ao = match profile {
+        LightingProfile::FlatV1 => [3; 4],
+        LightingProfile::SimpleAoV1 => quad.ao,
+    };
+    (shade, ao)
 }
 
 pub(crate) fn eye_sort_depth(projected: &[[f64; 3]; 4]) -> f64 {
@@ -287,29 +331,10 @@ pub(super) fn push_page_translucent(
             continue;
         };
 
-        let mut projected = [[0.0f64; 3]; 4];
-        for (index, position) in world.iter().enumerate() {
-            projected[index] = camera.project(*position);
-        }
-
-        let shade = if quad.shade {
-            options.lighting.face_shade(normal)
-        } else {
-            1.0
-        };
-        let color = quad.color;
-        let ao = match options.lighting {
-            LightingProfile::FlatV1 => [3u8; 4],
-            LightingProfile::SimpleAoV1 => quad.ao,
-        };
-        let uvs = quad.uvs();
-
-        for indices in [[0usize, 1, 2], [0, 2, 3]] {
-            let points = [
-                projected[indices[0]],
-                projected[indices[1]],
-                projected[indices[2]],
-            ];
+        let projected = world.map(|p| camera.project(p));
+        let (shade, ao) = lighting(quad, normal, options.lighting);
+        for indices in coverage::TRIANGLES {
+            let points = indices.map(|i| projected[i]);
             let bbox = bounds(&points);
             if bbox[0] > bbox[2] || bbox[1] > bbox[3] {
                 continue;
@@ -324,10 +349,10 @@ pub(super) fn push_page_translucent(
             translucent.push(Triangle {
                 plane: 0,
                 points: points.map(|point| point.map(|value| value as f32)),
-                color,
+                color: quad.color,
                 shade,
-                ao: [ao[indices[0]], ao[indices[1]], ao[indices[2]]],
-                uvs: [uvs[indices[0]], uvs[indices[1]], uvs[indices[2]]],
+                ao: indices.map(|i| ao[i]),
+                uvs: indices.map(|i| quad.uvs[i]),
                 texture: quad.texture,
                 depth_key,
             });
@@ -355,7 +380,16 @@ fn visible_quad(
 }
 
 fn world_positions(page: &MeshPage, quad: &blockscope_mesh::Quad) -> [[f64; 3]; 4] {
-    page.quad_positions(quad).map(|position| {
+    // Keep the mesh decoder's f32 division, but expose the constant scale
+    // of exact model geometry instead of dividing by a runtime value.
+    let positions = match quad.positions {
+        QuadPositions::Grid {
+            scale: 16,
+            positions,
+        } => positions.map(|p| p.map(|v| f32::from(v) / 16.0)),
+        _ => page.quad_positions(quad),
+    };
+    positions.map(|position| {
         [
             f64::from(page.origin[0]) + f64::from(position[0]),
             f64::from(page.origin[1]) + f64::from(position[1]),
@@ -708,121 +742,4 @@ impl Triangle {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{QuadRender, Triangle};
-
-    #[test]
-    fn translucent_triangle_stays_compact() {
-        // Twelve million retained triangles are the dominant textured path
-        // cost; keep a regression from silently widening this struct.
-        assert!(std::mem::size_of::<Triangle>() <= 72);
-    }
-
-    #[test]
-    fn fast_quad_table_is_compact() {
-        assert_eq!(std::mem::size_of::<QuadRender<[f64; 3]>>(), 128);
-        assert_eq!(std::mem::size_of::<QuadRender<[f32; 3]>>(), 80);
-    }
-
-    #[test]
-    fn billboard_quads_are_kept_and_face_the_camera() {
-        use crate::{RenderOptions, RenderPrecision};
-        use blockscope_mesh::{BillboardMode, MeshPage, Quad, RenderLayer, Vertex};
-        use blockscope_scene::Bounds;
-
-        let page = MeshPage {
-            origin: [0, 0, 0],
-            quads: vec![
-                Quad::new(
-                    [
-                        Vertex {
-                            position: [-0.5, -0.5, 0.0],
-                            uv: [0, 0],
-                        },
-                        Vertex {
-                            position: [0.5, -0.5, 0.0],
-                            uv: [4096, 0],
-                        },
-                        Vertex {
-                            position: [0.5, 0.5, 0.0],
-                            uv: [4096, 4096],
-                        },
-                        Vertex {
-                            position: [-0.5, 0.5, 0.0],
-                            uv: [0, 4096],
-                        },
-                    ],
-                    [0.0, 0.0, 1.0],
-                    [255; 4],
-                    [3; 4],
-                    blockscope_mesh::NO_TEXTURE,
-                    RenderLayer::Opaque,
-                    false,
-                    &mut Vec::new(),
-                    &mut Vec::new(),
-                )
-                .with_billboard(BillboardMode::Center),
-            ],
-            float_positions: Vec::new(),
-            float_normals: Vec::new(),
-            instances: Vec::new(),
-        };
-        let camera = crate::Camera::new(
-            &Bounds {
-                min: [-4, -4, -4],
-                max_exclusive: [4, 4, 4],
-            },
-            &RenderOptions {
-                yaw: 0.0,
-                elevation: 0.0,
-                supersample: 1,
-                width: 64,
-                height: 64,
-                precision: RenderPrecision::Exact,
-                ..Default::default()
-            },
-        )
-        .unwrap();
-        let mut stats = crate::RenderStatistics::default();
-        let (quads, _) = super::project_pages(
-            &[page],
-            &camera,
-            &RenderOptions {
-                yaw: 0.0,
-                elevation: 0.0,
-                supersample: 1,
-                width: 64,
-                height: 64,
-                precision: RenderPrecision::Exact,
-                ..Default::default()
-            },
-            None,
-            &mut stats,
-            1,
-        );
-        assert_eq!(
-            match quads {
-                super::QuadTable::Exact(quads) => quads.len(),
-                super::QuadTable::Fast(quads) => quads.len(),
-            },
-            1
-        );
-        assert_eq!(stats.culled_backfaces, 0);
-    }
-
-    #[cfg(feature = "gpu")]
-    #[test]
-    fn depth_record_round_trips() {
-        let triangle = Triangle::for_test(1.25);
-        let record = triangle.encode_depth_record();
-        let decoded = Triangle::decode_depth_record(&record);
-
-        assert_eq!(decoded.depth_key, triangle.depth_key);
-        assert_eq!(decoded.points, triangle.points);
-        assert_eq!(decoded.color, triangle.color);
-        assert_eq!(decoded.shade, triangle.shade);
-        assert_eq!(decoded.ao, triangle.ao);
-        assert_eq!(decoded.uvs, triangle.uvs);
-        assert_eq!(decoded.texture, triangle.texture);
-    }
-}
+mod tests;

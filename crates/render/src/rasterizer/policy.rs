@@ -156,6 +156,12 @@ pub fn decide_backend(input: &BackendPolicyInput) -> BackendDecision {
 /// mesh size when available, or the deterministic page sample used before a
 /// streaming build. `texture_bytes` is the material snapshot texture size; it
 /// is part of the GPU memory admission check.
+///
+/// A cold single-view strong-CPU decision returns before adapter probing and
+/// therefore does not produce adapter/precision/budget diagnostic reasons.
+/// Callers needing the complete evaluated reason can still populate
+/// [`BackendPolicyInput`] and call [`decide_backend`]; adapter details remain
+/// available through the GPU adapter-info API.
 pub fn select_backend(
     scene: &Scene,
     options: &RenderOptions,
@@ -173,49 +179,26 @@ pub fn select_backend(
 
     #[cfg(feature = "gpu")]
     {
-        // Avoid paying adapter probing for jobs that can never amortize it.
-        if quads < MIN_GPU_QUADS {
-            return BackendDecision::cpu("mesh-too-small");
-        }
-        let Some(adapter) = super::gpu::adapter_profile() else {
-            return BackendDecision::cpu("no-hardware-adapter");
-        };
-        let required = super::gpu::estimate_session_bytes(
-            options.internal_width(),
-            options.internal_height(),
-            1,
-            adapter.wboit_supported,
-            texture_bytes,
-        );
-        let threads = if options.threads == 0 {
-            std::thread::available_parallelism()
-                .map(|value| value.get() as u32)
-                .unwrap_or(1)
-        } else {
-            options.threads
-        };
-        let input = BackendPolicyInput {
-            gpu_compiled: true,
-            adapter: if adapter.software {
-                GpuAdapterKind::Software
-            } else {
-                GpuAdapterKind::Hardware
+        select_backend_with(
+            SelectionFacts {
+                scene,
+                options,
+                quads,
+                streaming,
+                texture_bytes,
+                views,
             },
-            safe_precision: precision_is_safe(
-                options.render_bounds.as_ref().unwrap_or(&scene.bounds),
-                options.camera_target,
-            ),
-            threads,
-            quads,
-            internal_pixels: u64::from(options.internal_width())
-                * u64::from(options.internal_height()),
-            streaming,
-            views: views.max(1) as u32,
-            gpu_initialized: super::gpu::context_initialized(),
-            working_set_bytes: adapter.working_set_bytes,
-            required_bytes: required,
-        };
-        decide_backend(&input)
+            || {
+                super::gpu::adapter_profile().map(|adapter| {
+                    (
+                        adapter.software,
+                        adapter.working_set_bytes,
+                        adapter.wboit_supported,
+                    )
+                })
+            },
+            super::gpu::context_initialized,
+        )
     }
 
     #[cfg(not(feature = "gpu"))]
@@ -223,6 +206,82 @@ pub fn select_backend(
         let _ = (scene, quads, streaming, texture_bytes, views);
         BackendDecision::cpu("gpu-feature-disabled")
     }
+}
+
+#[cfg(feature = "gpu")]
+struct SelectionFacts<'a> {
+    scene: &'a Scene,
+    options: &'a RenderOptions,
+    quads: u64,
+    streaming: bool,
+    texture_bytes: u64,
+    views: usize,
+}
+
+#[cfg(feature = "gpu")]
+fn select_backend_with(
+    facts: SelectionFacts<'_>,
+    probe: impl FnOnce() -> Option<(bool, u64, bool)>,
+    initialized: impl FnOnce() -> bool,
+) -> BackendDecision {
+    let SelectionFacts {
+        scene,
+        options,
+        quads,
+        streaming,
+        texture_bytes,
+        views,
+    } = facts;
+    if options.backend != RenderBackend::Auto {
+        return BackendDecision {
+            backend: options.backend,
+            reason: "explicit-backend",
+        };
+    }
+    if quads < MIN_GPU_QUADS {
+        return BackendDecision::cpu("mesh-too-small");
+    }
+    let threads = if options.threads == 0 {
+        std::thread::available_parallelism()
+            .map(|value| value.get() as u32)
+            .unwrap_or(1)
+    } else {
+        options.threads
+    };
+    let gpu_initialized = initialized();
+    if !gpu_initialized && threads >= STRONG_CPU_THREADS && views <= 1 {
+        return BackendDecision::cpu("strong-cpu-setup-not-amortized");
+    }
+    let Some((software, working_set_bytes, wboit_supported)) = probe() else {
+        return BackendDecision::cpu("no-hardware-adapter");
+    };
+    let required = super::gpu::estimate_session_bytes(
+        options.internal_width(),
+        options.internal_height(),
+        1,
+        wboit_supported,
+        texture_bytes,
+    );
+    decide_backend(&BackendPolicyInput {
+        gpu_compiled: true,
+        adapter: if software {
+            GpuAdapterKind::Software
+        } else {
+            GpuAdapterKind::Hardware
+        },
+        safe_precision: precision_is_safe(
+            options.render_bounds.as_ref().unwrap_or(&scene.bounds),
+            options.camera_target,
+        ),
+        threads,
+        quads,
+        internal_pixels: u64::from(options.internal_width()) * u64::from(options.internal_height()),
+        streaming,
+        views: views.max(1) as u32,
+        gpu_initialized,
+        working_set_bytes,
+        required_bytes: required,
+    })
 }
 
 #[cfg(feature = "gpu")]
@@ -385,6 +444,58 @@ mod tests {
         let first = decide_backend(&input());
         for _ in 0..10 {
             assert_eq!(decide_backend(&input()), first);
+        }
+    }
+
+    #[cfg(feature = "gpu")]
+    #[test]
+    fn cold_strong_cpu_skips_adapter_probe_without_changing_reason() {
+        let scene = Scene {
+            metadata: Default::default(),
+            bounds: blockscope_scene::Bounds {
+                min: [0, 0, 0],
+                max_exclusive: [16, 16, 16],
+            },
+            regions: Vec::new(),
+            statistics: Default::default(),
+            diagnostics: Vec::new(),
+        };
+        for (threads, views, initialized, expected_probes) in [
+            (7, 1, false, 1),
+            (8, 1, false, 0),
+            (0, 1, false, 0),
+            (12, 2, false, 1),
+            (12, 1, true, 1),
+        ] {
+            let options = RenderOptions {
+                backend: RenderBackend::Auto,
+                threads,
+                ..Default::default()
+            };
+            let probes = std::cell::Cell::new(0);
+            let decision = select_backend_with(
+                SelectionFacts {
+                    scene: &scene,
+                    options: &options,
+                    quads: 20_000,
+                    streaming: true,
+                    texture_bytes: 0,
+                    views,
+                },
+                || {
+                    probes.set(probes.get() + 1);
+                    Some((false, 2_400 * 1024 * 1024, true))
+                },
+                || initialized,
+            );
+            assert_eq!(
+                probes.get(),
+                expected_probes,
+                "threads={threads} views={views} initialized={initialized}"
+            );
+            if expected_probes == 0 {
+                assert_eq!(decision.reason, "strong-cpu-setup-not-amortized");
+            }
         }
     }
 

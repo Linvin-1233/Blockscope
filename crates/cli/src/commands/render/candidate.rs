@@ -21,7 +21,7 @@ enum AutoPolicy {
 
 #[derive(Debug, Args)]
 pub(super) struct SelectionArgs {
-    /// Single-view PNG selection policy. Cost reports CPU/DDA advice on stderr. DDA requires --backend dda.
+    /// Single-view PNG policy. Cost reports pixel budgets and reference-only CPU/DDA estimates on stderr.
     #[arg(long, value_enum, default_value = "existing")]
     auto_policy: AutoPolicy,
     /// Limit CPU raster pixel buffers in MiB under the cost policy. Selects bands when needed.
@@ -79,9 +79,16 @@ impl Features {
 #[serde(rename_all = "camelCase")]
 struct DdaAdvice {
     reason: DdaReason,
-    cpu_ms: Option<f64>,
-    dda_ms: Option<f64>,
-    predicted_saving_ms: Option<f64>,
+    reference: Option<ReferenceEstimate>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ReferenceEstimate {
+    cpu_ms: f64,
+    dda_ms: f64,
+    predicted_saving_ms: f64,
+    recommendation: &'static str,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -95,57 +102,21 @@ enum DdaReason {
     PixelBudget,
     OutsideSceneProfile,
     OutsideRenderProfile,
-    UncalibratedBuildOrHost,
-    PredictedGain,
-    BelowSwitchMargin,
+    ReferenceOnly,
 }
 
-impl DdaAdvice {
-    fn abstain(reason: DdaReason) -> Self {
-        Self {
-            reason,
-            cpu_ms: None,
-            dda_ms: None,
-            predicted_saving_ms: None,
-        }
-    }
-
+impl ReferenceEstimate {
     fn estimate(internal_samples: u64) -> Self {
-        // Frozen end-to-end fits in ms per million internal samples, including preparation.
+        // This fit describes the original thin-slab benchmark, not the current host.
         let p = internal_samples as f64 / 1_000_000.;
-        let cpu = 1446.8820812779677 + 21.251458847304676 * p;
-        let dda = 980.0863086131773 + 296.3152271212227 * p;
-        let reason = if dda <= 0.9 * cpu {
-            DdaReason::PredictedGain
-        } else {
-            DdaReason::BelowSwitchMargin
-        };
+        let cpu_ms = 1446.8820812779677 + 21.251458847304676 * p;
+        let dda_ms = 980.0863086131773 + 296.3152271212227 * p;
         Self {
-            reason,
-            cpu_ms: Some(cpu),
-            dda_ms: Some(dda),
-            predicted_saving_ms: Some(cpu - dda),
+            cpu_ms,
+            dda_ms,
+            predicted_saving_ms: cpu_ms - dda_ms,
+            recommendation: if dda_ms <= 0.9 * cpu_ms { "dda" } else { "cpu" },
         }
-    }
-}
-
-fn reference_host() -> bool {
-    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
-    {
-        use std::arch::x86_64::__cpuid;
-        if __cpuid(0x8000_0000).eax < 0x8000_0004 {
-            return false;
-        }
-        // The processor brand is a 48-byte string in three extended CPUID leaves.
-        let brand = [0x8000_0002, 0x8000_0003, 0x8000_0004].map(|leaf| {
-            let regs = __cpuid(leaf);
-            [regs.eax, regs.ebx, regs.ecx, regs.edx].map(u32::to_le_bytes)
-        });
-        String::from_utf8_lossy(brand.as_flattened().as_flattened()).contains("i5-13490F")
-    }
-    #[cfg(not(all(target_os = "windows", target_arch = "x86_64")))]
-    {
-        false
     }
 }
 
@@ -183,12 +154,14 @@ fn advise(args: &RenderArgs, o: &RenderOptions, f: &Features, bands: bool) -> Dd
         || o.texture_filter != TextureFilter::Nearest
     {
         DdaReason::OutsideRenderProfile
-    } else if cfg!(debug_assertions) || cfg!(feature = "gpu") || !reference_host() {
-        DdaReason::UncalibratedBuildOrHost
     } else {
-        return DdaAdvice::estimate(f.internal_samples);
+        DdaReason::ReferenceOnly
     };
-    DdaAdvice::abstain(reason)
+    DdaAdvice {
+        reason,
+        reference: (reason == DdaReason::ReferenceOnly)
+            .then(|| ReferenceEstimate::estimate(f.internal_samples)),
+    }
 }
 
 // RenderOptions::validate bounds dimensions and supersampling before this call.
@@ -270,26 +243,21 @@ pub(super) fn select(
 
 impl Decision {
     pub(super) fn report(&self, backend: RenderBackend) {
+        eprintln!("auto-decision {}", self.record(backend));
+    }
+
+    fn record(&self, backend: RenderBackend) -> serde_json::Value {
         let executed = if self.band_rows.is_some() {
             "cpu-banded"
         } else {
             backend.as_str()
         };
-        let recommendation =
-            if self.dda.reason == DdaReason::PredictedGain && backend == RenderBackend::Cpu {
-                "dda"
-            } else {
-                executed
-            };
-        eprintln!(
-            "auto-decision {}",
-            serde_json::json!({
-                "policy": "cost", "model": "thin-slab-v1", "features": self.features,
-                "executed": executed, "recommendation": recommendation, "dda": self.dda,
-                "fullPixelBytes": self.full_pixel_bytes, "pixelBudgetBytes": self.pixel_budget_bytes,
-                "mesh": if self.full_mesh { "full" } else { "streamed" },
-                "bandRows": self.band_rows, "decisionUs": self.decision_us,
-            })
-        );
+        serde_json::json!({
+            "schemaVersion": 2, "policy": "cost", "model": "thin-slab-v1", "features": self.features,
+            "executed": executed, "recommendation": executed, "dda": self.dda,
+            "fullPixelBytes": self.full_pixel_bytes, "pixelBudgetBytes": self.pixel_budget_bytes,
+            "mesh": if self.full_mesh { "full" } else { "streamed" },
+            "bandRows": self.band_rows, "decisionUs": self.decision_us,
+        })
     }
 }
