@@ -1,5 +1,5 @@
 use crate::catalog::BlockCatalog;
-use crate::greedy::{PendingQuad, merge_page_quads};
+use crate::greedy::{GreedyPage, PendingQuad, allocation_error};
 use crate::model::{ModelQuad, NO_TEXTURE};
 use crate::page::{PageGrid, PageInput, PaletteBlock, PaletteTables};
 use crate::view::SceneBlockView;
@@ -517,14 +517,6 @@ fn build_page_from_grid(
         PageMode::Stream(limit) => hint.capacity(non_air).min(stream_quads).min(limit),
         PageMode::Count => 0,
     };
-    // MeshLimits count merged geometry. A merged face covers at most one
-    // 16x16 plane of input faces, so even pending storage has a finite bound.
-    let emit_mode = match mode {
-        PageMode::Stream(limit) if options.greedy => {
-            PageMode::Stream(limit.saturating_mul(16 * 16))
-        }
-        _ => mode,
-    };
     let page_key = [
         origin[0].div_euclid(16),
         origin[1].div_euclid(16),
@@ -544,7 +536,7 @@ fn build_page_from_grid(
         statistics: MeshStatistics::default(),
         instances: Vec::new(),
     };
-    let mut pending: Option<Vec<PendingQuad>> = options.greedy.then(Vec::new);
+    let mut pending = options.greedy.then(GreedyPage::default);
 
     for &region_index in view.regions_for_page(page_key) {
         let region = &scene.regions[region_index];
@@ -584,7 +576,7 @@ fn build_page_from_grid(
                         &grid,
                         tables,
                         local,
-                        emit_mode,
+                        mode,
                         &mut pending,
                         options.structured,
                     )?;
@@ -594,11 +586,20 @@ fn build_page_from_grid(
     }
 
     if mode != PageMode::Count {
-        if let Some(mut pending) = pending {
-            merge_page_quads(&mut pending, &mut page.statistics);
-            mode.check_stream_quads(page.quads.len() + pending.len(), origin)?;
-            page.quads.reserve(pending.len());
-            for quad in pending {
+        if let Some(pending) = pending {
+            let merged = pending.merge(&mut page.statistics, |face| face.load(&grid, tables));
+            let count = page.statistics.quads as usize;
+            mode.check_stream_quads(count, origin)?;
+            page.quads
+                .try_reserve_exact(count - page.quads.len())
+                .map_err(allocation_error)?;
+            for quad in merged {
+                page.float_positions
+                    .try_reserve(1)
+                    .map_err(allocation_error)?;
+                page.float_normals
+                    .try_reserve(1)
+                    .map_err(allocation_error)?;
                 page.quads.push(Quad::new_with_packing(
                     quad.vertices,
                     quad.normal,

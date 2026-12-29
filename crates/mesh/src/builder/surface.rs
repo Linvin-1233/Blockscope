@@ -1,6 +1,45 @@
 //! Single-cell surface access shared by meshing and ray traversal.
 use super::*;
-use crate::page::Cell;
+use crate::page::{CachedQuad, Cell};
+
+#[derive(Clone, Copy)]
+pub(super) struct ModelFace {
+    local: [u8; 3],
+    index: u32,
+}
+
+impl ModelFace {
+    pub(super) fn load(self, grid: &PageGrid, tables: &PaletteTables) -> PendingQuad {
+        let local = self.local.map(usize::from);
+        let block = tables.block(grid.get(local)).expect("emitted model cell");
+        let quad = &block.block.model.quads[self.index as usize];
+        let cached = &block.quad_cache[self.index as usize];
+        PendingQuad {
+            vertices: model_vertices(quad, cached, local.map(|v| (v - 1) as f32)),
+            normal: quad.normal,
+            color: model_color(block, quad),
+            ao: cached.ao(grid, PageGrid::local_index(local)),
+            texture: quad.texture,
+            layer: quad.layer.unwrap_or(block.block.layer),
+            shade: quad.shade,
+        }
+    }
+}
+
+fn model_color(block: &PaletteBlock, quad: &ModelQuad) -> [u8; 4] {
+    if quad.texture == NO_TEXTURE {
+        block.block.color.to_array()
+    } else {
+        quad.tint.to_array()
+    }
+}
+
+fn model_vertices(quad: &ModelQuad, cached: &CachedQuad, local: [f32; 3]) -> [Vertex; 4] {
+    std::array::from_fn(|index| Vertex {
+        position: std::array::from_fn(|axis| local[axis] + quad.vertices[index][axis] / 16.0),
+        uv: cached.uvs[index],
+    })
+}
 
 pub(super) fn emit_cell(
     page: &mut PageBuild,
@@ -8,7 +47,7 @@ pub(super) fn emit_cell(
     tables: &PaletteTables,
     local: [usize; 3],
     mode: PageMode,
-    pending: &mut Option<Vec<PendingQuad>>,
+    pending: &mut Option<GreedyPage<ModelFace>>,
     structured: bool,
 ) -> Result<(), MeshError> {
     let cell = grid.get(local);
@@ -44,7 +83,7 @@ pub(super) fn emit_cell(
         } else {
             &palette_block.block
         };
-        let stored_quads = page.quads.len() + pending.as_ref().map_or(0, Vec::len);
+        let stored_quads = page.quads.len() + pending.as_ref().map_or(0, GreedyPage::minimum_quads);
         fluid::emit_fluid_block(
             page,
             grid,
@@ -95,23 +134,25 @@ pub(super) fn emit_cell(
         if mode == PageMode::Count || cached.skip {
             continue;
         }
-        mode.check_stream_quads(
-            page.quads.len() + pending.as_ref().map_or(0, Vec::len) + 1,
-            page.origin,
-        )?;
-
-        let color = if model_quad.texture == NO_TEXTURE {
-            palette_block.block.color
-        } else {
-            model_quad.tint
-        };
+        if let Some(pending) = pending {
+            let face = ModelFace {
+                local: local.map(|v| v as u8),
+                index: u32::try_from(quad_index)
+                    .map_err(|_| MeshError::limit("model quad index overflow"))?,
+            };
+            pending.push(face, &face.load(grid, tables), |minimum| {
+                mode.check_stream_quads(page.quads.len() + minimum, page.origin)
+            })?;
+            continue;
+        }
+        mode.check_stream_quads(page.quads.len() + 1, page.origin)?;
+        let color = model_color(palette_block, model_quad);
         let ao = cached.ao(grid, local_index);
         if collecting {
             visible_quads.push(quad_index as u8);
             instance_ao.push(ao);
         }
         if let Some(face) = cached.grid
-            && pending.is_none()
             && page.position_packing == PositionPacking::Exact
         {
             let origin = local.map(|i| (i as i16 - 1) * 16);
@@ -127,7 +168,7 @@ pub(super) fn emit_cell(
                     },
                     normal: crate::mesh::QuadNormal::Axis(face.normal),
                     uvs: cached.uvs,
-                    color: color.to_array(),
+                    color,
                     ao,
                     texture: model_quad.texture,
                     layer,
@@ -137,45 +178,21 @@ pub(super) fn emit_cell(
             );
             continue;
         }
-        let vertices = std::array::from_fn(|index| {
-            let corner = model_quad.vertices[index];
-            Vertex {
-                position: [
-                    local_position[0] + corner[0] / 16.0,
-                    local_position[1] + corner[1] / 16.0,
-                    local_position[2] + corner[2] / 16.0,
-                ],
-                uv: cached.uvs[index],
-            }
-        });
-
-        if let Some(pending) = pending {
-            pending.push(PendingQuad {
-                vertices,
-                normal: model_quad.normal,
-                color: color.to_array(),
+        push_quad(
+            &mut page.quads,
+            Quad::new_with_packing(
+                model_vertices(model_quad, cached, local_position),
+                model_quad.normal,
+                color,
                 ao,
-                texture: model_quad.texture,
+                model_quad.texture,
                 layer,
-                shade: model_quad.shade,
-            });
-        } else {
-            push_quad(
-                &mut page.quads,
-                Quad::new_with_packing(
-                    vertices,
-                    model_quad.normal,
-                    color.to_array(),
-                    ao,
-                    model_quad.texture,
-                    layer,
-                    model_quad.shade,
-                    &mut page.float_positions,
-                    &mut page.float_normals,
-                    page.position_packing,
-                ),
-            );
-        }
+                model_quad.shade,
+                &mut page.float_positions,
+                &mut page.float_normals,
+                page.position_packing,
+            ),
+        );
     }
 
     if collecting && !visible_quads.is_empty() {

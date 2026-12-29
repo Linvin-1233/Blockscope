@@ -6,7 +6,7 @@
 //! larger quad cannot reproduce per-corner variation at the original cell
 //! boundaries.
 
-use crate::{MeshStatistics, NO_TEXTURE, RenderLayer, UV_SCALE, Vertex};
+use crate::{MeshError, MeshStatistics, NO_TEXTURE, RenderLayer, UV_SCALE, Vertex};
 use std::collections::HashMap;
 
 /// A quad before page packing. Greedy merging works on float vertices and the
@@ -33,9 +33,42 @@ const EPSILON: f32 = 1e-4;
 const MAX_TEXTURED_SPAN: usize = 7;
 
 enum Group {
-    One { cell: u16, index: u32 },
-    Many(Vec<(u16, u32)>),
+    One {
+        cell: u16,
+        index: u32,
+    },
+    Many {
+        items: Vec<(u16, u32)>,
+        seen: [u64; 4],
+    },
     Blocked,
+}
+
+struct Entry<T> {
+    source: T,
+    span: [u8; 2],
+}
+
+/// Keep the source location and merge decision, not the expanded vertices.
+/// The page grid and model tables stay immutable until packing is complete.
+pub(crate) struct GreedyPage<T> {
+    entries: Vec<Entry<T>>,
+    groups: HashMap<MergeKey, Group>,
+    minimum: usize,
+}
+
+impl<T> Default for GreedyPage<T> {
+    fn default() -> Self {
+        Self {
+            entries: Vec::new(),
+            groups: HashMap::new(),
+            minimum: 0,
+        }
+    }
+}
+
+pub(crate) fn allocation_error(_: std::collections::TryReserveError) -> MeshError {
+    MeshError::limit("insufficient memory for greedy page geometry")
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -261,10 +294,10 @@ fn valid_index(index: u32, quad_count: usize) -> bool {
     index != NONE && index != BLOCKED && (index as usize) < quad_count
 }
 
-fn merge_group(
-    quads: &mut [PendingQuad],
+fn merge_group<T: Copy>(
+    quads: &mut [Entry<T>],
+    load: &impl Fn(T) -> PendingQuad,
     cells: &[u32; CELLS],
-    removed: &mut [bool],
     removed_by_layer: &mut [u64; 3],
     max_span: usize,
 ) {
@@ -310,11 +343,12 @@ fn merge_group(
             }
 
             let template_index = cells[start] as usize;
-            let Some(merged) = merge_quad(&quads[template_index], u, v, width, height) else {
+            let template = load(quads[template_index].source);
+            if merge_quad(&template, u, v, width, height).is_none() {
                 continue;
-            };
-            let layer = layer_index(quads[template_index].layer);
-            quads[template_index] = merged;
+            }
+            let layer = layer_index(template.layer);
+            quads[template_index].span = [width as u8, height as u8];
 
             for row in v..v + height {
                 for column in u..u + width {
@@ -323,8 +357,8 @@ fn merge_group(
                     if index == cells[start] {
                         continue;
                     }
-                    if valid_index(index, quad_count) && !removed[index as usize] {
-                        removed[index as usize] = true;
+                    if valid_index(index, quad_count) {
+                        quads[index as usize].span = [0; 2];
                         removed_by_layer[layer] += 1;
                     }
                 }
@@ -333,25 +367,9 @@ fn merge_group(
     }
 }
 
-/// Merge eligible unit faces in `quads` and adjust `statistics` in place.
-///
-/// The function is deterministic and preserves the relative order of surviving
-/// quads. PendingQuads that cannot be merged are left untouched.
-pub(crate) fn merge_page_quads(quads: &mut Vec<PendingQuad>, statistics: &mut MeshStatistics) {
-    if quads.len() < 2 {
-        return;
-    }
-
-    let mut groups: HashMap<MergeKey, Group> = HashMap::new();
-    for (index, quad) in quads.iter().enumerate() {
-        let Some(face) = unit_face(quad) else {
-            continue;
-        };
-        if quad.layer == RenderLayer::Translucent || !uniform_ao(quad) {
-            continue;
-        }
-
-        let key = MergeKey {
+impl MergeKey {
+    fn new(quad: &PendingQuad, face: &FaceInfo) -> Self {
+        Self {
             axis: face.axis as u8,
             sign: face.sign,
             plane: face.plane,
@@ -370,85 +388,122 @@ pub(crate) fn merge_page_quads(quads: &mut Vec<PendingQuad>, statistics: &mut Me
                     quad.vertices[3].uv,
                 ]
             },
-        };
+        }
+    }
+}
 
-        let cell = face.cell() as u16;
-        let index = index as u32;
-        match groups.entry(key) {
-            std::collections::hash_map::Entry::Vacant(slot) => {
-                slot.insert(Group::One { cell, index });
+impl<T: Copy> GreedyPage<T> {
+    pub(crate) fn minimum_quads(&self) -> usize {
+        self.minimum
+    }
+
+    pub(crate) fn push(
+        &mut self,
+        source: T,
+        quad: &PendingQuad,
+        check: impl FnOnce(usize) -> Result<(), MeshError>,
+    ) -> Result<(), MeshError> {
+        let index = u32::try_from(self.entries.len())
+            .ok()
+            .filter(|i| *i < BLOCKED)
+            .ok_or_else(|| MeshError::limit("greedy page face index overflow"))?;
+        let face =
+            unit_face(quad).filter(|_| quad.layer != RenderLayer::Translucent && uniform_ao(quad));
+        let candidate = face.map(|f| (MergeKey::new(quad, &f), f.cell() as u16));
+        let minimum = (self.entries.len() + 1).div_ceil(CELLS);
+        check(minimum)?;
+        self.entries.try_reserve(1).map_err(allocation_error)?;
+        if let Some((key, cell)) = candidate {
+            if let Some(group) = self.groups.get_mut(&key) {
+                group.insert(cell, index)?;
+            } else {
+                self.groups.try_reserve(1).map_err(allocation_error)?;
+                self.groups.insert(key, Group::One { cell, index });
             }
-            std::collections::hash_map::Entry::Occupied(mut slot) => match slot.get_mut() {
-                Group::One {
-                    cell: first_cell,
-                    index: first_index,
-                } => {
-                    if *first_cell == cell {
-                        *slot.get_mut() = Group::Blocked;
-                    } else {
-                        *slot.get_mut() =
-                            Group::Many(vec![(*first_cell, *first_index), (cell, index)]);
-                    }
+        }
+        self.entries.push(Entry {
+            source,
+            span: [1; 2],
+        });
+        self.minimum = minimum;
+        Ok(())
+    }
+
+    pub(crate) fn merge<F: Fn(T) -> PendingQuad>(
+        mut self,
+        statistics: &mut MeshStatistics,
+        load: F,
+    ) -> impl Iterator<Item = PendingQuad> + use<T, F> {
+        let mut removed = [0u64; 3];
+        for (key, group) in self.groups {
+            let Group::Many { items, .. } = group else {
+                continue;
+            };
+            let mut cells = [NONE; CELLS];
+            for (cell, index) in items {
+                let slot = &mut cells[cell as usize];
+                *slot = if *slot == NONE { index } else { BLOCKED };
+            }
+            let max_span = if key.texture == NO_TEXTURE {
+                PAGE
+            } else {
+                MAX_TEXTURED_SPAN
+            };
+            merge_group(&mut self.entries, &load, &cells, &mut removed, max_span);
+        }
+        let total: u64 = removed.iter().sum();
+        statistics.quads -= total;
+        statistics.vertices -= total * 4;
+        statistics.opaque_quads -= removed[0];
+        statistics.cutout_quads -= removed[1];
+        statistics.translucent_quads -= removed[2];
+
+        self.entries
+            .into_iter()
+            .filter_map(move |entry| match entry.span {
+                [0, 0] => None,
+                [1, 1] => Some(load(entry.source)),
+                [width, height] => {
+                    let quad = load(entry.source);
+                    let face = unit_face(&quad).expect("validated merge template");
+                    Some(
+                        merge_quad(&quad, face.u, face.v, width.into(), height.into())
+                            .expect("validated merge span"),
+                    )
                 }
-                Group::Many(items) => items.push((cell, index)),
-                Group::Blocked => {}
-            },
+            })
+    }
+}
+
+impl Group {
+    fn insert(&mut self, cell: u16, index: u32) -> Result<(), MeshError> {
+        match self {
+            Self::One {
+                cell: first,
+                index: i,
+            } => {
+                if *first == cell {
+                    *self = Self::Blocked;
+                } else {
+                    let mut seen = [0; 4];
+                    let mut items = Vec::new();
+                    items.try_reserve(2).map_err(allocation_error)?;
+                    for (c, i) in [(*first, *i), (cell, index)] {
+                        seen[c as usize / 64] |= 1 << (c % 64);
+                        items.push((c, i));
+                    }
+                    *self = Self::Many { items, seen };
+                }
+            }
+            Self::Many { items, seen } => {
+                seen[cell as usize / 64] |= 1 << (cell % 64);
+                items.try_reserve(1).map_err(allocation_error)?;
+                items.push((cell, index));
+            }
+            Self::Blocked => {}
         }
+        Ok(())
     }
-
-    if groups.is_empty() {
-        return;
-    }
-
-    let mut removed = vec![false; quads.len()];
-    let mut removed_by_layer = [0u64; 3];
-    for (key, group) in groups {
-        let Group::Many(items) = group else {
-            continue;
-        };
-        let mut cells = [NONE; CELLS];
-        for (cell, index) in items {
-            let slot = &mut cells[cell as usize];
-            *slot = if *slot == NONE { index } else { BLOCKED };
-        }
-        let max_span = if key.texture == NO_TEXTURE {
-            PAGE
-        } else {
-            MAX_TEXTURED_SPAN
-        };
-        merge_group(quads, &cells, &mut removed, &mut removed_by_layer, max_span);
-    }
-
-    let removed_total: u64 = removed_by_layer.iter().sum();
-    if removed_total == 0 {
-        return;
-    }
-    let original_len = quads.len();
-
-    let mut write = 0;
-    for (read, &is_removed) in removed.iter().enumerate() {
-        if is_removed {
-            continue;
-        }
-        if write != read {
-            quads.swap(write, read);
-        }
-        write += 1;
-    }
-    quads.truncate(write);
-    // Reclaim page memory only when merging actually removed a large fraction
-    // of the page; tiny reductions are not worth the copy on random palettes.
-    if removed_total * 10 >= original_len as u64 {
-        quads.shrink_to_fit();
-    }
-
-    statistics.quads = statistics.quads.saturating_sub(removed_total);
-    statistics.vertices = statistics.vertices.saturating_sub(removed_total * 4);
-    statistics.opaque_quads = statistics.opaque_quads.saturating_sub(removed_by_layer[0]);
-    statistics.cutout_quads = statistics.cutout_quads.saturating_sub(removed_by_layer[1]);
-    statistics.translucent_quads = statistics
-        .translucent_quads
-        .saturating_sub(removed_by_layer[2]);
 }
 
 #[cfg(test)]
@@ -498,8 +553,45 @@ mod tests {
 
     fn merge(quads: &mut Vec<PendingQuad>) -> MeshStatistics {
         let mut statistics = stats_for(quads);
-        merge_page_quads(quads, &mut statistics);
+        let mut page = GreedyPage::default();
+        for quad in quads.iter() {
+            page.push(quad, quad, |_| Ok(())).unwrap();
+        }
+        *quads = page.merge(&mut statistics, PendingQuad::clone).collect();
         statistics
+    }
+
+    #[test]
+    fn unmergeable_faces_consume_the_limit_before_storage() {
+        let unit = unit_quad(0, 0, NO_TEXTURE);
+        let mut small = unit.clone();
+        small.vertices[2].position[0] = 0.5;
+        let mut glass = unit.clone();
+        glass.layer = RenderLayer::Translucent;
+        let mut shaded = unit.clone();
+        shaded.ao[0] = 0;
+        let mut cropped = unit_quad(0, 0, 1);
+        cropped.vertices[1].uv[0] /= 2;
+        cropped.vertices[2].uv[0] /= 2;
+        for first in [small, glass, shaded, cropped, unit.clone()] {
+            let mut page = GreedyPage::default();
+            let check = |n| {
+                if n > 1 {
+                    Err(MeshError::limit("full"))
+                } else {
+                    Ok(())
+                }
+            };
+            page.push(0, &first, check).unwrap();
+            let mut next = first.clone();
+            if first != unit {
+                for v in &mut next.vertices {
+                    v.position[0] += 1.0;
+                }
+            }
+            assert_eq!(page.push(1, &next, check), Err(MeshError::limit("full")));
+            assert_eq!(page.entries.len(), 1);
+        }
     }
 
     #[test]
