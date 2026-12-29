@@ -209,11 +209,6 @@ pub fn prepare_scene_stream_with_phases<'a>(
 }
 
 impl PreparedSceneStream<'_> {
-    /// Block quotas after reserving all supplemental geometry.
-    pub fn block_mesh_limits(&self) -> &MeshLimits {
-        &self.remaining
-    }
-
     /// Owner selection assumes independent models with their original
     /// coordinates and no replacement of an opaque face by another pass.
     pub fn can_filter_owners(&self) -> bool {

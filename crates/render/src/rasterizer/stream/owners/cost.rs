@@ -1,5 +1,4 @@
-use super::{BlockCatalog, MaterialSnapshot, Scene, is_pure_fluid, needs_water_style};
-use blockscope_mesh::{MeshBuildOptions, MeshLimits, estimate_mesh_quads};
+use super::{BlockCatalog, MaterialSnapshot, Scene, is_pure_fluid};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 pub(super) struct Budget {
@@ -11,61 +10,63 @@ impl Budget {
     pub(super) fn new(
         scene: &Scene,
         snapshot: &MaterialSnapshot,
-        limits: &MeshLimits,
         samples: u64,
         required: bool,
-        large_grid: bool,
+        workers: &blockscope_parallel::Workers,
     ) -> Option<Self> {
         if required {
             return Some(Self::required());
         }
-        let quota = limits.max_quads.min(limits.max_vertices / 4) as u64;
-        let threshold = samples.div_ceil(2);
-        let mut upper = 0u64;
-        let mut unconditional = 0u64;
-        for (state, &count) in &scene.statistics.blocks {
-            if state.is_air() {
-                continue;
+        // The histogram includes overwritten cells. Even if every other
+        // region overlaps the largest one, at most `extra` entries disappear.
+        let volume = scene.regions.iter().map(|r| r.volume()).max()?;
+        let extra = scene.statistics.volume - volume;
+        let credit = |(state, &count): (&blockscope_scene::BlockStateKey, &u64)| {
+            if state.is_air() || is_pure_fluid(state) {
+                return 0;
             }
             let block = snapshot.resolve(state);
-            let fluid = is_pure_fluid(state);
-            let faces = &block.model.quads;
-            let water = u64::from(fluid || needs_water_style(state)) * 6;
-            upper = upper.saturating_add(count.saturating_mul(faces.len() as u64 + water));
-            // Large palettes can be expensive to prepare a second time. Only
-            // count guaranteed model faces when no later region can mask them.
-            if scene.regions.len() == 1 && !fluid {
-                let fixed = faces.iter().filter(|q| q.cullface.is_none()).count();
-                unconditional = unconditional.saturating_add(count.saturating_mul(fixed as u64));
-            }
-        }
-        let options = MeshBuildOptions::default();
-        // Large grids also save whole pages, including enclosed cavities
-        // with few exposed faces. Bound their traversal by the full work
-        // estimate instead of using a sparse page sample as an admission test.
-        let faces = if large_grid {
-            upper
-        } else if upper <= quota && upper < threshold {
-            return None;
-        } else if unconditional >= threshold || unconditional > quota {
-            unconditional
-        } else {
-            // Use actual page meshing for partial coverage, same-state
-            // neighbors, overlapping air, fluid corners and waterlogging.
-            estimate_mesh_quads(scene, snapshot, limits, 8, 1, options).ok()?
+            // Cap each owner's contribution so a handful of elaborate
+            // models cannot pay for allocating and scanning a huge grid.
+            let faces = block
+                .model
+                .quads
+                .iter()
+                .filter(|q| q.cullface.is_none())
+                .take(32)
+                .count();
+            count.saturating_mul(faces as u64)
         };
-        if faces > quota {
-            return Some(Self::required());
-        }
-        (large_grid || faces >= threshold).then(|| Self {
-            limit: faces.saturating_mul(5),
-            steps: AtomicU64::new(0),
-        })
+        // Resolve large palettes in parallel, keeping the same integer sum.
+        // Bound the temporary reference array even for generated palettes.
+        let blocks = &scene.statistics.blocks;
+        let fixed = if (1024..=32768).contains(&blocks.len()) {
+            let entries: Vec<_> = blocks.iter().collect();
+            workers
+                .map(entries.chunks(128).collect(), |_, chunk| {
+                    chunk
+                        .iter()
+                        .copied()
+                        .map(credit)
+                        .fold(0, u64::saturating_add)
+                })
+                .into_iter()
+                .fold(0, u64::saturating_add)
+        } else {
+            blocks.iter().map(credit).fold(0, u64::saturating_add)
+        };
+        let fixed = fixed.saturating_sub(extra.saturating_mul(32));
+        (fixed >= samples && fixed / 4 >= scene.statistics.volume)
+            .then(|| Self::limited(fixed.saturating_mul(5)))
     }
 
     fn required() -> Self {
+        Self::limited(u64::MAX)
+    }
+
+    pub(super) fn limited(limit: u64) -> Self {
         Self {
-            limit: u64::MAX,
+            limit,
             steps: AtomicU64::new(0),
         }
     }
@@ -89,13 +90,14 @@ impl Budget {
                 steps += trace(xy.map(|v| f64::from(v) + 0.5));
             }
         }
-        steps * u64::from(width) * u64::from(height) / 256 <= self.limit
+        self.charge(steps) && steps * u64::from(width) * u64::from(height) / 256 <= self.limit
     }
 
-    // Charge whole rows/strips, never per worker. OR masks are discarded
+    // Charge consecutive groups of rays. Partial results are discarded
     // completely on exhaustion, so scheduling cannot affect the result.
     pub(super) fn charge(&self, steps: u64) -> bool {
-        self.steps.fetch_add(steps, Ordering::Relaxed) + steps <= self.limit
+        self.limit == u64::MAX
+            || self.steps.fetch_add(steps, Ordering::Relaxed) + steps <= self.limit
     }
 
     pub(super) fn exhausted(&self) -> bool {

@@ -307,6 +307,7 @@ impl MeshStream<'_> {
         options.validate()?;
         let view = SceneBlockView::new(scene, limits)?;
         let mut keys = view.page_keys().collect::<Vec<_>>();
+        let total_pages = keys.len() as u64;
         let slots = keys.len().min(STREAM_PAGES_PER_CHUNK);
         let worker_count = if cfg!(all(target_arch = "wasm32", target_os = "unknown")) {
             1
@@ -339,9 +340,14 @@ impl MeshStream<'_> {
             }
             keys.truncate(dst);
         }
-        let total_pages = keys.len() as u64;
+        // Page rejection completes work too. Keep the same denominator
+        // when replaying a previously unfiltered stream.
+        let mut completed_pages = total_pages - keys.len() as u64;
         if let Some(progress) = progress {
             progress(0, total_pages);
+            if completed_pages != 0 {
+                progress(completed_pages, total_pages);
+            }
         }
         let mut tables = if options.structured {
             PaletteTables::new_structured(scene, catalog)
@@ -358,7 +364,6 @@ impl MeshStream<'_> {
         let work_per_job = STREAM_WORK_QUADS.div_ceil(jobs_per_batch);
         let mut hints = vec![PageCapacityHint::default(); slots + jobs_per_batch];
         let mut statistics = MeshStatistics::default();
-        let mut completed_pages = 0u64;
 
         for chunk in keys.chunks(STREAM_PAGES_PER_CHUNK) {
             // Only fixed-size cell grids may run ahead. Resolve each once,

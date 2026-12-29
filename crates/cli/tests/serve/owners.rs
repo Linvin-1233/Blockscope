@@ -129,7 +129,11 @@ fn extra_workers_do_not_disable_filtering_at_the_bitmap_budget() {
 #[test]
 fn a_sealed_checkerboard_fits_the_same_mesh_quota_with_one_worker() {
     let input = checkerboard(false);
-    for (size, ss) in [(["800"; 2], "3"), (["3840", "2160"], "2")] {
+    for (size, ss) in [
+        (["800"; 2], "3"),
+        (["2048"; 2], "2"),
+        (["3840", "2160"], "2"),
+    ] {
         let (stats, png) = render(input.path(), size, ss, "6");
         let (serial, other) = render(input.path(), size, ss, "1");
         assert_eq!(serial, stats);

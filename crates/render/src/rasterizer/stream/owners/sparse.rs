@@ -8,6 +8,19 @@ const TILE: usize = 64;
 const MAX_REGIONS: usize = 16_384;
 const MAX_FLAGS: usize = 1 << 20;
 
+// One ray can span a region larger than the entire speculative budget.
+struct Walk<'a> {
+    budget: &'a cost::Budget,
+    pending: u64,
+}
+
+impl Walk<'_> {
+    fn step(&mut self) -> bool {
+        self.pending += 1;
+        self.pending < 4096 || self.budget.charge(std::mem::take(&mut self.pending))
+    }
+}
+
 pub(super) struct Sparse {
     camera: Camera,
     width: usize,
@@ -163,9 +176,10 @@ impl Projected<'_> {
         xy: [f64; 2],
         limit: f64,
         interval: [f64; 2],
-        states: &[State],
-        witnesses: &Models,
+        models: (&[State], &Models),
+        walk: &mut Walk<'_>,
     ) -> f64 {
+        let (states, witnesses) = models;
         let d = camera.forward();
         let r = self.region;
         let o: [f64; 3] =
@@ -194,6 +208,9 @@ impl Projected<'_> {
         // Only a face on the scene boundary is independent of the adjacent region.
         let mut blocked = clipped || !self.exposed[entry];
         loop {
+            if !walk.step() {
+                return limit;
+            }
             if let Some(air) = &self.air {
                 let stride = air.step(p);
                 if stride > 1 {
@@ -279,7 +296,9 @@ impl Sparse {
         renderer: &StreamingRenderer<'_>,
         scene: &Scene,
         snapshot: &MaterialSnapshot,
-    ) -> Self {
+        coverage_only: bool,
+        budget: &cost::Budget,
+    ) -> Option<Self> {
         let camera = renderer.camera.clone();
         let (width, height) = (renderer.width as usize, renderer.height as usize);
         let columns = width.div_ceil(TILE);
@@ -300,9 +319,7 @@ impl Sparse {
             // Widely separated small models seldom hide one another. At
             // low projected density keep page/sample clipping but avoid
             // launching a depth pass over the full image.
-            coverage_only: renderer.camera.scale() < 0.001
-                || scene.statistics.non_air as f64 * renderer.camera.scale().powi(2)
-                    < (width * height) as f64 * 0.5,
+            coverage_only,
             uncertain: Vec::new(),
         };
         // Bounding the loaded models also covers arbitrarily long overhangs.
@@ -320,17 +337,17 @@ impl Sparse {
             }
         }
         if result.coverage_only {
-            return result;
+            return Some(result);
         }
         // The depth summary uses at most 64 MiB. Bound exception flags,
         // including region headers, separately; missing flags retain owners.
-        let mut budget = 8 << 20;
+        let mut flag_budget = 8 << 20;
         for r in &scene.regions {
             let bytes = r.palette.len() + 2 * size_of::<Vec<bool>>();
-            if bytes > budget {
+            if bytes > flag_budget {
                 break;
             }
-            budget -= bytes;
+            flag_budget -= bytes;
             let mut flags = vec![false; r.palette.len()];
             let mut any = false;
             for (id, key) in r.used_palette() {
@@ -368,7 +385,10 @@ impl Sparse {
                     continue;
                 }
                 if states.len() + r.palette.len() > MAX_FLAGS {
-                    result.draw(renderer, &mut regions, &states, &witnesses);
+                    result.draw(renderer, &mut regions, &states, &witnesses, budget);
+                    if budget.exhausted() {
+                        return None;
+                    }
                     regions.clear();
                     states.clear();
                     witnesses = Models::new();
@@ -421,7 +441,10 @@ impl Sparse {
                     offset,
                 });
             }
-            result.draw(renderer, &mut regions, &states, &witnesses);
+            result.draw(renderer, &mut regions, &states, &witnesses, budget);
+            if budget.exhausted() {
+                return None;
+            }
         }
         // A page footprint can cover thousands of fine cells. Reduce the
         // farthest depth once more for page rejection; holes remain open.
@@ -438,7 +461,7 @@ impl Sparse {
                 coarse
             })
             .collect();
-        result
+        Some(result)
     }
 
     fn draw(
@@ -447,6 +470,7 @@ impl Sparse {
         regions: &mut [Projected<'_>],
         states: &[State],
         witnesses: &Models,
+        budget: &cost::Budget,
     ) {
         if regions.is_empty() {
             return;
@@ -459,10 +483,17 @@ impl Sparse {
         };
         let mut jobs: Vec<_> = self.tiles.iter_mut().enumerate().collect();
         renderer.workers.for_each_mut(&mut jobs, |(id, tile)| {
+            if budget.exhausted() {
+                return;
+            }
+            let mut walk = Walk { budget, pending: 0 };
             let x0 = *id % self.columns * TILE;
             let y0 = *id / self.columns * TILE;
             let mut depths = [f64::INFINITY; TILE * TILE];
             for region in regions.iter() {
+                if !walk.step() {
+                    return;
+                }
                 let [x, y, u, v] = region.bounds;
                 let left = x.max(x0);
                 let right = u.min(x0 + TILE).min(self.width);
@@ -471,6 +502,9 @@ impl Sparse {
                 }
                 for row in y.max(y0)..v.min(y0 + TILE).min(self.height) {
                     for col in left..right {
+                        if !walk.step() {
+                            return;
+                        }
                         let z = &mut depths[(row - y0) * TILE + col - x0];
                         let interval = spans
                             .as_ref()
@@ -483,12 +517,18 @@ impl Sparse {
                                 [col as f64 + 0.5, row as f64 + 0.5],
                                 *z,
                                 interval,
-                                states,
-                                witnesses,
+                                (states, witnesses),
+                                &mut walk,
                             );
+                            if budget.exhausted() {
+                                return;
+                            }
                         }
                     }
                 }
+            }
+            if !budget.charge(walk.pending) {
+                return;
             }
             let side = self.side;
             for (i, z) in tile.iter_mut().enumerate() {

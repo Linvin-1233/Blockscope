@@ -2,6 +2,8 @@
 //! The mesh still resolves its complete neighborhood, including skipped cells.
 use super::ray_direct::Models;
 use std::sync::atomic::{AtomicU64, Ordering};
+#[cfg(test)]
+mod cost_test;
 pub(super) mod empty;
 mod spans;
 mod sparse;
@@ -81,20 +83,14 @@ impl StreamingRenderer<'_> {
         scene: &Scene,
         snapshot: &MaterialSnapshot,
     ) -> Option<impl OwnerFilter + use<>> {
-        self.select_owners(
-            scene,
-            snapshot,
-            &blockscope_mesh::MeshLimits::default(),
-            false,
-        )
+        self.select_owners(scene, snapshot, false)
     }
 
-    /// Account for the actual quota left for the block stream.
+    /// Bypass the performance policy only when an unfiltered stream failed.
     pub fn select_owners(
         &self,
         scene: &Scene,
         snapshot: &MaterialSnapshot,
-        limits: &blockscope_mesh::MeshLimits,
         required: bool,
     ) -> Option<impl OwnerFilter + use<>> {
         if cfg!(any(target_arch = "wasm32", target_pointer_width = "32"))
@@ -116,30 +112,46 @@ impl StreamingRenderer<'_> {
             std::array::from_fn(|a| scene.bounds.max_exclusive[a].abs_diff(min[a]) as usize);
         let [sx, sy, sz] = size;
         let volume = sx.checked_mul(sy).and_then(|v| v.checked_mul(sz));
+        let samples = u64::from(self.width) * u64::from(self.height);
+        // At larger scales every in-frame cell intersects the sample grid.
+        // Coverage alone cannot stand in for a required depth pass there.
+        let coverage_only = self.camera.scale() < 0.001
+            || (self.camera.scale() < 0.5
+                && scene.statistics.non_air as f64 * self.camera.scale().powi(2)
+                    < samples as f64 * 0.5);
+        let budget = cost::Budget::new(
+            scene,
+            snapshot,
+            samples,
+            required || coverage_only,
+            &self.workers,
+        );
         // A byte per cell and at most two bitmaps coexist. Reserve another
         // MiB for row spans, chunk descriptors and material witnesses.
-        if volume
-            .is_none_or(|n| n > (127 << 20) * 4 / 5 || scene.statistics.non_air < n as u64 / 20)
+        if coverage_only
+            || volume
+                .is_none_or(|n| n > (127 << 20) * 4 / 5 || scene.statistics.non_air < n as u64 / 20)
             || size.iter().any(|&s| s > 4096)
             || (0..3).any(|a| (self.camera.center()[a] - min[a] as f64).abs() > 4096.)
             || self.camera.scale() < 3.
         {
-            return Some(Owners::Sparse(Box::new(sparse::Sparse::build(
-                self, scene, snapshot,
-            ))));
+            return sparse::Sparse::build(self, scene, snapshot, coverage_only, &budget?)
+                .map(|s| Owners::Sparse(Box::new(s)));
         }
         let n = volume?;
         if n == 0 {
             return None;
         }
-        let budget = cost::Budget::new(
-            scene,
-            snapshot,
-            limits,
-            u64::from(self.width) * u64::from(self.height),
-            required,
-            n > 1 << 24,
-        )?;
+        let (budget, projection) = match budget {
+            Some(budget) => (budget, None),
+            None => {
+                let bounds = spans::interior(scene, snapshot)?;
+                if scene.statistics.volume - n as u64 > n as u64 / 16 {
+                    return None;
+                }
+                (cost::Budget::limited(n as u64 / 4), Some(bounds))
+            }
+        };
         // PageGrid resolves overlapping regions last-first, including air.
         let sparse = scene.statistics.non_air < n as u64 / 2;
         let mut overhang = false;
@@ -149,7 +161,11 @@ impl StreamingRenderer<'_> {
         let enabled = !(cfg!(all(feature = "diagnostics", not(target_arch = "wasm32")))
             && std::env::var_os("BLOCKSCOPE_SAMPLE_ORACLE").is_some()
             && std::env::var_os("BLOCKSCOPE_RECORD").is_some());
-        for r in &scene.regions {
+        for (region, r) in scene.regions.iter().enumerate() {
+            if projection.is_some() && region == 0 {
+                cells.fill(SOLID | CULLS_NEIGHBOR);
+                continue;
+            }
             if r.palette.len() > 1 << 20 {
                 return None;
             }
@@ -214,9 +230,8 @@ impl StreamingRenderer<'_> {
         }
         if !cells.iter().any(|&cell| witnesses.flags(cell) & SOLID != 0) {
             drop(cells);
-            return Some(Owners::Sparse(Box::new(sparse::Sparse::build(
-                self, scene, snapshot,
-            ))));
+            return sparse::Sparse::build(self, scene, snapshot, false, &budget)
+                .map(|s| Owners::Sparse(Box::new(s)));
         }
         if sparse {
             // An unmarked air cell may still be needed to retain an adjacent
@@ -233,13 +248,18 @@ impl StreamingRenderer<'_> {
         }
         let now = super::timer();
         let words = n.div_ceil(64);
-        let spans = spans::project(&self.camera, min, size, self.width, self.height);
+        let (origin, extent) = projection.unwrap_or((min, size));
+        let spans = spans::project(&self.camera, origin, extent, self.width, self.height);
         let bits: Vec<_> = (0..words).map(|_| AtomicU64::new(0)).collect();
-        if !budget.probe(self.width, self.height, |xy| {
-            let o =
-                std::array::from_fn(|a| self.camera.ray_origin_component(a, xy) - min[a] as f64);
-            trace(&self.camera, o, size, &cells, &witnesses, &bits)
-        }) {
+        if projection.is_none()
+            && !budget.probe(self.width, self.height, |xy| {
+                let o = std::array::from_fn(|a| {
+                    self.camera.ray_origin_component(a, xy) - min[a] as f64
+                });
+                // Probes use the same integer sample centers as the full pass.
+                trace(&self.camera, o, size, &cells, &witnesses, &bits)
+            })
+        {
             return None;
         }
         let strips: Vec<_> = (0..spans.len()).step_by(8).collect();
@@ -247,10 +267,10 @@ impl StreamingRenderer<'_> {
             if budget.exhausted() {
                 return;
             }
-            let mut steps = 0;
             let rows = &spans[y0..(y0 + 8).min(spans.len())];
             let left = rows.iter().map(|r| r.start).min().unwrap();
             let right = rows.iter().map(|r| r.end).max().unwrap();
+            let mut steps = 0;
             for x0 in (left..right).step_by(64) {
                 for (j, span) in rows.iter().enumerate() {
                     let y = (y0 + j) as f64 + 0.5;
@@ -274,6 +294,9 @@ impl StreamingRenderer<'_> {
                             );
                         }
                     }
+                    if steps >= 4096 && !budget.charge(std::mem::take(&mut steps)) {
+                        return;
+                    }
                 }
             }
             budget.charge(steps);
@@ -281,7 +304,7 @@ impl StreamingRenderer<'_> {
         if budget.exhausted() {
             return None;
         }
-        let bits: Vec<u64> = bits.into_iter().map(AtomicU64::into_inner).collect();
+        let mut bits: Vec<u64> = bits.into_iter().map(AtomicU64::into_inner).collect();
         if self.timing {
             eprintln!(
                 "ray walk {:?} size={size:?} regions={}",
@@ -291,6 +314,27 @@ impl StreamingRenderer<'_> {
         }
         // Always retain the outer shell for tangencies and rays just
         // outside the grid. Protruding models get one more layer.
+        if projection.is_some() {
+            // Only full cubes and air: no exceptional owners or overhangs.
+            for y in 0..sy {
+                for z in 0..sz {
+                    let start = sx * (z + sz * y);
+                    let end = start + sx - 1;
+                    if y == 0 || y + 1 == sy || z == 0 || z + 1 == sz {
+                        bits[start / 64..=end / 64].fill(u64::MAX);
+                    } else {
+                        for i in [start, end] {
+                            bits[i / 64] |= 1 << (i % 64);
+                        }
+                    }
+                }
+            }
+            return Some(Owners::Grid {
+                min,
+                size,
+                mask: bits,
+            });
+        }
         let marked = |i: usize| bits[i / 64] & (1 << (i % 64)) != 0;
         let mut active = vec![0u64; words];
         let mut chunks: Vec<_> = active.chunks_mut(1024).enumerate().collect();
@@ -419,7 +463,7 @@ fn trace(
         far = far.min(t0.max(t1));
     }
     if near >= far {
-        return 0;
+        return 1;
     }
     let mut p: [i32; 3] =
         std::array::from_fn(|a| ((o[a] + near * d[a]).floor() as i32).clamp(0, size[a] as i32 - 1));
@@ -429,7 +473,7 @@ fn trace(
     let stride = [1, size[0] * size[2], size[0]];
     let mut i = (0..3).map(|a| p[a] as usize * stride[a]).sum::<usize>();
     let mut blocked = false;
-    let mut steps = 0;
+    let mut steps = 1;
     loop {
         steps += 1;
         if cells[i] >= empty::EMPTY_FOUR {
