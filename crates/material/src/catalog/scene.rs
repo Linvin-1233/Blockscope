@@ -7,6 +7,7 @@ impl MaterialSet {
         *self.textures.get_mut() = TextureSet::for_source(&self.source);
         self.blockstates.get_mut().clear();
         self.models.get_mut().clear();
+        self.shared.get_mut().clear();
         self.resolved.get_mut().clear();
         *self.diagnostics.get_mut() = MaterialDiagnostics::default();
     }

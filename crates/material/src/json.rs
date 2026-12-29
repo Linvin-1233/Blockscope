@@ -27,7 +27,7 @@ impl VariantValue {
     }
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq, Hash)]
 pub struct Variant {
     pub model: String,
     #[serde(default)]

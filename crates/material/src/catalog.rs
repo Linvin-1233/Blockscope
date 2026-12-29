@@ -17,6 +17,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 mod scene;
+mod shared;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -96,6 +97,7 @@ pub struct MaterialSet {
     textures: RefCell<TextureSet>,
     blockstates: RefCell<HashMap<String, Option<Arc<BlockstateFile>>>>,
     models: RefCell<HashMap<String, Option<Arc<ModelChain>>>>,
+    shared: RefCell<shared::Models>,
     resolved: RefCell<Resolutions>,
     diagnostics: RefCell<MaterialDiagnostics>,
 }
@@ -112,6 +114,7 @@ impl MaterialSet {
             textures,
             blockstates: RefCell::new(HashMap::new()),
             models: RefCell::new(HashMap::new()),
+            shared: RefCell::default(),
             resolved: RefCell::new(HashMap::new()),
             diagnostics: RefCell::new(MaterialDiagnostics::default()),
         })
@@ -198,34 +201,13 @@ impl MaterialSet {
         let portal = EndPortalSurface::from_state(state);
         // These vanilla blocks submit surfaces outside the ordinary block model.
         let mut pack = if portal.is_none() {
-            self.pack_model(state)
+            self.shared_model(state, style.layer)
         } else {
             None
         };
 
         // Real pack geometry wins without allocating unused renderer atlases.
-        if let Some(mut model) = pack.as_mut().and_then(|pack| pack.model.take()) {
-            if crate::block_entity::append_only(state)
-                && let Some((mut extra, true, _)) = crate::block_entity::build_block_entity_model(
-                    state,
-                    &self.source,
-                    &mut self.textures.borrow_mut(),
-                )
-            {
-                model.quads.append(&mut extra.quads);
-                model.is_full_cube = false;
-            }
-            if style.layer == RenderLayer::Opaque {
-                let textures = self.textures.borrow();
-                for quad in &mut model.quads {
-                    if quad.layer.is_none()
-                        && quad.texture != NO_TEXTURE
-                        && textures.has_transparency(quad.texture)
-                    {
-                        quad.layer = Some(RenderLayer::Cutout);
-                    }
-                }
-            }
+        if let Some(model) = pack.as_mut().and_then(|pack| pack.model.take()) {
             self.diagnostics.borrow_mut().pack_models += 1;
             let textured = model.quads.iter().any(|quad| quad.texture != NO_TEXTURE);
             return Resolution {
@@ -236,7 +218,7 @@ impl MaterialSet {
                 block: ResolvedBlock {
                     color: style.color,
                     layer: style.layer,
-                    model: Arc::new(model),
+                    model,
                     known: style.known,
                 },
             };
@@ -347,14 +329,11 @@ impl MaterialSet {
         })
     }
 
-    fn pack_model(&self, state: &BlockStateKey) -> Option<PackResolution> {
-        let file = self.blockstate(&state.name)?;
-        let variants = select_variants(&file, state);
-        if variants.is_empty() {
-            self.diagnostics.borrow_mut().missing_models += 1;
-            return None;
-        }
-
+    fn pack_model(
+        &self,
+        state: &BlockStateKey,
+        variants: &[crate::json::Variant],
+    ) -> PackResolution {
         let mut quads = Vec::new();
         let mut ambient_occlusion = true;
         let mut full_cube = variants.len() == 1;
@@ -392,20 +371,20 @@ impl MaterialSet {
         }
 
         if quads.is_empty() {
-            return Some(PackResolution {
+            return PackResolution {
                 model: None,
                 particle,
-            });
+            };
         }
 
-        Some(PackResolution {
-            model: Some(BlockModel {
+        PackResolution {
+            model: Some(Arc::new(BlockModel {
                 quads,
                 is_full_cube: full_cube,
                 ambient_occlusion,
-            }),
+            })),
             particle,
-        })
+        }
     }
 
     fn blockstate(&self, name: &str) -> Option<Arc<BlockstateFile>> {
@@ -644,7 +623,7 @@ impl BlockCatalog for MaterialSet {
 }
 
 struct PackResolution {
-    model: Option<BlockModel>,
+    model: Option<Arc<BlockModel>>,
     particle: Option<ResolvedTexture>,
 }
 
