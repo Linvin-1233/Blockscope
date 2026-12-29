@@ -5,6 +5,45 @@ use crate::{
 };
 use std::io::Cursor;
 
+#[test]
+fn unfiltered_surfaces_fit_the_pre_culling_worker_budget() {
+    use crate::band::Rows;
+
+    let scene = scene(vec![region(
+        "stone",
+        [0; 3],
+        [1; 3],
+        &["minecraft:stone"],
+        &[0],
+    )]);
+    let options = RenderOptions {
+        backend: RenderBackend::Cpu,
+        width: 96,
+        height: 96,
+        supersample: 1,
+        threads: 1,
+        ..Default::default()
+    };
+    // Measured on 9619f5f; the ceiling is independent of the current renderer.
+    let limits = DdaLimits {
+        max_pages: 1,
+        max_bytes: Some(63_160),
+    };
+    let layout = BandLayout::new(&options, 64).unwrap();
+    let stats = DdaRenderer::new(
+        &scene,
+        &ColorBlockCatalog::default(),
+        None,
+        &options,
+        limits,
+    )
+    .unwrap()
+    .render(Rows::new(layout, |_: &[u8]| Ok(())))
+    .unwrap();
+    assert!(stats.index_bytes <= 57_680);
+    assert_eq!(stats.rays, 96 * 96);
+}
+
 pub(super) fn image(
     scene: &Scene,
     opts: &RenderOptions,

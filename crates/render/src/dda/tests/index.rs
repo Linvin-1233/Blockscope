@@ -54,6 +54,64 @@ fn section_palette_preserves_indices_above_255() {
 }
 
 #[test]
+fn section_cells_reserve_one_byte_through_255_non_air_states() {
+    let mut names = vec!["minecraft:air".to_owned()];
+    names.extend((1..=4096).map(|i| format!("synthetic:b{i}")));
+    let palette = names.iter().map(String::as_str).collect::<Vec<_>>();
+    let measure = |values: &[u32]| {
+        let scene = scene(vec![region(
+            "section",
+            [-16, 0, 0],
+            [16; 3],
+            &palette,
+            values,
+        )]);
+        let mut budget = Budget::new(None);
+        let grid = Grid::new(&scene, 1, &mut budget).unwrap();
+        for (i, &id) in values.iter().enumerate() {
+            let p = [
+                -16 + (i % 16) as i32,
+                (i / 256) as i32,
+                (i / 16 % 16) as i32,
+            ];
+            assert_eq!(grid.cell(p), (id != 0).then_some([0, id]));
+        }
+        let peak = budget.peak();
+        Grid::new(&scene, 1, &mut Budget::new(Some(peak))).unwrap();
+        assert_eq!(
+            Grid::new(&scene, 1, &mut Budget::new(Some(peak - 1)))
+                .err()
+                .unwrap()
+                .code,
+            MeshErrorCode::MeshLimitExceeded
+        );
+        (budget.live(), peak)
+    };
+
+    let mut values = vec![0; 4096];
+    values[4095] = 4096;
+    let sparse = measure(&values);
+    values.fill(4096);
+    assert_eq!(measure(&values), sparse);
+
+    values.fill(0);
+    for (i, value) in values.iter_mut().take(255).enumerate() {
+        *value = i as u32 + 1;
+    }
+    let (narrow_live, narrow_peak) = measure(&values);
+    values[255] = 256;
+    let (wide_live, wide_peak) = measure(&values);
+    assert_eq!(wide_live - narrow_live, 4096, "retained section cells");
+    assert_eq!(wide_peak - narrow_peak, 4096, "peak allocation");
+
+    for (i, value) in values.iter_mut().enumerate() {
+        *value = i as u32 + 1;
+    }
+    let (dense_live, _) = measure(&values);
+    assert_eq!(dense_live - wide_live, (4096 - 256) * size_of::<[u32; 2]>());
+}
+
+#[test]
 fn repeated_models_have_the_same_setup_cost_in_catalog_lookups_across_sections() {
     use crate::dda::{DdaLimits, DdaRenderer};
     use blockscope_mesh::{BlockCatalog, ResolvedBlock};
