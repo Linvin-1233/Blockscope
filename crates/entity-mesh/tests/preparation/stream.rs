@@ -1,6 +1,55 @@
 use super::*;
 
 #[test]
+fn filtered_stream_shares_dense_pages_without_changing_order_or_page_accounting() {
+    let mut region = scene("minecraft:stone", false, false).regions.remove(0);
+    region.origin = [0; 3];
+    region.size = [12 * 16, 16, 16];
+    region.states = PackedIndices::from_values(1, &vec![0; 12 * 4096]).unwrap();
+    let scene = Scene::new(Default::default(), vec![region], vec![]).unwrap();
+    let options = ScenePreparationOptions {
+        threads: 12,
+        ..Default::default()
+    };
+    let limits = MeshLimits {
+        max_pages: 12,
+        ..Default::default()
+    };
+    let stream = prepare_scene_stream(&scene, None, &limits, options).unwrap();
+    let mut expected = Vec::new();
+    let reference = stream
+        .try_stream_pages(None, |pages| {
+            expected.extend(pages);
+            ControlFlow::<()>::Continue(())
+        })
+        .unwrap();
+    let progress = std::sync::Mutex::new(Vec::new());
+    let mut fragments = Vec::new();
+    let actual = stream
+        .try_stream_pages_with_filter(
+            Some(&|done, total| progress.lock().unwrap().push((done, total))),
+            Some(&|_| true),
+            |pages| {
+                fragments.extend(pages);
+                ControlFlow::<()>::Continue(())
+            },
+        )
+        .unwrap();
+    assert!(
+        fragments.len() > expected.len(),
+        "dense pages stayed serial"
+    );
+    assert_eq!(actual, reference);
+    assert_eq!(progress.into_inner().unwrap().last(), Some(&(12, 12)));
+    let faces = |pages: Vec<blockscope_mesh::MeshPage>| {
+        pages
+            .into_iter()
+            .flat_map(|page| page.quads.into_iter().map(move |quad| (page.origin, quad)))
+    };
+    assert!(faces(fragments).eq(faces(expected)));
+}
+
+#[test]
 fn replay_statistics_are_independent_of_edits_to_the_public_report() {
     let scene = scene("minecraft:air", true, false);
     let mut stream =
