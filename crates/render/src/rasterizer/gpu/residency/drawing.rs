@@ -249,8 +249,7 @@ impl PageResidencySession<'_> {
                 &self.context.device,
                 &self.context.queue,
                 &self.targets.color_view,
-                timer,
-                backend::TIMESTAMP_OPAQUE_BEGIN,
+                timer.timestamp_writes(Some(backend::TIMESTAMP_OPAQUE_BEGIN), None),
             );
         }
         self.seed_visibility(&gpu_camera, forward, missing_pages);
@@ -420,8 +419,7 @@ impl PageResidencySession<'_> {
                     device,
                     queue,
                     &self.targets.color_view,
-                    timer,
-                    slot,
+                    timer.timestamp_writes(Some(slot), None),
                 );
             }
         }
@@ -495,22 +493,22 @@ impl PageResidencySession<'_> {
         self.stream_demand = stream_demand;
         self.vertex_buffer_binds += stream_binds;
         timings.translucent_us = elapsed_us(translucent_started);
-        // One extra submission, no wait: the resolve is read outside the frame.
+        // Stream segment timings are read outside the frame.
         if let Some(stream) = &self.stream
             && let Some(segments) = stream.segments()
         {
             segments.resolve(device, queue);
         }
         if let Some(timer) = &self.timer {
-            backend::write_timestamp_marker(
-                device,
-                queue,
-                &self.targets.color_view,
-                timer,
-                backend::TIMESTAMP_TRANSLUCENT_END,
-            );
-            backend::resolve_timestamps(device, queue, timer);
-            timer.read(device).map_err(RenderError::gpu)?;
+            timer
+                .finish_frame(
+                    &self.context,
+                    &self.targets.color_view,
+                    backend::TIMESTAMP_OPAQUE_BEGIN,
+                    timer.timestamp_writes(Some(backend::TIMESTAMP_TRANSLUCENT_END), None),
+                )
+                .map_err(RenderError::gpu)?;
+            timer.read(&self.context).map_err(RenderError::gpu)?;
             timings.gpu_time_source = "timestamp".to_string();
             timings.gpu_opaque_us = timer.elapsed_us(
                 backend::TIMESTAMP_OPAQUE_BEGIN,
