@@ -199,6 +199,31 @@ mod band_tests {
     use blockscope_mesh::RenderLayer;
 
     #[test]
+    fn dense_bins_need_only_one_header_per_tile() {
+        for size in [4, 8, 64] {
+            let mut bins = BinSet::window(13 * size, 9 * size, size, 2..9);
+            let count = bins.len();
+            for i in (0..count).rev() {
+                let x = ((i % 13) as u32 * size) as f64;
+                let y = ((i / 13 + 2) as u32 * size) as f64;
+                bins.push_bounds([x, y, x, y], i as u32);
+            }
+            bins.push_bounds([0., 0., 4096., 4096.], 999);
+            for i in 0..count {
+                assert_eq!(bins.get(26 + i), &[i as u32, 999]);
+            }
+            let headers = bins.bins.capacity() * size_of::<Vec<u32>>()
+                + bins.slots.capacity() * size_of::<usize>();
+            assert!(
+                headers <= count * size_of::<Vec<u32>>(),
+                "{headers} bytes for {count} tiles"
+            );
+            bins.clear();
+            assert!((26..26 + count).all(|i| bins.is_empty(i)));
+        }
+    }
+
+    #[test]
     fn closed_edges_and_clipped_records_keep_order_in_partial_tiles() {
         for size in [7, 64] {
             let width = 2 * size + 1;
