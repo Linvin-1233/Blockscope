@@ -390,6 +390,9 @@ pub(crate) fn decode_limits(force: bool, ignore_block_entity_nbt: bool) -> Decod
         DecodeLimits {
             max_input_bytes: 1 << 40,
             max_decompressed_bytes: 1 << 40,
+            // NBT lengths are signed i32. The decoder checks the actual
+            // payload and byte budget before allocating an array.
+            max_array_len: i32::MAX as usize,
             max_tags: 100_000_000,
             max_total_bytes: 1 << 40,
             ignore_block_entity_nbt,
@@ -406,6 +409,7 @@ pub(crate) fn decode_limits(force: bool, ignore_block_entity_nbt: bool) -> Decod
 pub(crate) fn scene_limits(force: bool) -> LitematicLimits {
     if force {
         LitematicLimits {
+            max_regions: 4096,
             max_volume_per_region: 1_000_000_000_000,
             max_total_volume: 1_000_000_000_000,
             ..LitematicLimits::default()

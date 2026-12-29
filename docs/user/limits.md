@@ -31,7 +31,9 @@ Blockscope lowers the quad and vertex limits when available memory is low. `bloc
 
 ## `--force-limits` scope
 
-Use this flag only for trusted input with sufficient memory available. It raises limits on file size, decompressed NBT, NBT allocations, region volume, mesh size, and pixel counts. It also raises the NBT tag limit to 100,000,000. For `animate`, it skips the 60-second and 1,800-frame checks.
+Use this flag only for trusted input with sufficient memory available. It raises limits on file size, decompressed NBT, NBT allocations, region volume, mesh size, and pixel counts. It raises the region limit from 1,024 to 4,096 and the NBT tag limit to 100,000,000. For `animate`, it skips the 60-second and 1,800-frame checks.
+
+The per-array limit rises from 64,000,000 elements to the NBT format maximum of 2,147,483,647. Byte, int, and long arrays still require the full payload in the decompressed input before allocation. The list limit is unchanged.
 
 Thread, texture, NBT depth, and 4096-pixel dimension limits still apply. Keep the defaults for uploads. Raising the limits can exhaust memory.
 
