@@ -1,3 +1,4 @@
+mod assembly;
 mod balance;
 mod band;
 mod batch;
@@ -9,6 +10,7 @@ pub use band::{BandRenderer, BandResult};
 pub use batch::BatchedRenderer;
 use timing::{BARE_WASM, ResolveTiming, timer};
 
+use self::assembly::copy_tile;
 use super::RenderStatistics;
 use super::bin::{BinSet, TileJob, bin_triangles, effective_tile_size, tile_jobs, worker_count};
 use super::downsample::downsample;
@@ -289,7 +291,7 @@ impl<'a> StreamingRenderer<'a> {
         let Self {
             options,
             textures,
-            tiles,
+            mut tiles,
             completed_depth,
             pending_depth_tiles,
             translucent,
@@ -405,12 +407,17 @@ impl<'a> StreamingRenderer<'a> {
         glass.tested = hidden_glass;
         glass.depth_rejected = hidden_glass;
         statistics.pixels_tested += hidden_glass;
+        if threads > 1 {
+            assembly::copy_rows(&mut tiles, &mut output, width, tile_size, &workers);
+        }
         for tile in tiles {
             let tile = tile.into_inner().expect("stream tile mutex poisoned");
             pixel_counters.add(&tile.counters.samples);
             statistics.pixels_tested += tile.counters.pixels_tested;
             statistics.pixels_written += tile.counters.pixels_written;
-            copy_tile(&tile.job, &tile.colors, &mut output, width);
+            if threads == 1 {
+                copy_tile(&tile.job, &tile.colors, &mut output, width);
+            }
         }
         pixel_counters.print();
 
@@ -774,24 +781,5 @@ fn join_bucket(
         Err(_) => Err(RenderError::temp_storage(
             "translucent bucket reader panicked",
         )),
-    }
-}
-
-fn copy_tile(job: &TileJob, colors: &[[f32; 4]], output: &mut [u8], width: u32) {
-    for (row, source) in colors.chunks_exact(job.width as usize).enumerate() {
-        let offset = ((job.y0 as usize + row) * width as usize + job.x0 as usize) * 4;
-        for (dest, color) in output[offset..]
-            .as_chunks_mut::<4>()
-            .0
-            .iter_mut()
-            .zip(source)
-        {
-            let alpha = to_u8(color[3]);
-            if alpha == 0 {
-                dest.fill(0);
-            } else {
-                dest.copy_from_slice(&[to_u8(color[0]), to_u8(color[1]), to_u8(color[2]), alpha]);
-            }
-        }
     }
 }
