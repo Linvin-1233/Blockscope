@@ -13,6 +13,7 @@ pub(in crate::rasterizer) struct RejectedCoverage {
 }
 
 pub(in crate::rasterizer) struct DepthBounds {
+    pub(in crate::rasterizer) skip_hidden_counts: bool,
     side: u32,
     columns: u32,
     width: u32,
@@ -31,6 +32,7 @@ impl DepthBounds {
             .unwrap_or(tile_size);
         let columns = width.div_ceil(side);
         Self {
+            skip_hidden_counts: false,
             side,
             columns,
             width,
@@ -143,6 +145,11 @@ impl<'a> CompletedDepth<'a> {
             return None;
         }
 
+        // The entire bounding box is behind completed depth. Coverage is
+        // needed only by callers that count samples for discarded geometry.
+        if self.bounds.skip_hidden_counts {
+            return Some(0);
+        }
         let power_of_two = self.tile_size.is_power_of_two();
         // These bins partition the original bbox at integer tile boundaries.
         // The guard excludes coverage far enough outside that bbox to reach

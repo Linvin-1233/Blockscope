@@ -265,8 +265,11 @@ pub(crate) fn stream_view(
             let keep = target.model_face_filter();
             let mut progress = progress;
             loop {
-                let mut sink =
-                    target.batched_with_limits(PARALLEL_STREAM_DRAW_QUADS, STREAM_RENDER_QUADS);
+                let mut sink = if visible.is_some() {
+                    target.batched_visible(PARALLEL_STREAM_DRAW_QUADS, STREAM_RENDER_QUADS)
+                } else {
+                    target.batched_with_limits(PARALLEL_STREAM_DRAW_QUADS, STREAM_RENDER_QUADS)
+                };
                 let flow = prepared.try_stream_visible_to(
                     progress,
                     Some(&keep),

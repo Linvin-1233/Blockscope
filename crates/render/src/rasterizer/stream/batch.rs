@@ -22,6 +22,19 @@ pub struct BatchedRenderer<'r, 'a> {
 }
 
 impl<'a> StreamingRenderer<'a> {
+    /// Omit samples of fully rejected faces from owner-filtered stream statistics.
+    /// Identical draw boundaries keep the rejection decisions worker-independent.
+    pub fn batched_visible(
+        &mut self,
+        draw_limit: usize,
+        exclusive_batch_quads: usize,
+    ) -> BatchedRenderer<'_, 'a> {
+        self.completed_depth.skip_hidden_counts = true;
+        let mut sink = self.batched_with_limits(draw_limit, exclusive_batch_quads);
+        sink.limit = draw_limit;
+        sink
+    }
+
     /// Project and rasterize the next contiguous run of mesh pages.
     pub fn render_pages(&mut self, pages: &[MeshPage]) -> Result<(), RenderError> {
         if pages.is_empty() {

@@ -210,6 +210,9 @@ impl<'a> StreamingRenderer<'a> {
             statistics: RenderStatistics::default(),
         });
         let completed_depth = self.completed_depth.ready().then(|| {
+            if self.completed_depth.skip_hidden_counts {
+                return CompletedDepth::new(&self.completed_depth, Vec::new(), self.tile_size);
+            }
             let tiles = self
                 .tiles
                 .iter_mut()
