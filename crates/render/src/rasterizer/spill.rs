@@ -15,7 +15,7 @@ pub(super) const DEFAULT_TRANSLUCENT_BUDGET: usize = 262_144;
 const WRITER_QUEUE: usize = 16;
 
 /// Tiles per bucket edge. A bucket is read and rendered as one bounded batch.
-const BUCKET_TILES: u32 = 4;
+const BUCKET_TILES: u32 = 8;
 type BucketCounts = [usize; (BUCKET_TILES * BUCKET_TILES) as usize];
 // Pay for the exact tile capacities out of the existing per-bucket buffer.
 const WRITE_BUFFER: usize = 64 * 1024 - size_of::<BucketCounts>();
@@ -277,7 +277,7 @@ impl SpillStore {
 
         Ok(Self {
             dir,
-            counts: vec![BucketCounts::default(); writers.len()],
+            counts: vec![[0; (BUCKET_TILES * BUCKET_TILES) as usize]; writers.len()],
             writers,
             tiles_x,
             tiles_y,
