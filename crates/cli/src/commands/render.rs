@@ -388,9 +388,15 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
                 finished.report
             };
             let result = std::thread::scope(|scope| {
-                let writer = scope.spawn(|| write_view(image, render_ms, options));
-                drop((scene, materials));
-                writer.join().expect("PNG writer panicked")
+                if cfg!(windows) {
+                    // Only the Windows main thread has the fast-core hint.
+                    scope.spawn(move || drop((scene, materials)));
+                    write_view(image, render_ms, options)
+                } else {
+                    let writer = scope.spawn(|| write_view(image, render_ms, options));
+                    drop((scene, materials));
+                    writer.join().expect("PNG writer panicked")
+                }
             })?;
             results.push(result);
             (report, mesh_ms)
