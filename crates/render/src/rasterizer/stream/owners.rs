@@ -1,6 +1,7 @@
 //! Conservative owner selection for the native full-frame CPU stream.
 //! The mesh still resolves its complete neighborhood, including skipped cells.
 use super::ray_direct::Models;
+mod spans;
 use super::{Camera, RenderPrecision, Scene, StreamingRenderer};
 use blockscope_material::MaterialSnapshot;
 use blockscope_mesh::{
@@ -225,10 +226,11 @@ impl StreamingRenderer<'_> {
         let words = n.div_ceil(64);
         let max_maps = ((128 << 20) - cells.len()) / (words * size_of::<u64>());
         let partitions = self.threads.min(max_maps);
+        let spans = spans::project(&self.camera, min, size, self.width, self.height);
         let mut maps = self.workers.map((0..partitions).collect(), |_, part| {
             let mut bits = vec![0u64; words];
-            for y in (part..self.height as usize).step_by(partitions) {
-                for x in 0..self.width {
+            for y in (part..spans.len()).step_by(partitions) {
+                for x in spans[y].clone() {
                     trace(
                         &self.camera,
                         [x as f64 + 0.5, y as f64 + 0.5],
