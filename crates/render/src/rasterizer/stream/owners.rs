@@ -18,55 +18,7 @@ const OVERHANG: u8 = 2;
 const ALWAYS: u8 = 4;
 const CULLS_NEIGHBOR: u8 = 8;
 
-// A walk pays per camera sample even when the mesh would emit very few
-// surfaces. Estimate exposed work before allocating the grid. This affects
-// only the choice of path, never which faces are safe to remove.
-fn worth_tracing(scene: &Scene, snapshot: &MaterialSnapshot, samples: u64) -> bool {
-    let mut faces = 0;
-    for region in &scene.regions {
-        let n = region.volume();
-        let probes = n.min(1024);
-        if probes == 0 {
-            continue;
-        }
-        let [x, _, z] = region.size.map(u64::from);
-        let mut count = 0;
-        for j in 0..probes {
-            // Vary the offset within each stratum so repeated floors and
-            // power-of-two row strides do not all probe the same column.
-            let offset = (j * 617) % probes;
-            let i = (j * probes + offset) * n / (probes * probes);
-            let state = &region.palette[region.states.get(i) as usize];
-            if state.is_air() {
-                continue;
-            }
-            let block = snapshot.resolve(state);
-            if block.occludes() && block.model.quads.len() == 6 {
-                // Sample one neighbor per axis, counting both signs in expectation.
-                for (stride, coordinate, length) in [
-                    (1, i % x, x),
-                    (x, i / x % z, z),
-                    (x * z, i / (x * z), n / (x * z)),
-                ] {
-                    if coordinate + 1 == length
-                        || !snapshot
-                            .resolve(&region.palette[region.states.get(i + stride) as usize])
-                            .occludes()
-                    {
-                        count += 2;
-                    }
-                }
-            } else {
-                count += block.model.quads.len() as u64;
-            }
-        }
-        faces += count * n / probes;
-        if faces >= samples.div_ceil(2) {
-            return true;
-        }
-    }
-    false
-}
+mod cost;
 
 // Screen coordinates in blocks. Keep triangles whose area might collapse
 // after page-local f32 addition or compact glass projection. Each endpoint
@@ -129,6 +81,22 @@ impl StreamingRenderer<'_> {
         scene: &Scene,
         snapshot: &MaterialSnapshot,
     ) -> Option<impl OwnerFilter + use<>> {
+        self.select_owners(
+            scene,
+            snapshot,
+            &blockscope_mesh::MeshLimits::default(),
+            false,
+        )
+    }
+
+    /// Account for the actual quota left for the block stream.
+    pub fn select_owners(
+        &self,
+        scene: &Scene,
+        snapshot: &MaterialSnapshot,
+        limits: &blockscope_mesh::MeshLimits,
+        required: bool,
+    ) -> Option<impl OwnerFilter + use<>> {
         if cfg!(any(target_arch = "wasm32", target_pointer_width = "32"))
             || self.options.precision != RenderPrecision::Exact
         {
@@ -161,16 +129,16 @@ impl StreamingRenderer<'_> {
             ))));
         }
         let n = volume?;
-        if n == 0
-            || (n <= 1 << 24
-                && !worth_tracing(
-                    scene,
-                    snapshot,
-                    u64::from(self.width) * u64::from(self.height),
-                ))
-        {
+        if n == 0 {
             return None;
         }
+        let budget = cost::Budget::new(
+            scene,
+            snapshot,
+            limits,
+            u64::from(self.width) * u64::from(self.height),
+            required,
+        )?;
         // PageGrid resolves overlapping regions last-first, including air.
         let sparse = scene.statistics.non_air < n as u64 / 2;
         let mut overhang = false;
@@ -266,8 +234,19 @@ impl StreamingRenderer<'_> {
         let words = n.div_ceil(64);
         let spans = spans::project(&self.camera, min, size, self.width, self.height);
         let bits: Vec<_> = (0..words).map(|_| AtomicU64::new(0)).collect();
+        if !budget.probe(self.width, self.height, |xy| {
+            let o =
+                std::array::from_fn(|a| self.camera.ray_origin_component(a, xy) - min[a] as f64);
+            trace(&self.camera, o, size, &cells, &witnesses, &bits)
+        }) {
+            return None;
+        }
         let strips: Vec<_> = (0..spans.len()).step_by(8).collect();
         self.workers.for_each(&strips, |&y0| {
+            if budget.exhausted() {
+                return;
+            }
+            let mut steps = 0;
             let rows = &spans[y0..(y0 + 8).min(spans.len())];
             let left = rows.iter().map(|r| r.start).min().unwrap();
             let right = rows.iter().map(|r| r.end).max().unwrap();
@@ -284,7 +263,7 @@ impl StreamingRenderer<'_> {
                             })
                         });
                         for l in 0..(end - x).min(4) as usize {
-                            trace(
+                            steps += trace(
                                 &self.camera,
                                 origins.map(|row| row[l]),
                                 size,
@@ -296,7 +275,11 @@ impl StreamingRenderer<'_> {
                     }
                 }
             }
+            budget.charge(steps);
         });
+        if budget.exhausted() {
+            return None;
+        }
         let bits: Vec<u64> = bits.into_iter().map(AtomicU64::into_inner).collect();
         if self.timing {
             eprintln!(
@@ -413,7 +396,7 @@ fn trace(
     cells: &[u8],
     witnesses: &Models,
     bits: &[AtomicU64],
-) {
+) -> u64 {
     let mark = |i: usize| {
         let word = &bits[i >> 6];
         let bit = 1 << (i & 63);
@@ -435,7 +418,7 @@ fn trace(
         far = far.min(t0.max(t1));
     }
     if near >= far {
-        return;
+        return 0;
     }
     let mut p: [i32; 3] =
         std::array::from_fn(|a| ((o[a] + near * d[a]).floor() as i32).clamp(0, size[a] as i32 - 1));
@@ -445,7 +428,9 @@ fn trace(
     let stride = [1, size[0] * size[2], size[0]];
     let mut i = (0..3).map(|a| p[a] as usize * stride[a]).sum::<usize>();
     let mut blocked = false;
+    let mut steps = 0;
     loop {
+        steps += 1;
         if cells[i] >= empty::EMPTY_FOUR {
             empty::advance(cells[i], size, &mut p, &mut t, step, delta);
             i = p[0] as usize + size[0] * (p[2] as usize + size[2] * p[1] as usize);
@@ -507,6 +492,7 @@ fn trace(
         near = edge;
         t[a] += delta[a];
     }
+    steps
 }
 
 #[test]

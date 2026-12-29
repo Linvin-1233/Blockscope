@@ -229,13 +229,19 @@ pub(crate) fn stream_view(
     };
     drop(setup_timing);
     let setup_ms = setup_started.elapsed().as_secs_f64() * 1000.;
-    let (mesh_ms, draw_ms, culled) = match &mut renderer {
-        StreamTarget::Cpu(renderer) => {
+    let (mesh_ms, draw_ms, culled) = match renderer {
+        StreamTarget::Cpu(mut target) => {
             let started = Instant::now();
-            let visible = prepared
-                .can_filter_owners()
-                .then(|| renderer.visible_owners(scene, &prepared.snapshot))
-                .flatten();
+            let eligible = prepared.can_filter_owners();
+            let select = |target: &StreamingRenderer<'_>, required| {
+                target.select_owners(
+                    scene,
+                    &prepared.snapshot,
+                    prepared.block_mesh_limits(),
+                    required,
+                )
+            };
+            let mut visible = eligible.then(|| select(&target, false)).flatten();
             if std::env::var_os("BLOCKSCOPE_STREAM_TIMING").is_some() {
                 eprintln!(
                     "owner filter {:?} active={}",
@@ -243,20 +249,48 @@ pub(crate) fn stream_view(
                     visible.is_some()
                 );
             }
-            let keep = renderer.model_face_filter();
-            let mut sink =
-                renderer.batched_with_limits(PARALLEL_STREAM_DRAW_QUADS, STREAM_RENDER_QUADS);
-            let flow = match &visible {
-                Some(filter) => {
-                    prepared.try_stream_visible_to(progress, Some(&keep), Some(filter), &mut sink)
+            let keep = target.model_face_filter();
+            let mut progress = progress;
+            loop {
+                let mut sink =
+                    target.batched_with_limits(PARALLEL_STREAM_DRAW_QUADS, STREAM_RENDER_QUADS);
+                let flow = prepared.try_stream_visible_to(
+                    progress,
+                    Some(&keep),
+                    visible.as_ref().map(|v| v as _),
+                    &mut sink,
+                );
+                match flow {
+                    Ok(flow) => {
+                        let times = draw_timings(started, flow, || sink.finish())?;
+                        renderer = StreamTarget::Cpu(target);
+                        break times;
+                    }
+                    Err(error) => {
+                        if !eligible
+                            || visible.is_some()
+                            || error.code
+                                != blockscope_mesh::MeshErrorCode::MeshLimitExceeded.as_str()
+                        {
+                            return Err(CliError::input(error.to_string()));
+                        }
+                        // A page sample cannot certify a quota. Discard all partial
+                        // tiles, spill files and counters before replaying once.
+                        drop(sink);
+                        drop(target);
+                        target = Box::new(cpu()?);
+                        visible = select(&target, true);
+                        if visible.is_none() {
+                            return Err(CliError::input(error.to_string()));
+                        }
+                        // Do not report earlier pages a second time.
+                        progress = None;
+                    }
                 }
-                None => prepared.try_stream_to(progress, Some(&keep), &mut sink),
             }
-            .map_err(|error| CliError::input(error.to_string()))?;
-            draw_timings(started, flow, || sink.finish())?
         }
         #[cfg(feature = "gpu")]
-        StreamTarget::Gpu(renderer) => {
+        StreamTarget::Gpu(ref mut renderer) => {
             draw_stream(prepared, progress, |pages| renderer.render_pages(pages))?
         }
     };
