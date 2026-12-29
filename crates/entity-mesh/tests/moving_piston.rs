@@ -1,12 +1,13 @@
 use blockscope_entity_mesh::{
     EntityContentOptions, PreparedSceneMesh, ScenePreparationOptions, prepare_scene_mesh,
+    prepare_scene_stream,
 };
 use blockscope_material::{AssetSource, MaterialSet};
 use blockscope_mesh::{MeshLimits, RenderLayer};
 use blockscope_nbt::{NbtCompound, NbtValue};
 use blockscope_scene::{BlockEntity, BlockStateKey, PackedIndices, Region, Scene, SceneMetadata};
 use serde_json::json;
-use std::{fs, path::Path};
+use std::{fs, ops::ControlFlow, path::Path};
 
 fn payload(
     block: &str,
@@ -229,6 +230,81 @@ fn carried_block_moves_without_inventing_a_head_and_expands_bounds() {
         .expect("saved geometry and textures must count toward the existing budgets");
         assert_eq!(error.code, expected_code);
     }
+}
+
+#[test]
+fn dense_carried_block_replays_in_bounded_batches_with_the_same_quota() {
+    let dir = tempfile::tempdir().unwrap();
+    let assets = assets(dir.path());
+    let root = dir.path().join("assets/minecraft");
+    let model_path = root.join("models/block/gold.json");
+    let mut model: serde_json::Value =
+        serde_json::from_slice(&fs::read(&model_path).unwrap()).unwrap();
+    let element = json!({
+        "from": [0, 0, 0], "to": [16, 16, 16],
+        "faces": {
+            "down": {"texture": "#all"}, "up": {"texture": "#all"},
+            "north": {"texture": "#all"}, "south": {"texture": "#all"},
+            "west": {"texture": "#all"}, "east": {"texture": "#all"}
+        }
+    });
+    model["elements"] = json!(vec![element; 5462]);
+    fs::write(model_path, model.to_string()).unwrap();
+    let scene = scene(3463, Some(payload("gold_block", &[], 5, 0.5, true, false)));
+    let full = prepare(&scene, Some(&assets), true);
+    let [page] = full.mesh.pages.as_slice() else {
+        panic!("expected one logical page");
+    };
+    let quads = 32_772;
+    assert_eq!(page.quads.len(), quads);
+
+    let options = ScenePreparationOptions::default();
+    for limits in [
+        MeshLimits {
+            max_quads: quads - 1,
+            ..Default::default()
+        },
+        MeshLimits {
+            max_vertices: quads * 4 - 1,
+            ..Default::default()
+        },
+    ] {
+        let error = prepare_scene_stream(&scene, Some(&assets), &limits, options)
+            .err()
+            .expect("carried geometry must count toward the existing cumulative limits");
+        assert_eq!(error.code, "ENTITY_MESH_LIMIT");
+    }
+
+    let limits = MeshLimits {
+        max_quads: quads,
+        max_vertices: quads * 4,
+        ..Default::default()
+    };
+    let stream = prepare_scene_stream(&scene, Some(&assets), &limits, options).unwrap();
+    assert_eq!(stream.report.entities, full.report.entities);
+    assert_eq!(stream.report.diagnostics, full.report.diagnostics);
+    assert_eq!(stream.render_bounds, full.render_bounds);
+    let mut expected = page.quads.iter();
+    let replay = stream
+        .try_stream_pages(None, |batch| {
+            let batch_quads: usize = batch.iter().map(|page| page.quads.len()).sum();
+            assert!((1..=4096).contains(&batch_quads));
+            for fragment in batch {
+                assert_eq!(fragment.origin, page.origin);
+                for quad in &fragment.quads {
+                    let other = expected.next().unwrap();
+                    assert_eq!(quad.positions(&fragment), other.positions(page));
+                    assert_eq!(quad.normal(&fragment), other.normal(page));
+                    assert_eq!(quad.uvs, other.uvs);
+                    assert_eq!(quad.texture, other.texture);
+                    assert_eq!(quad.layer, other.layer);
+                }
+            }
+            ControlFlow::<()>::Continue(())
+        })
+        .unwrap();
+    assert_eq!(expected.next(), None);
+    assert_eq!(replay, ControlFlow::Continue(full.mesh.statistics));
 }
 
 #[test]
