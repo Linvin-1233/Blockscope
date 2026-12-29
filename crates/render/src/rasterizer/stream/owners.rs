@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 pub(super) mod empty;
 mod spans;
 mod sparse;
+mod thin;
 use super::{Camera, RenderPrecision, Scene, StreamingRenderer};
 use blockscope_material::MaterialSnapshot;
 use blockscope_mesh::OwnerFilter;
@@ -175,6 +176,7 @@ impl StreamingRenderer<'_> {
         let mut overhang = false;
         let mut cells = vec![if sparse { empty::AIR } else { 0 }; n];
         let mut witnesses = Models::new();
+        let mut thin = thin::Faces::new(scene);
         let enabled = !(cfg!(all(feature = "diagnostics", not(target_arch = "wasm32")))
             && std::env::var_os("BLOCKSCOPE_SAMPLE_ORACLE").is_some()
             && std::env::var_os("BLOCKSCOPE_RECORD").is_some());
@@ -191,13 +193,9 @@ impl StreamingRenderer<'_> {
                 let [dx, dy, dz] = self.camera.forward().map(f64::abs);
                 // Waterlogged source corners range from (8/9)*10/13 to 1.
                 // A shallower view could make either top triangle edge-on.
-                if fluid
-                    || (needs_water_style(state) && dy < 0.32 * (dx + dz) + 0.02)
-                    || b.model
-                        .quads
-                        .iter()
-                        .any(|q| !stable(&self.camera, q.vertices))
-                {
+                let fluid_guard =
+                    fluid || (needs_water_style(state) && dy < 0.32 * (dx + dz) + 0.02);
+                if fluid_guard {
                     flag |= ALWAYS;
                 }
                 for &v in b
@@ -211,6 +209,9 @@ impl StreamingRenderer<'_> {
                     } else if !(0.0..=16.0).contains(&v) {
                         flag |= OVERHANG;
                     }
+                }
+                if flag & ALWAYS == 0 && thin.classify(&self.camera, i, &b) {
+                    flag |= ALWAYS;
                 }
                 overhang |= flag & OVERHANG != 0;
                 props[i] = if sparse && state.is_air() {
@@ -328,7 +329,7 @@ impl StreamingRenderer<'_> {
                     .min(sx - x - 1)
                     .min(y.min(sy - y - 1))
                     .min(z.min(sz - z - 1));
-                if flag & ALWAYS != 0
+                if (flag & ALWAYS != 0 && thin.possible(&self.camera, i, [x, y, z]))
                     || border == 0
                     || flag & OVERHANG != 0
                         && (border == 1
