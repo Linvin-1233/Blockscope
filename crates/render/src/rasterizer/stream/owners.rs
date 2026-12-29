@@ -305,8 +305,15 @@ impl StreamingRenderer<'_> {
                 scene.regions.len()
             );
         }
-        // Always retain the outer shell for tangencies and rays just
-        // outside the grid. Protruding models get one more layer.
+        // A grazing ray that misses the grid can meet a cell only at an
+        // entry boundary. Protrusions can also reach beyond an exit face.
+        let entry: [usize; 3] = std::array::from_fn(|a| {
+            if self.camera.forward()[a] > 0. {
+                0
+            } else {
+                size[a] - 1
+            }
+        });
         let marked = |i: usize| bits[i / 64] & (1 << (i % 64)) != 0;
         let mut active = vec![0u64; words];
         let mut chunks: Vec<_> = active.chunks_mut(1024).enumerate().collect();
@@ -330,9 +337,11 @@ impl StreamingRenderer<'_> {
                     .min(y.min(sy - y - 1))
                     .min(z.min(sz - z - 1));
                 if (flag & ALWAYS != 0 && thin.possible(&self.camera, i, [x, y, z]))
-                    || border == 0
+                    || x == entry[0]
+                    || y == entry[1]
+                    || z == entry[2]
                     || flag & OVERHANG != 0
-                        && (border == 1
+                        && (border <= 1
                             || (y - 1..=y + 1).any(|b| {
                                 (z - 1..=z + 1)
                                     .any(|c| (x - 1..=x + 1).any(|a| marked(a + sx * (c + sz * b))))
@@ -540,6 +549,56 @@ fn trace(
         near = edge;
         t[a] += delta[a];
     }
+}
+
+#[test]
+fn opaque_entry_walls_can_hide_the_exit_wall() {
+    use blockscope_scene::{BlockStateKey, PackedIndices, Region};
+    let palette = vec![
+        BlockStateKey::simple("minecraft:air"),
+        BlockStateKey::simple("minecraft:stone"),
+    ];
+    let snapshot = MaterialSnapshot::color_only(palette.clone()).unwrap();
+    let mut values = Vec::new();
+    for y in 0..32 {
+        for z in 0..32 {
+            for x in 0..32 {
+                let p = [x, y, z];
+                values.push(u32::from(
+                    p.contains(&0) || p.contains(&31) || (x + y + z) % 2 == 0,
+                ));
+            }
+        }
+    }
+    let scene = Scene::new(
+        Default::default(),
+        vec![Region {
+            name: "walls".into(),
+            origin: [0; 3],
+            size: [32; 3],
+            data_version: 3700,
+            palette,
+            states: PackedIndices::from_values(2, &values).unwrap(),
+            block_entities: vec![],
+            entities: vec![],
+            pending_block_tick_count: 0,
+            pending_fluid_tick_count: 0,
+        }],
+        vec![],
+    )
+    .unwrap();
+    let options = crate::RenderOptions {
+        width: 224,
+        height: 224,
+        padding: 0.,
+        supersample: 1,
+        threads: 1,
+        ..Default::default()
+    };
+    let renderer = StreamingRenderer::new(&scene, &options, None).unwrap();
+    let owners = renderer.visible_owners(&scene, &snapshot).unwrap();
+    assert!(owners.visible([0, 3, 3], 0, 1));
+    assert!((2..12).any(|z| !owners.visible([31, 3, z], 0, 1)));
 }
 
 #[test]
