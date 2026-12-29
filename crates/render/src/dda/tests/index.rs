@@ -109,8 +109,14 @@ fn section_cells_reserve_one_byte_through_255_non_air_states() {
     for (i, value) in values.iter_mut().enumerate() {
         *value = i as u32 + 1;
     }
-    let (dense_live, _) = measure(&values);
+    let (dense_live, dense_peak) = measure(&values);
     assert_eq!(dense_live - wide_live, (4096 - 256) * size_of::<[u32; 2]>());
+
+    // Peak budgets from the original u16 grid with the same fixtures.
+    assert!(
+        wide_peak <= 60_544 && dense_peak <= 106_624,
+        "wide sections must fit the previous budgets: 256 states need {wide_peak} bytes (limit 60544), 4096 need {dense_peak} bytes (limit 106624)"
+    );
 }
 
 #[test]
