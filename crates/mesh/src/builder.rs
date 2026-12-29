@@ -1,7 +1,7 @@
 use crate::catalog::BlockCatalog;
 use crate::greedy::{PendingQuad, merge_page_quads};
 use crate::model::{ModelQuad, NO_TEXTURE};
-use crate::page::{PageGrid, PaletteBlock, PaletteTables};
+use crate::page::{PageGrid, PageInput, PaletteBlock, PaletteTables};
 use crate::view::SceneBlockView;
 use crate::{
     BlockInstance, Mesh, MeshBuildOptions, MeshError, MeshLimits, MeshPage, MeshStatistics,
@@ -44,7 +44,7 @@ impl PageMode {
             && count > limit
         {
             return Err(MeshError::limit(format!(
-                "stream page {origin:?} exceeds the temporary budget of {limit} quads"
+                "stream page {origin:?} exceeds the remaining mesh limit of {limit} quads"
             )));
         }
         Ok(())
@@ -379,6 +379,7 @@ pub struct PageMesher<'a> {
     tables: Arc<PaletteTables>,
     options: MeshBuildOptions,
     hint: PageCapacityHint,
+    stream_limit: usize,
 }
 
 impl<'a> PageMesher<'a> {
@@ -404,6 +405,7 @@ impl<'a> PageMesher<'a> {
             tables: Arc::new(tables),
             options,
             hint: PageCapacityHint::default(),
+            stream_limit: limits.max_quads.min(limits.max_vertices / 4),
         })
     }
 
@@ -429,6 +431,12 @@ impl<'a> PageMesher<'a> {
                 "page origin must be aligned to the 16-block grid",
             ));
         }
+        // The streaming bounds pass already builds one page at a time. It
+        // can use the whole configured allowance, even for a large overhang.
+        let mode = match mode {
+            PageMode::Stream(_) => PageMode::Stream(self.stream_limit),
+            other => other,
+        };
         let page = build_page(
             self.scene,
             &self.view,
@@ -479,18 +487,43 @@ fn build_page(
     hint: &mut PageCapacityHint,
     mode: PageMode,
 ) -> Result<PageBuild, MeshError> {
+    let input = PageInput::new(scene, view, tables, origin);
+    build_page_from_grid(scene, view, tables, input, options, hint, mode)
+}
+
+fn build_page_from_grid(
+    scene: &Scene,
+    view: &SceneBlockView<'_>,
+    tables: &PaletteTables,
+    input: PageInput,
+    options: MeshBuildOptions,
+    hint: &mut PageCapacityHint,
+    mode: PageMode,
+) -> Result<PageBuild, MeshError> {
+    let PageInput {
+        origin,
+        grid,
+        stream_quads,
+    } = input;
     let base = [
         i64::from(origin[0]),
         i64::from(origin[1]),
         i64::from(origin[2]),
     ];
     let end = [base[0] + 16, base[1] + 16, base[2] + 16];
-    let grid = PageGrid::fill(scene, view, tables, origin);
     let non_air = grid.inner_non_air();
     let capacity = match mode {
         PageMode::Build => hint.capacity(non_air),
-        PageMode::Stream(limit) => hint.capacity(non_air).min(limit),
+        PageMode::Stream(limit) => hint.capacity(non_air).min(stream_quads).min(limit),
         PageMode::Count => 0,
+    };
+    // MeshLimits count merged geometry. A merged face covers at most one
+    // 16x16 plane of input faces, so even pending storage has a finite bound.
+    let emit_mode = match mode {
+        PageMode::Stream(limit) if options.greedy => {
+            PageMode::Stream(limit.saturating_mul(16 * 16))
+        }
+        _ => mode,
     };
     let page_key = [
         origin[0].div_euclid(16),
@@ -551,7 +584,7 @@ fn build_page(
                         &grid,
                         tables,
                         local,
-                        mode,
+                        emit_mode,
                         &mut pending,
                         options.structured,
                     )?;
@@ -563,6 +596,7 @@ fn build_page(
     if mode != PageMode::Count {
         if let Some(mut pending) = pending {
             merge_page_quads(&mut pending, &mut page.statistics);
+            mode.check_stream_quads(page.quads.len() + pending.len(), origin)?;
             page.quads.reserve(pending.len());
             for quad in pending {
                 page.quads.push(Quad::new_with_packing(
