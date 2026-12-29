@@ -89,30 +89,25 @@ fn draw_stream(
     let mut pending = Vec::new();
     let mut pending_quads = 0;
     let mut submitted = 0;
-    let mut feed = |pages: Vec<MeshPage>| -> Result<(), RenderError> {
-        submitted += pages
-            .iter()
-            .map(|page| page.quads.len() as u64)
-            .sum::<u64>();
+    let mut feed = |mut pages: Vec<MeshPage>| -> Result<(), RenderError> {
+        let quads = pages.iter().map(|page| page.quads.len()).sum::<usize>();
+        submitted += quads as u64;
         if !batch {
             return draw(&pages);
         }
-        // Fill the remaining space with complete, ordered fragments. A single
-        // oversized page still draws alone.
-        for page in pages {
-            let quads = page.quads.len();
-            if !pending.is_empty() && pending_quads + quads > STREAM_RENDER_QUADS {
-                draw(&pending)?;
-                pending.clear();
-                pending_quads = 0;
-            }
-            pending_quads += quads;
-            pending.push(page);
-            if pending_quads >= STREAM_RENDER_QUADS {
-                draw(&pending)?;
-                pending.clear();
-                pending_quads = 0;
-            }
+        // All fragments of a block page arrive in one batch. Keep it intact:
+        // each draw advances completed depth and filters translucent geometry.
+        if !pending.is_empty() && pending_quads + quads > STREAM_RENDER_QUADS {
+            draw(&pending)?;
+            pending.clear();
+            pending_quads = 0;
+        }
+        pending_quads += quads;
+        pending.append(&mut pages);
+        if pending_quads >= STREAM_RENDER_QUADS {
+            draw(&pending)?;
+            pending.clear();
+            pending_quads = 0;
         }
         Ok(())
     };
