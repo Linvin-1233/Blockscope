@@ -15,6 +15,7 @@ pub struct BatchedRenderer<'r, 'a> {
     pending: Vec<MeshPage>,
     quads: usize,
     limit: usize,
+    exclusive_batch_quads: usize,
     projection: PendingProjection,
     submitted: u64,
     draw_time: Duration,
@@ -32,11 +33,28 @@ impl<'a> StreamingRenderer<'a> {
 
     /// Accumulate ordered mesh batches; call `finish` before resolving the image.
     pub fn batched(&mut self, limit: usize) -> BatchedRenderer<'_, 'a> {
+        self.batched_with_limits(limit, limit)
+    }
+
+    /// Merge up to `draw_limit` on native workers, keeping input batches at or
+    /// above `exclusive_batch_quads` in their own draw. Serial and WASM draws
+    /// keep the original batch limit.
+    pub fn batched_with_limits(
+        &mut self,
+        draw_limit: usize,
+        exclusive_batch_quads: usize,
+    ) -> BatchedRenderer<'_, 'a> {
+        let limit = if self.threads == 1 || cfg!(target_arch = "wasm32") {
+            exclusive_batch_quads
+        } else {
+            draw_limit
+        };
         BatchedRenderer {
             renderer: self,
             pending: Vec::new(),
             quads: 0,
             limit,
+            exclusive_batch_quads,
             projection: PendingProjection::Untried { last_batch: 0 },
             submitted: 0,
             draw_time: Duration::ZERO,
@@ -68,7 +86,8 @@ impl MeshBatchSink<RenderError> for BatchedRenderer<'_, '_> {
         if quads == 0 {
             return ControlFlow::Continue(());
         }
-        if self.would_overflow(quads) {
+        let exclusive = quads >= self.exclusive_batch_quads;
+        if !self.pending.is_empty() && (exclusive || self.would_overflow(quads)) {
             self.flush()?;
         }
         // A merge invalidates the prepared slices. Project the combined draw
@@ -80,7 +99,7 @@ impl MeshBatchSink<RenderError> for BatchedRenderer<'_, '_> {
         self.pending.append(&mut pages);
         self.quads += quads;
         self.submitted += quads as u64;
-        if self.quads >= self.limit {
+        if exclusive || self.quads >= self.limit {
             self.flush()?;
         }
         ControlFlow::Continue(())

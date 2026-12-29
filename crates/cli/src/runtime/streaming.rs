@@ -18,8 +18,10 @@ use blockscope_scene::Scene;
 use std::ops::ControlFlow;
 use std::time::{Duration, Instant};
 
-/// Amortize CPU projection and tile barriers without retaining the full mesh.
+/// Keep oversized input batches separate at the original work limit.
 const STREAM_RENDER_QUADS: usize = 150_000;
+/// Amortize projection and tile barriers across several bounded mesh batches.
+const PARALLEL_STREAM_DRAW_QUADS: usize = 600_000;
 
 /// Check an explicit GPU request before allocating a renderer on a no-GPU build.
 #[cfg(not(feature = "gpu"))]
@@ -225,7 +227,8 @@ pub(crate) fn stream_view(
         StreamTarget::Cpu(renderer) => {
             let started = Instant::now();
             let keep = renderer.model_face_filter();
-            let mut sink = renderer.batched(STREAM_RENDER_QUADS);
+            let mut sink =
+                renderer.batched_with_limits(PARALLEL_STREAM_DRAW_QUADS, STREAM_RENDER_QUADS);
             let flow = prepared
                 .try_stream_to(progress, Some(&keep), &mut sink)
                 .map_err(|error| CliError::input(error.to_string()))?;
