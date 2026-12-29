@@ -2,6 +2,7 @@
 //! The mesh still resolves its complete neighborhood, including skipped cells.
 use super::ray_direct::Models;
 use std::sync::atomic::{AtomicU64, Ordering};
+pub(super) mod empty;
 mod spans;
 use super::{Camera, RenderPrecision, Scene, StreamingRenderer};
 use blockscope_material::MaterialSnapshot;
@@ -160,7 +161,9 @@ impl StreamingRenderer<'_> {
             return None;
         }
         // PageGrid resolves overlapping regions last-first, including air.
-        let mut cells = vec![0u8; n];
+        let sparse = scene.statistics.non_air < n as u64 / 2;
+        let mut overhang = false;
+        let mut cells = vec![if sparse { empty::AIR } else { 0 }; n];
         let mut witnesses = Models::new();
         let enabled = !(cfg!(all(feature = "diagnostics", not(target_arch = "wasm32")))
             && std::env::var_os("BLOCKSCOPE_SAMPLE_ORACLE").is_some()
@@ -199,7 +202,10 @@ impl StreamingRenderer<'_> {
                         flag |= OVERHANG;
                     }
                 }
-                props[i] = if enabled && !solid && !fluid && !state.is_air() {
+                overhang |= flag & OVERHANG != 0;
+                props[i] = if sparse && state.is_air() {
+                    empty::AIR
+                } else if enabled && !solid && !fluid && !state.is_air() {
                     witnesses.register(&self.camera, &b, flag)
                 } else {
                     flag
@@ -219,6 +225,19 @@ impl StreamingRenderer<'_> {
         }
         if !cells.iter().any(|&cell| witnesses.flags(cell) & SOLID != 0) {
             return None;
+        }
+        if sparse {
+            // An unmarked air cell may still be needed to retain an adjacent
+            // overhang. Preserve the original walk for these models.
+            if overhang {
+                for c in &mut cells {
+                    if *c == empty::AIR {
+                        *c = 0;
+                    }
+                }
+            } else {
+                empty::classify(&mut cells, size);
+            }
         }
         let now = super::timer();
         let words = n.div_ceil(64);
@@ -345,6 +364,10 @@ fn trace(
     let mut i = (0..3).map(|a| p[a] as usize * stride[a]).sum::<usize>();
     let mut blocked = false;
     loop {
+        if cells[i] >= empty::EMPTY_FOUR {
+            empty::advance(cells[i], size, &mut p, &mut t, step, delta);
+            i = p[0] as usize + size[0] * (p[2] as usize + size[2] * p[1] as usize);
+        }
         mark(i);
         let a = if t[0] < t[1] {
             if t[0] < t[2] { 0 } else { 2 }
