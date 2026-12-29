@@ -510,12 +510,47 @@ impl PageGrid {
 
 /// The same resolved cells drive both stream admission and geometry emission.
 pub(crate) struct PageInput {
+    origin: [i32; 3],
+    grid: PageGrid,
+    single_region: bool,
+    quad_offsets: [usize; PAGE + 1],
+}
+
+pub(crate) struct PageRows<'a> {
     pub(crate) origin: [i32; 3],
-    pub(crate) grid: PageGrid,
+    pub(crate) grid: &'a PageGrid,
+    pub(crate) y: std::ops::Range<i64>,
     pub(crate) stream_quads: usize,
 }
 
 impl PageInput {
+    pub(crate) fn stream_quads(&self) -> usize {
+        self.quad_offsets[PAGE]
+    }
+
+    pub(crate) fn parts(
+        &self,
+        max_parts: usize,
+        work_per_worker: usize,
+    ) -> impl Iterator<Item = PageRows<'_>> {
+        // Region order precedes Y order, so overlapping pages stay whole.
+        let count = if self.single_region && self.stream_quads() > work_per_worker {
+            max_parts.min(PAGE)
+        } else {
+            1
+        };
+        (0..count).map(move |i| self.rows(PAGE * i / count..PAGE * (i + 1) / count))
+    }
+
+    pub(crate) fn rows(&self, y: std::ops::Range<usize>) -> PageRows<'_> {
+        PageRows {
+            origin: self.origin,
+            grid: &self.grid,
+            stream_quads: self.quad_offsets[y.end] - self.quad_offsets[y.start],
+            y: y.start as i64..y.end as i64,
+        }
+    }
+
     pub(crate) fn new(
         scene: &Scene,
         view: &SceneBlockView<'_>,
@@ -550,6 +585,7 @@ impl PageInput {
 
         let mut grid = PageGrid::empty();
         let mut stream_quads = 0usize;
+        let mut quad_offsets = [0; PAGE + 1];
         for ly in 0..GRID {
             for lz in 0..GRID {
                 for lx in 0..GRID {
@@ -581,11 +617,17 @@ impl PageInput {
                     }
                 }
             }
+            // The border contributes no faces. Keep the cumulative bound so
+            // disjoint row ranges share the original reservation exactly.
+            if ly <= PAGE {
+                quad_offsets[ly] = stream_quads;
+            }
         }
         Self {
             origin: page_origin,
             grid,
-            stream_quads,
+            single_region: page_regions[1][1][1].len() == 1,
+            quad_offsets,
         }
     }
 }

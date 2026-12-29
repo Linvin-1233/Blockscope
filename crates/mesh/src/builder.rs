@@ -1,7 +1,7 @@
 use crate::catalog::BlockCatalog;
 use crate::greedy::{GreedyPage, PendingQuad, allocation_error};
 use crate::model::{ModelQuad, NO_TEXTURE};
-use crate::page::{PageGrid, PageInput, PaletteBlock, PaletteTables};
+use crate::page::{PageGrid, PageInput, PageRows, PaletteBlock, PaletteTables};
 use crate::view::SceneBlockView;
 use crate::{
     BlockInstance, Mesh, MeshBuildOptions, MeshError, MeshLimits, MeshPage, MeshStatistics,
@@ -497,21 +497,22 @@ fn build_page(
     mode: PageMode,
 ) -> Result<PageBuild, MeshError> {
     let input = PageInput::new(scene, view, tables, origin);
-    build_page_from_grid(scene, view, tables, input, options, hint, mode)
+    build_page_from_grid(scene, view, tables, input.rows(0..16), options, hint, mode)
 }
 
 fn build_page_from_grid(
     scene: &Scene,
     view: &SceneBlockView<'_>,
     tables: &PaletteTables,
-    input: PageInput,
+    input: PageRows<'_>,
     options: MeshBuildOptions,
     hint: &mut PageCapacityHint,
     mode: PageMode,
 ) -> Result<PageBuild, MeshError> {
-    let PageInput {
+    let PageRows {
         origin,
         grid,
+        y,
         stream_quads,
     } = input;
     let base = [
@@ -521,8 +522,10 @@ fn build_page_from_grid(
     ];
     let end = [base[0] + 16, base[1] + 16, base[2] + 16];
     let non_air = grid.inner_non_air();
+    let whole_page = y == (0..16);
     let capacity = match mode {
         PageMode::Build => hint.capacity(non_air),
+        PageMode::Stream(limit) if !whole_page => stream_quads.min(limit),
         PageMode::Stream(limit) => hint.capacity(non_air).min(stream_quads).min(limit),
         PageMode::Count => 0,
     };
@@ -556,12 +559,12 @@ fn build_page_from_grid(
         ];
         let start = [
             base[0].max(region.origin[0]),
-            base[1].max(region.origin[1]),
+            (base[1] + y.start).max(region.origin[1]),
             base[2].max(region.origin[2]),
         ];
         let stop = [
             end[0].min(region_end[0]),
-            end[1].min(region_end[1]),
+            (base[1] + y.end).min(region_end[1]),
             end[2].min(region_end[2]),
         ];
         if (0..3).any(|axis| start[axis] >= stop[axis]) {
@@ -582,7 +585,7 @@ fn build_page_from_grid(
                     }
                     surface::emit_cell(
                         &mut page,
-                        &grid,
+                        grid,
                         tables,
                         local,
                         mode,
@@ -596,7 +599,7 @@ fn build_page_from_grid(
 
     if mode != PageMode::Count {
         if let Some(pending) = pending {
-            let merged = pending.merge(&mut page.statistics, |face| face.load(&grid, tables));
+            let merged = pending.merge(&mut page.statistics, |face| face.load(grid, tables));
             let count = page.statistics.quads as usize;
             mode.check_stream_quads(count, origin)?;
             page.quads
@@ -623,7 +626,9 @@ fn build_page_from_grid(
                 ));
             }
         }
-        hint.observe(page.quads.len(), non_air);
+        if whole_page {
+            hint.observe(page.quads.len(), non_air);
+        }
         // A page far below the estimate would hold its reserved slots for the
         // life of the mesh. Shrinking such outliers is one copy of a small
         // page; ordinary pages keep the hint's margin.

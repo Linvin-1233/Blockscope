@@ -220,6 +220,7 @@ impl PreparedSceneStream<'_> {
     }
 
     /// A renderer may discard block model faces while retaining logical counts.
+    /// With a filter, consecutive fragments can share a block page origin.
     /// Supplemental geometry always reaches the renderer.
     pub fn try_stream_pages_with_filter<E>(
         &self,
@@ -234,14 +235,15 @@ impl PreparedSceneStream<'_> {
             options: self.options.mesh,
             progress,
         };
-        let mut stats = match stream.try_for_each(
-            &OwnedCatalog {
-                catalog: &self.snapshot,
-                suppressed: &self.suppressed,
-            },
-            keep,
-            &mut sink,
-        )? {
+        let catalog = OwnedCatalog {
+            catalog: &self.snapshot,
+            suppressed: &self.suppressed,
+        };
+        let blocks = match keep {
+            Some(keep) => stream.try_for_each_fragment(&catalog, keep, &mut sink),
+            None => stream.try_for_each(&catalog, None, &mut sink),
+        }?;
+        let mut stats = match blocks {
             ControlFlow::Break(error) => return Ok(ControlFlow::Break(error)),
             ControlFlow::Continue(stats) => stats,
         };

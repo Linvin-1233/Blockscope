@@ -222,6 +222,36 @@ impl MeshStream<'_> {
         self,
         catalog: &C,
         keep: Option<&dyn Fn(&crate::ModelQuad) -> bool>,
+        sink: F,
+    ) -> Result<ControlFlow<E, MeshStatistics>, MeshError>
+    where
+        C: BlockCatalog + Sync,
+        F: FnMut(Vec<MeshPage>) -> ControlFlow<E>,
+    {
+        self.stream(catalog, keep, false, sink)
+    }
+
+    /// Like `try_for_each`, for renderers that can consume consecutive
+    /// fragments of one page in the same batch. Progress and limits count
+    /// whole pages, including geometry omitted by `keep`.
+    pub fn try_for_each_fragment<C, F, E>(
+        self,
+        catalog: &C,
+        keep: &dyn Fn(&crate::ModelQuad) -> bool,
+        sink: F,
+    ) -> Result<ControlFlow<E, MeshStatistics>, MeshError>
+    where
+        C: BlockCatalog + Sync,
+        F: FnMut(Vec<MeshPage>) -> ControlFlow<E>,
+    {
+        self.stream(catalog, Some(keep), true, sink)
+    }
+
+    fn stream<C, F, E>(
+        self,
+        catalog: &C,
+        keep: Option<&dyn Fn(&crate::ModelQuad) -> bool>,
+        fragments: bool,
         mut sink: F,
     ) -> Result<ControlFlow<E, MeshStatistics>, MeshError>
     where
@@ -247,10 +277,8 @@ impl MeshStream<'_> {
         } else {
             PaletteTables::new(scene, catalog)
         };
-        if let Some(keep) = keep
-            && !options.structured
-            && !options.greedy
-        {
+        let keep = keep.filter(|_| !options.structured && !options.greedy);
+        if let Some(keep) = keep {
             tables.filter_faces(keep);
         }
         let slots = keys.len().min(STREAM_PAGES_PER_CHUNK);
@@ -260,6 +288,7 @@ impl MeshStream<'_> {
             worker_count(threads, slots)
         };
         let workers = Workers::new(worker_count);
+        let work_per_worker = STREAM_WORK_QUADS / worker_count;
         let mut hints = vec![PageCapacityHint::default(); slots];
         let mut statistics = MeshStatistics::default();
         let mut completed_pages = 0u64;
@@ -273,23 +302,39 @@ impl MeshStream<'_> {
             let mut inputs = inputs.into_iter().peekable();
             while let Some(first) = inputs.next() {
                 let first = first?;
-                let mut work = first.stream_quads;
+                let mut work = first.stream_quads();
                 let mut batch = vec![first];
                 while let Some(Ok(next)) = inputs.peek()
-                    && work.saturating_add(next.stream_quads) <= STREAM_WORK_QUADS
+                    && work.saturating_add(next.stream_quads()) <= STREAM_WORK_QUADS
                 {
-                    work += next.stream_quads;
+                    work += next.stream_quads();
                     batch.push(inputs.next().unwrap()?);
                 }
 
                 let remaining = (limits.max_quads - statistics.quads as usize)
                     .min((limits.max_vertices - statistics.vertices as usize) / 4);
-                let jobs = batch.into_iter().zip(&mut hints).collect();
+                // Admission is still by whole page. Share the same grid across
+                // workers only when there are too few pages to occupy the pool.
+                let max_parts = if fragments
+                    && keep.is_some()
+                    && batch.len() < worker_count
+                    && work <= remaining.min(STREAM_WORK_QUADS)
+                {
+                    slots / batch.len()
+                } else {
+                    1
+                };
+                let jobs = batch
+                    .iter()
+                    .flat_map(|input| input.parts(max_parts, work_per_worker))
+                    .zip(&mut hints)
+                    .collect();
                 let mode = PageMode::Stream(remaining);
                 let pages = workers.map(jobs, |_, (input, hint)| {
                     build_page_from_grid(scene, &view, &tables, input, options, hint, mode)
                 });
-                completed_pages += pages.len() as u64;
+                completed_pages += batch.len() as u64;
+                drop(batch);
                 let pages = collect_pages(pages, &mut statistics, limits)?;
                 if !pages.is_empty()
                     && let ControlFlow::Break(err) = sink(pages)
@@ -312,13 +357,17 @@ fn collect_pages(
     limits: &MeshLimits,
 ) -> Result<Vec<MeshPage>, MeshError> {
     let mut mesh_pages = Vec::with_capacity(pages.len());
+    let mut last_origin = None;
     for page in pages {
         let page = page?;
         accumulate_statistics(statistics, &page.statistics);
         if page.statistics.quads == 0 {
             continue;
         }
-        statistics.pages += 1;
+        if last_origin != Some(page.origin) {
+            statistics.pages += 1;
+            last_origin = Some(page.origin);
+        }
         if statistics.quads > limits.max_quads as u64
             || statistics.vertices > limits.max_vertices as u64
             || statistics.pages > limits.max_pages as u64
