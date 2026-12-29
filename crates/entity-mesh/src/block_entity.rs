@@ -441,7 +441,8 @@ impl DetailSnapshot {
                     v,
                     |_, quad| submit(quad),
                 )?;
-                self.pistons.replay(&mut output, state, &block.data)?;
+                self.pistons
+                    .replay(&mut output, state, &block.data, &mut submit)?;
                 for q in output.quads {
                     submit(q)?;
                 }
@@ -616,7 +617,16 @@ pub(crate) fn prepare_details(
                 v,
                 |textures, quad| submit(record, quad, textures),
             )?;
-            piston_models.append(&mut output, source, &mut textures, state, &b.data)?;
+            // A moving piston never has the buffered surfaces or items of other details.
+            // Send its baked model faces directly through the shared geometry budget.
+            piston_models.append(
+                &mut output,
+                source,
+                &mut textures,
+                state,
+                &b.data,
+                |textures, quad| submit(record, quad, textures),
+            )?;
             if visible && output.replaces_base {
                 replacements.insert(world_pos);
             }

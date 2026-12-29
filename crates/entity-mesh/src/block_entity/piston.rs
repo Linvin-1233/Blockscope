@@ -179,27 +179,28 @@ pub(super) struct Snapshot {
 }
 
 impl Snapshot {
-    pub(super) fn replay(
+    pub(super) fn replay<E>(
         &self,
         output: &mut DetailOutput,
         state: &BlockStateKey,
         data: &NbtCompound,
-    ) -> Result<(), EntityMeshError> {
+        mut submit: impl FnMut(EntityQuad) -> Result<(), E>,
+    ) -> Result<(), E> {
         place(output, state, data, |output, state, placement| {
             if let Some(block) = self.blocks.get(state) {
-                self.emit(output, block, placement)?;
+                self.emit(output, block, placement, &mut submit)?;
             }
             Ok(())
         })
     }
 
-    fn emit(
+    fn emit<E>(
         &self,
         output: &mut DetailOutput,
         block: &ResolvedBlock,
         placement: Transform,
-    ) -> Result<(), EntityMeshError> {
-        output.check_quads(block.model.quads.len())?;
+        mut submit: impl FnMut(EntityQuad) -> Result<(), E>,
+    ) -> Result<(), E> {
         let mut missing_texture = false;
         for model_quad in &block.model.quads {
             let mut quad = EntityQuad::from_model_quad(model_quad, 1.0 / 16.0, block.layer);
@@ -210,7 +211,7 @@ impl Snapshot {
                 quad.texture = self.remap[&quad.texture];
             }
             quad.transform(placement);
-            output.quads.push(quad);
+            submit(quad)?;
         }
         if missing_texture {
             output.missing_texture("blockState");
@@ -219,12 +220,12 @@ impl Snapshot {
     }
 }
 
-fn place(
+fn place<E>(
     output: &mut DetailOutput,
     state: &BlockStateKey,
     data: &NbtCompound,
-    mut model: impl FnMut(&mut DetailOutput, &BlockStateKey, Transform) -> Result<(), EntityMeshError>,
-) -> Result<(), EntityMeshError> {
+    mut model: impl FnMut(&mut DetailOutput, &BlockStateKey, Transform) -> Result<(), E>,
+) -> Result<(), E> {
     if name(state) != "moving_piston" {
         return Ok(());
     }
@@ -308,12 +309,23 @@ impl<'a> Models<'a> {
         textures: &mut TextureSet,
         state: &BlockStateKey,
         data: &NbtCompound,
+        mut submit: impl FnMut(&TextureSet, EntityQuad) -> Result<(), EntityMeshError>,
     ) -> Result<(), EntityMeshError> {
-        let old_quads = output.quads.len();
+        let mut emitted = false;
         place(output, state, data, |output, state, placement| {
-            self.append_model(output, source, textures, state, placement)
+            self.append_model(
+                output,
+                source,
+                textures,
+                state,
+                placement,
+                |textures, quad| {
+                    emitted = true;
+                    submit(textures, quad)
+                },
+            )
         })?;
-        if output.quads.len() > old_quads {
+        if emitted {
             // The ordinary moving piston has no base faces, but a pack can supply them.
             let base = match self.base_materials.filter(|base| base.contains(state)) {
                 Some(base) => base.resolve(state),
@@ -325,6 +337,7 @@ impl<'a> Models<'a> {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn append_model(
         &mut self,
         output: &mut DetailOutput,
@@ -332,9 +345,12 @@ impl<'a> Models<'a> {
         textures: &mut TextureSet,
         state: &BlockStateKey,
         placement: Transform,
+        mut submit: impl FnMut(&TextureSet, EntityQuad) -> Result<(), EntityMeshError>,
     ) -> Result<(), EntityMeshError> {
         if let Some(block) = self.snapshot.blocks.get(state) {
-            return self.snapshot.emit(output, block, placement);
+            return self
+                .snapshot
+                .emit(output, block, placement, |quad| submit(textures, quad));
         }
         if self.materials.is_none() {
             self.materials =
@@ -364,7 +380,8 @@ impl<'a> Models<'a> {
                 &mut self.snapshot.remap,
             )?;
         }
-        self.snapshot.emit(output, &block, placement)?;
+        self.snapshot
+            .emit(output, &block, placement, |quad| submit(textures, quad))?;
         self.snapshot.blocks.insert(state.clone(), block);
         Ok(())
     }
