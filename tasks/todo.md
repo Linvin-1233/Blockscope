@@ -2845,3 +2845,7 @@ For implementation evidence and the outstanding private benchmark, see the V1 ch
 ## Build cache cleanup
 
 - [x] Run `cargo clean --target-dir D:\vscodeProj\Blockscope\target` and verify the build directory is absent or empty.
+
+## 4K render benchmark
+
+- [x] 4K 基準完成（5 對正式 `MX/XM/MX/XM/MX`，同私人輸入、官方 1.20.1 client JAR、預設原視角 Exact、CPU `stream-mesh=on`、3840×2160 SS2、10 threads、fresh CLI；Apple M5 10 核、32 GiB、macOS 26.6，AC 80%、無熱或效能告警，load 6.17–9.37）：X（#52 `ed5d3f1`）對 M（main `0749437`），wall 中位 3.61 對 3.78 秒、配對中位 −0.14 秒且 5/5 較快（−0.23/−0.51/−0.02/−0.14/−0.08）；排程分開看，X 的 user 與退休指令每對較低，sys 中位 2.12 對 0.92 秒（配對 +1.20 秒）、非自願切換中位 236,953 對 120,353（配對 +107,940）每對較高；記憶體分開看，最大 RSS 中位 1,311.77 對 1,390.80 MiB（配對 −73.33 MiB，4/5 較低、第 2 對 +29.38 MiB）。正式與診斷共 12 趟 PNG 與完整 JSON 逐 byte 相同，解碼像素差 0/8,294,400。獨立 spill 診斷各一趟（未納入正式計時）：X 筆數 706,044 對 M 563,226（+142,818，+25.4%），非空桶位置相同、208 桶大小不同；僅各一趟，未歸因到個別提交或 sys 增幅。
