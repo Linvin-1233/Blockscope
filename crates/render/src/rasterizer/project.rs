@@ -227,7 +227,7 @@ pub(super) fn push_page_quads_with_depth<P: QuadPoint>(
                 .textures
                 .is_none_or(|set| !set.has_effects() || set.portal_effect(texture).is_none())
             && let Some((depth, rejected)) = rejected.as_mut()
-            && let Some(count) = depth.hidden_count::<P>(camera, &world, &raster_points)
+            && let Some(count) = depth.hidden_count(camera, &world, &raster_points)
         {
             rejected.samples[layer.index()] += count;
             rejected.quads += 1;

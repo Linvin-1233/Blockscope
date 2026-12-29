@@ -13,6 +13,24 @@ mod tests;
 const ONE: f64 = 4294967296.0;
 const GUARD: u32 = 1 << 14;
 
+#[inline]
+fn sample_index(x: i64) -> Option<i32> {
+    if (x as u32).wrapping_add(GUARD) <= 2 * GUARD {
+        return None;
+    }
+    Some((x >> 32) as i32)
+}
+
+#[inline]
+fn crossing_steps(a: [f64; 3], b: [f64; 3], first: f64) -> Option<(i64, i64)> {
+    let slope = (b[0] - a[0]) / (b[1] - a[1]);
+    if slope.abs() > 131072.0 {
+        return None;
+    }
+    let start = a[0] + 0.5 + (first - a[1]) * slope;
+    Some(((start * ONE) as i64, (slope * ONE) as i64))
+}
+
 #[derive(Clone, Copy)]
 struct Crossing {
     start: i64,
@@ -30,9 +48,9 @@ impl Crossing {
         rows: &mut [i32; 2],
     ) -> Option<Self> {
         let dy = b[1] - a[1];
-        let dx = b[0] - a[0];
         if dy == 0.0 {
             // Horizontal half-planes accept the entire window or clip one row.
+            let dx = b[0] - a[0];
             if (dx > 0.0) == positive {
                 if first < a[1] {
                     rows[0] += 1;
@@ -46,13 +64,10 @@ impl Crossing {
                 lower: true,
             });
         }
-        let slope = dx / dy;
-        if slope.abs() > 131072.0 {
-            return None;
-        }
+        let (start, step) = crossing_steps(a, b, first)?;
         Some(Self {
-            start: ((a[0] + 0.5 + (first - a[1]) * slope) * ONE) as i64,
-            step: (slope * ONE) as i64,
+            start,
+            step,
             lower: (dy < 0.0) == positive,
         })
     }
@@ -61,11 +76,64 @@ impl Crossing {
     fn next(&mut self) -> Option<i32> {
         let x = self.start;
         self.start += self.step;
-        if (x as u32).wrapping_add(GUARD) <= 2 * GUARD {
-            return None;
-        }
-        Some((x >> 32) as i32)
+        sample_index(x)
     }
+}
+
+// Each row contributes right - left. Sum by directed edge instead, visiting
+// only rows between its endpoints. The two diagonal contributions cancel
+// except where both closed triangles include the same center.
+#[inline]
+fn edge_sum<const DIAGONAL: bool>(a: [f64; 3], b: [f64; 3], from: i32, to: i32) -> Option<i32> {
+    if from == to {
+        return Some(0);
+    }
+    let top = from.min(to);
+    let (mut x, step) = crossing_steps(a, b, f64::from(top) + 0.5)?;
+    let mut sum = 0;
+    for y in top..from.max(to) {
+        if !DIAGONAL {
+            sum += sample_index(x)?;
+        } else if sample_index(x).is_none() {
+            // Reversing the endpoints can round differently. Never infer a tie
+            // from the fixed-point crossing or from just one determinant.
+            let px = ((x + (1 << 31)) >> 32) as f64 - 0.5;
+            let p = [px, f64::from(y) + 0.5, 0.];
+            if edge(a, b, p) != 0. || edge(b, a, p) != 0. {
+                return None;
+            }
+            sum += 1;
+        }
+        x += step;
+    }
+    Some(if DIAGONAL || from < to { sum } else { -sum })
+}
+
+/// Only for an on-screen quad wholly inside one bin, after its depth proof.
+pub(in crate::rasterizer) fn single_bin_coverage(
+    points: &[[f64; 3]; 4],
+    [x0, y0, x1, y1]: [f64; 4],
+) -> Option<u64> {
+    if x1.max(y1) > (1 << 20) as f64 || (x1 - x0).max(y1 - y0) > 64. {
+        return None;
+    }
+    let [a, b, c, d] = *points;
+    let abc = edge(a, b, c);
+    let acd = edge(a, c, d);
+    // Same winding puts B and D on opposite sides of AC. As in sample_bounds,
+    // 64 * eps * (span + 2)^3 / area bounds position error. Below 2^-21 here,
+    // it cannot move a vertex across the 2^-18 row guard or change active edges.
+    const MIN_AREA: f64 = 1. / 64.;
+    if !((abc > MIN_AREA && acd > MIN_AREA) || (abc < -MIN_AREA && acd < -MIN_AREA)) {
+        return None;
+    }
+    let row = |p: [f64; 3]| sample_index(((p[1] + 0.5) * ONE) as i64);
+    let (ay, by, cy, dy) = (row(a)?, row(b)?, row(c)?, row(d)?);
+    let signed = edge_sum::<false>(a, b, ay, by)?
+        + edge_sum::<false>(b, c, by, cy)?
+        + edge_sum::<false>(c, d, cy, dy)?
+        + edge_sum::<false>(d, a, dy, ay)?;
+    Some((signed.abs() + edge_sum::<true>(a, c, ay, cy)?) as u64)
 }
 
 pub(in crate::rasterizer) struct DepthTile<'a> {

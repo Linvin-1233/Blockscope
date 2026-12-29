@@ -58,21 +58,25 @@ impl Plane {
         let Some(plane) = Self::through(world, camera) else {
             return 0;
         };
-        let high = f64::from(plane.coordinate as f32);
-        let (low, tail) = if high == plane.coordinate {
-            (0., 0.)
-        } else {
-            let low = f64::from((plane.coordinate - high) as f32);
-            let tail = f64::from((plane.coordinate - high - low) as f32);
-            if high + low + tail != plane.coordinate {
-                return 0;
-            }
-            (low, tail)
+        let Some([high, low, tail]) = plane.packed_coordinate() else {
+            return 0;
         };
         points[0][2] = high;
         points[1][2] = low;
         points[2][2] = tail;
         plane.axis as u8 + 1
+    }
+
+    /// An exact coordinate expansion whose components survive either point precision.
+    #[inline]
+    pub(crate) fn packed_coordinate(self) -> Option<[f64; 3]> {
+        let high = f64::from(self.coordinate as f32);
+        if high == self.coordinate {
+            return Some([high, 0., 0.]);
+        }
+        let low = f64::from((self.coordinate - high) as f32);
+        let tail = f64::from((self.coordinate - high - low) as f32);
+        (high + low + tail == self.coordinate).then_some([high, low, tail])
     }
 
     pub fn unpack<const N: usize>(tag: u8, points: &[[f64; 3]; N]) -> Option<Self> {

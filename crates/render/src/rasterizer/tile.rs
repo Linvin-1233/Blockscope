@@ -1,5 +1,5 @@
 mod hidden;
-pub(super) use hidden::DepthTile;
+pub(super) use hidden::{DepthTile, single_bin_coverage};
 
 use super::TileProgress;
 use super::bin::{BinSet, TileJob};

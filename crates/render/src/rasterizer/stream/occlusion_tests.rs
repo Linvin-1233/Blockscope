@@ -148,6 +148,47 @@ fn completed_depth_preserves_rgba_and_every_counter_across_batches_and_precision
 }
 
 #[test]
+fn completed_depth_counts_small_faces_including_both_sides_of_a_closed_diagonal() {
+    let png = |output: &RenderOutput| {
+        let mut png = Vec::new();
+        crate::write_png(output, &mut png).unwrap();
+        png
+    };
+    let json = |output: &RenderOutput| serde_json::to_string(&output.statistics).unwrap();
+    let front = page([0; 3], [-8., -8., 16., 16.], 7., RenderLayer::Opaque);
+    for precision in [RenderPrecision::Exact, RenderPrecision::Fast] {
+        for (yaw, elevation) in [(0., 0.), (45., 30.), (-31., 18.), (23., -39.)] {
+            let options = RenderOptions {
+                width: 72,
+                height: 72,
+                padding: 4.,
+                supersample: 1,
+                tile_size: 8,
+                threads: 1,
+                yaw,
+                elevation,
+                precision,
+                ..Default::default()
+            };
+            for (left, right) in [(3.625, 4.375), (4.375, 3.625)] {
+                let back = page([0; 3], [left, 3.625, right, 4.375], 4., RenderLayer::Cutout);
+                let pages = [front.clone(), back];
+                let (reference, _) = render(&pages, &options, None, usize::MAX, true, false);
+                let (culled, rejected) = render(&pages, &options, None, usize::MAX, true, true);
+                assert_eq!(json(&culled), json(&reference));
+                assert_eq!(png(&culled), png(&reference));
+                if yaw == 0. {
+                    // Six rows of six samples, plus the shared sample on every row.
+                    assert_eq!(rejected, 36 + 6);
+                } else {
+                    assert!(rejected > 0, "yaw={yaw}, elevation={elevation}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn completed_depth_keeps_holes_ties_overhangs_billboards_and_special_surfaces() {
     let mut textures = TextureSet::new();
     let sky = textures.insert_rgba(1, 1, vec![96, 128, 192, 255]).unwrap();
