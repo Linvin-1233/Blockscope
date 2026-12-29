@@ -31,7 +31,7 @@ Grass, leaves, and water use fixed plains colors rather than biome-specific tint
 - **Automatic backend selection and memory budgets:** The default `--auto-policy existing` chooses CPU or GPU rasterization. Opt into `--auto-policy cost` for execution-path diagnostics and `--pixel-budget-mib` to select CPU bands when full-frame pixel buffers exceed the budget. Manual `--band-rows` also reduces single-view PNG pixel memory. The scene, mesh, textures, encoder, and temporary files remain outside that pixel budget. Historical DDA estimates do not affect backend selection or predict performance on the current host.
 - **GPU 3D library sessions:** The `gpu` feature provides reusable rendering sessions, including `PageResidencySession`, with paged geometry residency for changing camera views. The repository's [diagnostic examples](/performance-interactive) measure complete frames without per-frame PNG encoding. These are library APIs and examples, not a `blockscope view` command or a released standalone desktop client; they require GPU-enabled source integration and usable hardware and drivers.
 
-This release's service uses **protocol v5**, adding per-request entity and block-entity detail controls and `renderReport`. The v0.5.2 release used v4. Check `hello.protocolVersion` when connecting and update v4-only clients before using v5.
+The service uses **protocol v6**. PNG jobs stream by default. Per-request content controls and `renderReport` carry over from v5. Check `hello.protocolVersion` and see the [migration details](/engine-protocol) before upgrading.
 
 ## GPU support and reproducibility
 

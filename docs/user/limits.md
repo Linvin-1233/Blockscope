@@ -54,6 +54,6 @@ Client jars and resource packs must be supplied separately. The repository does 
 | `INVALID_NBT`, `INVALID_LITEMATIC` | File integrity and format version |
 | `ASSET_SOURCE_REQUIRED` | Whether `materials` received a client jar, asset directory, or resource pack |
 
-Corrective actions are listed in [troubleshooting](/user/troubleshooting). [Engine protocol v5](/engine-protocol) defines which errors permit retries.
+Corrective actions are listed in [troubleshooting](/user/troubleshooting). [Engine protocol v6](/engine-protocol) defines which errors permit retries.
 
 [CLI reference](/user/cli) · [Service mode](/user/service) · [简体中文](/zh/user/limits)

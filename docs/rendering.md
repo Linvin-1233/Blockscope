@@ -101,7 +101,7 @@ Mesh retention, projection batching, and pixel banding are independent decisions
 
 | Object | When it can be released | Costs and limits |
 | --- | --- | --- |
-| Mesh pages | The CLI defaults to `--stream-mesh auto`. `on` and bare `--stream-mesh` also request streaming. The builder emits up to 32 pages per chunk. Regular CPU streaming groups small chunks until about 150,000 quads, then submits them and eventually any remainder. | `off` retains the mesh. When entities, sign text, or other supplemental geometry are needed, the CLI retains the full mesh even with `on`. |
+| Mesh pages | The CLI defaults to `--stream-mesh auto`. `on` and the bare flag also stream. Block batches contain up to 32 pages and are limited by the possible temporary geometry. Supplemental geometry replays in batches of at most 4,096 quads. | Native streaming caps a block batch at 150,000 temporary quads; bare WASM caps it at 32,768. A single page that exceeds that work budget returns a mesh limit error. `off` retains the full mesh. |
 | CPU projection table | If `quad count × bytes per entry` exceeds `24 × W × H × S²`, even a full mesh is projected in chunks. Ordinary opaque and cutout records can be dropped after each chunk draws. | Color and depth persist across chunks. Translucent blending waits for opaque visibility. Above 262,144 triangles by default, streaming spills 76-byte records into temporary buckets of 4 × 4 screen tiles, preserving tile order on replay. |
 | CPU pixels | `--backend cpu --band-rows B` processes `B` **output** rows at a time and writes PNG rows incrementally. DDA defaults to `min(64, H)` rows. | `B` must be between 1 and `H`. Manual bands require a single CPU or DDA PNG file view, not `auto`, GPU, terminal output, or `--no-file`. |
 
@@ -139,9 +139,9 @@ Banded CPU and DDA output share a row writer. One adaptive filter history and on
 
 `--views 45,225 --output pool.png` replaces the single yaw and writes `pool-45.png` and `pool-225.png` in request order, not a contact sheet. The CLI accepts at most 64 finite angles and rejects duplicates by parsed value. Single-view `--json` returns an object. Multiple views return an array with `output`, `statistics`, and `renderReport` in each entry. Read `statistics.backendUsed` for the actual backend.
 
-- CPU mesh streaming rebuilds the mesh for each view in sequence. A retained mesh permits parallel batches that divide threads among views. The 256 MiB batch budget covers output RGBA buffers, not internal canvases. `--threads 0` uses available parallelism. An explicit count cannot exceed 256.
-- GPU mesh streaming supports one view. Multiple views retain the full mesh and share opaque and cutout uploads within a batch. Each view projects its own translucent faces. VRAM also limits batch size.
-- Service protocol v5 defaults `streamMesh` to `off`. Streaming requires a single view and returns `STREAM_MESH_UNSUPPORTED` for supplemental geometry instead of retaining a full mesh as the CLI does. See [Service mode](/user/service).
+- CPU and GPU mesh streaming rebuild geometry for each view in sequence. A retained CPU mesh permits parallel batches that divide threads among views. The 256 MiB batch budget covers output RGBA buffers, not internal canvases. `--threads 0` uses available parallelism. An explicit count cannot exceed 256.
+- With a retained GPU mesh, views share opaque and cutout uploads within a batch. Each view projects its own translucent faces. VRAM also limits batch size.
+- Service protocol v6 streams PNG views unless `streamMesh` is explicitly `off`. See [Service mode](/user/service).
 - Video uses a separate `GpuFrameSession` to reuse resident geometry. If session creation fails, `auto` can switch to CPU. External ffmpeg encoding is independent of rasterization. For MP4, `--encoder auto` probes hardware at the output size and falls back to `libx264`. An explicit hardware choice never falls back silently. GIF uses software encoding and two palette passes.
 
 ## Image-difference diagnostics

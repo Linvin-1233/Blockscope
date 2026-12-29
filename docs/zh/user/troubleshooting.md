@@ -69,7 +69,7 @@ blockscope render model.litematic --width 512 --height 512 --supersample 1 --out
 
 未收到 `hello` 时，检查工作进程的标准错误、启动参数和资源路径。收到 `hello` 但没有结果时，检查请求是否以换行结束、输入和输出路径是否为绝对路径，以及容器或服务用户是否具有 `outputDir` 写入权限。
 
-收到 `STREAM_MESH_UNSUPPORTED` 时，需使用 `"streamMesh": "off"` 保留实体和文字。请求示例见[服务模式](/zh/user/service)。
+收到 `PROTOCOL_MISMATCH` 时，请升级 worker 或更新客户端以支持引擎公布的版本。请求示例见[服务模式](/zh/user/service)。
 
 ## 诊断命令
 

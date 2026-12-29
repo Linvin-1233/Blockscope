@@ -54,6 +54,6 @@ description: "采样点数计算、资源上限与上传投影的安全要求。
 | `INVALID_NBT`、`INVALID_LITEMATIC` | 文件完整性和格式版本 |
 | `ASSET_SOURCE_REQUIRED` | `materials` 是否收到了客户端 jar、资源目录或资源包 |
 
-处理方法见[故障排查](/zh/user/troubleshooting)。[引擎协议 v5](/zh/engine-protocol)规定了各类错误是否允许重试。
+处理方法见[故障排查](/zh/user/troubleshooting)。[引擎协议 v6](/zh/engine-protocol)规定了各类错误是否允许重试。
 
 [命令参考](/zh/user/cli) · [服务模式](/zh/user/service) · [English](/user/limits)

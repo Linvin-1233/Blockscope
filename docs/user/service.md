@@ -3,9 +3,9 @@ title: "Service Mode"
 description: "Run stdio workers and supervisors for isolated image and video jobs."
 ---
 
-`serve` keeps assets loaded between jobs. `supervise` distributes requests across worker processes. Neither listens on a network port.
+`serve` keeps asset sources open between jobs. `supervise` distributes requests across worker processes. Neither listens on a network port.
 
-After starting the child process, read `hello` from standard output and check `protocolVersion`. Release v0.6.1 uses v5; v0.5.2 used v4. The entity options and `renderReport` described below require v5. Update v4-only clients before upgrading the engine.
+After starting the child process, read `hello` from standard output and check `protocolVersion`. The current engine uses v6. Releases v0.6.0 and v0.6.1 used v5; v0.5.2 used v4. Update clients before upgrading. To keep the old default PNG behavior, send `"streamMesh": "off"` explicitly.
 
 Send one JSON object per line to standard input, ending each request with a newline. The examples are formatted across multiple lines for readability; serialize them on one line before sending.
 
@@ -58,9 +58,8 @@ Under `auto`, a GPU allocation, driver, precision, or VRAM-budget failure falls 
 
 ### Cache and mesh streaming
 
-- `streamMesh: "off"` is the default. It builds a cacheable full mesh. Multiple views render concurrently when a complete mesh is available.
-- `streamMesh: "on"` streams a single view in mesh pages and bypasses the scene/mesh cache. It does not accept multiple views.
-- `streamMesh: "auto"` streams single-view PNGs and uses a full mesh for multiple views.
+- `streamMesh: "auto"` (default) and `"on"` both stream PNG views in order, rebuilding geometry for each view. They can reuse a cached parsed scene.
+- `streamMesh: "off"` builds a cacheable full mesh and allows concurrent views within the existing memory budgets.
 
 `input.hash` is an optional caller-asserted SHA-256 identity. On a cache hit, the worker trusts it and does not read the file. On a miss, the worker recomputes and verifies the digest. `supervise` forwards the hash it computed for routing, so repeated inputs can also use the no-read cache path.
 
@@ -70,9 +69,9 @@ Restart workers after changing assets, models, catalogs, or the binary. Workers 
 
 `includeEntities` controls ordinary entities. `includeBlockEntityDetails` controls details such as sign text. Both default to true unless the worker or supervisor starts with `--no-entities` or `--no-block-entity-details`, respectively. The cache keeps each combination separate.
 
-Incompatible streaming requests return `STREAM_MESH_UNSUPPORTED`. Set `streamMesh` to `off` to retain supplemental geometry, or disable the content not required by the job. Base models that extend beyond their blocks remain compatible with streaming and are included in the render bounds.
+Streaming includes supplemental geometry and fits overhanging models as well as outlying entities. Render failures return an error without retrying with a full mesh.
 
-Successful results include `renderReport` (schema 1) with the effective flags, render bounds, supplemental statistics, diagnostics, and `backendUsed`. Complete fields, results, and error codes are documented in [Engine protocol v5](/engine-protocol).
+Successful results include `renderReport` (schema 1) with the effective flags, render bounds, supplemental statistics, diagnostics, and `backendUsed`. Complete fields, results, and error codes are documented in [Engine protocol v6](/engine-protocol).
 
 ## Video jobs
 
@@ -147,7 +146,7 @@ workers start.
 
 ## Related documentation
 
-- [Engine protocol v5](/engine-protocol)
+- [Engine protocol v6](/engine-protocol)
 - [Docker](/user/docker)
 - [Troubleshooting](/user/troubleshooting)
 - [中文](/zh/user/service)

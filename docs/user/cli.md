@@ -142,7 +142,7 @@ blockscope render model.litematic --stream-mesh --greedy-mesh --threads 4 --outp
 
 `--threads 0` uses the available parallelism, up to 256 threads. Reduce the count per job when running several jobs at once.
 
-Both the CLI and the service account for overhanging models such as banners when framing a streamed render. Extra geometry such as entities and sign text requires a full mesh. The CLI selects it automatically. The service returns `STREAM_MESH_UNSUPPORTED` for incompatible streaming requests.
+Both the CLI and the service stream entities and sign text alongside block pages, and include overhanging models and outlying entities in the camera bounds. With `auto` or `on`, a render error never retries with a full mesh.
 
 ### Pixel buffer memory
 
