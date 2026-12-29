@@ -4,6 +4,7 @@ use crate::band::BandLayout;
 use crate::band::{RowSink, Rows};
 use crate::rasterizer::project::QuadPoint;
 use std::ops::Range;
+use std::time::Instant;
 use store::Store;
 
 pub struct BandResult {
