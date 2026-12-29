@@ -30,9 +30,7 @@ impl<'a> StreamingRenderer<'a> {
         exclusive_batch_quads: usize,
     ) -> BatchedRenderer<'_, 'a> {
         self.completed_depth.skip_hidden_counts = true;
-        let mut sink = self.batched_with_limits(draw_limit, exclusive_batch_quads);
-        sink.limit = draw_limit;
-        sink
+        self.batched_with_limits(draw_limit, exclusive_batch_quads)
     }
 
     /// Project and rasterize the next contiguous run of mesh pages.
@@ -50,14 +48,14 @@ impl<'a> StreamingRenderer<'a> {
     }
 
     /// Merge up to `draw_limit` on native workers, keeping input batches at or
-    /// above `exclusive_batch_quads` in their own draw. Serial and WASM draws
-    /// keep the original batch limit.
+    /// above `exclusive_batch_quads` in their own draw. Only WASM needs
+    /// the smaller draw budget; native depth rejection depends on these cuts.
     pub fn batched_with_limits(
         &mut self,
         draw_limit: usize,
         exclusive_batch_quads: usize,
     ) -> BatchedRenderer<'_, 'a> {
-        let limit = if self.threads == 1 || cfg!(target_arch = "wasm32") {
+        let limit = if cfg!(target_arch = "wasm32") {
             exclusive_batch_quads
         } else {
             draw_limit

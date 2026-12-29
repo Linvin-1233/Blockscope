@@ -205,11 +205,8 @@ pub(crate) fn stream_view(
     let setup_timing = Stage::new(preparation_timing, "renderer_init");
     let textures = Some(&prepared.textures);
     let cpu = || {
-        // A second 256K triangles costs 18 MiB. Leave small or unknown
-        // memory budgets and explicit spill diagnostics on the original path.
-        if std::env::var_os("BLOCKSCOPE_TRANSLUCENT_BUDGET").is_none()
-            && crate::capacity::Capacity::detect().memory_available_bytes >= 4 * 1024 * 1024 * 1024
-        {
+        // Keep spill and replay decisions independent of other running views.
+        if std::env::var_os("BLOCKSCOPE_TRANSLUCENT_BUDGET").is_none() {
             StreamingRenderer::with_translucent_budget(scene, options, textures, 524_288)
         } else {
             StreamingRenderer::new(scene, options, textures)

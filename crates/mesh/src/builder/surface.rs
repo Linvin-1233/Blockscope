@@ -66,10 +66,7 @@ pub(super) fn emit_cell(
         page.statistics.unknown_blocks += 1;
     }
 
-    if palette_block.occludes
-        && palette_block.all_quads_cullable
-        && grid.all_neighbors_occlude(local_index)
-    {
+    if grid.enclosed(local_index, palette_block) {
         return Ok(());
     }
 

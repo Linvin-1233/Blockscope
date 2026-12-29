@@ -667,26 +667,12 @@ impl PageInput {
                                 tables,
                             );
                             if faces > 0
-                                && let (Some(keep), Some(rows)) = (keep, &mut visible)
+                                && let Some(rows) = &mut visible
                             {
                                 let row = (ly - 1) * PAGE + lz - 1;
                                 let bit = 1u16 << (lx - 1);
-                                let mask = if let Some(packed) = &packed {
-                                    if packed[row] & bit == 0 {
-                                        break;
-                                    }
-                                    u32::MAX
-                                } else {
-                                    keep.faces(world, region_index, palette as usize)
-                                };
-                                if mask == 0 {
+                                if packed.as_ref().is_some_and(|p| p[row] & bit == 0) {
                                     break;
-                                }
-                                if mask != u32::MAX {
-                                    if grid.face_masks.is_empty() {
-                                        grid.face_masks.resize(GRID * GRID * GRID, u32::MAX);
-                                    }
-                                    grid.face_masks[PageGrid::local_index([lx, ly, lz])] = mask;
                                 }
                                 rows[row] |= bit;
                             }
@@ -700,6 +686,40 @@ impl PageInput {
             // disjoint row ranges share the original reservation exactly.
             if ly <= PAGE {
                 quad_offsets[ly] = stream_quads;
+            }
+        }
+        if let (Some(filter), Some(rows), None) = (keep, &mut visible, packed) {
+            // Sparse projections are much more expensive than a halo lookup.
+            // Resolve the entire halo before asking about surviving cells.
+            let mut work = 0usize;
+            for (row, bits) in rows.iter_mut().enumerate() {
+                let [y, z] = [row / PAGE, row % PAGE];
+                let mut candidates = *bits;
+                while candidates != 0 {
+                    let x = candidates.trailing_zeros() as usize;
+                    candidates &= candidates - 1;
+                    let i = PageGrid::local_index([x + 1, y + 1, z + 1]);
+                    let cell = grid.cell_at_index(i);
+                    let block = tables.block(cell).expect("nonempty candidate");
+                    if grid.enclosed(i, block) {
+                        *bits &= !(1 << x);
+                        continue;
+                    }
+                    let world = [base[0] + x as i64, base[1] + y as i64, base[2] + z as i64];
+                    let mask = filter.faces(world, cell.region as usize, cell.palette as usize);
+                    if mask == 0 {
+                        *bits &= !(1 << x);
+                        continue;
+                    }
+                    if mask != u32::MAX {
+                        if grid.face_masks.is_empty() {
+                            grid.face_masks.resize(GRID * GRID * GRID, u32::MAX);
+                        }
+                        grid.face_masks[i] = mask;
+                    }
+                    work = work.saturating_add(block.stream_faces);
+                }
+                quad_offsets[y + 1] = work;
             }
         }
         Self {
@@ -749,10 +769,12 @@ impl PageGrid {
     ///
     /// `local_index` must belong to a block cell, not the page border, so every
     /// face offset stays inside the grid.
-    pub(crate) fn all_neighbors_occlude(&self, local_index: usize) -> bool {
-        FaceDirection::ALL.into_iter().all(|face| {
-            self.occludes_index(local_index.wrapping_add_signed(Self::face_delta(face)))
-        })
+    pub(crate) fn enclosed(&self, local_index: usize, block: &PaletteBlock) -> bool {
+        block.occludes
+            && block.all_quads_cullable
+            && FaceDirection::ALL.into_iter().all(|face| {
+                self.occludes_index(local_index.wrapping_add_signed(Self::face_delta(face)))
+            })
     }
 
     pub(crate) fn set(&mut self, local: [usize; 3], cell: Cell, tables: &PaletteTables) -> usize {

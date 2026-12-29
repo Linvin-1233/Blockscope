@@ -101,6 +101,10 @@ pub(super) struct Models {
     entries: Vec<[Witness; 3]>,
 }
 impl Models {
+    pub(super) fn can_cover(camera: &Camera, block: &ResolvedBlock) -> bool {
+        Witness::largest(camera, block)[0].hi != [0.; 2]
+    }
+
     pub(super) fn new() -> Self {
         Self {
             flags: std::array::from_fn(|i| if i < 16 { i as u8 } else { 0 }),

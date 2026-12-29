@@ -4,7 +4,18 @@ use crate::dda::Occupancy;
 pub(super) const AIR: u8 = 255;
 pub(in crate::rasterizer::stream) const EMPTY_FOUR: u8 = 254;
 
-pub(super) fn classify(cells: &mut [u8], [sx, sy, sz]: [usize; 3]) {
+pub(super) fn classify(
+    cells: &mut [u8],
+    [sx, _, sz]: [usize; 3],
+    workers: &blockscope_parallel::Workers,
+) {
+    // Occupancy is page-local. Each slab owns complete 16-cell Y intervals.
+    let mut slabs: Vec<_> = cells.chunks_mut(sx * sz * 16).collect();
+    workers.for_each_mut(&mut slabs, |cells| classify_slab(cells, sx, sz));
+}
+
+fn classify_slab(cells: &mut [u8], sx: usize, sz: usize) {
+    let sy = cells.len() / (sx * sz);
     for y in (0..sy).step_by(16) {
         for z in (0..sz).step_by(16) {
             for x in (0..sx).step_by(16) {

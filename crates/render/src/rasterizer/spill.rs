@@ -4,7 +4,6 @@ use std::fs::File;
 use std::io::{self, BufWriter, Read, Write};
 use std::path::PathBuf;
 use std::sync::mpsc::{SyncSender, sync_channel};
-use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -113,47 +112,46 @@ pub(super) enum TranslucentParts {
     Spilled(SpillReader),
 }
 
-/// Accepts translucent chunks in projection order. Single-worker rendering
-/// writes inline, including bare WASM where threads cannot be spawned.
+/// Create all spill files on the submitting thread. A failure must surface
+/// before a later mesh quota error can take precedence.
 pub(super) struct TranslucentWriter(Writer);
 
 enum Writer {
-    Inline(Result<Box<TranslucentStore>, (io::ErrorKind, String)>),
+    Inline(Option<Box<TranslucentStore>>, bool),
+    Failed(io::ErrorKind, String),
     Background(BackgroundWriter),
 }
 
 impl TranslucentWriter {
     pub(super) fn new(store: TranslucentStore, threads: usize) -> Self {
-        if threads == 1 {
-            Self(Writer::Inline(Ok(Box::new(store))))
-        } else {
-            Self(Writer::Background(BackgroundWriter::new(store)))
-        }
+        Self(Writer::Inline(Some(Box::new(store)), threads > 1))
     }
 
     pub(super) fn push_many(&mut self, triangles: Vec<Triangle>) -> io::Result<()> {
         match &mut self.0 {
-            Writer::Inline(state) => {
-                let result = match state {
-                    Ok(store) => store.push_many(triangles),
-                    Err((kind, message)) => return Err(io::Error::new(*kind, message.clone())),
-                };
-                if let Err(error) = &result {
-                    // A failed spill must prevent both further writes and a partial finish.
-                    *state = Err((error.kind(), error.to_string()));
+            Writer::Inline(state, background) => {
+                let store = state.as_mut().expect("active store");
+                if let Err(error) = store.push_many(triangles) {
+                    self.0 = Writer::Failed(error.kind(), error.to_string());
+                    return Err(error);
                 }
-                result
+                if *background && matches!(store.state, State::Spilled(_)) {
+                    self.0 = Writer::Background(BackgroundWriter::new(*state.take().unwrap()));
+                }
             }
+            Writer::Failed(kind, message) => return Err(io::Error::new(*kind, message.clone())),
             Writer::Background(writer) => writer.push_many(triangles),
         }
+        Ok(())
     }
 
     pub(super) fn finish(self) -> io::Result<(TranslucentParts, WriterTiming)> {
         match self.0 {
-            Writer::Inline(state) => {
-                let store = state.map_err(|(kind, message)| io::Error::new(kind, message))?;
+            Writer::Inline(state, _) => {
+                let store = state.expect("active store");
                 Ok((store.finish()?, WriterTiming::default()))
             }
+            Writer::Failed(kind, message) => Err(io::Error::new(kind, message)),
             Writer::Background(writer) => writer.finish(),
         }
     }
@@ -167,24 +165,17 @@ impl TranslucentWriter {
 struct BackgroundWriter {
     sender: Option<SyncSender<Vec<Triangle>>>,
     handle: Option<JoinHandle<io::Result<TranslucentStore>>>,
-    error: Arc<Mutex<Option<(io::ErrorKind, String)>>>,
 }
 
 impl BackgroundWriter {
     fn new(store: TranslucentStore) -> Self {
         let (sender, receiver) = sync_channel(WRITER_QUEUE);
-        let error = Arc::new(Mutex::new(None));
-        let writer_error = Arc::clone(&error);
         let handle = thread::Builder::new()
             .name("translucent-writer".to_string())
             .spawn(move || {
                 let mut store = store;
                 for triangles in receiver {
-                    if let Err(error) = store.push_many(triangles) {
-                        *writer_error.lock().expect("writer error mutex") =
-                            Some((error.kind(), error.to_string()));
-                        return Err(error);
-                    }
+                    store.push_many(triangles)?;
                 }
                 Ok(store)
             })
@@ -192,29 +183,20 @@ impl BackgroundWriter {
         Self {
             sender: Some(sender),
             handle: Some(handle),
-            error,
         }
     }
 
-    fn push_many(&self, triangles: Vec<Triangle>) -> io::Result<()> {
+    fn push_many(&self, triangles: Vec<Triangle>) {
         if triangles.is_empty() {
-            return Ok(());
+            return;
         }
-        match self
+        // A write failure after opening belongs to finish(), where joining
+        // the writer always recovers the original I/O error.
+        let _ = self
             .sender
             .as_ref()
             .expect("translucent writer is active")
-            .send(triangles)
-        {
-            Ok(()) => Ok(()),
-            Err(_) => {
-                let stored = self.error.lock().expect("writer error mutex").take();
-                Err(match stored {
-                    Some((kind, message)) => io::Error::new(kind, message),
-                    None => io::Error::other("translucent writer stopped"),
-                })
-            }
-        }
+            .send(triangles);
     }
 
     fn finish(mut self) -> io::Result<(TranslucentParts, WriterTiming)> {

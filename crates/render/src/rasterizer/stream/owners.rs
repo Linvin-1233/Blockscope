@@ -152,6 +152,20 @@ impl StreamingRenderer<'_> {
                 (cost::Budget::limited(n as u64 / 4), Some(bounds))
             }
         };
+        // Check material witnesses before allocating a byte per cell. Partial
+        // opaque rectangles can stop rays even in a scene without full cubes.
+        if projection.is_none()
+            && !scene.statistics.blocks.keys().any(|state| {
+                if state.is_air() || is_pure_fluid(state) {
+                    return false;
+                }
+                let block = snapshot.resolve(state);
+                full_cube(&block) || Models::can_cover(&self.camera, &block)
+            })
+        {
+            return sparse::Sparse::build(self, scene, snapshot, false, &budget)
+                .map(|s| Owners::Sparse(Box::new(s)));
+        }
         // PageGrid resolves overlapping regions last-first, including air.
         let sparse = scene.statistics.non_air < n as u64 / 2;
         let mut overhang = false;
@@ -228,11 +242,6 @@ impl StreamingRenderer<'_> {
                 }
             }
         }
-        if !cells.iter().any(|&cell| witnesses.flags(cell) & SOLID != 0) {
-            drop(cells);
-            return sparse::Sparse::build(self, scene, snapshot, false, &budget)
-                .map(|s| Owners::Sparse(Box::new(s)));
-        }
         if sparse {
             // An unmarked air cell may still be needed to retain an adjacent
             // overhang. Preserve the original walk for these models.
@@ -243,7 +252,7 @@ impl StreamingRenderer<'_> {
                     }
                 }
             } else {
-                empty::classify(&mut cells, size);
+                empty::classify(&mut cells, size, &self.workers);
             }
         }
         let now = super::timer();

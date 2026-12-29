@@ -344,7 +344,11 @@ impl Sparse {
             }
         }
         if result.coverage_only {
-            return Some(result);
+            let half = 0.5 + result.padding + 0.00001;
+            let useful = support[..2]
+                .iter()
+                .any(|axis| half * result.camera.scale() * axis < 0.25);
+            return useful.then_some(result);
         }
         result.phase = phase::Table::new(&result.camera, scene, snapshot);
         // The depth summary uses at most 64 MiB. Bound exception flags,
