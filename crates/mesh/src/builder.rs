@@ -568,19 +568,17 @@ fn build_page_from_grid(
             continue;
         }
 
+        // Intersect each visibility row with the region's half-open X span.
+        // Visiting set bits low-to-high preserves the original mesh order.
+        let span = ((1u32 << (stop[0] - base[0])) - (1u32 << (start[0] - base[0]))) as u16;
         for y in start[1]..stop[1] {
+            let ly = (y - base[1]) as usize;
             for z in start[2]..stop[2] {
-                for x in start[0]..stop[0] {
-                    let local = [
-                        usize::try_from(x - base[0] + 1).expect("page-local x"),
-                        usize::try_from(y - base[1] + 1).expect("page-local y"),
-                        usize::try_from(z - base[2] + 1).expect("page-local z"),
-                    ];
-                    if let Some(rows) = visible
-                        && rows[(local[1] - 1) * 16 + local[2] - 1] & (1 << (local[0] - 1)) == 0
-                    {
-                        continue;
-                    }
+                let lz = (z - base[2]) as usize;
+                let mut row = visible.map_or(span, |rows| rows[ly * 16 + lz] & span);
+                while row != 0 {
+                    let local = [row.trailing_zeros() as usize + 1, ly + 1, lz + 1];
+                    row &= row - 1;
                     let cell = grid.get(local);
                     if cell.is_empty() || cell.region as usize != region_index {
                         continue;

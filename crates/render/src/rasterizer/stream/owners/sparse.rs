@@ -3,6 +3,7 @@
 //! through the gap between disjoint regions or scans a list of regions.
 use super::*;
 use blockscope_scene::Region;
+mod phase;
 
 const TILE: usize = 64;
 const MAX_REGIONS: usize = 16_384;
@@ -30,8 +31,10 @@ pub(super) struct Sparse {
     tiles: Vec<Vec<f32>>,
     coarse: Vec<[f32; 16]>,
     padding: f64,
+    support: [f64; 3],
     coverage_only: bool,
     uncertain: Vec<Vec<bool>>,
+    phase: Option<phase::Table>,
 }
 
 struct Projected<'a> {
@@ -300,6 +303,8 @@ impl Sparse {
         budget: &cost::Budget,
     ) -> Option<Self> {
         let camera = renderer.camera.clone();
+        let support = [camera.right(), camera.up(), camera.forward()]
+            .map(|axis| axis.into_iter().map(f64::abs).sum());
         let (width, height) = (renderer.width as usize, renderer.height as usize);
         let columns = width.div_ceil(TILE);
         let rows = height.div_ceil(TILE);
@@ -316,11 +321,13 @@ impl Sparse {
             tiles: Vec::new(),
             coarse: Vec::new(),
             padding: 0.,
+            support,
             // Widely separated small models seldom hide one another. At
             // low projected density keep page/sample clipping but avoid
             // launching a depth pass over the full image.
             coverage_only,
             uncertain: Vec::new(),
+            phase: None,
         };
         // Bounding the loaded models also covers arbitrarily long overhangs.
         for key in scene.statistics.blocks.keys() {
@@ -339,6 +346,7 @@ impl Sparse {
         if result.coverage_only {
             return Some(result);
         }
+        result.phase = phase::Table::new(&result.camera, scene, snapshot);
         // The depth summary uses at most 64 MiB. Bound exception flags,
         // including region headers, separately; missing flags retain owners.
         let mut flag_budget = 8 << 20;
@@ -546,22 +554,30 @@ impl Sparse {
 
     fn intersects(&self, origin: [i64; 3], size: f64) -> bool {
         let [x, y, z] = self.camera.project(origin.map(|v| v as f64 + size * 0.5));
-        let radius = (size * 0.5 + self.padding + 0.00001) * 1.733;
-        let extent = radius * self.camera.scale() + 0.25;
-        let left = (x - extent).floor();
-        let right = (x + extent).ceil();
-        let top = (y - extent).floor();
-        let bottom = (y + extent).ceil();
+        // The extremum of dot(axis, corner) is the half-side times
+        // sum(abs(axis)). Test half-integer sample centers, with the
+        // quarter-pixel edge guard retained on both sides.
+        let half = size * 0.5 + self.padding + 0.00001;
+        let [dx, dy, dz] = self.support;
+        let scale = half * self.camera.scale();
+        let ex = scale * dx + 0.25;
+        let ey = scale * dy + 0.25;
+        let left = (x - ex - 0.5).ceil();
+        let right = (x + ex - 0.5).floor();
+        let top = (y - ey - 0.5).ceil();
+        let bottom = (y + ey - 0.5).floor();
+        if left > right || top > bottom {
+            return false;
+        }
         if self.coverage_only {
             return right >= 0.
                 && bottom >= 0.
                 && left < self.width as f64
-                && top < self.height as f64
-                && ((x - 0.5).round() - (x - 0.5)).abs() <= extent
-                && ((y - 0.5).round() - (y - 0.5)).abs() <= extent;
+                && top < self.height as f64;
         }
-        let nearest = z - radius - 1. - z.abs() * 1e-6;
-        let shift = if size == 16. {
+        let nearest = z - half * dz - 1. - z.abs() * 1e-6;
+        let coarse = size == 16. && self.phase.is_none();
+        let shift = if coarse {
             4
         } else {
             self.side.trailing_zeros()
@@ -571,7 +587,7 @@ impl Sparse {
         for row in (top as usize >> shift)..=((bottom as usize).min(self.height - 1) >> shift) {
             for col in (left as usize >> shift)..=((right as usize).min(self.width - 1) >> shift) {
                 let index = (row >> bits) * self.columns + (col >> bits);
-                let tile: &[f32] = if size == 16. {
+                let tile: &[f32] = if coarse {
                     &self.coarse[index]
                 } else {
                     &self.tiles[index]
@@ -586,6 +602,14 @@ impl Sparse {
 }
 
 impl OwnerFilter for Sparse {
+    fn faces(&self, p: [i64; 3], region: usize, palette: usize) -> u32 {
+        if !self.visible(p, region, palette) {
+            return 0;
+        }
+        self.phase
+            .as_ref()
+            .map_or(u32::MAX, |table| table.lookup(&self.camera, p))
+    }
     fn visible(&self, p: [i64; 3], region: usize, palette: usize) -> bool {
         (self.coverage_only && self.camera.scale() >= 0.5)
             || self.intersects(p, 1.)
@@ -602,6 +626,41 @@ impl OwnerFilter for Sparse {
                     .iter()
                     .any(|&r| self.uncertain.get(r).is_none_or(|flags| !flags.is_empty())))
     }
+}
+
+#[test]
+fn a_small_projected_box_between_sample_centers_skips_open_depth() {
+    let camera = Camera::new(
+        &blockscope_scene::Bounds {
+            min: [0; 3],
+            max_exclusive: [400; 3],
+        },
+        &crate::RenderOptions {
+            width: 64,
+            height: 64,
+            supersample: 1,
+            padding: 0.,
+            camera_target: Some([0.5; 3]),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let summary = Sparse {
+        support: [2.; 3],
+        camera,
+        width: 64,
+        height: 64,
+        columns: 1,
+        side: 2,
+        tiles: vec![vec![f32::INFINITY; 1024]],
+        coarse: vec![[f32::INFINITY; 16]],
+        padding: 0.,
+        coverage_only: false,
+        uncertain: Vec::new(),
+        phase: None,
+    };
+    assert!(!summary.intersects([0; 3], 1.));
+    assert!(summary.intersects([0; 3], 16.));
 }
 
 #[test]

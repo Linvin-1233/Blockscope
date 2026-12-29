@@ -17,10 +17,18 @@ impl Budget {
         if required {
             return Some(Self::required());
         }
-        // The histogram includes overwritten cells. Even if every other
-        // region overlaps the largest one, at most `extra` entries disappear.
-        let volume = scene.regions.iter().map(|r| r.volume()).max()?;
-        let extra = scene.statistics.volume - volume;
+        // Scene construction reports every overlap (including a summary
+        // when truncated). Disjoint regions lose no histogram entries.
+        let extra = if scene.regions.len() > 1
+            && scene
+                .diagnostics
+                .iter()
+                .any(|d| d.code == blockscope_scene::DiagnosticCode::RegionOverlap)
+        {
+            scene.statistics.volume - scene.regions.iter().map(|r| r.volume()).max()?
+        } else {
+            0
+        };
         let credit = |(state, &count): (&blockscope_scene::BlockStateKey, &u64)| {
             if state.is_air() || is_pure_fluid(state) {
                 return 0;

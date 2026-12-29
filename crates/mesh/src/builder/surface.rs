@@ -116,83 +116,94 @@ pub(super) fn emit_cell(
     let mut instance_ao: Vec<[u8; 4]> = Vec::new();
     let collecting = structured && mode != PageMode::Count;
     let quad_start = page.quads.len() as u32;
+    let mut emit =
+        |quad_index: usize, model_quad: &ModelQuad, cached: &CachedQuad| -> Result<(), MeshError> {
+            if should_cull(grid, tables, local_index, palette_block, model_quad) {
+                return Ok(());
+            }
 
-    for (quad_index, (model_quad, cached)) in palette_block
-        .block
-        .model
-        .quads
-        .iter()
-        .zip(&palette_block.quad_cache)
-        .enumerate()
-    {
-        if should_cull(grid, tables, local_index, palette_block, model_quad) {
-            continue;
-        }
-
-        let layer = model_quad.layer.unwrap_or(palette_block.block.layer);
-        page.statistics.add_quad(layer);
-        if mode == PageMode::Count || cached.skip {
-            continue;
-        }
-        if let Some(pending) = pending {
-            let face = ModelFace {
-                local: local.map(|v| v as u8),
-                index: u32::try_from(quad_index)
-                    .map_err(|_| MeshError::limit("model quad index overflow"))?,
-            };
-            pending.push(face, &face.load(grid, tables), |minimum| {
-                mode.check_stream_quads(page.quads.len() + minimum, page.origin)
-            })?;
-            continue;
-        }
-        mode.check_stream_quads(page.quads.len() + 1, page.origin)?;
-        let color = model_color(palette_block, model_quad);
-        let ao = cached.ao(grid, local_index);
-        if collecting {
-            visible_quads.push(quad_index as u8);
-            instance_ao.push(ao);
-        }
-        if let Some(face) = cached.grid
-            && page.position_packing == PositionPacking::Exact
-        {
-            let origin = local.map(|i| (i as i16 - 1) * 16);
-            let positions = face
-                .corners
-                .map(|p| std::array::from_fn(|axis| origin[axis] + i16::from(p[axis])));
+            let layer = model_quad.layer.unwrap_or(palette_block.block.layer);
+            page.statistics.add_quad(layer);
+            if mode == PageMode::Count || cached.skip {
+                return Ok(());
+            }
+            if let Some(pending) = pending {
+                let face = ModelFace {
+                    local: local.map(|v| v as u8),
+                    index: u32::try_from(quad_index)
+                        .map_err(|_| MeshError::limit("model quad index overflow"))?,
+                };
+                pending.push(face, &face.load(grid, tables), |minimum| {
+                    mode.check_stream_quads(page.quads.len() + minimum, page.origin)
+                })?;
+                return Ok(());
+            }
+            mode.check_stream_quads(page.quads.len() + 1, page.origin)?;
+            let color = model_color(palette_block, model_quad);
+            let ao = cached.ao(grid, local_index);
+            if collecting {
+                visible_quads.push(quad_index as u8);
+                instance_ao.push(ao);
+            }
+            if let Some(face) = cached.grid
+                && page.position_packing == PositionPacking::Exact
+            {
+                let origin = local.map(|i| (i as i16 - 1) * 16);
+                let positions = face
+                    .corners
+                    .map(|p| std::array::from_fn(|axis| origin[axis] + i16::from(p[axis])));
+                push_quad(
+                    &mut page.quads,
+                    Quad {
+                        positions: crate::QuadPositions::Grid {
+                            scale: 16,
+                            positions,
+                        },
+                        normal: crate::mesh::QuadNormal::Axis(face.normal),
+                        uvs: cached.uvs,
+                        color,
+                        ao,
+                        texture: model_quad.texture,
+                        layer,
+                        shade: model_quad.shade,
+                        billboard: crate::BillboardMode::None,
+                    },
+                );
+                return Ok(());
+            }
             push_quad(
                 &mut page.quads,
-                Quad {
-                    positions: crate::QuadPositions::Grid {
-                        scale: 16,
-                        positions,
-                    },
-                    normal: crate::mesh::QuadNormal::Axis(face.normal),
-                    uvs: cached.uvs,
+                Quad::new_with_packing(
+                    model_vertices(model_quad, cached, local_position),
+                    model_quad.normal,
                     color,
                     ao,
-                    texture: model_quad.texture,
+                    model_quad.texture,
                     layer,
-                    shade: model_quad.shade,
-                    billboard: crate::BillboardMode::None,
-                },
+                    model_quad.shade,
+                    &mut page.float_positions,
+                    &mut page.float_normals,
+                    page.position_packing,
+                ),
             );
-            continue;
+            Ok(())
+        };
+    let quads = &palette_block.block.model.quads;
+    let mut mask = grid.face_mask(local_index);
+    if mask == u32::MAX || quads.len() > 32 {
+        for (i, (quad, cached)) in quads.iter().zip(&palette_block.quad_cache).enumerate() {
+            emit(i, quad, cached)?;
         }
-        push_quad(
-            &mut page.quads,
-            Quad::new_with_packing(
-                model_vertices(model_quad, cached, local_position),
-                model_quad.normal,
-                color,
-                ao,
-                model_quad.texture,
-                layer,
-                model_quad.shade,
-                &mut page.float_positions,
-                &mut page.float_normals,
-                page.position_packing,
-            ),
-        );
+    } else {
+        // Low bits first preserves the same tie and blend order as replay.
+        while mask != 0 {
+            let i = mask.trailing_zeros() as usize;
+            if i >= quads.len() {
+                break;
+            }
+            emit(i, &quads[i], &palette_block.quad_cache[i])?;
+            mask &= mask - 1;
+        }
     }
 
     if collecting && !visible_quads.is_empty() {
