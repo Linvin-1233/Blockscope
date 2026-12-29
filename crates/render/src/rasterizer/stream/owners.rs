@@ -227,19 +227,41 @@ impl StreamingRenderer<'_> {
         let max_maps = ((128 << 20) - cells.len()) / (words * size_of::<u64>());
         let partitions = self.threads.min(max_maps);
         let spans = spans::project(&self.camera, min, size, self.width, self.height);
-        let mut maps = self.workers.map((0..partitions).collect(), |_, part| {
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let mut maps = self.workers.map((0..partitions).collect(), |_, _| {
             let mut bits = vec![0u64; words];
-            for y in (part..spans.len()).step_by(partitions) {
-                for x in spans[y].clone() {
-                    trace(
-                        &self.camera,
-                        [x as f64 + 0.5, y as f64 + 0.5],
-                        min,
-                        size,
-                        &cells,
-                        &witnesses,
-                        &mut bits,
-                    );
+            loop {
+                let y0 = next.fetch_add(8, std::sync::atomic::Ordering::Relaxed);
+                if y0 >= spans.len() {
+                    break;
+                }
+                let rows = &spans[y0..(y0 + 8).min(spans.len())];
+                let left = rows.iter().map(|r| r.start).min().unwrap();
+                let right = rows.iter().map(|r| r.end).max().unwrap();
+                for x0 in (left..right).step_by(64) {
+                    for (j, span) in rows.iter().enumerate() {
+                        let y = (y0 + j) as f64 + 0.5;
+                        let end = (x0 + 64).min(span.end);
+                        for x in (x0.max(span.start)..end).step_by(4) {
+                            let origins: [[f64; 4]; 3] = std::array::from_fn(|a| {
+                                std::array::from_fn(|l| {
+                                    self.camera
+                                        .ray_origin_component(a, [f64::from(x + l as u32) + 0.5, y])
+                                        - min[a] as f64
+                                })
+                            });
+                            for l in 0..(end - x).min(4) as usize {
+                                trace(
+                                    &self.camera,
+                                    origins.map(|row| row[l]),
+                                    size,
+                                    &cells,
+                                    &witnesses,
+                                    &mut bits,
+                                );
+                            }
+                        }
+                    }
                 }
             }
             bits
@@ -301,8 +323,7 @@ impl StreamingRenderer<'_> {
 
 fn trace(
     camera: &Camera,
-    xy: [f64; 2],
-    min: [i64; 3],
+    o: [f64; 3],
     size: [usize; 3],
     cells: &[u8],
     witnesses: &Models,
@@ -312,7 +333,6 @@ fn trace(
     let mut near = f64::NEG_INFINITY;
     let mut far = f64::INFINITY;
     let mut entry = 0;
-    let o: [f64; 3] = std::array::from_fn(|a| camera.ray_origin_component(a, xy) - min[a] as f64);
     for a in 0..3 {
         let t0 = -o[a] / d[a];
         let t1 = (size[a] as f64 - o[a]) / d[a];
@@ -417,8 +437,7 @@ fn a_cutout_neighbor_can_remove_the_solid_entry_face_behind_a_hole() {
         let mut bits = [0];
         trace(
             &camera,
-            [50.5, 50.5],
-            [0; 3],
+            std::array::from_fn(|a| camera.ray_origin_component(a, [50.5, 50.5])),
             [3; 3],
             &cells,
             &Models::new(),
