@@ -123,9 +123,10 @@ impl<'a> StreamingRenderer<'a> {
             tiles,
             completed_depth: DepthBounds::new(width, height, tile_size),
             pending_depth_tiles: Vec::new(),
-            translucent: TranslucentWriter::new(TranslucentStore::new(
-                budget, tiles_x, tiles_y, tile_size, &camera,
-            )),
+            translucent: TranslucentWriter::new(
+                TranslucentStore::new(budget, tiles_x, tiles_y, tile_size, &camera),
+                threads,
+            ),
             camera,
             hidden_glass: 0,
             hidden_samples: [0; 4],
@@ -355,13 +356,17 @@ impl<'a> StreamingRenderer<'a> {
                 if bucket_count > 0 {
                     let reader = &reader;
                     std::thread::scope(|scope| -> Result<(), RenderError> {
-                        let mut next = Some(scope.spawn(move || reader.read_bucket(0)));
+                        let mut next =
+                            (threads > 1).then(|| scope.spawn(move || reader.read_bucket(0)));
                         for bucket_index in 0..bucket_count {
                             let read_started = resolve_timing.timer();
-                            let bucket = join_bucket(next.take().expect("bucket reader"))?;
+                            let bucket = match next.take() {
+                                Some(handle) => join_bucket(handle)?,
+                                None => reader.read_bucket(bucket_index).map_err(storage_error)?,
+                            };
                             let bucket_read = ResolveTiming::elapsed(read_started);
                             bucket_read_time += bucket_read;
-                            let handle = (bucket_index + 1 < bucket_count)
+                            next = (threads > 1 && bucket_index + 1 < bucket_count)
                                 .then(|| scope.spawn(move || reader.read_bucket(bucket_index + 1)));
                             let render_started = resolve_timing.timer();
                             render_translucent_bucket(
@@ -381,7 +386,6 @@ impl<'a> StreamingRenderer<'a> {
                                 bucket_render,
                                 bucket_drop,
                             );
-                            next = handle;
                         }
                         Ok(())
                     })?;

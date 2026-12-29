@@ -113,28 +113,65 @@ pub(super) enum TranslucentParts {
     Spilled(SpillReader),
 }
 
+/// Accepts translucent chunks in projection order. Single-worker rendering
+/// writes inline, including bare WASM where threads cannot be spawned.
+pub(super) struct TranslucentWriter(Writer);
+
+enum Writer {
+    Inline(Result<Box<TranslucentStore>, (io::ErrorKind, String)>),
+    Background(BackgroundWriter),
+}
+
+impl TranslucentWriter {
+    pub(super) fn new(store: TranslucentStore, threads: usize) -> Self {
+        if threads == 1 {
+            Self(Writer::Inline(Ok(Box::new(store))))
+        } else {
+            Self(Writer::Background(BackgroundWriter::new(store)))
+        }
+    }
+
+    pub(super) fn push_many(&mut self, triangles: Vec<Triangle>) -> io::Result<()> {
+        match &mut self.0 {
+            Writer::Inline(state) => {
+                let result = match state {
+                    Ok(store) => store.push_many(triangles),
+                    Err((kind, message)) => return Err(io::Error::new(*kind, message.clone())),
+                };
+                if let Err(error) = &result {
+                    // A failed spill must prevent both further writes and a partial finish.
+                    *state = Err((error.kind(), error.to_string()));
+                }
+                result
+            }
+            Writer::Background(writer) => writer.push_many(triangles),
+        }
+    }
+
+    pub(super) fn finish(self) -> io::Result<(TranslucentParts, WriterTiming)> {
+        match self.0 {
+            Writer::Inline(state) => {
+                let store = state.map_err(|(kind, message)| io::Error::new(kind, message))?;
+                Ok((store.finish()?, WriterTiming::default()))
+            }
+            Writer::Background(writer) => writer.finish(),
+        }
+    }
+}
+
 /// Serializes translucent chunks on a worker thread.
 ///
 /// Projection and tile rasterization run on the caller's threads; the writer
 /// keeps the spill I/O and the in-memory triangle growth off the critical path.
 /// The channel is FIFO, so the per-tile stable sort still sees projection order.
-pub(super) struct TranslucentWriter {
-    inline: Option<TranslucentStore>,
+struct BackgroundWriter {
     sender: Option<SyncSender<Vec<Triangle>>>,
     handle: Option<JoinHandle<io::Result<TranslucentStore>>>,
     error: Arc<Mutex<Option<(io::ErrorKind, String)>>>,
 }
 
-impl TranslucentWriter {
-    pub(super) fn new(store: TranslucentStore) -> Self {
-        if cfg!(all(target_arch = "wasm32", target_os = "unknown")) {
-            return Self {
-                inline: Some(store),
-                sender: None,
-                handle: None,
-                error: Arc::default(),
-            };
-        }
+impl BackgroundWriter {
+    fn new(store: TranslucentStore) -> Self {
         let (sender, receiver) = sync_channel(WRITER_QUEUE);
         let error = Arc::new(Mutex::new(None));
         let writer_error = Arc::clone(&error);
@@ -153,17 +190,13 @@ impl TranslucentWriter {
             })
             .expect("translucent writer thread");
         Self {
-            inline: None,
             sender: Some(sender),
             handle: Some(handle),
             error,
         }
     }
 
-    pub(super) fn push_many(&mut self, triangles: Vec<Triangle>) -> io::Result<()> {
-        if let Some(store) = &mut self.inline {
-            return store.push_many(triangles);
-        }
+    fn push_many(&self, triangles: Vec<Triangle>) -> io::Result<()> {
         if triangles.is_empty() {
             return Ok(());
         }
@@ -184,10 +217,7 @@ impl TranslucentWriter {
         }
     }
 
-    pub(super) fn finish(mut self) -> io::Result<(TranslucentParts, WriterTiming)> {
-        if let Some(store) = self.inline.take() {
-            return Ok((store.finish()?, WriterTiming::default()));
-        }
+    fn finish(mut self) -> io::Result<(TranslucentParts, WriterTiming)> {
         let total_started = Instant::now();
         drop(self.sender.take());
         let handle = self.handle.take().expect("translucent writer is active");
@@ -211,7 +241,7 @@ impl TranslucentWriter {
     }
 }
 
-impl Drop for TranslucentWriter {
+impl Drop for BackgroundWriter {
     fn drop(&mut self) {
         drop(self.sender.take());
         if let Some(handle) = self.handle.take() {
@@ -391,12 +421,7 @@ mod tests {
         // A zero-width tile grid cannot allocate spill buckets. Accept one
         // triangle before forcing the spill, as with a bare WASM budget error.
         let store = TranslucentStore::new(1, 0, 1, 8, &camera);
-        let mut writer = TranslucentWriter {
-            inline: Some(store),
-            sender: None,
-            handle: None,
-            error: Arc::default(),
-        };
+        let mut writer = TranslucentWriter::new(store, 1);
         writer.push_many(vec![Triangle::for_test(1.0)]).unwrap();
         let first = writer.push_many(vec![Triangle::for_test(1.0)]).unwrap_err();
         let retry = writer.push_many(Vec::new());
