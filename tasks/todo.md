@@ -18,6 +18,7 @@
 - [x] 最终 A/B 十轮（正逆各五轮；M=main、F=原 #52、R=`10081ae`、O=旧版）：合计 wall 中位 M 2.665 秒、F 3.550 秒、R 2.655 秒、O 1.745 秒。R 相对 F 配对中位快 0.900 秒（9/0/1）、按中位缩短 25.2%，相对 M 配对中位快 0.020 秒、已与 main 持平；R 的 PNG 与完整 JSON 在正式趟中与 main 逐 byte 一致。R 峰值 RSS 中位 605.76 MiB，较 M 少 11.3%、较 F 多约 7.9 MiB；sys 中位 1.460 秒，仍高于 M 的 0.530 秒。旧版 1.745 秒未达到，且其 PNG/计数口径不同于 M/F/R，不能当作同输出目标直接对比。
 - [x] 未采用：建模时提前剔除已遮蔽面的 E，其配对方向在两批间相反；R 上再加 glass early-depth filter 的 G，相对 R 配对中位慢 0.035 秒（2/1/7）。两者均不进入本分支。
 - [x] Linux gates（`10081ae`）：`cargo xtask check`、`cargo build --workspace`、带 `gpu,diagnostics` 的全目标 Clippy 通过；与 PR #50、#51 的合成合并均干净且远程 `cargo check`（`gpu,diagnostics`、全目标）通过，保留与其他 PR 的整合。额外 diagnostics 的主轴平手测试在 Linux 的差异为既有差异，本分支 diff 未触及该 visibility 代码。
+- [x] 跨 tile 精确计数（`ed5d3f1`）：仅当 tile size 为 2 的幂时，跨 bin 以 guard 精确计入已证深度的隐藏四边形，近 tie 与非 2 的幂沿用原路径/单 bin。最终十轮（正逆各五轮、同前参数）：main 2.865 秒、`24baed2` 2.885 秒、跨 tile 版 2.780 秒，配对中位快 0.105 秒（10/10）、对 main 快 0.080 秒（9/10），RSS 中位 595.33 MiB 且 PNG/JSON 与 main 逐 byte 一致。旧版 1.925 秒口径不同（像素差 1,556、`pixelsTested` 计数不同）仍未达；B bounds 与 G 格点快取不采用。Linux gates（`ed5d3f1`）的 xtask、build 与带 `gpu,diagnostics` 的全目标 Clippy 通过。
 
 ## 0.6.0 发布准备
 
