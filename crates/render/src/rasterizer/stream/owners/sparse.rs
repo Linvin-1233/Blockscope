@@ -27,6 +27,84 @@ struct Projected<'a> {
     bounds: [usize; 4],
     near: f64,
     offset: usize,
+    air: Option<Air>,
+}
+
+// A region-local hierarchy only for sparse packed arrays. Inspect groups
+// of 16 contiguous palette indices at once; unaligned border bits can
+// conservatively turn an empty row into an occupied one.
+struct Air {
+    width: usize,
+    depth: usize,
+    cells: Vec<crate::dda::Occupancy>,
+}
+
+impl Air {
+    fn build(
+        renderer: &StreamingRenderer<'_>,
+        region: &Region,
+        budget: &mut usize,
+    ) -> Option<Self> {
+        if region.volume() < 1 << 20 || !region.palette.first()?.is_air() {
+            return None;
+        }
+        let [sx, sy, sz] = region.size.map(|v| v as usize);
+        let [width, height, depth] = [sx, sy, sz].map(|v| v.div_ceil(16));
+        let n = width.checked_mul(height)?.checked_mul(depth)?;
+        let bytes = n.checked_mul(size_of::<crate::dda::Occupancy>())?;
+        if bytes > *budget {
+            return None;
+        }
+        let words = region.states.longs();
+        if words
+            .iter()
+            .step_by((words.len() / 1024).max(1))
+            .filter(|&&v| v == 0)
+            .count()
+            < 512
+        {
+            return None;
+        }
+        *budget -= bytes;
+        let bits = u64::from(region.states.bits());
+        let mut cells = Vec::with_capacity(n);
+        cells.resize_with(n, crate::dda::Occupancy::default);
+        let mut slices: Vec<_> = cells.chunks_mut(512).enumerate().collect();
+        renderer.workers.for_each_mut(&mut slices, |(chunk, dst)| {
+            for (i, mask) in dst.iter_mut().enumerate() {
+                let page = *chunk * 512 + i;
+                let ox = page % width * 16;
+                let oz = page / width % depth * 16;
+                let oy = page / width / depth * 16;
+                for y in oy..sy.min(oy + 16) {
+                    for z in oz..sz.min(oz + 16) {
+                        let row = sx * (z + sz * y);
+                        let first = (row + ox) as u64 * bits / 64;
+                        let last = ((row + sx.min(ox + 16)) as u64 * bits).div_ceil(64);
+                        if words[first as usize..last as usize].iter().all(|&v| v == 0) {
+                            continue;
+                        }
+                        for x in ox..sx.min(ox + 16) {
+                            if region.states.get((row + x) as u64) != 0 {
+                                mask.mark([x as i32, y as i32, z as i32]);
+                            }
+                        }
+                    }
+                }
+            }
+        });
+        drop(slices);
+        Some(Self {
+            width,
+            depth,
+            cells,
+        })
+    }
+
+    fn step(&self, p: [i64; 3]) -> i64 {
+        let [x, y, z] = p.map(|a| a as usize / 16);
+        i64::from(self.cells[x + self.width * (z + self.depth * y)].step(p.map(|v| v as i32)))
+    }
 }
 
 #[derive(Default, Clone, Copy)]
@@ -71,6 +149,44 @@ impl Projected<'_> {
         // Only a face on the scene boundary is independent of the adjacent region.
         let mut blocked = !self.exposed[entry];
         loop {
+            if let Some(air) = &self.air {
+                let stride = air.step(p);
+                if stride > 1 {
+                    let plane: [i64; 3] =
+                        std::array::from_fn(|a| (p[a] / stride + i64::from(step[a] > 0)) * stride);
+                    let exits: [f64; 3] = std::array::from_fn(|a| (plane[a] as f64 - o[a]) / d[a]);
+                    entry = if exits[0] < exits[1] {
+                        if exits[0] < exits[2] { 0 } else { 2 }
+                    } else if exits[1] < exits[2] {
+                        1
+                    } else {
+                        2
+                    };
+                    near = exits[entry];
+                    if near >= far {
+                        return limit;
+                    }
+                    // Do not undo an earlier negative-axis crossing at a
+                    // simultaneous edge when floor rounds to the upper cell.
+                    p = std::array::from_fn(|a| {
+                        let cell = ((o[a] + near * d[a]).floor() as i64)
+                            .clamp(0, i64::from(r.size[a]) - 1);
+                        if step[a] < 0 {
+                            p[a].min(cell)
+                        } else {
+                            p[a].max(cell)
+                        }
+                    });
+                    p[entry] = plane[entry] + step[entry].min(0);
+                    if p[entry] < 0 || p[entry] >= i64::from(r.size[entry]) {
+                        return limit;
+                    }
+                    // At an edge the neighbor outside the skipped subcell
+                    // might have suppressed a face. Ignore ambiguous entries.
+                    blocked = false;
+                    continue;
+                }
+            }
             let idx = p[0] + i64::from(r.size[0]) * (p[2] + i64::from(r.size[2]) * p[1]);
             let s = states[self.offset + r.states.get(idx as u64) as usize];
             let relative: [f64; 3] = std::array::from_fn(|a| o[a] - p[a] as f64);
@@ -135,7 +251,7 @@ impl Sparse {
             side,
             tiles: Vec::new(),
             coarse: Vec::new(),
-            padding: 1.,
+            padding: 0.,
             tiny: renderer.camera.scale() < 0.001,
             uncertain: Vec::new(),
         };
@@ -148,7 +264,9 @@ impl Sparse {
                 .iter()
                 .flat_map(|q| q.vertices.iter().flatten())
             {
-                result.padding = result.padding.max((f64::from(v) / 16. - 0.5).abs() + 0.5);
+                // The unit cell is already in the radius used by intersects.
+                // Reserve only the part outside it, plus page-local rounding.
+                result.padding = result.padding.max((f64::from(v) / 16. - 0.5).abs() - 0.5);
             }
         }
         if result.tiny {
@@ -181,6 +299,7 @@ impl Sparse {
         result.tiles = vec![vec![f32::INFINITY; (TILE / side).pow(2)]; columns * rows];
         let index = blockscope_mesh::owner_index::RegionIndex::new(scene);
         for (batch, group) in scene.regions.chunks(MAX_REGIONS).enumerate() {
+            let mut air_budget = 8 << 20;
             let mut regions = Vec::new();
             let mut states = Vec::new();
             let mut witnesses = Models::new();
@@ -239,6 +358,7 @@ impl Sparse {
                 }
                 regions.push(Projected {
                     region: r,
+                    air: Air::build(renderer, r, &mut air_budget),
                     exposed: std::array::from_fn(|a| {
                         if result.camera.forward()[a] > 0. {
                             scene.bounds.min[a] == r.origin[a]
@@ -325,7 +445,7 @@ impl Sparse {
 
     fn intersects(&self, origin: [i64; 3], size: f64) -> bool {
         let [x, y, z] = self.camera.project(origin.map(|v| v as f64 + size * 0.5));
-        let radius = (size * 0.5 + self.padding) * 1.733;
+        let radius = (size * 0.5 + self.padding + 0.00001) * 1.733;
         let extent = radius * self.camera.scale() + 0.25;
         let left = (x - extent).floor();
         let right = (x + extent).ceil();
@@ -371,4 +491,47 @@ impl OwnerFilter for Sparse {
                     .iter()
                     .any(|&r| self.uncertain.get(r).is_none_or(|flags| !flags.is_empty())))
     }
+}
+
+#[test]
+fn unaligned_sparse_rows_keep_the_last_occupied_subcell() {
+    use blockscope_scene::{BlockStateKey, PackedIndices};
+    let size = [129, 128, 65];
+    let mut values = vec![0; 129 * 128 * 65];
+    let last = values.len() - 1;
+    values[last] = 1;
+    let scene = Scene::new(
+        Default::default(),
+        vec![Region {
+            name: "thin".into(),
+            origin: [-3000; 3],
+            size,
+            data_version: 3700,
+            palette: vec![
+                BlockStateKey::simple("minecraft:air"),
+                BlockStateKey::simple("minecraft:stone"),
+            ],
+            states: PackedIndices::from_values(2, &values).unwrap(),
+            block_entities: vec![],
+            entities: vec![],
+            pending_block_tick_count: 0,
+            pending_fluid_tick_count: 0,
+        }],
+        vec![],
+    )
+    .unwrap();
+    let options = crate::RenderOptions {
+        width: 32,
+        height: 32,
+        padding: 0.,
+        threads: 1,
+        ..Default::default()
+    };
+    let renderer = StreamingRenderer::new(&scene, &options, None).unwrap();
+    let mut budget = 8 << 20;
+    let air = Air::build(&renderer, &scene.regions[0], &mut budget).unwrap();
+    assert_eq!(air.step([0, 0, 0]), 16);
+    assert_eq!(air.step([128, 112, 64]), 4);
+    assert_eq!(air.step([128, 127, 64]), 1);
+    assert!(Air::build(&renderer, &scene.regions[0], &mut 0).is_none());
 }

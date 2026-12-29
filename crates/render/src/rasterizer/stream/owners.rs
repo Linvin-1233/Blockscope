@@ -155,7 +155,9 @@ impl StreamingRenderer<'_> {
             || (0..3).any(|a| (self.camera.center()[a] - min[a] as f64).abs() > 4096.)
             || self.camera.scale() < 3.
         {
-            return Some(Owners::Sparse(sparse::Sparse::build(self, scene, snapshot)));
+            return Some(Owners::Sparse(Box::new(sparse::Sparse::build(
+                self, scene, snapshot,
+            ))));
         }
         let n = volume?;
         if n == 0
@@ -242,7 +244,9 @@ impl StreamingRenderer<'_> {
         }
         if !cells.iter().any(|&cell| witnesses.flags(cell) & SOLID != 0) {
             drop(cells);
-            return Some(Owners::Sparse(sparse::Sparse::build(self, scene, snapshot)));
+            return Some(Owners::Sparse(Box::new(sparse::Sparse::build(
+                self, scene, snapshot,
+            ))));
         }
         if sparse {
             // An unmarked air cell may still be needed to retain an adjacent
@@ -358,7 +362,7 @@ enum Owners {
         size: [usize; 3],
         mask: Vec<u64>,
     },
-    Sparse(sparse::Sparse),
+    Sparse(Box<sparse::Sparse>),
 }
 
 impl OwnerFilter for Owners {
