@@ -354,6 +354,64 @@ fn rejected_opaque_bins_still_activate_the_original_hidden_glass_filter() {
     assert_eq!(run(true), run(false));
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn pending_projection_uses_actual_draw_boundaries_for_glass_and_counters() {
+    use blockscope_mesh::MeshBatchSink;
+
+    let options = RenderOptions {
+        width: 79,
+        height: 67,
+        tile_size: 16,
+        supersample: 1,
+        padding: 0.,
+        yaw: 0.,
+        elevation: 0.,
+        threads: 2,
+        ..Default::default()
+    };
+    let glass = page([0; 3], [1., 1., 7., 7.], 7.5, RenderLayer::Translucent);
+    let back = page(
+        [0; 3],
+        [1.39, 1.23, 6.61, 6.63],
+        3.,
+        RenderLayer::Translucent,
+    );
+    let wall = page([0; 3], [0., 0., 8., 8.], 7., RenderLayer::Opaque);
+    let last = [glass.clone(), back.clone(), wall.clone()];
+    let run = |overlap| {
+        let mut renderer =
+            StreamingRenderer::with_camera_and_budget(camera(&options, [0; 3]), &options, None, 0);
+        for tile in &mut renderer.tiles {
+            tile.get_mut().unwrap().counters.samples_enabled = true;
+        }
+        if overlap {
+            let mut sink = renderer.batched(4);
+            assert!(sink.push(vec![glass.clone(), back.clone()]).is_continue());
+            assert!(sink.prepare(3, 4).is_none());
+            sink.prepare(2, 4).unwrap()();
+            // One actual face fits: both glass quads must see the wall.
+            assert!(sink.push(vec![wall.clone()]).is_continue());
+            sink.prepare(2, 3).unwrap()();
+            assert!(sink.push(last.to_vec()).is_continue());
+            assert_eq!(sink.finish().unwrap().0, 6);
+        } else {
+            renderer.render_pages(&last).unwrap();
+            renderer.render_pages(&last).unwrap();
+        }
+        assert!(renderer.hidden_glass > 0);
+        let samples = sample_classes(&mut renderer);
+        let TranslucentParts::Spilled(reader) = renderer.translucent.finish().unwrap().0 else {
+            panic!("visible glass must spill");
+        };
+        let bytes: Vec<_> = (0..reader.bucket_count())
+            .map(|i| reader.read_bucket(i).unwrap().bytes)
+            .collect();
+        (bytes, samples, renderer.statistics)
+    };
+    assert_eq!(run(true), run(false));
+}
+
 #[test]
 fn completed_depth_preserves_glass_storage_thresholds_and_stable_order() {
     for precision in [RenderPrecision::Exact, RenderPrecision::Fast] {

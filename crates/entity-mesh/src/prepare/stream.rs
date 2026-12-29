@@ -5,8 +5,8 @@ use crate::snapshot::{Record, Summary, records, visit_records};
 use crate::texture::TextureOffsets;
 use crate::{EntityQuad, PageBuilder, TextureSources};
 use blockscope_mesh::{
-    MeshPage, MeshStatistics, MeshStream, ModelBillboard, ModelQuad, block_render_bounds,
-    check_page_budget,
+    MeshBatchSink, MeshPage, MeshStatistics, MeshStream, ModelBillboard, ModelQuad,
+    block_render_bounds, check_page_budget,
 };
 use std::ops::{ControlFlow, Deref};
 
@@ -228,6 +228,16 @@ impl PreparedSceneStream<'_> {
         keep: Option<&dyn Fn(&ModelQuad) -> bool>,
         mut sink: impl FnMut(Vec<MeshPage>) -> ControlFlow<E>,
     ) -> Result<ControlFlow<E, MeshStatistics>, ScenePreparationError> {
+        self.try_stream_to(progress, keep, &mut sink)
+    }
+
+    /// Stream ordered pages, allowing the sink to prepare during block builds.
+    pub fn try_stream_to<E>(
+        &self,
+        progress: Option<PageProgress<'_>>,
+        keep: Option<&dyn Fn(&ModelQuad) -> bool>,
+        sink: &mut impl MeshBatchSink<E>,
+    ) -> Result<ControlFlow<E, MeshStatistics>, ScenePreparationError> {
         let stream = MeshStream {
             scene: self.scene,
             limits: &self.remaining,
@@ -239,16 +249,15 @@ impl PreparedSceneStream<'_> {
             catalog: &self.snapshot,
             suppressed: &self.suppressed,
         };
-        let blocks = match keep {
-            Some(keep) => stream.try_for_each_fragment(&catalog, keep, &mut sink),
-            None => stream.try_for_each(&catalog, None, &mut sink),
-        }?;
+        let blocks = stream.try_stream_to(&catalog, keep, sink)?;
         let mut stats = match blocks {
             ControlFlow::Break(error) => return Ok(ControlFlow::Break(error)),
             ControlFlow::Continue(stats) => stats,
         };
         if let Some(extra) = &self.supplement {
-            match extra.replay(self.scene, &self.snapshot, &self.textures, sink) {
+            match extra.replay(self.scene, &self.snapshot, &self.textures, |pages| {
+                sink.push(pages)
+            }) {
                 Ok(()) => (),
                 Err(ReplayError::Sink(error)) => return Ok(ControlFlow::Break(error)),
                 Err(ReplayError::Geometry(error)) => return Err(error.into()),

@@ -189,6 +189,23 @@ pub struct MeshStream<'a> {
     pub progress: Option<PageProgress<'a>>,
 }
 
+/// An ordered sink that can work on its previous batch during the next build.
+pub trait MeshBatchSink<E> {
+    /// Optional work on the builder's pool. The estimate is only an upper bound:
+    /// the build may produce fewer faces, no pages, or an error.
+    fn prepare(&mut self, _workers: usize, _quads: usize) -> Option<impl FnOnce() + Send + '_> {
+        None::<fn()>
+    }
+
+    fn push(&mut self, pages: Vec<MeshPage>) -> ControlFlow<E>;
+}
+
+impl<E, F: FnMut(Vec<MeshPage>) -> ControlFlow<E>> MeshBatchSink<E> for F {
+    fn push(&mut self, pages: Vec<MeshPage>) -> ControlFlow<E> {
+        self(pages)
+    }
+}
+
 /// Deliver ordered batches and stop before starting the next batch if the sink fails.
 pub fn try_stream_mesh<C, F, E>(
     scene: &Scene,
@@ -222,13 +239,13 @@ impl MeshStream<'_> {
         self,
         catalog: &C,
         keep: Option<&dyn Fn(&crate::ModelQuad) -> bool>,
-        sink: F,
+        mut sink: F,
     ) -> Result<ControlFlow<E, MeshStatistics>, MeshError>
     where
         C: BlockCatalog + Sync,
         F: FnMut(Vec<MeshPage>) -> ControlFlow<E>,
     {
-        self.stream(catalog, keep, false, sink)
+        self.stream(catalog, keep, false, &mut sink)
     }
 
     /// Like `try_for_each`, for renderers that can consume consecutive
@@ -238,25 +255,34 @@ impl MeshStream<'_> {
         self,
         catalog: &C,
         keep: &dyn Fn(&crate::ModelQuad) -> bool,
-        sink: F,
-    ) -> Result<ControlFlow<E, MeshStatistics>, MeshError>
-    where
-        C: BlockCatalog + Sync,
-        F: FnMut(Vec<MeshPage>) -> ControlFlow<E>,
-    {
-        self.stream(catalog, Some(keep), true, sink)
-    }
-
-    fn stream<C, F, E>(
-        self,
-        catalog: &C,
-        keep: Option<&dyn Fn(&crate::ModelQuad) -> bool>,
-        fragments: bool,
         mut sink: F,
     ) -> Result<ControlFlow<E, MeshStatistics>, MeshError>
     where
         C: BlockCatalog + Sync,
         F: FnMut(Vec<MeshPage>) -> ControlFlow<E>,
+    {
+        self.stream(catalog, Some(keep), true, &mut sink)
+    }
+
+    /// Like `try_for_each_fragment` when filtered, otherwise deliver whole pages.
+    pub fn try_stream_to<C: BlockCatalog + Sync, E>(
+        self,
+        catalog: &C,
+        keep: Option<&dyn Fn(&crate::ModelQuad) -> bool>,
+        sink: &mut impl MeshBatchSink<E>,
+    ) -> Result<ControlFlow<E, MeshStatistics>, MeshError> {
+        self.stream(catalog, keep, keep.is_some(), sink)
+    }
+
+    fn stream<C, E>(
+        self,
+        catalog: &C,
+        keep: Option<&dyn Fn(&crate::ModelQuad) -> bool>,
+        fragments: bool,
+        sink: &mut impl MeshBatchSink<E>,
+    ) -> Result<ControlFlow<E, MeshStatistics>, MeshError>
+    where
+        C: BlockCatalog + Sync,
     {
         let Self {
             scene,
@@ -315,11 +341,11 @@ impl MeshStream<'_> {
                     .min((limits.max_vertices - statistics.vertices as usize) / 4);
                 // Admission is still by whole page. Share the same grid across
                 // workers only when there are too few pages to occupy the pool.
-                let max_parts = if fragments
+                let parallel = fragments
                     && keep.is_some()
-                    && batch.len() < worker_count
-                    && work <= remaining.min(STREAM_WORK_QUADS)
-                {
+                    && worker_count > 1
+                    && work <= remaining.min(STREAM_WORK_QUADS);
+                let max_parts = if parallel && batch.len() < worker_count {
                     slots / batch.len()
                 } else {
                     1
@@ -330,14 +356,24 @@ impl MeshStream<'_> {
                     .zip(&mut hints)
                     .collect();
                 let mode = PageMode::Stream(remaining);
-                let pages = workers.map(jobs, |_, (input, hint)| {
-                    build_page_from_grid(scene, &view, &tables, input, options, hint, mode)
-                });
+                let build = || {
+                    workers.map(jobs, |_, (input, hint)| {
+                        build_page_from_grid(scene, &view, &tables, input, options, hint, mode)
+                    })
+                };
+                let pages = if parallel
+                    && !cfg!(target_arch = "wasm32")
+                    && let Some(prepare) = sink.prepare(worker_count, work)
+                {
+                    workers.join(build, prepare).0
+                } else {
+                    build()
+                };
                 completed_pages += batch.len() as u64;
                 drop(batch);
                 let pages = collect_pages(pages, &mut statistics, limits)?;
                 if !pages.is_empty()
-                    && let ControlFlow::Break(err) = sink(pages)
+                    && let ControlFlow::Break(err) = sink.push(pages)
                 {
                     return Ok(ControlFlow::Break(err));
                 }

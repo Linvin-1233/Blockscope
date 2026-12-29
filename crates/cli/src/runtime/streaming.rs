@@ -6,7 +6,7 @@ use blockscope_entity_mesh::PreparedSceneStream;
 use blockscope_mesh::estimate_mesh_quads;
 #[cfg(not(feature = "gpu"))]
 use blockscope_mesh::{BlockCatalog, NO_TEXTURE};
-use blockscope_mesh::{MeshBuildOptions, MeshLimits, MeshPage, ModelQuad, PageProgress};
+use blockscope_mesh::{MeshBuildOptions, MeshLimits, MeshPage, PageProgress};
 #[cfg(feature = "gpu")]
 use blockscope_render::GpuRenderSession;
 #[cfg(not(feature = "gpu"))]
@@ -65,65 +65,48 @@ fn stream_requires_portal_cpu(
 pub(crate) fn render_stream_pages(
     prepared: &PreparedSceneStream<'_>,
     progress: Option<PageProgress<'_>>,
-    mut render: impl FnMut(&[MeshPage]) -> Result<(), RenderError>,
+    render: impl FnMut(&[MeshPage]) -> Result<(), RenderError>,
 ) -> Result<(f64, f64), CliError> {
-    let (mesh_ms, render_ms, _) = draw_stream(prepared, progress, false, None, &mut render)?;
+    let (mesh_ms, render_ms, _) = draw_stream(prepared, progress, render)?;
     Ok((mesh_ms, render_ms))
 }
 
 fn draw_stream(
     prepared: &PreparedSceneStream<'_>,
     progress: Option<PageProgress<'_>>,
-    batch: bool,
-    keep: Option<&dyn Fn(&ModelQuad) -> bool>,
     mut render: impl FnMut(&[MeshPage]) -> Result<(), RenderError>,
 ) -> Result<(f64, f64, u64), CliError> {
     let started = Instant::now();
     let mut render_time = Duration::ZERO;
-    let mut draw = |pages: &[MeshPage]| {
-        let start = Instant::now();
-        let result = render(pages);
-        render_time += start.elapsed();
-        result
-    };
-    let mut pending = Vec::new();
-    let mut pending_quads = 0;
     let mut submitted = 0;
-    let mut feed = |mut pages: Vec<MeshPage>| -> Result<(), RenderError> {
-        let quads = pages.iter().map(|page| page.quads.len()).sum::<usize>();
-        submitted += quads as u64;
-        if !batch {
-            return draw(&pages);
-        }
-        // All fragments of a block page arrive in one batch. Keep it intact:
-        // each draw advances completed depth and filters translucent geometry.
-        if !pending.is_empty() && pending_quads + quads > STREAM_RENDER_QUADS {
-            draw(&pending)?;
-            pending.clear();
-            pending_quads = 0;
-        }
-        pending_quads += quads;
-        pending.append(&mut pages);
-        if pending_quads >= STREAM_RENDER_QUADS {
-            draw(&pending)?;
-            pending.clear();
-            pending_quads = 0;
-        }
-        Ok(())
-    };
     let flow = prepared
-        .try_stream_pages_with_filter(progress, keep, |pages| match feed(pages) {
-            Ok(()) => ControlFlow::Continue(()),
-            Err(error) => ControlFlow::Break(error),
+        .try_stream_pages(progress, |pages| {
+            submitted += pages
+                .iter()
+                .map(|page| page.quads.len() as u64)
+                .sum::<u64>();
+            let start = Instant::now();
+            let result = render(&pages);
+            render_time += start.elapsed();
+            match result {
+                Ok(()) => ControlFlow::Continue(()),
+                Err(error) => ControlFlow::Break(error),
+            }
         })
         .map_err(|error| CliError::input(error.to_string()))?;
+    draw_timings(started, flow, || Ok((submitted, render_time)))
+}
+
+fn draw_timings(
+    started: Instant,
+    flow: ControlFlow<RenderError, blockscope_mesh::MeshStatistics>,
+    finish: impl FnOnce() -> Result<(u64, Duration), RenderError>,
+) -> Result<(f64, f64, u64), CliError> {
     let stats = match flow {
         ControlFlow::Continue(stats) => stats,
         ControlFlow::Break(error) => return Err(error.into()),
     };
-    if !pending.is_empty() {
-        draw(&pending)?;
-    }
+    let (submitted, render_time) = finish()?;
     Ok((
         started.elapsed().saturating_sub(render_time).as_secs_f64() * 1000.,
         render_time.as_secs_f64() * 1000.,
@@ -240,15 +223,18 @@ pub(crate) fn stream_view(
     let setup_ms = setup_started.elapsed().as_secs_f64() * 1000.;
     let (mesh_ms, draw_ms, culled) = match &mut renderer {
         StreamTarget::Cpu(renderer) => {
+            let started = Instant::now();
             let keep = renderer.model_face_filter();
-            draw_stream(prepared, progress, true, Some(&keep), |pages| {
-                renderer.render_pages(pages)
-            })?
+            let mut sink = renderer.batched(STREAM_RENDER_QUADS);
+            let flow = prepared
+                .try_stream_to(progress, Some(&keep), &mut sink)
+                .map_err(|error| CliError::input(error.to_string()))?;
+            draw_timings(started, flow, || sink.finish())?
         }
         #[cfg(feature = "gpu")]
-        StreamTarget::Gpu(renderer) => draw_stream(prepared, progress, false, None, |pages| {
-            renderer.render_pages(pages)
-        })?,
+        StreamTarget::Gpu(renderer) => {
+            draw_stream(prepared, progress, |pages| renderer.render_pages(pages))?
+        }
     };
     let finish_started = Instant::now();
     let mut output = renderer.finish()?;
@@ -260,6 +246,7 @@ pub(crate) fn stream_view(
 #[test]
 fn cpu_draws_keep_each_mesh_batch_intact_across_page_fragments() {
     use blockscope_entity_mesh::{ScenePreparationOptions, prepare_scene_stream};
+    use blockscope_mesh::MeshBatchSink;
     use blockscope_scene::{BlockStateKey, PackedIndices, Region};
 
     // Two six-page batches. The solid layers cull enough glass to leave
@@ -294,11 +281,39 @@ fn cpu_draws_keep_each_mesh_batch_intact_across_page_fragments() {
         ..Default::default()
     };
     let prepared = prepare_scene_stream(&scene, None, &MeshLimits::default(), options).unwrap();
+    let view = RenderOptions {
+        width: 96,
+        height: 96,
+        tile_size: 16,
+        supersample: 1,
+        threads: 8,
+        ..Default::default()
+    };
+    let mut renderer = StreamingRenderer::new(&scene, &view, None).unwrap();
+    let mut sink = renderer.batched(STREAM_RENDER_QUADS);
     let mut draws = Vec::new();
-    draw_stream(&prepared, None, true, Some(&|_| true), |pages| {
-        draws.push((pages[0].origin[1], pages.last().unwrap().origin[1]));
-        Ok(())
-    })
-    .unwrap();
+    prepared
+        .try_stream_pages_with_filter(None, Some(&|_| true), |pages| {
+            let count = pages.len();
+            sink.push(pages)?;
+            let pending = sink.pending_pages();
+            assert_eq!(pending.len(), count);
+            draws.push((pending[0].origin[1], pending.last().unwrap().origin[1]));
+            ControlFlow::Continue(())
+        })
+        .unwrap()
+        .continue_value()
+        .unwrap();
+    sink.finish().unwrap();
     assert_eq!(draws, [(0, 80), (96, 176)]);
+    let reference = renderer.finish().unwrap();
+    let mut renderer = StreamingRenderer::new(&scene, &view, None).unwrap();
+    let mut sink = renderer.batched(STREAM_RENDER_QUADS);
+    let stats = prepared
+        .try_stream_to(None, Some(&|_| true), &mut sink)
+        .unwrap()
+        .continue_value()
+        .unwrap();
+    assert_eq!(sink.finish().unwrap().0, stats.quads);
+    assert_eq!(renderer.finish().unwrap(), reference);
 }

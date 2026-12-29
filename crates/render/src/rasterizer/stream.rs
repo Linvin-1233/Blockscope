@@ -1,10 +1,12 @@
 mod balance;
 mod band;
+mod batch;
 mod early_depth;
 #[cfg(test)]
 mod occlusion_tests;
 mod timing;
 pub use band::{BandRenderer, BandResult};
+pub use batch::BatchedRenderer;
 use timing::{BARE_WASM, ResolveTiming, timer};
 
 use super::RenderStatistics;
@@ -174,12 +176,7 @@ impl<'a> StreamingRenderer<'a> {
         }
     }
 
-    /// Project and rasterize the next contiguous run of mesh pages.
-    pub fn render_pages(&mut self, pages: &[MeshPage]) -> Result<(), RenderError> {
-        if pages.is_empty() {
-            return Ok(());
-        }
-
+    fn project_pages(&mut self, pages: &[MeshPage]) {
         // The last batch needs no summary unless another projection follows.
         // Refresh only its touched tiles, with all raster workers already joined.
         let depth_started = timer();
@@ -226,7 +223,7 @@ impl<'a> StreamingRenderer<'a> {
             CompletedDepth::new(&self.completed_depth, tiles, self.tile_size)
         });
         let parts = std::mem::take(&mut self.parts);
-        let mut parts = self.workers.map(parts, |index, mut part| {
+        self.parts = self.workers.map(parts, |index, mut part| {
             part.project(
                 slices[index],
                 &self.camera,
@@ -238,7 +235,10 @@ impl<'a> StreamingRenderer<'a> {
         });
         drop(completed_depth);
         self.project_time += ResolveTiming::elapsed(project_started);
+    }
 
+    fn draw_projected(&mut self) -> Result<(), RenderError> {
+        let mut parts = std::mem::take(&mut self.parts);
         for part in &parts {
             merge_page_statistics(&mut self.statistics, &part.statistics);
             for (total, count) in self.hidden_samples.iter_mut().zip(part.rejected.samples) {
@@ -557,6 +557,8 @@ impl ChunkPart {
         self.hidden_glass = 0;
         self.rejected = RejectedCoverage::default();
         self.bins.clear();
+        // A projection that fit into a larger draw never reached the writer.
+        self.translucent.clear();
         let projection = Projection {
             camera,
             options,
