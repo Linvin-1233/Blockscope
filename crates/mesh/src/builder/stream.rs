@@ -352,8 +352,11 @@ impl MeshStream<'_> {
         if let Some(keep) = keep {
             tables.filter_faces(keep);
         }
-        let work_per_worker = STREAM_WORK_QUADS / worker_count;
-        let mut hints = vec![PageCapacityHint::default(); slots];
+        // Leave several jobs per worker so an expensive page does not hold
+        // up a batch. Each split costs at least one full share of the budget.
+        let jobs_per_batch = 3 * worker_count;
+        let work_per_job = STREAM_WORK_QUADS.div_ceil(jobs_per_batch);
+        let mut hints = vec![PageCapacityHint::default(); slots + jobs_per_batch];
         let mut statistics = MeshStatistics::default();
         let mut completed_pages = 0u64;
 
@@ -378,20 +381,21 @@ impl MeshStream<'_> {
 
                 let remaining = (limits.max_quads - statistics.quads as usize)
                     .min((limits.max_vertices - statistics.vertices as usize) / 4);
-                // Admission is still by whole page. Share the same grid across
-                // workers only when there are too few pages to occupy the pool.
+                // Admission remains by whole page. Split only admitted work.
                 let parallel = fragments
                     && keep.is_some()
                     && worker_count > 1
                     && work <= remaining.min(STREAM_WORK_QUADS);
-                let max_parts = if parallel && batch.len() < worker_count {
-                    slots / batch.len()
-                } else {
-                    1
-                };
                 let jobs = batch
                     .iter()
-                    .flat_map(|input| input.parts(max_parts, work_per_worker))
+                    .flat_map(|input| {
+                        let parts = if parallel {
+                            input.stream_quads().div_ceil(work_per_job)
+                        } else {
+                            1
+                        };
+                        input.parts(parts, work_per_job)
+                    })
                     .zip(&mut hints)
                     .collect();
                 let mode = PageMode::Stream(remaining);
