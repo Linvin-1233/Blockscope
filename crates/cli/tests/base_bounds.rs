@@ -163,7 +163,7 @@ fn serve_streams_base_overhang_with_both_content_layers_disabled() {
     let mut stdin = child.stdin.take().unwrap();
     let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
     let hello: Value = serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
-    assert_eq!(hello["protocolVersion"], 5);
+    assert_eq!(hello["protocolVersion"], 6);
     let mut reference = None;
     for mode in ["off", "on", "auto"] {
         writeln!(

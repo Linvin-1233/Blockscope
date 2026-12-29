@@ -4,7 +4,7 @@ mod early_depth;
 mod occlusion_tests;
 mod timing;
 pub use band::{BandRenderer, BandResult};
-use timing::ResolveTiming;
+use timing::{BARE_WASM, ResolveTiming, timer};
 
 use super::RenderStatistics;
 use super::bin::{BinSet, TileJob, bin_triangles, effective_tile_size, tile_jobs, worker_count};
@@ -26,7 +26,7 @@ use blockscope_mesh::{MeshPage, RenderLayer};
 use blockscope_parallel::Workers;
 use blockscope_scene::Scene;
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// Chunk pages by projected geometry size rather than page count: page sizes
 /// vary by two orders of magnitude between meshes, and a byte-sized budget
@@ -102,7 +102,11 @@ impl<'a> StreamingRenderer<'a> {
             .collect();
         let tiles_x = width.div_ceil(tile_size);
         let tiles_y = height.div_ceil(tile_size);
-        let threads = worker_count(options.threads, tiles.len());
+        let threads = if BARE_WASM {
+            1
+        } else {
+            worker_count(options.threads, tiles.len())
+        };
         let statistics = RenderStatistics {
             width: options.width,
             height: options.height,
@@ -133,7 +137,7 @@ impl<'a> StreamingRenderer<'a> {
             height,
             tile_size,
             // Set BLOCKSCOPE_STREAM_TIMING to print stage timings at finish.
-            timing: std::env::var_os("BLOCKSCOPE_STREAM_TIMING").is_some(),
+            timing: !BARE_WASM && std::env::var_os("BLOCKSCOPE_STREAM_TIMING").is_some(),
             project_time: Duration::ZERO,
             spill_time: Duration::ZERO,
             tile_time: Duration::ZERO,
@@ -176,20 +180,20 @@ impl<'a> StreamingRenderer<'a> {
 
         // The last batch needs no summary unless another projection follows.
         // Refresh only its touched tiles, with all raster workers already joined.
-        let depth_started = Instant::now();
+        let depth_started = timer();
         for index in self.pending_depth_tiles.drain(..) {
             let tile = self.tiles[index]
                 .get_mut()
                 .expect("stream tile mutex poisoned");
             self.completed_depth.update(tile.job, &tile.depths);
         }
-        self.tile_time += depth_started.elapsed();
+        self.tile_time += ResolveTiming::elapsed(depth_started);
 
         // Each worker projects a contiguous run of faces, so merging the parts
         // in worker order keeps the draw order identical to the serial path.
         // Projection joins before the tile pass, including when a worker panics.
         let slices = projection_slices(pages, self.threads);
-        let project_started = Instant::now();
+        let project_started = timer();
         self.parts.resize_with(slices.len(), || ChunkPart {
             bins: BinSet::new(self.width, self.height, self.tile_size),
             quads: match self.options.precision {
@@ -231,7 +235,7 @@ impl<'a> StreamingRenderer<'a> {
             part
         });
         drop(completed_depth);
-        self.project_time += project_started.elapsed();
+        self.project_time += ResolveTiming::elapsed(project_started);
 
         for part in &parts {
             merge_page_statistics(&mut self.statistics, &part.statistics);
@@ -240,7 +244,7 @@ impl<'a> StreamingRenderer<'a> {
             }
         }
 
-        let tile_started = Instant::now();
+        let tile_started = timer();
         let touched: Vec<usize> = (0..self.tiles.len())
             .filter(|&index| parts.iter().any(|part| !part.bins.is_empty(index)))
             .collect();
@@ -252,12 +256,12 @@ impl<'a> StreamingRenderer<'a> {
                 render_parts_tile(tiles, &parts, tile_index, options, textures, &self.camera);
             });
         }
-        self.tile_time += tile_started.elapsed();
+        self.tile_time += ResolveTiming::elapsed(tile_started);
 
         // Subsequent opaque draws can only bring the nearest depth closer.
         // Discard fully hidden glass before it consumes a spill record, keeping
         // each worker's remaining triangles in their original submission order.
-        let spill_started = Instant::now();
+        let spill_started = timer();
         // Rejected opaque quads would still have populated the old bins. Keep
         // this batch's original filter activation even if every bin vanished,
         // so glass storage selection remains identical at budget boundaries.
@@ -280,7 +284,7 @@ impl<'a> StreamingRenderer<'a> {
         }
         self.parts = parts;
         self.pending_depth_tiles = touched;
-        self.spill_time += spill_started.elapsed();
+        self.spill_time += ResolveTiming::elapsed(spill_started);
 
         Ok(())
     }
@@ -313,7 +317,7 @@ impl<'a> StreamingRenderer<'a> {
         drop(completed_depth);
         drop(pending_depth_tiles);
 
-        let resolve_started = Instant::now();
+        let resolve_started = timer();
         let mut resolve_timing = ResolveTiming::new(timing);
         let translucent_parts = {
             let (parts, writer) = translucent.finish().map_err(storage_error)?;
@@ -388,10 +392,10 @@ impl<'a> StreamingRenderer<'a> {
                 resolve_timing.tempdir_cleanup = ResolveTiming::elapsed(cleanup_started);
             }
         }
-        let resolve_time = resolve_started.elapsed();
+        let resolve_time = ResolveTiming::elapsed(resolve_started);
         resolve_timing.print(resolve_time);
 
-        let assembly_started = Instant::now();
+        let assembly_started = timer();
         let mut output = vec![0u8; (u64::from(width) * u64::from(height) * 4) as usize];
         let mut pixel_counters = PixelCounters::default();
         for (samples, count) in pixel_counters.samples.iter_mut().zip(hidden_samples) {
@@ -412,8 +416,8 @@ impl<'a> StreamingRenderer<'a> {
         }
         pixel_counters.print();
 
-        let assembly_time = assembly_started.elapsed();
-        let downsample_started = Instant::now();
+        let assembly_time = ResolveTiming::elapsed(assembly_started);
+        let downsample_started = timer();
         let rgba = if options.supersample > 1 {
             downsample(
                 &output,
@@ -427,7 +431,7 @@ impl<'a> StreamingRenderer<'a> {
         } else {
             output
         };
-        let downsample_time = downsample_started.elapsed();
+        let downsample_time = ResolveTiming::elapsed(downsample_started);
 
         if timing {
             eprintln!(

@@ -71,6 +71,65 @@ fn candidate_is_opt_in_and_budget_selects_byte_exact_bands() {
 }
 
 #[test]
+fn cost_streams_supplemental_geometry_with_full_mesh_framing() {
+    let size = [1, 1, 1];
+    let region = region_with_palette_and_lists(
+        "main",
+        [0, 0, 0],
+        size,
+        None,
+        &[palette_entry("minecraft:stone")],
+        &[0],
+        &RegionLists {
+            entities: vec![entity("minecraft:armor_stand", [3.0, 0.0, 1.0], [0.0; 2])],
+            ..Default::default()
+        },
+    );
+    let input = write_fixture(&litematic(
+        7,
+        None,
+        3700,
+        &metadata("cost-streaming", size, 1, 1, 1),
+        &[region],
+    ));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("result.png");
+    let mut args = vec![
+        "render",
+        input.path().to_str().unwrap(),
+        "--output",
+        path.to_str().unwrap(),
+        "--width",
+        "256",
+        "--height",
+        "269",
+        "--supersample",
+        "1",
+        "--threads",
+        "2",
+        "--auto-policy",
+        "cost",
+        "--pixel-budget-mib",
+        "1",
+        "--json",
+    ];
+    let streamed = run(&args);
+    let event = decision(&streamed);
+    assert_eq!(event["executed"], "cpu-banded");
+    assert_eq!(event["dda"]["reason"], "retained-entities");
+    assert_eq!(event["mesh"], "streamed");
+    let streamed_png = fs::read(&path).unwrap();
+    let report: Value = serde_json::from_slice(&streamed.stdout).unwrap();
+    assert_eq!(report["renderReport"]["renderBounds"]["maxExclusive"][0], 4);
+
+    args.push("--stream-mesh=off");
+    let full = run(&args);
+    assert_eq!(decision(&full)["mesh"], "full");
+    assert_eq!(streamed.stdout, full.stdout);
+    assert_eq!(streamed_png, fs::read(&path).unwrap());
+}
+
+#[test]
 fn impossible_budget_preserves_existing_output() {
     let input = write_fixture(&basic_fixture());
     let dir = tempfile::tempdir().unwrap();

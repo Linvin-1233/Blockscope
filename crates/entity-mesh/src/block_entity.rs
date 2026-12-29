@@ -4,10 +4,12 @@ use crate::block_entity_registry::{
 use crate::diagnostics::{
     EntityMeshDiagnostic, MISSING_ITEM, MISSING_MODEL, MISSING_SPECIAL, MISSING_TEXTURE,
 };
+use crate::mesh::{PageIndex, page_origin};
+use crate::snapshot::Summary;
 use crate::{EntityMesh, EntityMeshError, EntityMeshLimits, EntityQuad, PageBuilder, Transform};
 use blockscope_item::{ItemSnapshot, ItemStack};
 use blockscope_material::{AssetSource, MaterialSnapshot, TextureSet};
-use blockscope_mesh::{BlockModel, NO_TEXTURE, RenderLayer, region_palette_id};
+use blockscope_mesh::{BillboardMode, BlockModel, MeshPage, NO_TEXTURE, RenderLayer};
 use blockscope_nbt::{NbtCompound, NbtValue};
 use blockscope_scene::{BlockEntity, BlockStateKey, Region, Scene};
 use blockscope_text::TextSnapshot;
@@ -19,6 +21,8 @@ mod items;
 #[cfg(test)]
 mod more_tests;
 mod neighbors;
+mod owners;
+pub(crate) use owners::{BlockDetailOwners, block_detail_owners};
 #[cfg(test)]
 mod nested_tests;
 mod piston;
@@ -254,7 +258,11 @@ pub(crate) struct DetailOutput {
     pub diagnostics: Vec<(&'static str, String)>,
     pub replaces_base: bool,
     pub visible: bool,
+    quad_limit: usize,
 }
+
+const DETAIL_STREAM_WORK_QUADS: usize = 32_768;
+
 impl DetailOutput {
     pub fn new(visible: bool) -> Self {
         Self {
@@ -262,7 +270,25 @@ impl DetailOutput {
             diagnostics: Vec::new(),
             replaces_base: false,
             visible,
+            quad_limit: usize::MAX,
         }
+    }
+
+    fn limit_quads(&mut self, limit: usize) -> Result<(), EntityMeshError> {
+        self.quad_limit = limit;
+        self.check_quads(0)
+    }
+
+    fn check_quads(&self, additional: usize) -> Result<(), EntityMeshError> {
+        if additional > self.quad_limit.saturating_sub(self.quads.len())
+            || self.quads.len() > self.quad_limit
+        {
+            return Err(EntityMeshError::limit(format!(
+                "block detail temporary geometry exceeds {} quads",
+                self.quad_limit
+            )));
+        }
+        Ok(())
     }
     pub fn diagnostic(&mut self, code: &'static str, message: impl Into<String>) {
         self.diagnostics.push((code, message.into()));
@@ -273,65 +299,6 @@ impl DetailOutput {
             format!("{field}: local texture resource unavailable"),
         );
     }
-}
-
-#[derive(Default)]
-pub(crate) struct BlockDetailOwners(Option<BTreeMap<[i64; 3], usize>>);
-
-impl BlockDetailOwners {
-    pub(crate) fn owns(&self, region: usize, position: [i64; 3]) -> bool {
-        self.0
-            .as_ref()
-            .is_none_or(|owners| owners.get(&position) == Some(&region))
-    }
-}
-
-pub(crate) fn block_detail_owners(
-    scene: &Scene,
-    mut remaining_records: usize,
-    positions: impl Iterator<Item = Option<[i64; 3]>>,
-) -> Result<BlockDetailOwners, EntityMeshError> {
-    if scene.regions.len() <= 1 {
-        return Ok(BlockDetailOwners::default());
-    }
-    // Index only exact record positions. Removing resolved cells also keeps
-    // overlapping earlier regions from revisiting positions they cannot own.
-    let mut pending = BTreeMap::<_, BTreeMap<_, BTreeSet<_>>>::new();
-    for position in positions {
-        remaining_records = remaining_records
-            .checked_sub(1)
-            .ok_or_else(|| EntityMeshError::limit("block detail record limit exceeded"))?;
-        if let Some([x, y, z]) = position {
-            pending
-                .entry(x)
-                .or_default()
-                .entry(y)
-                .or_default()
-                .insert(z);
-        }
-    }
-
-    let mut owners = BTreeMap::new();
-    for (index, region) in scene.regions.iter().enumerate().rev() {
-        if pending.is_empty() {
-            break;
-        }
-        let [min_x, min_y, min_z] = region.origin;
-        let [max_x, max_y, max_z] =
-            std::array::from_fn(|a| region.origin[a] + i64::from(region.size[a]));
-        for _ in pending.extract_if(min_x..max_x, |&x, ys| {
-            for _ in ys.extract_if(min_y..max_y, |&y, zs| {
-                for z in zs.extract_if(min_z..max_z, |&z| {
-                    region_palette_id(region, [x, y, z]).is_some()
-                }) {
-                    owners.insert([x, y, z], index);
-                }
-                zs.is_empty()
-            }) {}
-            ys.is_empty()
-        }) {}
-    }
-    Ok(BlockDetailOwners(Some(owners)))
 }
 
 /// Prepare local resources first, then append only immutable snapshot geometry.
@@ -359,34 +326,194 @@ pub(crate) fn append_block_entity_details_with_materials(
     if !has_block_entity_details(scene) {
         return Ok(BTreeSet::new());
     }
-    let mut records = usize::try_from(mesh.statistics.entities)
-        .map_err(|_| EntityMeshError::limit("existing entity count exceeds platform budget"))?;
-    let positions = scene.regions.iter().flat_map(|region| {
-        let v = version(scene, region);
-        region.block_entities.iter().filter_map(move |block| {
-            match dispatch_state(region, block, v) {
-                Ok(Some(state)) if supported(state, &block.data) => {
-                    Some(Some(block.world_pos(region.origin)))
-                }
-                Err(_) => Some(None),
-                _ => None,
-            }
-        })
-    });
-    let owners = block_detail_owners(
+    // Only commit after all records and texture remaps succeed.
+    let mut summary = Summary {
+        statistics: mesh.statistics.clone(),
+        bounds: mesh.bounds,
+        diagnostics: Vec::new(),
+    };
+    let mut merged = mesh.textures.clone();
+    let (pages, replacements) = prepare_details(
         scene,
-        limits.max_entities.saturating_sub(records),
-        positions,
+        source,
+        base_materials,
+        items,
+        text,
+        limits,
+        &mut summary,
+        &mut merged,
+        DetailTarget::Full {
+            pages: mesh.pages.len(),
+            quads: mesh.pages.iter().map(|p| p.quads.len()).sum(),
+        },
     )?;
+    mesh.pages.extend(pages);
+    mesh.statistics = summary.statistics;
+    mesh.textures = merged;
+    mesh.bounds = summary.bounds;
+    mesh.diagnostics.extend(summary.diagnostics);
+    Ok(replacements)
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum DetailRecord {
+    Block(usize, usize),
+    Marker(usize, usize, usize),
+}
+
+#[derive(Default)]
+pub(crate) struct DetailSnapshot {
+    index: PageIndex<DetailRecord>,
+    layers: BTreeMap<(usize, usize), Vec<surfaces::Layer>>,
+    displays: Option<displays::DisplaySnapshot>,
+    pistons: piston::Snapshot,
+    textures: TextureSet,
+    remap: BTreeMap<u16, u16>,
+    pub requires_cpu: bool,
+    pub uses_portal: bool,
+}
+
+impl DetailSnapshot {
+    pub(crate) fn replay<E: From<EntityMeshError>>(
+        &self,
+        scene: &Scene,
+        items: &ItemSnapshot,
+        text: Option<&TextSnapshot>,
+        mut emit: impl FnMut([i32; 3], &EntityQuad) -> Result<(), E>,
+    ) -> Result<(), E> {
+        // TextureSet shares pixels and reuses existing IDs when appending the
+        // same item/display snapshot. Only the per-replay lookup is mutable.
+        let mut textures = self.textures.clone();
+        for (&origin, records) in &self.index.pages {
+            for &record in records {
+                let (r, index) = match record {
+                    DetailRecord::Block(r, index) | DetailRecord::Marker(r, index, _) => (r, index),
+                };
+                let region = &scene.regions[r];
+                let block = &region.block_entities[index];
+                let world = block.world_pos(region.origin);
+                let placement = Transform::translation(world.map(|x| x as f64));
+                if let DetailRecord::Marker(_, _, i) = record {
+                    let pos = test_instance::position(&block.data, i).ok_or_else(|| {
+                        EntityMeshError::transform("saved marker changed after preparation")
+                    })?;
+                    let original = scene
+                        .metadata
+                        .original_origin
+                        .ok_or_else(|| EntityMeshError::transform("missing saved marker origin"))?;
+                    for mut q in test_instance::error_fill(pos, original, world) {
+                        q.transform(placement);
+                        // An inflated marker may straddle several page boundaries.
+                        if page_origin(q.positions[0])? == origin {
+                            emit(origin, &q)?;
+                        }
+                    }
+                    continue;
+                }
+                let state = state_at(region, block.local_pos)
+                    .ok_or_else(|| EntityMeshError::transform("missing prepared detail state"))?;
+                let mut output = DetailOutput::new(true);
+                if let Some(layers) = self.layers.get(&(r, index)) {
+                    surfaces::emit(&mut output, state, layers);
+                }
+                output.limit_quads(DETAIL_STREAM_WORK_QUADS)?;
+                let v = version(scene, region);
+                items::append(&mut output, &mut textures, items, state, &block.data, v)?;
+                let mut submit = |mut q: EntityQuad| {
+                    if q.texture != NO_TEXTURE {
+                        q.texture = *self
+                            .remap
+                            .get(&q.texture)
+                            .ok_or_else(|| EntityMeshError::texture("unprepared detail texture"))?;
+                    }
+                    q.transform(placement);
+                    emit(origin, &q)
+                };
+                displays::append(
+                    &mut output,
+                    &mut textures,
+                    self.displays.as_ref(),
+                    (r, index),
+                    items,
+                    text,
+                    state,
+                    &block.data,
+                    v,
+                    |_, quad| submit(quad),
+                )?;
+                self.pistons.replay(&mut output, state, &block.data)?;
+                for q in output.quads {
+                    submit(q)?;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+pub(crate) enum DetailTarget<'a> {
+    Full { pages: usize, quads: usize },
+    Stream(&'a mut DetailSnapshot),
+}
+
+fn detail_limits(
+    limits: &EntityMeshLimits,
+    old_pages: usize,
+    old_quads: usize,
+) -> Result<EntityMeshLimits, EntityMeshError> {
+    let old_vertices = old_quads
+        .checked_mul(4)
+        .ok_or_else(|| EntityMeshError::limit("vertex count overflow"))?;
+    Ok(EntityMeshLimits {
+        max_entities: limits.max_entities,
+        max_quads: limits
+            .max_quads
+            .checked_sub(old_quads)
+            .ok_or_else(|| EntityMeshError::limit("existing mesh exceeds quad limit"))?,
+        max_vertices: limits
+            .max_vertices
+            .checked_sub(old_vertices)
+            .ok_or_else(|| EntityMeshError::limit("existing mesh exceeds vertex limit"))?,
+        max_pages: limits
+            .max_pages
+            .checked_sub(old_pages)
+            .ok_or_else(|| EntityMeshError::limit("existing mesh exceeds page limit"))?,
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn prepare_details(
+    scene: &Scene,
+    source: &AssetSource,
+    base_materials: Option<&MaterialSnapshot>,
+    items: &ItemSnapshot,
+    text: Option<&TextSnapshot>,
+    limits: &EntityMeshLimits,
+    summary: &mut Summary,
+    merged: &mut TextureSet,
+    mut target: DetailTarget<'_>,
+) -> Result<(Vec<MeshPage>, BTreeSet<[i64; 3]>), EntityMeshError> {
+    let (old_pages, old_quads) = match &target {
+        DetailTarget::Full { pages, quads } => (*pages, *quads),
+        DetailTarget::Stream(_) => (
+            summary.statistics.pages as usize,
+            summary.statistics.quads as usize,
+        ),
+    };
+    let remaining = detail_limits(limits, old_pages, old_quads)?;
+    let mut quad_budget = remaining.max_quads.min(remaining.max_vertices / 4);
+    let mut builder = PageBuilder::new(remaining.clone());
+    let mut records = usize::try_from(summary.statistics.entities)
+        .map_err(|_| EntityMeshError::limit("existing entity count exceeds platform budget"))?;
+    let owners = owners::prepare(scene, limits.max_entities.saturating_sub(records))?;
     let displays = displays::prepare(scene, source, limits)?;
     let neighbors = neighbors::prepare(scene)?;
     let mut piston_models = piston::Models::new(base_materials);
     let mut textures = TextureSet::new();
-    let mut merged = mesh.textures.clone();
-    let mut prepared = Vec::new();
+    let mut replacements = BTreeSet::new();
+    let mut texture_order = Vec::new();
+    let mut used = BTreeSet::new();
     let mut diagnostics = Vec::new();
-    let mut block_entities = 0u64;
-    let mut prepared_quads = mesh.pages.iter().map(|p| p.quads.len()).sum::<usize>();
     for (r_index, r) in scene.regions.iter().enumerate() {
         let v = version(scene, r);
         for (index, b) in r.block_entities.iter().enumerate() {
@@ -418,25 +545,65 @@ pub(crate) fn append_block_entity_details_with_materials(
                 }
             };
             validate_nbt(&b.data)?;
-            block_entities += 1;
             let world_pos = b.world_pos(r.origin);
             let visible = owners.owns(r_index, world_pos);
             // Validation shares the visible texture caches. Only geometry from
-            // the owning record reaches the pack and texture remap below.
-            let mut output = surfaces::prepare(source, &mut textures, state, &b.data, v, visible)?;
-            let placed_markers = name(state) == "test_instance_block";
-            if placed_markers {
-                test_instance::append(
-                    &mut output,
-                    &b.data,
-                    v,
-                    world_pos,
-                    scene.metadata.original_origin,
-                );
+            // the owning record reaches the page index and texture remap.
+            let (mut output, layers) =
+                surfaces::prepare(source, &mut textures, state, &b.data, v, visible);
+            if matches!(&target, DetailTarget::Stream(_)) {
+                output.limit_quads(quad_budget.min(DETAIL_STREAM_WORK_QUADS))?;
             }
-            surfaces::diagnose_portal(&mut output, source, &mut merged, state)?;
+            if let DetailTarget::Stream(plan) = &mut target
+                && !layers.is_empty()
+            {
+                plan.layers.insert((r_index, index), layers);
+            }
+            surfaces::diagnose_portal(&mut output, source, merged, state)?;
             neighbors::validate(&mut output, neighbors.as_ref(), state, world_pos);
             items::append(&mut output, &mut textures, items, state, &b.data, v)?;
+            let world = world_pos.map(|p| p as f64);
+            let placement = Transform::translation(world);
+            let before = summary.statistics.quads;
+            summary.statistics.block_entities += 1;
+            let mut submit = |record: DetailRecord, mut q: EntityQuad, textures: &TextureSet| {
+                if !visible {
+                    return Ok(());
+                }
+                quad_budget = quad_budget.checked_sub(1).ok_or_else(|| {
+                    EntityMeshError::limit(
+                        "block detail geometry exceeds cumulative quad/vertex budget",
+                    )
+                })?;
+                q.transform(placement);
+                let origin = page_origin(match record {
+                    DetailRecord::Marker(..) => q.positions[0],
+                    DetailRecord::Block(..) => world,
+                })?;
+                match &mut target {
+                    DetailTarget::Full { .. } => builder.push_entity(origin, &q)?,
+                    DetailTarget::Stream(plan) => {
+                        plan.index.push(&remaining, origin, record)?;
+                        plan.requires_cpu |= q.billboard != BillboardMode::None
+                            || textures.entity_texture_pass(q.texture).is_some();
+                        plan.uses_portal |= textures.portal_inputs(q.texture).is_some();
+                    }
+                }
+                if q.texture != NO_TEXTURE && used.insert(q.texture) {
+                    texture_order.push(q.texture);
+                }
+                summary.statistics.add_quad(q.layer);
+                for p in &q.positions {
+                    for (axis, coordinate) in p.iter().enumerate() {
+                        let bounds = &mut summary.bounds;
+                        bounds.min[axis] = bounds.min[axis].min(coordinate.floor() as i64);
+                        bounds.max_exclusive[axis] =
+                            bounds.max_exclusive[axis].max(coordinate.ceil() as i64);
+                    }
+                }
+                Ok::<_, EntityMeshError>(())
+            };
+            let record = DetailRecord::Block(r_index, index);
             displays::append(
                 &mut output,
                 &mut textures,
@@ -447,117 +614,72 @@ pub(crate) fn append_block_entity_details_with_materials(
                 state,
                 &b.data,
                 v,
+                |textures, quad| submit(record, quad, textures),
             )?;
             piston_models.append(&mut output, source, &mut textures, state, &b.data)?;
-            diagnostics.extend(
-                output
-                    .diagnostics
-                    .drain(..)
-                    .map(|(code, message)| block_diagnostic(r, b, index, code, &message)),
-            );
-            if !visible {
-                continue;
+            if visible && output.replaces_base {
+                replacements.insert(world_pos);
             }
-            prepared_quads = prepared_quads
-                .checked_add(output.quads.len())
-                .ok_or_else(|| EntityMeshError::limit("block detail quad count overflow"))?;
-            if prepared_quads > limits.max_quads || prepared_quads > limits.max_vertices / 4 {
-                return Err(EntityMeshError::limit(
-                    "block detail geometry exceeds cumulative quad/vertex budget",
-                ));
+            if name(state) == "test_instance_block" {
+                let original = scene.metadata.original_origin;
+                test_instance::visit(&mut output, &b.data, v, original, |i, pos, origin| {
+                    for quad in test_instance::error_fill(pos, origin, world_pos) {
+                        submit(DetailRecord::Marker(r_index, index, i), quad, &textures)?;
+                    }
+                    Ok(())
+                })?;
             }
-            let world = world_pos.map(|p| p as f64);
-            let placement = Transform::translation(world);
-            for q in &mut output.quads {
-                q.transform(placement);
+            for q in output.quads {
+                submit(record, q, &textures)?;
             }
-            prepared.push((world_pos, world, placed_markers, output));
+            summary.statistics.rendered_block_entities +=
+                u64::from(summary.statistics.quads != before);
+            for (code, message) in output.diagnostics {
+                diagnostics.push(block_diagnostic(r, b, index, code, &message));
+            }
         }
     }
-    // Limits are cumulative with the caller's existing geometry, not reset for details.
-    let old_quads: usize = mesh.pages.iter().map(|p| p.quads.len()).sum();
-    let old_vertices = old_quads
-        .checked_mul(4)
-        .ok_or_else(|| EntityMeshError::limit("vertex count overflow"))?;
-    let remaining = EntityMeshLimits {
-        max_entities: limits.max_entities,
-        max_quads: limits
-            .max_quads
-            .checked_sub(old_quads)
-            .ok_or_else(|| EntityMeshError::limit("existing mesh exceeds quad limit"))?,
-        max_vertices: limits
-            .max_vertices
-            .checked_sub(old_vertices)
-            .ok_or_else(|| EntityMeshError::limit("existing mesh exceeds vertex limit"))?,
-        max_pages: limits
-            .max_pages
-            .checked_sub(mesh.pages.len())
-            .ok_or_else(|| EntityMeshError::limit("existing mesh exceeds page limit"))?,
-    };
-    let mut builder = PageBuilder::new(remaining);
+    // Portal metadata precedes all detail IDs; append those in first-use order,
+    // independent of the origin order used to replay geometry.
     let mut remap = BTreeMap::new();
-    let mut bounds = mesh.bounds;
-    let mut replacements = BTreeSet::new();
-    let mut rendered_block_entities = 0u64;
-    for (world_pos, world, placed_markers, output) in prepared {
-        rendered_block_entities += u64::from(!output.quads.is_empty());
-        if output.replaces_base {
-            replacements.insert(world_pos);
-        }
-        for mut q in output.quads {
-            if q.texture != NO_TEXTURE {
-                q.texture = copy_texture(&mut merged, &textures, q.texture, &mut remap)?;
-            }
-            // Saved test errors can be far outside the source block's page.
-            let page_anchor = if placed_markers {
-                q.positions[0]
-            } else {
-                world
-            };
-            let origin = builder.page_origin(page_anchor)?;
-            builder.push_entity(origin, &q)?;
-            for p in &q.positions {
-                for (axis, coordinate) in p.iter().enumerate() {
-                    bounds.min[axis] = bounds.min[axis].min(coordinate.floor() as i64);
-                    bounds.max_exclusive[axis] =
-                        bounds.max_exclusive[axis].max(coordinate.ceil() as i64);
+    for id in texture_order {
+        copy_texture(merged, &textures, id, &mut remap)?;
+    }
+    let mut pages = builder.finish();
+    let page_count = match target {
+        DetailTarget::Full { .. } => {
+            for q in pages.iter_mut().flat_map(|p| &mut p.quads) {
+                if q.texture != NO_TEXTURE {
+                    q.texture = remap[&q.texture];
                 }
             }
+            pages.len()
         }
-    }
-    let pages = builder.finish();
-    for page in &pages {
-        for q in &page.quads {
-            mesh.statistics.quads += 1;
-            mesh.statistics.vertices += 4;
-            match q.layer {
-                RenderLayer::Opaque => mesh.statistics.opaque_quads += 1,
-                RenderLayer::Cutout => mesh.statistics.cutout_quads += 1,
-                RenderLayer::Translucent => mesh.statistics.translucent_quads += 1,
-            }
+        DetailTarget::Stream(plan) => {
+            plan.textures = textures;
+            plan.remap = remap;
+            plan.displays = displays;
+            plan.pistons = piston_models.snapshot;
+            plan.index.pages.len()
         }
-    }
+    };
+    summary.statistics.pages = (old_pages + page_count) as u64;
+    let statistics = &mut summary.statistics;
     for d in &diagnostics {
         match d.code {
-            MISSING_ITEM | MISSING_MODEL => mesh.statistics.missing_models += 1,
-            MISSING_SPECIAL => mesh.statistics.missing_special_handlers += 1,
-            MISSING_TEXTURE => mesh.statistics.missing_textures += 1,
-            INVALID_STATE | BLOCK_ENTITY_MISMATCH => mesh.statistics.malformed += 1,
-            UNKNOWN_BLOCK_ENTITY => mesh.statistics.unknown += 1,
+            MISSING_ITEM | MISSING_MODEL => statistics.missing_models += 1,
+            MISSING_SPECIAL => statistics.missing_special_handlers += 1,
+            MISSING_TEXTURE => statistics.missing_textures += 1,
+            INVALID_STATE | BLOCK_ENTITY_MISMATCH => statistics.malformed += 1,
+            UNKNOWN_BLOCK_ENTITY => statistics.unknown += 1,
             _ => (),
         }
     }
-    mesh.statistics.block_entities += block_entities;
-    mesh.statistics.rendered_block_entities += rendered_block_entities;
-    mesh.pages.extend(pages);
-    mesh.statistics.pages = mesh.pages.len() as u64;
-    mesh.textures = merged;
-    mesh.bounds = bounds;
     diagnostics.sort_by(|a, b| {
         (&a.region, a.entity_index, a.code).cmp(&(&b.region, b.entity_index, b.code))
     });
-    mesh.diagnostics.extend(diagnostics);
-    Ok(replacements)
+    summary.diagnostics.extend(diagnostics);
+    Ok((pages, replacements))
 }
 
 pub(crate) fn missing_static_skull_diagnostic(

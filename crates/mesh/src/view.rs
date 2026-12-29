@@ -33,17 +33,18 @@ impl<'a> SceneBlockView<'a> {
 
         let mut occupied: BTreeSet<[i32; 3]> = BTreeSet::new();
         for (region_index, region) in scene.regions.iter().enumerate() {
-            occupied.extend(region_occupied_pages(
+            visit_region_pages(
                 region,
                 region_pages[region_index],
                 limits.max_pages,
-            )?);
-        }
-        if occupied.len() > limits.max_pages {
-            return Err(MeshError::page_limit(format!(
-                "mesh exceeds {} pages",
-                limits.max_pages
-            )));
+                |key| {
+                    if occupied.len() == limits.max_pages && !occupied.contains(&key) {
+                        return Err(page_limit(limits.max_pages));
+                    }
+                    occupied.insert(key);
+                    Ok(())
+                },
+            )?;
         }
 
         // An occupied page still indexes every region that covers it. This keeps
@@ -114,6 +115,40 @@ impl<'a> SceneBlockView<'a> {
     }
 }
 
+/// Ensure the occupied block pages and their world origins fit the stream.
+pub fn check_page_budget(scene: &Scene, limits: &MeshLimits) -> Result<(), MeshError> {
+    let sparse_fits =
+        scene.statistics.air != 0 && scene.statistics.non_air <= limits.max_pages as u64;
+
+    // Region extents can overlap or contain empty pages. Their sum can only
+    // prove that the budget fits; use the normal index to resolve ambiguous cases.
+    let mut remaining = if sparse_fits {
+        None
+    } else {
+        Some(limits.max_pages)
+    };
+    let mut needs_index = false;
+    for region in &scene.regions {
+        let (min, max) = region_page_bounds(region)?;
+        for coords in [min, max] {
+            crate::builder::page_origin_of(coords)?;
+        }
+        if let Some(budget) = remaining {
+            let pages = (0..3).try_fold(1usize, |count, axis| {
+                let extent =
+                    usize::try_from(i64::from(max[axis]) - i64::from(min[axis]) + 1).ok()?;
+                count.checked_mul(extent)
+            });
+            remaining = pages.and_then(|pages| budget.checked_sub(pages));
+            needs_index |= remaining.is_none();
+        }
+    }
+    if needs_index {
+        return SceneBlockView::new(scene, limits).map(|_| ());
+    }
+    Ok(())
+}
+
 fn bbox_page_index(
     region_pages: &[([i32; 3], [i32; 3])],
     max_pages: usize,
@@ -145,11 +180,13 @@ fn region_page_bounds(region: &Region) -> Result<([i32; 3], [i32; 3]), MeshError
         page_coord(region.origin[1])?,
         page_coord(region.origin[2])?,
     ];
-    let max = [
-        page_coord(region.origin[0] + i64::from(region.size[0]) - 1)?,
-        page_coord(region.origin[1] + i64::from(region.size[1]) - 1)?,
-        page_coord(region.origin[2] + i64::from(region.size[2]) - 1)?,
-    ];
+    let mut max = [0; 3];
+    for (axis, coord) in max.iter_mut().enumerate() {
+        let end = region.origin[axis]
+            .checked_add(i64::from(region.size[axis]) - 1)
+            .ok_or_else(|| MeshError::coordinate("region bound overflow"))?;
+        *coord = page_coord(end)?;
+    }
     Ok((min, max))
 }
 
@@ -157,20 +194,6 @@ fn region_page_bounds(region: &Region) -> Result<([i32; 3], [i32; 3]), MeshError
 ///
 /// Stop examining a page at its first non-air block. Empty runs in the common
 /// zero-air encoding can be tested word-wise without decoding their indices.
-fn region_occupied_pages(
-    region: &Region,
-    bounds: ([i32; 3], [i32; 3]),
-    max_pages: usize,
-) -> Result<BTreeSet<[i32; 3]>, MeshError> {
-    let mut pages = BTreeSet::new();
-    visit_region_pages(region, bounds, max_pages, |key| {
-        pages.insert(key);
-        Ok(())
-    })?;
-    Ok(pages)
-}
-
-/// Visit occupied page keys without allocating a world-sized page table.
 pub fn visit_occupied_pages(
     region: &Region,
     max_pages: usize,

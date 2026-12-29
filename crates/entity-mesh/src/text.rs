@@ -1,7 +1,7 @@
 use crate::Transform;
 use crate::quad::EntityQuad;
 use blockscope_mesh::{BillboardMode, NO_TEXTURE, Rgba};
-use blockscope_text::{TextComponent, TextLayout, TextOptions, TextQuad, TextSnapshot};
+use blockscope_text::{TextComponent, TextOptions, TextQuad, TextSnapshot};
 
 pub fn component_quads(
     component: &TextComponent,
@@ -10,25 +10,44 @@ pub fn component_quads(
     transform: Transform,
     texture_offset: u16,
 ) -> Vec<EntityQuad> {
-    let layout = snapshot.layout(component, options);
-    layout_quads(&layout, transform, texture_offset, BillboardMode::None)
+    let mut quads = Vec::new();
+    try_component_quads(
+        component,
+        snapshot,
+        options,
+        transform,
+        texture_offset,
+        BillboardMode::None,
+        |quad| {
+            quads.push(quad);
+            Ok::<_, std::convert::Infallible>(())
+        },
+    )
+    .unwrap_or_else(|never| match never {});
+    quads
 }
 
-pub fn layout_quads(
-    layout: &TextLayout,
+pub(crate) fn try_component_quads<E>(
+    component: &TextComponent,
+    snapshot: &TextSnapshot,
+    options: &TextOptions,
     transform: Transform,
     texture_offset: u16,
     billboard: BillboardMode,
-) -> Vec<EntityQuad> {
-    layout
-        .quads
-        .iter()
-        .map(|quad| text_quad(quad, layout.width, layout.height, billboard, texture_offset))
-        .map(|mut quad| {
-            quad.transform(transform);
-            quad
-        })
-        .collect()
+    mut emit: impl FnMut(EntityQuad) -> Result<(), E>,
+) -> Result<(), E> {
+    snapshot.try_for_each_quad(component, options, None, |layout, quad| {
+        let mut quad = text_quad(
+            &quad,
+            layout.width,
+            layout.height,
+            billboard,
+            texture_offset,
+        );
+        quad.transform(transform);
+        emit(quad)
+    })?;
+    Ok(())
 }
 
 fn text_quad(

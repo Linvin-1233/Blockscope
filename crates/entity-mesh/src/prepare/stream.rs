@@ -1,0 +1,347 @@
+use super::*;
+use crate::block_entity::{DetailSnapshot, DetailTarget, prepare_details};
+use crate::mesh::PageIndex;
+use crate::snapshot::{Record, Summary, records, visit_records};
+use crate::texture::TextureOffsets;
+use crate::{EntityQuad, PageBuilder, TextureSources};
+use blockscope_mesh::{
+    MeshPage, MeshStatistics, MeshStream, ModelBillboard, ModelQuad, block_render_bounds,
+    check_page_budget,
+};
+use std::ops::{ControlFlow, Deref};
+
+/// The material models and texture passes determine how many faces a record emits.
+/// Keep them readable through the stream without allowing either table to be replaced.
+pub struct SceneStreamAssets {
+    pub snapshot: MaterialSnapshot,
+    pub textures: TextureSet,
+}
+
+/// Source indices refer exclusively to the borrowed scene for every camera view.
+pub struct PreparedSceneStream<'a> {
+    scene: &'a Scene,
+    assets: SceneStreamAssets,
+    pub report: SceneRenderReport,
+    pub render_bounds: Bounds,
+    pub requires_cpu: bool,
+    pub uses_supplemental_portal: bool,
+    options: ScenePreparationOptions,
+    remaining: MeshLimits,
+    suppressed: BTreeSet<[i64; 3]>,
+    supplement: Option<Supplement>,
+}
+
+impl Deref for PreparedSceneStream<'_> {
+    type Target = SceneStreamAssets;
+
+    fn deref(&self) -> &Self::Target {
+        &self.assets
+    }
+}
+
+struct Supplement {
+    resources: Resources,
+    offsets: TextureOffsets,
+    limits: EntityMeshLimits,
+    entities: PageIndex<Record>,
+    details: Option<DetailSnapshot>,
+    statistics: EntityMeshStatistics,
+}
+
+/// Resolve resources, diagnostics and camera bounds without retaining emitted faces.
+/// Check the block page budget here; quad and vertex quotas that depend on
+/// emitted block geometry are enforced by `try_stream_pages`.
+pub fn prepare_scene_stream<'a>(
+    scene: &'a Scene,
+    materials: Option<&MaterialSet>,
+    limits: &MeshLimits,
+    options: ScenePreparationOptions,
+) -> Result<PreparedSceneStream<'a>, ScenePreparationError> {
+    prepare_scene_stream_with_phases(scene, materials, limits, options, |_| {})
+}
+
+/// Like [`prepare_scene_stream`], notifying the caller before each preparation
+/// phase. No phase is repeated to collect diagnostics.
+pub fn prepare_scene_stream_with_phases<'a>(
+    scene: &'a Scene,
+    materials: Option<&MaterialSet>,
+    limits: &MeshLimits,
+    options: ScenePreparationOptions,
+    mut phase: impl FnMut(&'static str),
+) -> Result<PreparedSceneStream<'a>, ScenePreparationError> {
+    let content = options.content;
+    let limit = options.max_texture_bytes;
+    phase("snapshot");
+    with_snapshot(
+        scene,
+        materials,
+        options.mesh.structured,
+        limit,
+        content.include_entities,
+        |snapshot, source| {
+            phase("scene_prepare");
+            let extra_limits = entity_limits(limits);
+            let (resources, signs) = prepare_resources(
+                scene,
+                source,
+                Some(&snapshot),
+                &extra_limits,
+                content,
+                limit,
+            )?;
+            let mut suppressed = BTreeSet::new();
+            let mut requires_cpu = false;
+            let mut uses_supplemental_portal = false;
+            let (mut summary, textures, supplement) = if let Some(resources) = resources {
+                let inputs = resources.inputs(Some(&snapshot), &extra_limits);
+                let sources = TextureSources::merge_snapshots(
+                    inputs.materials,
+                    inputs.entities,
+                    inputs.items,
+                    inputs.text,
+                )?;
+                let mut entities = PageIndex::default();
+                let offsets = sources.offsets();
+                let mut summary = visit_records::<true, _>(
+                    scene,
+                    &inputs,
+                    &sources.textures,
+                    offsets,
+                    &signs,
+                    records(scene, content),
+                    |record, origin, quad, _| {
+                        requires_cpu |=
+                            sources.textures.entity_texture_pass(quad.texture).is_some();
+                        uses_supplemental_portal |=
+                            sources.textures.portal_inputs(quad.texture).is_some();
+                        entities.push(&extra_limits, origin, record)
+                    },
+                )?;
+                requires_cpu |= summary.statistics.billboards != 0;
+                summary.statistics.pages = entities.pages.len() as u64;
+                let mut textures = sources.textures;
+                let details =
+                    if content.include_block_entity_details && has_block_entity_details(scene) {
+                        let mut details = DetailSnapshot::default();
+                        (_, suppressed) = prepare_details(
+                            scene,
+                            source,
+                            Some(&snapshot),
+                            &resources.items,
+                            resources.text.as_ref(),
+                            &extra_limits,
+                            &mut summary,
+                            &mut textures,
+                            DetailTarget::Stream(&mut details),
+                        )?;
+                        requires_cpu |= details.requires_cpu;
+                        uses_supplemental_portal |= details.uses_portal;
+                        Some(details)
+                    } else {
+                        None
+                    };
+                let supplement = Supplement {
+                    resources,
+                    offsets,
+                    limits: extra_limits,
+                    entities,
+                    details,
+                    // CLI and service callers may edit the public report before replay.
+                    statistics: summary.statistics.clone(),
+                };
+                (summary, textures, Some(supplement))
+            } else {
+                (
+                    Summary {
+                        statistics: EntityMeshStatistics::default(),
+                        diagnostics: Vec::new(),
+                        bounds: scene.bounds,
+                    },
+                    snapshot.textures().clone(),
+                    None,
+                )
+            };
+            let resources = finish_resources(
+                scene,
+                Some(&snapshot),
+                supplement.as_ref().map(|s| &s.resources),
+                &signs,
+                &textures,
+                &mut summary.diagnostics,
+                limit,
+            )?;
+            let remaining = block_limits(limits, &summary.statistics)?;
+            phase("bounds");
+            options.mesh.validate()?;
+            check_page_budget(scene, &remaining)?;
+            let block_bounds = block_render_bounds(
+                scene,
+                &OwnedCatalog {
+                    catalog: &snapshot,
+                    suppressed: &suppressed,
+                },
+                &remaining,
+                options.mesh,
+            )?;
+            let render_bounds = combined_bounds(block_bounds, summary.bounds);
+            let report = SceneRenderReport {
+                schema_version: 1,
+                content,
+                render_bounds: render_bounds.into(),
+                entities: summary.statistics,
+                diagnostics: summary.diagnostics,
+                resources,
+            };
+            Ok(PreparedSceneStream {
+                scene,
+                assets: SceneStreamAssets { snapshot, textures },
+                report,
+                render_bounds,
+                requires_cpu,
+                uses_supplemental_portal,
+                options,
+                remaining,
+                suppressed,
+                supplement,
+            })
+        },
+    )
+}
+
+impl PreparedSceneStream<'_> {
+    /// Blocks precede entities/signs, then block details. Each layer is ordered by
+    /// origin. Fragments of a dense page count as one logical page in the result.
+    pub fn try_stream_pages<E>(
+        &self,
+        progress: Option<PageProgress<'_>>,
+        sink: impl FnMut(Vec<MeshPage>) -> ControlFlow<E>,
+    ) -> Result<ControlFlow<E, MeshStatistics>, ScenePreparationError> {
+        self.try_stream_pages_with_filter(progress, None, sink)
+    }
+
+    /// A renderer may discard block model faces while retaining logical counts.
+    /// Supplemental geometry always reaches the renderer.
+    pub fn try_stream_pages_with_filter<E>(
+        &self,
+        progress: Option<PageProgress<'_>>,
+        keep: Option<&dyn Fn(&ModelQuad) -> bool>,
+        mut sink: impl FnMut(Vec<MeshPage>) -> ControlFlow<E>,
+    ) -> Result<ControlFlow<E, MeshStatistics>, ScenePreparationError> {
+        let stream = MeshStream {
+            scene: self.scene,
+            limits: &self.remaining,
+            threads: self.options.threads,
+            options: self.options.mesh,
+            progress,
+        };
+        let mut stats = match stream.try_for_each(
+            &OwnedCatalog {
+                catalog: &self.snapshot,
+                suppressed: &self.suppressed,
+            },
+            keep,
+            &mut sink,
+        )? {
+            ControlFlow::Break(error) => return Ok(ControlFlow::Break(error)),
+            ControlFlow::Continue(stats) => stats,
+        };
+        if let Some(extra) = &self.supplement {
+            match extra.replay(self.scene, &self.snapshot, &self.textures, sink) {
+                Ok(()) => (),
+                Err(ReplayError::Sink(error)) => return Ok(ControlFlow::Break(error)),
+                Err(ReplayError::Geometry(error)) => return Err(error.into()),
+            }
+            let entities = &extra.statistics;
+            stats.pages += entities.pages;
+            stats.quads += entities.quads;
+            stats.vertices += entities.vertices;
+            stats.opaque_quads += entities.opaque_quads;
+            stats.cutout_quads += entities.cutout_quads;
+            stats.translucent_quads += entities.translucent_quads;
+        }
+        Ok(ControlFlow::Continue(stats))
+    }
+}
+
+enum ReplayError<E> {
+    Sink(E),
+    Geometry(EntityMeshError),
+}
+
+impl<E> From<EntityMeshError> for ReplayError<E> {
+    fn from(error: EntityMeshError) -> Self {
+        Self::Geometry(error)
+    }
+}
+
+impl Supplement {
+    fn replay<E>(
+        &self,
+        scene: &Scene,
+        snapshot: &MaterialSnapshot,
+        textures: &TextureSet,
+        mut sink: impl FnMut(Vec<MeshPage>) -> ControlFlow<E>,
+    ) -> Result<(), ReplayError<E>> {
+        let inputs = self.resources.inputs(Some(snapshot), &self.limits);
+        let mut batch = Batch {
+            builder: PageBuilder::new(self.limits.clone()),
+            limits: &self.limits,
+            sink: &mut sink,
+        };
+        for records in self.entities.pages.values() {
+            visit_records::<false, _>(
+                scene,
+                &inputs,
+                textures,
+                self.offsets,
+                &SignAudit::default(),
+                records.iter().copied(),
+                |_, origin, quad, model| batch.push(origin, quad, model),
+            )?;
+        }
+        batch.flush()?;
+        if let Some(details) = &self.details {
+            details.replay(
+                scene,
+                &self.resources.items,
+                self.resources.text.as_ref(),
+                |origin, quad| batch.push(origin, quad, None),
+            )?;
+            batch.flush()?;
+        }
+        Ok(())
+    }
+}
+
+struct Batch<'a, F> {
+    builder: PageBuilder,
+    limits: &'a EntityMeshLimits,
+    sink: &'a mut F,
+}
+
+impl<E, F: FnMut(Vec<MeshPage>) -> ControlFlow<E>> Batch<'_, F> {
+    fn push(
+        &mut self,
+        origin: [i32; 3],
+        quad: &EntityQuad,
+        model: Option<ModelBillboard>,
+    ) -> Result<(), ReplayError<E>> {
+        const BATCH_QUADS: usize = 4096;
+        self.builder.push_with_model(origin, quad, model)?;
+        if self.builder.quad_count() == BATCH_QUADS {
+            self.flush()?;
+        }
+        Ok(())
+    }
+
+    fn flush(&mut self) -> Result<(), ReplayError<E>> {
+        if !self.builder.is_empty() {
+            let pages = std::mem::replace(&mut self.builder, PageBuilder::new(self.limits.clone()))
+                .finish();
+            if let ControlFlow::Break(error) = (self.sink)(pages) {
+                return Err(ReplayError::Sink(error));
+            }
+        }
+        Ok(())
+    }
+}

@@ -1,5 +1,13 @@
 use std::time::{Duration, Instant};
 
+// The bare WASM runtime has no diagnostic clock or threads.
+// See crates/render/src/rasterizer/wasm-streaming.adr.md.
+pub(super) const BARE_WASM: bool = cfg!(all(target_arch = "wasm32", target_os = "unknown"));
+
+pub(super) fn timer() -> Option<Instant> {
+    (!BARE_WASM).then(Instant::now)
+}
+
 pub(super) struct ResolveTiming {
     pub(super) writer_join: Duration,
     pub(super) writer_flush: Duration,

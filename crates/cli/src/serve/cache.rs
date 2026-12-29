@@ -1,12 +1,138 @@
 use super::*;
+use blockscope_core::LitematicFile;
+use blockscope_entity_mesh::{EntityContentOptions, ScenePreparationOptions, SceneRenderReport};
+use blockscope_material::TextureSet;
+use blockscope_mesh::Mesh;
+use blockscope_scene::{Bounds, Scene, sha256};
+use std::sync::Arc;
 
-pub(super) fn estimated_cache_bytes(
-    scene: &Scene,
-    mesh: &Mesh,
-    textures: Option<&TextureSet>,
-    report: &blockscope_entity_mesh::SceneRenderReport,
-) -> u64 {
-    let texture_bytes = textures.map(TextureSet::bytes).unwrap_or(0);
+#[derive(Clone)]
+pub(super) struct CachedScene {
+    pub hash: String,
+    pub scene: Arc<Scene>,
+    content: EntityContentOptions,
+    full_mesh: Option<CachedMesh>,
+    bytes: u64,
+}
+
+#[derive(Clone)]
+pub(super) struct CachedMesh {
+    pub mesh: Arc<Mesh>,
+    pub textures: Arc<TextureSet>,
+    pub render_bounds: Bounds,
+    pub report: Arc<SceneRenderReport>,
+}
+
+impl CachedScene {
+    pub(super) fn preparation_options(
+        &self,
+        context: &ServeContext,
+        threads: u32,
+    ) -> ScenePreparationOptions {
+        ScenePreparationOptions {
+            threads,
+            mesh: context.mesh_options,
+            content: self.content,
+            ..Default::default()
+        }
+    }
+}
+
+pub(super) fn load_input(
+    request: &RenderRequest,
+    cache: &mut [CachedScene],
+    context: &ServeContext,
+) -> Result<(CachedScene, f64, bool), CliError> {
+    let content = request.content(context);
+    // The supervisor identifies inputs by hash; a hit must not re-read the path.
+    if let Some(entry) = request
+        .input
+        .hash
+        .as_deref()
+        .and_then(|hash| get_cached(cache, hash, content))
+    {
+        return Ok((entry, 0.0, true));
+    }
+
+    let limits = crate::decode_limits(context.force_limits, context.ignore_block_entity_nbt);
+    let input = crate::read_file_limited(&request.input.path, limits.max_input_bytes)?;
+    let hash = sha256(&input).to_hex();
+    if let Some(expected) = &request.input.hash
+        && !hash.eq_ignore_ascii_case(expected)
+    {
+        return Err(CliError::input(format!(
+            "INPUT_HASH_MISMATCH: expected {expected}, got {hash}"
+        )));
+    }
+    if let Some(entry) = get_cached(cache, &hash, content) {
+        return Ok((entry, 0.0, true));
+    }
+
+    let parse_started = Instant::now();
+    let file =
+        LitematicFile::parse_bytes(&input, &limits, &crate::scene_limits(context.force_limits))
+            .map_err(CliError::from)?;
+    let scene = Arc::new(file.into_scene().map_err(CliError::from)?);
+    let parse_ms = parse_started.elapsed().as_secs_f64() * 1000.0;
+    Ok((
+        CachedScene {
+            hash,
+            scene,
+            content,
+            full_mesh: None,
+            bytes: 0,
+        },
+        parse_ms,
+        false,
+    ))
+}
+
+pub(super) fn load_full_mesh(
+    entry: &mut CachedScene,
+    cache: &mut Vec<CachedScene>,
+    context: &mut ServeContext,
+    threads: u32,
+) -> Result<(CachedMesh, f64), CliError> {
+    if let Some(full_mesh) = &entry.full_mesh {
+        return Ok((full_mesh.clone(), 0.0));
+    }
+    let options = entry.preparation_options(context, threads);
+    let mesh_started = Instant::now();
+    let prepared = context
+        .with_request_materials(|context, materials| {
+            blockscope_entity_mesh::prepare_scene_mesh(
+                &entry.scene,
+                materials,
+                &context.mesh_limits,
+                options,
+                None,
+            )
+        })
+        .map_err(|error| CliError::input(error.to_string()))?;
+    let mesh_ms = mesh_started.elapsed().as_secs_f64() * 1000.0;
+    let mut report = prepared.report;
+    crate::note_ignored_block_entity_nbt(&mut report, context.ignore_block_entity_nbt);
+    let full_mesh = CachedMesh {
+        mesh: Arc::new(prepared.mesh),
+        textures: Arc::new(prepared.textures),
+        render_bounds: prepared.render_bounds,
+        report: Arc::new(report),
+    };
+    entry.full_mesh = Some(full_mesh.clone());
+    cache_insert(cache, entry, context);
+    Ok((full_mesh, mesh_ms))
+}
+
+fn estimated_cache_bytes(entry: &CachedScene) -> u64 {
+    let scene_bytes = entry
+        .scene
+        .heap_bytes()
+        .saturating_add(std::mem::size_of::<CachedScene>() as u64);
+    let Some(full_mesh) = &entry.full_mesh else {
+        return scene_bytes;
+    };
+    let texture_bytes = full_mesh.textures.bytes();
+    let report = full_mesh.report.as_ref();
     let diagnostics_bytes = report.diagnostics.iter().fold(0u64, |bytes, diagnostic| {
         bytes
             .saturating_add(diagnostic.region.capacity() as u64)
@@ -33,24 +159,31 @@ pub(super) fn estimated_cache_bytes(
                         bytes.saturating_add(path.capacity() as u64)
                     }),
             );
-    scene
-        .heap_bytes()
-        .saturating_add(mesh.heap_bytes())
+    scene_bytes
+        .saturating_add(full_mesh.mesh.heap_bytes())
         .saturating_add(texture_bytes)
         .saturating_add(report_bytes)
-        .saturating_add(std::mem::size_of::<CachedScene>() as u64)
 }
 
 pub(super) fn cache_insert(
     cache: &mut Vec<CachedScene>,
-    entry: CachedScene,
-    cache_limit: usize,
-    cache_bytes: u64,
+    entry: &CachedScene,
+    context: &ServeContext,
 ) {
+    let ServeContext {
+        cache_limit,
+        cache_bytes,
+        ..
+    } = *context;
     if cache_limit == 0 {
         return;
     }
 
+    let mut entry = entry.clone();
+    entry.bytes = estimated_cache_bytes(&entry);
+    if let Some(index) = cache_index(cache, &entry.hash, entry.content) {
+        cache.remove(index);
+    }
     let mut total = cache.iter().map(|entry| entry.bytes).sum::<u64>();
     while !cache.is_empty() {
         let count_over = cache.len() + 1 > cache_limit;
@@ -77,15 +210,18 @@ pub(super) fn cache_budget(requested: u64, capacity: &Capacity) -> u64 {
     }
 }
 
-pub(super) fn take_cached(
-    cache: &mut Vec<CachedScene>,
+fn get_cached(
+    cache: &mut [CachedScene],
     hash: &str,
-    content: blockscope_entity_mesh::EntityContentOptions,
+    content: EntityContentOptions,
 ) -> Option<CachedScene> {
-    let index = cache.iter().position(|entry| {
-        entry.hash.eq_ignore_ascii_case(hash)
-            && entry.content.include_entities == content.include_entities
-            && entry.content.include_block_entity_details == content.include_block_entity_details
-    })?;
-    Some(cache.remove(index))
+    let index = cache_index(cache, hash, content)?;
+    cache[..=index].rotate_right(1);
+    Some(cache[0].clone())
+}
+
+fn cache_index(cache: &[CachedScene], hash: &str, content: EntityContentOptions) -> Option<usize> {
+    cache
+        .iter()
+        .position(|entry| entry.hash.eq_ignore_ascii_case(hash) && entry.content == content)
 }

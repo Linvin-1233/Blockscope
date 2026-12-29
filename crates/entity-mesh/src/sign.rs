@@ -25,6 +25,13 @@ pub(crate) fn sign_at(region: &Region, record: &BlockEntity, version: i32) -> Op
     SignGeometry::from_state(dispatch_state(region, record, version).ok()??)
 }
 
+// Only preparation visits overwritten records. Replay indexes visible geometry only.
+#[derive(Default)]
+pub(crate) struct SignAudit {
+    pub owners: BlockDetailOwners,
+    pub text: Option<TextSnapshot>,
+}
+
 pub(crate) fn sign_owners(
     scene: &Scene,
     max_records: usize,
@@ -268,43 +275,53 @@ fn dye_text_color(name: &str) -> u32 {
     }
 }
 
-pub(crate) struct SignOutput {
-    pub quads: Vec<EntityQuad>,
-    pub missing_resources: bool,
+#[cfg(test)]
+struct SignOutput {
+    quads: Vec<EntityQuad>,
+    missing_resources: bool,
 }
 
-pub(crate) fn sign_quads(
+#[cfg(test)]
+fn sign_quads(
     geometry: SignGeometry,
     data: &NbtCompound,
     text: &TextSnapshot,
     texture_offset: Option<u16>,
 ) -> SignOutput {
-    let mut result = Vec::new();
+    let mut quads = Vec::new();
+    let missing_resources = try_sign_quads(geometry, data, text, texture_offset, |quad| {
+        quads.push(quad);
+        Ok::<_, std::convert::Infallible>(())
+    })
+    .unwrap_or_else(|never| match never {});
+    SignOutput {
+        quads,
+        missing_resources,
+    }
+}
+
+pub(crate) fn try_sign_quads<E>(
+    geometry: SignGeometry,
+    data: &NbtCompound,
+    text: &TextSnapshot,
+    texture_offset: Option<u16>,
+    mut emit: impl FnMut(EntityQuad) -> Result<(), E>,
+) -> Result<bool, E> {
+    let options = TextOptions {
+        line_width: if geometry.hanging { 60.0 } else { 90.0 },
+        ..Default::default()
+    };
     let resources = text.diagnostics();
     let mut missing_resources = false;
     for back in [false, true] {
         let (lines, glowing, dark) = components(data, back);
         for (row, line) in lines.iter().enumerate() {
-            let layout = text.layout_first_line(
-                line,
-                &TextOptions {
-                    line_width: if geometry.hanging { 60.0 } else { 90.0 },
-                    ..Default::default()
-                },
-            );
-            missing_resources |= layout.diagnostics.missing_glyphs > 0
-                || layout.diagnostics.font_errors > 0
-                || layout.diagnostics.missing_textures > 0
-                || (!layout.quads.is_empty()
-                    && (resources.font_errors > 0
-                        || resources.missing_textures > 0
-                        || resources.unsupported_providers > 0));
-            let Some(offset) = texture_offset else {
-                continue;
-            };
-            let width = layout.lines.first().map_or(0.0, |l| l.width);
             // A sign displays only the first wrapped fragment of each saved line.
-            for quad in &layout.quads {
+            let diagnostics = text.try_for_each_quad(line, &options, Some(1), |layout, quad| {
+                let Some(offset) = texture_offset else {
+                    return Ok(());
+                };
+                let width = layout.lines[0].width;
                 let order = [3, 2, 1, 0];
                 let make = |dx: f32, dy: f32, depth: f32, color: Rgba| {
                     let positions = order.map(|i| {
@@ -353,15 +370,19 @@ pub(crate) fn sign_quads(
                         (1., 0.),
                         (1., 1.),
                     ] {
-                        result.push(make(x, y, -0.002, rgb_color(dark)));
+                        emit(make(x, y, -0.002, rgb_color(dark)))?;
                     }
                 }
-                result.push(make(0.0, 0.0, 0.0, quad.tint));
-            }
+                emit(make(0.0, 0.0, 0.0, quad.tint))
+            })?;
+            missing_resources |= diagnostics.missing_glyphs > 0
+                || diagnostics.font_errors > 0
+                || diagnostics.missing_textures > 0
+                || (diagnostics.glyphs_rendered > 0
+                    && (resources.font_errors > 0
+                        || resources.missing_textures > 0
+                        || resources.unsupported_providers > 0));
         }
     }
-    SignOutput {
-        quads: result,
-        missing_resources,
-    }
+    Ok(missing_resources)
 }

@@ -76,7 +76,7 @@ fn supervisor_content_defaults_and_request_overrides_reach_workers() {
         "--no-entities",
         "--no-block-entity-details",
     ]);
-    assert_eq!(read_json(&mut lines)["protocolVersion"], 5);
+    assert_eq!(read_json(&mut lines)["protocolVersion"], 6);
     for explicit in [false, true] {
         let mut request = json!({
             "type": "render", "id": "content",
@@ -342,7 +342,7 @@ fn supervisor_reports_video_capabilities_and_timeout() {
         "definitely-not-ffmpeg",
     ]);
     let hello = read_json(&mut lines);
-    assert_eq!(hello["protocolVersion"], 5);
+    assert_eq!(hello["protocolVersion"], 6);
     assert_eq!(hello["videoTimeoutSeconds"], Value::Null);
     assert_eq!(hello["video"]["available"], false);
     assert_eq!(hello["video"]["formats"], json!([]));

@@ -203,6 +203,8 @@ pub(super) fn append(
                 f64::from(first_z(copies, depth_stack_step(depth))),
             ]
         });
+        let copies = if seeded.is_some() { copies } else { 1 };
+        output.check_quads(mesh.quads.len().saturating_mul(copies))?;
         for offset in fallback.into_iter().chain(seeded.into_iter().flatten()) {
             let copy_transform = Transform::translation(offset).then(transform);
             for model_quad in &mesh.quads {

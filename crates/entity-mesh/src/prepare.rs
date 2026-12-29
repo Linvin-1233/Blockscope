@@ -2,7 +2,7 @@ use crate::block_entity::{
     append_block_entity_details_with_materials, collect_block_entity_text_components,
 };
 use crate::sign::{
-    collect_component_fonts, missing_sign_font_diagnostics, sign_fonts, sign_owners,
+    SignAudit, collect_component_fonts, missing_sign_font_diagnostics, sign_fonts, sign_owners,
 };
 use crate::snapshot::build_entity_mesh_for_content;
 use crate::{
@@ -12,19 +12,22 @@ use crate::{
     has_block_entity_details, has_sign_text,
 };
 use blockscope_entity::EntityCatalog;
-use blockscope_item::ItemRenderer;
+use blockscope_item::{ItemRenderer, ItemSnapshot};
 use blockscope_material::{
-    AssetSource, EntityMaterialSet, MaterialSet, MaterialSnapshot, TextureSet,
+    AssetSource, EntityMaterialSet, EntitySnapshot, MaterialSet, MaterialSnapshot, TextureSet,
 };
 use blockscope_mesh::{
     BlockCatalog, Mesh, MeshBuildOptions, MeshLimits, PageProgress, ResolvedBlock,
     build_mesh_parallel_with_options_and_progress,
 };
 use blockscope_scene::{BlockStateKey, Bounds, Scene};
-use blockscope_text::TextRenderer;
+use blockscope_text::{TextRenderer, TextSnapshot};
 use std::collections::BTreeSet;
 use std::fmt;
 use std::sync::OnceLock;
+
+mod stream;
+pub use stream::{PreparedSceneStream, prepare_scene_stream, prepare_scene_stream_with_phases};
 
 #[derive(Debug)]
 pub struct ScenePreparationError {
@@ -282,50 +285,94 @@ pub fn prepare_entity_mesh(
     if budget.is_outermost() {
         budget.reserve_existing(snapshot.map_or(0, |snapshot| snapshot.textures().bytes()))?;
     }
-    let result = prepare_entity_mesh_from_source(
-        scene,
-        source,
-        snapshot,
-        limits,
-        content,
-        max_texture_bytes,
-    );
+    let result = (|| {
+        let (resources, signs) =
+            prepare_resources(scene, source, snapshot, limits, content, max_texture_bytes)?;
+        let (mut mesh, suppressed_blocks) = if let Some(resources) = &resources {
+            let inputs = resources.inputs(snapshot, limits);
+            let mut mesh = build_entity_mesh_for_content(scene, &inputs, content, &signs)?;
+            let suppressed = if content.include_block_entity_details {
+                append_block_entity_details_with_materials(
+                    scene,
+                    source,
+                    snapshot,
+                    &resources.items,
+                    resources.text.as_ref(),
+                    &mut mesh,
+                    limits,
+                )?
+            } else {
+                BTreeSet::new()
+            };
+            (mesh, suppressed)
+        } else {
+            (
+                EntityMesh {
+                    pages: Vec::new(),
+                    textures: snapshot.map(|s| s.textures().clone()).unwrap_or_default(),
+                    statistics: EntityMeshStatistics::default(),
+                    bounds: scene.bounds,
+                    diagnostics: Vec::new(),
+                },
+                BTreeSet::new(),
+            )
+        };
+        let resources = finish_resources(
+            scene,
+            snapshot,
+            resources.as_ref(),
+            &signs,
+            &mesh.textures,
+            &mut mesh.diagnostics,
+            max_texture_bytes,
+        )?;
+        Ok(PreparedEntityMesh {
+            mesh,
+            suppressed_blocks,
+            resources,
+        })
+    })();
     budget.check()?;
     result
 }
 
-fn prepare_entity_mesh_from_source(
+struct Resources {
+    entities: EntitySnapshot,
+    items: ItemSnapshot,
+    text: Option<TextSnapshot>,
+    sign_text: bool,
+    specials: SpecialEntityRegistry,
+}
+
+impl Resources {
+    fn inputs<'a>(
+        &'a self,
+        materials: Option<&'a MaterialSnapshot>,
+        limits: &EntityMeshLimits,
+    ) -> EntityMeshInputs<'a> {
+        EntityMeshInputs {
+            materials,
+            entities: &self.entities,
+            items: Some(&self.items),
+            text: self.text.as_ref(),
+            specials: &self.specials,
+            limits: limits.clone(),
+        }
+    }
+}
+
+fn prepare_resources(
     scene: &Scene,
     source: &AssetSource,
     snapshot: Option<&MaterialSnapshot>,
     limits: &EntityMeshLimits,
     content: EntityContentOptions,
     max_texture_bytes: u64,
-) -> Result<PreparedEntityMesh, ScenePreparationError> {
+) -> Result<(Option<Resources>, SignAudit), ScenePreparationError> {
     let base_bytes = snapshot.map_or(0, |snapshot| snapshot.textures().bytes());
     check_textures(base_bytes, max_texture_bytes)?;
     if !has_supplemental_geometry(scene, content) {
-        return Ok(PreparedEntityMesh {
-            mesh: EntityMesh {
-                pages: Vec::new(),
-                textures: snapshot
-                    .map(|snapshot| snapshot.textures().clone())
-                    .unwrap_or_default(),
-                statistics: EntityMeshStatistics::default(),
-                bounds: scene.bounds,
-                diagnostics: Vec::new(),
-            },
-            suppressed_blocks: BTreeSet::new(),
-            resources: crate::SceneResourceReport {
-                materials: snapshot
-                    .map(|snapshot| snapshot.diagnostics().clone())
-                    .unwrap_or_default(),
-                missing_texture_paths: snapshot
-                    .map(|snapshot| snapshot.textures().missing_paths().to_vec())
-                    .unwrap_or_default(),
-                ..Default::default()
-            },
-        });
+        return Ok((None, SignAudit::default()));
     }
     if content.include_entities {
         let count = scene
@@ -385,6 +432,7 @@ fn prepare_entity_mesh_from_source(
             collect_component_fonts(&component, &mut fonts);
         }
     }
+    let mut audit_text = None;
     let text = if sign_text || !fonts.is_empty() {
         TextRenderer::open(source.fork()?).ok().map(|mut renderer| {
             for font in &fonts {
@@ -402,91 +450,85 @@ fn prepare_entity_mesh_from_source(
             hidden.retain(|font| !visible.contains(font) && !fonts.contains(font));
             // Keep reading overwritten records' fonts for audit. Their resources
             // and diagnostics must not end up in the visible text snapshot.
-            let audit = (!hidden.is_empty()).then(|| {
+            audit_text = (!hidden.is_empty()).then(|| {
                 for font in hidden {
                     let _ = renderer.load_font(&font);
                 }
                 renderer.snapshot()
             });
-            (text, audit)
+            text
         })
     } else {
         None
     };
-    let visible_text = text.as_ref().map(|(visible, _)| visible);
-    let audit_text = text
-        .as_ref()
-        .map(|(visible, audit)| audit.as_ref().unwrap_or(visible));
     source.check_texture_budget()?;
     check_textures(
         base_bytes
             .saturating_add(entity_bytes)
             .saturating_add(items.textures().bytes())
-            .saturating_add(audit_text.map_or(0, |text| text.textures().bytes())),
+            .saturating_add(
+                audit_text
+                    .as_ref()
+                    .or(text.as_ref())
+                    .map_or(0, |text| text.textures().bytes()),
+            ),
         max_texture_bytes,
     )?;
-    drop(stacks);
-    let specials = SpecialEntityRegistry::default();
-    let mut mesh = build_entity_mesh_for_content(
-        scene,
-        &EntityMeshInputs {
-            materials: snapshot,
-            entities: &entities,
-            items: Some(&items),
-            text: visible_text,
-            specials: &specials,
-            limits: limits.clone(),
-        },
-        content,
-        &sign_owners,
-        audit_text,
-    )?;
-    let suppressed_blocks = if content.include_block_entity_details {
-        append_block_entity_details_with_materials(
-            scene,
-            source,
-            snapshot,
-            &items,
-            visible_text,
-            &mut mesh,
-            limits,
-        )?
-    } else {
-        BTreeSet::new()
+    let signs = SignAudit {
+        owners: sign_owners,
+        text: audit_text,
     };
-    if sign_text && let Some(text) = audit_text {
-        mesh.diagnostics
-            .extend(missing_sign_font_diagnostics(scene, text));
-    }
-    check_textures(mesh.textures.bytes(), max_texture_bytes)?;
-    let mut missing_texture_paths = mesh.textures.missing_paths().to_vec();
-    if let Some((_, Some(audit))) = &text {
-        let mut seen: BTreeSet<_> = mesh.textures.missing_paths().iter().collect();
-        missing_texture_paths.extend(
-            audit
-                .textures()
-                .missing_paths()
-                .iter()
-                .filter(|path| seen.insert(path))
-                .cloned(),
-        );
-    }
-    let resources = crate::SceneResourceReport {
+    Ok((
+        Some(Resources {
+            entities,
+            items,
+            text,
+            sign_text,
+            specials: SpecialEntityRegistry::default(),
+        }),
+        signs,
+    ))
+}
+
+fn finish_resources(
+    scene: &Scene,
+    snapshot: Option<&MaterialSnapshot>,
+    resources: Option<&Resources>,
+    signs: &SignAudit,
+    textures: &TextureSet,
+    diagnostics: &mut Vec<crate::EntityMeshDiagnostic>,
+    max_texture_bytes: u64,
+) -> Result<crate::SceneResourceReport, ScenePreparationError> {
+    check_textures(textures.bytes(), max_texture_bytes)?;
+    let mut report = crate::SceneResourceReport {
         materials: snapshot
-            .map(|snapshot| snapshot.diagnostics().clone())
+            .map(|s| s.diagnostics().clone())
             .unwrap_or_default(),
-        entities: entities.diagnostics().clone(),
-        items: items.diagnostics().clone(),
-        text: audit_text
-            .map(|text| text.diagnostics().clone())
-            .unwrap_or_default(),
-        missing_texture_paths,
+        missing_texture_paths: textures.missing_paths().to_vec(),
+        ..Default::default()
     };
-    Ok(PreparedEntityMesh {
-        mesh,
-        suppressed_blocks,
-        resources,
-    })
+    if let Some(resources) = resources {
+        report.entities = resources.entities.diagnostics().clone();
+        report.items = resources.items.diagnostics().clone();
+        if let Some(text) = signs.text.as_ref().or(resources.text.as_ref()) {
+            report.text = text.diagnostics().clone();
+            if resources.sign_text {
+                diagnostics.extend(missing_sign_font_diagnostics(scene, text));
+            }
+        }
+        if let Some(audit) = &signs.text {
+            let mut seen: BTreeSet<_> = textures.missing_paths().iter().collect();
+            report.missing_texture_paths.extend(
+                audit
+                    .textures()
+                    .missing_paths()
+                    .iter()
+                    .filter(|path| seen.insert(path))
+                    .cloned(),
+            );
+        }
+    }
+    Ok(report)
 }
 
 struct OwnedCatalog<'a, C: ?Sized> {
@@ -555,29 +597,29 @@ fn build_blocks<C: BlockCatalog + Sync + ?Sized>(
     Ok((mesh, bounds))
 }
 
-/// Common CLI/service/Worker preparation. Extra layers own their replaced cells exactly once.
-pub fn prepare_scene_mesh(
+fn with_snapshot<T>(
     scene: &Scene,
     materials: Option<&MaterialSet>,
-    limits: &MeshLimits,
-    options: ScenePreparationOptions,
-    progress: Option<PageProgress<'_>>,
-) -> Result<PreparedSceneMesh, ScenePreparationError> {
+    structured: bool,
+    max_texture_bytes: u64,
+    include_entities: bool,
+    prepare: impl FnOnce(MaterialSnapshot, &AssetSource) -> Result<T, ScenePreparationError>,
+) -> Result<T, ScenePreparationError> {
     let empty_source = AssetSource::new();
     let source = materials.map(MaterialSet::source).unwrap_or(&empty_source);
-    let budget = source.texture_budget_scope(options.max_texture_bytes);
+    let budget = source.texture_budget_scope(max_texture_bytes);
     if budget.is_outermost() {
         budget.reserve_existing(materials.map_or(0, |materials| materials.textures().bytes()))?;
     }
     let result = (|| {
         let catalog = EntityCatalog::builtin().map_err(internal)?;
-        let entity_states = if options.content.include_entities {
+        let entity_states = if include_entities {
             collect_block_states(scene, catalog)
         } else {
             Vec::new()
         };
         let snapshot = match materials {
-            Some(materials) if options.mesh.structured => {
+            Some(materials) if structured => {
                 // Structured meshes expose all original palette models. Retain
                 // the existing exception for unused projected portal assets.
                 let palette = scene.regions.iter().flat_map(|region| &region.palette);
@@ -588,7 +630,7 @@ pub fn prepare_scene_mesh(
                 materials.snapshot(states.cloned().chain(entity_states))
             }
             Some(materials) => materials.snapshot_for_scene(scene, entity_states),
-            None if options.mesh.structured => {
+            None if structured => {
                 let palette = scene.regions.iter().flat_map(|region| &region.palette);
                 MaterialSnapshot::color_only(palette.cloned().chain(entity_states))?
             }
@@ -601,72 +643,109 @@ pub fn prepare_scene_mesh(
             }
         };
         source.check_texture_budget()?;
-        let entity_limits = EntityMeshLimits {
-            max_entities: EntityMeshLimits::default().max_entities,
-            max_quads: limits.max_quads,
-            max_vertices: limits.max_vertices,
-            max_pages: limits.max_pages,
-        };
-        let PreparedEntityMesh {
-            mut mesh,
-            suppressed_blocks,
-            resources,
-        } = prepare_entity_mesh(
-            scene,
-            materials,
-            Some(&snapshot),
-            &entity_limits,
-            options.content,
-            options.max_texture_bytes,
-        )?;
-        let quads = usize::try_from(mesh.statistics.quads).map_err(internal)?;
-        let vertices = usize::try_from(mesh.statistics.vertices).map_err(internal)?;
-        let remaining = MeshLimits {
-            max_quads: limits
-                .max_quads
-                .checked_sub(quads)
-                .ok_or_else(|| EntityMeshError::limit("combined quad budget exceeded"))?,
-            max_vertices: limits
-                .max_vertices
-                .checked_sub(vertices)
-                .ok_or_else(|| EntityMeshError::limit("combined vertex budget exceeded"))?,
-            max_pages: limits
-                .max_pages
-                .checked_sub(mesh.pages.len())
-                .ok_or_else(|| EntityMeshError::limit("combined page budget exceeded"))?,
-        };
-        let (mut blocks, block_bounds) = build_blocks(
-            scene,
-            &snapshot,
-            &suppressed_blocks,
-            &remaining,
-            options.threads,
-            options.mesh,
-            progress,
-        )?;
-        let render_bounds = Bounds {
-            min: std::array::from_fn(|axis| mesh.bounds.min[axis].min(block_bounds.min[axis])),
-            max_exclusive: std::array::from_fn(|axis| {
-                mesh.bounds.max_exclusive[axis].max(block_bounds.max_exclusive[axis])
-            }),
-        };
-        let report = SceneRenderReport {
-            schema_version: 1,
-            content: options.content,
-            render_bounds: render_bounds.into(),
-            entities: mesh.statistics.clone(),
-            diagnostics: std::mem::take(&mut mesh.diagnostics),
-            resources,
-        };
-        mesh.append_to(&mut blocks);
-        Ok(PreparedSceneMesh {
-            mesh: blocks,
-            snapshot: materials.is_some().then_some(snapshot),
-            textures: mesh.textures,
-            render_bounds,
-            report,
-        })
+        prepare(snapshot, source)
     })();
     budget.check()?;
     result
+}
+
+fn entity_limits(limits: &MeshLimits) -> EntityMeshLimits {
+    EntityMeshLimits {
+        max_quads: limits.max_quads,
+        max_vertices: limits.max_vertices,
+        max_pages: limits.max_pages,
+        ..Default::default()
+    }
+}
+
+fn block_limits(
+    limits: &MeshLimits,
+    statistics: &EntityMeshStatistics,
+) -> Result<MeshLimits, ScenePreparationError> {
+    let quads = usize::try_from(statistics.quads).map_err(internal)?;
+    let vertices = usize::try_from(statistics.vertices).map_err(internal)?;
+    let pages = usize::try_from(statistics.pages).map_err(internal)?;
+    Ok(MeshLimits {
+        max_quads: limits
+            .max_quads
+            .checked_sub(quads)
+            .ok_or_else(|| EntityMeshError::limit("combined quad budget exceeded"))?,
+        max_vertices: limits
+            .max_vertices
+            .checked_sub(vertices)
+            .ok_or_else(|| EntityMeshError::limit("combined vertex budget exceeded"))?,
+        max_pages: limits
+            .max_pages
+            .checked_sub(pages)
+            .ok_or_else(|| EntityMeshError::limit("combined page budget exceeded"))?,
+    })
+}
+
+fn combined_bounds(blocks: Bounds, extra: Bounds) -> Bounds {
+    Bounds {
+        min: std::array::from_fn(|axis| extra.min[axis].min(blocks.min[axis])),
+        max_exclusive: std::array::from_fn(|axis| {
+            extra.max_exclusive[axis].max(blocks.max_exclusive[axis])
+        }),
+    }
+}
+
+/// Common CLI/service/Worker preparation. Extra layers own their replaced cells exactly once.
+pub fn prepare_scene_mesh(
+    scene: &Scene,
+    materials: Option<&MaterialSet>,
+    limits: &MeshLimits,
+    options: ScenePreparationOptions,
+    progress: Option<PageProgress<'_>>,
+) -> Result<PreparedSceneMesh, ScenePreparationError> {
+    let include_entities = options.content.include_entities;
+    let limit = options.max_texture_bytes;
+    with_snapshot(
+        scene,
+        materials,
+        options.mesh.structured,
+        limit,
+        include_entities,
+        |snapshot, _| {
+            let PreparedEntityMesh {
+                mut mesh,
+                suppressed_blocks,
+                resources,
+            } = prepare_entity_mesh(
+                scene,
+                materials,
+                Some(&snapshot),
+                &entity_limits(limits),
+                options.content,
+                options.max_texture_bytes,
+            )?;
+            let remaining = block_limits(limits, &mesh.statistics)?;
+            let (mut blocks, block_bounds) = build_blocks(
+                scene,
+                &snapshot,
+                &suppressed_blocks,
+                &remaining,
+                options.threads,
+                options.mesh,
+                progress,
+            )?;
+            let render_bounds = combined_bounds(block_bounds, mesh.bounds);
+            let report = SceneRenderReport {
+                schema_version: 1,
+                content: options.content,
+                render_bounds: render_bounds.into(),
+                entities: mesh.statistics.clone(),
+                diagnostics: std::mem::take(&mut mesh.diagnostics),
+                resources,
+            };
+            mesh.append_to(&mut blocks);
+            Ok(PreparedSceneMesh {
+                mesh: blocks,
+                snapshot: materials.is_some().then_some(snapshot),
+                textures: mesh.textures,
+                render_bounds,
+                report,
+            })
+        },
+    )
 }

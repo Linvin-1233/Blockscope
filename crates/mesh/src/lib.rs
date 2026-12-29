@@ -21,8 +21,8 @@ pub use block_entity::{
     block_entity_geometry,
 };
 pub use builder::{
-    MeshStream, PageMesher, PageProgress, SurfaceCatalog, SurfaceScratch, build_mesh,
-    build_mesh_parallel, build_mesh_parallel_with_options,
+    MeshStream, PageMesher, PageProgress, SurfaceCatalog, SurfaceScratch, block_render_bounds,
+    build_mesh, build_mesh_parallel, build_mesh_parallel_with_options,
     build_mesh_parallel_with_options_and_progress, build_mesh_streaming,
     build_mesh_streaming_owned, build_mesh_streaming_owned_with_options,
     build_mesh_streaming_owned_with_options_and_progress, build_mesh_streaming_with_options,
@@ -47,6 +47,8 @@ pub use model::{
 };
 pub use shape::EndPortalSurface;
 pub use sign::{SignGeometry, SignPart};
-pub use view::{ResolvedBlockRef, SceneBlockView, region_palette_id, visit_occupied_pages};
+pub use view::{
+    ResolvedBlockRef, SceneBlockView, check_page_budget, region_palette_id, visit_occupied_pages,
+};
 
 pub const CRATE_NAME: &str = "blockscope-mesh";

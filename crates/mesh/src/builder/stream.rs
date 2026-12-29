@@ -13,6 +13,15 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 const STREAM_PAGES_PER_CHUNK: usize = 32;
+/// Bound the work buffer as well as the page count. Pending greedy faces,
+/// packed faces and their float side tables all scale with this cardinality.
+pub(super) const STREAM_WORK_QUADS: usize =
+    if cfg!(all(target_arch = "wasm32", target_os = "unknown")) {
+        32_768
+    } else {
+        150_000
+    };
+
 /// Build a mesh in bounded page chunks and hand each chunk to `sink`.
 ///
 /// Pages are emitted in the same origin order as [`super::build_mesh`]. The sink may
@@ -246,7 +255,19 @@ impl MeshStream<'_> {
         {
             tables.filter_faces(keep);
         }
-        let worker_count = worker_count(threads, keys.len().min(STREAM_PAGES_PER_CHUNK));
+        let cells_per_page = scene
+            .bounds
+            .size()
+            .map(|axis| axis.min(16) as usize)
+            .into_iter()
+            .product::<usize>();
+        let page_work = tables.max_stream_faces().saturating_mul(cells_per_page);
+        let chunk_size = STREAM_WORK_QUADS
+            .checked_div(page_work)
+            .unwrap_or(STREAM_PAGES_PER_CHUNK)
+            .clamp(1, STREAM_PAGES_PER_CHUNK);
+        let mode = PageMode::Stream(page_work.min(STREAM_WORK_QUADS));
+        let worker_count = worker_count(threads, keys.len().min(chunk_size));
         let workers = Workers::new(worker_count);
         let mut hints = (0..worker_count)
             .map(|_| PageCapacityHint::default())
@@ -254,9 +275,10 @@ impl MeshStream<'_> {
         let mut statistics = MeshStatistics::default();
         let mut completed_pages = 0u64;
 
-        for chunk in keys.chunks(STREAM_PAGES_PER_CHUNK) {
-            let pages =
-                build_page_chunk(scene, &view, &tables, chunk, &workers, options, &mut hints)?;
+        for chunk in keys.chunks(chunk_size) {
+            let pages = build_page_chunk(
+                scene, &view, &tables, chunk, &workers, options, mode, &mut hints,
+            )?;
             let mut mesh_pages = Vec::new();
             for page in pages {
                 accumulate_statistics(&mut statistics, &page.statistics);
@@ -313,6 +335,7 @@ impl MeshStream<'_> {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_page_chunk(
     scene: &Scene,
     view: &SceneBlockView<'_>,
@@ -320,6 +343,7 @@ fn build_page_chunk(
     keys: &[[i32; 3]],
     workers: &Workers,
     options: MeshBuildOptions,
+    mode: PageMode,
     hints: &mut [PageCapacityHint],
 ) -> Result<Vec<PageBuild>, MeshError> {
     let origins = keys
@@ -334,7 +358,7 @@ fn build_page_chunk(
     if active_workers <= 1 {
         let hint = &mut hints[0];
         for (index, &origin) in origins.iter().enumerate() {
-            let page = build_page(scene, view, tables, origin, options, hint, PageMode::Build)?;
+            let page = build_page(scene, view, tables, origin, options, hint, mode)?;
             slots[index]
                 .set(page)
                 .map_err(|_| MeshError::limit("duplicate mesh page slot"))?;
@@ -346,7 +370,7 @@ fn build_page_chunk(
                 let Some(&origin) = origins.get(index) else {
                     break;
                 };
-                match build_page(scene, view, tables, origin, options, hint, PageMode::Build) {
+                match build_page(scene, view, tables, origin, options, hint, mode) {
                     Ok(page) => {
                         assert!(slots[index].set(page).is_ok(), "mesh page slot set twice");
                     }

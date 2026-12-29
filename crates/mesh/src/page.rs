@@ -331,6 +331,23 @@ impl PaletteTables {
             .unwrap_or(0)
             + 6
     }
+
+    pub(crate) fn max_stream_faces(&self) -> usize {
+        self.regions
+            .iter()
+            .flatten()
+            .filter(|block| !block.is_air)
+            .map(|block| {
+                let model = if block.fluid.is_none() || block.waterlogged {
+                    block.quad_cache.iter().filter(|face| !face.skip).count()
+                } else {
+                    0
+                };
+                model + if block.fluid.is_some() { 6 } else { 0 }
+            })
+            .max()
+            .unwrap_or(0)
+    }
     pub(crate) fn bytes(&self) -> usize {
         self.regions.capacity() * size_of::<Vec<PaletteBlock>>()
             + self.suppressed_models.capacity() * size_of::<[i64; 3]>()

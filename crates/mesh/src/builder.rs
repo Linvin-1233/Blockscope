@@ -13,6 +13,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::thread;
 
+mod bounds;
+pub use bounds::block_render_bounds;
 mod count;
 mod fluid;
 mod gateway;
@@ -32,7 +34,21 @@ pub use stream::{
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum PageMode {
     Build,
+    Stream(usize),
     Count,
+}
+
+impl PageMode {
+    fn check_stream_quads(self, count: usize, origin: [i32; 3]) -> Result<(), MeshError> {
+        if let Self::Stream(limit) = self
+            && count > limit
+        {
+            return Err(MeshError::limit(format!(
+                "stream page {origin:?} exceeds the temporary budget of {limit} quads"
+            )));
+        }
+        Ok(())
+    }
 }
 
 /// Reports `(completed_pages, total_pages)` during mesh construction.
@@ -400,6 +416,14 @@ impl<'a> PageMesher<'a> {
 
     /// Build one page. `origin` must be aligned to the 16-block page grid.
     pub fn build_page(&mut self, origin: [i32; 3]) -> Result<MeshPage, MeshError> {
+        self.build_page_with_mode(origin, PageMode::Build)
+    }
+
+    fn build_page_with_mode(
+        &mut self,
+        origin: [i32; 3],
+        mode: PageMode,
+    ) -> Result<MeshPage, MeshError> {
         if origin.iter().any(|value| value.rem_euclid(16) != 0) {
             return Err(MeshError::coordinate(
                 "page origin must be aligned to the 16-block grid",
@@ -412,7 +436,7 @@ impl<'a> PageMesher<'a> {
             origin,
             self.options,
             &mut self.hint,
-            PageMode::Build,
+            mode,
         )?;
         Ok(MeshPage {
             origin: page.origin,
@@ -463,10 +487,10 @@ fn build_page(
     let end = [base[0] + 16, base[1] + 16, base[2] + 16];
     let grid = PageGrid::fill(scene, view, tables, origin);
     let non_air = grid.inner_non_air();
-    let capacity = if mode == PageMode::Build {
-        hint.capacity(non_air)
-    } else {
-        0
+    let capacity = match mode {
+        PageMode::Build => hint.capacity(non_air),
+        PageMode::Stream(limit) => hint.capacity(non_air).min(limit),
+        PageMode::Count => 0,
     };
     let page_key = [
         origin[0].div_euclid(16),
@@ -530,13 +554,13 @@ fn build_page(
                         mode,
                         &mut pending,
                         options.structured,
-                    );
+                    )?;
                 }
             }
         }
     }
 
-    if mode == PageMode::Build {
+    if mode != PageMode::Count {
         if let Some(mut pending) = pending {
             merge_page_quads(&mut pending, &mut page.statistics);
             page.quads.reserve(pending.len());
@@ -680,7 +704,7 @@ fn limit_error(quads: u64, vertices: u64, pages: u64, limits: &MeshLimits) -> Me
     }
 }
 
-fn page_origin_of(coord: [i32; 3]) -> Result<[i32; 3], MeshError> {
+pub(crate) fn page_origin_of(coord: [i32; 3]) -> Result<[i32; 3], MeshError> {
     let mut origin = [0i32; 3];
     for (axis, value) in origin.iter_mut().enumerate() {
         let page = i64::from(coord[axis]) * 16;

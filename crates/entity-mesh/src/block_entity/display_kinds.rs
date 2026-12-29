@@ -26,7 +26,7 @@ fn root(resolved: &ResolvedEntity, units: f64) -> Transform {
         .then(Transform::scale([f64::from(resolved.pose.scale); 3]))
 }
 #[allow(clippy::too_many_arguments)]
-pub(super) fn append(
+pub(super) fn append<E: From<EntityMeshError>>(
     output: &mut DetailOutput,
     target: &mut TextureSet,
     entity: &Entity,
@@ -37,9 +37,17 @@ pub(super) fn append(
     items: &ItemSnapshot,
     text: Option<&TextSnapshot>,
     version: i32,
-) -> Result<(), EntityMeshError> {
+    mut emit_text: impl FnMut(&TextureSet, EntityQuad) -> Result<(), E>,
+) -> Result<(), E> {
     // Each ordinary renderer starts at its own local origin and uses its own
     // immutable texture table. The spawner transform wraps that entire result.
+    let placement = embedding(resolved);
+    let mut remap = BTreeMap::new();
+    let mut place = |target: &mut TextureSet, source: &TextureSet, mut quad: EntityQuad| {
+        quad.texture = copy_texture(target, source, quad.texture, &mut remap)?;
+        quad.transform(placement);
+        Ok::<_, EntityMeshError>(quad)
+    };
     let (quads, source) = match (&resolved.model, &resolved.variant.model) {
         (ResolvedModel::Block, VariantModel::Block(block)) => {
             match crate::block_quads(block, entity, Some(blocks), root(resolved, 1.0)) {
@@ -121,17 +129,36 @@ pub(super) fn append(
             {
                 return Ok(());
             }
-            let display = crate::display_quads(
-                entity,
-                variant,
-                Some(blocks),
-                Some(items),
-                text,
-                0,
-                0,
-                version,
-                [0.0; 3],
-            );
+            let display = if let (DisplayKind::Text, Some(fonts)) = (variant.display_kind, text) {
+                // Text can span many batches within a single saved preview.
+                crate::display::try_display_quads(
+                    entity,
+                    variant,
+                    Some(blocks),
+                    Some(items),
+                    text,
+                    0,
+                    0,
+                    version,
+                    [0.0; 3],
+                    |quad| {
+                        let quad = place(target, fonts.textures(), quad)?;
+                        emit_text(target, quad)
+                    },
+                )?
+            } else {
+                crate::display_quads(
+                    entity,
+                    variant,
+                    Some(blocks),
+                    Some(items),
+                    text,
+                    0,
+                    0,
+                    version,
+                    [0.0; 3],
+                )
+            };
             if display.missing_item {
                 output.diagnostic(
                     MISSING_ITEM,
@@ -206,12 +233,8 @@ pub(super) fn append(
     if material.textures.iter().any(|entry| entry.missing) {
         output.missing_texture("spawn_data.entity");
     }
-    let placement = embedding(resolved);
-    let mut remap = BTreeMap::new();
-    for mut quad in quads {
-        quad.texture = copy_texture(target, source, quad.texture, &mut remap)?;
-        quad.transform(placement);
-        output.quads.push(quad);
+    for quad in quads {
+        output.quads.push(place(target, source, quad)?);
     }
     Ok(())
 }

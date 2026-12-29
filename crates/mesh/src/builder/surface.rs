@@ -10,16 +10,16 @@ pub(super) fn emit_cell(
     mode: PageMode,
     pending: &mut Option<Vec<PendingQuad>>,
     structured: bool,
-) {
+) -> Result<(), MeshError> {
     let cell = grid.get(local);
     let Some(palette_block) = tables.block(cell) else {
-        return;
+        return Ok(());
     };
     let local_index = PageGrid::local_index(local);
 
     page.statistics.blocks_visited += 1;
     if palette_block.is_air {
-        return;
+        return Ok(());
     }
 
     page.statistics.blocks_rendered += 1;
@@ -31,7 +31,7 @@ pub(super) fn emit_cell(
         && palette_block.all_quads_cullable
         && grid.all_neighbors_occlude(local_index)
     {
-        return;
+        return Ok(());
     }
 
     let local_position = local.map(|v| (v - 1) as f32);
@@ -44,6 +44,7 @@ pub(super) fn emit_cell(
         } else {
             &palette_block.block
         };
+        let stored_quads = page.quads.len() + pending.as_ref().map_or(0, Vec::len);
         fluid::emit_fluid_block(
             page,
             grid,
@@ -53,9 +54,10 @@ pub(super) fn emit_cell(
             style,
             fluid,
             mode,
-        );
+            stored_quads,
+        )?;
         if !palette_block.waterlogged {
-            return;
+            return Ok(());
         }
     }
 
@@ -63,7 +65,7 @@ pub(super) fn emit_cell(
     // Waterlogged layers above are still emitted; only the shared base model
     // (and its structured instance) is replaced by supplemental geometry.
     if tables.suppresses_model(page.origin, local) {
-        return;
+        return Ok(());
     }
 
     // Structured builds collect the per-instance view of this
@@ -73,7 +75,7 @@ pub(super) fn emit_cell(
     // from the neighbourhood rather than the shared model.
     let mut visible_quads: Vec<u8> = Vec::new();
     let mut instance_ao: Vec<[u8; 4]> = Vec::new();
-    let collecting = structured && mode == PageMode::Build;
+    let collecting = structured && mode != PageMode::Count;
     let quad_start = page.quads.len() as u32;
 
     for (quad_index, (model_quad, cached)) in palette_block
@@ -93,6 +95,10 @@ pub(super) fn emit_cell(
         if mode == PageMode::Count || cached.skip {
             continue;
         }
+        mode.check_stream_quads(
+            page.quads.len() + pending.as_ref().map_or(0, Vec::len) + 1,
+            page.origin,
+        )?;
 
         let color = if model_quad.texture == NO_TEXTURE {
             palette_block.block.color
@@ -187,6 +193,7 @@ pub(super) fn emit_cell(
             quad_range: (quad_start, quad_end),
         });
     }
+    Ok(())
 }
 
 /// Resolved models and neighborhood rules. No scene mesh is retained.
@@ -286,7 +293,8 @@ impl SurfaceScratch {
             PageMode::Build,
             &mut None,
             false,
-        );
+        )
+        .expect("unbounded cell surface");
         page.quads.iter().map(|q| {
             (
                 q,

@@ -64,6 +64,35 @@ fn write_item_model(root: &std::path::Path, item_id: &str) {
 }
 
 #[test]
+fn stream_replays_camera_facing_item_models_with_page_local_offsets() {
+    use blockscope_entity_mesh::{prepare_scene_mesh, prepare_scene_stream};
+    use std::ops::ControlFlow;
+
+    let dir = tempfile::tempdir().unwrap();
+    write_item_model(dir.path(), "snowball");
+    let mut source = AssetSource::new();
+    source.add_dir(dir.path()).unwrap();
+    let materials = blockscope_material::MaterialSet::open(source).unwrap();
+    let scene = scene(entity("snowball"), 3465);
+    let options = Default::default();
+    let limits = Default::default();
+    let full = prepare_scene_mesh(&scene, Some(&materials), &limits, options, None).unwrap();
+    let stream = prepare_scene_stream(&scene, Some(&materials), &limits, options).unwrap();
+    assert!(stream.requires_cpu);
+    assert_eq!(stream.render_bounds, full.render_bounds);
+    let mut pages = Vec::new();
+    let flow = stream
+        .try_stream_pages(None, |batch| {
+            pages.extend(batch);
+            ControlFlow::<()>::Continue(())
+        })
+        .unwrap();
+    assert_eq!(flow, ControlFlow::Continue(full.mesh.statistics));
+    assert_eq!(pages, full.mesh.pages);
+    assert!(pages[0].quads[0].model_billboard(&pages[0]).is_some());
+}
+
+#[test]
 fn thrown_items_default_from_entity_type_without_saved_item_compounds() {
     let catalog = EntityCatalog::builtin().unwrap();
     let dir = tempfile::tempdir().unwrap();

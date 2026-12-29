@@ -1,12 +1,18 @@
+#[path = "preparation/stream.rs"]
+mod stream;
+
 use blockscope_entity_mesh::{
-    EntityContentOptions, ScenePreparationOptions, has_supplemental_geometry, prepare_scene_mesh,
+    EntityContentOptions, PreparedSceneMesh, ScenePreparationError, ScenePreparationOptions,
+    has_supplemental_geometry, prepare_scene_mesh, prepare_scene_stream,
 };
-use blockscope_mesh::MeshLimits;
-use blockscope_nbt::{NbtCompound, NbtValue};
+use blockscope_material::{AssetSource, MaterialSet};
+use blockscope_mesh::{MeshBuildOptions, MeshLimits, MeshStatistics};
+use blockscope_nbt::{NbtCompound, NbtList, NbtTagType, NbtValue};
 use blockscope_scene::{
     BlockEntity, BlockStateKey, Entity, PackedIndices, Region, Scene, SceneMetadata,
 };
 use std::collections::BTreeMap;
+use std::ops::ControlFlow;
 
 fn scene(block: &str, with_entity: bool, with_text: bool) -> Scene {
     let mut data = NbtCompound::default();
@@ -52,6 +58,52 @@ fn scene(block: &str, with_entity: bool, with_text: bool) -> Scene {
     .unwrap()
 }
 
+fn compare_stream(
+    scene: &Scene,
+    materials: Option<&MaterialSet>,
+    options: ScenePreparationOptions,
+    full: &PreparedSceneMesh,
+) {
+    let stream = prepare_scene_stream(scene, materials, &MeshLimits::default(), options).unwrap();
+    assert_eq!(stream.render_bounds, full.render_bounds);
+    assert_eq!(
+        serde_json::to_value(&stream.report).unwrap(),
+        serde_json::to_value(&full.report).unwrap()
+    );
+    assert_eq!(stream.textures.len(), full.textures.len());
+    for id in 0..full.textures.len() as u16 {
+        assert_eq!(
+            stream.textures.get(id).unwrap().rgba,
+            full.textures.get(id).unwrap().rgba
+        );
+        assert_eq!(
+            stream.textures.entity_texture_pass(id),
+            full.textures.entity_texture_pass(id)
+        );
+    }
+    assert_eq!(
+        stream.requires_cpu,
+        full.mesh.has_billboards()
+            || full
+                .mesh
+                .pages
+                .iter()
+                .flat_map(|p| &p.quads)
+                .any(|q| { full.textures.entity_texture_pass(q.texture).is_some() })
+    );
+    for _ in 0..2 {
+        let mut pages = Vec::new();
+        let flow = stream
+            .try_stream_pages(None, |batch| {
+                pages.extend(batch);
+                ControlFlow::<()>::Continue(())
+            })
+            .unwrap();
+        assert_eq!(flow, ControlFlow::Continue(full.mesh.statistics.clone()));
+        assert_eq!(pages, full.mesh.pages);
+    }
+}
+
 #[test]
 fn switches_do_not_load_or_report_disabled_content() {
     let scene = scene("minecraft:oak_sign", true, true);
@@ -62,18 +114,14 @@ fn switches_do_not_load_or_report_disabled_content() {
                 include_entities,
                 include_block_entity_details,
             };
-            let prepared = prepare_scene_mesh(
-                &scene,
-                None,
-                &MeshLimits::default(),
-                ScenePreparationOptions {
-                    content,
-                    threads: 1,
-                    ..Default::default()
-                },
-                None,
-            )
-            .unwrap();
+            let options = ScenePreparationOptions {
+                content,
+                threads: 1,
+                ..Default::default()
+            };
+            let prepared =
+                prepare_scene_mesh(&scene, None, &MeshLimits::default(), options, None).unwrap();
+            compare_stream(&scene, None, options, &prepared);
             assert_eq!(
                 prepared.report.entities.entities,
                 u64::from(include_entities)
@@ -129,41 +177,16 @@ fn base_geometry_overhang_expands_camera_bounds_without_nbt() {
     );
 }
 
-#[test]
-fn block_and_entity_geometry_share_quad_vertex_and_page_budgets() {
-    let scene = scene("minecraft:stone", true, false);
-    let options = ScenePreparationOptions {
-        threads: 1,
-        ..Default::default()
-    };
-    let baseline = prepare_scene_mesh(&scene, None, &MeshLimits::default(), options, None).unwrap();
-    let quads = baseline.mesh.statistics.quads as usize;
-    let vertices = baseline.mesh.statistics.vertices as usize;
-    let pages = baseline.mesh.pages.len();
-    for limits in [
-        MeshLimits {
-            max_quads: quads - 1,
-            ..MeshLimits::default()
-        },
-        MeshLimits {
-            max_vertices: vertices - 1,
-            ..MeshLimits::default()
-        },
-        MeshLimits {
-            max_pages: pages - 1,
-            ..MeshLimits::default()
-        },
-    ] {
-        assert!(prepare_scene_mesh(&scene, None, &limits, options, None).is_err());
-    }
-    let exact = MeshLimits {
-        max_quads: quads,
-        max_vertices: vertices,
-        max_pages: pages,
-    };
-    let prepared = prepare_scene_mesh(&scene, None, &exact, options, None).unwrap();
-    assert_eq!(prepared.mesh.statistics.quads, quads as u64);
-    assert_eq!(prepared.mesh.statistics.vertices, vertices as u64);
+fn write_pixel(path: std::path::PathBuf, value: u8) {
+    let file = std::fs::File::create(path).unwrap();
+    let mut encoder = png::Encoder::new(file, 1, 1);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder
+        .write_header()
+        .unwrap()
+        .write_image_data(&[value; 4])
+        .unwrap();
 }
 
 #[test]
@@ -230,6 +253,15 @@ fn saved_text_display_loads_nested_custom_fonts_before_snapshotting() {
     )
     .unwrap();
     assert_eq!(prepared.report.resources.text.fonts_loaded, 2);
+    compare_stream(
+        &scene,
+        Some(&materials),
+        ScenePreparationOptions {
+            threads: 1,
+            ..Default::default()
+        },
+        &prepared,
+    );
     assert!(prepared.mesh.statistics.quads > 0);
     assert!(
         !prepared

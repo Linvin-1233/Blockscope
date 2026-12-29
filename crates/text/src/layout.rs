@@ -34,19 +34,21 @@ pub struct TextLayout {
     pub diagnostics: TextDiagnostics,
 }
 
-pub(crate) fn layout(
+pub(crate) fn layout<E>(
     fonts: &HashMap<String, Arc<FontSet>>,
     white_texture: u16,
     missing_texture: u16,
     component: &TextComponent,
     options: &TextOptions,
     line_limit: Option<usize>,
-) -> TextLayout {
+    mut emit: impl FnMut(&mut TextLayout, TextQuad) -> Result<(), E>,
+) -> Result<TextLayout, E> {
     let mut diagnostics = TextDiagnostics::default();
     let mut runs = Vec::new();
     flatten(component, &mut runs, &mut diagnostics);
 
-    let placements = build_placements(fonts, missing_texture, &runs, options, &mut diagnostics);
+    let fallback = missing_glyph(missing_texture);
+    let placements = build_placements(fonts, &fallback, &runs, options, &mut diagnostics);
     let mut wrapped = wrap(placements, options.line_width);
     if let Some(limit) = line_limit {
         wrapped.truncate(limit);
@@ -58,10 +60,9 @@ pub(crate) fn layout(
         .map(|placements| line_width(placements))
         .collect();
     let max_width = widths.iter().copied().fold(0.0f32, f32::max);
-    let mut lines = Vec::new();
-    let mut quads = Vec::new();
+    let mut lines = Vec::with_capacity(wrapped.len());
 
-    for (line_index, (placements, &width)) in wrapped.iter().zip(&widths).enumerate() {
+    for (line_index, width) in widths.into_iter().enumerate() {
         let line_x = match options.alignment {
             TextAlignment::Left => 0.0,
             TextAlignment::Center => (max_width - width).max(0.0) / 2.0,
@@ -73,34 +74,28 @@ pub(crate) fn layout(
             y: line_y,
             width,
         });
-
-        let mut cursor = line_x;
-        for placement in placements {
-            emit_placement(
-                &mut quads,
-                white_texture,
-                &placement.glyph,
-                &placement.style,
-                cursor,
-                line_y,
-                options,
-                &mut diagnostics,
-            );
-            cursor += placement.advance;
-        }
     }
 
+    let height = lines.len() as f32 * LINE_HEIGHT;
+    let mut layout = TextLayout {
+        width: max_width,
+        height,
+        lines,
+        quads: Vec::new(),
+        diagnostics,
+    };
     if let Some(background) = options.background
         && background.a > 0
     {
         let background = with_opacity(background, options.opacity);
-        let height = lines.len() as f32 * LINE_HEIGHT;
-        let left = lines
+        let left = layout
+            .lines
             .iter()
             .filter(|line| line.width > 0.0)
             .map(|line| line.x)
             .fold(f32::INFINITY, f32::min);
-        let right = lines
+        let right = layout
+            .lines
             .iter()
             .filter(|line| line.width > 0.0)
             .map(|line| line.x + line.width)
@@ -108,8 +103,8 @@ pub(crate) fn layout(
         if right > left && height > 0.0 && background.a > 0 {
             // Vanilla pads the background one pixel past the glyph bounds on
             // every side.
-            quads.insert(
-                0,
+            emit(
+                &mut layout,
                 rect_quad(
                     left - 1.0,
                     -1.0,
@@ -120,17 +115,31 @@ pub(crate) fn layout(
                     RenderLayer::Translucent,
                     0.0,
                 ),
-            );
+            )?;
         }
     }
 
-    TextLayout {
-        width: max_width,
-        height: lines.len() as f32 * LINE_HEIGHT,
-        lines,
-        quads,
-        diagnostics,
+    for (index, placements) in wrapped.into_iter().enumerate() {
+        let TextLine {
+            x: mut cursor, y, ..
+        } = layout.lines[index];
+        for placement in placements {
+            if !placement.glyph.is_empty() {
+                emit_placement(
+                    &mut |quad| emit(&mut layout, quad),
+                    white_texture,
+                    placement.glyph,
+                    placement.style,
+                    cursor,
+                    y,
+                    options,
+                )?;
+                layout.diagnostics.glyphs_rendered += 1;
+            }
+            cursor += placement.advance;
+        }
     }
+    Ok(layout)
 }
 
 pub(crate) fn uses_unavailable_font(
@@ -156,24 +165,22 @@ fn requested_font<'a>(style: &'a TextStyle, option_font: &'a str) -> &'a str {
     }
 }
 
-#[derive(Clone)]
-struct Placement {
-    glyph: Glyph,
-    style: TextStyle,
+struct Placement<'a> {
+    glyph: &'a Glyph,
+    style: &'a TextStyle,
     advance: f32,
     space: bool,
     newline: bool,
 }
 
-fn build_placements(
-    fonts: &HashMap<String, Arc<FontSet>>,
-    missing_texture: u16,
-    runs: &[StyledRun],
+fn build_placements<'a>(
+    fonts: &'a HashMap<String, Arc<FontSet>>,
+    fallback: &'a Glyph,
+    runs: &'a [StyledRun],
     options: &TextOptions,
     diagnostics: &mut TextDiagnostics,
-) -> Vec<Placement> {
+) -> Vec<Placement<'a>> {
     let default_font = fonts.get(DEFAULT_FONT);
-    let fallback = missing_glyph(missing_texture);
     let option_font = crate::font::normalize_font_id(&options.font);
     let mut placements = Vec::new();
 
@@ -185,8 +192,8 @@ fn build_placements(
         for character in run.text.chars() {
             if character == '\n' {
                 placements.push(Placement {
-                    glyph: fallback.clone(),
-                    style: run.style.clone(),
+                    glyph: fallback,
+                    style: &run.style,
                     advance: 0.0,
                     space: false,
                     newline: true,
@@ -205,12 +212,11 @@ fn build_placements(
             }
             let glyph = direct
                 .or_else(|| default_font.and_then(|font| font.glyph('?')))
-                .unwrap_or(&fallback)
-                .clone();
+                .unwrap_or(fallback);
             placements.push(Placement {
                 advance: glyph.advance,
                 glyph,
-                style: run.style.clone(),
+                style: &run.style,
                 space: character.is_whitespace(),
                 newline: false,
             });
@@ -219,7 +225,7 @@ fn build_placements(
     placements
 }
 
-fn line_width(placements: &[Placement]) -> f32 {
+fn line_width(placements: &[Placement<'_>]) -> f32 {
     placements
         .iter()
         .rev()
@@ -228,10 +234,10 @@ fn line_width(placements: &[Placement]) -> f32 {
         .sum()
 }
 
-fn wrap(placements: Vec<Placement>, line_width: f32) -> Vec<Vec<Placement>> {
+fn wrap(placements: Vec<Placement<'_>>, line_width: f32) -> Vec<Vec<Placement<'_>>> {
     let line_width = line_width.max(1.0);
     let mut lines = Vec::new();
-    let mut line: Vec<Placement> = Vec::new();
+    let mut line: Vec<Placement<'_>> = Vec::new();
     let mut width = 0.0f32;
     let mut last_space = None;
 
@@ -270,20 +276,15 @@ fn wrap(placements: Vec<Placement>, line_width: f32) -> Vec<Vec<Placement>> {
     lines
 }
 
-#[allow(clippy::too_many_arguments)]
-fn emit_placement(
-    quads: &mut Vec<TextQuad>,
+fn emit_placement<E>(
+    emit: &mut impl FnMut(TextQuad) -> Result<(), E>,
     white_texture: u16,
     glyph: &Glyph,
     style: &TextStyle,
     x: f32,
     line_y: f32,
     options: &TextOptions,
-    diagnostics: &mut TextDiagnostics,
-) {
-    if glyph.is_empty() {
-        return;
-    }
+) -> Result<(), E> {
     let y = line_y + (7.0 - glyph.ascent);
     let tint = with_opacity(style.color, options.opacity);
     let layer = if options.see_through || glyph.translucent || tint.a < 255 {
@@ -298,12 +299,11 @@ fn emit_placement(
     };
     let shadow_tint = Rgba::new(tint.r / 4, tint.g / 4, tint.b / 4, tint.a);
 
-    emit_glyph(quads, white_texture, glyph, x, y, shear, tint, layer);
-    diagnostics.glyphs_rendered += 1;
+    emit_glyph(emit, white_texture, glyph, x, y, shear, tint, layer)?;
 
     if options.shadow {
         emit_glyph(
-            quads,
+            emit,
             white_texture,
             glyph,
             x + glyph.shadow_offset,
@@ -311,11 +311,11 @@ fn emit_placement(
             shear,
             shadow_tint,
             layer,
-        );
+        )?;
     }
     if style.bold {
         emit_glyph(
-            quads,
+            emit,
             white_texture,
             glyph,
             x + glyph.bold_offset,
@@ -323,10 +323,10 @@ fn emit_placement(
             shear,
             tint,
             layer,
-        );
+        )?;
     }
     if style.underlined {
-        quads.push(rect_quad(
+        emit(rect_quad(
             x,
             line_y + 8.0,
             glyph.advance,
@@ -335,10 +335,10 @@ fn emit_placement(
             tint,
             layer,
             0.0,
-        ));
+        ))?;
     }
     if style.strikethrough {
-        quads.push(rect_quad(
+        emit(rect_quad(
             x,
             line_y + 3.5,
             glyph.advance,
@@ -347,13 +347,14 @@ fn emit_placement(
             tint,
             layer,
             0.0,
-        ));
+        ))?;
     }
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
-fn emit_glyph(
-    quads: &mut Vec<TextQuad>,
+fn emit_glyph<E>(
+    emit: &mut impl FnMut(TextQuad) -> Result<(), E>,
     white_texture: u16,
     glyph: &Glyph,
     x: f32,
@@ -361,9 +362,9 @@ fn emit_glyph(
     shear: f32,
     tint: Rgba,
     layer: RenderLayer,
-) {
+) -> Result<(), E> {
     if let Some(texture) = glyph.texture {
-        quads.push(TextQuad {
+        return emit(TextQuad {
             vertices: [
                 [x + shear, y],
                 [x + glyph.width + shear, y],
@@ -375,7 +376,6 @@ fn emit_glyph(
             tint,
             layer,
         });
-        return;
     }
 
     for run in &glyph.runs {
@@ -383,7 +383,7 @@ fn emit_glyph(
         let top = y + run.y * glyph.scale;
         let width = run.width * glyph.scale;
         let height = run.height * glyph.scale;
-        quads.push(TextQuad {
+        emit(TextQuad {
             vertices: [
                 [left + shear, top],
                 [left + width + shear, top],
@@ -394,8 +394,9 @@ fn emit_glyph(
             texture: white_texture,
             tint,
             layer,
-        });
+        })?;
     }
+    Ok(())
 }
 
 fn missing_glyph(texture: u16) -> Glyph {

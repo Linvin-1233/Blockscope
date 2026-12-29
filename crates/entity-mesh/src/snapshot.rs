@@ -1,19 +1,20 @@
 use crate::Transform;
-use crate::block_entity::BlockDetailOwners;
 use crate::diagnostics::{
     EntityMeshDiagnostic, INVALID_DISPLAY, MISSING_ITEM, MISSING_MODEL, MISSING_SPECIAL,
     MISSING_TEXT, MISSING_TEXTURE, UNKNOWN_ENTITY,
 };
 use crate::error::EntityMeshError;
 use crate::mesh::{
-    EntityKindCounts, EntityMesh, EntityMeshLimits, EntityMeshStatistics, PageBuilder,
+    EntityKindCounts, EntityMesh, EntityMeshLimits, EntityMeshStatistics, PageBuilder, page_origin,
 };
 use crate::parts::{PartsInput, build_parts};
+use crate::sign::SignAudit;
 use crate::special::SpecialEntityRegistry;
-use crate::texture::TextureSources;
+use crate::texture::{TextureOffsets, TextureSources};
 use blockscope_entity::{EntityState, ModelFamily, ResolvedModel, VariantModel};
 use blockscope_item::ItemSnapshot;
-use blockscope_material::{EntitySnapshot, MaterialSnapshot};
+use blockscope_material::{EntitySnapshot, MaterialSnapshot, TextureSet};
+use blockscope_mesh::{BillboardMode, ModelBillboard};
 use blockscope_scene::{Bounds, Scene};
 use blockscope_text::TextSnapshot;
 
@@ -30,13 +31,15 @@ pub fn build_entity_mesh(
     scene: &Scene,
     inputs: &EntityMeshInputs<'_>,
 ) -> Result<EntityMesh, EntityMeshError> {
-    let sign_owners = crate::sign::sign_owners(scene, inputs.limits.max_entities)?;
+    let signs = SignAudit {
+        owners: crate::sign::sign_owners(scene, inputs.limits.max_entities)?,
+        text: None,
+    };
     build_entity_mesh_for_content(
         scene,
         inputs,
         crate::EntityContentOptions::default(),
-        &sign_owners,
-        inputs.text,
+        &signs,
     )
 }
 
@@ -44,8 +47,7 @@ pub(crate) fn build_entity_mesh_for_content(
     scene: &Scene,
     inputs: &EntityMeshInputs<'_>,
     content: crate::EntityContentOptions,
-    sign_owners: &BlockDetailOwners,
-    audit_text: Option<&TextSnapshot>,
+    signs: &SignAudit,
 ) -> Result<EntityMesh, EntityMeshError> {
     let texture_sources = TextureSources::merge_snapshots(
         inputs.materials,
@@ -54,30 +56,93 @@ pub(crate) fn build_entity_mesh_for_content(
         inputs.text,
     )?;
     let mut builder = PageBuilder::new(inputs.limits.clone());
+    let mut summary = visit_records::<true, _>(
+        scene,
+        inputs,
+        &texture_sources.textures,
+        texture_sources.offsets(),
+        signs,
+        records(scene, content),
+        |_, origin, quad, model| builder.push_with_model(origin, quad, model),
+    )?;
+    let pages = builder.finish();
+    summary.statistics.pages = pages.len() as u64;
+    Ok(EntityMesh {
+        pages,
+        textures: texture_sources.textures,
+        statistics: summary.statistics,
+        bounds: summary.bounds,
+        diagnostics: summary.diagnostics,
+    })
+}
+
+pub(crate) struct Summary {
+    pub statistics: EntityMeshStatistics,
+    pub bounds: Bounds,
+    pub diagnostics: Vec<EntityMeshDiagnostic>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Record {
+    Entity(usize, usize),
+    Block(usize, usize),
+}
+
+pub(crate) fn records(
+    scene: &Scene,
+    content: crate::EntityContentOptions,
+) -> impl Iterator<Item = Record> + '_ {
+    let regions = scene.regions.iter().enumerate();
+    let entities = regions
+        .clone()
+        .filter(move |_| content.include_entities)
+        .flat_map(|(r, region)| (0..region.entities.len()).map(move |i| Record::Entity(r, i)));
+    let blocks = regions
+        .filter(move |_| content.include_block_entity_details)
+        .flat_map(|(r, region)| (0..region.block_entities.len()).map(move |i| Record::Block(r, i)));
+    entities.chain(blocks)
+}
+
+pub(crate) fn visit_records<const REPORT: bool, E: From<EntityMeshError>>(
+    scene: &Scene,
+    inputs: &EntityMeshInputs<'_>,
+    textures: &TextureSet,
+    offsets: TextureOffsets,
+    signs: &SignAudit,
+    records: impl IntoIterator<Item = Record>,
+    mut emit: impl FnMut(Record, [i32; 3], &crate::EntityQuad, Option<ModelBillboard>) -> Result<(), E>,
+) -> Result<Summary, E> {
     let mut statistics = EntityMeshStatistics::default();
     let mut diagnostics = Vec::new();
     let mut bounds = scene.bounds;
-    let mut any_geometry = false;
-
-    for region in &scene.regions {
-        let data_version = if region.data_version != 0 {
-            region.data_version
-        } else {
-            scene.metadata.minecraft_data_version
+    for record in records {
+        let mut submit = |origin,
+                          quad: &crate::EntityQuad,
+                          statistics: &mut EntityMeshStatistics,
+                          bounds: &mut Bounds| {
+            if REPORT {
+                grow_bounds(bounds, &quad.positions);
+            }
+            emit(record, origin, quad, None)?;
+            statistics.add_quad(quad.layer);
+            statistics.billboards += u64::from(quad.billboard != BillboardMode::None);
+            Ok::<_, E>(())
         };
-        if !content.include_entities {
-            continue;
-        }
-        for (entity_index, entity) in region.entities.iter().enumerate() {
+        if let Record::Entity(r, entity_index) = record {
+            let region = &scene.regions[r];
+            let entity = &region.entities[entity_index];
+            let data_version = crate::block_entity::version(scene, region);
             statistics.entities += 1;
             if statistics.entities as usize > inputs.limits.max_entities {
                 return Err(EntityMeshError::limit(format!(
                     "entity mesh exceeds {} entities",
                     inputs.limits.max_entities
-                )));
+                ))
+                .into());
             }
             let resolved = inputs.entities.resolved(entity, data_version);
-            if matches!(entity.data.get("Glowing"), Some(blockscope_nbt::NbtValue::Byte(value)) if *value != 0)
+            if REPORT
+                && matches!(entity.data.get("Glowing"), Some(blockscope_nbt::NbtValue::Byte(value)) if *value != 0)
             {
                 diagnostics.push(EntityMeshDiagnostic::new(
                     &region.name,
@@ -88,7 +153,7 @@ pub(crate) fn build_entity_mesh_for_content(
                     "Glowing: the outline pass and viewer/team context are unavailable; retained surfaces are not an outline",
                 ));
             }
-            if let Some(reason) = resolved.profile_fallback {
+            if REPORT && let Some(reason) = resolved.profile_fallback {
                 diagnostics.push(EntityMeshDiagnostic::new(
                     &region.name,
                     &entity.id,
@@ -110,7 +175,7 @@ pub(crate) fn build_entity_mesh_for_content(
                 ));
                 continue;
             };
-            if !resolved.known {
+            if REPORT && !resolved.known {
                 statistics.unknown += 1;
                 diagnostics.push(EntityMeshDiagnostic::new(
                     &region.name,
@@ -127,7 +192,7 @@ pub(crate) fn build_entity_mesh_for_content(
                 region.origin[1] as f64 + entity.local_pos[1],
                 region.origin[2] as f64 + entity.local_pos[2],
             ];
-            let origin = match builder.page_origin(world) {
+            let origin = match page_origin(world) {
                 Ok(origin) => origin,
                 Err(error) => {
                     diagnostics.push(EntityMeshDiagnostic::new(
@@ -171,13 +236,13 @@ pub(crate) fn build_entity_mesh_for_content(
                         parts,
                         material: &material,
                         pose: &pose,
-                        textures: &texture_sources.textures,
-                        texture_offset: texture_sources.entity_offset,
+                        textures,
+                        texture_offset: offsets.entity,
                         root,
                     });
                     statistics.boxes += output.boxes;
                     statistics.missing_textures += output.missing_textures;
-                    if output.missing_textures > 0 {
+                    if REPORT && output.missing_textures > 0 {
                         diagnostics.push(EntityMeshDiagnostic::new(
                             &region.name,
                             &resolved.entity_type.id,
@@ -200,8 +265,8 @@ pub(crate) fn build_entity_mesh_for_content(
                         inputs.items,
                         inputs.text,
                         root,
-                        texture_sources.item_offset,
-                        texture_sources.text_offset,
+                        offsets.item,
+                        offsets.text,
                         data_version,
                     );
                     if let Some(block) = equipped {
@@ -211,7 +276,7 @@ pub(crate) fn build_entity_mesh_for_content(
                             output.part_transforms.get("head").copied(),
                             &mut attachments,
                         );
-                        if issues.offline_profile {
+                        if REPORT && issues.offline_profile {
                             diagnostics.push(EntityMeshDiagnostic::new(
                                 &region.name,
                                 &resolved.entity_type.id,
@@ -221,7 +286,7 @@ pub(crate) fn build_entity_mesh_for_content(
                                 "equipment.body.components.minecraft:profile: saved skin unavailable offline; using the bundled default",
                             ));
                         }
-                        if issues.missing_atlas {
+                        if REPORT && issues.missing_atlas {
                             statistics.missing_textures += 1;
                             diagnostics.push(EntityMeshDiagnostic::new(
                                 &region.name,
@@ -235,10 +300,11 @@ pub(crate) fn build_entity_mesh_for_content(
                     }
                     statistics.attachments += attachments.attachments;
                     quads.extend(attachments.quads);
-                    if attachments.missing_item
-                        || attachments.missing_block
-                        || attachments.missing_text
-                        || attachments.invalid
+                    if REPORT
+                        && (attachments.missing_item
+                            || attachments.missing_block
+                            || attachments.missing_text
+                            || attachments.invalid)
                     {
                         diagnostics.push(EntityMeshDiagnostic::new(
                             &region.name,
@@ -249,7 +315,7 @@ pub(crate) fn build_entity_mesh_for_content(
                             "one or more entity attachments could not be resolved",
                         ));
                     }
-                    if attachments.missing_special_handler {
+                    if REPORT && attachments.missing_special_handler {
                         statistics.missing_special_handlers += 1;
                         diagnostics.push(EntityMeshDiagnostic::new(
                             &region.name,
@@ -266,7 +332,7 @@ pub(crate) fn build_entity_mesh_for_content(
                     let root = root_transform(None, &resolved.pose, world, 1.0, None);
                     match crate::block::block_quads(block, entity, inputs.materials, root) {
                         Some((block_quads, known)) => {
-                            if !known {
+                            if REPORT && !known {
                                 statistics.missing_models += 1;
                                 diagnostics.push(EntityMeshDiagnostic::new(
                                     &region.name,
@@ -299,7 +365,7 @@ pub(crate) fn build_entity_mesh_for_content(
                             entity,
                             item,
                             inputs.items,
-                            texture_sources.item_offset,
+                            offsets.item,
                             data_version,
                             world,
                         )
@@ -325,13 +391,13 @@ pub(crate) fn build_entity_mesh_for_content(
                             item,
                             entity,
                             inputs.items,
-                            texture_sources.item_offset,
+                            offsets.item,
                             data_version,
                             root,
                             static_drop_root,
                         )
                     };
-                    if output.missing_item {
+                    if REPORT && output.missing_item {
                         statistics.missing_models += 1;
                         diagnostics.push(EntityMeshDiagnostic::new(
                             &region.name,
@@ -345,7 +411,7 @@ pub(crate) fn build_entity_mesh_for_content(
                     if output.special {
                         statistics.special += 1;
                     }
-                    if output.missing_special_handler {
+                    if REPORT && output.missing_special_handler {
                         statistics.missing_special_handlers += 1;
                         diagnostics.push(EntityMeshDiagnostic::new(
                             &region.name,
@@ -363,11 +429,11 @@ pub(crate) fn build_entity_mesh_for_content(
                     quads = crate::painting::painting_quads(
                         entity,
                         &material,
-                        &texture_sources.textures,
-                        texture_sources.entity_offset,
+                        textures,
+                        offsets.entity,
                         world,
                     );
-                    if material.textures.iter().any(|texture| texture.missing) {
+                    if REPORT && material.textures.iter().any(|texture| texture.missing) {
                         statistics.missing_textures += 1;
                         diagnostics.push(EntityMeshDiagnostic::new(
                             &region.name,
@@ -389,7 +455,7 @@ pub(crate) fn build_entity_mesh_for_content(
                         quads = crate::projectile::legacy_arrow(
                             &resolved,
                             &material,
-                            texture_sources.entity_offset,
+                            offsets.entity,
                             world,
                         );
                     } else {
@@ -398,11 +464,11 @@ pub(crate) fn build_entity_mesh_for_content(
                             billboard,
                             &resolved.state,
                             &material,
-                            &texture_sources.textures,
-                            texture_sources.entity_offset,
+                            textures,
+                            offsets.entity,
                             root,
                         ));
-                        if material.textures.iter().any(|texture| texture.missing) {
+                        if REPORT && material.textures.iter().any(|texture| texture.missing) {
                             statistics.missing_textures += 1;
                             diagnostics.push(EntityMeshDiagnostic::new(
                                 &region.name,
@@ -417,18 +483,20 @@ pub(crate) fn build_entity_mesh_for_content(
                 }
                 (ResolvedModel::Display, VariantModel::Display(display)) => {
                     statistics.by_kind.display += 1;
-                    let output = crate::display::display_quads(
+                    let before = statistics.quads;
+                    let output = crate::display::try_display_quads(
                         entity,
                         display,
                         inputs.materials,
                         inputs.items,
                         inputs.text,
-                        texture_sources.item_offset,
-                        texture_sources.text_offset,
+                        offsets.item,
+                        offsets.text,
                         data_version,
                         world,
-                    );
-                    if output.missing_item || output.missing_block {
+                        |quad| submit(origin, &quad, &mut statistics, &mut bounds),
+                    )?;
+                    if REPORT && (output.missing_item || output.missing_block) {
                         statistics.missing_models += 1;
                         diagnostics.push(EntityMeshDiagnostic::new(
                             &region.name,
@@ -439,7 +507,7 @@ pub(crate) fn build_entity_mesh_for_content(
                             "display content is missing or invalid",
                         ));
                     }
-                    if output.missing_text {
+                    if REPORT && output.missing_text {
                         statistics.missing_models += 1;
                         diagnostics.push(EntityMeshDiagnostic::new(
                             &region.name,
@@ -453,7 +521,7 @@ pub(crate) fn build_entity_mesh_for_content(
                     if output.special {
                         statistics.special += 1;
                     }
-                    if output.missing_special_handler {
+                    if REPORT && output.missing_special_handler {
                         statistics.missing_special_handlers += 1;
                         diagnostics.push(EntityMeshDiagnostic::new(
                             &region.name,
@@ -464,7 +532,7 @@ pub(crate) fn build_entity_mesh_for_content(
                             "display item special model has no registered handler",
                         ));
                     }
-                    if output.invalid_transform || output.invalid_billboard {
+                    if REPORT && (output.invalid_transform || output.invalid_billboard) {
                         diagnostics.push(EntityMeshDiagnostic::new(
                             &region.name,
                             &resolved.entity_type.id,
@@ -474,7 +542,8 @@ pub(crate) fn build_entity_mesh_for_content(
                             "display transformation or billboard value is invalid",
                         ));
                     }
-                    quads = output.quads;
+                    statistics.rendered += u64::from(statistics.quads > before);
+                    continue;
                 }
                 (ResolvedModel::Special, VariantModel::Special(special)) => {
                     statistics.by_kind.special += 1;
@@ -486,14 +555,14 @@ pub(crate) fn build_entity_mesh_for_content(
                             resolved: &resolved,
                             material: &material,
                             data_version,
-                            texture_offset: texture_sources.entity_offset,
+                            texture_offset: offsets.entity,
                         },
                         inputs.specials,
                         &special.handler,
                         root,
                     );
                     quads = output.quads;
-                    if output.missing_handler {
+                    if REPORT && output.missing_handler {
                         statistics.missing_special_handlers += 1;
                         diagnostics.push(EntityMeshDiagnostic::new(
                             &region.name,
@@ -516,7 +585,6 @@ pub(crate) fn build_entity_mesh_for_content(
             if quads.is_empty() {
                 continue;
             }
-            any_geometry = true;
             if let Some((fixed, rotation)) = projectile {
                 let pivot = std::array::from_fn(|a| (world[a] - f64::from(origin[a])) as f32);
                 let scale = Transform::scale([f64::from(resolved.pose.scale); 3]);
@@ -525,7 +593,9 @@ pub(crate) fn build_entity_mesh_for_content(
                 for mut quad in quads {
                     let offsets = quad.positions.map(|position| {
                         let offset = local.apply_vector(position);
-                        radius_squared = radius_squared.max(offset.iter().map(|x| x * x).sum());
+                        if REPORT {
+                            radius_squared = radius_squared.max(offset.iter().map(|x| x * x).sum());
+                        }
                         offset.map(|v| v as f32)
                     });
                     let model = blockscope_mesh::ModelBillboard {
@@ -534,33 +604,30 @@ pub(crate) fn build_entity_mesh_for_content(
                         normal: rotation.apply_vector(quad.normal).map(|v| v as f32),
                     };
                     quad.transform(fixed);
-                    builder.push_with_model(origin, &quad, Some(model))?;
+                    emit(record, origin, &quad, Some(model))?;
+                    statistics.add_quad(quad.layer);
+                    statistics.billboards += 1;
                 }
                 // Any vertex can sweep around the entity origin, including ground translations.
-                let radius = radius_squared.sqrt();
-                grow_bounds(
-                    &mut bounds,
-                    &[world.map(|x| x - radius), world.map(|x| x + radius)],
-                );
+                if REPORT {
+                    let radius = radius_squared.sqrt();
+                    grow_bounds(
+                        &mut bounds,
+                        &[world.map(|x| x - radius), world.map(|x| x + radius)],
+                    );
+                }
             } else {
                 for quad in &quads {
-                    grow_bounds(&mut bounds, &quad.positions);
-                    builder.push_entity(origin, quad)?;
+                    submit(origin, quad, &mut statistics, &mut bounds)?;
                 }
             }
             statistics.rendered += 1;
-        }
-    }
-
-    for (region_index, region) in scene
-        .regions
-        .iter()
-        .enumerate()
-        .filter(|_| content.include_block_entity_details)
-    {
-        let version = crate::block_entity::version(scene, region);
-        for (index, entity) in region.block_entities.iter().enumerate() {
-            if let Some(materials) = inputs.materials
+        } else if let Record::Block(r, index) = record {
+            let region = &scene.regions[r];
+            let entity = &region.block_entities[index];
+            let version = crate::block_entity::version(scene, region);
+            if REPORT
+                && let Some(materials) = inputs.materials
                 && let Some(diagnostic) = crate::block_entity::missing_static_skull_diagnostic(
                     region, entity, index, version, materials,
                 )
@@ -572,9 +639,9 @@ pub(crate) fn build_entity_mesh_for_content(
                 continue;
             };
             let position = entity.world_pos(region.origin);
-            let visible = sign_owners.owns(region_index, position);
+            let visible = signs.owners.owns(r, position);
             let world = position.map(|v| v as f64);
-            if visible {
+            if REPORT && visible {
                 for quad in geometry.model().quads {
                     grow_bounds(
                         &mut bounds,
@@ -582,13 +649,16 @@ pub(crate) fn build_entity_mesh_for_content(
                             .vertices
                             .map(|p| std::array::from_fn(|a| world[a] + f64::from(p[a]) / 16.0)),
                     );
-                    any_geometry = true;
                 }
             }
             if !crate::sign::has_text_tags(&entity.data) {
                 continue;
             }
-            let Some(text) = (if visible { inputs.text } else { audit_text }) else {
+            let Some(text) = (if visible {
+                inputs.text
+            } else {
+                signs.text.as_ref().or(inputs.text)
+            }) else {
                 diagnostics.push(EntityMeshDiagnostic::new(
                     &region.name,
                     &entity.id,
@@ -599,13 +669,17 @@ pub(crate) fn build_entity_mesh_for_content(
                 ));
                 continue;
             };
-            let output = crate::sign::sign_quads(
+            let missing_resources = crate::sign::try_sign_quads(
                 geometry,
                 &entity.data,
                 text,
-                visible.then_some(texture_sources.text_offset),
-            );
-            if output.missing_resources {
+                visible.then_some(offsets.text),
+                |mut quad| {
+                    quad.transform(Transform::translation(world));
+                    submit(page_origin(world)?, &quad, &mut statistics, &mut bounds)
+                },
+            )?;
+            if REPORT && missing_resources {
                 diagnostics.push(EntityMeshDiagnostic::new(
                     &region.name,
                     &entity.id,
@@ -615,41 +689,9 @@ pub(crate) fn build_entity_mesh_for_content(
                     "sign font or glyph resources are unavailable",
                 ));
             }
-            if !visible {
-                continue;
-            }
-            let origin = builder.page_origin(world)?;
-            for mut quad in output.quads {
-                quad.transform(Transform::translation(world));
-                grow_bounds(&mut bounds, &quad.positions);
-                any_geometry = true;
-                builder.push_entity(origin, &quad)?;
-            }
         }
     }
-    let pages = builder.finish();
-    statistics.pages = pages.len() as u64;
-    statistics.quads = pages.iter().map(|page| page.quads.len() as u64).sum();
-    statistics.vertices = statistics.quads * 4;
-    for page in &pages {
-        for quad in &page.quads {
-            match quad.layer {
-                blockscope_mesh::RenderLayer::Opaque => statistics.opaque_quads += 1,
-                blockscope_mesh::RenderLayer::Cutout => statistics.cutout_quads += 1,
-                blockscope_mesh::RenderLayer::Translucent => statistics.translucent_quads += 1,
-            }
-            if quad.billboard != blockscope_mesh::BillboardMode::None {
-                statistics.billboards += 1;
-            }
-        }
-    }
-    if !any_geometry {
-        bounds = scene.bounds;
-    }
-
-    Ok(EntityMesh {
-        pages,
-        textures: texture_sources.textures,
+    Ok(Summary {
         statistics,
         bounds,
         diagnostics,

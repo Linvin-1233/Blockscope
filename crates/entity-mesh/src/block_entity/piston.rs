@@ -5,7 +5,7 @@ use blockscope_material::{
     AssetSource, MaterialError, MaterialErrorCode, MaterialKind, MaterialSet, MaterialSnapshot,
     TextureSet,
 };
-use blockscope_mesh::{BlockCatalog, NO_TEXTURE};
+use blockscope_mesh::{BlockCatalog, NO_TEXTURE, ResolvedBlock};
 use blockscope_nbt::{NbtCompound, NbtValue};
 use blockscope_scene::BlockStateKey;
 use std::collections::BTreeMap;
@@ -169,7 +169,127 @@ pub(super) fn audit_reads(data: &NbtCompound, read: &mut impl FnMut(std::fmt::Ar
 pub(super) struct Models<'a> {
     base_materials: Option<&'a MaterialSnapshot>,
     materials: Option<MaterialSet>,
+    pub(super) snapshot: Snapshot,
+}
+
+#[derive(Default)]
+pub(super) struct Snapshot {
+    blocks: BTreeMap<BlockStateKey, ResolvedBlock>,
     remap: BTreeMap<u16, u16>,
+}
+
+impl Snapshot {
+    pub(super) fn replay(
+        &self,
+        output: &mut DetailOutput,
+        state: &BlockStateKey,
+        data: &NbtCompound,
+    ) -> Result<(), EntityMeshError> {
+        place(output, state, data, |output, state, placement| {
+            if let Some(block) = self.blocks.get(state) {
+                self.emit(output, block, placement)?;
+            }
+            Ok(())
+        })
+    }
+
+    fn emit(
+        &self,
+        output: &mut DetailOutput,
+        block: &ResolvedBlock,
+        placement: Transform,
+    ) -> Result<(), EntityMeshError> {
+        output.check_quads(block.model.quads.len())?;
+        let mut missing_texture = false;
+        for model_quad in &block.model.quads {
+            let mut quad = EntityQuad::from_model_quad(model_quad, 1.0 / 16.0, block.layer);
+            if quad.texture == NO_TEXTURE {
+                missing_texture = true;
+                quad.color = block.color.to_array();
+            } else {
+                quad.texture = self.remap[&quad.texture];
+            }
+            quad.transform(placement);
+            output.quads.push(quad);
+        }
+        if missing_texture {
+            output.missing_texture("blockState");
+        }
+        Ok(())
+    }
+}
+
+fn place(
+    output: &mut DetailOutput,
+    state: &BlockStateKey,
+    data: &NbtCompound,
+    mut model: impl FnMut(&mut DetailOutput, &BlockStateKey, Transform) -> Result<(), EntityMeshError>,
+) -> Result<(), EntityMeshError> {
+    if name(state) != "moving_piston" {
+        return Ok(());
+    }
+    let motion = match SavedMotion::decode(data, &mut |_| {}) {
+        Ok(Some(motion)) if !motion.carried.is_air() => motion,
+        Ok(_) => return Ok(()),
+        Err((field, reason)) => {
+            output.diagnostic(INVALID_STATE, format!("{field}: {reason}"));
+            return Ok(());
+        }
+    };
+
+    if !motion.carried.name.starts_with("minecraft:") {
+        output.diagnostic(
+            MISSING_MODEL,
+            "blockState: unsupported carried block namespace",
+        );
+        return Ok(());
+    }
+    if !output.visible {
+        return Ok(());
+    }
+    // PistonMovingBlockEntity loads saved progress into both interpolation endpoints.
+    let mut carried = motion.carried;
+    let offset = f64::from(if motion.extending {
+        motion.progress - 1.0
+    } else {
+        1.0 - motion.progress
+    });
+    let moving = Transform::translation(motion.facing.map(|axis| axis * offset));
+    if name(&carried) == "piston_head" {
+        carried
+            .properties
+            .insert("short".into(), (motion.progress <= 0.5).to_string());
+        model(output, &carried, moving)?;
+    } else if motion.source && !motion.extending {
+        let head = BlockStateKey::new(
+            "minecraft:piston_head",
+            BTreeMap::from([
+                ("facing".into(), carried.properties["facing"].clone()),
+                (
+                    "type".into(),
+                    if name(&carried) == "sticky_piston" {
+                        "sticky"
+                    } else {
+                        "normal"
+                    }
+                    .into(),
+                ),
+                ("short".into(), (motion.progress >= 0.5).to_string()),
+            ]),
+        );
+        model(output, &head, moving)?;
+        carried.properties.insert("extended".into(), "true".into());
+        model(output, &carried, Transform::IDENTITY)?;
+    } else {
+        if is_piston_part(&carried) {
+            carried
+                .properties
+                .entry("extended".into())
+                .or_insert_with(|| "false".into());
+        }
+        model(output, &carried, moving)?;
+    }
+    Ok(())
 }
 
 impl<'a> Models<'a> {
@@ -177,7 +297,7 @@ impl<'a> Models<'a> {
         Self {
             base_materials,
             materials: None,
-            remap: BTreeMap::new(),
+            snapshot: Snapshot::default(),
         }
     }
 
@@ -189,71 +309,10 @@ impl<'a> Models<'a> {
         state: &BlockStateKey,
         data: &NbtCompound,
     ) -> Result<(), EntityMeshError> {
-        if name(state) != "moving_piston" {
-            return Ok(());
-        }
-        let motion = match SavedMotion::decode(data, &mut |_| {}) {
-            Ok(Some(motion)) if !motion.carried.is_air() => motion,
-            Ok(_) => return Ok(()),
-            Err((field, reason)) => {
-                output.diagnostic(INVALID_STATE, format!("{field}: {reason}"));
-                return Ok(());
-            }
-        };
-
-        if !motion.carried.name.starts_with("minecraft:") {
-            output.diagnostic(
-                MISSING_MODEL,
-                "blockState: unsupported carried block namespace",
-            );
-            return Ok(());
-        }
-        if !output.visible {
-            return Ok(());
-        }
         let old_quads = output.quads.len();
-        // PistonMovingBlockEntity loads saved progress into both interpolation endpoints.
-        let mut carried = motion.carried;
-        let offset = f64::from(if motion.extending {
-            motion.progress - 1.0
-        } else {
-            1.0 - motion.progress
-        });
-        let moving = Transform::translation(motion.facing.map(|axis| axis * offset));
-        if name(&carried) == "piston_head" {
-            carried
-                .properties
-                .insert("short".into(), (motion.progress <= 0.5).to_string());
-            self.append_model(output, source, textures, &carried, moving)?;
-        } else if motion.source && !motion.extending {
-            let head = BlockStateKey::new(
-                "minecraft:piston_head",
-                BTreeMap::from([
-                    ("facing".into(), carried.properties["facing"].clone()),
-                    (
-                        "type".into(),
-                        if name(&carried) == "sticky_piston" {
-                            "sticky"
-                        } else {
-                            "normal"
-                        }
-                        .into(),
-                    ),
-                    ("short".into(), (motion.progress >= 0.5).to_string()),
-                ]),
-            );
-            self.append_model(output, source, textures, &head, moving)?;
-            carried.properties.insert("extended".into(), "true".into());
-            self.append_model(output, source, textures, &carried, Transform::IDENTITY)?;
-        } else {
-            if is_piston_part(&carried) {
-                carried
-                    .properties
-                    .entry("extended".into())
-                    .or_insert_with(|| "false".into());
-            }
-            self.append_model(output, source, textures, &carried, moving)?;
-        }
+        place(output, state, data, |output, state, placement| {
+            self.append_model(output, source, textures, state, placement)
+        })?;
         if output.quads.len() > old_quads {
             // The ordinary moving piston has no base faces, but a pack can supply them.
             let base = match self.base_materials.filter(|base| base.contains(state)) {
@@ -274,6 +333,9 @@ impl<'a> Models<'a> {
         state: &BlockStateKey,
         placement: Transform,
     ) -> Result<(), EntityMeshError> {
+        if let Some(block) = self.snapshot.blocks.get(state) {
+            return self.snapshot.emit(output, block, placement);
+        }
         if self.materials.is_none() {
             self.materials =
                 Some(MaterialSet::open(source.fork().map_err(asset_error)?).map_err(asset_error)?);
@@ -294,22 +356,16 @@ impl<'a> Models<'a> {
             return Ok(());
         }
         let prepared_textures = materials.textures();
-        let mut missing_texture = false;
         for model_quad in &block.model.quads {
-            let mut quad = EntityQuad::from_model_quad(model_quad, 1.0 / 16.0, block.layer);
-            if quad.texture == NO_TEXTURE {
-                missing_texture = true;
-                quad.color = block.color.to_array();
-            } else {
-                quad.texture =
-                    copy_texture(textures, &prepared_textures, quad.texture, &mut self.remap)?;
-            }
-            quad.transform(placement);
-            output.quads.push(quad);
+            copy_texture(
+                textures,
+                &prepared_textures,
+                model_quad.texture,
+                &mut self.snapshot.remap,
+            )?;
         }
-        if missing_texture {
-            output.missing_texture("blockState");
-        }
+        self.snapshot.emit(output, &block, placement)?;
+        self.snapshot.blocks.insert(state.clone(), block);
         Ok(())
     }
 }

@@ -48,6 +48,18 @@ pub struct EntityMeshStatistics {
     pub by_kind: EntityKindCounts,
 }
 
+impl EntityMeshStatistics {
+    pub(crate) fn add_quad(&mut self, layer: RenderLayer) {
+        self.quads += 1;
+        self.vertices += 4;
+        match layer {
+            RenderLayer::Opaque => self.opaque_quads += 1,
+            RenderLayer::Cutout => self.cutout_quads += 1,
+            RenderLayer::Translucent => self.translucent_quads += 1,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EntityMeshLimits {
     pub max_entities: usize,
@@ -108,12 +120,88 @@ impl EntityMesh {
     }
 }
 
+impl EntityMeshLimits {
+    fn check_push<T>(
+        &self,
+        quads: usize,
+        pages: &BTreeMap<[i32; 3], T>,
+        origin: [i32; 3],
+    ) -> Result<(), EntityMeshError> {
+        if quads >= self.max_quads {
+            return Err(EntityMeshError::limit(format!(
+                "entity mesh exceeds {} quads",
+                self.max_quads
+            )));
+        }
+        if quads >= self.max_vertices / 4 {
+            return Err(EntityMeshError::limit(format!(
+                "entity mesh exceeds {} vertices",
+                self.max_vertices
+            )));
+        }
+        if pages.len() >= self.max_pages && !pages.contains_key(&origin) {
+            return Err(EntityMeshError::limit(format!(
+                "entity mesh exceeds {} pages",
+                self.max_pages
+            )));
+        }
+        Ok(())
+    }
+}
+
+/// One source reference per occupied origin, in original submission order.
+pub(crate) struct PageIndex<R> {
+    pub pages: BTreeMap<[i32; 3], Vec<R>>,
+    quads: usize,
+}
+
+impl<R> Default for PageIndex<R> {
+    fn default() -> Self {
+        Self {
+            pages: BTreeMap::new(),
+            quads: 0,
+        }
+    }
+}
+
+impl<R: PartialEq> PageIndex<R> {
+    pub fn push(
+        &mut self,
+        limits: &EntityMeshLimits,
+        origin: [i32; 3],
+        record: R,
+    ) -> Result<(), EntityMeshError> {
+        limits.check_push(self.quads, &self.pages, origin)?;
+        let records = self.pages.entry(origin).or_default();
+        if records.last() != Some(&record) {
+            records.push(record);
+        }
+        self.quads += 1;
+        Ok(())
+    }
+}
+
+pub(crate) fn page_origin(world: [f64; 3]) -> Result<[i32; 3], EntityMeshError> {
+    let mut origin = [0i32; 3];
+    for (axis, value) in world.iter().enumerate() {
+        let page = (value / 16.0).floor() * 16.0;
+        if !page.is_finite() {
+            return Err(EntityMeshError::coordinate(
+                "entity geometry has a non-finite coordinate",
+            ));
+        }
+        origin[axis] = i32::try_from(page as i64).map_err(|_| {
+            EntityMeshError::coordinate(format!("entity page origin {page} does not fit in i32"))
+        })?;
+    }
+    Ok(origin)
+}
+
 /// Accumulates quads by page origin.
 pub struct PageBuilder {
     limits: EntityMeshLimits,
     pages: BTreeMap<[i32; 3], PageBuffer>,
     quads: usize,
-    vertices: usize,
 }
 
 struct PageBuffer {
@@ -128,26 +216,11 @@ impl PageBuilder {
             limits,
             pages: BTreeMap::new(),
             quads: 0,
-            vertices: 0,
         }
     }
 
     pub fn page_origin(&self, world: [f64; 3]) -> Result<[i32; 3], EntityMeshError> {
-        let mut origin = [0i32; 3];
-        for (axis, value) in world.iter().enumerate() {
-            let page = (value / 16.0).floor() * 16.0;
-            if !page.is_finite() {
-                return Err(EntityMeshError::coordinate(
-                    "entity geometry has a non-finite coordinate",
-                ));
-            }
-            origin[axis] = i32::try_from(page as i64).map_err(|_| {
-                EntityMeshError::coordinate(format!(
-                    "entity page origin {page} does not fit in i32"
-                ))
-            })?;
-        }
-        Ok(origin)
+        page_origin(world)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -192,24 +265,7 @@ impl PageBuilder {
         quad: &EntityQuad,
         model: Option<ModelBillboard>,
     ) -> Result<(), EntityMeshError> {
-        if self.quads + 1 > self.limits.max_quads {
-            return Err(EntityMeshError::limit(format!(
-                "entity mesh exceeds {} quads",
-                self.limits.max_quads
-            )));
-        }
-        if self.vertices + 4 > self.limits.max_vertices {
-            return Err(EntityMeshError::limit(format!(
-                "entity mesh exceeds {} vertices",
-                self.limits.max_vertices
-            )));
-        }
-        if !self.pages.contains_key(&origin) && self.pages.len() >= self.limits.max_pages {
-            return Err(EntityMeshError::limit(format!(
-                "entity mesh exceeds {} pages",
-                self.limits.max_pages
-            )));
-        }
+        self.limits.check_push(self.quads, &self.pages, origin)?;
 
         let page = self.pages.entry(origin).or_insert_with(|| PageBuffer {
             quads: Vec::new(),
@@ -252,8 +308,11 @@ impl PageBuilder {
         };
         page.quads.push(quad);
         self.quads += 1;
-        self.vertices += 4;
         Ok(())
+    }
+
+    pub(crate) fn quad_count(&self) -> usize {
+        self.quads
     }
 
     pub fn finish(mut self) -> Vec<MeshPage> {

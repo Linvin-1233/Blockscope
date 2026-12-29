@@ -2,23 +2,22 @@ mod band;
 mod candidate;
 mod dda;
 mod output;
-mod preparation;
 mod terminal;
 use output::{print_render_stats, view_output_path, write_view_output};
 use terminal::terminal_options;
 
+use crate::runtime::preparation::Stage;
 use crate::ui::progress::Progress;
 use crate::ui::{self, ACCENT, HEADER, MUTED, WARNING};
 use crate::{
-    AssetArgs, CliError, LimitArgs, MeshOptionArgs, PreparedScene, StreamTarget,
-    apply_render_limits, load_materials, load_scene, mesh_limits, parse_background,
-    parse_texture_filter, stream_target, warn_forced,
+    AssetArgs, CliError, LimitArgs, MeshOptionArgs, apply_render_limits, load_materials,
+    load_scene, mesh_limits, parse_background, parse_texture_filter, warn_forced,
 };
-use blockscope_mesh::MeshStream;
+use blockscope_entity_mesh::{ScenePreparationOptions, prepare_scene_stream_with_phases};
 use blockscope_render::terminal::enable_windows_virtual_terminal;
 use blockscope_render::{
     Background, LightingProfile, RenderBackend, RenderOptions, RenderOutput, RenderPrecision,
-    RenderStatistics, StreamingRenderer, TerminalOptions, encode_terminal, write_png,
+    RenderStatistics, TerminalOptions, band::BandRenderer, encode_terminal, write_png,
 };
 use clap::Args;
 use std::fs::File;
@@ -148,8 +147,8 @@ pub(crate) struct RenderArgs {
 }
 
 pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
-    let started = Instant::now();
     let preparation_timing = std::env::var_os("BLOCKSCOPE_STREAM_TIMING").is_some();
+    let started = Instant::now();
     warn_forced(args.limits.force_limits);
     let background = parse_background(&args.background)?;
     let lighting = LightingProfile::parse(&args.lighting).ok_or_else(|| {
@@ -253,10 +252,9 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
     if use_dda {
         return dda::run(&args, &scene, &view_options[0], parse_ms, started);
     }
-    let select_timing = preparation::Stage::new(preparation_timing, "selection");
+    let select_timing = Stage::new(preparation_timing, "selection");
     let decision = candidate::select(&args, &scene, &mut view_options[0])?;
     drop(select_timing);
-    let backend = view_options[0].backend;
     let band_rows = decision
         .as_ref()
         .and_then(|d| d.band_rows)
@@ -265,7 +263,7 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
     #[cfg(feature = "diagnostics")]
     let material_start = Instant::now();
     let materials_stage = progress.stage("Loading materials");
-    let open_timing = preparation::Stage::new(preparation_timing, "material_open");
+    let open_timing = Stage::new(preparation_timing, "material_open");
     let materials = load_materials(&args.assets)?;
     drop(open_timing);
     materials_stage.finish();
@@ -274,313 +272,187 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
 
     let limits = mesh_limits(args.limits.force_limits);
 
-    // Decide streaming before meshing so `auto` can avoid a full-mesh peak.
-    // GPU streaming is single-view; an auto GPU win with several views falls
-    // back to the shared full-mesh session so one upload feeds every view.
-    let stream_requested = match backend {
-        RenderBackend::Cpu => !matches!(args.stream_mesh, StreamMeshMode::Off),
-        RenderBackend::Gpu => view_count == 1 && !matches!(args.stream_mesh, StreamMeshMode::Off),
-        RenderBackend::Auto => !matches!(args.stream_mesh, StreamMeshMode::Off),
+    let stream_mesh = args.stream_mesh != StreamMeshMode::Off;
+    let preparation = ScenePreparationOptions {
+        threads: args.threads,
+        mesh: args.mesh.options(),
+        content: args.content.options(),
+        ..Default::default()
     };
-    let mut stream_mesh = stream_requested
-        && !decision.as_ref().map_or_else(
-            || blockscope_entity_mesh::has_supplemental_geometry(&scene, args.content.options()),
-            |d| d.full_mesh,
+    let mut results = Vec::with_capacity(view_count);
+    let write_view = |output, render_ms, options: &RenderOptions| {
+        let stage = progress.stage(if args.no_file {
+            "Displaying image"
+        } else {
+            "Writing output"
+        });
+        let path = view_output_path(&args.output, view_count, options.yaw);
+        let result = write_view_output(
+            output,
+            options,
+            path,
+            render_ms,
+            args.json,
+            args.no_file,
+            term_options.as_ref(),
         );
-    let mut effective_backend = backend;
-    let snapshot_timing = preparation::Stage::new(preparation_timing, "snapshot");
-    let prepared_snapshot = if stream_mesh {
-        materials
-            .as_ref()
-            .map(|materials| crate::material_snapshot(&scene, materials, args.content.options()))
-    } else {
-        None
+        stage.finish();
+        result
     };
-    drop(snapshot_timing);
-    let bounds_started = Instant::now();
-    let bounds_timing = preparation::Stage::new(preparation_timing, "bounds");
-    let stream_bounds = if stream_mesh {
-        let bounds = crate::runtime::stream_render_bounds(
+    let (mut report, mesh_ms_total) = if stream_mesh {
+        let prepare_started = Instant::now();
+        let stage = progress.stage("Preparing mesh stream");
+        let mut phase_timing = None;
+        let prepared = prepare_scene_stream_with_phases(
             &scene,
-            prepared_snapshot.as_ref(),
+            materials.as_ref(),
             &limits,
-            args.mesh.options(),
-        )?;
+            preparation,
+            |phase| {
+                drop(phase_timing.take());
+                phase_timing = Some(Stage::new(preparation_timing, phase));
+            },
+        )
+        .map_err(|error| CliError::input(error.to_string()));
+        drop(phase_timing);
+        stage.finish();
+        let prepared = prepared?;
         for options in &mut view_options {
-            options.render_bounds = Some(bounds);
+            options.render_bounds = Some(prepared.render_bounds);
         }
-        bounds
-    } else {
-        scene.bounds
-    };
-    let bounds_ms = bounds_started.elapsed().as_secs_f64() * 1000.0;
-    drop(bounds_timing);
-
-    let backend_timing = preparation::Stage::new(preparation_timing, "backend_selection");
-    if stream_mesh && backend != RenderBackend::Cpu {
-        if backend == RenderBackend::Auto {
-            let estimate = crate::estimate_scene_quads(
-                &scene,
-                prepared_snapshot.as_ref(),
-                &limits,
-                args.threads,
-                args.mesh.options(),
-            )?;
-            let decision = crate::backend_decision(
-                &scene,
-                &view_options[0],
-                estimate,
-                true,
-                prepared_snapshot
-                    .as_ref()
-                    .map(|snapshot| snapshot.textures()),
-                view_count,
-            );
-            effective_backend = decision.backend;
-        } else if crate::stream_requires_portal_cpu(
+        let backend_timing = Stage::new(preparation_timing, "backend_selection");
+        let backend = crate::runtime::stream_backend(
             &scene,
-            prepared_snapshot.as_ref(),
+            &prepared,
+            &view_options[0],
+            view_count,
             &limits,
-            args.threads,
-            args.mesh.options(),
-        )? {
-            effective_backend = RenderBackend::Cpu;
-        }
-        if effective_backend == RenderBackend::Gpu && view_count > 1 {
-            stream_mesh = false;
-        }
-    }
+            preparation.mesh,
+        )?;
+        drop(backend_timing);
+        let mut mesh_ms = prepare_started.elapsed().as_secs_f64() * 1000.;
 
-    drop(backend_timing);
-    let scene_timing = preparation::Stage::new(preparation_timing, "scene_prepare");
-    let (scene, snapshot, textures, mesh, mut mesh_ms_total, mut report) = if stream_mesh {
-        let snapshot = prepared_snapshot;
-        let textures = snapshot
-            .as_ref()
-            .map(|snapshot| snapshot.textures().clone());
-        let mut report = crate::empty_render_report(&scene, args.content.options());
-        report.render_bounds = stream_bounds.into();
-        if let Some(snapshot) = &snapshot {
-            report.resources.materials = snapshot.diagnostics().clone();
-            report.resources.missing_texture_paths = snapshot.textures().missing_paths().to_vec();
+        if let Some(rows) = band_rows {
+            let options = &view_options[0];
+            let init_timing = Stage::new(preparation_timing, "renderer_init");
+            let mut renderer = BandRenderer::new(&scene, options, Some(&prepared.textures), rows)?;
+            drop(init_timing);
+            let start = Instant::now();
+            let (build_ms, _) =
+                crate::render_stream_pages(&prepared, None, |pages| renderer.render_pages(pages))?;
+            mesh_ms += build_ms;
+            results.push(band::write(
+                renderer,
+                options,
+                rows,
+                &args.output,
+                start,
+                build_ms,
+            )?);
+        } else {
+            for (index, options) in view_options.iter().enumerate() {
+                let bar = progress.bar("Building and rendering mesh");
+                if view_count > 1 {
+                    bar.message(format!("View {}/{view_count}: meshing", index + 1));
+                }
+                let update = |done, total| bar.update(done, total);
+                let result = crate::stream_view(
+                    &scene,
+                    &prepared,
+                    options,
+                    backend,
+                    Some(&update),
+                    preparation_timing,
+                );
+                bar.finish();
+                let (output, build_ms, render_ms) = result?;
+                mesh_ms += build_ms;
+                results.push(write_view(output, render_ms, options)?);
+            }
         }
-        (scene, snapshot, textures, None, bounds_ms, report)
+        (prepared.report, mesh_ms)
     } else {
         let bar = progress.bar("Building mesh");
-        let prepared = {
-            let update = |done, total| bar.update(done, total);
-            crate::prepare_scene_with_progress(
-                scene,
-                materials.as_ref(),
-                &limits,
-                blockscope_entity_mesh::ScenePreparationOptions {
-                    threads: args.threads,
-                    mesh: args.mesh.options(),
-                    content: args.content.options(),
-                    ..Default::default()
-                },
-                Some(&update),
-            )
-        };
+        let update = |done, total| bar.update(done, total);
+        let scene_timing = Stage::new(preparation_timing, "scene_prepare");
+        let prepared = crate::prepare_scene_with_progress(
+            scene,
+            materials.as_ref(),
+            &limits,
+            preparation,
+            Some(&update),
+        );
+        drop(scene_timing);
         bar.finish();
         let prepared = prepared?;
-        let PreparedScene {
-            scene,
-            mesh,
-            snapshot,
-            textures,
-            render_bounds,
-            mesh_ms,
-            report,
-        } = prepared;
         for options in &mut view_options {
-            options.render_bounds = render_bounds;
+            options.render_bounds = prepared.render_bounds;
         }
-        (scene, snapshot, textures, Some(mesh), mesh_ms, report)
-    };
-
-    drop(scene_timing);
-    crate::note_ignored_block_entity_nbt(&mut report, args.limits.ignore_block_entity_nbt);
-    if let Some(mesh) = &mesh {
-        view_options = crate::resolve_view_backends(&scene, mesh, textures.as_ref(), &view_options);
-        effective_backend = view_options[0].backend;
-        if effective_backend == RenderBackend::Auto {
-            effective_backend = crate::backend_decision(
-                &scene,
-                &view_options[0],
-                mesh.statistics.quads,
-                false,
-                textures.as_ref(),
-                view_options.len(),
-            )
-            .backend;
-        }
-    } else {
-        for options in &mut view_options {
-            options.backend = effective_backend;
-        }
-    }
-
-    let mut results = Vec::with_capacity(view_count);
-    if let Some(rows) = band_rows {
-        let options = &view_options[0];
-        let init_timing = preparation::Stage::new(preparation_timing, "renderer_init");
-        let mut renderer =
-            blockscope_render::band::BandRenderer::new(&scene, options, textures.as_ref(), rows)?;
-        drop(init_timing);
-        let start = Instant::now();
-        if let Some(mesh) = &mesh {
-            renderer.render_pages(&mesh.pages)?;
+        if let Some(rows) = band_rows {
+            let options = &view_options[0];
+            let init_timing = Stage::new(preparation_timing, "renderer_init");
+            let mut renderer =
+                BandRenderer::new(&prepared.scene, options, prepared.textures.as_ref(), rows)?;
+            drop(init_timing);
+            let start = Instant::now();
+            renderer.render_pages(&prepared.mesh.pages)?;
+            results.push(band::write(
+                renderer,
+                options,
+                rows,
+                &args.output,
+                start,
+                0.,
+            )?);
         } else {
-            let mut project_time = std::time::Duration::ZERO;
-            crate::try_scene_stream(
-                &scene,
-                snapshot.as_ref(),
-                &limits,
+            let options = crate::resolve_view_backends(
+                &prepared.scene,
+                &prepared.mesh,
+                prepared.textures.as_ref(),
+                &view_options,
+            );
+            let single_tile_progress = view_count == 1
+                && options[0].backend == RenderBackend::Cpu
+                && !blockscope_render::will_stream(&prepared.mesh, &options[0]);
+            let tile_bar = single_tile_progress.then(|| progress.bar("Rendering"));
+            let tile_update = |done, total| {
+                if let Some(bar) = &tile_bar {
+                    bar.update(done, total);
+                }
+            };
+            let tile_progress: Option<&(dyn Fn(u64, u64) + Sync)> =
+                single_tile_progress.then_some(&tile_update);
+            let render_stage = (!single_tile_progress).then(|| progress.stage("Rendering"));
+            let result = crate::render_views_with(
+                &prepared.scene,
+                &prepared.mesh,
+                prepared.textures.as_ref(),
+                &options,
                 args.threads,
-                args.mesh.options(),
-                None,
-                |pages| {
-                    let t = Instant::now();
-                    renderer.render_pages(&pages)?;
-                    project_time += t.elapsed();
+                tile_progress,
+                |output, render_ms, options| {
+                    results.push(write_view(output, render_ms, options)?);
+                    if let Some(stage) = &render_stage {
+                        stage.message(format!("Rendering view {}/{view_count}", results.len()));
+                    }
                     Ok(())
                 },
-            )?;
-            mesh_ms_total += start.elapsed().saturating_sub(project_time).as_secs_f64() * 1000.;
-        }
-        let mesh_ms = if mesh.is_some() { 0. } else { mesh_ms_total };
-        results.push(band::write(
-            renderer,
-            options,
-            rows,
-            &args.output,
-            start,
-            mesh_ms,
-        )?);
-    } else if let Some(mesh) = &mesh {
-        let single_tile_progress = view_count == 1
-            && view_options[0].backend == RenderBackend::Cpu
-            && !blockscope_render::will_stream(mesh, &view_options[0]);
-        let tile_bar = single_tile_progress.then(|| progress.bar("Rendering"));
-        let tile_update = |done, total| {
-            if let Some(bar) = &tile_bar {
-                bar.update(done, total);
-            }
-        };
-        let tile_progress: Option<&(dyn Fn(u64, u64) + Sync)> =
-            single_tile_progress.then_some(&tile_update);
-        let render_stage = (!single_tile_progress).then(|| progress.stage("Rendering"));
-        let result = crate::render_views_with(
-            &scene,
-            mesh,
-            textures.as_ref(),
-            &view_options,
-            args.threads,
-            tile_progress,
-            |output, render_ms, options| {
-                let write_stage = progress.stage(if args.no_file {
-                    "Displaying image"
-                } else {
-                    "Writing output"
-                });
-                let path = view_output_path(&args.output, view_count, options.yaw);
-                results.push(write_view_output(
-                    output,
-                    options,
-                    path,
-                    render_ms,
-                    args.json,
-                    args.no_file,
-                    term_options.as_ref(),
-                )?);
-                write_stage.finish();
-                if let Some(stage) = &render_stage {
-                    stage.message(format!("Rendering view {}/{view_count}", results.len()));
-                }
-                Ok(())
-            },
-        );
-        if let Some(bar) = tile_bar {
-            bar.finish();
-        }
-        if let Some(stage) = render_stage {
-            stage.finish();
-        }
-        result?;
-    } else {
-        for (view_index, options) in view_options.iter().enumerate() {
-            let init_timing = preparation::Stage::new(preparation_timing, "renderer_init");
-            let renderer = match stream_target(
-                effective_backend,
-                &scene,
-                options,
-                textures.as_ref(),
-            ) {
-                Ok(renderer) => renderer,
-                Err(error) if backend == RenderBackend::Auto && error.is_backend_unavailable() => {
-                    ui::errln!(
-                        "{WARNING}warning:{WARNING:#} GPU setup failed, falling back to CPU streaming: {}",
-                        error.message
-                    );
-                    StreamTarget::Cpu(Box::new(StreamingRenderer::new(
-                        &scene,
-                        options,
-                        textures.as_ref(),
-                    )?))
-                }
-                Err(error) => return Err(error),
-            };
-            drop(init_timing);
-            let build_started = Instant::now();
-            let build_bar = progress.bar("Building and rendering mesh");
-            if view_count > 1 {
-                build_bar.message(format!("View {}/{view_count}: meshing", view_index + 1));
-            }
-            let result = renderer.draw(
-                MeshStream {
-                    scene: &scene,
-                    limits: &limits,
-                    threads: args.threads,
-                    options: args.mesh.options(),
-                    progress: Some(&|done, total| build_bar.update(done, total)),
-                },
-                snapshot.as_ref(),
             );
-            build_bar.finish();
-            let renderer = result?;
-            let render_chunk_ms = renderer.chunk_ms;
-            let finish_started = Instant::now();
-            let composite_stage = progress.stage("Compositing image");
-            let output = renderer.finish().map_err(CliError::from)?;
-            composite_stage.finish();
-            let finish_ms = finish_started.elapsed().as_secs_f64() * 1000.0;
-            let total_stream_ms = build_started.elapsed().as_secs_f64() * 1000.0;
-            let build_ms = (total_stream_ms - render_chunk_ms - finish_ms).max(0.0);
-            mesh_ms_total += build_ms;
-            let path = view_output_path(&args.output, view_count, options.yaw);
-            let write_stage = progress.stage(if args.no_file {
-                "Displaying image"
-            } else {
-                "Writing output"
-            });
-            let written = write_view_output(
-                output,
-                options,
-                path,
-                total_stream_ms - build_ms,
-                args.json,
-                args.no_file,
-                term_options.as_ref(),
-            );
-            write_stage.finish();
-            results.push(written?);
+            if let Some(bar) = tile_bar {
+                bar.finish();
+            }
+            if let Some(stage) = render_stage {
+                stage.finish();
+            }
+            result?;
         }
-    }
+        (prepared.report, prepared.mesh_ms)
+    };
 
+    crate::note_ignored_block_entity_nbt(&mut report, args.limits.ignore_block_entity_nbt);
     let total_ms = started.elapsed().as_secs_f64() * 1000.0;
     if let Some(decision) = decision {
-        decision.report(results[0].statistics.backend_used);
+        decision.report(results[0].statistics.backend_used, stream_mesh);
     }
     #[cfg(feature = "diagnostics")]
     if std::env::var_os("BLOCKSCOPE_COMPARE").is_some() {
@@ -660,8 +532,8 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
         ui::outln!(
             "{MUTED}timings:{MUTED:#} parse {parse_ms:.1} ms, mesh {mesh_ms_total:.1} ms, total {total_ms:.1} ms"
         );
-        if let Some(snapshot) = &snapshot {
-            let diagnostics = snapshot.diagnostics();
+        if materials.is_some() {
+            let diagnostics = &report.resources.materials;
             ui::outln!(
                 "{MUTED}materials:{MUTED:#} pack {} states, chest {} states, fallback {} states, missing models {} missing textures {}",
                 diagnostics.pack_models,

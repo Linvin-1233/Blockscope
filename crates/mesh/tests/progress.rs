@@ -39,6 +39,86 @@ fn repeated_batch_scene() -> blockscope_scene::Scene {
     )])
 }
 
+fn dense_model_scene(
+    pages: usize,
+    faces: usize,
+) -> (
+    blockscope_scene::Scene,
+    impl blockscope_mesh::BlockCatalog + Sync,
+) {
+    use blockscope_mesh::{BlockCatalog, BlockModel, ResolvedBlock};
+    use blockscope_scene::BlockStateKey;
+    use std::sync::Arc;
+
+    struct RepeatedFace(ResolvedBlock);
+    impl BlockCatalog for RepeatedFace {
+        fn resolve(&self, _: &BlockStateKey) -> ResolvedBlock {
+            self.0.clone()
+        }
+    }
+
+    let mut block = ColorBlockCatalog::default().resolve(&BlockStateKey::simple("minecraft:stone"));
+    let mut face = block.model.quads[0].clone();
+    face.cullface = None;
+    block.model = Arc::new(BlockModel {
+        quads: vec![face; faces],
+        is_full_cube: false,
+        ambient_occlusion: false,
+    });
+    let scene = make_scene(vec![make_region(
+        "dense",
+        [0; 3],
+        [(16 * pages) as u32, 16, 16],
+        &["minecraft:stone"],
+        &vec![0; pages * 4096],
+    )]);
+    (scene, RepeatedFace(block))
+}
+
+#[test]
+fn a_dense_stream_page_cannot_exhaust_the_work_budget_before_submission() {
+    let (scene, catalog) = dense_model_scene(1, 40);
+    for greedy in [false, true] {
+        let limits = MeshLimits::default();
+        let err = build_mesh_streaming_with_options_and_progress(
+            &scene,
+            &catalog,
+            &limits,
+            4,
+            MeshBuildOptions {
+                greedy,
+                ..Default::default()
+            },
+            None,
+            |_| panic!("over-budget page reached the sink"),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("temporary budget"), "{err}");
+    }
+}
+
+#[test]
+fn dense_pages_are_split_into_bounded_ordered_batches() {
+    let (scene, catalog) = dense_model_scene(5, 9);
+    let mut origins = Vec::new();
+    let stats = build_mesh_streaming_with_options_and_progress(
+        &scene,
+        &catalog,
+        &MeshLimits::default(),
+        4,
+        MeshBuildOptions::default(),
+        None,
+        |pages| {
+            let quads: usize = pages.iter().map(|page| page.quads.len()).sum();
+            assert!(quads <= 150_000, "{quads} quads in one batch");
+            origins.extend(pages.iter().map(|page| page.origin));
+        },
+    )
+    .unwrap();
+    assert_eq!(origins, (0..5).map(|i| [16 * i, 0, 0]).collect::<Vec<_>>());
+    assert_eq!(stats.quads, 5 * 4096 * 9);
+}
+
 fn assert_stream_recovers(scene: &blockscope_scene::Scene, snapshot: &ColorSnapshot) {
     let limits = MeshLimits::default();
     let expected = blockscope_mesh::build_mesh(scene, snapshot, &limits).unwrap();

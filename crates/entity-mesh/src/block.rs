@@ -116,12 +116,27 @@ pub fn quads_for_state(
     root: Transform,
     center: bool,
 ) -> (Vec<EntityQuad>, bool) {
+    let mut quads = Vec::new();
+    let known = visit_state_quads(state, materials, root, center, |quad| {
+        quads.push(quad);
+        Ok::<_, std::convert::Infallible>(())
+    })
+    .unwrap_or_else(|never| match never {});
+    (quads, known)
+}
+
+pub(crate) fn visit_state_quads<E>(
+    state: &BlockStateKey,
+    materials: Option<&MaterialSnapshot>,
+    root: Transform,
+    center: bool,
+    mut emit: impl FnMut(EntityQuad) -> Result<(), E>,
+) -> Result<bool, E> {
     let Some(materials) = materials else {
-        return (Vec::new(), false);
+        return Ok(false);
     };
     let block = materials.resolve(state);
     let known = materials.contains(state);
-    let mut quads = Vec::with_capacity(block.model.quads.len());
     let transform = if center {
         Transform::translation([-0.5, 0.0, -0.5]).then(root)
     } else {
@@ -138,9 +153,9 @@ pub fn quads_for_state(
         }
         quad.layer = model_quad.layer.unwrap_or(block.layer);
         quad.transform(transform);
-        quads.push(quad);
+        emit(quad)?;
     }
-    (quads, known)
+    Ok(known)
 }
 
 pub fn collect_block_states(

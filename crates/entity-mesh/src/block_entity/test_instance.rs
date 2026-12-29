@@ -7,35 +7,35 @@ use blockscope_nbt::{NbtCompound, NbtValue};
 const FIRST_TEST_INSTANCE: i32 = 4325; // 1.21.5
 const FIRST_SAVED_ERRORS: i32 = 4554; // 1.21.9
 
-pub(super) fn append(
+pub(super) fn visit(
     output: &mut DetailOutput,
     record: &NbtCompound,
     version: i32,
-    block_pos: [i64; 3],
     original_origin: Option<[i32; 3]>,
-) {
+    mut marker: impl FnMut(usize, [i32; 3], [i32; 3]) -> Result<(), crate::EntityMeshError>,
+) -> Result<(), crate::EntityMeshError> {
     if version < FIRST_TEST_INSTANCE {
-        return;
+        return Ok(());
     }
     if let Some(data) = record.get("data") {
         diagnose_test_state(output, data);
     }
     if version < FIRST_SAVED_ERRORS {
-        return;
+        return Ok(());
     }
 
     let Some(errors) = record.get("errors") else {
-        return;
+        return Ok(());
     };
     let NbtValue::List(errors) = errors else {
         output.diagnostic(INVALID_STATE, "errors: expected a list of error markers");
-        return;
+        return Ok(());
     };
 
     let mut invalid_position = false;
     let mut invalid_label = false;
     let mut has_marker = false;
-    for error in &errors.values {
+    for (index, error) in errors.values.iter().enumerate() {
         let Some(error) = compound(Some(error)) else {
             invalid_position = true;
             continue;
@@ -50,12 +50,7 @@ pub(super) fn append(
         }
         has_marker = true;
         if let Some(origin) = original_origin.filter(|_| output.visible) {
-            // The saved position is in the source world, not relative to the test block.
-            // Append receives block-local geometry and places it into schematic space.
-            let offset = std::array::from_fn(|axis| {
-                f64::from(pos[axis]) - f64::from(origin[axis]) - block_pos[axis] as f64
-            });
-            append_error_fill(output, offset);
+            marker(index, pos, origin)?;
         }
     }
     if invalid_position {
@@ -80,6 +75,14 @@ pub(super) fn append(
             );
         }
     }
+    Ok(())
+}
+
+pub(super) fn position(record: &NbtCompound, index: usize) -> Option<[i32; 3]> {
+    let NbtValue::List(errors) = record.get("errors")? else {
+        return None;
+    };
+    block_position(compound(errors.values.get(index))?.get("pos"))
 }
 
 fn diagnose_test_state(output: &mut DetailOutput, value: &NbtValue) {
@@ -121,7 +124,15 @@ fn diagnose_test_state(output: &mut DetailOutput, value: &NbtValue) {
     }
 }
 
-fn append_error_fill(output: &mut DetailOutput, offset: [f64; 3]) {
+pub(super) fn error_fill(
+    pos: [i32; 3],
+    origin: [i32; 3],
+    block_pos: [i64; 3],
+) -> impl Iterator<Item = crate::EntityQuad> {
+    // The saved position is in the source world, not relative to the test block.
+    let offset = std::array::from_fn(|axis| {
+        f64::from(pos[axis]) - f64::from(origin[axis]) - block_pos[axis] as f64
+    });
     // Vanilla submits a solid unlit red gizmo with the default depth test.
     let marker = ModelBox {
         from: [0.0; 3],
@@ -141,15 +152,13 @@ fn append_error_fill(output: &mut DetailOutput, offset: [f64; 3]) {
         layer: RenderLayer::Translucent,
     };
     let placement = Transform::translation(offset);
-    output.quads.extend(
-        box_quads(&marker, [1; 2], surface)
-            .into_iter()
-            .map(|mut quad| {
-                quad.shade = false;
-                quad.transform(placement);
-                quad
-            }),
-    );
+    box_quads(&marker, [1; 2], surface)
+        .into_iter()
+        .map(move |mut quad| {
+            quad.shade = false;
+            quad.transform(placement);
+            quad
+        })
 }
 
 fn block_position(value: Option<&NbtValue>) -> Option<[i32; 3]> {

@@ -1,6 +1,17 @@
-use super::{BlockStateKey, MaterialSet, MaterialSnapshot, Scene};
+use super::{BlockStateKey, MaterialDiagnostics, MaterialSet, MaterialSnapshot, Scene, TextureSet};
 
 impl MaterialSet {
+    /// Clear pack-derived state between preparations while keeping the opened
+    /// sources and the static color fallback.
+    pub fn clear_cached_assets(&mut self) {
+        *self.textures.get_mut() = TextureSet::for_source(&self.source);
+        self.blockstates.get_mut().clear();
+        self.models.get_mut().clear();
+        self.resolved.get_mut().clear();
+        self.info.get_mut().clear();
+        *self.diagnostics.get_mut() = MaterialDiagnostics::default();
+    }
+
     /// Resolve palette slots referenced by packed blocks and states independently
     /// referenced by entity payloads.
     pub fn snapshot_for_scene(

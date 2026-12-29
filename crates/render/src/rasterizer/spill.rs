@@ -119,6 +119,7 @@ pub(super) enum TranslucentParts {
 /// keeps the spill I/O and the in-memory triangle growth off the critical path.
 /// The channel is FIFO, so the per-tile stable sort still sees projection order.
 pub(super) struct TranslucentWriter {
+    inline: Option<TranslucentStore>,
     sender: Option<SyncSender<Vec<Triangle>>>,
     handle: Option<JoinHandle<io::Result<TranslucentStore>>>,
     error: Arc<Mutex<Option<(io::ErrorKind, String)>>>,
@@ -126,6 +127,14 @@ pub(super) struct TranslucentWriter {
 
 impl TranslucentWriter {
     pub(super) fn new(store: TranslucentStore) -> Self {
+        if cfg!(all(target_arch = "wasm32", target_os = "unknown")) {
+            return Self {
+                inline: Some(store),
+                sender: None,
+                handle: None,
+                error: Arc::default(),
+            };
+        }
         let (sender, receiver) = sync_channel(WRITER_QUEUE);
         let error = Arc::new(Mutex::new(None));
         let writer_error = Arc::clone(&error);
@@ -144,13 +153,17 @@ impl TranslucentWriter {
             })
             .expect("translucent writer thread");
         Self {
+            inline: None,
             sender: Some(sender),
             handle: Some(handle),
             error,
         }
     }
 
-    pub(super) fn push_many(&self, triangles: Vec<Triangle>) -> io::Result<()> {
+    pub(super) fn push_many(&mut self, triangles: Vec<Triangle>) -> io::Result<()> {
+        if let Some(store) = &mut self.inline {
+            return store.push_many(triangles);
+        }
         if triangles.is_empty() {
             return Ok(());
         }
@@ -172,6 +185,9 @@ impl TranslucentWriter {
     }
 
     pub(super) fn finish(mut self) -> io::Result<(TranslucentParts, WriterTiming)> {
+        if let Some(store) = self.inline.take() {
+            return Ok((store.finish()?, WriterTiming::default()));
+        }
         let total_started = Instant::now();
         drop(self.sender.take());
         let handle = self.handle.take().expect("translucent writer is active");
