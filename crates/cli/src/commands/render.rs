@@ -2,6 +2,8 @@ mod band;
 mod candidate;
 mod dda;
 mod output;
+#[cfg(windows)]
+mod placement;
 mod terminal;
 use output::{print_render_stats, view_output_path, write_view_output};
 use terminal::terminal_options;
@@ -147,6 +149,8 @@ pub(crate) struct RenderArgs {
 }
 
 pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
+    #[cfg(windows)]
+    placement::prefer_fast_cores();
     let preparation_timing = std::env::var_os("BLOCKSCOPE_STREAM_TIMING").is_some();
     let started = Instant::now();
     warn_forced(args.limits.force_limits);
