@@ -394,3 +394,120 @@ fn completed_depth_preserves_glass_storage_thresholds_and_stable_order() {
         }
     }
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn dense_partial_tile_splits_rows_without_changing_coverage_or_spilled_glass() {
+    let origin = [0; 3];
+    // These faces cross the strip boundary inside the 7×5 bottom-right tile.
+    let front = page(origin, [6.75, 0.05, 7.5, 0.96], 6., RenderLayer::Opaque);
+    let mut back = page(origin, [7.0, 0.05, 7.9, 0.96], 5., RenderLayer::Cutout);
+    back.quads[0].color = [94, 108, 203, 255];
+    back.quads.resize(4095, back.quads[0].clone());
+    let hidden_glass = page(
+        origin,
+        [6.88, 0.08, 7.42, 0.92],
+        4.,
+        RenderLayer::Translucent,
+    );
+    let glass = page(
+        origin,
+        [6.75, 0.05, 7.9, 0.96],
+        7.,
+        RenderLayer::Translucent,
+    );
+    let mut overlay = glass.clone();
+    overlay.quads[0].color = [230, 41, 97, 128];
+    let light = page(origin, [1., 1.3, 1.5, 1.8], 6., RenderLayer::Opaque);
+    let pages = [front, back, hidden_glass, glass, overlay, light];
+
+    for precision in [RenderPrecision::Exact, RenderPrecision::Fast] {
+        let options = |threads| RenderOptions {
+            width: 39,
+            height: 37,
+            tile_size: 8,
+            supersample: 1,
+            padding: 0.,
+            yaw: 0.,
+            elevation: 0.,
+            precision,
+            threads,
+            ..Default::default()
+        };
+        let serial = options(1);
+        let parallel = options(3);
+        let render = |split, budget| {
+            let options = if split { &parallel } else { &serial };
+            let mut renderer = StreamingRenderer::with_camera_and_budget(
+                camera(options, origin),
+                options,
+                None,
+                budget,
+            );
+            assert_eq!(renderer.threads, options.threads as usize);
+            for tile in &mut renderer.tiles {
+                tile.get_mut().unwrap().counters.samples_enabled = true;
+            }
+            renderer.render_pages(&pages).unwrap();
+
+            let tile_count = renderer.tiles.len();
+            let tail = renderer.tiles.last_mut().unwrap().get_mut().unwrap();
+            assert_eq!((tail.job.width, tail.job.height), (7, 5));
+            let references = |index| {
+                renderer
+                    .parts
+                    .iter()
+                    .map(|part| part.bins.get(index).len())
+                    .sum::<usize>()
+            };
+            assert_eq!(references(tail.job.index), 4096);
+            // With three workers, the extra light tile must not raise the 2048-share floor.
+            assert_eq!((0..tile_count).map(references).sum::<usize>(), 4097);
+            assert_eq!(
+                tail.counters.split_rows_jobs,
+                if options.threads == 1 { 0 } else { 2 },
+                "{precision:?}: dense tail tile must use the row scheduler"
+            );
+            assert!(renderer.hidden_glass > 0, "{precision:?}: hidden glass");
+            renderer
+        };
+
+        let mut reference = render(false, 0);
+        let mut candidate = render(true, 0);
+        let samples = sample_classes(&mut reference);
+        let cutout = samples[RenderLayer::Cutout.index()];
+        assert!(
+            cutout[1] > 0 && cutout[3] > 0,
+            "{precision:?}: partially occluded cutout"
+        );
+        assert_eq!(
+            sample_classes(&mut candidate),
+            samples,
+            "{precision:?}: logical samples"
+        );
+        let expected = reference.finish().unwrap();
+        assert_eq!(
+            candidate.finish().unwrap(),
+            expected,
+            "{precision:?}: spilled output"
+        );
+        assert_eq!(
+            render(true, usize::MAX).finish().unwrap(),
+            expected,
+            "{precision:?}: in-memory output"
+        );
+
+        let (stored, _) = render(true, 0).translucent.finish().unwrap();
+        let TranslucentParts::Spilled(reader) = stored else {
+            panic!("{precision:?}: surviving glass must spill");
+        };
+        let bytes = (0..reader.bucket_count())
+            .map(|i| reader.read_bucket(i).unwrap().bytes)
+            .sum::<u64>();
+        assert_eq!(
+            bytes,
+            4 * Triangle::RECORD_BYTES as u64,
+            "{precision:?}: two visible glass quads in one tile"
+        );
+    }
+}

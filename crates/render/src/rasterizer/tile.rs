@@ -205,6 +205,8 @@ pub(super) struct TileCounters {
     pub(super) pixels_written: u64,
     pub(super) samples: [SampleClassCounters; 4],
     pub(super) samples_enabled: bool,
+    #[cfg(test)]
+    pub(super) split_rows_jobs: usize,
 }
 
 impl TileCounters {

@@ -1,3 +1,4 @@
+mod balance;
 mod band;
 mod early_depth;
 #[cfg(test)]
@@ -249,14 +250,7 @@ impl<'a> StreamingRenderer<'a> {
         let touched: Vec<usize> = (0..self.tiles.len())
             .filter(|&index| parts.iter().any(|part| !part.bins.is_empty(index)))
             .collect();
-        if !touched.is_empty() {
-            let tiles = &self.tiles;
-            let options = self.options;
-            let textures = self.textures;
-            self.workers.for_each(&touched, |&tile_index| {
-                render_parts_tile(tiles, &parts, tile_index, options, textures, &self.camera);
-            });
-        }
+        self.render_tiles(&parts, &touched);
         self.tile_time += ResolveTiming::elapsed(tile_started);
 
         // Subsequent opaque draws can only bring the nearest depth closer.
@@ -639,6 +633,7 @@ fn render_parts_tile(
     options: &RenderOptions,
     textures: Option<&TextureSet>,
     camera: &Camera,
+    split: Option<(&Workers, usize)>,
 ) {
     let mut guard = tiles[tile_index]
         .lock()
@@ -663,6 +658,9 @@ fn render_parts_tile(
         filter: options.texture_filter,
     };
 
+    if let Some((workers, count)) = split {
+        return balance::split_tile(buffer, parts, job.index, workers, count);
+    }
     for part in parts {
         for &index in part.bins.get(job.index) {
             buffer.rasterize_table_quad(&part.quads, index);
