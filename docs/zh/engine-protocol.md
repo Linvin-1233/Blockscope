@@ -3,7 +3,7 @@ title: "引擎协议（v6）"
 description: "通过标准输入输出调用 serve 或 supervise：握手、渲染请求、文件结果、缓存、重试与关闭。"
 ---
 
-本文描述**协议 v6**。v0.6.0 和 v0.6.1 发布包使用 v5，v0.5.2 使用 v4。提交任务前检查 `hello.protocolVersion`；`engineVersion` 不表示协议版本。仅支持 v5 的客户端需升级。若需保留 v5 默认的 PNG 行为，请显式发送 `"streamMesh": "off"`。
+本文描述**协议 v6**。v0.6.0 和 v0.6.1 发布包使用 v5，v0.5.2 使用 v4。提交任务前检查 `hello.protocolVersion`；`engineVersion` 不表示协议版本。v6 将 PNG 的默认模式从 `off` 改为 `auto`，视频不变。仅支持 v5 的客户端在升级前必须拒绝 v6 握手。若需保留 v5 默认的 PNG 行为，请显式发送 `"streamMesh": "off"`。
 
 每条 `render` 请求对应一条 `result`，包含同一 `.litematic` 文件的多视角请求。引擎将输出文件写入磁盘，管道仅传输 JSON 消息，不传输文件内容。`blockscope serve` 顺序执行任务，`blockscope supervise` 提供队列、并行工作进程和超时控制。启动示例见[常驻服务](/zh/user/service)。
 
@@ -13,7 +13,7 @@ description: "通过标准输入输出调用 serve 或 supervise：握手、渲�
 
 - 每行**请求**最多 1 MiB（1,048,576 字节，含行尾）。请求须为 `supervise` 转发时可能补入的哈希预留空间。此上限不适用于结果。
 - 空白行不产生响应。读取端将超长行读至行尾并丢弃；超长行、无效 UTF-8、错误 JSON 或未知 `type` 返回 `INVALID_REQUEST`，不终止会话。
-- `serve` 初始化材质和视频能力后发送一次 `hello`。`supervise` 依次启动 `serve` 子进程，逐个等待并校验 `hello`，每个最多 30 秒，全部就绪后发送自己的 `hello`。握手前退出不会产生任务结果；诊断依据为退出状态和 stderr，例如资源包打开失败或 `PROTOCOL_MISMATCH`。
+- `serve` 初始化材质和视频能力后发送一次 `hello`。`supervise` 依次启动 `serve` 子进程，逐个等待并校验 `hello`，每个最多 30 秒，全部就绪后发送自己的 `hello`。监督进程以 `PROTOCOL_MISMATCH` 拒绝 v5 工作进程的握手。握手前退出不会产生任务结果；诊断依据为退出状态和 stderr，例如资源包打开失败或 `PROTOCOL_MISMATCH`。
 
 以下只摘录客户端必须检查的两个字段：
 
@@ -128,7 +128,7 @@ MP4 和 GIF 必须提供 `animation`，省略 `views` 和顶层 `elevation`，`s
 | 成功结果字段 | 语义 |
 | --- | --- |
 | `inputHash`、`sceneHash`、`cacheHit` | 分别是原始文件哈希、解析后的场景哈希和是否复用了已解析场景。场景哈希不是成品哈希。命中时 `parseMs` 为 0，只有复用完整网格时 `meshMs` 才为 0。 |
-| `timings` | `parseMs`、`meshMs`、`renderMs`、`pngMs` 或 `encodeMs`、`totalMs`，均为毫秒。`totalMs` 只涵盖本次工作进程处理，不含监督进程的等待和此前尝试。多个视角可并行，不能把各图耗时相加当作总耗时。 |
+| `timings` | `parseMs`、`meshMs`、`renderMs`、`pngMs` 或 `encodeMs`、`totalMs`，均为毫秒。`totalMs` 只涵盖本次工作进程处理，不含监督进程的等待和此前尝试。流式 PNG 视角按顺序渲染。完整网格的多个视角可并行，不能把各图耗时相加当作总耗时。 |
 | `statistics` | `triangles`、`culledBackfaces`、`textures`、`backendUsed`。多视角取最后一个视角，视频取第一帧；不是全任务累计值。 |
 | `renderReport` | 独立于解析清单的报告，`schemaVersion` 为 1。`content` 给出实际开关，`renderBounds` 用 `min` 和 `maxExclusive` 表示取景范围，`entities` 统计补充网格，`backendUsed` 给出实际渲染后端。 |
 | `renderReport.resources`、`renderReport.diagnostics` | 前者含 `materials`、`entities`、`items`、`text` 和 `missingTexturePaths`；后者是有序诊断列表。即使 `ok` 为 `true`，也可能有资源缺失或内容被跳过。 |

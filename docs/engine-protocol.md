@@ -3,7 +3,7 @@ title: "Engine Protocol (v6)"
 description: "Standard-I/O protocol for serve and supervise: handshake, request fields, output files, caching, retries, and shutdown."
 ---
 
-This reference describes **protocol v6**. Releases v0.6.0 and v0.6.1 used v5; v0.5.2 used v4. Check `hello.protocolVersion` before submitting work; `engineVersion` does not identify the protocol version. Update v5-only clients to accept v6. To keep v5’s default PNG behavior, send `"streamMesh": "off"` explicitly.
+This reference describes **protocol v6**. Releases v0.6.0 and v0.6.1 used v5; v0.5.2 used v4. Check `hello.protocolVersion` before submitting work; `engineVersion` does not identify the protocol version. The PNG default changed from `off` to `auto` in v6; video is unchanged. A v5-only client must reject v6 until updated. Send `"streamMesh": "off"` explicitly to keep v5’s default PNG behavior.
 
 Each `render` request produces one `result`, including requests for multiple views of a `.litematic` file. The engine writes output files to disk; pipes carry JSON messages, not file contents. `blockscope serve` executes jobs sequentially. `blockscope supervise` adds queuing, parallel workers, and deadlines. Startup examples are in the [service guide](/user/service).
 
@@ -13,7 +13,7 @@ Attach separate pipes for stdin, stdout, and stderr. Read and write UTF-8 withou
 
 - Each **request** line can occupy at most 1 MiB (1,048,576 bytes), including the terminator. Leave room for `supervise` to add a hash when forwarding a request. Do not impose the request limit on results.
 - Blank lines get no reply. Readers discard overlong lines through the next newline. Overlong lines, invalid UTF-8, malformed JSON, and unknown message types return `INVALID_REQUEST` without ending the session.
-- `serve` sends one `hello` after initializing materials and checking video support. `supervise` starts its `serve` children in sequence, waits up to 30 seconds for each child's `hello`, and validates each one before sending its own. If the process exits before the handshake, check its exit status and stderr for errors such as a resource pack that failed to open or `PROTOCOL_MISMATCH`. There is no job result to wait for.
+- `serve` sends one `hello` after initializing materials and checking video support. `supervise` starts its `serve` children in sequence, waits up to 30 seconds for each child's `hello`, and validates each one before sending its own. It rejects a v5 worker handshake with `PROTOCOL_MISMATCH`. If the process exits before the handshake, check its exit status and stderr for errors such as a resource pack that failed to open or `PROTOCOL_MISMATCH`. There is no job result to wait for.
 
 This excerpt shows the two fields a v6 client must check:
 
@@ -128,7 +128,7 @@ Match by `id`, then inspect `ok`. This **excerpt** of a successful `pair` result
 | Success field | What to check |
 | --- | --- |
 | `inputHash`, `sceneHash`, `cacheHit` | Raw file hash, parsed scene hash, and whether the parsed scene was reused. The scene hash is not an output hash. A hit sets `parseMs` to 0. `meshMs` is 0 only when the complete mesh is also reused. |
-| `timings` | `parseMs`, `meshMs`, `renderMs`, `pngMs` or `encodeMs`, and `totalMs`, all in milliseconds. `totalMs` covers this worker attempt, not supervisor waiting or earlier attempts. Views may run in parallel, so per-image times need not sum to elapsed time. |
+| `timings` | `parseMs`, `meshMs`, `renderMs`, `pngMs` or `encodeMs`, and `totalMs`, all in milliseconds. `totalMs` covers this worker attempt, not supervisor waiting or earlier attempts. Streamed PNG views run sequentially. Full-mesh views may run in parallel, so per-image times need not sum to elapsed time. |
 | `statistics` | `triangles`, `culledBackfaces`, `textures`, and `backendUsed`. Statistics refer to the last PNG view or first video frame, not a sum across the job. |
 | `renderReport` | A report with `schemaVersion: 1`, separate from the parser manifest. `content` gives effective flags, `renderBounds` uses `min` and `maxExclusive`, `entities` counts supplemental geometry, and `backendUsed` identifies the actual renderer. |
 | `renderReport.resources`, `renderReport.diagnostics` | The former contains `materials`, `entities`, `items`, `text`, and `missingTexturePaths`. The latter is an ordered diagnostic list. A successful job may still have missing resources or skipped content. |
