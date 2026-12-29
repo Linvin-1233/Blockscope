@@ -294,7 +294,9 @@ fn active_tiles(options: &RenderOptions, size: u32, window: Range<u32>) -> Vec<M
                 width: (width - x0).min(size),
                 height,
             };
-            tiles.push(Mutex::new(StreamTile::new(job, options.background)));
+            let mut tile = StreamTile::new(job, options.background);
+            tile.allocate();
+            tiles.push(Mutex::new(tile));
         }
     }
     tiles

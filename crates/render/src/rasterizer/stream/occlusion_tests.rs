@@ -107,6 +107,30 @@ fn render(
 }
 
 #[test]
+fn untouched_tiles_need_no_samples_and_glass_can_draw_first() {
+    let options = RenderOptions {
+        width: 79,
+        height: 67,
+        yaw: 0.,
+        elevation: 0.,
+        threads: 2,
+        ..Default::default()
+    };
+    let mut renderer = StreamingRenderer::with_camera(camera(&options, [0; 3]), &options, None);
+    let pages = [
+        page([0; 3], [0., 0., 1., 1.], 7., RenderLayer::Opaque),
+        page([0; 3], [3., 3., 5., 5.], 5., RenderLayer::Translucent),
+    ];
+    renderer.render_pages(&pages).unwrap();
+    let corner = renderer.tiles[0].get_mut().unwrap();
+    assert_eq!(corner.colors.capacity() + corner.depths.capacity(), 0);
+    let result = renderer.finish().unwrap();
+    assert_eq!(&result.rgba[..4], &[0; 4]);
+    let center = (33 * 79 + 41) * 4;
+    assert_eq!(result.rgba[center + 3], 128);
+}
+
+#[test]
 fn completed_depth_preserves_rgba_and_every_counter_across_batches_and_precisions() {
     for precision in [RenderPrecision::Exact, RenderPrecision::Fast] {
         for lighting in [

@@ -284,7 +284,11 @@ impl DepthTile<'_> {
             if end > start {
                 let offset = row + (start as u32 - self.x0) as usize;
                 let n = (end - start) as usize;
-                if CHECK_DEPTH && !self.depths[offset..offset + n].iter().all(|&z| z < nearest) {
+                // An unallocated tile has infinite depth at every covered sample.
+                if CHECK_DEPTH
+                    && (self.depths.is_empty()
+                        || !self.depths[offset..offset + n].iter().all(|&z| z < nearest))
+                {
                     return None;
                 }
                 tested += n as u64;

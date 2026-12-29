@@ -521,23 +521,31 @@ struct StreamTile {
 
 impl StreamTile {
     fn new(job: TileJob, background: Background) -> Self {
-        let count = (u64::from(job.width) * u64::from(job.height)) as usize;
-        let mut colors = vec![[0.0f32; 4]; count];
+        let mut tile = Self {
+            job,
+            colors: Vec::new(),
+            depths: Vec::new(),
+            counters: TileCounters::new(),
+        };
+        // Untouched transparent tiles already match the zeroed output.
         if let Background::Solid(color) = background {
+            tile.allocate();
             let fill = [
                 f32::from(color.r) / 255.0,
                 f32::from(color.g) / 255.0,
                 f32::from(color.b) / 255.0,
                 f32::from(color.a) / 255.0,
             ];
-            colors.fill(fill);
+            tile.colors.fill(fill);
         }
+        tile
+    }
 
-        Self {
-            job,
-            colors,
-            depths: vec![f64::INFINITY; count],
-            counters: TileCounters::new(),
+    fn allocate(&mut self) {
+        if self.colors.is_empty() {
+            let count = self.job.width as usize * self.job.height as usize;
+            self.colors = vec![[0.0; 4]; count];
+            self.depths = vec![f64::INFINITY; count];
         }
     }
 }
@@ -648,6 +656,7 @@ fn render_parts_tile(
     let mut guard = tiles[tile_index]
         .lock()
         .expect("stream tile mutex poisoned");
+    guard.allocate();
     let StreamTile {
         job,
         colors,
@@ -733,6 +742,7 @@ fn render_translucent_tile(
     textures: Option<&TextureSet>,
     camera: &Camera,
 ) {
+    tile.allocate();
     let has_depth = tile.counters.pixels_written != 0;
     let mut buffer = TileBuffer {
         camera,
