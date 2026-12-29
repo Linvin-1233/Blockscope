@@ -7,7 +7,6 @@ use blockscope_scene::Region;
 const TILE: usize = 64;
 const MAX_REGIONS: usize = 16_384;
 const MAX_FLAGS: usize = 1 << 20;
-const MAX_FACES: usize = 1 << 16;
 
 pub(super) struct Sparse {
     camera: Camera,
@@ -34,81 +33,7 @@ struct Projected<'a> {
 struct State {
     cube: bool,
     culls: bool,
-    first: u32,
-    count: u8,
-}
-
-// Only use exposed, axis-aligned opaque rectangles. All other surfaces can
-// still be drawn behind a hole. In particular, never infer opacity from a
-// cutout's bounding volume.
-#[derive(Clone, Copy)]
-struct Face {
-    axis: usize,
-    plane: f64,
-    lo: [f64; 2],
-    hi: [f64; 2],
-}
-
-impl Face {
-    fn new(
-        q: &blockscope_mesh::ModelQuad,
-        block: &ResolvedBlock,
-        renderer: &StreamingRenderer<'_>,
-    ) -> Option<Self> {
-        let layer = q.layer.unwrap_or(block.layer);
-        if q.cullface.is_some() || q.normal != q.face.normal() || layer == RenderLayer::Translucent
-        {
-            return None;
-        }
-        if layer == RenderLayer::Cutout
-            && (q.tint.a != 255
-                || q.texture == blockscope_mesh::NO_TEXTURE
-                || renderer
-                    .textures
-                    .is_none_or(|set| set.has_transparency(q.texture)))
-        {
-            return None;
-        }
-        let (u, v) = q.face.tangents();
-        let axis = 3 - u - v;
-        if f64::from(q.normal[axis]) * renderer.camera.forward()[axis] >= 0. {
-            return None;
-        }
-        let [a, b, c, d] = q.vertices;
-        if ![b, c, d].iter().all(|p| p[axis] == a[axis])
-            || q.vertices
-                .iter()
-                .flatten()
-                .any(|x| !(0.0..=16.).contains(x) || x.fract() != 0.)
-            || !((b[u] == a[u] && b[v] == c[v] && d[u] == c[u] && d[v] == a[v])
-                || (d[u] == a[u] && d[v] == c[v] && b[u] == c[u] && b[v] == a[v]))
-        {
-            return None;
-        }
-        let axes = [(axis + 1) % 3, (axis + 2) % 3];
-        let lo = axes.map(|i| f64::from(a[i].min(c[i])) / 16.);
-        let hi = axes.map(|i| f64::from(a[i].max(c[i])) / 16.);
-        Some(Self {
-            axis,
-            plane: f64::from(a[axis]) / 16.,
-            lo,
-            hi,
-        })
-    }
-
-    fn hit(self, relative: [f64; 3], dir: [f64; 3]) -> Option<f64> {
-        let t = (self.plane - relative[self.axis]) / dir[self.axis];
-        let mut uv = [0.; 2];
-        for (i, value) in uv.iter_mut().enumerate() {
-            let j = (self.axis + i + 1) % 3;
-            let p = relative[j] + dir[j] * t;
-            if p <= self.lo[i] + 0.001 || p >= self.hi[i] - 0.001 {
-                return None;
-            }
-            *value = (p - self.lo[i]) / (self.hi[i] - self.lo[i]);
-        }
-        ((uv[0] - uv[1]).abs() > 0.001 && (uv[0] + uv[1] - 1.).abs() > 0.001).then_some(t)
-    }
+    witness: u8,
 }
 
 impl Projected<'_> {
@@ -118,7 +43,7 @@ impl Projected<'_> {
         xy: [f64; 2],
         limit: f64,
         states: &[State],
-        faces: &[Face],
+        witnesses: &Models,
     ) -> f64 {
         let d = camera.forward();
         let r = self.region;
@@ -161,11 +86,6 @@ impl Projected<'_> {
                     return near;
                 }
             }
-            for face in &faces[s.first as usize..s.first as usize + usize::from(s.count)] {
-                if let Some(depth) = face.hit(relative, d) {
-                    return depth.min(limit);
-                }
-            }
             let next: [f64; 3] =
                 std::array::from_fn(|a| (step[a].max(0) as f64 - relative[a]) / d[a]);
             entry = if next[0] < next[1] {
@@ -175,6 +95,11 @@ impl Projected<'_> {
             } else {
                 2
             };
+            // A witness precedes the exit. The exit is a conservative upper
+            // bound shared with the ordinary sample walk, even at edge ties.
+            if witnesses.covers(s.witness, relative, d, [0; 3], near, next[entry]) {
+                return next[entry].min(limit);
+            }
             near = next[entry];
             if near >= far {
                 return limit;
@@ -258,7 +183,7 @@ impl Sparse {
         for (batch, group) in scene.regions.chunks(MAX_REGIONS).enumerate() {
             let mut regions = Vec::new();
             let mut states = Vec::new();
-            let mut faces = Vec::new();
+            let mut witnesses = Models::new();
             for (j, r) in group.iter().enumerate() {
                 if r.size.contains(&0) || r.palette.len() > MAX_FLAGS {
                     continue;
@@ -273,11 +198,11 @@ impl Sparse {
                 if overwritten {
                     continue;
                 }
-                if states.len() + r.palette.len() > MAX_FLAGS || faces.len() >= MAX_FACES {
-                    result.draw(renderer, &mut regions, &states, &faces);
+                if states.len() + r.palette.len() > MAX_FLAGS {
+                    result.draw(renderer, &mut regions, &states, &witnesses);
                     regions.clear();
                     states.clear();
-                    faces.clear();
+                    witnesses = Models::new();
                 }
                 let offset = states.len();
                 states.resize(offset + r.palette.len(), State::default());
@@ -290,17 +215,8 @@ impl Sparse {
                         continue;
                     }
                     s.cube = full_cube(&block);
-                    s.first = faces.len() as u32;
-                    for q in &block.model.quads {
-                        if faces.len() == MAX_FACES || s.count == 8 {
-                            break;
-                        }
-                        if let Some(face) = Face::new(q, &block, renderer) {
-                            faces.push(face);
-                            s.count += 1;
-                        }
-                    }
-                    useful |= s.cube || s.count > 0;
+                    s.witness = witnesses.register(&result.camera, &block, 0);
+                    useful |= s.cube || s.witness != 0;
                 }
                 if !useful {
                     continue;
@@ -335,7 +251,7 @@ impl Sparse {
                     offset,
                 });
             }
-            result.draw(renderer, &mut regions, &states, &faces);
+            result.draw(renderer, &mut regions, &states, &witnesses);
         }
         // A page footprint can cover thousands of fine cells. Reduce the
         // farthest depth once more for page rejection; holes remain open.
@@ -360,7 +276,7 @@ impl Sparse {
         renderer: &StreamingRenderer<'_>,
         regions: &mut [Projected<'_>],
         states: &[State],
-        faces: &[Face],
+        witnesses: &Models,
     ) {
         if regions.is_empty() {
             return;
@@ -387,7 +303,7 @@ impl Sparse {
                                 [col as f64 + 0.5, row as f64 + 0.5],
                                 *z,
                                 states,
-                                faces,
+                                witnesses,
                             );
                         }
                     }

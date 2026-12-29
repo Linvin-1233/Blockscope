@@ -1,5 +1,6 @@
 //! Conservative owner selection for the native full-frame CPU stream.
 //! The mesh still resolves its complete neighborhood, including skipped cells.
+use super::ray_direct::Models;
 use super::{Camera, RenderPrecision, Scene, StreamingRenderer};
 use blockscope_material::MaterialSnapshot;
 use blockscope_mesh::{
@@ -114,6 +115,10 @@ impl StreamingRenderer<'_> {
         }
         // PageGrid resolves overlapping regions last-first, including air.
         let mut cells = vec![0u8; n];
+        let mut witnesses = Models::new();
+        let enabled = !(cfg!(all(feature = "diagnostics", not(target_arch = "wasm32")))
+            && std::env::var_os("BLOCKSCOPE_SAMPLE_ORACLE").is_some()
+            && std::env::var_os("BLOCKSCOPE_RECORD").is_some());
         for r in &scene.regions {
             if r.palette.len() > MAX_PALETTE {
                 return None;
@@ -148,10 +153,14 @@ impl StreamingRenderer<'_> {
                         flag |= OVERHANG;
                     }
                 }
-                props[i] = flag;
+                props[i] = if enabled && !solid && !fluid && !state.is_air() {
+                    witnesses.register(&self.camera, &b, flag)
+                } else {
+                    flag
+                };
             }
             if scene.regions.len() == 1 && r.origin == min && r.size.map(|s| s as usize) == size {
-                if !props.iter().any(|&v| v & SOLID != 0) {
+                if !props.iter().any(|&v| witnesses.flags(v) & SOLID != 0) {
                     return None;
                 }
                 let mut chunks: Vec<_> = cells.chunks_mut(64 * 1024).enumerate().collect();
@@ -174,10 +183,10 @@ impl StreamingRenderer<'_> {
                 }
             }
         }
-        if !cells.iter().any(|cell| cell & SOLID != 0) {
+        if !cells.iter().any(|&cell| witnesses.flags(cell) & SOLID != 0) {
             return None;
         }
-        let mask = self.dense_owners(scene, min, size, cells);
+        let mask = self.dense_owners(scene, min, size, cells, &witnesses);
         Some(Owners::Grid { min, size, mask })
     }
 
@@ -187,6 +196,7 @@ impl StreamingRenderer<'_> {
         size: [usize; 3],
         words: usize,
         cell: impl Fn(usize) -> u8 + Sync,
+        witnesses: &Models,
     ) -> Vec<AtomicU64> {
         let mask: Vec<_> = (0..words).map(|_| AtomicU64::new(0)).collect();
         let rows: Vec<_> = (0..self.threads).collect();
@@ -199,6 +209,7 @@ impl StreamingRenderer<'_> {
                         min,
                         size,
                         &cell,
+                        witnesses,
                         |i| {
                             let word = &mask[i >> 6];
                             let bit = 1 << (i & 63);
@@ -219,6 +230,7 @@ impl StreamingRenderer<'_> {
         min: [i64; 3],
         size: [usize; 3],
         cells: Vec<u8>,
+        witnesses: &Models,
     ) -> Vec<u64> {
         let now = super::timer();
         // Palette scratch is gone; at least two maps fit, including the
@@ -226,8 +238,8 @@ impl StreamingRenderer<'_> {
         let words = cells.len().div_ceil(64);
         let max_maps = (SCRATCH - cells.len()) / (words * size_of::<u64>());
         if max_maps < self.threads {
-            let marks = self.shared_marks(min, size, words, |i| cells[i]);
-            return self.expand(&cells, size, words, |j| {
+            let marks = self.shared_marks(min, size, words, |i| cells[i], witnesses);
+            return self.expand(&cells, size, words, witnesses, |j| {
                 marks[j / 64].load(Ordering::Relaxed) & (1 << (j % 64)) != 0
             });
         }
@@ -242,6 +254,7 @@ impl StreamingRenderer<'_> {
                         min,
                         size,
                         |i| cells[i],
+                        witnesses,
                         |i| bits[i >> 6] |= 1 << (i & 63),
                     );
                 }
@@ -261,7 +274,9 @@ impl StreamingRenderer<'_> {
                 scene.regions.len()
             );
         }
-        self.expand(&cells, size, words, |i| bits[i / 64] & (1 << (i % 64)) != 0)
+        self.expand(&cells, size, words, witnesses, |i| {
+            bits[i / 64] & (1 << (i % 64)) != 0
+        })
     }
 
     fn expand(
@@ -269,6 +284,7 @@ impl StreamingRenderer<'_> {
         cells: &[u8],
         size: [usize; 3],
         words: usize,
+        witnesses: &Models,
         marked: impl Fn(usize) -> bool + Sync,
     ) -> Vec<u64> {
         let mut active = vec![0u64; words];
@@ -279,7 +295,7 @@ impl StreamingRenderer<'_> {
                 .iter()
                 .enumerate()
             {
-                if retain(start + j, flag, size, &marked) {
+                if retain(start + j, witnesses.flags(flag), size, &marked) {
                     chunk[j / 64] |= 1 << (j % 64);
                 }
             }
@@ -365,14 +381,15 @@ fn retain(i: usize, flag: u8, [sx, sy, sz]: [usize; 3], marked: impl Fn(usize) -
 }
 
 /// Traverse in sample order. The callback includes conservative edge neighbors.
-/// A hit returns the packed grid index, entry axis and camera depth. Only the
+/// A cube hit returns the packed grid index, entry axis and camera depth. Only the
 /// index and axis identify the face; shading must reconstruct exact ray depth.
-pub(in crate::rasterizer) fn trace(
+pub(super) fn trace(
     camera: &Camera,
     xy: [f64; 2],
     min: [i64; 3],
     size: [usize; 3],
     cell: impl Fn(usize) -> u8,
+    witnesses: &Models,
     mut mark: impl FnMut(usize),
 ) -> Option<(usize, usize, f64)> {
     let d = camera.forward();
@@ -402,7 +419,7 @@ pub(in crate::rasterizer) fn trace(
     let mut blocked = false;
     loop {
         mark(i);
-        let flags = cell(i);
+        let id = cell(i);
         let a = if t[0] < t[1] {
             if t[0] < t[2] { 0 } else { 2 }
         } else if t[1] < t[2] {
@@ -411,6 +428,10 @@ pub(in crate::rasterizer) fn trace(
             2
         };
         let edge = t[a];
+        if witnesses.covers(id, o, d, p, near, edge) {
+            return None;
+        }
+        let flags = witnesses.flags(id);
         // A full cube may have no entry face. Even cutout leaves can cause
         // should_cull to omit the neighboring cube's face behind a hole.
         if flags & SOLID != 0 && !blocked && edge - near > 0.002 {
@@ -484,6 +505,7 @@ fn a_cutout_neighbor_can_remove_the_solid_entry_face_behind_a_hole() {
             [0; 3],
             [3; 3],
             |i| cells[i],
+            &Models::new(),
             |i| bits[i >> 6] |= 1u64 << (i & 63),
         );
         bits[0] & (1 << 4) != 0
