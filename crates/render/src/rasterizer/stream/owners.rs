@@ -1,6 +1,7 @@
 //! Conservative owner selection for the native full-frame CPU stream.
 //! The mesh still resolves its complete neighborhood, including skipped cells.
 use super::ray_direct::Models;
+use std::sync::atomic::{AtomicU64, Ordering};
 mod spans;
 use super::{Camera, RenderPrecision, Scene, StreamingRenderer};
 use blockscope_material::MaterialSnapshot;
@@ -220,58 +221,41 @@ impl StreamingRenderer<'_> {
             return None;
         }
         let now = super::timer();
-        // Palette scratch is gone. Even the largest grid (16 MiB) leaves
-        // room for 56 bitmaps of 2 MiB each; reduction leaves only two.
-        // Limit simultaneous row partitions, never which owners get tested.
         let words = n.div_ceil(64);
-        let max_maps = ((128 << 20) - cells.len()) / (words * size_of::<u64>());
-        let partitions = self.threads.min(max_maps);
         let spans = spans::project(&self.camera, min, size, self.width, self.height);
-        let next = std::sync::atomic::AtomicUsize::new(0);
-        let mut maps = self.workers.map((0..partitions).collect(), |_, _| {
-            let mut bits = vec![0u64; words];
-            loop {
-                let y0 = next.fetch_add(8, std::sync::atomic::Ordering::Relaxed);
-                if y0 >= spans.len() {
-                    break;
-                }
-                let rows = &spans[y0..(y0 + 8).min(spans.len())];
-                let left = rows.iter().map(|r| r.start).min().unwrap();
-                let right = rows.iter().map(|r| r.end).max().unwrap();
-                for x0 in (left..right).step_by(64) {
-                    for (j, span) in rows.iter().enumerate() {
-                        let y = (y0 + j) as f64 + 0.5;
-                        let end = (x0 + 64).min(span.end);
-                        for x in (x0.max(span.start)..end).step_by(4) {
-                            let origins: [[f64; 4]; 3] = std::array::from_fn(|a| {
-                                std::array::from_fn(|l| {
-                                    self.camera
-                                        .ray_origin_component(a, [f64::from(x + l as u32) + 0.5, y])
-                                        - min[a] as f64
-                                })
-                            });
-                            for l in 0..(end - x).min(4) as usize {
-                                trace(
-                                    &self.camera,
-                                    origins.map(|row| row[l]),
-                                    size,
-                                    &cells,
-                                    &witnesses,
-                                    &mut bits,
-                                );
-                            }
+        let bits: Vec<_> = (0..words).map(|_| AtomicU64::new(0)).collect();
+        let strips: Vec<_> = (0..spans.len()).step_by(8).collect();
+        self.workers.for_each(&strips, |&y0| {
+            let rows = &spans[y0..(y0 + 8).min(spans.len())];
+            let left = rows.iter().map(|r| r.start).min().unwrap();
+            let right = rows.iter().map(|r| r.end).max().unwrap();
+            for x0 in (left..right).step_by(64) {
+                for (j, span) in rows.iter().enumerate() {
+                    let y = (y0 + j) as f64 + 0.5;
+                    let end = (x0 + 64).min(span.end);
+                    for x in (x0.max(span.start)..end).step_by(4) {
+                        let origins: [[f64; 4]; 3] = std::array::from_fn(|a| {
+                            std::array::from_fn(|l| {
+                                self.camera
+                                    .ray_origin_component(a, [f64::from(x + l as u32) + 0.5, y])
+                                    - min[a] as f64
+                            })
+                        });
+                        for l in 0..(end - x).min(4) as usize {
+                            trace(
+                                &self.camera,
+                                origins.map(|row| row[l]),
+                                size,
+                                &cells,
+                                &witnesses,
+                                &bits,
+                            );
                         }
                     }
                 }
             }
-            bits
         });
-        let mut bits = maps.pop()?;
-        for map in maps {
-            for (a, b) in bits.iter_mut().zip(map) {
-                *a |= b;
-            }
-        }
+        let bits: Vec<u64> = bits.into_iter().map(AtomicU64::into_inner).collect();
         if self.timing {
             eprintln!(
                 "ray walk {:?} size={size:?} regions={}",
@@ -327,8 +311,15 @@ fn trace(
     size: [usize; 3],
     cells: &[u8],
     witnesses: &Models,
-    bits: &mut [u64],
+    bits: &[AtomicU64],
 ) {
+    let mark = |i: usize| {
+        let word = &bits[i >> 6];
+        let bit = 1 << (i & 63);
+        if word.load(Ordering::Relaxed) & bit == 0 {
+            word.fetch_or(bit, Ordering::Relaxed);
+        }
+    };
     let d = camera.forward();
     let mut near = f64::NEG_INFINITY;
     let mut far = f64::INFINITY;
@@ -354,7 +345,7 @@ fn trace(
     let mut i = (0..3).map(|a| p[a] as usize * stride[a]).sum::<usize>();
     let mut blocked = false;
     loop {
-        bits[i >> 6] |= 1 << (i & 63);
+        mark(i);
         let a = if t[0] < t[1] {
             if t[0] < t[2] { 0 } else { 2 }
         } else if t[1] < t[2] {
@@ -393,10 +384,10 @@ fn trace(
             if b != a && t[b] - edge < 0.04 && ((p[b] + step[b]) as usize) < size[b] {
                 let offset = step[b] as isize * stride[b] as isize;
                 let j = i.wrapping_add_signed(offset);
-                bits[j >> 6] |= 1 << (j & 63);
+                mark(j);
                 if alt != 0 {
                     let k = j.wrapping_add_signed(alt);
-                    bits[k >> 6] |= 1 << (k & 63);
+                    mark(k);
                 }
                 alt = offset;
             }
@@ -434,16 +425,16 @@ fn a_cutout_neighbor_can_remove_the_solid_entry_face_behind_a_hole() {
         let mut cells = [0; 27];
         cells[12] = neighbor;
         cells[13] = SOLID | CULLS_NEIGHBOR;
-        let mut bits = [0];
+        let bits = [AtomicU64::new(0)];
         trace(
             &camera,
             std::array::from_fn(|a| camera.ray_origin_component(a, [50.5, 50.5])),
             [3; 3],
             &cells,
             &Models::new(),
-            &mut bits,
+            &bits,
         );
-        bits[0] & (1 << 4) != 0
+        bits[0].load(Ordering::Relaxed) & (1 << 4) != 0
     };
     assert!(through(CULLS_NEIGHBOR));
     assert!(!through(0));
