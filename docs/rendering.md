@@ -105,6 +105,8 @@ Mesh retention, projection batching, and pixel banding are independent decisions
 | CPU projection table | If `quad count × bytes per entry` exceeds `24 × W × H × S²`, even a full mesh is projected in chunks. Ordinary opaque and cutout records can be dropped after each chunk draws. | Color and depth persist across chunks. Translucent blending waits for opaque visibility. Above 262,144 triangles by default, streaming spills 76-byte records into temporary buckets of 4 × 4 screen tiles, preserving tile order on replay. |
 | CPU pixels | `--backend cpu --band-rows B` processes `B` **output** rows at a time and writes PNG rows incrementally. DDA defaults to `min(64, H)` rows. | `B` must be between 1 and `H`. Manual bands require a single CPU or DDA PNG file view, not `auto`, GPU, terminal output, or `--no-file`. |
 
+Greedy meshing records compact references to source faces and packs the output after merging. It checks a lower bound on output faces before storing candidates: standalone faces, new merge groups, and duplicate cells use the mesh quota, while an unused cell in an existing group can still participate in a merge. The final packed face count is checked as well.
+
 CPU banding computes the camera and tile grid once. The rasterizer assigns opaque and cutout faces to every band they overlap, spilling to disk when necessary. Translucent faces retain the full image's tile order. Each band replays only the intersecting rows, keeping supersample groups intact. Smaller bands reduce pixel memory but can reread geometry. Set `BLOCKSCOPE_STREAM_TIMING=1` to see `pixel_bytes`, `spool_bytes`, `replayed_quads`, and `translucent_spilled` on stderr.
 
 ### Automatic band height from a pixel budget
