@@ -60,4 +60,5 @@ serde.workspace = true
 png.workspace = true
 
 [target.'cfg(windows)'.dependencies]
+mimalloc = "=0.1.48"
 windows-sys.workspace = true

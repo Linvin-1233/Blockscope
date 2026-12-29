@@ -9,6 +9,10 @@ use std::process::ExitCode;
 
 use crate::ui::{ACCENT, BOLD, MUTED};
 
+#[cfg(windows)]
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 mod capacity;
 mod commands;
 mod file_io;

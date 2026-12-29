@@ -36,6 +36,7 @@
     <ComponentGroup Id="ProductComponents" Directory="INSTALLFOLDER">
       <Component Id="BlockscopeExe" Guid="5e0e70f2-f8d8-4b7c-8904-80c2d7a247d7">
         <File Id="BlockscopeExeFile" Source="$(var.BinDir)\blockscope.exe" KeyPath="yes" />
+        <File Id="MimallocLicense" Source="$(sys.SOURCEFILEDIR)MIMALLOC-LICENSE.txt" />
         <Environment Id="PathEntry" Name="PATH" Value="[INSTALLFOLDER]" Part="last" Action="set" System="no" />
       </Component>
     </ComponentGroup>
