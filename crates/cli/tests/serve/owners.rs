@@ -153,8 +153,10 @@ fn a_sealed_checkerboard_fits_the_same_mesh_quota_with_one_worker() {
         ),
         &[region],
     ));
-    let (stats, png) = render(input.path(), "800", "3", "6");
-    let (serial, other) = render(input.path(), "800", "3", "1");
-    assert_eq!(serial, stats);
-    assert!(png == other);
+    for (width, ss) in [("800", "3"), ("2048", "2")] {
+        let (stats, png) = render(input.path(), width, ss, "6");
+        let (serial, other) = render(input.path(), width, ss, "1");
+        assert_eq!(serial, stats);
+        assert!(png == other);
+    }
 }

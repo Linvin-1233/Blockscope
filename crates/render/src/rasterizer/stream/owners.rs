@@ -2,6 +2,8 @@
 //! The mesh still resolves its complete neighborhood, including skipped cells.
 use super::ray_direct::Models;
 use std::sync::atomic::{AtomicU64, Ordering};
+#[cfg(test)]
+mod cost_test;
 pub(super) mod empty;
 mod spans;
 mod sparse;
