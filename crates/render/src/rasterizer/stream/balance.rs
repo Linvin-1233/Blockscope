@@ -1,6 +1,7 @@
 use super::{
     ChunkPart, PixelCounters, QuadPoint, QuadRender, QuadTable, TileBuffer, TileCounters, Workers,
 };
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 impl super::StreamingRenderer<'_> {
     pub(super) fn render_tiles(&self, parts: &[ChunkPart], touched: &[usize]) {
@@ -9,17 +10,23 @@ impl super::StreamingRenderer<'_> {
         // Split only when a single bin has several workers' worth of work.
         // Small bins cost less to render than to scan on multiple workers.
         let share = total.div_ceil(self.threads).max(2048);
-        self.workers.for_each(touched, |&i| {
-            let count = (load(i) / share).min(4);
-            super::render_parts_tile(
-                &self.tiles,
-                parts,
-                i,
-                self.options,
-                self.textures,
-                &self.camera,
-                (count > 1).then_some((&self.workers, count)),
-            );
+        // Adjacent tiles can all be expensive. Claim one at a time so a
+        // slower worker cannot end up holding a long run at the barrier.
+        let cursor = AtomicUsize::new(0);
+        let lanes = vec![(); self.threads.min(touched.len())];
+        self.workers.for_each(&lanes, |_| {
+            while let Some(&i) = touched.get(cursor.fetch_add(1, Ordering::Relaxed)) {
+                let count = (load(i) / share).min(4);
+                super::render_parts_tile(
+                    &self.tiles,
+                    parts,
+                    i,
+                    self.options,
+                    self.textures,
+                    &self.camera,
+                    (count > 1).then_some((&self.workers, count)),
+                );
+            }
         });
     }
 }
