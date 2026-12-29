@@ -628,7 +628,9 @@ fn opaque_entry_walls_can_hide_the_exit_wall() {
         ..Default::default()
     };
     let renderer = StreamingRenderer::new(&scene, &options, None).unwrap();
-    let owners = renderer.visible_owners(&scene, &snapshot).unwrap();
+    // These cubes have no guaranteed faces. Only quota replay walks them.
+    assert!(renderer.visible_owners(&scene, &snapshot).is_none());
+    let owners = renderer.select_owners(&scene, &snapshot, true).unwrap();
     assert!(owners.visible([0, 3, 3], 0, 1));
     assert!((2..12).any(|z| !owners.visible([31, 3, z], 0, 1)));
 }
