@@ -356,6 +356,41 @@ fn rejected_opaque_bins_still_activate_the_original_hidden_glass_filter() {
 
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
+fn repeated_overestimates_cost_at_most_one_missed_projection_per_draw() {
+    use blockscope_mesh::MeshBatchSink;
+
+    let options = RenderOptions {
+        width: 64,
+        height: 64,
+        tile_size: 16,
+        supersample: 1,
+        threads: 2,
+        ..Default::default()
+    };
+    let face = page([0; 3], [1., 1., 7., 7.], 3., RenderLayer::Translucent);
+    let mut renderer = StreamingRenderer::with_camera(camera(&options, [0; 3]), &options, None);
+    let mut sink = renderer.batched(16);
+    let mut projected = Vec::new();
+    // All estimates are large. Tiny batches should wait; the eight-face batch
+    // makes a flush plausible, but the next nonempty batch still fits.
+    for count in [1, 1, 8, 0, 1, 4, 1, 12, 0, 12] {
+        let pending = sink.pending_pages().len();
+        if let Some(project) = sink.prepare(2, 16) {
+            project();
+            projected.push(pending);
+        }
+        assert!(sink.push(vec![face.clone(); count]).is_continue());
+    }
+    // The first draw fills exactly. The next can speculate again and its
+    // projection survives an empty submission until the actual overflow.
+    assert_eq!(projected, [10, 12]);
+    assert_eq!(sink.finish().unwrap().0, 40);
+    let (reference, _) = render(&vec![face; 40], &options, None, usize::MAX, false, true);
+    assert_eq!(renderer.finish().unwrap(), reference);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
 fn pending_projection_uses_actual_draw_boundaries_for_glass_and_counters() {
     use blockscope_mesh::MeshBatchSink;
 
@@ -392,7 +427,7 @@ fn pending_projection_uses_actual_draw_boundaries_for_glass_and_counters() {
             sink.prepare(2, 4).unwrap()();
             // One actual face fits: both glass quads must see the wall.
             assert!(sink.push(vec![wall.clone()]).is_continue());
-            sink.prepare(2, 3).unwrap()();
+            assert!(sink.prepare(2, 3).is_none());
             assert!(sink.push(last.to_vec()).is_continue());
             assert_eq!(sink.finish().unwrap().0, 6);
         } else {
