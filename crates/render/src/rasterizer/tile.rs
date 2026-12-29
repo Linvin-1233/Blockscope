@@ -1,4 +1,5 @@
 mod hidden;
+mod sampler;
 pub(super) use hidden::{DepthTile, guarded_quad_coverage};
 
 use super::TileProgress;
@@ -469,8 +470,8 @@ impl TileBuffer<'_> {
             open_edge(p2, p0, positive),
             open_edge(p0, p1, positive),
         ];
-        let sampled_texture = textures.and_then(|set| set.get(texture));
         let filter = self.filter;
+        let sampled_texture = textures.and_then(|set| sampler::Sampler::new(set, texture, filter));
         let mut tested = 0u64;
         let mut depth_rejected = 0u64;
         let mut written = 0u64;
@@ -644,7 +645,7 @@ impl TileBuffer<'_> {
                         (uvs[0][1] as f64 * b0 + uvs[1][1] as f64 * b1 + uvs[2][1] as f64 * b2)
                             as f32,
                     ];
-                    if let Some(texel) = texture.sample(uv, filter) {
+                    if let Some(texel) = texture.sample(uv) {
                         color[0] *= texel[0];
                         color[1] *= texel[1];
                         color[2] *= texel[2];
