@@ -41,10 +41,10 @@ fn is_zlib_header(cmf: u8, flg: u8) -> bool {
 /// Decode an NBT root tag, accepting gzip, zlib, or uncompressed input.
 pub fn decode(input: &[u8], limits: &DecodeLimits) -> Result<NbtRoot, NbtError> {
     let data = decompress(input, limits)?;
-    let mut decoder = Decoder::new(data.as_ref(), limits);
+    let mut decoder = Decoder::with_input(data, limits);
     let root = decoder.read_root()?;
 
-    if !decoder.truncated && decoder.pos != data.len() {
+    if !decoder.truncated && decoder.remaining() != 0 {
         return Err(NbtError::new(
             NbtErrorCode::TrailingBytes,
             decoder.pos,
@@ -55,7 +55,7 @@ pub fn decode(input: &[u8], limits: &DecodeLimits) -> Result<NbtRoot, NbtError> 
     Ok(root)
 }
 
-fn decompress<'a>(input: &'a [u8], limits: &DecodeLimits) -> Result<Cow<'a, [u8]>, NbtError> {
+fn decompress<'a>(input: &'a [u8], limits: &DecodeLimits) -> Result<Input<'a>, NbtError> {
     if input.len() > limits.max_input_bytes {
         return Err(limit_error(
             0,
@@ -79,19 +79,27 @@ fn decompress<'a>(input: &'a [u8], limits: &DecodeLimits) -> Result<Cow<'a, [u8]
                     ),
                 ));
             }
-            Ok(Cow::Borrowed(input))
+            Ok(Input::borrowed(input))
         }
-        Compression::Gzip => {
-            read_limited(GzDecoder::new(input), limits.max_decompressed_bytes, 0).map(Cow::Owned)
-        }
+        Compression::Gzip => read_limited(GzDecoder::new(input), limits.max_decompressed_bytes, 0),
         Compression::Zlib => {
-            read_limited(ZlibDecoder::new(input), limits.max_decompressed_bytes, 0).map(Cow::Owned)
+            read_limited(ZlibDecoder::new(input), limits.max_decompressed_bytes, 0)
         }
     }
 }
 
-fn read_limited<R: Read>(mut reader: R, limit: usize, offset: usize) -> Result<Vec<u8>, NbtError> {
+// Finish checking the compressed member before parsing. Separate allocations
+// let array conversion release each consumed part of a large inflation.
+const CHUNK: usize = 16 << 20;
+
+fn read_limited<R: Read>(
+    mut reader: R,
+    limit: usize,
+    offset: usize,
+) -> Result<Input<'static>, NbtError> {
     let mut output = Vec::new();
+    let mut chunks = Vec::new();
+    let mut total = 0usize;
     let mut buffer = [0u8; 8192];
 
     loop {
@@ -101,20 +109,84 @@ fn read_limited<R: Read>(mut reader: R, limit: usize, offset: usize) -> Result<V
         if read == 0 {
             break;
         }
-        if output.len().saturating_add(read) > limit {
+        if read > limit - total {
             return Err(limit_error(
                 offset,
                 format!("decompressed size exceeds limit {limit}"),
             ));
         }
+        if output.len() + read > CHUNK {
+            chunks.push(output);
+            output = Vec::with_capacity(CHUNK.min(limit - total));
+        }
         output.extend_from_slice(&buffer[..read]);
+        total += read;
     }
 
-    Ok(output)
+    chunks.push(output);
+    let mut rest = chunks.into_iter();
+    Ok(Input {
+        current: Cow::Owned(rest.next().unwrap()),
+        rest,
+        base: 0,
+        total,
+        bridge: Vec::new(),
+    })
+}
+
+struct Input<'a> {
+    current: Cow<'a, [u8]>,
+    rest: std::vec::IntoIter<Vec<u8>>,
+    base: usize,
+    total: usize,
+    bridge: Vec<u8>,
+}
+
+impl<'a> Input<'a> {
+    fn borrowed(bytes: &'a [u8]) -> Self {
+        Self {
+            current: Cow::Borrowed(bytes),
+            rest: Vec::new().into_iter(),
+            base: 0,
+            total: bytes.len(),
+            bridge: Vec::new(),
+        }
+    }
+
+    fn available(&mut self, pos: usize) -> usize {
+        while pos >= self.base + self.current.len() && pos < self.total {
+            self.base += self.current.len();
+            self.current = Cow::Owned(self.rest.next().expect("offset in decompressed data"));
+        }
+        if pos == self.total {
+            0
+        } else {
+            self.base + self.current.len() - pos
+        }
+    }
+
+    fn slice(&mut self, pos: usize, len: usize) -> &[u8] {
+        if len == 0 {
+            return &[];
+        }
+        let available = self.available(pos);
+        let start = pos - self.base;
+        if len <= available {
+            return &self.current[start..start + len];
+        }
+        // Strings and individual words may straddle the boundary. Array
+        // reads are split beforehand and need at most one word here.
+        self.bridge.clear();
+        self.bridge.extend_from_slice(&self.current[start..]);
+        self.available(pos + available);
+        self.bridge
+            .extend_from_slice(&self.current[..len - available]);
+        &self.bridge
+    }
 }
 
 struct Decoder<'a> {
-    data: &'a [u8],
+    data: Input<'a>,
     pos: usize,
     limits: &'a DecodeLimits,
     tag_count: usize,
@@ -123,7 +195,12 @@ struct Decoder<'a> {
 }
 
 impl<'a> Decoder<'a> {
+    #[cfg(test)]
     fn new(data: &'a [u8], limits: &'a DecodeLimits) -> Self {
+        Self::with_input(Input::borrowed(data), limits)
+    }
+
+    fn with_input(data: Input<'a>, limits: &'a DecodeLimits) -> Self {
         Self {
             data,
             pos: 0,
@@ -348,15 +425,16 @@ impl<'a> Decoder<'a> {
     }
 
     fn skip_bytes(&mut self, len: usize) -> Result<(), NbtError> {
-        self.read_exact(len).map(|_| ())
+        self.pos = self.checked_end(len)?;
+        Ok(())
     }
 
     fn read_byte_array(&mut self) -> Result<NbtValue, NbtError> {
         let offset = self.pos;
         let len = self.read_len(self.limits.max_array_len)?;
         self.add_allocation(len, offset)?;
-        let bytes = self.read_exact(len)?;
-        Ok(NbtValue::ByteArray(bytes.to_vec()))
+        self.checked_end(len)?;
+        Ok(NbtValue::ByteArray(self.words(len, |[v]| v)))
     }
 
     fn read_int_array(&mut self) -> Result<NbtValue, NbtError> {
@@ -368,8 +446,13 @@ impl<'a> Decoder<'a> {
         self.ensure_available(size, offset, "int array")?;
         self.add_allocation(size, offset)?;
 
-        let bytes = self.read_exact(size)?;
-        Ok(NbtValue::IntArray(crate::endian::read_i32s(bytes)))
+        Ok(NbtValue::IntArray(
+            if self.data.available(self.pos) >= size {
+                crate::endian::read_i32s(self.read_exact(size)?)
+            } else {
+                self.words(len, i32::from_be_bytes)
+            },
+        ))
     }
 
     fn read_long_array(&mut self) -> Result<NbtValue, NbtError> {
@@ -381,8 +464,28 @@ impl<'a> Decoder<'a> {
         self.ensure_available(size, offset, "long array")?;
         self.add_allocation(size, offset)?;
 
-        let bytes = self.read_exact(size)?;
-        Ok(NbtValue::LongArray(crate::endian::read_i64s(bytes)))
+        Ok(NbtValue::LongArray(
+            if self.data.available(self.pos) >= size {
+                crate::endian::read_i64s(self.read_exact(size)?)
+            } else {
+                self.words(len, i64::from_be_bytes)
+            },
+        ))
+    }
+
+    // The caller checks the entire declared size against remaining bytes
+    // and the allocation limit before reserving the destination.
+    fn words<const N: usize, T>(&mut self, len: usize, convert: impl Fn([u8; N]) -> T) -> Vec<T> {
+        let mut dst = Vec::with_capacity(len);
+        while dst.len() < len {
+            let count = (self.data.available(self.pos) / N)
+                .max(1)
+                .min(len - dst.len());
+            let bytes = self.data.slice(self.pos, count * N);
+            dst.extend(bytes.as_chunks::<N>().0.iter().copied().map(&convert));
+            self.pos += count * N;
+        }
+        dst
     }
 
     fn read_string(&mut self) -> Result<String, NbtError> {
@@ -438,24 +541,32 @@ impl<'a> Decoder<'a> {
         })
     }
 
-    fn read_exact(&mut self, len: usize) -> Result<&'a [u8], NbtError> {
+    fn checked_end(&self, len: usize) -> Result<usize, NbtError> {
         let end = self
             .pos
             .checked_add(len)
             .ok_or_else(|| limit_error(self.pos, "read offset overflow"))?;
-        if end > self.data.len() {
+        if end > self.data.total {
             return Err(NbtError::new(
                 NbtErrorCode::TruncatedInput,
                 self.pos,
-                format!(
-                    "need {len} bytes, have {}",
-                    self.data.len().saturating_sub(self.pos)
-                ),
+                format!("need {len} bytes, have {}", self.remaining()),
             ));
         }
 
-        let data = self.data;
-        let slice = &data[self.pos..end];
+        Ok(end)
+    }
+
+    fn read_exact(&mut self, len: usize) -> Result<&[u8], NbtError> {
+        let local = self.pos - self.data.base;
+        if let Some(end) = local.checked_add(len)
+            && end <= self.data.current.len()
+        {
+            self.pos += len;
+            return Ok(&self.data.current[local..end]);
+        }
+        let end = self.checked_end(len)?;
+        let slice = self.data.slice(self.pos, len);
         self.pos = end;
         Ok(slice)
     }
@@ -499,7 +610,7 @@ impl<'a> Decoder<'a> {
     }
 
     fn remaining(&self) -> usize {
-        self.data.len().saturating_sub(self.pos)
+        self.data.total - self.pos
     }
 
     /// Reject a declared payload that cannot possibly fit in the remaining
@@ -544,6 +655,11 @@ fn empty_list() -> NbtList {
 
 /// Decode Java's modified UTF-8, also accepting standard four-byte sequences.
 fn decode_java_utf8(bytes: &[u8]) -> Result<String, String> {
+    // Ordinary tag names and most string values need no UTF-16 staging.
+    // Modified NUL and surrogate pairs still go through the Java decoder.
+    if let Ok(value) = std::str::from_utf8(bytes) {
+        return Ok(value.to_owned());
+    }
     let mut units = Vec::with_capacity(bytes.len());
     let mut index = 0;
 
@@ -609,3 +725,6 @@ fn decode_java_utf8(bytes: &[u8]) -> Result<String, String> {
 
 #[cfg(test)]
 mod bench;
+
+#[cfg(test)]
+mod chunks;
