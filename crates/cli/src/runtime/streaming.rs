@@ -261,3 +261,49 @@ pub(crate) fn stream_view(
     let finish_ms = finish_started.elapsed().as_secs_f64() * 1000.;
     Ok((output, mesh_ms, setup_ms + draw_ms + finish_ms))
 }
+
+#[test]
+fn cpu_draws_keep_each_mesh_batch_intact_across_page_fragments() {
+    use blockscope_entity_mesh::{ScenePreparationOptions, prepare_scene_stream};
+    use blockscope_scene::{BlockStateKey, PackedIndices, Region};
+
+    // Two six-page batches. The solid layers cull enough glass to leave
+    // room for only part of the next batch's first page in the first draw.
+    let cells = (0..12 * 4096)
+        .map(|i| {
+            if i / 256 < 12 {
+                0
+            } else {
+                (i + i / 16 + i / 256) % 2
+            }
+        })
+        .collect::<Vec<_>>();
+    let region = Region {
+        name: "glass".into(),
+        origin: [0; 3],
+        size: [16, 12 * 16, 16],
+        data_version: 3700,
+        palette: vec![
+            BlockStateKey::simple("minecraft:red_stained_glass"),
+            BlockStateKey::simple("minecraft:blue_stained_glass"),
+        ],
+        states: PackedIndices::from_values(1, &cells).unwrap(),
+        block_entities: vec![],
+        entities: vec![],
+        pending_block_tick_count: 0,
+        pending_fluid_tick_count: 0,
+    };
+    let scene = Scene::new(Default::default(), vec![region], vec![]).unwrap();
+    let options = ScenePreparationOptions {
+        threads: 8,
+        ..Default::default()
+    };
+    let prepared = prepare_scene_stream(&scene, None, &MeshLimits::default(), options).unwrap();
+    let mut draws = Vec::new();
+    draw_stream(&prepared, None, true, Some(&|_| true), |pages| {
+        draws.push((pages[0].origin[1], pages.last().unwrap().origin[1]));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(draws, [(0, 80), (96, 176)]);
+}
