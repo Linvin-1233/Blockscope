@@ -41,7 +41,7 @@ pub(super) fn tile_jobs(width: u32, height: u32, tile_size: u32) -> Vec<TileJob>
 pub(super) struct BinSet {
     // Slot zero stays empty. Reuse lists by order of first touch, so a
     // worker moving across the image only retains one batch of tile lists.
-    slots: Vec<usize>,
+    slots: Vec<u32>,
     used: usize,
     bins: Vec<Vec<u32>>,
     rows: std::ops::Range<u32>,
@@ -62,9 +62,11 @@ impl BinSet {
         rows: std::ops::Range<u32>,
     ) -> Self {
         let tiles_x = width.div_ceil(tile_size);
+        let count = tiles_x as usize * rows.len();
+        let sparse = u32::try_from(count).is_ok();
         Self {
-            slots: vec![0; tiles_x as usize * rows.len()],
-            bins: vec![Vec::new()],
+            slots: vec![0; if sparse { count } else { 0 }],
+            bins: vec![Vec::new(); if sparse { 1 } else { count }],
             used: 0,
             rows,
             tiles_x,
@@ -75,8 +77,13 @@ impl BinSet {
     }
 
     pub(super) fn clear(&mut self) {
-        self.slots.fill(0);
-        for bin in &mut self.bins[1..=self.used] {
+        let active = if self.slots.is_empty() {
+            &mut self.bins[..]
+        } else {
+            self.slots.fill(0);
+            &mut self.bins[1..=self.used]
+        };
+        for bin in active {
             bin.clear();
             // A few tiles can accumulate very large candidate lists. Keep a
             // bounded amount of capacity so the reused pool does not pin the
@@ -89,16 +96,21 @@ impl BinSet {
     }
 
     pub(super) fn len(&self) -> usize {
-        self.slots.len()
+        self.tiles_x as usize * self.rows.len()
     }
 
     pub(super) fn is_empty(&self, index: usize) -> bool {
-        self.get(index).is_empty()
+        let i = index - (self.rows.start * self.tiles_x) as usize;
+        // A sparse slot is assigned only when the first index is appended.
+        match self.slots.get(i) {
+            Some(&slot) => slot == 0,
+            None => self.bins[i].is_empty(),
+        }
     }
 
     pub(super) fn get(&self, index: usize) -> &[u32] {
-        let slot = self.slots[index - (self.rows.start * self.tiles_x) as usize];
-        &self.bins[slot]
+        let i = index - (self.rows.start * self.tiles_x) as usize;
+        &self.bins[self.slots.get(i).map_or(i, |&slot| slot as usize)]
     }
 
     /// Append the quads in `quads` to their tile bins. `start` is the index of
@@ -136,17 +148,39 @@ impl BinSet {
         let end_y = max_y.saturating_add(1).min(self.rows.end);
         for tile_y in min_y.max(self.rows.start)..end_y {
             let row = ((tile_y - self.rows.start) * self.tiles_x) as usize;
-            for slot in &mut self.slots[row + min_x as usize..row + end_x as usize] {
+            let range = row + min_x as usize..row + end_x as usize;
+            if self.slots.is_empty() {
+                for bin in &mut self.bins[range] {
+                    bin.push(index);
+                }
+                continue;
+            }
+            for slot in &mut self.slots[range] {
                 if *slot == 0 {
                     self.used += 1;
                     if self.used == self.bins.len() {
                         self.bins.push(Vec::new());
                     }
-                    *slot = self.used;
+                    *slot = self.used as u32;
                 }
-                self.bins[*slot].push(index);
+                self.bins[*slot as usize].push(index);
             }
         }
+        // Convert before half occupancy: the old and new headers briefly coexist.
+        if self.used > self.slots.len() / 4 {
+            self.make_dense();
+        }
+    }
+
+    #[cold]
+    fn make_dense(&mut self) {
+        // A growing sparse table can now reserve more headers than a direct
+        // table. Move each list once; untouched tiles all take the empty slot.
+        self.bins = std::mem::take(&mut self.slots)
+            .into_iter()
+            .map(|slot| std::mem::take(&mut self.bins[slot as usize]))
+            .collect();
+        self.used = 0;
     }
 }
 
@@ -213,7 +247,7 @@ mod band_tests {
                 assert_eq!(bins.get(26 + i), &[i as u32, 999]);
             }
             let headers = bins.bins.capacity() * size_of::<Vec<u32>>()
-                + bins.slots.capacity() * size_of::<usize>();
+                + bins.slots.capacity() * size_of::<u32>();
             assert!(
                 headers <= count * size_of::<Vec<u32>>(),
                 "{headers} bytes for {count} tiles"
