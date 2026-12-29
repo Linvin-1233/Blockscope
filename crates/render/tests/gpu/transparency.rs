@@ -82,18 +82,17 @@ fn gpu_interactive_wboit_encodes_grid_aligned_translucent_as_compact_records() {
 }
 
 #[test]
-fn gpu_interactive_wboit_compact_translucent_matches_the_sorted_path() {
-    // Ice takes the compact record, so this exercises the per-region
-    // compact WBOIT pipelines (the path 000001-class scenes use) rather
-    // than the fallback. Compare against the CPU-sorted path at two
-    // cameras; WBOIT is order-independent so the only difference is the
-    // blend approximation, which must stay inside the visual tolerance.
+fn gpu_interactive_wboit_compact_translucent_matches_the_cpu_projected_path() {
+    // Ice exercises the per-region compact WBOIT pipelines at three cameras.
+    // The reference projects on the CPU and also blends with WBOIT on a
+    // WBOIT-capable adapter. FP16 attachment rounding can shift an RGB byte
+    // by one even with a single translucent layer.
     let scene = ice_scene();
     let mesh = build(&scene);
     let mut options = options(RenderBackend::Gpu);
     options.sphere_fit = true;
 
-    let mut sorted = match GpuFrameSession::new_interactive(&scene, &mesh, &options, None) {
+    let mut projected = match GpuFrameSession::new_interactive(&scene, &mesh, &options, None) {
         Ok(session) => session,
         Err(error) if error.code == RenderErrorCode::BackendUnavailable => {
             eprintln!("skipping GPU compact WBOIT parity test: {error}");
@@ -117,19 +116,49 @@ fn gpu_interactive_wboit_compact_translucent_matches_the_sorted_path() {
             ..options.clone()
         },
     ] {
-        let expected = sorted.render_frame(&camera).unwrap();
+        let expected = projected.render_frame(&camera).unwrap();
         let actual = wboit.render_frame(&camera).unwrap();
+        assert!(actual.statistics.gpu.wboit_used);
+        assert!(actual.statistics.translucent_triangles > 0);
+        let pixels = u64::from(camera.width) * u64::from(camera.height);
+        assert!(pixels > 0, "compact WBOIT parity requires a nonempty image");
+        for frame in [&expected, &actual] {
+            assert_eq!((frame.width, frame.height), (camera.width, camera.height));
+            assert_eq!(frame.rgba.len() as u64, pixels * 4);
+        }
+
         if actual.rgba != expected.rgba {
             explain_parity(&expected, &actual);
         }
-        // One translucent layer per pixel: the weight cancels in the
-        // composite and the result is byte-identical to the sorted blend.
-        // `compare_gpu_visual` documents the tolerance for drivers whose
-        // f16 rounding differs.
         compare_gpu_visual(&expected, &actual);
-        assert_eq!(
-            actual.rgba, expected.rgba,
-            "compact WBOIT must match the sorted path at yaw {}",
+
+        let mut differing = 0;
+        for (index, (expected, actual)) in expected
+            .rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(actual.rgba.as_chunks::<4>().0)
+            .enumerate()
+        {
+            assert_eq!(
+                actual[3], expected[3],
+                "compact WBOIT alpha mismatch at yaw {}, pixel {index}",
+                camera.yaw
+            );
+            for channel in 0..3 {
+                let delta = actual[channel].abs_diff(expected[channel]);
+                assert!(
+                    delta <= 1,
+                    "compact WBOIT RGB delta {delta} exceeds 1 at yaw {}, pixel {index}, channel {channel}",
+                    camera.yaw
+                );
+            }
+            differing += u64::from(actual != expected);
+        }
+        assert!(
+            differing * 1000 <= pixels,
+            "compact WBOIT at yaw {}: {differing} of {pixels} pixels differ (> 0.1%)",
             camera.yaw
         );
     }
