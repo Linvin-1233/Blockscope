@@ -4,6 +4,8 @@ use blockscope_scene::Scene;
 
 pub(super) type Pos = [i32; 3];
 pub(super) type State = [u32; 2];
+const SECTION_CELLS: usize = 4096;
+
 pub(super) fn page(p: Pos) -> Pos {
     p.map(|n| n.div_euclid(16))
 }
@@ -15,9 +17,36 @@ fn bit(p: Pos) -> u64 {
     let [x, y, z] = p.map(|n| n.rem_euclid(16) / 4);
     1u64 << (x + 4 * (z + 4 * y))
 }
+
+enum CellIds {
+    Narrow(Vec<u8>),
+    Wide(Vec<u16>),
+}
+
+impl CellIds {
+    fn get(&self, index: usize) -> Option<u16> {
+        match self {
+            Self::Narrow(cells) => cells.get(index).copied().map(u16::from),
+            Self::Wide(cells) => cells.get(index).copied(),
+        }
+    }
+
+    fn iter(&self) -> impl Iterator<Item = u16> + '_ {
+        let (narrow, wide): (&[u8], &[u16]) = match self {
+            Self::Narrow(cells) => (cells, &[]),
+            Self::Wide(cells) => (&[], cells),
+        };
+        narrow
+            .iter()
+            .copied()
+            .map(u16::from)
+            .chain(wide.iter().copied())
+    }
+}
+
 struct Section {
     key: Pos,
-    cells: Vec<u16>,
+    cells: CellIds,
     palette: Vec<State>,
     mask: u64,
 }
@@ -25,7 +54,7 @@ impl Section {
     fn new(key: Pos) -> Self {
         Self {
             key,
-            cells: Vec::new(),
+            cells: CellIds::Narrow(Vec::new()),
             palette: Vec::new(),
             mask: 0,
         }
@@ -35,6 +64,30 @@ impl Section {
         self.palette.get(slot as usize).copied()
     }
 }
+
+fn encode_cells<T: Copy + TryFrom<u16>>(
+    sorted: &[(u16, State)],
+    palette: &mut Vec<State>,
+    budget: &mut Budget,
+) -> Result<Vec<T>, MeshError> {
+    let encode = |id| {
+        T::try_from(id)
+            .ok()
+            .expect("chosen cell width fits local IDs")
+    };
+    let mut cells = Vec::new();
+    budget.reserve(&mut cells, SECTION_CELLS)?;
+    cells.resize(SECTION_CELLS, encode(0));
+    for group in sorted.chunk_by(|a, b| a.1 == b.1) {
+        budget.push(palette, group[0].1)?;
+        let id = encode(palette.len() as u16);
+        for &(i, _) in group {
+            cells[usize::from(i)] = id;
+        }
+    }
+    Ok(cells)
+}
+
 pub(super) struct Grid {
     refs: Vec<(Pos, Pos)>,
     sections: Vec<Section>,
@@ -73,7 +126,7 @@ impl Grid {
         let mut covering = Vec::new();
         budget.reserve(&mut covering, scene.regions.len())?;
         let mut ids = Vec::new();
-        budget.reserve(&mut ids, 4096)?;
+        budget.reserve(&mut ids, SECTION_CELLS)?;
         for &key in &keys {
             let base = key.map(|v| v * 16);
             covering.clear();
@@ -87,7 +140,7 @@ impl Grid {
             }
             let mut section = Section::new(key);
             ids.clear();
-            for i in 0..4096 {
+            for i in 0..SECTION_CELLS as i32 {
                 let p = [base[0] + i % 16, base[1] + i / 256, base[2] + i / 16 % 16];
                 let state = covering.iter().rev().find_map(|&ri| {
                     let r = &scene.regions[ri];
@@ -109,14 +162,16 @@ impl Grid {
                 continue;
             }
             ids.sort_unstable_by_key(|v| v.1);
-            budget.reserve(&mut section.cells, 4096)?;
-            section.cells.resize(4096, 0);
-            for &(i, state) in &ids {
-                if section.palette.last() != Some(&state) {
-                    budget.push(&mut section.palette, state)?;
-                }
-                section.cells[i as usize] = section.palette.len() as u16;
-            }
+            // Zero is air, so the 256th distinct non-air state needs a wide cell.
+            // Choose before allocating so the budget never carries a second cell array.
+            let narrow_max = usize::from(u8::MAX);
+            section.cells = if ids.len() > narrow_max
+                && ids.chunk_by(|a, b| a.1 == b.1).nth(narrow_max).is_some()
+            {
+                CellIds::Wide(encode_cells(&ids, &mut section.palette, budget)?)
+            } else {
+                CellIds::Narrow(encode_cells(&ids, &mut section.palette, budget)?)
+            };
             grid.sections.push(section);
         }
         budget.release_vec(keys);
@@ -147,7 +202,7 @@ impl Grid {
             if !any {
                 continue;
             }
-            for (i, &id) in section.cells.iter().enumerate() {
+            for (i, id) in section.cells.iter().enumerate() {
                 if id == 0 {
                     continue;
                 }

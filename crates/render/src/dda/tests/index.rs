@@ -89,10 +89,12 @@ fn section_cells_reserve_one_byte_through_255_non_air_states() {
     };
 
     let mut values = vec![0; 4096];
-    values[4095] = 4096;
+    values[4095] = 1;
     let sparse = measure(&values);
+    values[4095] = 4096;
+    assert_eq!(measure(&values), sparse, "width uses the local ID");
     values.fill(4096);
-    assert_eq!(measure(&values), sparse);
+    assert_eq!(measure(&values), sparse, "width ignores cell density");
 
     values.fill(0);
     for (i, value) in values.iter_mut().take(255).enumerate() {
