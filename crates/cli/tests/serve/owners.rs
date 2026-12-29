@@ -3,53 +3,59 @@ use blockscope_scene::PackedIndices;
 use serde_json::Value;
 use std::path::Path;
 
-fn cavity(distant: bool) -> tempfile::NamedTempFile {
-    let solid = palette_entry("minecraft:stone");
-    let mut regions = vec![
-        region_with_palette(
-            "a-stone",
-            [0; 3],
-            [100; 3],
-            None,
-            std::slice::from_ref(&solid),
-            &[0; 31_250],
-        ),
-        region_with_palette(
-            "b-cavity",
-            [49; 3],
-            [2; 3],
-            None,
-            &[palette_entry("minecraft:air")],
-            &[0],
-        ),
-    ];
+// Unfiltered, the interior alone exceeds the five-million-quad quota.
+// Successful renders therefore exercise owner selection on every worker count.
+fn checkerboard(distant: bool) -> tempfile::NamedTempFile {
+    sealed(distant, false)
+}
+
+fn sealed(distant: bool, solid_probes: bool) -> tempfile::NamedTempFile {
+    let cells: Vec<u32> = (0..125usize.pow(3))
+        .map(|i| {
+            let p = [i % 125, i / 125 % 125, i / (125 * 125)];
+            let sampled = solid_probes && (63..=80).contains(&p[2]) && p[1] <= 16;
+            u32::from(sampled || p.contains(&0) || p.contains(&124) || i % 2 == 1)
+        })
+        .collect();
+    let packed = PackedIndices::from_values(2, &cells).unwrap();
+    let mut regions = vec![region_with_palette(
+        "shell",
+        [0; 3],
+        [125; 3],
+        None,
+        &[
+            palette_entry("minecraft:air"),
+            palette_entry("minecraft:stone"),
+        ],
+        packed.longs(),
+    )];
     if distant {
         regions.push(region_with_palette(
             "far",
             [255; 3],
             [1; 3],
             None,
-            &[solid],
+            &[palette_entry("minecraft:stone")],
             &[0],
         ));
     }
-    let side = if distant { 256 } else { 100 };
+    let side = if distant { 256 } else { 125 };
     write_fixture(&litematic(
         7,
         None,
         3700,
         &metadata(
-            "cavity",
+            "shell",
             [side; 3],
             regions.len() as i32,
-            1_000_008 + i64::from(distant),
-            1_000_000 + i64::from(distant),
+            cells.len() as i64 + i64::from(distant),
+            cells.iter().map(|&v| i64::from(v)).sum::<i64>() + i64::from(distant),
         ),
         &regions,
     ))
 }
 
-fn render(input: &Path, width: &str, ss: &str, workers: &str) -> (Value, Vec<u8>) {
+fn render(input: &Path, [width, height]: [&str; 2], ss: &str, workers: &str) -> (Value, Vec<u8>) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("view.png");
     let output = run(&[
@@ -61,7 +67,7 @@ fn render(input: &Path, width: &str, ss: &str, workers: &str) -> (Value, Vec<u8>
         "--width",
         width,
         "--height",
-        width,
+        height,
         "--supersample",
         ss,
         "--threads",
@@ -83,7 +89,7 @@ fn render(input: &Path, width: &str, ss: &str, workers: &str) -> (Value, Vec<u8>
 
 #[test]
 fn cached_views_keep_the_same_geometry_when_workers_change() {
-    let input = cavity(false);
+    let input = checkerboard(false);
     let dir = tempfile::tempdir().unwrap();
     let (mut child, mut stdin, mut lines) = start();
     let _hello = read_json(&mut lines);
@@ -113,48 +119,31 @@ fn cached_views_keep_the_same_geometry_when_workers_change() {
 
 #[test]
 fn extra_workers_do_not_disable_filtering_at_the_bitmap_budget() {
-    let input = cavity(true);
-    let (stats, png) = render(input.path(), "3712", "1", "56");
-    let (more, other) = render(input.path(), "3712", "1", "57");
+    let input = checkerboard(true);
+    let (stats, png) = render(input.path(), ["3712"; 2], "1", "56");
+    let (more, other) = render(input.path(), ["3712"; 2], "1", "57");
     assert_eq!(stats, more);
     assert!(png == other);
 }
 
 #[test]
 fn a_sealed_checkerboard_fits_the_same_mesh_quota_with_one_worker() {
-    let cells: Vec<u32> = (0..125usize.pow(3))
-        .map(|i| {
-            let p = [i % 125, i / 125 % 125, i / (125 * 125)];
-            u32::from(p.contains(&0) || p.contains(&124) || i % 2 == 1)
-        })
-        .collect();
-    let packed = PackedIndices::from_values(2, &cells).unwrap();
-    let region = region_with_palette(
-        "shell",
-        [0; 3],
-        [125; 3],
-        None,
-        &[
-            palette_entry("minecraft:air"),
-            palette_entry("minecraft:stone"),
-        ],
-        packed.longs(),
-    );
-    let input = write_fixture(&litematic(
-        7,
-        None,
-        3700,
-        &metadata(
-            "shell",
-            [125; 3],
-            1,
-            cells.len() as i64,
-            cells.iter().map(|&v| i64::from(v)).sum(),
-        ),
-        &[region],
-    ));
-    let (stats, png) = render(input.path(), "800", "3", "6");
-    let (serial, other) = render(input.path(), "800", "3", "1");
+    let input = checkerboard(false);
+    for (size, ss) in [(["800"; 2], "3"), (["3840", "2160"], "2")] {
+        let (stats, png) = render(input.path(), size, ss, "6");
+        let (serial, other) = render(input.path(), size, ss, "1");
+        assert_eq!(serial, stats);
+        assert!(png == other);
+    }
+}
+
+#[test]
+fn quota_replay_discards_partial_tiles_when_sampled_pages_are_solid() {
+    // The eight midpoint pages lie on the same y/z stripe. Their solid
+    // halo conceals the expensive interior from the cost estimate.
+    let input = sealed(false, true);
+    let (stats, png) = render(input.path(), ["3840", "2160"], "2", "6");
+    let (serial, other) = render(input.path(), ["3840", "2160"], "2", "1");
     assert_eq!(serial, stats);
     assert!(png == other);
 }
