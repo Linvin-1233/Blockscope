@@ -379,6 +379,39 @@ mod tests {
     use blockscope_scene::Bounds;
 
     #[test]
+    fn inline_writer_repeats_the_first_spill_error() {
+        let camera = crate::Camera::new(
+            &Bounds {
+                min: [0; 3],
+                max_exclusive: [1; 3],
+            },
+            &Default::default(),
+        )
+        .unwrap();
+        // A zero-width tile grid cannot allocate spill buckets. Accept one
+        // triangle before forcing the spill, as with a bare WASM budget error.
+        let store = TranslucentStore::new(1, 0, 1, 8, &camera);
+        let mut writer = TranslucentWriter {
+            inline: Some(store),
+            sender: None,
+            handle: None,
+            error: Arc::default(),
+        };
+        writer.push_many(vec![Triangle::for_test(1.0)]).unwrap();
+        let first = writer.push_many(vec![Triangle::for_test(1.0)]).unwrap_err();
+        let retry = writer.push_many(Vec::new());
+        let finish = writer
+            .finish()
+            .err()
+            .expect("failed writer returned a successful finish");
+        assert_eq!(finish.kind(), first.kind());
+        assert_eq!(finish.to_string(), first.to_string());
+        let retry = retry.unwrap_err();
+        assert_eq!(retry.kind(), first.kind());
+        assert_eq!(retry.to_string(), first.to_string());
+    }
+
+    #[test]
     fn interleaved_partial_buckets_preserve_equal_depth_order_across_reads() {
         let camera = crate::Camera::new(
             &Bounds {
