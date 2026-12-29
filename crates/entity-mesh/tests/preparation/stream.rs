@@ -236,7 +236,7 @@ fn one_logical_page_streams_in_bounded_batches_and_stops_before_the_next_batch()
     let mut entity = entities.regions[0].entities[0].clone();
     entity.local_pos = [1.0; 3];
     entities.regions[0].entities = vec![entity; 512];
-    check_dense_page(entities);
+    check_dense_page(entities, None);
 
     let mut details = scene("minecraft:spawner", false, true);
     let mut preview = NbtCompound::default();
@@ -249,19 +249,79 @@ fn one_logical_page_streams_in_bounded_batches_and_stops_before_the_next_batch()
         .data
         .insert("SpawnData".into(), NbtValue::Compound(spawn));
     details.regions[0].block_entities = vec![block; 256];
-    check_dense_page(details);
+    check_dense_page(details, None);
 }
 
-fn check_dense_page(scene: Scene) {
+#[test]
+fn dense_campfire_item_replays_in_bounded_batches_with_the_same_quota() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("assets/minecraft");
+    std::fs::create_dir_all(root.join("models/item")).unwrap();
+    std::fs::create_dir_all(root.join("textures/item")).unwrap();
+    write_pixel(root.join("textures/item/witness.png"), 128);
+    let element = serde_json::json!({
+        "from": [0, 0, 0], "to": [16, 16, 16],
+        "faces": {
+            "down": {"texture": "#all"}, "up": {"texture": "#all"},
+            "north": {"texture": "#all"}, "south": {"texture": "#all"},
+            "west": {"texture": "#all"}, "east": {"texture": "#all"}
+        }
+    });
+    let model = serde_json::json!({
+        "textures": {"all": "minecraft:item/witness"},
+        "elements": vec![element; 5462]
+    });
+    std::fs::write(root.join("models/item/witness.json"), model.to_string()).unwrap();
+    let mut source = AssetSource::new();
+    source.add_dir(dir.path()).unwrap();
+    let materials = MaterialSet::open(source).unwrap();
+
+    let mut scene = scene("minecraft:campfire", false, true);
+    let region = &mut scene.regions[0];
+    region.data_version = 3463;
+    let block = &mut region.block_entities[0];
+    block.id = "minecraft:campfire".into();
+    let mut item = NbtCompound::default();
+    item.insert("id".into(), NbtValue::String("minecraft:witness".into()));
+    item.insert("Count".into(), NbtValue::Byte(1));
+    item.insert("Slot".into(), NbtValue::Byte(0));
+    block.data.insert(
+        "Items".into(),
+        NbtValue::List(NbtList {
+            element_type: NbtTagType::Compound,
+            values: vec![NbtValue::Compound(item)],
+        }),
+    );
     let options = ScenePreparationOptions::default();
-    let full = prepare_scene_mesh(&scene, None, &Default::default(), options, None).unwrap();
+    for limits in [
+        MeshLimits {
+            max_quads: 32_771,
+            ..Default::default()
+        },
+        MeshLimits {
+            max_vertices: 32_772 * 4 - 1,
+            ..Default::default()
+        },
+    ] {
+        let error = prepare_scene_stream(&scene, Some(&materials), &limits, options)
+            .err()
+            .expect("campfire items must count toward the cumulative limits");
+        assert_eq!(error.code, "ENTITY_MESH_LIMIT");
+    }
+    assert_eq!(check_dense_page(scene, Some(&materials)), 32_772);
+}
+
+fn check_dense_page(scene: Scene, materials: Option<&MaterialSet>) -> u64 {
+    let options = ScenePreparationOptions::default();
+    let full = prepare_scene_mesh(&scene, materials, &Default::default(), options, None).unwrap();
     assert_eq!(full.report.entities.pages, 1);
     let limits = MeshLimits {
         max_pages: full.mesh.pages.len(),
         max_quads: full.mesh.statistics.quads as usize,
         max_vertices: full.mesh.statistics.vertices as usize,
     };
-    let stream = prepare_scene_stream(&scene, None, &limits, options).unwrap();
+    let stream = prepare_scene_stream(&scene, materials, &limits, options).unwrap();
+    assert_eq!(stream.report.entities, full.report.entities);
     let base_pages = full.mesh.pages.len() - 1;
     let mut calls = 0;
     let flow = stream
@@ -293,6 +353,10 @@ fn check_dense_page(scene: Scene) {
                     let reference = expected.next().unwrap();
                     assert_eq!(page.quad_positions(quad), reference.positions(dense));
                     assert_eq!(page.quad_normal(quad), reference.normal(dense));
+                    assert_eq!(quad.uvs, reference.uvs);
+                    assert_eq!(quad.color, reference.color);
+                    assert_eq!(quad.texture, reference.texture);
+                    assert_eq!(quad.layer, reference.layer);
                 }
             }
             ControlFlow::<()>::Continue(())
@@ -301,6 +365,7 @@ fn check_dense_page(scene: Scene) {
     assert!(batches > base_pages + 1);
     assert_eq!(expected.next(), None);
     assert_eq!(flow, ControlFlow::Continue(full.mesh.statistics));
+    full.report.entities.quads
 }
 
 #[test]
