@@ -258,10 +258,7 @@ pub(crate) struct DetailOutput {
     pub diagnostics: Vec<(&'static str, String)>,
     pub replaces_base: bool,
     pub visible: bool,
-    quad_limit: usize,
 }
-
-const DETAIL_STREAM_WORK_QUADS: usize = 32_768;
 
 impl DetailOutput {
     pub fn new(visible: bool) -> Self {
@@ -270,25 +267,7 @@ impl DetailOutput {
             diagnostics: Vec::new(),
             replaces_base: false,
             visible,
-            quad_limit: usize::MAX,
         }
-    }
-
-    fn limit_quads(&mut self, limit: usize) -> Result<(), EntityMeshError> {
-        self.quad_limit = limit;
-        self.check_quads(0)
-    }
-
-    fn check_quads(&self, additional: usize) -> Result<(), EntityMeshError> {
-        if additional > self.quad_limit.saturating_sub(self.quads.len())
-            || self.quads.len() > self.quad_limit
-        {
-            return Err(EntityMeshError::limit(format!(
-                "block detail temporary geometry exceeds {} quads",
-                self.quad_limit
-            )));
-        }
-        Ok(())
     }
     pub fn diagnostic(&mut self, code: &'static str, message: impl Into<String>) {
         self.diagnostics.push((code, message.into()));
@@ -416,9 +395,7 @@ impl DetailSnapshot {
                 if let Some(layers) = self.layers.get(&(r, index)) {
                     surfaces::emit(&mut output, state, layers);
                 }
-                output.limit_quads(DETAIL_STREAM_WORK_QUADS)?;
                 let v = version(scene, region);
-                items::append(&mut output, &mut textures, items, state, &block.data, v)?;
                 let mut submit = |mut q: EntityQuad| {
                     if q.texture != NO_TEXTURE {
                         q.texture = *self
@@ -443,9 +420,18 @@ impl DetailSnapshot {
                 )?;
                 self.pistons
                     .replay(&mut output, state, &block.data, &mut submit)?;
-                for q in output.quads {
+                for q in output.quads.drain(..) {
                     submit(q)?;
                 }
+                items::emit(
+                    &mut output,
+                    &mut textures,
+                    items,
+                    state,
+                    &block.data,
+                    v,
+                    |_, quad| submit(quad),
+                )?;
             }
         }
         Ok(())
@@ -552,9 +538,6 @@ pub(crate) fn prepare_details(
             // the owning record reaches the page index and texture remap.
             let (mut output, layers) =
                 surfaces::prepare(source, &mut textures, state, &b.data, v, visible);
-            if matches!(&target, DetailTarget::Stream(_)) {
-                output.limit_quads(quad_budget.min(DETAIL_STREAM_WORK_QUADS))?;
-            }
             if let DetailTarget::Stream(plan) = &mut target
                 && !layers.is_empty()
             {
@@ -562,7 +545,6 @@ pub(crate) fn prepare_details(
             }
             surfaces::diagnose_portal(&mut output, source, merged, state)?;
             neighbors::validate(&mut output, neighbors.as_ref(), state, world_pos);
-            items::append(&mut output, &mut textures, items, state, &b.data, v)?;
             let world = world_pos.map(|p| p as f64);
             let placement = Transform::translation(world);
             let before = summary.statistics.quads;
@@ -617,7 +599,7 @@ pub(crate) fn prepare_details(
                 v,
                 |textures, quad| submit(record, quad, textures),
             )?;
-            // A moving piston never has the buffered surfaces or items of other details.
+            // A moving piston never has the buffered surfaces of other details.
             // Send its baked model faces directly through the shared geometry budget.
             piston_models.append(
                 &mut output,
@@ -639,9 +621,18 @@ pub(crate) fn prepare_details(
                     Ok(())
                 })?;
             }
-            for q in output.quads {
+            for q in output.quads.drain(..) {
                 submit(record, q, &textures)?;
             }
+            items::emit(
+                &mut output,
+                &mut textures,
+                items,
+                state,
+                &b.data,
+                v,
+                |textures, quad| submit(record, quad, textures),
+            )?;
             summary.statistics.rendered_block_entities +=
                 u64::from(summary.statistics.quads != before);
             for (code, message) in output.diagnostics {
