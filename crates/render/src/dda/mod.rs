@@ -14,6 +14,7 @@ use blockscope_mesh::{BlockCatalog, MeshError, MeshLimits, SurfaceCatalog};
 use blockscope_scene::Scene;
 use budget::{Budget, limit};
 use index::Grid;
+pub(crate) use index::Occupancy;
 use std::fmt;
 
 #[derive(Debug)]

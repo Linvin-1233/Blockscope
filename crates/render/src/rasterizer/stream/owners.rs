@@ -1,22 +1,71 @@
 //! Conservative owner selection for the native full-frame CPU stream.
 //! The mesh still resolves its complete neighborhood, including skipped cells.
 use super::ray_direct::Models;
+use std::sync::atomic::{AtomicU64, Ordering};
+pub(super) mod empty;
+mod spans;
+mod sparse;
 use super::{Camera, RenderPrecision, Scene, StreamingRenderer};
 use blockscope_material::MaterialSnapshot;
+use blockscope_mesh::OwnerFilter;
 use blockscope_mesh::{
     BlockCatalog, FaceDirection, RenderLayer, ResolvedBlock, is_pure_fluid, needs_water_style,
 };
-use std::sync::atomic::{AtomicU64, Ordering};
-mod sparse;
-use blockscope_mesh::OwnerFilter;
 
-const SCRATCH: usize = (128 << 20) - (128 << 10);
-const MAX_PALETTE: usize = 1 << 20;
-
-pub(in crate::rasterizer) const SOLID: u8 = 1;
+const SOLID: u8 = 1;
 const OVERHANG: u8 = 2;
 const ALWAYS: u8 = 4;
-pub(in crate::rasterizer) const CULLS_NEIGHBOR: u8 = 8;
+const CULLS_NEIGHBOR: u8 = 8;
+
+// A walk pays per camera sample even when the mesh would emit very few
+// surfaces. Estimate exposed work before allocating the grid. This affects
+// only the choice of path, never which faces are safe to remove.
+fn worth_tracing(scene: &Scene, snapshot: &MaterialSnapshot, samples: u64) -> bool {
+    let mut faces = 0;
+    for region in &scene.regions {
+        let n = region.volume();
+        let probes = n.min(1024);
+        if probes == 0 {
+            continue;
+        }
+        let [x, _, z] = region.size.map(u64::from);
+        let mut count = 0;
+        for j in 0..probes {
+            // Vary the offset within each stratum so repeated floors and
+            // power-of-two row strides do not all probe the same column.
+            let offset = (j * 617) % probes;
+            let i = (j * probes + offset) * n / (probes * probes);
+            let state = &region.palette[region.states.get(i) as usize];
+            if state.is_air() {
+                continue;
+            }
+            let block = snapshot.resolve(state);
+            if block.occludes() && block.model.quads.len() == 6 {
+                // Sample one neighbor per axis, counting both signs in expectation.
+                for (stride, coordinate, length) in [
+                    (1, i % x, x),
+                    (x, i / x % z, z),
+                    (x * z, i / (x * z), n / (x * z)),
+                ] {
+                    if coordinate + 1 == length
+                        || !snapshot
+                            .resolve(&region.palette[region.states.get(i + stride) as usize])
+                            .occludes()
+                    {
+                        count += 2;
+                    }
+                }
+            } else {
+                count += block.model.quads.len() as u64;
+            }
+        }
+        faces += count * n / probes;
+        if faces >= samples.div_ceil(2) {
+            return true;
+        }
+    }
+    false
+}
 
 // Screen coordinates in blocks. Keep triangles whose area might collapse
 // after page-local f32 addition or compact glass projection. Each endpoint
@@ -73,7 +122,7 @@ fn full_cube(block: &ResolvedBlock) -> bool {
 
 impl StreamingRenderer<'_> {
     /// Return an owner predicate for unquantized, unmerged block models.
-    /// Switch to a screen-space index for sparse or oversized grids.
+    /// Use a screen-space index for sparse or oversized grids.
     pub fn visible_owners(
         &self,
         scene: &Scene,
@@ -97,12 +146,11 @@ impl StreamingRenderer<'_> {
         let size: [usize; 3] =
             std::array::from_fn(|a| scene.bounds.max_exclusive[a].abs_diff(min[a]) as usize);
         let [sx, sy, sz] = size;
-        let volume = sx.checked_mul(sy).and_then(|n| n.checked_mul(sz));
-        if scene.statistics.non_air < 1_000_000 && volume.is_some_and(|n| n <= 1 << 24) {
-            return None;
-        }
+        let volume = sx.checked_mul(sy).and_then(|v| v.checked_mul(sz));
+        // A byte per cell and at most two bitmaps coexist. Reserve another
+        // MiB for row spans, chunk descriptors and material witnesses.
         if volume
-            .is_none_or(|n| n > (SCRATCH - 16) * 4 / 5 || scene.statistics.non_air < n as u64 / 20)
+            .is_none_or(|n| n > (127 << 20) * 4 / 5 || scene.statistics.non_air < n as u64 / 20)
             || size.iter().any(|&s| s > 4096)
             || (0..3).any(|a| (self.camera.center()[a] - min[a] as f64).abs() > 4096.)
             || self.camera.scale() < 3.
@@ -110,17 +158,26 @@ impl StreamingRenderer<'_> {
             return Some(Owners::Sparse(sparse::Sparse::build(self, scene, snapshot)));
         }
         let n = volume?;
-        if n < 1_000_000 {
+        if n == 0
+            || (n <= 1 << 24
+                && !worth_tracing(
+                    scene,
+                    snapshot,
+                    u64::from(self.width) * u64::from(self.height),
+                ))
+        {
             return None;
         }
         // PageGrid resolves overlapping regions last-first, including air.
-        let mut cells = vec![0u8; n];
+        let sparse = scene.statistics.non_air < n as u64 / 2;
+        let mut overhang = false;
+        let mut cells = vec![if sparse { empty::AIR } else { 0 }; n];
         let mut witnesses = Models::new();
         let enabled = !(cfg!(all(feature = "diagnostics", not(target_arch = "wasm32")))
             && std::env::var_os("BLOCKSCOPE_SAMPLE_ORACLE").is_some()
             && std::env::var_os("BLOCKSCOPE_RECORD").is_some());
         for r in &scene.regions {
-            if r.palette.len() > MAX_PALETTE {
+            if r.palette.len() > 1 << 20 {
                 return None;
             }
             let mut props = vec![0; r.palette.len()];
@@ -153,25 +210,25 @@ impl StreamingRenderer<'_> {
                         flag |= OVERHANG;
                     }
                 }
-                props[i] = if enabled && !solid && !fluid && !state.is_air() {
+                overhang |= flag & OVERHANG != 0;
+                props[i] = if sparse && state.is_air() {
+                    empty::AIR
+                } else if enabled && !solid && !fluid && !state.is_air() {
                     witnesses.register(&self.camera, &b, flag)
                 } else {
                     flag
                 };
             }
+            let [rx, _, rz] = r.size.map(|v| v as usize);
             if scene.regions.len() == 1 && r.origin == min && r.size.map(|s| s as usize) == size {
-                if !props.iter().any(|&v| witnesses.flags(v) & SOLID != 0) {
-                    return None;
-                }
-                let mut chunks: Vec<_> = cells.chunks_mut(64 * 1024).enumerate().collect();
+                let mut chunks: Vec<_> = cells.chunks_mut(65536).enumerate().collect();
                 self.workers.for_each_mut(&mut chunks, |(part, chunk)| {
                     for (i, dst) in chunk.iter_mut().enumerate() {
-                        *dst = props[r.states.get((*part * 64 * 1024 + i) as u64) as usize];
+                        *dst = props[r.states.get((*part * 65536 + i) as u64) as usize];
                     }
                 });
                 break;
             }
-            let [rx, _, rz] = r.size.map(|v| v as usize);
             let offset: [usize; 3] = std::array::from_fn(|a| (r.origin[a] - min[a]) as usize);
             let mut ids = r.states.iter();
             for y in 0..r.size[1] as usize {
@@ -184,89 +241,58 @@ impl StreamingRenderer<'_> {
             }
         }
         if !cells.iter().any(|&cell| witnesses.flags(cell) & SOLID != 0) {
-            return None;
+            drop(cells);
+            return Some(Owners::Sparse(sparse::Sparse::build(self, scene, snapshot)));
         }
-        let mask = self.dense_owners(scene, min, size, cells, &witnesses);
-        Some(Owners::Grid { min, size, mask })
-    }
-
-    fn shared_marks(
-        &self,
-        min: [i64; 3],
-        size: [usize; 3],
-        words: usize,
-        cell: impl Fn(usize) -> u8 + Sync,
-        witnesses: &Models,
-    ) -> Vec<AtomicU64> {
-        let mask: Vec<_> = (0..words).map(|_| AtomicU64::new(0)).collect();
-        let rows: Vec<_> = (0..self.threads).collect();
-        self.workers.for_each(&rows, |&part| {
-            for y in (part..self.height as usize).step_by(self.threads) {
-                for x in 0..self.width {
-                    let _ = trace(
-                        &self.camera,
-                        [x as f64 + 0.5, y as f64 + 0.5],
-                        min,
-                        size,
-                        &cell,
-                        witnesses,
-                        |i| {
-                            let word = &mask[i >> 6];
-                            let bit = 1 << (i & 63);
-                            if word.load(Ordering::Relaxed) & bit == 0 {
-                                word.fetch_or(bit, Ordering::Relaxed);
-                            }
-                        },
-                    );
+        if sparse {
+            // An unmarked air cell may still be needed to retain an adjacent
+            // overhang. Preserve the original walk for these models.
+            if overhang {
+                for c in &mut cells {
+                    if *c == empty::AIR {
+                        *c = 0;
+                    }
                 }
+            } else {
+                empty::classify(&mut cells, size);
             }
-        });
-        mask
-    }
-
-    fn dense_owners(
-        &self,
-        scene: &Scene,
-        min: [i64; 3],
-        size: [usize; 3],
-        cells: Vec<u8>,
-        witnesses: &Models,
-    ) -> Vec<u64> {
+        }
         let now = super::timer();
-        // Palette scratch is gone; at least two maps fit, including the
-        // destination for expansion after merging the private row marks.
-        let words = cells.len().div_ceil(64);
-        let max_maps = (SCRATCH - cells.len()) / (words * size_of::<u64>());
-        if max_maps < self.threads {
-            let marks = self.shared_marks(min, size, words, |i| cells[i], witnesses);
-            return self.expand(&cells, size, words, witnesses, |j| {
-                marks[j / 64].load(Ordering::Relaxed) & (1 << (j % 64)) != 0
-            });
-        }
-        let partitions = self.threads.min(max_maps);
-        let mut maps = self.workers.map((0..partitions).collect(), |_, part| {
-            let mut bits = vec![0u64; words];
-            for y in (part..self.height as usize).step_by(partitions) {
-                for x in 0..self.width {
-                    let _ = trace(
-                        &self.camera,
-                        [x as f64 + 0.5, y as f64 + 0.5],
-                        min,
-                        size,
-                        |i| cells[i],
-                        witnesses,
-                        |i| bits[i >> 6] |= 1 << (i & 63),
-                    );
+        let words = n.div_ceil(64);
+        let spans = spans::project(&self.camera, min, size, self.width, self.height);
+        let bits: Vec<_> = (0..words).map(|_| AtomicU64::new(0)).collect();
+        let strips: Vec<_> = (0..spans.len()).step_by(8).collect();
+        self.workers.for_each(&strips, |&y0| {
+            let rows = &spans[y0..(y0 + 8).min(spans.len())];
+            let left = rows.iter().map(|r| r.start).min().unwrap();
+            let right = rows.iter().map(|r| r.end).max().unwrap();
+            for x0 in (left..right).step_by(64) {
+                for (j, span) in rows.iter().enumerate() {
+                    let y = (y0 + j) as f64 + 0.5;
+                    let end = (x0 + 64).min(span.end);
+                    for x in (x0.max(span.start)..end).step_by(4) {
+                        let origins: [[f64; 4]; 3] = std::array::from_fn(|a| {
+                            std::array::from_fn(|l| {
+                                self.camera
+                                    .ray_origin_component(a, [f64::from(x + l as u32) + 0.5, y])
+                                    - min[a] as f64
+                            })
+                        });
+                        for l in 0..(end - x).min(4) as usize {
+                            trace(
+                                &self.camera,
+                                origins.map(|row| row[l]),
+                                size,
+                                &cells,
+                                &witnesses,
+                                &bits,
+                            );
+                        }
+                    }
                 }
             }
-            bits
         });
-        let mut bits = maps.pop().expect("at least one row partition");
-        for map in maps {
-            for (a, b) in bits.iter_mut().zip(map) {
-                *a |= b;
-            }
-        }
+        let bits: Vec<u64> = bits.into_iter().map(AtomicU64::into_inner).collect();
         if self.timing {
             eprintln!(
                 "ray walk {:?} size={size:?} regions={}",
@@ -274,28 +300,39 @@ impl StreamingRenderer<'_> {
                 scene.regions.len()
             );
         }
-        self.expand(&cells, size, words, witnesses, |i| {
-            bits[i / 64] & (1 << (i % 64)) != 0
-        })
-    }
-
-    fn expand(
-        &self,
-        cells: &[u8],
-        size: [usize; 3],
-        words: usize,
-        witnesses: &Models,
-        marked: impl Fn(usize) -> bool + Sync,
-    ) -> Vec<u64> {
+        // Always retain the outer shell for tangencies and rays just
+        // outside the grid. Protruding models get one more layer.
+        let marked = |i: usize| bits[i / 64] & (1 << (i % 64)) != 0;
         let mut active = vec![0u64; words];
         let mut chunks: Vec<_> = active.chunks_mut(1024).enumerate().collect();
         self.workers.for_each_mut(&mut chunks, |(part, chunk)| {
-            let start = *part * 1024 * 64;
+            let start = *part * 65536;
             for (j, &flag) in cells[start..cells.len().min(start + chunk.len() * 64)]
                 .iter()
                 .enumerate()
             {
-                if retain(start + j, witnesses.flags(flag), size, &marked) {
+                let i = start + j;
+                if marked(i) {
+                    chunk[j / 64] |= 1 << (j % 64);
+                    continue;
+                }
+                let flag = witnesses.flags(flag);
+                let x = i % sx;
+                let z = i / sx % sz;
+                let y = i / (sx * sz);
+                let border = x
+                    .min(sx - x - 1)
+                    .min(y.min(sy - y - 1))
+                    .min(z.min(sz - z - 1));
+                if flag & ALWAYS != 0
+                    || border == 0
+                    || flag & OVERHANG != 0
+                        && (border == 1
+                            || (y - 1..=y + 1).any(|b| {
+                                (z - 1..=z + 1)
+                                    .any(|c| (x - 1..=x + 1).any(|a| marked(a + sx * (c + sz * b))))
+                            }))
+                {
                     chunk[j / 64] |= 1 << (j % 64);
                 }
             }
@@ -307,7 +344,11 @@ impl StreamingRenderer<'_> {
                 active.iter().map(|v| v.count_ones()).sum::<u32>()
             );
         }
-        active
+        Some(Owners::Grid {
+            min,
+            size,
+            mask: active,
+        })
     }
 }
 
@@ -319,6 +360,7 @@ enum Owners {
     },
     Sparse(sparse::Sparse),
 }
+
 impl OwnerFilter for Owners {
     fn visible(&self, p: [i64; 3], region: usize, palette: usize) -> bool {
         match self {
@@ -359,44 +401,25 @@ impl OwnerFilter for Owners {
     }
 }
 
-// Always retain the outer shell for tangencies and rays just outside the
-// grid. Protruding models get one more layer.
-fn retain(i: usize, flag: u8, [sx, sy, sz]: [usize; 3], marked: impl Fn(usize) -> bool) -> bool {
-    if marked(i) || flag & ALWAYS != 0 {
-        return true;
-    }
-    let x = i % sx;
-    let z = i / sx % sz;
-    let y = i / (sx * sz);
-    let border = x
-        .min(sx - x - 1)
-        .min(y.min(sy - y - 1))
-        .min(z.min(sz - z - 1));
-    border == 0
-        || flag & OVERHANG != 0
-            && (border == 1
-                || (y - 1..=y + 1).any(|b| {
-                    (z - 1..=z + 1).any(|c| (x - 1..=x + 1).any(|a| marked(a + sx * (c + sz * b))))
-                }))
-}
-
-/// Traverse in sample order. The callback includes conservative edge neighbors.
-/// A cube hit returns the packed grid index, entry axis and camera depth. Only the
-/// index and axis identify the face; shading must reconstruct exact ray depth.
-pub(super) fn trace(
+fn trace(
     camera: &Camera,
-    xy: [f64; 2],
-    min: [i64; 3],
+    o: [f64; 3],
     size: [usize; 3],
-    cell: impl Fn(usize) -> u8,
+    cells: &[u8],
     witnesses: &Models,
-    mut mark: impl FnMut(usize),
-) -> Option<(usize, usize, f64)> {
+    bits: &[AtomicU64],
+) {
+    let mark = |i: usize| {
+        let word = &bits[i >> 6];
+        let bit = 1 << (i & 63);
+        if word.load(Ordering::Relaxed) & bit == 0 {
+            word.fetch_or(bit, Ordering::Relaxed);
+        }
+    };
     let d = camera.forward();
     let mut near = f64::NEG_INFINITY;
     let mut far = f64::INFINITY;
     let mut entry = 0;
-    let o: [f64; 3] = std::array::from_fn(|a| camera.ray_origin_component(a, xy) - min[a] as f64);
     for a in 0..3 {
         let t0 = -o[a] / d[a];
         let t1 = (size[a] as f64 - o[a]) / d[a];
@@ -407,7 +430,7 @@ pub(super) fn trace(
         far = far.min(t0.max(t1));
     }
     if near >= far {
-        return None;
+        return;
     }
     let mut p: [i32; 3] =
         std::array::from_fn(|a| ((o[a] + near * d[a]).floor() as i32).clamp(0, size[a] as i32 - 1));
@@ -418,8 +441,11 @@ pub(super) fn trace(
     let mut i = (0..3).map(|a| p[a] as usize * stride[a]).sum::<usize>();
     let mut blocked = false;
     loop {
+        if cells[i] >= empty::EMPTY_FOUR {
+            empty::advance(cells[i], size, &mut p, &mut t, step, delta);
+            i = p[0] as usize + size[0] * (p[2] as usize + size[2] * p[1] as usize);
+        }
         mark(i);
-        let id = cell(i);
         let a = if t[0] < t[1] {
             if t[0] < t[2] { 0 } else { 2 }
         } else if t[1] < t[2] {
@@ -428,13 +454,14 @@ pub(super) fn trace(
             2
         };
         let edge = t[a];
+        let id = cells[i];
         if witnesses.covers(id, o, d, p, near, edge) {
-            return None;
+            break;
         }
-        let flags = witnesses.flags(id);
         // A full cube may have no entry face. Even cutout leaves can cause
         // should_cull to omit the neighboring cube's face behind a hole.
-        if flags & SOLID != 0 && !blocked && edge - near > 0.002 {
+        let flag = witnesses.flags(id);
+        if flag & SOLID != 0 && !blocked && edge - near > 0.002 {
             let at = |j: usize| o[j] + d[j] * near - f64::from(p[j]);
             let u = at((entry + 1) % 3);
             let v = at((entry + 2) % 3);
@@ -446,7 +473,7 @@ pub(super) fn trace(
                 && (u - v).abs() > 0.001
                 && (u + v - 1.).abs() > 0.001
             {
-                return Some((i, entry, near));
+                break;
             }
         }
         // Include either crossing order. With |direction| >= .05, a
@@ -465,11 +492,11 @@ pub(super) fn trace(
                 alt = offset;
             }
         }
-        blocked = flags & CULLS_NEIGHBOR != 0;
+        blocked = flag & CULLS_NEIGHBOR != 0;
         entry = a;
         p[a] += step[a];
         if p[a] as usize >= size[a] {
-            return None;
+            break;
         }
         i = i.wrapping_add_signed(step[a] as isize * stride[a] as isize);
         near = edge;
@@ -498,17 +525,16 @@ fn a_cutout_neighbor_can_remove_the_solid_entry_face_behind_a_hole() {
         let mut cells = [0; 27];
         cells[12] = neighbor;
         cells[13] = SOLID | CULLS_NEIGHBOR;
-        let mut bits = [0];
-        let _ = trace(
+        let bits = [AtomicU64::new(0)];
+        trace(
             &camera,
-            [50.5, 50.5],
-            [0; 3],
+            std::array::from_fn(|a| camera.ray_origin_component(a, [50.5, 50.5])),
             [3; 3],
-            |i| cells[i],
+            &cells,
             &Models::new(),
-            |i| bits[i >> 6] |= 1u64 << (i & 63),
+            &bits,
         );
-        bits[0] & (1 << 4) != 0
+        bits[0].load(Ordering::Relaxed) & (1 << 4) != 0
     };
     assert!(through(CULLS_NEIGHBOR));
     assert!(!through(0));

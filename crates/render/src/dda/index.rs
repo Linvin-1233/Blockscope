@@ -15,11 +15,29 @@ fn bit(p: Pos) -> u64 {
     let [x, y, z] = p.map(|n| n.rem_euclid(16) / 4);
     1u64 << (x + 4 * (z + 4 * y))
 }
+#[derive(Default)]
+pub(crate) struct Occupancy(u64);
+
+impl Occupancy {
+    pub(crate) fn mark(&mut self, p: Pos) {
+        self.0 |= bit(p);
+    }
+
+    pub(crate) fn step(&self, p: Pos) -> i32 {
+        if self.0 == 0 {
+            16
+        } else if self.0 & bit(p) == 0 {
+            4
+        } else {
+            1
+        }
+    }
+}
 struct Section {
     key: Pos,
     cells: Vec<u16>,
     palette: Vec<State>,
-    mask: u64,
+    mask: Occupancy,
 }
 impl Section {
     fn new(key: Pos) -> Self {
@@ -27,7 +45,7 @@ impl Section {
             key,
             cells: Vec::new(),
             palette: Vec::new(),
-            mask: 0,
+            mask: Occupancy::default(),
         }
     }
     fn at(&self, p: Pos) -> Option<State> {
@@ -102,7 +120,7 @@ impl Grid {
                         grid.min[axis] = grid.min[axis].min(value);
                         grid.max[axis] = grid.max[axis].max(value + 1);
                     }
-                    section.mask |= bit(p);
+                    section.mask.mark(p);
                 }
             }
             if ids.is_empty() {
@@ -228,7 +246,7 @@ impl Grid {
                 .sections
                 .binary_search_by_key(&key, |s| s.key)
                 .expect("registered overhang section");
-            self.sections[i].mask |= bit(p);
+            self.sections[i].mask.mark(p);
         }
         Ok(())
     }
@@ -273,8 +291,7 @@ impl Grid {
     pub fn step(&self, p: Pos) -> i32 {
         match self.section(page(p)) {
             None => 16,
-            Some(s) if s.mask & bit(p) == 0 => 4,
-            _ => 1,
+            Some(s) => s.mask.step(p),
         }
     }
 }

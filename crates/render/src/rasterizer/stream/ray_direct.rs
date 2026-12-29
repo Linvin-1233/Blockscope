@@ -1,6 +1,7 @@
 //! Interior witnesses for partial models. Only the walk uses these:
 //! the ordered rasterizer still owns all depth, texture and blend decisions.
 use super::Camera;
+use super::owners::empty::EMPTY_FOUR;
 use blockscope_mesh::{RenderLayer, ResolvedBlock};
 
 // Preserve the four independent owner flags in the first sixteen codes.
@@ -102,7 +103,7 @@ pub(super) struct Models {
 impl Models {
     pub(super) fn new() -> Self {
         Self {
-            flags: std::array::from_fn(|i| i as u8),
+            flags: std::array::from_fn(|i| if i < 16 { i as u8 } else { 0 }),
             entries: vec![],
         }
     }
@@ -124,7 +125,7 @@ impl Models {
         }
         // A full palette only loses opportunities to stop early.
         let i = self.entries.len() + FIRST_MODEL;
-        if i >= self.flags.len() {
+        if i >= usize::from(EMPTY_FOUR) {
             return flags;
         }
         self.flags[i] = flags;
@@ -142,7 +143,7 @@ impl Models {
         far: f64,
     ) -> bool {
         let index = usize::from(id);
-        if index < FIRST_MODEL {
+        if !(FIRST_MODEL..usize::from(EMPTY_FOUR)).contains(&index) {
             return false;
         }
         for w in &self.entries[index - FIRST_MODEL] {
