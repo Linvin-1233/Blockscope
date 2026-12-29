@@ -14,6 +14,7 @@ impl Budget {
         limits: &MeshLimits,
         samples: u64,
         required: bool,
+        large_grid: bool,
     ) -> Option<Self> {
         if required {
             return Some(Self::required());
@@ -39,7 +40,12 @@ impl Budget {
             }
         }
         let options = MeshBuildOptions::default();
-        let faces = if upper <= quota && upper < threshold {
+        // Large grids also save whole pages, including enclosed cavities
+        // with few exposed faces. Bound their traversal by the full work
+        // estimate instead of using a sparse page sample as an admission test.
+        let faces = if large_grid {
+            upper
+        } else if upper <= quota && upper < threshold {
             return None;
         } else if unconditional >= threshold || unconditional > quota {
             unconditional
@@ -51,7 +57,7 @@ impl Budget {
         if faces > quota {
             return Some(Self::required());
         }
-        (faces >= threshold).then(|| Self {
+        (large_grid || faces >= threshold).then(|| Self {
             limit: faces.saturating_mul(5),
             steps: AtomicU64::new(0),
         })

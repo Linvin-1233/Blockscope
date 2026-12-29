@@ -138,6 +138,7 @@ impl StreamingRenderer<'_> {
             limits,
             u64::from(self.width) * u64::from(self.height),
             required,
+            n > 1 << 24,
         )?;
         // PageGrid resolves overlapping regions last-first, including air.
         let sparse = scene.statistics.non_air < n as u64 / 2;
