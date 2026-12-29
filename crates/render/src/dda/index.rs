@@ -19,8 +19,8 @@ fn bit(p: Pos) -> u64 {
 }
 
 enum CellIds {
-    Narrow(Vec<u8>),
-    Wide(Vec<u16>),
+    Narrow(Box<[u8]>),
+    Wide(Box<[u16]>),
 }
 
 impl CellIds {
@@ -54,7 +54,7 @@ impl Section {
     fn new(key: Pos) -> Self {
         Self {
             key,
-            cells: CellIds::Narrow(Vec::new()),
+            cells: CellIds::Narrow(Box::default()),
             palette: Vec::new(),
             mask: 0,
         }
@@ -69,7 +69,7 @@ fn encode_cells<T: Copy + TryFrom<u16>>(
     sorted: &[(u16, State)],
     palette: &mut Vec<State>,
     budget: &mut Budget,
-) -> Result<Vec<T>, MeshError> {
+) -> Result<Box<[T]>, MeshError> {
     let encode = |id| {
         T::try_from(id)
             .ok()
@@ -85,6 +85,15 @@ fn encode_cells<T: Copy + TryFrom<u16>>(
             cells[usize::from(i)] = id;
         }
     }
+    if cells.capacity() == cells.len() {
+        return Ok(cells.into_boxed_slice());
+    }
+
+    // Shrinking excess capacity may allocate the slice before freeing the Vec.
+    let old_bytes = cells.capacity() * size_of::<T>();
+    budget.charge(cells.len() * size_of::<T>())?;
+    let cells = cells.into_boxed_slice();
+    budget.release(old_bytes);
     Ok(cells)
 }
 
