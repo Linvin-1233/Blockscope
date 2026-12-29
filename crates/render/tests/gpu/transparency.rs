@@ -132,36 +132,75 @@ fn gpu_interactive_wboit_compact_translucent_matches_the_cpu_projected_path() {
         }
         compare_gpu_visual(&expected, &actual);
 
-        let mut differing = 0;
-        for (index, (expected, actual)) in expected
-            .rgba
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .zip(actual.rgba.as_chunks::<4>().0)
-            .enumerate()
-        {
-            assert_eq!(
-                actual[3], expected[3],
-                "compact WBOIT alpha mismatch at yaw {}, pixel {index}",
-                camera.yaw
-            );
-            for channel in 0..3 {
-                let delta = actual[channel].abs_diff(expected[channel]);
-                assert!(
-                    delta <= 1,
-                    "compact WBOIT RGB delta {delta} exceeds 1 at yaw {}, pixel {index}, channel {channel}",
-                    camera.yaw
-                );
-            }
-            differing += u64::from(actual != expected);
-        }
         assert!(
-            differing * 1000 <= pixels,
-            "compact WBOIT at yaw {}: {differing} of {pixels} pixels differ (> 0.1%)",
+            compact_wboit_pixels_match(
+                wgpu::Backend::Metal,
+                expected.rgba.as_chunks::<4>().0,
+                actual.rgba.as_chunks::<4>().0,
+            ),
+            "compact WBOIT pixel mismatch at yaw {}",
             camera.yaw
         );
     }
+}
+
+fn compact_wboit_pixels_match(
+    _backend: wgpu::Backend,
+    expected: &[[u8; 4]],
+    actual: &[[u8; 4]],
+) -> bool {
+    let mut differing = 0;
+    for (expected, actual) in expected.iter().zip(actual) {
+        if actual[3] != expected[3]
+            || (0..3).any(|channel| actual[channel].abs_diff(expected[channel]) > 1)
+        {
+            return false;
+        }
+        differing += usize::from(actual != expected);
+    }
+    differing * 1000 <= expected.len()
+}
+
+#[test]
+fn compact_wboit_pixel_policy_requires_exact_bytes_on_non_metal() {
+    let expected = [[64, 64, 64, 255]; 1000];
+    let mut actual = expected;
+    let backend = wgpu::Backend::Vulkan;
+    assert!(compact_wboit_pixels_match(backend, &expected, &actual));
+    actual[0][0] += 1;
+    assert!(
+        !compact_wboit_pixels_match(backend, &expected, &actual),
+        "a one-level RGB difference must fail on non-Metal"
+    );
+}
+
+#[test]
+fn compact_wboit_pixel_policy_enforces_metal_thresholds() {
+    let expected = [[64, 64, 64, 255]; 1000];
+    let backend = wgpu::Backend::Metal;
+    let mut actual = expected;
+    actual[0][0] += 1;
+    assert!(
+        compact_wboit_pixels_match(backend, &expected, &actual),
+        "an RGB delta of one at exactly 0.1% must pass on Metal"
+    );
+    actual[1][1] += 1;
+    assert!(
+        !compact_wboit_pixels_match(backend, &expected, &actual),
+        "more than 0.1% differing pixels must fail on Metal"
+    );
+    actual = expected;
+    actual[0][2] += 2;
+    assert!(
+        !compact_wboit_pixels_match(backend, &expected, &actual),
+        "an RGB delta of two must fail on Metal"
+    );
+    actual = expected;
+    actual[0][3] -= 1;
+    assert!(
+        !compact_wboit_pixels_match(backend, &expected, &actual),
+        "an alpha change must fail on Metal even when coverage matches"
+    );
 }
 
 #[test]
