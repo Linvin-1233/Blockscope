@@ -11,7 +11,6 @@ pub use band::{BandRenderer, BandResult};
 pub use batch::BatchedRenderer;
 use timing::{BARE_WASM, ResolveTiming, timer};
 
-use self::assembly::copy_tile;
 use super::RenderStatistics;
 use super::bin::{BinSet, TileJob, bin_triangles, effective_tile_size, tile_jobs, worker_count};
 use super::downsample::downsample;
@@ -397,7 +396,17 @@ impl<'a> StreamingRenderer<'a> {
         resolve_timing.print(resolve_time);
 
         let assembly_started = timer();
-        let mut output = vec![0u8; (u64::from(width) * u64::from(height) * 4) as usize];
+        let factor = options.supersample;
+        // Only aligned tiles own complete supersample groups, including at the image edges.
+        let local = tile_size.is_multiple_of(factor);
+        let output = assembly::assemble(
+            &mut tiles,
+            width,
+            height,
+            tile_size,
+            if local { factor } else { 1 },
+            &workers,
+        );
         let mut pixel_counters = PixelCounters::default();
         for (samples, count) in pixel_counters.samples.iter_mut().zip(hidden_samples) {
             samples.tested = count;
@@ -408,23 +417,17 @@ impl<'a> StreamingRenderer<'a> {
         glass.tested = hidden_glass;
         glass.depth_rejected = hidden_glass;
         statistics.pixels_tested += hidden_glass;
-        if threads > 1 {
-            assembly::copy_rows(&mut tiles, &mut output, width, tile_size, &workers);
-        }
         for tile in tiles {
             let tile = tile.into_inner().expect("stream tile mutex poisoned");
             pixel_counters.add(&tile.counters.samples);
             statistics.pixels_tested += tile.counters.pixels_tested;
             statistics.pixels_written += tile.counters.pixels_written;
-            if threads == 1 {
-                copy_tile(&tile.job, &tile.colors, &mut output, width);
-            }
         }
         pixel_counters.print();
 
         let assembly_time = ResolveTiming::elapsed(assembly_started);
         let downsample_started = timer();
-        let rgba = if options.supersample > 1 {
+        let rgba = if !local {
             downsample(
                 &output,
                 width,

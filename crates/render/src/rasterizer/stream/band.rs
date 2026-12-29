@@ -321,7 +321,7 @@ fn resolve_tiles(
         stats.pixels_tested += tile.counters.pixels_tested;
         stats.pixels_written += tile.counters.pixels_written;
         tile.job.y0 -= win.start;
-        copy_tile(&tile.job, &tile.colors, &mut pixels, width);
+        assembly::copy_tile(&tile.job, &tile.colors, &mut pixels, width);
     }
     if options.supersample == 1 {
         return (pixels, peak);

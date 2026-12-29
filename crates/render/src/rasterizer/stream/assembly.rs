@@ -1,25 +1,49 @@
-use super::{Mutex, StreamTile, TileJob, Workers, to_u8};
+use super::{Mutex, StreamTile, TileJob, Workers, downsample, to_u8};
 
-pub(super) fn copy_rows(
+pub(super) fn assemble(
     tiles: &mut [Mutex<StreamTile>],
-    output: &mut [u8],
     width: u32,
+    height: u32,
     tile_size: u32,
+    factor: u32,
     workers: &Workers,
-) {
+) -> Vec<u8> {
     // tile_jobs is row-major. Each worker owns a disjoint strip of the final buffer.
     let columns = width.div_ceil(tile_size) as usize;
-    let strip_bytes = (width as usize * 4).saturating_mul(tile_size as usize);
+    let stride = (width / factor) as usize * 4;
+    let mut output = vec![0; stride * (height / factor) as usize];
+    let strip_bytes = stride.saturating_mul((tile_size / factor) as usize);
     let rows = tiles
         .chunks_mut(columns)
         .zip(output.chunks_mut(strip_bytes));
     workers.map(rows.collect(), |_, (tiles, strip)| {
+        let mut samples = Vec::new();
         for tile in tiles {
             let tile = tile.get_mut().expect("stream tile mutex poisoned");
-            let job = TileJob { y0: 0, ..tile.job };
-            copy_tile(&job, &tile.colors, strip, width);
+            if tile.colors.is_empty() {
+                continue;
+            }
+            let mut job = TileJob { y0: 0, ..tile.job };
+            if factor == 1 {
+                copy_tile(&job, &tile.colors, strip, width);
+                continue;
+            }
+            let offset = (job.x0 / factor) as usize * 4;
+            job.x0 = 0;
+            samples.resize(tile.colors.len() * 4, 0);
+            copy_tile(&job, &tile.colors, &mut samples, job.width);
+            let w = job.width / factor;
+            let h = job.height / factor;
+            let pixels = downsample(&samples, job.width, job.height, w, h, factor, 1);
+            for (row, src) in strip
+                .chunks_exact_mut(stride)
+                .zip(pixels.chunks_exact(w as usize * 4))
+            {
+                row[offset..offset + src.len()].copy_from_slice(src);
+            }
         }
     });
+    output
 }
 
 pub(super) fn copy_tile(job: &TileJob, colors: &[[f32; 4]], output: &mut [u8], width: u32) {
