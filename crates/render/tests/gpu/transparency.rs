@@ -85,8 +85,8 @@ fn gpu_interactive_wboit_encodes_grid_aligned_translucent_as_compact_records() {
 fn gpu_interactive_wboit_compact_translucent_matches_the_cpu_projected_path() {
     // Ice exercises the per-region compact WBOIT pipelines at three cameras.
     // The reference projects on the CPU and also blends with WBOIT on a
-    // WBOIT-capable adapter. FP16 attachment rounding can shift an RGB byte
-    // by one even with a single translucent layer.
+    // WBOIT-capable adapter. On Metal, FP16 attachment rounding can shift an
+    // RGB byte by one even with a single translucent layer.
     let scene = ice_scene();
     let mesh = build(&scene);
     let mut options = options(RenderBackend::Gpu);
@@ -102,6 +102,7 @@ fn gpu_interactive_wboit_compact_translucent_matches_the_cpu_projected_path() {
     };
     let mut wboit = GpuFrameSession::new_interactive_wboit(&scene, &mesh, &options, None).unwrap();
     assert_eq!(wboit.translucent_fallback_quads(), 0);
+    let backend = wboit.adapter_backend();
 
     for camera in [
         options.clone(),
@@ -134,21 +135,25 @@ fn gpu_interactive_wboit_compact_translucent_matches_the_cpu_projected_path() {
 
         assert!(
             compact_wboit_pixels_match(
-                wgpu::Backend::Metal,
+                backend,
                 expected.rgba.as_chunks::<4>().0,
                 actual.rgba.as_chunks::<4>().0,
             ),
-            "compact WBOIT pixel mismatch at yaw {}",
+            "compact WBOIT pixel mismatch on {backend:?} at yaw {}",
             camera.yaw
         );
     }
 }
 
 fn compact_wboit_pixels_match(
-    _backend: wgpu::Backend,
+    backend: wgpu::Backend,
     expected: &[[u8; 4]],
     actual: &[[u8; 4]],
 ) -> bool {
+    if backend != wgpu::Backend::Metal {
+        return actual == expected;
+    }
+
     let mut differing = 0;
     for (expected, actual) in expected.iter().zip(actual) {
         if actual[3] != expected[3]
@@ -158,7 +163,7 @@ fn compact_wboit_pixels_match(
         }
         differing += usize::from(actual != expected);
     }
-    differing * 1000 <= expected.len()
+    differing <= expected.len() / 1000
 }
 
 #[test]

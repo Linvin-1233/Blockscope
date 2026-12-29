@@ -2836,7 +2836,7 @@ For implementation evidence and the outstanding private benchmark, see the V1 ch
 - [x] Check that interactive timestamps describe the previous frame and that opaque/translucent intervals do not overlap.
 - [x] Check that a culled opaque pass reports zero instead of stale ticks in the arena and state layouts.
 - [x] Check that residency reads fresh timings for the current frame and preserves the rendered pixels.
-- [x] Check compact WBOIT coverage with matching alpha, RGB deltas at most one, and at most 0.1% differing pixels at each camera.
+- [x] Check compact WBOIT with exact alpha and coverage, RGB deltas at most one, and at most 0.1% differing pixels per camera on Metal. Require byte-identical RGBA on other backends.
 - [x] Run the workspace checks and repeat the timestamp checks on Metal.
 
 Apple M5: ordering, arena culling, state culling, and residency timing each
