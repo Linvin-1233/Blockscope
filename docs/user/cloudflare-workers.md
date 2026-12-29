@@ -129,7 +129,7 @@ curl -X POST "https://<worker>/render?width=512&format=report" \
   -o render-report.json
 ```
 
-Report mode prepares and rasterizes the same complete geometry as PNG mode but returns only JSON. The report includes:
+Report mode streams and rasterizes the same scene as PNG mode but returns only JSON. The report includes:
 
 - `schemaVersion: 1` and the actual `backend: "cpu"`.
 - `renderBounds`, effective `content` switches, and entity/block-entity statistics.
@@ -160,11 +160,11 @@ Invalid boolean spellings, unknown formats, and invalid render options return HT
 
 The adapter limits are 8 MiB input, 32 MiB decompressed NBT, a 64 MiB decoded NBT allocation budget, 64,000,000 blocks, 200,000 combined mesh quads, 800,000 vertices, 8,000 pages, a 24 MiB compressed resource pack, and 1,048,576 output pixels (4,194,304 supersampled pixels). Resource preparation and rasterization are single-threaded.
 
-Decoded block, entity, item, and text textures share an **8 MiB** cap, reserving isolate memory for retained NBT, compressed assets, complete geometry, and raster buffers. Exceeding the cap returns `ASSET_LIMIT`; the Worker does not disable content layers to fit. These individual caps do not guarantee that every maximum-sized combination fits Cloudflare's 128 MiB isolate. Inputs, resolution, or packs may need to be smaller.
+Decoded block, entity, item, and text textures share an **8 MiB** cap, reserving isolate memory for retained NBT, compressed assets, geometry batches, and raster buffers. Exceeding the cap returns `ASSET_LIMIT`; the Worker does not disable content layers to fit. These individual caps do not guarantee that every maximum-sized combination fits Cloudflare's 128 MiB isolate. Inputs, resolution, or packs may need to be smaller.
 
-Request and pack bodies are read as capped streams; oversized bodies are rejected without buffering them in full. Raster streaming uses the complete prepared mesh, merged textures, and actual render bounds rather than rebuilding a block-only subset. Missing temporary storage or another rendering failure returns an explicit JSON error, not an incomplete successful image.
+Request and pack bodies are read as capped streams; oversized bodies are rejected without buffering them in full. The rasterizer uses the actual render bounds and merged textures while consuming batches of block pages and supplemental geometry, including entities and sign text. The WASM build limits temporary page construction separately from the total scene mesh quota. A dense page can return HTTP 413 with `MESH_LIMIT_EXCEEDED` even when the scene is within the total quad limit. Rendering failures return JSON errors instead of partial images.
 
-Pack and texture decoding consume CPU and memory. The parsed material set is cached within the isolate; changing `RESOURCE_PACK_PATH` replaces that entry.
+Pack and texture decoding consume CPU and memory. The compressed pack source is cached within the isolate; changing `RESOURCE_PACK_PATH` replaces that entry. Decoded models and textures belong to the current request.
 
 ## Frontend integration
 
