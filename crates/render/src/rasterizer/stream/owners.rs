@@ -12,6 +12,56 @@ const OVERHANG: u8 = 2;
 const ALWAYS: u8 = 4;
 const CULLS_NEIGHBOR: u8 = 8;
 
+// A walk pays per camera sample even when the mesh would emit very few
+// surfaces. Estimate exposed work before allocating the grid. This affects
+// only the choice of path, never which faces are safe to remove.
+fn worth_tracing(scene: &Scene, snapshot: &MaterialSnapshot, samples: u64) -> bool {
+    let mut faces = 0;
+    for region in &scene.regions {
+        let n = region.volume();
+        let probes = n.min(1024);
+        if probes == 0 {
+            continue;
+        }
+        let [x, _, z] = region.size.map(u64::from);
+        let mut count = 0;
+        for j in 0..probes {
+            // Vary the offset within each stratum so repeated floors and
+            // power-of-two row strides do not all probe the same column.
+            let offset = (j * 617) % probes;
+            let i = (j * probes + offset) * n / (probes * probes);
+            let state = &region.palette[region.states.get(i) as usize];
+            if state.is_air() {
+                continue;
+            }
+            let block = snapshot.resolve(state);
+            if block.occludes() && block.model.quads.len() == 6 {
+                // Sample one neighbor per axis, counting both signs in expectation.
+                for (stride, coordinate, length) in [
+                    (1, i % x, x),
+                    (x, i / x % z, z),
+                    (x * z, i / (x * z), n / (x * z)),
+                ] {
+                    if coordinate + 1 == length
+                        || !snapshot
+                            .resolve(&region.palette[region.states.get(i + stride) as usize])
+                            .occludes()
+                    {
+                        count += 2;
+                    }
+                }
+            } else {
+                count += block.model.quads.len() as u64;
+            }
+        }
+        faces += count * n / probes;
+        if faces >= samples.div_ceil(2) {
+            return true;
+        }
+    }
+    false
+}
+
 // Screen coordinates in blocks. Keep triangles whose area might collapse
 // after page-local f32 addition or compact glass projection. Each endpoint
 // moves by < 0.0005 per component at the scales and dimensions admitted below.
@@ -75,7 +125,6 @@ impl StreamingRenderer<'_> {
     ) -> Option<impl Fn([i64; 3]) -> bool + Sync + use<>> {
         if cfg!(any(target_arch = "wasm32", target_pointer_width = "32"))
             || self.options.precision != RenderPrecision::Exact
-            || scene.statistics.non_air < 1_000_000
         {
             return None;
         }
@@ -97,7 +146,15 @@ impl StreamingRenderer<'_> {
             std::array::from_fn(|a| scene.bounds.max_exclusive[a].abs_diff(min[a]) as usize);
         let [sx, sy, sz] = size;
         let n = sx.checked_mul(sy)?.checked_mul(sz)?;
-        if !(1_000_000..=1 << 24).contains(&n) || size.iter().any(|&s| s > 4096) {
+        if n == 0
+            || n > 1 << 24
+            || size.iter().any(|&s| s > 4096)
+            || !worth_tracing(
+                scene,
+                snapshot,
+                u64::from(self.width) * u64::from(self.height),
+            )
+        {
             return None;
         }
         // PageGrid resolves overlapping regions last-first, including air.
