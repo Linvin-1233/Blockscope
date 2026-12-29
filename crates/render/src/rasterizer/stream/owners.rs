@@ -66,15 +66,13 @@ fn full_cube(block: &ResolvedBlock) -> bool {
 
 impl StreamingRenderer<'_> {
     /// Return an owner predicate for unquantized, unmerged block models.
-    /// Fall back to ordinary streaming if a ray would be ill-conditioned or
-    /// the cell index and private bitmaps would exceed the scratch budget.
+    /// Fall back to ordinary streaming for ill-conditioned rays or oversized grids.
     pub fn visible_owners(
         &self,
         scene: &Scene,
         snapshot: &MaterialSnapshot,
     ) -> Option<impl Fn([i64; 3]) -> bool + Sync + use<>> {
         if cfg!(any(target_arch = "wasm32", target_pointer_width = "32"))
-            || self.threads <= 1
             || self.options.precision != RenderPrecision::Exact
             || scene.statistics.non_air < 1_000_000
         {
@@ -98,12 +96,7 @@ impl StreamingRenderer<'_> {
             std::array::from_fn(|a| scene.bounds.max_exclusive[a].abs_diff(min[a]) as usize);
         let [sx, sy, sz] = size;
         let n = sx.checked_mul(sy)?.checked_mul(sz)?;
-        // Palette flags (at most 1 MiB) are gone before the per-worker
-        // bitmaps are allocated. After reduction only two maps coexist.
-        if !(1_000_000..=1 << 24).contains(&n)
-            || size.iter().any(|&s| s > 4096)
-            || n + n.div_ceil(64) * 8 * self.threads.max(2) > 128 << 20
-        {
+        if !(1_000_000..=1 << 24).contains(&n) || size.iter().any(|&s| s > 4096) {
             return None;
         }
         // PageGrid resolves overlapping regions last-first, including air.
@@ -160,9 +153,15 @@ impl StreamingRenderer<'_> {
             return None;
         }
         let now = super::timer();
-        let mut maps = self.workers.map((0..self.threads).collect(), |_, part| {
-            let mut bits = vec![0u64; n.div_ceil(64)];
-            for y in (part..self.height as usize).step_by(self.threads) {
+        // Palette scratch is gone. Even the largest grid (16 MiB) leaves
+        // room for 56 bitmaps of 2 MiB each; reduction leaves only two.
+        // Limit simultaneous row partitions, never which owners get tested.
+        let words = n.div_ceil(64);
+        let max_maps = ((128 << 20) - cells.len()) / (words * size_of::<u64>());
+        let partitions = self.threads.min(max_maps);
+        let mut maps = self.workers.map((0..partitions).collect(), |_, part| {
+            let mut bits = vec![0u64; words];
+            for y in (part..self.height as usize).step_by(partitions) {
                 for x in 0..self.width {
                     trace(
                         &self.camera,
