@@ -188,6 +188,7 @@ impl<'a> BandRenderer<'a> {
                 .replay(i, |quads| {
                     let mut bins = make_bins();
                     match &quads {
+                        QuadTable::Planar(_) => unreachable!("not a band storage format"),
                         QuadTable::Exact(q) => bins.push_quads(q, 0),
                         QuadTable::Fast(q) => bins.push_quads(q, 0),
                     }

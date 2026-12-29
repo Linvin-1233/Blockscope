@@ -336,6 +336,7 @@ impl TileBuffer<'_> {
 
     pub(super) fn rasterize_table_quad(&mut self, table: &QuadTable, index: u32) {
         match table {
+            QuadTable::Planar(quads) => self.rasterize_quad(&quads.get(index)),
             QuadTable::Exact(quads) => self.rasterize_quad(&quads[index as usize]),
             QuadTable::Fast(quads) => self.rasterize_quad(&quads[index as usize]),
         }

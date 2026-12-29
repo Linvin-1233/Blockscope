@@ -201,7 +201,7 @@ impl<'a> StreamingRenderer<'a> {
         self.parts.resize_with(slices.len(), || ChunkPart {
             bins: BinSet::new(self.width, self.height, self.tile_size),
             quads: match self.options.precision {
-                RenderPrecision::Exact => QuadTable::Exact(Vec::new()),
+                RenderPrecision::Exact => QuadTable::Planar(Default::default()),
                 RenderPrecision::Fast => QuadTable::Fast(Vec::new()),
             },
             translucent: Vec::new(),
@@ -280,6 +280,7 @@ impl<'a> StreamingRenderer<'a> {
             // allocation on every worker. Retain at most two chunks of scratch.
             let cap = (2 * STREAM_QUADS_PER_CHUNK).div_ceil(self.threads);
             match &mut part.quads {
+                QuadTable::Planar(v) if v.capacity() > cap => *v = Default::default(),
                 QuadTable::Exact(v) if v.capacity() > cap => *v = Vec::new(),
                 QuadTable::Fast(v) if v.capacity() > cap => *v = Vec::new(),
                 _ => {}
@@ -594,27 +595,18 @@ impl ChunkPart {
         let bin = &mut self.bins;
         let stats = &mut self.statistics;
         let trans = &mut self.translucent;
+        let rejected = &mut self.rejected;
+        let depth = completed_depth;
         match &mut self.quads {
-            QuadTable::Exact(q) => project_slice(
-                slice,
-                &projection,
-                q,
-                trans,
-                stats,
-                bin,
-                completed_depth,
-                &mut self.rejected,
-            ),
-            QuadTable::Fast(q) => project_slice(
-                slice,
-                &projection,
-                q,
-                trans,
-                stats,
-                bin,
-                completed_depth,
-                &mut self.rejected,
-            ),
+            QuadTable::Planar(q) => {
+                project_slice(slice, &projection, q, trans, stats, bin, depth, rejected)
+            }
+            QuadTable::Exact(q) => {
+                project_slice(slice, &projection, q, trans, stats, bin, depth, rejected)
+            }
+            QuadTable::Fast(q) => {
+                project_slice(slice, &projection, q, trans, stats, bin, depth, rejected)
+            }
         }
     }
 }
@@ -623,18 +615,17 @@ impl ChunkPart {
 fn project_slice<P: QuadPoint>(
     slice: ProjectionSlice<'_>,
     projection: &Projection<'_>,
-    quads: &mut Vec<QuadRender<P>>,
+    quads: &mut impl super::project::planar::Store<P>,
     translucent: &mut Vec<Triangle>,
     statistics: &mut RenderStatistics,
     bins: &mut BinSet,
     completed_depth: Option<&CompletedDepth<'_>>,
     rejected: &mut RejectedCoverage,
 ) {
-    quads.clear();
     let mut skip = slice.skip;
     let mut remaining = slice.count;
     // Back faces and glass do not occupy entries in the opaque table.
-    quads.reserve_exact(remaining.div_ceil(2));
+    quads.reset(remaining.div_ceil(2));
     for page in slice.pages {
         let count = remaining.min(page.quads.len() - skip);
         let faces = &page.quads[skip..skip + count];

@@ -52,6 +52,7 @@ fn projected_records(
     let (table, transparent) = project_pages(&[page], &camera, &options, None, &mut stats, 1);
     assert_eq!(stats.triangles, 2);
     let solid = match table {
+        QuadTable::Planar(_) => unreachable!("non-streaming projection"),
         QuadTable::Exact(quads) => quads.len(),
         QuadTable::Fast(quads) => quads.len(),
     };

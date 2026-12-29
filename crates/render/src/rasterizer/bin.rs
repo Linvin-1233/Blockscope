@@ -155,6 +155,7 @@ impl BinSet {
 pub(super) fn bin_quads(table: &QuadTable, width: u32, height: u32, tile_size: u32) -> BinSet {
     let mut bins = BinSet::new(width, height, tile_size);
     match table {
+        QuadTable::Planar(_) => unreachable!("streaming bins are built during projection"),
         QuadTable::Exact(quads) => bins.push_quads(quads, 0),
         QuadTable::Fast(quads) => bins.push_quads(quads, 0),
     }

@@ -91,6 +91,7 @@ fn billboard_quads_are_kept_and_face_the_camera() {
     );
     assert_eq!(
         match quads {
+            super::QuadTable::Planar(_) => unreachable!("non-streaming projection"),
             super::QuadTable::Exact(quads) => quads.len(),
             super::QuadTable::Fast(quads) => quads.len(),
         },

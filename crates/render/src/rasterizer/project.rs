@@ -1,6 +1,7 @@
 mod compact;
 mod coverage;
 pub(in crate::rasterizer) mod occlusion;
+pub(super) mod planar;
 pub(crate) use compact::lossless_points;
 
 use super::RenderStatistics;
@@ -177,7 +178,7 @@ pub(super) fn push_page_quads_with_depth<P: QuadPoint>(
     faces: &[blockscope_mesh::Quad],
     projection: &Projection<'_>,
     statistics: &mut RenderStatistics,
-    quads: &mut Vec<QuadRender<P>>,
+    quads: &mut impl planar::Store<P>,
     translucent: &mut Vec<Triangle>,
     mut bins: Option<&mut super::bin::BinSet>,
     mut rejected: Option<(
@@ -576,6 +577,7 @@ pub(super) struct QuadRender<P> {
 
 /// One projected table whose point storage follows `RenderPrecision`.
 pub(super) enum QuadTable {
+    Planar(planar::Planar),
     Exact(Vec<QuadRender<[f64; 3]>>),
     Fast(Vec<QuadRender<[f32; 3]>>),
 }

@@ -66,6 +66,11 @@ pub(super) fn split_tile(
         for part in parts {
             let bin = part.bins.get(index);
             match &part.quads {
+                QuadTable::Planar(quads) => {
+                    for &index in bin {
+                        strip.rasterize_quad(&quads.get(index));
+                    }
+                }
                 QuadTable::Exact(quads) => draw(&mut strip, bin, quads),
                 QuadTable::Fast(quads) => draw(&mut strip, bin, quads),
             }
