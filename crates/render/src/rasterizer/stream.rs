@@ -625,7 +625,8 @@ fn project_slice<P: QuadPoint>(
     quads.clear();
     let mut skip = slice.skip;
     let mut remaining = slice.count;
-    quads.reserve_exact(remaining);
+    // Back faces and glass do not occupy entries in the opaque table.
+    quads.reserve_exact(remaining.div_ceil(2));
     for page in slice.pages {
         let count = remaining.min(page.quads.len() - skip);
         let faces = &page.quads[skip..skip + count];
