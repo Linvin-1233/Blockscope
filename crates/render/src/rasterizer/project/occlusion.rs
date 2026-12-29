@@ -4,7 +4,7 @@ use crate::Camera;
 use crate::depth::Plane;
 use crate::rasterizer::bin::TileJob;
 use crate::rasterizer::geometry::{edge, quad_bounds};
-use crate::rasterizer::tile::{DepthTile, single_bin_coverage};
+use crate::rasterizer::tile::{DepthTile, guarded_quad_coverage};
 
 #[derive(Default)]
 pub(in crate::rasterizer) struct RejectedCoverage {
@@ -143,16 +143,25 @@ impl<'a> CompletedDepth<'a> {
             return None;
         }
 
+        let power_of_two = self.tile_size.is_power_of_two();
+        // These bins partition the original bbox at integer tile boundaries.
+        // The guard excludes coverage far enough outside that bbox to reach
+        // the half-integer centers of an omitted bin. Count each row once,
+        // even when its samples are split across tiles.
+        if power_of_two && let Some(count) = guarded_quad_coverage(projected, bbox) {
+            return Some(count);
+        }
         // Match BinSet's conversion even at a rounded non-power-of-two
         // boundary; an extra original bin must retain its logical samples.
-        let [x0, y0, x1, y1] = if self.tile_size.is_power_of_two() {
+        let [x0, y0, x1, y1] = if power_of_two {
             bbox.map(|p| (p as u32) >> self.tile_size.trailing_zeros())
         } else {
             bbox.map(|p| (p / f64::from(self.tile_size)) as u32)
         };
-        if x0 == x1
+        if !power_of_two
+            && x0 == x1
             && y0 == y1
-            && let Some(count) = single_bin_coverage(projected, bbox)
+            && let Some(count) = guarded_quad_coverage(projected, bbox)
         {
             return Some(count);
         }
@@ -310,6 +319,77 @@ mod tests {
                 assert_eq!(count, None);
             }
         }
+    }
+
+    #[test]
+    fn cross_tile_hidden_quad_matches_closed_raster_samples_and_defers_near_ties() {
+        use crate::TextureFilter;
+        use crate::rasterizer::bin::tile_jobs;
+        use crate::rasterizer::project::coverage::TRIANGLES;
+        use crate::rasterizer::tile::{TileBuffer, TileCounters};
+        use blockscope_mesh::{NO_TEXTURE, RenderLayer};
+
+        let camera = Camera::new(
+            &Bounds {
+                min: [0; 3],
+                max_exclusive: [1; 3],
+            },
+            &RenderOptions::default(),
+        )
+        .unwrap();
+        let world = [[0., 0., 0.], [1., 0., 1.], [1., 1., 2.], [0., 1., 3.]];
+        let points = [[2., 2., 1.], [12., 2., 1.], [12., 12., 1.], [2., 12., 1.]];
+        let mut depths = [0.; 64];
+        let mut summary = DepthBounds::new(16, 16, 8);
+        let mut counters = TileCounters::default();
+        let jobs = tile_jobs(16, 16, 8);
+        for &job in &jobs {
+            summary.update(job, &depths);
+            let mut tile = TileBuffer {
+                camera: &camera,
+                x0: job.x0,
+                y0: job.y0,
+                width: job.width,
+                height: job.height,
+                colors: &mut [[0.; 4]; 64],
+                depths: &mut depths,
+                counters: &mut counters,
+                textures: None,
+                filter: TextureFilter::Nearest,
+            };
+            for triangle in TRIANGLES {
+                tile.rasterize_triangle::<false>(
+                    &triangle.map(|i| points[i]),
+                    &[[1.; 4]; 3],
+                    &[[0.; 2]; 3],
+                    NO_TEXTURE,
+                    RenderLayer::Opaque,
+                    None,
+                );
+            }
+        }
+        let tiles = jobs
+            .iter()
+            .map(|job| DepthTile {
+                camera: &camera,
+                depths: &depths,
+                x0: job.x0,
+                y0: job.y0,
+                width: job.width,
+                height: job.height,
+            })
+            .collect();
+        let completed = CompletedDepth::new(&summary, tiles, 8);
+
+        let mut near_tie = points;
+        near_tie[0][0] = 2.0_f64.next_down();
+        assert_eq!(completed.hidden_count(&camera, &world, &near_tie), None);
+        // The 10×10 rectangle crosses both seams and its closed diagonal adds 10 samples.
+        assert_eq!(counters.pixels_tested, 110);
+        assert_eq!(
+            completed.hidden_count(&camera, &world, &points),
+            Some(counters.pixels_tested),
+        );
     }
 
     #[test]

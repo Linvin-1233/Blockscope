@@ -109,8 +109,8 @@ fn edge_sum<const DIAGONAL: bool>(a: [f64; 3], b: [f64; 3], from: i32, to: i32) 
     Some(if DIAGONAL || from < to { sum } else { -sum })
 }
 
-/// Only for an on-screen quad wholly inside one bin, after its depth proof.
-pub(in crate::rasterizer) fn single_bin_coverage(
+/// Only for an on-screen quad after proving depth and bin coverage.
+pub(in crate::rasterizer) fn guarded_quad_coverage(
     points: &[[f64; 3]; 4],
     [x0, y0, x1, y1]: [f64; 4],
 ) -> Option<u64> {
