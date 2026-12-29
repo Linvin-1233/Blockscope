@@ -516,11 +516,7 @@ fn build_page_from_grid(
         y,
         stream_quads,
     } = input;
-    let base = [
-        i64::from(origin[0]),
-        i64::from(origin[1]),
-        i64::from(origin[2]),
-    ];
+    let base = origin.map(i64::from);
     let end = [base[0] + 16, base[1] + 16, base[2] + 16];
     let non_air = grid.inner_non_air();
     let whole_page = y == (0..16);

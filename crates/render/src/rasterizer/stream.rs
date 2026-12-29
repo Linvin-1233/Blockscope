@@ -5,6 +5,7 @@ mod batch;
 mod early_depth;
 #[cfg(test)]
 mod occlusion_tests;
+mod owners;
 mod timing;
 pub use band::{BandRenderer, BandResult};
 pub use batch::BatchedRenderer;

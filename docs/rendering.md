@@ -50,7 +50,7 @@ Two optional mesh optimizations change the geometry that reaches projection. `--
 
 The rasterizer culls ordinary single-sided quads when `dot(normal, F) >= 0`. It bins projected faces into the screen tiles they overlap. The default tile side is `clamp(ceil(√(W × H × S² / 1024)), 8, 64)` internal pixels, independent of thread count. The example uses 32-pixel tiles. Each tile owns four `f32` color channels and an `f64` depth buffer.
 
-1. Triangle edge functions narrow each scanline to a candidate span. The rasterizer tests coverage at `(i + 0.5, j + 0.5)` and interpolates attributes with barycentric weights. `pixelsTested` counts fragments in the clipped spans; `pixelsWritten` counts writes. One location can be covered multiple times. Neither counter measures final visible pixels.
+1. Triangle edge functions narrow each scanline to a candidate span. The rasterizer tests coverage at `(i + 0.5, j + 0.5)` and interpolates attributes with barycentric weights. `pixelsTested` counts tested fragments; `pixelsWritten` counts writes. One location can be covered multiple times. Neither counter measures final visible pixels.
 2. Opaque and cutout surfaces draw first. Cutout fragments with sampled alpha below 0.5 are discarded. Passing fragments write color and depth if closer than the stored depth. For ordinary surfaces at equal depth, the first write wins.
 3. Each tile stably sorts translucent triangles far to near by the mean depth of their three vertices. A water fragment blends only if strictly in front of the steps, without writing depth. This order is approximate when two surfaces cross within a triangle. Special entity passes such as decals and eyes have their own depth and blending rules.
 
@@ -98,6 +98,10 @@ DDA JSON reports `supplementalGeometry`, `sectionsSkipped`, `subcellsSkipped`, a
 ## Mesh, projection, and pixel memory
 
 Mesh retention, projection batching, and pixel banding are independent decisions. With `--stream-mesh off`, the CPU can still project a full mesh in chunks. Page-by-page mesh construction can still retain a full frame of pixels.
+
+For large native multi-worker CPU Exact views, `render` and `serve` can trace each internal sample through the grid before building the mesh. Rays stop only inside an opaque cube's exposed entry face. Cells outside the candidate set still affect neighboring faces, ambient occlusion and fluids. Skipped geometry contributes no triangles, backfaces, sample counts or mesh face charges. Counts can therefore vary by view and mode. Input and page limits, allocation budgets and limits on emitted geometry still apply.
+
+The filter needs at least one million non-air blocks and at most 2²⁴ grid cells. Its grid and worker bitmaps share a 128 MiB cap. It falls back to normal streaming for grazing camera directions, extreme scales, unsupported material passes, replaced models, greedy or quantized meshes and over-budget grids. Single-worker, WASM, banded and `--stream-mesh off` paths keep their previous counting rules. `BLOCKSCOPE_STREAM_TIMING=1` prints filter activation, times and geometry counts to stderr.
 
 | Object | When it can be released | Costs and limits |
 | --- | --- | --- |

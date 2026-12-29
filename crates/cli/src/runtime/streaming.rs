@@ -109,6 +109,12 @@ fn draw_timings(
         ControlFlow::Break(error) => return Err(error.into()),
     };
     let (submitted, render_time) = finish()?;
+    if std::env::var_os("BLOCKSCOPE_STREAM_TIMING").is_some() {
+        eprintln!(
+            "stream geometry: blocks={} pages={} quads={} submitted={submitted}",
+            stats.blocks_rendered, stats.pages, stats.quads
+        );
+    }
     Ok((
         started.elapsed().saturating_sub(render_time).as_secs_f64() * 1000.,
         render_time.as_secs_f64() * 1000.,
@@ -226,11 +232,27 @@ pub(crate) fn stream_view(
     let (mesh_ms, draw_ms, culled) = match &mut renderer {
         StreamTarget::Cpu(renderer) => {
             let started = Instant::now();
+            let visible = prepared
+                .can_filter_owners()
+                .then(|| renderer.visible_owners(scene, &prepared.snapshot))
+                .flatten();
+            if std::env::var_os("BLOCKSCOPE_STREAM_TIMING").is_some() {
+                eprintln!(
+                    "owner filter {:?} active={}",
+                    started.elapsed(),
+                    visible.is_some()
+                );
+            }
             let keep = renderer.model_face_filter();
             let mut sink =
                 renderer.batched_with_limits(PARALLEL_STREAM_DRAW_QUADS, STREAM_RENDER_QUADS);
             let flow = prepared
-                .try_stream_to(progress, Some(&keep), &mut sink)
+                .try_stream_visible_to(
+                    progress,
+                    Some(&keep),
+                    visible.as_ref().map(|v| v as _),
+                    &mut sink,
+                )
                 .map_err(|error| CliError::input(error.to_string()))?;
             draw_timings(started, flow, || sink.finish())?
         }

@@ -209,6 +209,13 @@ pub fn prepare_scene_stream_with_phases<'a>(
 }
 
 impl PreparedSceneStream<'_> {
+    /// Owner selection assumes independent models with their original
+    /// coordinates and no replacement of an opaque face by another pass.
+    pub fn can_filter_owners(&self) -> bool {
+        let mesh = self.options.mesh;
+        !mesh.greedy && !mesh.quantize_positions && !mesh.structured && self.suppressed.is_empty()
+    }
+
     /// Blocks precede entities/signs, then block details. Each layer is ordered by
     /// origin. Fragments of a dense page count as one logical page in the result.
     pub fn try_stream_pages<E>(
