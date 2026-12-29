@@ -182,8 +182,23 @@ fn unit_face(quad: &PendingQuad) -> Option<FaceInfo> {
     })
 }
 
-fn uniform_ao(quad: &PendingQuad) -> bool {
-    quad.ao.iter().all(|value| *value == quad.ao[0])
+fn merge_candidate(quad: &PendingQuad) -> Option<FaceInfo> {
+    if quad.layer == RenderLayer::Translucent || quad.ao != [quad.ao[0]; 4] {
+        return None;
+    }
+    // Repeating a textured unit requires all four UVs to agree modulo a
+    // whole period, independent of the template's corner order.
+    if quad.texture != NO_TEXTURE {
+        let period = UV_SCALE as i32;
+        for vertex in &quad.vertices[1..] {
+            for (uv, first) in vertex.uv.into_iter().zip(quad.vertices[0].uv) {
+                if (i32::from(uv) - i32::from(first)) % period != 0 {
+                    return None;
+                }
+            }
+        }
+    }
+    unit_face(quad)
 }
 
 fn layer_index(layer: RenderLayer) -> usize {
@@ -256,18 +271,6 @@ fn merge_quad(
             uv00[0] + delta_u[0] + delta_v[0],
             uv00[1] + delta_u[1] + delta_v[1],
         ]
-    {
-        return None;
-    }
-
-    // A merged quad interpolates UVs continuously. That only repeats the
-    // original per-block mapping when one block advances by a whole number of
-    // texture periods; sub-rect UVs would sample a different part of the
-    // texture in the next cell.
-    let period = UV_SCALE as i32;
-    if [delta_u[0], delta_u[1], delta_v[0], delta_v[1]]
-        .iter()
-        .any(|delta| delta % period != 0)
     {
         return None;
     }
@@ -407,14 +410,22 @@ impl<T: Copy> GreedyPage<T> {
             .ok()
             .filter(|i| *i < BLOCKED)
             .ok_or_else(|| MeshError::limit("greedy page face index overflow"))?;
-        let face =
-            unit_face(quad).filter(|_| quad.layer != RenderLayer::Translucent && uniform_ao(quad));
-        let candidate = face.map(|f| (MergeKey::new(quad, &f), f.cell() as u16));
-        let minimum = (self.entries.len() + 1).div_ceil(CELLS);
+        // Each group needs at least one output face. Only an unused cell in
+        // an existing group can join it for free; duplicates cannot merge.
+        let candidate = merge_candidate(quad).map(|face| {
+            let key = MergeKey::new(quad, &face);
+            (key, face.cell() as u16, self.groups.get_mut(&key))
+        });
+        let can_join = matches!(&candidate, Some((_, cell, Some(group))) if group.accepts(*cell));
+        let minimum = self.minimum + usize::from(!can_join);
         check(minimum)?;
-        self.entries.try_reserve(1).map_err(allocation_error)?;
-        if let Some((key, cell)) = candidate {
-            if let Some(group) = self.groups.get_mut(&key) {
+        if self.entries.len() == self.entries.capacity() {
+            self.entries
+                .try_reserve_exact((self.entries.len() / 4).max(64))
+                .map_err(allocation_error)?;
+        }
+        if let Some((key, cell, group)) = candidate {
+            if let Some(group) = group {
                 group.insert(cell, index)?;
             } else {
                 self.groups.try_reserve(1).map_err(allocation_error)?;
@@ -476,6 +487,14 @@ impl<T: Copy> GreedyPage<T> {
 }
 
 impl Group {
+    fn accepts(&self, cell: u16) -> bool {
+        match self {
+            Self::One { cell: first, .. } => cell != *first,
+            Self::Many { seen, .. } => seen[cell as usize / 64] & (1 << (cell % 64)) == 0,
+            Self::Blocked => false,
+        }
+    }
+
     fn insert(&mut self, cell: u16, index: u32) -> Result<(), MeshError> {
         match self {
             Self::One {

@@ -39,12 +39,21 @@ enum PageMode {
 }
 
 impl PageMode {
+    fn full_mesh(options: MeshBuildOptions, limits: &MeshLimits, built: u64) -> Self {
+        if options.greedy {
+            let limit = limits.max_quads.min(limits.max_vertices / 4);
+            Self::Stream(limit - built as usize)
+        } else {
+            Self::Build
+        }
+    }
+
     fn check_stream_quads(self, count: usize, origin: [i32; 3]) -> Result<(), MeshError> {
         if let Self::Stream(limit) = self
             && count > limit
         {
             return Err(MeshError::limit(format!(
-                "stream page {origin:?} exceeds the remaining mesh limit of {limit} quads"
+                "mesh page {origin:?} exceeds the remaining mesh limit of {limit} quads"
             )));
         }
         Ok(())
@@ -174,7 +183,7 @@ fn build_mesh_with_view<C: BlockCatalog + ?Sized>(
             origin,
             options,
             &mut hint,
-            PageMode::Build,
+            PageMode::full_mesh(options, limits, statistics.quads),
         )?;
         add_page(&mut pages, &mut statistics, page, limits)?;
         if let Some(progress) = progress {
@@ -291,7 +300,7 @@ where
                             origin,
                             options,
                             &mut hint,
-                            PageMode::Build,
+                            PageMode::full_mesh(options, limits, 0),
                         ) {
                             Ok(page) => page,
                             Err(error) => {
