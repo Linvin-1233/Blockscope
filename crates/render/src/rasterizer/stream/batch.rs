@@ -3,13 +3,19 @@ use blockscope_mesh::MeshBatchSink;
 use std::ops::ControlFlow;
 use std::time::Duration;
 
+enum PendingProjection {
+    Untried { last_batch: usize },
+    Ready,
+    Missed,
+}
+
 /// Keep whole mesh batches together until the next one would exceed the draw budget.
 pub struct BatchedRenderer<'r, 'a> {
     renderer: &'r mut StreamingRenderer<'a>,
     pending: Vec<MeshPage>,
     quads: usize,
     limit: usize,
-    projected: bool,
+    projection: PendingProjection,
     submitted: u64,
     draw_time: Duration,
 }
@@ -31,7 +37,7 @@ impl<'a> StreamingRenderer<'a> {
             pending: Vec::new(),
             quads: 0,
             limit,
-            projected: false,
+            projection: PendingProjection::Untried { last_batch: 0 },
             submitted: 0,
             draw_time: Duration::ZERO,
         }
@@ -40,23 +46,37 @@ impl<'a> StreamingRenderer<'a> {
 
 impl MeshBatchSink<RenderError> for BatchedRenderer<'_, '_> {
     fn prepare(&mut self, workers: usize, quads: usize) -> Option<impl FnOnce() + Send + '_> {
-        if workers != self.renderer.threads || self.projected || !self.would_overflow(quads) {
+        let PendingProjection::Untried { last_batch } = self.projection else {
+            return None;
+        };
+        // A solid interior can have a huge upper bound but emit almost nothing.
+        // Wait until another batch like the last one could fill the draw.
+        if workers != self.renderer.threads
+            || !self.would_overflow(quads)
+            || last_batch < self.limit - self.quads
+        {
             return None;
         }
         Some(|| {
             self.renderer.project_pages(&self.pending);
-            self.projected = true;
+            self.projection = PendingProjection::Ready;
         })
     }
 
     fn push(&mut self, mut pages: Vec<MeshPage>) -> ControlFlow<RenderError> {
         let quads = pages.iter().map(|page| page.quads.len()).sum::<usize>();
+        if quads == 0 {
+            return ControlFlow::Continue(());
+        }
         if self.would_overflow(quads) {
             self.flush()?;
         }
-        // When the actual faces fit, reproject the combined draw with its
-        // original slice boundaries. No tile, counters or spill have advanced.
-        self.projected = false;
+        // A merge invalidates the prepared slices. Project the combined draw
+        // once at flush instead of repeatedly projecting a growing prefix.
+        self.projection = match self.projection {
+            PendingProjection::Untried { .. } => PendingProjection::Untried { last_batch: quads },
+            PendingProjection::Ready | PendingProjection::Missed => PendingProjection::Missed,
+        };
         self.pending.append(&mut pages);
         self.quads += quads;
         self.submitted += quads as u64;
@@ -79,7 +99,7 @@ impl BatchedRenderer<'_, '_> {
 
     fn flush(&mut self) -> ControlFlow<RenderError> {
         let start = timer();
-        if !self.projected {
+        if !matches!(self.projection, PendingProjection::Ready) {
             self.renderer.project_pages(&self.pending);
         }
         if let Err(error) = self.renderer.draw_projected() {
@@ -88,7 +108,7 @@ impl BatchedRenderer<'_, '_> {
         self.draw_time += ResolveTiming::elapsed(start);
         self.pending.clear();
         self.quads = 0;
-        self.projected = false;
+        self.projection = PendingProjection::Untried { last_batch: 0 };
         ControlFlow::Continue(())
     }
 
@@ -154,7 +174,7 @@ fn failed_prepared_draw_stops_the_stream_before_reporting_the_next_batch() {
     let error = flow.break_value().expect("spill failure must stop meshing");
     assert_eq!(error.code, crate::RenderErrorCode::TempStorageFailed);
     assert!(
-        sink.projected,
+        matches!(sink.projection, PendingProjection::Ready),
         "the failed draw must use the prepared batch"
     );
     assert_eq!(progress.into_inner().unwrap(), [(0, 65), (32, 65)]);
