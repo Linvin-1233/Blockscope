@@ -306,15 +306,39 @@ impl MeshStream<'_> {
         } = self;
         options.validate()?;
         let view = SceneBlockView::new(scene, limits)?;
-        let keys = view
-            .page_keys()
-            .filter(|&key| {
-                visible.is_none_or(|filter| {
-                    page_origin_of(key)
-                        .map_or(true, |p| filter.page_visible(p, view.regions_for_page(key)))
-                })
-            })
-            .collect::<Vec<_>>();
+        let mut keys = view.page_keys().collect::<Vec<_>>();
+        let slots = keys.len().min(STREAM_PAGES_PER_CHUNK);
+        let worker_count = if cfg!(all(target_arch = "wasm32", target_os = "unknown")) {
+            1
+        } else {
+            worker_count(threads, slots)
+        };
+        let workers = Workers::new(worker_count);
+        if let Some(filter) = visible {
+            // Keep a bounded window of visibility decisions. Compact in
+            // source order before choosing any mesh or draw boundaries.
+            const WINDOW: usize = 8192;
+            let mut retain = vec![false; keys.len().min(WINDOW)];
+            let mut dst = 0;
+            for start in (0..keys.len()).step_by(WINDOW) {
+                let len = (keys.len() - start).min(WINDOW);
+                let mut runs: Vec<_> = retain[..len].chunks_mut(64).enumerate().collect();
+                workers.for_each_mut(&mut runs, |(part, mask)| {
+                    for (j, active) in mask.iter_mut().enumerate() {
+                        let key = keys[start + *part * 64 + j];
+                        *active = page_origin_of(key)
+                            .map_or(true, |p| filter.page_visible(p, view.regions_for_page(key)));
+                    }
+                });
+                for (j, &keep) in retain[..len].iter().enumerate() {
+                    if keep {
+                        keys[dst] = keys[start + j];
+                        dst += 1;
+                    }
+                }
+            }
+            keys.truncate(dst);
+        }
         let total_pages = keys.len() as u64;
         if let Some(progress) = progress {
             progress(0, total_pages);
@@ -328,13 +352,6 @@ impl MeshStream<'_> {
         if let Some(keep) = keep {
             tables.filter_faces(keep);
         }
-        let slots = keys.len().min(STREAM_PAGES_PER_CHUNK);
-        let worker_count = if cfg!(all(target_arch = "wasm32", target_os = "unknown")) {
-            1
-        } else {
-            worker_count(threads, slots)
-        };
-        let workers = Workers::new(worker_count);
         let work_per_worker = STREAM_WORK_QUADS / worker_count;
         let mut hints = vec![PageCapacityHint::default(); slots];
         let mut statistics = MeshStatistics::default();
