@@ -414,4 +414,21 @@ fn cpu_draws_keep_each_mesh_batch_intact_across_page_fragments() {
         .unwrap();
     assert_eq!(sink.finish().unwrap().0, stats.quads);
     assert_eq!(renderer.finish().unwrap(), reference);
+    for threads in [1, 8] {
+        let view = RenderOptions {
+            threads,
+            ..view.clone()
+        };
+        let mut renderer = StreamingRenderer::new(&scene, &view, None).unwrap();
+        let mut sink =
+            renderer.batched_with_limits(PARALLEL_STREAM_DRAW_QUADS, STREAM_RENDER_QUADS);
+        prepared
+            .try_stream_pages_with_filter(None, Some(&|_| true), |pages| sink.push(pages))
+            .unwrap()
+            .continue_value()
+            .unwrap();
+        let pending = sink.pending_pages();
+        assert_eq!(pending.first().unwrap().origin[1], 0, "{threads} workers");
+        assert_eq!(pending.last().unwrap().origin[1], 176);
+    }
 }

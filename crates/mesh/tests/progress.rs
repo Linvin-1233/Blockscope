@@ -40,6 +40,38 @@ fn repeated_batch_scene() -> blockscope_scene::Scene {
     )])
 }
 
+#[test]
+fn sparse_queries_only_project_the_surface_of_a_solid_page() {
+    let scene = make_scene(vec![make_region(
+        "solid",
+        [0; 3],
+        [16; 3],
+        &["minecraft:stone"],
+        &[0; 4096],
+    )]);
+    let (_, catalog) = snapshot(&scene);
+    let queries = AtomicU64::new(0);
+    let visible = |_: [i64; 3]| {
+        queries.fetch_add(1, Ordering::Relaxed);
+        true
+    };
+    let stats = MeshStream {
+        scene: &scene,
+        limits: &MeshLimits::default(),
+        threads: 1,
+        options: MeshBuildOptions::default(),
+        progress: None,
+    }
+    .try_stream_visible_to(&catalog, None, &visible, &mut |_| {
+        ControlFlow::<()>::Continue(())
+    })
+    .unwrap()
+    .continue_value()
+    .unwrap();
+    assert_eq!(stats.quads, 6 * 16 * 16);
+    assert_eq!(queries.load(Ordering::Relaxed), 4096 - 14 * 14 * 14);
+}
+
 fn dense_model_scene(
     pages: usize,
     faces: usize,

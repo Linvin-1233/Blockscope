@@ -409,7 +409,7 @@ mod tests {
     use blockscope_scene::Bounds;
 
     #[test]
-    fn inline_writer_repeats_the_first_spill_error() {
+    fn every_worker_count_reports_the_first_spill_error_at_submission() {
         let camera = crate::Camera::new(
             &Bounds {
                 min: [0; 3],
@@ -420,20 +420,22 @@ mod tests {
         .unwrap();
         // A zero-width tile grid cannot allocate spill buckets. Accept one
         // triangle before forcing the spill, as with a bare WASM budget error.
-        let store = TranslucentStore::new(1, 0, 1, 8, &camera);
-        let mut writer = TranslucentWriter::new(store, 1);
-        writer.push_many(vec![Triangle::for_test(1.0)]).unwrap();
-        let first = writer.push_many(vec![Triangle::for_test(1.0)]).unwrap_err();
-        let retry = writer.push_many(Vec::new());
-        let finish = writer
-            .finish()
-            .err()
-            .expect("failed writer returned a successful finish");
-        assert_eq!(finish.kind(), first.kind());
-        assert_eq!(finish.to_string(), first.to_string());
-        let retry = retry.unwrap_err();
-        assert_eq!(retry.kind(), first.kind());
-        assert_eq!(retry.to_string(), first.to_string());
+        for workers in [1, 6] {
+            let store = TranslucentStore::new(1, 0, 1, 8, &camera);
+            let mut writer = TranslucentWriter::new(store, workers);
+            writer.push_many(vec![Triangle::for_test(1.0)]).unwrap();
+            let first = writer.push_many(vec![Triangle::for_test(1.0)]).unwrap_err();
+            let retry = writer.push_many(Vec::new());
+            let finish = writer
+                .finish()
+                .err()
+                .expect("failed writer returned a successful finish");
+            assert_eq!(finish.kind(), first.kind());
+            assert_eq!(finish.to_string(), first.to_string());
+            let retry = retry.unwrap_err();
+            assert_eq!(retry.kind(), first.kind());
+            assert_eq!(retry.to_string(), first.to_string());
+        }
     }
 
     #[test]
