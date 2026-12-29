@@ -125,17 +125,18 @@ pub fn block_render_bounds<C: BlockCatalog>(
             }
             let (view, catalog, scratch) = surfaces.as_mut().expect("surfaces initialized");
 
-            // SurfaceScratch only needs a 3x3x3 neighborhood. Keep its input
-            // page-local so its i32 neighbor arithmetic remains safe even at
-            // the extreme supported world coordinates. These catalogs do not
-            // suppress position-dependent supplemental models.
-            for (quad, positions, normal) in scratch.faces(catalog, local, |query| {
-                let world =
-                    std::array::from_fn(|axis| i64::from(origin[axis]) + i64::from(query[axis]));
-                let resolved = view.resolve(world)?;
-                let palette = region_palette_id(&scene.regions[resolved.region_index], world)?;
-                Some([u32::try_from(resolved.region_index).ok()?, palette])
-            }) {
+            // Pack page-relative positions while looking up neighbors and
+            // model replacements in world space, even at the i32 endpoints.
+            for (quad, positions, normal) in
+                scratch.faces_in_page(catalog, origin, local, |query| {
+                    let world = std::array::from_fn(|axis| {
+                        i64::from(origin[axis]) + i64::from(query[axis])
+                    });
+                    let resolved = view.resolve(world)?;
+                    let palette = region_palette_id(&scene.regions[resolved.region_index], world)?;
+                    Some([u32::try_from(resolved.region_index).ok()?, palette])
+                })
+            {
                 if options.quantize_positions {
                     float_positions.clear();
                     float_normals.clear();

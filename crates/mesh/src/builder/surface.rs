@@ -262,26 +262,37 @@ impl SurfaceScratch {
         world: [i32; 3],
         mut lookup: impl FnMut([i32; 3]) -> Option<[u32; 2]>,
     ) -> impl Iterator<Item = (&Quad, [[f32; 3]; 4], [f32; 3])> {
+        let origin = world.map(|p| p.div_euclid(16) * 16);
+        let local = world.map(|p| p.rem_euclid(16));
+        self.faces_in_page(catalog, origin, local, move |neighbor| {
+            lookup(std::array::from_fn(|i| origin[i] + neighbor[i]))
+        })
+    }
+
+    /// `origin` is in world space; `local` and the lookup positions are page-relative.
+    pub(super) fn faces_in_page(
+        &mut self,
+        catalog: &SurfaceCatalog,
+        origin: [i32; 3],
+        local: [i32; 3],
+        mut lookup: impl FnMut([i32; 3]) -> Option<[u32; 2]>,
+    ) -> impl Iterator<Item = (&Quad, [[f32; 3]; 4], [f32; 3])> {
         let page = &mut self.page;
         page.quads.clear();
         page.float_positions.clear();
         page.float_normals.clear();
         page.statistics = Default::default();
-        page.origin = world.map(|p| p.div_euclid(16) * 16);
-        let local = world.map(|p| p.rem_euclid(16) as usize + 1);
+        page.origin = origin;
         self.grid.reset_count();
         for y in -1..=1 {
             for z in -1..=1 {
                 for x in -1..=1 {
                     let d = [x, y, z];
-                    let p = std::array::from_fn(|i| world[i] + d[i]);
+                    let p = std::array::from_fn(|i| local[i] + d[i]);
                     let cell =
                         lookup(p).map_or(Cell::EMPTY, |[region, palette]| Cell { region, palette });
-                    self.grid.set(
-                        std::array::from_fn(|i| (local[i] as i32 + d[i]) as usize),
-                        cell,
-                        &catalog.tables,
-                    );
+                    self.grid
+                        .set(p.map(|p| (p + 1) as usize), cell, &catalog.tables);
                 }
             }
         }
@@ -289,7 +300,7 @@ impl SurfaceScratch {
             page,
             &self.grid,
             &catalog.tables,
-            local,
+            local.map(|p| (p + 1) as usize),
             PageMode::Build,
             &mut None,
             false,
