@@ -162,6 +162,9 @@ pub(crate) fn stream_backend(
     }
     #[cfg(feature = "gpu")]
     if backend == RenderBackend::Auto {
+        if !options.needs_mesh_estimate(view_count) {
+            return Ok(RenderBackend::Cpu);
+        }
         // Sample a bounded number of pages before allocating a GPU session.
         const POLICY_SAMPLE_PAGES: usize = 32;
         let estimate = estimate_mesh_quads(

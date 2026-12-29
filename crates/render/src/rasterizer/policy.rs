@@ -75,6 +75,34 @@ const MIN_GPU_QUADS: u64 = 10_000;
 /// cannot amortize; a warm process may still choose the GPU.
 const STRONG_CPU_THREADS: u32 = 8;
 
+fn cold_single_view(threads: u32, views: usize, initialized: bool) -> bool {
+    !initialized && threads >= STRONG_CPU_THREADS && views <= 1
+}
+
+#[cfg(feature = "gpu")]
+fn cpu_threads(threads: u32) -> u32 {
+    if threads == 0 {
+        std::thread::available_parallelism()
+            .map(|value| value.get() as u32)
+            .unwrap_or(1)
+    } else {
+        threads
+    }
+}
+
+#[cfg(feature = "gpu")]
+impl RenderOptions {
+    /// Whether a streaming Auto choice can depend on the sampled mesh size.
+    pub fn needs_mesh_estimate(&self, views: usize) -> bool {
+        self.backend == RenderBackend::Auto
+            && !cold_single_view(
+                cpu_threads(self.threads),
+                views,
+                super::gpu::context_initialized(),
+            )
+    }
+}
+
 /// CPU raster cost per quad on the 12-thread reference host, in microseconds.
 const CPU_QUAD_US_12T: f64 = 0.085;
 /// CPU raster cost per internal pixel on the reference host, in microseconds.
@@ -118,7 +146,7 @@ pub fn decide_backend(input: &BackendPolicyInput) -> BackendDecision {
     if input.quads < MIN_GPU_QUADS {
         return BackendDecision::cpu("mesh-too-small");
     }
-    if !input.gpu_initialized && input.threads >= STRONG_CPU_THREADS && input.views <= 1 {
+    if cold_single_view(input.threads, input.views as usize, input.gpu_initialized) {
         return BackendDecision::cpu("strong-cpu-setup-not-amortized");
     }
 
@@ -241,15 +269,9 @@ fn select_backend_with(
     if quads < MIN_GPU_QUADS {
         return BackendDecision::cpu("mesh-too-small");
     }
-    let threads = if options.threads == 0 {
-        std::thread::available_parallelism()
-            .map(|value| value.get() as u32)
-            .unwrap_or(1)
-    } else {
-        options.threads
-    };
+    let threads = cpu_threads(options.threads);
     let gpu_initialized = initialized();
-    if !gpu_initialized && threads >= STRONG_CPU_THREADS && views <= 1 {
+    if cold_single_view(threads, views, gpu_initialized) {
         return BackendDecision::cpu("strong-cpu-setup-not-amortized");
     }
     let Some((software, working_set_bytes, wboit_supported)) = probe() else {
