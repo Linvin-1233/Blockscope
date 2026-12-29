@@ -118,6 +118,15 @@ pub fn block_render_bounds<C: BlockCatalog>(
             let mut origin = [0; 3];
             let mut local = [0; 3];
             let mut extends = false;
+            // For a single exact region the model encloses every emitted
+            // face. Once a previous face has extended the integer bounds,
+            // another overhang within them needs no neighborhood replay.
+            let covered =
+                if scene.regions.len() == 1 && !options.greedy && !options.quantize_positions {
+                    &bounds
+                } else {
+                    &scene.bounds
+                };
             for axis in 0..3 {
                 let offset = i64::try_from(offsets[axis])
                     .map_err(|_| MeshError::coordinate("region offset does not fit in i64"))?;
@@ -131,8 +140,8 @@ pub fn block_render_bounds<C: BlockCatalog>(
                     i32::try_from(world.rem_euclid(16)).expect("page-local coordinates fit in i32");
                 let low = f64::from(origin[axis]) + f64::from(local[axis] as f32 + model[0][axis]);
                 let high = f64::from(origin[axis]) + f64::from(local[axis] as f32 + model[1][axis]);
-                extends |= low < scene.bounds.min[axis] as f64
-                    || high > scene.bounds.max_exclusive[axis] as f64;
+                extends |=
+                    low < covered.min[axis] as f64 || high > covered.max_exclusive[axis] as f64;
             }
             if !extends
                 || catalog.suppress_model_at(std::array::from_fn(|axis| {
