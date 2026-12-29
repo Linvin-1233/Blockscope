@@ -5,6 +5,10 @@ use blockscope_material::MaterialSnapshot;
 use blockscope_mesh::{
     BlockCatalog, FaceDirection, RenderLayer, ResolvedBlock, is_pure_fluid, needs_water_style,
 };
+use std::sync::atomic::{AtomicU64, Ordering};
+
+const SCRATCH: usize = 128 << 20;
+const MAX_PALETTE: usize = 1 << 20;
 
 const SOLID: u8 = 1;
 const OVERHANG: u8 = 2;
@@ -67,11 +71,11 @@ fn full_cube(block: &ResolvedBlock) -> bool {
 impl StreamingRenderer<'_> {
     /// Return an owner predicate for unquantized, unmerged block models.
     /// Fall back to ordinary streaming for ill-conditioned rays or oversized grids.
-    pub fn visible_owners(
+    pub fn visible_owners<'s>(
         &self,
-        scene: &Scene,
+        scene: &'s Scene,
         snapshot: &MaterialSnapshot,
-    ) -> Option<impl Fn([i64; 3]) -> bool + Sync + use<>> {
+    ) -> Option<impl Fn([i64; 3]) -> bool + Sync + use<'s>> {
         if cfg!(any(target_arch = "wasm32", target_pointer_width = "32"))
             || self.options.precision != RenderPrecision::Exact
             || scene.statistics.non_air < 1_000_000
@@ -80,7 +84,7 @@ impl StreamingRenderer<'_> {
         }
         let min = scene.bounds.min;
         if self.camera.forward().iter().any(|d| d.abs() < 0.05)
-            || !(8.0..=512.).contains(&self.camera.scale())
+            || !(3.0..=512.).contains(&self.camera.scale())
             || self.width.max(self.height) > 16384
             || self
                 .textures
@@ -96,13 +100,22 @@ impl StreamingRenderer<'_> {
             std::array::from_fn(|a| scene.bounds.max_exclusive[a].abs_diff(min[a]) as usize);
         let [sx, sy, sz] = size;
         let n = sx.checked_mul(sy)?.checked_mul(sz)?;
-        if !(1_000_000..=1 << 24).contains(&n) || size.iter().any(|&s| s > 4096) {
+        let words = n.div_ceil(64);
+        let bitmap_bytes = words.checked_mul(size_of::<u64>())?;
+        if n < 1_000_000 || size.iter().any(|&s| s > 4096) || bitmap_bytes > SCRATCH - MAX_PALETTE {
             return None;
         }
+        // In a large single region the input is already a compact grid.
+        // Borrow its packed indices instead of expanding one byte per cell.
+        let packed = n + 2 * bitmap_bytes > SCRATCH;
+        if packed && scene.regions.len() != 1 {
+            return None;
+        }
+        let mut direct = None;
         // PageGrid resolves overlapping regions last-first, including air.
-        let mut cells = vec![0u8; n];
+        let mut cells = vec![0u8; if packed { 0 } else { n }];
         for r in &scene.regions {
-            if r.palette.len() > 1 << 20 {
+            if r.palette.len() > MAX_PALETTE {
                 return None;
             }
             let mut props = vec![0; r.palette.len()];
@@ -137,6 +150,28 @@ impl StreamingRenderer<'_> {
                 }
                 props[i] = flag;
             }
+            if packed {
+                if r.origin != min
+                    || r.size.map(|s| s as usize) != size
+                    || !props.iter().any(|&v| v & SOLID != 0)
+                {
+                    return None;
+                }
+                direct = Some((&r.states, props));
+                break;
+            }
+            if scene.regions.len() == 1 && r.origin == min && r.size.map(|s| s as usize) == size {
+                if !props.iter().any(|&v| v & SOLID != 0) {
+                    return None;
+                }
+                let mut chunks: Vec<_> = cells.chunks_mut(64 * 1024).enumerate().collect();
+                self.workers.for_each_mut(&mut chunks, |(part, chunk)| {
+                    for (i, dst) in chunk.iter_mut().enumerate() {
+                        *dst = props[r.states.get((*part * 64 * 1024 + i) as u64) as usize];
+                    }
+                });
+                break;
+            }
             let [rx, _, rz] = r.size.map(|v| v as usize);
             let offset: [usize; 3] = std::array::from_fn(|a| (r.origin[a] - min[a]) as usize);
             let mut ids = r.states.iter();
@@ -149,15 +184,89 @@ impl StreamingRenderer<'_> {
                 }
             }
         }
-        if !cells.iter().any(|cell| cell & SOLID != 0) {
+        if !packed && !cells.iter().any(|cell| cell & SOLID != 0) {
             return None;
         }
+        let mask = if let Some((states, props)) = direct {
+            let mask =
+                self.shared_marks(min, size, words, |i| props[states.get(i as u64) as usize]);
+            Mask::Packed {
+                states,
+                props,
+                mask,
+            }
+        } else {
+            Mask::Dense(self.dense_owners(scene, min, size, cells))
+        };
+        Some(move |p: [i64; 3]| {
+            let [x, y, z]: [usize; 3] = std::array::from_fn(|a| (p[a] - min[a]) as usize);
+            let i = x + sx * (z + sz * y);
+            match &mask {
+                Mask::Dense(bits) => bits[i / 64] & (1 << (i % 64)) != 0,
+                Mask::Packed {
+                    states,
+                    props,
+                    mask,
+                } => {
+                    let flag = props[states.get(i as u64) as usize];
+                    retain(i, flag, size, |j| {
+                        mask[j / 64].load(Ordering::Relaxed) & (1 << (j % 64)) != 0
+                    })
+                }
+            }
+        })
+    }
+
+    fn shared_marks(
+        &self,
+        min: [i64; 3],
+        size: [usize; 3],
+        words: usize,
+        cell: impl Fn(usize) -> u8 + Sync,
+    ) -> Vec<AtomicU64> {
+        let mask: Vec<_> = (0..words).map(|_| AtomicU64::new(0)).collect();
+        let rows: Vec<_> = (0..self.threads).collect();
+        self.workers.for_each(&rows, |&part| {
+            for y in (part..self.height as usize).step_by(self.threads) {
+                for x in 0..self.width {
+                    trace(
+                        &self.camera,
+                        [x as f64 + 0.5, y as f64 + 0.5],
+                        min,
+                        size,
+                        &cell,
+                        |i| {
+                            let word = &mask[i >> 6];
+                            let bit = 1 << (i & 63);
+                            if word.load(Ordering::Relaxed) & bit == 0 {
+                                word.fetch_or(bit, Ordering::Relaxed);
+                            }
+                        },
+                    );
+                }
+            }
+        });
+        mask
+    }
+
+    fn dense_owners(
+        &self,
+        scene: &Scene,
+        min: [i64; 3],
+        size: [usize; 3],
+        cells: Vec<u8>,
+    ) -> Vec<u64> {
         let now = super::timer();
-        // Palette scratch is gone. Even the largest grid (16 MiB) leaves
-        // room for 56 bitmaps of 2 MiB each; reduction leaves only two.
-        // Limit simultaneous row partitions, never which owners get tested.
-        let words = n.div_ceil(64);
-        let max_maps = ((128 << 20) - cells.len()) / (words * size_of::<u64>());
+        // Palette scratch is gone; at least two maps fit, including the
+        // destination for expansion after merging the private row marks.
+        let words = cells.len().div_ceil(64);
+        let max_maps = (SCRATCH - cells.len()) / (words * size_of::<u64>());
+        if max_maps < self.threads {
+            let marks = self.shared_marks(min, size, words, |i| cells[i]);
+            return self.expand(&cells, size, words, |j| {
+                marks[j / 64].load(Ordering::Relaxed) & (1 << (j % 64)) != 0
+            });
+        }
         let partitions = self.threads.min(max_maps);
         let mut maps = self.workers.map((0..partitions).collect(), |_, part| {
             let mut bits = vec![0u64; words];
@@ -168,14 +277,14 @@ impl StreamingRenderer<'_> {
                         [x as f64 + 0.5, y as f64 + 0.5],
                         min,
                         size,
-                        &cells,
-                        &mut bits,
+                        |i| cells[i],
+                        |i| bits[i >> 6] |= 1 << (i & 63),
                     );
                 }
             }
             bits
         });
-        let mut bits = maps.pop()?;
+        let mut bits = maps.pop().expect("at least one row partition");
         for map in maps {
             for (a, b) in bits.iter_mut().zip(map) {
                 *a |= b;
@@ -188,45 +297,68 @@ impl StreamingRenderer<'_> {
                 scene.regions.len()
             );
         }
-        // Always retain the outer shell for tangencies and rays just
-        // outside the grid. Protruding models get one more layer.
-        let marked = |i: usize| bits[i / 64] & (1 << (i % 64)) != 0;
-        let mut active = bits.clone();
-        for (i, &flag) in cells.iter().enumerate() {
-            if marked(i) {
-                continue;
-            }
-            let x = i % sx;
-            let z = i / sx % sz;
-            let y = i / (sx * sz);
-            let border = x
-                .min(sx - x - 1)
-                .min(y.min(sy - y - 1))
-                .min(z.min(sz - z - 1));
-            if flag & ALWAYS != 0
-                || border == 0
-                || flag & OVERHANG != 0
-                    && (border == 1
-                        || (y - 1..=y + 1).any(|b| {
-                            (z - 1..=z + 1)
-                                .any(|c| (x - 1..=x + 1).any(|a| marked(a + sx * (c + sz * b))))
-                        }))
+        self.expand(&cells, size, words, |i| bits[i / 64] & (1 << (i % 64)) != 0)
+    }
+
+    fn expand(
+        &self,
+        cells: &[u8],
+        size: [usize; 3],
+        words: usize,
+        marked: impl Fn(usize) -> bool + Sync,
+    ) -> Vec<u64> {
+        let mut active = vec![0u64; words];
+        let mut chunks: Vec<_> = active.chunks_mut(1024).enumerate().collect();
+        self.workers.for_each_mut(&mut chunks, |(part, chunk)| {
+            let start = *part * 1024 * 64;
+            for (j, &flag) in cells[start..cells.len().min(start + chunk.len() * 64)]
+                .iter()
+                .enumerate()
             {
-                active[i / 64] |= 1 << (i % 64);
+                if retain(start + j, flag, size, &marked) {
+                    chunk[j / 64] |= 1 << (j % 64);
+                }
             }
-        }
+        });
+        drop(chunks);
         if self.timing {
             eprintln!(
                 "owners {}",
                 active.iter().map(|v| v.count_ones()).sum::<u32>()
             );
         }
-        Some(move |p: [i64; 3]| {
-            let [x, y, z]: [usize; 3] = std::array::from_fn(|a| (p[a] - min[a]) as usize);
-            let i = x + sx * (z + sz * y);
-            active[i / 64] & (1 << (i % 64)) != 0
-        })
+        active
     }
+}
+
+enum Mask<'a> {
+    Dense(Vec<u64>),
+    Packed {
+        states: &'a blockscope_scene::PackedIndices,
+        props: Vec<u8>,
+        mask: Vec<AtomicU64>,
+    },
+}
+
+// Always retain the outer shell for tangencies and rays just outside the
+// grid. Protruding models get one more layer.
+fn retain(i: usize, flag: u8, [sx, sy, sz]: [usize; 3], marked: impl Fn(usize) -> bool) -> bool {
+    if marked(i) || flag & ALWAYS != 0 {
+        return true;
+    }
+    let x = i % sx;
+    let z = i / sx % sz;
+    let y = i / (sx * sz);
+    let border = x
+        .min(sx - x - 1)
+        .min(y.min(sy - y - 1))
+        .min(z.min(sz - z - 1));
+    border == 0
+        || flag & OVERHANG != 0
+            && (border == 1
+                || (y - 1..=y + 1).any(|b| {
+                    (z - 1..=z + 1).any(|c| (x - 1..=x + 1).any(|a| marked(a + sx * (c + sz * b))))
+                }))
 }
 
 fn trace(
@@ -234,8 +366,8 @@ fn trace(
     xy: [f64; 2],
     min: [i64; 3],
     size: [usize; 3],
-    cells: &[u8],
-    bits: &mut [u64],
+    cell: impl Fn(usize) -> u8,
+    mut mark: impl FnMut(usize),
 ) {
     let d = camera.forward();
     let mut near = f64::NEG_INFINITY;
@@ -263,7 +395,8 @@ fn trace(
     let mut i = (0..3).map(|a| p[a] as usize * stride[a]).sum::<usize>();
     let mut blocked = false;
     loop {
-        bits[i >> 6] |= 1 << (i & 63);
+        mark(i);
+        let flags = cell(i);
         let a = if t[0] < t[1] {
             if t[0] < t[2] { 0 } else { 2 }
         } else if t[1] < t[2] {
@@ -274,7 +407,7 @@ fn trace(
         let edge = t[a];
         // A full cube may have no entry face. Even cutout leaves can cause
         // should_cull to omit the neighboring cube's face behind a hole.
-        if cells[i] & SOLID != 0 && !blocked && edge - near > 0.002 {
+        if flags & SOLID != 0 && !blocked && edge - near > 0.002 {
             let at = |j: usize| o[j] + d[j] * near - f64::from(p[j]);
             let u = at((entry + 1) % 3);
             let v = at((entry + 2) % 3);
@@ -297,15 +430,15 @@ fn trace(
             if b != a && t[b] - edge < 0.04 && ((p[b] + step[b]) as usize) < size[b] {
                 let offset = step[b] as isize * stride[b] as isize;
                 let j = i.wrapping_add_signed(offset);
-                bits[j >> 6] |= 1 << (j & 63);
+                mark(j);
                 if alt != 0 {
                     let k = j.wrapping_add_signed(alt);
-                    bits[k >> 6] |= 1 << (k & 63);
+                    mark(k);
                 }
                 alt = offset;
             }
         }
-        blocked = cells[i] & CULLS_NEIGHBOR != 0;
+        blocked = flags & CULLS_NEIGHBOR != 0;
         entry = a;
         p[a] += step[a];
         if p[a] as usize >= size[a] {
@@ -339,7 +472,14 @@ fn a_cutout_neighbor_can_remove_the_solid_entry_face_behind_a_hole() {
         cells[12] = neighbor;
         cells[13] = SOLID | CULLS_NEIGHBOR;
         let mut bits = [0];
-        trace(&camera, [50.5, 50.5], [0; 3], [3; 3], &cells, &mut bits);
+        trace(
+            &camera,
+            [50.5, 50.5],
+            [0; 3],
+            [3; 3],
+            |i| cells[i],
+            |i| bits[i >> 6] |= 1u64 << (i & 63),
+        );
         bits[0] & (1 << 4) != 0
     };
     assert!(through(CULLS_NEIGHBOR));

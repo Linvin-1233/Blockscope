@@ -246,14 +246,13 @@ pub(crate) fn stream_view(
             let keep = renderer.model_face_filter();
             let mut sink =
                 renderer.batched_with_limits(PARALLEL_STREAM_DRAW_QUADS, STREAM_RENDER_QUADS);
-            let flow = prepared
-                .try_stream_visible_to(
-                    progress,
-                    Some(&keep),
-                    visible.as_ref().map(|v| v as _),
-                    &mut sink,
-                )
-                .map_err(|error| CliError::input(error.to_string()))?;
+            let flow = match &visible {
+                Some(filter) => {
+                    prepared.try_stream_visible_to(progress, Some(&keep), Some(filter), &mut sink)
+                }
+                None => prepared.try_stream_to(progress, Some(&keep), &mut sink),
+            }
+            .map_err(|error| CliError::input(error.to_string()))?;
             draw_timings(started, flow, || sink.finish())?
         }
         #[cfg(feature = "gpu")]
