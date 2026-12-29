@@ -17,7 +17,7 @@ pub(super) struct Sparse {
     tiles: Vec<Vec<f32>>,
     coarse: Vec<[f32; 16]>,
     padding: f64,
-    tiny: bool,
+    coverage_only: bool,
     uncertain: Vec<Vec<bool>>,
 }
 
@@ -37,6 +37,48 @@ struct Air {
     width: usize,
     depth: usize,
     cells: Vec<crate::dda::Occupancy>,
+}
+
+// Range of possible occupied depths per 16x16 screen patch. Skipping a
+// candidate blocker can only retain extra geometry, never remove it.
+struct Intervals {
+    columns: usize,
+    ranges: Vec<[f32; 2]>,
+}
+
+impl Intervals {
+    fn new(renderer: &StreamingRenderer<'_>, region: &Projected<'_>) -> Option<Self> {
+        let air = region.air.as_ref()?;
+        let columns = renderer.width.div_ceil(16) as usize;
+        let rows = renderer.height.div_ceil(16) as usize;
+        let mut ranges = vec![[f32::INFINITY, f32::NEG_INFINITY]; columns * rows];
+        let radius = 8. * 3f64.sqrt();
+        let extent = radius * renderer.camera.scale() + 1.;
+        for (i, mask) in air.cells.iter().enumerate() {
+            if mask.step([0; 3]) == 16 {
+                continue;
+            }
+            let page = [
+                i % air.width,
+                i / air.width / air.depth,
+                i / air.width % air.depth,
+            ];
+            let [x, y, z] = renderer.camera.project(std::array::from_fn(|a| {
+                region.region.origin[a] as f64 + (page[a] * 16 + 8) as f64
+            }));
+            let near = ((z - radius) as f32).next_down();
+            let far = ((z + radius) as f32).next_up();
+            for b in (y - extent) as usize / 16..=((y + extent) as usize / 16).min(rows - 1) {
+                for a in (x - extent) as usize / 16..=((x + extent) as usize / 16).min(columns - 1)
+                {
+                    let v = &mut ranges[b * columns + a];
+                    v[0] = v[0].min(near);
+                    v[1] = v[1].max(far);
+                }
+            }
+        }
+        Some(Self { columns, ranges })
+    }
 }
 
 impl Air {
@@ -120,6 +162,7 @@ impl Projected<'_> {
         camera: &Camera,
         xy: [f64; 2],
         limit: f64,
+        interval: [f64; 2],
         states: &[State],
         witnesses: &Models,
     ) -> f64 {
@@ -129,7 +172,7 @@ impl Projected<'_> {
             std::array::from_fn(|a| camera.ray_origin_component(a, xy) - r.origin[a] as f64);
         let mut near = f64::NEG_INFINITY;
         let mut entry = 0;
-        let mut far = limit;
+        let mut far = limit.min(interval[1]);
         for a in 0..3 {
             let first = -o[a] / d[a];
             let last = (f64::from(r.size[a]) - o[a]) / d[a];
@@ -139,6 +182,8 @@ impl Projected<'_> {
             }
             far = far.min(first.max(last));
         }
+        let clipped = near < interval[0];
+        near = near.max(interval[0]);
         if near >= far {
             return limit;
         }
@@ -147,7 +192,7 @@ impl Projected<'_> {
         });
         let step = d.map(|x| if x > 0. { 1i64 } else { -1 });
         // Only a face on the scene boundary is independent of the adjacent region.
-        let mut blocked = !self.exposed[entry];
+        let mut blocked = clipped || !self.exposed[entry];
         loop {
             if let Some(air) = &self.air {
                 let stride = air.step(p);
@@ -252,7 +297,12 @@ impl Sparse {
             tiles: Vec::new(),
             coarse: Vec::new(),
             padding: 0.,
-            tiny: renderer.camera.scale() < 0.001,
+            // Widely separated small models seldom hide one another. At
+            // low projected density keep page/sample clipping but avoid
+            // launching a depth pass over the full image.
+            coverage_only: renderer.camera.scale() < 0.001
+                || scene.statistics.non_air as f64 * renderer.camera.scale().powi(2)
+                    < (width * height) as f64 * 0.5,
             uncertain: Vec::new(),
         };
         // Bounding the loaded models also covers arbitrarily long overhangs.
@@ -269,7 +319,7 @@ impl Sparse {
                 result.padding = result.padding.max((f64::from(v) / 16. - 0.5).abs() - 0.5);
             }
         }
-        if result.tiny {
+        if result.coverage_only {
             return result;
         }
         // The depth summary uses at most 64 MiB. Bound exception flags,
@@ -402,6 +452,11 @@ impl Sparse {
             return;
         }
         regions.sort_unstable_by(|a, b| a.near.total_cmp(&b.near));
+        let spans = if regions.len() == 1 {
+            Intervals::new(renderer, &regions[0])
+        } else {
+            None
+        };
         let mut jobs: Vec<_> = self.tiles.iter_mut().enumerate().collect();
         renderer.workers.for_each_mut(&mut jobs, |(id, tile)| {
             let x0 = *id % self.columns * TILE;
@@ -417,11 +472,17 @@ impl Sparse {
                 for row in y.max(y0)..v.min(y0 + TILE).min(self.height) {
                     for col in left..right {
                         let z = &mut depths[(row - y0) * TILE + col - x0];
-                        if *z > region.near {
+                        let interval = spans
+                            .as_ref()
+                            .map_or([f64::NEG_INFINITY, f64::INFINITY], |s| {
+                                s.ranges[row / 16 * s.columns + col / 16].map(f64::from)
+                            });
+                        if *z > region.near && *z > interval[0] {
                             *z = region.trace(
                                 &self.camera,
                                 [col as f64 + 0.5, row as f64 + 0.5],
                                 *z,
+                                interval,
                                 states,
                                 witnesses,
                             );
@@ -451,22 +512,31 @@ impl Sparse {
         let right = (x + extent).ceil();
         let top = (y - extent).floor();
         let bottom = (y + extent).ceil();
-        if self.tiny {
-            return ((x - 0.5).round() - (x - 0.5)).abs() <= extent
+        if self.coverage_only {
+            return right >= 0.
+                && bottom >= 0.
+                && left < self.width as f64
+                && top < self.height as f64
+                && ((x - 0.5).round() - (x - 0.5)).abs() <= extent
                 && ((y - 0.5).round() - (y - 0.5)).abs() <= extent;
         }
         let nearest = z - radius - 1. - z.abs() * 1e-6;
-        let side = if size == 16. { 16 } else { self.side };
-        for row in (top as usize / side)..=(bottom as usize).min(self.height - 1) / side {
-            for col in (left as usize / side)..=(right as usize).min(self.width - 1) / side {
-                let n = TILE / side;
-                let index = row / n * self.columns + col / n;
+        let shift = if size == 16. {
+            4
+        } else {
+            self.side.trailing_zeros()
+        };
+        let bits = 6 - shift;
+        let mask = (1 << bits) - 1;
+        for row in (top as usize >> shift)..=((bottom as usize).min(self.height - 1) >> shift) {
+            for col in (left as usize >> shift)..=((right as usize).min(self.width - 1) >> shift) {
+                let index = (row >> bits) * self.columns + (col >> bits);
                 let tile: &[f32] = if size == 16. {
                     &self.coarse[index]
                 } else {
                     &self.tiles[index]
                 };
-                if f64::from(tile[(row % n) * n + col % n]) >= nearest {
+                if f64::from(tile[((row & mask) << bits) + (col & mask)]) >= nearest {
                     return true;
                 }
             }
@@ -477,8 +547,9 @@ impl Sparse {
 
 impl OwnerFilter for Sparse {
     fn visible(&self, p: [i64; 3], region: usize, palette: usize) -> bool {
-        self.intersects(p, 1.)
-            || (!self.tiny
+        (self.coverage_only && self.camera.scale() >= 0.5)
+            || self.intersects(p, 1.)
+            || (!self.coverage_only
                 && self
                     .uncertain
                     .get(region)
@@ -486,7 +557,7 @@ impl OwnerFilter for Sparse {
     }
     fn page_visible(&self, p: [i32; 3], regions: &[usize]) -> bool {
         self.intersects(p.map(i64::from), 16.)
-            || (!self.tiny
+            || (!self.coverage_only
                 && regions
                     .iter()
                     .any(|&r| self.uncertain.get(r).is_none_or(|flags| !flags.is_empty())))
