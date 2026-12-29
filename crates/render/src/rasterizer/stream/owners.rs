@@ -119,7 +119,13 @@ impl StreamingRenderer<'_> {
             || (self.camera.scale() < 0.5
                 && scene.statistics.non_air as f64 * self.camera.scale().powi(2)
                     < samples as f64 * 0.5);
-        let budget = cost::Budget::new(scene, snapshot, samples, required || coverage_only);
+        let budget = cost::Budget::new(
+            scene,
+            snapshot,
+            samples,
+            required || coverage_only,
+            &self.workers,
+        );
         // A byte per cell and at most two bitmaps coexist. Reserve another
         // MiB for row spans, chunk descriptors and material witnesses.
         if coverage_only
@@ -250,7 +256,8 @@ impl StreamingRenderer<'_> {
                 let o = std::array::from_fn(|a| {
                     self.camera.ray_origin_component(a, xy) - min[a] as f64
                 });
-                trace(&self.camera, o, size, &cells, &witnesses, &[])
+                // Probes use the same integer sample centers as the full pass.
+                trace(&self.camera, o, size, &cells, &witnesses, &bits)
             })
         {
             return None;
@@ -436,9 +443,6 @@ fn trace(
     bits: &[AtomicU64],
 ) -> u64 {
     let mark = |i: usize| {
-        if bits.is_empty() {
-            return;
-        }
         let word = &bits[i >> 6];
         let bit = 1 << (i & 63);
         if word.load(Ordering::Relaxed) & bit == 0 {

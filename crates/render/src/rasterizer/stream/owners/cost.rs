@@ -12,6 +12,7 @@ impl Budget {
         snapshot: &MaterialSnapshot,
         samples: u64,
         required: bool,
+        workers: &blockscope_parallel::Workers,
     ) -> Option<Self> {
         if required {
             return Some(Self::required());
@@ -20,10 +21,9 @@ impl Budget {
         // region overlaps the largest one, at most `extra` entries disappear.
         let volume = scene.regions.iter().map(|r| r.volume()).max()?;
         let extra = scene.statistics.volume - volume;
-        let mut fixed = 0u64;
-        for (state, &count) in &scene.statistics.blocks {
+        let credit = |(state, &count): (&blockscope_scene::BlockStateKey, &u64)| {
             if state.is_air() || is_pure_fluid(state) {
-                continue;
+                return 0;
             }
             let block = snapshot.resolve(state);
             // Cap each owner's contribution so a handful of elaborate
@@ -35,8 +35,26 @@ impl Budget {
                 .filter(|q| q.cullface.is_none())
                 .take(32)
                 .count();
-            fixed = fixed.saturating_add(count.saturating_mul(faces as u64));
-        }
+            count.saturating_mul(faces as u64)
+        };
+        // Resolve large palettes in parallel, keeping the same integer sum.
+        // Bound the temporary reference array even for generated palettes.
+        let blocks = &scene.statistics.blocks;
+        let fixed = if (1024..=32768).contains(&blocks.len()) {
+            let entries: Vec<_> = blocks.iter().collect();
+            workers
+                .map(entries.chunks(128).collect(), |_, chunk| {
+                    chunk
+                        .iter()
+                        .copied()
+                        .map(credit)
+                        .fold(0, u64::saturating_add)
+                })
+                .into_iter()
+                .fold(0, u64::saturating_add)
+        } else {
+            blocks.iter().map(credit).fold(0, u64::saturating_add)
+        };
         let fixed = fixed.saturating_sub(extra.saturating_mul(32));
         (fixed >= samples && fixed / 4 >= scene.statistics.volume)
             .then(|| Self::limited(fixed.saturating_mul(5)))
