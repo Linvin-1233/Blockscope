@@ -7,6 +7,44 @@ use std::collections::BTreeSet;
 
 type ModelBounds = [[f32; 3]; 2];
 
+// Bound the overhang after the same page-local f32 addition used by emit_cell.
+// A cell farther from every region edge cannot extend the scene bounds.
+fn boundary_cells(
+    models: &[Option<ModelBounds>],
+    size: [u32; 3],
+    volume: u64,
+) -> impl Iterator<Item = u64> {
+    let mut extent = [[0.0_f32; 3], [1.0; 3]];
+    for model in models.iter().flatten() {
+        for axis in 0..3 {
+            extent[0][axis] = extent[0][axis].min(model[0][axis]);
+            extent[1][axis] = extent[1][axis].max(model[1][axis]);
+        }
+    }
+    let [x, y, z] = std::array::from_fn(|axis| {
+        let mut low = 0;
+        let mut high = 0;
+        for local in 0..16 {
+            let offset = local as f32;
+            low = low.max((f64::from(offset) - f64::from(offset + extent[0][axis])).ceil() as u64);
+            high = high
+                .max((f64::from(offset + extent[1][axis]) - f64::from(offset) - 1.).ceil() as u64);
+        }
+        low..u64::from(size[axis]).saturating_sub(high)
+    });
+    let [width, height, depth] = size.map(u64::from);
+    let regular = width.checked_mul(depth).and_then(|n| n.checked_mul(height)) == Some(volume);
+    (0..volume.div_ceil(width)).flat_map(move |row| {
+        let start = row * width;
+        let end = start.saturating_add(width).min(volume);
+        if regular && !x.is_empty() && y.contains(&(row / depth)) && z.contains(&(row % depth)) {
+            (start..start + x.start).chain(start + x.end..end)
+        } else {
+            (start..end).chain(end..end)
+        }
+    })
+}
+
 /// Measure emitted block geometry, including greedy packing at overhanging cells.
 pub fn block_render_bounds<C: BlockCatalog>(
     scene: &Scene,
@@ -63,7 +101,8 @@ pub fn block_render_bounds<C: BlockCatalog>(
         }
         let size_x = u64::from(region.size[0]);
         let size_z = u64::from(region.size[2]);
-        for (index, id) in (0..region.volume()).zip(region.states.iter()) {
+        for index in boundary_cells(&models, region.size, region.volume()) {
+            let id = region.states.get(index);
             let Some(Some(model)) = usize::try_from(id)
                 .ok()
                 .and_then(|id| region.used_palette_index(id))
