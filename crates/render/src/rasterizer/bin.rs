@@ -39,6 +39,10 @@ pub(super) fn tile_jobs(width: u32, height: u32, tile_size: u32) -> Vec<TileJob>
 /// allocation, so a streamed render does not allocate a thousand small vectors
 /// for every mesh chunk.
 pub(super) struct BinSet {
+    // Slot zero stays empty. Reuse lists by order of first touch, so a
+    // worker moving across the image only retains one batch of tile lists.
+    slots: Vec<usize>,
+    used: usize,
     bins: Vec<Vec<u32>>,
     rows: std::ops::Range<u32>,
     tiles_x: u32,
@@ -59,7 +63,9 @@ impl BinSet {
     ) -> Self {
         let tiles_x = width.div_ceil(tile_size);
         Self {
-            bins: vec![Vec::new(); tiles_x as usize * rows.len()],
+            slots: vec![0; tiles_x as usize * rows.len()],
+            bins: vec![Vec::new()],
+            used: 0,
             rows,
             tiles_x,
             tile_size,
@@ -69,19 +75,21 @@ impl BinSet {
     }
 
     pub(super) fn clear(&mut self) {
-        for bin in &mut self.bins {
+        self.slots.fill(0);
+        for bin in &mut self.bins[1..=self.used] {
             bin.clear();
             // A few tiles can accumulate very large candidate lists. Keep a
             // bounded amount of capacity so the reused pool does not pin the
             // peak of an earlier chunk for the rest of the render.
-            if bin.capacity() > 256 {
+            if bin.capacity() > 4096 {
                 bin.shrink_to(128);
             }
         }
+        self.used = 0;
     }
 
     pub(super) fn len(&self) -> usize {
-        self.bins.len()
+        self.slots.len()
     }
 
     pub(super) fn is_empty(&self, index: usize) -> bool {
@@ -89,7 +97,8 @@ impl BinSet {
     }
 
     pub(super) fn get(&self, index: usize) -> &[u32] {
-        &self.bins[index - (self.rows.start * self.tiles_x) as usize]
+        let slot = self.slots[index - (self.rows.start * self.tiles_x) as usize];
+        &self.bins[slot]
     }
 
     /// Append the quads in `quads` to their tile bins. `start` is the index of
@@ -127,8 +136,15 @@ impl BinSet {
         let end_y = max_y.saturating_add(1).min(self.rows.end);
         for tile_y in min_y.max(self.rows.start)..end_y {
             let row = ((tile_y - self.rows.start) * self.tiles_x) as usize;
-            for bin in &mut self.bins[row + min_x as usize..row + end_x as usize] {
-                bin.push(index);
+            for slot in &mut self.slots[row + min_x as usize..row + end_x as usize] {
+                if *slot == 0 {
+                    self.used += 1;
+                    if self.used == self.bins.len() {
+                        self.bins.push(Vec::new());
+                    }
+                    *slot = self.used;
+                }
+                self.bins[*slot].push(index);
             }
         }
     }
