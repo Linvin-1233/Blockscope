@@ -90,7 +90,7 @@ fn decompress<'a>(input: &'a [u8], limits: &DecodeLimits) -> Result<Input<'a>, N
 
 // Finish checking the compressed member before parsing. Separate allocations
 // let array conversion release each consumed part of a large inflation.
-const CHUNK: usize = 16 << 20;
+const CHUNK: usize = 32 << 20;
 
 fn read_limited<R: Read>(
     mut reader: R,
