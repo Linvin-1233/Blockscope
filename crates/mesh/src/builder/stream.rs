@@ -280,7 +280,7 @@ impl MeshStream<'_> {
         self,
         catalog: &C,
         keep: Option<&dyn Fn(&crate::ModelQuad) -> bool>,
-        visible: &(dyn Fn([i64; 3]) -> bool + Sync),
+        visible: &dyn crate::OwnerFilter,
         sink: &mut impl MeshBatchSink<E>,
     ) -> Result<ControlFlow<E, MeshStatistics>, MeshError> {
         self.stream(catalog, keep, keep.is_some(), Some(visible), sink)
@@ -291,7 +291,7 @@ impl MeshStream<'_> {
         catalog: &C,
         keep: Option<&dyn Fn(&crate::ModelQuad) -> bool>,
         fragments: bool,
-        visible: Option<&(dyn Fn([i64; 3]) -> bool + Sync)>,
+        visible: Option<&dyn crate::OwnerFilter>,
         sink: &mut impl MeshBatchSink<E>,
     ) -> Result<ControlFlow<E, MeshStatistics>, MeshError>
     where
@@ -306,7 +306,15 @@ impl MeshStream<'_> {
         } = self;
         options.validate()?;
         let view = SceneBlockView::new(scene, limits)?;
-        let keys = view.page_keys().collect::<Vec<_>>();
+        let keys = view
+            .page_keys()
+            .filter(|&key| {
+                visible.is_none_or(|filter| {
+                    page_origin_of(key)
+                        .map_or(true, |p| filter.page_visible(p, view.regions_for_page(key)))
+                })
+            })
+            .collect::<Vec<_>>();
         let total_pages = keys.len() as u64;
         if let Some(progress) = progress {
             progress(0, total_pages);

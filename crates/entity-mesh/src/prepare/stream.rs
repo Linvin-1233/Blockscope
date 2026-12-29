@@ -254,7 +254,7 @@ impl PreparedSceneStream<'_> {
         &self,
         progress: Option<PageProgress<'_>>,
         keep: Option<&dyn Fn(&ModelQuad) -> bool>,
-        visible: Option<&(dyn Fn([i64; 3]) -> bool + Sync)>,
+        visible: Option<&dyn blockscope_mesh::OwnerFilter>,
         sink: &mut impl MeshBatchSink<E>,
     ) -> Result<ControlFlow<E, MeshStatistics>, ScenePreparationError> {
         let stream = MeshStream {

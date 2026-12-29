@@ -6,14 +6,16 @@ use blockscope_mesh::{
     BlockCatalog, FaceDirection, RenderLayer, ResolvedBlock, is_pure_fluid, needs_water_style,
 };
 use std::sync::atomic::{AtomicU64, Ordering};
+mod sparse;
+use blockscope_mesh::OwnerFilter;
 
-const SCRATCH: usize = 128 << 20;
+const SCRATCH: usize = (128 << 20) - (128 << 10);
 const MAX_PALETTE: usize = 1 << 20;
 
-const SOLID: u8 = 1;
+pub(in crate::rasterizer) const SOLID: u8 = 1;
 const OVERHANG: u8 = 2;
 const ALWAYS: u8 = 4;
-const CULLS_NEIGHBOR: u8 = 8;
+pub(in crate::rasterizer) const CULLS_NEIGHBOR: u8 = 8;
 
 // Screen coordinates in blocks. Keep triangles whose area might collapse
 // after page-local f32 addition or compact glass projection. Each endpoint
@@ -70,50 +72,48 @@ fn full_cube(block: &ResolvedBlock) -> bool {
 
 impl StreamingRenderer<'_> {
     /// Return an owner predicate for unquantized, unmerged block models.
-    /// Fall back to ordinary streaming for ill-conditioned rays or oversized grids.
-    pub fn visible_owners<'s>(
+    /// Switch to a screen-space index for sparse or oversized grids.
+    pub fn visible_owners(
         &self,
-        scene: &'s Scene,
+        scene: &Scene,
         snapshot: &MaterialSnapshot,
-    ) -> Option<impl Fn([i64; 3]) -> bool + Sync + use<'s>> {
+    ) -> Option<impl OwnerFilter + use<>> {
         if cfg!(any(target_arch = "wasm32", target_pointer_width = "32"))
             || self.options.precision != RenderPrecision::Exact
-            || scene.statistics.non_air < 1_000_000
         {
             return None;
         }
         let min = scene.bounds.min;
         if self.camera.forward().iter().any(|d| d.abs() < 0.05)
-            || !(3.0..=512.).contains(&self.camera.scale())
+            || self.camera.scale() > 512.
             || self.width.max(self.height) > 16384
             || self
                 .textures
                 .is_some_and(|set| set.has_entity_texture_passes())
-            || (0..3).any(|a| {
-                (self.camera.center()[a] - min[a] as f64).abs() > 4096.
-                    || i32::try_from(min[a]).is_err()
-            })
         {
             return None;
         }
         let size: [usize; 3] =
             std::array::from_fn(|a| scene.bounds.max_exclusive[a].abs_diff(min[a]) as usize);
         let [sx, sy, sz] = size;
-        let n = sx.checked_mul(sy)?.checked_mul(sz)?;
-        let words = n.div_ceil(64);
-        let bitmap_bytes = words.checked_mul(size_of::<u64>())?;
-        if n < 1_000_000 || size.iter().any(|&s| s > 4096) || bitmap_bytes > SCRATCH - MAX_PALETTE {
+        let volume = sx.checked_mul(sy).and_then(|n| n.checked_mul(sz));
+        if scene.statistics.non_air < 1_000_000 && volume.is_some_and(|n| n <= 1 << 24) {
             return None;
         }
-        // In a large single region the input is already a compact grid.
-        // Borrow its packed indices instead of expanding one byte per cell.
-        let packed = n + 2 * bitmap_bytes > SCRATCH;
-        if packed && scene.regions.len() != 1 {
+        if volume
+            .is_none_or(|n| n > (SCRATCH - 16) * 4 / 5 || scene.statistics.non_air < n as u64 / 20)
+            || size.iter().any(|&s| s > 4096)
+            || (0..3).any(|a| (self.camera.center()[a] - min[a] as f64).abs() > 4096.)
+            || self.camera.scale() < 3.
+        {
+            return Some(Owners::Sparse(sparse::Sparse::build(self, scene, snapshot)));
+        }
+        let n = volume?;
+        if n < 1_000_000 {
             return None;
         }
-        let mut direct = None;
         // PageGrid resolves overlapping regions last-first, including air.
-        let mut cells = vec![0u8; if packed { 0 } else { n }];
+        let mut cells = vec![0u8; n];
         for r in &scene.regions {
             if r.palette.len() > MAX_PALETTE {
                 return None;
@@ -150,16 +150,6 @@ impl StreamingRenderer<'_> {
                 }
                 props[i] = flag;
             }
-            if packed {
-                if r.origin != min
-                    || r.size.map(|s| s as usize) != size
-                    || !props.iter().any(|&v| v & SOLID != 0)
-                {
-                    return None;
-                }
-                direct = Some((&r.states, props));
-                break;
-            }
             if scene.regions.len() == 1 && r.origin == min && r.size.map(|s| s as usize) == size {
                 if !props.iter().any(|&v| v & SOLID != 0) {
                     return None;
@@ -184,37 +174,11 @@ impl StreamingRenderer<'_> {
                 }
             }
         }
-        if !packed && !cells.iter().any(|cell| cell & SOLID != 0) {
+        if !cells.iter().any(|cell| cell & SOLID != 0) {
             return None;
         }
-        let mask = if let Some((states, props)) = direct {
-            let mask =
-                self.shared_marks(min, size, words, |i| props[states.get(i as u64) as usize]);
-            Mask::Packed {
-                states,
-                props,
-                mask,
-            }
-        } else {
-            Mask::Dense(self.dense_owners(scene, min, size, cells))
-        };
-        Some(move |p: [i64; 3]| {
-            let [x, y, z]: [usize; 3] = std::array::from_fn(|a| (p[a] - min[a]) as usize);
-            let i = x + sx * (z + sz * y);
-            match &mask {
-                Mask::Dense(bits) => bits[i / 64] & (1 << (i % 64)) != 0,
-                Mask::Packed {
-                    states,
-                    props,
-                    mask,
-                } => {
-                    let flag = props[states.get(i as u64) as usize];
-                    retain(i, flag, size, |j| {
-                        mask[j / 64].load(Ordering::Relaxed) & (1 << (j % 64)) != 0
-                    })
-                }
-            }
-        })
+        let mask = self.dense_owners(scene, min, size, cells);
+        Some(Owners::Grid { min, size, mask })
     }
 
     fn shared_marks(
@@ -229,7 +193,7 @@ impl StreamingRenderer<'_> {
         self.workers.for_each(&rows, |&part| {
             for y in (part..self.height as usize).step_by(self.threads) {
                 for x in 0..self.width {
-                    trace(
+                    let _ = trace(
                         &self.camera,
                         [x as f64 + 0.5, y as f64 + 0.5],
                         min,
@@ -272,7 +236,7 @@ impl StreamingRenderer<'_> {
             let mut bits = vec![0u64; words];
             for y in (part..self.height as usize).step_by(partitions) {
                 for x in 0..self.width {
-                    trace(
+                    let _ = trace(
                         &self.camera,
                         [x as f64 + 0.5, y as f64 + 0.5],
                         min,
@@ -331,13 +295,52 @@ impl StreamingRenderer<'_> {
     }
 }
 
-enum Mask<'a> {
-    Dense(Vec<u64>),
-    Packed {
-        states: &'a blockscope_scene::PackedIndices,
-        props: Vec<u8>,
-        mask: Vec<AtomicU64>,
+enum Owners {
+    Grid {
+        min: [i64; 3],
+        size: [usize; 3],
+        mask: Vec<u64>,
     },
+    Sparse(sparse::Sparse),
+}
+impl OwnerFilter for Owners {
+    fn visible(&self, p: [i64; 3], region: usize, palette: usize) -> bool {
+        match self {
+            Self::Sparse(s) => s.visible(p, region, palette),
+            Self::Grid { min, size, mask } => {
+                let [x, y, z]: [usize; 3] = std::array::from_fn(|a| (p[a] - min[a]) as usize);
+                let i = x + size[0] * (z + size[2] * y);
+                mask[i / 64] & (1 << (i % 64)) != 0
+            }
+        }
+    }
+    fn page_visible(&self, origin: [i32; 3], regions: &[usize]) -> bool {
+        match self {
+            Self::Sparse(s) => s.page_visible(origin, regions),
+            Self::Grid {
+                min,
+                size,
+                mask: bits,
+            } => {
+                let [x, y, z]: [i64; 3] = std::array::from_fn(|a| i64::from(origin[a]) - min[a]);
+                if x < 0 || x + 16 > size[0] as i64 {
+                    return true;
+                }
+                for b in y.max(0)..(y + 16).min(size[1] as i64) {
+                    for c in z.max(0)..(z + 16).min(size[2] as i64) {
+                        let i = x as usize + size[0] * (c as usize + size[2] * b as usize);
+                        let shift = i % 64;
+                        if (bits[i / 64] >> shift) & 65535 != 0
+                            || shift > 48 && bits[i / 64 + 1] << (64 - shift) & 65535 != 0
+                        {
+                            return true;
+                        }
+                    }
+                }
+                false
+            }
+        }
+    }
 }
 
 // Always retain the outer shell for tangencies and rays just outside the
@@ -361,14 +364,17 @@ fn retain(i: usize, flag: u8, [sx, sy, sz]: [usize; 3], marked: impl Fn(usize) -
                 }))
 }
 
-fn trace(
+/// Traverse in sample order. The callback includes conservative edge neighbors.
+/// A hit returns the packed grid index, entry axis and camera depth. Only the
+/// index and axis identify the face; shading must reconstruct exact ray depth.
+pub(in crate::rasterizer) fn trace(
     camera: &Camera,
     xy: [f64; 2],
     min: [i64; 3],
     size: [usize; 3],
     cell: impl Fn(usize) -> u8,
     mut mark: impl FnMut(usize),
-) {
+) -> Option<(usize, usize, f64)> {
     let d = camera.forward();
     let mut near = f64::NEG_INFINITY;
     let mut far = f64::INFINITY;
@@ -384,7 +390,7 @@ fn trace(
         far = far.min(t0.max(t1));
     }
     if near >= far {
-        return;
+        return None;
     }
     let mut p: [i32; 3] =
         std::array::from_fn(|a| ((o[a] + near * d[a]).floor() as i32).clamp(0, size[a] as i32 - 1));
@@ -419,7 +425,7 @@ fn trace(
                 && (u - v).abs() > 0.001
                 && (u + v - 1.).abs() > 0.001
             {
-                break;
+                return Some((i, entry, near));
             }
         }
         // Include either crossing order. With |direction| >= .05, a
@@ -442,7 +448,7 @@ fn trace(
         entry = a;
         p[a] += step[a];
         if p[a] as usize >= size[a] {
-            break;
+            return None;
         }
         i = i.wrapping_add_signed(step[a] as isize * stride[a] as isize);
         near = edge;
@@ -472,7 +478,7 @@ fn a_cutout_neighbor_can_remove_the_solid_entry_face_behind_a_hole() {
         cells[12] = neighbor;
         cells[13] = SOLID | CULLS_NEIGHBOR;
         let mut bits = [0];
-        trace(
+        let _ = trace(
             &camera,
             [50.5, 50.5],
             [0; 3],

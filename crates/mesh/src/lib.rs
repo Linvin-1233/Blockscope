@@ -46,6 +46,7 @@ pub use model::{
     BlockModel, FaceDirection, ModelBox, ModelQuad, NO_TEXTURE, empty_model, face_uv,
     full_cube_model,
 };
+pub use page::OwnerFilter;
 pub use shape::EndPortalSurface;
 pub use sign::{SignGeometry, SignPart};
 pub use view::{

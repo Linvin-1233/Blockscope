@@ -17,6 +17,21 @@ use std::collections::HashMap;
 const PAGE: usize = 16;
 const GRID: usize = PAGE + 2;
 
+/// Visibility of block owners only. A rejected page can still supply
+/// neighbors when the mesh builder constructs a different page.
+pub trait OwnerFilter: Sync {
+    fn visible(&self, position: [i64; 3], region: usize, palette: usize) -> bool;
+    fn page_visible(&self, _origin: [i32; 3], _regions: &[usize]) -> bool {
+        true
+    }
+}
+
+impl<F: Fn([i64; 3]) -> bool + Sync> OwnerFilter for F {
+    fn visible(&self, position: [i64; 3], _: usize, _: usize) -> bool {
+        self(position)
+    }
+}
+
 /// A block reference stored in a page grid: a region index and a palette id.
 #[derive(Clone, Copy)]
 pub(crate) struct Cell {
@@ -568,7 +583,7 @@ impl PageInput {
         view: &SceneBlockView<'_>,
         tables: &PaletteTables,
         page_origin: [i32; 3],
-        keep: Option<&(dyn Fn([i64; 3]) -> bool + Sync)>,
+        keep: Option<&dyn OwnerFilter>,
     ) -> Self {
         let mut visible = keep.map(|_| [0u16; PAGE * PAGE]);
         let base = [
@@ -628,7 +643,7 @@ impl PageInput {
                             if faces > 0
                                 && let (Some(keep), Some(rows)) = (keep, &mut visible)
                             {
-                                if !keep(world) {
+                                if !keep.visible(world, region_index, palette as usize) {
                                     break;
                                 }
                                 rows[(ly - 1) * PAGE + lz - 1] |= 1 << (lx - 1);
