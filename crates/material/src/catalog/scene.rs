@@ -8,7 +8,6 @@ impl MaterialSet {
         self.blockstates.get_mut().clear();
         self.models.get_mut().clear();
         self.resolved.get_mut().clear();
-        self.info.get_mut().clear();
         *self.diagnostics.get_mut() = MaterialDiagnostics::default();
     }
 
