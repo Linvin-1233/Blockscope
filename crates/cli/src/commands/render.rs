@@ -265,6 +265,7 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
     let materials_stage = progress.stage("Loading materials");
     let open_timing = Stage::new(preparation_timing, "material_open");
     let materials = load_materials(&args.assets)?;
+    let has_materials = materials.is_some();
     drop(open_timing);
     materials_stage.finish();
     #[cfg(feature = "diagnostics")]
@@ -331,6 +332,7 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
         )?;
         drop(backend_timing);
         let mut mesh_ms = prepare_started.elapsed().as_secs_f64() * 1000.;
+        let mut last_image = None;
 
         if let Some(rows) = band_rows {
             let options = &view_options[0];
@@ -367,10 +369,30 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
                 bar.finish();
                 let (output, build_ms, render_ms) = result?;
                 mesh_ms += build_ms;
-                results.push(write_view(output, render_ms, options)?);
+                if index + 1 == view_count && options.threads != 1 && !args.no_file {
+                    last_image = Some((output, render_ms, options));
+                } else {
+                    results.push(write_view(output, render_ms, options)?);
+                }
             }
         }
-        (prepared.report, mesh_ms)
+        if let Some((image, render_ms, options)) = last_image {
+            // The final output owns its pixels. Release the scene and caches
+            // during encoding and propagate the write result before reporting.
+            let report = {
+                let finished = prepared;
+                finished.report
+            };
+            let result = std::thread::scope(|scope| {
+                let writer = scope.spawn(|| write_view(image, render_ms, options));
+                drop((scene, materials));
+                writer.join().expect("PNG writer panicked")
+            })?;
+            results.push(result);
+            (report, mesh_ms)
+        } else {
+            (prepared.report, mesh_ms)
+        }
     } else {
         let bar = progress.bar("Building mesh");
         let update = |done, total| bar.update(done, total);
@@ -532,7 +554,7 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
         ui::outln!(
             "{MUTED}timings:{MUTED:#} parse {parse_ms:.1} ms, mesh {mesh_ms_total:.1} ms, total {total_ms:.1} ms"
         );
-        if materials.is_some() {
+        if has_materials {
             let diagnostics = &report.resources.materials;
             ui::outln!(
                 "{MUTED}materials:{MUTED:#} pack {} states, chest {} states, fallback {} states, missing models {} missing textures {}",
