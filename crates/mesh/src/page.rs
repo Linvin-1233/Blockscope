@@ -510,6 +510,7 @@ impl PageGrid {
 
 /// The same resolved cells drive both stream admission and geometry emission.
 pub(crate) struct PageInput {
+    visible: Option<[u16; PAGE * PAGE]>,
     origin: [i32; 3],
     grid: PageGrid,
     single_region: bool,
@@ -517,6 +518,7 @@ pub(crate) struct PageInput {
 }
 
 pub(crate) struct PageRows<'a> {
+    pub(crate) visible: Option<&'a [u16; PAGE * PAGE]>,
     pub(crate) origin: [i32; 3],
     pub(crate) grid: &'a PageGrid,
     pub(crate) y: std::ops::Range<i64>,
@@ -544,6 +546,7 @@ impl PageInput {
 
     pub(crate) fn rows(&self, y: std::ops::Range<usize>) -> PageRows<'_> {
         PageRows {
+            visible: self.visible.as_ref(),
             origin: self.origin,
             grid: &self.grid,
             stream_quads: self.quad_offsets[y.end] - self.quad_offsets[y.start],
@@ -557,6 +560,17 @@ impl PageInput {
         tables: &PaletteTables,
         page_origin: [i32; 3],
     ) -> Self {
+        Self::for_view(scene, view, tables, page_origin, None)
+    }
+
+    pub(crate) fn for_view(
+        scene: &Scene,
+        view: &SceneBlockView<'_>,
+        tables: &PaletteTables,
+        page_origin: [i32; 3],
+        keep: Option<&(dyn Fn([i64; 3]) -> bool + Sync)>,
+    ) -> Self {
+        let mut visible = keep.map(|_| [0u16; PAGE * PAGE]);
         let base = [
             i64::from(page_origin[0]),
             i64::from(page_origin[1]),
@@ -611,6 +625,14 @@ impl PageInput {
                                 },
                                 tables,
                             );
+                            if faces > 0
+                                && let (Some(keep), Some(rows)) = (keep, &mut visible)
+                            {
+                                if !keep(world) {
+                                    break;
+                                }
+                                rows[(ly - 1) * PAGE + lz - 1] |= 1 << (lx - 1);
+                            }
                             stream_quads = stream_quads.saturating_add(faces);
                             break;
                         }
@@ -624,6 +646,7 @@ impl PageInput {
             }
         }
         Self {
+            visible,
             origin: page_origin,
             grid,
             single_region: page_regions[1][1][1].len() == 1,

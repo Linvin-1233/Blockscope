@@ -510,6 +510,7 @@ fn build_page_from_grid(
     mode: PageMode,
 ) -> Result<PageBuild, MeshError> {
     let PageRows {
+        visible,
         origin,
         grid,
         y,
@@ -579,6 +580,11 @@ fn build_page_from_grid(
                         usize::try_from(y - base[1] + 1).expect("page-local y"),
                         usize::try_from(z - base[2] + 1).expect("page-local z"),
                     ];
+                    if let Some(rows) = visible
+                        && rows[(local[1] - 1) * 16 + local[2] - 1] & (1 << (local[0] - 1)) == 0
+                    {
+                        continue;
+                    }
                     let cell = grid.get(local);
                     if cell.is_empty() || cell.region as usize != region_index {
                         continue;

@@ -238,6 +238,18 @@ impl PreparedSceneStream<'_> {
         keep: Option<&dyn Fn(&ModelQuad) -> bool>,
         sink: &mut impl MeshBatchSink<E>,
     ) -> Result<ControlFlow<E, MeshStatistics>, ScenePreparationError> {
+        self.try_stream_visible_to(progress, keep, None, sink)
+    }
+
+    /// Only filter block owners. Supplemental geometry still shares the
+    /// renderer's depth buffer and ordered translucent pass.
+    pub fn try_stream_visible_to<E>(
+        &self,
+        progress: Option<PageProgress<'_>>,
+        keep: Option<&dyn Fn(&ModelQuad) -> bool>,
+        visible: Option<&(dyn Fn([i64; 3]) -> bool + Sync)>,
+        sink: &mut impl MeshBatchSink<E>,
+    ) -> Result<ControlFlow<E, MeshStatistics>, ScenePreparationError> {
         let stream = MeshStream {
             scene: self.scene,
             limits: &self.remaining,
@@ -249,7 +261,11 @@ impl PreparedSceneStream<'_> {
             catalog: &self.snapshot,
             suppressed: &self.suppressed,
         };
-        let blocks = stream.try_stream_to(&catalog, keep, sink)?;
+        let blocks = if let Some(visible) = visible {
+            stream.try_stream_visible_to(&catalog, keep, visible, sink)?
+        } else {
+            stream.try_stream_to(&catalog, keep, sink)?
+        };
         let mut stats = match blocks {
             ControlFlow::Break(error) => return Ok(ControlFlow::Break(error)),
             ControlFlow::Continue(stats) => stats,

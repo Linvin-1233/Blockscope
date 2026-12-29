@@ -245,7 +245,7 @@ impl MeshStream<'_> {
         C: BlockCatalog + Sync,
         F: FnMut(Vec<MeshPage>) -> ControlFlow<E>,
     {
-        self.stream(catalog, keep, false, &mut sink)
+        self.stream(catalog, keep, false, None, &mut sink)
     }
 
     /// Like `try_for_each`, for renderers that can consume consecutive
@@ -261,7 +261,7 @@ impl MeshStream<'_> {
         C: BlockCatalog + Sync,
         F: FnMut(Vec<MeshPage>) -> ControlFlow<E>,
     {
-        self.stream(catalog, Some(keep), true, &mut sink)
+        self.stream(catalog, Some(keep), true, None, &mut sink)
     }
 
     /// Like `try_for_each_fragment` when filtered, otherwise deliver whole pages.
@@ -271,7 +271,19 @@ impl MeshStream<'_> {
         keep: Option<&dyn Fn(&crate::ModelQuad) -> bool>,
         sink: &mut impl MeshBatchSink<E>,
     ) -> Result<ControlFlow<E, MeshStatistics>, MeshError> {
-        self.stream(catalog, keep, keep.is_some(), sink)
+        self.stream(catalog, keep, keep.is_some(), None, sink)
+    }
+
+    /// For a single view, omit owners proven hidden while retaining all
+    /// neighbours for culling, AO and fluids. Counts cover retained owners.
+    pub fn try_stream_visible_to<C: BlockCatalog + Sync, E>(
+        self,
+        catalog: &C,
+        keep: Option<&dyn Fn(&crate::ModelQuad) -> bool>,
+        visible: &(dyn Fn([i64; 3]) -> bool + Sync),
+        sink: &mut impl MeshBatchSink<E>,
+    ) -> Result<ControlFlow<E, MeshStatistics>, MeshError> {
+        self.stream(catalog, keep, keep.is_some(), Some(visible), sink)
     }
 
     fn stream<C, E>(
@@ -279,6 +291,7 @@ impl MeshStream<'_> {
         catalog: &C,
         keep: Option<&dyn Fn(&crate::ModelQuad) -> bool>,
         fragments: bool,
+        visible: Option<&(dyn Fn([i64; 3]) -> bool + Sync)>,
         sink: &mut impl MeshBatchSink<E>,
     ) -> Result<ControlFlow<E, MeshStatistics>, MeshError>
     where
@@ -323,7 +336,8 @@ impl MeshStream<'_> {
             // Only fixed-size cell grids may run ahead. Resolve each once,
             // then admit geometry in origin order before allocating any faces.
             let inputs = workers.map(chunk.to_vec(), |_, coord| {
-                page_origin_of(coord).map(|origin| PageInput::new(scene, &view, &tables, origin))
+                page_origin_of(coord)
+                    .map(|origin| PageInput::for_view(scene, &view, &tables, origin, visible))
             });
             let mut inputs = inputs.into_iter().peekable();
             while let Some(first) = inputs.next() {
