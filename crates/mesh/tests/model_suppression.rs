@@ -1,10 +1,11 @@
 mod support;
 
 use blockscope_mesh::{
-    BlockCatalog, ColorBlockCatalog, ColorSnapshot, MeshBuildOptions, MeshLimits, PageMesher,
-    ResolvedBlock, SurfaceCatalog, build_mesh, build_mesh_parallel_with_options,
-    build_mesh_streaming_owned_with_options, build_mesh_streaming_with_options,
-    build_mesh_with_options, count_mesh_quads, estimate_mesh_quads, region_palette_id,
+    BlockCatalog, ColorBlockCatalog, ColorSnapshot, MeshBuildOptions, MeshErrorCode, MeshLimits,
+    PageMesher, ResolvedBlock, SurfaceCatalog, block_render_bounds, build_mesh,
+    build_mesh_parallel_with_options, build_mesh_streaming_owned_with_options,
+    build_mesh_streaming_with_options, build_mesh_with_options, count_mesh_quads,
+    estimate_mesh_quads, region_palette_id,
 };
 use blockscope_scene::{BlockStateKey, Scene};
 use std::collections::BTreeSet;
@@ -143,6 +144,84 @@ fn one_equal_state_is_suppressed_without_exposing_its_neighbors() {
             }
         }
     }
+}
+
+#[test]
+fn framing_keeps_overhangs_at_the_same_local_offset_as_replaced_models() {
+    // The retained banner wins a region overlap and has the same page-local
+    // offset as an unrelated, replaced cell. Include both supported extremes.
+    let mut mismatches = Vec::new();
+    for x in [16, -16, i64::from(i32::MIN), i64::from(i32::MAX)] {
+        let replaced_x = x.rem_euclid(16);
+        let scene = scene(vec![
+            region("covered", [x, 0, 0], [1; 3], &["minecraft:stone"], &[0]),
+            region(
+                "banner",
+                [x, 0, 0],
+                [1; 3],
+                &["minecraft:white_banner"],
+                &[0],
+            ),
+            region(
+                "replaced",
+                [replaced_x, 0, 0],
+                [1; 3],
+                &["minecraft:player_head"],
+                &[0],
+            ),
+        ]);
+        let catalog = SuppressedCatalog::new(&scene, [[replaced_x, 0, 0]]);
+        let options = MeshBuildOptions::default();
+        let limits = MeshLimits::default();
+        let mesh = build_mesh_with_options(&scene, &catalog, &limits, options).unwrap();
+        let mut expected = scene.bounds;
+        for page in &mesh.pages {
+            for quad in &page.quads {
+                for position in quad.positions(page) {
+                    for (axis, local) in position.into_iter().enumerate() {
+                        let world = f64::from(page.origin[axis]) + f64::from(local);
+                        expected.min[axis] = expected.min[axis].min(world.floor() as i64);
+                        expected.max_exclusive[axis] =
+                            expected.max_exclusive[axis].max(world.ceil() as i64);
+                    }
+                }
+            }
+        }
+        assert_ne!(
+            expected, scene.bounds,
+            "banner at {x} must overhang the scene"
+        );
+        let actual = block_render_bounds(&scene, &catalog, &limits, options).unwrap();
+        if actual != expected {
+            mismatches.push((x, actual, expected));
+        }
+    }
+    assert!(
+        mismatches.is_empty(),
+        "framing differs from emitted geometry: {mismatches:?}"
+    );
+}
+
+#[test]
+fn framing_rejects_an_unrepresentable_region_end_even_if_the_cell_is_air() {
+    let scene = scene(vec![region(
+        "edge",
+        [i64::from(i32::MAX), 0, 0],
+        [2, 1, 1],
+        &["minecraft:stone", "minecraft:air"],
+        &[0, 1],
+    )]);
+    let catalog = ColorBlockCatalog::default();
+    let limits = MeshLimits::default();
+    let mesh = build_mesh(&scene, &catalog, &limits).unwrap();
+    assert_eq!(mesh.statistics.quads, 6);
+    let error =
+        block_render_bounds(&scene, &catalog, &limits, MeshBuildOptions::default()).unwrap_err();
+    assert_eq!(error.code, MeshErrorCode::CoordinateOverflow);
+    assert!(
+        error.to_string().contains("page origin 2147483648"),
+        "{error}"
+    );
 }
 
 #[test]
