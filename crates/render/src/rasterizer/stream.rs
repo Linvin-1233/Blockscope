@@ -5,7 +5,10 @@ mod batch;
 mod early_depth;
 #[cfg(test)]
 mod occlusion_tests;
+#[cfg(all(feature = "diagnostics", not(target_arch = "wasm32")))]
+mod oracle;
 mod owners;
+mod ray_direct;
 mod timing;
 pub use band::{BandRenderer, BandResult};
 pub use batch::BatchedRenderer;
@@ -393,6 +396,8 @@ impl<'a> StreamingRenderer<'a> {
             }
         }
         let resolve_time = ResolveTiming::elapsed(resolve_started);
+        #[cfg(all(feature = "diagnostics", not(target_arch = "wasm32")))]
+        oracle::compare(&mut tiles);
         resolve_timing.print(resolve_time);
 
         let assembly_started = timer();

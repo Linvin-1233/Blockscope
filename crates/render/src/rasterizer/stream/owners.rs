@@ -1,5 +1,6 @@
 //! Conservative owner selection for the native full-frame CPU stream.
 //! The mesh still resolves its complete neighborhood, including skipped cells.
+use super::ray_direct::Models;
 use super::{Camera, RenderPrecision, Scene, StreamingRenderer};
 use blockscope_material::MaterialSnapshot;
 use blockscope_mesh::{
@@ -101,6 +102,10 @@ impl StreamingRenderer<'_> {
         }
         // PageGrid resolves overlapping regions last-first, including air.
         let mut cells = vec![0u8; n];
+        let mut witnesses = Models::new();
+        let enabled = !(cfg!(all(feature = "diagnostics", not(target_arch = "wasm32")))
+            && std::env::var_os("BLOCKSCOPE_SAMPLE_ORACLE").is_some()
+            && std::env::var_os("BLOCKSCOPE_RECORD").is_some());
         for r in &scene.regions {
             if r.palette.len() > 1 << 20 {
                 return None;
@@ -135,7 +140,11 @@ impl StreamingRenderer<'_> {
                         flag |= OVERHANG;
                     }
                 }
-                props[i] = flag;
+                props[i] = if enabled && !solid && !fluid && !state.is_air() {
+                    witnesses.register(&self.camera, &b, flag)
+                } else {
+                    flag
+                };
             }
             let [rx, _, rz] = r.size.map(|v| v as usize);
             let offset: [usize; 3] = std::array::from_fn(|a| (r.origin[a] - min[a]) as usize);
@@ -149,7 +158,7 @@ impl StreamingRenderer<'_> {
                 }
             }
         }
-        if !cells.iter().any(|cell| cell & SOLID != 0) {
+        if !cells.iter().any(|&cell| witnesses.flags(cell) & SOLID != 0) {
             return None;
         }
         let now = super::timer();
@@ -169,6 +178,7 @@ impl StreamingRenderer<'_> {
                         min,
                         size,
                         &cells,
+                        &witnesses,
                         &mut bits,
                     );
                 }
@@ -196,6 +206,7 @@ impl StreamingRenderer<'_> {
             if marked(i) {
                 continue;
             }
+            let flag = witnesses.flags(flag);
             let x = i % sx;
             let z = i / sx % sz;
             let y = i / (sx * sz);
@@ -235,6 +246,7 @@ fn trace(
     min: [i64; 3],
     size: [usize; 3],
     cells: &[u8],
+    witnesses: &Models,
     bits: &mut [u64],
 ) {
     let d = camera.forward();
@@ -272,9 +284,14 @@ fn trace(
             2
         };
         let edge = t[a];
+        let id = cells[i];
+        if witnesses.covers(id, o, d, p, near, edge) {
+            break;
+        }
         // A full cube may have no entry face. Even cutout leaves can cause
         // should_cull to omit the neighboring cube's face behind a hole.
-        if cells[i] & SOLID != 0 && !blocked && edge - near > 0.002 {
+        let flag = witnesses.flags(id);
+        if flag & SOLID != 0 && !blocked && edge - near > 0.002 {
             let at = |j: usize| o[j] + d[j] * near - f64::from(p[j]);
             let u = at((entry + 1) % 3);
             let v = at((entry + 2) % 3);
@@ -305,7 +322,7 @@ fn trace(
                 alt = offset;
             }
         }
-        blocked = cells[i] & CULLS_NEIGHBOR != 0;
+        blocked = flag & CULLS_NEIGHBOR != 0;
         entry = a;
         p[a] += step[a];
         if p[a] as usize >= size[a] {
@@ -339,7 +356,15 @@ fn a_cutout_neighbor_can_remove_the_solid_entry_face_behind_a_hole() {
         cells[12] = neighbor;
         cells[13] = SOLID | CULLS_NEIGHBOR;
         let mut bits = [0];
-        trace(&camera, [50.5, 50.5], [0; 3], [3; 3], &cells, &mut bits);
+        trace(
+            &camera,
+            [50.5, 50.5],
+            [0; 3],
+            [3; 3],
+            &cells,
+            &Models::new(),
+            &mut bits,
+        );
         bits[0] & (1 << 4) != 0
     };
     assert!(through(CULLS_NEIGHBOR));
