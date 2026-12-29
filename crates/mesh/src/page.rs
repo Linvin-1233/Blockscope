@@ -14,12 +14,26 @@ use crate::view::{SceneBlockView, region_palette_id};
 use blockscope_scene::{BlockStateKey, Scene};
 use std::collections::HashMap;
 
+mod interior;
+
 const PAGE: usize = 16;
 const GRID: usize = PAGE + 2;
 
 /// Visibility of block owners only. A rejected page can still supply
 /// neighbors when the mesh builder constructs a different page.
 pub trait OwnerFilter: Sync {
+    /// Optional packed decisions for a complete 16³ page, one X row per (Y,Z).
+    fn rows(&self, _origin: [i32; 3]) -> Option<[u16; 256]> {
+        None
+    }
+    /// Bits for retained model faces, or all ones for unrestricted models.
+    fn faces(&self, position: [i64; 3], region: usize, palette: usize) -> u32 {
+        if self.visible(position, region, palette) {
+            u32::MAX
+        } else {
+            0
+        }
+    }
     fn visible(&self, position: [i64; 3], region: usize, palette: usize) -> bool;
     fn page_visible(&self, _origin: [i32; 3], _regions: &[usize]) -> bool {
         true
@@ -490,6 +504,7 @@ impl PaletteTables {
 
 /// A 16x16x16 page plus its one-block border, resolved in one pass.
 pub(crate) struct PageGrid {
+    face_masks: Vec<u32>,
     cells: Vec<Cell>,
     occludes: Vec<bool>,
     inner_non_air: u32,
@@ -506,6 +521,7 @@ impl PageGrid {
         cells.resize(n, Cell::EMPTY);
         occludes.resize(n, false);
         Ok(Self {
+            face_masks: Vec::new(),
             cells,
             occludes,
             inner_non_air: 0,
@@ -513,6 +529,7 @@ impl PageGrid {
     }
     pub(crate) fn empty() -> Self {
         Self {
+            face_masks: Vec::new(),
             cells: vec![Cell::EMPTY; GRID * GRID * GRID],
             occludes: vec![false; GRID * GRID * GRID],
             inner_non_air: 0,
@@ -586,11 +603,20 @@ impl PageInput {
         keep: Option<&dyn OwnerFilter>,
     ) -> Self {
         let mut visible = keep.map(|_| [0u16; PAGE * PAGE]);
+        let packed = keep.and_then(|filter| filter.rows(page_origin));
         let base = [
             i64::from(page_origin[0]),
             i64::from(page_origin[1]),
             i64::from(page_origin[2]),
         ];
+        if let (Some(rows), [region]) = (packed, scene.regions.as_slice())
+            && (0..3).all(|a| {
+                base[a] > region.origin[a]
+                    && base[a] + 16 < region.origin[a] + i64::from(region.size[a])
+            })
+        {
+            return Self::interior(region, tables, page_origin, rows);
+        }
         let base_page = [
             base[0].div_euclid(16) as i32,
             base[1].div_euclid(16) as i32,
@@ -643,10 +669,26 @@ impl PageInput {
                             if faces > 0
                                 && let (Some(keep), Some(rows)) = (keep, &mut visible)
                             {
-                                if !keep.visible(world, region_index, palette as usize) {
+                                let row = (ly - 1) * PAGE + lz - 1;
+                                let bit = 1u16 << (lx - 1);
+                                let mask = if let Some(packed) = &packed {
+                                    if packed[row] & bit == 0 {
+                                        break;
+                                    }
+                                    u32::MAX
+                                } else {
+                                    keep.faces(world, region_index, palette as usize)
+                                };
+                                if mask == 0 {
                                     break;
                                 }
-                                rows[(ly - 1) * PAGE + lz - 1] |= 1 << (lx - 1);
+                                if mask != u32::MAX {
+                                    if grid.face_masks.is_empty() {
+                                        grid.face_masks.resize(GRID * GRID * GRID, u32::MAX);
+                                    }
+                                    grid.face_masks[PageGrid::local_index([lx, ly, lz])] = mask;
+                                }
+                                rows[row] |= bit;
                             }
                             stream_quads = stream_quads.saturating_add(faces);
                             break;
@@ -671,6 +713,10 @@ impl PageInput {
 }
 
 impl PageGrid {
+    pub(crate) fn face_mask(&self, index: usize) -> u32 {
+        self.face_masks.get(index).copied().unwrap_or(u32::MAX)
+    }
+
     pub(crate) fn get(&self, local: [usize; 3]) -> Cell {
         self.cells[Self::local_index(local)]
     }

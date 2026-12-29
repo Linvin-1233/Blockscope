@@ -3,6 +3,7 @@
 //! through the gap between disjoint regions or scans a list of regions.
 use super::*;
 use blockscope_scene::Region;
+mod phase;
 
 const TILE: usize = 64;
 const MAX_REGIONS: usize = 16_384;
@@ -20,6 +21,7 @@ pub(super) struct Sparse {
     support: [f64; 3],
     coverage_only: bool,
     uncertain: Vec<Vec<bool>>,
+    phase: Option<phase::Table>,
 }
 
 struct Projected<'a> {
@@ -308,6 +310,7 @@ impl Sparse {
                 || scene.statistics.non_air as f64 * renderer.camera.scale().powi(2)
                     < (width * height) as f64 * 0.5,
             uncertain: Vec::new(),
+            phase: None,
         };
         // Bounding the loaded models also covers arbitrarily long overhangs.
         for key in scene.statistics.blocks.keys() {
@@ -326,6 +329,7 @@ impl Sparse {
         if result.coverage_only {
             return result;
         }
+        result.phase = phase::Table::new(&result.camera, scene, snapshot);
         // The depth summary uses at most 64 MiB. Bound exception flags,
         // including region headers, separately; missing flags retain owners.
         let mut budget = 8 << 20;
@@ -532,7 +536,8 @@ impl Sparse {
                 && top < self.height as f64;
         }
         let nearest = z - half * dz - 1. - z.abs() * 1e-6;
-        let shift = if size == 16. {
+        let coarse = size == 16. && self.phase.is_none();
+        let shift = if coarse {
             4
         } else {
             self.side.trailing_zeros()
@@ -542,7 +547,7 @@ impl Sparse {
         for row in (top as usize >> shift)..=((bottom as usize).min(self.height - 1) >> shift) {
             for col in (left as usize >> shift)..=((right as usize).min(self.width - 1) >> shift) {
                 let index = (row >> bits) * self.columns + (col >> bits);
-                let tile: &[f32] = if size == 16. {
+                let tile: &[f32] = if coarse {
                     &self.coarse[index]
                 } else {
                     &self.tiles[index]
@@ -557,6 +562,14 @@ impl Sparse {
 }
 
 impl OwnerFilter for Sparse {
+    fn faces(&self, p: [i64; 3], region: usize, palette: usize) -> u32 {
+        if !self.visible(p, region, palette) {
+            return 0;
+        }
+        self.phase
+            .as_ref()
+            .map_or(u32::MAX, |table| table.lookup(&self.camera, p))
+    }
     fn visible(&self, p: [i64; 3], region: usize, palette: usize) -> bool {
         (self.coverage_only && self.camera.scale() >= 0.5)
             || self.intersects(p, 1.)
@@ -604,6 +617,7 @@ fn a_small_projected_box_between_sample_centers_skips_open_depth() {
         padding: 0.,
         coverage_only: false,
         uncertain: Vec::new(),
+        phase: None,
     };
     assert!(!summary.intersects([0; 3], 1.));
     assert!(summary.intersects([0; 3], 16.));
