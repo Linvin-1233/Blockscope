@@ -308,19 +308,56 @@ fn validate_indices(
     let palette_len = u64::try_from(palette_len)
         .map_err(|_| invalid_index(region_name, "palette length does not fit in u64"))?;
 
-    for index in 0..states.volume() {
+    if palette_len >= 1u64 << states.bits() {
+        return Ok(());
+    }
+    let invalid = |index: &u64| u64::from(states.get(*index)) >= palette_len;
+    let first = if states.bits() == 2 {
+        // Check all 32 lanes at once. Decode the suspect word normally to
+        // ignore final padding and preserve the exact first error position.
+        const LOW: u64 = 0x5555_5555_5555_5555;
+        states
+            .longs()
+            .iter()
+            .position(|&word| {
+                let word = word as u64;
+                match palette_len {
+                    1 => word != 0,
+                    2 => word & !LOW != 0,
+                    3 => word & (word >> 1) & LOW != 0,
+                    _ => true,
+                }
+            })
+            .and_then(|word| {
+                let start = word as u64 * 32;
+                (start..states.volume()).find(invalid)
+            })
+    } else if !cfg!(target_arch = "wasm32") && states.volume() >= 1 << 24 {
+        let workers = blockscope_scene::worker_count(0, 8);
+        let chunk = states.volume().div_ceil(workers as u64);
+        std::thread::scope(|scope| {
+            let mut tasks = Vec::new();
+            for i in 0..workers as u64 {
+                let mut range = i * chunk..((i + 1) * chunk).min(states.volume());
+                tasks.push(scope.spawn(move || range.find(invalid)));
+            }
+            // Report the same first invalid cell regardless of completion order.
+            tasks.into_iter().find_map(|task| task.join().unwrap())
+        })
+    } else {
+        (0..states.volume()).find(invalid)
+    };
+    if let Some(index) = first {
         let value = u64::from(states.get(index));
-        if value >= palette_len {
-            let x = index % size_x;
-            let z = (index / size_x) % size_z;
-            let y = index / layer;
-            return Err(LitematicError::new(
-                LitematicErrorCode::InvalidPaletteIndex,
-                format!(
-                    "region '{region_name}' block [{x},{y},{z}] index {index} palette id {value} exceeds palette size {palette_len}"
-                ),
-            ));
-        }
+        let x = index % size_x;
+        let z = (index / size_x) % size_z;
+        let y = index / layer;
+        return Err(LitematicError::new(
+            LitematicErrorCode::InvalidPaletteIndex,
+            format!(
+                "region '{region_name}' block [{x},{y},{z}] index {index} palette id {value} exceeds palette size {palette_len}"
+            ),
+        ));
     }
 
     Ok(())
