@@ -9,10 +9,7 @@ pub struct DecodeLimits {
     pub max_list_len: usize,
     pub max_array_len: usize,
     pub max_total_bytes: usize,
-    /// Skip `TileEntities` payloads while decoding. Rendering does not use
-    /// container contents. If the stream ends inside the skipped payload, the
-    /// block data parsed before it is kept and the missing block entities are
-    /// treated as an empty list.
+    /// Validate `TileEntities` lists but retain only an empty list.
     pub ignore_block_entity_nbt: bool,
 }
 

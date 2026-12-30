@@ -1,7 +1,6 @@
 use crate::error::{NbtError, NbtErrorCode};
 use crate::limits::DecodeLimits;
 use crate::value::{NbtCompound, NbtList, NbtRoot, NbtTagType, NbtValue};
-use flate2::read::{GzDecoder, ZlibDecoder};
 use std::borrow::Cow;
 use std::io::Read;
 
@@ -40,11 +39,35 @@ fn is_zlib_header(cmf: u8, flg: u8) -> bool {
 
 /// Decode an NBT root tag, accepting gzip, zlib, or uncompressed input.
 pub fn decode(input: &[u8], limits: &DecodeLimits) -> Result<NbtRoot, NbtError> {
+    decode_filtered(input, limits, ())
+}
+
+/// Select fields of a compound. List elements inherit the list's selection.
+/// Returning `None` validates and consumes the entire field without storing it.
+pub trait NbtFilter: Copy {
+    fn field(&mut self, parent: &NbtCompound, name: &str, offset: usize) -> Option<Self>;
+
+    /// Called once the compound's fields are known, regardless of wire order.
+    fn finish(self, _compound: &NbtCompound) {}
+}
+
+impl NbtFilter for () {
+    fn field(&mut self, _: &NbtCompound, _: &str, _: usize) -> Option<Self> {
+        Some(())
+    }
+}
+
+pub fn decode_filtered(
+    input: &[u8],
+    limits: &DecodeLimits,
+    filter: impl NbtFilter,
+) -> Result<NbtRoot, NbtError> {
     let data = decompress(input, limits)?;
     let mut decoder = Decoder::with_input(data, limits);
-    let root = decoder.read_root()?;
+    let root = decoder.read_root(filter)?;
 
-    if !decoder.truncated && decoder.remaining() != 0 {
+    // The read past the root verifies the final gzip trailer as well.
+    if decoder.data.ensure(decoder.pos, 1)? != 0 {
         return Err(NbtError::new(
             NbtErrorCode::TrailingBytes,
             decoder.pos,
@@ -81,107 +104,89 @@ fn decompress<'a>(input: &'a [u8], limits: &DecodeLimits) -> Result<Input<'a>, N
             }
             Ok(Input::borrowed(input))
         }
-        Compression::Gzip => read_limited(GzDecoder::new(input), limits.max_decompressed_bytes, 0),
-        Compression::Zlib => {
-            read_limited(ZlibDecoder::new(input), limits.max_decompressed_bytes, 0)
-        }
+        Compression::Gzip => Input::stream(
+            flate2::bufread::MultiGzDecoder::new(input),
+            limits.max_decompressed_bytes,
+        ),
+        Compression::Zlib => Input::stream(
+            flate2::bufread::ZlibDecoder::new(input),
+            limits.max_decompressed_bytes,
+        ),
     }
 }
 
-// Finish checking the compressed member before parsing. Separate allocations
-// let array conversion release each consumed part of a large inflation.
-const CHUNK: usize = 32 << 20;
-
-fn read_limited<R: Read>(
-    mut reader: R,
-    limit: usize,
-    offset: usize,
-) -> Result<Input<'static>, NbtError> {
-    let mut output = Vec::new();
-    let mut chunks = Vec::new();
-    let mut total = 0usize;
-    let mut buffer = [0u8; 8192];
-
-    loop {
-        let read = reader.read(&mut buffer).map_err(|error| {
-            NbtError::new(NbtErrorCode::InvalidCompression, offset, error.to_string())
-        })?;
-        if read == 0 {
-            break;
-        }
-        if read > limit - total {
-            return Err(limit_error(
-                offset,
-                format!("decompressed size exceeds limit {limit}"),
-            ));
-        }
-        if output.len() + read > CHUNK {
-            chunks.push(output);
-            output = Vec::with_capacity(CHUNK.min(limit - total));
-        }
-        output.extend_from_slice(&buffer[..read]);
-        total += read;
-    }
-
-    chunks.push(output);
-    let mut rest = chunks.into_iter();
-    Ok(Input {
-        current: Cow::Owned(rest.next().unwrap()),
-        rest,
-        base: 0,
-        total,
-        bridge: Vec::new(),
-    })
-}
+// A complete NBT string fits even when it straddles two reads. Larger arrays
+// are converted in batches; no read depends on a gzip member's boundaries.
+const CHUNK: usize = 128 << 10;
 
 struct Input<'a> {
     current: Cow<'a, [u8]>,
-    rest: std::vec::IntoIter<Vec<u8>>,
+    reader: Option<Box<dyn Read + 'a>>,
     base: usize,
-    total: usize,
-    bridge: Vec<u8>,
+    limit: usize,
 }
 
 impl<'a> Input<'a> {
     fn borrowed(bytes: &'a [u8]) -> Self {
         Self {
             current: Cow::Borrowed(bytes),
-            rest: Vec::new().into_iter(),
+            reader: None,
             base: 0,
-            total: bytes.len(),
-            bridge: Vec::new(),
+            limit: bytes.len(),
         }
     }
 
-    fn available(&mut self, pos: usize) -> usize {
-        while pos >= self.base + self.current.len() && pos < self.total {
-            self.base += self.current.len();
-            self.current = Cow::Owned(self.rest.next().expect("offset in decompressed data"));
-        }
-        if pos == self.total {
-            0
-        } else {
-            self.base + self.current.len() - pos
-        }
+    fn stream(reader: impl Read + 'a, limit: usize) -> Result<Self, NbtError> {
+        let mut input = Self {
+            current: Cow::Owned(Vec::with_capacity(CHUNK)),
+            reader: Some(Box::new(reader)),
+            base: 0,
+            limit,
+        };
+        input.refill(0)?;
+        Ok(input)
     }
 
-    fn slice(&mut self, pos: usize, len: usize) -> &[u8] {
-        if len == 0 {
-            return &[];
+    fn available(&self, pos: usize) -> usize {
+        self.current.len() - (pos - self.base)
+    }
+
+    fn ensure(&mut self, pos: usize, len: usize) -> Result<usize, NbtError> {
+        if self.available(pos) < len && self.reader.is_some() {
+            self.refill(pos)?;
         }
-        let available = self.available(pos);
-        let start = pos - self.base;
-        if len <= available {
-            return &self.current[start..start + len];
+        Ok(self.available(pos))
+    }
+
+    fn refill(&mut self, pos: usize) -> Result<(), NbtError> {
+        let mut filled = self.available(pos);
+        let buf = self.current.to_mut();
+        buf.copy_within(pos - self.base.., 0);
+        self.base = pos;
+        buf.resize(CHUNK, 0);
+        let reader = self.reader.as_mut().unwrap();
+        while filled < CHUNK {
+            let read = reader.read(&mut buf[filled..]).map_err(|error| {
+                NbtError::new(
+                    NbtErrorCode::InvalidCompression,
+                    pos + filled,
+                    error.to_string(),
+                )
+            })?;
+            if read == 0 {
+                self.reader = None;
+                buf.truncate(filled);
+                break;
+            }
+            filled += read;
+            if filled > self.limit - pos {
+                return Err(limit_error(
+                    pos,
+                    format!("decompressed size exceeds limit {}", self.limit),
+                ));
+            }
         }
-        // Strings and individual words may straddle the boundary. Array
-        // reads are split beforehand and need at most one word here.
-        self.bridge.clear();
-        self.bridge.extend_from_slice(&self.current[start..]);
-        self.available(pos + available);
-        self.bridge
-            .extend_from_slice(&self.current[..len - available]);
-        &self.bridge
+        Ok(())
     }
 }
 
@@ -191,7 +196,6 @@ struct Decoder<'a> {
     limits: &'a DecodeLimits,
     tag_count: usize,
     total_bytes: usize,
-    truncated: bool,
 }
 
 impl<'a> Decoder<'a> {
@@ -207,11 +211,10 @@ impl<'a> Decoder<'a> {
             limits,
             tag_count: 0,
             total_bytes: 0,
-            truncated: false,
         }
     }
 
-    fn read_root(&mut self) -> Result<NbtRoot, NbtError> {
+    fn read_root(&mut self, filter: impl NbtFilter) -> Result<NbtRoot, NbtError> {
         let tag_type = self.read_tag_type()?;
         if tag_type == NbtTagType::End {
             return Err(NbtError::new(
@@ -222,11 +225,11 @@ impl<'a> Decoder<'a> {
         }
 
         let name = self.read_string()?;
-        let value = self.read_payload(tag_type, 0)?;
+        let value = self.read_payload(tag_type, 0, filter)?;
         Ok(NbtRoot { name, value })
     }
 
-    fn read_payload(&mut self, tag_type: NbtTagType, depth: usize) -> Result<NbtValue, NbtError> {
+    fn check_tag(&mut self, depth: usize) -> Result<(), NbtError> {
         if depth > self.limits.max_depth {
             return Err(limit_error(
                 self.pos,
@@ -245,6 +248,16 @@ impl<'a> Decoder<'a> {
             ));
         }
 
+        Ok(())
+    }
+
+    fn read_payload(
+        &mut self,
+        tag_type: NbtTagType,
+        depth: usize,
+        filter: impl NbtFilter,
+    ) -> Result<NbtValue, NbtError> {
+        self.check_tag(depth)?;
         match tag_type {
             NbtTagType::End => Err(NbtError::new(
                 NbtErrorCode::InvalidTag,
@@ -259,14 +272,18 @@ impl<'a> Decoder<'a> {
             NbtTagType::Double => Ok(NbtValue::Double(self.read_f64()?)),
             NbtTagType::ByteArray => self.read_byte_array(),
             NbtTagType::String => Ok(NbtValue::String(self.read_string()?)),
-            NbtTagType::List => self.read_list(depth),
-            NbtTagType::Compound => self.read_compound(depth),
+            NbtTagType::List => self.read_list(depth, filter),
+            NbtTagType::Compound => self.read_compound(depth, filter),
             NbtTagType::IntArray => self.read_int_array(),
             NbtTagType::LongArray => self.read_long_array(),
         }
     }
 
-    fn read_compound(&mut self, depth: usize) -> Result<NbtValue, NbtError> {
+    fn read_compound(
+        &mut self,
+        depth: usize,
+        mut filter: impl NbtFilter,
+    ) -> Result<NbtValue, NbtError> {
         let mut compound = NbtCompound::default();
 
         loop {
@@ -275,33 +292,48 @@ impl<'a> Decoder<'a> {
                 break;
             }
 
-            let name = self.read_string()?;
+            let offset = self.pos;
+            let len = self.string_len()?;
+            let name = java_utf8(self.read_exact(len)?, offset, true)?;
+            let Some(child) = filter.field(&compound, &name, offset) else {
+                self.skip_payload(tag_type, depth + 1)?;
+                continue;
+            };
+            let name = name.into_owned();
+            self.add_allocation(len, offset)?;
             let value = if self.limits.ignore_block_entity_nbt
                 && name == "TileEntities"
                 && tag_type == NbtTagType::List
             {
-                match self.skip_payload(tag_type, depth.saturating_add(1)) {
-                    Ok(()) => NbtValue::List(empty_list()),
-                    Err(error) if error.code == NbtErrorCode::TruncatedInput => {
-                        self.truncated = true;
-                        NbtValue::List(empty_list())
-                    }
-                    Err(error) => return Err(error),
-                }
+                self.skip_payload(tag_type, depth + 1)?;
+                NbtValue::List(empty_list())
             } else {
-                self.read_payload(tag_type, depth.saturating_add(1))?
+                self.read_payload(tag_type, depth + 1, child)?
             };
             self.add_allocation(64usize.saturating_add(name.len()), self.pos)?;
             compound.insert(name, value);
-            if self.truncated {
-                break;
-            }
         }
 
+        filter.finish(&compound);
         Ok(NbtValue::Compound(compound))
     }
 
-    fn read_list(&mut self, depth: usize) -> Result<NbtValue, NbtError> {
+    fn read_list(&mut self, depth: usize, filter: impl NbtFilter) -> Result<NbtValue, NbtError> {
+        let offset = self.pos;
+        let (element_type, len) = self.list_header()?;
+        let reserved = len
+            .checked_mul(std::mem::size_of::<NbtValue>())
+            .ok_or_else(|| limit_error(offset, "list allocation overflow"))?;
+        self.add_allocation(reserved, offset)?;
+
+        let mut values = Vec::with_capacity(len.min(self.data.available(self.pos)).min(4096));
+        for _ in 0..len {
+            values.push(self.read_payload(element_type, depth + 1, filter)?);
+        }
+        Ok(NbtValue::List(NbtList::new(element_type, values)))
+    }
+
+    fn list_header(&mut self) -> Result<(NbtTagType, usize), NbtError> {
         let element_type = self.read_tag_type()?;
         let offset = self.pos;
         let len = self.read_len(self.limits.max_list_len)?;
@@ -327,43 +359,13 @@ impl<'a> Decoder<'a> {
             ));
         }
 
-        let reserved = len
-            .checked_mul(std::mem::size_of::<NbtValue>())
-            .ok_or_else(|| limit_error(offset, "list allocation overflow"))?;
-        self.add_allocation(reserved, offset)?;
-
-        let mut values = Vec::with_capacity(len);
-        for _ in 0..len {
-            values.push(self.read_payload(element_type, depth.saturating_add(1))?);
-            if self.truncated {
-                break;
-            }
-        }
-
-        Ok(NbtValue::List(NbtList::new(element_type, values)))
+        Ok((element_type, len))
     }
 
     /// Advance past a tag payload without building it. Used for block entity
     /// data, which can be orders of magnitude larger than the block array.
     fn skip_payload(&mut self, tag_type: NbtTagType, depth: usize) -> Result<(), NbtError> {
-        if depth > self.limits.max_depth {
-            return Err(limit_error(
-                self.pos,
-                format!("maximum NBT depth {} exceeded", self.limits.max_depth),
-            ));
-        }
-
-        self.tag_count = self
-            .tag_count
-            .checked_add(1)
-            .ok_or_else(|| limit_error(self.pos, "tag count overflow"))?;
-        if self.tag_count > self.limits.max_tags {
-            return Err(limit_error(
-                self.pos,
-                format!("tag count exceeds limit {}", self.limits.max_tags),
-            ));
-        }
-
+        self.check_tag(depth)?;
         match tag_type {
             NbtTagType::End => Err(NbtError::new(
                 NbtErrorCode::InvalidTag,
@@ -378,21 +380,9 @@ impl<'a> Decoder<'a> {
                 let len = self.read_len(self.limits.max_array_len)?;
                 self.skip_bytes(len)
             }
-            NbtTagType::String => {
-                let len = usize::from(self.read_u16()?);
-                self.skip_bytes(len)
-            }
+            NbtTagType::String => self.skip_string(),
             NbtTagType::List => {
-                let element_type = self.read_tag_type()?;
-                let offset = self.pos;
-                let len = self.read_len(self.limits.max_list_len)?;
-                if element_type == NbtTagType::End && len != 0 {
-                    return Err(NbtError::new(
-                        NbtErrorCode::InvalidTag,
-                        offset,
-                        "non-empty list cannot use end as its element type",
-                    ));
-                }
+                let (element_type, len) = self.list_header()?;
                 for _ in 0..len {
                     self.skip_payload(element_type, depth.saturating_add(1))?;
                 }
@@ -403,8 +393,7 @@ impl<'a> Decoder<'a> {
                 if child == NbtTagType::End {
                     break Ok(());
                 }
-                let name_len = usize::from(self.read_u16()?);
-                self.skip_bytes(name_len)?;
+                self.skip_string()?;
                 self.skip_payload(child, depth.saturating_add(1))?;
             },
             NbtTagType::IntArray => {
@@ -425,7 +414,11 @@ impl<'a> Decoder<'a> {
     }
 
     fn skip_bytes(&mut self, len: usize) -> Result<(), NbtError> {
-        self.pos = self.checked_end(len)?;
+        let end = self.checked_end(len)?;
+        while self.pos < end {
+            let count = (end - self.pos).min(CHUNK);
+            self.read_exact(count)?;
+        }
         Ok(())
     }
 
@@ -434,7 +427,7 @@ impl<'a> Decoder<'a> {
         let len = self.read_len(self.limits.max_array_len)?;
         self.add_allocation(len, offset)?;
         self.checked_end(len)?;
-        Ok(NbtValue::ByteArray(self.words(len, |[v]| v)))
+        Ok(NbtValue::ByteArray(self.words(len, |[v]| v)?))
     }
 
     fn read_int_array(&mut self) -> Result<NbtValue, NbtError> {
@@ -450,7 +443,7 @@ impl<'a> Decoder<'a> {
             if self.data.available(self.pos) >= size {
                 crate::endian::read_i32s(self.read_exact(size)?)
             } else {
-                self.words(len, i32::from_be_bytes)
+                self.words(len, i32::from_be_bytes)?
             },
         ))
     }
@@ -468,27 +461,33 @@ impl<'a> Decoder<'a> {
             if self.data.available(self.pos) >= size {
                 crate::endian::read_i64s(self.read_exact(size)?)
             } else {
-                self.words(len, i64::from_be_bytes)
+                self.words(len, i64::from_be_bytes)?
             },
         ))
     }
 
-    // The caller checks the entire declared size against remaining bytes
-    // and the allocation limit before reserving the destination.
-    fn words<const N: usize, T>(&mut self, len: usize, convert: impl Fn([u8; N]) -> T) -> Vec<T> {
-        let mut dst = Vec::with_capacity(len);
+    // For streams the remaining length is unknown. Grow with actual input,
+    // never reserving a whole array on the strength of its length prefix.
+    fn words<const N: usize, T>(
+        &mut self,
+        len: usize,
+        convert: impl Fn([u8; N]) -> T,
+    ) -> Result<Vec<T>, NbtError> {
+        let mut dst = Vec::with_capacity(len.min(self.data.available(self.pos) / N));
         while dst.len() < len {
-            let count = (self.data.available(self.pos) / N)
+            let count = (self.data.ensure(self.pos, N)? / N)
                 .max(1)
                 .min(len - dst.len());
-            let bytes = self.data.slice(self.pos, count * N);
+            let bytes = self.read_exact(count * N)?;
+            if dst.len() + count > dst.capacity() && dst.capacity() > len / 2 {
+                dst.reserve_exact(len - dst.len());
+            }
             dst.extend(bytes.as_chunks::<N>().0.iter().copied().map(&convert));
-            self.pos += count * N;
         }
-        dst
+        Ok(dst)
     }
 
-    fn read_string(&mut self) -> Result<String, NbtError> {
+    fn string_len(&mut self) -> Result<usize, NbtError> {
         let offset = self.pos;
         let len = usize::from(self.read_u16()?);
         if len > self.limits.max_string_bytes {
@@ -501,10 +500,21 @@ impl<'a> Decoder<'a> {
             ));
         }
 
+        Ok(len)
+    }
+
+    fn read_string(&mut self) -> Result<String, NbtError> {
+        let offset = self.pos;
+        let len = self.string_len()?;
         self.add_allocation(len, offset)?;
-        let bytes = self.read_exact(len)?;
-        decode_java_utf8(bytes)
-            .map_err(|message| NbtError::new(NbtErrorCode::InvalidUtf8, offset, message))
+        Ok(java_utf8(self.read_exact(len)?, offset, true)?.into_owned())
+    }
+
+    fn skip_string(&mut self) -> Result<(), NbtError> {
+        let offset = self.pos;
+        let len = self.string_len()?;
+        java_utf8(self.read_exact(len)?, offset, false)?;
+        Ok(())
     }
 
     fn read_len(&mut self, max: usize) -> Result<usize, NbtError> {
@@ -546,7 +556,7 @@ impl<'a> Decoder<'a> {
             .pos
             .checked_add(len)
             .ok_or_else(|| limit_error(self.pos, "read offset overflow"))?;
-        if end > self.data.total {
+        if len > self.remaining() {
             return Err(NbtError::new(
                 NbtErrorCode::TruncatedInput,
                 self.pos,
@@ -558,17 +568,16 @@ impl<'a> Decoder<'a> {
     }
 
     fn read_exact(&mut self, len: usize) -> Result<&[u8], NbtError> {
-        let local = self.pos - self.data.base;
-        if let Some(end) = local.checked_add(len)
-            && end <= self.data.current.len()
-        {
-            self.pos += len;
-            return Ok(&self.data.current[local..end]);
+        if self.data.ensure(self.pos, len)? < len {
+            return Err(NbtError::new(
+                NbtErrorCode::TruncatedInput,
+                self.pos,
+                format!("need {len} bytes, have {}", self.data.available(self.pos)),
+            ));
         }
-        let end = self.checked_end(len)?;
-        let slice = self.data.slice(self.pos, len);
-        self.pos = end;
-        Ok(slice)
+        let start = self.pos - self.data.base;
+        self.pos += len;
+        Ok(&self.data.current[start..start + len])
     }
 
     fn read_u8(&mut self) -> Result<u8, NbtError> {
@@ -610,7 +619,11 @@ impl<'a> Decoder<'a> {
     }
 
     fn remaining(&self) -> usize {
-        self.data.total - self.pos
+        if self.data.reader.is_some() {
+            self.data.limit - self.pos
+        } else {
+            self.data.available(self.pos)
+        }
     }
 
     /// Reject a declared payload that cannot possibly fit in the remaining
@@ -653,74 +666,49 @@ fn empty_list() -> NbtList {
     NbtList::new(NbtTagType::End, Vec::new())
 }
 
-/// Decode Java's modified UTF-8, also accepting standard four-byte sequences.
-fn decode_java_utf8(bytes: &[u8]) -> Result<String, String> {
-    // Ordinary tag names and most string values need no UTF-16 staging.
-    // Modified NUL and surrogate pairs still go through the Java decoder.
-    if let Ok(value) = std::str::from_utf8(bytes) {
-        return Ok(value.to_owned());
-    }
-    let mut units = Vec::with_capacity(bytes.len());
-    let mut index = 0;
-
-    while index < bytes.len() {
-        let first = bytes[index];
-        if first < 0x80 {
-            units.push(u16::from(first));
-            index += 1;
-            continue;
-        }
-
-        if first == 0xc0 && index + 1 < bytes.len() && bytes[index + 1] == 0x80 {
-            units.push(0);
-            index += 2;
-            continue;
-        }
-
-        let (length, mut code_point) = if (0xc2..=0xdf).contains(&first) {
-            (2, u32::from(first & 0x1f))
-        } else if (0xe0..=0xef).contains(&first) {
-            (3, u32::from(first & 0x0f))
-        } else if (0xf0..=0xf7).contains(&first) {
-            (4, u32::from(first & 0x07))
-        } else {
-            return Err(format!("invalid leading byte 0x{first:02x}"));
-        };
-
-        if index + length > bytes.len() {
-            return Err("truncated UTF-8 sequence".to_string());
-        }
-
-        for &byte in &bytes[index + 1..index + length] {
-            if byte & 0xc0 != 0x80 {
-                return Err(format!("invalid continuation byte 0x{byte:02x}"));
+// Java modified UTF-8 adds encoded NUL and UTF-16 surrogate pairs to the
+// standard sequences accepted here. Validate skipped text without allocating.
+fn java_utf8(mut bytes: &[u8], offset: usize, retain: bool) -> Result<Cow<'_, str>, NbtError> {
+    let mut decoded = String::new();
+    loop {
+        let error = match std::str::from_utf8(bytes) {
+            Ok(text) if decoded.is_empty() => return Ok(Cow::Borrowed(text)),
+            Ok(text) => {
+                decoded.push_str(text);
+                return Ok(Cow::Owned(decoded));
             }
-            code_point = (code_point << 6) | u32::from(byte & 0x3f);
-        }
-        index += length;
-
-        if length == 3 && code_point < 0x800 {
-            return Err("overlong three-byte UTF-8 sequence".to_string());
-        }
-        if length == 4 && code_point < 0x10000 {
-            return Err("overlong four-byte UTF-8 sequence".to_string());
-        }
-
-        if length == 4 {
-            let ch = char::from_u32(code_point)
-                .ok_or_else(|| format!("invalid code point U+{code_point:X}"))?;
-            let mut buffer = [0u16; 2];
-            units.extend_from_slice(ch.encode_utf16(&mut buffer));
-        } else {
-            if code_point > 0xffff {
-                return Err(format!(
-                    "code point U+{code_point:X} does not fit in one UTF-16 unit"
+            Err(error) => error,
+        };
+        let (valid, rest) = bytes.split_at(error.valid_up_to());
+        let (ch, tail) = match rest {
+            [0xc0, 0x80, tail @ ..] => ('\0', tail),
+            [
+                0xed,
+                a @ 0xa0..=0xaf,
+                b @ 0x80..=0xbf,
+                0xed,
+                c @ 0xb0..=0xbf,
+                d @ 0x80..=0xbf,
+                tail @ ..,
+            ] => {
+                let high = u32::from(a & 15) << 6 | u32::from(b & 63);
+                let low = u32::from(c & 15) << 6 | u32::from(d & 63);
+                (char::from_u32(0x10000 + (high << 10) + low).unwrap(), tail)
+            }
+            _ => {
+                return Err(NbtError::new(
+                    NbtErrorCode::InvalidUtf8,
+                    offset,
+                    error.to_string(),
                 ));
             }
-            units.push(code_point as u16);
+        };
+        if retain {
+            decoded.push_str(std::str::from_utf8(valid).unwrap());
+            decoded.push(ch);
         }
+        bytes = tail;
     }
-    String::from_utf16(&units).map_err(|_| "unpaired UTF-16 surrogate".to_string())
 }
 
 #[cfg(test)]

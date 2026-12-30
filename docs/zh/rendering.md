@@ -91,7 +91,7 @@ DDA 对每个内部采样点发出一条平行射线，沿网格分层跳过空�
 
 普通表面按每条射线的实际交点排序。四边形共享对角线只计一次，折叠面则可能有两个不同交点。最近的不透明面或通过 alpha 测试的镂空面截断后面的命中。前方半透明层从近到远累积：初始透射率 `T = 1`，每层贡献 `T × alpha × rgb`，再令 `T = T × (1 - alpha)`。剩余透射率用于终止面；没有终止面时用于背景。交点顺序、共享边覆盖和投影精度都可能使 DDA 与 CPU 光栅图不同。
 
-CLI 在创建输出前准备实体、物品和告示牌文字，调用 `DdaRenderer::new_with_supplement`。库里的 `DdaRenderer::new` 只处理方块，遇到保留的实体或方块实体记录会报 `DDA_UNSUPPORTED_CONTENT`。`--ignore-block-entity-nbt` 会丢掉告示牌文字等细节，从截断的 `TileEntities` 恢复时还可能丢掉后续记录。资产要求见[命令行指南](/zh/user/cli)。
+CLI 在创建输出前准备实体、物品和告示牌文字，调用 `DdaRenderer::new_with_supplement`。库里的 `DdaRenderer::new` 只处理方块，遇到保留的实体或方块实体记录会报 `DDA_UNSUPPORTED_CONTENT`。`--ignore-block-entity-nbt` 会丢掉告示牌文字等细节，仍会拒绝截断的列表。资产要求见[命令行指南](/zh/user/cli)。
 
 DDA 的 JSON 单独报告 `supplementalGeometry`、`sectionsSkipped`、`subcellsSkipped` 和 `cellsVisited`。`indexBytes` 是准备阶段的分配峰值，`peakWorkingBytes` 包括工作线程的受计量内存，`peakPixelBytes` 单列像素缓冲区。它们不能直接相加当作进程峰值。
 

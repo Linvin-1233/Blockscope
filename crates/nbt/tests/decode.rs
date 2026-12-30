@@ -319,6 +319,16 @@ fn rejects_invalid_utf8() {
 
     let err = decode(&data, &DecodeLimits::default()).unwrap_err();
     assert_eq!(err.code, NbtErrorCode::InvalidUtf8);
+
+    let limits = DecodeLimits {
+        ignore_block_entity_nbt: true,
+        ..DecodeLimits::default()
+    };
+    let skipped = list_tag("TileEntities", 8, &[string_payload(&[0xc3, 0x28])]);
+    assert_eq!(
+        decode(&root(&skipped), &limits).unwrap_err().code,
+        NbtErrorCode::InvalidUtf8
+    );
 }
 
 #[test]

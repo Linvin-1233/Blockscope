@@ -99,7 +99,9 @@ fn truncated_and_skipped_payloads_stay_below_one_mib() {
     list.extend((4_i32 * 1024 * 1024).to_be_bytes());
     list.resize(list.len() + 4 * MB, 0);
     let mut encoder = GzEncoder::new(Vec::new(), flate2::Compression::fast());
-    encoder.write_all(&root(&named(9, "TileEntities", &list))).unwrap();
+    encoder
+        .write_all(&root(&named(9, "TileEntities", &list)))
+        .unwrap();
     let input = encoder.finish().unwrap();
     let limits = DecodeLimits {
         ignore_block_entity_nbt: true,
