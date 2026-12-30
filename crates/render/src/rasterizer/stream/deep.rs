@@ -636,7 +636,7 @@ mod tests {
     }
 
     #[test]
-    fn crossed_planes_closed_edges_and_equal_depth_follow_the_tile_order() {
+    fn crossed_planes_closed_edges_and_equal_depth_follow_tile_order_above_one_million() {
         let options = RenderOptions {
             width: 8,
             height: 8,
@@ -654,7 +654,7 @@ mod tests {
         .unwrap();
         let mut set = TextureSet::new();
         let texture = set.insert_rgba(1, 1, vec![255, 255, 255, 102]).unwrap();
-        let triangles: Vec<_> = (0..100)
+        let mut triangles: Vec<_> = (0..100)
             .map(|i| Triangle {
                 large: i % 5 != 0,
                 points: [[0., 0., 0.], [8., 0., 0.], [0., 8., 0.]],
@@ -693,15 +693,22 @@ mod tests {
             &camera,
         );
         let tile = Mutex::new(make());
-        assert!(resolve(
+        // Extra submissions miss this tile. Their count must not disable
+        // prefix certification for the visible stack.
+        let mut outside = triangles[0].clone();
+        outside.points = [[9., 9., 0.], [10., 9., 0.], [9., 10., 0.]];
+        triangles.resize((1 << 20) + 1, outside);
+        render_memory(
             std::slice::from_ref(&tile),
             &triangles,
+            &options,
             &Workers::new(1),
-            &set,
+            Some(&set),
             &camera,
-            8
-        ));
+            None,
+        );
         let actual = tile.into_inner().unwrap();
+        assert_eq!(actual.colors.len(), reference.colors.len());
         assert!(actual.counters.pixels_written < reference.counters.pixels_written);
         for (a, b) in actual.colors.iter().zip(&reference.colors) {
             assert_eq!(a.map(to_u8), b.map(to_u8));
