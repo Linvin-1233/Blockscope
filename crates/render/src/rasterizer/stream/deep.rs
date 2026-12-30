@@ -5,7 +5,7 @@ use super::{
     Camera, Mutex, RenderOptions, RenderPrecision, StreamTile, TextureSet, Triangle, Workers,
 };
 use crate::depth::Plane;
-use crate::rasterizer::geometry::{bounds, edge, open_edge, sample_bounds, to_u8};
+use crate::rasterizer::geometry::{bounds, edge, open_edge, sample_rect, to_u8};
 use crate::rasterizer::project::Sampling;
 use crate::rasterizer::tile::blend;
 use crate::rasterizer::tile::sampler::Sampler;
@@ -519,9 +519,11 @@ fn resolve(
             .iter()
             .all(|v| v[0].abs() <= 32768. && v[1].abs() <= 32768.)
             || 128. * f64::EPSILON * span * span > 0.001 * area.abs()
-            || colors
-                .iter()
-                .any(|c| c[3] < 0.9 || c.iter().any(|v| !(0.0..=1.).contains(v)))
+            // Alpha is uniform. Byte RGB and AO are already in [0,1]
+            // before shading, so only exceptional shades need a full scan.
+            || colors[0][3] < 0.9
+            || (!(0.0..=1.).contains(&t.shade)
+                && colors.iter().flatten().any(|v| !(0.0..=1.).contains(v)))
         {
             return false;
         }
@@ -564,7 +566,7 @@ fn resolve(
                 .unwrap()
             });
         }
-        let mut rect = sample_bounds(&points, area);
+        let mut rect = sample_rect([x, y, u, v], area);
         // Match the bin clipping, including the inclusive upper tile.
         for (k, low, high) in [(0, x, u), (1, y, v)] {
             let bin = |s: f64| (s / f64::from(tile_size)) as i32;
