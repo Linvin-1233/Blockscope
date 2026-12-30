@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 #[cfg(test)]
 mod cost_test;
 pub(super) mod empty;
+mod repeated;
 mod spans;
 mod sparse;
 mod thin;
@@ -129,6 +130,12 @@ impl StreamingRenderer<'_> {
             required || page_clip,
             &self.workers,
         );
+        if budget.is_some()
+            && scene.statistics.non_air == scene.statistics.volume
+            && let Some(mask) = repeated::select(self, scene, snapshot)
+        {
+            return Some(Owners::Grid { min, size, mask });
+        }
         // A byte per cell and at most two bitmaps coexist. Reserve another
         // MiB for row spans, chunk descriptors and material witnesses.
         if coverage_only
