@@ -1,5 +1,6 @@
-use super::*;
 mod order;
+
+use super::*;
 use blockscope_mesh::{BillboardMode, NO_TEXTURE, Quad, Vertex};
 use blockscope_scene::Bounds;
 

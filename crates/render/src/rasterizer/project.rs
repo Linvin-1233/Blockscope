@@ -236,6 +236,7 @@ pub(super) fn push_page_quads_with_depth<P: QuadPoint>(
         }
         let (shade, ao) = lighting(quad, normal, options.lighting);
         if let coverage::Coverage::Translucent(keep) = coverage {
+            let large = spans_blocks(&world);
             for (indices, keep) in coverage::TRIANGLES.into_iter().zip(keep) {
                 if !keep {
                     continue;
@@ -251,6 +252,7 @@ pub(super) fn push_page_quads_with_depth<P: QuadPoint>(
                 let (plane, points) =
                     compact::encode(local.as_ref(), indices, &world, points, camera);
                 translucent.push(Triangle {
+                    large,
                     plane,
                     points,
                     color: quad.color,
@@ -309,6 +311,15 @@ pub(crate) fn eye_sort_depth(projected: &[[f64; 3]; 4]) -> f64 {
     projected.iter().map(|pos| pos[2]).sum::<f64>() / 4.0
 }
 
+// Test the whole face before splitting or dropping a triangle. A rotated
+// rectangle can have its extrema on either diagonal.
+pub(super) fn spans_blocks(world: &[[f64; 3]; 4]) -> bool {
+    (0..3).any(|axis| {
+        let [a, b, c, d] = world.map(|p| p[axis]);
+        a.max(b).max(c).max(d) - a.min(b).min(c).min(d) > 1.
+    })
+}
+
 /// Project only translucent quads into the retained triangle list.
 ///
 /// The instanced opaque/cutout path no longer projects those quads on the CPU.
@@ -321,6 +332,7 @@ pub(super) fn push_page_translucent(
     options: &RenderOptions,
     statistics: &mut RenderStatistics,
     translucent: &mut Vec<Triangle>,
+    mut parallel: Option<&mut super::gpu::ParallelOrder>,
 ) {
     for quad in &page.quads {
         if quad.layer != RenderLayer::Translucent {
@@ -346,8 +358,12 @@ pub(super) fn push_page_translucent(
                 statistics.textured_triangles += 1;
             }
             statistics.triangles += 1;
+            if let Some(order) = parallel.as_deref_mut() {
+                order.record(&world, camera);
+            }
             let depth_key = (points[0][2] + points[1][2] + points[2][2]) / 3.0;
             translucent.push(Triangle {
+                large: spans_blocks(&world),
                 plane: 0,
                 points: points.map(|point| point.map(|value| value as f32)),
                 color: quad.color,
@@ -586,6 +602,7 @@ pub(super) enum QuadTable {
 /// kept separate from the quad table.
 #[derive(Debug, Clone)]
 pub(super) struct Triangle {
+    pub(super) large: bool,
     /// CPU geometry tag. The GPU always uses projected vertex depths.
     pub(super) plane: u8,
     /// Lossless camera-local positions or compact projected vertices.
@@ -645,6 +662,7 @@ impl Triangle {
         offset += 8;
         debug_assert_eq!(offset, 73);
         out[offset] = self.plane;
+        out[offset + 1] = u8::from(self.large);
         out
     }
 
@@ -684,6 +702,7 @@ impl Triangle {
             tile_index,
             Self {
                 plane: bytes[73],
+                large: bytes[74] != 0,
                 points,
                 color,
                 shade,
@@ -710,6 +729,7 @@ impl Triangle {
     #[cfg(test)]
     pub(super) fn for_test(depth_key: f64) -> Self {
         Self {
+            large: false,
             plane: 0,
             points: [[0.0; 3]; 3],
             color: [255; 4],

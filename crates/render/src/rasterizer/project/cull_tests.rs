@@ -215,6 +215,7 @@ fn gpu_translucent_preparation_keeps_only_front_translucent_faces() {
         &options,
         &mut stats,
         &mut transparent,
+        None,
     );
     assert_eq!(stats.culled_backfaces, 1);
     assert_eq!(

@@ -1,7 +1,7 @@
-mod render;
-mod setup;
 #[cfg(test)]
 mod order_tests;
+mod render;
+mod setup;
 
 use super::super::bin::worker_count;
 use super::super::geometry::{bounds, dot3};
@@ -158,6 +158,7 @@ impl ResidentTranslucent {
         camera: &Camera,
         statistics: &mut RenderStatistics,
         translucent: &mut Vec<Triangle>,
+        parallel: &mut super::ParallelOrder,
     ) {
         for quad in &self.quads {
             if dot3(
@@ -194,8 +195,10 @@ impl ResidentTranslucent {
                     statistics.textured_triangles += 1;
                 }
                 statistics.triangles += 1;
+                parallel.record(&quad.positions, camera);
                 let depth_key = (points[0][2] + points[1][2] + points[2][2]) / 3.0;
                 translucent.push(Triangle {
+                    large: super::super::project::spans_blocks(&quad.positions),
                     plane: 0,
                     points: points.map(|point| point.map(|value| value as f32)),
                     color: quad.color,

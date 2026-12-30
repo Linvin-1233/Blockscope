@@ -315,6 +315,10 @@ impl GpuRenderSession {
                     &view.options,
                     &mut view.statistics,
                     &mut scratch,
+                    view.targets
+                        .wboit
+                        .is_none()
+                        .then_some(&mut view.translucent.parallel),
                 );
             }
             if let Err(error) = view.translucent.push_many(std::mem::take(&mut scratch)) {

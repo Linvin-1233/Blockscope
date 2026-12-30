@@ -87,6 +87,8 @@ mod state_table;
 mod targets;
 #[cfg(feature = "gpu")]
 mod translucent;
+#[cfg(feature = "gpu")]
+pub(super) use translucent::ParallelOrder;
 #[cfg(all(feature = "gpu", test))]
 #[path = "probes/unpack_probe.rs"]
 mod unpack_probe;

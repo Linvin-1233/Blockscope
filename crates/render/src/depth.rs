@@ -11,6 +11,11 @@ pub(crate) struct Plane {
 }
 
 impl Plane {
+    // Parallel planes have the same order on every camera ray.
+    pub(crate) fn order(self, camera: &Camera) -> f64 {
+        self.coordinate * camera.forward()[self.axis].signum()
+    }
+
     pub(crate) fn axis(self) -> usize {
         self.axis
     }

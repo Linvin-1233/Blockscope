@@ -8,9 +8,39 @@ const BUCKET_READ_LIMIT: usize = 262_144;
 const WRITE_BUFFER: usize = 64 * 1024;
 const READ_BUFFER: usize = 64 * 1024;
 
+// Fixed-function blending has one draw order for the whole frame. A stack
+// of parallel planes admits one exact order, even for unequal rectangles.
+// Keep the original keys until we know the entire stack qualifies: mixed
+// orientations can cross, and spilled buckets have already been partitioned.
+#[derive(Default)]
+pub(in crate::rasterizer) struct ParallelOrder {
+    axis: Option<usize>,
+    keys: Vec<f64>,
+    disabled: bool,
+}
+
+impl ParallelOrder {
+    pub(in crate::rasterizer) fn record(&mut self, world: &[[f64; 3]; 4], camera: &crate::Camera) {
+        if self.disabled {
+            return;
+        }
+        if let Some(plane) = crate::depth::Plane::through(world, camera)
+            && self.axis.is_none_or(|axis| axis == plane.axis())
+            && self.keys.len() < DEFAULT_IN_MEMORY
+        {
+            self.axis = Some(plane.axis());
+            self.keys.push(plane.order(camera));
+        } else {
+            self.disabled = true;
+            self.keys = Vec::new();
+        }
+    }
+}
+
 /// Bounded translucent storage. Small scenes stay in memory; larger ones are
 /// spilled into coarse camera-depth buckets and read far-to-near.
 pub(super) struct TranslucentStore {
+    pub(super) parallel: ParallelOrder,
     depth_min: f64,
     depth_span: f64,
     bucket_count: usize,
@@ -35,6 +65,7 @@ impl TranslucentStore {
         in_memory_limit: usize,
     ) -> Self {
         Self {
+            parallel: ParallelOrder::default(),
             depth_min,
             depth_span: (depth_max - depth_min).max(1e-6),
             bucket_count: bucket_count.max(1),
@@ -87,9 +118,16 @@ impl TranslucentStore {
     }
 
     pub(super) fn finish(&mut self) -> io::Result<TranslucentParts> {
+        let parallel = std::mem::take(&mut self.parallel);
         let state = std::mem::replace(&mut self.state, State::Memory(Vec::new()));
         match state {
             State::Memory(mut triangles) => {
+                if !parallel.keys.is_empty() && triangles.iter().any(|t| t.large) {
+                    debug_assert_eq!(triangles.len(), parallel.keys.len());
+                    for (t, key) in triangles.iter_mut().zip(parallel.keys) {
+                        t.depth_key = key;
+                    }
+                }
                 triangles.sort_by(|left, right| right.depth_key.total_cmp(&left.depth_key));
                 Ok(TranslucentParts::Memory(triangles))
             }

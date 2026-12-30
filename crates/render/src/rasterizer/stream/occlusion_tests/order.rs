@@ -50,7 +50,7 @@ fn image(pages: &[MeshPage]) -> Vec<u8> {
 fn red_in_front(rgba: &[u8]) {
     let mut overlap = 0;
     let mut reversed = 0;
-    for pixel in rgba.chunks_exact(4) {
+    for pixel in rgba.as_chunks::<4>().0 {
         if pixel[0] != 0 && pixel[2] != 0 {
             overlap += 1;
             reversed += usize::from(pixel[0] <= pixel[2]);

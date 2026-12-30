@@ -763,12 +763,7 @@ fn render_translucent_tile(
             visible.push((index, triangle));
         }
     }
-    visible.sort_unstable_by(|(i, a), (j, b)| {
-        b.depth_key.total_cmp(&a.depth_key).then_with(|| i.cmp(j))
-    });
-    for (_, triangle) in visible {
-        buffer.rasterize_translucent(triangle);
-    }
+    buffer.draw_glass(&mut visible);
 }
 
 fn storage_error(error: std::io::Error) -> RenderError {

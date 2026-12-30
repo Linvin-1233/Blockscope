@@ -1,4 +1,5 @@
 mod hidden;
+mod order;
 mod sampler;
 pub(super) use hidden::{DepthTile, guarded_quad_coverage};
 
@@ -143,22 +144,13 @@ pub(super) fn render_tile(
             tile.rasterize_table_quad(quads, index);
         }
 
-        let mut translucent: Vec<(u32, &Triangle)> = triangle_bins
+        let mut translucent: Vec<_> = triangle_bins
             .get(job.index)
             .iter()
             .enumerate()
-            .map(|(order, &index)| (order as u32, &translucent_triangles[index as usize]))
+            .map(|(order, &index)| (order, &translucent_triangles[index as usize]))
             .collect();
-        translucent.sort_unstable_by(|(left_order, left), (right_order, right)| {
-            right
-                .depth_key
-                .total_cmp(&left.depth_key)
-                .then_with(|| left_order.cmp(right_order))
-        });
-
-        for (_, triangle) in translucent {
-            tile.rasterize_translucent(triangle);
-        }
+        tile.draw_glass(&mut translucent);
     }
 
     let mut rgba = vec![0u8; pixel_count * 4];
@@ -309,31 +301,6 @@ impl RowEdge {
 }
 
 impl TileBuffer<'_> {
-    pub(super) fn rasterize_translucent(&mut self, triangle: &Triangle) {
-        let colors = triangle.colors();
-        let uvs = triangle.uvs();
-        let (points, plane) = triangle.cpu_geometry(self.camera);
-        if triangle.texture == NO_TEXTURE {
-            self.rasterize_triangle::<false>(
-                &points,
-                &colors,
-                &uvs,
-                triangle.texture,
-                RenderLayer::Translucent,
-                plane,
-            );
-        } else {
-            self.rasterize_triangle::<true>(
-                &points,
-                &colors,
-                &uvs,
-                triangle.texture,
-                RenderLayer::Translucent,
-                plane,
-            );
-        }
-    }
-
     pub(super) fn rasterize_table_quad(&mut self, table: &QuadTable, index: u32) {
         match table {
             QuadTable::Planar(quads) => self.rasterize_quad(&quads.get(index)),
@@ -410,15 +377,16 @@ impl TileBuffer<'_> {
     ) {
         if self.counters.samples_enabled {
             self.rasterize_triangle_impl::<TEXTURED, true>(
-                points, colors, uvs, texture, layer, plane,
+                points, colors, uvs, texture, layer, plane, None,
             );
         } else {
             self.rasterize_triangle_impl::<TEXTURED, false>(
-                points, colors, uvs, texture, layer, plane,
+                points, colors, uvs, texture, layer, plane, None,
             );
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn rasterize_triangle_impl<const TEXTURED: bool, const DIAGNOSTIC: bool>(
         &mut self,
         points: &[[f64; 3]; 3],
@@ -427,6 +395,7 @@ impl TileBuffer<'_> {
         texture: u16,
         layer: RenderLayer,
         plane: Option<crate::depth::Plane>,
+        mut samples: Option<&mut order::Samples>,
     ) {
         let [p0, p1, p2] = *points;
         let area = edge(p0, p1, p2);
@@ -461,7 +430,11 @@ impl TileBuffer<'_> {
         let local_x0 = self.x0 as i32;
         let local_y0 = self.y0 as i32;
         let width = self.width as usize;
-        let textures = if TEXTURED { self.textures } else { None };
+        let textures = if TEXTURED && texture != NO_TEXTURE {
+            self.textures
+        } else {
+            None
+        };
         let portal = textures
             .filter(|set| set.has_effects())
             .and_then(|set| set.portal_effect(texture));
@@ -624,11 +597,16 @@ impl TileBuffer<'_> {
                         continue;
                     };
                     match pass {
-                        EntityTexturePass::DragonEyes { additive: true } => {
-                            blend_additive(color_slot, fragment)
-                        }
-                        EntityTexturePass::DragonEyes { additive: false } => {
-                            blend(color_slot, fragment)
+                        EntityTexturePass::DragonEyes { additive } => {
+                            if let Some(lists) = samples.as_deref_mut() {
+                                let i = (py as usize - self.y0 as usize) * width
+                                    + (sample_x as usize - self.x0 as usize);
+                                lists.push(i, depth, fragment, additive);
+                            } else if additive {
+                                blend_additive(color_slot, fragment);
+                            } else {
+                                blend(color_slot, fragment);
+                            }
                         }
                         _ => {
                             *color_slot = fragment;
@@ -658,7 +636,11 @@ impl TileBuffer<'_> {
                     continue;
                 }
 
-                if layer == RenderLayer::Translucent {
+                if let Some(lists) = samples.as_deref_mut() {
+                    let i = (py as usize - self.y0 as usize) * width
+                        + (sample_x as usize - self.x0 as usize);
+                    lists.push(i, depth, color, false);
+                } else if layer == RenderLayer::Translucent {
                     blend(color_slot, color);
                 } else {
                     *color_slot = color;
