@@ -7,6 +7,8 @@ use std::sync::Mutex;
 use std::sync::mpsc::{SyncSender, sync_channel};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
+mod rows;
+pub(super) use rows::RowSpill;
 
 /// Triangles retained in memory before translucent spill starts.
 pub(super) const DEFAULT_TRANSLUCENT_BUDGET: usize = 262_144;
@@ -24,6 +26,7 @@ const BLOCK_RECORDS: usize = WRITE_BUFFER / Triangle::RECORD_BYTES;
 pub(super) struct TranslucentStore {
     bins: Option<BinSet>,
     references: usize,
+    by_row: bool,
     camera: crate::Camera,
     budget: usize,
     tiles_x: u32,
@@ -34,6 +37,7 @@ pub(super) struct TranslucentStore {
 
 enum State {
     Memory(Vec<Triangle>),
+    Rows(RowSpill),
     Spilled(SpillStore),
 }
 
@@ -48,6 +52,7 @@ impl TranslucentStore {
         Self {
             bins: None,
             references: 0,
+            by_row: false,
             camera: camera.clone(),
             budget,
             tiles_x,
@@ -57,7 +62,8 @@ impl TranslucentStore {
         }
     }
 
-    pub(super) fn index_tiles(mut self, width: u32, height: u32) -> Self {
+    pub(super) fn index_tiles(mut self, width: u32, height: u32, by_row: bool) -> Self {
+        self.by_row = by_row;
         self.bins = Some(BinSet::new(width, height, self.tile_size));
         self
     }
@@ -81,10 +87,13 @@ impl TranslucentStore {
                     "translucent spill requires a filesystem",
                 ));
             }
-            let spill = SpillStore::new(self.tiles_x, self.tiles_y, self.tile_size)?;
+            let spill = if self.by_row {
+                State::Rows(RowSpill::new(self.tiles_y, self.tile_size, self.budget)?)
+            } else {
+                State::Spilled(SpillStore::new(self.tiles_x, self.tiles_y, self.tile_size)?)
+            };
             self.bins = None;
-            let State::Memory(memory) = std::mem::replace(&mut self.state, State::Spilled(spill))
-            else {
+            let State::Memory(memory) = std::mem::replace(&mut self.state, spill) else {
                 unreachable!()
             };
             return Ok(Some(memory));
@@ -109,6 +118,7 @@ impl TranslucentStore {
                 }
                 memory.extend(triangles);
             }
+            State::Rows(rows) => rows.append(triangles, &self.camera)?,
             State::Spilled(spill) => {
                 for triangle in triangles {
                     spill.push(triangle, &self.camera)?;
@@ -121,6 +131,7 @@ impl TranslucentStore {
     pub(super) fn finish(self) -> io::Result<TranslucentParts> {
         match self.state {
             State::Memory(triangles) => Ok(TranslucentParts::Memory(triangles)),
+            State::Rows(rows) => Ok(TranslucentParts::Rows(rows)),
             State::Spilled(spill) => spill.finish().map(TranslucentParts::Spilled),
         }
     }
@@ -136,6 +147,7 @@ pub(super) struct WriterOutput {
 
 pub(super) enum TranslucentParts {
     Memory(Vec<Triangle>),
+    Rows(RowSpill),
     Spilled(SpillReader),
 }
 

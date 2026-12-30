@@ -209,6 +209,7 @@ impl<'a> BandRenderer<'a> {
                 })
                 .map_err(|e| RenderError::temp_storage(e.to_string()))?;
             match &parts {
+                TranslucentParts::Rows(_) => unreachable!("band storage uses tile buckets"),
                 TranslucentParts::Memory(t) => {
                     if !t.is_empty() {
                         let mut window = make_bins();

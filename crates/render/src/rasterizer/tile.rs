@@ -1,5 +1,5 @@
 mod hidden;
-mod order;
+pub(super) mod order;
 mod sampler;
 pub(super) use hidden::{DepthTile, guarded_quad_coverage};
 

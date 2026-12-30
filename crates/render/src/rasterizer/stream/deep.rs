@@ -8,11 +8,13 @@ use crate::depth::Plane;
 use crate::rasterizer::geometry::{bounds, edge, sample_bounds, to_u8};
 use crate::rasterizer::tile::blend;
 use blockscope_material::{Texture, TextureFilter};
+mod rows;
+pub(super) use rows::render_rows;
 
 const LEAF: usize = 16;
 const PREFIX: usize = 24;
 
-fn eligible(options: &RenderOptions, textures: Option<&TextureSet>) -> bool {
+pub(super) fn eligible(options: &RenderOptions, textures: Option<&TextureSet>) -> bool {
     !cfg!(target_arch = "wasm32")
         && options.precision == RenderPrecision::Exact
         && options.texture_filter == TextureFilter::Nearest
@@ -44,8 +46,7 @@ pub(super) fn render_memory(
         options.internal_height(),
         options.tile_size,
     );
-    if triangles.len() <= 1 << 20
-        && eligible(options, textures)
+    if eligible(options, textures)
         && resolve(
             tiles,
             triangles,
@@ -94,7 +95,7 @@ struct Face<'a> {
     large: bool,
     depth_key: f64,
     points: [[f64; 3]; 3],
-    plane: Plane,
+    plane: Option<Plane>,
     rect: [i32; 4],
     inv: f64,
     colors: [[f32; 4]; 3],
@@ -122,11 +123,14 @@ impl Face<'_> {
         } {
             return None;
         }
-        let depth = self.plane.depth(camera, [x, y]);
+        let [b0, b1, b2] = w.map(|v| v * self.inv);
+        let depth = match self.plane {
+            Some(plane) => plane.depth(camera, [x, y]),
+            None => b0 * a[2] + b1 * b[2] + b2 * c[2],
+        };
         if depth >= opaque {
             return None;
         }
-        let [b0, b1, b2] = w.map(|v| v * self.inv);
         let interp = |a: f32, b: f32, c: f32| {
             (f64::from(a) * b0 + f64::from(b) * b1 + f64::from(c) * b2) as f32
         };
@@ -146,6 +150,7 @@ impl Face<'_> {
 // envelope even if successive triangles have unrelated shapes.
 #[derive(Clone, Copy)]
 struct Envelope {
+    interpolated: bool,
     rect: [i32; 4],
     edges: [[f64; 3]; 3],
     nearest: [Option<Plane>; 3],
@@ -168,8 +173,19 @@ impl Envelope {
             [-dy, dx, dy * u[0] - dx * u[1]]
         });
         let mut nearest = [None; 3];
-        nearest[face.plane.axis()] = Some(face.plane);
         let mut strips = [[[f64::INFINITY, f64::NEG_INFINITY]; 3]; 3];
+        let Some(plane) = face.plane else {
+            // Sloping water still has screen edge bounds, but cannot use
+            // the parallel-plane depth or projected strip tests.
+            return Self {
+                interpolated: true,
+                rect: face.rect,
+                edges,
+                nearest,
+                strips,
+            };
+        };
+        nearest[plane.axis()] = Some(plane);
         let [x, y, u, v] = bounds(&face.points);
         let span = (u - x).max(v - y) + 2.;
         // The negative exact barycentric weights at a rounded-in point
@@ -177,7 +193,7 @@ impl Envelope {
         // is at most 2 span. Also cover rounding of both projections.
         let pad = 128. * f64::EPSILON * span * span * span * face.inv.abs() + 1e-8;
         for point in face.points {
-            for (range, d) in strips[face.plane.axis()]
+            for (range, d) in strips[plane.axis()]
                 .iter_mut()
                 .zip(projections(point, camera))
             {
@@ -186,6 +202,7 @@ impl Envelope {
             }
         }
         Self {
+            interpolated: false,
             rect: face.rect,
             edges,
             nearest,
@@ -193,6 +210,7 @@ impl Envelope {
         }
     }
     fn include(&mut self, other: Self, camera: &Camera) {
+        self.interpolated |= other.interpolated;
         for j in 0..2 {
             self.rect[j] = self.rect[j].min(other.rect[j]);
             self.rect[j + 2] = self.rect[j + 2].max(other.rect[j + 2]);
@@ -232,13 +250,14 @@ impl Envelope {
                 return false;
             }
         }
-        self.nearest.iter().flatten().any(|q| {
-            self.strips[q.axis()]
-                .iter()
-                .zip(distances)
-                .all(|(&[lo, hi], d)| d >= lo && d <= hi)
-                && (opaque == f64::INFINITY || q.depth(camera, [x, y]) < opaque)
-        })
+        self.interpolated
+            || self.nearest.iter().flatten().any(|q| {
+                self.strips[q.axis()]
+                    .iter()
+                    .zip(distances)
+                    .all(|(&[lo, hi], d)| d >= lo && d <= hi)
+                    && (opaque == f64::INFINITY || q.depth(camera, [x, y]) < opaque)
+            })
     }
 }
 
@@ -287,6 +306,10 @@ fn build(
 // exceed one: at destination alpha one, fl(a + fl(1-a)) is one.
 // Positive floating operations are monotone. Use the opposite alpha bound
 // in the reciprocal. No algebraic regrouping or transmittance approximation.
+fn valid_destination(initial: [f32; 4]) -> bool {
+    (0.0..=1.).contains(&initial[3]) && initial[..3].iter().all(|&v| (0.0..=2.).contains(&v))
+}
+
 fn certified(front: &[[f32; 4]]) -> Option<[f32; 4]> {
     let mut lo = [0f32; 4];
     let mut hi = [2., 2., 2., 1.];
@@ -324,12 +347,14 @@ impl Stack<'_> {
         p: [f64; 3],
         opaque: f64,
         initial: [f32; 4],
+        local: &[usize],
     ) -> ([f32; 4], usize, bool) {
         let mut front = [[0.; 4]; N];
         let mut ranks = [(f64::INFINITY, 0usize); N];
         let mut len = 0;
         let mut node = 0;
         let distances = projections(p, self.camera);
+        let mut hits = Vec::new();
         let mut insert =
             |id: usize, exact: bool, len: &mut usize, ranks: &mut [(f64, usize); N]| {
                 let face = &self.faces[id];
@@ -337,6 +362,11 @@ impl Stack<'_> {
                     return;
                 };
                 let depth = if exact { depth } else { face.depth_key };
+                if N == 0 {
+                    hits.push((depth, id, src));
+                    *len += 1;
+                    return;
+                }
                 // Faces stay in submission order. Reverse that order on ties
                 // because the prefix is nearest first.
                 let before = |&(d, index): &(f64, usize)| {
@@ -363,7 +393,7 @@ impl Stack<'_> {
         // full, skip subtrees strictly behind the prefix, retaining ties.
         while node < self.small_start {
             let n = &self.nodes[node];
-            let limit = if len == N {
+            let limit = if N != 0 && len == N {
                 ranks[N - 1].0.next_up().min(opaque)
             } else {
                 opaque
@@ -388,7 +418,7 @@ impl Stack<'_> {
         // Only a hit on a large face selects sample depth. Otherwise the
         // small-face tree is already in reverse draw order.
         let exact = len != 0;
-        while node < self.nodes.len() && (exact || len < N) {
+        while node < self.nodes.len() && (exact || len < N || N == 0) {
             let n = &self.nodes[node];
             if !n.envelope.possible(p, distances, self.camera, opaque) {
                 node = n.end;
@@ -399,10 +429,19 @@ impl Stack<'_> {
             }
             node += 1;
         }
+        for &id in local {
+            insert(id, exact, &mut len, &mut ranks);
+        }
+        if N == 0 {
+            let mut dst = initial;
+            hits.sort_unstable_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+            for &(_, _, src) in &hits {
+                blend(&mut dst, src);
+            }
+            return (dst, hits.len(), true);
+        }
         if len == N {
-            if initial[3] >= 0.
-                && initial[3] <= 1.
-                && initial[..3].iter().all(|&v| (0.0..=2.).contains(&v))
+            if valid_destination(initial)
                 && let Some(result) = certified(&front)
             {
                 return (result, len, false);
@@ -410,20 +449,9 @@ impl Stack<'_> {
             // A byte boundary may need a longer prefix. Keep the same
             // certificate and cap the second attempt before exact replay.
             if N == PREFIX {
-                return self.resolve::<{ 2 * PREFIX }>(p, opaque, initial);
+                return self.resolve::<{ 2 * PREFIX }>(p, opaque, initial, local);
             }
-            let mut dst = initial;
-            let mut hits = Vec::new();
-            for face in &self.faces {
-                if let Some((depth, src)) = face.sample(p, self.camera, opaque) {
-                    hits.push((if exact { depth } else { face.depth_key }, src));
-                }
-            }
-            hits.sort_by(|a, b| b.0.total_cmp(&a.0));
-            for &(_, src) in &hits {
-                blend(&mut dst, src);
-            }
-            return (dst, hits.len(), true);
+            return self.resolve::<0>(p, opaque, initial, local);
         }
         let mut dst = initial;
         for &s in front[..len].iter().rev() {
@@ -468,9 +496,6 @@ fn resolve(
         {
             return false;
         }
-        let Some(plane) = plane else {
-            return false;
-        };
         let Some(texture) = set.get(t.texture) else {
             return false;
         };
@@ -509,10 +534,11 @@ fn resolve(
         });
     }
     if faces.is_empty() {
-        return false;
+        return true;
     }
     let mut wide = Vec::new();
     let mut small = Vec::new();
+    let mut local = super::BinSet::new(width, height, tile_size);
     let mut narrow: [std::collections::HashMap<i32, Vec<usize>>; 3] = Default::default();
     let mut clip = [width, height, 0, 0];
     for (i, f) in faces.iter().enumerate() {
@@ -521,11 +547,21 @@ fn resolve(
             clip[k + 2] = clip[k + 2].max((f.rect[k + 2] + 1).max(0) as u32);
         }
         if !f.large {
+            // Block faces interleave in depth across the whole projection.
+            // Expand only short scan windows into tile-local sample lists.
+            if (f.rect[2] - f.rect[0]) < 16 && (f.rect[3] - f.rect[1]) < 16 {
+                local.push_bounds(bounds(&f.points), i as u32);
+                continue;
+            }
             small.push(i);
             continue;
         }
+        let Some(plane) = f.plane else {
+            wide.push(i);
+            continue;
+        };
         let env = Envelope::of(f, camera);
-        let strip = env.strips[f.plane.axis()];
+        let strip = env.strips[plane.axis()];
         // Each narrow face has at most two references. Near-zero normals
         // offer no spatial discrimination, so keep them in the tree.
         if let Some((axis, lo, hi)) = strip.iter().enumerate().find_map(|(axis, &[a, b])| {
@@ -543,10 +579,14 @@ fn resolve(
     let mut nodes = Vec::with_capacity(4 * wide.len().div_ceil(LEAF));
     if !wide.is_empty() {
         wide.sort_unstable_by(|&a, &b| {
-            let (p, q) = (faces[a].plane, faces[b].plane);
-            p.axis()
-                .cmp(&q.axis())
-                .then_with(|| p.order(camera).total_cmp(&q.order(camera)))
+            let key = |i: usize| {
+                faces[i]
+                    .plane
+                    .map_or((3, faces[i].depth_key), |p| (p.axis(), p.order(camera)))
+            };
+            let (p, q) = (key(a), key(b));
+            p.0.cmp(&q.0)
+                .then_with(|| p.1.total_cmp(&q.1))
                 .then_with(|| b.cmp(&a))
         });
         build(&mut nodes, &faces, &wide, 0, camera);
@@ -576,13 +616,32 @@ fn resolve(
         let job = tile.job;
         let mut count = 0;
         let mut slow = 0;
+        let mut nearby = Vec::new();
+        for &id in local.get(job.index) {
+            if nearby.is_empty() {
+                nearby.resize_with((job.width * job.height) as usize, Vec::new);
+            }
+            let [x0, y0, x1, y1] = stack.faces[id as usize].rect;
+            for y in job.y0.max(y0.max(0) as u32)..(job.y0 + job.height).min((y1 + 1).max(0) as u32)
+            {
+                for x in
+                    job.x0.max(x0.max(0) as u32)..(job.x0 + job.width).min((x1 + 1).max(0) as u32)
+                {
+                    nearby[((y - job.y0) * job.width + x - job.x0) as usize].push(id as usize);
+                }
+            }
+        }
         for y in job.y0.max(clip[1])..(job.y0 + job.height).min(clip[3]) {
             for x in job.x0.max(clip[0])..(job.x0 + job.width).min(clip[2]) {
                 let i = ((y - job.y0) * job.width + x - job.x0) as usize;
                 let opaque = tile.depths.get(i).copied().unwrap_or(f64::INFINITY);
                 let initial = tile.colors.get(i).copied().unwrap_or([0.; 4]);
-                let (color, n, full) =
-                    stack.resolve::<PREFIX>([x as f64 + 0.5, y as f64 + 0.5, 0.], opaque, initial);
+                let (color, n, full) = stack.resolve::<PREFIX>(
+                    [x as f64 + 0.5, y as f64 + 0.5, 0.],
+                    opaque,
+                    initial,
+                    nearby.get(i).map_or(&[], Vec::as_slice),
+                );
                 if n != 0 {
                     // This is the last pass and glass never writes depth.
                     if tile.colors.is_empty() {

@@ -133,8 +133,11 @@ impl<'a> StreamingRenderer<'a> {
             completed_depth: DepthBounds::new(width, height, tile_size),
             pending_depth_tiles: Vec::new(),
             translucent: TranslucentWriter::new(
-                TranslucentStore::new(budget, tiles_x, tiles_y, tile_size, &camera)
-                    .index_tiles(width, height),
+                TranslucentStore::new(budget, tiles_x, tiles_y, tile_size, &camera).index_tiles(
+                    width,
+                    height,
+                    deep::eligible(options, textures),
+                ),
                 threads,
             ),
             camera,
@@ -158,7 +161,7 @@ impl<'a> StreamingRenderer<'a> {
     /// Create a streamed renderer with an explicit in-memory triangle budget.
     ///
     /// Below the budget, translucent triangles stay in memory. Above it, they
-    /// spill to temporary bucket files so peak memory stays bounded.
+    /// spill to a temporary file so peak memory stays bounded.
     pub fn with_translucent_budget(
         scene: &Scene,
         options: &'a RenderOptions,
@@ -346,6 +349,14 @@ impl<'a> StreamingRenderer<'a> {
                     &camera,
                     bins,
                 );
+            }
+            TranslucentParts::Rows(mut rows) => {
+                let started = resolve_timing.timer();
+                let set = textures.expect("deep texture set");
+                deep::render_rows(&mut rows, &tiles, options, &workers, set, &camera)
+                    .map_err(storage_error)?;
+                bucket_render_time = ResolveTiming::elapsed(started);
+                resolve_timing.rows(rows.bytes(), bucket_render_time);
             }
             TranslucentParts::Spilled(reader) => {
                 let bucket_count = reader.bucket_count();
