@@ -72,7 +72,7 @@ pub(super) fn load_input(
     let file =
         LitematicFile::parse_bytes(&input, &limits, &crate::scene_limits(context.force_limits))
             .map_err(CliError::from)?;
-    let scene = Arc::new(file.into_scene().map_err(CliError::from)?);
+    let scene = Arc::new(file.into_render_scene().map_err(CliError::from)?);
     let parse_ms = parse_started.elapsed().as_secs_f64() * 1000.0;
     Ok((
         CachedScene {

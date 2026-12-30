@@ -103,7 +103,7 @@ pub(super) fn prepare_render(
     };
     let file = LitematicFile::parse_bytes(input, &decode_limits, &scene_limits)
         .map_err(ApiError::from_litematic)?;
-    let scene = file.into_scene().map_err(ApiError::from_litematic)?;
+    let scene = file.into_render_scene().map_err(ApiError::from_litematic)?;
     Ok(PreparedRender {
         scene,
         options,
