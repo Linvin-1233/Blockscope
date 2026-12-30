@@ -35,6 +35,24 @@ fn glass_samples(mut triangles: Vec<Triangle>, textures: &TextureSet) -> [[u8; 4
 }
 
 #[test]
+fn transparent_large_sample_preserves_ordinary_glass_order() {
+    let mut red = Triangle::for_test(1.);
+    red.points = [[0., 0., 0.], [4., 0., 0.], [0., 4., 0.]];
+    red.color = [255, 0, 0, 128];
+    let mut blue = Triangle::for_test(0.);
+    blue.points = red.points.map(|[x, y, _]| [x, y, 1.]);
+    blue.color = [0, 0, 255, 128];
+    let mut clear = red.clone();
+    clear.large = true;
+    let mut textures = TextureSet::new();
+    clear.texture = textures.insert_rgba(1, 1, vec![255, 255, 255, 0]).unwrap();
+    assert_eq!(
+        glass_samples(vec![red, blue, clear], &textures)[0],
+        [85, 0, 170, 192]
+    );
+}
+
+#[test]
 fn front_parallel_display_strips_share_one_stable_tile_sort() {
     let options = RenderOptions {
         yaw: 0.,

@@ -3,6 +3,60 @@ use super::*;
 use crate::rasterizer::project::Sampling;
 
 #[test]
+fn ss3_display_uses_same_mip_in_deep_and_tile_replay() {
+    let options = RenderOptions {
+        width: 16,
+        height: 18,
+        supersample: 3,
+        padding: 0.,
+        ..Default::default()
+    };
+    let camera = Camera::new(
+        &blockscope_scene::Bounds {
+            min: [0; 3],
+            max_exclusive: [1; 3],
+        },
+        &options,
+    )
+    .unwrap();
+    let mut set = TextureSet::new();
+    let mut t = Triangle::for_test(0.);
+    t.sampling = Sampling::Filter;
+    t.large = true;
+    // Exactly one source texel per output pixel along U.
+    t.points = [[0.; 3], [48., 0., 0.], [0., 53., 0.]];
+    t.uvs = [[0., 0.], [1., 0.], [0., 1.]].map(blockscope_mesh::encode_uv);
+    t.texture = set
+        .insert_rgba(16, 16, [255, 0, 0, 128, 0, 0, 255, 128].repeat(128))
+        .unwrap();
+    let make = || {
+        StreamTile::new(
+            TileJob {
+                index: 0,
+                x0: 0,
+                y0: 0,
+                width: 8,
+                height: 8,
+            },
+            Background::Transparent,
+        )
+    };
+    let mut tile = make();
+    let triangles = [t];
+    render_translucent_tile(&mut tile, &triangles, 0..1, &options, Some(&set), &camera);
+    let deep = Mutex::new(make());
+    assert!(resolve(
+        std::slice::from_ref(&deep),
+        &triangles,
+        &Workers::new(1),
+        &set,
+        &camera,
+        8
+    ));
+    assert_eq!(deep.into_inner().unwrap().colors[0], tile.colors[0]);
+}
+
+#[test]
 fn a_rounding_boundary_requires_the_tail() {
     // The two possible destinations straddle the 127/128 boundary.
     let front = [[0.5, 0., 0., 0.25]; PREFIX];

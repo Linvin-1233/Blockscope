@@ -1,6 +1,23 @@
 use super::*;
 
 #[test]
+fn complete_gzip_array_over_inflation_limit_reports_limit() {
+    use std::io::Write;
+    let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    gzip.write_all(&[12, 0, 0]).unwrap();
+    gzip.write_all(&((CHUNK / 8) as i32).to_be_bytes()).unwrap();
+    gzip.write_all(&vec![0; CHUNK]).unwrap();
+    let limits = DecodeLimits {
+        max_decompressed_bytes: CHUNK,
+        ..Default::default()
+    };
+    assert_eq!(
+        decode(&gzip.finish().unwrap(), &limits).unwrap_err().code,
+        NbtErrorCode::LimitExceeded
+    );
+}
+
+#[test]
 fn splitting_any_word_or_string_preserves_the_value_and_offset() {
     let mut root = vec![10, 0, 0, 12, 0, 1, b'x', 0, 0, 0, 3];
     for word in [i64::MIN, 0x1020_3040_5060_7080, -1] {
