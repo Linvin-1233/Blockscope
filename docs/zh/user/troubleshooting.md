@@ -52,7 +52,7 @@ blockscope render model.litematic --width 512 --height 512 --supersample 1 --out
 | --- | --- |
 | `INPUT_TOO_LARGE` | 检查文件完整性、输入大小及解压后数据大小。分辨率不会改变输入大小。 |
 | `OUTPUT_TOO_LARGE` | 检查宽高和[采样点数](/zh/user/limits)。输出 4096 × 4096 的 PNG 时使用 `--supersample 1`。像素预算不足以容纳一行时，提高 `--pixel-budget-mib` 或减小宽度。 |
-| `MESH_LIMIT_EXCEEDED`、`PAGE_LIMIT_EXCEEDED`、`ENTITY_MESH_LIMIT` | 拆分投影。`--greedy-mesh` 可减少共面重复方块几何。 |
+| `MESH_LIMIT_EXCEEDED`、`PAGE_LIMIT_EXCEEDED`、`ENTITY_MESH_LIMIT` | 拆分投影。`mesh --greedy-mesh` 可减少共面重复方块几何。 |
 | `INVALID_RENDER_OPTIONS: threads` | `--threads` 或请求的 `threads` 不得超过 256。 |
 | `BACKEND_UNAVAILABLE` | 使用 `--backend auto` 或 `--backend cpu`。使用 GPU 时需检查构建支持、驱动和硬件。 |
 | `DDA_REPLACEMENT_UNSUPPORTED` | 场景需要替换基础方块几何，应使用 `--backend cpu`。 |

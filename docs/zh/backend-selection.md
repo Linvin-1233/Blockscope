@@ -20,7 +20,7 @@ blockscope bench model.litematic --backend cpu --threads 4 --iterations 5 --json
 blockscope bench model.litematic --backend gpu --threads 4 --iterations 5 --json
 ```
 
-`bench` 只解析一次文件、构建一次完整网格，分别报告 `parseMs` 和 `meshMs`。每轮在内存中渲染并编码 PNG，不写文件。`backend` 表示最后一轮的实际后端，`renderMs.median` 表示渲染耗时中位数。`totalMs` 统计每轮渲染与编码之和，不含准备阶段，也不等于两项中位数相加。
+`bench` 只解析一次文件（`parseMs`），准备好材质和取景范围后，每轮按 `render` 的默认路径流式构网、渲染并在内存中编码 PNG。`totalMs` 统计每轮构网、渲染（`renderMs`）和编码（`pngMs`）的耗时之和，不含一次性准备、进程启动和写文件。`meshMs` 包括解析后的准备时间和每轮构网耗时中位数，不要再加到 `totalMs` 上。`backend` 和 `mesh` 对应最后一轮。未保留完整网格，`meshBytes` 为 0；进程峰值内存见 `peakRssBytes`（若可用）。
 
 第一轮可能包含 GPU 初始化。每张图单独启动进程的场景应测量整个 `render` 命令，以包含进程启动和文件输出。重复请求应测量[服务延迟](/zh/performance-preview)，连续相机运动应测量[交互帧耗时](/zh/performance-interactive)。
 

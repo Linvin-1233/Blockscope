@@ -133,12 +133,12 @@ The first two flags act independently and set request defaults for `serve` and `
 ### Mesh memory
 
 ```sh
-blockscope render model.litematic --stream-mesh --greedy-mesh --threads 4 --output large.png
+blockscope render model.litematic --stream-mesh --threads 4 --output large.png
 ```
 
 `--stream-mesh` builds and renders the mesh in batches. The default is `auto`; the bare flag means `on`. Choose `off` to retain the full mesh.
 
-`--greedy-mesh` merges coplanar unit faces with identical materials and lighting, reducing mesh size for large walls, floors, and repeated structures. `--quantize-mesh` rounds fluid and plant vertices to a 1/1440-block grid to reduce memory use, but it can move edge pixels. Both options default to off.
+`mesh --greedy-mesh` merges compatible coplanar unit faces. `render` and `bench` accept the flag for compatibility and keep the original faces to preserve pixels. `--quantize-mesh` rounds fluid and plant vertices to a 1/1440-block grid to reduce memory use, but it can move edge pixels. Both options default to off.
 
 `--threads 0` uses the available parallelism, up to 256 threads. Reduce the count per job when running several jobs at once.
 

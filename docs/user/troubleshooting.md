@@ -52,7 +52,7 @@ Lower resolution reduces pixel buffer memory, not mesh size. Select the correcti
 | --- | --- |
 | `INPUT_TOO_LARGE` | Check file integrity, input size, and decompressed data size. Resolution does not change input size. |
 | `OUTPUT_TOO_LARGE` | Check dimensions and [sample counts](/user/limits). For a 4096 × 4096 PNG, use `--supersample 1`. If the pixel budget cannot hold one row, increase `--pixel-budget-mib` or reduce the width. |
-| `MESH_LIMIT_EXCEEDED`, `PAGE_LIMIT_EXCEEDED`, `ENTITY_MESH_LIMIT` | Split the structure. `--greedy-mesh` can reduce coplanar repeated block geometry. |
+| `MESH_LIMIT_EXCEEDED`, `PAGE_LIMIT_EXCEEDED`, `ENTITY_MESH_LIMIT` | Split the structure. `mesh --greedy-mesh` can reduce coplanar repeated block geometry. |
 | `INVALID_RENDER_OPTIONS: threads` | `--threads` or request `threads` must not exceed 256. |
 | `BACKEND_UNAVAILABLE` | Use `--backend auto` or `--backend cpu`. For GPU rendering, check build support, drivers, and hardware. |
 | `DDA_REPLACEMENT_UNSUPPORTED` | Use `--backend cpu` for scenes that replace base block geometry. |

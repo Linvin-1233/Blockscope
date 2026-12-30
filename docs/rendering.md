@@ -46,8 +46,6 @@ The mesh builder divides the scene into 16 × 16 × 16 block pages. Workers read
 
 `mesh --greedy-mesh` merges compatible coplanar unit faces. `render` and `bench` accept this flag for compatibility and keep the original triangles: merging can change edge pixels and disables visibility filtering. The experimental DDA backend still rejects mesh flags. `--quantize-mesh` rounds off-grid positions to `1/1440` of a block where possible and can move edge pixels.
 
-`bench` parses the scene once (`parseMs`) and prepares materials, bounds and backend once. Each iteration runs the same single-view mesh stream as default `render` and encodes a PNG in memory. `totalMs` sums streamed mesh generation, rendering (`renderMs`) and encoding (`pngMs`) per iteration. It excludes one-time setup, process startup and file output. `meshMs` includes preparation after parsing and median streamed build time, so do not add it to `totalMs`. `mesh` counts the final iteration's geometry; `meshBytes` is zero because no full mesh is retained. Use `peakRssBytes` for process memory where available.
-
 ## CPU visibility and transparency
 
 CPU rasterization and DDA use the top-left rule for translucent triangles: samples on top and left edges are included, those on bottom and right edges are excluded. Exactly one triangle owns a sample on a shared edge or quad diagonal. Ordinary opaque and cutout triangles retain closed edges.

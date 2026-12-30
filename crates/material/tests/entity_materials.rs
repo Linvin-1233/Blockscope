@@ -344,7 +344,11 @@ fn scene(entities: Vec<Entity>) -> Scene {
 #[test]
 fn old_armor_stand_can_use_the_renamed_sheet() {
     let dir = tempfile::tempdir().unwrap();
-    write_texture(dir.path(), "entity/armorstand/armorstand", [12, 34, 56, 255]);
+    write_texture(
+        dir.path(),
+        "entity/armorstand/armorstand",
+        [12, 34, 56, 255],
+    );
     let mut source = AssetSource::new();
     source.add_dir(dir.path()).unwrap();
     let set = EntityMaterialSet::open(source).unwrap();

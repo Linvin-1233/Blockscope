@@ -154,8 +154,8 @@ offset。实体/物品/文本 quad 在生成时加上对应 offset；方块 quad
 
 - `render` / `mesh` 使用共享 `prepare_scene`，方块 mesh 后追加实体 page。
 - 非流式渲染使用合并纹理和实体 render bounds。
-- `render` 和 `serve` 的 PNG 流式路径按批重放实体和告示牌文字，与完整网格路径使用相同取景范围。
-- `animate` / `bench` / `serve` 使用 `PreparedScene.textures` 和
+- `render`、`bench` 和 `serve` 的 PNG 流式路径按批重放实体和告示牌文字，与完整网格路径使用相同取景范围。
+- `animate` / `serve` 使用 `PreparedScene.textures` 和
   `render_bounds`。
 - `mesh` 命令没有资源包时实体使用颜色回退，但仍写入 OBJ/PLY。
 
