@@ -2904,4 +2904,4 @@ For implementation evidence and the outstanding private benchmark, see the V1 ch
 
 - [x] 在有界暫存內量測小圖，核對材質與變換。
 - [x] 依深度鍵與提交順序逐取樣重播，用浮點區間證明可略過遠層。
-- [ ] 小圖與局部完整重播對照後，逐級驗證 4K SS2。
+- [x] 小圖與局部完整重播對照後，逐級驗證 4K SS2。9900X 兩趟 2.605／2.668 秒，無溢寫。
