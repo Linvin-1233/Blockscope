@@ -143,5 +143,8 @@ fn truncated_and_skipped_payloads_stay_below_one_mib() {
     };
     let (result, peak) = measure(|| decode(&list, &limits));
     result.unwrap();
-    assert!(peak <= limits.max_total_bytes, "list allocated {peak} bytes");
+    assert!(
+        peak <= limits.max_total_bytes,
+        "list allocated {peak} bytes"
+    );
 }
