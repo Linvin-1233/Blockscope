@@ -286,7 +286,13 @@ impl PreparedSceneStream<'_> {
             ControlFlow::Continue(stats) => stats,
         };
         if let Some(extra) = &self.supplement {
-            match extra.replay(self.scene, &self.snapshot, &self.textures, sink) {
+            match extra.replay(
+                self.scene,
+                &self.snapshot,
+                &self.textures,
+                self.options.threads,
+                sink,
+            ) {
                 Ok(()) => (),
                 Err(ReplayError::Sink(error)) => return Ok(ControlFlow::Break(error)),
                 Err(ReplayError::Geometry(error)) => return Err(error.into()),
@@ -320,6 +326,7 @@ impl Supplement {
         scene: &Scene,
         snapshot: &MaterialSnapshot,
         textures: &TextureSet,
+        threads: u32,
         sink: &mut impl MeshBatchSink<E>,
     ) -> Result<(), ReplayError<E>> {
         let inputs = self.resources.inputs(Some(snapshot), &self.limits);
@@ -328,19 +335,74 @@ impl Supplement {
             limits: &self.limits,
             sink,
         };
-        for records in self.entities.pages.values() {
-            visit_records::<false, _>(
-                scene,
-                &inputs,
-                textures,
-                self.offsets,
-                &SignAudit::default(),
-                &self.templates,
-                records.iter().copied(),
-                |_, origin, quad, mode| batch.push(origin, quad, mode),
-            )?;
+        let pages = &self.entities.pages;
+        let parallel = !cfg!(target_arch = "wasm32")
+            && threads != 1
+            && pages.len() >= 16
+            && self.statistics.quads >= 65536
+            && pages.values().all(|(count, _)| *count <= 8192)
+            && batch.sink.parallel_entity_filter().is_some();
+        if parallel {
+            let workers = blockscope_parallel::Workers::new(blockscope_scene::worker_count(
+                threads,
+                pages.len(),
+            ));
+            let mut remaining = pages.values().peekable();
+            while remaining.peek().is_some() {
+                // Charge the full prepared count before culling. A page owns
+                // its float tables and records, and results stay in page order.
+                let mut jobs = Vec::new();
+                let mut quads = 0;
+                while let Some((count, records)) = remaining.next_if(|(n, _)| quads + n <= 65536) {
+                    quads += count;
+                    jobs.push(records);
+                }
+                let results = {
+                    let keep = batch.sink.parallel_entity_filter().unwrap();
+                    workers.map(jobs, |_, records| {
+                        let mut builder = PageBuilder::new(self.limits.clone());
+                        visit_records::<false, EntityMeshError>(
+                            scene,
+                            &inputs,
+                            textures,
+                            self.offsets,
+                            &SignAudit::default(),
+                            &self.templates,
+                            records.iter().copied(),
+                            |_, origin, quad, mode| {
+                                if keep_face(quad, mode, &keep) {
+                                    builder.push_face(origin, quad, mode)?;
+                                }
+                                Ok(())
+                            },
+                        )?;
+                        Ok::<_, EntityMeshError>(builder.finish())
+                    })
+                };
+                for result in results {
+                    let pages = result?;
+                    if !pages.is_empty()
+                        && let ControlFlow::Break(e) = batch.sink.push(pages)
+                    {
+                        return Err(ReplayError::Sink(e));
+                    }
+                }
+            }
+        } else {
+            for (_, records) in pages.values() {
+                visit_records::<false, _>(
+                    scene,
+                    &inputs,
+                    textures,
+                    self.offsets,
+                    &SignAudit::default(),
+                    &self.templates,
+                    records.iter().copied(),
+                    |_, origin, quad, mode| batch.push(origin, quad, mode),
+                )?;
+            }
+            batch.flush()?;
         }
-        batch.flush()?;
         if let Some(details) = &self.details {
             details.replay(
                 scene,
@@ -352,6 +414,12 @@ impl Supplement {
         }
         Ok(())
     }
+}
+
+fn keep_face(quad: &EntityQuad, mode: FaceMode, keep: impl FnOnce([f32; 3], u16) -> bool) -> bool {
+    matches!(mode, FaceMode::Model(_))
+        || quad.billboard != blockscope_mesh::BillboardMode::None
+        || keep(quad.normal.map(|v| v as f32), quad.texture)
 }
 
 struct Batch<'a, F> {
@@ -371,12 +439,7 @@ impl<F> Batch<'_, F> {
         F: MeshBatchSink<E>,
     {
         const BATCH_QUADS: usize = 4096;
-        if !matches!(mode, FaceMode::Model(_))
-            && quad.billboard == blockscope_mesh::BillboardMode::None
-            && !self
-                .sink
-                .keep_entity_face(quad.normal.map(|v| v as f32), quad.texture)
-        {
+        if !keep_face(quad, mode, |n, t| self.sink.keep_entity_face(n, t)) {
             return Ok(());
         }
         self.builder.push_face(origin, quad, mode)?;

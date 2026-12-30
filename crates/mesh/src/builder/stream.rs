@@ -191,6 +191,11 @@ pub struct MeshStream<'a> {
 
 /// An ordered sink that can work on its previous batch during the next build.
 pub trait MeshBatchSink<E> {
+    /// Opt in to ordered page builds with a shared, view-specific face filter.
+    fn parallel_entity_filter(&self) -> Option<impl Fn([f32; 3], u16) -> bool + Sync + '_> {
+        None::<fn([f32; 3], u16) -> bool>
+    }
+
     /// A single-view sink can reject fixed entity faces before vertex packing.
     fn keep_entity_face(&self, _normal: [f32; 3], _texture: u16) -> bool {
         true

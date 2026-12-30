@@ -363,7 +363,7 @@ impl DetailSnapshot {
         // TextureSet shares pixels and reuses existing IDs when appending the
         // same item/display snapshot. Only the per-replay lookup is mutable.
         let mut textures = self.textures.clone();
-        for (&origin, records) in &self.index.pages {
+        for (&origin, (_, records)) in &self.index.pages {
             for &record in records {
                 let (r, index) = match record {
                     DetailRecord::Block(r, index) | DetailRecord::Marker(r, index, _) => (r, index),

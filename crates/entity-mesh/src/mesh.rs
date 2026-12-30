@@ -152,7 +152,7 @@ impl EntityMeshLimits {
 
 /// One source reference per occupied origin, in original submission order.
 pub(crate) struct PageIndex<R> {
-    pub pages: BTreeMap<[i32; 3], Vec<R>>,
+    pub pages: BTreeMap<[i32; 3], (usize, Vec<R>)>,
     quads: usize,
 }
 
@@ -173,7 +173,8 @@ impl<R: PartialEq> PageIndex<R> {
         record: R,
     ) -> Result<(), EntityMeshError> {
         limits.check_push(self.quads, &self.pages, origin)?;
-        let records = self.pages.entry(origin).or_default();
+        let (count, records) = self.pages.entry(origin).or_default();
+        *count += 1;
         if records.last() != Some(&record) {
             records.push(record);
         }
