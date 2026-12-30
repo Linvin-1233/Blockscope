@@ -101,6 +101,57 @@ fn scene_fills_only_missing_vanilla_palette_properties() {
 }
 
 #[test]
+fn repeated_inventory_text_preserves_the_full_hash_under_budget() {
+    let mut pages = vec![8, 0, 0, 0, 32];
+    for _ in 0..32 {
+        pages.extend(4096u16.to_be_bytes());
+        pages.extend([b'x'; 4096]);
+    }
+    let items = list_of_compounds("Items", &[compound_payload(&named(9, "pages", &pages))]);
+    let tile = compound_payload(
+        &[
+            string("id", "minecraft:barrel"),
+            int("x", 0),
+            int("y", 0),
+            int("z", 0),
+            items,
+        ]
+        .concat(),
+    );
+    let region = region_with_palette_and_lists(
+        "main",
+        [0; 3],
+        [1; 3],
+        None,
+        &[palette_entry("minecraft:barrel")],
+        &[0],
+        &RegionLists {
+            tile_entities: vec![tile],
+            ..Default::default()
+        },
+    );
+    let bytes = litematic(6, None, 3465, &[], &[region]);
+    let limits = LitematicLimits {
+        compact_layers: true,
+        ..Default::default()
+    };
+    let budget = DecodeLimits {
+        max_total_bytes: 16384,
+        ..Default::default()
+    };
+    let compact = LitematicFile::parse_bytes(&bytes, &budget, &limits)
+        .unwrap()
+        .into_scene()
+        .unwrap();
+    assert_eq!(compact.statistics.block_entities, 1);
+    assert_eq!(compact.scene_hash(), parse(&bytes).scene_hash());
+    let mut changed = bytes;
+    let last = changed.iter().rposition(|&b| b == b'x').unwrap();
+    changed[last] = b'y';
+    assert!(LitematicFile::parse_bytes(&changed, &budget, &limits).is_err());
+}
+
+#[test]
 fn repeated_layers_fit_the_retained_budget_and_keep_the_scene_hash() {
     let layer = [0x5555_5555_5555_5555, 1, 0];
     let mut words = layer.repeat(8192);

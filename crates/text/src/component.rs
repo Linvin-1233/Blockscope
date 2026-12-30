@@ -328,7 +328,7 @@ fn nbt_to_json(value: &NbtValue) -> Option<Value> {
         )),
         NbtValue::String(value) => Some(Value::String(value.clone())),
         NbtValue::List(list) => Some(Value::Array(
-            list.values.iter().filter_map(nbt_to_json).collect(),
+            list.elements().filter_map(nbt_to_json).collect(),
         )),
         NbtValue::Compound(compound) => Some(nbt_compound_to_json(compound)),
         NbtValue::IntArray(values) => Some(Value::Array(

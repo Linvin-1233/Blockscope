@@ -104,10 +104,31 @@ impl NbtValue {
 #[derive(Debug, Clone, PartialEq)]
 pub struct NbtList {
     pub element_type: NbtTagType,
+    /// Physical storage. Filters opting into `NbtFilter::share_strings` may
+    /// store a string run; use `elements` for its logical contents.
     pub values: Vec<NbtValue>,
 }
 
 impl NbtList {
+    // A wire list is homogeneous, so a string followed by an integer
+    // cannot collide with any literal list, including empty strings.
+    pub(crate) fn repeated_string(value: String, count: usize) -> Self {
+        Self::new(
+            NbtTagType::String,
+            vec![NbtValue::String(value), NbtValue::Int(count as i32)],
+        )
+    }
+
+    pub fn elements(&self) -> impl ExactSizeIterator<Item = &NbtValue> {
+        let (values, len) = match (self.element_type, self.values.as_slice()) {
+            (NbtTagType::String, [NbtValue::String(_), NbtValue::Int(n)]) if *n > 1 => {
+                (&self.values[..1], *n as usize)
+            }
+            (_, values) => (values, values.len()),
+        };
+        (0..len).map(move |i| &values[if values.len() == 1 { 0 } else { i }])
+    }
+
     pub fn new(element_type: NbtTagType, values: Vec<NbtValue>) -> Self {
         Self {
             element_type,
