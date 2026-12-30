@@ -8,6 +8,7 @@ const MAX_TEXTURE_SIZE: u32 = 2048;
 const MAX_TEXTURE_BYTES: u64 = 256 * 1024 * 1024;
 
 mod entity_pass;
+mod mipmap;
 mod portal;
 pub use entity_pass::EntityTexturePass;
 pub use portal::PortalEffect;
@@ -72,6 +73,7 @@ type Tile16 = [[f32; 4]; 256];
 
 #[derive(Debug)]
 pub struct TextureSet {
+    mipmaps: Vec<std::sync::OnceLock<mipmap::Levels>>,
     nearest: std::sync::OnceLock<Vec<Option<Box<Tile16>>>>,
     /// Shared so cloning a set for a material snapshot only bumps refcounts.
     textures: Vec<Arc<Texture>>,
@@ -100,6 +102,7 @@ impl Clone for TextureSet {
     fn clone(&self) -> Self {
         Self {
             textures: self.textures.clone(),
+            mipmaps: (0..self.len()).map(|_| Default::default()).collect(),
             nearest: Default::default(),
             transparency: self.transparency.clone(),
             effects: self.effects.clone(),
@@ -123,6 +126,7 @@ impl TextureSet {
     fn with_budget(budget: TextureBudget) -> Self {
         Self {
             textures: Vec::new(),
+            mipmaps: Vec::new(),
             nearest: Default::default(),
             transparency: Vec::new(),
             effects: Vec::new(),
@@ -326,6 +330,7 @@ impl TextureSet {
         let size = rgba.capacity() as u64;
         let has_alpha = rgba.as_chunks::<4>().0.iter().any(|pixel| pixel[3] < 255);
         let id = u16::try_from(self.textures.len()).ok()?;
+        self.mipmaps.push(Default::default());
         self.textures.push(Arc::new(Texture {
             width,
             height,
@@ -409,6 +414,7 @@ impl TextureSet {
         let size = texture.rgba.capacity() as u64;
         self.check_set_capacity(size)?;
         let new_id = u16::try_from(self.textures.len()).ok()?;
+        self.mipmaps.push(Default::default());
         self.textures.push(Arc::clone(texture));
         self.transparency.push(source.has_transparency(id));
         self.effects.push(None);
@@ -432,6 +438,7 @@ impl TextureSet {
         self.check_set_capacity(other.bytes)?;
 
         self.textures.extend(other.textures.iter().cloned());
+        self.mipmaps.resize_with(total, Default::default);
         self.transparency.extend_from_slice(&other.transparency);
         self.effects.extend(other.effects.iter().map(|effect| {
             effect.map(|effect| PortalMetadata {

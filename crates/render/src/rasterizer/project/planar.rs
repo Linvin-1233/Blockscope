@@ -57,7 +57,7 @@ impl Store<[f64; 3]> for Planar {
 
     fn push(&mut self, face: QuadRender<[f64; 3]>) {
         let z = face.points.map(|p| p[2]);
-        let depth = if face.plane == 0 {
+        let depth = if face.plane & 3 == 0 {
             // The table itself is indexed by u32, whose values are exact in f64.
             let index = self.depths.len();
             self.depths.push(z);
@@ -110,7 +110,7 @@ impl Planar {
     #[inline]
     pub(in crate::rasterizer) fn get(&self, index: u32) -> QuadRender<[f64; 3]> {
         let (face, d) = &self.faces[index as usize];
-        let z = if face.plane == 0 {
+        let z = if face.plane & 3 == 0 {
             self.depths[*d as usize]
         } else {
             [*d, 0., 0., 0.]

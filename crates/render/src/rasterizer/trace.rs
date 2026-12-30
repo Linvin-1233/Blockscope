@@ -85,9 +85,25 @@ pub(crate) fn fragments(
                     crate::depth::Plane::through(&ix.map(|i| world[i]), c)
                 };
                 if q.texture == NO_TEXTURE {
-                    buffer.rasterize_triangle::<false>(&pts, &colors, &uv, q.texture, layer, plane);
+                    buffer.rasterize_triangle::<false>(
+                        &pts,
+                        &colors,
+                        &uv,
+                        q.texture,
+                        layer,
+                        plane,
+                        super::project::Sampling::for_quad(q, c),
+                    );
                 } else {
-                    buffer.rasterize_triangle::<true>(&pts, &colors, &uv, q.texture, layer, plane);
+                    buffer.rasterize_triangle::<true>(
+                        &pts,
+                        &colors,
+                        &uv,
+                        q.texture,
+                        layer,
+                        plane,
+                        super::project::Sampling::for_quad(q, c),
+                    );
                 }
                 if depths[0].is_finite() {
                     hits.push(Fragment {

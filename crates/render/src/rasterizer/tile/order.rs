@@ -31,6 +31,7 @@ impl Samples {
             t.texture,
             RenderLayer::Translucent,
             plane,
+            t.sampling,
             Some(self),
         );
         for (i, list) in self.lists.iter_mut().enumerate() {
@@ -53,7 +54,19 @@ impl Samples {
 
 impl TileBuffer<'_> {
     pub(in crate::rasterizer) fn draw_glass(&mut self, visible: &mut [(usize, &Triangle)]) {
-        if visible.len() < 2 || !visible.iter().any(|(_, t)| t.large) {
+        if visible.len() < 2
+            || !visible.iter().any(|(_, t)| t.large)
+            || visible.iter().all(|(_, t)| {
+                // Front-facing display strips can span many blocks but
+                // have the same sorting key on every ray.
+                t.sampling.filtered()
+                    && t.cpu_geometry(self.camera).1.is_some_and(|p| {
+                        self.camera.right()[p.axis()] == 0.
+                            && self.camera.up()[p.axis()] == 0.
+                            && p.depth(self.camera, [0., 0.]).to_bits() == t.depth_key.to_bits()
+                    })
+            })
+        {
             visible.sort_unstable_by(|(i, a), (j, b)| {
                 b.depth_key.total_cmp(&a.depth_key).then_with(|| i.cmp(j))
             });
@@ -66,6 +79,7 @@ impl TileBuffer<'_> {
                     t.texture,
                     RenderLayer::Translucent,
                     plane,
+                    t.sampling,
                 );
             }
             return;
@@ -115,6 +129,7 @@ impl TileBuffer<'_> {
                     t.texture,
                     RenderLayer::Translucent,
                     plane,
+                    t.sampling,
                     Some(samples),
                 );
             } else {
@@ -125,6 +140,7 @@ impl TileBuffer<'_> {
                     t.texture,
                     RenderLayer::Translucent,
                     plane,
+                    t.sampling,
                     Some(samples),
                 );
             }

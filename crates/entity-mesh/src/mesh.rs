@@ -247,6 +247,7 @@ impl PageBuilder {
                 layer,
                 shade,
                 billboard,
+                display_scale: Default::default(),
             },
         )
     }
@@ -279,7 +280,7 @@ impl PageBuilder {
             uv: encode_uv(quad.uv[index]),
         });
         let normal = quad.normal.map(|v| v as f32);
-        let quad = if let Some(model) = model {
+        let mut packed = if let Some(model) = model {
             Quad::new_model_billboard(
                 vertices,
                 normal,
@@ -306,7 +307,8 @@ impl PageBuilder {
             )
             .with_billboard(quad.billboard)
         };
-        page.quads.push(quad);
+        packed.display_scale = quad.display_scale;
+        page.quads.push(packed);
         self.quads += 1;
         Ok(())
     }

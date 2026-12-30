@@ -79,7 +79,46 @@ pub(crate) fn try_display_quads<E>(
     } else {
         Transform::IDENTITY
     };
-
+    // Matrix and decomposed transforms share this path. Ignore roundoff
+    // from rotations stored as f32, and translations of any size.
+    use blockscope_mesh::DisplayScale;
+    let mut basis = [0, 1, 2].map(|axis| {
+        let v = orientation.apply_vector(
+            transformation.apply_vector(std::array::from_fn(|i| f64::from(i == axis))),
+        );
+        (v.iter().map(|x| x * x).sum::<f64>().sqrt(), v)
+    });
+    basis.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+    let axes = basis.map(|v| v.0);
+    let scale = if (axes[1] > 1. + 1e-6 && axes[0] < 1. - 1e-6)
+        || (axes[0] >= 1. - 1e-6 && axes[2] <= 1. + 1e-6)
+    {
+        // A panel enlarged in both dimensions can have arbitrarily small
+        // thickness. Preserve the existing coverage of these sheets.
+        DisplayScale::None
+    } else if axes[0] >= 1. - 1e-6 {
+        DisplayScale::Enlarged
+    } else {
+        let shift = if variant.display_kind == DisplayKind::Block && axes[1] < 1. - 1e-6 {
+            (-axes[0].log2()) as u8
+        } else {
+            0
+        };
+        let thin_axis = (0..3)
+            .find(|&i| {
+                billboard == BillboardMode::None
+                    && axes[0] < axes[1]
+                    && basis[0].1[i].abs() == axes[0]
+                    && basis[1].1[i] == 0.
+                    && basis[2].1[i] == 0.
+            })
+            .unwrap_or(3) as u8;
+        DisplayScale::Reduced { shift, thin_axis }
+    };
+    let mut emit = |mut quad: EntityQuad| {
+        quad.display_scale = scale;
+        emit(quad)
+    };
     match variant.display_kind {
         DisplayKind::Item => {
             let Some(value) = variant.source.get(&entity.data) else {

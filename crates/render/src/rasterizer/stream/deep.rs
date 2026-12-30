@@ -5,7 +5,8 @@ use super::{
     Camera, Mutex, RenderOptions, RenderPrecision, StreamTile, TextureSet, Triangle, Workers,
 };
 use crate::depth::Plane;
-use crate::rasterizer::geometry::{bounds, edge, sample_bounds, to_u8};
+use crate::rasterizer::geometry::{bounds, edge, open_edge, sample_rect, to_u8};
+use crate::rasterizer::project::Sampling;
 use crate::rasterizer::tile::blend;
 use crate::rasterizer::tile::sampler::Sampler;
 use blockscope_material::TextureFilter;
@@ -106,11 +107,17 @@ struct Face<'a> {
     colors: [[f32; 4]; 3],
     uvs: [[f32; 2]; 3],
     texture: &'a Sampler<'a>,
+    half_open: bool,
 }
 
 impl Face<'_> {
     #[inline]
-    fn sample(&self, p: [f64; 3], camera: &Camera, opaque: f64) -> Option<(f64, [f32; 4])> {
+    fn sample<const DISPLAY: bool>(
+        &self,
+        p: [f64; 3],
+        camera: &Camera,
+        opaque: f64,
+    ) -> Option<(f64, [f32; 4])> {
         let [x, y, _] = p;
         if x < self.rect[0] as f64
             || x >= self.rect[2] as f64 + 1.
@@ -134,6 +141,15 @@ impl Face<'_> {
             None => b0 * a[2] + b1 * b[2] + b2 * c[2],
         };
         if depth >= opaque {
+            return None;
+        }
+        if DISPLAY
+            && self.half_open
+            && [(b, c), (c, a), (a, b)]
+                .into_iter()
+                .zip(w)
+                .any(|((u, v), weight)| weight == 0. && open_edge(u, v, self.inv > 0.))
+        {
             return None;
         }
         let interp = |a: f32, b: f32, c: f32| {
@@ -347,7 +363,7 @@ fn bin(d: f64) -> i32 {
 }
 
 impl Stack<'_> {
-    fn resolve<const N: usize>(
+    fn resolve<const N: usize, const DISPLAY: bool>(
         &self,
         p: [f64; 3],
         opaque: f64,
@@ -363,7 +379,7 @@ impl Stack<'_> {
         let mut insert =
             |id: usize, exact: bool, len: &mut usize, ranks: &mut [(f64, usize); N]| {
                 let face = &self.faces[id];
-                let Some((depth, src)) = face.sample(p, self.camera, opaque) else {
+                let Some((depth, src)) = face.sample::<DISPLAY>(p, self.camera, opaque) else {
                     return;
                 };
                 let depth = if exact { depth } else { face.depth_key };
@@ -462,9 +478,9 @@ impl Stack<'_> {
             // A byte boundary may need a longer prefix. Keep the same
             // certificate and cap the second attempt before exact replay.
             if N == PREFIX {
-                return self.resolve::<{ 2 * PREFIX }>(p, opaque, initial, local);
+                return self.resolve::<{ 2 * PREFIX }, DISPLAY>(p, opaque, initial, local);
             }
-            return self.resolve::<0>(p, opaque, initial, local);
+            return self.resolve::<0, DISPLAY>(p, opaque, initial, local);
         }
         let mut dst = initial;
         for &s in front[..len].iter().rev() {
@@ -488,8 +504,11 @@ fn resolve(
         .map(|id| Sampler::new(set, id as u16, TextureFilter::Nearest).unwrap())
         .collect();
     let mut checked = vec![false; samplers.len()];
+    // One sampler per texture for ordinary glass. Only allocate extra
+    // slots if the window includes faces with individual mip levels.
+    let display = std::cell::OnceCell::new();
     let mut faces = Vec::with_capacity(triangles.len());
-    for t in triangles {
+    for (i, t) in triangles.iter().enumerate() {
         let (points, plane) = t.cpu_geometry(camera);
         let [a, b, c] = points;
         let area = edge(a, b, c);
@@ -506,13 +525,15 @@ fn resolve(
             .iter()
             .all(|v| v[0].abs() <= 32768. && v[1].abs() <= 32768.)
             || 128. * f64::EPSILON * span * span > 0.001 * area.abs()
-            || colors
-                .iter()
-                .any(|c| c[3] < 0.9 || c.iter().any(|v| !(0.0..=1.).contains(v)))
+            // Alpha is uniform. Byte RGB and AO are already in [0,1]
+            // before shading, so only exceptional shades need a full scan.
+            || colors[0][3] < 0.9
+            || (!(0.0..=1.).contains(&t.shade)
+                && colors.iter().flatten().any(|v| !(0.0..=1.).contains(v)))
         {
             return false;
         }
-        let Some(sampler) = samplers.get(t.texture as usize) else {
+        let Some(mut sampler) = samplers.get(t.texture as usize) else {
             return false;
         };
         let seen = &mut checked[t.texture as usize];
@@ -531,7 +552,27 @@ fn resolve(
             }
             *seen = true;
         }
-        let mut rect = sample_bounds(&points, area);
+        let uvs = t.uvs();
+        if t.sampling.filtered() {
+            let slots = display.get_or_init(|| {
+                (0..triangles.len())
+                    .map(|_| std::cell::OnceCell::new())
+                    .collect::<Vec<_>>()
+            });
+            sampler = slots[i].get_or_init(|| {
+                Sampler::display(
+                    set,
+                    t.texture,
+                    TextureFilter::Nearest,
+                    &points,
+                    &uvs,
+                    camera.supersample / area,
+                    t.sampling,
+                )
+                .unwrap()
+            });
+        }
+        let mut rect = sample_rect([x, y, u, v], area);
         // Match the bin clipping, including the inclusive upper tile.
         for (k, low, high) in [(0, x, u), (1, y, v)] {
             let bin = |s: f64| (s / f64::from(tile_size)) as i32;
@@ -546,8 +587,9 @@ fn resolve(
             rect,
             inv: area.recip(),
             colors,
-            uvs: t.uvs(),
+            uvs,
             texture: sampler,
+            half_open: t.sampling != Sampling::Regular,
         });
     }
     if faces.is_empty() {
@@ -561,7 +603,9 @@ fn resolve(
     let mut local = super::BinSet::new(width, height, tile_size);
     let mut narrow: [std::collections::HashMap<i32, Vec<usize>>; 3] = Default::default();
     let mut clip = [width, height, 0, 0];
+    let mut displays = false;
     for (i, f) in faces.iter().enumerate() {
+        displays |= f.half_open;
         for k in 0..2 {
             clip[k] = clip[k].min(f.rect[k].max(0) as u32);
             clip[k + 2] = clip[k + 2].max((f.rect[k + 2] + 1).max(0) as u32);
@@ -656,12 +700,13 @@ fn resolve(
                 let i = ((y - job.y0) * job.width + x - job.x0) as usize;
                 let opaque = tile.depths.get(i).copied().unwrap_or(f64::INFINITY);
                 let initial = tile.colors.get(i).copied().unwrap_or([0.; 4]);
-                let (color, n, full) = stack.resolve::<PREFIX>(
-                    [x as f64 + 0.5, y as f64 + 0.5, 0.],
-                    opaque,
-                    initial,
-                    nearby.get(i).map_or(&[], Vec::as_slice),
-                );
+                let p = [x as f64 + 0.5, y as f64 + 0.5, 0.];
+                let ids = nearby.get(i).map_or(&[][..], Vec::as_slice);
+                let (color, n, full) = if displays {
+                    stack.resolve::<PREFIX, true>(p, opaque, initial, ids)
+                } else {
+                    stack.resolve::<PREFIX, false>(p, opaque, initial, ids)
+                };
                 if n != 0 {
                     // This is the last pass and glass never writes depth.
                     if tile.colors.is_empty() {
@@ -695,102 +740,4 @@ fn resolve(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::super::{Background, TileJob, render_translucent_tile};
-    use super::*;
-
-    #[test]
-    fn a_rounding_boundary_requires_the_tail() {
-        // The two possible destinations straddle the 127/128 boundary.
-        let front = [[0.5, 0., 0., 0.25]; PREFIX];
-        let outputs = [0., 1.].map(|v| {
-            let mut dst = [v, v, v, 1.];
-            for &s in &front {
-                blend(&mut dst, s);
-            }
-            to_u8(dst[0])
-        });
-        assert_eq!(outputs, [127, 128]);
-        assert!(certified(&front).is_none());
-    }
-
-    #[test]
-    fn crossed_planes_closed_edges_and_equal_depth_follow_tile_order_above_one_million() {
-        let options = RenderOptions {
-            width: 8,
-            height: 8,
-            padding: 0.,
-            supersample: 1,
-            ..Default::default()
-        };
-        let camera = Camera::new(
-            &blockscope_scene::Bounds {
-                min: [0; 3],
-                max_exclusive: [1; 3],
-            },
-            &options,
-        )
-        .unwrap();
-        let mut set = TextureSet::new();
-        let texture = set.insert_rgba(1, 1, vec![255, 255, 255, 102]).unwrap();
-        let mut triangles: Vec<_> = (0..100)
-            .map(|i| Triangle {
-                large: i % 5 != 0,
-                points: [[0., 0., 0.], [8., 0., 0.], [0., 8., 0.]],
-                plane: if i % 3 == 0 { 1 } else { 3 },
-                color: if i % 2 == 0 {
-                    [255, 0, 0, 255]
-                } else {
-                    [0, 255, 0, 255]
-                },
-                shade: 1.,
-                ao: [3; 3],
-                uvs: [[0; 2]; 3],
-                texture,
-                depth_key: 1.,
-            })
-            .collect();
-        let make = || {
-            StreamTile::new(
-                TileJob {
-                    index: 0,
-                    x0: 0,
-                    y0: 0,
-                    width: 8,
-                    height: 8,
-                },
-                Background::Transparent,
-            )
-        };
-        let mut reference = make();
-        render_translucent_tile(
-            &mut reference,
-            &triangles,
-            0..triangles.len(),
-            &options,
-            Some(&set),
-            &camera,
-        );
-        let tile = Mutex::new(make());
-        // Extra submissions miss this tile. Their count must not disable
-        // prefix certification for the visible stack.
-        let mut outside = triangles[0].clone();
-        outside.points = [[9., 9., 0.], [10., 9., 0.], [9., 10., 0.]];
-        triangles.resize((1 << 20) + 1, outside);
-        render_memory(
-            std::slice::from_ref(&tile),
-            &triangles,
-            &options,
-            &Workers::new(1),
-            Some(&set),
-            &camera,
-            None,
-        );
-        let actual = tile.into_inner().unwrap();
-        assert_eq!(actual.colors.len(), reference.colors.len());
-        assert!(actual.counters.pixels_written < reference.counters.pixels_written);
-        for (a, b) in actual.colors.iter().zip(&reference.colors) {
-            assert_eq!(a.map(to_u8), b.map(to_u8));
-        }
-    }
-}
+mod tests;

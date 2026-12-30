@@ -2,6 +2,120 @@ use super::*;
 use crate::Camera;
 use blockscope_scene::Bounds;
 
+fn display_samples(mut triangles: Vec<Triangle>, textures: &TextureSet) -> [[u8; 4]; 4] {
+    let camera = Camera::new(
+        &Bounds {
+            min: [0; 3],
+            max_exclusive: [1; 3],
+        },
+        &RenderOptions {
+            supersample: 1,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let mut colors = [[0.; 4]; 4];
+    for t in &mut triangles {
+        t.sampling = Sampling::Filter;
+        *t = Triangle::decode_record(&t.encode_record(0)).1;
+    }
+    TileBuffer {
+        camera: &camera,
+        x0: 0,
+        y0: 0,
+        width: 2,
+        height: 2,
+        colors: &mut colors,
+        depths: &mut [f64::INFINITY; 4],
+        counters: &mut TileCounters::default(),
+        textures: Some(textures),
+        filter: TextureFilter::Nearest,
+    }
+    .draw_glass(&mut triangles.iter().enumerate().collect::<Vec<_>>());
+    colors.map(|c| c.map(to_u8))
+}
+
+#[test]
+fn front_parallel_display_strips_share_one_stable_tile_sort() {
+    let options = RenderOptions {
+        yaw: 0.,
+        elevation: 0.,
+        ..Default::default()
+    };
+    let camera = Camera::new(
+        &Bounds {
+            min: [-1; 3],
+            max_exclusive: [1; 3],
+        },
+        &options,
+    )
+    .unwrap();
+    let triangles = [-1., 1., 1.].map(|depth| {
+        let mut t = Triangle::for_test(depth);
+        t.sampling = Sampling::Average;
+        t.large = true;
+        t.plane = 3;
+        t.points = [[0., 0., -depth as f32], [8., 0., 0.], [0., 8., 0.]];
+        t
+    });
+    let mut visible: Vec<_> = triangles.iter().enumerate().collect();
+    TileBuffer {
+        camera: &camera,
+        x0: 0,
+        y0: 0,
+        width: 1,
+        height: 1,
+        colors: &mut [[0.; 4]],
+        depths: &mut [f64::INFINITY],
+        counters: &mut TileCounters::default(),
+        textures: None,
+        filter: TextureFilter::Nearest,
+    }
+    .draw_glass(&mut visible);
+    assert_eq!(visible.iter().map(|v| v.0).collect::<Vec<_>>(), [1, 2, 0]);
+}
+
+#[test]
+fn scaled_display_shared_edges_and_diagonals_blend_once() {
+    let mut triangles = vec![];
+    for x in [-1.5, 0.5] {
+        let [a, b, c, d] = [
+            [x, -0.5, 0.],
+            [x + 2., -0.5, 0.],
+            [x + 2., 1.5, 0.],
+            [x, 1.5, 0.],
+        ];
+        for points in [[a, b, c], [a, c, d]] {
+            let mut t = Triangle::for_test(0.);
+            t.points = points;
+            t.color[3] = 128;
+            triangles.push(t);
+        }
+    }
+    assert_eq!(
+        display_samples(triangles, &TextureSet::new()).map(|c| c[3]),
+        [128, 128, 0, 0]
+    );
+}
+
+#[test]
+fn scaled_display_filters_only_compressed_uv_axis_including_alpha() {
+    let mut set = TextureSet::new();
+    let mut t = Triangle::for_test(0.);
+    t.texture = set
+        .insert_rgba(
+            2,
+            2,
+            vec![255, 0, 0, 64, 0, 0, 0, 192, 0, 255, 0, 255, 0, 255, 0, 255],
+        )
+        .unwrap();
+    t.points = [[0., 0., 0.], [3., 0., 0.], [0., 3., 0.]];
+    t.uvs = [[0., 0.], [3., 0.], [0., 1.5]].map(blockscope_mesh::encode_uv);
+    let c = display_samples(vec![t], &set);
+    assert_eq!(c[0], [186, 0, 0, 145]);
+    assert_eq!(c[2], [0, 255, 0, 255]);
+}
+
 #[test]
 fn clipped_spans_match_closed_edge_tests_at_every_sample() {
     let camera = Camera::new(
@@ -55,6 +169,7 @@ fn clipped_spans_match_closed_edge_tests_at_every_sample() {
                         NO_TEXTURE,
                         RenderLayer::Opaque,
                         None,
+                        Sampling::Regular,
                     );
                     let [p, q, r] = points;
                     let sign = edge(p, q, r).signum();
@@ -123,6 +238,7 @@ fn occluded_prefix_preserves_the_first_visible_sample_and_counters() {
         NO_TEXTURE,
         RenderLayer::Opaque,
         Some(plane),
+        Sampling::Regular,
     );
     assert_eq!(colors[5], [5.5 / 8.0, 0.0, 0.0, 1.0]);
     assert_eq!(depths[5], z);

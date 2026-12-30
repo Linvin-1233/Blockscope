@@ -372,6 +372,7 @@ mod tests {
                     NO_TEXTURE,
                     RenderLayer::Opaque,
                     None,
+                    crate::rasterizer::project::Sampling::Regular,
                 );
             }
         }

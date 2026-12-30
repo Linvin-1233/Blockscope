@@ -19,6 +19,7 @@ pub struct Camera {
     up: [f64; 3],
     forward: [f64; 3],
     scale: f64,
+    pub(crate) supersample: f64,
     width: f64,
     height: f64,
     #[cfg(feature = "gpu")]
@@ -153,6 +154,7 @@ impl Camera {
             up,
             forward,
             scale,
+            supersample: f64::from(options.supersample),
             width,
             height,
             #[cfg(feature = "gpu")]

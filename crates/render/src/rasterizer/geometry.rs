@@ -72,7 +72,11 @@ fn exceeds_edge_error(
 // truncating these shifted bounds keeps a quarter pixel of slack on each side.
 // Retain the full scan window if edge roundoff could consume that slack.
 pub(super) fn sample_bounds(points: &[[f64; 3]; 3], area: f64) -> [i32; 4] {
-    let bbox @ [x0, y0, x1, y1] = bounds(points);
+    sample_rect(bounds(points), area)
+}
+
+#[inline]
+pub(super) fn sample_rect(bbox @ [x0, y0, x1, y1]: [f64; 4], area: f64) -> [i32; 4] {
     if exceeds_edge_error(bbox, 2.0, area.abs(), 0.25) {
         [
             (x0 + 0.25) as i32,
