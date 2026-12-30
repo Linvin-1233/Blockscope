@@ -32,7 +32,6 @@ pub(in crate::rasterizer) struct Planar {
 impl<P: Copy> QuadRender<P> {
     fn map<Q>(&self, f: impl FnMut(P) -> Q) -> QuadRender<Q> {
         QuadRender {
-            scaled_display: self.scaled_display,
             plane: self.plane,
             points: self.points.map(f),
             color: self.color,
@@ -58,7 +57,7 @@ impl Store<[f64; 3]> for Planar {
 
     fn push(&mut self, face: QuadRender<[f64; 3]>) {
         let z = face.points.map(|p| p[2]);
-        let depth = if face.plane == 0 {
+        let depth = if face.plane & 3 == 0 {
             // The table itself is indexed by u32, whose values are exact in f64.
             let index = self.depths.len();
             self.depths.push(z);
@@ -77,7 +76,6 @@ impl Store<[f64; 3]> for Planar {
 fn mixed_faces_preserve_plane_residuals_and_vertex_depths() {
     let mut table = Planar::default();
     let mut face = QuadRender {
-        scaled_display: false,
         plane: 0,
         points: [1., 2., 3., 4.].map(|z| [z, -z, z]),
         color: [255; 4],
@@ -112,7 +110,7 @@ impl Planar {
     #[inline]
     pub(in crate::rasterizer) fn get(&self, index: u32) -> QuadRender<[f64; 3]> {
         let (face, d) = &self.faces[index as usize];
-        let z = if face.plane == 0 {
+        let z = if face.plane & 3 == 0 {
             self.depths[*d as usize]
         } else {
             [*d, 0., 0., 0.]

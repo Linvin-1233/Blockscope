@@ -6,7 +6,7 @@ pub(super) use hidden::{DepthTile, guarded_quad_coverage};
 use super::TileProgress;
 use super::bin::{BinSet, TileJob};
 use super::geometry::{edge, open_edge, sample_bounds, to_u8};
-use super::project::{QuadPoint, QuadRender, QuadTable, Triangle, vertex_color};
+use super::project::{QuadPoint, QuadRender, QuadTable, Sampling, Triangle, vertex_color};
 use crate::{Background, RenderOptions};
 use blockscope_material::{EntityTexturePass, TextureFilter, TextureSet};
 use blockscope_mesh::{NO_TEXTURE, RenderLayer, decode_uv};
@@ -311,7 +311,8 @@ impl TileBuffer<'_> {
 
     pub(super) fn rasterize_quad<P: QuadPoint>(&mut self, quad: &QuadRender<P>) {
         let [a, b, c, d] = quad.points.map(QuadPoint::to_f64);
-        let plane = crate::depth::Plane::unpack(quad.plane, &[a, b, c]);
+        let plane = crate::depth::Plane::unpack(quad.plane & 3, &[a, b, c]);
+        let sampling = Sampling::decode(quad.plane >> 2);
         let ordinary = quad.texture == NO_TEXTURE
             || self.textures.is_none_or(|set| {
                 set.entity_texture_pass(quad.texture).is_none()
@@ -346,6 +347,7 @@ impl TileBuffer<'_> {
                     quad.texture,
                     quad.layer,
                     plane,
+                    sampling,
                 );
             } else {
                 self.rasterize_triangle::<false>(
@@ -355,6 +357,7 @@ impl TileBuffer<'_> {
                     quad.texture,
                     quad.layer,
                     plane,
+                    sampling,
                 );
             }
         };
@@ -366,6 +369,7 @@ impl TileBuffer<'_> {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn rasterize_triangle<const TEXTURED: bool>(
         &mut self,
         points: &[[f64; 3]; 3],
@@ -374,14 +378,15 @@ impl TileBuffer<'_> {
         texture: u16,
         layer: RenderLayer,
         plane: Option<crate::depth::Plane>,
+        sampling: Sampling,
     ) {
         if self.counters.samples_enabled {
             self.rasterize_triangle_impl::<TEXTURED, true>(
-                points, colors, uvs, texture, layer, plane, None,
+                points, colors, uvs, texture, layer, plane, sampling, None,
             );
         } else {
             self.rasterize_triangle_impl::<TEXTURED, false>(
-                points, colors, uvs, texture, layer, plane, None,
+                points, colors, uvs, texture, layer, plane, sampling, None,
             );
         }
     }
@@ -395,6 +400,7 @@ impl TileBuffer<'_> {
         texture: u16,
         layer: RenderLayer,
         plane: Option<crate::depth::Plane>,
+        sampling: Sampling,
         mut samples: Option<&mut order::Samples>,
     ) {
         let [p0, p1, p2] = *points;
@@ -445,7 +451,21 @@ impl TileBuffer<'_> {
             open_edge(p0, p1, positive),
         ];
         let filter = self.filter;
-        let sampled_texture = textures.and_then(|set| sampler::Sampler::new(set, texture, filter));
+        let sampled_texture = textures.and_then(|set| {
+            if sampling.filtered() {
+                sampler::Sampler::display(
+                    set,
+                    texture,
+                    filter,
+                    points,
+                    uvs,
+                    inverse * self.camera.supersample,
+                    sampling,
+                )
+            } else {
+                sampler::Sampler::new(set, texture, filter)
+            }
+        });
         let mut tested = 0u64;
         let mut depth_rejected = 0u64;
         let mut written = 0u64;
@@ -497,6 +517,11 @@ impl TileBuffer<'_> {
                 let w0 = t0 - edge0.dy * (px - edge0.ax);
                 let w1 = t1 - edge1.dy * (px - edge1.ax);
                 let w2 = t2 - edge2.dy * (px - edge2.ax);
+                if sampling != Sampling::Regular
+                    && ((w0 == 0. && open[0]) || (w1 == 0. && open[1]) || (w2 == 0. && open[2]))
+                {
+                    return false;
+                }
                 if positive {
                     w0 >= 0.0 && w1 >= 0.0 && w2 >= 0.0
                 } else {
@@ -708,76 +733,4 @@ pub(crate) fn blend_additive(destination: &mut [f32; 4], source: [f32; 4]) {
 mod coverage;
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::Camera;
-    use blockscope_scene::Bounds;
-
-    #[test]
-    fn local_reject_counters_reconstruct_every_tested_sample() {
-        let options = RenderOptions {
-            width: 64,
-            height: 64,
-            yaw: 0.0,
-            elevation: 0.0,
-            supersample: 1,
-            ..Default::default()
-        };
-        let camera = Camera::new(
-            &Bounds {
-                min: [0; 3],
-                max_exclusive: [1, 1, 1],
-            },
-            &options,
-        )
-        .unwrap();
-        let mut colors = vec![[0.0; 4]; 64 * 64];
-        let mut depths = vec![f64::INFINITY; 64 * 64];
-        let mut counters = TileCounters::new();
-        // Exercise the diagnostic implementation even though the process-wide
-        // switch is normally absent under parallel tests.
-        counters.samples_enabled = true;
-        let mut tile = TileBuffer {
-            camera: &camera,
-            x0: 0,
-            y0: 0,
-            width: 64,
-            height: 64,
-            colors: &mut colors,
-            depths: &mut depths,
-            counters: &mut counters,
-            textures: None,
-            filter: TextureFilter::Nearest,
-        };
-        let color = [[1.0; 4]; 3];
-        let uvs = [[0.0; 2]; 3];
-        let near = [[0., 0., 1.], [0., 1., 1.], [1., 1., 1.]].map(|p| camera.project(p));
-        let far = [[0., 0., 0.], [0., 1., 0.], [1., 1., 0.]].map(|p| camera.project(p));
-        tile.rasterize_triangle::<false>(
-            &near,
-            &color,
-            &uvs,
-            NO_TEXTURE,
-            RenderLayer::Opaque,
-            None,
-        );
-        tile.rasterize_triangle::<false>(&far, &color, &uvs, NO_TEXTURE, RenderLayer::Opaque, None);
-        tile.depths.fill(f64::INFINITY);
-        tile.rasterize_triangle::<false>(
-            &far,
-            &[[1., 1., 1., 0.]; 3],
-            &uvs,
-            NO_TEXTURE,
-            RenderLayer::Cutout,
-            None,
-        );
-        assert!(counters.samples[0].depth_rejected > 0);
-        assert!(counters.samples[1].texture_rejected > 0);
-        for class in counters.samples {
-            assert_eq!(
-                class.tested,
-                class.depth_rejected + class.texture_rejected + class.written
-            );
-        }
-    }
-}
+mod tests;

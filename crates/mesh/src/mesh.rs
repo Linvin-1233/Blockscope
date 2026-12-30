@@ -113,6 +113,19 @@ pub enum BillboardMode {
     Center,
 }
 
+/// Whole-display scale survives splitting the model into separate faces.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DisplayScale {
+    #[default]
+    None,
+    Enlarged,
+    /// Upper bound on the shortest block axis, in powers of one half.
+    Reduced {
+        shift: u8,
+        thin_axis: u8,
+    },
+}
+
 /// A renderable quad with its vertices and uniform material and lighting attributes.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Quad {
@@ -125,7 +138,7 @@ pub struct Quad {
     pub layer: RenderLayer,
     pub shade: bool,
     pub billboard: BillboardMode,
-    pub scaled_display: bool,
+    pub display_scale: DisplayScale,
 }
 
 impl Quad {
@@ -199,7 +212,7 @@ impl Quad {
             layer,
             shade,
             billboard: BillboardMode::None,
-            scaled_display: false,
+            display_scale: Default::default(),
         }
     }
 
@@ -232,7 +245,7 @@ impl Quad {
             layer,
             shade,
             billboard: BillboardMode::Center,
-            scaled_display: false,
+            display_scale: Default::default(),
         }
     }
 
@@ -704,7 +717,7 @@ mod tests {
             layer: RenderLayer::Opaque,
             shade: false,
             billboard: BillboardMode::Center,
-            scaled_display: false,
+            display_scale: Default::default(),
         };
         let mesh = Mesh {
             pages: vec![MeshPage {

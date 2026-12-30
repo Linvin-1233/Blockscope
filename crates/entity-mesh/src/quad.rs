@@ -13,7 +13,7 @@ pub struct EntityQuad {
     pub layer: RenderLayer,
     pub shade: bool,
     pub billboard: BillboardMode,
-    pub scaled_display: bool,
+    pub display_scale: blockscope_mesh::DisplayScale,
 }
 
 impl EntityQuad {
@@ -35,7 +35,7 @@ impl EntityQuad {
             layer,
             shade,
             billboard: BillboardMode::None,
-            scaled_display: false,
+            display_scale: Default::default(),
         }
     }
 
@@ -99,7 +99,7 @@ impl EntityQuad {
             layer: quad.layer.unwrap_or(fallback_layer),
             shade: quad.shade,
             billboard: BillboardMode::None,
-            scaled_display: false,
+            display_scale: Default::default(),
         }
     }
 }

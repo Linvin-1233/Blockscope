@@ -78,7 +78,7 @@ fn text_quad(
         layer: quad.layer,
         shade: false,
         billboard,
-        scaled_display: false,
+        display_scale: Default::default(),
     }
 }
 

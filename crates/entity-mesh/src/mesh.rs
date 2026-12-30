@@ -247,7 +247,7 @@ impl PageBuilder {
                 layer,
                 shade,
                 billboard,
-                scaled_display: false,
+                display_scale: Default::default(),
             },
         )
     }
@@ -307,7 +307,7 @@ impl PageBuilder {
             )
             .with_billboard(quad.billboard)
         };
-        packed.scaled_display = quad.scaled_display;
+        packed.display_scale = quad.display_scale;
         page.quads.push(packed);
         self.quads += 1;
         Ok(())

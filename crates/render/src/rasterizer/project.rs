@@ -1,4 +1,6 @@
 mod compact;
+mod sampling;
+pub(super) use sampling::Sampling;
 mod coverage;
 pub(in crate::rasterizer) mod occlusion;
 pub(super) mod planar;
@@ -201,8 +203,11 @@ pub(super) fn push_page_quads_with_depth<P: QuadPoint>(
         let layer = quad.layer;
         let pass = textures.and_then(|set| set.entity_texture_pass(texture));
         let mut projected = world.map(|p| camera.project(p));
-        let shared_projection = pass.is_some() || layer == RenderLayer::Translucent;
-        let local = if shared_projection && options.precision == RenderPrecision::Exact {
+        let sampling = Sampling::for_quad(quad, camera);
+        let aligned = sampling.align(quad, camera, &world, &mut projected);
+        let shared_projection = aligned || pass.is_some() || layer == RenderLayer::Translucent;
+        let local = if !aligned && shared_projection && options.precision == RenderPrecision::Exact
+        {
             lossless_points(world, camera)
         } else {
             None
@@ -252,7 +257,7 @@ pub(super) fn push_page_quads_with_depth<P: QuadPoint>(
                 let (plane, points) =
                     compact::encode(local.as_ref(), indices, &world, points, camera);
                 translucent.push(Triangle {
-                    scaled_display: quad.scaled_display,
+                    sampling,
                     large,
                     plane,
                     points,
@@ -273,13 +278,12 @@ pub(super) fn push_page_quads_with_depth<P: QuadPoint>(
                     quads.len() as u32,
                 );
             }
-            if pass.is_some() {
+            if pass.is_some() || aligned {
                 projected = raster_points;
             }
             let plane = crate::depth::Plane::pack(&world, camera, &mut projected);
             quads.push(QuadRender {
-                scaled_display: quad.scaled_display,
-                plane,
+                plane: plane | ((sampling as u8) << 2),
                 points: projected.map(P::from_f64),
                 color: quad.color,
                 shade,
@@ -365,7 +369,7 @@ pub(super) fn push_page_translucent(
             }
             let depth_key = (points[0][2] + points[1][2] + points[2][2]) / 3.0;
             translucent.push(Triangle {
-                scaled_display: quad.scaled_display,
+                sampling: Sampling::Regular,
                 large: spans_blocks(&world),
                 plane: 0,
                 points: points.map(|point| point.map(|value| value as f32)),
@@ -583,8 +587,7 @@ impl QuadPoint for [f32; 3] {
 /// are reconstructed when the quad is rasterized into a tile.
 #[derive(Debug, Clone)]
 pub(super) struct QuadRender<P> {
-    pub(super) scaled_display: bool,
-    /// Zero for vertex depths, otherwise the packed world-plane tag.
+    /// Low two bits: depth plane (zero for vertex depths). Next two: sampling.
     pub(super) plane: u8,
     pub(super) points: [P; 4],
     pub(super) color: [u8; 4],
@@ -606,7 +609,7 @@ pub(super) enum QuadTable {
 /// kept separate from the quad table.
 #[derive(Debug, Clone)]
 pub(super) struct Triangle {
-    pub(super) scaled_display: bool,
+    pub(super) sampling: Sampling,
     pub(super) large: bool,
     /// CPU geometry tag. The GPU always uses projected vertex depths.
     pub(super) plane: u8,
@@ -668,7 +671,7 @@ impl Triangle {
         debug_assert_eq!(offset, 73);
         out[offset] = self.plane;
         out[offset + 1] = u8::from(self.large);
-        out[offset + 2] = u8::from(self.scaled_display);
+        out[offset + 2] = self.sampling as u8;
         out
     }
 
@@ -709,7 +712,7 @@ impl Triangle {
             Self {
                 plane: bytes[73],
                 large: bytes[74] != 0,
-                scaled_display: bytes[75] != 0,
+                sampling: Sampling::decode(bytes[75]),
                 points,
                 color,
                 shade,
@@ -737,7 +740,7 @@ impl Triangle {
     pub(super) fn for_test(depth_key: f64) -> Self {
         Self {
             large: false,
-            scaled_display: false,
+            sampling: Sampling::Regular,
             plane: 0,
             points: [[0.0; 3]; 3],
             color: [255; 4],
