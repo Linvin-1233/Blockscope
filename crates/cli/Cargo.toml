@@ -56,7 +56,8 @@ serde_json.workspace = true
 tempfile.workspace = true
 serde.workspace = true
 
-[dev-dependencies]
+blockscope-parallel = { path = "../parallel", version = "0.6.1" }
+zlib-rs = "0.6"
 png.workspace = true
 
 [target.'cfg(windows)'.dependencies]

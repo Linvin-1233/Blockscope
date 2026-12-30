@@ -17,13 +17,15 @@ struct Witness {
 }
 
 impl Witness {
-    fn largest(camera: &Camera, block: &ResolvedBlock) -> [Self; 3] {
+    fn largest(camera: &Camera, block: &ResolvedBlock, boundary: bool) -> [Self; 3] {
         let d = camera.forward();
         let mut best = [Self::default(); 3];
         // Bound traversal cost to one large projected rectangle per axis.
         let mut area = [0.05; 3];
         for q in &block.model.quads {
-            if q.cullface.is_some() || q.layer.unwrap_or(block.layer) != RenderLayer::Opaque {
+            if q.cullface.is_some() != boundary
+                || q.layer.unwrap_or(block.layer) != RenderLayer::Opaque
+            {
                 continue;
             }
             let Some(a) =
@@ -37,6 +39,11 @@ impl Witness {
                 continue;
             }
             let p = q.vertices;
+            if let Some(face) = q.cullface
+                && (face.normal() != q.normal || p[0][a] != if d[a] > 0. { 0. } else { 16. })
+            {
+                continue;
+            }
             // Require exact page-local translations and cyclic corners.
             if !p.iter().all(|x| {
                 x[a] == p[0][a]
@@ -66,7 +73,9 @@ impl Witness {
                 };
             }
         }
-        best.sort_by_key(|w| w.hi == [0.; 2]);
+        if !boundary {
+            best.sort_by_key(|w| w.hi == [0.; 2]);
+        }
         best
     }
     #[inline]
@@ -98,11 +107,11 @@ impl Witness {
 
 pub(super) struct Models {
     flags: [u8; 256],
-    entries: Vec<[Witness; 3]>,
+    entries: Vec<[[Witness; 3]; 2]>,
 }
 impl Models {
     pub(super) fn can_cover(camera: &Camera, block: &ResolvedBlock) -> bool {
-        Witness::largest(camera, block)[0].hi != [0.; 2]
+        Witness::largest(camera, block, false)[0].hi != [0.; 2]
     }
 
     pub(super) fn new() -> Self {
@@ -115,8 +124,11 @@ impl Models {
         self.flags[usize::from(id)]
     }
     pub(super) fn register(&mut self, camera: &Camera, block: &ResolvedBlock, flags: u8) -> u8 {
-        let faces = Witness::largest(camera, block);
-        if faces[0].hi == [0.; 2] {
+        let faces = [
+            Witness::largest(camera, block, false),
+            Witness::largest(camera, block, true),
+        ];
+        if faces[0][0].hi == [0.; 2] && faces[1].iter().all(|w| w.hi == [0.; 2]) {
             return flags;
         }
         if let Some(i) = self
@@ -143,14 +155,21 @@ impl Models {
         o: [f64; 3],
         d: [f64; 3],
         p: [i32; 3],
-        near: f64,
-        far: f64,
+        [near, far]: [f64; 2],
+        entry: Option<usize>,
     ) -> bool {
         let index = usize::from(id);
         if !(FIRST_MODEL..usize::from(EMPTY_FOUR)).contains(&index) {
             return false;
         }
-        for w in &self.entries[index - FIRST_MODEL] {
+        let [inside, boundary] = &self.entries[index - FIRST_MODEL];
+        if let Some(a) = entry {
+            let w = &boundary[a];
+            if w.hi != [0.; 2] && w.covers(o, d, p, near, far) {
+                return true;
+            }
+        }
+        for w in inside {
             if w.hi == [0.; 2] {
                 break;
             }

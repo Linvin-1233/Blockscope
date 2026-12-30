@@ -133,12 +133,12 @@ MP4 使用 H.264，宽高必须是偶数，背景必须不透明。视频默认�
 ### 网格内存
 
 ```sh
-blockscope render model.litematic --stream-mesh --greedy-mesh --threads 4 --output large.png
+blockscope render model.litematic --stream-mesh --threads 4 --output large.png
 ```
 
 `--stream-mesh` 分批构建和渲染网格，默认为 `auto`，不带值表示 `on`；`off` 保留完整网格。
 
-`--greedy-mesh` 合并材质、光照相同的共面单位面，可减少大型平墙、地板和重复结构的网格规模。`--quantize-mesh` 将流体和植物顶点对齐到 1/1440 格，以减少内存占用，但可能改变边缘像素。两项默认均关闭。
+`mesh --greedy-mesh` 合并材质和光照相同的共面单位面。`render` 和 `bench` 兼容此参数，保留原始面以保持像素一致。`--quantize-mesh` 将流体和植物顶点对齐到 1/1440 格，以减少内存占用，但可能改变边缘像素。两项默认均关闭。
 
 `--threads 0` 使用可用并行度，最多 256 个线程。多个任务同时运行时，可减少每个任务的线程数。
 

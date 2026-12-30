@@ -230,7 +230,12 @@ impl StreamingRenderer<'_> {
                 overhang |= flag & OVERHANG != 0;
                 props[i] = if sparse && state.is_air() {
                     empty::AIR
-                } else if enabled && !solid && !fluid && !state.is_air() {
+                } else if enabled
+                    && !solid
+                    && !fluid
+                    && !state.is_air()
+                    && !state.name.ends_with("end_gateway")
+                {
                     witnesses.register(&self.camera, &b, flag)
                 } else {
                     flag
@@ -553,6 +558,7 @@ fn trace(
     let stride = [1, size[0] * size[2], size[0]];
     let mut i = (0..3).map(|a| p[a] as usize * stride[a]).sum::<usize>();
     let mut blocked = false;
+    let mut previous = None;
     let mut steps = 1;
     loop {
         steps += 1;
@@ -570,7 +576,10 @@ fn trace(
         };
         let edge = t[a];
         let id = cells[i];
-        if witnesses.covers(id, o, d, p, near, edge) {
+        // A boundary face survives should_cull only across a non-occluding
+        // neighbor of a different state. Equal states share the same model code.
+        let exposed = (!blocked && previous != Some(id)).then_some(entry);
+        if witnesses.covers(id, o, d, p, [near, edge], exposed) {
             break;
         }
         // A full cube may have no entry face. Even cutout leaves can cause
@@ -608,6 +617,7 @@ fn trace(
             }
         }
         blocked = flag & CULLS_NEIGHBOR != 0;
+        previous = Some(id);
         entry = a;
         p[a] += step[a];
         if p[a] as usize >= size[a] {

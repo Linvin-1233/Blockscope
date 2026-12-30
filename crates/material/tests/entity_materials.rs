@@ -342,6 +342,23 @@ fn scene(entities: Vec<Entity>) -> Scene {
 }
 
 #[test]
+fn old_armor_stand_can_use_the_renamed_sheet() {
+    let dir = tempfile::tempdir().unwrap();
+    write_texture(
+        dir.path(),
+        "entity/armorstand/armorstand",
+        [12, 34, 56, 255],
+    );
+    let mut source = AssetSource::new();
+    source.add_dir(dir.path()).unwrap();
+    let set = EntityMaterialSet::open(source).unwrap();
+    let stand = entity("minecraft:armor_stand", NbtCompound::default());
+    let material = set.resolve(&stand, 3465);
+    assert!(material.textures[0].texture.is_some());
+    assert!(set.textures().missing_paths().is_empty());
+}
+
+#[test]
 fn resolves_parts_textures_and_per_texture_tints() {
     let (_dir, source) = source();
     let set = EntityMaterialSet::open_with_catalog(source, catalog());

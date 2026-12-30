@@ -20,6 +20,7 @@ blockscope-item = { path = "../item", version = "0.6.1" }
 blockscope-material = { path = "../material", version = "0.6.1" }
 blockscope-mesh = { path = "../mesh", version = "0.6.1" }
 blockscope-nbt = { path = "../nbt", version = "0.6.1" }
+blockscope-parallel = { path = "../parallel", version = "0.6.1" }
 blockscope-scene = { path = "../scene", version = "0.6.1" }
 blockscope-text = { path = "../text", version = "0.6.1" }
 md-5.workspace = true

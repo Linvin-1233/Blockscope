@@ -20,7 +20,7 @@ blockscope bench model.litematic --backend cpu --threads 4 --iterations 5 --json
 blockscope bench model.litematic --backend gpu --threads 4 --iterations 5 --json
 ```
 
-`bench` parses the file and builds a complete mesh once, reporting `parseMs` and `meshMs` separately. Each iteration renders and encodes a PNG in memory without writing a file. `backend` identifies the last iteration's backend; `renderMs.median` summarizes rendering time. `totalMs` summarizes the sum of render and encode times for each iteration. It excludes preparation and need not equal the sum of the two medians.
+`bench` parses the scene once (`parseMs`) and prepares materials, bounds and backend once. Each iteration runs the same single-view mesh stream as default `render` and encodes a PNG in memory. `totalMs` sums streamed mesh generation, rendering (`renderMs`) and encoding (`pngMs`) per iteration. It excludes one-time setup, process startup and file output. `meshMs` includes preparation after parsing and median streamed build time, so do not add it to `totalMs`. `mesh` counts the final iteration's geometry; `meshBytes` is zero because no full mesh is retained. Use `peakRssBytes` for process memory where available. `backend` identifies the final iteration’s backend.
 
 The first iteration can include GPU initialization. Whole-command `render` timing includes process startup and file output and is the relevant measure for one process per image. Repeated requests require [service latency](/performance-preview) measurements; moving cameras require [frame-time](/performance-interactive) measurements.
 

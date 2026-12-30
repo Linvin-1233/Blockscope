@@ -1,3 +1,9 @@
+## Still PNG
+
+- [x] B1 render 加 greedy 保留原圖與三角形。
+- [x] B2 bench 按 render 串流建模，保留 JSON。
+- [x] B3 4K 像素、大小、峰值與速度比對；兩台 1080p 複測及 i7 與 Tuff 的 4K 對照。
+
 ## PR 55 review
 
 - [x] B1 NBT 清單、陣列成長不超過計帳容量，截斷輸入仍分段配置。

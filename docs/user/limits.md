@@ -14,7 +14,7 @@ At the default 2× supersampling, a 4096 × 4096 PNG requires 67,108,864 samples
 | Resource | Limit |
 | --- | --- |
 | Input file | 64 MiB, regular files only |
-| Decompressed NBT | 16 GiB for local `render`, 512 MiB otherwise |
+| Decompressed NBT | 16 GiB for local `render` and `bench`, 512 MiB otherwise |
 | Memory allocated during NBT decoding | 512 MiB |
 | NBT nesting depth and tag count | 64 levels and 4,000,000 tags |
 | Individual NBT values | 1 MiB per string, 4,000,000 entries per list, 64,000,000 elements per array |

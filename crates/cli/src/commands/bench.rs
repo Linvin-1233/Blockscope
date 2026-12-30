@@ -1,13 +1,11 @@
 use crate::ui::progress::Progress;
 use crate::ui::{self, ACCENT, BOLD, MUTED};
 use crate::{
-    AssetArgs, CliError, LimitArgs, MeshOptionArgs, PreparedScene, apply_render_limits,
-    load_materials, load_scene, mesh_limits, parse_texture_filter, warn_forced,
+    AssetArgs, CliError, LimitArgs, MeshOptionArgs, apply_render_limits, load_materials,
+    mesh_limits, parse_texture_filter, warn_forced,
 };
 use blockscope_render::{
-    Background, LightingProfile, RenderBackend, RenderOptions, RenderPrecision, render_mesh,
-    render_mesh_with_progress, render_mesh_with_textures, render_mesh_with_textures_and_progress,
-    will_stream, write_png,
+    Background, LightingProfile, RenderBackend, RenderOptions, RenderPrecision,
 };
 use clap::Args;
 use std::path::PathBuf;
@@ -108,42 +106,25 @@ pub(crate) fn run(args: BenchArgs) -> Result<(), CliError> {
 
     let parse_started = Instant::now();
     let parse_stage = progress.stage("Parsing scene");
-    let (_, scene) = load_scene(
-        &args.file,
-        args.limits.force_limits,
-        args.limits.ignore_block_entity_nbt,
-    )?;
+    let scene = crate::load_render_scene(&args.file, args.limits)?;
     parse_stage.finish();
-    let parse_ms = parse_started.elapsed().as_secs_f64() * 1000.0;
-
-    let bar = progress.bar("Building mesh");
-    let prepared = {
-        let update = |done, total| bar.update(done, total);
-        crate::prepare_scene_with_progress(
-            scene,
-            materials.as_ref(),
-            &mesh_limits(args.limits.force_limits),
-            blockscope_entity_mesh::ScenePreparationOptions {
-                threads: args.threads,
-                mesh: args.mesh.options(),
-                content: args.content.options(),
-                ..Default::default()
-            },
-            Some(&update),
-        )
-    };
-    bar.finish();
-    let prepared = prepared?;
-    let PreparedScene {
-        scene,
-        mesh,
-        snapshot,
-        textures,
-        render_bounds,
-        mesh_ms,
-        report: mut content_report,
-    } = prepared;
-    crate::note_ignored_block_entity_nbt(&mut content_report, args.limits.ignore_block_entity_nbt);
+    let parse_ms = parse_started.elapsed().as_secs_f64() * 1000.;
+    let started = Instant::now();
+    let limits = mesh_limits(args.limits.force_limits);
+    let mesh = args.mesh.still_options();
+    let mut prepared = blockscope_entity_mesh::prepare_scene_stream(
+        &scene,
+        materials.as_ref(),
+        &limits,
+        blockscope_entity_mesh::ScenePreparationOptions {
+            threads: args.threads,
+            mesh,
+            content: args.content.options(),
+            ..Default::default()
+        },
+    )
+    .map_err(|error| CliError::input(error.to_string()))?;
+    crate::note_ignored_block_entity_nbt(&mut prepared.report, args.limits.ignore_block_entity_nbt);
     let mut options = RenderOptions {
         width: args.width,
         height: args.height,
@@ -159,91 +140,46 @@ pub(crate) fn run(args: BenchArgs) -> Result<(), CliError> {
         precision,
         ..Default::default()
     };
-    options.render_bounds = render_bounds;
+    options.render_bounds = Some(prepared.render_bounds);
     apply_render_limits(args.limits.force_limits, &mut options);
     options.validate().map_err(CliError::from)?;
-    if options.backend != RenderBackend::Cpu && crate::mesh_requires_cpu(&mesh, textures.as_ref()) {
-        options.backend = RenderBackend::Cpu;
-    }
-
-    let mut render_samples = Vec::with_capacity(args.iterations as usize);
-    let mut png_samples = Vec::with_capacity(args.iterations as usize);
-    let mut png_bytes = 0u64;
-    let mut last_output = None;
-
+    let backend = crate::stream_backend(&scene, &prepared, &options, 1, &limits, mesh)?;
+    let prepare_ms = started.elapsed().as_secs_f64() * 1000.;
+    let mut mesh_samples = Vec::new();
+    let mut render_samples = Vec::new();
+    let mut png_samples = Vec::new();
+    let mut last = None;
     for iteration in 0..args.iterations {
-        let display_backend = if options.backend == RenderBackend::Auto {
-            crate::backend_decision(
-                &scene,
-                &options,
-                mesh.statistics.quads,
-                false,
-                textures.as_ref(),
-                1,
-            )
-            .backend
-        } else {
-            options.backend
-        };
-        let gpu = display_backend == RenderBackend::Gpu;
-        let streaming = !gpu && will_stream(&mesh, &options);
-        let show_tile_progress = !gpu && !streaming;
-        let render_bar = show_tile_progress.then(|| progress.bar("Rendering"));
-        if let Some(bar) = &render_bar {
-            bar.message(format!("Rendering {}/{}", iteration + 1, args.iterations));
-        }
-        let render_stage = (gpu || streaming).then(|| {
-            progress.stage(if gpu {
-                "Rendering (gpu)"
-            } else {
-                "Rendering (streaming)"
-            })
-        });
-        let render_started = Instant::now();
-        let output = {
-            let update = |done, total| {
-                if let Some(bar) = &render_bar {
-                    bar.update(done, total);
-                }
-            };
-            match (&textures, show_tile_progress) {
-                (Some(textures), true) => render_mesh_with_textures_and_progress(
-                    &scene, &mesh, &options, textures, &update,
-                )
-                .map_err(CliError::from)?,
-                (None, true) => render_mesh_with_progress(&scene, &mesh, &options, &update)
-                    .map_err(CliError::from)?,
-                (Some(textures), false) => {
-                    render_mesh_with_textures(&scene, &mesh, &options, textures)
-                        .map_err(CliError::from)?
-                }
-                (None, false) => render_mesh(&scene, &mesh, &options).map_err(CliError::from)?,
-            }
-        };
-        if let Some(bar) = render_bar {
-            bar.finish();
-        }
-        if let Some(stage) = render_stage {
-            stage.finish();
-        }
-        render_samples.push(render_started.elapsed().as_secs_f64() * 1000.0);
-
+        let bar = progress.bar("Building and rendering mesh");
+        bar.message(format!("Rendering {}/{}", iteration + 1, args.iterations));
+        let update = |done, total| bar.update(done, total);
+        let (output, build_ms, render_ms, stats) =
+            crate::stream_view(&scene, &prepared, &options, backend, Some(&update), false)?;
+        bar.finish();
+        mesh_samples.push(build_ms);
+        render_samples.push(render_ms);
         let png_stage = progress.stage("Encoding PNG");
         let png_started = Instant::now();
         let mut bytes = Vec::new();
-        write_png(&output, &mut bytes).map_err(CliError::from)?;
+        crate::still_png::write(&output, &mut bytes, options.threads)?;
         png_stage.finish();
         png_samples.push(png_started.elapsed().as_secs_f64() * 1000.0);
 
-        png_bytes = bytes.len() as u64;
-        last_output = Some(output);
+        if iteration + 1 == args.iterations {
+            last = Some((output, stats, bytes.len() as u64));
+        }
     }
-
-    let output = last_output.expect("iterations is positive");
+    let (output, stats, png_bytes) = last.expect("iterations is positive");
+    let mesh_ms = prepare_ms + summarize(&mesh_samples).median;
+    let content_report = &prepared.report;
+    let diagnostics = materials
+        .as_ref()
+        .map(|_| &content_report.resources.materials);
     let totals: Vec<f64> = render_samples
         .iter()
         .zip(&png_samples)
-        .map(|(render, png)| render + png)
+        .zip(&mesh_samples)
+        .map(|((render, png), build)| render + png + build)
         .collect();
     let render = summarize(&render_samples);
     let png = summarize(&png_samples);
@@ -265,19 +201,19 @@ pub(crate) fn run(args: BenchArgs) -> Result<(), CliError> {
             "renderMs": timing_json(&render),
             "pngMs": timing_json(&png),
             "totalMs": timing_json(&total),
-            "mesh": mesh.statistics,
-            "meshBytes": mesh.heap_bytes(),
+            "mesh": stats,
+            "meshBytes": 0,
             "renderStatistics": output.statistics,
-            "renderReport": crate::render_report_json(&content_report, output.statistics.backend_used.as_str())?,
+            "renderReport": crate::render_report_json(content_report, output.statistics.backend_used.as_str())?,
             "pngBytes": png_bytes,
             "rgbaBytes": output.rgba.len() as u64,
             "peakRssBytes": peak_rss,
-            "materials": snapshot.as_ref().map(|snapshot| snapshot.diagnostics().clone()),
+            "materials": diagnostics,
         });
         let json = serde_json::to_string_pretty(&report).map_err(CliError::internal)?;
         println!("{json}");
     } else {
-        crate::print_content_diagnostics(&content_report)?;
+        crate::print_content_diagnostics(content_report)?;
         ui::outln!(
             "{MUTED}file:{MUTED:#} {ACCENT}{}{ACCENT:#}",
             args.file.display()
@@ -303,10 +239,10 @@ pub(crate) fn run(args: BenchArgs) -> Result<(), CliError> {
         print_timing("total", &total);
         ui::outln!(
             "{MUTED}mesh:{MUTED:#} {} pages, {} quads, {} vertices, {} bytes",
-            mesh.statistics.pages,
-            mesh.statistics.quads,
-            mesh.statistics.vertices,
-            mesh.heap_bytes()
+            stats.pages,
+            stats.quads,
+            stats.vertices,
+            0
         );
         ui::outln!(
             "{MUTED}buffers:{MUTED:#} {} rgba bytes, {} png bytes",
@@ -316,8 +252,7 @@ pub(crate) fn run(args: BenchArgs) -> Result<(), CliError> {
         if let Some(peak_rss) = peak_rss {
             ui::outln!("{MUTED}peak rss:{MUTED:#} {} bytes", peak_rss);
         }
-        if let Some(snapshot) = &snapshot {
-            let diagnostics = snapshot.diagnostics();
+        if let Some(diagnostics) = diagnostics {
             ui::outln!(
                 "{MUTED}materials:{MUTED:#} pack {} states, chest {} states, fallback {} states, missing models {} missing textures {}",
                 diagnostics.pack_models,

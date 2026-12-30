@@ -18,6 +18,7 @@ mod commands;
 mod file_io;
 mod runtime;
 mod serve;
+mod still_png;
 mod supervise;
 mod ui;
 mod video;
@@ -83,7 +84,7 @@ enum Command {
 #[derive(Debug, Args, Clone, Copy, Default)]
 pub(crate) struct MeshOptionArgs {
     /// Merge coplanar faces with identical material and lighting into larger
-    /// quads. Most useful for large flat or repetitive surfaces.
+    /// quads. Accepted but ignored by render and bench to preserve pixels.
     #[arg(long)]
     greedy_mesh: bool,
     /// Round fractional fluid and plant vertices to a 1/1440 block grid. Lower
@@ -93,6 +94,14 @@ pub(crate) struct MeshOptionArgs {
 }
 
 impl MeshOptionArgs {
+    pub(crate) const fn still_options(self) -> MeshBuildOptions {
+        // Merging changes triangle coverage and bypasses visibility filtering.
+        MeshBuildOptions {
+            greedy: false,
+            ..self.options()
+        }
+    }
+
     pub(crate) const fn options(self) -> MeshBuildOptions {
         MeshBuildOptions {
             greedy: self.greedy_mesh,

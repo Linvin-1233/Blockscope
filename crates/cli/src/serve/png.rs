@@ -118,7 +118,7 @@ pub(super) fn render(
         let mut mesh_total = mesh_started.elapsed().as_secs_f64() * 1000.0;
         let mut render_total = 0.0;
         for options in &view_options {
-            let (output, mesh_ms, render_ms) = crate::stream_view(
+            let (output, mesh_ms, render_ms, _) = crate::stream_view(
                 &entry.scene,
                 &prepared_stream,
                 options,

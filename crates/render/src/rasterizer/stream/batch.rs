@@ -74,14 +74,16 @@ impl<'a> StreamingRenderer<'a> {
 }
 
 impl MeshBatchSink<RenderError> for BatchedRenderer<'_, '_> {
+    fn parallel_entity_filter(&self) -> Option<impl Fn([f32; 3], u16) -> bool + Sync + '_> {
+        let camera = &self.renderer.camera;
+        let textures = self.renderer.textures;
+        Some(move |normal, texture| {
+            super::super::project::visible_normal(camera, normal, textures, texture).is_some()
+        })
+    }
+
     fn keep_entity_face(&self, normal: [f32; 3], texture: u16) -> bool {
-        super::super::project::visible_normal(
-            &self.renderer.camera,
-            normal,
-            self.renderer.textures,
-            texture,
-        )
-        .is_some()
+        self.parallel_entity_filter().unwrap()(normal, texture)
     }
 
     fn prepare(&mut self, workers: usize, quads: usize) -> Option<impl FnOnce() + Send + '_> {

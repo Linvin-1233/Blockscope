@@ -6,7 +6,7 @@ use blockscope_entity_mesh::PreparedSceneStream;
 use blockscope_mesh::estimate_mesh_quads;
 #[cfg(not(feature = "gpu"))]
 use blockscope_mesh::{BlockCatalog, NO_TEXTURE};
-use blockscope_mesh::{MeshBuildOptions, MeshLimits, MeshPage, PageProgress};
+use blockscope_mesh::{MeshBuildOptions, MeshLimits, MeshPage, MeshStatistics, PageProgress};
 #[cfg(feature = "gpu")]
 use blockscope_render::GpuRenderSession;
 #[cfg(not(feature = "gpu"))]
@@ -69,7 +69,7 @@ pub(crate) fn render_stream_pages(
     progress: Option<PageProgress<'_>>,
     render: impl FnMut(&[MeshPage]) -> Result<(), RenderError>,
 ) -> Result<(f64, f64), CliError> {
-    let (mesh_ms, render_ms, _) = draw_stream(prepared, progress, render)?;
+    let (mesh_ms, render_ms, _, _) = draw_stream(prepared, progress, render)?;
     Ok((mesh_ms, render_ms))
 }
 
@@ -77,7 +77,7 @@ fn draw_stream(
     prepared: &PreparedSceneStream<'_>,
     progress: Option<PageProgress<'_>>,
     mut render: impl FnMut(&[MeshPage]) -> Result<(), RenderError>,
-) -> Result<(f64, f64, u64), CliError> {
+) -> Result<(f64, f64, u64, MeshStatistics), CliError> {
     let started = Instant::now();
     let mut render_time = Duration::ZERO;
     let mut submitted = 0;
@@ -105,7 +105,7 @@ fn draw_timings(
     started: Instant,
     flow: ControlFlow<RenderError, blockscope_mesh::MeshStatistics>,
     finish: impl FnOnce() -> Result<(u64, Duration), RenderError>,
-) -> Result<(f64, f64, u64), RenderError> {
+) -> Result<(f64, f64, u64, MeshStatistics), RenderError> {
     let stats = match flow {
         ControlFlow::Continue(stats) => stats,
         ControlFlow::Break(error) => return Err(error),
@@ -121,6 +121,7 @@ fn draw_timings(
         started.elapsed().saturating_sub(render_time).as_secs_f64() * 1000.,
         render_time.as_secs_f64() * 1000.,
         stats.quads - submitted,
+        stats,
     ))
 }
 
@@ -200,7 +201,7 @@ pub(crate) fn stream_view(
     backend: RenderBackend,
     progress: Option<PageProgress<'_>>,
     preparation_timing: bool,
-) -> Result<(RenderOutput, f64, f64), CliError> {
+) -> Result<(RenderOutput, f64, f64, MeshStatistics), CliError> {
     let setup_started = Instant::now();
     let setup_timing = Stage::new(preparation_timing, "renderer_init");
     let textures = Some(&prepared.textures);
@@ -303,7 +304,7 @@ pub(crate) fn stream_view(
                 drop(target);
                 Err(error)
             }
-            Ok((mesh_ms, draw_ms, culled)) => {
+            Ok((mesh_ms, draw_ms, culled, stats)) => {
                 let finish_started = Instant::now();
                 target
                     .finish()
@@ -314,7 +315,7 @@ pub(crate) fn stream_view(
                     .map(|mut output| {
                         output.statistics.culled_backfaces += culled;
                         let finish_ms = finish_started.elapsed().as_secs_f64() * 1000.;
-                        (output, mesh_ms, setup_ms + draw_ms + finish_ms)
+                        (output, mesh_ms, setup_ms + draw_ms + finish_ms, stats)
                     })
             }
         };

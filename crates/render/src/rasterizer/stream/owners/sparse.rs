@@ -244,7 +244,7 @@ impl Projected<'_> {
             };
             // A witness precedes the exit. The exit is a conservative upper
             // bound shared with the ordinary sample walk, even at edge ties.
-            if witnesses.covers(s.witness, relative, d, [0; 3], near, next[entry]) {
+            if witnesses.covers(s.witness, relative, d, [0; 3], [near, next[entry]], None) {
                 return next[entry].min(limit);
             }
             near = next[entry];
