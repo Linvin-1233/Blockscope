@@ -71,6 +71,16 @@ fn custom_catalog_with_entry(
 }
 
 #[test]
+fn outside_release_range_uses_boundary_textures() {
+    let catalog = EntityCatalog::builtin().unwrap();
+    for (version, expected) in [(2578, "entity/bat"), (6000, "entity/bat/bat")] {
+        let resolved = catalog.resolve(&entity("bat"), version);
+        assert!(resolved.version_fallback);
+        assert_eq!(catalog.texture_path("entity/bat/bat", version), expected);
+    }
+}
+
+#[test]
 fn builtin_ranges_only_verify_released_data_versions() {
     let catalog = EntityCatalog::builtin().unwrap();
     let mut verified_unknown_versions = Vec::new();

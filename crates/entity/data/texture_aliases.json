@@ -4,6 +4,29 @@
     {
       "versions": {
         "min": 3463,
+        "max": 4079
+      },
+      "paths": {
+        "entity/equipment/humanoid/chainmail": "models/armor/chainmail_layer_1",
+        "entity/equipment/humanoid/diamond": "models/armor/diamond_layer_1",
+        "entity/equipment/humanoid/gold": "models/armor/gold_layer_1",
+        "entity/equipment/humanoid/iron": "models/armor/iron_layer_1",
+        "entity/equipment/humanoid/leather": "models/armor/leather_layer_1",
+        "entity/equipment/humanoid/leather_overlay": "models/armor/leather_layer_1_overlay",
+        "entity/equipment/humanoid/netherite": "models/armor/netherite_layer_1",
+        "entity/equipment/humanoid/turtle_scute": "models/armor/turtle_layer_1",
+        "entity/equipment/humanoid_leggings/chainmail": "models/armor/chainmail_layer_2",
+        "entity/equipment/humanoid_leggings/diamond": "models/armor/diamond_layer_2",
+        "entity/equipment/humanoid_leggings/gold": "models/armor/gold_layer_2",
+        "entity/equipment/humanoid_leggings/iron": "models/armor/iron_layer_2",
+        "entity/equipment/humanoid_leggings/leather": "models/armor/leather_layer_2",
+        "entity/equipment/humanoid_leggings/leather_overlay": "models/armor/leather_layer_2_overlay",
+        "entity/equipment/humanoid_leggings/netherite": "models/armor/netherite_layer_2"
+      }
+    },
+    {
+      "versions": {
+        "min": 3463,
         "max": 4671
       },
       "paths": {

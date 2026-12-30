@@ -199,21 +199,7 @@ impl TextureSet {
     /// Load a texture path such as `block/stone` or `minecraft:block/stone`.
     /// Returns `None` when the asset is missing or cannot be decoded.
     pub fn load(&mut self, source: &AssetSource, path: &str) -> Option<u16> {
-        self.budget = source.texture_budget();
-        self.budget.check().ok()?;
-        let path = normalize_texture_path(path)?;
-        if let Some(cached) = self.lookup.get(&path) {
-            return *cached;
-        }
-
-        let id = self.load_uncached(source, &path);
-        self.budget.check().ok()?;
-        if id.is_none() {
-            self.missing += 1;
-            self.missing_paths.push(path.clone());
-        }
-        self.lookup.insert(path, id);
-        id
+        self.load_with_alternatives(source, path, [])
     }
 
     /// Load either spelling of a versioned atlas path. Both paths use the same
@@ -226,26 +212,40 @@ impl TextureSet {
         path: &str,
         alternative: &str,
     ) -> Option<u16> {
+        self.load_with_alternatives(source, path, [alternative])
+    }
+
+    pub(crate) fn load_with_alternatives<'a>(
+        &mut self,
+        source: &AssetSource,
+        path: &str,
+        alternatives: impl IntoIterator<Item = &'a str>,
+    ) -> Option<u16> {
         self.budget = source.texture_budget();
         self.budget.check().ok()?;
         let path = normalize_texture_path(path)?;
-        let alternative = normalize_texture_path(alternative)?;
         if let Some(cached) = self.lookup.get(&path) {
             return *cached;
         }
-        let mut id = self.load_uncached(source, &path);
+        let id = self.load_uncached(source, &path);
         self.budget.check().ok()?;
         if id.is_none() {
-            id = if let Some(cached) = self.lookup.get(&alternative) {
-                *cached
-            } else {
-                let id = self.load_uncached(source, &alternative);
+            for alternative in alternatives {
+                let alternative = normalize_texture_path(alternative)?;
+                if let Some(cached) = self.lookup.get(&alternative) {
+                    if cached.is_some() {
+                        return *cached;
+                    }
+                    continue;
+                }
+                let alternate = self.load_uncached(source, &alternative);
                 self.budget.check().ok()?;
-                self.lookup.insert(alternative, id);
-                id
-            };
-        }
-        if id.is_none() {
+                if alternate.is_some() {
+                    // Several virtual sheets can share one historical name.
+                    self.lookup.insert(alternative, alternate);
+                    return alternate;
+                }
+            }
             self.missing += 1;
             self.missing_paths.push(path.clone());
         }
