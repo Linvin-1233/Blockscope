@@ -188,10 +188,17 @@ struct Envelope {
     rect: [i32; 4],
     edges: [[f64; 3]; 3],
     nearest: [Option<Plane>; 3],
+    strips: [[[f64; 2]; 3]; 3],
+}
+
+// Screen normals of the three projected block axes. Opposite triangles
+// of a thin strip can have incompatible edge order but share these bounds.
+fn projections([x, y, _]: [f64; 3], camera: &Camera) -> [f64; 3] {
+    std::array::from_fn(|i| camera.up()[i] * x + camera.right()[i] * y)
 }
 
 impl Envelope {
-    fn of(face: &Face<'_>) -> Self {
+    fn of(face: &Face<'_>, camera: &Camera) -> Self {
         let [a, b, c] = face.points;
         let s = face.inv.signum();
         let edges = [(b, c), (c, a), (a, b)].map(|(u, v)| {
@@ -201,10 +208,27 @@ impl Envelope {
         });
         let mut nearest = [None; 3];
         nearest[face.plane.axis()] = Some(face.plane);
+        let mut strips = [[[f64::INFINITY, f64::NEG_INFINITY]; 3]; 3];
+        let [x, y, u, v] = bounds(&face.points);
+        let span = (u - x).max(v - y) + 2.;
+        // The negative exact barycentric weights at a rounded-in point
+        // sum in magnitude to <= 64 eps span² / area. A projected span
+        // is at most 2 span. Also cover rounding of both projections.
+        let pad = 128. * f64::EPSILON * span * span * span * face.inv.abs() + 1e-8;
+        for point in face.points {
+            for (range, d) in strips[face.plane.axis()]
+                .iter_mut()
+                .zip(projections(point, camera))
+            {
+                range[0] = range[0].min(d - pad);
+                range[1] = range[1].max(d + pad);
+            }
+        }
         Self {
             rect: face.rect,
             edges,
             nearest,
+            strips,
         }
     }
     fn include(&mut self, other: Self, camera: &Camera) {
@@ -218,11 +242,21 @@ impl Envelope {
             }
             if let Some(p) = other.nearest[j] {
                 self.nearest[j] = Some(self.nearest[j].map_or(p, |q| p.nearer(q, camera)));
+                for (range, [lo, hi]) in self.strips[j].iter_mut().zip(other.strips[j]) {
+                    range[0] = range[0].min(lo);
+                    range[1] = range[1].max(hi);
+                }
             }
         }
     }
     #[inline]
-    fn possible(&self, [x, y, _]: [f64; 3], camera: &Camera, opaque: f64) -> bool {
+    fn possible(
+        &self,
+        [x, y, _]: [f64; 3],
+        distances: [f64; 3],
+        camera: &Camera,
+        opaque: f64,
+    ) -> bool {
         if x < self.rect[0] as f64
             || x >= self.rect[2] as f64 + 1.
             || y < self.rect[1] as f64
@@ -237,12 +271,13 @@ impl Envelope {
                 return false;
             }
         }
-        opaque == f64::INFINITY
-            || self
-                .nearest
+        self.nearest.iter().flatten().any(|q| {
+            self.strips[q.axis()]
                 .iter()
-                .flatten()
-                .any(|q| q.depth(camera, [x, y]) < opaque)
+                .zip(distances)
+                .all(|(&[lo, hi], d)| d >= lo && d <= hi)
+                && (opaque == f64::INFINITY || q.depth(camera, [x, y]) < opaque)
+        })
     }
 }
 
@@ -255,7 +290,7 @@ struct Node {
 
 fn build(nodes: &mut Vec<Node>, faces: &[Face<'_>], start: usize, camera: &Camera) -> Envelope {
     let id = nodes.len();
-    let mut envelope = Envelope::of(&faces[0]);
+    let mut envelope = Envelope::of(&faces[0], camera);
     nodes.push(Node {
         envelope,
         end: id + 1,
@@ -264,7 +299,7 @@ fn build(nodes: &mut Vec<Node>, faces: &[Face<'_>], start: usize, camera: &Camer
     if faces.len() <= LEAF {
         nodes[id].range = start..start + faces.len();
         for f in &faces[1..] {
-            envelope.include(Envelope::of(f), camera);
+            envelope.include(Envelope::of(f, camera), camera);
         }
     } else {
         let mid = faces.len() / 2;
@@ -311,9 +346,10 @@ impl Stack<'_> {
         let mut front = [[0.; 4]; PREFIX];
         let mut len = 0;
         let mut node = 0;
+        let distances = projections(p, self.camera);
         while node < self.nodes.len() {
             let n = &self.nodes[node];
-            if !n.envelope.possible(p, self.camera, opaque) {
+            if !n.envelope.possible(p, distances, self.camera, opaque) {
                 node = n.end;
                 continue;
             }
