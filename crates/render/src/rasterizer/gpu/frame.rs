@@ -1,5 +1,7 @@
 mod render;
 mod setup;
+#[cfg(test)]
+mod order_tests;
 
 use super::super::bin::worker_count;
 use super::super::geometry::{bounds, dot3};
