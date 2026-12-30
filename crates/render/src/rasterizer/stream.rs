@@ -2,6 +2,7 @@ mod assembly;
 mod balance;
 mod band;
 mod batch;
+mod deep;
 mod early_depth;
 #[cfg(test)]
 mod occlusion_tests;
@@ -15,7 +16,7 @@ pub use batch::BatchedRenderer;
 use timing::{BARE_WASM, ResolveTiming, timer};
 
 use super::RenderStatistics;
-use super::bin::{BinSet, TileJob, bin_triangles, effective_tile_size, tile_jobs, worker_count};
+use super::bin::{BinSet, TileJob, effective_tile_size, tile_jobs, worker_count};
 use super::downsample::downsample;
 use super::geometry::to_u8;
 use super::pixel_counters::PixelCounters;
@@ -132,7 +133,8 @@ impl<'a> StreamingRenderer<'a> {
             completed_depth: DepthBounds::new(width, height, tile_size),
             pending_depth_tiles: Vec::new(),
             translucent: TranslucentWriter::new(
-                TranslucentStore::new(budget, tiles_x, tiles_y, tile_size, &camera),
+                TranslucentStore::new(budget, tiles_x, tiles_y, tile_size, &camera)
+                    .index_tiles(width, height),
                 threads,
             ),
             camera,
@@ -328,30 +330,22 @@ impl<'a> StreamingRenderer<'a> {
             let total = writer.total;
             resolve_timing.writer_join = writer.join;
             resolve_timing.writer_flush = writer.flush;
-            (parts, total)
+            (parts, total, writer.bins)
         };
-        let (translucent_parts, writer_wait) = translucent_parts;
+        let (translucent_parts, writer_wait, bins) = translucent_parts;
         let mut bucket_read_time = Duration::ZERO;
         let mut bucket_render_time = Duration::ZERO;
         match translucent_parts {
             TranslucentParts::Memory(translucent) => {
-                if !translucent.is_empty() {
-                    let triangle_bins =
-                        bin_triangles(&translucent, width, height, tile_size, &camera);
-                    let touched: Vec<usize> = (0..triangle_bins.len())
-                        .filter(|&index| !triangle_bins.is_empty(index))
-                        .collect();
-                    render_stream_translucent(
-                        &tiles,
-                        &translucent,
-                        &triangle_bins,
-                        &touched,
-                        options,
-                        &workers,
-                        textures,
-                        &camera,
-                    );
-                }
+                deep::render_memory(
+                    &tiles,
+                    &translucent,
+                    options,
+                    &workers,
+                    textures,
+                    &camera,
+                    bins,
+                );
             }
             TranslucentParts::Spilled(reader) => {
                 let bucket_count = reader.bucket_count();

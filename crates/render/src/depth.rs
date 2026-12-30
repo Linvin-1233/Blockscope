@@ -11,6 +11,21 @@ pub(crate) struct Plane {
 }
 
 impl Plane {
+    pub(crate) fn axis(self) -> usize {
+        self.axis
+    }
+
+    // With a shared axis the same ray component is subtracted from every
+    // coordinate. This order holds for every sample, even after rounding.
+    pub(crate) fn nearer(self, other: Self, camera: &Camera) -> Self {
+        debug_assert_eq!(self.axis, other.axis);
+        if (self.coordinate < other.coordinate) == (camera.forward()[self.axis] > 0.) {
+            self
+        } else {
+            other
+        }
+    }
+
     pub fn through<const N: usize>(world: &[[f64; 3]; N], camera: &Camera) -> Option<Self> {
         for axis in 0..3 {
             let coordinate = world[0][axis];

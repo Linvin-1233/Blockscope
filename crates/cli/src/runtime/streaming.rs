@@ -205,9 +205,9 @@ pub(crate) fn stream_view(
     let setup_timing = Stage::new(preparation_timing, "renderer_init");
     let textures = Some(&prepared.textures);
     let cpu = || {
-        // Keep spill and replay decisions independent of other running views.
+        // Keep the 144 MiB record budget independent of other running views.
         if std::env::var_os("BLOCKSCOPE_TRANSLUCENT_BUDGET").is_none() {
-            StreamingRenderer::with_translucent_budget(scene, options, textures, 524_288)
+            StreamingRenderer::with_translucent_budget(scene, options, textures, 2_097_152)
         } else {
             StreamingRenderer::new(scene, options, textures)
         }
