@@ -343,7 +343,10 @@ fn scene(entities: Vec<Entity>) -> Scene {
 
 #[test]
 fn minecart_uses_the_sheet_available_in_the_pack() {
-    for (version, sheet) in [(3463, "entity/minecart/minecart"), (5023, "entity/minecart")] {
+    for (version, sheet) in [
+        (3463, "entity/minecart/minecart"),
+        (5023, "entity/minecart"),
+    ] {
         let dir = tempfile::tempdir().unwrap();
         write_texture(dir.path(), sheet, [12, 34, 56, 255]);
         let mut source = AssetSource::new();

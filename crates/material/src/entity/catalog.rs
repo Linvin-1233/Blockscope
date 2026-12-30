@@ -169,7 +169,7 @@ impl EntityMaterialSet {
                 EntityMaterialKind::Parts
             }
             VariantModel::Painting(painting) => {
-                let size = self.resolve_painting(painting, entity, &mut textures);
+                let size = self.resolve_painting(painting, entity, data_version, &mut textures);
                 match size {
                     Some(size) => EntityMaterialKind::Painting {
                         width: size.width,
@@ -186,8 +186,7 @@ impl EntityMaterialSet {
                 if !valid {
                     invalid_tints += 1;
                 }
-                let path = self.catalog.texture_path(&billboard.texture, data_version);
-                textures.push(self.load_texture(path, tint));
+                textures.push(self.load_texture(&billboard.texture, tint, data_version));
                 EntityMaterialKind::Billboard {
                     width: billboard.size[0],
                     height: billboard.size[1],
@@ -240,8 +239,7 @@ impl EntityMaterialSet {
             }
             match path {
                 Some(path) => {
-                    let path = self.catalog.texture_path(path, data_version);
-                    textures.push(self.load_texture(path, tint));
+                    textures.push(self.load_texture(path, tint, data_version));
                 }
                 None => textures.push(EntityTexture {
                     path: String::new(),
@@ -312,6 +310,7 @@ impl EntityMaterialSet {
         &self,
         painting: &'a PaintingVariant,
         entity: &Entity,
+        data_version: i32,
         textures: &mut Vec<EntityTexture>,
     ) -> Option<&'a blockscope_entity::PaintingSize> {
         let (motive, _) = selected_motive(painting, entity);
@@ -319,19 +318,19 @@ impl EntityMaterialSet {
             .motives
             .get(motive)
             .or_else(|| painting.motives.get(&painting.default_motive))?;
-        textures.push(self.load_texture(&size.texture, Rgba::WHITE));
-        textures.push(self.load_texture("painting/back", Rgba::WHITE));
+        textures.push(self.load_texture(&size.texture, Rgba::WHITE, data_version));
+        textures.push(self.load_texture("painting/back", Rgba::WHITE, data_version));
         Some(size)
     }
 
-    fn load_texture(&self, path: &str, tint: Rgba) -> EntityTexture {
+    fn load_texture(&self, virtual_path: &str, tint: Rgba, version: i32) -> EntityTexture {
+        let path = self.catalog.texture_path(virtual_path, version);
         let mut textures = self.textures.borrow_mut();
-        // The stand sheet was renamed without changing its UV layout.
-        let texture = if path == "entity/armorstand/wood" {
-            textures.load_either(&self.source, path, "entity/armorstand/armorstand")
-        } else {
-            textures.load(&self.source, path)
-        };
+        let texture = textures.load_with_alternatives(
+            &self.source,
+            path,
+            self.catalog.texture_alternatives(virtual_path, path),
+        );
         let transparent = texture.is_some_and(|id| textures.has_transparency(id));
         EntityTexture {
             path: path.to_string(),

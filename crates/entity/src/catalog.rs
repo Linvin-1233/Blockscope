@@ -303,8 +303,18 @@ impl EntityCatalog {
         })
     }
 
+    fn model_version(&self, version: i32) -> i32 {
+        // Only the bundled catalog has a chronological release list.
+        if self.is_builtin() {
+            version.clamp(self.versions[0].1, self.versions.last().unwrap().1)
+        } else {
+            version
+        }
+    }
+
     /// Resolve a virtual texture path to the asset path used by a version.
     pub fn texture_path<'a>(&'a self, path: &'a str, data_version: i32) -> &'a str {
+        let data_version = self.model_version(data_version);
         self.texture_aliases
             .iter()
             .filter(|group| group.versions.contains(data_version))
@@ -320,13 +330,41 @@ impl EntityCatalog {
             .unwrap_or(path)
     }
 
+    /// Other pack spellings, consulted only after the version's sheet is absent.
+    pub fn texture_alternatives<'a>(
+        &'a self,
+        path: &'a str,
+        preferred: &'a str,
+    ) -> impl Iterator<Item = &'a str> {
+        let groups = &self.texture_aliases;
+        // Historical models sometimes specify the old sheet directly.
+        std::iter::once(path)
+            .chain(
+                groups
+                    .iter()
+                    .rev()
+                    .filter_map(move |group| group.paths.get(path).map(String::as_str)),
+            )
+            .chain(
+                groups
+                    .iter()
+                    .flat_map(|group| &group.paths)
+                    .filter(move |(_, old)| *old == path)
+                    .map(|(new, _)| new.as_str()),
+            )
+            .filter(move |candidate| *candidate != preferred)
+    }
+
     pub fn resolve(&self, entity: &Entity, data_version: i32) -> ResolvedEntity {
         let Some(candidates) = self.entity_types.get(&entity.id) else {
             return self.resolve_fallback(entity);
         };
 
-        let (entity_type, version_fallback) = self.select_version(candidates, data_version);
-        let version_fallback = version_fallback
+        // Model compatibility does not establish the NBT save format (e.g. arrow shake).
+        let model_version = self.model_version(data_version);
+        let (entity_type, version_fallback) = self.select_version(candidates, model_version);
+        let version_fallback = model_version != data_version
+            || version_fallback
             || (self.is_builtin()
                 && matches!(
                     entity.id.as_str(),

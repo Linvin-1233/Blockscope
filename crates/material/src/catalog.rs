@@ -16,6 +16,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
 
+mod renames;
 mod scene;
 mod shared;
 
@@ -394,11 +395,8 @@ impl MaterialSet {
             return cached.clone();
         }
 
-        let asset = format!("assets/minecraft/blockstates/{path}.json");
-        let parsed = match self.source.read(&asset) {
-            Ok(Some(bytes)) => serde_json::from_slice::<BlockstateFile>(&bytes)
-                .ok()
-                .map(Arc::new),
+        let parsed = match renames::read_blockstate(&self.source, &path) {
+            Ok(Some(file)) => Some(Arc::new(file)),
             Ok(None) => {
                 self.diagnostics.borrow_mut().missing_blockstates += 1;
                 None

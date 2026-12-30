@@ -2,6 +2,16 @@ use blockscope_scene::BlockStateKey;
 
 pub(super) fn complete_palette(palette: &mut [BlockStateKey], version: i32) {
     for state in palette {
+        // 1.16.5 vs 1.17 reports/blocks.json: only water retains level 1..3.
+        if state.name == "minecraft:cauldron" {
+            match state.properties.get("level").map(String::as_str) {
+                Some("0") => {
+                    state.properties.remove("level");
+                }
+                Some("1" | "2" | "3") => state.name = "minecraft:water_cauldron".into(),
+                _ => {}
+            }
+        }
         let Some(block) = state.name.strip_prefix("minecraft:") else {
             continue;
         };
@@ -25,7 +35,8 @@ fn properties(name: &str, version: i32) -> &'static [(&'static str, &'static str
             | "zombie_wall_head") => &[("facing", "north")],
         (3463..=3577, "creeper_head" | "dragon_head" | "piglin_head" | "player_head"
             | "skeleton_skull" | "wither_skeleton_skull" | "zombie_head") => &[("rotation", "0")],
-        (3463..=4553, "chain") => &[("axis", "y"), ("waterlogged", "false")],
+        // Chains before 1.16.2 were always vertical and had no axis property.
+        (2566..=4553, "chain") => &[("axis", "y"), ("waterlogged", "false")],
         (3463..=4785, "acacia_hanging_sign" | "bamboo_hanging_sign" | "birch_hanging_sign"
             | "cherry_hanging_sign" | "crimson_hanging_sign" | "dark_oak_hanging_sign"
             | "jungle_hanging_sign" | "mangrove_hanging_sign" | "oak_hanging_sign"

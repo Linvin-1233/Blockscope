@@ -17,7 +17,16 @@ impl MaterialSet {
         layer: RenderLayer,
     ) -> Option<PackResolution> {
         let file = self.blockstate(&state.name)?;
-        let variants = select_variants(&file, state);
+        let variants = if state.name == "minecraft:cauldron"
+            && !state.properties.contains_key("level")
+            && file.variants.contains_key("level=0")
+        {
+            let mut empty = state.clone();
+            empty.properties.insert("level".into(), "0".into());
+            select_variants(&file, &empty)
+        } else {
+            select_variants(&file, state)
+        };
         if variants.is_empty() {
             self.diagnostics.borrow_mut().missing_models += 1;
             return None;
