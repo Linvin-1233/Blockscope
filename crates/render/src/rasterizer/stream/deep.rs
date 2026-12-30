@@ -288,23 +288,32 @@ struct Node {
     range: std::ops::Range<usize>,
 }
 
-fn build(nodes: &mut Vec<Node>, faces: &[Face<'_>], start: usize, camera: &Camera) -> Envelope {
+fn build(
+    nodes: &mut Vec<Node>,
+    faces: &[Face<'_>],
+    ids: &[usize],
+    start: usize,
+    camera: &Camera,
+) -> Envelope {
     let id = nodes.len();
-    let mut envelope = Envelope::of(&faces[0], camera);
+    let mut envelope = Envelope::of(&faces[ids[0]], camera);
     nodes.push(Node {
         envelope,
         end: id + 1,
         range: 0..0,
     });
-    if faces.len() <= LEAF {
-        nodes[id].range = start..start + faces.len();
-        for f in &faces[1..] {
-            envelope.include(Envelope::of(f, camera), camera);
+    if ids.len() <= LEAF {
+        nodes[id].range = start..start + ids.len();
+        for &i in &ids[1..] {
+            envelope.include(Envelope::of(&faces[i], camera), camera);
         }
     } else {
-        let mid = faces.len() / 2;
-        envelope = build(nodes, &faces[..mid], start, camera);
-        envelope.include(build(nodes, &faces[mid..], start + mid, camera), camera);
+        let mid = ids.len() / 2;
+        envelope = build(nodes, faces, &ids[..mid], start, camera);
+        envelope.include(
+            build(nodes, faces, &ids[mid..], start + mid, camera),
+            camera,
+        );
     }
     nodes[id].envelope = envelope;
     nodes[id].end = nodes.len();
@@ -338,46 +347,78 @@ fn certified(front: &[[f32; 4]]) -> Option<[f32; 4]> {
 
 struct Stack<'a> {
     nodes: Vec<Node>,
+    wide: Vec<usize>,
+    narrow: [std::collections::HashMap<i32, Vec<usize>>; 3],
     faces: Vec<Face<'a>>,
     camera: &'a Camera,
 }
+fn bin(d: f64) -> i32 {
+    (d * 64.).floor() as i32
+}
+
 impl Stack<'_> {
     fn resolve(&self, p: [f64; 3], opaque: f64, initial: [f32; 4]) -> ([f32; 4], usize, bool) {
         let mut front = [[0.; 4]; PREFIX];
+        let mut ranks = [usize::MAX; PREFIX];
         let mut len = 0;
         let mut node = 0;
         let distances = projections(p, self.camera);
-        while node < self.nodes.len() {
+        'wide: while node < self.nodes.len() {
             let n = &self.nodes[node];
             if !n.envelope.possible(p, distances, self.camera, opaque) {
                 node = n.end;
                 continue;
             }
-            for face in &self.faces[n.range.clone()] {
-                if let Some(src) = face.sample(p, self.camera, opaque) {
+            for &id in &self.wide[n.range.clone()] {
+                if let Some(src) = self.faces[id].sample(p, self.camera, opaque) {
+                    ranks[len] = id;
                     front[len] = src;
                     len += 1;
                     if len == PREFIX {
-                        if initial[3] >= 0.
-                            && initial[3] <= 1.
-                            && initial[..3].iter().all(|&v| (0.0..=2.).contains(&v))
-                            && let Some(result) = certified(&front)
-                        {
-                            return (result, len, false);
-                        }
-                        let mut dst = initial;
-                        len = 0;
-                        for face in self.faces.iter().rev() {
-                            if let Some(src) = face.sample(p, self.camera, opaque) {
-                                blend(&mut dst, src);
-                                len += 1;
-                            }
-                        }
-                        return (dst, len, true);
+                        break 'wide;
                     }
                 }
             }
             node += 1;
+        }
+        // Each list is sorted by reverse draw order. Merge only hits that
+        // precede the last retained face; never change depth ties.
+        for (map, d) in self.narrow.iter().zip(distances) {
+            let Some(ids) = map.get(&bin(d)) else {
+                continue;
+            };
+            for &id in ids {
+                if id >= ranks[PREFIX - 1] {
+                    break;
+                }
+                if let Some(src) = self.faces[id].sample(p, self.camera, opaque) {
+                    let i = ranks[..len].partition_point(|&r| r < id);
+                    let end = len.min(PREFIX - 1);
+                    ranks.copy_within(i..end, i + 1);
+                    front.copy_within(i..end, i + 1);
+                    ranks[i] = id;
+                    front[i] = src;
+                    len = (len + 1).min(PREFIX);
+                }
+            }
+        }
+        if len == PREFIX {
+            if initial[3] >= 0.
+                && initial[3] <= 1.
+                && initial[..3].iter().all(|&v| (0.0..=2.).contains(&v))
+                && let Some(result) = certified(&front)
+            {
+                return (result, len, false);
+            }
+            let mut dst = initial;
+            len = 0;
+            for face in self.faces.iter().rev() {
+                if let Some(src) = face.sample(p, self.camera, opaque) {
+                    blend(&mut dst, src);
+                    len += 1;
+                }
+            }
+            return (dst, len, true);
         }
         let mut dst = initial;
         for &s in front[..len].iter().rev() {
@@ -471,10 +512,33 @@ fn resolve(
     if faces.is_empty() {
         return false;
     }
-    let mut nodes = Vec::with_capacity(4 * faces.len().div_ceil(LEAF));
-    build(&mut nodes, &faces, 0, camera);
+    let mut wide = Vec::new();
+    let mut narrow: [std::collections::HashMap<i32, Vec<usize>>; 3] = Default::default();
+    for (i, f) in faces.iter().enumerate() {
+        let env = Envelope::of(f, camera);
+        let strip = env.strips[f.plane.axis()];
+        // Each narrow face has at most two references. Near-zero normals
+        // offer no spatial discrimination, so keep them in the tree.
+        if let Some((axis, lo, hi)) = strip.iter().enumerate().find_map(|(axis, &[a, b])| {
+            let (lo, hi) = (bin(a), bin(b));
+            (hi - lo <= 1 && camera.up()[axis].abs() + camera.right()[axis].abs() > 0.1)
+                .then_some((axis, lo, hi))
+        }) {
+            for key in lo..=hi {
+                narrow[axis].entry(key).or_default().push(i);
+            }
+        } else {
+            wide.push(i);
+        }
+    }
+    let mut nodes = Vec::with_capacity(4 * wide.len().div_ceil(LEAF));
+    if !wide.is_empty() {
+        build(&mut nodes, &faces, &wide, 0, camera);
+    }
     let stack = Stack {
         nodes,
+        wide,
+        narrow,
         faces,
         camera,
     };
