@@ -21,7 +21,7 @@ fn forced_array_lengths_still_require_the_declared_payload() {
 }
 
 #[test]
-fn force_limits_accepts_many_regions_but_keeps_a_region_cap() {
+fn force_limits_accepts_many_regions_without_changing_the_default_cap() {
     let regions: Vec<_> = (0..4097)
         .map(|x| region(&x.to_string(), [x, 0, 0], [1; 3], None, &[0]))
         .collect();
@@ -29,7 +29,7 @@ fn force_limits_accepts_many_regions_but_keeps_a_region_cap() {
         (1024, false, true),
         (1025, false, false),
         (3126, true, true),
-        (4097, true, false),
+        (4097, true, true),
     ] {
         let meta = metadata("regions", [count, 1, 1], count, i64::from(count), 0);
         let fixture = write_fixture(&litematic(7, None, 3700, &meta, &regions[..count as usize]));

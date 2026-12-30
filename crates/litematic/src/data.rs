@@ -33,6 +33,7 @@ impl RawRegion {
             volume,
             palette,
             mut block_states,
+            block_state_repetitions,
             block_entities,
             entities,
             mut instances,
@@ -50,14 +51,17 @@ impl RawRegion {
             )
         })?;
 
-        let actual = u64::try_from(block_states.len()).map_err(|_| {
-            LitematicError::new(
-                LitematicErrorCode::BlockStateDataLengthMismatch,
-                format!("region '{name}' block state array length does not fit in u64"),
-            )
-        })?;
+        let actual = block_states
+            .len()
+            .checked_mul(block_state_repetitions)
+            .ok_or_else(|| {
+                LitematicError::new(
+                    LitematicErrorCode::BlockStateDataLengthMismatch,
+                    format!("region '{name}' block state array length does not fit in u64"),
+                )
+            })? as u64;
 
-        if actual < expected {
+        if actual < expected || (block_state_repetitions != 1 && actual != expected) {
             return Err(LitematicError::new(
                 LitematicErrorCode::BlockStateDataLengthMismatch,
                 format!(
@@ -90,12 +94,14 @@ impl RawRegion {
             block_states.shrink_to_fit();
         }
 
-        let states = PackedIndices::new(bits, block_states, volume).ok_or_else(|| {
-            LitematicError::new(
-                LitematicErrorCode::BlockStateDataLengthMismatch,
-                format!("region '{name}' packed state array is inconsistent"),
-            )
-        })?;
+        let states =
+            PackedIndices::from_pattern(bits, block_states, volume, block_state_repetitions)
+                .ok_or_else(|| {
+                    LitematicError::new(
+                        LitematicErrorCode::BlockStateDataLengthMismatch,
+                        format!("region '{name}' packed state array is inconsistent"),
+                    )
+                })?;
 
         validate_indices(&states, palette.len(), size_abs, &name)?;
 
@@ -334,7 +340,8 @@ fn validate_indices(
         // ignore final padding and preserve the exact first error position.
         const LOW: u64 = 0x5555_5555_5555_5555;
         states
-            .longs()
+            .word_pattern()
+            .0
             .iter()
             .position(|&word| {
                 let word = word as u64;

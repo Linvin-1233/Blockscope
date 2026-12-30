@@ -30,7 +30,8 @@ fn palette_counts(region: &Region) -> Result<Vec<u64>, SceneError> {
     if states.bits() == 2 && len <= 4 {
         let mut bins = [0u64; 4];
         let words = (states.volume() / 32) as usize;
-        for &word in &states.longs()[..words] {
+        let (pattern, repeats) = states.word_pattern();
+        for &word in &pattern[..words.min(pattern.len())] {
             // The even bits are 32 independent low bits. Move the high
             // bits alongside them to count each two-bit value in parallel.
             const LOW: u64 = 0x5555_5555_5555_5555;
@@ -39,6 +40,11 @@ fn palette_counts(region: &Region) -> Result<Vec<u64>, SceneError> {
             bins[1] += u64::from((lo & !hi).count_ones());
             bins[2] += u64::from((hi & !lo).count_ones());
             bins[3] += u64::from((hi & lo).count_ones());
+        }
+        if repeats > 1 {
+            for bin in &mut bins {
+                *bin *= repeats as u64;
+            }
         }
         for i in words as u64 * 32..states.volume() {
             bins[states.get(i) as usize] += 1;

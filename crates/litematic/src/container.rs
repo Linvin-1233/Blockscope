@@ -36,6 +36,7 @@ pub struct RawRegion {
     pub data_version: i32,
     pub palette: NbtList,
     pub block_states: Vec<i64>,
+    pub block_state_repetitions: usize,
     pub block_entities: NbtList,
     pub entities: NbtList,
     pub instances: Vec<blockscope_nbt::EntityInstance>,
@@ -60,7 +61,11 @@ impl LitematicFile {
         nbt_limits: &DecodeLimits,
         limits: &LitematicLimits,
     ) -> Result<Self, LitematicError> {
-        let root = decode(input, nbt_limits)?;
+        let root = if limits.compact_layers {
+            crate::render::decode_compact(input, nbt_limits)?
+        } else {
+            decode(input, nbt_limits)?
+        };
         Self::parse_root(root, limits)
     }
 
@@ -231,7 +236,7 @@ fn parse_region(
         )));
     }
 
-    let block_states = take_long_array(
+    let (block_states, block_state_repetitions) = take_long_array(
         &mut region,
         "BlockStates",
         LitematicErrorCode::InvalidLitematic,
@@ -318,6 +323,7 @@ fn parse_region(
         data_version,
         palette,
         block_states,
+        block_state_repetitions,
         block_entities,
         entities,
         instances: Vec::new(),
@@ -509,10 +515,11 @@ fn take_long_array(
     compound: &mut NbtCompound,
     key: &str,
     code: LitematicErrorCode,
-) -> Result<Option<Vec<i64>>, LitematicError> {
+) -> Result<Option<(Vec<i64>, usize)>, LitematicError> {
     match take_value(compound, key) {
         None => Ok(None),
-        Some(NbtValue::LongArray(value)) => Ok(Some(value)),
+        Some(NbtValue::LongArray(value)) => Ok(Some((value, 1))),
+        Some(NbtValue::RepeatedLongArray(value, repeats)) => Ok(Some((value.into_vec(), repeats))),
         Some(value) => Err(LitematicError::new(
             code,
             format!(

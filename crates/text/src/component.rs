@@ -340,6 +340,11 @@ fn nbt_to_json(value: &NbtValue) -> Option<Value> {
         NbtValue::LongArray(values) => Some(Value::Array(
             values.iter().map(|value| Value::from(*value)).collect(),
         )),
+        NbtValue::RepeatedLongArray(values, repeats) => Some(Value::Array(
+            (0..*repeats)
+                .flat_map(|_| values.iter().copied().map(Value::from))
+                .collect(),
+        )),
     }
 }
 

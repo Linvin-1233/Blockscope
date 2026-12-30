@@ -14,6 +14,100 @@ pub struct ResolvedBlockRef<'a> {
 pub struct SceneBlockView<'a> {
     scene: &'a Scene,
     page_index: BTreeMap<[i32; 3], Vec<usize>>,
+    grid: Option<PageOwners>,
+}
+
+// When regions occupy disjoint pages, one region ID per page also supplies
+// all halo queries. No per-page allocations or scans of the region list.
+#[derive(Debug)]
+struct PageOwners {
+    min: [i32; 3],
+    size: [usize; 3],
+    owners: Vec<usize>,
+    count: usize,
+}
+
+impl PageOwners {
+    fn index(&self, page: [i32; 3]) -> Option<usize> {
+        let local = |i: usize| page[i].wrapping_sub(self.min[i]) as usize;
+        let [x, y, z] = [0, 1, 2].map(local);
+        let [width, height, depth] = self.size;
+        if x >= width || y >= height || z >= depth {
+            return None;
+        }
+        Some((x * height + y) * depth + z)
+    }
+
+    fn keys(&self) -> impl Iterator<Item = [i32; 3]> + '_ {
+        let [_, h, d] = self.size;
+        self.owners
+            .iter()
+            .enumerate()
+            .filter_map(move |(i, &owner)| {
+                if owner == usize::MAX {
+                    return None;
+                }
+                let local = [i / d / h, i / d % h, i % d];
+                Some(std::array::from_fn(|a| self.min[a] + local[a] as i32))
+            })
+    }
+
+    fn build(
+        scene: &Scene,
+        bounds: &[([i32; 3], [i32; 3])],
+        limit: usize,
+    ) -> Result<Option<Self>, MeshError> {
+        let min = std::array::from_fn(|a| bounds.iter().map(|(low, _)| low[a]).min().unwrap());
+        let size: [usize; 3] = std::array::from_fn(|a| {
+            let last = bounds.iter().map(|(_, high)| high[a]).max().unwrap();
+            (i64::from(last) - i64::from(min[a]) + 1) as usize
+        });
+        let Some(len) = size.into_iter().try_fold(1usize, usize::checked_mul) else {
+            return Ok(None);
+        };
+        if !(262_144..=134_217_728).contains(&len)
+            || len > limit
+            || scene.statistics.non_air / 256 < len as u64
+        {
+            return Ok(None);
+        }
+        let mut grid = Self {
+            min,
+            size,
+            owners: vec![usize::MAX; len],
+            count: 0,
+        };
+        // Include air-only overlaps: later air must still erase earlier cells.
+        for (id, &(low, high)) in bounds.iter().enumerate() {
+            for x in low[0]..=high[0] {
+                for y in low[1]..=high[1] {
+                    for z in low[2]..=high[2] {
+                        let Some(i) = grid.index([x, y, z]) else {
+                            return Ok(None);
+                        };
+                        if grid.owners[i] != usize::MAX {
+                            return Ok(None);
+                        }
+                        grid.owners[i] = id;
+                    }
+                }
+            }
+        }
+        if scene.statistics.air == 0 {
+            grid.count = grid.owners.iter().filter(|&&r| r != usize::MAX).count();
+        } else {
+            grid.owners.fill(usize::MAX);
+            for (id, region) in scene.regions.iter().enumerate() {
+                visit_region_pages(region, bounds[id], limit, |page| {
+                    let i = grid.index(page).expect("page inside checked bounds");
+                    grid.owners[i] = id;
+                    grid.count += 1;
+                    Ok(())
+                })?;
+            }
+        }
+        Ok(Some(grid))
+    }
 }
 
 impl<'a> SceneBlockView<'a> {
@@ -24,9 +118,19 @@ impl<'a> SceneBlockView<'a> {
             .map(region_page_bounds)
             .collect::<Result<Vec<_>, _>>()?;
 
+        if scene.regions.len() > 1
+            && let Some(grid) = PageOwners::build(scene, &region_pages, limits.max_pages)?
+        {
+            return Ok(Self {
+                scene,
+                page_index: BTreeMap::new(),
+                grid: Some(grid),
+            });
+        }
         if scene.statistics.air == 0 {
             return Ok(Self {
                 scene,
+                grid: None,
                 page_index: bbox_page_index(&region_pages, limits.max_pages)?,
             });
         }
@@ -60,20 +164,23 @@ impl<'a> SceneBlockView<'a> {
             page_index.insert(page, regions);
         }
 
-        Ok(Self { scene, page_index })
+        Ok(Self {
+            scene,
+            page_index,
+            grid: None,
+        })
     }
 
     pub fn resolve(&self, position: [i64; 3]) -> Option<ResolvedBlockRef<'a>> {
         let page = self.page_key(position)?;
-        if let Some(regions) = self.page_index.get(&page) {
-            for &region_index in regions.iter().rev() {
-                let region = &self.scene.regions[region_index];
-                if let Some(state) = region_state(region, position) {
-                    return Some(ResolvedBlockRef {
-                        region_index,
-                        state,
-                    });
-                }
+        let regions = self.regions_for_page(page);
+        for &region_index in regions.iter().rev() {
+            let region = &self.scene.regions[region_index];
+            if let Some(state) = region_state(region, position) {
+                return Some(ResolvedBlockRef {
+                    region_index,
+                    state,
+                });
             }
         }
 
@@ -94,6 +201,14 @@ impl<'a> SceneBlockView<'a> {
 
     /// Regions whose bounding box covers `page`, in scene order.
     pub(crate) fn regions_for_page(&self, page: [i32; 3]) -> &[usize] {
+        if let Some(grid) = &self.grid {
+            return grid
+                .index(page)
+                .map(|i| &grid.owners[i])
+                .filter(|&&id| id != usize::MAX)
+                .map(std::slice::from_ref)
+                .unwrap_or_default();
+        }
         self.page_index.get(&page).map(Vec::as_slice).unwrap_or(&[])
     }
 
@@ -106,12 +221,17 @@ impl<'a> SceneBlockView<'a> {
     }
 
     pub fn pages(&self) -> usize {
-        self.page_index.len()
+        self.grid
+            .as_ref()
+            .map_or(self.page_index.len(), |g| g.count)
     }
 
     /// Page coordinates covered by any region, in deterministic order.
     pub fn page_keys(&self) -> impl Iterator<Item = [i32; 3]> + '_ {
-        self.page_index.keys().copied()
+        self.page_index
+            .keys()
+            .copied()
+            .chain(self.grid.iter().flat_map(PageOwners::keys))
     }
 }
 
@@ -250,7 +370,6 @@ fn visit_region_pages(
     };
     let zero_is_air = region.used_palette_index(0).is_some_and(|index| air[index]);
     let bits = u64::from(region.states.bits());
-    let words = region.states.longs();
     for py in min[1]..=max[1] {
         for pz in min[2]..=max[2] {
             for px in min[0]..=max[0] {
@@ -264,10 +383,8 @@ fn visit_region_pages(
                             return false;
                         }
                         if zero_is_air
-                            && words
-                                [(start * bits / 64) as usize..((end * bits).div_ceil(64)) as usize]
-                                .iter()
-                                .all(|&word| word == 0)
+                            && ((start * bits / 64) as usize..((end * bits).div_ceil(64)) as usize)
+                                .all(|i| region.states.word(i) == 0)
                         {
                             return false;
                         }

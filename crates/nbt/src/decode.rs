@@ -6,6 +6,8 @@ use std::io::Read;
 mod instances;
 pub use instances::EntityInstance;
 
+mod repeated;
+
 /// Compression formats accepted for NBT containers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Compression {
@@ -54,6 +56,12 @@ pub trait NbtFilter: Copy {
     fn instances(self, _instances: Vec<EntityInstance>) {}
 
     fn field(&mut self, parent: &NbtCompound, name: &str, offset: usize) -> Option<Self>;
+
+    /// Hint `(words per copy, copies)` for a named long array. Every
+    /// repetition is verified on the wire.
+    fn repetitions(&self, _parent: &NbtCompound, _name: &str) -> Option<(usize, usize)> {
+        None
+    }
 
     /// Called once the compound's fields are known, regardless of wire order.
     fn finish(self, _compound: &NbtCompound) {}
@@ -324,6 +332,9 @@ impl<'a> Decoder<'a> {
             {
                 self.skip_payload(tag_type, depth + 1)?;
                 NbtValue::List(empty_list())
+            } else if tag_type == NbtTagType::LongArray {
+                self.check_tags(depth + 1, 1)?;
+                self.long_array(filter.repetitions(&compound, &name))?
             } else {
                 self.read_payload(tag_type, depth + 1, child)?
             };
@@ -501,12 +512,24 @@ impl<'a> Decoder<'a> {
     }
 
     fn read_long_array(&mut self) -> Result<NbtValue, NbtError> {
+        self.long_array(None)
+    }
+
+    fn long_array(&mut self, pattern: Option<(usize, usize)>) -> Result<NbtValue, NbtError> {
         let offset = self.pos;
         let len = self.read_len(self.limits.max_array_len)?;
         let size = len
             .checked_mul(8)
             .ok_or_else(|| limit_error(offset, "long array allocation overflow"))?;
         self.ensure_available(size, offset, "long array")?;
+        if let Some((words, repeats)) = pattern
+            && repeats > 1
+            && size >= CHUNK
+            && words.checked_mul(repeats) == Some(len)
+            && size / repeats <= CHUNK
+        {
+            return self.repeated_longs(offset, size, repeats);
+        }
         self.add_allocation(size, offset)?;
 
         Ok(NbtValue::LongArray(
@@ -536,7 +559,15 @@ impl<'a> Decoder<'a> {
                 .map(convert)
                 .collect());
         }
-        let mut dst = Vec::with_capacity(available);
+        self.append_words(Vec::with_capacity(available), len, convert)
+    }
+
+    fn append_words<const N: usize, T>(
+        &mut self,
+        mut dst: Vec<T>,
+        len: usize,
+        convert: impl Fn([u8; N]) -> T,
+    ) -> Result<Vec<T>, NbtError> {
         while dst.len() < len {
             let count = (self.data.ensure(self.pos, N)? / N)
                 .max(1)

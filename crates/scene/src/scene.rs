@@ -145,6 +145,7 @@ fn nbt_value_heap_bytes(value: &NbtValue) -> u64 {
         NbtValue::ByteArray(values) => values.capacity() as u64,
         NbtValue::IntArray(values) => values.capacity() as u64 * 4,
         NbtValue::LongArray(values) => values.capacity() as u64 * 8,
+        NbtValue::RepeatedLongArray(values, _) => values.len() as u64 * 8,
         NbtValue::List(list) => {
             list.values.capacity() as u64 * std::mem::size_of::<NbtValue>() as u64
                 + list.values.iter().map(nbt_value_heap_bytes).sum::<u64>()

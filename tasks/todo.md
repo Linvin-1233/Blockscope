@@ -9,6 +9,11 @@
 - [x] B1 重複的實體保留位置與順序，依實際配置計費，原始數量仍受限。
 - [x] B2 顯示實體套用 16 元素矩陣。
 - [x] B3 串流重播保留既有 4K 與合成案例的 PNG，驗證兩個視角。
+## Huge projection
+
+- [x] B1 Keep the default region limit and accept 4097 small regions with `--force-limits`.
+- [x] B2 Bound retained packed data before allocation; preserve random reads, counts and hashes.
+- [x] B3 Render visible pages with their neighbours and compare five 4K SS2 references.
 
 ## 串流讀取投影
 

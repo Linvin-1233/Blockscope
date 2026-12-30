@@ -113,13 +113,14 @@ impl Air {
         if bytes > *budget {
             return None;
         }
-        let words = region.states.longs();
-        if words
-            .iter()
-            .step_by((words.len() / 1024).max(1))
-            .filter(|&&v| v == 0)
-            .count()
-            < 512
+        let (words, repeats) = region.states.word_pattern();
+        if repeats > 1
+            || words
+                .iter()
+                .step_by((words.len() / 1024).max(1))
+                .filter(|&&v| v == 0)
+                .count()
+                < 512
         {
             return None;
         }

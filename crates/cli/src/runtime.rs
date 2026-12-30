@@ -395,7 +395,8 @@ pub(crate) fn decode_limits(force: bool, ignore_block_entity_nbt: bool) -> Decod
             max_array_len: i32::MAX as usize,
             max_tags: 1_000_000_000,
             max_list_len: i32::MAX as usize,
-            max_total_bytes: 1 << 40,
+            // Keep the work allowance separate from retained NBT storage.
+            max_total_bytes: 8 << 30,
             ignore_block_entity_nbt,
             ..DecodeLimits::default()
         }
@@ -410,7 +411,8 @@ pub(crate) fn decode_limits(force: bool, ignore_block_entity_nbt: bool) -> Decod
 pub(crate) fn scene_limits(force: bool) -> LitematicLimits {
     if force {
         LitematicLimits {
-            max_regions: 4096,
+            compact_layers: true,
+            max_regions: usize::MAX,
             max_volume_per_region: 1_000_000_000_000,
             max_total_volume: 1_000_000_000_000,
             max_entities: i32::MAX as usize,
