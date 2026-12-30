@@ -47,6 +47,13 @@ All languages:
 
 ## Commands
 
+- Native viewer: `cargo run --release -p blockscope-cli --features viewer --example viewer -- <file.litematic> <jar-or-directory>` (title shows Ray or Overview; Esc exits); append `--offscreen --width 3840 --height 2160 --frames 32` for GPU-completed drag timing.
+
+- Native viewer: `cargo run --release -p blockscope-cli --features viewer --example viewer -- <trusted.litematic> <client.jar>`; the window title shows FPS and FIFO p95. Escape closes it. Add `--width 3840 --height 2160 --frames 96` for a rotating run that closes automatically, or `--offscreen` for one GPU frame without a window.
+- Adaptive viewer resolution: add `--adaptive-resolution --target-fps 90` or press R to toggle during use. The title shows the current internal size. Run `cargo test --release -p blockscope-cli --features viewer --example viewer` for the scaling rule.
+- Navigation coverage: `cargo test --release -p blockscope-render --features gpu --test gpu_navigation -- --nocapture`; private suite: `cargo run --release -p blockscope-cli --features gpu --example drag_bench -- quality fixtures/private` (add `--case synthetic-signs` to isolate a case).
+- Navigation timing: `cargo run --release -p blockscope-cli --features gpu --example drag_bench -- time <trusted.litematic> <client.jar> jump` (or `slow`, `fast`).
+
 - Just runner: `just` (list recipes), `just check` (full gate), `just fmt`, `just test`
 - Build: `cargo build --workspace`
 - Test: `cargo test --workspace`

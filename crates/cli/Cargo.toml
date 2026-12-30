@@ -27,8 +27,17 @@ required-features = ["diagnostics"]
 name = "cost_attribution"
 required-features = ["diagnostics"]
 
+[[example]]
+name = "viewer"
+required-features = ["viewer"]
+
+[[example]]
+name = "drag_bench"
+required-features = ["gpu"]
+
 [features]
 default = []
+viewer = ["gpu", "dep:winit"]
 # Opt-in offscreen wgpu rasterizer (`--backend gpu`). Binaries built with this
 # feature still default to the CPU backend.
 gpu = ["blockscope-render/gpu"]
@@ -37,6 +46,7 @@ gpu = ["blockscope-render/gpu"]
 diagnostics = ["blockscope-render/diagnostics"]
 
 [dependencies]
+winit = { version = "=0.30.12", optional = true, default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }
 anstream.workspace = true
 anstyle.workspace = true
 clap.workspace = true
@@ -59,6 +69,9 @@ serde.workspace = true
 blockscope-parallel = { path = "../parallel", version = "0.6.1" }
 zlib-rs = "0.6"
 png.workspace = true
+
+[dev-dependencies]
+blockscope-nbt = { path = "../nbt", version = "0.6.1" }
 
 [target.'cfg(windows)'.dependencies]
 mimalloc = "=0.1.48"

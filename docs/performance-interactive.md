@@ -5,6 +5,52 @@ description: "Measure complete frames on a camera path and distinguish CPU submi
 
 Interactive rendering reuses prepared geometry without reading each frame back to the CPU or encoding a PNG. Complete-frame measurements include submission, uploads, drawing, and GPU completion; stage timings identify their contributions. PNG request measurements use the separate [single-image latency method](/backend-selection).
 
+## Opening a GPU viewer
+
+For a general viewer, preserve block-entity NBT and prepare the scene with the original `MaterialSet`. Sign fonts, entity textures and replacement models need access to those resources. Blocks and supplemental geometry share one depth and blending pipeline.
+
+```rust
+let source = NavigationScene::new(&scene, &materials, limits)?;
+let mut session = source.open(&camera)?;
+let mut presenter = session.create_presenter(window.clone(), width, height)?;
+presenter.use_fifo();
+session.present(&mut presenter, &camera)?;
+```
+
+Check `session.mode()`, `source.content_warnings()` and `source.report()`. `missing_pages` measures residency only. A fully resident scene can still have missing assets or unsupported effects. The GPU traces oblique entity faces alongside blocks. Opening fails if the combined index cannot fit; drawing returns an error if the ray or frame budget is exceeded. Static Glowing outlines lack viewer and team context; the renderer retains the surfaces and reports a diagnostic.
+
+The viewer pauses when padding leaves no drawable area and resumes on resize. It scales frames to fit windows larger than 4096 pixels on either axis. Offscreen output requires valid dimensions and drawable space.
+
+The following low-level interface is for blocks without supplemental geometry. `new_navigation` directs callers to `NavigationScene` when entities or block-entity details need additional resources.
+
+With the `gpu` feature, start `PageResidencySession::warm_up_gpu()` on a worker while decoding the schematic. The session shares that device. Build a `PageMesher` and texture snapshot for the same scene, then open one session per output size:
+
+```rust
+let mut session = PageResidencySession::new_navigation(
+    mesher, &scene, &camera, Some(snapshot.textures()), 16_384, 1 << 30, 32,
+)?;
+let cell_size = session.navigation_cell_size();
+let stats = session.render_frame_no_readback(&camera)?;
+```
+
+`Some(1)` traces individual block models. A larger value is the edge length in blocks of a lower-detail overview used when the model index cannot fit. The overview shows one opaque representative color per occupied cell. `None` selects page rasterization: keep the last complete frame until `missing_pages` reaches zero, or use `refine_preview_frame` for a bounded still. For strict mesh output, open `PageResidencySession::new` instead. Navigation and CPU Exact can differ at transparent surfaces, UV boundaries and silhouettes.
+
+For a window, create the presenter once with `session.create_presenter` and call `presenter.present_frame(&mut session, &camera)` on redraw. Use the same call while moving and after release. No RAM geometry preparation is needed for ray navigation. For a copy of the displayed frame use `session.readback_frame()`; `render_frame` draws the mesh. Reopen when changing output size, supersampling, lighting or scene.
+
+On Windows, set `BLOCKSCOPE_DRAG_DX12=1` before the first GPU call to try Direct3D 12 first. Unset it to use the default adapter selection. This affects the process-wide device. If initialization fails, the renderer retries with the default backends. The fast-start measurements used Microsoft's DXC 1.8.2505.1 in the benchmark directory. A viewer shipping DXC needs the matching runtime libraries and licenses; the library does not install them. Measure the compiler and adapter you ship.
+
+If `VK_LOADER_DEBUG=all` shows long failed `vkEnumeratePhysicalDevices` calls in `vulkan_dzn.dll`, and a native Vulkan driver is available, a launcher can opt out of that translation driver **for its own viewer child**:
+
+```rust
+let mut viewer = std::process::Command::new(viewer_path);
+if cfg!(windows) && skip_dzn && std::env::var_os("VK_LOADER_DRIVERS_DISABLE").is_none() {
+    viewer.env("VK_LOADER_DRIVERS_DISABLE", "dzn_icd*");
+}
+let child = viewer.spawn()?;
+```
+
+Leave `skip_dzn` off by default. This filter could hide the only device on another system. The loader ignores it in high-integrity processes. A launcher should pass the setting before startup; the renderer never modifies process-wide environment variables. Disable diagnostic logging for timing.
+
 ## Camera-path measurement
 
 Run these examples from the repository root on a GPU development machine. Supply your own schematic and client jar. Use trusted inputs only: the example relaxes parsing and mesh limits and allows up to 16 GiB for host geometry.
