@@ -330,6 +330,25 @@ mod tests {
     }
 
     #[test]
+    fn applies_row_major_display_matrix() {
+        let mut data = NbtCompound::default();
+        let values = [
+            2., 0., 0., 3., 0., 1., 0., 4., 0., 0., 0.125, 5., 0., 0., 0., 1.,
+        ];
+        data.insert(
+            "transformation".into(),
+            NbtValue::List(NbtList::new(
+                NbtTagType::Float,
+                values.into_iter().map(NbtValue::Float).collect(),
+            )),
+        );
+        let path = NbtPath::parse("transformation").unwrap();
+        let (transform, valid) = transformation(Some(&path), &entity(data));
+        assert!(valid);
+        assert_eq!(transform.apply_point([1.; 3]), [5., 5., 5.125]);
+    }
+
+    #[test]
     fn parses_translation_rotation_and_scale() {
         let mut compound = NbtCompound::default();
         compound.insert(

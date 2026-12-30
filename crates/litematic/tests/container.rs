@@ -25,6 +25,47 @@ fn minimal() -> Vec<u8> {
 }
 
 #[test]
+fn render_instances_charge_retained_bytes_and_count_every_position() {
+    let lists = RegionLists {
+        entities: (0..4096)
+            .map(|i| entity("minecraft:pig", [i as f64, 0., 0.], [0.; 2]))
+            .collect(),
+        ..Default::default()
+    };
+    let region = region_with_palette_and_lists(
+        "main",
+        [0; 3],
+        [-2, 1, 1],
+        None,
+        &[palette_entry("minecraft:air")],
+        &[0],
+        &lists,
+    );
+    let input = litematic(7, None, 3465, &[], &[region]);
+    let mut nbt = DecodeLimits {
+        max_total_bytes: 200_000,
+        ..Default::default()
+    };
+    let mut limits = LitematicLimits::default();
+    let scene = LitematicFile::parse_for_render(&input, &nbt, &limits)
+        .unwrap()
+        .into_scene()
+        .unwrap();
+    assert_eq!(scene.statistics.entities, 4096);
+    assert!(scene.heap_bytes() < 200_000);
+    limits.max_entities = 4095;
+    assert_eq!(
+        LitematicFile::parse_for_render(&input, &nbt, &limits)
+            .unwrap_err()
+            .code,
+        LitematicErrorCode::ResourceLimit
+    );
+    nbt.max_total_bytes = 80_000;
+    limits.max_entities = 4096;
+    assert!(LitematicFile::parse_for_render(&input, &nbt, &limits).is_err());
+}
+
+#[test]
 fn parses_minimal_litematic() {
     let parsed = parse(&minimal()).unwrap();
 
