@@ -1,8 +1,7 @@
 use super::geometry::bounds;
 use super::project::Triangle;
 use std::fs::File;
-use std::io::{self, BufWriter, Read, Write};
-use std::path::PathBuf;
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::sync::mpsc::{SyncSender, sync_channel};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -19,10 +18,9 @@ const BUCKET_TILES: u32 = 8;
 type BucketCounts = [usize; (BUCKET_TILES * BUCKET_TILES) as usize];
 // Pay for the exact tile capacities out of the existing per-bucket buffer.
 const WRITE_BUFFER: usize = 64 * 1024 - size_of::<BucketCounts>();
-const READ_RECORDS: usize = 64 * 1024 / Triangle::RECORD_BYTES;
+const BLOCK_RECORDS: usize = WRITE_BUFFER / Triangle::RECORD_BYTES;
 
 pub(super) struct TranslucentStore {
-    deep_size: Option<[u32; 2]>,
     camera: crate::Camera,
     budget: usize,
     tiles_x: u32,
@@ -45,7 +43,6 @@ impl TranslucentStore {
         camera: &crate::Camera,
     ) -> Self {
         Self {
-            deep_size: None,
             camera: camera.clone(),
             budget,
             tiles_x,
@@ -55,22 +52,7 @@ impl TranslucentStore {
         }
     }
 
-    pub(super) fn allow_deep(&mut self, width: u32, height: u32) {
-        self.deep_size = Some([width, height]);
-    }
-
     pub(super) fn push_many(&mut self, triangles: Vec<Triangle>) -> io::Result<()> {
-        // On the first overflow only, prefer one bounded copy of broad
-        // triangles to a record in every overlapping tile. Explicit budgets
-        // and banded renders never opt in.
-        if let State::Memory(memory) = &self.state
-            && memory.len() + triangles.len() > self.budget
-            && let Some(size) = self.deep_size.take()
-            // Sample a fixed submission prefix, independent of worker chunks.
-            && super::stream::deep::overlaps(memory, &triangles, size, &self.camera)
-        {
-            self.budget = super::stream::deep::MAX_TRIANGLES;
-        }
         #[cfg(target_arch = "wasm32")]
         if let State::Memory(memory) = &self.state
             && memory.len() + triangles.len() > self.budget
@@ -268,8 +250,10 @@ impl Drop for BackgroundWriter {
 }
 
 struct SpillStore {
-    dir: tempfile::TempDir,
-    writers: Vec<BufWriter<File>>,
+    file: File,
+    position: u64,
+    last: Vec<Option<u64>>,
+    buffers: Vec<Vec<[u8; Triangle::RECORD_BYTES]>>,
     counts: Vec<BucketCounts>,
     tiles_x: u32,
     tiles_y: u32,
@@ -282,20 +266,16 @@ impl SpillStore {
         if tiles_x == 0 || tiles_y == 0 || tile_size == 0 {
             return Err(invalid("translucent spill has no tiles"));
         }
-        let dir = tempfile::TempDir::new()?;
         let bucket_cols = tiles_x.div_ceil(BUCKET_TILES);
         let bucket_rows = tiles_y.div_ceil(BUCKET_TILES);
-        let mut writers = Vec::with_capacity((bucket_cols * bucket_rows) as usize);
-        for index in 0..bucket_cols * bucket_rows {
-            let path = dir.path().join(format!("bucket-{index}.bin"));
-            let file = File::create(path)?;
-            writers.push(BufWriter::with_capacity(WRITE_BUFFER, file));
-        }
+        let n = (bucket_cols * bucket_rows) as usize;
 
         Ok(Self {
-            dir,
-            counts: vec![[0; (BUCKET_TILES * BUCKET_TILES) as usize]; writers.len()],
-            writers,
+            file: tempfile::tempfile()?,
+            position: 0,
+            last: vec![None; n],
+            counts: vec![[0; (BUCKET_TILES * BUCKET_TILES) as usize]; n],
+            buffers: vec![Vec::new(); n],
             tiles_x,
             tiles_y,
             tile_size: f64::from(tile_size),
@@ -321,36 +301,55 @@ impl SpillStore {
                 let slot = (tile_y % BUCKET_TILES) * BUCKET_TILES + tile_x % BUCKET_TILES;
                 let bucket = (tile_y / BUCKET_TILES) * self.bucket_cols + tile_x / BUCKET_TILES;
                 record[0..4].copy_from_slice(&slot.to_le_bytes());
-                self.writers[bucket as usize].write_all(&record)?;
-                self.counts[bucket as usize][slot as usize] += 1;
+                let bucket = bucket as usize;
+                let buffer = &mut self.buffers[bucket];
+                if buffer.is_empty() {
+                    buffer.reserve_exact(BLOCK_RECORDS);
+                }
+                buffer.push(record);
+                self.counts[bucket][slot as usize] += 1;
+                if buffer.len() == BLOCK_RECORDS {
+                    self.flush(bucket)?;
+                }
             }
         }
         Ok(())
     }
 
-    fn finish(self) -> io::Result<SpillReader> {
-        let Self {
-            dir,
-            mut writers,
-            counts,
-            tiles_x,
-            ..
-        } = self;
-        for writer in &mut writers {
-            writer.flush()?;
+    // Only the head of each chain stays in memory. The first block has
+    // no link; subsequent blocks point back into the same anonymous file.
+    fn flush(&mut self, i: usize) -> io::Result<()> {
+        let buffer = &mut self.buffers[i];
+        if buffer.is_empty() {
+            return Ok(());
         }
-        drop(writers);
+        if let Some(prev) = self.last[i].replace(self.position) {
+            self.file.write_all(&prev.to_le_bytes())?;
+            self.position += 8;
+        }
+        self.file.write_all(buffer.as_flattened())?;
+        self.position += buffer.as_flattened().len() as u64;
+        buffer.clear();
+        Ok(())
+    }
 
+    fn finish(mut self) -> io::Result<SpillReader> {
+        for i in 0..self.buffers.len() {
+            self.flush(i)?;
+        }
+        self.file.flush()?;
         Ok(SpillReader {
-            dir,
-            tiles_x,
-            counts,
+            file: Mutex::new(self.file),
+            last: self.last,
+            tiles_x: self.tiles_x,
+            counts: self.counts,
         })
     }
 }
 
 pub(super) struct SpillReader {
-    dir: tempfile::TempDir,
+    file: Mutex<File>,
+    last: Vec<Option<u64>>,
     tiles_x: u32,
     counts: Vec<BucketCounts>,
 }
@@ -376,21 +375,26 @@ impl SpillReader {
         let Some(counts) = self.counts.get(bucket as usize) else {
             return Err(invalid("translucent spill has an invalid bucket"));
         };
-        let path: PathBuf = self.dir.path().join(format!("bucket-{bucket}.bin"));
-        let mut file = File::open(path)?;
-        let bytes = file.metadata()?.len();
         let mut remaining = counts.iter().sum::<usize>();
-        if bytes != remaining as u64 * Triangle::RECORD_BYTES as u64 {
-            return Err(invalid("translucent spill has a truncated record"));
-        }
+        let mut bytes = remaining as u64 * Triangle::RECORD_BYTES as u64;
+        let mut offset = self.last[bucket as usize].unwrap_or(0);
 
         let mut bins = counts.map(Vec::with_capacity);
-        let mut buffer = vec![[0u8; Triangle::RECORD_BYTES]; READ_RECORDS.min(remaining)];
+        let mut buffer = vec![[0u8; Triangle::RECORD_BYTES]; BLOCK_RECORDS.min(remaining)];
         while remaining != 0 {
-            let count = remaining.min(buffer.len());
+            let count = (remaining - 1) % BLOCK_RECORDS + 1;
             let batch = &mut buffer[..count];
+            let mut file = self.file.lock().expect("spill file mutex poisoned");
+            file.seek(SeekFrom::Start(offset))?;
+            if count < remaining {
+                let mut link = [0; 8];
+                file.read_exact(&mut link)?;
+                offset = u64::from_le_bytes(link);
+                bytes += 8;
+            }
             file.read_exact(batch.as_flattened_mut())?;
-            for record in batch {
+            drop(file);
+            for record in batch.iter().rev() {
                 let (slot, triangle) = Triangle::decode_record(record);
                 let slot = slot as usize;
                 if slot >= bins.len() || bins[slot].len() == counts[slot] {
@@ -405,8 +409,9 @@ impl SpillReader {
         let x0 = bucket % cols * BUCKET_TILES;
         let y0 = bucket / cols * BUCKET_TILES;
         let mut tiles = Vec::with_capacity(counts.iter().filter(|&&n| n != 0).count());
-        for (slot, triangles) in bins.into_iter().enumerate() {
+        for (slot, mut triangles) in bins.into_iter().enumerate() {
             if !triangles.is_empty() {
+                triangles.reverse();
                 let x = x0 + slot as u32 % BUCKET_TILES;
                 let y = y0 + slot as u32 / BUCKET_TILES;
                 tiles.push(((y * self.tiles_x + x) as usize, triangles));

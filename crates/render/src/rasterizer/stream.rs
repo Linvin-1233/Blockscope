@@ -2,7 +2,7 @@ mod assembly;
 mod balance;
 mod band;
 mod batch;
-pub(super) mod deep;
+mod deep;
 mod early_depth;
 #[cfg(test)]
 mod occlusion_tests;
@@ -91,7 +91,8 @@ impl<'a> StreamingRenderer<'a> {
         // Diagnostic override for comparing the in-memory and spilled paths.
         let budget = std::env::var("BLOCKSCOPE_TRANSLUCENT_BUDGET")
             .ok()
-            .and_then(|value| value.parse::<usize>().ok());
+            .and_then(|value| value.parse::<usize>().ok())
+            .unwrap_or(DEFAULT_TRANSLUCENT_BUDGET);
         Self::with_camera_and_budget(camera, options, textures, budget)
     }
 
@@ -99,9 +100,8 @@ impl<'a> StreamingRenderer<'a> {
         camera: Camera,
         options: &'a RenderOptions,
         textures: Option<&'a TextureSet>,
-        budget: impl Into<Option<usize>>,
+        budget: usize,
     ) -> Self {
-        let budget = budget.into();
         let width = options.internal_width();
         let height = options.internal_height();
         let tile_size = effective_tile_size(width, height, options.tile_size);
@@ -124,14 +124,18 @@ impl<'a> StreamingRenderer<'a> {
             ..Default::default()
         };
 
-        let store = deep::store(options, textures, &camera, tile_size, budget);
+        let tiles_x = width.div_ceil(tile_size);
+        let tiles_y = height.div_ceil(tile_size);
         Self {
             options,
             textures,
             tiles,
             completed_depth: DepthBounds::new(width, height, tile_size),
             pending_depth_tiles: Vec::new(),
-            translucent: TranslucentWriter::new(store, threads),
+            translucent: TranslucentWriter::new(
+                TranslucentStore::new(budget, tiles_x, tiles_y, tile_size, &camera),
+                threads,
+            ),
             camera,
             hidden_glass: 0,
             hidden_samples: [0; 4],

@@ -11,29 +11,6 @@ use blockscope_material::{Texture, TextureFilter};
 
 const LEAF: usize = 16;
 const PREFIX: usize = 24;
-pub(in crate::rasterizer) const MAX_TRIANGLES: usize = 1 << 20;
-
-pub(super) fn store(
-    options: &RenderOptions,
-    textures: Option<&TextureSet>,
-    camera: &Camera,
-    tile_size: u32,
-    budget: Option<usize>,
-) -> super::TranslucentStore {
-    let width = options.internal_width();
-    let height = options.internal_height();
-    let mut store = super::TranslucentStore::new(
-        budget.unwrap_or(super::DEFAULT_TRANSLUCENT_BUDGET),
-        width.div_ceil(tile_size),
-        height.div_ceil(tile_size),
-        tile_size,
-        camera,
-    );
-    if budget.is_none() && eligible(options, textures) {
-        store.allow_deep(width, height);
-    }
-    store
-}
 
 fn eligible(options: &RenderOptions, textures: Option<&TextureSet>) -> bool {
     !cfg!(target_arch = "wasm32")
@@ -43,23 +20,14 @@ fn eligible(options: &RenderOptions, textures: Option<&TextureSet>) -> bool {
         && textures.is_some_and(|set| !set.has_effects() && !set.has_entity_texture_passes())
 }
 
-pub(in crate::rasterizer) fn overlaps(
-    triangles: &[Triangle],
-    incoming: &[Triangle],
-    [width, height]: [u32; 2],
-    camera: &Camera,
-) -> bool {
-    let len = triangles.len() + incoming.len();
-    if !(65536..=MAX_TRIANGLES).contains(&len) {
+fn overlaps(triangles: &[Triangle], [width, height]: [u32; 2], camera: &Camera) -> bool {
+    if triangles.len() < 65536 {
         return false;
     }
-    let stride = len.min(super::DEFAULT_TRANSLUCENT_BUDGET) / 128;
-    let area = (0..128)
-        .map(|i| {
-            let index = i * stride;
-            let t = triangles
-                .get(index)
-                .unwrap_or_else(|| &incoming[index - triangles.len()]);
+    let area = triangles
+        .iter()
+        .step_by(triangles.len() / 128)
+        .map(|t| {
             let [x, y, u, v] = bounds(&t.cpu_geometry(camera).0);
             (u - x) * (v - y)
         })
@@ -81,8 +49,10 @@ pub(super) fn render_memory(
     }
     let width = options.internal_width();
     let height = options.internal_height();
-    let broad = overlaps(triangles, &[], [width, height], camera) && eligible(options, textures);
+    let broad = overlaps(triangles, [width, height], camera);
     if broad
+        && triangles.len() <= 1 << 20
+        && eligible(options, textures)
         && resolve(
             tiles,
             triangles,
@@ -94,9 +64,9 @@ pub(super) fn render_memory(
     {
         return;
     }
-    // A late incompatible triangle can invalidate the fast path after the
-    // store has expanded. Bound replication to one index list per worker.
-    if broad && triangles.len() > super::DEFAULT_TRANSLUCENT_BUDGET {
+    // Bound replication to one index list per worker for broad triangles
+    // that require the general shader.
+    if broad {
         let boxes: Vec<_> = triangles
             .iter()
             .map(|t| bounds(&t.cpu_geometry(camera).0))
