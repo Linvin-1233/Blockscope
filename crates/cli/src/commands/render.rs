@@ -13,7 +13,7 @@ use crate::ui::progress::Progress;
 use crate::ui::{self, ACCENT, HEADER, MUTED, WARNING};
 use crate::{
     AssetArgs, CliError, LimitArgs, MeshOptionArgs, apply_render_limits, load_materials,
-    load_scene, mesh_limits, parse_background, parse_texture_filter, warn_forced,
+    mesh_limits, parse_background, parse_texture_filter, warn_forced,
 };
 use blockscope_entity_mesh::{ScenePreparationOptions, prepare_scene_stream_with_phases};
 use blockscope_render::terminal::enable_windows_virtual_terminal;
@@ -246,11 +246,7 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
 
     let parse_started = Instant::now();
     let parse_stage = progress.stage("Parsing scene");
-    let (_, scene) = load_scene(
-        &args.file,
-        args.limits.force_limits,
-        args.limits.ignore_block_entity_nbt,
-    )?;
+    let scene = crate::runtime::load_render_scene(&args.file, args.limits)?;
     parse_stage.finish();
     let parse_ms = parse_started.elapsed().as_secs_f64() * 1000.0;
     if use_dda {

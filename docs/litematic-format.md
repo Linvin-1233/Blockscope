@@ -9,7 +9,7 @@ The examples use a region `A` containing one stone block. They derive its coordi
 
 ## Container decoding and fields
 
-`LitematicFile::parse_bytes` detects gzip, zlib, or uncompressed NBT from the header. It reads big-endian numbers and accepts Java modified UTF-8 as well as standard four-byte UTF-8 sequences. Normal decoding rejects extra decompressed bytes after the root tag. Decompression failures, malformed NBT, and decoder budget errors surface as `INVALID_NBT`.
+`LitematicFile::parse_bytes` detects gzip (including concatenated members), zlib, or uncompressed NBT from the header. It reads big-endian numbers and accepts Java modified UTF-8 as well as standard four-byte UTF-8 sequences. Normal decoding rejects extra decompressed bytes after the root tag. Decompression failures, malformed NBT, and decoder budget errors surface as `INVALID_NBT`.
 
 The root and each region are `Compound` tags. The table shows common encodings. Scalar integer fields also accept `Byte`, `Short`, `Int`, or `Long` values that fit the target range.
 
@@ -75,7 +75,7 @@ Both kinds keep the original payload in `data`. For v1, the parser looks first i
 - A missing valid block entity position, missing v1 `TileNBT`, or malformed block entity list produces `INVALID_BLOCK_ENTITY`. A position outside `[0, size)` only drops that entry and reports `OUT_OF_BOUNDS_BLOCK_ENTITY`.
 - A missing or malformed ordinary entity payload or position, a non-finite position, or a normalized position beyond the coordinate limit drops that entry with `INVALID_ENTITY`. `Rotation` is `[yaw,pitch]` in degrees, defaulting to `[0,0]`. `Motion` is an optional three-component velocity. Malformed optional fields also trigger `INVALID_ENTITY`, but the parser keeps the entity and uses the default rotation or omits velocity.
 
-In source builds, `--no-entities` hides ordinary entities and their attachments. `--no-block-entity-details` hides NBT-dependent details such as sign text. By contrast, `--ignore-block-entity-nbt` decodes `TileEntities` as an empty list. If the decompressed data ends inside the skipped list, earlier block data may still be usable. This cannot repair a broken compression stream or recover the skipped text.
+In source builds, `--no-entities` hides ordinary entities and their attachments. `--no-block-entity-details` hides NBT-dependent details such as sign text. By contrast, `--ignore-block-entity-nbt` decodes `TileEntities` as an empty list. Skipped fields still require valid lengths, nesting and complete payloads. The CLI `render` command skips hidden inventories and book pages while retaining visible items and sign text. Other commands use the full parser.
 
 ## Region overlap and manifest statistics
 
@@ -113,7 +113,7 @@ Changing only the author, `SubVersion`, diagnostics, or accepted zero padding do
 | Scope | `DecodeLimits` / `LitematicLimits` defaults |
 | --- | --- |
 | Raw input | 64 MiB |
-| Decompressed data and decoded allocation budget | 512 MiB each, checked separately |
+| Decompressed data and decoded allocation budget | 512 MiB each, checked separately. CLI `render` allows 16 GiB decompressed with the same 512 MiB allocation budget |
 | NBT depth and tag count | 64 and 4,000,000 |
 | Single list and single array | 4,000,000 and 64,000,000 elements |
 | Single string | Configured limit 1 MiB. The file's `u16` length can encode at most 65,535 bytes |

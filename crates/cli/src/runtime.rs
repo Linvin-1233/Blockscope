@@ -598,6 +598,18 @@ pub(crate) fn build_scene_entity_mesh(
     Ok(prepared)
 }
 
+pub(crate) fn load_render_scene(path: &Path, args: crate::LimitArgs) -> Result<Scene, CliError> {
+    let mut limits = decode_limits(args.force_limits, args.ignore_block_entity_nbt);
+    // A bounded stream may contain much more invisible data than the 512 MiB
+    // retained NBT budget. Only local still renders get this work allowance.
+    if !args.force_limits {
+        limits.max_decompressed_bytes = 16 << 30;
+    }
+    let input = read_file_limited(path, limits.max_input_bytes)?;
+    let file = LitematicFile::parse_for_render(&input, &limits, &scene_limits(args.force_limits))?;
+    Ok(file.into_scene()?)
+}
+
 pub(crate) fn load_scene(
     path: &Path,
     force_limits: bool,

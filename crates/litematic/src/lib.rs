@@ -6,6 +6,7 @@ mod container;
 mod data;
 mod error;
 mod limits;
+mod render;
 mod scene_builder;
 
 pub use blockscope_nbt::DecodeLimits;
