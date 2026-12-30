@@ -524,7 +524,12 @@ fn resolve(
     }
     let mut wide = Vec::new();
     let mut narrow: [std::collections::HashMap<i32, Vec<usize>>; 3] = Default::default();
+    let mut clip = [width, height, 0, 0];
     for (i, f) in faces.iter().enumerate() {
+        for k in 0..2 {
+            clip[k] = clip[k].min(f.rect[k].max(0) as u32);
+            clip[k + 2] = clip[k + 2].max((f.rect[k + 2] + 1).max(0) as u32);
+        }
         let env = Envelope::of(f, camera);
         let strip = env.strips[f.plane.axis()];
         // Each narrow face has at most two references. Near-zero normals
@@ -558,15 +563,19 @@ fn resolve(
         let job = tile.job;
         let mut count = 0;
         let mut slow = 0;
-        for y in job.y0..job.y0 + job.height {
-            for x in job.x0..job.x0 + job.width {
+        for y in job.y0.max(clip[1])..(job.y0 + job.height).min(clip[3]) {
+            for x in job.x0.max(clip[0])..(job.x0 + job.width).min(clip[2]) {
                 let i = ((y - job.y0) * job.width + x - job.x0) as usize;
                 let opaque = tile.depths.get(i).copied().unwrap_or(f64::INFINITY);
                 let initial = tile.colors.get(i).copied().unwrap_or([0.; 4]);
                 let (color, n, full) =
                     stack.resolve::<PREFIX>([x as f64 + 0.5, y as f64 + 0.5, 0.], opaque, initial);
                 if n != 0 {
-                    tile.allocate();
+                    // This is the last pass and glass never writes depth.
+                    if tile.colors.is_empty() {
+                        tile.colors
+                            .resize((job.width * job.height) as usize, [0.; 4]);
+                    }
                     tile.colors[i] = color;
                     count += n as u64;
                 }
