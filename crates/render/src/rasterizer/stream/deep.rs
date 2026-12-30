@@ -735,6 +735,7 @@ mod tests {
         let texture = set.insert_rgba(1, 1, vec![255, 255, 255, 102]).unwrap();
         let mut triangles: Vec<_> = (0..100)
             .map(|i| Triangle {
+                scaled_display: false,
                 large: i % 5 != 0,
                 points: [[0., 0., 0.], [8., 0., 0.], [0., 8., 0.]],
                 plane: if i % 3 == 0 { 1 } else { 3 },

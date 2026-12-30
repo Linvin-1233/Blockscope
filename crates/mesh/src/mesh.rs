@@ -125,6 +125,7 @@ pub struct Quad {
     pub layer: RenderLayer,
     pub shade: bool,
     pub billboard: BillboardMode,
+    pub scaled_display: bool,
 }
 
 impl Quad {
@@ -198,6 +199,7 @@ impl Quad {
             layer,
             shade,
             billboard: BillboardMode::None,
+            scaled_display: false,
         }
     }
 
@@ -230,6 +232,7 @@ impl Quad {
             layer,
             shade,
             billboard: BillboardMode::Center,
+            scaled_display: false,
         }
     }
 
@@ -701,6 +704,7 @@ mod tests {
             layer: RenderLayer::Opaque,
             shade: false,
             billboard: BillboardMode::Center,
+            scaled_display: false,
         };
         let mesh = Mesh {
             pages: vec![MeshPage {

@@ -32,6 +32,7 @@ pub(in crate::rasterizer) struct Planar {
 impl<P: Copy> QuadRender<P> {
     fn map<Q>(&self, f: impl FnMut(P) -> Q) -> QuadRender<Q> {
         QuadRender {
+            scaled_display: self.scaled_display,
             plane: self.plane,
             points: self.points.map(f),
             color: self.color,
@@ -76,6 +77,7 @@ impl Store<[f64; 3]> for Planar {
 fn mixed_faces_preserve_plane_residuals_and_vertex_depths() {
     let mut table = Planar::default();
     let mut face = QuadRender {
+        scaled_display: false,
         plane: 0,
         points: [1., 2., 3., 4.].map(|z| [z, -z, z]),
         color: [255; 4],

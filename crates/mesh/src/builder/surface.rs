@@ -164,6 +164,7 @@ pub(super) fn emit_cell(
                         layer,
                         shade: model_quad.shade,
                         billboard: crate::BillboardMode::None,
+                        scaled_display: false,
                     },
                 );
                 return Ok(());

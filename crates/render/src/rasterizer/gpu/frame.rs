@@ -198,6 +198,7 @@ impl ResidentTranslucent {
                 parallel.record(&quad.positions, camera);
                 let depth_key = (points[0][2] + points[1][2] + points[2][2]) / 3.0;
                 translucent.push(Triangle {
+                    scaled_display: false,
                     large: super::super::project::spans_blocks(&quad.positions),
                     plane: 0,
                     points: points.map(|point| point.map(|value| value as f32)),

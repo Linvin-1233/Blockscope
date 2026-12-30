@@ -13,6 +13,7 @@ pub struct EntityQuad {
     pub layer: RenderLayer,
     pub shade: bool,
     pub billboard: BillboardMode,
+    pub scaled_display: bool,
 }
 
 impl EntityQuad {
@@ -34,6 +35,7 @@ impl EntityQuad {
             layer,
             shade,
             billboard: BillboardMode::None,
+            scaled_display: false,
         }
     }
 
@@ -97,6 +99,7 @@ impl EntityQuad {
             layer: quad.layer.unwrap_or(fallback_layer),
             shade: quad.shade,
             billboard: BillboardMode::None,
+            scaled_display: false,
         }
     }
 }

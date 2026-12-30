@@ -280,6 +280,7 @@ mod band_tests {
     #[test]
     fn band_bins_keep_only_active_tile_rows() {
         let quad = QuadRender {
+            scaled_display: false,
             plane: 0,
             points: [
                 [0., 0., 0.],

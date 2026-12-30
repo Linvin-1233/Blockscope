@@ -72,6 +72,16 @@ pub(crate) fn try_display_quads<E>(
     let mut output = DisplayOutput::default();
     let (transformation, valid) = transformation(variant.transform.as_ref(), entity, scale);
     output.invalid_transform = !valid;
+    // Matrix and decomposed transforms share this path. Ignore roundoff
+    // from rotations stored as f32, and translations of any size.
+    let scaled = (0..3).any(|axis| {
+        let v = transformation.apply_vector(std::array::from_fn(|i| f64::from(i == axis)));
+        (v.iter().map(|x| x * x).sum::<f64>() - 1.).abs() > 1e-6
+    });
+    let mut emit = |mut quad: EntityQuad| {
+        quad.scaled_display = scaled;
+        emit(quad)
+    };
     let (billboard, billboard_valid) = billboard_mode(entity);
     output.invalid_billboard = !billboard_valid;
     let orientation = if billboard == BillboardMode::None {
