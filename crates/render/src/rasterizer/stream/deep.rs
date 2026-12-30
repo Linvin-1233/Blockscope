@@ -10,7 +10,7 @@ use crate::rasterizer::tile::blend;
 use blockscope_material::{Texture, TextureFilter};
 
 const LEAF: usize = 16;
-const PREFIX: usize = 40;
+const PREFIX: usize = 24;
 pub(in crate::rasterizer) const MAX_TRIANGLES: usize = 1 << 20;
 
 pub(super) fn store(
@@ -357,9 +357,14 @@ fn bin(d: f64) -> i32 {
 }
 
 impl Stack<'_> {
-    fn resolve(&self, p: [f64; 3], opaque: f64, initial: [f32; 4]) -> ([f32; 4], usize, bool) {
-        let mut front = [[0.; 4]; PREFIX];
-        let mut ranks = [usize::MAX; PREFIX];
+    fn resolve<const N: usize>(
+        &self,
+        p: [f64; 3],
+        opaque: f64,
+        initial: [f32; 4],
+    ) -> ([f32; 4], usize, bool) {
+        let mut front = [[0.; 4]; N];
+        let mut ranks = [usize::MAX; N];
         let mut len = 0;
         let mut node = 0;
         let distances = projections(p, self.camera);
@@ -374,7 +379,7 @@ impl Stack<'_> {
                     ranks[len] = id;
                     front[len] = src;
                     len += 1;
-                    if len == PREFIX {
+                    if len == N {
                         break 'wide;
                     }
                 }
@@ -388,27 +393,32 @@ impl Stack<'_> {
                 continue;
             };
             for &id in ids {
-                if id >= ranks[PREFIX - 1] {
+                if id >= ranks[N - 1] {
                     break;
                 }
                 if let Some(src) = self.faces[id].sample(p, self.camera, opaque) {
                     let i = ranks[..len].partition_point(|&r| r < id);
-                    let end = len.min(PREFIX - 1);
+                    let end = len.min(N - 1);
                     ranks.copy_within(i..end, i + 1);
                     front.copy_within(i..end, i + 1);
                     ranks[i] = id;
                     front[i] = src;
-                    len = (len + 1).min(PREFIX);
+                    len = (len + 1).min(N);
                 }
             }
         }
-        if len == PREFIX {
+        if len == N {
             if initial[3] >= 0.
                 && initial[3] <= 1.
                 && initial[..3].iter().all(|&v| (0.0..=2.).contains(&v))
                 && let Some(result) = certified(&front)
             {
                 return (result, len, false);
+            }
+            // A byte boundary may need a longer prefix. Keep the same
+            // certificate and cap the second attempt before exact replay.
+            if N == PREFIX {
+                return self.resolve::<{ 2 * PREFIX }>(p, opaque, initial);
             }
             let mut dst = initial;
             len = 0;
@@ -554,7 +564,7 @@ fn resolve(
                 let opaque = tile.depths.get(i).copied().unwrap_or(f64::INFINITY);
                 let initial = tile.colors.get(i).copied().unwrap_or([0.; 4]);
                 let (color, n, full) =
-                    stack.resolve([x as f64 + 0.5, y as f64 + 0.5, 0.], opaque, initial);
+                    stack.resolve::<PREFIX>([x as f64 + 0.5, y as f64 + 0.5, 0.], opaque, initial);
                 if n != 0 {
                     tile.allocate();
                     tile.colors[i] = color;
