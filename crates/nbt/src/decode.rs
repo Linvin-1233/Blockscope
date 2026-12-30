@@ -305,7 +305,7 @@ impl<'a> Decoder<'a> {
                 continue;
             }
             let name = name.into_owned();
-            self.add_allocation(len, offset)?;
+            self.add_allocation(name.capacity(), offset)?;
             let value = if self.limits.ignore_block_entity_nbt
                 && name == "TileEntities"
                 && tag_type == NbtTagType::List
@@ -318,7 +318,17 @@ impl<'a> Decoder<'a> {
             } else {
                 self.read_payload(tag_type, depth + 1, child)?
             };
-            self.add_allocation(64usize.saturating_add(name.len()), self.pos)?;
+            // std's B-tree has 11 slots per node. After the first split,
+            // every non-root node holds at least five entries.
+            const LEAF: usize = 16 + 11 * size_of::<(String, NbtValue)>();
+            const NODE: usize = LEAF + 12 * size_of::<usize>();
+            let node_bytes = match compound.len() {
+                0 => LEAF,
+                11 => 3 * NODE - LEAF,
+                n if n > 11 && n % 5 == 0 => NODE,
+                _ => 0,
+            };
+            self.add_allocation(node_bytes, self.pos)?;
             compound.insert(name, value);
         }
 
@@ -359,9 +369,9 @@ impl<'a> Decoder<'a> {
                 self.words(len, |word| NbtValue::Double(f64::from_be_bytes(word)))?
             }
             _ => {
-                let mut values =
-                    Vec::with_capacity(len.min(self.data.available(self.pos)).min(4096));
+                let mut values = Vec::with_capacity(len.min(4096));
                 for _ in 0..len {
+                    reserve_batch(&mut values, 1, len);
                     values.push(self.read_payload(element_type, depth + 1, filter)?);
                 }
                 values
@@ -526,9 +536,7 @@ impl<'a> Decoder<'a> {
                 .max(1)
                 .min(len - dst.len());
             let bytes = self.read_exact(count * N)?;
-            if dst.len() + count > dst.capacity() && dst.capacity() > len / 2 {
-                dst.reserve_exact(len - dst.len());
-            }
+            reserve_batch(&mut dst, count, len);
             dst.extend(bytes.as_chunks::<N>().0.iter().copied().map(&convert));
         }
         Ok(dst)
@@ -713,6 +721,15 @@ impl<'a> Decoder<'a> {
     }
 }
 
+// The entire length is charged, but only grow as input arrives. Explicit
+// growth also avoids Vec's minimum allocation for short split payloads.
+fn reserve_batch<T>(dst: &mut Vec<T>, count: usize, len: usize) {
+    if dst.capacity() - dst.len() < count {
+        let target = (dst.capacity() * 2).max(dst.len() + count).min(len);
+        dst.reserve_exact(target - dst.len());
+    }
+}
+
 fn limit_error(offset: usize, message: impl Into<String>) -> NbtError {
     NbtError::new(NbtErrorCode::LimitExceeded, offset, message)
 }
@@ -759,6 +776,9 @@ fn java_utf8(mut bytes: &[u8], offset: usize, retain: bool) -> Result<Cow<'_, st
             }
         };
         if retain {
+            if decoded.is_empty() {
+                decoded.reserve_exact(bytes.len());
+            }
             decoded.push_str(std::str::from_utf8(valid).unwrap());
             decoded.push(ch);
         }

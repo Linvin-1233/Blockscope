@@ -18,9 +18,9 @@ pub(super) fn parse(
     instances.retain_mut(|instance| {
         let source = index;
         index += 1;
-        let slot = instance.template as usize;
+        let slot = instance.template() as usize;
         let raw = instance.position;
-        if !instance.use_template_position {
+        if !instance.use_template_position() {
             let Some(pos) = normalize_entity_position(instance.position, size, abs, limit) else {
                 invalid_entity(
                     name,
@@ -36,7 +36,7 @@ pub(super) fn parse(
             let mut value = std::mem::replace(&mut list.values[slot], NbtValue::Byte(0));
             // The first saved position may have been rejected. Validate the
             // template with the first accepted placement instead.
-            if !instance.use_template_position
+            if !instance.use_template_position()
                 && let NbtValue::Compound(data) = &mut value
             {
                 data.insert(
@@ -56,10 +56,10 @@ pub(super) fn parse(
             )
         });
         let Some(id) = id else { return false };
-        if instance.use_template_position {
+        if instance.use_template_position() {
             instance.position = entities[id].local_pos;
         }
-        instance.template = id as u32;
+        instance.set_template(id as u32);
         true
     });
     entities

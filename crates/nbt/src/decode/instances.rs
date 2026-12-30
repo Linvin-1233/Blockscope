@@ -3,10 +3,34 @@ use std::collections::HashMap;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct EntityInstance {
-    pub template: u32,
+    template_flags: u32,
     pub position: [f64; 3],
-    pub use_template_position: bool,
-    pub scale: Option<[f32; 3]>,
+    scale: [f32; 3],
+}
+
+// The 1 GiB instance limit leaves both high index bits free. Store the
+// optional fields' presence here to keep each placement at 40 bytes.
+impl EntityInstance {
+    const TEMPLATE_POSITION: u32 = 1 << 31;
+    const HAS_SCALE: u32 = 1 << 30;
+    const INDEX: u32 = Self::HAS_SCALE - 1;
+
+    pub fn template(&self) -> u32 {
+        self.template_flags & Self::INDEX
+    }
+
+    pub fn set_template(&mut self, index: u32) {
+        assert!(index <= Self::INDEX);
+        self.template_flags = (self.template_flags & !Self::INDEX) | index;
+    }
+
+    pub fn use_template_position(&self) -> bool {
+        self.template_flags & Self::TEMPLATE_POSITION != 0
+    }
+
+    pub fn scale(&self) -> Option<[f32; 3]> {
+        (self.template_flags & Self::HAS_SCALE != 0).then_some(self.scale)
+    }
 }
 
 impl Decoder<'_> {
@@ -182,7 +206,11 @@ impl Decoder<'_> {
                 id
             } else {
                 let id = values.len() as u32;
-                self.add_allocation(size_of::<NbtValue>(), self.pos)?;
+                if values.len() == values.capacity() {
+                    let count = values.len().max(1).min(len - values.len());
+                    self.add_allocation(count * size_of::<NbtValue>(), self.pos)?;
+                    values.reserve_exact(count);
+                }
                 values.push(self.read_payload(NbtTagType::Compound, depth, filter)?);
                 if position.is_some() {
                     self.add_allocation(key.len() + 48, self.pos)?;
@@ -190,11 +218,17 @@ impl Decoder<'_> {
                 }
                 id
             };
+            let mut template_flags = template;
+            if position.is_none() {
+                template_flags |= EntityInstance::TEMPLATE_POSITION;
+            }
+            if scale.is_some() {
+                template_flags |= EntityInstance::HAS_SCALE;
+            }
             instances.push(EntityInstance {
-                template,
+                template_flags,
                 position: position.unwrap_or_default(),
-                use_template_position: position.is_none(),
-                scale,
+                scale: scale.unwrap_or_default(),
             });
             // The trusted CLI relaxes wire limits. Keep a separate aggregate
             // budget for retained placements, fallback trees and dictionary keys.

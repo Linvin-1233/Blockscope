@@ -140,7 +140,7 @@ pub(crate) fn visit_records<const REPORT: bool, E: From<EntityMeshError>>(
                 .entity_instances
                 .get(r)
                 .and_then(|list| list.get(entity_index));
-            let id = instance.map_or(entity_index, |i| i.template as usize);
+            let id = instance.map_or(entity_index, |i| i.template() as usize);
             let entity = &region.entities[id];
             let pos = instance.map_or(entity.local_pos, |i| i.position);
             let world = std::array::from_fn(|a| region.origin[a] as f64 + pos[a]);
@@ -153,7 +153,7 @@ pub(crate) fn visit_records<const REPORT: bool, E: From<EntityMeshError>>(
                 ))
                 .into());
             }
-            let scale = instance.and_then(|i| i.scale);
+            let scale = instance.and_then(|i| i.scale());
             if let Some(template) = templates.get(r, id)
                 && (scale.is_none() || scale == template.scale)
                 && let Ok(origin) = page_origin(world)
