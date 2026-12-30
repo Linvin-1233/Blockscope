@@ -16,10 +16,14 @@ impl LitematicFile {
         // NBT compounds are unordered. If an inventory precedes its owner ID,
         // skip it first. Replay only if the completed record needs visible slots;
         // remember offsets, never the bytes of an unclassified inventory.
-        let visible = RefCell::new(BTreeSet::new());
+        let visible = Selection {
+            full: false,
+            compact: limits.compact_layers,
+            slots: RefCell::default(),
+        };
         let decode = || decode_filtered(input, nbt, Fields::Root(&visible));
         let mut root = decode()?;
-        if !visible.borrow().is_empty() {
+        if !visible.slots.borrow().is_empty() {
             drop(root);
             root = decode()?;
         }
@@ -27,7 +31,25 @@ impl LitematicFile {
     }
 }
 
-type Visible<'a> = &'a RefCell<BTreeSet<usize>>;
+struct Selection {
+    full: bool,
+    compact: bool,
+    slots: RefCell<BTreeSet<usize>>,
+}
+
+pub(crate) fn decode_compact(
+    input: &[u8],
+    nbt: &DecodeLimits,
+) -> Result<blockscope_nbt::NbtRoot, LitematicError> {
+    let selection = Selection {
+        full: true,
+        compact: true,
+        slots: RefCell::default(),
+    };
+    Ok(decode_filtered(input, nbt, Fields::Root(&selection))?)
+}
+
+type Visible<'a> = &'a Selection;
 
 #[derive(Clone, Copy)]
 enum Fields<'a> {
@@ -61,10 +83,35 @@ fn visible_slots(data: &NbtCompound) -> bool {
 }
 
 impl NbtFilter for Fields<'_> {
+    fn repetitions(&self, parent: &NbtCompound, name: &str) -> Option<(usize, usize)> {
+        let Self::Region(v) = self else { return None };
+        if !v.compact || name != "BlockStates" {
+            return None;
+        }
+        // Whole XZ layers are contiguous only at word boundaries. Size and
+        // palette are hints: wire order is arbitrary, and the decoder checks
+        // both the length and every byte before accepting a repetition.
+        let NbtValue::Compound(size) = parent.get("Size")? else {
+            return None;
+        };
+        let dim = |key| {
+            usize::try_from(crate::container::number_to_i64(size.get(key)?)?.unsigned_abs()).ok()
+        };
+        let NbtValue::List(palette) = parent.get("BlockStatePalette")? else {
+            return None;
+        };
+        if !(1..=4).contains(&palette.values.len()) {
+            return None;
+        }
+        let layer = dim("x")?.checked_mul(dim("z")?)?;
+        layer.is_multiple_of(32).then_some((layer / 32, dim("y")?))
+    }
+
     fn field(&mut self, parent: &NbtCompound, name: &str, offset: usize) -> Option<Self> {
         use Fields::*;
         Some(match (*self, name) {
             (Root(v), "Regions") => Regions(v),
+            (Root(v) | Region(v), _) if v.full => All,
             (Root(_), "Metadata") => Metadata,
             (Root(_), "Version" | "SubVersion" | "MinecraftDataVersion") => All,
             (Metadata, "Origin") => All,
@@ -77,7 +124,7 @@ impl NbtFilter for Fields<'_> {
             (Region(_), "Position" | "Size" | "DataVersion" | "BlockStates") => All,
             (Region(_) | Palette, _) => return None,
             (Tile(v, _), "Items") => {
-                if parent.get("id").is_none() && !v.borrow().contains(&offset) {
+                if parent.get("id").is_none() && !v.slots.borrow().contains(&offset) {
                     *self = Tile(v, Some(offset));
                     return None;
                 }
@@ -166,7 +213,7 @@ impl NbtFilter for Fields<'_> {
         if let Self::Tile(visible, Some(offset)) = self
             && visible_slots(data)
         {
-            visible.borrow_mut().insert(offset);
+            visible.slots.borrow_mut().insert(offset);
         }
     }
 }

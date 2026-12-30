@@ -88,7 +88,7 @@ fn repeated_layers_fit_the_retained_budget_and_keep_the_scene_hash() {
         litematic(7, None, 3700, &[], &[region])
     };
     let limits = LitematicLimits {
-        max_regions: usize::MAX,
+        compact_layers: true,
         ..Default::default()
     };
     let budget = DecodeLimits {

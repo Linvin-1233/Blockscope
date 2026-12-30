@@ -6,13 +6,21 @@ use std::sync::OnceLock;
 pub struct PackedIndices {
     bits: u8,
     longs: Vec<i64>,
+    repeats: usize,
+    expanded: OnceLock<Vec<i64>>,
     volume: u64,
     used: OnceLock<UsedIds>,
 }
 
 impl PartialEq for PackedIndices {
     fn eq(&self, other: &Self) -> bool {
-        self.bits == other.bits && self.volume == other.volume && self.longs == other.longs
+        self.bits == other.bits
+            && self.volume == other.volume
+            && if self.repeats == other.repeats {
+                self.longs == other.longs
+            } else {
+                (0..self.longs.len() * self.repeats).all(|i| self.word(i) == other.word(i))
+            }
     }
 }
 
@@ -44,18 +52,27 @@ impl PackedIndices {
     pub const MIN_BITS: u8 = 2;
 
     pub fn new(bits: u8, longs: Vec<i64>, volume: u64) -> Option<Self> {
-        if bits == 0 || bits > 32 {
+        Self::from_pattern(bits, longs, volume, 1)
+    }
+
+    pub fn from_pattern(bits: u8, longs: Vec<i64>, volume: u64, repeats: usize) -> Option<Self> {
+        if bits == 0 || bits > 32 || repeats == 0 {
             return None;
         }
 
         let expected = Self::expected_long_count(volume, bits)?;
-        if longs.len() as u64 != expected {
+        if repeats > 1 && (volume == 0 || !(volume * u64::from(bits)).is_multiple_of(64)) {
+            return None;
+        }
+        if longs.len().checked_mul(repeats)? as u64 != expected {
             return None;
         }
 
         Some(Self {
             bits,
             longs,
+            repeats,
+            expanded: OnceLock::new(),
             volume,
             used: OnceLock::new(),
         })
@@ -97,8 +114,26 @@ impl PackedIndices {
         self.bits
     }
 
+    /// Materialize a contiguous array only for callers that explicitly need one.
     pub fn longs(&self) -> &[i64] {
-        &self.longs
+        if self.repeats == 1 {
+            &self.longs
+        } else {
+            self.expanded
+                .get_or_init(|| self.longs.repeat(self.repeats))
+        }
+    }
+
+    pub fn word_pattern(&self) -> (&[i64], usize) {
+        (&self.longs, self.repeats)
+    }
+
+    #[inline]
+    pub fn word(&self, index: usize) -> i64 {
+        self.longs.get(index).copied().unwrap_or_else(|| {
+            assert!(index < self.longs.len() * self.repeats);
+            self.longs[index % self.longs.len()]
+        })
     }
 
     pub fn volume(&self) -> u64 {
@@ -108,7 +143,8 @@ impl PackedIndices {
     /// Estimated heap bytes held by the packed words and cached palette IDs.
     pub fn heap_bytes(&self) -> u64 {
         let ids = self.used.get().map_or(0, |used| size_of_val(&*used.sparse));
-        self.longs.capacity() as u64 * size_of::<i64>() as u64 + ids as u64
+        let words = self.longs.capacity() + self.expanded.get().map_or(0, Vec::capacity);
+        words as u64 * size_of::<i64>() as u64 + ids as u64
     }
 
     pub(crate) fn cache_used_ids(&self, counts: &[u64]) {
@@ -161,6 +197,7 @@ impl PackedIndices {
     }
 
     /// Read one entry. `index` must be lower than `volume`.
+    #[inline]
     pub fn get(&self, index: u64) -> u32 {
         assert!(index < self.volume, "packed index out of range");
 
@@ -170,12 +207,12 @@ impl PackedIndices {
         let end_array = (((index + 1) * bits) - 1) / 64;
         let start_bit = (start_offset % 64) as u32;
         let mask = (1u64 << self.bits) - 1;
-        let first = self.longs[start_array] as u64;
+        let first = self.word(start_array) as u64;
 
         if start_array == end_array as usize {
             ((first >> start_bit) & mask) as u32
         } else {
-            let second = self.longs[end_array as usize] as u64;
+            let second = self.word(end_array as usize) as u64;
             (((first >> start_bit) | (second << (64 - start_bit))) & mask) as u32
         }
     }
@@ -221,7 +258,7 @@ impl Iterator for PackedCursor<'_> {
             self.buffered -= bits;
             value
         } else {
-            let word = self.states.longs.get(self.next_long).copied().unwrap_or(0) as u64;
+            let word = self.states.word(self.next_long) as u64;
             self.next_long += 1;
 
             let low = self.buffered;

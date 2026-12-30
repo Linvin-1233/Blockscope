@@ -77,6 +77,8 @@ pub enum NbtValue {
     Compound(NbtCompound),
     IntArray(Vec<i32>),
     LongArray(Vec<i64>),
+    /// Only produced by filters which request repeated word detection.
+    RepeatedLongArray(Box<[i64]>, usize),
 }
 
 impl NbtValue {
@@ -93,7 +95,7 @@ impl NbtValue {
             Self::List(_) => NbtTagType::List,
             Self::Compound(_) => NbtTagType::Compound,
             Self::IntArray(_) => NbtTagType::IntArray,
-            Self::LongArray(_) => NbtTagType::LongArray,
+            Self::LongArray(_) | Self::RepeatedLongArray(..) => NbtTagType::LongArray,
         }
     }
 }

@@ -78,7 +78,7 @@ impl Budget {
             // adjacent pair can account for at most `bits` changes. This
             // measures variation, not visibility or emitted faces.
             let bits = r.states.bits();
-            let words = r.states.longs();
+            let (words, repeats) = r.states.word_pattern();
             let stride = words.len().div_ceil(128).max(32768);
             let count = |chunk: &[i64]| {
                 chunk
@@ -97,7 +97,7 @@ impl Budget {
             } else {
                 count(words)
             };
-            changes += flips / u64::from(bits);
+            changes += flips * repeats as u64 / u64::from(bits);
         }
         let interfaces = changes.saturating_sub(overlap.saturating_mul(2)).min(cap);
         let work = fixed.saturating_add(interfaces.saturating_mul(6));
