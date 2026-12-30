@@ -615,8 +615,7 @@ impl OwnerFilter for Sparse {
             .map_or(u32::MAX, |table| table.lookup(&self.camera, p))
     }
     fn visible(&self, p: [i64; 3], region: usize, palette: usize) -> bool {
-        (self.coverage_only && self.camera.scale() >= 0.5)
-            || self.intersects(p, 1.)
+        self.intersects(p, 1.)
             || (!self.coverage_only
                 && self
                     .uncertain

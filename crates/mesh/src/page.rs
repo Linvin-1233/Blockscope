@@ -700,8 +700,9 @@ impl PageInput {
                     candidates &= candidates - 1;
                     let i = PageGrid::local_index([x + 1, y + 1, z + 1]);
                     let cell = grid.cell_at_index(i);
-                    let block = tables.block(cell).expect("nonempty candidate");
-                    if grid.enclosed(i, block) {
+                    if grid.occludes_index(i)
+                        && grid.enclosed(i, tables.block(cell).expect("nonempty candidate"))
+                    {
                         *bits &= !(1 << x);
                         continue;
                     }
@@ -717,6 +718,7 @@ impl PageInput {
                         }
                         grid.face_masks[i] = mask;
                     }
+                    let block = tables.block(cell).expect("retained candidate");
                     work = work.saturating_add(block.stream_faces);
                 }
                 quad_offsets[y + 1] = work;

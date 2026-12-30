@@ -119,11 +119,14 @@ impl StreamingRenderer<'_> {
             || (self.camera.scale() < 0.5
                 && scene.statistics.non_air as f64 * self.camera.scale().powi(2)
                     < samples as f64 * 0.5);
+        // Entire pages can fall between samples. Clipping those pages
+        // needs no depth allocation or walk.
+        let page_clip = coverage_only && self.camera.scale() * 16. * 3f64.sqrt() < 0.5;
         let budget = cost::Budget::new(
             scene,
             snapshot,
             samples,
-            required || coverage_only,
+            required || page_clip,
             &self.workers,
         );
         // A byte per cell and at most two bitmaps coexist. Reserve another
@@ -163,6 +166,9 @@ impl StreamingRenderer<'_> {
                 full_cube(&block) || Models::can_cover(&self.camera, &block)
             })
         {
+            if !required {
+                return None;
+            }
             return sparse::Sparse::build(self, scene, snapshot, false, &budget)
                 .map(|s| Owners::Sparse(Box::new(s)));
         }

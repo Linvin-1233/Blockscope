@@ -53,43 +53,44 @@ impl TranslucentStore {
     }
 
     pub(super) fn push_many(&mut self, triangles: Vec<Triangle>) -> io::Result<()> {
-        #[cfg(target_arch = "wasm32")]
-        if let State::Memory(memory) = &self.state
-            && memory.len() + triangles.len() > self.budget
-        {
-            return Err(io::Error::new(
-                io::ErrorKind::Unsupported,
-                "translucent spill requires a filesystem",
-            ));
+        if let Some(memory) = self.prepare(triangles.len())? {
+            self.append(memory)?;
         }
+        self.append(triangles)
+    }
+
+    // Open all buckets synchronously, but allow the writer to drain the
+    // previously resident triangles before processing the incoming batch.
+    fn prepare(&mut self, incoming: usize) -> io::Result<Option<Vec<Triangle>>> {
+        if let State::Memory(memory) = &self.state
+            && memory.len() + incoming > self.budget
+        {
+            if cfg!(target_arch = "wasm32") {
+                return Err(io::Error::new(
+                    io::ErrorKind::Unsupported,
+                    "translucent spill requires a filesystem",
+                ));
+            }
+            let spill = SpillStore::new(self.tiles_x, self.tiles_y, self.tile_size)?;
+            let State::Memory(memory) = std::mem::replace(&mut self.state, State::Spilled(spill))
+            else {
+                unreachable!()
+            };
+            return Ok(Some(memory));
+        }
+        Ok(None)
+    }
+
+    fn append(&mut self, triangles: Vec<Triangle>) -> io::Result<()> {
         match &mut self.state {
-            State::Memory(memory) if memory.len() + triangles.len() <= self.budget => {
-                memory.extend(triangles);
-                Ok(())
-            }
-            State::Memory(_) => {
-                let mut spill = SpillStore::new(self.tiles_x, self.tiles_y, self.tile_size)?;
-                let State::Memory(mut memory) =
-                    std::mem::replace(&mut self.state, State::Memory(Vec::new()))
-                else {
-                    unreachable!("state is memory");
-                };
-                for triangle in memory.drain(..) {
-                    spill.push(triangle, &self.camera)?;
-                }
-                for triangle in triangles {
-                    spill.push(triangle, &self.camera)?;
-                }
-                self.state = State::Spilled(spill);
-                Ok(())
-            }
+            State::Memory(memory) => memory.extend(triangles),
             State::Spilled(spill) => {
                 for triangle in triangles {
                     spill.push(triangle, &self.camera)?;
                 }
-                Ok(())
             }
         }
+        Ok(())
     }
 
     pub(super) fn finish(self) -> io::Result<TranslucentParts> {
@@ -131,13 +132,24 @@ impl TranslucentWriter {
         match &mut self.0 {
             Writer::Inline(state, background) => {
                 let store = state.as_mut().expect("active store");
-                if let Err(error) = store.push_many(triangles) {
-                    self.0 = Writer::Failed(error.kind(), error.to_string());
-                    return Err(error);
+                let previous = match store.prepare(triangles.len()) {
+                    Ok(previous) => previous,
+                    Err(error) => {
+                        self.0 = Writer::Failed(error.kind(), error.to_string());
+                        return Err(error);
+                    }
+                };
+                if let Some(memory) = previous {
+                    if *background {
+                        let writer = BackgroundWriter::new(*state.take().unwrap());
+                        writer.push_many(memory);
+                        writer.push_many(triangles);
+                        self.0 = Writer::Background(writer);
+                        return Ok(());
+                    }
+                    store.append(memory)?;
                 }
-                if *background && matches!(store.state, State::Spilled(_)) {
-                    self.0 = Writer::Background(BackgroundWriter::new(*state.take().unwrap()));
-                }
+                store.append(triangles)?;
             }
             Writer::Failed(kind, message) => return Err(io::Error::new(*kind, message.clone())),
             Writer::Background(writer) => writer.push_many(triangles),

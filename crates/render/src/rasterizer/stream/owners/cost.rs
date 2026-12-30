@@ -15,27 +15,18 @@ impl Budget {
         workers: &blockscope_parallel::Workers,
     ) -> Option<Self> {
         if required {
-            return Some(Self::required());
+            return Some(Self::limited(u64::MAX));
         }
-        // Scene construction reports every overlap (including a summary
-        // when truncated). Disjoint regions lose no histogram entries.
-        let extra = if scene.regions.len() > 1
-            && scene
-                .diagnostics
-                .iter()
-                .any(|d| d.code == blockscope_scene::DiagnosticCode::RegionOverlap)
-        {
-            scene.statistics.volume - scene.regions.iter().map(|r| r.volume()).max()?
-        } else {
-            0
-        };
+        // A complete census, never an extrapolation from selected pages.
+        // The uncullable part pays even in a uniform volume. For the rest,
+        // count changes of packed state bits, capped by possible interfaces.
+        let stats = &scene.statistics;
         let credit = |(state, &count): (&blockscope_scene::BlockStateKey, &u64)| {
             if state.is_air() || is_pure_fluid(state) {
-                return 0;
+                return (0, 0);
             }
             let block = snapshot.resolve(state);
-            // Cap each owner's contribution so a handful of elaborate
-            // models cannot pay for allocating and scanning a huge grid.
+            let open = !block.occludes() || super::needs_water_style(state);
             let faces = block
                 .model
                 .quads
@@ -43,33 +34,74 @@ impl Budget {
                 .filter(|q| q.cullface.is_none())
                 .take(32)
                 .count();
-            count.saturating_mul(faces as u64)
+            (
+                count.saturating_mul(faces as u64),
+                if open { count } else { 0 },
+            )
         };
-        // Resolve large palettes in parallel, keeping the same integer sum.
-        // Bound the temporary reference array even for generated palettes.
-        let blocks = &scene.statistics.blocks;
-        let fixed = if (1024..=32768).contains(&blocks.len()) {
+        let add = |(a, b): (u64, u64), (c, d)| (a.saturating_add(c), b + d);
+        let blocks = &stats.blocks;
+        let (fixed, open) = if (1024..=32768).contains(&blocks.len()) {
             let entries: Vec<_> = blocks.iter().collect();
             workers
                 .map(entries.chunks(128).collect(), |_, chunk| {
-                    chunk
-                        .iter()
-                        .copied()
-                        .map(credit)
-                        .fold(0, u64::saturating_add)
+                    chunk.iter().copied().map(credit).fold((0, 0), add)
                 })
                 .into_iter()
-                .fold(0, u64::saturating_add)
+                .fold((0, stats.air), add)
         } else {
-            blocks.iter().map(credit).fold(0, u64::saturating_add)
+            blocks.iter().map(credit).fold((0, stats.air), add)
         };
-        let fixed = fixed.saturating_sub(extra.saturating_mul(32));
-        (fixed >= samples && fixed / 4 >= scene.statistics.volume)
-            .then(|| Self::limited(fixed.saturating_mul(5)))
-    }
-
-    fn required() -> Self {
-        Self::limited(u64::MAX)
+        // Overwritten cells can erase all their faces and both transitions.
+        let overlap = if scene.regions.len() > 1
+            && scene
+                .diagnostics
+                .iter()
+                .any(|d| d.code == blockscope_scene::DiagnosticCode::RegionOverlap)
+        {
+            stats.volume - scene.regions.iter().map(|r| r.volume()).max()?
+        } else {
+            0
+        };
+        let fixed = fixed.saturating_sub(32u64.saturating_mul(overlap));
+        let minimum = samples.div_ceil(8).max(262_144).max(stats.non_air / 4);
+        if fixed >= minimum.max(samples) {
+            return Some(Self::limited(fixed.saturating_mul(12)));
+        }
+        let cap = open.min(stats.non_air);
+        if fixed.saturating_add(cap.saturating_mul(6)) < minimum {
+            return None;
+        }
+        let mut changes = 0u64;
+        for r in &scene.regions {
+            // Compare only bits present in the same word. Each varying
+            // adjacent pair can account for at most `bits` changes. This
+            // measures variation, not visibility or emitted faces.
+            let bits = r.states.bits();
+            let words = r.states.longs();
+            let stride = words.len().div_ceil(128).max(32768);
+            let count = |chunk: &[i64]| {
+                chunk
+                    .iter()
+                    .map(|&w| {
+                        let w = w as u64;
+                        u64::from(((w ^ (w << bits)) >> bits).count_ones())
+                    })
+                    .sum::<u64>()
+            };
+            let flips = if words.len() > stride {
+                workers
+                    .map(words.chunks(stride).collect(), |_, chunk| count(chunk))
+                    .into_iter()
+                    .sum()
+            } else {
+                count(words)
+            };
+            changes += flips / u64::from(bits);
+        }
+        let interfaces = changes.saturating_sub(overlap.saturating_mul(2)).min(cap);
+        let work = fixed.saturating_add(interfaces.saturating_mul(6));
+        (work >= minimum).then(|| Self::limited(work.saturating_mul(12)))
     }
 
     pub(super) fn limited(limit: u64) -> Self {
@@ -89,16 +121,14 @@ impl Budget {
             return true;
         }
         let mut steps = 0;
-        for y in 0..16 {
-            for x in 0..16 {
-                let xy = [
-                    ((2 * x + 1) * width / 32).min(width - 1),
-                    ((2 * y + 1) * height / 32).min(height - 1),
-                ];
-                steps += trace(xy.map(|v| f64::from(v) + 0.5));
-            }
+        // Base-two radical inverse avoids repeatedly hitting identical
+        // columns of a periodic scene. Probes mark real sample centers.
+        for i in 0..1024u32 {
+            let x = (2 * i + 1) * width / 2048;
+            let y = (u64::from(i.reverse_bits()) * u64::from(height)) >> 32;
+            steps += trace([f64::from(x) + 0.5, y as f64 + 0.5]);
         }
-        self.charge(steps) && steps * u64::from(width) * u64::from(height) / 256 <= self.limit
+        self.charge(steps) && steps * u64::from(width) * u64::from(height) / 1024 <= self.limit
     }
 
     // Charge consecutive groups of rays. Partial results are discarded
