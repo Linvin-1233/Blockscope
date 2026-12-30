@@ -1,3 +1,9 @@
+## Huge projection
+
+- [ ] B1 Keep the default region limit and accept 4097 small regions with `--force-limits`.
+- [ ] B2 Bound retained packed data before allocation; preserve random reads, counts and hashes.
+- [ ] B3 Render visible pages with their neighbours and compare five 4K SS2 references.
+
 ## 串流讀取投影
 
 - [x] B1 讀完整串 gzip，驗證最後成員的校驗碼。
