@@ -17,6 +17,8 @@ use blockscope_material::{EntitySnapshot, MaterialSnapshot, TextureSet};
 use blockscope_mesh::{BillboardMode, ModelBillboard};
 use blockscope_scene::{Bounds, Scene};
 use blockscope_text::TextSnapshot;
+mod templates;
+pub(crate) use templates::Templates;
 
 pub struct EntityMeshInputs<'a> {
     pub materials: Option<&'a MaterialSnapshot>,
@@ -62,6 +64,7 @@ pub(crate) fn build_entity_mesh_for_content(
         &texture_sources.textures,
         texture_sources.offsets(),
         signs,
+        &Templates::default(),
         records(scene, content),
         |_, origin, quad, model| builder.push_with_model(origin, quad, model),
     )?;
@@ -96,19 +99,21 @@ pub(crate) fn records(
     let entities = regions
         .clone()
         .filter(move |_| content.include_entities)
-        .flat_map(|(r, region)| (0..region.entities.len()).map(move |i| Record::Entity(r, i)));
+        .flat_map(move |(r, _)| (0..scene.entity_count(r)).map(move |i| Record::Entity(r, i)));
     let blocks = regions
         .filter(move |_| content.include_block_entity_details)
         .flat_map(|(r, region)| (0..region.block_entities.len()).map(move |i| Record::Block(r, i)));
     entities.chain(blocks)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn visit_records<const REPORT: bool, E: From<EntityMeshError>>(
     scene: &Scene,
     inputs: &EntityMeshInputs<'_>,
     textures: &TextureSet,
     offsets: TextureOffsets,
     signs: &SignAudit,
+    templates: &Templates,
     records: impl IntoIterator<Item = Record>,
     mut emit: impl FnMut(Record, [i32; 3], &crate::EntityQuad, Option<ModelBillboard>) -> Result<(), E>,
 ) -> Result<Summary, E> {
@@ -130,7 +135,14 @@ pub(crate) fn visit_records<const REPORT: bool, E: From<EntityMeshError>>(
         };
         if let Record::Entity(r, entity_index) = record {
             let region = &scene.regions[r];
-            let entity = &region.entities[entity_index];
+            let instance = scene
+                .entity_instances
+                .get(r)
+                .and_then(|list| list.get(entity_index));
+            let id = instance.map_or(entity_index, |i| i.template as usize);
+            let entity = &region.entities[id];
+            let pos = instance.map_or(entity.local_pos, |i| i.position);
+            let world = std::array::from_fn(|a| region.origin[a] as f64 + pos[a]);
             let data_version = crate::block_entity::version(scene, region);
             statistics.entities += 1;
             if statistics.entities as usize > inputs.limits.max_entities {
@@ -139,6 +151,16 @@ pub(crate) fn visit_records<const REPORT: bool, E: From<EntityMeshError>>(
                     inputs.limits.max_entities
                 ))
                 .into());
+            }
+            let scale = instance.and_then(|i| i.scale);
+            if let Some(template) = templates.get(r, id)
+                && (scale.is_none() || scale == template.scale)
+                && let Ok(origin) = page_origin(world)
+            {
+                template.place::<REPORT, E>(world, &mut bounds, &mut statistics, |quad| {
+                    emit(record, origin, quad, None)
+                })?;
+                continue;
             }
             let resolved = inputs.entities.resolved(entity, data_version);
             if REPORT
@@ -187,11 +209,6 @@ pub(crate) fn visit_records<const REPORT: bool, E: From<EntityMeshError>>(
                 ));
             }
 
-            let world = [
-                region.origin[0] as f64 + entity.local_pos[0],
-                region.origin[1] as f64 + entity.local_pos[1],
-                region.origin[2] as f64 + entity.local_pos[2],
-            ];
             let origin = match page_origin(world) {
                 Ok(origin) => origin,
                 Err(error) => {
@@ -494,6 +511,7 @@ pub(crate) fn visit_records<const REPORT: bool, E: From<EntityMeshError>>(
                         offsets.text,
                         data_version,
                         world,
+                        scale,
                         |quad| submit(origin, &quad, &mut statistics, &mut bounds),
                     )?;
                     if REPORT && (output.missing_item || output.missing_block) {

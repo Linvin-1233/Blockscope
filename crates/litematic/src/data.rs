@@ -6,6 +6,7 @@ use blockscope_scene::{
     PackedIndices,
 };
 use std::collections::BTreeMap;
+mod instances;
 
 /// A region with a canonical palette, validated indices, and auxiliary data.
 #[derive(Debug, Clone, PartialEq)]
@@ -14,6 +15,7 @@ pub struct RegionData {
     pub states: PackedIndices,
     pub block_entities: Vec<BlockEntity>,
     pub entities: Vec<Entity>,
+    pub instances: Vec<blockscope_nbt::EntityInstance>,
     pub pending_block_tick_count: usize,
     pub pending_fluid_tick_count: usize,
     pub diagnostics: Vec<Diagnostic>,
@@ -33,6 +35,7 @@ impl RawRegion {
             mut block_states,
             block_entities,
             entities,
+            mut instances,
             pending_block_ticks,
             pending_fluid_ticks,
             ..
@@ -127,15 +130,28 @@ impl RawRegion {
             &mut diagnostics,
         )?;
 
-        let entities = parse_entities(
-            format_version,
-            entities,
-            size,
-            size_abs,
-            max_coordinate,
-            &name,
-            &mut diagnostics,
-        );
+        let entities = if instances.is_empty() {
+            parse_entities(
+                format_version,
+                entities,
+                size,
+                size_abs,
+                max_coordinate,
+                &name,
+                &mut diagnostics,
+            )
+        } else {
+            instances::parse(
+                format_version,
+                entities,
+                &mut instances,
+                size,
+                size_abs,
+                max_coordinate,
+                &name,
+                &mut diagnostics,
+            )
+        };
         let pending_block_tick_count = pending_block_ticks.values.len();
         let pending_fluid_tick_count = pending_fluid_ticks.values.len();
 
@@ -158,6 +174,7 @@ impl RawRegion {
             states,
             block_entities,
             entities,
+            instances,
             pending_block_tick_count,
             pending_fluid_tick_count,
             diagnostics,

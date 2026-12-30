@@ -12,6 +12,8 @@ const NBT_ENTRY_OVERHEAD: u64 = 56;
 /// The canonical scene handed to the renderer and manifest writer.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Scene {
+    /// Render-only: per-region source order and placements of shared entities.
+    pub entity_instances: Vec<Vec<blockscope_nbt::EntityInstance>>,
     pub metadata: SceneMetadata,
     pub bounds: Bounds,
     pub regions: Vec<Region>,
@@ -20,10 +22,22 @@ pub struct Scene {
 }
 
 impl Scene {
+    pub fn entity_count(&self, region: usize) -> usize {
+        self.entity_instances
+            .get(region)
+            .filter(|v| !v.is_empty())
+            .map_or_else(|| self.regions[region].entities.len(), Vec::len)
+    }
+
     /// Estimated heap bytes held by the regions, palettes, block entities,
     /// entities, and their NBT payloads.
     pub fn heap_bytes(&self) -> u64 {
         let mut total = self.regions.capacity() as u64 * std::mem::size_of::<Region>() as u64;
+        total += self
+            .entity_instances
+            .iter()
+            .map(|v| (v.capacity() * size_of::<blockscope_nbt::EntityInstance>()) as u64)
+            .sum::<u64>();
         for region in &self.regions {
             total += region.states.heap_bytes();
             total += region.palette.capacity() as u64 * std::mem::size_of::<BlockStateKey>() as u64;
@@ -61,6 +75,7 @@ impl Scene {
         add_overlap_diagnostics(&regions, &mut diagnostics);
 
         Ok(Self {
+            entity_instances: Vec::new(),
             metadata,
             bounds,
             regions,

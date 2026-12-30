@@ -13,6 +13,17 @@ impl Default for Transform {
 }
 
 impl Transform {
+    pub(crate) fn from_display_matrix(values: [f64; 16]) -> Option<Self> {
+        let mut transform = Self::IDENTITY;
+        let (rows, _) = values.as_chunks::<4>();
+        for (row, values_row) in transform.matrix[..3].iter_mut().zip(rows) {
+            for (cell, value) in row.iter_mut().zip(values_row) {
+                *cell = value / values[15];
+            }
+        }
+        transform.is_finite().then_some(transform)
+    }
+
     pub const IDENTITY: Self = Self {
         matrix: [
             [1.0, 0.0, 0.0, 0.0],

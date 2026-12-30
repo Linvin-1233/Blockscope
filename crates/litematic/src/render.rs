@@ -2,9 +2,10 @@
 //! parser for those callers; only this entry point projects saved records.
 
 use crate::{DecodeLimits, LitematicError, LitematicFile, LitematicLimits};
+use blockscope_nbt::EntityInstance;
 use blockscope_nbt::{NbtCompound, NbtFilter, NbtValue, decode_filtered};
 use std::cell::RefCell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 impl LitematicFile {
     /// Decode only render inputs. Do not use this projection for scene hashes.
@@ -16,18 +17,43 @@ impl LitematicFile {
         // NBT compounds are unordered. If an inventory precedes its owner ID,
         // skip it first. Replay only if the completed record needs visible slots;
         // remember offsets, never the bytes of an unclassified inventory.
-        let visible = RefCell::new(BTreeSet::new());
+        let visible = RefCell::new(Projection::default());
         let decode = || decode_filtered(input, nbt, Fields::Root(&visible));
         let mut root = decode()?;
-        if !visible.borrow().is_empty() {
+        if !visible.borrow().slots.is_empty() {
             drop(root);
+            visible.borrow_mut().instances.clear();
             root = decode()?;
         }
-        Self::parse_root(root, limits)
+        let mut file = Self::parse_root(root, limits)?;
+        let mut projection = visible.into_inner();
+        for region in &mut file.regions {
+            if let Some(instances) = projection.instances.remove(&region.name) {
+                if instances.len() > limits.max_entities {
+                    return Err(LitematicError::new(
+                        crate::LitematicErrorCode::ResourceLimit,
+                        format!(
+                            "region '{}' entities count {} exceeds limit {}",
+                            region.name,
+                            instances.len(),
+                            limits.max_entities
+                        ),
+                    ));
+                }
+                region.instances = instances;
+            }
+        }
+        Ok(file)
     }
 }
 
-type Visible<'a> = &'a RefCell<BTreeSet<usize>>;
+#[derive(Default)]
+struct Projection {
+    slots: BTreeSet<usize>,
+    region: String,
+    instances: BTreeMap<String, Vec<EntityInstance>>,
+}
+type Visible<'a> = &'a RefCell<Projection>;
 
 #[derive(Clone, Copy)]
 enum Fields<'a> {
@@ -39,6 +65,7 @@ enum Fields<'a> {
     Tile(Visible<'a>, Option<usize>),
     Book,
     Display,
+    EntityList(Visible<'a>),
     Entity,
     Stack,
     LegacyTag,
@@ -61,23 +88,49 @@ fn visible_slots(data: &NbtCompound) -> bool {
 }
 
 impl NbtFilter for Fields<'_> {
+    fn instance_entities(self) -> bool {
+        matches!(self, Self::EntityList(_))
+    }
+
+    fn instances(self, instances: Vec<EntityInstance>) {
+        if let Self::EntityList(v) = self {
+            let mut p = v.borrow_mut();
+            let name = p.region.clone();
+            p.instances.insert(name, instances);
+        }
+    }
+
     fn field(&mut self, parent: &NbtCompound, name: &str, offset: usize) -> Option<Self> {
         use Fields::*;
         Some(match (*self, name) {
-            (Root(v), "Regions") => Regions(v),
+            (Root(v), "Regions") => {
+                v.borrow_mut().instances.clear();
+                Regions(v)
+            }
             (Root(_), "Metadata") => Metadata,
             (Root(_), "Version" | "SubVersion" | "MinecraftDataVersion") => All,
             (Metadata, "Origin") => All,
             (Root(_) | Metadata, _) => return None,
-            (Regions(v), _) => Region(v),
+            (Regions(v), _) => {
+                let mut p = v.borrow_mut();
+                p.region = name.to_owned();
+                p.instances.remove(name);
+                Region(v)
+            }
             (Region(v), "TileEntities") | (Tile(v, _), "TileNBT") => Tile(v, None),
-            (Region(_), "Entities") => Entity,
+            (Region(v), "Entities") => {
+                let mut p = v.borrow_mut();
+                let name = p.region.clone();
+                p.instances.remove(&name);
+                EntityList(v)
+            }
+            (EntityList(_), _) => return Entity.field(parent, name, offset),
             (Region(_), "BlockStatePalette") => Palette,
             (Palette, "Name" | "Properties") => All,
             (Region(_), "Position" | "Size" | "DataVersion" | "BlockStates") => All,
             (Region(_) | Palette, _) => return None,
             (Tile(v, _), "Items") => {
-                if parent.get("id").is_none() && !v.borrow().contains(&offset) {
+                if parent.get("id").is_none() && !v.borrow().slots.contains(&offset) {
                     *self = Tile(v, Some(offset));
                     return None;
                 }
@@ -166,7 +219,7 @@ impl NbtFilter for Fields<'_> {
         if let Self::Tile(visible, Some(offset)) = self
             && visible_slots(data)
         {
-            visible.borrow_mut().insert(offset);
+            visible.borrow_mut().slots.insert(offset);
         }
     }
 }

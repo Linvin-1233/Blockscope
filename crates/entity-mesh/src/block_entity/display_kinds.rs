@@ -141,6 +141,7 @@ pub(super) fn append<E: From<EntityMeshError>>(
                     0,
                     version,
                     [0.0; 3],
+                    None,
                     |quad| {
                         let quad = place(target, fonts.textures(), quad)?;
                         emit_text(target, quad)

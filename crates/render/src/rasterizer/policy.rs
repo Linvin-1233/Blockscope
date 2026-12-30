@@ -473,6 +473,7 @@ mod tests {
     #[test]
     fn cold_strong_cpu_skips_adapter_probe_without_changing_reason() {
         let scene = Scene {
+            entity_instances: Vec::new(),
             metadata: Default::default(),
             bounds: blockscope_scene::Bounds {
                 min: [0, 0, 0],
@@ -524,6 +525,7 @@ mod tests {
     #[test]
     fn explicit_backends_are_not_policy_inputs() {
         let scene = Scene {
+            entity_instances: Vec::new(),
             metadata: Default::default(),
             bounds: blockscope_scene::Bounds {
                 min: [0, 0, 0],
