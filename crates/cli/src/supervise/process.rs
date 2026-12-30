@@ -133,6 +133,7 @@ pub(super) fn spawn_worker(
         child,
         stdin,
         busy: None,
+        png_stage: None,
         deadline: None,
         generation,
         rss_bytes: None,

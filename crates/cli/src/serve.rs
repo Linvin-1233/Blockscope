@@ -126,6 +126,8 @@ struct RenderRequest {
     #[serde(default)]
     include_block_entity_details: Option<bool>,
     output_dir: PathBuf,
+    #[serde(rename = "_pngStage")]
+    png_stage: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

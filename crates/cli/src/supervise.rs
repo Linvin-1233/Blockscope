@@ -81,6 +81,7 @@ struct Worker {
     child: Child,
     stdin: ChildStdin,
     busy: Option<Job>,
+    png_stage: Option<tempfile::TempDir>,
     deadline: Option<Instant>,
     generation: u64,
     rss_bytes: Option<u64>,
@@ -314,6 +315,7 @@ pub fn run(args: SuperviseArgs) -> Result<(), CliError> {
                 };
                 match value.get("type").and_then(Value::as_str) {
                     Some("result") => {
+                        pool[index].png_stage = None;
                         writeln!(out, "{line}")
                             .and_then(|_| out.flush())
                             .map_err(|error| CliError::internal(format!("stdout: {error}")))?;
@@ -531,10 +533,21 @@ fn dispatch(
             remember_sticky(sticky, &job.hash, index);
         }
 
-        let line = if job.hash.is_empty() {
+        let mut line = if job.hash.is_empty() {
             job.line.clone()
         } else {
             inject_input_hash(&job.line, &job.hash)
+        };
+        let png_stage = if job.video {
+            None
+        } else {
+            match stage_pngs(&mut line) {
+                Ok(stage) => stage,
+                Err(error) => {
+                    write_error(out, &job.id, "IO_ERROR", &error.to_string())?;
+                    continue;
+                }
+            }
         };
         let deadline = job_timeout(job.video, spec.video_timeout, spec.timeout)
             .map(|timeout| {
@@ -554,8 +567,28 @@ fn dispatch(
             continue;
         }
         worker.deadline = deadline;
+        worker.png_stage = png_stage;
         worker.busy = Some(job);
     }
+}
+
+// The parent owns each attempt's directory so killing the worker still runs cleanup.
+// Keep it on the output filesystem for publication by rename.
+fn stage_pngs(line: &mut String) -> std::io::Result<Option<tempfile::TempDir>> {
+    let mut request: Value = serde_json::from_str(line)?;
+    let Some(output) = request["outputDir"].as_str().map(PathBuf::from) else {
+        return Ok(None);
+    };
+    if !output.is_absolute() {
+        return Ok(None);
+    }
+    std::fs::create_dir_all(&output)?;
+    let stage = tempfile::Builder::new()
+        .prefix(".blockscope-png-")
+        .tempdir_in(output)?;
+    request["_pngStage"] = json!(stage.path().file_name().unwrap().to_string_lossy());
+    *line = request.to_string();
+    Ok(Some(stage))
 }
 
 /// Whether a render request produces video. The worker lowercases `format`

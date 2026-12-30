@@ -238,6 +238,7 @@ fn exited_workers_must_deliver_their_pending_result_before_bye() {
             attempts: 0,
             video: false,
         }),
+        png_stage: None,
         deadline: None,
         generation: 0,
         rss_bytes: None,

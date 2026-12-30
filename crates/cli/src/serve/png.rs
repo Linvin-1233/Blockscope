@@ -30,6 +30,12 @@ pub(super) fn render(
     let mut staged = Vec::with_capacity(view_count);
     let mut png_total = 0.0;
     let mut last_statistics = None;
+    let staging_dir = match &request.png_stage {
+        Some(name) if name.starts_with(".blockscope-png-") && !name.contains(['/', '\\']) => {
+            request.output_dir.join(name)
+        }
+        _ => request.output_dir.clone(),
+    };
 
     // Write each view as it finishes so neither path retains multiple RGBA buffers.
     let mut write_view = |output: RenderOutput, render_ms: f64, options: &RenderOptions| {
@@ -55,7 +61,7 @@ pub(super) fn render(
             // Published PNGs retain ordinary file creation permissions and the caller's umask.
             builder.permissions(std::fs::Permissions::from_mode(0o666));
         }
-        let mut file = builder.tempfile_in(&request.output_dir).map_err(io_error)?;
+        let mut file = builder.tempfile_in(&staging_dir).map_err(io_error)?;
         {
             let mut writer = BufWriter::new(file.as_file_mut());
             write_png(&output, &mut writer).map_err(CliError::from)?;
@@ -76,7 +82,7 @@ pub(super) fn render(
             "renderMs": render_ms,
             "pngMs": png_ms,
         }));
-        staged.push((file, path));
+        staged.push((file.into_temp_path(), path));
         Ok(())
     };
 
