@@ -57,7 +57,7 @@ V1 established only the cold Auto gain. CPU 4K time, long translucent-resolve wa
 
 ### R1: Tighter scan bounds and fewer unnecessary uploads
 
-The CPU retained half-pixel centers and closed-edge rules while tightening safe triangle scan bounds and testing short spans directly. Row-depth speculation did not have a stable benefit and was dropped. The GPU reused the current frame's 8 × 8 depth tiles and used conservative geometry sub-bounds to avoid uploads only where invisibility could be established.
+The CPU retained half-pixel centers and the then-current closed-edge rules while tightening safe triangle scan bounds and testing short spans directly. Translucent triangles now use the [top-left rule](rendering.md#cpu-visibility-and-transparency). Row-depth speculation did not have a stable benefit and was dropped. The GPU reused the current frame's 8 × 8 depth tiles and used conservative geometry sub-bounds to avoid uploads only where invisibility could be established.
 
 ### R2: Depth lower bounds and incremental tile updates
 

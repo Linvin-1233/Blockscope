@@ -1,5 +1,5 @@
 use super::index::Pos;
-use crate::rasterizer::{blend, blend_additive, open_edge};
+use crate::rasterizer::{blend, blend_additive, on_open_edge, open_edges};
 use crate::{Camera, LightingProfile, RenderOptions};
 use blockscope_material::{EntityTexturePass, TextureSet};
 use blockscope_mesh::{NO_TEXTURE, Quad, RenderLayer, decode_uv};
@@ -74,11 +74,8 @@ impl Sample<'_> {
             if e.iter().any(|v| if area > 0. { *v < 0. } else { *v > 0. }) {
                 continue;
             }
-            if pass.is_some()
-                && [(b, c), (c, a), (a, b)]
-                    .into_iter()
-                    .zip(e)
-                    .any(|((a, b), weight)| weight == 0.0 && open_edge(a, b, area > 0.0))
+            if (quad.layer == RenderLayer::Translucent || pass.is_some())
+                && on_open_edge(e, open_edges([a, b, c], area > 0.))
             {
                 continue;
             }

@@ -43,7 +43,7 @@ pub use policy::{
 
 use bin::{bin_quads, bin_triangles, effective_tile_size, tile_jobs, worker_count};
 pub(crate) use downsample::downsample;
-pub(crate) use geometry::{open_edge, quad_bounds, quad_misses_sample_grid};
+pub(crate) use geometry::{on_open_edge, open_edges, quad_bounds, quad_misses_sample_grid};
 use gpu::{GpuFailure, try_render as try_gpu_render};
 use pixel_counters::PixelCounters;
 use project::{QuadRender, QuadTable, Triangle, project_mesh_pages};

@@ -76,7 +76,7 @@ fn draw(tile: &mut StreamTile, faces: &[Face<'_>], ids: &[u32], camera: &Camera)
                 let i = row * width + x;
                 let p = [(job.x0 as usize + x) as f64 + 0.5, y as f64 + 0.5, 0.];
                 let opaque = tile.depths.get(i).copied().unwrap_or(f64::INFINITY);
-                let Some((_, src)) = face.sample::<true>(p, camera, opaque) else {
+                let Some((_, src)) = face.sample(p, camera, opaque) else {
                     continue;
                 };
                 count += 1;
@@ -95,8 +95,7 @@ fn draw(tile: &mut StreamTile, faces: &[Face<'_>], ids: &[u32], camera: &Camera)
                     // A byte boundary survived both prefixes. Replay only
                     // this sample, with the original destination and ties.
                     for &j in order.iter().rev() {
-                        if let Some((_, src)) = faces[j as usize].sample::<true>(p, camera, opaque)
-                        {
+                        if let Some((_, src)) = faces[j as usize].sample(p, camera, opaque) {
                             blend(&mut tile.colors[i], src);
                         }
                     }

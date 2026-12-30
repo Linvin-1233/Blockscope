@@ -1,5 +1,6 @@
 use super::super::{Background, TileJob, render_translucent_tile};
 use super::*;
+use crate::rasterizer::project::Sampling;
 
 #[test]
 fn a_rounding_boundary_requires_the_tail() {
@@ -17,7 +18,7 @@ fn a_rounding_boundary_requires_the_tail() {
 }
 
 #[test]
-fn crossed_planes_closed_edges_and_equal_depth_follow_tile_order_above_one_million() {
+fn crossed_planes_open_edges_and_equal_depth_follow_tile_order_above_one_million() {
     let options = RenderOptions {
         width: 8,
         height: 8,

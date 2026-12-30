@@ -94,7 +94,7 @@ pub(crate) fn try_display_quads<E>(
         || (axes[0] >= 1. - 1e-6 && axes[2] <= 1. + 1e-6)
     {
         // A panel enlarged in both dimensions can have arbitrarily small
-        // thickness. Preserve the existing coverage of these sheets.
+        // thickness. Keep regular texture sampling on these sheets.
         DisplayScale::None
     } else if axes[0] >= 1. - 1e-6 {
         DisplayScale::Enlarged

@@ -5,7 +5,7 @@ pub(super) use hidden::{DepthTile, guarded_quad_coverage};
 
 use super::TileProgress;
 use super::bin::{BinSet, TileJob};
-use super::geometry::{edge, open_edge, sample_bounds, to_u8};
+use super::geometry::{edge, on_open_edge, open_edges, sample_bounds, to_u8};
 use super::project::{QuadPoint, QuadRender, QuadTable, Sampling, Triangle, vertex_color};
 use crate::{Background, RenderOptions};
 use blockscope_material::{EntityTexturePass, TextureFilter, TextureSet};
@@ -230,7 +230,7 @@ const DIRECT_SCAN_WIDTH: i32 = 4;
 
 // For coordinates within the i32 raster range, crossing and edge evaluation
 // differ by O(epsilon * 2^32) pixels near a sample. Leave much more slack
-// than that and use the exact closed-edge test to trim both endpoints.
+// than that and use the layer's edge rule to trim both endpoints.
 const SPAN_MARGIN: f64 = 1.0 / 256.0;
 
 /// One triangle edge prepared for per-row span estimation.
@@ -445,11 +445,8 @@ impl TileBuffer<'_> {
             .filter(|set| set.has_effects())
             .and_then(|set| set.portal_effect(texture));
         let pass = textures.and_then(|set| set.entity_texture_pass(texture));
-        let open = [
-            open_edge(p1, p2, positive),
-            open_edge(p2, p0, positive),
-            open_edge(p0, p1, positive),
-        ];
+        let half_open = layer == RenderLayer::Translucent || sampling != Sampling::Regular;
+        let open = open_edges(*points, positive);
         let filter = self.filter;
         let sampled_texture = textures.and_then(|set| {
             if sampling.filtered() {
@@ -517,9 +514,7 @@ impl TileBuffer<'_> {
                 let w0 = t0 - edge0.dy * (px - edge0.ax);
                 let w1 = t1 - edge1.dy * (px - edge1.ax);
                 let w2 = t2 - edge2.dy * (px - edge2.ax);
-                if sampling != Sampling::Regular
-                    && ((w0 == 0. && open[0]) || (w1 == 0. && open[1]) || (w2 == 0. && open[2]))
-                {
+                if half_open && on_open_edge([w0, w1, w2], open) {
                     return false;
                 }
                 if positive {
@@ -607,11 +602,7 @@ impl TileBuffer<'_> {
                 ];
 
                 if let (Some(pass), Some(textures)) = (pass, textures) {
-                    if [w0, w1, w2]
-                        .into_iter()
-                        .zip(open)
-                        .any(|(weight, open)| weight == 0.0 && open)
-                    {
+                    if on_open_edge([w0, w1, w2], open) {
                         continue;
                     }
                     let uv = std::array::from_fn(|i| {

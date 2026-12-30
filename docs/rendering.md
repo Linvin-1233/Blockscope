@@ -48,6 +48,8 @@ Two optional mesh optimizations change the geometry that reaches projection. `--
 
 ## CPU visibility and transparency
 
+CPU rasterization and DDA use the top-left rule for translucent triangles: samples on top and left edges are included, those on bottom and right edges are excluded. Exactly one triangle owns a sample on a shared edge or quad diagonal. Ordinary opaque and cutout triangles retain closed edges.
+
 The rasterizer culls ordinary single-sided quads when `dot(normal, F) >= 0`. It bins projected faces into the screen tiles they overlap. The default tile side is `clamp(ceil(√(W × H × S² / 1024)), 8, 64)` internal pixels, independent of thread count. The example uses 32-pixel tiles. Each tile owns four `f32` color channels and an `f64` depth buffer.
 
 1. Triangle edge functions narrow each scanline to a candidate span. The rasterizer tests coverage at `(i + 0.5, j + 0.5)` and interpolates attributes with barycentric weights. `pixelsTested` counts tested fragments; `pixelsWritten` counts writes. One location can be covered multiple times. Neither counter measures final visible pixels.
