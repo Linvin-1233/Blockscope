@@ -316,7 +316,9 @@ fn handle(
     context: &mut ServeContext,
 ) -> Value {
     let id = request.id.clone();
-    match process(&request, cache, context) {
+    let result = process(&request, cache, context);
+    cache::trim_cache(cache, context.cache_bytes);
+    match result {
         Ok(result) => result,
         Err(error) => {
             let code = error_code(&error.message);

@@ -37,9 +37,7 @@ use blockscope_scene::Scene;
 use std::sync::Mutex;
 use std::time::Duration;
 
-/// Chunk pages by projected geometry size rather than page count: page sizes
-/// vary by two orders of magnitude between meshes, and a byte-sized budget
-/// keeps the transient quad table bounded.
+// Page sizes vary by orders of magnitude. Bound projected geometry instead.
 const STREAM_QUADS_PER_CHUNK: usize = 600_000;
 
 /// Incremental rasterizer for meshes that are built and rendered page by page.
@@ -49,6 +47,7 @@ const STREAM_QUADS_PER_CHUNK: usize = 600_000;
 /// mesh order and split only at page boundaries, which preserves the draw order
 /// and output of the non-streaming renderer.
 pub struct StreamingRenderer<'a> {
+    mipmaps: super::MipmapCheck<'a>,
     camera: Camera,
     options: &'a RenderOptions,
     textures: Option<&'a TextureSet>,
@@ -127,6 +126,7 @@ impl<'a> StreamingRenderer<'a> {
         };
 
         Self {
+            mipmaps: super::MipmapCheck::new(textures),
             options,
             textures,
             tiles,
@@ -301,6 +301,7 @@ impl<'a> StreamingRenderer<'a> {
     /// Resolve translucent geometry, assemble tiles, and downsample.
     pub fn finish(self) -> Result<RenderOutput, RenderError> {
         let Self {
+            mipmaps,
             options,
             textures,
             mut tiles,
@@ -407,11 +408,10 @@ impl<'a> StreamingRenderer<'a> {
         let resolve_time = ResolveTiming::elapsed(resolve_started);
         #[cfg(all(feature = "diagnostics", not(target_arch = "wasm32")))]
         oracle::compare(&mut tiles);
+        mipmaps.check()?;
         resolve_timing.print(resolve_time);
-
         let assembly_started = timer();
         let factor = options.supersample;
-        // Only aligned tiles own complete supersample groups, including at the image edges.
         let local = tile_size.is_multiple_of(factor);
         let output = assembly::assemble(
             &mut tiles,

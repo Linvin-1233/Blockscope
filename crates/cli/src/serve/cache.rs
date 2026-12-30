@@ -12,7 +12,7 @@ pub(super) struct CachedScene {
     pub scene: Arc<Scene>,
     content: EntityContentOptions,
     full_mesh: Option<CachedMesh>,
-    bytes: u64,
+    fixed_bytes: u64,
 }
 
 #[derive(Clone)]
@@ -80,7 +80,7 @@ pub(super) fn load_input(
             scene,
             content,
             full_mesh: None,
-            bytes: 0,
+            fixed_bytes: 0,
         },
         parse_ms,
         false,
@@ -123,7 +123,7 @@ pub(super) fn load_full_mesh(
     Ok((full_mesh, mesh_ms))
 }
 
-fn estimated_cache_bytes(entry: &CachedScene) -> u64 {
+fn fixed_cache_bytes(entry: &CachedScene) -> u64 {
     let scene_bytes = entry
         .scene
         .heap_bytes()
@@ -131,7 +131,6 @@ fn estimated_cache_bytes(entry: &CachedScene) -> u64 {
     let Some(full_mesh) = &entry.full_mesh else {
         return scene_bytes;
     };
-    let texture_bytes = full_mesh.textures.bytes();
     let report = full_mesh.report.as_ref();
     let diagnostics_bytes = report.diagnostics.iter().fold(0u64, |bytes, diagnostic| {
         bytes
@@ -161,7 +160,6 @@ fn estimated_cache_bytes(entry: &CachedScene) -> u64 {
             );
     scene_bytes
         .saturating_add(full_mesh.mesh.heap_bytes())
-        .saturating_add(texture_bytes)
         .saturating_add(report_bytes)
 }
 
@@ -170,34 +168,34 @@ pub(super) fn cache_insert(
     entry: &CachedScene,
     context: &ServeContext,
 ) {
-    let ServeContext {
-        cache_limit,
-        cache_bytes,
-        ..
-    } = *context;
+    let cache_limit = context.cache_limit;
     if cache_limit == 0 {
         return;
     }
 
     let mut entry = entry.clone();
-    entry.bytes = estimated_cache_bytes(&entry);
+    entry.fixed_bytes = fixed_cache_bytes(&entry);
     if let Some(index) = cache_index(cache, &entry.hash, entry.content) {
         cache.remove(index);
     }
-    let mut total = cache.iter().map(|entry| entry.bytes).sum::<u64>();
-    while !cache.is_empty() {
-        let count_over = cache.len() + 1 > cache_limit;
-        let bytes_over = cache_bytes != u64::MAX && total.saturating_add(entry.bytes) > cache_bytes;
-        if !count_over && !bytes_over {
-            break;
-        }
-        if let Some(removed) = cache.pop() {
-            total = total.saturating_sub(removed.bytes);
-        }
-    }
-
     cache.insert(0, entry);
     cache.truncate(cache_limit);
+}
+
+// Rendering can add mipmaps even on a cache hit. Keep the most recent
+// scene as before, then keep the longest prefix that fits after drawing.
+pub(super) fn trim_cache(cache: &mut Vec<CachedScene>, limit: u64) {
+    let mut total = 0_u64;
+    for (i, entry) in cache.iter().enumerate() {
+        let textures = entry.full_mesh.as_ref().map_or(0, |m| m.textures.bytes());
+        total = total
+            .saturating_add(entry.fixed_bytes)
+            .saturating_add(textures);
+        if total > limit {
+            cache.truncate(i.max(1));
+            break;
+        }
+    }
 }
 
 pub(super) fn cache_budget(requested: u64, capacity: &Capacity) -> u64 {

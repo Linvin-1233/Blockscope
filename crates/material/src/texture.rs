@@ -84,6 +84,8 @@ pub struct TextureSet {
     entity_passes: HashMap<u16, entity_pass::Metadata>,
     lookup: HashMap<String, Option<u16>>,
     bytes: u64,
+    mipmap_budget: std::sync::Mutex<mipmap::Budget>,
+    byte_limit: u64,
     missing: u64,
     missing_paths: Vec<String>,
     /// Identity token for process-wide GPU resource caches. A clone gets a new
@@ -110,6 +112,8 @@ impl Clone for TextureSet {
             entity_passes: self.entity_passes.clone(),
             lookup: self.lookup.clone(),
             bytes: self.bytes,
+            mipmap_budget: Default::default(),
+            byte_limit: self.byte_limit,
             missing: self.missing,
             missing_paths: self.missing_paths.clone(),
             identity: Arc::new(()),
@@ -134,6 +138,8 @@ impl TextureSet {
             entity_passes: HashMap::new(),
             lookup: HashMap::new(),
             bytes: 0,
+            mipmap_budget: Default::default(),
+            byte_limit: MAX_TEXTURE_BYTES,
             missing: 0,
             missing_paths: Vec::new(),
             identity: Arc::new(()),
@@ -170,8 +176,24 @@ impl TextureSet {
     }
 
     /// Decoded texture bytes currently held by this set.
-    pub const fn bytes(&self) -> u64 {
+    pub fn bytes(&self) -> u64 {
         self.bytes
+            + self
+                .mipmap_budget
+                .lock()
+                .expect("mipmap budget poisoned")
+                .bytes
+    }
+
+    /// Keep the preparation limit in force for levels generated during drawing.
+    pub fn limit_bytes(&mut self, limit: u64) -> Result<(), MaterialError> {
+        if self.bytes() > limit {
+            return Err(MaterialError::limit(
+                "decoded texture set exceeds byte limit",
+            ));
+        }
+        self.byte_limit = self.byte_limit.min(limit);
+        Ok(())
     }
 
     /// Load a texture path such as `block/stone` or `minecraft:block/stone`.
@@ -250,7 +272,7 @@ impl TextureSet {
             &bytes,
             animated,
             &self.budget,
-            MAX_TEXTURE_BYTES - self.bytes,
+            self.byte_limit - self.bytes(),
         )?;
         let id = self.store_rgba(width, height, rgba)?;
         reservation.commit();
@@ -317,7 +339,7 @@ impl TextureSet {
                 .record_error(MaterialError::limit("texture count exceeds limit"));
             return None;
         }
-        if self.bytes.checked_add(size)? > MAX_TEXTURE_BYTES {
+        if self.bytes().checked_add(size)? > self.byte_limit {
             self.budget.record_error(MaterialError::limit(
                 "decoded texture set exceeds byte limit",
             ));

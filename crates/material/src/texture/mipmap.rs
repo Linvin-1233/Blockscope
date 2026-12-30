@@ -1,6 +1,12 @@
 use super::{Texture, TextureSet};
 use std::sync::OnceLock;
 
+#[derive(Debug, Default)]
+pub(super) struct Budget {
+    pub(super) bytes: u64,
+    failures: u64,
+}
+
 // A ripmap: powers of two independently along U and V. Allocate only
 // requested levels, sharing the square part of each reduction chain.
 #[derive(Debug)]
@@ -11,6 +17,15 @@ pub(super) struct Levels {
 }
 
 impl TextureSet {
+    /// Renderers compare before and after drawing so an allocation failure
+    /// cannot silently turn a textured face into an untextured one.
+    pub fn mipmap_failures(&self) -> u64 {
+        self.mipmap_budget
+            .lock()
+            .expect("mipmap budget poisoned")
+            .failures
+    }
+
     pub fn minified(&self, id: u16, footprint: [f64; 2]) -> Option<&Texture> {
         let base = self.get(id)?;
         let level = |size: u32, step: f64| {
@@ -31,22 +46,50 @@ impl TextureSet {
                 images: (0..columns * rows).map(|_| OnceLock::new()).collect(),
             }
         });
-        Some(levels.get(base, u, v))
+        levels.get(self, base, u, v)
     }
 }
 
 impl Levels {
-    fn get<'a>(&'a self, base: &'a Texture, u: usize, v: usize) -> &'a Texture {
+    fn get<'a>(
+        &'a self,
+        set: &TextureSet,
+        base: &'a Texture,
+        u: usize,
+        v: usize,
+    ) -> Option<&'a Texture> {
         if u == 0 && v == 0 {
-            return base;
+            return Some(base);
         }
-        self.images[v * self.columns + u].get_or_init(|| {
-            let dx = usize::from(u >= v);
-            let dy = usize::from(v >= u);
-            let src = self.get(base, u - dx, v - dy);
-            let width = src.width >> dx;
-            let height = src.height >> dy;
-            let mut rgba = Vec::with_capacity((width * height * 4) as usize);
+        let image = &self.images[v * self.columns + u];
+        if let Some(texture) = image.get() {
+            return Some(texture);
+        }
+        let dx = usize::from(u >= v);
+        let dy = usize::from(v >= u);
+        let src = self.get(set, base, u - dx, v - dy)?;
+        let width = src.width >> dx;
+        let height = src.height >> dy;
+        let size = u64::from(width) * u64::from(height) * 4;
+        // Only misses take the lock. Resolve parents first, then recheck so
+        // concurrent tiles never reserve twice or cache a failed request.
+        let mut budget = set.mipmap_budget.lock().expect("mipmap budget poisoned");
+        if let Some(texture) = image.get() {
+            return Some(texture);
+        }
+        if set.bytes + budget.bytes + size > set.byte_limit {
+            budget.failures += 1;
+            set.budget.record_error(crate::MaterialError::limit(
+                "decoded texture set exceeds byte limit",
+            ));
+            return None;
+        }
+        let Ok(reservation) = set.budget.reserve(size) else {
+            budget.failures += 1;
+            return None;
+        };
+        Some(image.get_or_init(|| {
+            let mut rgba = Vec::with_capacity(size as usize);
             static GAMMA: OnceLock<[f32; 256]> = OnceLock::new();
             let gamma =
                 GAMMA.get_or_init(|| std::array::from_fn(|i| (i as f64 / 255.).powf(2.2) as f32));
@@ -76,11 +119,13 @@ impl Levels {
                     rgba.extend(pixel);
                 }
             }
+            budget.bytes += size;
+            reservation.commit();
             Texture {
                 width,
                 height,
                 rgba,
             }
-        })
+        }))
     }
 }

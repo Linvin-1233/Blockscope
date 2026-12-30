@@ -93,7 +93,7 @@ pub fn prepare_scene_stream_with_phases<'a>(
             let mut suppressed = BTreeSet::new();
             let mut requires_cpu = false;
             let mut uses_supplemental_portal = false;
-            let (mut summary, textures, supplement) = if let Some(resources) = resources {
+            let (mut summary, mut textures, supplement) = if let Some(resources) = resources {
                 let inputs = resources.inputs(Some(&snapshot), &extra_limits);
                 let sources = TextureSources::merge_snapshots(
                     inputs.materials,
@@ -174,7 +174,7 @@ pub fn prepare_scene_stream_with_phases<'a>(
                 Some(&snapshot),
                 supplement.as_ref().map(|s| &s.resources),
                 &signs,
-                &textures,
+                &mut textures,
                 &mut summary.diagnostics,
                 limit,
             )?;

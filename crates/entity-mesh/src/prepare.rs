@@ -322,7 +322,7 @@ pub fn prepare_entity_mesh(
             snapshot,
             resources.as_ref(),
             &signs,
-            &mesh.textures,
+            &mut mesh.textures,
             &mut mesh.diagnostics,
             max_texture_bytes,
         )?;
@@ -496,11 +496,11 @@ fn finish_resources(
     snapshot: Option<&MaterialSnapshot>,
     resources: Option<&Resources>,
     signs: &SignAudit,
-    textures: &TextureSet,
+    textures: &mut TextureSet,
     diagnostics: &mut Vec<crate::EntityMeshDiagnostic>,
     max_texture_bytes: u64,
 ) -> Result<crate::SceneResourceReport, ScenePreparationError> {
-    check_textures(textures.bytes(), max_texture_bytes)?;
+    textures.limit_bytes(max_texture_bytes)?;
     let mut report = crate::SceneResourceReport {
         materials: snapshot
             .map(|s| s.diagnostics().clone())
