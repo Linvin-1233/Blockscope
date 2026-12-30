@@ -46,9 +46,9 @@ impl RowSpill {
             // A single broad non-display face selects the deep resolver.
             // Remember its exclusive end so we never build a tile index
             // just to discard it when the last records reach the window.
-            // Unit faces up to half a tile still have cheap tile lists.
-            // Keep the reference cap in render_rows for unusually dense windows.
-            if !t.sampling.filtered() && (t.large || camera.scale() > f64::from(self.size) * 0.5) {
+            // At larger scales the cost of shading every layer dominates
+            // binning. Keep the bounded prefix resolver for broad glass.
+            if !t.sampling.filtered() && (t.large || camera.scale() > 24.) {
                 let end = &mut self.deep_end[lo as usize];
                 *end = (*end).max(hi as usize + 1);
             }
