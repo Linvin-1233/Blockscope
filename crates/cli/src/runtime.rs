@@ -607,7 +607,7 @@ pub(crate) fn build_scene_entity_mesh(
 pub(crate) fn load_render_scene(path: &Path, args: crate::LimitArgs) -> Result<Scene, CliError> {
     let mut limits = decode_limits(args.force_limits, args.ignore_block_entity_nbt);
     // A bounded stream may contain much more invisible data than the 512 MiB
-    // retained NBT budget. Only local still renders get this work allowance.
+    // retained NBT budget. Only local `render` and `bench` get this work allowance.
     if !args.force_limits {
         limits.max_decompressed_bytes = 16 << 30;
     }

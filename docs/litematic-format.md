@@ -113,7 +113,7 @@ Changing only the author, `SubVersion`, diagnostics, or accepted zero padding do
 | Scope | `DecodeLimits` / `LitematicLimits` defaults |
 | --- | --- |
 | Raw input | 64 MiB |
-| Decompressed data and decoded allocation budget | 512 MiB each, checked separately. CLI `render` allows 16 GiB decompressed with the same 512 MiB allocation budget |
+| Decompressed data and decoded allocation budget | 512 MiB each, checked separately. CLI `render` and `bench` allow 16 GiB decompressed with the same 512 MiB allocation budget |
 | NBT depth and tag count | 64 and 4,000,000 |
 | Single list and single array | 4,000,000 and 64,000,000 elements |
 | Single string | Configured limit 1 MiB. The file's `u16` length can encode at most 65,535 bytes |
