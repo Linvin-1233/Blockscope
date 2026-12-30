@@ -1,0 +1,119 @@
+name: Bug Report
+description: Report incorrect behavior, rendering artifacts, or crashes.
+title: "[Bug] "
+labels: ["bug"]
+
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Blockscope Version
+      description: Release version or commit hash.
+      placeholder: "Release version or commit hash"
+    validations:
+      required: true
+
+  - type: input
+    id: os
+    attributes:
+      label: Operating System
+      description: Specify the exact OS version, build number, and architecture.
+      placeholder: "OS version, build number, architecture"
+    validations:
+      required: true
+
+  - type: input
+    id: cpu
+    attributes:
+      label: CPU
+      placeholder: "CPU model"
+    validations:
+      required: true
+
+  - type: input
+    id: gpu
+    attributes:
+      label: GPU
+      description: Specify the GPU model and VRAM capacity, if applicable.
+      placeholder: "GPU model, VRAM capacity"
+    validations:
+      required: true
+
+  - type: input
+    id: gpu_driver
+    attributes:
+      label: GPU Driver Version
+      placeholder: "Driver version"
+
+  - type: input
+    id: dram
+    attributes:
+      label: DRAM
+      description: Specify the memory type, effective transfer rate, and total capacity.
+      placeholder: "Memory type, transfer rate (MT/s), capacity (GB)"
+    validations:
+      required: true
+
+  - type: textarea
+    id: command
+    attributes:
+      label: Blockscope Command
+      description: Provide the complete command, including all arguments and flags.
+      render: shell
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Bug Description
+      description: Describe the issue and the conditions under which it occurs.
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected Behavior
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual Behavior
+      description: Include screenshots or rendered images where applicable.
+    validations:
+      required: true
+
+  - type: textarea
+    id: files
+    attributes:
+      label: Reproduction Files
+      description: Attach the affected .litematic file and specify the texture version, if applicable.
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Provide the complete relevant output, including errors and warnings.
+      render: text
+
+  - type: checkboxes
+    id: confirmation
+    attributes:
+      label: Confirmation
+      options:
+        - label: I have searched existing issues for duplicates.
+          required: true
