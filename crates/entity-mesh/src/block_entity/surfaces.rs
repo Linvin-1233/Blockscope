@@ -2,6 +2,75 @@ use super::*;
 use blockscope_material::{MaterialErrorCode, MaterialKind, MaterialSnapshot};
 use blockscope_mesh::{EndPortalSurface, Rgba};
 
+// Keep the resolved slots, not a copy of the model's faces or an open asset source.
+#[derive(Clone, Copy)]
+pub(super) enum Layer {
+    Banner {
+        index: usize,
+        texture: u16,
+        color: Rgba,
+    },
+    Pot {
+        index: usize,
+        texture: u16,
+    },
+    Skull {
+        texture: u16,
+        translucent: bool,
+    },
+}
+
+pub(super) fn emit(output: &mut DetailOutput, state: &BlockStateKey, layers: &[Layer]) {
+    if layers.is_empty() {
+        return;
+    }
+    let Some(geometry) = blockscope_mesh::block_entity_geometry(state) else {
+        return;
+    };
+    for &layer in layers {
+        let (slot, texture, separation, color) = match layer {
+            Layer::Banner {
+                index,
+                texture,
+                color,
+            } => {
+                // Ordered decals need a nonzero separation in the CPU depth buffer.
+                (1, texture, (index as f64 + 1.0) / 65536.0, Some(color))
+            }
+            Layer::Pot { index, texture } => ((index + 1) as u16, texture, 1.0 / 65536.0, None),
+            Layer::Skull {
+                texture,
+                translucent,
+            } => {
+                let mut quads = model_quads(&geometry.model, texture, Transform::IDENTITY);
+                if translucent {
+                    for quad in &mut quads {
+                        quad.layer = RenderLayer::Translucent;
+                    }
+                }
+                output.quads.extend(quads);
+                output.replaces_base = !geometry.model.quads.is_empty();
+                continue;
+            }
+        };
+        for model in geometry.model.quads.iter().filter(|q| q.texture == slot) {
+            let mut q = EntityQuad::from_model_quad(model, 1.0 / 16.0, RenderLayer::Cutout);
+            q.texture = texture;
+            if let Some(color) = color {
+                q.color = color.to_array();
+                q.layer = RenderLayer::Cutout;
+                q.shade = false;
+            }
+            for p in &mut q.positions {
+                for (axis, coordinate) in p.iter_mut().enumerate() {
+                    *coordinate += q.normal[axis] * separation;
+                }
+            }
+            output.quads.push(q);
+        }
+    }
+}
+
 pub(super) fn prepare(
     source: &AssetSource,
     textures: &mut TextureSet,
@@ -9,8 +78,9 @@ pub(super) fn prepare(
     data: &NbtCompound,
     version: i32,
     visible: bool,
-) -> Result<DetailOutput, EntityMeshError> {
+) -> (DetailOutput, Vec<Layer>) {
     let mut output = DetailOutput::new(visible);
+    let mut layers = Vec::new();
     let n = name(state);
     if n == "beacon" {
         output.diagnostic(
@@ -19,13 +89,13 @@ pub(super) fn prepare(
         );
     }
     if n.ends_with("_banner") {
-        banner(&mut output, source, textures, state, data, version);
+        banner(&mut output, source, textures, &mut layers, data, version);
     }
     if n == "decorated_pot" {
-        pot(&mut output, source, textures, state, data, version);
+        pot(&mut output, source, textures, &mut layers, data, version);
     }
     if matches!(n, "player_head" | "player_wall_head") {
-        skull(&mut output, source, textures, state, data, version);
+        skull(&mut output, source, textures, &mut layers, data, version);
     }
     if n == "lectern" {
         let saved = compound(data.get("Book"));
@@ -51,7 +121,8 @@ pub(super) fn prepare(
     if EndPortalSurface::from_state(state) == Some(EndPortalSurface::Gateway) {
         diagnose_gateway_beam(&mut output, data, version);
     }
-    Ok(output)
+    emit(&mut output, state, &layers);
+    (output, layers)
 }
 
 fn diagnose_gateway_beam(output: &mut DetailOutput, data: &NbtCompound, version: i32) {
@@ -130,7 +201,7 @@ fn banner(
     output: &mut DetailOutput,
     source: &AssetSource,
     textures: &mut TextureSet,
-    state: &BlockStateKey,
+    layers: &mut Vec<Layer>,
     data: &NbtCompound,
     version: i32,
 ) {
@@ -141,9 +212,6 @@ fn banner(
     };
     let NbtValue::List(list) = value else {
         output.diagnostic(INVALID_STATE, "patterns: expected an ordered list");
-        return;
-    };
-    let Some(geometry) = blockscope_mesh::block_entity_geometry(state) else {
         return;
     };
     for (index, value) in list.values.iter().take(16).enumerate() {
@@ -204,22 +272,11 @@ fn banner(
         if !output.visible {
             continue;
         }
-        for model_quad in geometry.model.quads.iter().filter(|q| q.texture == 1) {
-            let mut q = EntityQuad::from_model_quad(model_quad, 1.0 / 16.0, RenderLayer::Cutout);
-            q.texture = texture;
-            q.color = dye_color(color).to_array();
-            q.layer = RenderLayer::Cutout;
-            q.shade = false;
-            // Ordered layers share vanilla UVs but need a nonzero separation in
-            // the CPU depth buffer, which has no ordered-decal submission API.
-            let separation = (index as f64 + 1.0) / 65536.0;
-            for p in &mut q.positions {
-                for (axis, coordinate) in p.iter_mut().enumerate() {
-                    *coordinate += q.normal[axis] * separation;
-                }
-            }
-            output.quads.push(q);
-        }
+        layers.push(Layer::Banner {
+            index,
+            texture,
+            color: dye_color(color),
+        });
     }
 }
 fn valid_id(id: &str) -> Option<(&str, &str)> {
@@ -398,7 +455,7 @@ fn pot(
     output: &mut DetailOutput,
     source: &AssetSource,
     textures: &mut TextureSet,
-    state: &BlockStateKey,
+    layers: &mut Vec<Layer>,
     data: &NbtCompound,
     version: i32,
 ) {
@@ -407,9 +464,6 @@ fn pot(
     };
     let NbtValue::List(sherds) = value else {
         output.diagnostic(INVALID_STATE, "sherds: expected a four-slot list");
-        return;
-    };
-    let Some(geometry) = blockscope_mesh::block_entity_geometry(state) else {
         return;
     };
     // Saved order: back, left, right, front. C's side slots use this same order.
@@ -439,21 +493,7 @@ fn pot(
         if !output.visible {
             continue;
         }
-        for model in geometry
-            .model
-            .quads
-            .iter()
-            .filter(|q| q.texture == (index + 1) as u16)
-        {
-            let mut q = EntityQuad::from_model_quad(model, 1.0 / 16.0, RenderLayer::Cutout);
-            q.texture = texture;
-            for p in &mut q.positions {
-                for (axis, coordinate) in p.iter_mut().enumerate() {
-                    *coordinate += q.normal[axis] / 65536.0;
-                }
-            }
-            output.quads.push(q);
-        }
+        layers.push(Layer::Pot { index, texture });
     }
 }
 fn sherd_pattern(id: &str, version: i32) -> Option<&str> {
@@ -495,7 +535,7 @@ fn skull(
     output: &mut DetailOutput,
     source: &AssetSource,
     textures: &mut TextureSet,
-    state: &BlockStateKey,
+    layers: &mut Vec<Layer>,
     data: &NbtCompound,
     _version: i32,
 ) {
@@ -532,15 +572,8 @@ fn skull(
     if !output.visible {
         return;
     }
-    let Some(geometry) = blockscope_mesh::block_entity_geometry(state) else {
-        return;
-    };
-    let mut quads = model_quads(&geometry.model, texture, Transform::IDENTITY);
-    if owner.is_some() {
-        for quad in &mut quads {
-            quad.layer = RenderLayer::Translucent;
-        }
-    }
-    output.quads.extend(quads);
-    output.replaces_base = !geometry.model.quads.is_empty();
+    layers.push(Layer::Skull {
+        texture,
+        translucent: owner.is_some(),
+    });
 }

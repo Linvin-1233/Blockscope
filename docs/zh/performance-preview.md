@@ -11,7 +11,7 @@ description: "比较同一投影的首次请求、缓存命中和流式输出，
 blockscope serve --cache 1 --threads 4
 ```
 
-服务输出 `hello` 后，发送以下请求；路径需替换为进程可访问的绝对路径。流式对比应使用只含普通方块的投影，保证两条路径渲染相同内容。
+服务输出 `hello` 后，发送以下请求；路径需替换为进程可访问的绝对路径。
 
 ```json
 {"type":"render","id":"view1","input":{"path":"/data/model.litematic"},"outputDir":"/data/out","views":[45],"width":384,"height":384,"supersample":1,"backend":"cpu","streamMesh":"off"}
@@ -19,7 +19,7 @@ blockscope serve --cache 1 --threads 4
 
 1. 记录第一条 `result` 的 `timings.totalMs`。新进程尚未缓存该场景，`cacheHit` 应为 `false`。
 2. 仅将 `id` 改为 `view2` 后再次发送。命中时，`cacheHit` 为 `true`，`parseMs` 和 `meshMs` 均为 0。服务复用场景和网格，但仍执行渲染、编码与文件输出。
-3. 将 `id` 改为 `view3`，并设置 `"streamMesh": "on"`。流式路径在构建网格的同时绘制，绕过完整网格缓存，报告 `cacheHit: false`。需要额外实体或文字几何的场景应保留 `"off"`，避免因省略内容而失去可比性。
+3. 将 `id` 改为 `view3`，并设置 `"streamMesh": "on"`。流式路径在构建网格的同时绘制，绕过完整网格缓存。已解析场景仍可命中缓存，用 `meshMs` 衡量重新构建几何的开销。
 
 `timings.renderMs` 记录绘制耗时；`pngMs` 包含 PNG 编码和文件输出；`totalMs` 记录服务内部处理时间。包含排队和通信的端到端延迟，应在客户端从提交请求计时至收到相同 `id` 的结果。首次请求、缓存命中和缓存未命中需分别统计，并记录各组样本数及 `statistics.backendUsed`。字段定义见[服务协议](/zh/engine-protocol)。
 

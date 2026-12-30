@@ -2,7 +2,7 @@ use crate::component::TextComponent;
 use crate::diagnostics::TextDiagnostics;
 use crate::error::{TextError, TextErrorCode};
 use crate::font::{FontOptions, FontSet, load_font};
-use crate::layout::{TextLayout, layout};
+use crate::layout::{TextLayout, TextQuad, layout};
 use crate::style::{DEFAULT_FONT, TextOptions};
 use blockscope_material::{AssetSource, TextureSet};
 use std::cell::RefCell;
@@ -120,14 +120,7 @@ impl TextSnapshot {
     }
 
     pub fn layout(&self, component: &TextComponent, options: &TextOptions) -> TextLayout {
-        layout(
-            &self.fonts,
-            self.white_texture,
-            self.missing_texture,
-            component,
-            options,
-            None,
-        )
+        self.collect_layout(component, options, None)
     }
 
     /// Layout only the first wrapped fragment, as used by each saved sign line.
@@ -136,14 +129,50 @@ impl TextSnapshot {
         component: &TextComponent,
         options: &TextOptions,
     ) -> TextLayout {
+        self.collect_layout(component, options, Some(1))
+    }
+
+    fn collect_layout(
+        &self,
+        component: &TextComponent,
+        options: &TextOptions,
+        line_limit: Option<usize>,
+    ) -> TextLayout {
         layout(
             &self.fonts,
             self.white_texture,
             self.missing_texture,
             component,
             options,
-            Some(1),
+            line_limit,
+            |layout, quad| {
+                layout.quads.push(quad);
+                Ok::<_, std::convert::Infallible>(())
+            },
         )
+        .unwrap_or_else(|never| match never {})
+    }
+
+    /// Measure the wrapped lines, then emit quads in drawing order until the first error.
+    /// The callback sees the final dimensions and lines; `layout.quads` stays empty.
+    /// Use `Some(1)` for the first wrapped fragment of a saved sign row.
+    pub fn try_for_each_quad<E>(
+        &self,
+        component: &TextComponent,
+        options: &TextOptions,
+        line_limit: Option<usize>,
+        mut emit: impl FnMut(&TextLayout, TextQuad) -> Result<(), E>,
+    ) -> Result<TextDiagnostics, E> {
+        let layout = layout(
+            &self.fonts,
+            self.white_texture,
+            self.missing_texture,
+            component,
+            options,
+            line_limit,
+            |layout, quad| emit(layout, quad),
+        )?;
+        Ok(layout.diagnostics)
     }
 
     pub fn textures(&self) -> &TextureSet {

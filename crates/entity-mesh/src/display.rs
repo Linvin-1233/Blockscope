@@ -1,7 +1,7 @@
 use crate::Transform;
-use crate::block::{block_state_from_nbt, quads_for_state};
+use crate::block::{block_state_from_nbt, visit_state_quads};
 use crate::quad::EntityQuad;
-use crate::text::{color_from_argb, layout_quads};
+use crate::text::{color_from_argb, try_component_quads};
 use blockscope_entity::{DisplayKind, DisplayVariant, NbtPath};
 use blockscope_item::{ItemDisplayContext, ItemRenderContext, ItemSnapshot, ItemStack};
 use blockscope_material::MaterialSnapshot;
@@ -34,6 +34,39 @@ pub fn display_quads(
     data_version: i32,
     world: [f64; 3],
 ) -> DisplayOutput {
+    let mut quads = Vec::new();
+    let output = try_display_quads(
+        entity,
+        variant,
+        materials,
+        items,
+        text,
+        item_offset,
+        text_offset,
+        data_version,
+        world,
+        |quad| {
+            quads.push(quad);
+            Ok::<_, std::convert::Infallible>(())
+        },
+    )
+    .unwrap_or_else(|never| match never {});
+    DisplayOutput { quads, ..output }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn try_display_quads<E>(
+    entity: &Entity,
+    variant: &DisplayVariant,
+    materials: Option<&MaterialSnapshot>,
+    items: Option<&ItemSnapshot>,
+    text: Option<&TextSnapshot>,
+    item_offset: u16,
+    text_offset: u16,
+    data_version: i32,
+    world: [f64; 3],
+    mut emit: impl FnMut(EntityQuad) -> Result<(), E>,
+) -> Result<DisplayOutput, E> {
     let mut output = DisplayOutput::default();
     let (transformation, valid) = transformation(variant.transform.as_ref(), entity);
     output.invalid_transform = !valid;
@@ -49,11 +82,11 @@ pub fn display_quads(
         DisplayKind::Item => {
             let Some(value) = variant.source.get(&entity.data) else {
                 output.missing_item = true;
-                return output;
+                return Ok(output);
             };
             let Some(stack) = ItemStack::from_nbt(value, data_version) else {
                 output.missing_item = true;
-                return output;
+                return Ok(output);
             };
             let context = ItemRenderContext {
                 display_context: item_context(entity),
@@ -61,7 +94,7 @@ pub fn display_quads(
             };
             let Some(items) = items else {
                 output.missing_item = true;
-                return output;
+                return Ok(output);
             };
             let mesh = items.resolve(&stack, data_version, &context);
             output.special =
@@ -77,32 +110,31 @@ pub fn display_quads(
                 quad.texture = quad.texture.checked_add(item_offset).unwrap_or(NO_TEXTURE);
                 quad.transform(transform);
                 quad.billboard = billboard;
-                output.quads.push(quad);
+                emit(quad)?;
             }
         }
         DisplayKind::Block => {
             let Some(value) = variant.source.get(&entity.data) else {
                 output.missing_block = true;
-                return output;
+                return Ok(output);
             };
             let Some(state) = block_state_from_nbt(value) else {
                 output.missing_block = true;
-                return output;
+                return Ok(output);
             };
             let transform = transformation
                 .then(orientation)
                 .then(Transform::translation(world));
-            let (mut quads, known) = quads_for_state(&state, materials, transform, false);
-            output.missing_block = !known;
-            for quad in &mut quads {
-                quad.billboard = billboard;
-            }
-            output.quads = quads;
+            output.missing_block =
+                !visit_state_quads(&state, materials, transform, false, |mut quad| {
+                    quad.billboard = billboard;
+                    emit(quad)
+                })?;
         }
         DisplayKind::Text => {
             let Some(text_snapshot) = text else {
                 output.missing_text = true;
-                return output;
+                return Ok(output);
             };
             let component = variant
                 .source
@@ -110,14 +142,21 @@ pub fn display_quads(
                 .map(TextComponent::from_nbt)
                 .unwrap_or_else(|| TextComponent::literal(""));
             let options = text_options(entity);
-            let layout = text_snapshot.layout(&component, &options);
             let transform = transformation
                 .then(orientation)
                 .then(Transform::translation(world));
-            output.quads = layout_quads(&layout, transform, text_offset, billboard);
+            try_component_quads(
+                &component,
+                text_snapshot,
+                &options,
+                transform,
+                text_offset,
+                billboard,
+                emit,
+            )?;
         }
     }
-    output
+    Ok(output)
 }
 
 fn text_options(entity: &Entity) -> TextOptions {

@@ -9,9 +9,7 @@ use blockscope_entity_mesh::{
     SceneRenderReport, collect_block_states, prepare_entity_mesh, prepare_scene_mesh,
 };
 use blockscope_material::{AssetSource, MaterialSet, MaterialSnapshot, TextureFilter, TextureSet};
-use blockscope_mesh::{
-    ColorBlockCatalog, Mesh, MeshBuildOptions, MeshLimits, PageProgress, Rgba, estimate_mesh_quads,
-};
+use blockscope_mesh::{Mesh, MeshLimits, PageProgress, Rgba};
 #[cfg(feature = "gpu")]
 use blockscope_render::GpuRenderSession;
 use blockscope_render::{
@@ -24,29 +22,24 @@ use blockscope_scene::{Bounds, Scene};
 use std::path::Path;
 use std::time::Instant;
 
+#[cfg(test)]
 mod bounds;
 mod content;
 #[cfg(test)]
 mod portal_tests;
+pub(crate) mod preparation;
 mod streaming;
-pub(crate) use bounds::stream_render_bounds;
 pub(crate) use content::{
     empty_render_report, note_ignored_block_entity_nbt, print_content_diagnostics,
     render_report_json,
 };
-pub(crate) use streaming::{
-    StreamTarget, stream_requires_portal_cpu, stream_target, try_scene_stream,
-};
+pub(crate) use streaming::{render_stream_pages, stream_backend, stream_view};
 
 /// Upper bound for mesh and rasterizer worker threads.
 pub(crate) const MAX_THREADS: u32 = 256;
 
 /// Upper bound for the number of yaw angles in one render request.
 pub(crate) const MAX_VIEWS: usize = 64;
-
-/// Buffer small CPU-streamed mesh chunks up to this many quads before
-/// rendering, so per-chunk projection and tile barriers are amortized.
-pub(crate) const STREAM_RENDER_QUADS: usize = 150_000;
 
 /// Keep one batch of rendered views under this much output memory.
 const MAX_VIEW_BATCH_BYTES: u64 = 256 * 1024 * 1024;
@@ -61,47 +54,6 @@ fn join_view(
     handle
         .join()
         .unwrap_or_else(|_| Err(CliError::internal("view render worker panicked")))
-}
-
-/// Deterministic page sample used by the `auto` policy before a streaming mesh
-/// exists. Thirty-two pages keep the estimate cheap even for huge scenes.
-pub(crate) const POLICY_SAMPLE_PAGES: usize = 32;
-
-pub(crate) fn estimate_scene_quads(
-    scene: &Scene,
-    snapshot: Option<&MaterialSnapshot>,
-    limits: &MeshLimits,
-    threads: u32,
-    options: MeshBuildOptions,
-) -> Result<u64, CliError> {
-    match snapshot {
-        Some(snapshot) => estimate_mesh_quads(
-            scene,
-            snapshot,
-            limits,
-            POLICY_SAMPLE_PAGES,
-            threads,
-            options,
-        )
-        .map_err(CliError::from),
-        None => {
-            let catalog = ColorBlockCatalog::new().map_err(CliError::internal)?;
-            let states = scene
-                .regions
-                .iter()
-                .flat_map(|region| region.used_palette().map(|(_, state)| state.clone()));
-            let snapshot = catalog.snapshot(states);
-            estimate_mesh_quads(
-                scene,
-                &snapshot,
-                limits,
-                POLICY_SAMPLE_PAGES,
-                threads,
-                options,
-            )
-            .map_err(CliError::from)
-        }
-    }
 }
 
 // Resolve before opening any shared GPU session, including video frames.
@@ -438,6 +390,9 @@ pub(crate) fn decode_limits(force: bool, ignore_block_entity_nbt: bool) -> Decod
         DecodeLimits {
             max_input_bytes: 1 << 40,
             max_decompressed_bytes: 1 << 40,
+            // NBT lengths are signed i32. The decoder checks the actual
+            // payload and byte budget before allocating an array.
+            max_array_len: i32::MAX as usize,
             max_tags: 100_000_000,
             max_total_bytes: 1 << 40,
             ignore_block_entity_nbt,
@@ -454,6 +409,7 @@ pub(crate) fn decode_limits(force: bool, ignore_block_entity_nbt: bool) -> Decod
 pub(crate) fn scene_limits(force: bool) -> LitematicLimits {
     if force {
         LitematicLimits {
+            max_regions: 4096,
             max_volume_per_region: 1_000_000_000_000,
             max_total_volume: 1_000_000_000_000,
             ..LitematicLimits::default()
@@ -708,7 +664,7 @@ mod tests {
     }
 
     #[test]
-    fn auto_page_estimate_preserves_limits_not_checked_by_stream_bounds() {
+    fn stream_preparation_rejects_pages_even_without_model_overhangs() {
         use blockscope_scene::{BlockStateKey, PackedIndices, Region, SceneMetadata};
         let region = Region {
             name: "main".to_string(),
@@ -727,10 +683,11 @@ mod tests {
             max_pages: 0,
             ..Default::default()
         };
-        stream_render_bounds(&scene, None, &limits, MeshBuildOptions::default()).unwrap();
-        let error = estimate_scene_quads(&scene, None, &limits, 1, MeshBuildOptions::default())
-            .unwrap_err();
-        assert!(error.message.contains("PAGE_LIMIT_EXCEEDED"), "{error}");
+        let error =
+            blockscope_entity_mesh::prepare_scene_stream(&scene, None, &limits, Default::default())
+                .err()
+                .expect("page quota must fail during preparation");
+        assert_eq!(error.code, "PAGE_LIMIT_EXCEEDED", "{error}");
     }
 
     #[test]

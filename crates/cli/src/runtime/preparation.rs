@@ -2,13 +2,13 @@ use std::time::Instant;
 
 // Keep setup visible separately from worker execution, including early errors.
 // Disabled diagnostics do not read a clock or emit output.
-pub(super) struct Stage {
+pub(crate) struct Stage {
     name: &'static str,
     started: Option<Instant>,
 }
 
 impl Stage {
-    pub(super) fn new(enabled: bool, name: &'static str) -> Self {
+    pub(crate) fn new(enabled: bool, name: &'static str) -> Self {
         Self {
             name,
             started: enabled.then(Instant::now),

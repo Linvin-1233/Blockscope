@@ -18,6 +18,11 @@ pub struct ResolvedBlock {
     pub known: bool,
 }
 
+/// Pure fluids replace their model with a neighborhood-dependent surface.
+pub fn is_pure_fluid(state: &BlockStateKey) -> bool {
+    shape::fluid_state(state).is_some()
+}
+
 impl ResolvedBlock {
     pub fn occludes(&self) -> bool {
         self.model.occludes(self.layer)

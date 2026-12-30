@@ -128,6 +128,7 @@ fn billboard_projection_does_not_cull_using_the_stored_normal() {
         assert!(transparent.is_empty());
         assert_eq!(
             match table {
+                QuadTable::Planar(_) => unreachable!("non-streaming projection"),
                 QuadTable::Exact(q) => q.len(),
                 QuadTable::Fast(q) => q.len(),
             },
@@ -184,6 +185,7 @@ fn cpu_projection_keeps_layer_counts_in_both_precisions() {
         assert_eq!(stats.triangles, 6);
         assert_eq!(
             match table {
+                QuadTable::Planar(_) => unreachable!("non-streaming projection"),
                 QuadTable::Exact(q) => q.len(),
                 QuadTable::Fast(q) => q.len(),
             },

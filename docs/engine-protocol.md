@@ -1,9 +1,9 @@
 ---
-title: "Engine Protocol (v5)"
+title: "Engine Protocol (v6)"
 description: "Standard-I/O protocol for serve and supervise: handshake, request fields, output files, caching, retries, and shutdown."
 ---
 
-This reference describes **protocol v5 in release v0.6.1**. Release v0.5.2 used v4. Clients must check `hello.protocolVersion` before submitting work and update v4-only integrations before upgrading the engine; `engineVersion` does not identify the protocol version.
+This reference describes **protocol v6**. Releases v0.6.0 and v0.6.1 used v5; v0.5.2 used v4. Check `hello.protocolVersion` before submitting work; `engineVersion` does not identify the protocol version. The PNG default changed from `off` to `auto` in v6; video is unchanged. A v5-only client must reject v6 until updated. Send `"streamMesh": "off"` explicitly to keep v5’s default PNG behavior.
 
 Each `render` request produces one `result`, including requests for multiple views of a `.litematic` file. The engine writes output files to disk; pipes carry JSON messages, not file contents. `blockscope serve` executes jobs sequentially. `blockscope supervise` adds queuing, parallel workers, and deadlines. Startup examples are in the [service guide](/user/service).
 
@@ -13,15 +13,15 @@ Attach separate pipes for stdin, stdout, and stderr. Read and write UTF-8 withou
 
 - Each **request** line can occupy at most 1 MiB (1,048,576 bytes), including the terminator. Leave room for `supervise` to add a hash when forwarding a request. Do not impose the request limit on results.
 - Blank lines get no reply. Readers discard overlong lines through the next newline. Overlong lines, invalid UTF-8, malformed JSON, and unknown message types return `INVALID_REQUEST` without ending the session.
-- `serve` sends one `hello` after initializing materials and checking video support. `supervise` starts its `serve` children in sequence, waits up to 30 seconds for each child's `hello`, and validates each one before sending its own. If the process exits before the handshake, check its exit status and stderr for errors such as a resource pack that failed to open or `PROTOCOL_MISMATCH`. There is no job result to wait for.
+- `serve` sends one `hello` after initializing materials and checking video support. `supervise` starts its `serve` children in sequence, waits up to 30 seconds for each child's `hello`, and validates each one before sending its own. It rejects a v5 worker handshake with `PROTOCOL_MISMATCH`. If the process exits before the handshake, check its exit status and stderr for errors such as a resource pack that failed to open or `PROTOCOL_MISMATCH`. There is no job result to wait for.
 
-This excerpt shows the two fields a v5 client must check:
+This excerpt shows the two fields a v6 client must check:
 
 ```json
-{"type":"hello","protocolVersion":5}
+{"type":"hello","protocolVersion":6}
 ```
 
-Requests carry no protocol version. A v5-only client should stop if the version differs. Adding optional request fields or response fields does not require a version bump. Readers should tolerate extra fields. Removing or renaming fields or changing default semantics requires a new protocol version.
+Requests carry no protocol version. A v6-only client should stop if the version differs. Adding optional request fields or response fields does not require a version bump. Readers should tolerate extra fields. Removing or renaming fields or changing default semantics requires a new protocol version.
 
 | `hello` fields | Interpretation |
 | --- | --- |
@@ -60,14 +60,14 @@ Both paths must be absolute. When read, the input must be a regular file, at mos
 | `background` | `transparent` for PNG, `#000000` for video | `transparent`, `#RRGGBB`, or `#RRGGBBAA`. MP4 does not retain alpha. |
 | `threads` | Worker setting | Integer 0–256. Explicit `0` selects available parallelism rather than inheriting the pool's thread count. |
 | `backend` | `auto` | `cpu`, `gpu`, or `auto`. Choose `cpu` for byte comparisons of PNGs. |
-| `streamMesh` | `off` | `off` builds a full mesh. `on` requires a single-view PNG. `auto` streams single-view PNGs and builds a full mesh for multiple views. |
+| `streamMesh` | `auto` | For PNG, `auto` and `on` stream every view. `off` builds a cacheable full mesh. For video, omit the field or set it to `off`. |
 | `includeEntities`, `includeBlockEntityDetails` | Inherit independently | Booleans, both `true` by default. `--no-entities` and `--no-block-entity-details` change the respective defaults. Requests can override them. |
 
 For each view or frame, the default limits are `width × height ≤ 16,777,216` and `width × height × supersample² ≤ 33,554,432`. For example, 4096 × 4096 fits at 1× sampling but returns `OUTPUT_TOO_LARGE` at 2×.
 
 The content switches are independent. Hiding ordinary entities and attachments does not hide sign text. Hiding block-entity details leaves the base models intact. A request cannot restore NBT skipped at startup with `--ignore-block-entity-nbt`. The report records `BLOCK_ENTITY_NBT_IGNORED` if the request asks for those details.
 
-Mesh streaming changes internal processing, not how the client receives images. Streaming expands the camera bounds when a base model extends beyond its block. If the scene requires supplemental entity or block-entity geometry, even `auto` returns `STREAM_MESH_UNSUPPORTED` for a streamed view. Use `off` to retain that content.
+Mesh streaming changes internal processing; each view still produces a complete PNG. Streaming includes supplemental geometry and expands the camera bounds for overhanging models. The engine chooses the backend before drawing and never retries with a full mesh.
 
 For PNG, `auto` considers the device, coordinate precision, VRAM budget, mesh size, internal pixels, threads, and view count. The [rendering policy](/rendering) is not a protocol guarantee. Billboards, special entity texture passes, and projected portal effects in builds without GPU support can select the CPU even for explicit `gpu` requests. Otherwise, an unusable GPU generally returns `BACKEND_UNAVAILABLE` when explicitly requested.
 
@@ -104,7 +104,7 @@ Only camera animation is supported. There is no scene animation, audio, subtitle
 
 1. **Admission.** `--workers` and `--threads` default to `0`, using capacity suggestions. Explicit values are capped at 256 each. The supervisor warns if their product exceeds `cores`. With `--queue 0`, `queueLimit = 2 × workers`. When hashing, queued, and running jobs together reach `workers + queueLimit`, the next request gets `BUSY` without a file read.
 2. **Routing.** If `input.hash` is absent, a separate supervisor thread reads the file with a 64 MiB cap and inserts the hash on success. If hashing fails, the worker handles the request. An idle worker prefers queued inputs it handled previously. This does not guarantee a cache hit or strict arrival order.
-3. **Cache lookup.** Full meshes are keyed by the input hash and both effective content flags. Workers trust a supplied hash: a hit bypasses the file read and can succeed even if the path no longer exists. On a miss, the worker reads the file and returns `INPUT_HASH_MISMATCH` if the digest differs. Direct `serve` requests without a hash read the file before lookup. Mesh streaming always reads the file and bypasses the scene cache entirely. Keep inputs stable during jobs and restart the pool after changing packs, jars, models, or binaries.
+3. **Cache lookup.** Parsed scenes and optional full meshes are keyed by the input hash and both effective content flags. Workers trust a supplied hash: a hit bypasses the file read and can succeed even if the path no longer exists. On a miss, the worker reads the file and returns `INPUT_HASH_MISMATCH` if the digest differs. Direct `serve` requests without a hash read the file before lookup. Streamed PNG jobs can reuse the parsed scene; they rebuild geometry for each view and skip the full-mesh cache. Keep inputs stable during jobs and restart the pool after changing packs, jars, models, or binaries.
 4. **Execution.** Each attempt gets its own deadline starting at dispatch, excluding routing and queue time. `--timeout` defaults to 60 seconds. MP4 and GIF use `--video-timeout` instead, default 600 seconds. Set either to `0` to disable that supervisor deadline. There is no request-level `timeoutMs`. For an end-to-end deadline, account for queuing, restarts, and retries on the client.
 
 `--memory` sets the per-worker ceiling in MiB. At the default `0`, divide available bytes by the worker count using integer division, then take `max(256 MiB, floor(share × 0.85))`. Zero available bytes disables the automatic ceiling. About every 500 ms, the supervisor samples busy workers' resident memory: `VmRSS` on Linux, working set on Windows, and `pti_resident_size` on macOS. Without a sample it cannot detect an overrun. This is not hard isolation and does not include separate ffmpeg processes or VRAM.
@@ -127,8 +127,8 @@ Match by `id`, then inspect `ok`. This **excerpt** of a successful `pair` result
 
 | Success field | What to check |
 | --- | --- |
-| `inputHash`, `sceneHash`, `cacheHit` | Raw file hash, parsed scene hash, and whether the scene and mesh were reused. The scene hash is not an output hash. A hit sets `parseMs` and `meshMs` to 0 but still renders and writes files. |
-| `timings` | `parseMs`, `meshMs`, `renderMs`, `pngMs` or `encodeMs`, and `totalMs`, all in milliseconds. `totalMs` covers this worker attempt, not supervisor waiting or earlier attempts. Views may run in parallel, so per-image times need not sum to elapsed time. |
+| `inputHash`, `sceneHash`, `cacheHit` | Raw file hash, parsed scene hash, and whether the parsed scene was reused. The scene hash is not an output hash. A hit sets `parseMs` to 0. `meshMs` is 0 only when the complete mesh is also reused. |
+| `timings` | `parseMs`, `meshMs`, `renderMs`, `pngMs` or `encodeMs`, and `totalMs`, all in milliseconds. `totalMs` covers this worker attempt, not supervisor waiting or earlier attempts. Streamed PNG views run sequentially. Full-mesh views may run in parallel, so per-image times need not sum to elapsed time. For streamed CPU views, `meshMs` is the wall time outside the exclusive draw sections, so it includes meshing and any speculative projection overlapping it; `renderMs` is that exclusive draw time, plus renderer setup and finish. The diagnostic `project` breakdown counts every projection attempt, including speculative work discarded when batches merge, so breakdown stages must not be added to `meshMs`/`renderMs` or to each other as if disjoint. |
 | `statistics` | `triangles`, `culledBackfaces`, `textures`, and `backendUsed`. Statistics refer to the last PNG view or first video frame, not a sum across the job. |
 | `renderReport` | A report with `schemaVersion: 1`, separate from the parser manifest. `content` gives effective flags, `renderBounds` uses `min` and `maxExclusive`, `entities` counts supplemental geometry, and `backendUsed` identifies the actual renderer. |
 | `renderReport.resources`, `renderReport.diagnostics` | The former contains `materials`, `entities`, `items`, `text`, and `missingTexturePaths`. The latter is an ordered diagnostic list. A successful job may still have missing resources or skipped content. |
@@ -155,11 +155,11 @@ Branch on `error.code`; keep `message` for diagnostics. If the request cannot be
 | `INPUT_HASH_MISMATCH`, `INPUT_TOO_LARGE`, `OUTPUT_TOO_LARGE`, `VIDEO_TOO_LARGE` | `false` | Check the raw bytes and digest, or reduce input size, internal pixels, or GIF frame storage. |
 | `INVALID_NBT`, `INVALID_LITEMATIC`, `UNSUPPORTED_LITEMATIC_VERSION`, `RESOURCE_LIMIT`, and others | `false` | Check [file structure and parsing limits](/litematic-format). The parser also returns specific codes such as `INVALID_PALETTE`, `INVALID_REGION_BOUNDS`, and `BLOCK_STATE_DATA_LENGTH_MISMATCH`. |
 | `MESH_LIMIT_EXCEEDED`, `PAGE_LIMIT_EXCEEDED`, `COORDINATE_OVERFLOW`, `INVALID_MESH_OPTIONS` | `false` | Check scene bounds, mesh budgets, and build options. |
-| `STREAM_MESH_UNSUPPORTED`, `TRANSLUCENT_BUDGET_EXCEEDED` | `false` | Switch to a full mesh for the former. For the latter, check translucent geometry volume and platform support for spill storage. |
+| `TRANSLUCENT_BUDGET_EXCEEDED` | `false` | Check translucent geometry volume and platform support for spill storage. |
 | `BACKEND_UNAVAILABLE`, `GPU_RENDER_FAILED` | `false` | Distinguish device availability from draw failure. Check the build, drivers, precision, and VRAM, or select `cpu`. |
 | `FFMPEG_NOT_FOUND`, `FFMPEG_VERSION_UNSUPPORTED`, `ENCODER_UNAVAILABLE` | `false` | Check the ffmpeg path, version, encoder, and device support at the requested size. |
 
-`retryable` is advice, not a guarantee of no side effects. PNGs are written directly, one at a time. Some files may exist after failure. Video uses temporary files, but if a rename fails, replacement can remove the destination before trying again. Publish files only after success. If the connection breaks without a result, the job's outcome is unknown. Use a fresh output directory for a client retry.
+`retryable` is advice, not a guarantee of no side effects. The service stages PNGs until all views finish. Final files are replaced one at a time, so a failure during replacement can leave some files published. Video uses temporary files, but if a rename fails, replacement can remove the destination before trying again. Publish files only after success. If the connection breaks without a result, the job's outcome is unknown. Use a fresh output directory for a client retry.
 
 ## Shutdown and integration validation
 
@@ -168,4 +168,4 @@ Clients that require every job result must wait for all results before sending `
 - `serve` processes lines in order through shutdown or EOF, emits `bye`, and exits normally.
 - `supervise` immediately answers hashing and queued requests with `SHUTDOWN`. Active jobs get a 10-second grace period. If a worker exits without delivering a result or the grace period expires, outstanding work also gets `SHUTDOWN`. During orderly shutdown, each accepted job receives exactly one terminal result before `bye`.
 
-To check an integration, run `pair` on a fresh `serve` with default caching. Repeat with a new ID and output directory. Verify output order, `cacheHit` on the second request, and zero parse and mesh times. Then send the duplicate-angle request and confirm that the session closes normally after the error. See `crates/cli/tests/serve.rs`, `serve_video.rs`, and `supervise.rs` for protocol cases and `crates/cli/src/supervise/tests.rs` for shutdown ordering.
+To check an integration, run `pair` on a fresh `serve` with default caching. Repeat with a new ID and output directory. Verify output order, `cacheHit` on the second request, and zero parse time. Repeat with `off` separately to exercise complete-mesh cache hits. Then send the duplicate-angle request and confirm that the session closes normally after the error. See `crates/cli/tests/serve.rs`, `serve_video.rs`, and `supervise.rs` for protocol cases and `crates/cli/src/supervise/tests.rs` for shutdown ordering.

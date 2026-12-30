@@ -17,6 +17,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 mod scene;
+mod shared;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -79,6 +80,15 @@ pub struct MaterialReport {
     pub entries: Vec<MaterialEntry>,
 }
 
+// Share the property strings between a live catalog and its immutable snapshots.
+type Resolutions = HashMap<Arc<BlockStateKey>, Resolution>;
+
+#[derive(Clone)]
+struct Resolution {
+    block: ResolvedBlock,
+    info: Option<MaterialInfo>,
+}
+
 /// A resource-pack-backed catalog with the original color-block catalog as a
 /// fallback for missing models and textures.
 pub struct MaterialSet {
@@ -87,8 +97,8 @@ pub struct MaterialSet {
     textures: RefCell<TextureSet>,
     blockstates: RefCell<HashMap<String, Option<Arc<BlockstateFile>>>>,
     models: RefCell<HashMap<String, Option<Arc<ModelChain>>>>,
-    resolved: RefCell<HashMap<BlockStateKey, Arc<ResolvedBlock>>>,
-    info: RefCell<HashMap<BlockStateKey, MaterialInfo>>,
+    shared: RefCell<shared::Models>,
+    resolved: RefCell<Resolutions>,
     diagnostics: RefCell<MaterialDiagnostics>,
 }
 
@@ -104,8 +114,8 @@ impl MaterialSet {
             textures,
             blockstates: RefCell::new(HashMap::new()),
             models: RefCell::new(HashMap::new()),
+            shared: RefCell::default(),
             resolved: RefCell::new(HashMap::new()),
-            info: RefCell::new(HashMap::new()),
             diagnostics: RefCell::new(MaterialDiagnostics::default()),
         })
     }
@@ -126,7 +136,7 @@ impl MaterialSet {
     }
 
     pub fn info_for(&self, state: &BlockStateKey) -> Option<MaterialInfo> {
-        self.info.borrow().get(state).copied()
+        self.resolved.borrow().get(state)?.info
     }
 
     pub fn report(&self, scene: &Scene) -> MaterialReport {
@@ -180,56 +190,37 @@ impl MaterialSet {
         }
     }
 
-    fn resolve_uncached(&self, state: &BlockStateKey) -> ResolvedBlock {
+    fn resolve_uncached(&self, state: &BlockStateKey) -> Resolution {
         if state.is_air() {
-            return self.fallback.resolve(state);
+            return Resolution {
+                block: self.fallback.resolve(state),
+                info: None,
+            };
         }
         let style = self.fallback.resolve_style(state);
         let portal = EndPortalSurface::from_state(state);
         // These vanilla blocks submit surfaces outside the ordinary block model.
         let mut pack = if portal.is_none() {
-            self.pack_model(state)
+            self.shared_model(state, style.layer)
         } else {
             None
         };
 
         // Real pack geometry wins without allocating unused renderer atlases.
-        if let Some(mut model) = pack.as_mut().and_then(|pack| pack.model.take()) {
-            if crate::block_entity::append_only(state)
-                && let Some((mut extra, true, _)) = crate::block_entity::build_block_entity_model(
-                    state,
-                    &self.source,
-                    &mut self.textures.borrow_mut(),
-                )
-            {
-                model.quads.append(&mut extra.quads);
-                model.is_full_cube = false;
-            }
-            if style.layer == RenderLayer::Opaque {
-                let textures = self.textures.borrow();
-                for quad in &mut model.quads {
-                    if quad.layer.is_none()
-                        && quad.texture != NO_TEXTURE
-                        && textures.has_transparency(quad.texture)
-                    {
-                        quad.layer = Some(RenderLayer::Cutout);
-                    }
-                }
-            }
+        if let Some(model) = pack.as_mut().and_then(|pack| pack.model.take()) {
             self.diagnostics.borrow_mut().pack_models += 1;
             let textured = model.quads.iter().any(|quad| quad.texture != NO_TEXTURE);
-            self.info.borrow_mut().insert(
-                state.clone(),
-                MaterialInfo {
+            return Resolution {
+                info: Some(MaterialInfo {
                     kind: MaterialKind::PackModel,
                     textured,
+                }),
+                block: ResolvedBlock {
+                    color: style.color,
+                    layer: style.layer,
+                    model,
+                    known: style.known,
                 },
-            );
-            return ResolvedBlock {
-                color: style.color,
-                layer: style.layer,
-                model: Arc::new(model),
-                known: style.known,
             };
         }
 
@@ -237,35 +228,33 @@ impl MaterialSet {
             crate::chest::build_chest_model(state, &self.source, &mut self.textures.borrow_mut())
         {
             self.diagnostics.borrow_mut().chests += 1;
-            self.info.borrow_mut().insert(
-                state.clone(),
-                MaterialInfo {
+            return Resolution {
+                info: Some(MaterialInfo {
                     kind: MaterialKind::Chest,
                     textured: model.quads.iter().any(|q| q.texture != NO_TEXTURE),
+                }),
+                block: ResolvedBlock {
+                    color: style.color,
+                    layer: RenderLayer::Opaque,
+                    model: Arc::new(model),
+                    known: style.known,
                 },
-            );
-            return ResolvedBlock {
-                color: style.color,
-                layer: RenderLayer::Opaque,
-                model: Arc::new(model),
-                known: style.known,
             };
         }
         if let Some(model) =
             crate::sign::build_sign_model(state, &self.source, &mut self.textures.borrow_mut())
         {
-            self.info.borrow_mut().insert(
-                state.clone(),
-                MaterialInfo {
+            return Resolution {
+                info: Some(MaterialInfo {
                     kind: MaterialKind::Fallback,
                     textured: true,
+                }),
+                block: ResolvedBlock {
+                    color: style.color,
+                    layer: style.layer,
+                    model: Arc::new(model),
+                    known: style.known,
                 },
-            );
-            return ResolvedBlock {
-                color: style.color,
-                layer: style.layer,
-                model: Arc::new(model),
-                known: style.known,
             };
         }
         if let Some(block) = self.typed_fallback(state, style.color, style.layer) {
@@ -290,22 +279,21 @@ impl MaterialSet {
             self.fallback_model(state, fallback.model.clone(), particle, style.layer)
         };
         self.diagnostics.borrow_mut().fallback_shapes += 1;
-        self.info.borrow_mut().insert(
-            state.clone(),
-            MaterialInfo {
+        Resolution {
+            info: Some(MaterialInfo {
                 kind: if had_pack || style.known {
                     MaterialKind::Fallback
                 } else {
                     MaterialKind::Unknown
                 },
                 textured,
+            }),
+            block: ResolvedBlock {
+                color: style.color,
+                layer: style.layer,
+                model: Arc::new(model),
+                known: style.known,
             },
-        );
-        ResolvedBlock {
-            color: style.color,
-            layer: style.layer,
-            model: Arc::new(model),
-            known: style.known,
         }
     }
 
@@ -314,7 +302,7 @@ impl MaterialSet {
         state: &BlockStateKey,
         color: Rgba,
         layer: RenderLayer,
-    ) -> Option<ResolvedBlock> {
+    ) -> Option<Resolution> {
         let (mut model, append, textured) = crate::block_entity::build_block_entity_model(
             state,
             &self.source,
@@ -327,29 +315,25 @@ impl MaterialSet {
                 .extend(fallback.model.quads[model.quads.len()..].iter().cloned());
         }
         self.diagnostics.borrow_mut().fallback_shapes += 1;
-        self.info.borrow_mut().insert(
-            state.clone(),
-            MaterialInfo {
+        Some(Resolution {
+            info: Some(MaterialInfo {
                 kind: MaterialKind::Fallback,
                 textured,
+            }),
+            block: ResolvedBlock {
+                color,
+                layer,
+                model: Arc::new(model),
+                known: true,
             },
-        );
-        Some(ResolvedBlock {
-            color,
-            layer,
-            model: Arc::new(model),
-            known: true,
         })
     }
 
-    fn pack_model(&self, state: &BlockStateKey) -> Option<PackResolution> {
-        let file = self.blockstate(&state.name)?;
-        let variants = select_variants(&file, state);
-        if variants.is_empty() {
-            self.diagnostics.borrow_mut().missing_models += 1;
-            return None;
-        }
-
+    fn pack_model(
+        &self,
+        state: &BlockStateKey,
+        variants: &[crate::json::Variant],
+    ) -> PackResolution {
         let mut quads = Vec::new();
         let mut ambient_occlusion = true;
         let mut full_cube = variants.len() == 1;
@@ -387,20 +371,20 @@ impl MaterialSet {
         }
 
         if quads.is_empty() {
-            return Some(PackResolution {
+            return PackResolution {
                 model: None,
                 particle,
-            });
+            };
         }
 
-        Some(PackResolution {
-            model: Some(BlockModel {
+        PackResolution {
+            model: Some(Arc::new(BlockModel {
                 quads,
                 is_full_cube: full_cube,
                 ambient_occlusion,
-            }),
+            })),
             particle,
-        })
+        }
     }
 
     fn blockstate(&self, name: &str) -> Option<Arc<BlockstateFile>> {
@@ -467,8 +451,7 @@ impl MaterialSet {
 /// Building a snapshot resolves every requested state once, so mesh building
 /// and rendering only perform lookups. `resolve` never writes and never locks.
 pub struct MaterialSnapshot {
-    resolved: HashMap<BlockStateKey, ResolvedBlock>,
-    info: HashMap<BlockStateKey, MaterialInfo>,
+    resolved: Resolutions,
     textures: TextureSet,
     diagnostics: MaterialDiagnostics,
     air: ResolvedBlock,
@@ -489,25 +472,31 @@ impl MaterialSnapshot {
             }
             water |= needs_water_style(&state);
             let block = materials.fallback.resolve(&state);
-            snapshot.info.insert(
-                state.clone(),
-                MaterialInfo {
-                    kind: if block.known {
-                        MaterialKind::Fallback
-                    } else {
-                        MaterialKind::Unknown
-                    },
-                    textured: false,
+            let info = MaterialInfo {
+                kind: if block.known {
+                    MaterialKind::Fallback
+                } else {
+                    MaterialKind::Unknown
+                },
+                textured: false,
+            };
+            snapshot.resolved.insert(
+                Arc::new(state),
+                Resolution {
+                    block,
+                    info: Some(info),
                 },
             );
-            snapshot.resolved.insert(state, block);
         }
         if water {
             let state = BlockStateKey::simple("minecraft:water");
             snapshot
                 .resolved
-                .entry(state.clone())
-                .or_insert_with(|| materials.fallback.resolve(&state));
+                .entry(Arc::new(state))
+                .or_insert_with_key(|state| Resolution {
+                    block: materials.fallback.resolve(state),
+                    info: None,
+                });
         }
         Ok(snapshot)
     }
@@ -529,7 +518,7 @@ impl MaterialSnapshot {
     }
 
     pub fn info_for(&self, state: &BlockStateKey) -> Option<MaterialInfo> {
-        self.info.get(state).copied()
+        self.resolved.get(state)?.info
     }
 
     /// Whether `state` was pre-resolved into this snapshot. Air is always
@@ -546,7 +535,7 @@ impl BlockCatalog for MaterialSnapshot {
         }
 
         match self.resolved.get(state) {
-            Some(block) => block.clone(),
+            Some(entry) => entry.block.clone(),
             None => self.missing.clone(),
         }
     }
@@ -563,20 +552,16 @@ impl MaterialSet {
         I: IntoIterator<Item = BlockStateKey>,
     {
         let mut resolved = HashMap::new();
-        let mut info = HashMap::new();
         let mut needs_water = false;
 
         for state in states {
-            if state.is_air() || resolved.contains_key(&state) {
+            if state.is_air() {
                 continue;
             }
-
-            needs_water |= needs_water_style(&state);
-            let block = self.resolve(&state);
-            if let Some(entry) = self.info_for(&state) {
-                info.insert(state.clone(), entry);
-            }
-            resolved.insert(state, block);
+            resolved.entry(Arc::new(state)).or_insert_with_key(|state| {
+                needs_water |= needs_water_style(state);
+                self.resolution(state, || Arc::clone(state))
+            });
         }
 
         // Waterlogged blocks need a water style even when the scene has no
@@ -584,8 +569,11 @@ impl MaterialSet {
         if needs_water {
             let water = BlockStateKey::simple("minecraft:water");
             resolved
-                .entry(water.clone())
-                .or_insert_with(|| self.resolve(&water));
+                .entry(Arc::new(water))
+                .or_insert_with_key(|water| Resolution {
+                    block: self.resolve(water),
+                    info: None,
+                });
         }
 
         let textures = self.textures.borrow().clone();
@@ -599,38 +587,43 @@ impl MaterialSet {
 
         MaterialSnapshot {
             resolved,
-            info,
             textures,
             diagnostics,
             air,
             missing,
         }
     }
-}
 
-impl BlockCatalog for MaterialSet {
-    fn resolve(&self, state: &BlockStateKey) -> ResolvedBlock {
+    fn resolution(
+        &self,
+        state: &BlockStateKey,
+        key: impl FnOnce() -> Arc<BlockStateKey>,
+    ) -> Resolution {
         if let Some(cached) = self.resolved.borrow().get(state) {
-            return (**cached).clone();
+            return cached.clone();
         }
         let diagnostics = self.diagnostics.borrow().clone();
-        let resolved = self.resolve_uncached(state);
+        let mut resolved = self.resolve_uncached(state);
         if self.source.check_texture_budget().is_ok() {
-            self.resolved
-                .borrow_mut()
-                .insert(state.clone(), Arc::new(resolved.clone()));
+            self.resolved.borrow_mut().insert(key(), resolved.clone());
         } else {
             // A request limit is not evidence that an asset is missing. Keep
             // decoded successes, but let a later request retry this model.
-            self.info.borrow_mut().remove(state);
+            resolved.info = None;
             *self.diagnostics.borrow_mut() = diagnostics;
         }
         resolved
     }
 }
 
+impl BlockCatalog for MaterialSet {
+    fn resolve(&self, state: &BlockStateKey) -> ResolvedBlock {
+        self.resolution(state, || Arc::new(state.clone())).block
+    }
+}
+
 struct PackResolution {
-    model: Option<BlockModel>,
+    model: Option<Arc<BlockModel>>,
     particle: Option<ResolvedTexture>,
 }
 

@@ -71,6 +71,43 @@ fn streaming_gpu_requires_an_emitted_gateway_face_to_fall_back() {
     }
 }
 
+#[test]
+fn an_emitted_block_display_portal_can_require_cpu_streaming() {
+    let assets = portal_assets();
+    let display = compound_payload(
+        &[
+            string("id", "minecraft:block_display"),
+            double_list("Pos", &[1.0, 0.0, 0.0]),
+            float_list("Rotation", &[0.0, 0.0]),
+            compound("block_state", &string("Name", "minecraft:end_portal")),
+        ]
+        .concat(),
+    );
+    let palette = [palette_entry("minecraft:stone")];
+    for (entities, visible) in [(vec![display], true), (vec![], false)] {
+        let region = region_with_palette_and_lists(
+            "display",
+            [0; 3],
+            [1; 3],
+            None,
+            &palette,
+            &[0],
+            &RegionLists {
+                entities,
+                ..Default::default()
+            },
+        );
+        let fixture = litematic(
+            7,
+            None,
+            3700,
+            &metadata("supplemental portal", [1; 3], 1, 1, 1),
+            &[region],
+        );
+        assert_backends(&fixture, assets.path(), visible, "supplemental portal");
+    }
+}
+
 fn portal_assets() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     for (path, rgba) in [

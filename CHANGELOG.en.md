@@ -8,6 +8,13 @@ User-facing changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Native full-frame CPU streaming in `render` and `serve` can skip models proven hidden. Skipped geometry no longer counts toward the face limit, triangles, culled faces or pixel statistics. The same filter applies with one or many workers. PNG output is unchanged.
+
+- CLI raster renders, service PNG jobs, and Worker images stream block and supplemental geometry in bounded batches. CLI and service `off` still retain the full mesh.
+- Service protocol v6 defaults PNG `streamMesh` to `auto` for every view. Update v5-only clients and send `"streamMesh": "off"` to retain the former default.
+
 ## [0.6.1] - 2026-12-29
 
 ### Fixed

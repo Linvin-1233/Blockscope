@@ -317,6 +317,16 @@ fn report_preserves_missing_context_diagnostics_and_preparation_errors() {
             (error.status, error.code.as_str()),
             (413, "ENTITY_MESH_LIMIT")
         );
+
+        // Block quotas are enforced during replay, after scene preparation.
+        let mut prepared = prepare_render(&tiny_litematic(), &query()).unwrap();
+        prepared.mesh_limits.max_quads = 1;
+        prepared.format = format;
+        let error = render_response(prepared, None).err().unwrap();
+        assert_eq!(
+            (error.status, error.code.as_str()),
+            (413, "MESH_LIMIT_EXCEEDED")
+        );
     }
 }
 
@@ -477,7 +487,7 @@ fn report_exposes_offline_profile_and_unavailable_world_context() {
 }
 
 #[test]
-fn streamed_complete_geometry_matches_exact_in_memory_render() {
+fn worker_streamed_complete_geometry_matches_exact_in_memory_render() {
     let input = fixture(
         "minecraft:oak_sign",
         &[entity("minecraft:pig", 2.5)],
@@ -497,16 +507,10 @@ fn streamed_complete_geometry_matches_exact_in_memory_render() {
         None,
     )
     .unwrap();
-    let mut options = request.options;
-    options.render_bounds = Some(prepared.render_bounds);
-    let streamed = blockscope_render::render_mesh_with_textures(
-        &request.scene,
-        &prepared.mesh,
-        &options,
-        &prepared.textures,
-    )
-    .unwrap();
+    let mut options = request.options.clone();
     options.force_streaming = false;
+    options.render_bounds = Some(prepared.render_bounds);
+    assert!(!blockscope_render::will_stream(&prepared.mesh, &options));
     let exact = blockscope_render::render_mesh_with_textures(
         &request.scene,
         &prepared.mesh,
@@ -514,5 +518,6 @@ fn streamed_complete_geometry_matches_exact_in_memory_render() {
         &prepared.textures,
     )
     .unwrap();
-    assert_eq!(streamed.rgba, exact.rgba);
+    let streamed = render_png(request, Some(&materials)).unwrap();
+    assert_eq!(pixels(&streamed), exact.rgba);
 }

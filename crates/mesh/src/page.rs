@@ -14,8 +14,37 @@ use crate::view::{SceneBlockView, region_palette_id};
 use blockscope_scene::{BlockStateKey, Scene};
 use std::collections::HashMap;
 
+mod interior;
+
 const PAGE: usize = 16;
 const GRID: usize = PAGE + 2;
+
+/// Visibility of block owners only. A rejected page can still supply
+/// neighbors when the mesh builder constructs a different page.
+pub trait OwnerFilter: Sync {
+    /// Optional packed decisions for a complete 16³ page, one X row per (Y,Z).
+    fn rows(&self, _origin: [i32; 3]) -> Option<[u16; 256]> {
+        None
+    }
+    /// Bits for retained model faces, or all ones for unrestricted models.
+    fn faces(&self, position: [i64; 3], region: usize, palette: usize) -> u32 {
+        if self.visible(position, region, palette) {
+            u32::MAX
+        } else {
+            0
+        }
+    }
+    fn visible(&self, position: [i64; 3], region: usize, palette: usize) -> bool;
+    fn page_visible(&self, _origin: [i32; 3], _regions: &[usize]) -> bool {
+        true
+    }
+}
+
+impl<F: Fn([i64; 3]) -> bool + Sync> OwnerFilter for F {
+    fn visible(&self, position: [i64; 3], _: usize, _: usize) -> bool {
+        self(position)
+    }
+}
 
 /// A block reference stored in a page grid: a region index and a palette id.
 #[derive(Clone, Copy)]
@@ -119,6 +148,8 @@ impl CachedQuad {
 pub(crate) struct PaletteBlock {
     pub(crate) block: ResolvedBlock,
     pub(crate) quad_cache: Vec<CachedQuad>,
+    /// Faces that can allocate storage before neighbor culling and merging.
+    stream_faces: usize,
     /// Original region-local slot; only referenced slots have a cache entry.
     slot: u32,
     /// Canonical state id shared by equal states in every region.
@@ -133,6 +164,14 @@ pub(crate) struct PaletteBlock {
     pub(crate) fluid: Option<FluidState>,
     /// Waterlogged blocks keep their own model and add a shaped water layer.
     pub(crate) waterlogged: bool,
+}
+
+fn stream_faces(model_faces: usize, fluid: Option<FluidState>, waterlogged: bool) -> usize {
+    match (fluid, waterlogged) {
+        (None, _) => model_faces,
+        (Some(_), true) => model_faces + 6,
+        (Some(_), false) => 6,
+    }
 }
 
 /// Resolved palettes for every region in the scene.
@@ -191,6 +230,7 @@ fn prepare_block(
 
     PaletteBlock {
         block,
+        stream_faces: stream_faces(quad_cache.len(), fluid, waterlogged),
         quad_cache,
         slot: slot as u32,
         state_id,
@@ -331,6 +371,7 @@ impl PaletteTables {
             .unwrap_or(0)
             + 6
     }
+
     pub(crate) fn bytes(&self) -> usize {
         self.regions.capacity() * size_of::<Vec<PaletteBlock>>()
             + self.suppressed_models.capacity() * size_of::<[i64; 3]>()
@@ -417,6 +458,8 @@ impl PaletteTables {
             for (cached, face) in block.quad_cache.iter_mut().zip(&block.block.model.quads) {
                 cached.skip = !keep(face);
             }
+            let kept = block.quad_cache.iter().filter(|face| !face.skip).count();
+            block.stream_faces = stream_faces(kept, block.fluid, block.waterlogged);
         }
     }
 
@@ -461,6 +504,7 @@ impl PaletteTables {
 
 /// A 16x16x16 page plus its one-block border, resolved in one pass.
 pub(crate) struct PageGrid {
+    face_masks: Vec<u32>,
     cells: Vec<Cell>,
     occludes: Vec<bool>,
     inner_non_air: u32,
@@ -477,6 +521,7 @@ impl PageGrid {
         cells.resize(n, Cell::EMPTY);
         occludes.resize(n, false);
         Ok(Self {
+            face_masks: Vec::new(),
             cells,
             occludes,
             inner_non_air: 0,
@@ -484,6 +529,7 @@ impl PageGrid {
     }
     pub(crate) fn empty() -> Self {
         Self {
+            face_masks: Vec::new(),
             cells: vec![Cell::EMPTY; GRID * GRID * GRID],
             occludes: vec![false; GRID * GRID * GRID],
             inner_non_air: 0,
@@ -492,17 +538,85 @@ impl PageGrid {
     pub(crate) fn reset_count(&mut self) {
         self.inner_non_air = 0;
     }
-    pub(crate) fn fill(
+}
+
+/// The same resolved cells drive both stream admission and geometry emission.
+pub(crate) struct PageInput {
+    visible: Option<[u16; PAGE * PAGE]>,
+    origin: [i32; 3],
+    grid: PageGrid,
+    single_region: bool,
+    quad_offsets: [usize; PAGE + 1],
+}
+
+pub(crate) struct PageRows<'a> {
+    pub(crate) visible: Option<&'a [u16; PAGE * PAGE]>,
+    pub(crate) origin: [i32; 3],
+    pub(crate) grid: &'a PageGrid,
+    pub(crate) y: std::ops::Range<i64>,
+    pub(crate) stream_quads: usize,
+}
+
+impl PageInput {
+    pub(crate) fn stream_quads(&self) -> usize {
+        self.quad_offsets[PAGE]
+    }
+
+    pub(crate) fn parts(
+        &self,
+        max_parts: usize,
+        work_per_worker: usize,
+    ) -> impl Iterator<Item = PageRows<'_>> {
+        // Region order precedes Y order, so overlapping pages stay whole.
+        let count = if self.single_region && self.stream_quads() > work_per_worker {
+            max_parts.min(PAGE)
+        } else {
+            1
+        };
+        (0..count).map(move |i| self.rows(PAGE * i / count..PAGE * (i + 1) / count))
+    }
+
+    pub(crate) fn rows(&self, y: std::ops::Range<usize>) -> PageRows<'_> {
+        PageRows {
+            visible: self.visible.as_ref(),
+            origin: self.origin,
+            grid: &self.grid,
+            stream_quads: self.quad_offsets[y.end] - self.quad_offsets[y.start],
+            y: y.start as i64..y.end as i64,
+        }
+    }
+
+    pub(crate) fn new(
         scene: &Scene,
         view: &SceneBlockView<'_>,
         tables: &PaletteTables,
         page_origin: [i32; 3],
     ) -> Self {
+        Self::for_view(scene, view, tables, page_origin, None)
+    }
+
+    pub(crate) fn for_view(
+        scene: &Scene,
+        view: &SceneBlockView<'_>,
+        tables: &PaletteTables,
+        page_origin: [i32; 3],
+        keep: Option<&dyn OwnerFilter>,
+    ) -> Self {
+        let mut visible = keep.map(|_| [0u16; PAGE * PAGE]);
+        let packed = keep.and_then(|filter| filter.rows(page_origin));
         let base = [
             i64::from(page_origin[0]),
             i64::from(page_origin[1]),
             i64::from(page_origin[2]),
         ];
+        if let (Some(rows), [region]) = (packed, scene.regions.as_slice())
+            && (0..3).all(|a| {
+                base[a] > region.origin[a]
+                    && base[a] + 16 < region.origin[a] + i64::from(region.size[a])
+            })
+        {
+            return Self::interior(region, tables, page_origin, rows);
+        }
         let base_page = [
             base[0].div_euclid(16) as i32,
             base[1].div_euclid(16) as i32,
@@ -524,7 +638,9 @@ impl PageGrid {
             }
         }
 
-        let mut grid = Self::empty();
+        let mut grid = PageGrid::empty();
+        let mut stream_quads = 0usize;
+        let mut quad_offsets = [0; PAGE + 1];
         for ly in 0..GRID {
             for lz in 0..GRID {
                 for lx in 0..GRID {
@@ -542,7 +658,7 @@ impl PageGrid {
                     for &region_index in candidates.iter().rev() {
                         let region = &scene.regions[region_index];
                         if let Some(palette) = region_palette_id(region, world) {
-                            grid.set(
+                            let faces = grid.set(
                                 [lx, ly, lz],
                                 Cell {
                                     region: region_index as u32,
@@ -550,13 +666,77 @@ impl PageGrid {
                                 },
                                 tables,
                             );
+                            if faces > 0
+                                && let Some(rows) = &mut visible
+                            {
+                                let row = (ly - 1) * PAGE + lz - 1;
+                                let bit = 1u16 << (lx - 1);
+                                if packed.as_ref().is_some_and(|p| p[row] & bit == 0) {
+                                    break;
+                                }
+                                rows[row] |= bit;
+                            }
+                            stream_quads = stream_quads.saturating_add(faces);
                             break;
                         }
                     }
                 }
             }
+            // The border contributes no faces. Keep the cumulative bound so
+            // disjoint row ranges share the original reservation exactly.
+            if ly <= PAGE {
+                quad_offsets[ly] = stream_quads;
+            }
         }
-        grid
+        if let (Some(filter), Some(rows), None) = (keep, &mut visible, packed) {
+            // Sparse projections are much more expensive than a halo lookup.
+            // Resolve the entire halo before asking about surviving cells.
+            let mut work = 0usize;
+            for (row, bits) in rows.iter_mut().enumerate() {
+                let [y, z] = [row / PAGE, row % PAGE];
+                let mut candidates = *bits;
+                while candidates != 0 {
+                    let x = candidates.trailing_zeros() as usize;
+                    candidates &= candidates - 1;
+                    let i = PageGrid::local_index([x + 1, y + 1, z + 1]);
+                    let cell = grid.cell_at_index(i);
+                    if grid.occludes_index(i)
+                        && grid.enclosed(i, tables.block(cell).expect("nonempty candidate"))
+                    {
+                        *bits &= !(1 << x);
+                        continue;
+                    }
+                    let world = [base[0] + x as i64, base[1] + y as i64, base[2] + z as i64];
+                    let mask = filter.faces(world, cell.region as usize, cell.palette as usize);
+                    if mask == 0 {
+                        *bits &= !(1 << x);
+                        continue;
+                    }
+                    if mask != u32::MAX {
+                        if grid.face_masks.is_empty() {
+                            grid.face_masks.resize(GRID * GRID * GRID, u32::MAX);
+                        }
+                        grid.face_masks[i] = mask;
+                    }
+                    let block = tables.block(cell).expect("retained candidate");
+                    work = work.saturating_add(block.stream_faces);
+                }
+                quad_offsets[y + 1] = work;
+            }
+        }
+        Self {
+            visible,
+            origin: page_origin,
+            grid,
+            single_region: page_regions[1][1][1].len() == 1,
+            quad_offsets,
+        }
+    }
+}
+
+impl PageGrid {
+    pub(crate) fn face_mask(&self, index: usize) -> u32 {
+        self.face_masks.get(index).copied().unwrap_or(u32::MAX)
     }
 
     pub(crate) fn get(&self, local: [usize; 3]) -> Cell {
@@ -591,21 +771,25 @@ impl PageGrid {
     ///
     /// `local_index` must belong to a block cell, not the page border, so every
     /// face offset stays inside the grid.
-    pub(crate) fn all_neighbors_occlude(&self, local_index: usize) -> bool {
-        FaceDirection::ALL.into_iter().all(|face| {
-            self.occludes_index(local_index.wrapping_add_signed(Self::face_delta(face)))
-        })
+    pub(crate) fn enclosed(&self, local_index: usize, block: &PaletteBlock) -> bool {
+        block.occludes
+            && block.all_quads_cullable
+            && FaceDirection::ALL.into_iter().all(|face| {
+                self.occludes_index(local_index.wrapping_add_signed(Self::face_delta(face)))
+            })
     }
 
-    pub(crate) fn set(&mut self, local: [usize; 3], cell: Cell, tables: &PaletteTables) {
+    pub(crate) fn set(&mut self, local: [usize; 3], cell: Cell, tables: &PaletteTables) -> usize {
         let index = Self::local_index(local);
         self.cells[index] = cell;
         let block = tables.block(cell);
         self.occludes[index] = block.is_some_and(|block| block.occludes);
         let inner = local.iter().all(|value| (1..GRID - 1).contains(value));
-        if inner && block.is_some_and(|block| !block.is_air) {
+        if inner && let Some(block) = block.filter(|block| !block.is_air) {
             self.inner_non_air += 1;
+            return block.stream_faces;
         }
+        0
     }
 
     /// Non-air blocks inside the page, excluding the one-block border.

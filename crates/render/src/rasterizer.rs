@@ -48,7 +48,7 @@ use gpu::{GpuFailure, try_render as try_gpu_render};
 use pixel_counters::PixelCounters;
 use project::{QuadRender, QuadTable, Triangle, project_mesh_pages};
 use stream::chunk_ranges;
-pub use stream::{BandRenderer, BandResult, StreamingRenderer};
+pub use stream::{BandRenderer, BandResult, BatchedRenderer, StreamingRenderer};
 use tile::{TileProgressSink, render_tile, render_tiles_parallel};
 pub(crate) use tile::{blend, blend_additive};
 

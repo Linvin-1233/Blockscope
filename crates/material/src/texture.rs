@@ -68,8 +68,11 @@ impl Texture {
     }
 }
 
+type Tile16 = [[f32; 4]; 256];
+
 #[derive(Debug)]
 pub struct TextureSet {
+    nearest: std::sync::OnceLock<Vec<Option<Box<Tile16>>>>,
     /// Shared so cloning a set for a material snapshot only bumps refcounts.
     textures: Vec<Arc<Texture>>,
     /// Per-texture alpha flag, computed once when the texture is decoded.
@@ -97,6 +100,7 @@ impl Clone for TextureSet {
     fn clone(&self) -> Self {
         Self {
             textures: self.textures.clone(),
+            nearest: Default::default(),
             transparency: self.transparency.clone(),
             effects: self.effects.clone(),
             effect_count: self.effect_count,
@@ -119,6 +123,7 @@ impl TextureSet {
     fn with_budget(budget: TextureBudget) -> Self {
         Self {
             textures: Vec::new(),
+            nearest: Default::default(),
             transparency: Vec::new(),
             effects: Vec::new(),
             effect_count: 0,
@@ -335,6 +340,35 @@ impl TextureSet {
 
     pub fn get(&self, id: u16) -> Option<&Texture> {
         self.textures.get(usize::from(id)).map(Arc::as_ref)
+    }
+
+    /// CPU nearest-neighbour acceleration for 16×16 textures. IDs are append-only.
+    /// Textures added after first use still sample through the regular byte path.
+    #[inline]
+    pub fn nearest16(&self, id: u16) -> Option<&Tile16> {
+        if cfg!(target_arch = "wasm32") {
+            return None;
+        }
+        self.nearest
+            .get_or_init(|| {
+                // Bound the optional expanded pixels to 4 MiB even for large packs.
+                self.textures
+                    .iter()
+                    .take(1024)
+                    .map(|texture| {
+                        if texture.width != 16 || texture.height != 16 {
+                            return None;
+                        }
+                        let bytes: &[[u8; 4]; 256] =
+                            texture.rgba.as_chunks::<4>().0.try_into().ok()?;
+                        Some(Box::new(
+                            bytes.map(|rgba| rgba.map(|c| f32::from(c) * (1. / 255.))),
+                        ))
+                    })
+                    .collect()
+            })
+            .get(id as usize)?
+            .as_deref()
     }
 
     pub fn has_transparency(&self, id: u16) -> bool {

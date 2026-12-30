@@ -38,8 +38,8 @@ pub use rasterizer::PresentationTimings;
 #[cfg(feature = "gpu")]
 pub use rasterizer::host_cache_budget;
 pub use rasterizer::{
-    BackendDecision, BackendPolicyInput, GpuAdapterKind, GpuStageTimings, RenderOutput,
-    RenderStatistics, StreamingRenderer, TileProgress, decide_backend, render_mesh,
+    BackendDecision, BackendPolicyInput, BatchedRenderer, GpuAdapterKind, GpuStageTimings,
+    RenderOutput, RenderStatistics, StreamingRenderer, TileProgress, decide_backend, render_mesh,
     render_mesh_with_progress, render_mesh_with_textures, render_mesh_with_textures_and_progress,
     select_backend, uses_entity_texture_passes, uses_portal_effect, will_stream,
 };

@@ -76,7 +76,7 @@ fn supervisor_content_defaults_and_request_overrides_reach_workers() {
         "--no-entities",
         "--no-block-entity-details",
     ]);
-    assert_eq!(read_json(&mut lines)["protocolVersion"], 5);
+    assert_eq!(read_json(&mut lines)["protocolVersion"], 6);
     for explicit in [false, true] {
         let mut request = json!({
             "type": "render", "id": "content",
@@ -204,18 +204,21 @@ fn supervisor_times_out_and_recovers() {
     let hello = read_json(&mut lines);
     assert_eq!(hello["timeoutSeconds"], 1);
 
-    // One thread at 2048 supersample 2 needs several seconds, so a one second
-    // deadline fires twice: the retry, then the final TIMEOUT.
+    // Both attempts should stage early views before the deadline.
+    std::fs::create_dir(&out_dir).unwrap();
+    let unrelated = out_dir.join(".blockscope-png-other");
+    std::fs::write(&unrelated, b"keep").unwrap();
     send(
         &mut stdin,
         &json!({
             "type": "render",
             "id": "slow",
             "input": { "path": input.display().to_string() },
-            "views": [45],
-            "width": 2048,
-            "height": 2048,
-            "supersample": 2,
+            "views": (0..64).collect::<Vec<_>>(),
+            "width": 512,
+            "height": 512,
+            "supersample": 1,
+            "backend": "cpu",
             "threads": 1,
             "outputDir": out_dir.display().to_string(),
         }),
@@ -223,6 +226,8 @@ fn supervisor_times_out_and_recovers() {
     let timed_out = read_json(&mut lines);
     assert_eq!(timed_out["ok"], false, "{timed_out}");
     assert_eq!(timed_out["error"]["code"], "TIMEOUT");
+    assert_eq!(std::fs::read(&unrelated).unwrap(), b"keep");
+    assert_eq!(std::fs::read_dir(&out_dir).unwrap().count(), 1);
 
     // The worker must have been restarted and still serve jobs.
     send(
@@ -342,7 +347,7 @@ fn supervisor_reports_video_capabilities_and_timeout() {
         "definitely-not-ffmpeg",
     ]);
     let hello = read_json(&mut lines);
-    assert_eq!(hello["protocolVersion"], 5);
+    assert_eq!(hello["protocolVersion"], 6);
     assert_eq!(hello["videoTimeoutSeconds"], Value::Null);
     assert_eq!(hello["video"]["available"], false);
     assert_eq!(hello["video"]["formats"], json!([]));
@@ -427,6 +432,32 @@ fn supervisor_rejects_too_many_workers() {
     assert_eq!(output.status.code(), Some(2));
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(stderr.contains("workers must be at most 256"), "{stderr}");
+}
+
+#[test]
+fn supervisor_keeps_the_full_request_budget_for_png_jobs() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = fixture(dir.path());
+    let hash = blockscope_scene::sha256(&std::fs::read(&input).unwrap()).to_hex();
+    let (mut child, mut stdin, mut lines) = start();
+    let _hello = read_json(&mut lines);
+    let mut request = json!({
+        "type": "render", "id": "large", "input": {"path": input, "hash": hash},
+        "width": 64, "height": 64, "backend": "cpu", "outputDir": dir.path(),
+        "padding": "",
+    });
+    // Include the newline and leave no room for supervisor metadata.
+    request["padding"] = "x"
+        .repeat(1024 * 1024 - 1 - request.to_string().len())
+        .into();
+    send(&mut stdin, &request);
+    let result = read_json(&mut lines);
+    assert_eq!(result["ok"], true, "{result}");
+    assert_eq!(result["id"], "large");
+    assert!(dir.path().join("large.png").is_file());
+    send(&mut stdin, &json!({"type": "shutdown"}));
+    assert_eq!(read_json(&mut lines)["type"], "bye");
+    assert!(child.wait().unwrap().success());
 }
 
 #[test]

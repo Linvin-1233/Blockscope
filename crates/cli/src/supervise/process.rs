@@ -40,7 +40,7 @@ pub(super) fn spawn_worker(
 
     let mut command = Command::new(exe);
     command
-        .arg("serve")
+        .arg("supervised-worker")
         .arg("--threads")
         .arg(spec.threads.to_string())
         .arg("--cache")
@@ -133,6 +133,7 @@ pub(super) fn spawn_worker(
         child,
         stdin,
         busy: None,
+        png_stage: None,
         deadline: None,
         generation,
         rss_bytes: None,
@@ -287,13 +288,19 @@ mod protocol_tests {
     use super::validate_hello;
 
     #[test]
-    fn workers_must_advertise_protocol_five_before_receiving_jobs() {
-        assert!(validate_hello(r#"{"type":"hello","protocolVersion":5}"#).is_ok());
+    fn workers_must_advertise_protocol_six_before_receiving_jobs() {
+        assert!(validate_hello(r#"{"type":"hello","protocolVersion":6}"#).is_ok());
+        let old = validate_hello(r#"{"type":"hello","protocolVersion":5}"#).unwrap_err();
+        assert_eq!(
+            old.message,
+            "PROTOCOL_MISMATCH: worker protocol must be 6, got 5"
+        );
         for line in [
             r#"{"type":"hello","protocolVersion":4}"#,
-            r#"{"type":"hello","protocolVersion":6}"#,
+            r#"{"type":"hello","protocolVersion":7}"#,
+            r#"{"type":"hello","protocolVersion":"6"}"#,
             r#"{"type":"hello"}"#,
-            r#"{"type":"result","message":"hello","protocolVersion":5}"#,
+            r#"{"type":"result","message":"hello","protocolVersion":6}"#,
             "not JSON",
         ] {
             assert!(

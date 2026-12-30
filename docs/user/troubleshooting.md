@@ -69,7 +69,7 @@ For input or block-mesh limits, `--force-limits` is an option only for trusted i
 
 If `hello` is missing, inspect worker standard error, startup options, and asset paths. If `hello` arrives but no result follows, check newline termination, absolute input/output paths, and write permissions on `outputDir` for the container or service user.
 
-`STREAM_MESH_UNSUPPORTED` requires `"streamMesh": "off"` to retain entities and text. Request examples are documented in [service mode](/user/service).
+For `PROTOCOL_MISMATCH`, upgrade the worker or update the client to support the advertised version. See [service mode](/user/service) for request examples.
 
 ## Diagnostic commands
 

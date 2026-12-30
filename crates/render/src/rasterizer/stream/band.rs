@@ -4,6 +4,7 @@ use crate::band::BandLayout;
 use crate::band::{RowSink, Rows};
 use crate::rasterizer::project::QuadPoint;
 use std::ops::Range;
+use std::time::Instant;
 use store::Store;
 
 pub struct BandResult {
@@ -187,6 +188,7 @@ impl<'a> BandRenderer<'a> {
                 .replay(i, |quads| {
                     let mut bins = make_bins();
                     match &quads {
+                        QuadTable::Planar(_) => unreachable!("not a band storage format"),
                         QuadTable::Exact(q) => bins.push_quads(q, 0),
                         QuadTable::Fast(q) => bins.push_quads(q, 0),
                     }
@@ -202,7 +204,7 @@ impl<'a> BandRenderer<'a> {
                         statistics: Default::default(),
                     }];
                     workers.for_each(&touched, |&idx| {
-                        render_parts_tile(&tiles, &parts, idx, o, self.textures, &self.camera)
+                        render_parts_tile(&tiles, &parts, idx, o, self.textures, &self.camera, None)
                     });
                 })
                 .map_err(|e| RenderError::temp_storage(e.to_string()))?;
@@ -293,7 +295,9 @@ fn active_tiles(options: &RenderOptions, size: u32, window: Range<u32>) -> Vec<M
                 width: (width - x0).min(size),
                 height,
             };
-            tiles.push(Mutex::new(StreamTile::new(job, options.background)));
+            let mut tile = StreamTile::new(job, options.background);
+            tile.allocate();
+            tiles.push(Mutex::new(tile));
         }
     }
     tiles
@@ -318,7 +322,7 @@ fn resolve_tiles(
         stats.pixels_tested += tile.counters.pixels_tested;
         stats.pixels_written += tile.counters.pixels_written;
         tile.job.y0 -= win.start;
-        copy_tile(&tile.job, &tile.colors, &mut pixels, width);
+        assembly::copy_tile(&tile.job, &tile.colors, &mut pixels, width);
     }
     if options.supersample == 1 {
         return (pixels, peak);

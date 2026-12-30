@@ -12,7 +12,7 @@ use crate::color::Rgba;
 use crate::model::{FaceDirection, ModelQuad, NO_TEXTURE, face_uv};
 use crate::page::{PageGrid, PaletteTables};
 use crate::shape::{FluidKind, FluidState};
-use crate::{Quad, Vertex, encode_uv};
+use crate::{MeshError, Quad, Vertex, encode_uv};
 
 /// Height in ninths for a full block (same fluid above).
 const FULL_NINTHS: i16 = 9;
@@ -32,8 +32,9 @@ pub(super) fn emit_fluid_block(
     style: &ResolvedBlock,
     fluid: FluidState,
     mode: PageMode,
-) {
-    let build = mode == PageMode::Build;
+    stored_quads: usize,
+) -> Result<(), MeshError> {
+    let build = mode != PageMode::Count;
     let above = offset_index(local_index, [0, 1, 0]);
     let below = offset_index(local_index, [0, -1, 0]);
     let above_same = is_fluid(grid, tables, above, fluid.kind);
@@ -52,6 +53,20 @@ pub(super) fn emit_fluid_block(
         !is_fluid(grid, tables, west_index, fluid.kind) && !occludes(grid, tables, west_index);
     let east_visible =
         !is_fluid(grid, tables, east_index, fluid.kind) && !occludes(grid, tables, east_index);
+    if let PageMode::Stream(_) = mode {
+        let face_count = [
+            !above_same,
+            !below_same && !below_occludes,
+            north_visible,
+            south_visible,
+            west_visible,
+            east_visible,
+        ]
+        .into_iter()
+        .filter(|visible| *visible)
+        .count();
+        mode.check_stream_quads(stored_quads + face_count, page.origin)?;
+    }
 
     // Corner heights are only needed when vertices are actually emitted; the
     // count pass only decides which faces survive.
@@ -173,6 +188,7 @@ pub(super) fn emit_fluid_block(
             style,
         );
     }
+    Ok(())
 }
 
 fn offset_index(index: usize, offset: [i32; 3]) -> usize {

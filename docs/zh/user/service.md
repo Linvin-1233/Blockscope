@@ -5,7 +5,7 @@ description: "通过标准输入输出工作进程及进程管理器运行隔离
 
 `serve` 在任务之间保留已加载资源，`supervise` 将请求分配给多个工作进程。两者均不监听网络端口。
 
-启动子进程后，从标准输出读取 `hello` 并检查 `protocolVersion`。v0.6.1 发布包使用协议 v5，v0.5.2 使用 v4。下文的实体开关和 `renderReport` 需要 v5。升级引擎前，应先适配仅支持 v4 的客户端。
+启动子进程后，从标准输出读取 `hello` 并检查 `protocolVersion`。当前引擎使用 v6。v0.6.0 和 v0.6.1 使用 v5，v0.5.2 使用 v4。升级引擎前应先更新客户端。若需保留旧版默认的 PNG 行为，请显式发送 `"streamMesh": "off"`。
 
 每个请求以单行 JSON 对象写入标准输入，并以换行符结束。示例为便于阅读采用多行格式，发送前需序列化为单行。
 
@@ -58,9 +58,8 @@ blockscope serve --client-jar client.jar --threads 4 --cache 2
 
 ### 缓存与网格流式渲染
 
-- `streamMesh: "off"` 为默认值，构建可缓存的完整网格。具有完整网格时，多个视角可并行渲染。
-- `streamMesh: "on"` 按网格页处理单个视角，不使用场景和网格缓存，不接受多视角。
-- `streamMesh: "auto"` 对单视角 PNG 使用流式网格，对多视角使用完整网格。
+- `streamMesh: "auto"`（默认）和 `"on"` 均按顺序流式处理 PNG 视角，为每个视角构建网格，可复用缓存的解析场景。
+- `streamMesh: "off"` 构建可缓存的完整网格，并在现有内存预算内并行渲染多视角。
 
 `input.hash` 是调用方声明的可选 SHA-256 标识。命中缓存时，工作进程信任该值，不再读取文件；未命中时重新计算并校验摘要。`supervise` 转发为任务分配而计算的哈希，因此重复输入也可通过缓存跳过文件读取。
 
@@ -70,9 +69,9 @@ blockscope serve --client-jar client.jar --threads 4 --cache 2
 
 `includeEntities` 控制普通实体，`includeBlockEntityDetails` 控制告示牌文字等细节。两项默认为 `true`，可分别通过工作进程或管理器启动参数 `--no-entities` 和 `--no-block-entity-details` 更改默认值。不同组合使用独立缓存。
 
-不兼容的流式请求返回 `STREAM_MESH_UNSUPPORTED`。保留补充几何时，应将 `streamMesh` 设为 `off`；也可关闭任务不需要的内容。伸出方块的基础模型仍兼容流式渲染，且计入取景范围。
+流式路径包含补充几何，外伸模型和场景范围以外的实体计入取景。渲染失败会返回错误，不会用完整网格重试。
 
-成功结果包含 `renderReport`（schema 1），记录实际开关、取景范围、补充内容统计、诊断和 `backendUsed`。完整字段、结果与错误码见[引擎协议 v5](/zh/engine-protocol)。
+成功结果包含 `renderReport`（schema 1），记录实际开关、取景范围、补充内容统计、诊断和 `backendUsed`。完整字段、结果与错误码见[引擎协议 v6](/zh/engine-protocol)。
 
 ## 视频任务
 
@@ -144,7 +143,7 @@ blockscope supervise \
 
 ## 相关文档
 
-- [引擎协议 v5](/zh/engine-protocol)
+- [引擎协议 v6](/zh/engine-protocol)
 - [Docker](/zh/user/docker)
 - [故障排查](/zh/user/troubleshooting)
 - [English](/user/service)

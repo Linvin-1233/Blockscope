@@ -8,12 +8,17 @@ use blockscope_scene::Entity;
 use std::sync::Arc;
 
 pub(super) struct DisplaySnapshot {
-    records: BTreeMap<(usize, usize), Entity>,
     catalog: &'static blockscope_entity::EntityCatalog,
-    materials: BTreeMap<(usize, usize), Arc<ResolvedEntityMaterial>>,
+    displays: BTreeMap<(usize, usize), PreparedDisplay>,
     textures: TextureSet,
     blocks: MaterialSnapshot,
 }
+
+struct PreparedDisplay {
+    entity: Entity,
+    material: Arc<ResolvedEntityMaterial>,
+}
+
 fn visible_spawn_data_key(state: &BlockStateKey) -> Option<&'static str> {
     match name(state) {
         "spawner" => Some("SpawnData"),
@@ -63,11 +68,15 @@ fn validate_tree(data: &NbtCompound, limits: &EntityMeshLimits) -> Result<(), En
     }
     Ok(())
 }
-fn decode(data: &NbtCompound) -> Option<Entity> {
+fn saved_id(data: &NbtCompound) -> Option<&str> {
     let id = string(data.get("id"))?;
     if id.is_empty() || id.contains("..") || id.contains('/') || id.contains('\\') {
         return None;
     }
+    Some(id)
+}
+fn decode(data: &NbtCompound) -> Option<Entity> {
+    let id = saved_id(data)?;
     let mut rotation = [0.0; 2];
     if let Some(NbtValue::List(values)) = data.get("Rotation") {
         for (out, value) in rotation.iter_mut().zip(&values.values) {
@@ -199,14 +208,14 @@ pub(super) fn collect_texts(
         _ => Vec::new(),
     }
 }
-/// Resolve every internal display once. No temporary Scene or mutable source is
-/// retained by the geometry pass, and identical variants share decoded textures.
+/// Decode each saved entity once for preparation and replay. The snapshot keeps
+/// one owned entity with its materials; the geometry is generated on demand.
 pub(super) fn prepare(
     scene: &Scene,
     source: &AssetSource,
     limits: &EntityMeshLimits,
 ) -> Result<Option<DisplaySnapshot>, EntityMeshError> {
-    let mut records = BTreeMap::new();
+    let mut records = Vec::new();
     for (r_index, r) in scene.regions.iter().enumerate() {
         let v = version(scene, r);
         for (index, b) in r.block_entities.iter().enumerate() {
@@ -222,8 +231,8 @@ pub(super) fn prepare(
                     "internal block display record budget exceeded",
                 ));
             }
-            if let Some(entity) = decode(saved) {
-                records.insert((r_index, index), entity);
+            if saved_id(saved).is_some() {
+                records.push(((r_index, index), saved));
             }
         }
     }
@@ -238,22 +247,23 @@ pub(super) fn prepare(
     let catalog = blockscope_entity::EntityCatalog::builtin()
         .map_err(|e| EntityMeshError::new(crate::EntityMeshErrorCode::Internal, e.to_string()))?;
     let mut states = Vec::new();
-    let mut materials = BTreeMap::new();
-    for (key @ (r_index, _), entity) in &records {
-        let v = version(scene, &scene.regions[*r_index]);
-        materials.insert(*key, entities.resolve(entity, v));
-        let resolved = catalog.resolve(entity, v);
+    let mut displays = BTreeMap::new();
+    for (key @ (r_index, _), saved) in records {
+        let entity = decode(saved).expect("validated display id");
+        let v = version(scene, &scene.regions[r_index]);
+        let material = entities.resolve(&entity, v);
+        let resolved = catalog.resolve(&entity, v);
         match &resolved.variant.model {
             VariantModel::Parts(parts) => states.extend(
                 parts
                     .attachments
                     .iter()
                     .filter(|a| a.kind == blockscope_entity::AttachmentKind::Block)
-                    .filter(|a| a.when.as_ref().is_none_or(|p| p.evaluate(entity)))
-                    .flat_map(|a| block_attachment_states(parts, a, entity, &resolved.state, v)),
+                    .filter(|a| a.when.as_ref().is_none_or(|p| p.evaluate(&entity)))
+                    .flat_map(|a| block_attachment_states(parts, a, &entity, &resolved.state, v)),
             ),
             VariantModel::Block(block) => {
-                states.extend(crate::block::block_variant_state(block, entity))
+                states.extend(crate::block::block_variant_state(block, &entity))
             }
             VariantModel::Display(display)
                 if display.display_kind == blockscope_entity::DisplayKind::Block =>
@@ -267,6 +277,7 @@ pub(super) fn prepare(
             }
             _ => (),
         }
+        displays.insert(key, PreparedDisplay { entity, material });
     }
     let blocks =
         MaterialSet::open(source.fork().map_err(|e| {
@@ -275,15 +286,14 @@ pub(super) fn prepare(
         .map_err(|e| EntityMeshError::new(crate::EntityMeshErrorCode::Internal, e.to_string()))?
         .snapshot(states);
     Ok(Some(DisplaySnapshot {
-        records,
         catalog,
-        materials,
+        displays,
         textures: entities.textures().clone(),
         blocks,
     }))
 }
 #[allow(clippy::too_many_arguments)]
-pub(super) fn append(
+pub(super) fn append<E: From<EntityMeshError>>(
     output: &mut DetailOutput,
     textures: &mut TextureSet,
     snapshot: Option<&DisplaySnapshot>,
@@ -293,8 +303,9 @@ pub(super) fn append(
     state: &BlockStateKey,
     data: &NbtCompound,
     version: i32,
-) -> Result<(), EntityMeshError> {
-    if saved_entity(state, data).is_none() {
+    emit_text: impl FnMut(&TextureSet, EntityQuad) -> Result<(), E>,
+) -> Result<(), E> {
+    let Some(saved) = saved_entity(state, data) else {
         if visible_spawn_data_key(state).is_some() {
             output.diagnostic(
                 MISSING_CONTEXT,
@@ -302,13 +313,26 @@ pub(super) fn append(
             );
         }
         return Ok(());
-    }
-    let Some((snapshot, entity)) = snapshot.and_then(|s| s.records.get(&key).map(|e| (s, e)))
-    else {
-        output.diagnostic(
-            INVALID_STATE,
-            "spawn_data.entity.id: missing or invalid entity identifier",
-        );
+    };
+    let prepared = snapshot.and_then(|snapshot| {
+        snapshot
+            .displays
+            .get(&key)
+            .map(|display| (snapshot, display))
+    });
+    let Some((snapshot, PreparedDisplay { entity, material })) = prepared else {
+        let (code, message) = if snapshot.is_none() || saved_id(saved).is_none() {
+            (
+                INVALID_STATE,
+                "spawn_data.entity.id: missing or invalid entity identifier",
+            )
+        } else {
+            (
+                crate::MISSING_MODEL,
+                "spawn_data.entity: entity material snapshot unavailable",
+            )
+        };
+        output.diagnostic(code, message);
         return Ok(());
     };
     let resolved = snapshot.catalog.resolve(entity, version);
@@ -319,13 +343,6 @@ pub(super) fn append(
         );
         return Ok(());
     }
-    let Some(material) = snapshot.materials.get(&key) else {
-        output.diagnostic(
-            crate::MISSING_MODEL,
-            "spawn_data.entity: entity material snapshot unavailable",
-        );
-        return Ok(());
-    };
     let (ResolvedModel::Parts { family }, VariantModel::Parts(parts)) =
         (&resolved.model, &resolved.variant.model)
     else {
@@ -340,6 +357,7 @@ pub(super) fn append(
             items,
             text,
             version,
+            emit_text,
         );
     };
     // Vanilla renderer spin is transient. Freeze the declared phase at zero,
@@ -419,9 +437,9 @@ pub(super) fn append(
                         &mut text_remap,
                     )?
                 } else {
-                    return Err(EntityMeshError::limit(
-                        "invalid display attachment text texture",
-                    ));
+                    return Err(
+                        EntityMeshError::limit("invalid display attachment text texture").into(),
+                    );
                 };
             }
             output.quads.push(q);

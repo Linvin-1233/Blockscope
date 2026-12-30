@@ -1,7 +1,7 @@
 use crate::catalog::BlockCatalog;
-use crate::greedy::{PendingQuad, merge_page_quads};
+use crate::greedy::{GreedyPage, PendingQuad, allocation_error};
 use crate::model::{ModelQuad, NO_TEXTURE};
-use crate::page::{PageGrid, PaletteBlock, PaletteTables};
+use crate::page::{PageGrid, PageInput, PageRows, PaletteBlock, PaletteTables};
 use crate::view::SceneBlockView;
 use crate::{
     BlockInstance, Mesh, MeshBuildOptions, MeshError, MeshLimits, MeshPage, MeshStatistics,
@@ -13,6 +13,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::thread;
 
+mod bounds;
+pub use bounds::block_render_bounds;
 mod count;
 mod fluid;
 mod gateway;
@@ -22,7 +24,7 @@ pub use surface::{SurfaceCatalog, SurfaceScratch};
 
 pub use count::{count_mesh_quads, estimate_mesh_quads};
 pub use stream::{
-    MeshStream, build_mesh_streaming, build_mesh_streaming_owned,
+    MeshBatchSink, MeshStream, build_mesh_streaming, build_mesh_streaming_owned,
     build_mesh_streaming_owned_with_options, build_mesh_streaming_owned_with_options_and_progress,
     build_mesh_streaming_with_options, build_mesh_streaming_with_options_and_progress,
     try_stream_mesh,
@@ -32,7 +34,30 @@ pub use stream::{
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum PageMode {
     Build,
+    Stream(usize),
     Count,
+}
+
+impl PageMode {
+    fn full_mesh(options: MeshBuildOptions, limits: &MeshLimits, built: u64) -> Self {
+        if options.greedy {
+            let limit = limits.max_quads.min(limits.max_vertices / 4);
+            Self::Stream(limit - built as usize)
+        } else {
+            Self::Build
+        }
+    }
+
+    fn check_stream_quads(self, count: usize, origin: [i32; 3]) -> Result<(), MeshError> {
+        if let Self::Stream(limit) = self
+            && count > limit
+        {
+            return Err(MeshError::limit(format!(
+                "mesh page {origin:?} exceeds the remaining mesh limit of {limit} quads"
+            )));
+        }
+        Ok(())
+    }
 }
 
 /// Reports `(completed_pages, total_pages)` during mesh construction.
@@ -158,7 +183,7 @@ fn build_mesh_with_view<C: BlockCatalog + ?Sized>(
             origin,
             options,
             &mut hint,
-            PageMode::Build,
+            PageMode::full_mesh(options, limits, statistics.quads),
         )?;
         add_page(&mut pages, &mut statistics, page, limits)?;
         if let Some(progress) = progress {
@@ -275,7 +300,7 @@ where
                             origin,
                             options,
                             &mut hint,
-                            PageMode::Build,
+                            PageMode::full_mesh(options, limits, 0),
                         ) {
                             Ok(page) => page,
                             Err(error) => {
@@ -363,6 +388,7 @@ pub struct PageMesher<'a> {
     tables: Arc<PaletteTables>,
     options: MeshBuildOptions,
     hint: PageCapacityHint,
+    stream_limit: usize,
 }
 
 impl<'a> PageMesher<'a> {
@@ -388,6 +414,7 @@ impl<'a> PageMesher<'a> {
             tables: Arc::new(tables),
             options,
             hint: PageCapacityHint::default(),
+            stream_limit: limits.max_quads.min(limits.max_vertices / 4),
         })
     }
 
@@ -400,11 +427,25 @@ impl<'a> PageMesher<'a> {
 
     /// Build one page. `origin` must be aligned to the 16-block page grid.
     pub fn build_page(&mut self, origin: [i32; 3]) -> Result<MeshPage, MeshError> {
+        self.build_page_with_mode(origin, PageMode::Build)
+    }
+
+    fn build_page_with_mode(
+        &mut self,
+        origin: [i32; 3],
+        mode: PageMode,
+    ) -> Result<MeshPage, MeshError> {
         if origin.iter().any(|value| value.rem_euclid(16) != 0) {
             return Err(MeshError::coordinate(
                 "page origin must be aligned to the 16-block grid",
             ));
         }
+        // The streaming bounds pass already builds one page at a time. It
+        // can use the whole configured allowance, even for a large overhang.
+        let mode = match mode {
+            PageMode::Stream(_) => PageMode::Stream(self.stream_limit),
+            other => other,
+        };
         let page = build_page(
             self.scene,
             &self.view,
@@ -412,7 +453,7 @@ impl<'a> PageMesher<'a> {
             origin,
             self.options,
             &mut self.hint,
-            PageMode::Build,
+            mode,
         )?;
         Ok(MeshPage {
             origin: page.origin,
@@ -455,18 +496,35 @@ fn build_page(
     hint: &mut PageCapacityHint,
     mode: PageMode,
 ) -> Result<PageBuild, MeshError> {
-    let base = [
-        i64::from(origin[0]),
-        i64::from(origin[1]),
-        i64::from(origin[2]),
-    ];
+    let input = PageInput::new(scene, view, tables, origin);
+    build_page_from_grid(scene, view, tables, input.rows(0..16), options, hint, mode)
+}
+
+fn build_page_from_grid(
+    scene: &Scene,
+    view: &SceneBlockView<'_>,
+    tables: &PaletteTables,
+    input: PageRows<'_>,
+    options: MeshBuildOptions,
+    hint: &mut PageCapacityHint,
+    mode: PageMode,
+) -> Result<PageBuild, MeshError> {
+    let PageRows {
+        visible,
+        origin,
+        grid,
+        y,
+        stream_quads,
+    } = input;
+    let base = origin.map(i64::from);
     let end = [base[0] + 16, base[1] + 16, base[2] + 16];
-    let grid = PageGrid::fill(scene, view, tables, origin);
     let non_air = grid.inner_non_air();
-    let capacity = if mode == PageMode::Build {
-        hint.capacity(non_air)
-    } else {
-        0
+    let whole_page = y == (0..16);
+    let capacity = match mode {
+        PageMode::Build => hint.capacity(non_air),
+        PageMode::Stream(limit) if !whole_page => stream_quads.min(limit),
+        PageMode::Stream(limit) => hint.capacity(non_air).min(stream_quads).min(limit),
+        PageMode::Count => 0,
     };
     let page_key = [
         origin[0].div_euclid(16),
@@ -487,7 +545,7 @@ fn build_page(
         statistics: MeshStatistics::default(),
         instances: Vec::new(),
     };
-    let mut pending: Option<Vec<PendingQuad>> = options.greedy.then(Vec::new);
+    let mut pending = options.greedy.then(GreedyPage::default);
 
     for &region_index in view.regions_for_page(page_key) {
         let region = &scene.regions[region_index];
@@ -498,49 +556,62 @@ fn build_page(
         ];
         let start = [
             base[0].max(region.origin[0]),
-            base[1].max(region.origin[1]),
+            (base[1] + y.start).max(region.origin[1]),
             base[2].max(region.origin[2]),
         ];
         let stop = [
             end[0].min(region_end[0]),
-            end[1].min(region_end[1]),
+            (base[1] + y.end).min(region_end[1]),
             end[2].min(region_end[2]),
         ];
         if (0..3).any(|axis| start[axis] >= stop[axis]) {
             continue;
         }
 
+        // Intersect each visibility row with the region's half-open X span.
+        // Visiting set bits low-to-high preserves the original mesh order.
+        let span = ((1u32 << (stop[0] - base[0])) - (1u32 << (start[0] - base[0]))) as u16;
         for y in start[1]..stop[1] {
+            let ly = (y - base[1]) as usize;
             for z in start[2]..stop[2] {
-                for x in start[0]..stop[0] {
-                    let local = [
-                        usize::try_from(x - base[0] + 1).expect("page-local x"),
-                        usize::try_from(y - base[1] + 1).expect("page-local y"),
-                        usize::try_from(z - base[2] + 1).expect("page-local z"),
-                    ];
+                let lz = (z - base[2]) as usize;
+                let mut row = visible.map_or(span, |rows| rows[ly * 16 + lz] & span);
+                while row != 0 {
+                    let local = [row.trailing_zeros() as usize + 1, ly + 1, lz + 1];
+                    row &= row - 1;
                     let cell = grid.get(local);
                     if cell.is_empty() || cell.region as usize != region_index {
                         continue;
                     }
                     surface::emit_cell(
                         &mut page,
-                        &grid,
+                        grid,
                         tables,
                         local,
                         mode,
                         &mut pending,
                         options.structured,
-                    );
+                    )?;
                 }
             }
         }
     }
 
-    if mode == PageMode::Build {
-        if let Some(mut pending) = pending {
-            merge_page_quads(&mut pending, &mut page.statistics);
-            page.quads.reserve(pending.len());
-            for quad in pending {
+    if mode != PageMode::Count {
+        if let Some(pending) = pending {
+            let merged = pending.merge(&mut page.statistics, |face| face.load(grid, tables));
+            let count = page.statistics.quads as usize;
+            mode.check_stream_quads(count, origin)?;
+            page.quads
+                .try_reserve_exact(count - page.quads.len())
+                .map_err(allocation_error)?;
+            for quad in merged {
+                page.float_positions
+                    .try_reserve(1)
+                    .map_err(allocation_error)?;
+                page.float_normals
+                    .try_reserve(1)
+                    .map_err(allocation_error)?;
                 page.quads.push(Quad::new_with_packing(
                     quad.vertices,
                     quad.normal,
@@ -555,7 +626,9 @@ fn build_page(
                 ));
             }
         }
-        hint.observe(page.quads.len(), non_air);
+        if whole_page {
+            hint.observe(page.quads.len(), non_air);
+        }
         // A page far below the estimate would hold its reserved slots for the
         // life of the mesh. Shrinking such outliers is one copy of a small
         // page; ordinary pages keep the hint's margin.
@@ -680,7 +753,7 @@ fn limit_error(quads: u64, vertices: u64, pages: u64, limits: &MeshLimits) -> Me
     }
 }
 
-fn page_origin_of(coord: [i32; 3]) -> Result<[i32; 3], MeshError> {
+pub(crate) fn page_origin_of(coord: [i32; 3]) -> Result<[i32; 3], MeshError> {
     let mut origin = [0i32; 3];
     for (axis, value) in origin.iter_mut().enumerate() {
         let page = i64::from(coord[axis]) * 16;

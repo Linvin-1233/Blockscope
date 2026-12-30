@@ -404,7 +404,7 @@ fn explicit_nbt_skip_removes_sign_text_and_long_lines_do_not_wrap_onto_the_board
 }
 
 #[test]
-fn serve_renders_sign_text_and_rejects_a_stream_that_would_drop_it() {
+fn serve_streams_sign_text_and_respects_the_details_flag() {
     use std::io::{BufRead, Write};
     use std::process::{Command, Stdio};
     let temp = tempfile::tempdir().unwrap();
@@ -422,10 +422,11 @@ fn serve_renders_sign_text_and_rejects_a_stream_that_would_drop_it() {
     let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
     let hello: serde_json::Value = serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
     assert_eq!(hello["type"], "hello");
+    let mut reference = None;
     for (id, mode, input) in [
         ("off", "off", &sign),
         ("on", "on", &sign),
-        ("late", "on", &later_line),
+        ("late", "auto", &later_line),
         ("disabled", "on", &sign),
     ] {
         writeln!(
@@ -440,16 +441,20 @@ fn serve_renders_sign_text_and_rejects_a_stream_that_would_drop_it() {
         stdin.flush().unwrap();
         let response: serde_json::Value =
             serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
-        if mode == "on" && id != "disabled" {
-            assert_eq!(response["ok"], false);
-            assert_eq!(response["error"]["code"], "STREAM_MESH_UNSUPPORTED");
-        } else {
-            assert_eq!(response["ok"], true, "{response}");
-            let file = File::open(response["outputs"][0]["path"].as_str().unwrap()).unwrap();
-            let mut reader = png::Decoder::new(BufReader::new(file)).read_info().unwrap();
-            let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
-            reader.next_frame(&mut pixels).unwrap();
-            assert_eq!(has_red_glyph(&pixels), id != "disabled");
+        assert_eq!(response["ok"], true, "{response}");
+        let file = File::open(response["outputs"][0]["path"].as_str().unwrap()).unwrap();
+        let mut reader = png::Decoder::new(BufReader::new(file)).read_info().unwrap();
+        let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+        reader.next_frame(&mut pixels).unwrap();
+        assert_eq!(has_red_glyph(&pixels), id != "disabled");
+        if id == "off" {
+            reference = Some(pixels);
+        } else if id == "on" {
+            assert!(
+                response["timings"]["meshMs"].as_f64().unwrap() > 0.0,
+                "{response}"
+            );
+            assert_eq!(&pixels, reference.as_ref().unwrap());
         }
     }
     writeln!(stdin, "{{\"type\":\"shutdown\"}}").unwrap();

@@ -12,7 +12,22 @@ pub struct TextureSources {
     pub text_offset: u16,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct TextureOffsets {
+    pub entity: u16,
+    pub item: u16,
+    pub text: u16,
+}
+
 impl TextureSources {
+    pub(crate) fn offsets(&self) -> TextureOffsets {
+        TextureOffsets {
+            entity: self.entity_offset,
+            item: self.item_offset,
+            text: self.text_offset,
+        }
+    }
+
     pub fn merge(
         materials: Option<&MaterialSnapshot>,
         entity: &TextureSet,

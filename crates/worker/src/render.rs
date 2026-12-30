@@ -6,18 +6,19 @@ use super::{
 use crate::query::{QueryOptions, ResponseFormat};
 use blockscope_core::{DecodeLimits, LitematicFile, LitematicLimits};
 use blockscope_entity_mesh::{
-    EntityContentOptions, ScenePreparationOptions, SceneRenderReport, prepare_scene_mesh,
+    EntityContentOptions, ScenePreparationOptions, SceneRenderReport, prepare_scene_stream,
 };
 use blockscope_material::MaterialSet;
 use blockscope_mesh::{MeshLimits, Rgba};
 use blockscope_render::{
-    Background, LightingProfile, RenderBackend, RenderOptions, render_mesh_with_textures, write_png,
+    Background, LightingProfile, RenderBackend, RenderOptions, StreamingRenderer, write_png,
 };
 use blockscope_scene::Scene;
 use serde::Serialize;
 use std::io::{self, Write};
+use std::ops::ControlFlow;
 
-// Leave room in the 128 MiB isolate for retained NBT, mesh, raster tiles and
+// Leave room in the 128 MiB isolate for retained NBT, mesh batches, raster tiles and
 // compressed pack bytes. This is aggregate decoded base/entity/item/text RGBA.
 pub(super) const MAX_TEXTURE_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_PNG_BYTES: usize = 8 * 1024 * 1024;
@@ -85,9 +86,6 @@ pub(super) fn prepare_render(
         backend: RenderBackend::Cpu,
         max_pixels: MAX_PIXELS,
         max_supersampled_pixels: MAX_SUPERSAMPLED_PIXELS,
-        // Raster streaming consumes the complete prepared mesh (including
-        // billboards and details), not a second block-only mesh pipeline.
-        force_streaming: true,
         ..RenderOptions::default()
     };
     options.validate().map_err(ApiError::from_render)?;
@@ -130,36 +128,48 @@ pub(super) fn render_response(
         content,
         format,
     } = prepared;
-    // Keep only compressed source data in the isolate cache. Decoded models and
-    // textures belong to this request, not to the next request's 8 MiB budget.
-    let request_materials = materials
-        .map(|materials| {
-            let source = materials.source().fork().map_err(ApiError::from_material)?;
-            MaterialSet::open(source).map_err(ApiError::from_material)
-        })
-        .transpose()?;
-    let prepared = prepare_scene_mesh(
-        &scene,
-        request_materials.as_ref(),
-        &mesh_limits,
-        ScenePreparationOptions {
-            content,
-            threads: 1,
-            max_texture_bytes: MAX_TEXTURE_BYTES,
-            ..ScenePreparationOptions::default()
-        },
-        None,
-    )
-    .map_err(ApiError::from_preparation)?;
-    options.render_bounds = Some(prepared.render_bounds);
-    let output = render_mesh_with_textures(&scene, &prepared.mesh, &options, &prepared.textures)
-        .map_err(ApiError::from_render)?;
-    // Release geometry and texture snapshots before allocating encoded output.
-    let report = prepared.report;
-    drop(request_materials);
-    drop(prepared.mesh);
-    drop(prepared.snapshot);
-    drop(prepared.textures);
+    // Scope the prepared scene so its snapshots are released before encoding.
+    let (output, report) = {
+        // Keep only compressed source data in the isolate cache. Decoded models
+        // and textures belong to this request's 8 MiB budget.
+        let request_materials = materials
+            .map(|materials| {
+                let source = materials.source().fork().map_err(ApiError::from_material)?;
+                MaterialSet::open(source).map_err(ApiError::from_material)
+            })
+            .transpose()?;
+        let prepared = prepare_scene_stream(
+            &scene,
+            request_materials.as_ref(),
+            &mesh_limits,
+            ScenePreparationOptions {
+                content,
+                threads: 1,
+                max_texture_bytes: MAX_TEXTURE_BYTES,
+                ..ScenePreparationOptions::default()
+            },
+        )
+        .map_err(ApiError::from_preparation)?;
+        drop(request_materials);
+
+        options.render_bounds = Some(prepared.render_bounds);
+        let mut renderer = StreamingRenderer::new(&scene, &options, Some(&prepared.textures))
+            .map_err(ApiError::from_render)?;
+        // The sink owns each batch until rasterization completes.
+        let flow = prepared
+            .try_stream_pages(None, |pages| match renderer.render_pages(&pages) {
+                Ok(()) => ControlFlow::Continue(()),
+                Err(error) => ControlFlow::Break(error),
+            })
+            .map_err(ApiError::from_preparation)?;
+        if let ControlFlow::Break(error) = flow {
+            return Err(ApiError::from_render(error));
+        }
+        (
+            renderer.finish().map_err(ApiError::from_render)?,
+            prepared.report,
+        )
+    };
     drop(scene);
     match format {
         ResponseFormat::Png => {

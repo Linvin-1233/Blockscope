@@ -1,6 +1,7 @@
+use super::cache::{load_full_mesh, load_input};
 use super::{
-    CachedScene, DEFAULT_ELEVATION, DEFAULT_SIZE, DEFAULT_SUPERSAMPLE, DEFAULT_YAW, LoadedScene,
-    RenderRequest, ServeContext, load_scene_for_request,
+    CachedScene, DEFAULT_ELEVATION, DEFAULT_SIZE, DEFAULT_SUPERSAMPLE, DEFAULT_YAW, RenderRequest,
+    ServeContext,
 };
 use crate::video::{VideoRender, render_video, video_error};
 use blockscope_render::{Background, LightingProfile, RenderBackend, RenderOptions};
@@ -15,7 +16,7 @@ use std::time::Instant;
 pub(super) fn process_video(
     request: &RenderRequest,
     cache: &mut Vec<CachedScene>,
-    context: &ServeContext<'_>,
+    context: &mut ServeContext,
     format: VideoFormat,
     started: Instant,
 ) -> Result<Value, crate::CliError> {
@@ -123,7 +124,7 @@ pub(super) fn process_video(
     };
     settings.validate().map_err(video_error)?;
 
-    let Some(ffmpeg) = context.ffmpeg.as_ref() else {
+    let Some(ffmpeg) = context.ffmpeg.clone() else {
         return Err(crate::CliError::input(
             context
                 .ffmpeg_error
@@ -158,31 +159,22 @@ pub(super) fn process_video(
     crate::apply_render_limits(context.force_limits, &mut options);
     options.validate().map_err(crate::CliError::from)?;
 
-    let LoadedScene {
-        scene,
-        mesh,
-        textures,
-        render_bounds,
-        report: content_report,
-        parse_ms,
-        mesh_ms,
-        cache_hit,
-        input_hash,
-    } = load_scene_for_request(request, cache, context, threads)?;
-    options.render_bounds = render_bounds;
+    let (mut entry, parse_ms, cache_hit) = load_input(request, cache, context)?;
+    let (full_mesh, mesh_ms) = load_full_mesh(&mut entry, cache, context, threads)?;
+    options.render_bounds = Some(full_mesh.render_bounds);
 
     let path = request
         .output_dir
         .join(format!("{}.{}", request.id, format.as_str()));
     let report = render_video(
         VideoRender {
-            scene: &scene,
-            mesh: &mesh,
-            textures: textures.as_deref(),
+            scene: &entry.scene,
+            mesh: &full_mesh.mesh,
+            textures: Some(&full_mesh.textures),
             options,
             plan: &plan,
             settings: &settings,
-            ffmpeg,
+            ffmpeg: &ffmpeg,
             output: &path,
         },
         |_, _| {},
@@ -192,10 +184,10 @@ pub(super) fn process_video(
         "type": "result",
         "id": request.id,
         "ok": true,
-        "inputHash": input_hash,
-        "sceneHash": scene.scene_hash().to_hex(),
+        "inputHash": entry.hash,
+        "sceneHash": entry.scene.scene_hash().to_hex(),
         "cacheHit": cache_hit,
-        "renderReport": crate::render_report_json(&content_report, report.backend.as_str())?,
+        "renderReport": crate::render_report_json(&full_mesh.report, report.backend.as_str())?,
         "outputs": [{
             "kind": "video",
             "path": path.display().to_string(),
@@ -222,7 +214,7 @@ pub(super) fn process_video(
         "statistics": {
             "triangles": report.statistics.triangles,
             "culledBackfaces": report.statistics.culled_backfaces,
-            "textures": textures.as_ref().map(|value| value.len()).unwrap_or(0),
+            "textures": full_mesh.textures.len(),
             "backendUsed": report.statistics.backend_used.as_str(),
         },
     }))

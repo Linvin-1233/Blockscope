@@ -280,6 +280,7 @@ mod tests {
                                 );
                             };
                             match table {
+                                QuadTable::Planar(_) => unreachable!("not a band storage format"),
                                 QuadTable::Exact(q) => {
                                     for v in q {
                                         check(v.color, v.points[0][0]);

@@ -142,7 +142,7 @@ blockscope render model.litematic --stream-mesh --greedy-mesh --threads 4 --outp
 
 `--threads 0` 使用可用并行度，最多 256 个线程。多个任务同时运行时，可减少每个任务的线程数。
 
-CLI 和服务端均将旗帜等模型伸出方块的部分计入流式渲染的取景范围。实体、告示牌文字等补充几何需要完整网格，CLI 会自动选择完整网格；服务端对不兼容的流式请求返回 `STREAM_MESH_UNSUPPORTED`。
+CLI 和服务端均流式处理方块、实体和告示牌文字，外伸模型及场景范围以外的实体都会计入取景。使用 `auto` 或 `on` 时，渲染失败不会用完整网格重试。
 
 ### 像素缓冲内存
 

@@ -49,6 +49,7 @@ jobs:
           - target: x86_64-pc-windows-msvc
             os: windows-latest
             features: gpu
+            archive_files: README.md,installer/MIMALLOC-LICENSE.txt
             # Link the static CRT so the executable runs without the
             # Visual C++ redistributable.
             rustflags: -C target-feature=+crt-static
@@ -75,7 +76,7 @@ jobs:
           archive: $bin-$tag-$target
           tar: unix
           zip: windows
-          include: README.md
+          include: ${{ matrix.archive_files || 'README.md' }}
           leading-dir: true
           checksum: sha256
           locked: true

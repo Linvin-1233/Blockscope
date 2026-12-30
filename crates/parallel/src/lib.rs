@@ -56,6 +56,18 @@ impl Workers {
         Self { pool: Some(pool) }
     }
 
+    /// Join two independent operations on this budget, including nested maps.
+    pub fn join<A: Send, B: Send>(
+        &self,
+        left: impl FnOnce() -> A + Send,
+        right: impl FnOnce() -> B + Send,
+    ) -> (A, B) {
+        match &self.pool {
+            Some(pool) => pool.get().install(|| rayon::join(left, right)),
+            None => (left(), right()),
+        }
+    }
+
     /// Consume a batch, joining all work and returning results in input order.
     /// Worker panics propagate only after borrowed work has finished.
     pub fn map<T: Send, R: Send>(

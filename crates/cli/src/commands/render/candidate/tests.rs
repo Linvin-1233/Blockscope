@@ -51,11 +51,10 @@ fn a_matching_slab_reports_reference_costs_without_recommending_a_local_switch()
         pixel_budget_bytes: None,
         full_pixel_bytes: 28 * 768 * 768,
         band_rows: None,
-        full_mesh: false,
         decision_us: 0.0,
     };
     for backend in [RenderBackend::Cpu, RenderBackend::Gpu] {
-        let record = decision.record(backend);
+        let record = decision.record(backend, true);
         assert_eq!(record["executed"], backend.as_str());
         assert_eq!(record["recommendation"], backend.as_str());
         let advice = &record["dda"];

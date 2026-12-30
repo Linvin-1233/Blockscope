@@ -163,7 +163,7 @@ fn serve_streams_base_overhang_with_both_content_layers_disabled() {
     let mut stdin = child.stdin.take().unwrap();
     let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
     let hello: Value = serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
-    assert_eq!(hello["protocolVersion"], 5);
+    assert_eq!(hello["protocolVersion"], 6);
     let mut reference = None;
     for mode in ["off", "on", "auto"] {
         writeln!(
@@ -313,7 +313,12 @@ fn streamed_pack_bounds_use_resolved_visible_blocks_not_overhang_palette_entries
         palette_entry("minecraft:white_banner"),
     ];
     let output = dir.path().join("pack-bounds.png");
-    for case in ["resolved-override", "unused-overhang", "later-air"] {
+    for case in [
+        "resolved-override",
+        "unused-overhang",
+        "later-air",
+        "rotated",
+    ] {
         let mut regions = vec![region_with_palette(
             "base",
             origin,
@@ -344,6 +349,54 @@ fn streamed_pack_bounds_use_resolved_visible_blocks_not_overhang_palette_entries
                 3,
                 2,
                 json!({"min":[-17,-1,15],"maxExclusive":[17,1,17]}),
+            )
+        } else if case == "rotated" {
+            // After rotation the model reaches 1.5 cells beyond both X faces.
+            // Air erases the first cell, but the second still crosses the edge.
+            std::fs::write(
+                assets.join("blockstates/white_banner.json"),
+                json!({"variants":{"":{"model":"block/overhang","y":90}}}).to_string(),
+            )
+            .unwrap();
+            std::fs::write(
+                assets.join("models/block/overhang.json"),
+                json!({
+                    "textures":{"all":"block/test_texture"},
+                    "elements":[{"from":[2,2,-24], "to":[14,14,40], "faces":faces}],
+                })
+                .to_string(),
+            )
+            .unwrap();
+            let mut cells = [0i64; 2];
+            for index in [28, 29, 34] {
+                cells[index / 32] |= 1 << (2 * (index % 32));
+            }
+            regions = vec![
+                region_with_palette(
+                    "base",
+                    origin,
+                    [7, 3, 3],
+                    None,
+                    &[
+                        palette_entry("minecraft:air"),
+                        palette_entry("minecraft:white_banner"),
+                    ],
+                    &cells,
+                ),
+                region_with_palette(
+                    "erase",
+                    [-17, 0, 16],
+                    [1; 3],
+                    None,
+                    &[palette_entry("minecraft:air")],
+                    &[0],
+                ),
+            ];
+            (
+                [7, 3, 3],
+                64,
+                3,
+                json!({"min":[-18,-1,15],"maxExclusive":[-8,2,18]}),
             )
         } else if case == "unused-overhang" {
             (

@@ -137,14 +137,15 @@ pub(super) fn visible_items_with_reads(
     }
     Vec::new()
 }
-pub(super) fn append(
+pub(super) fn emit<E: From<EntityMeshError>>(
     output: &mut DetailOutput,
     textures: &mut TextureSet,
     items: &ItemSnapshot,
     state: &BlockStateKey,
     data: &NbtCompound,
     version: i32,
-) -> Result<(), EntityMeshError> {
+    mut submit: impl FnMut(&TextureSet, EntityQuad) -> Result<(), E>,
+) -> Result<(), E> {
     let mut remap = BTreeMap::new();
     if (matches!(name(state), "campfire" | "soul_campfire") || name(state).ends_with("_shelf"))
         && data
@@ -203,13 +204,14 @@ pub(super) fn append(
                 f64::from(first_z(copies, depth_stack_step(depth))),
             ]
         });
+        // Reuse the resolved model for each copy without buffering placed faces.
         for offset in fallback.into_iter().chain(seeded.into_iter().flatten()) {
             let copy_transform = Transform::translation(offset).then(transform);
             for model_quad in &mesh.quads {
                 let mut q = EntityQuad::from_model_quad(model_quad, 1.0, RenderLayer::Opaque);
                 q.texture = copy_texture(textures, items.textures(), q.texture, &mut remap)?;
                 q.transform(copy_transform);
-                output.quads.push(q);
+                submit(textures, q)?;
             }
         }
     }

@@ -1,3 +1,11 @@
+#[path = "serve/large_owners.rs"]
+mod large_owners;
+#[path = "serve/materials.rs"]
+mod materials;
+#[path = "serve/owners.rs"]
+mod owners;
+#[path = "serve/png.rs"]
+mod png;
 mod support;
 
 use serde_json::{Value, json};
@@ -94,7 +102,7 @@ fn serve_cache_distinguishes_content_variants_and_trusts_matching_hashes() {
     .unwrap();
     let hash = blockscope_scene::sha256(&std::fs::read(&input).unwrap()).to_hex();
     let (mut child, mut stdin, mut lines) = start_with(&["--cache", "4", "--no-entities"]);
-    assert_eq!(read_json(&mut lines)["protocolVersion"], 5);
+    assert_eq!(read_json(&mut lines)["protocolVersion"], 6);
     for cached in [false, true] {
         if cached {
             std::fs::remove_file(&input).unwrap();
@@ -113,6 +121,12 @@ fn serve_cache_distinguishes_content_variants_and_trusts_matching_hashes() {
             let result = read_json(&mut lines);
             assert_eq!(result["ok"], true, "{result}");
             assert_eq!(result["cacheHit"], cached, "{result}");
+            if cached {
+                assert!(
+                    result["timings"]["meshMs"].as_f64().unwrap() > 0.0,
+                    "{result}"
+                );
+            }
             assert_eq!(
                 result["renderReport"]["content"]["includeEntities"],
                 entities
@@ -162,7 +176,7 @@ fn serve_renders_two_jobs_and_shuts_down() {
     let (mut child, mut stdin, mut lines) = start();
     let hello = read_json(&mut lines);
     assert_eq!(hello["type"], "hello");
-    assert_eq!(hello["protocolVersion"], 5);
+    assert_eq!(hello["protocolVersion"], 6);
     assert!(hello["suggestedWorkers"].as_u64().unwrap() >= 1);
     assert!(hello["defaultTier"]["width"].as_u64().unwrap() >= 1);
 
@@ -213,6 +227,7 @@ fn serve_reuses_cached_scene_and_mesh() {
             "id": id,
             "input": { "path": input.display().to_string() },
             "views": [45],
+            "streamMesh": "off",
             "width": 64,
             "height": 64,
             "supersample": 1,
@@ -255,6 +270,7 @@ fn serve_cache_evicts_to_stay_within_its_byte_budget() {
             "id": id,
             "input": { "path": input.display().to_string() },
             "views": [45],
+            "streamMesh": "off",
             "width": 64,
             "height": 64,
             "supersample": 1,
@@ -292,6 +308,7 @@ fn serve_cache_hit_with_hash_does_not_read_the_file() {
             "id": id,
             "input": { "path": input.display().to_string(), "hash": hash },
             "views": [45],
+            "streamMesh": "off",
             "width": 64,
             "height": 64,
             "supersample": 1,
@@ -642,7 +659,7 @@ fn serve_streams_a_single_view() {
 
 #[cfg(feature = "gpu")]
 #[test]
-fn serve_streams_a_single_gpu_view() {
+fn serve_streams_multiple_gpu_views() {
     let dir = tempfile::tempdir().unwrap();
     let input = fixture(dir.path());
     let output_dir = dir.path().join("gpu-stream-out");
@@ -655,7 +672,7 @@ fn serve_streams_a_single_gpu_view() {
             "type": "render",
             "id": "gpu-stream-job",
             "input": { "path": input.display().to_string() },
-            "views": [45],
+            "views": [45, 225],
             "width": 64,
             "height": 64,
             "supersample": 1,
@@ -674,12 +691,17 @@ fn serve_streams_a_single_gpu_view() {
         }
     } else {
         assert_eq!(result["statistics"]["backendUsed"], "gpu");
-        let path = result["outputs"][0]["path"].as_str().unwrap();
-        assert!(
-            std::fs::read(path)
-                .unwrap()
-                .starts_with(&[0x89, b'P', b'N', b'G'])
-        );
+        let outputs = result["outputs"].as_array().unwrap();
+        assert_eq!(outputs.len(), 2);
+        for (output, yaw) in outputs.iter().zip([45.0, 225.0]) {
+            assert_eq!(output["yaw"], yaw);
+            let path = output["path"].as_str().unwrap();
+            assert!(
+                std::fs::read(path)
+                    .unwrap()
+                    .starts_with(&[0x89, b'P', b'N', b'G'])
+            );
+        }
     }
 
     send(&mut stdin, &json!({ "type": "shutdown" }));
@@ -688,32 +710,64 @@ fn serve_streams_a_single_gpu_view() {
 }
 
 #[test]
-fn serve_rejects_multi_view_streaming() {
+fn serve_reuses_verified_input_across_streaming_and_full_mesh_requests() {
     let dir = tempfile::tempdir().unwrap();
     let input = fixture(dir.path());
     let (mut child, mut stdin, mut lines) = start();
     let _hello = read_json(&mut lines);
 
-    send(
-        &mut stdin,
-        &json!({
+    let hash = blockscope_scene::sha256(&std::fs::read(&input).unwrap()).to_hex();
+    for (id, mode) in [
+        ("default", None),
+        ("auto", Some("auto")),
+        ("off-upgrade", Some("off")),
+        ("on", Some("on")),
+        ("off-cached", Some("off")),
+    ] {
+        let mut request = json!({
             "type": "render",
-            "id": "stream-multi",
-            "input": { "path": input.display().to_string() },
+            "id": id,
+            "input": { "path": input, "hash": hash },
             "views": [45, 225],
-            "streamMesh": "on",
-            "outputDir": dir.path().join("out").display().to_string(),
-        }),
-    );
-    let result = read_json(&mut lines);
-    assert_eq!(result["ok"], false);
-    assert_eq!(result["error"]["code"], "INVALID_RENDER_OPTIONS");
-    assert!(
-        result["error"]["message"]
-            .as_str()
-            .unwrap()
-            .contains("single view")
-    );
+            "width": 64, "height": 64, "supersample": 1, "backend": "cpu",
+            "outputDir": dir.path().join("out"),
+        });
+        if let Some(mode) = mode {
+            request["streamMesh"] = json!(mode);
+        }
+        send(&mut stdin, &request);
+        let result = read_json(&mut lines);
+        assert_eq!(result["ok"], true, "{result}");
+        let cached = mode.is_some();
+        assert_eq!(result["inputHash"], hash);
+        assert_eq!(result["cacheHit"], cached, "{result}");
+        if cached {
+            assert_eq!(result["timings"]["parseMs"], 0.0);
+        } else {
+            std::fs::remove_file(&input).unwrap();
+        }
+        let mesh_ms = result["timings"]["meshMs"].as_f64().unwrap();
+        if id == "off-cached" {
+            assert_eq!(mesh_ms, 0.0, "{result}");
+        } else {
+            assert!(mesh_ms > 0.0, "{result}");
+        }
+        assert_eq!(result["statistics"]["backendUsed"], "cpu");
+        assert_eq!(result["renderReport"]["backendUsed"], "cpu");
+        let outputs = result["outputs"].as_array().unwrap();
+        assert_eq!(outputs.len(), 2);
+        for (output, yaw) in outputs.iter().zip([45.0, 225.0]) {
+            assert_eq!(output["yaw"], yaw);
+            let path = output["path"].as_str().unwrap();
+            assert_eq!(
+                std::path::Path::new(path),
+                dir.path().join("out").join(format!("{id}-{yaw}.png"))
+            );
+            let bytes = std::fs::read(path).unwrap();
+            assert!(bytes.starts_with(&[0x89, b'P', b'N', b'G']));
+            assert_eq!(output["bytes"], bytes.len());
+        }
+    }
 
     send(&mut stdin, &json!({ "type": "shutdown" }));
     let _bye = read_json(&mut lines);

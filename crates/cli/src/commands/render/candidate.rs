@@ -189,7 +189,6 @@ pub(super) struct Decision {
     pixel_budget_bytes: Option<u64>,
     full_pixel_bytes: u64,
     pub(super) band_rows: Option<u32>,
-    pub(super) full_mesh: bool,
     decision_us: f64,
 }
 
@@ -228,25 +227,22 @@ pub(super) fn select(
     if band_rows.is_some() || !cfg!(feature = "gpu") {
         o.backend = RenderBackend::Cpu;
     }
-    let full_mesh = args.stream_mesh == StreamMeshMode::Off
-        || blockscope_entity_mesh::has_supplemental_geometry(scene, args.content.options());
     Ok(Some(Decision {
         features,
         dda,
         pixel_budget_bytes,
         full_pixel_bytes,
         band_rows,
-        full_mesh,
         decision_us: start.elapsed().as_secs_f64() * 1e6,
     }))
 }
 
 impl Decision {
-    pub(super) fn report(&self, backend: RenderBackend) {
-        eprintln!("auto-decision {}", self.record(backend));
+    pub(super) fn report(&self, backend: RenderBackend, stream_mesh: bool) {
+        eprintln!("auto-decision {}", self.record(backend, stream_mesh));
     }
 
-    fn record(&self, backend: RenderBackend) -> serde_json::Value {
+    fn record(&self, backend: RenderBackend, stream_mesh: bool) -> serde_json::Value {
         let executed = if self.band_rows.is_some() {
             "cpu-banded"
         } else {
@@ -256,7 +252,7 @@ impl Decision {
             "schemaVersion": 2, "policy": "cost", "model": "thin-slab-v1", "features": self.features,
             "executed": executed, "recommendation": executed, "dda": self.dda,
             "fullPixelBytes": self.full_pixel_bytes, "pixelBudgetBytes": self.pixel_budget_bytes,
-            "mesh": if self.full_mesh { "full" } else { "streamed" },
+            "mesh": if stream_mesh { "streamed" } else { "full" },
             "bandRows": self.band_rows, "decisionUs": self.decision_us,
         })
     }
