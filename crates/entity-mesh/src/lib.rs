@@ -66,7 +66,8 @@ pub use parts::{PartsInput, PartsOutput, build_parts};
 pub use prepare::{
     PreparedEntityMesh, PreparedSceneMesh, PreparedSceneStream, ScenePreparationError,
     has_supplemental_geometry, prepare_entity_mesh, prepare_scene_mesh, prepare_scene_stream,
-    prepare_scene_stream_with_phases, requires_prepared_bounds, static_block_render_bounds,
+    prepare_scene_stream_with_phases, requires_prepared_bounds, static_block_framing,
+    static_block_render_bounds,
 };
 pub use quad::EntityQuad;
 pub use report::{

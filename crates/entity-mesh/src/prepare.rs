@@ -115,21 +115,33 @@ pub fn requires_prepared_bounds(scene: &Scene) -> bool {
 /// Bounds for static typed layers on ray/streaming paths which have no complete block mesh.
 /// Only palettes containing overhangs require an index scan; no per-voxel objects are stored.
 pub fn static_block_render_bounds(scene: &Scene) -> Result<Bounds, ScenePreparationError> {
+    static_block_framing(scene).map(|(bounds, _)| bounds)
+}
+
+/// Also report whether the original bounding sphere encloses every model.
+/// Extending the whole box for a sign near the middle of a wall would
+/// otherwise move the rotation center even when it fits at every angle.
+pub fn static_block_framing(scene: &Scene) -> Result<(Bounds, bool), ScenePreparationError> {
     let mut bounds = scene.bounds;
+    let half = bounds.size().map(|n| n as f64 * 0.5);
+    let radius2 = half.iter().map(|x| x * x).sum::<f64>();
+    let mut fits_sphere = true;
     for (region_index, region) in scene.regions.iter().enumerate() {
-        let models: std::collections::BTreeMap<_, _> = region
+        let models: Vec<_> = region
             .used_palette()
-            .filter_map(|(id, state)| {
-                static_model_overhang(state).map(|bounds| (id as u32, bounds))
-            })
+            .filter_map(|(id, state)| static_model_overhang(state).map(|bounds| (id, bounds)))
             .collect();
         if models.is_empty() {
             continue;
         }
+        let mut lookup = vec![None; region.palette.len()];
+        for (id, model) in &models {
+            lookup[*id] = Some(model);
+        }
         let width = u64::from(region.size[0]);
         let depth = u64::from(region.size[2]);
         for (index, id) in region.states.iter().enumerate() {
-            let Some(local_bounds) = models.get(&id) else {
+            let Some(local_bounds) = lookup[id as usize] else {
                 continue;
             };
             let index = index as u64;
@@ -147,7 +159,13 @@ pub fn static_block_render_bounds(scene: &Scene) -> Result<Bounds, ScenePreparat
             }) {
                 continue;
             }
+            let mut distance2 = 0.;
             for axis in 0..3 {
+                let offset = position[axis].abs_diff(scene.bounds.min[axis]) as f64 - half[axis];
+                let extent = (offset + local_bounds[0][axis])
+                    .abs()
+                    .max((offset + local_bounds[1][axis]).abs());
+                distance2 += extent * extent;
                 let low = position[axis]
                     .checked_add(local_bounds[0][axis].floor() as i64)
                     .ok_or_else(|| {
@@ -161,9 +179,10 @@ pub fn static_block_render_bounds(scene: &Scene) -> Result<Bounds, ScenePreparat
                 bounds.min[axis] = bounds.min[axis].min(low);
                 bounds.max_exclusive[axis] = bounds.max_exclusive[axis].max(high);
             }
+            fits_sphere &= distance2 <= radius2;
         }
     }
-    Ok(bounds)
+    Ok((bounds, fits_sphere))
 }
 
 fn check_textures(bytes: u64, maximum: u64) -> Result<(), ScenePreparationError> {

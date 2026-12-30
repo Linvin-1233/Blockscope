@@ -5,11 +5,11 @@ use blockscope_scene::Entity;
 #[derive(Default)]
 pub(crate) struct Templates(Vec<Vec<Option<Template>>>);
 
-pub(super) struct Template {
+pub(crate) struct Template {
     pub(super) mode: FaceMode,
-    pub(super) scale: Option<[f32; 3]>,
-    offset: [f64; 3],
-    quads: Vec<EntityQuad>,
+    pub(crate) scale: Option<[f32; 3]>,
+    pub(crate) offset: [f64; 3],
+    pub(crate) quads: Vec<EntityQuad>,
     extrema: [[f64; 3]; 2],
     special: bool,
 }
@@ -43,7 +43,7 @@ impl Templates {
         Self(regions)
     }
 
-    pub(super) fn get(&self, region: usize, id: usize) -> Option<&Template> {
+    pub(crate) fn get(&self, region: usize, id: usize) -> Option<&Template> {
         self.0.get(region)?.get(id)?.as_ref()
     }
 }

@@ -35,65 +35,35 @@ pub(super) fn emit_fluid_block(
     stored_quads: usize,
 ) -> Result<(), MeshError> {
     let build = mode != PageMode::Count;
-    let above = offset_index(local_index, [0, 1, 0]);
-    let below = offset_index(local_index, [0, -1, 0]);
-    let above_same = is_fluid(grid, tables, above, fluid.kind);
-    let below_same = is_fluid(grid, tables, below, fluid.kind);
-    let below_occludes = occludes(grid, tables, below);
-
-    let north_index = offset_index(local_index, [0, 0, -1]);
-    let south_index = offset_index(local_index, [0, 0, 1]);
-    let west_index = offset_index(local_index, [-1, 0, 0]);
-    let east_index = offset_index(local_index, [1, 0, 0]);
-    let north_visible =
-        !is_fluid(grid, tables, north_index, fluid.kind) && !occludes(grid, tables, north_index);
-    let south_visible =
-        !is_fluid(grid, tables, south_index, fluid.kind) && !occludes(grid, tables, south_index);
-    let west_visible =
-        !is_fluid(grid, tables, west_index, fluid.kind) && !occludes(grid, tables, west_index);
-    let east_visible =
-        !is_fluid(grid, tables, east_index, fluid.kind) && !occludes(grid, tables, east_index);
+    let [
+        bottom,
+        top,
+        north_visible,
+        south_visible,
+        west_visible,
+        east_visible,
+    ] = visible_faces(grid, tables, local_index, fluid);
     if let PageMode::Stream(_) = mode {
         let face_count = [
-            !above_same,
-            !below_same && !below_occludes,
+            bottom,
+            top,
             north_visible,
             south_visible,
             west_visible,
             east_visible,
         ]
         .into_iter()
-        .filter(|visible| *visible)
+        .filter(|&visible| visible)
         .count();
         mode.check_stream_quads(stored_quads + face_count, page.origin)?;
     }
-
-    // Corner heights are only needed when vertices are actually emitted; the
-    // count pass only decides which faces survive.
-    let (nw, ne, sw, se) = if build {
-        let height = |offset: [i32; 3]| {
-            height_at(grid, tables, offset_index(local_index, offset), fluid.kind)
-        };
-        let self_height = height([0, 0, 0]);
-        if self_height >= FULL_NINTHS {
-            (1.0, 1.0, 1.0, 1.0)
-        } else {
-            let north = height([0, 0, -1]);
-            let south = height([0, 0, 1]);
-            let west = height([-1, 0, 0]);
-            let east = height([1, 0, 0]);
-            (
-                corner(self_height, north, west, height([-1, 0, -1])),
-                corner(self_height, north, east, height([1, 0, -1])),
-                corner(self_height, south, west, height([-1, 0, 1])),
-                corner(self_height, south, east, height([1, 0, 1])),
-            )
-        }
+    let [nw, ne, sw, se] = if build {
+        heights(grid, tables, local_index, fluid)
     } else {
-        (0.0, 0.0, 0.0, 0.0)
+        [0.; 4]
     };
 
-    if !above_same {
+    if top {
         push_face(
             page,
             build,
@@ -109,7 +79,7 @@ pub(super) fn emit_fluid_block(
         );
     }
 
-    if !below_same && !below_occludes {
+    if bottom {
         push_face(
             page,
             build,
@@ -189,6 +159,66 @@ pub(super) fn emit_fluid_block(
         );
     }
     Ok(())
+}
+
+// FaceDirection::ALL order, shared by mesh emission and ray traversal.
+pub(super) fn visible_faces(
+    grid: &PageGrid,
+    tables: &PaletteTables,
+    local_index: usize,
+    fluid: FluidState,
+) -> [bool; 6] {
+    let above = offset_index(local_index, [0, 1, 0]);
+    let below = offset_index(local_index, [0, -1, 0]);
+    let above_same = is_fluid(grid, tables, above, fluid.kind);
+    let below_same = is_fluid(grid, tables, below, fluid.kind);
+    let below_occludes = occludes(grid, tables, below);
+
+    let north_index = offset_index(local_index, [0, 0, -1]);
+    let south_index = offset_index(local_index, [0, 0, 1]);
+    let west_index = offset_index(local_index, [-1, 0, 0]);
+    let east_index = offset_index(local_index, [1, 0, 0]);
+    let north_visible =
+        !is_fluid(grid, tables, north_index, fluid.kind) && !occludes(grid, tables, north_index);
+    let south_visible =
+        !is_fluid(grid, tables, south_index, fluid.kind) && !occludes(grid, tables, south_index);
+    let west_visible =
+        !is_fluid(grid, tables, west_index, fluid.kind) && !occludes(grid, tables, west_index);
+    let east_visible =
+        !is_fluid(grid, tables, east_index, fluid.kind) && !occludes(grid, tables, east_index);
+    [
+        !below_same && !below_occludes,
+        !above_same,
+        north_visible,
+        south_visible,
+        west_visible,
+        east_visible,
+    ]
+}
+
+pub(super) fn heights(
+    grid: &PageGrid,
+    tables: &PaletteTables,
+    local_index: usize,
+    fluid: FluidState,
+) -> [f32; 4] {
+    let height =
+        |offset: [i32; 3]| height_at(grid, tables, offset_index(local_index, offset), fluid.kind);
+    let self_height = height([0, 0, 0]);
+    if self_height >= FULL_NINTHS {
+        [1.; 4]
+    } else {
+        let north = height([0, 0, -1]);
+        let south = height([0, 0, 1]);
+        let west = height([-1, 0, 0]);
+        let east = height([1, 0, 0]);
+        [
+            corner(self_height, north, west, height([-1, 0, -1])),
+            corner(self_height, north, east, height([1, 0, -1])),
+            corner(self_height, south, west, height([-1, 0, 1])),
+            corner(self_height, south, east, height([1, 0, 1])),
+        ]
+    }
 }
 
 fn offset_index(index: usize, offset: [i32; 3]) -> usize {

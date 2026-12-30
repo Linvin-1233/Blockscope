@@ -217,6 +217,36 @@ pub fn prepare_scene_stream_with_phases<'a>(
 }
 
 impl PreparedSceneStream<'_> {
+    /// Page-ordered placements when the entire supplement consists of
+    /// translated display templates. Otherwise use the normal page stream.
+    pub fn display_instances(&self) -> Option<impl Iterator<Item = ([f64; 3], &[EntityQuad])>> {
+        let extra = self.supplement.as_ref()?;
+        if extra.details.is_some() || self.scene.entity_instances.is_empty() {
+            return None;
+        }
+        let placement = |record: &Record| {
+            let Record::Entity(r, i) = *record else {
+                return None;
+            };
+            let item = self.scene.entity_instances.get(r)?.get(i)?;
+            let template = extra.templates.get(r, item.template() as usize)?;
+            if item.scale().is_some() && item.scale() != template.scale {
+                return None;
+            }
+            let origin = self.scene.regions[r].origin;
+            let pos =
+                std::array::from_fn(|a| template.offset[a] + (origin[a] as f64 + item.position[a]));
+            Some((pos, template.quads.as_slice()))
+        };
+        let records = extra
+            .entities
+            .pages
+            .values()
+            .flat_map(|(_, records)| records);
+        records.clone().try_for_each(|r| placement(r).map(|_| ()))?;
+        Some(records.filter_map(placement))
+    }
+
     /// Owner selection assumes independent models with their original
     /// coordinates and no replacement of an opaque face by another pass.
     pub fn can_filter_owners(&self) -> bool {
@@ -306,6 +336,32 @@ impl PreparedSceneStream<'_> {
             stats.translucent_quads += entities.translucent_quads;
         }
         Ok(ControlFlow::Continue(stats))
+    }
+
+    /// Replacement models must hide the original faces, but not water or AO.
+    pub fn suppressed_blocks(&self) -> &BTreeSet<[i64; 3]> {
+        &self.suppressed
+    }
+
+    /// Emit only geometry outside the block palette, using the merged texture IDs.
+    pub fn try_stream_supplement<E>(
+        &self,
+        mut sink: impl FnMut(Vec<MeshPage>) -> ControlFlow<E>,
+    ) -> Result<ControlFlow<E>, ScenePreparationError> {
+        if let Some(extra) = &self.supplement {
+            match extra.replay(
+                self.scene,
+                &self.snapshot,
+                &self.textures,
+                self.options.threads,
+                &mut sink,
+            ) {
+                Ok(()) => (),
+                Err(ReplayError::Sink(error)) => return Ok(ControlFlow::Break(error)),
+                Err(ReplayError::Geometry(error)) => return Err(error.into()),
+            }
+        }
+        Ok(ControlFlow::Continue(()))
     }
 }
 
