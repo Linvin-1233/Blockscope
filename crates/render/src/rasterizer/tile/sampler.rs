@@ -1,7 +1,7 @@
 use blockscope_material::{Texture, TextureFilter, TextureSet};
 
 #[derive(Clone, Copy)]
-pub(super) struct Sampler<'a> {
+pub(in crate::rasterizer) struct Sampler<'a> {
     texture: &'a Texture,
     filter: TextureFilter,
     texels: Option<&'a [[f32; 4]; 256]>,
@@ -9,7 +9,11 @@ pub(super) struct Sampler<'a> {
 
 impl<'a> Sampler<'a> {
     #[inline]
-    pub(super) fn new(set: &'a TextureSet, id: u16, filter: TextureFilter) -> Option<Self> {
+    pub(in crate::rasterizer) fn new(
+        set: &'a TextureSet,
+        id: u16,
+        filter: TextureFilter,
+    ) -> Option<Self> {
         let texture = set.get(id)?;
         let texels = if filter == TextureFilter::Nearest {
             set.nearest16(id)
@@ -23,7 +27,7 @@ impl<'a> Sampler<'a> {
         })
     }
     #[inline]
-    pub(super) fn sample(self, uv: [f32; 2]) -> Option<[f32; 4]> {
+    pub(in crate::rasterizer) fn sample(self, uv: [f32; 2]) -> Option<[f32; 4]> {
         if let Some(texels) = self.texels
             && (0.0..1.0).contains(&uv[0])
             && (0.0..1.0).contains(&uv[1])

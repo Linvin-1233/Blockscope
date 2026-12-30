@@ -1,6 +1,6 @@
 mod hidden;
 pub(super) mod order;
-mod sampler;
+pub(super) mod sampler;
 pub(super) use hidden::{DepthTile, guarded_quad_coverage};
 
 use super::TileProgress;

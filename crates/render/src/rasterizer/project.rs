@@ -747,8 +747,12 @@ impl Triangle {
     }
 
     pub(super) fn colors(&self) -> [[f32; 4]; 3] {
+        let first = vertex_color(self.color, self.shade, self.ao[0]);
+        if self.ao[0] == self.ao[1] && self.ao[0] == self.ao[2] {
+            return [first; 3];
+        }
         [
-            vertex_color(self.color, self.shade, self.ao[0]),
+            first,
             vertex_color(self.color, self.shade, self.ao[1]),
             vertex_color(self.color, self.shade, self.ao[2]),
         ]

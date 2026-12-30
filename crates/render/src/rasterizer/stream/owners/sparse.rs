@@ -34,7 +34,7 @@ pub(super) struct Sparse {
     support: [f64; 3],
     coverage_only: bool,
     uncertain: Vec<Vec<bool>>,
-    phase: Option<phase::Table>,
+    phase: Option<phase::Palette>,
 }
 
 struct Projected<'a> {
@@ -350,7 +350,7 @@ impl Sparse {
                 .any(|axis| half * result.camera.scale() * axis < 0.25);
             return useful.then_some(result);
         }
-        result.phase = phase::Table::new(&result.camera, scene, snapshot);
+        result.phase = phase::Palette::new(&result.camera, scene, snapshot);
         // The depth summary uses at most 64 MiB. Bound exception flags,
         // including region headers, separately; missing flags retain owners.
         let mut flag_budget = 8 << 20;
@@ -365,7 +365,8 @@ impl Sparse {
             for (id, key) in r.used_palette() {
                 let b = snapshot.resolve(key);
                 flags[id] = is_pure_fluid(key)
-                    || needs_water_style(key)
+                    || ((result.camera.scale() < 3. || uncertain_water_surface(&result.camera))
+                        && needs_water_style(key))
                     || b.model.quads.iter().any(|q| {
                         !stable(&result.camera, q.vertices)
                             || (q.layer.unwrap_or(b.layer) == RenderLayer::Translucent
@@ -607,12 +608,20 @@ impl Sparse {
 
 impl OwnerFilter for Sparse {
     fn faces(&self, p: [i64; 3], region: usize, palette: usize) -> u32 {
+        let mask = self.model_faces(p, region, palette, 32);
+        if mask > u64::from(u32::MAX) {
+            u32::MAX
+        } else {
+            mask as u32
+        }
+    }
+    fn model_faces(&self, p: [i64; 3], region: usize, palette: usize, _: usize) -> u64 {
         if !self.visible(p, region, palette) {
             return 0;
         }
-        self.phase
-            .as_ref()
-            .map_or(u32::MAX, |table| table.lookup(&self.camera, p))
+        self.phase.as_ref().map_or(u64::MAX, |tables| {
+            tables.lookup(&self.camera, p, region, palette)
+        })
     }
     fn visible(&self, p: [i64; 3], region: usize, palette: usize) -> bool {
         self.intersects(p, 1.)

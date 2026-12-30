@@ -187,7 +187,7 @@ pub(super) fn emit_cell(
         };
     let quads = &palette_block.block.model.quads;
     let mut mask = grid.face_mask(local_index);
-    if mask == u32::MAX || quads.len() > 32 {
+    if mask == u64::MAX || quads.len() > 64 {
         for (i, (quad, cached)) in quads.iter().zip(&palette_block.quad_cache).enumerate() {
             emit(i, quad, cached)?;
         }
