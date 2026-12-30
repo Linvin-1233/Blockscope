@@ -133,4 +133,15 @@ fn truncated_and_skipped_payloads_stay_below_one_mib() {
         peak < MB,
         "list guard allocated {peak} bytes for a truncated input"
     );
+
+    let mut list = vec![9, 0, 0, 1];
+    list.extend(4097_i32.to_be_bytes());
+    list.resize(list.len() + 4097, 0);
+    let limits = DecodeLimits {
+        max_total_bytes: 4097 * size_of::<blockscope_nbt::NbtValue>(),
+        ..Default::default()
+    };
+    let (result, peak) = measure(|| decode(&list, &limits));
+    result.unwrap();
+    assert!(peak <= limits.max_total_bytes, "list allocated {peak} bytes");
 }

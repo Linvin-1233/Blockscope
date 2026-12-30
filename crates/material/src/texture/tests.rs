@@ -281,6 +281,31 @@ fn inserts_raw_rgba_textures_and_updates_identity() {
 }
 
 #[test]
+fn mipmaps_reserve_before_generation_and_count_once_across_requests() {
+    let source = AssetSource::new();
+    let mut textures = TextureSet::for_source(&source);
+    let scope = source.texture_budget_scope(1024);
+    let id = textures.insert_rgba(16, 16, vec![255; 1024]).unwrap();
+    let footprint = [0.125; 2];
+    assert!(textures.minified(id, footprint).is_none());
+    assert_eq!(
+        scope.check().unwrap_err().code,
+        crate::MaterialErrorCode::AssetLimit
+    );
+    assert_eq!(textures.bytes(), 1024);
+    drop(scope);
+
+    let scope = source.texture_budget_scope(1280);
+    scope.reserve_existing(textures.bytes()).unwrap();
+    for _ in 0..2 {
+        assert_eq!(textures.minified(id, footprint).unwrap().rgba.len(), 256);
+        assert_eq!(textures.bytes(), 1280);
+    }
+    assert_eq!(textures.clone().bytes(), 1024);
+    scope.check().unwrap();
+}
+
+#[test]
 fn budget_rejects_decoded_size_before_reading_pixel_data() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("assets/minecraft/textures/block/large.png");

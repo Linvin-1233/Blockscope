@@ -34,8 +34,16 @@ fn splitting_any_word_or_string_preserves_the_value_and_offset() {
             limit: root.len(),
         };
         let mut decoder = Decoder::with_input(input, &limits);
-        assert_eq!(decoder.read_root(()).unwrap(), expected, "split at {split}");
+        let actual = decoder.read_root(()).unwrap();
+        assert_eq!(actual, expected, "split at {split}");
         assert_eq!(decoder.pos, root.len());
+        let NbtValue::Compound(compound) = actual.value else {
+            unreachable!()
+        };
+        let Some(NbtValue::LongArray(words)) = compound.get("x") else {
+            unreachable!()
+        };
+        assert_eq!(words.capacity(), words.len(), "split at {split}");
     }
 }
 
