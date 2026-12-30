@@ -191,6 +191,11 @@ pub struct MeshStream<'a> {
 
 /// An ordered sink that can work on its previous batch during the next build.
 pub trait MeshBatchSink<E> {
+    /// A single-view sink can reject fixed entity faces before vertex packing.
+    fn keep_entity_face(&self, _normal: [f32; 3], _texture: u16) -> bool {
+        true
+    }
+
     /// Optional work on the builder's pool. The estimate is only an upper bound:
     /// the build may produce fewer faces, no pages, or an error.
     fn prepare(&mut self, _workers: usize, _quads: usize) -> Option<impl FnOnce() + Send + '_> {

@@ -38,6 +38,7 @@ pub struct RawRegion {
     pub block_states: Vec<i64>,
     pub block_entities: NbtList,
     pub entities: NbtList,
+    pub instances: Vec<blockscope_nbt::EntityInstance>,
     pub pending_block_ticks: NbtList,
     pub pending_fluid_ticks: NbtList,
 }
@@ -319,6 +320,7 @@ fn parse_region(
         block_states,
         block_entities,
         entities,
+        instances: Vec::new(),
         pending_block_ticks,
         pending_fluid_ticks,
     })

@@ -1,7 +1,7 @@
 use super::*;
 use crate::block_entity::{DetailSnapshot, DetailTarget, prepare_details};
 use crate::mesh::PageIndex;
-use crate::snapshot::{Record, Summary, records, visit_records};
+use crate::snapshot::{Record, Summary, Templates, records, visit_records};
 use crate::texture::TextureOffsets;
 use crate::{EntityQuad, PageBuilder, TextureSources};
 use blockscope_mesh::{
@@ -44,6 +44,7 @@ struct Supplement {
     offsets: TextureOffsets,
     limits: EntityMeshLimits,
     entities: PageIndex<Record>,
+    templates: Templates,
     details: Option<DetailSnapshot>,
     statistics: EntityMeshStatistics,
 }
@@ -102,12 +103,18 @@ pub fn prepare_scene_stream_with_phases<'a>(
                 )?;
                 let mut entities = PageIndex::default();
                 let offsets = sources.offsets();
+                let templates = if content.include_entities {
+                    Templates::build(scene, &inputs, offsets)
+                } else {
+                    Templates::default()
+                };
                 let mut summary = visit_records::<true, _>(
                     scene,
                     &inputs,
                     &sources.textures,
                     offsets,
                     &signs,
+                    &templates,
                     records(scene, content),
                     |record, origin, quad, _| {
                         requires_cpu |=
@@ -145,6 +152,7 @@ pub fn prepare_scene_stream_with_phases<'a>(
                     offsets,
                     limits: extra_limits,
                     entities,
+                    templates,
                     details,
                     // CLI and service callers may edit the public report before replay.
                     statistics: summary.statistics.clone(),
@@ -278,9 +286,7 @@ impl PreparedSceneStream<'_> {
             ControlFlow::Continue(stats) => stats,
         };
         if let Some(extra) = &self.supplement {
-            match extra.replay(self.scene, &self.snapshot, &self.textures, |pages| {
-                sink.push(pages)
-            }) {
+            match extra.replay(self.scene, &self.snapshot, &self.textures, sink) {
                 Ok(()) => (),
                 Err(ReplayError::Sink(error)) => return Ok(ControlFlow::Break(error)),
                 Err(ReplayError::Geometry(error)) => return Err(error.into()),
@@ -314,13 +320,13 @@ impl Supplement {
         scene: &Scene,
         snapshot: &MaterialSnapshot,
         textures: &TextureSet,
-        mut sink: impl FnMut(Vec<MeshPage>) -> ControlFlow<E>,
+        sink: &mut impl MeshBatchSink<E>,
     ) -> Result<(), ReplayError<E>> {
         let inputs = self.resources.inputs(Some(snapshot), &self.limits);
         let mut batch = Batch {
             builder: PageBuilder::new(self.limits.clone()),
             limits: &self.limits,
-            sink: &mut sink,
+            sink,
         };
         for records in self.entities.pages.values() {
             visit_records::<false, _>(
@@ -329,6 +335,7 @@ impl Supplement {
                 textures,
                 self.offsets,
                 &SignAudit::default(),
+                &self.templates,
                 records.iter().copied(),
                 |_, origin, quad, model| batch.push(origin, quad, model),
             )?;
@@ -353,14 +360,25 @@ struct Batch<'a, F> {
     sink: &'a mut F,
 }
 
-impl<E, F: FnMut(Vec<MeshPage>) -> ControlFlow<E>> Batch<'_, F> {
-    fn push(
+impl<F> Batch<'_, F> {
+    fn push<E>(
         &mut self,
         origin: [i32; 3],
         quad: &EntityQuad,
         model: Option<ModelBillboard>,
-    ) -> Result<(), ReplayError<E>> {
+    ) -> Result<(), ReplayError<E>>
+    where
+        F: MeshBatchSink<E>,
+    {
         const BATCH_QUADS: usize = 4096;
+        if model.is_none()
+            && quad.billboard == blockscope_mesh::BillboardMode::None
+            && !self
+                .sink
+                .keep_entity_face(quad.normal.map(|v| v as f32), quad.texture)
+        {
+            return Ok(());
+        }
         self.builder.push_with_model(origin, quad, model)?;
         if self.builder.quad_count() == BATCH_QUADS {
             self.flush()?;
@@ -368,11 +386,14 @@ impl<E, F: FnMut(Vec<MeshPage>) -> ControlFlow<E>> Batch<'_, F> {
         Ok(())
     }
 
-    fn flush(&mut self) -> Result<(), ReplayError<E>> {
+    fn flush<E>(&mut self) -> Result<(), ReplayError<E>>
+    where
+        F: MeshBatchSink<E>,
+    {
         if !self.builder.is_empty() {
             let pages = std::mem::replace(&mut self.builder, PageBuilder::new(self.limits.clone()))
                 .finish();
-            if let ControlFlow::Break(error) = (self.sink)(pages) {
+            if let ControlFlow::Break(error) = self.sink.push(pages) {
                 return Err(ReplayError::Sink(error));
             }
         }

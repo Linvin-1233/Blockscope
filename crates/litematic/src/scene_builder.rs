@@ -38,6 +38,7 @@ impl LitematicFile {
         };
 
         let mut scene_regions = Vec::with_capacity(regions.len());
+        let mut instances = Vec::new();
         let mut diagnostics = Vec::new();
 
         for raw in regions {
@@ -46,6 +47,7 @@ impl LitematicFile {
             let size = raw.size_abs;
             let data_version = raw.data_version;
             let data = raw.into_data()?;
+            instances.push(data.instances);
             diagnostics.extend(data.diagnostics);
 
             scene_regions.push(Region {
@@ -64,6 +66,12 @@ impl LitematicFile {
 
         let mut scene =
             Scene::new(scene_metadata, scene_regions, diagnostics).map_err(map_scene_error)?;
+        if instances.iter().any(|v| !v.is_empty()) {
+            scene.entity_instances = instances;
+            scene.statistics.entities = (0..scene.regions.len())
+                .map(|r| scene.entity_count(r) as u64)
+                .sum();
+        }
 
         let metadata_diagnostics = metadata_diagnostics(&scene);
         scene.diagnostics.extend(metadata_diagnostics);

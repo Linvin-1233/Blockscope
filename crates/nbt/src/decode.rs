@@ -3,6 +3,8 @@ use crate::limits::DecodeLimits;
 use crate::value::{NbtCompound, NbtList, NbtRoot, NbtTagType, NbtValue};
 use std::borrow::Cow;
 use std::io::Read;
+mod instances;
+pub use instances::EntityInstance;
 
 /// Compression formats accepted for NBT containers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,6 +47,12 @@ pub fn decode(input: &[u8], limits: &DecodeLimits) -> Result<NbtRoot, NbtError> 
 /// Select fields of a compound. List elements inherit the list's selection.
 /// Returning `None` validates and consumes the entire field without storing it.
 pub trait NbtFilter: Copy {
+    /// Render-only projection of a list of positioned compounds.
+    fn instance_entities(self) -> bool {
+        false
+    }
+    fn instances(self, _instances: Vec<EntityInstance>) {}
+
     fn field(&mut self, parent: &NbtCompound, name: &str, offset: usize) -> Option<Self>;
 
     /// Called once the compound's fields are known, regardless of wire order.
@@ -198,6 +206,7 @@ struct Decoder<'a> {
     limits: &'a DecodeLimits,
     tag_count: usize,
     total_bytes: usize,
+    instance_bytes: usize,
 }
 
 impl<'a> Decoder<'a> {
@@ -213,6 +222,7 @@ impl<'a> Decoder<'a> {
             limits,
             tag_count: 0,
             total_bytes: 0,
+            instance_bytes: 0,
         }
     }
 
@@ -328,6 +338,13 @@ impl<'a> Decoder<'a> {
     fn read_list(&mut self, depth: usize, filter: impl NbtFilter) -> Result<NbtValue, NbtError> {
         let offset = self.pos;
         let (element_type, len) = self.list_header()?;
+        if element_type == NbtTagType::Compound
+            && depth == 3
+            && len >= 1024
+            && filter.instance_entities()
+        {
+            return self.read_instances(depth + 1, len, filter);
+        }
         let reserved = len
             .checked_mul(std::mem::size_of::<NbtValue>())
             .ok_or_else(|| limit_error(offset, "list allocation overflow"))?;
@@ -406,6 +423,18 @@ impl<'a> Decoder<'a> {
             NbtTagType::String => self.skip_string(),
             NbtTagType::List => {
                 let (element_type, len) = self.list_header()?;
+                if len != 0 && matches!(element_type, NbtTagType::Float | NbtTagType::Double) {
+                    self.check_tags(depth + 1, len)?;
+                    let width = if element_type == NbtTagType::Float {
+                        4
+                    } else {
+                        8
+                    };
+                    return self.skip_bytes(
+                        len.checked_mul(width)
+                            .ok_or_else(|| limit_error(self.pos, "list size overflow"))?,
+                    );
+                }
                 for _ in 0..len {
                     self.skip_payload(element_type, depth.saturating_add(1))?;
                 }

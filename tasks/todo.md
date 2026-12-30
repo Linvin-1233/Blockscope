@@ -4,6 +4,11 @@
 - [x] B1 一般玻璃依深度鍵及提交序反向取樣，僅在四通道位元組確定時略過尾端。
 - [x] B2 小面僅剔除無法命中取樣中心或確定受遮擋者，保留閉邊。
 - [x] B3 八份 4K SS2 參考 PNG 逐 byte 一致，四份主案例另以 8 緒確認；`cargo xtask check` 通過。
+## 大量實體
+
+- [x] B1 重複的實體保留位置與順序，依實際配置計費，原始數量仍受限。
+- [x] B2 顯示實體套用 16 元素矩陣。
+- [x] B3 串流重播保留既有 4K 與合成案例的 PNG，驗證兩個視角。
 
 ## 串流讀取投影
 
@@ -169,13 +174,11 @@
 
 **Status:** Active
 
-<<<<<<< Updated upstream
 - [x] PR 48 review: overlap final cell owner
 - [x] PR 48 review: moving piston DDA supplement/replace
 - [x] PR 48 review: custom furnace minecart preload
 - [x] PR 48 review: custom catalog pig/arrow
 - [x] PR 48 review: audit consumed/unchecked keys match before redaction
-=======
 - [x] Remove the rejected selector specification and its review task.
 - [x] Validate existing auto on six scene types and twelve configurations,
       with 192 successful renders. Reproduce GPU misselection in all three
@@ -191,7 +194,6 @@
       Single release run per backend, DDA 455.20 s / 600.12 MiB versus CPU
       exact streaming 19.08 s / 589.86 MiB. 2,889 pixels differ in RGB
       (maximum channel delta 70), with identical alpha and coverage.
->>>>>>> Stashed changes
 
 - [x] Preserve exact sample coverage of reversible transparent quads in table,
       tiled spill and banded CPU rendering. Check compact storage, translated
