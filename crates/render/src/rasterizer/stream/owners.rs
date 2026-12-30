@@ -436,6 +436,12 @@ impl OwnerFilter for Owners {
             _ => 0,
         }
     }
+    fn candidates(&self, p: [i32; 3]) -> Option<[u16; 256]> {
+        match self {
+            Self::Sparse(s) => s.candidates(p),
+            _ => None,
+        }
+    }
     fn rows(&self, origin: [i32; 3]) -> Option<[u16; 256]> {
         let Self::Grid { min, size, mask } = self else {
             return None;

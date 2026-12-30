@@ -5,90 +5,16 @@ use crate::rasterizer::geometry::{bounds, edge};
 use crate::rasterizer::project::visible_normal;
 
 const N: usize = 32;
-struct Table([u64; N * N]);
-
-pub(super) struct Palette {
-    regions: Vec<Vec<u16>>,
-    tables: Vec<Table>,
-}
-
-impl Palette {
-    pub(super) fn new(camera: &Camera, scene: &Scene, snapshot: &MaterialSnapshot) -> Option<Self> {
-        if camera.scale() > 5.
-            || camera.center().iter().any(|c| c.abs() > 1e8)
-            || scene
-                .bounds
-                .min
-                .into_iter()
-                .chain(scene.bounds.max_exclusive)
-                .any(|v| v.unsigned_abs() > 100_000_000)
-        {
-            return None;
-        }
-        // Sixteenths are also reversible through the glass record when
-        // the camera-local offset is below 2^20 on every axis.
-        let local = (0..3).all(|a| {
-            [scene.bounds.min[a], scene.bounds.max_exclusive[a]]
-                .into_iter()
-                .all(|v| (v as f64 - camera.rounded_center()[a]).abs() < 1048576.)
-        });
-        // Cap masks at 2 MiB and region lookups at another 2 MiB.
-        // Only build a 1024-bin table when many cells share its cost.
-        let mut ids = std::collections::HashMap::new();
-        let mut tables = Vec::new();
-        let mut regions = Vec::new();
-        let mut budget = 1usize << 20;
-        for r in &scene.regions {
-            let Some(rest) = budget.checked_sub(r.palette.len() + 16) else {
-                break;
-            };
-            budget = rest;
-            let mut slots = vec![u16::MAX; r.palette.len()];
-            for (i, key) in r.used_palette() {
-                if key.is_air()
-                    || is_pure_fluid(key)
-                    || needs_water_style(key)
-                    || scene.statistics.blocks.get(key).copied().unwrap_or(0) < 65536
-                {
-                    continue;
-                }
-                if let Some(&id) = ids.get(key) {
-                    slots[i] = id;
-                } else if tables.len() < 256
-                    && let Some(table) = Table::build(camera, &snapshot.resolve(key), local)
-                {
-                    slots[i] = tables.len() as u16;
-                    ids.insert(key, slots[i]);
-                    tables.push(table);
-                }
-            }
-            regions.push(slots);
-        }
-        (!tables.is_empty()).then_some(Self { regions, tables })
-    }
-
-    pub(super) fn lookup(
-        &self,
-        camera: &Camera,
-        p: [i64; 3],
-        region: usize,
-        palette: usize,
-    ) -> u64 {
-        let Some(table) = self
-            .regions
-            .get(region)
-            .and_then(|slots| self.tables.get(slots[palette] as usize))
-        else {
-            return u64::MAX;
-        };
-        let [x, y, _] = camera.project(p.map(|v| v as f64));
-        let bin = |v: f64| (((v - v.floor()) * N as f64) as usize).min(N - 1);
-        table.0[bin(x) + N * bin(y)]
-    }
-}
+pub(super) struct Table([u64; N * N]);
 
 impl Table {
-    fn build(camera: &Camera, b: &ResolvedBlock, local: bool) -> Option<Self> {
+    pub(super) fn lookup(&self, camera: &Camera, p: [i64; 3]) -> u64 {
+        let [x, y, _] = camera.project(p.map(|v| v as f64));
+        let bin = |v: f64| (((v - v.floor()) * N as f64) as usize).min(N - 1);
+        self.0[bin(x) + N * bin(y)]
+    }
+
+    pub(super) fn build(camera: &Camera, b: &ResolvedBlock, local: bool) -> Option<Self> {
         let quads = &b.model.quads;
         if !(6..=64).contains(&quads.len()) {
             return None;

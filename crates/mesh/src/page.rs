@@ -26,6 +26,10 @@ pub trait OwnerFilter: Sync {
     fn rows(&self, _origin: [i32; 3]) -> Option<[u16; 256]> {
         None
     }
+    /// Candidate rows still requiring palette-dependent model face tests.
+    fn candidates(&self, _origin: [i32; 3]) -> Option<[u16; 256]> {
+        None
+    }
     /// Bits for retained model faces, or all ones for unrestricted models.
     fn faces(&self, position: [i64; 3], region: usize, palette: usize) -> u32 {
         if self.visible(position, region, palette) {
@@ -647,12 +651,19 @@ impl PageInput {
             }
         }
 
+        let projected = keep.and_then(|f| f.candidates(page_origin));
+        let halo = projected.as_ref().map(interior::halo);
+        let owners = packed.as_ref().or(projected.as_ref());
         let mut grid = PageGrid::empty();
         let mut stream_quads = 0usize;
         let mut quad_offsets = [0; PAGE + 1];
         for ly in 0..GRID {
             for lz in 0..GRID {
-                for lx in 0..GRID {
+                let span = halo.as_ref().map_or(0..GRID, |h| {
+                    let bits = h[ly * GRID + lz];
+                    bits.trailing_zeros() as usize..(32 - bits.leading_zeros()) as usize
+                });
+                for lx in span {
                     let candidates =
                         page_regions[page_offset(lx)][page_offset(ly)][page_offset(lz)];
                     if candidates.is_empty() {
@@ -680,7 +691,7 @@ impl PageInput {
                             {
                                 let row = (ly - 1) * PAGE + lz - 1;
                                 let bit = 1u16 << (lx - 1);
-                                if packed.as_ref().is_some_and(|p| p[row] & bit == 0) {
+                                if owners.is_some_and(|p| p[row] & bit == 0) {
                                     break;
                                 }
                                 rows[row] |= bit;
