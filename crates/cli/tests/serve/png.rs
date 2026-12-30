@@ -2,6 +2,39 @@ use super::{fixture, read_json, send, start};
 use serde_json::json;
 use std::fs;
 
+#[cfg(unix)]
+#[test]
+fn png_staging_fits_a_small_file_limit() {
+    use std::io::BufReader;
+    use std::process::{Command, Stdio};
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut child = Command::new("sh")
+        .args(["-c", "ulimit -n 48 && exec \"$0\" serve --threads 1"])
+        .arg(env!("CARGO_BIN_EXE_blockscope"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let mut lines = std::io::BufRead::lines(BufReader::new(child.stdout.take().unwrap()));
+    assert_eq!(read_json(&mut lines)["type"], "hello");
+    send(
+        &mut stdin,
+        &json!({
+            "type": "render", "id": "many", "input": {"path": fixture(dir.path())},
+            "views": (0..64).collect::<Vec<_>>(), "width": 64, "height": 64,
+            "supersample": 1, "backend": "cpu", "streamMesh": "off",
+            "outputDir": dir.path().join("out")
+        }),
+    );
+    let result = read_json(&mut lines);
+    drop(stdin);
+    assert!(child.wait().unwrap().success());
+    assert_eq!(result["ok"], true, "{result}");
+    assert_eq!(fs::read_dir(dir.path().join("out")).unwrap().count(), 64);
+}
+
 #[test]
 fn a_failed_later_view_leaves_existing_pngs_and_drops_staging_files() {
     let dir = tempfile::tempdir().unwrap();

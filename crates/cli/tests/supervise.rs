@@ -204,18 +204,21 @@ fn supervisor_times_out_and_recovers() {
     let hello = read_json(&mut lines);
     assert_eq!(hello["timeoutSeconds"], 1);
 
-    // One thread at 2048 supersample 2 needs several seconds, so a one second
-    // deadline fires twice: the retry, then the final TIMEOUT.
+    // Both attempts should stage early views before the deadline.
+    std::fs::create_dir(&out_dir).unwrap();
+    let unrelated = out_dir.join(".blockscope-png-other");
+    std::fs::write(&unrelated, b"keep").unwrap();
     send(
         &mut stdin,
         &json!({
             "type": "render",
             "id": "slow",
             "input": { "path": input.display().to_string() },
-            "views": [45],
-            "width": 2048,
-            "height": 2048,
-            "supersample": 2,
+            "views": (0..64).collect::<Vec<_>>(),
+            "width": 512,
+            "height": 512,
+            "supersample": 1,
+            "backend": "cpu",
             "threads": 1,
             "outputDir": out_dir.display().to_string(),
         }),
@@ -223,6 +226,8 @@ fn supervisor_times_out_and_recovers() {
     let timed_out = read_json(&mut lines);
     assert_eq!(timed_out["ok"], false, "{timed_out}");
     assert_eq!(timed_out["error"]["code"], "TIMEOUT");
+    assert_eq!(std::fs::read(&unrelated).unwrap(), b"keep");
+    assert_eq!(std::fs::read_dir(&out_dir).unwrap().count(), 1);
 
     // The worker must have been restarted and still serve jobs.
     send(
