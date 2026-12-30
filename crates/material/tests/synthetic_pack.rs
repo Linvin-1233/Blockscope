@@ -168,6 +168,28 @@ fn material_set() -> (tempfile::TempDir, MaterialSet) {
     (dir, materials)
 }
 
+#[test]
+fn renamed_blocks_use_the_pack_blockstate() {
+    let (dir, materials) = material_set();
+    let states = dir.path().join("assets/minecraft/blockstates");
+    for (recorded, available) in [
+        ("grass_path", "dirt_path"),
+        ("short_grass", "grass"),
+        ("chain", "iron_chain"),
+    ] {
+        fs::copy(
+            states.join("test_cube.json"),
+            states.join(format!("{available}.json")),
+        )
+        .unwrap();
+        let state = BlockStateKey::simple(format!("minecraft:{recorded}"));
+        let block = materials.resolve(&state);
+        assert_eq!(block.model.quads.len(), 6);
+        assert_ne!(block.model.quads[0].texture, NO_TEXTURE, "{recorded}");
+    }
+    assert_eq!(materials.diagnostics().missing_blockstates, 0);
+}
+
 fn chest_material_set() -> (tempfile::TempDir, MaterialSet) {
     let dir = tempfile::tempdir().unwrap();
     write_pack(dir.path());

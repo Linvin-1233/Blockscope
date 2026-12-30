@@ -73,6 +73,30 @@ fn builds_scene_statistics_and_bounds() {
 }
 
 #[test]
+fn old_cauldron_level_only_changes_for_rendering() {
+    let palette = ["0", "2"].map(|level| {
+        palette_entry_with_properties("minecraft:cauldron", &[("level", level)])
+    });
+    let region = region_with_palette("main", [0; 3], [2, 1, 1], None, &palette, &[4]);
+    let bytes = litematic(5, None, 2586, &string("Name", "cauldrons"), &[region]);
+    assert_eq!(
+        parse(&bytes).regions[0].palette[1].canonical(),
+        "minecraft:cauldron[level=2]"
+    );
+    let scene = LitematicFile::parse_bytes(
+        &bytes,
+        &DecodeLimits::default(),
+        &LitematicLimits::default(),
+    )
+    .unwrap()
+    .into_render_scene()
+    .unwrap();
+    let states = &scene.regions[0].palette;
+    assert_eq!(states[1].canonical(), "minecraft:water_cauldron[level=2]");
+    assert_eq!(states[0].canonical(), "minecraft:cauldron");
+}
+
+#[test]
 fn scene_fills_only_missing_vanilla_palette_properties() {
     let palette = [
         palette_entry("minecraft:quartz_pillar"),

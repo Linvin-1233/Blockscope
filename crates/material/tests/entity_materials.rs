@@ -342,6 +342,21 @@ fn scene(entities: Vec<Entity>) -> Scene {
 }
 
 #[test]
+fn minecart_uses_the_sheet_available_in_the_pack() {
+    for (version, sheet) in [(3463, "entity/minecart/minecart"), (5023, "entity/minecart")] {
+        let dir = tempfile::tempdir().unwrap();
+        write_texture(dir.path(), sheet, [12, 34, 56, 255]);
+        let mut source = AssetSource::new();
+        source.add_dir(dir.path()).unwrap();
+        let set = EntityMaterialSet::open(source).unwrap();
+        let cart = entity("minecraft:minecart", NbtCompound::default());
+        let material = set.resolve(&cart, version);
+        assert!(material.textures[0].texture.is_some(), "{sheet}");
+        assert!(set.textures().missing_paths().is_empty());
+    }
+}
+
+#[test]
 fn old_armor_stand_can_use_the_renamed_sheet() {
     let dir = tempfile::tempdir().unwrap();
     write_texture(
