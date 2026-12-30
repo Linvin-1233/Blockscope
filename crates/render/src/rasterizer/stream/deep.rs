@@ -7,7 +7,9 @@ use super::{
 use crate::depth::Plane;
 use crate::rasterizer::geometry::{bounds, edge, sample_bounds, to_u8};
 use crate::rasterizer::tile::blend;
-use blockscope_material::{Texture, TextureFilter};
+use crate::rasterizer::tile::sampler::Sampler;
+use blockscope_material::TextureFilter;
+mod blocks;
 mod rows;
 pub(super) use rows::render_rows;
 
@@ -35,7 +37,10 @@ pub(super) fn render_memory(
         return;
     }
     if let Some(bins) = bins {
-        let touched: Vec<_> = (0..bins.len()).filter(|&i| !bins.is_empty(i)).collect();
+        let first = tiles[0].lock().unwrap().job.index;
+        let touched: Vec<_> = (0..bins.len())
+            .filter(|&i| !bins.is_empty(first + i))
+            .collect();
         super::render_stream_translucent(
             tiles, triangles, &bins, &touched, options, workers, textures, camera,
         );
@@ -100,7 +105,7 @@ struct Face<'a> {
     inv: f64,
     colors: [[f32; 4]; 3],
     uvs: [[f32; 2]; 3],
-    texture: &'a Texture,
+    texture: &'a Sampler<'a>,
 }
 
 impl Face<'_> {
@@ -135,7 +140,7 @@ impl Face<'_> {
             (f64::from(a) * b0 + f64::from(b) * b1 + f64::from(c) * b2) as f32
         };
         let uv = std::array::from_fn(|i| interp(self.uvs[0][i], self.uvs[1][i], self.uvs[2][i]));
-        let texel = self.texture.sample(uv, TextureFilter::Nearest)?;
+        let texel = self.texture.sample(uv)?;
         Some((
             depth,
             std::array::from_fn(|i| {
@@ -389,16 +394,21 @@ impl Stack<'_> {
                 front[i] = src;
                 *len = (*len + 1).min(N);
             };
-        // A group of parallel faces is already ordered on this ray. Once
-        // full, skip subtrees strictly behind the prefix, retaining ties.
-        while node < self.small_start {
-            let n = &self.nodes[node];
-            let limit = if N != 0 && len == N {
+        // Once a large face selects ray depth, the same strict bound
+        // applies to both trees. Keep ties for submission ordering.
+        let limit = |len: usize, ranks: &[(f64, usize); N]| {
+            if N != 0 && len == N {
                 ranks[N - 1].0.next_up().min(opaque)
             } else {
                 opaque
-            };
-            if !n.envelope.possible(p, distances, self.camera, limit) {
+            }
+        };
+        while node < self.small_start {
+            let n = &self.nodes[node];
+            if !n
+                .envelope
+                .possible(p, distances, self.camera, limit(len, &ranks))
+            {
                 node = n.end;
                 continue;
             }
@@ -420,7 +430,10 @@ impl Stack<'_> {
         let exact = len != 0;
         while node < self.nodes.len() && (exact || len < N || N == 0) {
             let n = &self.nodes[node];
-            if !n.envelope.possible(p, distances, self.camera, opaque) {
+            if !n
+                .envelope
+                .possible(p, distances, self.camera, limit(len, &ranks))
+            {
                 node = n.end;
                 continue;
             }
@@ -471,7 +484,10 @@ fn resolve(
 ) -> bool {
     let last = tiles.last().unwrap().lock().unwrap().job;
     let (width, height) = (last.x0 + last.width, last.y0 + last.height);
-    let mut checked = vec![false; 65536];
+    let samplers: Vec<_> = (0..set.len().min(65536))
+        .map(|id| Sampler::new(set, id as u16, TextureFilter::Nearest).unwrap())
+        .collect();
+    let mut checked = vec![false; samplers.len()];
     let mut faces = Vec::with_capacity(triangles.len());
     for t in triangles {
         let (points, plane) = t.cpu_geometry(camera);
@@ -496,11 +512,12 @@ fn resolve(
         {
             return false;
         }
-        let Some(texture) = set.get(t.texture) else {
+        let Some(sampler) = samplers.get(t.texture as usize) else {
             return false;
         };
         let seen = &mut checked[t.texture as usize];
         if !*seen {
+            let texture = set.get(t.texture).unwrap();
             if texture.width == 0
                 || texture.height == 0
                 || texture
@@ -530,10 +547,13 @@ fn resolve(
             inv: area.recip(),
             colors,
             uvs: t.uvs(),
-            texture,
+            texture: sampler,
         });
     }
     if faces.is_empty() {
+        return true;
+    }
+    if blocks::render(tiles, &faces, workers, camera, tile_size) {
         return true;
     }
     let mut wide = Vec::new();

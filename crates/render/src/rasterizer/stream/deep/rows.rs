@@ -21,7 +21,28 @@ pub(in crate::rasterizer::stream) fn render_rows(
         let tiles = &tiles[window.start * cols..window.end * cols];
         if let Some(count) = capacity {
             let mut triangles = Vec::with_capacity(count);
-            rows.replay(window, |t| triangles.push(t))?;
+            // At small scales ordinary faces cover only a few samples.
+            // Rebuild the resident tile index as records arrive, avoiding
+            // a full expanded Face table and a prefix per sample.
+            let mut bins = (camera.scale() <= 5. && count <= u32::MAX as usize).then(|| {
+                super::super::BinSet::window(
+                    options.internal_width(),
+                    options.internal_height(),
+                    size,
+                    window.start as u32..window.end as u32,
+                )
+            });
+            let mut references = 0;
+            rows.replay(window, |t| {
+                if let Some(index) = &mut bins {
+                    references += index
+                        .push_bounds(bounds(&t.cpu_geometry(camera).0), triangles.len() as u32);
+                    if t.large || references > 4 << 20 {
+                        bins = None;
+                    }
+                }
+                triangles.push(t);
+            })?;
             render_memory(
                 tiles,
                 &triangles,
@@ -29,7 +50,7 @@ pub(in crate::rasterizer::stream) fn render_rows(
                 workers,
                 Some(textures),
                 camera,
-                None,
+                bins,
             );
         } else {
             for tile in tiles {

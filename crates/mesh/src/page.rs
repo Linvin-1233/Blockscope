@@ -34,6 +34,15 @@ pub trait OwnerFilter: Sync {
             0
         }
     }
+    /// Extended masks for models with up to 64 faces. A partial legacy
+    /// mask never restricted models with more than 32 faces.
+    fn model_faces(&self, position: [i64; 3], region: usize, palette: usize, count: usize) -> u64 {
+        match self.faces(position, region, palette) {
+            0 => 0,
+            mask if count <= 32 && mask != u32::MAX => u64::from(mask),
+            _ => u64::MAX,
+        }
+    }
     fn visible(&self, position: [i64; 3], region: usize, palette: usize) -> bool;
     fn page_visible(&self, _origin: [i32; 3], _regions: &[usize]) -> bool {
         true
@@ -504,7 +513,7 @@ impl PaletteTables {
 
 /// A 16x16x16 page plus its one-block border, resolved in one pass.
 pub(crate) struct PageGrid {
-    face_masks: Vec<u32>,
+    face_masks: Vec<u64>,
     cells: Vec<Cell>,
     occludes: Vec<bool>,
     inner_non_air: u32,
@@ -700,26 +709,40 @@ impl PageInput {
                     candidates &= candidates - 1;
                     let i = PageGrid::local_index([x + 1, y + 1, z + 1]);
                     let cell = grid.cell_at_index(i);
-                    if grid.occludes_index(i)
-                        && grid.enclosed(i, tables.block(cell).expect("nonempty candidate"))
-                    {
+                    let block = tables.block(cell).expect("nonempty candidate");
+                    if grid.occludes_index(i) && grid.enclosed(i, block) {
                         *bits &= !(1 << x);
                         continue;
                     }
                     let world = [base[0] + x as i64, base[1] + y as i64, base[2] + z as i64];
-                    let mask = filter.faces(world, cell.region as usize, cell.palette as usize);
+                    let count = block.block.model.quads.len();
+                    let mask = filter.model_faces(
+                        world,
+                        cell.region as usize,
+                        cell.palette as usize,
+                        count,
+                    );
                     if mask == 0 {
                         *bits &= !(1 << x);
                         continue;
                     }
-                    if mask != u32::MAX {
+                    if mask != u64::MAX {
                         if grid.face_masks.is_empty() {
-                            grid.face_masks.resize(GRID * GRID * GRID, u32::MAX);
+                            grid.face_masks.resize(GRID * GRID * GRID, u64::MAX);
                         }
                         grid.face_masks[i] = mask;
                     }
-                    let block = tables.block(cell).expect("retained candidate");
-                    work = work.saturating_add(block.stream_faces);
+                    // A mask bounds model emission only. Waterlogged cells
+                    // also reserve the independently generated fluid faces.
+                    let mut faces = block.stream_faces;
+                    if mask != u64::MAX && count <= 64 {
+                        faces = faces.min(stream_faces(
+                            mask.count_ones() as usize,
+                            block.fluid,
+                            block.waterlogged,
+                        ));
+                    }
+                    work = work.saturating_add(faces);
                 }
                 quad_offsets[y + 1] = work;
             }
@@ -735,8 +758,8 @@ impl PageInput {
 }
 
 impl PageGrid {
-    pub(crate) fn face_mask(&self, index: usize) -> u32 {
-        self.face_masks.get(index).copied().unwrap_or(u32::MAX)
+    pub(crate) fn face_mask(&self, index: usize) -> u64 {
+        self.face_masks.get(index).copied().unwrap_or(u64::MAX)
     }
 
     pub(crate) fn get(&self, local: [usize; 3]) -> Cell {
