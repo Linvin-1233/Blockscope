@@ -8,6 +8,7 @@ use crate::depth::Plane;
 use crate::rasterizer::geometry::{bounds, edge, sample_bounds, to_u8};
 use crate::rasterizer::tile::blend;
 use blockscope_material::{Texture, TextureFilter};
+mod blocks;
 mod rows;
 pub(super) use rows::render_rows;
 
@@ -534,6 +535,9 @@ fn resolve(
         });
     }
     if faces.is_empty() {
+        return true;
+    }
+    if blocks::render(tiles, &faces, workers, camera, tile_size) {
         return true;
     }
     let mut wide = Vec::new();
