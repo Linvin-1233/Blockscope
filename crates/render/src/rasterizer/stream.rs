@@ -16,7 +16,7 @@ pub use batch::BatchedRenderer;
 use timing::{BARE_WASM, ResolveTiming, timer};
 
 use super::RenderStatistics;
-use super::bin::{BinSet, TileJob, bin_triangles, effective_tile_size, tile_jobs, worker_count};
+use super::bin::{BinSet, TileJob, effective_tile_size, tile_jobs, worker_count};
 use super::downsample::downsample;
 use super::geometry::to_u8;
 use super::pixel_counters::PixelCounters;
@@ -109,6 +109,8 @@ impl<'a> StreamingRenderer<'a> {
             .into_iter()
             .map(|job| Mutex::new(StreamTile::new(job, options.background)))
             .collect();
+        let tiles_x = width.div_ceil(tile_size);
+        let tiles_y = height.div_ceil(tile_size);
         let threads = if BARE_WASM {
             1
         } else {
@@ -124,8 +126,6 @@ impl<'a> StreamingRenderer<'a> {
             ..Default::default()
         };
 
-        let tiles_x = width.div_ceil(tile_size);
-        let tiles_y = height.div_ceil(tile_size);
         Self {
             options,
             textures,
@@ -133,7 +133,8 @@ impl<'a> StreamingRenderer<'a> {
             completed_depth: DepthBounds::new(width, height, tile_size),
             pending_depth_tiles: Vec::new(),
             translucent: TranslucentWriter::new(
-                TranslucentStore::new(budget, tiles_x, tiles_y, tile_size, &camera),
+                TranslucentStore::new(budget, tiles_x, tiles_y, tile_size, &camera)
+                    .index_tiles(width, height),
                 threads,
             ),
             camera,
@@ -329,9 +330,9 @@ impl<'a> StreamingRenderer<'a> {
             let total = writer.total;
             resolve_timing.writer_join = writer.join;
             resolve_timing.writer_flush = writer.flush;
-            (parts, total)
+            (parts, total, writer.bins)
         };
-        let (translucent_parts, writer_wait) = translucent_parts;
+        let (translucent_parts, writer_wait, bins) = translucent_parts;
         let mut bucket_read_time = Duration::ZERO;
         let mut bucket_render_time = Duration::ZERO;
         match translucent_parts {
@@ -343,7 +344,7 @@ impl<'a> StreamingRenderer<'a> {
                     &workers,
                     textures,
                     &camera,
-                    tile_size,
+                    bins,
                 );
             }
             TranslucentParts::Spilled(reader) => {

@@ -1,3 +1,4 @@
+use super::bin::BinSet;
 use super::geometry::bounds;
 use super::project::Triangle;
 use std::fs::File;
@@ -21,6 +22,8 @@ const WRITE_BUFFER: usize = 64 * 1024 - size_of::<BucketCounts>();
 const BLOCK_RECORDS: usize = WRITE_BUFFER / Triangle::RECORD_BYTES;
 
 pub(super) struct TranslucentStore {
+    bins: Option<BinSet>,
+    references: usize,
     camera: crate::Camera,
     budget: usize,
     tiles_x: u32,
@@ -43,6 +46,8 @@ impl TranslucentStore {
         camera: &crate::Camera,
     ) -> Self {
         Self {
+            bins: None,
+            references: 0,
             camera: camera.clone(),
             budget,
             tiles_x,
@@ -50,6 +55,11 @@ impl TranslucentStore {
             tile_size,
             state: State::Memory(Vec::new()),
         }
+    }
+
+    pub(super) fn index_tiles(mut self, width: u32, height: u32) -> Self {
+        self.bins = Some(BinSet::new(width, height, self.tile_size));
+        self
     }
 
     pub(super) fn push_many(&mut self, triangles: Vec<Triangle>) -> io::Result<()> {
@@ -64,10 +74,23 @@ impl TranslucentStore {
         }
         match &mut self.state {
             State::Memory(memory) if memory.len() + triangles.len() <= self.budget => {
+                // Bound tile references and build them concurrently with projection.
+                // Deep stacks use the original records directly instead.
+                if let Some(bins) = &mut self.bins {
+                    for (i, t) in triangles.iter().enumerate() {
+                        let bbox = bounds(&t.cpu_geometry(&self.camera).0);
+                        self.references += bins.push_bounds(bbox, (memory.len() + i) as u32);
+                        if self.references > 4 * 1024 * 1024 {
+                            self.bins = None;
+                            break;
+                        }
+                    }
+                }
                 memory.extend(triangles);
                 Ok(())
             }
             State::Memory(_) => {
+                self.bins = None;
                 let mut spill = SpillStore::new(self.tiles_x, self.tiles_y, self.tile_size)?;
                 let State::Memory(mut memory) =
                     std::mem::replace(&mut self.state, State::Memory(Vec::new()))
@@ -101,7 +124,8 @@ impl TranslucentStore {
 }
 
 #[derive(Default)]
-pub(super) struct WriterTiming {
+pub(super) struct WriterOutput {
+    pub(super) bins: Option<BinSet>,
     pub(super) total: Duration,
     pub(super) join: Duration,
     pub(super) flush: Duration,
@@ -147,11 +171,18 @@ impl TranslucentWriter {
         }
     }
 
-    pub(super) fn finish(self) -> io::Result<(TranslucentParts, WriterTiming)> {
+    pub(super) fn finish(self) -> io::Result<(TranslucentParts, WriterOutput)> {
         match self.0 {
             Writer::Inline(state) => {
-                let store = state.map_err(|(kind, message)| io::Error::new(kind, message))?;
-                Ok((store.finish()?, WriterTiming::default()))
+                let mut store = state.map_err(|(kind, message)| io::Error::new(kind, message))?;
+                let bins = store.bins.take();
+                Ok((
+                    store.finish()?,
+                    WriterOutput {
+                        bins,
+                        ..Default::default()
+                    },
+                ))
             }
             Writer::Background(writer) => writer.finish(),
         }
@@ -216,22 +247,24 @@ impl BackgroundWriter {
         }
     }
 
-    fn finish(mut self) -> io::Result<(TranslucentParts, WriterTiming)> {
+    fn finish(mut self) -> io::Result<(TranslucentParts, WriterOutput)> {
         let total_started = Instant::now();
         drop(self.sender.take());
         let handle = self.handle.take().expect("translucent writer is active");
         let started = (std::env::var_os("BLOCKSCOPE_STREAM_TIMING").is_some()).then(Instant::now);
-        let result = match handle.join() {
+        let mut result = match handle.join() {
             Ok(result) => result?,
             Err(_) => return Err(io::Error::other("translucent writer panicked")),
         };
         let join = started.map_or(Duration::ZERO, |started| started.elapsed());
         let flush_started = started.map(|_| Instant::now());
+        let bins = result.bins.take();
         let parts = result.finish()?;
         let flush = flush_started.map_or(Duration::ZERO, |started| started.elapsed());
         Ok((
             parts,
-            WriterTiming {
+            WriterOutput {
+                bins,
                 total: total_started.elapsed(),
                 join,
                 flush,

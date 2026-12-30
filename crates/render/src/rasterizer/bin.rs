@@ -130,9 +130,9 @@ impl BinSet {
     }
 
     #[inline]
-    pub(super) fn push_bounds(&mut self, bbox: [f64; 4], index: u32) {
+    pub(super) fn push_bounds(&mut self, bbox: [f64; 4], index: u32) -> usize {
         if bbox[2] < 0.0 || bbox[0] >= self.width || bbox[3] < 0.0 || bbox[1] >= self.height {
-            return;
+            return 0;
         }
 
         // A saturating cast floors nonnegative screen coordinates and clips
@@ -170,6 +170,7 @@ impl BinSet {
         if self.used > self.slots.len() / 4 {
             self.make_dense();
         }
+        (end_x - min_x) as usize * end_y.saturating_sub(min_y.max(self.rows.start)) as usize
     }
 
     #[cold]

@@ -20,21 +20,6 @@ fn eligible(options: &RenderOptions, textures: Option<&TextureSet>) -> bool {
         && textures.is_some_and(|set| !set.has_effects() && !set.has_entity_texture_passes())
 }
 
-fn overlaps(triangles: &[Triangle], [width, height]: [u32; 2], camera: &Camera) -> bool {
-    if triangles.len() < 65536 {
-        return false;
-    }
-    let area = triangles
-        .iter()
-        .step_by(triangles.len() / 128)
-        .map(|t| {
-            let [x, y, u, v] = bounds(&t.cpu_geometry(camera).0);
-            (u - x) * (v - y)
-        })
-        .sum::<f64>();
-    area >= 0.15 * f64::from(width) * f64::from(height)
-}
-
 pub(super) fn render_memory(
     tiles: &[Mutex<StreamTile>],
     triangles: &[Triangle],
@@ -42,16 +27,24 @@ pub(super) fn render_memory(
     workers: &Workers,
     textures: Option<&TextureSet>,
     camera: &Camera,
-    tile_size: u32,
+    bins: Option<super::BinSet>,
 ) {
     if triangles.is_empty() {
         return;
     }
-    let width = options.internal_width();
-    let height = options.internal_height();
-    let broad = overlaps(triangles, [width, height], camera);
-    if broad
-        && triangles.len() <= 1 << 20
+    if let Some(bins) = bins {
+        let touched: Vec<_> = (0..bins.len()).filter(|&i| !bins.is_empty(i)).collect();
+        super::render_stream_translucent(
+            tiles, triangles, &bins, &touched, options, workers, textures, camera,
+        );
+        return;
+    }
+    let tile_size = super::effective_tile_size(
+        options.internal_width(),
+        options.internal_height(),
+        options.tile_size,
+    );
+    if triangles.len() <= 1 << 20
         && eligible(options, textures)
         && resolve(
             tiles,
@@ -66,43 +59,35 @@ pub(super) fn render_memory(
     }
     // Bound replication to one index list per worker for broad triangles
     // that require the general shader.
-    if broad {
-        let boxes: Vec<_> = triangles
+    let boxes: Vec<_> = triangles
+        .iter()
+        .map(|t| bounds(&t.cpu_geometry(camera).0))
+        .collect();
+    workers.for_each(tiles, |tile| {
+        let mut tile = tile.lock().expect("stream tile mutex poisoned");
+        let job = tile.job;
+        let indices: Vec<_> = boxes
             .iter()
-            .map(|t| bounds(&t.cpu_geometry(camera).0))
+            .enumerate()
+            .filter_map(|(i, &[x, y, u, v])| {
+                (u >= f64::from(job.x0)
+                    && v >= f64::from(job.y0)
+                    && x < f64::from(job.x0 + job.width)
+                    && y < f64::from(job.y0 + job.height))
+                .then_some(i)
+            })
             .collect();
-        workers.for_each(tiles, |tile| {
-            let mut tile = tile.lock().expect("stream tile mutex poisoned");
-            let job = tile.job;
-            let indices: Vec<_> = boxes
-                .iter()
-                .enumerate()
-                .filter_map(|(i, &[x, y, u, v])| {
-                    (u >= f64::from(job.x0)
-                        && v >= f64::from(job.y0)
-                        && x < f64::from(job.x0 + job.width)
-                        && y < f64::from(job.y0 + job.height))
-                    .then_some(i)
-                })
-                .collect();
-            if !indices.is_empty() {
-                super::render_translucent_tile(
-                    &mut tile,
-                    triangles,
-                    indices.into_iter(),
-                    options,
-                    textures,
-                    camera,
-                );
-            }
-        });
-        return;
-    }
-    let bins = super::bin_triangles(triangles, width, height, tile_size, camera);
-    let touched: Vec<_> = (0..bins.len()).filter(|&i| !bins.is_empty(i)).collect();
-    super::render_stream_translucent(
-        tiles, triangles, &bins, &touched, options, workers, textures, camera,
-    );
+        if !indices.is_empty() {
+            super::render_translucent_tile(
+                &mut tile,
+                triangles,
+                indices.into_iter(),
+                options,
+                textures,
+                camera,
+            );
+        }
+    });
 }
 
 struct Face<'a> {
