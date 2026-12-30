@@ -6,6 +6,7 @@ use blockscope_scene::Entity;
 pub(crate) struct Templates(Vec<Vec<Option<Template>>>);
 
 pub(super) struct Template {
+    pub(super) mode: FaceMode,
     pub(super) scale: Option<[f32; 3]>,
     offset: [f64; 3],
     quads: Vec<EntityQuad>,
@@ -70,6 +71,7 @@ impl Template {
         let offset = crate::display::display_offset(display, entity);
         let mut quads = Vec::new();
         let mut extrema = [[f64::INFINITY; 3], [f64::NEG_INFINITY; 3]];
+        let mut mode = FaceMode::Fixed;
         let result = crate::display::try_display_quads(
             entity,
             display,
@@ -81,7 +83,8 @@ impl Template {
             version,
             offset.map(|v| -v),
             None,
-            |quad| {
+            |quad, scale| {
+                mode = FaceMode::Display(scale);
                 if quads.len() >= remaining || quad.billboard != BillboardMode::None {
                     return Err(());
                 }
@@ -110,6 +113,7 @@ impl Template {
             return None;
         }
         Some(Self {
+            mode,
             scale: crate::display::display_scale(entity),
             offset,
             quads,

@@ -46,7 +46,7 @@ pub fn display_quads(
         data_version,
         world,
         None,
-        |quad| {
+        |quad, _| {
             quads.push(quad);
             Ok::<_, std::convert::Infallible>(())
         },
@@ -67,7 +67,7 @@ pub(crate) fn try_display_quads<E>(
     data_version: i32,
     world: [f64; 3],
     scale: Option<[f32; 3]>,
-    mut emit: impl FnMut(EntityQuad) -> Result<(), E>,
+    mut emit: impl FnMut(EntityQuad, blockscope_mesh::DisplayScale) -> Result<(), E>,
 ) -> Result<DisplayOutput, E> {
     let mut output = DisplayOutput::default();
     let (transformation, valid) = transformation(variant.transform.as_ref(), entity, scale);
@@ -115,10 +115,7 @@ pub(crate) fn try_display_quads<E>(
             .unwrap_or(3) as u8;
         DisplayScale::Reduced { shift, thin_axis }
     };
-    let mut emit = |mut quad: EntityQuad| {
-        quad.display_scale = scale;
-        emit(quad)
-    };
+    let mut emit = |quad| emit(quad, scale);
     match variant.display_kind {
         DisplayKind::Item => {
             let Some(value) = variant.source.get(&entity.data) else {

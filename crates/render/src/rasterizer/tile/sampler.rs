@@ -15,7 +15,7 @@ impl<'a> Sampler<'a> {
         filter: TextureFilter,
         [a, b, c]: &[[f64; 3]; 3],
         uv: &[[f32; 2]; 3],
-        pixel_over_area: f64,
+        supersample: f64,
         sampling: Sampling,
     ) -> Option<Self> {
         if sampling == Sampling::Average {
@@ -27,12 +27,13 @@ impl<'a> Sampler<'a> {
         }
         // Invert the projected triangle basis. The gradient of each UV
         // component measures its own footprint per final output pixel.
+        let pixel_over_area = supersample / super::edge(*a, *b, *c).abs();
         let footprint = std::array::from_fn(|i| {
             let u = f64::from(uv[1][i] - uv[0][i]);
             let v = f64::from(uv[2][i] - uv[0][i]);
             let x = u * (c[1] - a[1]) - v * (b[1] - a[1]);
             let y = v * (b[0] - a[0]) - u * (c[0] - a[0]);
-            (x * x + y * y).sqrt() * pixel_over_area.abs()
+            (x * x + y * y).sqrt() * pixel_over_area
         });
         Some(Self {
             texture: set.minified(id, footprint)?,

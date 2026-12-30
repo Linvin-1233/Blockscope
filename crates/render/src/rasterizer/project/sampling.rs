@@ -12,7 +12,7 @@ pub(in crate::rasterizer) enum Sampling {
 
 impl Sampling {
     pub(in crate::rasterizer) fn for_quad(quad: &Quad, camera: &Camera) -> Self {
-        match quad.display_scale {
+        match quad.display_scale() {
             DisplayScale::None => Self::Regular,
             DisplayScale::Enlarged => Self::Edges,
             // A subpixel block axis needs the last mip across the entire
@@ -38,7 +38,7 @@ impl Sampling {
         world: &[[f64; 3]; 4],
         points: &mut [[f64; 3]; 4],
     ) -> bool {
-        let DisplayScale::Reduced { thin_axis, .. } = quad.display_scale else {
+        let DisplayScale::Reduced { thin_axis, .. } = quad.display_scale() else {
             return false;
         };
         let axis = thin_axis as usize;

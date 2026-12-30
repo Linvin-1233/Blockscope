@@ -92,6 +92,8 @@ pub enum QuadNormal {
     /// First of three vectors: fixed normal, page-local pivot and model normal.
     /// The corresponding float position pair holds fixed vertices and offsets.
     ModelBillboard(u32),
+    DisplayAxis([i8; 3], DisplayScale),
+    DisplayFloat(u32, DisplayScale),
 }
 
 /// One face of a rigid camera-facing model. Every face uses the same page-local
@@ -138,7 +140,6 @@ pub struct Quad {
     pub layer: RenderLayer,
     pub shade: bool,
     pub billboard: BillboardMode,
-    pub display_scale: DisplayScale,
 }
 
 impl Quad {
@@ -212,7 +213,6 @@ impl Quad {
             layer,
             shade,
             billboard: BillboardMode::None,
-            display_scale: Default::default(),
         }
     }
 
@@ -245,7 +245,28 @@ impl Quad {
             layer,
             shade,
             billboard: BillboardMode::Center,
-            display_scale: Default::default(),
+        }
+    }
+
+    /// Keep display sampling with the packed orientation, leaving ordinary
+    /// block faces and the public quad fields unchanged.
+    pub fn with_display_scale(mut self, scale: DisplayScale) -> Self {
+        self.normal = match self.normal {
+            QuadNormal::Axis(n) | QuadNormal::DisplayAxis(n, _) => {
+                QuadNormal::DisplayAxis(n, scale)
+            }
+            QuadNormal::Float(n) | QuadNormal::DisplayFloat(n, _) => {
+                QuadNormal::DisplayFloat(n, scale)
+            }
+            model => model,
+        };
+        self
+    }
+
+    pub fn display_scale(&self) -> DisplayScale {
+        match self.normal {
+            QuadNormal::DisplayAxis(_, scale) | QuadNormal::DisplayFloat(_, scale) => scale,
+            _ => DisplayScale::None,
         }
     }
 
@@ -295,10 +316,10 @@ impl Quad {
 
     pub fn normal_with(&self, float_normals: &[[f32; 3]]) -> [f32; 3] {
         match self.normal {
-            QuadNormal::Axis(axis) => axis.map(f32::from),
-            QuadNormal::Float(index) | QuadNormal::ModelBillboard(index) => {
-                float_normals[index as usize]
-            }
+            QuadNormal::Axis(axis) | QuadNormal::DisplayAxis(axis, _) => axis.map(f32::from),
+            QuadNormal::Float(index)
+            | QuadNormal::DisplayFloat(index, _)
+            | QuadNormal::ModelBillboard(index) => float_normals[index as usize],
         }
     }
 
@@ -717,7 +738,6 @@ mod tests {
             layer: RenderLayer::Opaque,
             shade: false,
             billboard: BillboardMode::Center,
-            display_scale: Default::default(),
         };
         let mesh = Mesh {
             pages: vec![MeshPage {

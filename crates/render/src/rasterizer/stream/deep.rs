@@ -554,7 +554,7 @@ fn resolve(
                     TextureFilter::Nearest,
                     &points,
                     &uvs,
-                    camera.supersample / area,
+                    camera.supersample,
                     t.sampling,
                 )
                 .unwrap()

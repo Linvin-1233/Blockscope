@@ -43,6 +43,11 @@ impl Samples {
     }
 
     pub(super) fn push(&mut self, index: usize, depth: f64, color: [f32; 4], additive: bool) {
+        // Both tile sorting and row replay must ignore invisible coverage.
+        // Additive passes use RGB even when their source alpha is zero.
+        if !additive && color[3] <= 0. {
+            return;
+        }
         self.lists[index].push(Fragment {
             depth,
             color,

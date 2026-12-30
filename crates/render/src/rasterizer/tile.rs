@@ -456,7 +456,7 @@ impl TileBuffer<'_> {
                     filter,
                     points,
                     uvs,
-                    inverse * self.camera.supersample,
+                    self.camera.supersample,
                     sampling,
                 )
             } else {

@@ -1,12 +1,12 @@
 use super::*;
 use crate::block_entity::{DetailSnapshot, DetailTarget, prepare_details};
-use crate::mesh::PageIndex;
+use crate::mesh::{FaceMode, PageIndex};
 use crate::snapshot::{Record, Summary, Templates, records, visit_records};
 use crate::texture::TextureOffsets;
 use crate::{EntityQuad, PageBuilder, TextureSources};
 use blockscope_mesh::{
-    MeshBatchSink, MeshPage, MeshStatistics, MeshStream, ModelBillboard, ModelQuad,
-    block_render_bounds, check_page_budget,
+    MeshBatchSink, MeshPage, MeshStatistics, MeshStream, ModelQuad, block_render_bounds,
+    check_page_budget,
 };
 use std::ops::{ControlFlow, Deref};
 
@@ -337,7 +337,7 @@ impl Supplement {
                 &SignAudit::default(),
                 &self.templates,
                 records.iter().copied(),
-                |_, origin, quad, model| batch.push(origin, quad, model),
+                |_, origin, quad, mode| batch.push(origin, quad, mode),
             )?;
         }
         batch.flush()?;
@@ -346,7 +346,7 @@ impl Supplement {
                 scene,
                 &self.resources.items,
                 self.resources.text.as_ref(),
-                |origin, quad| batch.push(origin, quad, None),
+                |origin, quad, mode| batch.push(origin, quad, mode),
             )?;
             batch.flush()?;
         }
@@ -365,13 +365,13 @@ impl<F> Batch<'_, F> {
         &mut self,
         origin: [i32; 3],
         quad: &EntityQuad,
-        model: Option<ModelBillboard>,
+        mode: FaceMode,
     ) -> Result<(), ReplayError<E>>
     where
         F: MeshBatchSink<E>,
     {
         const BATCH_QUADS: usize = 4096;
-        if model.is_none()
+        if !matches!(mode, FaceMode::Model(_))
             && quad.billboard == blockscope_mesh::BillboardMode::None
             && !self
                 .sink
@@ -379,7 +379,7 @@ impl<F> Batch<'_, F> {
         {
             return Ok(());
         }
-        self.builder.push_with_model(origin, quad, model)?;
+        self.builder.push_face(origin, quad, mode)?;
         if self.builder.quad_count() == BATCH_QUADS {
             self.flush()?;
         }
