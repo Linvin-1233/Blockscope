@@ -69,12 +69,13 @@ fn stats_human_summary_omits_air_from_the_block_list() {
 
 #[test]
 fn bench_json_parses() {
-    let file = write_fixture(&basic_fixture());
+    let file = write_fixture(&stone_pair_fixture());
     let path = file.path().to_str().unwrap();
 
     let output = run(&[
         "bench",
         path,
+        "--greedy-mesh",
         "--width",
         "64",
         "--height",
@@ -89,6 +90,8 @@ fn bench_json_parses() {
     assert!(output.status.success());
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(report["iterations"], 1);
+    assert_eq!(report["meshBytes"], 0, "streaming retains no full mesh");
+    assert_eq!(report["mesh"]["quads"], 10);
     assert!(report["renderMs"]["median"].as_f64().unwrap() >= 0.0);
     assert!(report["renderStatistics"]["triangles"].as_u64().unwrap() > 0);
     assert!(report["pngBytes"].as_u64().unwrap() > 0);

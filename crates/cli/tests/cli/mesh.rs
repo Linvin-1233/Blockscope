@@ -28,6 +28,35 @@ fn mesh_json_parses() {
 }
 
 #[test]
+fn greedy_hint_keeps_still_geometry_and_pixels() {
+    let file = write_fixture(&stone_pair_fixture());
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("pair.png");
+    let render = |extra: &[&str]| {
+        let mut args = vec![
+            "render",
+            file.path().to_str().unwrap(),
+            "--width",
+            "97",
+            "--height",
+            "97",
+            "--output",
+            path.to_str().unwrap(),
+            "--json",
+        ];
+        args.extend_from_slice(extra);
+        let output = run(&args);
+        assert!(output.status.success(), "{output:?}");
+        let stats: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        (stats["triangles"].clone(), std::fs::read(&path).unwrap())
+    };
+    let plain = render(&[]);
+    let hinted = render(&["--greedy-mesh"]);
+    assert_eq!(hinted.0, plain.0);
+    assert_eq!(hinted.1, plain.1);
+}
+
+#[test]
 fn greedy_mesh_flag_merges_flat_faces() {
     let file = write_fixture(&stone_pair_fixture());
     let path = file.path().to_str().unwrap();
