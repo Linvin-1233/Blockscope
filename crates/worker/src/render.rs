@@ -138,6 +138,9 @@ pub(super) fn render_response(
                 MaterialSet::open(source).map_err(ApiError::from_material)
             })
             .transpose()?;
+        let budget = request_materials
+            .as_ref()
+            .map(|m| m.source().texture_budget_scope(MAX_TEXTURE_BYTES));
         let prepared = prepare_scene_stream(
             &scene,
             request_materials.as_ref(),
@@ -165,10 +168,11 @@ pub(super) fn render_response(
         if let ControlFlow::Break(error) = flow {
             return Err(ApiError::from_render(error));
         }
-        (
-            renderer.finish().map_err(ApiError::from_render)?,
-            prepared.report,
-        )
+        let output = renderer.finish();
+        if let Some(budget) = budget {
+            budget.check().map_err(ApiError::from_material)?;
+        }
+        (output.map_err(ApiError::from_render)?, prepared.report)
     };
     drop(scene);
     match format {

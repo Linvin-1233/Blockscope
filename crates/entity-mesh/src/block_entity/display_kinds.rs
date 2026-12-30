@@ -37,7 +37,7 @@ pub(super) fn append<E: From<EntityMeshError>>(
     items: &ItemSnapshot,
     text: Option<&TextSnapshot>,
     version: i32,
-    mut emit_text: impl FnMut(&TextureSet, EntityQuad) -> Result<(), E>,
+    mut emit_display: impl FnMut(&TextureSet, EntityQuad, FaceMode) -> Result<(), E>,
 ) -> Result<(), E> {
     // Each ordinary renderer starts at its own local origin and uses its own
     // immutable texture table. The spawner transform wraps that entire result.
@@ -129,36 +129,27 @@ pub(super) fn append<E: From<EntityMeshError>>(
             {
                 return Ok(());
             }
-            let display = if let (DisplayKind::Text, Some(fonts)) = (variant.display_kind, text) {
-                // Text can span many batches within a single saved preview.
-                crate::display::try_display_quads(
-                    entity,
-                    variant,
-                    Some(blocks),
-                    Some(items),
-                    text,
-                    0,
-                    0,
-                    version,
-                    [0.0; 3],
-                    |quad| {
-                        let quad = place(target, fonts.textures(), quad)?;
-                        emit_text(target, quad)
-                    },
-                )?
-            } else {
-                crate::display_quads(
-                    entity,
-                    variant,
-                    Some(blocks),
-                    Some(items),
-                    text,
-                    0,
-                    0,
-                    version,
-                    [0.0; 3],
-                )
+            let source = match variant.display_kind {
+                DisplayKind::Block => Some(blocks.textures()),
+                DisplayKind::Item => Some(items.textures()),
+                DisplayKind::Text => text.map(TextSnapshot::textures),
             };
+            let display = crate::display::try_display_quads(
+                entity,
+                variant,
+                Some(blocks),
+                Some(items),
+                text,
+                0,
+                0,
+                version,
+                [0.0; 3],
+                None,
+                |quad, scale| {
+                    let quad = place(target, source.expect("display has a texture source"), quad)?;
+                    emit_display(target, quad, FaceMode::Display(scale))
+                },
+            )?;
             if display.missing_item {
                 output.diagnostic(
                     MISSING_ITEM,
@@ -189,15 +180,7 @@ pub(super) fn append<E: From<EntityMeshError>>(
                     "spawn_data.entity.transformation: invalid display transform/billboard",
                 );
             }
-            let source = match variant.display_kind {
-                DisplayKind::Block => blocks.textures(),
-                DisplayKind::Item => items.textures(),
-                DisplayKind::Text => match text {
-                    Some(text) => text.textures(),
-                    None => return Ok(()),
-                },
-            };
-            (display.quads, source)
+            return Ok(());
         }
         (ResolvedModel::Special, VariantModel::Special(variant)) => {
             let special = crate::build_special(

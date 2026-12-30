@@ -74,6 +74,16 @@ impl<'a> StreamingRenderer<'a> {
 }
 
 impl MeshBatchSink<RenderError> for BatchedRenderer<'_, '_> {
+    fn keep_entity_face(&self, normal: [f32; 3], texture: u16) -> bool {
+        super::super::project::visible_normal(
+            &self.renderer.camera,
+            normal,
+            self.renderer.textures,
+            texture,
+        )
+        .is_some()
+    }
+
     fn prepare(&mut self, workers: usize, quads: usize) -> Option<impl FnOnce() + Send + '_> {
         let PendingProjection::Untried { last_batch } = self.projection else {
             return None;

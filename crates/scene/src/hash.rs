@@ -53,10 +53,8 @@ impl Scene {
 
             hash_u8(&mut hasher, region.states.bits());
             hash_u64(&mut hasher, region.states.volume());
-            hash_u64(&mut hasher, region.states.longs().len() as u64);
-            for value in region.states.longs() {
-                hash_u64(&mut hasher, *value as u64);
-            }
+            let (pattern, repeats) = region.states.word_pattern();
+            hash_words(&mut hasher, pattern, repeats);
 
             hash_u64(&mut hasher, region.block_entities.len() as u64);
             for entity in &region.block_entities {
@@ -136,12 +134,8 @@ fn hash_nbt(hasher: &mut Sha256, value: &NbtValue) {
                 hasher.update(value.to_be_bytes());
             }
         }
-        NbtValue::LongArray(values) => {
-            hash_u64(hasher, values.len() as u64);
-            for value in values {
-                hasher.update(value.to_be_bytes());
-            }
-        }
+        NbtValue::LongArray(values) => hash_words(hasher, values, 1),
+        NbtValue::RepeatedLongArray(values, repeats) => hash_words(hasher, values, *repeats),
     }
 }
 
@@ -173,6 +167,20 @@ fn hash_u32(hasher: &mut Sha256, value: u32) {
 
 fn hash_u64(hasher: &mut Sha256, value: u64) {
     hasher.update(value.to_be_bytes());
+}
+
+fn hash_words(hasher: &mut Sha256, words: &[i64], repeats: usize) {
+    hash_u64(hasher, words.len() as u64 * repeats as u64);
+    if repeats == 1 {
+        for &word in words {
+            hasher.update(word.to_be_bytes());
+        }
+    } else {
+        let bytes: Vec<_> = words.iter().flat_map(|w| w.to_be_bytes()).collect();
+        for _ in 0..repeats {
+            hasher.update(&bytes);
+        }
+    }
 }
 
 fn hash_i32(hasher: &mut Sha256, value: i32) {

@@ -92,6 +92,8 @@ pub enum QuadNormal {
     /// First of three vectors: fixed normal, page-local pivot and model normal.
     /// The corresponding float position pair holds fixed vertices and offsets.
     ModelBillboard(u32),
+    DisplayAxis([i8; 3], DisplayScale),
+    DisplayFloat(u32, DisplayScale),
 }
 
 /// One face of a rigid camera-facing model. Every face uses the same page-local
@@ -111,6 +113,19 @@ pub enum BillboardMode {
     Vertical,
     Horizontal,
     Center,
+}
+
+/// Whole-display scale survives splitting the model into separate faces.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DisplayScale {
+    #[default]
+    None,
+    Enlarged,
+    /// Upper bound on the shortest block axis, in powers of one half.
+    Reduced {
+        shift: u8,
+        thin_axis: u8,
+    },
 }
 
 /// A renderable quad with its vertices and uniform material and lighting attributes.
@@ -233,6 +248,28 @@ impl Quad {
         }
     }
 
+    /// Keep display sampling with the packed orientation, leaving ordinary
+    /// block faces and the public quad fields unchanged.
+    pub fn with_display_scale(mut self, scale: DisplayScale) -> Self {
+        self.normal = match self.normal {
+            QuadNormal::Axis(n) | QuadNormal::DisplayAxis(n, _) => {
+                QuadNormal::DisplayAxis(n, scale)
+            }
+            QuadNormal::Float(n) | QuadNormal::DisplayFloat(n, _) => {
+                QuadNormal::DisplayFloat(n, scale)
+            }
+            model => model,
+        };
+        self
+    }
+
+    pub fn display_scale(&self) -> DisplayScale {
+        match self.normal {
+            QuadNormal::DisplayAxis(_, scale) | QuadNormal::DisplayFloat(_, scale) => scale,
+            _ => DisplayScale::None,
+        }
+    }
+
     pub fn model_billboard(&self, page: &MeshPage) -> Option<ModelBillboard> {
         let (QuadNormal::ModelBillboard(n), QuadPositions::Float(p)) =
             (&self.normal, &self.positions)
@@ -279,10 +316,10 @@ impl Quad {
 
     pub fn normal_with(&self, float_normals: &[[f32; 3]]) -> [f32; 3] {
         match self.normal {
-            QuadNormal::Axis(axis) => axis.map(f32::from),
-            QuadNormal::Float(index) | QuadNormal::ModelBillboard(index) => {
-                float_normals[index as usize]
-            }
+            QuadNormal::Axis(axis) | QuadNormal::DisplayAxis(axis, _) => axis.map(f32::from),
+            QuadNormal::Float(index)
+            | QuadNormal::DisplayFloat(index, _)
+            | QuadNormal::ModelBillboard(index) => float_normals[index as usize],
         }
     }
 

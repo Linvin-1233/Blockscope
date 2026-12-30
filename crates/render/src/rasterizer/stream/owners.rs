@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 #[cfg(test)]
 mod cost_test;
 pub(super) mod empty;
+mod repeated;
 mod spans;
 mod sparse;
 mod thin;
@@ -21,6 +22,13 @@ const ALWAYS: u8 = 4;
 const CULLS_NEIGHBOR: u8 = 8;
 
 mod cost;
+
+fn uncertain_water_surface(camera: &Camera) -> bool {
+    // Waterlogged source corners range from (8/9)*10/13 to 1.
+    // A shallower view could make either top triangle edge-on.
+    let [dx, dy, dz] = camera.forward().map(f64::abs);
+    dy < 0.32 * (dx + dz) + 0.02
+}
 
 // Screen coordinates in blocks. Keep triangles whose area might collapse
 // after page-local f32 addition or compact glass projection. Each endpoint
@@ -129,6 +137,12 @@ impl StreamingRenderer<'_> {
             required || page_clip,
             &self.workers,
         );
+        if budget.is_some()
+            && scene.statistics.non_air == scene.statistics.volume
+            && let Some(mask) = repeated::select(self, scene, snapshot)
+        {
+            return Some(Owners::Grid { min, size, mask });
+        }
         // A byte per cell and at most two bitmaps coexist. Reserve another
         // MiB for row spans, chunk descriptors and material witnesses.
         if coverage_only
@@ -195,12 +209,7 @@ impl StreamingRenderer<'_> {
                 let fluid = is_pure_fluid(state);
                 let solid = !state.is_air() && !fluid && full_cube(&b);
                 let mut flag = u8::from(solid) | (u8::from(b.occludes()) * CULLS_NEIGHBOR);
-                let [dx, dy, dz] = self.camera.forward().map(f64::abs);
-                // Waterlogged source corners range from (8/9)*10/13 to 1.
-                // A shallower view could make either top triangle edge-on.
-                let fluid_guard =
-                    fluid || (needs_water_style(state) && dy < 0.32 * (dx + dz) + 0.02);
-                if fluid_guard {
+                if fluid || (uncertain_water_surface(&self.camera) && needs_water_style(state)) {
                     flag |= ALWAYS;
                 }
                 for &v in b
@@ -420,6 +429,19 @@ enum Owners {
 }
 
 impl OwnerFilter for Owners {
+    fn model_faces(&self, p: [i64; 3], region: usize, palette: usize, count: usize) -> u64 {
+        match self {
+            Self::Sparse(s) => s.model_faces(p, region, palette, count),
+            _ if self.visible(p, region, palette) => u64::MAX,
+            _ => 0,
+        }
+    }
+    fn candidates(&self, p: [i32; 3]) -> Option<[u16; 256]> {
+        match self {
+            Self::Sparse(s) => s.candidates(p),
+            _ => None,
+        }
+    }
     fn rows(&self, origin: [i32; 3]) -> Option<[u16; 256]> {
         let Self::Grid { min, size, mask } = self else {
             return None;

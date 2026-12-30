@@ -51,3 +51,23 @@ impl PageInput {
         }
     }
 }
+
+// A surviving owner reads only the 3x3x3 neighbourhood. Expand its row
+// before resolving any cells, including across page and region boundaries.
+pub(super) fn halo(rows: &[u16; 256]) -> [u32; GRID * GRID] {
+    let mut out = [0; GRID * GRID];
+    for (i, &bits) in rows.iter().enumerate() {
+        if bits == 0 {
+            continue;
+        }
+        let x = u32::from(bits);
+        let span = x | (x << 1) | (x << 2);
+        let start = i / PAGE * GRID + i % PAGE;
+        for y in 0..3 {
+            for z in 0..3 {
+                out[start + y * GRID + z] |= span;
+            }
+        }
+    }
+    out
+}

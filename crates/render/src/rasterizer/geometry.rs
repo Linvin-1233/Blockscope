@@ -63,7 +63,7 @@ fn exceeds_edge_error(
     // outside its mathematical box. In the tile's floor/ceil scan window an
     // edge determinant has O(eps * span²) absolute error. Dividing by the
     // area gives the barycentric error; one further span bounds its position
-    // error. Leave uncertain candidates to the original closed-edge tests.
+    // error. Leave uncertain candidates to the layer's edge tests.
     let span = (xmax - xmin).max(ymax - ymin) + margin;
     area.is_finite() && gap * area > 64.0 * f64::EPSILON * span * span * span
 }
@@ -72,7 +72,11 @@ fn exceeds_edge_error(
 // truncating these shifted bounds keeps a quarter pixel of slack on each side.
 // Retain the full scan window if edge roundoff could consume that slack.
 pub(super) fn sample_bounds(points: &[[f64; 3]; 3], area: f64) -> [i32; 4] {
-    let bbox @ [x0, y0, x1, y1] = bounds(points);
+    sample_rect(bounds(points), area)
+}
+
+#[inline]
+pub(super) fn sample_rect(bbox @ [x0, y0, x1, y1]: [f64; 4], area: f64) -> [i32; 4] {
     if exceeds_edge_error(bbox, 2.0, area.abs(), 0.25) {
         [
             (x0 + 0.25) as i32,
@@ -110,7 +114,16 @@ pub(super) fn edge(a: [f64; 3], b: [f64; 3], point: [f64; 3]) -> f64 {
     (b[0] - a[0]) * (point[1] - a[1]) - (b[1] - a[1]) * (point[0] - a[0])
 }
 
-pub(crate) fn open_edge(a: [f64; 3], b: [f64; 3], positive: bool) -> bool {
+pub(crate) fn open_edges([a, b, c]: [[f64; 3]; 3], positive: bool) -> [bool; 3] {
+    [(b, c), (c, a), (a, b)].map(|(u, v)| open_edge(u, v, positive))
+}
+
+#[inline]
+pub(crate) fn on_open_edge(w: [f64; 3], open: [bool; 3]) -> bool {
+    ((w[0] == 0.) & open[0]) | ((w[1] == 0.) & open[1]) | ((w[2] == 0.) & open[2])
+}
+
+fn open_edge(a: [f64; 3], b: [f64; 3], positive: bool) -> bool {
     if positive {
         a[1] < b[1] || (a[1] == b[1] && a[0] > b[0])
     } else {

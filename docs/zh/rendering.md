@@ -48,6 +48,8 @@ PNG 原点位于左上角，屏幕 Y 轴与 `U` 反向。深度越小，表面�
 
 ## CPU 可见性与透明混合
 
+CPU 光栅化和 DDA 对半透明三角形采用左上规则：包含上边和左边的采样点，排除下边和右边的采样点。相邻面的共边或四边形对角线上的采样点只由一个三角形覆盖。普通不透明面和镂空面仍采用闭边规则。
+
 普通单面四边形满足 `dot(normal, F) >= 0` 时会被剔除。光栅器把投影后的候选面分到相交的屏幕块。默认块边长为 `clamp(ceil(√(W × H × S² / 1024)), 8, 64)` 个内部像素，与线程数无关。示例中块边长为 32。每块独立保存四通道 `f32` 颜色和 `f64` 深度。
 
 1. 三角形边函数沿扫描线缩小候选区间，在 `(i + 0.5, j + 0.5)` 测试覆盖，并用重心坐标插值。`pixelsTested` 统计实际测试的片元，`pixelsWritten` 统计写入次数。同一位置可能被多次覆盖，两者均不表示最终可见像素数。
@@ -91,7 +93,7 @@ DDA 对每个内部采样点发出一条平行射线，沿网格分层跳过空�
 
 普通表面按每条射线的实际交点排序。四边形共享对角线只计一次，折叠面则可能有两个不同交点。最近的不透明面或通过 alpha 测试的镂空面截断后面的命中。前方半透明层从近到远累积：初始透射率 `T = 1`，每层贡献 `T × alpha × rgb`，再令 `T = T × (1 - alpha)`。剩余透射率用于终止面；没有终止面时用于背景。交点顺序、共享边覆盖和投影精度都可能使 DDA 与 CPU 光栅图不同。
 
-CLI 在创建输出前准备实体、物品和告示牌文字，调用 `DdaRenderer::new_with_supplement`。库里的 `DdaRenderer::new` 只处理方块，遇到保留的实体或方块实体记录会报 `DDA_UNSUPPORTED_CONTENT`。`--ignore-block-entity-nbt` 会丢掉告示牌文字等细节，从截断的 `TileEntities` 恢复时还可能丢掉后续记录。资产要求见[命令行指南](/zh/user/cli)。
+CLI 在创建输出前准备实体、物品和告示牌文字，调用 `DdaRenderer::new_with_supplement`。库里的 `DdaRenderer::new` 只处理方块，遇到保留的实体或方块实体记录会报 `DDA_UNSUPPORTED_CONTENT`。`--ignore-block-entity-nbt` 会丢掉告示牌文字等细节，仍会拒绝截断的列表。资产要求见[命令行指南](/zh/user/cli)。
 
 DDA 的 JSON 单独报告 `supplementalGeometry`、`sectionsSkipped`、`subcellsSkipped` 和 `cellsVisited`。`indexBytes` 是准备阶段的分配峰值，`peakWorkingBytes` 包括工作线程的受计量内存，`peakPixelBytes` 单列像素缓冲区。它们不能直接相加当作进程峰值。
 

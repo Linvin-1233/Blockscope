@@ -4,7 +4,7 @@ use crate::block_entity_registry::{
 use crate::diagnostics::{
     EntityMeshDiagnostic, MISSING_ITEM, MISSING_MODEL, MISSING_SPECIAL, MISSING_TEXTURE,
 };
-use crate::mesh::{PageIndex, page_origin};
+use crate::mesh::{FaceMode, PageIndex, page_origin};
 use crate::snapshot::Summary;
 use crate::{EntityMesh, EntityMeshError, EntityMeshLimits, EntityQuad, PageBuilder, Transform};
 use blockscope_item::{ItemSnapshot, ItemStack};
@@ -358,7 +358,7 @@ impl DetailSnapshot {
         scene: &Scene,
         items: &ItemSnapshot,
         text: Option<&TextSnapshot>,
-        mut emit: impl FnMut([i32; 3], &EntityQuad) -> Result<(), E>,
+        mut emit: impl FnMut([i32; 3], &EntityQuad, FaceMode) -> Result<(), E>,
     ) -> Result<(), E> {
         // TextureSet shares pixels and reuses existing IDs when appending the
         // same item/display snapshot. Only the per-replay lookup is mutable.
@@ -384,7 +384,7 @@ impl DetailSnapshot {
                         q.transform(placement);
                         // An inflated marker may straddle several page boundaries.
                         if page_origin(q.positions[0])? == origin {
-                            emit(origin, &q)?;
+                            emit(origin, &q, FaceMode::Fixed)?;
                         }
                     }
                     continue;
@@ -396,7 +396,7 @@ impl DetailSnapshot {
                     surfaces::emit(&mut output, state, layers);
                 }
                 let v = version(scene, region);
-                let mut submit = |mut q: EntityQuad| {
+                let mut submit = |mut q: EntityQuad, mode| {
                     if q.texture != NO_TEXTURE {
                         q.texture = *self
                             .remap
@@ -404,7 +404,7 @@ impl DetailSnapshot {
                             .ok_or_else(|| EntityMeshError::texture("unprepared detail texture"))?;
                     }
                     q.transform(placement);
-                    emit(origin, &q)
+                    emit(origin, &q, mode)
                 };
                 displays::append(
                     &mut output,
@@ -416,8 +416,9 @@ impl DetailSnapshot {
                     state,
                     &block.data,
                     v,
-                    |_, quad| submit(quad),
+                    |_, quad, mode| submit(quad, mode),
                 )?;
+                let mut submit = |quad| submit(quad, FaceMode::Fixed);
                 self.pistons
                     .replay(&mut output, state, &block.data, &mut submit)?;
                 for q in output.quads.drain(..) {
@@ -549,43 +550,44 @@ pub(crate) fn prepare_details(
             let placement = Transform::translation(world);
             let before = summary.statistics.quads;
             summary.statistics.block_entities += 1;
-            let mut submit = |record: DetailRecord, mut q: EntityQuad, textures: &TextureSet| {
-                if !visible {
-                    return Ok(());
-                }
-                quad_budget = quad_budget.checked_sub(1).ok_or_else(|| {
-                    EntityMeshError::limit(
-                        "block detail geometry exceeds cumulative quad/vertex budget",
-                    )
-                })?;
-                q.transform(placement);
-                let origin = page_origin(match record {
-                    DetailRecord::Marker(..) => q.positions[0],
-                    DetailRecord::Block(..) => world,
-                })?;
-                match &mut target {
-                    DetailTarget::Full { .. } => builder.push_entity(origin, &q)?,
-                    DetailTarget::Stream(plan) => {
-                        plan.index.push(&remaining, origin, record)?;
-                        plan.requires_cpu |= q.billboard != BillboardMode::None
-                            || textures.entity_texture_pass(q.texture).is_some();
-                        plan.uses_portal |= textures.portal_inputs(q.texture).is_some();
+            let mut submit =
+                |record: DetailRecord, mut q: EntityQuad, textures: &TextureSet, mode| {
+                    if !visible {
+                        return Ok(());
                     }
-                }
-                if q.texture != NO_TEXTURE && used.insert(q.texture) {
-                    texture_order.push(q.texture);
-                }
-                summary.statistics.add_quad(q.layer);
-                for p in &q.positions {
-                    for (axis, coordinate) in p.iter().enumerate() {
-                        let bounds = &mut summary.bounds;
-                        bounds.min[axis] = bounds.min[axis].min(coordinate.floor() as i64);
-                        bounds.max_exclusive[axis] =
-                            bounds.max_exclusive[axis].max(coordinate.ceil() as i64);
+                    quad_budget = quad_budget.checked_sub(1).ok_or_else(|| {
+                        EntityMeshError::limit(
+                            "block detail geometry exceeds cumulative quad/vertex budget",
+                        )
+                    })?;
+                    q.transform(placement);
+                    let origin = page_origin(match record {
+                        DetailRecord::Marker(..) => q.positions[0],
+                        DetailRecord::Block(..) => world,
+                    })?;
+                    match &mut target {
+                        DetailTarget::Full { .. } => builder.push_face(origin, &q, mode)?,
+                        DetailTarget::Stream(plan) => {
+                            plan.index.push(&remaining, origin, record)?;
+                            plan.requires_cpu |= q.billboard != BillboardMode::None
+                                || textures.entity_texture_pass(q.texture).is_some();
+                            plan.uses_portal |= textures.portal_inputs(q.texture).is_some();
+                        }
                     }
-                }
-                Ok::<_, EntityMeshError>(())
-            };
+                    if q.texture != NO_TEXTURE && used.insert(q.texture) {
+                        texture_order.push(q.texture);
+                    }
+                    summary.statistics.add_quad(q.layer);
+                    for p in &q.positions {
+                        for (axis, coordinate) in p.iter().enumerate() {
+                            let bounds = &mut summary.bounds;
+                            bounds.min[axis] = bounds.min[axis].min(coordinate.floor() as i64);
+                            bounds.max_exclusive[axis] =
+                                bounds.max_exclusive[axis].max(coordinate.ceil() as i64);
+                        }
+                    }
+                    Ok::<_, EntityMeshError>(())
+                };
             let record = DetailRecord::Block(r_index, index);
             displays::append(
                 &mut output,
@@ -597,8 +599,11 @@ pub(crate) fn prepare_details(
                 state,
                 &b.data,
                 v,
-                |textures, quad| submit(record, quad, textures),
+                |textures, quad, mode| submit(record, quad, textures, mode),
             )?;
+            let mut submit = |record, quad, textures: &TextureSet| {
+                submit(record, quad, textures, FaceMode::Fixed)
+            };
             // A moving piston never has the buffered surfaces of other details.
             // Send its baked model faces directly through the shared geometry budget.
             piston_models.append(

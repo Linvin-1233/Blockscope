@@ -393,8 +393,10 @@ pub(crate) fn decode_limits(force: bool, ignore_block_entity_nbt: bool) -> Decod
             // NBT lengths are signed i32. The decoder checks the actual
             // payload and byte budget before allocating an array.
             max_array_len: i32::MAX as usize,
-            max_tags: 100_000_000,
-            max_total_bytes: 1 << 40,
+            max_tags: 1_000_000_000,
+            max_list_len: i32::MAX as usize,
+            // Keep the work allowance separate from retained NBT storage.
+            max_total_bytes: 8 << 30,
             ignore_block_entity_nbt,
             ..DecodeLimits::default()
         }
@@ -409,9 +411,11 @@ pub(crate) fn decode_limits(force: bool, ignore_block_entity_nbt: bool) -> Decod
 pub(crate) fn scene_limits(force: bool) -> LitematicLimits {
     if force {
         LitematicLimits {
-            max_regions: 4096,
+            compact_layers: true,
+            max_regions: usize::MAX,
             max_volume_per_region: 1_000_000_000_000,
             max_total_volume: 1_000_000_000_000,
+            max_entities: i32::MAX as usize,
             ..LitematicLimits::default()
         }
     } else {
@@ -567,7 +571,11 @@ fn entity_mesh_limits(mesh_limits: &MeshLimits) -> EntityMeshLimits {
     // memory-budgeted mesh limit must also govern entity geometry.
     let defaults = EntityMeshLimits::default();
     EntityMeshLimits {
-        max_entities: defaults.max_entities,
+        max_entities: if mesh_limits.max_quads == usize::MAX {
+            usize::MAX
+        } else {
+            defaults.max_entities
+        },
         max_quads: mesh_limits.max_quads,
         max_vertices: mesh_limits.max_vertices,
         max_pages: defaults.max_pages,
@@ -596,6 +604,18 @@ pub(crate) fn build_scene_entity_mesh(
         ));
     }
     Ok(prepared)
+}
+
+pub(crate) fn load_render_scene(path: &Path, args: crate::LimitArgs) -> Result<Scene, CliError> {
+    let mut limits = decode_limits(args.force_limits, args.ignore_block_entity_nbt);
+    // A bounded stream may contain much more invisible data than the 512 MiB
+    // retained NBT budget. Only local still renders get this work allowance.
+    if !args.force_limits {
+        limits.max_decompressed_bytes = 16 << 30;
+    }
+    let input = read_file_limited(path, limits.max_input_bytes)?;
+    let file = LitematicFile::parse_for_render(&input, &limits, &scene_limits(args.force_limits))?;
+    Ok(file.into_scene()?)
 }
 
 pub(crate) fn load_scene(

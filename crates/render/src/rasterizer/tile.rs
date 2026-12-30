@@ -1,11 +1,12 @@
 mod hidden;
-mod sampler;
+pub(super) mod order;
+pub(super) mod sampler;
 pub(super) use hidden::{DepthTile, guarded_quad_coverage};
 
 use super::TileProgress;
 use super::bin::{BinSet, TileJob};
-use super::geometry::{edge, open_edge, sample_bounds, to_u8};
-use super::project::{QuadPoint, QuadRender, QuadTable, Triangle, vertex_color};
+use super::geometry::{edge, on_open_edge, open_edges, sample_bounds, to_u8};
+use super::project::{QuadPoint, QuadRender, QuadTable, Sampling, Triangle, vertex_color};
 use crate::{Background, RenderOptions};
 use blockscope_material::{EntityTexturePass, TextureFilter, TextureSet};
 use blockscope_mesh::{NO_TEXTURE, RenderLayer, decode_uv};
@@ -143,22 +144,13 @@ pub(super) fn render_tile(
             tile.rasterize_table_quad(quads, index);
         }
 
-        let mut translucent: Vec<(u32, &Triangle)> = triangle_bins
+        let mut translucent: Vec<_> = triangle_bins
             .get(job.index)
             .iter()
             .enumerate()
-            .map(|(order, &index)| (order as u32, &translucent_triangles[index as usize]))
+            .map(|(order, &index)| (order, &translucent_triangles[index as usize]))
             .collect();
-        translucent.sort_unstable_by(|(left_order, left), (right_order, right)| {
-            right
-                .depth_key
-                .total_cmp(&left.depth_key)
-                .then_with(|| left_order.cmp(right_order))
-        });
-
-        for (_, triangle) in translucent {
-            tile.rasterize_translucent(triangle);
-        }
+        tile.draw_glass(&mut translucent);
     }
 
     let mut rgba = vec![0u8; pixel_count * 4];
@@ -238,7 +230,7 @@ const DIRECT_SCAN_WIDTH: i32 = 4;
 
 // For coordinates within the i32 raster range, crossing and edge evaluation
 // differ by O(epsilon * 2^32) pixels near a sample. Leave much more slack
-// than that and use the exact closed-edge test to trim both endpoints.
+// than that and use the layer's edge rule to trim both endpoints.
 const SPAN_MARGIN: f64 = 1.0 / 256.0;
 
 /// One triangle edge prepared for per-row span estimation.
@@ -309,31 +301,6 @@ impl RowEdge {
 }
 
 impl TileBuffer<'_> {
-    pub(super) fn rasterize_translucent(&mut self, triangle: &Triangle) {
-        let colors = triangle.colors();
-        let uvs = triangle.uvs();
-        let (points, plane) = triangle.cpu_geometry(self.camera);
-        if triangle.texture == NO_TEXTURE {
-            self.rasterize_triangle::<false>(
-                &points,
-                &colors,
-                &uvs,
-                triangle.texture,
-                RenderLayer::Translucent,
-                plane,
-            );
-        } else {
-            self.rasterize_triangle::<true>(
-                &points,
-                &colors,
-                &uvs,
-                triangle.texture,
-                RenderLayer::Translucent,
-                plane,
-            );
-        }
-    }
-
     pub(super) fn rasterize_table_quad(&mut self, table: &QuadTable, index: u32) {
         match table {
             QuadTable::Planar(quads) => self.rasterize_quad(&quads.get(index)),
@@ -344,7 +311,8 @@ impl TileBuffer<'_> {
 
     pub(super) fn rasterize_quad<P: QuadPoint>(&mut self, quad: &QuadRender<P>) {
         let [a, b, c, d] = quad.points.map(QuadPoint::to_f64);
-        let plane = crate::depth::Plane::unpack(quad.plane, &[a, b, c]);
+        let plane = crate::depth::Plane::unpack(quad.plane & 3, &[a, b, c]);
+        let sampling = Sampling::decode(quad.plane >> 2);
         let ordinary = quad.texture == NO_TEXTURE
             || self.textures.is_none_or(|set| {
                 set.entity_texture_pass(quad.texture).is_none()
@@ -371,7 +339,25 @@ impl TileBuffer<'_> {
         let mut draw = |points, i, j| {
             let colors = [colors[0], colors[i], colors[j]];
             let uvs = [uvs[0], uvs[i], uvs[j]];
-            if textured {
+            // Keep per-sample glass lists, display filtering and special
+            // passes out of the ordinary opaque/cutout inner loop.
+            if textured
+                && ordinary
+                && sampling == Sampling::Regular
+                && quad.layer != RenderLayer::Translucent
+                && !self.counters.samples_enabled
+            {
+                self.rasterize_triangle_impl::<true, false, true>(
+                    &points,
+                    &colors,
+                    &uvs,
+                    quad.texture,
+                    quad.layer,
+                    plane,
+                    sampling,
+                    None,
+                );
+            } else if textured {
                 self.rasterize_triangle::<true>(
                     &points,
                     &colors,
@@ -379,6 +365,7 @@ impl TileBuffer<'_> {
                     quad.texture,
                     quad.layer,
                     plane,
+                    sampling,
                 );
             } else {
                 self.rasterize_triangle::<false>(
@@ -388,6 +375,7 @@ impl TileBuffer<'_> {
                     quad.texture,
                     quad.layer,
                     plane,
+                    sampling,
                 );
             }
         };
@@ -399,6 +387,7 @@ impl TileBuffer<'_> {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn rasterize_triangle<const TEXTURED: bool>(
         &mut self,
         points: &[[f64; 3]; 3],
@@ -407,19 +396,21 @@ impl TileBuffer<'_> {
         texture: u16,
         layer: RenderLayer,
         plane: Option<crate::depth::Plane>,
+        sampling: Sampling,
     ) {
         if self.counters.samples_enabled {
-            self.rasterize_triangle_impl::<TEXTURED, true>(
-                points, colors, uvs, texture, layer, plane,
+            self.rasterize_triangle_impl::<TEXTURED, true, false>(
+                points, colors, uvs, texture, layer, plane, sampling, None,
             );
         } else {
-            self.rasterize_triangle_impl::<TEXTURED, false>(
-                points, colors, uvs, texture, layer, plane,
+            self.rasterize_triangle_impl::<TEXTURED, false, false>(
+                points, colors, uvs, texture, layer, plane, sampling, None,
             );
         }
     }
 
-    fn rasterize_triangle_impl<const TEXTURED: bool, const DIAGNOSTIC: bool>(
+    #[allow(clippy::too_many_arguments)]
+    fn rasterize_triangle_impl<const TEXTURED: bool, const DIAGNOSTIC: bool, const BLOCK: bool>(
         &mut self,
         points: &[[f64; 3]; 3],
         colors: &[[f32; 4]; 3],
@@ -427,6 +418,8 @@ impl TileBuffer<'_> {
         texture: u16,
         layer: RenderLayer,
         plane: Option<crate::depth::Plane>,
+        sampling: Sampling,
+        mut samples: Option<&mut order::Samples>,
     ) {
         let [p0, p1, p2] = *points;
         let area = edge(p0, p1, p2);
@@ -461,18 +454,35 @@ impl TileBuffer<'_> {
         let local_x0 = self.x0 as i32;
         let local_y0 = self.y0 as i32;
         let width = self.width as usize;
-        let textures = if TEXTURED { self.textures } else { None };
-        let portal = textures
+        let textures = if TEXTURED && texture != NO_TEXTURE {
+            self.textures
+        } else {
+            None
+        };
+        let effects = if BLOCK { None } else { textures };
+        let portal = effects
             .filter(|set| set.has_effects())
             .and_then(|set| set.portal_effect(texture));
-        let pass = textures.and_then(|set| set.entity_texture_pass(texture));
-        let open = [
-            open_edge(p1, p2, positive),
-            open_edge(p2, p0, positive),
-            open_edge(p0, p1, positive),
-        ];
+        let pass = effects.and_then(|set| set.entity_texture_pass(texture));
+        let half_open =
+            !BLOCK && (layer == RenderLayer::Translucent || sampling != Sampling::Regular);
+        let open = open_edges(*points, positive);
         let filter = self.filter;
-        let sampled_texture = textures.and_then(|set| sampler::Sampler::new(set, texture, filter));
+        let sampled_texture = textures.and_then(|set| {
+            if !BLOCK && sampling.filtered() {
+                sampler::Sampler::display(
+                    set,
+                    texture,
+                    filter,
+                    points,
+                    uvs,
+                    self.camera.supersample,
+                    sampling,
+                )
+            } else {
+                sampler::Sampler::new(set, texture, filter)
+            }
+        });
         let mut tested = 0u64;
         let mut depth_rejected = 0u64;
         let mut written = 0u64;
@@ -524,6 +534,9 @@ impl TileBuffer<'_> {
                 let w0 = t0 - edge0.dy * (px - edge0.ax);
                 let w1 = t1 - edge1.dy * (px - edge1.ax);
                 let w2 = t2 - edge2.dy * (px - edge2.ax);
+                if half_open && on_open_edge([w0, w1, w2], open) {
+                    return false;
+                }
                 if positive {
                     w0 >= 0.0 && w1 >= 0.0 && w2 >= 0.0
                 } else {
@@ -609,11 +622,7 @@ impl TileBuffer<'_> {
                 ];
 
                 if let (Some(pass), Some(textures)) = (pass, textures) {
-                    if [w0, w1, w2]
-                        .into_iter()
-                        .zip(open)
-                        .any(|(weight, open)| weight == 0.0 && open)
-                    {
+                    if on_open_edge([w0, w1, w2], open) {
                         continue;
                     }
                     let uv = std::array::from_fn(|i| {
@@ -624,11 +633,16 @@ impl TileBuffer<'_> {
                         continue;
                     };
                     match pass {
-                        EntityTexturePass::DragonEyes { additive: true } => {
-                            blend_additive(color_slot, fragment)
-                        }
-                        EntityTexturePass::DragonEyes { additive: false } => {
-                            blend(color_slot, fragment)
+                        EntityTexturePass::DragonEyes { additive } => {
+                            if let Some(lists) = samples.as_deref_mut() {
+                                let i = (py as usize - self.y0 as usize) * width
+                                    + (sample_x as usize - self.x0 as usize);
+                                lists.push(i, depth, fragment, additive);
+                            } else if additive {
+                                blend_additive(color_slot, fragment);
+                            } else {
+                                blend(color_slot, fragment);
+                            }
                         }
                         _ => {
                             *color_slot = fragment;
@@ -658,7 +672,11 @@ impl TileBuffer<'_> {
                     continue;
                 }
 
-                if layer == RenderLayer::Translucent {
+                if !BLOCK && let Some(lists) = samples.as_deref_mut() {
+                    let i = (py as usize - self.y0 as usize) * width
+                        + (sample_x as usize - self.x0 as usize);
+                    lists.push(i, depth, color, false);
+                } else if !BLOCK && layer == RenderLayer::Translucent {
                     blend(color_slot, color);
                 } else {
                     *color_slot = color;
@@ -726,76 +744,4 @@ pub(crate) fn blend_additive(destination: &mut [f32; 4], source: [f32; 4]) {
 mod coverage;
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::Camera;
-    use blockscope_scene::Bounds;
-
-    #[test]
-    fn local_reject_counters_reconstruct_every_tested_sample() {
-        let options = RenderOptions {
-            width: 64,
-            height: 64,
-            yaw: 0.0,
-            elevation: 0.0,
-            supersample: 1,
-            ..Default::default()
-        };
-        let camera = Camera::new(
-            &Bounds {
-                min: [0; 3],
-                max_exclusive: [1, 1, 1],
-            },
-            &options,
-        )
-        .unwrap();
-        let mut colors = vec![[0.0; 4]; 64 * 64];
-        let mut depths = vec![f64::INFINITY; 64 * 64];
-        let mut counters = TileCounters::new();
-        // Exercise the diagnostic implementation even though the process-wide
-        // switch is normally absent under parallel tests.
-        counters.samples_enabled = true;
-        let mut tile = TileBuffer {
-            camera: &camera,
-            x0: 0,
-            y0: 0,
-            width: 64,
-            height: 64,
-            colors: &mut colors,
-            depths: &mut depths,
-            counters: &mut counters,
-            textures: None,
-            filter: TextureFilter::Nearest,
-        };
-        let color = [[1.0; 4]; 3];
-        let uvs = [[0.0; 2]; 3];
-        let near = [[0., 0., 1.], [0., 1., 1.], [1., 1., 1.]].map(|p| camera.project(p));
-        let far = [[0., 0., 0.], [0., 1., 0.], [1., 1., 0.]].map(|p| camera.project(p));
-        tile.rasterize_triangle::<false>(
-            &near,
-            &color,
-            &uvs,
-            NO_TEXTURE,
-            RenderLayer::Opaque,
-            None,
-        );
-        tile.rasterize_triangle::<false>(&far, &color, &uvs, NO_TEXTURE, RenderLayer::Opaque, None);
-        tile.depths.fill(f64::INFINITY);
-        tile.rasterize_triangle::<false>(
-            &far,
-            &[[1., 1., 1., 0.]; 3],
-            &uvs,
-            NO_TEXTURE,
-            RenderLayer::Cutout,
-            None,
-        );
-        assert!(counters.samples[0].depth_rejected > 0);
-        assert!(counters.samples[1].texture_rejected > 0);
-        for class in counters.samples {
-            assert_eq!(
-                class.tested,
-                class.depth_rejected + class.texture_rejected + class.written
-            );
-        }
-    }
-}
+mod tests;

@@ -1,4 +1,68 @@
+## PR 55 review
+
+- [x] B1 NBT 清單、陣列成長不超過計帳容量，截斷輸入仍分段配置。
+- [x] B2 mipmap 配置前檢查額度，重用不重複計帳。
+- [x] B3 serve 計入快取後才產生的貼圖。
+- [x] 比對兩台機器的 12 執行緒分段耗時、峰值與 PNG，完成檢查和回覆。
+
+## Final scenes review
+
+- [x] B1 透明大型取樣不改變一般玻璃順序。
+- [x] B2 SS3 縮小展示面在記憶體與溢寫使用相同材質層級。
+- [x] B3 Quad 與 EntityQuad 保留原有結構字面值與完整解構。
+- [x] B4 實體索引不保留不可見書頁。
+- [x] B5 重複層壓縮不受欄位順序影響。
+- [x] B6 負尺寸與 v1 回退的實體位置和完整解析一致。
+- [x] B7 出圖保留中繼資料與待處理刻驗證。
+- [x] B8 gzip 超過解壓額度回報 NBT_LIMIT_EXCEEDED。
+- [x] 更新雙語限制，核對五張 4K PNG、完整檢查與 PR 草稿。
+
+## CPU 半透明共邊
+
+- [x] B1 一般與縮放面共邊、對角線各混合一次，鄰面不漏蓋。
+- [x] B2 保留不透明面的覆蓋規則。
+- [x] B3 完整網格、串流、溢寫與 deep 一致，保留提前停止證明。
+
+## 正交投影遮擋
+
+- [x] B1 混合狀態共用逐取樣遮罩，鏤空邊界與半透明面不能誤擋。
+- [x] B2 僅解析可能命中的方塊與鄰域，保留提交順序與決定性。
+- [x] B3 9900X 4K SS2 的 11 份 PNG 與參考逐 byte 一致，Tuff 與兩份 HopperDisk 另以 8 緒確認 JSON、啟用決定及建模統計；`cargo xtask check` 通過。
+## 縮放展示實體
+
+- [x] B1 小面依螢幕範圍分桶，保持混合順序。
+- [x] B2 依 UV 各軸縮小倍率選擇含 alpha 的 mipmap，次像素薄片共用末級。
+- [x] B3 共邊與對角線取樣只覆蓋一次，後續已套用到一般建築的半透明面。
+
+## CPU 玻璃方塊
+
+- [x] 分解四個場景：Prism 與 overdraw 以解算為主，dda 與 Tuff 以建模、投影與光柵或溢寫前篩選為主。
+- [x] B1 一般玻璃依深度鍵及提交序反向取樣，僅在四通道位元組確定時略過尾端。
+- [x] B2 小面僅剔除無法命中取樣中心或確定受遮擋者，保留閉邊。
+- [x] B3 八份 4K SS2 參考 PNG 逐 byte 一致，四份主案例另以 8 緒確認；`cargo xtask check` 通過。
+## 大量實體
+
+- [x] B1 重複的實體保留位置與順序，依實際配置計費，原始數量仍受限。
+- [x] B2 顯示實體套用 16 元素矩陣。
+- [x] B3 串流重播保留既有 4K 與合成案例的 PNG，驗證兩個視角。
+## Huge projection
+
+- [x] B1 Keep the default region limit and accept 4097 small regions with `--force-limits`.
+- [x] B2 Bound retained packed data before allocation; preserve random reads, counts and hashes.
+- [x] B3 Render visible pages with their neighbours and compare five 4K SS2 references.
+
+## 串流讀取投影
+
+- [x] B1 讀完整串 gzip，驗證最後成員的校驗碼。
+- [x] B2 略過不可見資料時，配置量不隨解壓量增加。
+- [x] B3 略過區段仍檢查截斷、長度與深度。
+- [x] B4 驗證 12345、4K SS2 與合成案例；三份大型投影及五份合成案例的 PNG 與 f843141 逐位元組相同。
+
 ## CPU stills integration
+
+- [x] 解除深層透明三角形數量限制；每面只溢寫一次，分區解算，單列超額時分批合併取樣。
+
+- [x] 大型半透明面命中處依取樣深度排序；保留一般玻璃原有順序與深層合成的位元組判定。
 
 - [x] 每個視角寫完即關閉 PNG；由監督程序按次清理暫存目錄，保留整批成功後才發布的行為。
 
@@ -151,13 +215,11 @@
 
 **Status:** Active
 
-<<<<<<< Updated upstream
 - [x] PR 48 review: overlap final cell owner
 - [x] PR 48 review: moving piston DDA supplement/replace
 - [x] PR 48 review: custom furnace minecart preload
 - [x] PR 48 review: custom catalog pig/arrow
 - [x] PR 48 review: audit consumed/unchecked keys match before redaction
-=======
 - [x] Remove the rejected selector specification and its review task.
 - [x] Validate existing auto on six scene types and twelve configurations,
       with 192 successful renders. Reproduce GPU misselection in all three
@@ -173,7 +235,6 @@
       Single release run per backend, DDA 455.20 s / 600.12 MiB versus CPU
       exact streaming 19.08 s / 589.86 MiB. 2,889 pixels differ in RGB
       (maximum channel delta 70), with identical alpha and coverage.
->>>>>>> Stashed changes
 
 - [x] Preserve exact sample coverage of reversible transparent quads in table,
       tiled spill and banded CPU rendering. Check compact storage, translated
@@ -2917,6 +2978,11 @@ For implementation evidence and the outstanding private benchmark, see the V1 ch
 - [x] 在有界暫存內量測小圖，核對材質與變換。
 - [x] 依深度鍵與提交順序逐取樣重播，用浮點區間證明可略過遠層。
 - [x] 小圖與局部完整重播對照後，逐級驗證 4K SS2。9900X 兩趟 2.605／2.668 秒，無溢寫。
+
+## 重複小模型
+
+- [x] 量測篩選、建模與繪圖，縮減不覆蓋取樣或已被遮住的方塊。3.8 億格保留 20,650,419 格，9900X 由 104.72 秒降至 6.77 秒。
+- [x] 核對 4K SS2 七張圖片及六個對照場景各兩趟耗時與記憶體；欄杆場景單緒與四緒的篩選位圖、RGBA 相同。
 
 ## Metal timestamp ordering and compact WBOIT
 

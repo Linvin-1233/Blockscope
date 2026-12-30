@@ -155,6 +155,7 @@ impl<'a> BandRenderer<'a> {
             return Err(RenderError::invalid("band output layout mismatch"));
         }
         let o = self.options;
+        let mipmaps = crate::rasterizer::MipmapCheck::new(self.textures);
         let (w, h) = (o.internal_width(), o.internal_height());
         let cols = w.div_ceil(self.size);
         let max_tiles = self
@@ -209,6 +210,7 @@ impl<'a> BandRenderer<'a> {
                 })
                 .map_err(|e| RenderError::temp_storage(e.to_string()))?;
             match &parts {
+                TranslucentParts::Rows(_) => unreachable!("band storage uses tile buckets"),
                 TranslucentParts::Memory(t) => {
                     if !t.is_empty() {
                         let mut window = make_bins();
@@ -257,6 +259,7 @@ impl<'a> BandRenderer<'a> {
             peak = peak.max(bytes);
             replay_time += start.elapsed();
             let start = Instant::now();
+            mipmaps.check()?;
             sink.push(band.start, band.end - band.start, &pixels)?;
             encode_time += start.elapsed();
         }

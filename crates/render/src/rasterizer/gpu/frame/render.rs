@@ -275,8 +275,13 @@ impl GpuFrameSession<'_> {
             translucent_us = elapsed_us(translucent_started);
         } else if let Some(translucent) = &self.translucent {
             let mut triangles = Vec::new();
-            translucent.project(&camera, &mut statistics, &mut triangles);
             let mut store = TranslucentStore::new(depth_min, depth_max);
+            translucent.project(
+                &camera,
+                &mut statistics,
+                &mut triangles,
+                &mut store.parallel,
+            );
             if let Err(error) = store.push_many(triangles) {
                 return Err(draw::temp_storage_failure(error));
             }

@@ -43,7 +43,7 @@ pub use policy::{
 
 use bin::{bin_quads, bin_triangles, effective_tile_size, tile_jobs, worker_count};
 pub(crate) use downsample::downsample;
-pub(crate) use geometry::{open_edge, quad_bounds, quad_misses_sample_grid};
+pub(crate) use geometry::{on_open_edge, open_edges, quad_bounds, quad_misses_sample_grid};
 use gpu::{GpuFailure, try_render as try_gpu_render};
 use pixel_counters::PixelCounters;
 use project::{QuadRender, QuadTable, Triangle, project_mesh_pages};
@@ -395,6 +395,7 @@ fn render_mesh_internal(
     let threads = worker_count(options.threads, mesh.pages.len());
     let (quads, translucent) =
         project_mesh_pages(mesh, &camera, options, textures, &mut statistics, threads);
+    let mipmaps = MipmapCheck::new(textures);
     let rgba = rasterize(
         &camera,
         &quads,
@@ -404,12 +405,28 @@ fn render_mesh_internal(
         textures,
         progress,
     );
+    mipmaps.check()?;
     Ok(RenderOutput {
         width: options.width,
         height: options.height,
         rgba,
         statistics,
     })
+}
+
+struct MipmapCheck<'a>(Option<&'a TextureSet>, u64);
+
+impl<'a> MipmapCheck<'a> {
+    fn new(textures: Option<&'a TextureSet>) -> Self {
+        Self(textures, textures.map_or(0, TextureSet::mipmap_failures))
+    }
+
+    fn check(&self) -> Result<(), RenderError> {
+        if self.0.is_some_and(|set| set.mipmap_failures() != self.1) {
+            return Err(RenderError::too_large("mipmaps exceed texture budget"));
+        }
+        Ok(())
+    }
 }
 
 fn rasterize(

@@ -122,7 +122,7 @@ The default, `--encoder auto`, probes hardware encoders at the output size and f
 | --- | --- |
 | `--no-entities` | Hide ordinary entities and their attachments. Keep sign text. |
 | `--no-block-entity-details` | Hide details that depend on saved block-entity data, including sign text. Keep the base models. |
-| `--ignore-block-entity-nbt` | Skip block-entity data while parsing. This removes sign text. Recovery from a truncated list can also skip later records. |
+| `--ignore-block-entity-nbt` | Skip block-entity data while parsing. This removes sign text. Truncated lists are rejected. |
 
 The first two flags act independently and set request defaults for `serve` and `supervise`. The versioned `renderReport` records the effective flags, bounds, statistics, diagnostics, and backend without including raw NBT or texture pixels.
 

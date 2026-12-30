@@ -322,7 +322,7 @@ pub fn prepare_entity_mesh(
             snapshot,
             resources.as_ref(),
             &signs,
-            &mesh.textures,
+            &mut mesh.textures,
             &mut mesh.diagnostics,
             max_texture_bytes,
         )?;
@@ -378,7 +378,8 @@ fn prepare_resources(
         let count = scene
             .regions
             .iter()
-            .try_fold(0usize, |n, r| n.checked_add(r.entities.len()));
+            .enumerate()
+            .try_fold(0usize, |n, (r, _)| n.checked_add(scene.entity_count(r)));
         if count.is_none_or(|count| count > limits.max_entities) {
             return Err(
                 EntityMeshError::limit("entity preparation exceeds entity count limit").into(),
@@ -495,11 +496,11 @@ fn finish_resources(
     snapshot: Option<&MaterialSnapshot>,
     resources: Option<&Resources>,
     signs: &SignAudit,
-    textures: &TextureSet,
+    textures: &mut TextureSet,
     diagnostics: &mut Vec<crate::EntityMeshDiagnostic>,
     max_texture_bytes: u64,
 ) -> Result<crate::SceneResourceReport, ScenePreparationError> {
-    check_textures(textures.bytes(), max_texture_bytes)?;
+    textures.limit_bytes(max_texture_bytes)?;
     let mut report = crate::SceneResourceReport {
         materials: snapshot
             .map(|s| s.diagnostics().clone())
@@ -651,10 +652,14 @@ fn with_snapshot<T>(
 
 fn entity_limits(limits: &MeshLimits) -> EntityMeshLimits {
     EntityMeshLimits {
+        max_entities: if limits.max_quads == usize::MAX {
+            usize::MAX
+        } else {
+            EntityMeshLimits::default().max_entities
+        },
         max_quads: limits.max_quads,
         max_vertices: limits.max_vertices,
         max_pages: limits.max_pages,
-        ..Default::default()
     }
 }
 

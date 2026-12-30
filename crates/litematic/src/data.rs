@@ -6,6 +6,7 @@ use blockscope_scene::{
     PackedIndices,
 };
 use std::collections::BTreeMap;
+mod instances;
 
 /// A region with a canonical palette, validated indices, and auxiliary data.
 #[derive(Debug, Clone, PartialEq)]
@@ -14,6 +15,7 @@ pub struct RegionData {
     pub states: PackedIndices,
     pub block_entities: Vec<BlockEntity>,
     pub entities: Vec<Entity>,
+    pub instances: Vec<blockscope_nbt::EntityInstance>,
     pub pending_block_tick_count: usize,
     pub pending_fluid_tick_count: usize,
     pub diagnostics: Vec<Diagnostic>,
@@ -31,8 +33,10 @@ impl RawRegion {
             volume,
             palette,
             mut block_states,
+            block_state_repetitions,
             block_entities,
             entities,
+            mut instances,
             pending_block_ticks,
             pending_fluid_ticks,
             ..
@@ -47,14 +51,17 @@ impl RawRegion {
             )
         })?;
 
-        let actual = u64::try_from(block_states.len()).map_err(|_| {
-            LitematicError::new(
-                LitematicErrorCode::BlockStateDataLengthMismatch,
-                format!("region '{name}' block state array length does not fit in u64"),
-            )
-        })?;
+        let actual = block_states
+            .len()
+            .checked_mul(block_state_repetitions)
+            .ok_or_else(|| {
+                LitematicError::new(
+                    LitematicErrorCode::BlockStateDataLengthMismatch,
+                    format!("region '{name}' block state array length does not fit in u64"),
+                )
+            })? as u64;
 
-        if actual < expected {
+        if actual < expected || (block_state_repetitions != 1 && actual != expected) {
             return Err(LitematicError::new(
                 LitematicErrorCode::BlockStateDataLengthMismatch,
                 format!(
@@ -87,12 +94,14 @@ impl RawRegion {
             block_states.shrink_to_fit();
         }
 
-        let states = PackedIndices::new(bits, block_states, volume).ok_or_else(|| {
-            LitematicError::new(
-                LitematicErrorCode::BlockStateDataLengthMismatch,
-                format!("region '{name}' packed state array is inconsistent"),
-            )
-        })?;
+        let states =
+            PackedIndices::from_pattern(bits, block_states, volume, block_state_repetitions)
+                .ok_or_else(|| {
+                    LitematicError::new(
+                        LitematicErrorCode::BlockStateDataLengthMismatch,
+                        format!("region '{name}' packed state array is inconsistent"),
+                    )
+                })?;
 
         validate_indices(&states, palette.len(), size_abs, &name)?;
 
@@ -127,15 +136,28 @@ impl RawRegion {
             &mut diagnostics,
         )?;
 
-        let entities = parse_entities(
-            format_version,
-            entities,
-            size,
-            size_abs,
-            max_coordinate,
-            &name,
-            &mut diagnostics,
-        );
+        let entities = if instances.is_empty() {
+            parse_entities(
+                format_version,
+                entities,
+                size,
+                size_abs,
+                max_coordinate,
+                &name,
+                &mut diagnostics,
+            )
+        } else {
+            instances::parse(
+                format_version,
+                entities,
+                &mut instances,
+                size,
+                size_abs,
+                max_coordinate,
+                &name,
+                &mut diagnostics,
+            )
+        };
         let pending_block_tick_count = pending_block_ticks.values.len();
         let pending_fluid_tick_count = pending_fluid_ticks.values.len();
 
@@ -158,6 +180,7 @@ impl RawRegion {
             states,
             block_entities,
             entities,
+            instances,
             pending_block_tick_count,
             pending_fluid_tick_count,
             diagnostics,
@@ -317,7 +340,8 @@ fn validate_indices(
         // ignore final padding and preserve the exact first error position.
         const LOW: u64 = 0x5555_5555_5555_5555;
         states
-            .longs()
+            .word_pattern()
+            .0
             .iter()
             .position(|&word| {
                 let word = word as u64;

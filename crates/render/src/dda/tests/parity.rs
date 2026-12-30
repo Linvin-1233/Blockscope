@@ -9,15 +9,8 @@ use std::sync::{Arc, Mutex};
 
 use crate::rasterizer::trace::{Fragment, fragments};
 
-fn replay(
-    input: &[Fragment],
-    average: bool,
-    closed: bool,
-) -> (Vec<(usize, usize, usize)>, [u8; 4]) {
+fn replay(input: &[Fragment], average: bool) -> (Vec<(usize, usize, usize)>, [u8; 4]) {
     let mut hits = input.to_vec();
-    if !closed {
-        hits.dedup_by(|a, b| a.id.0 == b.id.0 && a.id.1 == b.id.1 && b.diagonal);
-    }
     let stop = hits
         .iter()
         .filter(|h| h.solid)
@@ -50,20 +43,19 @@ fn exceptions(
     x: u32,
     y: u32,
     raster: [u8; 4],
-) -> [bool; 3] {
+) -> [bool; 2] {
     let exact = fragments(m, c, o, None, x, y, false);
-    let base = replay(&exact, false, false);
-    let avg = replay(&exact, true, false);
-    let both = replay(&exact, true, true);
+    let base = replay(&exact, false);
+    let avg = replay(&exact, true);
     let rounded = (o.precision == crate::RenderPrecision::Fast)
-        .then(|| replay(&fragments(m, c, o, None, x, y, true), true, true));
-    let cpu = rounded.as_ref().unwrap_or(&both);
+        .then(|| replay(&fragments(m, c, o, None, x, y, true), true));
+    let cpu = rounded.as_ref().unwrap_or(&avg);
     assert!(
         close(cpu.1, raster),
         "CPU replay {x},{y} {:?} vs {raster:?}",
         cpu.1
     );
-    [base.0 != avg.0, avg.0 != both.0, &both != cpu]
+    [base.0 != avg.0, &avg != cpu]
 }
 
 fn close(a: [u8; 4], b: [u8; 4]) -> bool {
@@ -195,7 +187,7 @@ fn ordinary_pixels_and_hits_match_both_references() {
         let identities = super::texture::identities(&r, &m);
         let cpu = crate::render_mesh(&s, &m, &o).unwrap();
         let mut differences = 0;
-        let mut causes = [0; 3];
+        let mut causes = [0; 2];
         let mut union = 0;
         let mut max_delta = [0; 4];
         let mut coverage = 0;
@@ -217,7 +209,7 @@ fn ordinary_pixels_and_hits_match_both_references() {
                 }
                 coverage += usize::from((actual[3] > 0) != (raster[3] > 0));
                 if proof.contains(&true) {
-                    for j in 0..3 {
+                    for j in 0..causes.len() {
                         causes[j] += usize::from(proof[j]);
                     }
                     union += 1;
@@ -476,7 +468,7 @@ fn exact_translucent_edges_match_both_references_in_memory_and_on_disk() {
 }
 
 #[test]
-fn controlled_translucent_exceptions_have_independent_witnesses() {
+fn translucent_diagonal_matches_and_sort_and_precision_differences_have_witnesses() {
     for case in 0..3 {
         let s = if case == 0 {
             scene(vec![region(
@@ -523,7 +515,7 @@ fn controlled_translucent_exceptions_have_independent_witnesses() {
         let i = 4 * (x + y * 64) as usize;
         let raster = cpu.rgba[i..i + 4].try_into().unwrap();
         let mask = exceptions(&m, &c, &cpu_options, x, y, raster);
-        assert!(mask[case], "{case} {mask:?}");
+        assert_eq!(mask, [case == 0, case == 2]);
         let mut replay = hits.clone();
         match case {
             0 => {
@@ -533,7 +525,8 @@ fn controlled_translucent_exceptions_have_independent_witnesses() {
             }
             1 => {
                 assert_eq!(hits.len(), 1);
-                replay.push(hits[0]);
+                assert_eq!(raster, [255, 0, 0, 128]);
+                assert_eq!(raster, expected);
             }
             _ => {
                 let px = c.project([8.125 / 16., 0., 0.])[0];
@@ -551,10 +544,12 @@ fn controlled_translucent_exceptions_have_independent_witnesses() {
                 );
             }
         }
-        assert_ne!(
-            expected, raster,
-            "fixture {case} needs to expose a difference"
-        );
+        if case != 1 {
+            assert_ne!(
+                expected, raster,
+                "fixture {case} needs to expose a difference"
+            );
+        }
         assert!(
             close(compose(&replay, [0.; 4]), raster),
             "CPU replay case {case}"

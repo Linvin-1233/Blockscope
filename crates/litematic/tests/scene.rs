@@ -73,6 +73,50 @@ fn builds_scene_statistics_and_bounds() {
 }
 
 #[test]
+fn repeated_layers_fit_the_retained_budget_and_keep_the_scene_hash() {
+    let layer = [0x5555_5555_5555_5555, 1, 0];
+    let mut words = layer.repeat(8192);
+    let fixture = |words: &[i64]| {
+        let region = region_with_palette(
+            "stack",
+            [0; 3],
+            [32, 8192, 3],
+            None,
+            &[palette_entry("air"), palette_entry("stone")],
+            words,
+        );
+        litematic(7, None, 3700, &[], &[region])
+    };
+    let limits = LitematicLimits {
+        compact_layers: true,
+        ..Default::default()
+    };
+    let budget = DecodeLimits {
+        max_total_bytes: 8192,
+        ..Default::default()
+    };
+    let bytes = fixture(&words);
+    let expected = parse(&bytes);
+    let compact = LitematicFile::parse_bytes(&bytes, &budget, &limits)
+        .unwrap()
+        .into_scene()
+        .unwrap();
+    assert_eq!(compact.scene_hash(), expected.scene_hash());
+    assert_eq!(compact.statistics.non_air, 33 * 8192);
+    let states = &compact.regions[0].states;
+    assert_eq!(states.get(states.volume() - 64), 1);
+    assert_eq!(states.get(states.volume() - 63), 0);
+    *words.last_mut().unwrap() = 1;
+    let changed = fixture(&words);
+    assert!(LitematicFile::parse_for_render(&changed, &budget, &limits).is_err());
+    let scene = LitematicFile::parse_for_render(&changed, &DecodeLimits::default(), &limits)
+        .unwrap()
+        .into_scene()
+        .unwrap();
+    assert_eq!(scene.statistics.non_air, 33 * 8192 + 1);
+}
+
+#[test]
 fn zero_padded_block_states_keep_the_scene_hash() {
     let palette = [
         palette_entry("minecraft:air"),

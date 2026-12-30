@@ -25,6 +25,47 @@ fn minimal() -> Vec<u8> {
 }
 
 #[test]
+fn render_instances_charge_retained_bytes_and_count_every_position() {
+    let lists = RegionLists {
+        entities: (0..4096)
+            .map(|i| entity("minecraft:pig", [i as f64, 0., 0.], [0.; 2]))
+            .collect(),
+        ..Default::default()
+    };
+    let region = region_with_palette_and_lists(
+        "main",
+        [0; 3],
+        [-2, 1, 1],
+        None,
+        &[palette_entry("minecraft:air")],
+        &[0],
+        &lists,
+    );
+    let input = litematic(7, None, 3465, &[], &[region]);
+    let mut nbt = DecodeLimits {
+        max_total_bytes: 200_000,
+        ..Default::default()
+    };
+    let mut limits = LitematicLimits::default();
+    let scene = LitematicFile::parse_for_render(&input, &nbt, &limits)
+        .unwrap()
+        .into_scene()
+        .unwrap();
+    assert_eq!(scene.statistics.entities, 4096);
+    assert!(scene.heap_bytes() < 200_000);
+    limits.max_entities = 4095;
+    assert_eq!(
+        LitematicFile::parse_for_render(&input, &nbt, &limits)
+            .unwrap_err()
+            .code,
+        LitematicErrorCode::ResourceLimit
+    );
+    nbt.max_total_bytes = 80_000;
+    limits.max_entities = 4096;
+    assert!(LitematicFile::parse_for_render(&input, &nbt, &limits).is_err());
+}
+
+#[test]
 fn parses_minimal_litematic() {
     let parsed = parse(&minimal()).unwrap();
 
@@ -188,4 +229,59 @@ fn rejects_bad_position_type() {
     let error = parse(&litematic(7, None, 3700, &metadata("position"), &[region])).unwrap_err();
 
     assert_eq!(error.code, LitematicErrorCode::InvalidRegionBounds);
+}
+
+#[test]
+fn render_keeps_visible_slots_even_when_items_precede_the_owner_id() {
+    use blockscope_nbt::NbtValue;
+    let book = compound_payload(
+        &[
+            string("id", "minecraft:written_book"),
+            int("Slot", 2),
+            compound("tag", &string("pages", &"p".repeat(32_768))),
+        ]
+        .concat(),
+    );
+    let items = list_of_compounds("Items", &[book]);
+    let tiles = ["minecraft:chest", "minecraft:shelf"]
+        .map(|id| compound_payload(&[items.clone(), string("id", id)].concat()));
+    let region = region_with_palette_and_lists(
+        "main",
+        [0; 3],
+        [2, 1, 1],
+        None,
+        &[
+            palette_entry("minecraft:chest"),
+            palette_entry("minecraft:oak_shelf"),
+        ],
+        &[4],
+        &RegionLists {
+            tile_entities: tiles.into(),
+            ..Default::default()
+        },
+    );
+    let input = litematic(7, None, 4600, &[], &[region]);
+    let limits = DecodeLimits {
+        max_total_bytes: 8192,
+        ..DecodeLimits::default()
+    };
+    let file =
+        LitematicFile::parse_for_render(&input, &limits, &LitematicLimits::default()).unwrap();
+    let [NbtValue::Compound(chest), NbtValue::Compound(shelf)] =
+        file.regions[0].block_entities.values.as_slice()
+    else {
+        panic!("missing owners")
+    };
+    assert!(chest.get("Items").is_none());
+    let Some(NbtValue::List(slots)) = shelf.get("Items") else {
+        panic!("missing shelf slots")
+    };
+    let NbtValue::Compound(stack) = &slots.values[0] else {
+        panic!("missing stack")
+    };
+    assert_eq!(stack.get("Slot"), Some(&NbtValue::Int(2)));
+    assert_eq!(
+        stack.get("id"),
+        Some(&NbtValue::String("minecraft:written_book".into()))
+    );
 }

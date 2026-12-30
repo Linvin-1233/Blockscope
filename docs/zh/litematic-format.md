@@ -9,7 +9,7 @@ Litematic 文件按名称保存区域，每个区域具有独立的调色板、�
 
 ## 容器解码与字段
 
-`LitematicFile::parse_bytes` 按文件头识别 gzip、zlib 或未压缩的 NBT。数值按大端序读取；字符串支持 Java 修改版 UTF-8 和标准 UTF-8 四字节序列。正常解码要求根标签后没有多余的解压数据。解压失败、NBT 损坏或超出解码预算时，解析器返回 `INVALID_NBT`。
+`LitematicFile::parse_bytes` 按文件头识别 gzip（包括串接的多个成员）、zlib 或未压缩的 NBT。数值按大端序读取；字符串支持 Java 修改版 UTF-8 和标准 UTF-8 四字节序列。正常解码要求根标签后没有多余的解压数据。解压失败、NBT 损坏或超出解码预算时，解析器返回 `INVALID_NBT`。
 
 根标签和每个区域都是 `Compound`。下表列出常用写法；标量整数字段也接受值在目标范围内的 `Byte`、`Short`、`Int` 或 `Long`。
 
@@ -75,7 +75,7 @@ Litematic 文件按名称保存区域，每个区域具有独立的调色板、�
 - 方块实体缺少有效位置、v1 缺少 `TileNBT` 或列表结构错误：`INVALID_BLOCK_ENTITY`。位置超出 `[0, size)` 则只丢弃该项，报告 `OUT_OF_BOUNDS_BLOCK_ENTITY`。
 - 普通实体缺少有效载荷或位置、坐标非有限或归一化后超过坐标上限：丢弃该项，报告 `INVALID_ENTITY`。`Rotation` 是以度为单位的 `[yaw,pitch]`，默认 `[0,0]`；`Motion` 是可选的三分量速度。两者格式错误时也报告 `INVALID_ENTITY`，但保留实体，分别采用默认朝向或不记录速度。
 
-源码版的 `--no-entities` 隐藏普通实体及其附属物，`--no-block-entity-details` 隐藏依赖 NBT 的细节，如告示牌文字。`--ignore-block-entity-nbt` 则在解码时把 `TileEntities` 读成空列表。若解压后的数据恰在被跳过的列表内截断，之前读到的方块数据仍可能可用；它不能修复损坏的压缩流，也不能恢复跳过的文字。
+源码版的 `--no-entities` 隐藏普通实体及其附属物，`--no-block-entity-details` 隐藏依赖 NBT 的细节，如告示牌文字。`--ignore-block-entity-nbt` 则在解码时把 `TileEntities` 读成空列表。跳过的字段仍须满足长度和嵌套限制，内容必须完整。CLI `render` 会跳过不可见的容器物品和书页，保留可见物品和告示牌文字。其他命令仍使用完整解析器。
 
 ## 区域覆盖与清单统计
 
@@ -113,7 +113,7 @@ Litematic 文件按名称保存区域，每个区域具有独立的调色板、�
 | 作用范围 | `DecodeLimits` / `LitematicLimits` 默认值 |
 | --- | --- |
 | 原始输入 | 64 MiB |
-| 解压后的数据、解码分配预算 | 各 512 MiB，分别检查 |
+| 解压后的数据、解码分配预算 | 各 512 MiB，分别检查。CLI `render` 允许解压 16 GiB，分配预算仍为 512 MiB |
 | NBT 深度、标签数 | 64、4,000,000 |
 | 单个列表、单个数组 | 4,000,000 项、64,000,000 项 |
 | 单个字符串 | 配置上限 1 MiB；文件中的 `u16` 长度最多表示 65,535 字节 |

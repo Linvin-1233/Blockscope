@@ -3,11 +3,13 @@
 //! through the gap between disjoint regions or scans a list of regions.
 use super::*;
 use blockscope_scene::Region;
+mod atlas;
 mod phase;
+mod rays;
 
 const TILE: usize = 64;
 const MAX_REGIONS: usize = 16_384;
-const MAX_FLAGS: usize = 1 << 20;
+const MAX_FLAGS: usize = 1 << 17;
 
 // One ray can span a region larger than the entire speculative budget.
 struct Walk<'a> {
@@ -28,148 +30,76 @@ pub(super) struct Sparse {
     height: usize,
     columns: usize,
     side: usize,
-    tiles: Vec<Vec<f32>>,
-    coarse: Vec<[f32; 16]>,
+    tiles: Vec<Vec<u16>>,
+    depth: Depth,
+    coarse: Vec<[u16; 16]>,
     padding: f64,
     support: [f64; 3],
     coverage_only: bool,
+    segments: bool,
     uncertain: Vec<Vec<bool>>,
-    phase: Option<phase::Table>,
+    atlas: Option<atlas::Palette>,
+}
+
+// Round blocker depths up and candidate depths down. The last code is
+// always open, including when a bound lies outside the encoded interval.
+#[derive(Clone, Copy)]
+struct Depth {
+    start: f64,
+    unit: f64,
+}
+impl Depth {
+    fn new(scene: &Scene, camera: &Camera) -> Self {
+        let d = camera.forward();
+        let start = camera.project(std::array::from_fn(|a| {
+            if d[a] > 0. {
+                scene.bounds.min[a] as f64
+            } else {
+                scene.bounds.max_exclusive[a] as f64
+            }
+        }))[2]
+            - 2.;
+        let span = (0..3)
+            .map(|a| {
+                d[a].abs() * scene.bounds.max_exclusive[a].abs_diff(scene.bounds.min[a]) as f64
+            })
+            .sum::<f64>();
+        Self {
+            start,
+            unit: (span + 4.) / 65534.,
+        }
+    }
+    fn encode(self, z: f64) -> u16 {
+        ((z - self.start) / self.unit) as u16
+    }
+    fn decode(self, z: u16) -> f64 {
+        if z == u16::MAX {
+            f64::INFINITY
+        } else {
+            self.start + (f64::from(z) + 1.) * self.unit
+        }
+    }
 }
 
 struct Projected<'a> {
     region: &'a Region,
     exposed: [bool; 3],
+    open: [bool; 6],
+    uniform: Option<usize>,
     bounds: [usize; 4],
     near: f64,
     offset: usize,
     air: Option<Air>,
 }
 
-// A region-local hierarchy only for sparse packed arrays. Inspect groups
-// of 16 contiguous palette indices at once; unaligned border bits can
-// conservatively turn an empty row into an occupied one.
-struct Air {
-    width: usize,
-    depth: usize,
-    cells: Vec<crate::dda::Occupancy>,
-}
-
-// Range of possible occupied depths per 16x16 screen patch. Skipping a
-// candidate blocker can only retain extra geometry, never remove it.
-struct Intervals {
-    columns: usize,
-    ranges: Vec<[f32; 2]>,
-}
-
-impl Intervals {
-    fn new(renderer: &StreamingRenderer<'_>, region: &Projected<'_>) -> Option<Self> {
-        let air = region.air.as_ref()?;
-        let columns = renderer.width.div_ceil(16) as usize;
-        let rows = renderer.height.div_ceil(16) as usize;
-        let mut ranges = vec![[f32::INFINITY, f32::NEG_INFINITY]; columns * rows];
-        let radius = 8. * 3f64.sqrt();
-        let extent = radius * renderer.camera.scale() + 1.;
-        for (i, mask) in air.cells.iter().enumerate() {
-            if mask.step([0; 3]) == 16 {
-                continue;
-            }
-            let page = [
-                i % air.width,
-                i / air.width / air.depth,
-                i / air.width % air.depth,
-            ];
-            let [x, y, z] = renderer.camera.project(std::array::from_fn(|a| {
-                region.region.origin[a] as f64 + (page[a] * 16 + 8) as f64
-            }));
-            let near = ((z - radius) as f32).next_down();
-            let far = ((z + radius) as f32).next_up();
-            for b in (y - extent) as usize / 16..=((y + extent) as usize / 16).min(rows - 1) {
-                for a in (x - extent) as usize / 16..=((x + extent) as usize / 16).min(columns - 1)
-                {
-                    let v = &mut ranges[b * columns + a];
-                    v[0] = v[0].min(near);
-                    v[1] = v[1].max(far);
-                }
-            }
-        }
-        Some(Self { columns, ranges })
-    }
-}
-
-impl Air {
-    fn build(
-        renderer: &StreamingRenderer<'_>,
-        region: &Region,
-        budget: &mut usize,
-    ) -> Option<Self> {
-        if region.volume() < 1 << 20 || !region.palette.first()?.is_air() {
-            return None;
-        }
-        let [sx, sy, sz] = region.size.map(|v| v as usize);
-        let [width, height, depth] = [sx, sy, sz].map(|v| v.div_ceil(16));
-        let n = width.checked_mul(height)?.checked_mul(depth)?;
-        let bytes = n.checked_mul(size_of::<crate::dda::Occupancy>())?;
-        if bytes > *budget {
-            return None;
-        }
-        let words = region.states.longs();
-        if words
-            .iter()
-            .step_by((words.len() / 1024).max(1))
-            .filter(|&&v| v == 0)
-            .count()
-            < 512
-        {
-            return None;
-        }
-        *budget -= bytes;
-        let bits = u64::from(region.states.bits());
-        let mut cells = Vec::with_capacity(n);
-        cells.resize_with(n, crate::dda::Occupancy::default);
-        let mut slices: Vec<_> = cells.chunks_mut(512).enumerate().collect();
-        renderer.workers.for_each_mut(&mut slices, |(chunk, dst)| {
-            for (i, mask) in dst.iter_mut().enumerate() {
-                let page = *chunk * 512 + i;
-                let ox = page % width * 16;
-                let oz = page / width % depth * 16;
-                let oy = page / width / depth * 16;
-                for y in oy..sy.min(oy + 16) {
-                    for z in oz..sz.min(oz + 16) {
-                        let row = sx * (z + sz * y);
-                        let first = (row + ox) as u64 * bits / 64;
-                        let last = ((row + sx.min(ox + 16)) as u64 * bits).div_ceil(64);
-                        if words[first as usize..last as usize].iter().all(|&v| v == 0) {
-                            continue;
-                        }
-                        for x in ox..sx.min(ox + 16) {
-                            if region.states.get((row + x) as u64) != 0 {
-                                mask.mark([x as i32, y as i32, z as i32]);
-                            }
-                        }
-                    }
-                }
-            }
-        });
-        drop(slices);
-        Some(Self {
-            width,
-            depth,
-            cells,
-        })
-    }
-
-    fn step(&self, p: [i64; 3]) -> i64 {
-        let [x, y, z] = p.map(|a| a as usize / 16);
-        i64::from(self.cells[x + self.width * (z + self.depth * y)].step(p.map(|v| v as i32)))
-    }
-}
-
+mod air;
+use air::{Air, Intervals};
 #[derive(Default, Clone, Copy)]
-struct State {
+struct State<'a> {
     cube: bool,
     culls: bool,
     witness: u8,
+    table: Option<&'a atlas::Table>,
 }
 
 impl Projected<'_> {
@@ -253,7 +183,10 @@ impl Projected<'_> {
                 }
             }
             let idx = p[0] + i64::from(r.size[0]) * (p[2] + i64::from(r.size[2]) * p[1]);
-            let s = states[self.offset + r.states.get(idx as u64) as usize];
+            let slot = self
+                .uniform
+                .unwrap_or_else(|| r.states.get(idx as u64) as usize);
+            let s = states[self.offset + slot];
             let relative: [f64; 3] = std::array::from_fn(|a| o[a] - p[a] as f64);
             if s.cube && !blocked {
                 let at = |a: usize| relative[a] + d[a] * near;
@@ -265,6 +198,39 @@ impl Projected<'_> {
                     && (u + v - 1.).abs() > 0.000001
                 {
                     return near;
+                }
+            }
+            if let Some(table) = s.table {
+                let dot = |basis: [f64; 3]| {
+                    (relative[0] - 0.5) * basis[0]
+                        + (relative[1] - 0.5) * basis[1]
+                        + (relative[2] - 0.5) * basis[2]
+                };
+                let sample = table.sample(dot(camera.right()), -dot(camera.up()));
+                if let Some(face) = sample.blocker
+                    && face.is_none_or(|face| {
+                        let delta = face.offset();
+                        let [x, y, z]: [i64; 3] = std::array::from_fn(|a| p[a] + delta[a]);
+                        if [x, y, z]
+                            .into_iter()
+                            .zip(r.size)
+                            .any(|(v, n)| v < 0 || v >= i64::from(n))
+                        {
+                            return self.open[face as usize];
+                        }
+                        if self.uniform.is_some() {
+                            return false;
+                        }
+                        let other = r
+                            .states
+                            .get((x + i64::from(r.size[0]) * (z + i64::from(r.size[2]) * y)) as u64)
+                            as usize;
+                        slot != other
+                            && !states[self.offset + other].culls
+                            && r.palette[slot] != r.palette[other]
+                    })
+                {
+                    return limit.min(-dot(d) + f64::from(sample.far) * table.extent / 128.);
                 }
             }
             let next: [f64; 3] =
@@ -308,8 +274,8 @@ impl Sparse {
         let (width, height) = (renderer.width as usize, renderer.height as usize);
         let columns = width.div_ceil(TILE);
         let rows = height.div_ceil(TILE);
-        let mut side = 2;
-        while columns * rows * (TILE / side).pow(2) * 4 > 64 << 20 {
+        let mut side = if camera.scale() >= 3. { 2 } else { 1 };
+        while columns * rows * (TILE / side).pow(2) * 2 > 64 << 20 {
             side *= 2;
         }
         let mut result = Self {
@@ -319,6 +285,7 @@ impl Sparse {
             columns,
             side,
             tiles: Vec::new(),
+            depth: Depth::new(scene, &renderer.camera),
             coarse: Vec::new(),
             padding: 0.,
             support,
@@ -326,8 +293,9 @@ impl Sparse {
             // low projected density keep page/sample clipping but avoid
             // launching a depth pass over the full image.
             coverage_only,
+            segments: false,
             uncertain: Vec::new(),
-            phase: None,
+            atlas: None,
         };
         // Bounding the loaded models also covers arbitrarily long overhangs.
         for key in scene.statistics.blocks.keys() {
@@ -350,11 +318,11 @@ impl Sparse {
                 .any(|axis| half * result.camera.scale() * axis < 0.25);
             return useful.then_some(result);
         }
-        result.phase = phase::Table::new(&result.camera, scene, snapshot);
+        result.atlas = atlas::Palette::new(renderer, scene, snapshot);
         // The depth summary uses at most 64 MiB. Bound exception flags,
         // including region headers, separately; missing flags retain owners.
         let mut flag_budget = 8 << 20;
-        for r in &scene.regions {
+        for (region, r) in scene.regions.iter().enumerate() {
             let bytes = r.palette.len() + 2 * size_of::<Vec<bool>>();
             if bytes > flag_budget {
                 break;
@@ -363,9 +331,18 @@ impl Sparse {
             let mut flags = vec![false; r.palette.len()];
             let mut any = false;
             for (id, key) in r.used_palette() {
+                if result
+                    .atlas
+                    .as_ref()
+                    .and_then(|p| p.get(region, id))
+                    .is_some()
+                {
+                    continue;
+                }
                 let b = snapshot.resolve(key);
                 flags[id] = is_pure_fluid(key)
-                    || needs_water_style(key)
+                    || ((result.camera.scale() < 3. || uncertain_water_surface(&result.camera))
+                        && needs_water_style(key))
                     || b.model.quads.iter().any(|q| {
                         !stable(&result.camera, q.vertices)
                             || (q.layer.unwrap_or(b.layer) == RenderLayer::Translucent
@@ -375,11 +352,21 @@ impl Sparse {
             }
             result.uncertain.push(if any { flags } else { Vec::new() });
         }
-        result.tiles = vec![vec![f32::INFINITY; (TILE / side).pow(2)]; columns * rows];
+        result.segments = side == 1
+            && result.camera.scale() < 0.4
+            && result.padding == 0.
+            && result.atlas.is_some()
+            && scene.regions.iter().enumerate().all(|(i, r)| {
+                r.used_palette().all(|(id, key)| {
+                    key.is_air() || result.atlas.as_ref().unwrap().get(i, id).is_some()
+                })
+            });
+        result.tiles = vec![vec![u16::MAX; (TILE / side).pow(2)]; columns * rows];
+        let atlas = result.atlas.take();
         let index = blockscope_mesh::owner_index::RegionIndex::new(scene);
         for (batch, group) in scene.regions.chunks(MAX_REGIONS).enumerate() {
             let mut air_budget = 8 << 20;
-            let mut regions = Vec::new();
+            let mut regions = Vec::with_capacity(group.len());
             let mut states = Vec::new();
             let mut witnesses = Models::new();
             for (j, r) in group.iter().enumerate() {
@@ -415,8 +402,17 @@ impl Sparse {
                     if key.is_air() || is_pure_fluid(key) {
                         continue;
                     }
-                    s.cube = full_cube(&block);
+
+                    s.table = atlas
+                        .as_ref()
+                        .and_then(|p| p.get(batch * MAX_REGIONS + j, id))
+                        .filter(|t| t.blocks && key.name != "minecraft:end_gateway");
+                    // An atlas bin straddling a diagonal can repeat down a
+                    // whole column. Resolve that ambiguity on the exact ray
+                    // for axis-aligned interiors before stepping farther.
+                    s.cube = s.table.is_none() && full_cube(&block);
                     s.witness = witnesses.register(&result.camera, &block, 0);
+                    useful |= s.table.is_some();
                     useful |= s.cube || s.witness != 0;
                 }
                 if !useful {
@@ -438,7 +434,32 @@ impl Sparse {
                     }
                     near = near.min(p[2]);
                 }
+                // Even an inset face can be culled against a neighbouring
+                // region. Only use it at the boundary if the entire slab is free.
+                let open = FaceDirection::ALL.map(|face| {
+                    let mut lo = r.origin;
+                    let mut hi = end;
+                    for (a, v) in face.offset().into_iter().enumerate() {
+                        match v {
+                            1 => {
+                                lo[a] = end[a];
+                                hi[a] = end[a].saturating_add(1);
+                            }
+                            -1 => {
+                                hi[a] = r.origin[a];
+                                lo[a] = r.origin[a].saturating_sub(1);
+                            }
+                            _ => {}
+                        }
+                    }
+                    let mut free = true;
+                    index.visit_box(lo, hi, |_| free = false);
+                    free
+                });
                 regions.push(Projected {
+                    open,
+                    uniform: (r.used_palette().len() == 1)
+                        .then(|| r.used_palette().next().unwrap().0),
                     region: r,
                     air: Air::build(renderer, r, &mut air_budget),
                     exposed: std::array::from_fn(|a| {
@@ -458,6 +479,7 @@ impl Sparse {
                 return None;
             }
         }
+        result.atlas = atlas;
         // A page footprint can cover thousands of fine cells. Reduce the
         // farthest depth once more for page rejection; holes remain open.
         let n = TILE / side;
@@ -465,7 +487,7 @@ impl Sparse {
             .tiles
             .iter()
             .map(|tile| {
-                let mut coarse = [f32::NEG_INFINITY; 16];
+                let mut coarse = [0; 16];
                 for (i, &z) in tile.iter().enumerate() {
                     let j = (i / n * 4 / n) * 4 + i % n * 4 / n;
                     coarse[j] = coarse[j].max(z);
@@ -551,9 +573,37 @@ impl Sparse {
                         far = far.max(depths[start + y * TILE + x]);
                     }
                 }
-                *z = z.min((far as f32).next_up());
+                *z = (*z).min(self.depth.encode(far));
             }
         });
+    }
+
+    fn depth_at(&self, x: usize, y: usize) -> f64 {
+        let tile = &self.tiles[y / TILE * self.columns + x / TILE];
+        self.depth
+            .decode(tile[y % TILE / self.side * (TILE / self.side) + x % TILE / self.side])
+    }
+
+    fn lookup(&self, p: [i64; 3], table: &atlas::Table) -> u64 {
+        let [x, y, z] = self.camera.project(p.map(|v| v as f64 + 0.5));
+        let scale = self.camera.scale();
+        let ex = scale * table.extent * (self.support[0] * 0.5 + 0.00002);
+        let ey = scale * table.extent * (self.support[1] * 0.5 + 0.00002);
+        let mut faces = 0;
+        for j in (y - ey - 0.5).ceil() as usize..((y + ey + 0.5) as usize).min(self.height) {
+            for i in (x - ex - 0.5).ceil() as usize..((x + ex + 0.5) as usize).min(self.width) {
+                let limit = self.depth_at(i, j);
+                if limit < z - 0.87 * table.extent {
+                    continue;
+                }
+                let sample =
+                    table.sample((i as f64 + 0.5 - x) / scale, (j as f64 + 0.5 - y) / scale);
+                if z + f64::from(sample.near) * table.extent / 128. <= limit {
+                    faces |= sample.faces;
+                }
+            }
+        }
+        faces
     }
 
     fn intersects(&self, origin: [i64; 3], size: f64) -> bool {
@@ -580,7 +630,7 @@ impl Sparse {
                 && top < self.height as f64;
         }
         let nearest = z - half * dz - 1. - z.abs() * 1e-6;
-        let coarse = size == 16. && self.phase.is_none();
+        let coarse = size == 16. && self.atlas.is_none();
         let shift = if coarse {
             4
         } else {
@@ -591,12 +641,12 @@ impl Sparse {
         for row in (top as usize >> shift)..=((bottom as usize).min(self.height - 1) >> shift) {
             for col in (left as usize >> shift)..=((right as usize).min(self.width - 1) >> shift) {
                 let index = (row >> bits) * self.columns + (col >> bits);
-                let tile: &[f32] = if coarse {
+                let tile: &[u16] = if coarse {
                     &self.coarse[index]
                 } else {
                     &self.tiles[index]
                 };
-                if f64::from(tile[((row & mask) << bits) + (col & mask)]) >= nearest {
+                if tile[((row & mask) << bits) + (col & mask)] >= self.depth.encode(nearest) {
                     return true;
                 }
             }
@@ -607,14 +657,30 @@ impl Sparse {
 
 impl OwnerFilter for Sparse {
     fn faces(&self, p: [i64; 3], region: usize, palette: usize) -> u32 {
-        if !self.visible(p, region, palette) {
-            return 0;
+        let mask = self.model_faces(p, region, palette, 32);
+        if mask > u64::from(u32::MAX) {
+            u32::MAX
+        } else {
+            mask as u32
         }
-        self.phase
-            .as_ref()
-            .map_or(u32::MAX, |table| table.lookup(&self.camera, p))
+    }
+    fn model_faces(&self, p: [i64; 3], region: usize, palette: usize, _: usize) -> u64 {
+        if let Some(table) = self.atlas.as_ref().and_then(|t| t.get(region, palette)) {
+            return self.lookup(p, table);
+        }
+        if self.visible(p, region, palette) {
+            self.atlas
+                .as_ref()
+                .and_then(|a| a.wide(region, palette))
+                .map_or(u64::MAX, |t| t.lookup(&self.camera, p))
+        } else {
+            0
+        }
     }
     fn visible(&self, p: [i64; 3], region: usize, palette: usize) -> bool {
+        if let Some(table) = self.atlas.as_ref().and_then(|t| t.get(region, palette)) {
+            return self.lookup(p, table) != 0;
+        }
         self.intersects(p, 1.)
             || (!self.coverage_only
                 && self
@@ -622,7 +688,17 @@ impl OwnerFilter for Sparse {
                     .get(region)
                     .is_none_or(|flags| !flags.is_empty() && flags[palette]))
     }
+    fn candidates(&self, p: [i32; 3]) -> Option<[u16; 256]> {
+        self.segments.then(|| {
+            let mut rows = [0; 256];
+            self.segments(p, Some(&mut rows));
+            rows
+        })
+    }
     fn page_visible(&self, p: [i32; 3], regions: &[usize]) -> bool {
+        if self.segments {
+            return self.segments(p, None);
+        }
         self.intersects(p.map(i64::from), 16.)
             || (!self.coverage_only
                 && regions
@@ -655,12 +731,17 @@ fn a_small_projected_box_between_sample_centers_skips_open_depth() {
         height: 64,
         columns: 1,
         side: 2,
-        tiles: vec![vec![f32::INFINITY; 1024]],
-        coarse: vec![[f32::INFINITY; 16]],
+        depth: Depth {
+            start: 0.,
+            unit: 1.,
+        },
+        segments: false,
+        tiles: vec![vec![u16::MAX; 1024]],
+        coarse: vec![[u16::MAX; 16]],
         padding: 0.,
         coverage_only: false,
         uncertain: Vec::new(),
-        phase: None,
+        atlas: None,
     };
     assert!(!summary.intersects([0; 3], 1.));
     assert!(summary.intersects([0; 3], 16.));

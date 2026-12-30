@@ -1,22 +1,25 @@
-use crate::Transform;
 use crate::diagnostics::{
     EntityMeshDiagnostic, INVALID_DISPLAY, MISSING_ITEM, MISSING_MODEL, MISSING_SPECIAL,
     MISSING_TEXT, MISSING_TEXTURE, UNKNOWN_ENTITY,
 };
 use crate::error::EntityMeshError;
 use crate::mesh::{
-    EntityKindCounts, EntityMesh, EntityMeshLimits, EntityMeshStatistics, PageBuilder, page_origin,
+    EntityKindCounts, EntityMesh, EntityMeshLimits, EntityMeshStatistics, FaceMode, PageBuilder,
+    page_origin,
 };
 use crate::parts::{PartsInput, build_parts};
 use crate::sign::SignAudit;
 use crate::special::SpecialEntityRegistry;
 use crate::texture::{TextureOffsets, TextureSources};
+use crate::{EntityQuad, Transform};
 use blockscope_entity::{EntityState, ModelFamily, ResolvedModel, VariantModel};
 use blockscope_item::ItemSnapshot;
 use blockscope_material::{EntitySnapshot, MaterialSnapshot, TextureSet};
-use blockscope_mesh::{BillboardMode, ModelBillboard};
+use blockscope_mesh::BillboardMode;
 use blockscope_scene::{Bounds, Scene};
 use blockscope_text::TextSnapshot;
+mod templates;
+pub(crate) use templates::Templates;
 
 pub struct EntityMeshInputs<'a> {
     pub materials: Option<&'a MaterialSnapshot>,
@@ -62,8 +65,9 @@ pub(crate) fn build_entity_mesh_for_content(
         &texture_sources.textures,
         texture_sources.offsets(),
         signs,
+        &Templates::default(),
         records(scene, content),
-        |_, origin, quad, model| builder.push_with_model(origin, quad, model),
+        |_, origin, quad, mode| builder.push_face(origin, quad, mode),
     )?;
     let pages = builder.finish();
     summary.statistics.pages = pages.len() as u64;
@@ -96,41 +100,50 @@ pub(crate) fn records(
     let entities = regions
         .clone()
         .filter(move |_| content.include_entities)
-        .flat_map(|(r, region)| (0..region.entities.len()).map(move |i| Record::Entity(r, i)));
+        .flat_map(move |(r, _)| (0..scene.entity_count(r)).map(move |i| Record::Entity(r, i)));
     let blocks = regions
         .filter(move |_| content.include_block_entity_details)
         .flat_map(|(r, region)| (0..region.block_entities.len()).map(move |i| Record::Block(r, i)));
     entities.chain(blocks)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn visit_records<const REPORT: bool, E: From<EntityMeshError>>(
     scene: &Scene,
     inputs: &EntityMeshInputs<'_>,
     textures: &TextureSet,
     offsets: TextureOffsets,
     signs: &SignAudit,
+    templates: &Templates,
     records: impl IntoIterator<Item = Record>,
-    mut emit: impl FnMut(Record, [i32; 3], &crate::EntityQuad, Option<ModelBillboard>) -> Result<(), E>,
+    mut emit: impl FnMut(Record, [i32; 3], &EntityQuad, FaceMode) -> Result<(), E>,
 ) -> Result<Summary, E> {
     let mut statistics = EntityMeshStatistics::default();
     let mut diagnostics = Vec::new();
     let mut bounds = scene.bounds;
     for record in records {
         let mut submit = |origin,
-                          quad: &crate::EntityQuad,
+                          (quad, mode): (&EntityQuad, FaceMode),
                           statistics: &mut EntityMeshStatistics,
                           bounds: &mut Bounds| {
             if REPORT {
                 grow_bounds(bounds, &quad.positions);
             }
-            emit(record, origin, quad, None)?;
+            emit(record, origin, quad, mode)?;
             statistics.add_quad(quad.layer);
             statistics.billboards += u64::from(quad.billboard != BillboardMode::None);
             Ok::<_, E>(())
         };
         if let Record::Entity(r, entity_index) = record {
             let region = &scene.regions[r];
-            let entity = &region.entities[entity_index];
+            let instance = scene
+                .entity_instances
+                .get(r)
+                .and_then(|list| list.get(entity_index));
+            let id = instance.map_or(entity_index, |i| i.template() as usize);
+            let entity = &region.entities[id];
+            let pos = instance.map_or(entity.local_pos, |i| i.position);
+            let world = std::array::from_fn(|a| region.origin[a] as f64 + pos[a]);
             let data_version = crate::block_entity::version(scene, region);
             statistics.entities += 1;
             if statistics.entities as usize > inputs.limits.max_entities {
@@ -139,6 +152,15 @@ pub(crate) fn visit_records<const REPORT: bool, E: From<EntityMeshError>>(
                     inputs.limits.max_entities
                 ))
                 .into());
+            }
+            let scale = instance.and_then(|i| i.scale());
+            if let Some(template) = templates.get(r, id)
+                && (scale.is_none() || scale == template.scale)
+                && let Ok(origin) = page_origin(world)
+            {
+                let place = |quad: &EntityQuad| emit(record, origin, quad, template.mode);
+                template.place::<REPORT, E>(world, &mut bounds, &mut statistics, place)?;
+                continue;
             }
             let resolved = inputs.entities.resolved(entity, data_version);
             if REPORT
@@ -187,11 +209,6 @@ pub(crate) fn visit_records<const REPORT: bool, E: From<EntityMeshError>>(
                 ));
             }
 
-            let world = [
-                region.origin[0] as f64 + entity.local_pos[0],
-                region.origin[1] as f64 + entity.local_pos[1],
-                region.origin[2] as f64 + entity.local_pos[2],
-            ];
             let origin = match page_origin(world) {
                 Ok(origin) => origin,
                 Err(error) => {
@@ -494,7 +511,11 @@ pub(crate) fn visit_records<const REPORT: bool, E: From<EntityMeshError>>(
                         offsets.text,
                         data_version,
                         world,
-                        |quad| submit(origin, &quad, &mut statistics, &mut bounds),
+                        scale,
+                        |quad, scale| {
+                            let face = (&quad, FaceMode::Display(scale));
+                            submit(origin, face, &mut statistics, &mut bounds)
+                        },
                     )?;
                     if REPORT && (output.missing_item || output.missing_block) {
                         statistics.missing_models += 1;
@@ -604,7 +625,7 @@ pub(crate) fn visit_records<const REPORT: bool, E: From<EntityMeshError>>(
                         normal: rotation.apply_vector(quad.normal).map(|v| v as f32),
                     };
                     quad.transform(fixed);
-                    emit(record, origin, &quad, Some(model))?;
+                    emit(record, origin, &quad, FaceMode::Model(model))?;
                     statistics.add_quad(quad.layer);
                     statistics.billboards += 1;
                 }
@@ -618,7 +639,8 @@ pub(crate) fn visit_records<const REPORT: bool, E: From<EntityMeshError>>(
                 }
             } else {
                 for quad in &quads {
-                    submit(origin, quad, &mut statistics, &mut bounds)?;
+                    let face = (quad, FaceMode::Fixed);
+                    submit(origin, face, &mut statistics, &mut bounds)?;
                 }
             }
             statistics.rendered += 1;
@@ -676,7 +698,8 @@ pub(crate) fn visit_records<const REPORT: bool, E: From<EntityMeshError>>(
                 visible.then_some(offsets.text),
                 |mut quad| {
                     quad.transform(Transform::translation(world));
-                    submit(page_origin(world)?, &quad, &mut statistics, &mut bounds)
+                    let face = (&quad, FaceMode::Fixed);
+                    submit(page_origin(world)?, face, &mut statistics, &mut bounds)
                 },
             )?;
             if REPORT && missing_resources {

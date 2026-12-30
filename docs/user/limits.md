@@ -14,7 +14,7 @@ At the default 2× supersampling, a 4096 × 4096 PNG requires 67,108,864 samples
 | Resource | Limit |
 | --- | --- |
 | Input file | 64 MiB, regular files only |
-| Decompressed NBT | 512 MiB |
+| Decompressed NBT | 16 GiB for local `render`, 512 MiB otherwise |
 | Memory allocated during NBT decoding | 512 MiB |
 | NBT nesting depth and tag count | 64 levels and 4,000,000 tags |
 | Individual NBT values | 1 MiB per string, 4,000,000 entries per list, 64,000,000 elements per array |
@@ -31,9 +31,9 @@ Blockscope lowers the quad and vertex limits when available memory is low. `bloc
 
 ## `--force-limits` scope
 
-Use this flag only for trusted input with sufficient memory available. It raises limits on file size, decompressed NBT, NBT allocations, region volume, mesh size, and pixel counts. It raises the region limit from 1,024 to 4,096 and the NBT tag limit to 100,000,000. For `animate`, it skips the 60-second and 1,800-frame checks.
+Use this flag only for trusted input with sufficient memory available. It allows up to 1 TiB each for the input and decompressed NBT, 8 GiB for retained NBT data, and 1,000,000,000 tags. It removes the region count limit and raises the volume, mesh and pixel limits. For `animate`, it skips the 60-second and 1,800-frame checks.
 
-The per-array limit rises from 64,000,000 elements to the NBT format maximum of 2,147,483,647. Byte, int, and long arrays still require the full payload in the decompressed input before allocation. The list limit is unchanged.
+Each NBT list or array and each region's entity list can contain up to 2,147,483,647 entries (`i32::MAX`). Separate limits on block entities, palette entries and pending ticks still apply.
 
 Thread, texture, NBT depth, and 4096-pixel dimension limits still apply. Keep the defaults for uploads. Raising the limits can exhaust memory.
 

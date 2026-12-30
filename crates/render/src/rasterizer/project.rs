@@ -1,4 +1,6 @@
 mod compact;
+mod sampling;
+pub(super) use sampling::Sampling;
 mod coverage;
 pub(in crate::rasterizer) mod occlusion;
 pub(super) mod planar;
@@ -201,8 +203,11 @@ pub(super) fn push_page_quads_with_depth<P: QuadPoint>(
         let layer = quad.layer;
         let pass = textures.and_then(|set| set.entity_texture_pass(texture));
         let mut projected = world.map(|p| camera.project(p));
-        let shared_projection = pass.is_some() || layer == RenderLayer::Translucent;
-        let local = if shared_projection && options.precision == RenderPrecision::Exact {
+        let sampling = Sampling::for_quad(quad, camera);
+        let aligned = sampling.align(quad, camera, &world, &mut projected);
+        let shared_projection = aligned || pass.is_some() || layer == RenderLayer::Translucent;
+        let local = if !aligned && shared_projection && options.precision == RenderPrecision::Exact
+        {
             lossless_points(world, camera)
         } else {
             None
@@ -236,6 +241,7 @@ pub(super) fn push_page_quads_with_depth<P: QuadPoint>(
         }
         let (shade, ao) = lighting(quad, normal, options.lighting);
         if let coverage::Coverage::Translucent(keep) = coverage {
+            let large = spans_blocks(&world);
             for (indices, keep) in coverage::TRIANGLES.into_iter().zip(keep) {
                 if !keep {
                     continue;
@@ -251,6 +257,8 @@ pub(super) fn push_page_quads_with_depth<P: QuadPoint>(
                 let (plane, points) =
                     compact::encode(local.as_ref(), indices, &world, points, camera);
                 translucent.push(Triangle {
+                    sampling,
+                    large,
                     plane,
                     points,
                     color: quad.color,
@@ -270,12 +278,12 @@ pub(super) fn push_page_quads_with_depth<P: QuadPoint>(
                     quads.len() as u32,
                 );
             }
-            if pass.is_some() {
+            if pass.is_some() || aligned {
                 projected = raster_points;
             }
             let plane = crate::depth::Plane::pack(&world, camera, &mut projected);
             quads.push(QuadRender {
-                plane,
+                plane: plane | ((sampling as u8) << 2),
                 points: projected.map(P::from_f64),
                 color: quad.color,
                 shade,
@@ -309,6 +317,15 @@ pub(crate) fn eye_sort_depth(projected: &[[f64; 3]; 4]) -> f64 {
     projected.iter().map(|pos| pos[2]).sum::<f64>() / 4.0
 }
 
+// Test the whole face before splitting or dropping a triangle. A rotated
+// rectangle can have its extrema on either diagonal.
+pub(super) fn spans_blocks(world: &[[f64; 3]; 4]) -> bool {
+    (0..3).any(|axis| {
+        let [a, b, c, d] = world.map(|p| p[axis]);
+        a.max(b).max(c).max(d) - a.min(b).min(c).min(d) > 1.
+    })
+}
+
 /// Project only translucent quads into the retained triangle list.
 ///
 /// The instanced opaque/cutout path no longer projects those quads on the CPU.
@@ -321,6 +338,7 @@ pub(super) fn push_page_translucent(
     options: &RenderOptions,
     statistics: &mut RenderStatistics,
     translucent: &mut Vec<Triangle>,
+    mut parallel: Option<&mut super::gpu::ParallelOrder>,
 ) {
     for quad in &page.quads {
         if quad.layer != RenderLayer::Translucent {
@@ -346,8 +364,13 @@ pub(super) fn push_page_translucent(
                 statistics.textured_triangles += 1;
             }
             statistics.triangles += 1;
+            if let Some(order) = parallel.as_deref_mut() {
+                order.record(&world, camera);
+            }
             let depth_key = (points[0][2] + points[1][2] + points[2][2]) / 3.0;
             translucent.push(Triangle {
+                sampling: Sampling::Regular,
+                large: spans_blocks(&world),
                 plane: 0,
                 points: points.map(|point| point.map(|value| value as f32)),
                 color: quad.color,
@@ -564,7 +587,7 @@ impl QuadPoint for [f32; 3] {
 /// are reconstructed when the quad is rasterized into a tile.
 #[derive(Debug, Clone)]
 pub(super) struct QuadRender<P> {
-    /// Zero for vertex depths, otherwise the packed world-plane tag.
+    /// Low two bits: depth plane (zero for vertex depths). Next two: sampling.
     pub(super) plane: u8,
     pub(super) points: [P; 4],
     pub(super) color: [u8; 4],
@@ -586,6 +609,8 @@ pub(super) enum QuadTable {
 /// kept separate from the quad table.
 #[derive(Debug, Clone)]
 pub(super) struct Triangle {
+    pub(super) sampling: Sampling,
+    pub(super) large: bool,
     /// CPU geometry tag. The GPU always uses projected vertex depths.
     pub(super) plane: u8,
     /// Lossless camera-local positions or compact projected vertices.
@@ -645,6 +670,8 @@ impl Triangle {
         offset += 8;
         debug_assert_eq!(offset, 73);
         out[offset] = self.plane;
+        out[offset + 1] = u8::from(self.large);
+        out[offset + 2] = self.sampling as u8;
         out
     }
 
@@ -684,6 +711,8 @@ impl Triangle {
             tile_index,
             Self {
                 plane: bytes[73],
+                large: bytes[74] != 0,
+                sampling: Sampling::decode(bytes[75]),
                 points,
                 color,
                 shade,
@@ -710,6 +739,8 @@ impl Triangle {
     #[cfg(test)]
     pub(super) fn for_test(depth_key: f64) -> Self {
         Self {
+            large: false,
+            sampling: Sampling::Regular,
             plane: 0,
             points: [[0.0; 3]; 3],
             color: [255; 4],
@@ -727,8 +758,12 @@ impl Triangle {
     }
 
     pub(super) fn colors(&self) -> [[f32; 4]; 3] {
+        let first = vertex_color(self.color, self.shade, self.ao[0]);
+        if self.ao[0] == self.ao[1] && self.ao[0] == self.ao[2] {
+            return [first; 3];
+        }
         [
-            vertex_color(self.color, self.shade, self.ao[0]),
+            first,
             vertex_color(self.color, self.shade, self.ao[1]),
             vertex_color(self.color, self.shade, self.ao[2]),
         ]

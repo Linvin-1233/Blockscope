@@ -45,7 +45,8 @@ pub fn display_quads(
         text_offset,
         data_version,
         world,
-        |quad| {
+        None,
+        |quad, _| {
             quads.push(quad);
             Ok::<_, std::convert::Infallible>(())
         },
@@ -65,10 +66,11 @@ pub(crate) fn try_display_quads<E>(
     text_offset: u16,
     data_version: i32,
     world: [f64; 3],
-    mut emit: impl FnMut(EntityQuad) -> Result<(), E>,
+    scale: Option<[f32; 3]>,
+    mut emit: impl FnMut(EntityQuad, blockscope_mesh::DisplayScale) -> Result<(), E>,
 ) -> Result<DisplayOutput, E> {
     let mut output = DisplayOutput::default();
-    let (transformation, valid) = transformation(variant.transform.as_ref(), entity);
+    let (transformation, valid) = transformation(variant.transform.as_ref(), entity, scale);
     output.invalid_transform = !valid;
     let (billboard, billboard_valid) = billboard_mode(entity);
     output.invalid_billboard = !billboard_valid;
@@ -77,7 +79,43 @@ pub(crate) fn try_display_quads<E>(
     } else {
         Transform::IDENTITY
     };
-
+    // Matrix and decomposed transforms share this path. Ignore roundoff
+    // from rotations stored as f32, and translations of any size.
+    use blockscope_mesh::DisplayScale;
+    let mut basis = [0, 1, 2].map(|axis| {
+        let v = orientation.apply_vector(
+            transformation.apply_vector(std::array::from_fn(|i| f64::from(i == axis))),
+        );
+        (v.iter().map(|x| x * x).sum::<f64>().sqrt(), v)
+    });
+    basis.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+    let axes = basis.map(|v| v.0);
+    let scale = if (axes[1] > 1. + 1e-6 && axes[0] < 1. - 1e-6)
+        || (axes[0] >= 1. - 1e-6 && axes[2] <= 1. + 1e-6)
+    {
+        // A panel enlarged in both dimensions can have arbitrarily small
+        // thickness. Keep regular texture sampling on these sheets.
+        DisplayScale::None
+    } else if axes[0] >= 1. - 1e-6 {
+        DisplayScale::Enlarged
+    } else {
+        let shift = if variant.display_kind == DisplayKind::Block && axes[1] < 1. - 1e-6 {
+            (-axes[0].log2()) as u8
+        } else {
+            0
+        };
+        let thin_axis = (0..3)
+            .find(|&i| {
+                billboard == BillboardMode::None
+                    && axes[0] < axes[1]
+                    && basis[0].1[i].abs() == axes[0]
+                    && basis[1].1[i] == 0.
+                    && basis[2].1[i] == 0.
+            })
+            .unwrap_or(3) as u8;
+        DisplayScale::Reduced { shift, thin_axis }
+    };
+    let mut emit = |quad| emit(quad, scale);
     match variant.display_kind {
         DisplayKind::Item => {
             let Some(value) = variant.source.get(&entity.data) else {
@@ -198,18 +236,37 @@ fn text_options(entity: &Entity) -> TextOptions {
     }
 }
 
-fn transformation(path: Option<&NbtPath>, entity: &Entity) -> (Transform, bool) {
+fn transformation(
+    path: Option<&NbtPath>,
+    entity: &Entity,
+    scale: Option<[f32; 3]>,
+) -> (Transform, bool) {
     let Some(path) = path else {
         return (Transform::IDENTITY, true);
     };
     let Some(value) = path.get(&entity.data) else {
         return (Transform::IDENTITY, true);
     };
+    if let NbtValue::List(list) = value {
+        let mut values = [0.; 16];
+        if list.values.len() == values.len() {
+            for (slot, value) in values.iter_mut().zip(&list.values) {
+                *slot = number(value).unwrap_or(f64::NAN);
+            }
+            if let Some(transform) = Transform::from_display_matrix(values) {
+                return (transform, true);
+            }
+        }
+        return (Transform::IDENTITY, false);
+    }
     let NbtValue::Compound(compound) = value else {
         return (Transform::IDENTITY, false);
     };
     let translation = vec3(compound, "translation").unwrap_or([0.0; 3]);
-    let scale = vec3(compound, "scale").unwrap_or([1.0; 3]);
+    let scale = scale
+        .map(|v| v.map(f64::from))
+        .or_else(|| vec3(compound, "scale"))
+        .unwrap_or([1.0; 3]);
     let left = quaternion(compound, "left_rotation").unwrap_or([0.0, 0.0, 0.0, 1.0]);
     let right = quaternion(compound, "right_rotation").unwrap_or([0.0, 0.0, 0.0, 1.0]);
     let valid = translation.iter().all(|value| value.is_finite())
@@ -231,6 +288,21 @@ fn transformation(path: Option<&NbtPath>, entity: &Entity) -> (Transform, bool) 
 fn fixed_orientation(entity: &Entity) -> Transform {
     Transform::rotation_x(f64::from(entity.rotation[1]))
         .then(Transform::rotation_y(-f64::from(entity.rotation[0])))
+}
+
+pub(crate) fn display_offset(variant: &DisplayVariant, entity: &Entity) -> [f64; 3] {
+    let (mut transform, _) = transformation(variant.transform.as_ref(), entity, None);
+    if billboard_mode(entity).0 == BillboardMode::None {
+        transform = transform.then(fixed_orientation(entity));
+    }
+    transform.apply_point([0.; 3])
+}
+
+pub(crate) fn display_scale(entity: &Entity) -> Option<[f32; 3]> {
+    let NbtValue::Compound(data) = entity.data.get("transformation")? else {
+        return None;
+    };
+    vec3(data, "scale").map(|v| v.map(|n| n as f32))
 }
 
 fn billboard_mode(entity: &Entity) -> (BillboardMode, bool) {
@@ -330,6 +402,25 @@ mod tests {
     }
 
     #[test]
+    fn applies_row_major_display_matrix() {
+        let mut data = NbtCompound::default();
+        let values = [
+            2., 0., 0., 3., 0., 1., 0., 4., 0., 0., 0.125, 5., 0., 0., 0., 1.,
+        ];
+        data.insert(
+            "transformation".into(),
+            NbtValue::List(NbtList::new(
+                NbtTagType::Float,
+                values.into_iter().map(NbtValue::Float).collect(),
+            )),
+        );
+        let path = NbtPath::parse("transformation").unwrap();
+        let (transform, valid) = transformation(Some(&path), &entity(data), None);
+        assert!(valid);
+        assert_eq!(transform.apply_point([1.; 3]), [5., 5., 5.125]);
+    }
+
+    #[test]
     fn parses_translation_rotation_and_scale() {
         let mut compound = NbtCompound::default();
         compound.insert(
@@ -357,7 +448,7 @@ mod tests {
         let mut data = NbtCompound::default();
         data.insert("transformation".to_string(), NbtValue::Compound(compound));
         let path = NbtPath::parse("transformation").unwrap();
-        let (transform, valid) = transformation(Some(&path), &entity(data));
+        let (transform, valid) = transformation(Some(&path), &entity(data), None);
         assert!(valid);
         let point = transform.apply_point([0.0; 3]);
         assert_eq!(point, [1.0, 2.0, 3.0]);

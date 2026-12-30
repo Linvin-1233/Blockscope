@@ -52,6 +52,7 @@ All languages:
 - Test: `cargo test --workspace`
 - Format check: `cargo fmt --all --check`
 - Lint: `cargo clippy --workspace --all-targets -- -D warnings`
+- Local wasm32 worker build on Apple Silicon with the generated sysroot and rustup's `rust-lld`: `PATH="$(rustup run stable rustc --print sysroot)/lib/rustlib/aarch64-apple-darwin/bin:$PATH" RUSTFLAGS="--sysroot=$PWD/.agent/sysroots/rust-1.100.1-wasm32" cargo build -p blockscope-worker --target wasm32-unknown-unknown`
 - Local wasm32 worker Clippy (machine-local only; the `--sysroot` path exists only after generating the local sysroot described in `homebrew-wasm-stdlib.adr.md`): `CARGO_TARGET_DIR="$PWD/target/final-round3" RUSTFLAGS="--sysroot=$PWD/.agent/sysroots/rust-1.100.1-wasm32" cargo clippy -p blockscope-worker --target wasm32-unknown-unknown -- -D warnings`
 - Full check: `just check` or `cargo xtask check`
 - Repository automation: the `xtask` crate, run as `cargo xtask <command>`

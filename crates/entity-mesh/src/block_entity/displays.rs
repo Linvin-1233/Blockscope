@@ -303,7 +303,7 @@ pub(super) fn append<E: From<EntityMeshError>>(
     state: &BlockStateKey,
     data: &NbtCompound,
     version: i32,
-    emit_text: impl FnMut(&TextureSet, EntityQuad) -> Result<(), E>,
+    emit_display: impl FnMut(&TextureSet, EntityQuad, FaceMode) -> Result<(), E>,
 ) -> Result<(), E> {
     let Some(saved) = saved_entity(state, data) else {
         if visible_spawn_data_key(state).is_some() {
@@ -357,7 +357,7 @@ pub(super) fn append<E: From<EntityMeshError>>(
             items,
             text,
             version,
-            emit_text,
+            emit_display,
         );
     };
     // Vanilla renderer spin is transient. Freeze the declared phase at zero,

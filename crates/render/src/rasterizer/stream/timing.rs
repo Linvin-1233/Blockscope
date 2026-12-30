@@ -51,6 +51,10 @@ impl ResolveTiming {
         started.map_or(Duration::ZERO, |started| started.elapsed())
     }
 
+    pub(super) fn rows(&mut self, bytes: u64, elapsed: Duration) {
+        self.bucket(0, bytes, Duration::ZERO, elapsed, Duration::ZERO);
+    }
+
     pub(super) fn bucket(
         &mut self,
         index: u32,

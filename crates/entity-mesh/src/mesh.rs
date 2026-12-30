@@ -3,7 +3,8 @@ use crate::error::EntityMeshError;
 use crate::quad::EntityQuad;
 use blockscope_material::TextureSet;
 use blockscope_mesh::{
-    BillboardMode, Mesh, MeshPage, ModelBillboard, Quad, RenderLayer, Vertex, encode_uv,
+    BillboardMode, DisplayScale, Mesh, MeshPage, ModelBillboard, Quad, RenderLayer, Vertex,
+    encode_uv,
 };
 use blockscope_scene::Bounds;
 use serde::Serialize;
@@ -197,6 +198,13 @@ pub(crate) fn page_origin(world: [f64; 3]) -> Result<[i32; 3], EntityMeshError> 
     Ok(origin)
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum FaceMode {
+    Fixed,
+    Display(DisplayScale),
+    Model(ModelBillboard),
+}
+
 /// Accumulates quads by page origin.
 pub struct PageBuilder {
     limits: EntityMeshLimits,
@@ -256,14 +264,14 @@ impl PageBuilder {
         origin: [i32; 3],
         quad: &EntityQuad,
     ) -> Result<(), EntityMeshError> {
-        self.push_with_model(origin, quad, None)
+        self.push_face(origin, quad, FaceMode::Fixed)
     }
 
-    pub(crate) fn push_with_model(
+    pub(crate) fn push_face(
         &mut self,
         origin: [i32; 3],
         quad: &EntityQuad,
-        model: Option<ModelBillboard>,
+        mode: FaceMode,
     ) -> Result<(), EntityMeshError> {
         self.limits.check_push(self.quads, &self.pages, origin)?;
 
@@ -279,7 +287,7 @@ impl PageBuilder {
             uv: encode_uv(quad.uv[index]),
         });
         let normal = quad.normal.map(|v| v as f32);
-        let quad = if let Some(model) = model {
+        let mut packed = if let FaceMode::Model(model) = mode {
             Quad::new_model_billboard(
                 vertices,
                 normal,
@@ -306,7 +314,12 @@ impl PageBuilder {
             )
             .with_billboard(quad.billboard)
         };
-        page.quads.push(quad);
+        if let FaceMode::Display(scale) = mode
+            && scale != DisplayScale::None
+        {
+            packed = packed.with_display_scale(scale);
+        }
+        page.quads.push(packed);
         self.quads += 1;
         Ok(())
     }
