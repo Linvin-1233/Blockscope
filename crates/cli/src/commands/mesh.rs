@@ -1,7 +1,8 @@
 use crate::ui::progress::Progress;
 use crate::ui::{self, ACCENT, MUTED};
 use crate::{
-    CliError, LimitArgs, MeshOptionArgs, PreparedScene, load_scene, mesh_limits, warn_forced,
+    CliError, LimitArgs, MeshOptionArgs, PreparedScene, load_recorded_scene, mesh_limits,
+    warn_forced,
 };
 use blockscope_mesh::{MeshStatistics, write_obj, write_ply};
 use clap::Args;
@@ -43,7 +44,7 @@ pub(crate) fn run(args: MeshArgs) -> Result<(), CliError> {
     warn_forced(args.limits.force_limits);
     let progress = Progress::new(args.json);
     let parse_stage = progress.stage("Parsing scene");
-    let (_, scene) = load_scene(
+    let (_, scene) = load_recorded_scene(
         &args.file,
         args.limits.force_limits,
         args.limits.ignore_block_entity_nbt,

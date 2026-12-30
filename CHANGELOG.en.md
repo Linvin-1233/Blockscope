@@ -17,6 +17,7 @@ User-facing changes are recorded here. The format follows
 
 ### Fixed
 
+- Fill missing vanilla block properties using the region's data version so quartz pillars and deepslate no longer show side textures on top. Explicit values are preserved.
 - CPU rendering now blends translucent surfaces only once at shared edges and quad diagonals. PNG pixels can change where a sample lies exactly on an edge.
 
 ## [0.6.1] - 2026-12-29

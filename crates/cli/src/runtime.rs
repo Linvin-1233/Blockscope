@@ -613,7 +613,7 @@ pub(crate) fn load_render_scene(path: &Path, args: crate::LimitArgs) -> Result<S
     }
     let input = read_file_limited(path, limits.max_input_bytes)?;
     let file = LitematicFile::parse_for_render(&input, &limits, &scene_limits(args.force_limits))?;
-    Ok(file.into_scene()?)
+    Ok(file.into_render_scene()?)
 }
 
 pub(crate) fn load_scene(
@@ -621,14 +621,31 @@ pub(crate) fn load_scene(
     force_limits: bool,
     ignore_block_entity_nbt: bool,
 ) -> Result<(Vec<u8>, Scene), CliError> {
+    let (input, file) = load_file(path, force_limits, ignore_block_entity_nbt)?;
+    Ok((input, file.into_render_scene().map_err(CliError::from)?))
+}
+
+pub(crate) fn load_recorded_scene(
+    path: &Path,
+    force_limits: bool,
+    ignore_block_entity_nbt: bool,
+) -> Result<(Vec<u8>, Scene), CliError> {
+    let (input, file) = load_file(path, force_limits, ignore_block_entity_nbt)?;
+    Ok((input, file.into_scene().map_err(CliError::from)?))
+}
+
+fn load_file(
+    path: &Path,
+    force_limits: bool,
+    ignore_block_entity_nbt: bool,
+) -> Result<(Vec<u8>, LitematicFile), CliError> {
     let limits = decode_limits(force_limits, ignore_block_entity_nbt);
     let input = read_file_limited(path, limits.max_input_bytes)?;
 
     let file = LitematicFile::parse_bytes(&input, &limits, &scene_limits(force_limits))
         .map_err(CliError::from)?;
 
-    let scene = file.into_scene().map_err(CliError::from)?;
-    Ok((input, scene))
+    Ok((input, file))
 }
 
 #[cfg(test)]

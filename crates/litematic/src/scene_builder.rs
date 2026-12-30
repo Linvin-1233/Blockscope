@@ -6,8 +6,17 @@ use blockscope_scene::{
 };
 
 impl LitematicFile {
-    /// Consume this container and build the canonical render scene.
+    /// Preserve the recorded palette for inspection and auditing.
     pub fn into_scene(self) -> Result<Scene, LitematicError> {
+        self.build_scene(false)
+    }
+
+    /// Complete missing vanilla properties before computing render counts and cache keys.
+    pub fn into_render_scene(self) -> Result<Scene, LitematicError> {
+        self.build_scene(true)
+    }
+
+    fn build_scene(self, fill_defaults: bool) -> Result<Scene, LitematicError> {
         let Self {
             version,
             sub_version,
@@ -46,7 +55,15 @@ impl LitematicFile {
             let origin = raw.origin;
             let size = raw.size_abs;
             let data_version = raw.data_version;
-            let data = raw.into_data()?;
+            let mut data = raw.into_data()?;
+            if fill_defaults {
+                let version = if data_version == 0 {
+                    minecraft_data_version
+                } else {
+                    data_version
+                };
+                crate::defaults::complete_palette(&mut data.palette, version);
+            }
             instances.push(data.instances);
             diagnostics.extend(data.diagnostics);
 

@@ -250,7 +250,7 @@ fn run(cli: Cli) -> Result<(), CliError> {
 
 fn inspect(args: InspectArgs) -> Result<(), CliError> {
     warn_forced(args.limits.force_limits);
-    let (input, scene) = load_scene(
+    let (input, scene) = load_recorded_scene(
         &args.file,
         args.limits.force_limits,
         args.limits.ignore_block_entity_nbt,
@@ -274,7 +274,7 @@ fn inspect(args: InspectArgs) -> Result<(), CliError> {
 
 fn validate(args: ValidateArgs) -> Result<(), CliError> {
     warn_forced(args.limits.force_limits);
-    let (_, scene) = load_scene(
+    let (_, scene) = load_recorded_scene(
         &args.file,
         args.limits.force_limits,
         args.limits.ignore_block_entity_nbt,
@@ -322,7 +322,7 @@ fn validate(args: ValidateArgs) -> Result<(), CliError> {
 
 fn stats(args: StatsArgs) -> Result<(), CliError> {
     warn_forced(args.limits.force_limits);
-    let (input, scene) = load_scene(
+    let (input, scene) = load_recorded_scene(
         &args.file,
         args.limits.force_limits,
         args.limits.ignore_block_entity_nbt,

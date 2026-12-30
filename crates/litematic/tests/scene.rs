@@ -73,6 +73,34 @@ fn builds_scene_statistics_and_bounds() {
 }
 
 #[test]
+fn scene_fills_only_missing_vanilla_palette_properties() {
+    let palette = [
+        palette_entry("minecraft:quartz_pillar"),
+        palette_entry_with_properties("minecraft:oak_stairs", &[("facing", "west")]),
+        palette_entry_with_properties("minecraft:deepslate", &[("axis", "invalid")]),
+        palette_entry("custom:quartz_pillar"),
+    ];
+    let region = region_with_palette("main", [0; 3], [4, 1, 1], None, &palette, &[0xe4]);
+    let bytes = litematic(7, None, 3465, &string("Name", "defaults"), &[region]);
+    let scene = LitematicFile::parse_bytes(
+        &bytes,
+        &DecodeLimits::default(),
+        &LitematicLimits::default(),
+    )
+    .unwrap()
+    .into_render_scene()
+    .unwrap();
+    let states = &scene.regions[0].palette;
+    assert_eq!(states[0].canonical(), "minecraft:quartz_pillar[axis=y]");
+    assert_eq!(
+        states[1].canonical(),
+        "minecraft:oak_stairs[facing=west,half=bottom,shape=straight,waterlogged=false]"
+    );
+    assert_eq!(states[2].canonical(), "minecraft:deepslate[axis=invalid]");
+    assert_eq!(states[3].canonical(), "custom:quartz_pillar");
+}
+
+#[test]
 fn repeated_layers_fit_the_retained_budget_and_keep_the_scene_hash() {
     let layer = [0x5555_5555_5555_5555, 1, 0];
     let mut words = layer.repeat(8192);
