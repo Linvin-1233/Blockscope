@@ -38,11 +38,14 @@ impl Sampling {
         world: &[[f64; 3]; 4],
         points: &mut [[f64; 3]; 4],
     ) -> bool {
+        if self != Self::Average {
+            return false;
+        }
         let DisplayScale::Reduced { thin_axis, .. } = quad.display_scale() else {
             return false;
         };
         let axis = thin_axis as usize;
-        if self != Self::Average || axis >= 3 || camera.forward()[axis] == 0. {
+        if axis >= 3 || camera.forward()[axis] == 0. {
             return false;
         }
         let delta = [camera.right()[axis], -camera.up()[axis]];

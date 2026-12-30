@@ -339,7 +339,25 @@ impl TileBuffer<'_> {
         let mut draw = |points, i, j| {
             let colors = [colors[0], colors[i], colors[j]];
             let uvs = [uvs[0], uvs[i], uvs[j]];
-            if textured {
+            // Keep per-sample glass lists, display filtering and special
+            // passes out of the ordinary opaque/cutout inner loop.
+            if textured
+                && ordinary
+                && sampling == Sampling::Regular
+                && quad.layer != RenderLayer::Translucent
+                && !self.counters.samples_enabled
+            {
+                self.rasterize_triangle_impl::<true, false, true>(
+                    &points,
+                    &colors,
+                    &uvs,
+                    quad.texture,
+                    quad.layer,
+                    plane,
+                    sampling,
+                    None,
+                );
+            } else if textured {
                 self.rasterize_triangle::<true>(
                     &points,
                     &colors,
@@ -381,18 +399,18 @@ impl TileBuffer<'_> {
         sampling: Sampling,
     ) {
         if self.counters.samples_enabled {
-            self.rasterize_triangle_impl::<TEXTURED, true>(
+            self.rasterize_triangle_impl::<TEXTURED, true, false>(
                 points, colors, uvs, texture, layer, plane, sampling, None,
             );
         } else {
-            self.rasterize_triangle_impl::<TEXTURED, false>(
+            self.rasterize_triangle_impl::<TEXTURED, false, false>(
                 points, colors, uvs, texture, layer, plane, sampling, None,
             );
         }
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn rasterize_triangle_impl<const TEXTURED: bool, const DIAGNOSTIC: bool>(
+    fn rasterize_triangle_impl<const TEXTURED: bool, const DIAGNOSTIC: bool, const BLOCK: bool>(
         &mut self,
         points: &[[f64; 3]; 3],
         colors: &[[f32; 4]; 3],
@@ -441,15 +459,17 @@ impl TileBuffer<'_> {
         } else {
             None
         };
-        let portal = textures
+        let effects = if BLOCK { None } else { textures };
+        let portal = effects
             .filter(|set| set.has_effects())
             .and_then(|set| set.portal_effect(texture));
-        let pass = textures.and_then(|set| set.entity_texture_pass(texture));
-        let half_open = layer == RenderLayer::Translucent || sampling != Sampling::Regular;
+        let pass = effects.and_then(|set| set.entity_texture_pass(texture));
+        let half_open =
+            !BLOCK && (layer == RenderLayer::Translucent || sampling != Sampling::Regular);
         let open = open_edges(*points, positive);
         let filter = self.filter;
         let sampled_texture = textures.and_then(|set| {
-            if sampling.filtered() {
+            if !BLOCK && sampling.filtered() {
                 sampler::Sampler::display(
                     set,
                     texture,
@@ -652,11 +672,11 @@ impl TileBuffer<'_> {
                     continue;
                 }
 
-                if let Some(lists) = samples.as_deref_mut() {
+                if !BLOCK && let Some(lists) = samples.as_deref_mut() {
                     let i = (py as usize - self.y0 as usize) * width
                         + (sample_x as usize - self.x0 as usize);
                     lists.push(i, depth, color, false);
-                } else if layer == RenderLayer::Translucent {
+                } else if !BLOCK && layer == RenderLayer::Translucent {
                     blend(color_slot, color);
                 } else {
                     *color_slot = color;

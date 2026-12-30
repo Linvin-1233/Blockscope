@@ -1,5 +1,7 @@
 use super::*;
 
+const MAX_FRAGMENTS: usize = 65536;
+
 struct Fragment {
     depth: f64,
     color: [f32; 4],
@@ -24,7 +26,7 @@ impl Samples {
     ) {
         self.lists.resize_with(tile.colors.len(), Vec::new);
         let (points, plane) = t.cpu_geometry(tile.camera);
-        tile.rasterize_triangle_impl::<true, true>(
+        tile.rasterize_triangle_impl::<true, true, false>(
             &points,
             &t.colors(),
             &t.uvs(),
@@ -92,11 +94,13 @@ impl TileBuffer<'_> {
         // Limit scratch space even when the spill reader returns a deep tile.
         // Each triangle contributes at most one fragment per sample.
         let width = self.width as usize;
-        let limit = (65536 / visible.len()).max(1);
-        let mut samples = Samples {
-            lists: Vec::new(),
-            triangle: 0,
-        };
+        let limit = (MAX_FRAGMENTS / visible.len()).max(1);
+        let mut samples = Samples::default();
+        // Small triangles rarely cover a whole tile. Bound the fragment
+        // count by their clipped scan rectangles before replaying strips.
+        if limit >= self.colors.len() || self.fits_tile(visible) {
+            return self.draw_samples(visible, &mut samples);
+        }
         let mut start = 0;
         while start < self.colors.len() {
             let x = start % width;
@@ -121,13 +125,31 @@ impl TileBuffer<'_> {
         }
     }
 
+    fn fits_tile(&self, visible: &[(usize, &Triangle)]) -> bool {
+        let mut total = 0_u64;
+        for &(_, t) in visible {
+            let points @ [a, b, c] = t.cpu_geometry(self.camera).0;
+            let [x0, y0, x1, y1] = sample_bounds(&points, edge(a, b, c));
+            let span = |lo: i32, hi: i32, start: u32, size: u32| {
+                let lo = lo.max(start as i32);
+                let hi = hi.min((start + size - 1) as i32);
+                (i64::from(hi) + 1 - i64::from(lo)).max(0) as u64
+            };
+            total += span(x0, x1, self.x0, self.width) * span(y0, y1, self.y0, self.height);
+            if total > MAX_FRAGMENTS as u64 {
+                return false;
+            }
+        }
+        true
+    }
+
     fn draw_samples(&mut self, visible: &[(usize, &Triangle)], samples: &mut Samples) {
         samples.lists.resize_with(self.colors.len(), Vec::new);
         for (i, &(_, t)) in visible.iter().enumerate() {
             samples.triangle = i;
             let (points, plane) = t.cpu_geometry(self.camera);
             if self.counters.samples_enabled {
-                self.rasterize_triangle_impl::<true, true>(
+                self.rasterize_triangle_impl::<true, true, false>(
                     &points,
                     &t.colors(),
                     &t.uvs(),
@@ -138,7 +160,7 @@ impl TileBuffer<'_> {
                     Some(samples),
                 );
             } else {
-                self.rasterize_triangle_impl::<true, false>(
+                self.rasterize_triangle_impl::<true, false, false>(
                     &points,
                     &t.colors(),
                     &t.uvs(),
