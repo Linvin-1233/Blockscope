@@ -20,6 +20,7 @@ mod fluid;
 mod gateway;
 mod stream;
 mod surface;
+mod voxels;
 pub use surface::{SurfaceCatalog, SurfaceScratch};
 
 pub use count::{count_mesh_quads, estimate_mesh_quads};

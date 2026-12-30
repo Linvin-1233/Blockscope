@@ -20,6 +20,34 @@ fn root(children: &[u8]) -> Vec<u8> {
     out
 }
 
+#[test]
+fn shared_string_fallback_stays_within_charged_list_capacity() {
+    #[derive(Clone, Copy)]
+    struct Share;
+    impl blockscope_nbt::NbtFilter for Share {
+        fn field(&mut self, _: &NbtCompound, _: &str, _: usize) -> Option<Self> {
+            Some(*self)
+        }
+        fn share_strings(self) -> bool {
+            true
+        }
+    }
+    let mut bytes = named(9, "", &[8]);
+    bytes.extend(4097_i32.to_be_bytes());
+    bytes.extend([0, 1, b'a'].repeat(4096));
+    bytes.extend([0, 1, b'b']);
+    let limits = DecodeLimits {
+        max_total_bytes: 180_000,
+        ..Default::default()
+    };
+    let root = blockscope_nbt::decode_filtered(&bytes, &limits, Share).unwrap();
+    let NbtValue::List(list) = root.value else {
+        panic!("expected string list");
+    };
+    assert_eq!(list.values.capacity(), 4097);
+    assert_eq!(list.values[4096], NbtValue::String("b".into()));
+}
+
 fn byte_tag(name: &str, value: i8) -> Vec<u8> {
     named(1, name, &[value as u8])
 }

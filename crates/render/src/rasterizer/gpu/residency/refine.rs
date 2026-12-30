@@ -174,7 +174,7 @@ impl PageResidencySession<'_> {
                         &context.queue,
                         &self.targets.color_view,
                         &self.targets.depth_view,
-                        &context.instance_pipeline,
+                        &context.mesh().instance_pipeline,
                         atlas,
                         &self.camera_bind_group,
                         &work.buffer,
@@ -199,7 +199,7 @@ impl PageResidencySession<'_> {
                 &self.context.device,
                 &self.context.queue,
                 &self.targets.color_view,
-                &self.context.wboit_composite_pipeline,
+                &self.context.mesh().wboit_composite_pipeline,
                 &wboit.bind_group,
             );
         }

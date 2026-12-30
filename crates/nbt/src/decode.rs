@@ -360,6 +360,10 @@ impl<'a> Decoder<'a> {
         // Position, rotation and transform lists are contiguous words. Check
         // their depth and tag count once, then convert directly from the window.
         let values = match element_type {
+            NbtTagType::String if len > 1 && filter.share_strings() => {
+                self.check_tags(depth + 1, len)?;
+                return self.shared_strings(len).map(NbtValue::List);
+            }
             NbtTagType::Float if len > 0 => {
                 self.check_tags(depth + 1, len)?;
                 self.words(len, |word| NbtValue::Float(f32::from_be_bytes(word)))?

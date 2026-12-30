@@ -2,7 +2,23 @@ use super::super::{compact, instance, state_table};
 use super::*;
 
 pub(super) fn init_context() -> Result<GpuContext, GpuFailure> {
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    #[cfg(windows)]
+    if std::env::var_os("BLOCKSCOPE_DRAG_DX12").is_some() {
+        let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
+        desc.backends = wgpu::Backends::DX12;
+        match create_context(desc) {
+            Ok(context) => return Ok(context),
+            Err(error) => eprintln!(
+                "DX12 navigation unavailable: {}",
+                error.into_error().message
+            ),
+        }
+    }
+    create_context(wgpu::InstanceDescriptor::new_without_display_handle())
+}
+
+fn create_context(desc: wgpu::InstanceDescriptor) -> Result<GpuContext, GpuFailure> {
+    let instance = wgpu::Instance::new(desc);
     let adapter = request_adapter_from(&instance)?;
     let (device, queue, wboit_supported, timestamp_supported, working_set_bytes, errors) =
         create_device(&adapter)?;
@@ -11,12 +27,30 @@ pub(super) fn init_context() -> Result<GpuContext, GpuFailure> {
     } else {
         0.0
     };
+    let limits = device.limits();
+    let navigation_compute = adapter
+        .get_downlevel_capabilities()
+        .flags
+        .contains(wgpu::DownlevelFlags::COMPUTE_SHADERS)
+        && limits.max_compute_workgroup_size_x >= 8
+        && limits.max_compute_workgroup_size_y >= 8
+        && limits.max_compute_invocations_per_workgroup >= 64
+        && limits.max_storage_textures_per_shader_stage > 0
+        && adapter
+            .get_texture_format_features(COLOR_FORMAT)
+            .allowed_usages
+            .contains(wgpu::TextureUsages::STORAGE_BINDING);
+    let compute_stage = if navigation_compute {
+        wgpu::ShaderStages::COMPUTE
+    } else {
+        wgpu::ShaderStages::empty()
+    };
     let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("blockscope gpu bind group layout"),
         entries: &[
             wgpu::BindGroupLayoutEntry {
                 binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
+                visibility: wgpu::ShaderStages::FRAGMENT | compute_stage,
                 ty: wgpu::BindingType::Texture {
                     sample_type: wgpu::TextureSampleType::Float { filterable: false },
                     view_dimension: wgpu::TextureViewDimension::D2,
@@ -26,7 +60,7 @@ pub(super) fn init_context() -> Result<GpuContext, GpuFailure> {
             },
             wgpu::BindGroupLayoutEntry {
                 binding: 1,
-                visibility: wgpu::ShaderStages::FRAGMENT,
+                visibility: wgpu::ShaderStages::FRAGMENT | compute_stage,
                 ty: wgpu::BindingType::Buffer {
                     ty: wgpu::BufferBindingType::Uniform,
                     has_dynamic_offset: false,
@@ -36,7 +70,7 @@ pub(super) fn init_context() -> Result<GpuContext, GpuFailure> {
             },
             wgpu::BindGroupLayoutEntry {
                 binding: 2,
-                visibility: wgpu::ShaderStages::FRAGMENT,
+                visibility: wgpu::ShaderStages::FRAGMENT | compute_stage,
                 ty: wgpu::BindingType::Buffer {
                     ty: wgpu::BufferBindingType::Storage { read_only: true },
                     has_dynamic_offset: false,
@@ -50,7 +84,7 @@ pub(super) fn init_context() -> Result<GpuContext, GpuFailure> {
         label: Some("blockscope gpu camera layout"),
         entries: &[wgpu::BindGroupLayoutEntry {
             binding: 0,
-            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT | compute_stage,
             ty: wgpu::BindingType::Buffer {
                 ty: wgpu::BufferBindingType::Uniform,
                 has_dynamic_offset: false,
@@ -85,22 +119,6 @@ pub(super) fn init_context() -> Result<GpuContext, GpuFailure> {
                 },
             ],
         });
-    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("blockscope gpu pipeline layout"),
-        bind_group_layouts: &[Some(&bind_group_layout)],
-        immediate_size: 0,
-    });
-    let wboit_composite_pipeline_layout =
-        device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("blockscope gpu wboit composite pipeline layout"),
-            bind_group_layouts: &[Some(&wboit_composite_layout)],
-            immediate_size: 0,
-        });
-    let instance_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("blockscope gpu instance pipeline layout"),
-        bind_group_layouts: &[Some(&bind_group_layout), Some(&camera_layout)],
-        immediate_size: 0,
-    });
     // Region origin is addressed with a dynamic offset so one buffer holds
     // every region and the draw loop never rebinds a buffer per region.
     let region_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -128,16 +146,6 @@ pub(super) fn init_context() -> Result<GpuContext, GpuFailure> {
             },
             count: None,
         }],
-    });
-    let compact_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("blockscope gpu compact pipeline layout"),
-        bind_group_layouts: &[
-            Some(&bind_group_layout),
-            Some(&camera_layout),
-            Some(&region_layout),
-            Some(&face_shade_layout),
-        ],
-        immediate_size: 0,
     });
     // The state table is read-only storage: records (CompactQuad words),
     // per-state ranges, and the per-instance mask/AO bytes.
@@ -176,15 +184,81 @@ pub(super) fn init_context() -> Result<GpuContext, GpuFailure> {
             },
         ],
     });
+    if let Some(message) = take_error(&errors) {
+        return Err(GpuFailure::Unavailable(RenderError::unavailable(format!(
+            "GPU pipeline initialization failed: {message}"
+        ))));
+    }
+    Ok(GpuContext {
+        instance,
+        adapter,
+        device,
+        queue,
+        bind_group_layout,
+        camera_layout,
+        wboit_composite_layout,
+        region_layout,
+        face_shade_layout,
+        state_table_layout,
+        mesh: OnceLock::new(),
+        navigation_compute,
+        navigation_pipeline: Default::default(),
+        resident_pipelines: OnceLock::new(),
+        wboit_supported,
+        timestamp_supported,
+        timestamp_period_ns,
+        working_set_bytes,
+        errors,
+    })
+}
+
+pub(super) fn mesh_pipelines(context: &GpuContext) -> MeshPipelines {
+    let GpuContext {
+        device,
+        bind_group_layout,
+        camera_layout,
+        region_layout,
+        face_shade_layout,
+        state_table_layout,
+        wboit_composite_layout,
+        wboit_supported,
+        ..
+    } = context;
+    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("blockscope gpu pipeline layout"),
+        bind_group_layouts: &[Some(bind_group_layout)],
+        immediate_size: 0,
+    });
+    let wboit_composite_pipeline_layout =
+        device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("blockscope gpu wboit composite pipeline layout"),
+            bind_group_layouts: &[Some(wboit_composite_layout)],
+            immediate_size: 0,
+        });
+    let instance_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("blockscope gpu instance pipeline layout"),
+        bind_group_layouts: &[Some(bind_group_layout), Some(camera_layout)],
+        immediate_size: 0,
+    });
+    let compact_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("blockscope gpu compact pipeline layout"),
+        bind_group_layouts: &[
+            Some(bind_group_layout),
+            Some(camera_layout),
+            Some(region_layout),
+            Some(face_shade_layout),
+        ],
+        immediate_size: 0,
+    });
     let instanced_pipeline_layout =
         device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("blockscope gpu instanced pipeline layout"),
             bind_group_layouts: &[
-                Some(&bind_group_layout),
-                Some(&camera_layout),
-                Some(&region_layout),
-                Some(&face_shade_layout),
-                Some(&state_table_layout),
+                Some(bind_group_layout),
+                Some(camera_layout),
+                Some(region_layout),
+                Some(face_shade_layout),
+                Some(state_table_layout),
             ],
             immediate_size: 0,
         });
@@ -211,7 +285,7 @@ pub(super) fn init_context() -> Result<GpuContext, GpuFailure> {
         ),
     });
     let translucent_pipeline = create_pipeline(
-        &device,
+        device,
         &pipeline_layout,
         &shader,
         "blockscope gpu translucent",
@@ -231,7 +305,7 @@ pub(super) fn init_context() -> Result<GpuContext, GpuFailure> {
         &[vertex::layout()],
     );
     let instance_pipeline = create_pipeline(
-        &device,
+        device,
         &instance_pipeline_layout,
         &instance_shader,
         "blockscope gpu instance",
@@ -240,10 +314,10 @@ pub(super) fn init_context() -> Result<GpuContext, GpuFailure> {
         &[instance::layout()],
     );
     let wboit_pipeline =
-        create_wboit_pipeline(&device, &pipeline_layout, &shader, &[vertex::layout()], &[]);
+        create_wboit_pipeline(device, &pipeline_layout, &shader, &[vertex::layout()], &[]);
     let instance_wboit_pipeline = wboit_supported.then(|| {
         create_wboit_pipeline(
-            &device,
+            device,
             &instance_pipeline_layout,
             &instance_shader,
             &[instance::layout()],
@@ -263,9 +337,9 @@ pub(super) fn init_context() -> Result<GpuContext, GpuFailure> {
         ),
     });
     let compact_pipelines =
-        compact::create_pipelines(&device, &compact_pipeline_layout, &compact_shader);
+        compact::create_pipelines(device, &compact_pipeline_layout, &compact_shader);
     let compact_wboit_pipelines = wboit_supported.then(|| {
-        compact::create_wboit_pipelines(&device, &compact_pipeline_layout, &compact_shader)
+        compact::create_wboit_pipelines(device, &compact_pipeline_layout, &compact_shader)
     });
     let instanced_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("blockscope gpu instanced shader"),
@@ -279,44 +353,23 @@ pub(super) fn init_context() -> Result<GpuContext, GpuFailure> {
         ),
     });
     let instanced_pipelines =
-        state_table::create_pipelines(&device, &instanced_pipeline_layout, &instanced_shader);
+        state_table::create_pipelines(device, &instanced_pipeline_layout, &instanced_shader);
     let wboit_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("blockscope gpu wboit composite shader"),
         source: wgpu::ShaderSource::Wgsl(include_str!("../shaders/wboit.wgsl").into()),
     });
     let wboit_composite_pipeline =
-        create_composite_pipeline(&device, &wboit_composite_pipeline_layout, &wboit_shader);
-    if let Some(message) = take_error(&errors) {
-        return Err(GpuFailure::Unavailable(RenderError::unavailable(format!(
-            "GPU pipeline initialization failed: {message}"
-        ))));
-    }
-    Ok(GpuContext {
-        instance,
-        adapter,
-        device,
-        queue,
-        bind_group_layout,
-        camera_layout,
-        wboit_composite_layout,
-        region_layout,
-        face_shade_layout,
-        state_table_layout,
+        create_composite_pipeline(device, &wboit_composite_pipeline_layout, &wboit_shader);
+    MeshPipelines {
         instance_pipeline,
         instance_wboit_pipeline,
         compact_pipelines,
-        resident_pipelines: OnceLock::new(),
         compact_wboit_pipelines,
         instanced_pipelines,
         translucent_pipeline,
         wboit_pipeline,
         wboit_composite_pipeline,
-        wboit_supported,
-        timestamp_supported,
-        timestamp_period_ns,
-        working_set_bytes,
-        errors,
-    })
+    }
 }
 
 fn create_device(
@@ -365,6 +418,14 @@ fn create_device(
     })?;
 
     let errors = Arc::new(Mutex::new(None));
+    // A successful poll can also mean that the device was lost and its
+    // queue discarded. Never count discarded submissions as completed frames.
+    let lost = Arc::clone(&errors);
+    device.set_device_lost_callback(move |reason, message| {
+        if let Ok(mut slot) = lost.lock() {
+            *slot = Some(format!("GPU device lost ({reason:?}): {message}"));
+        }
+    });
     let slot = Arc::clone(&errors);
     device.on_uncaptured_error(Arc::new(move |error: wgpu::Error| {
         if let Ok(mut slot) = slot.lock()

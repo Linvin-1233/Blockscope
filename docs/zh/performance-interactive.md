@@ -5,6 +5,52 @@ description: "测量转动视角时的完整帧，分清 CPU 提交、GPU 执行
 
 交互渲染复用预先准备的几何数据，无需逐帧回读到 CPU 或编码 PNG。完整帧计时包含 CPU 提交、数据上传、绘制及等待 GPU 完成；阶段计时用于区分各项开销。PNG 请求采用独立的[单图计时方法](/zh/backend-selection)。
 
+## 打开 GPU 查看器
+
+一般查看器应保留方块实体 NBT，用原始 `MaterialSet` 准备场景。这样才能加载告示牌字体、实体纹理与替换方块模型，并在同一个深度和透明混合流程内绘制。
+
+```rust
+let source = NavigationScene::new(&scene, &materials, limits)?;
+let mut session = source.open(&camera)?;
+let mut presenter = session.create_presenter(window.clone(), width, height)?;
+presenter.use_fifo();
+session.present(&mut presenter, &camera)?;
+```
+
+检查 `session.mode()`、`source.content_warnings()` 和 `source.report()`。`missing_pages` 只统计缺页；即使为零，也可能有缺失资源或尚不支持的效果。GPU 一起追踪方块和实体斜面。合并后的索引放不下时打开失败，单条射线或整帧超过工作量预算时绘制报错。静态 Glowing 轮廓缺少队伍与查看器上下文，保留表面并报告诊断。
+
+窗口小于或等于两倍留白时暂停，恢复后重新绘制。任一边超过 4096 像素时，查看器按比例限制内部尺寸，再放大到窗口。离屏输出要求尺寸有效且留白后仍有绘制空间。
+
+以下低层接口只适用于无需额外几何的方块场景。若有实体或动态方块实体细节，`new_navigation` 会提示改用 `NavigationScene`。
+
+启用 `gpu` feature 后，可在解析投影时用后台线程调用 `PageResidencySession::warm_up_gpu()`，会话会复用设备。用同一场景和材质快照创建 `PageMesher`，每种输出尺寸开一个会话：
+
+```rust
+let mut session = PageResidencySession::new_navigation(
+    mesher, &scene, &camera, Some(snapshot.textures()), 16_384, 1 << 30, 32,
+)?;
+let cell_size = session.navigation_cell_size();
+let stats = session.render_frame_no_readback(&camera)?;
+```
+
+`Some(1)` 表示按方块模型追踪光线。更大的值表示索引超限时切换到低细节总览，数值是每格边长的方块数；每个占用格用一种不透明代表色显示。`None` 表示回退到分页光栅化，保留上一张完整画面直到 `missing_pages` 为零，或调用 `refine_preview_frame` 分批生成静帧。需要严格网格输出时使用 `PageResidencySession::new`。光线画面与 CPU Exact 在半透明表面、纹理边界和轮廓处仍可能不同。
+
+窗口用 `session.create_presenter` 创建一次呈现器，重绘时调用 `presenter.present_frame(&mut session, &camera)`。拖动与松开后保持相同调用，光线模式无需准备 RAM 网格。要复制当前画面请用 `session.readback_frame()`；`render_frame` 会重新绘制网格。输出尺寸、超采样、光照或场景改变时重新创建会话。
+
+Windows 上在首次调用 GPU 前设置 `BLOCKSCOPE_DRAG_DX12=1` 可优先尝试 Direct3D 12，取消该变量则按默认顺序选卡。设备在进程内共享，初始化失败会自动回到默认后端。快速启动实测使用放在测试目录内的 Microsoft DXC 1.8.2505.1。查看器若随附 DXC，需自行提供配套运行库和许可，渲染库不会安装它们。请按实际发布的编译器和显卡复测。
+
+若 `VK_LOADER_DEBUG=all` 显示 `vulkan_dzn.dll` 的 `vkEnumeratePhysicalDevices` 反复耗时失败，且已确认有原生 Vulkan 驱动，启动器可以**仅为查看器子进程**排除此转换驱动：
+
+```rust
+let mut viewer = std::process::Command::new(viewer_path);
+if cfg!(windows) && skip_dzn && std::env::var_os("VK_LOADER_DRIVERS_DISABLE").is_none() {
+    viewer.env("VK_LOADER_DRIVERS_DISABLE", "dzn_icd*");
+}
+let child = viewer.spawn()?;
+```
+
+`skip_dzn` 默认关闭，其他机器可能只有这一种驱动。高完整性进程会被加载器忽略这项设置。由启动器在创建进程前指定，渲染库不会自行改写进程环境。计时时关闭诊断日志。
+
 ## 相机路径测量
 
 以下示例在支持 GPU 的开发环境中运行，工作目录为仓库根目录。参数需指定投影文件和客户端 jar。示例放宽了解析和网格限制，允许主机端几何数据最多占用 16 GiB，因此仅适用于可信输入。

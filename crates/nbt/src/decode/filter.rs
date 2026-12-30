@@ -5,6 +5,11 @@ use super::{EntityInstance, NbtCompound, NbtTagType};
 pub trait NbtFilter: Copy {
     fn field(&mut self, parent: &NbtCompound, name: &str, offset: usize) -> Option<Self>;
 
+    /// Allow compact runs in string lists. Read them with `NbtList::elements`.
+    fn share_strings(self) -> bool {
+        false
+    }
+
     /// Skip a field of a known type while still validating the payload.
     fn skip_value(self, _tag: NbtTagType) -> bool {
         false

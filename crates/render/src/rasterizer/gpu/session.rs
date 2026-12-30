@@ -374,7 +374,7 @@ impl GpuRenderSession {
                     queue,
                     &view.targets.color_view,
                     &view.targets.depth_view,
-                    &self.context.instance_pipeline,
+                    &self.context.mesh().instance_pipeline,
                     self.atlas.bind_group(view.options.texture_filter),
                     &view.camera_bind_group,
                     &buffer,
@@ -455,7 +455,7 @@ impl GpuRenderSession {
                     device,
                     queue,
                     &view.targets.color_view,
-                    &self.context.wboit_composite_pipeline,
+                    &self.context.mesh().wboit_composite_pipeline,
                     &wboit.bind_group,
                 );
             }

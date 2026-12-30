@@ -42,6 +42,7 @@ pub(super) fn draw(
             pass.set_bind_group(3, shades, &[]);
             pass.set_vertex_buffer(0, buffer.slice(..));
             let pipelines = context
+                .mesh()
                 .compact_wboit_pipelines
                 .as_ref()
                 .expect("WBOIT supported");
@@ -79,7 +80,10 @@ pub(super) fn set_fallback(
         pass.set_bind_group(2, &table.groups[bank as usize], &[]);
         (&table.opaque, &table.glass)
     } else {
-        (&context.instance_pipeline, &context.instance_wboit_pipeline)
+        (
+            &context.mesh().instance_pipeline,
+            &context.mesh().instance_wboit_pipeline,
+        )
     };
     pass.set_pipeline(if translucent {
         glass.as_ref().expect("WBOIT supported")

@@ -133,7 +133,7 @@ impl GpuFrameSession<'_> {
                     queue,
                     &self.targets.color_view,
                     &self.targets.depth_view,
-                    &self.context.instance_pipeline,
+                    &self.context.mesh().instance_pipeline,
                     self.atlas.bind_group(options.texture_filter),
                     &self.camera_bind_group,
                     &batch.buffer,
@@ -190,8 +190,8 @@ impl GpuFrameSession<'_> {
                 )));
             };
             let (Some(pipelines), Some(fallback_pipeline), Some(face_shade_bind_group)) = (
-                self.context.compact_wboit_pipelines.as_ref(),
-                self.context.instance_wboit_pipeline.as_ref(),
+                self.context.mesh().compact_wboit_pipelines.as_ref(),
+                self.context.mesh().instance_wboit_pipeline.as_ref(),
                 self.face_shade_bind_group.as_ref(),
             ) else {
                 return Err(GpuFailure::Failed(RenderError::gpu(
@@ -263,7 +263,7 @@ impl GpuFrameSession<'_> {
                 device,
                 queue,
                 &self.targets.color_view,
-                &self.context.wboit_composite_pipeline,
+                &self.context.mesh().wboit_composite_pipeline,
                 &wboit.bind_group,
             );
             statistics.translucent_triangles = statistics
@@ -307,7 +307,7 @@ impl GpuFrameSession<'_> {
                     device,
                     queue,
                     &self.targets.color_view,
-                    &self.context.wboit_composite_pipeline,
+                    &self.context.mesh().wboit_composite_pipeline,
                     &wboit.bind_group,
                 );
             }
@@ -500,8 +500,8 @@ impl GpuFrameSession<'_> {
             face_shade_bind_group,
             regions,
             &draws,
-            self.context.compact_pipelines.as_ref(),
-            &self.context.instance_pipeline,
+            self.context.mesh().compact_pipelines.as_ref(),
+            &self.context.mesh().instance_pipeline,
             self.fallback.as_ref(),
             forward,
             self.timer.as_ref(),
@@ -578,8 +578,8 @@ impl GpuFrameSession<'_> {
             &state_buffers.bind_group,
             regions,
             &draws,
-            self.context.instanced_pipelines.as_ref(),
-            &self.context.instance_pipeline,
+            self.context.mesh().instanced_pipelines.as_ref(),
+            &self.context.mesh().instance_pipeline,
             self.fallback.as_ref(),
             forward,
             self.timer.as_ref(),

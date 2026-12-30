@@ -199,20 +199,8 @@ impl PageResidencySession<'_> {
         result
     }
 
-    fn draw_inner(&mut self, options: &RenderOptions) -> Result<RenderStatistics, RenderError> {
-        let started = Instant::now();
+    pub(super) fn frame_camera(&mut self, options: &RenderOptions) -> Result<Camera, RenderError> {
         options.validate()?;
-        block_visibility::begin_frame();
-        if let Some(diagnostics) = &mut self.upload_diagnostics {
-            diagnostics.begin_frame();
-        }
-        // Per-frame attribution counters; they never change what is submitted.
-        if let Some(stream) = &self.stream {
-            stream.reset_diag();
-            if let Some(segments) = stream.segments() {
-                segments.reset();
-            }
-        }
         if options.internal_width() != self.width || options.internal_height() != self.height {
             return Err(RenderError::invalid(
                 "frame size must match the page session",
@@ -231,6 +219,23 @@ impl PageResidencySession<'_> {
         }
         let camera = Camera::new(&self.bounds, options)?;
         self.refinement = None;
+        Ok(camera)
+    }
+
+    fn draw_inner(&mut self, options: &RenderOptions) -> Result<RenderStatistics, RenderError> {
+        let started = Instant::now();
+        let camera = self.frame_camera(options)?;
+        block_visibility::begin_frame();
+        if let Some(diagnostics) = &mut self.upload_diagnostics {
+            diagnostics.begin_frame();
+        }
+        // Per-frame attribution counters; they never change what is submitted.
+        if let Some(stream) = &self.stream {
+            stream.reset_diag();
+            if let Some(segments) = stream.segments() {
+                segments.reset();
+            }
+        }
         let previous_count = self.pages.len();
         let (desired_pages, mut missing_pages) = self.prepare_pages(&camera, options)?;
         let forward = camera.forward();
@@ -348,7 +353,7 @@ impl PageResidencySession<'_> {
                     &self.face_shade_bind_group,
                     self.compact_arena.buffer(),
                     &opaque.compact,
-                    self.context.compact_pipelines.as_ref(),
+                    self.context.mesh().compact_pipelines.as_ref(),
                 );
             }
             if !opaque.fallback.is_empty() {
@@ -486,7 +491,7 @@ impl PageResidencySession<'_> {
                 device,
                 queue,
                 &self.targets.color_view,
-                &self.context.wboit_composite_pipeline,
+                &self.context.mesh().wboit_composite_pipeline,
                 &wboit.bind_group,
             );
         }

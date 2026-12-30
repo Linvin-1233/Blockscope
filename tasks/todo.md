@@ -10,6 +10,61 @@
 - [x] 渲染時依區域版本補足缺少的屬性；已核對深板岩、石英柱頂面及完整投影 PNG。
 - [x] 精簡載入保留重複層並合併預設狀態計數；000001 和 gtmc_dense 的 4K SS2 PNG 與 75d67a0 逐 byte 相同。
 
+## 查看器发布前审查
+
+- [x] 合并分页回放与默认方块属性；将砖墙和深板岩瓦墙的备用纹理限定在查看器中。
+
+- [x] B1 重合流体与不透明展示实体在两条管线中颜色一致。
+- [x] B2 按载入完成时的可绘尺寸分配显存。
+- [x] B3 后台异常退出并报告错误，关闭窗口不等待载入。
+- [x] B4 重复字符串回退时列表容量不超过已计账的元素数。
+
+## 查看器交互
+
+- [x] 合并 #55 的 mipmap 和 NBT 计账修正。
+- [ ] B1 Metal FIFO 改为三个显示缓冲，保留每帧状态检查。需要在接电、内存压力为 1 时确认窗口帧间隔。
+- [x] B2 先显示 Loading，后台准备场景。小窗口按最小尺寸载入，首帧通过检查后显示模式。
+- [ ] B3 RTX 3060 的 S3、S4、S5 提升至 8.70、33.32、34.96 FPS，stress-max 10.43 FPS。七例首帧不变，工作量超限仍报错。尚未达到复杂场景目标。
+
+## 拖动审查
+
+- [x] B1 深层透明续走并限制工作量；B2 调整尺寸遵守显存预算。
+- [x] B3 贴图超限报错；B4 外伸模型完整取景；B5 5K 窗口缩放。
+- [x] B6 隐藏模型；B7 保留 NBT 公开枚举和重复书页哈希；B8 极小离屏输出报错。
+- [x] 合并 #55，保留完整解析的共享书页和查看器的精简读取。按格网和实际模型选择计数管线；768、4096 层低透明度玻璃都返回射线预算错误。
+- [x] RTX 3060 4K 离屏旋转：000001、synthetic-entities、blockscope-stress-max 分别为 119.57、388.62、10.05 FPS，首帧 PNG 与 9412d38 相同。
+- [ ] M5 同三例平均 85.53、181.77、34.22 FPS，首帧 PNG 与 9412d38 相同。000001 仍低于 90 FPS，首帧平均 0.982 秒。
+
+## 4K 互動
+
+- [x] 檢視器精簡讀取、共用展示實體模型，依資料版本選材質。兩台 4K 離屏旋轉均無缺頁；HopperDisk 26560 顯示 Overview 32³。小鸟游星野以正面開啟，M5／RTX 3060 僅 8.88／5.74 FPS。
+- [x] `--force-limits` 下重複書頁共用記憶體，保留逐頁雜湊；12345 和 HopperDisk 26560 的 inspect、stats、validate 均完成。
+- [x] 深層透明：雙向 BVH、最近 16 層續取、每射線及全幀工作量限制和完成標記。M5／RTX 3060 兩個 stress 檔均可持續拖動；各兩視角與 CPU Exact 覆蓋差 0，仍有色差。
+- [ ] 兩個 stress 檔均未達 4K 90 FPS。一般場景在兩台的單次測速有低於基準的項目，尚未確認不退步。
+
+- [x] 導覽把實體、方塊實體及文字建成 BVH，與方塊共用深度與透明排序；M5 固定組 512×384 覆蓋相同。4K 大量掉落物用固定點交界修復邊緣，稀疏格跳躍改以交界時間選格，避免來回走訪。
+- [ ] 特殊龍材質通道明示不支援；部分場景首幀仍超過 1 秒。
+- [x] 審查 P1/P2：透明層按鍵分批重走並保留背景，單格總覽符合 WGSL 最小綁定，極小視窗暫停。固定驗收另含紅石與染色、混合流體、終界門、動態方塊實體、Glowing 診斷與遮擋。
+
+- [x] 審查 P0：長射線四個視角與 CPU 覆蓋相同。檢視器與 `drag_bench` 保留 NBT，用完整場景準備實體與方塊，用 GPU 網格或明示整景 CPU Exact 回退。五個 synthetic 案例各三個視角覆蓋、RGBA 差均為零。
+
+- [x] M5 Metal `000001` 4K SS1，慢拖／快拖／跳轉各三趟，`da737c5` 71.35／75.99／66.26 FPS。Apple Silicon 改用 4×16 compute，走訪結束再排序最多 16 層後 76.92／81.89／71.66 FPS，1,152 幀零缺頁，另三趟終點圖與原版相同。f16 改變像素，不採用。
+- [x] M5 空格走訪與面求交分開，保守排除旋轉殘差與跨格候選。4K 三趟平均 98.51／103.90／92.76 FPS，另回讀 384 個移動視角的雜湊與 `489f4a9` 相同，終點靜止無變化。RTX 3060 的 Vulkan、DX12 都加快。
+- [ ] M5 4K 合併 p95 11.053／10.811／17.799 ms，跳轉仍超過 11.1 ms，慢拖第二趟也超過。三條路線各三趟均達標的最高實測 16:9 尺寸為 2784×1566。
+- [x] `docs/zh/viewer-dxc.md` 記錄 DXC 版本、檔案大小、授權疑點及 FXC 回退實測。未將微軟二進位加入專案。
+
+- [x] `viewer` 範例可用滑鼠旋轉、平移、縮放，Home 重設，標題列顯示 FIFO 呈現 FPS 與 p95。M5 實際視窗連續呈現 96 幀，Windows 已建置並驗證離屏模式。
+
+- [x] 首幀可直接使用模型光線，靜止時保留相同路徑。已量水、透明、洋紅、AO、跨格與流體高度，CPU Exact 差異仍在。
+- [x] 8³ 稀疏索引、軸向空區距離、單狀態區域共用邊界形狀。M5 HopperDisk 完整索引 25.35 MiB，gtmc_dense 超出預算時自動使用 2³ 材質總覽。
+- [x] 000001 4K SS1：RTX 3060 Vulkan 慢拖、快拖及跳轉各三趟 120.08／126.07／120.25 FPS，p95 8.832／8.824／10.981 ms。1,152 幀零缺頁，移動與停止同視角像素相同。
+- [x] `a257b5a` RTX 3060 Vulkan：一般權限子程序排除 `dzn_icd*` 後，首幀 0.758–0.872 秒，慢拖／快拖／跳轉 138.39／147.33／132.66 FPS，合併 p95 7.793／7.523／11.074 ms，1,152 幀零缺頁。跳轉第二趟 p95 11.208 ms。
+- [x] `a257b5a` RTX 3060 DX12 + DXC：首幀 0.793–0.902 秒，慢拖／快拖／跳轉 137.07／144.40／135.91 FPS，最差單趟 p95 10.211 ms，1,152 幀零缺頁。四個大場景均開啟完整模型；32 MiB 測試使用 2³ 總覽。
+- [ ] Vulkan 對 CPU Exact 三個終點仍差 6,607／5,298／7,684 像素。透明對非透明差 0，仍有內部幾何邊界、預乘 alpha 量化、近共面深度排序差異。
+
+- [x] 000001 可關閉的全場景方塊預覽，停止後回完整網格。RTX 3060 截圖趟慢拖 973、快拖 922、跳轉 944 FPS，零缺頁。色盤方塊有明顯色差。
+- [x] 改用共享模型與材質圖集。4K SS1 三趟慢拖、快拖、跳轉平均 103.81、107.54、103.01 FPS，p95 最多 13.072 ms，零缺頁。拖動省略 AO 與透明混合，放開後完整重繪需 118–198 ms。
+
 ## PR 55 review
 
 - [x] B1 NBT 清單、陣列成長不超過計帳容量，截斷輸入仍分段配置。
@@ -2976,6 +3031,12 @@ For implementation evidence and the outstanding private benchmark, see the V1 ch
 - [x] Replay 20 inputs against the CPU and corrected DDA references, plus the rejected input and budget cases.
 - [x] Run the workspace suite, diagnostics, GPU feature checks and WASM lint.
 - [x] Verify legacy signs, ray boundaries and coplanar depth across local builds. Replay CPU/DDA differences by sample and preserve the two transparency policies.
+
+## Adaptive viewer resolution
+
+- [x] Keep native resolution when disabled, idle or within budget.
+- [x] Scale sustained slow motion without changing framing or rebuilding the index.
+- [x] Verify 4K drag and byte-identical restoration on RTX 3060 and M5; replace both viewers.
 
 ## Build cache cleanup
 

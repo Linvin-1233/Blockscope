@@ -26,6 +26,29 @@ pub(super) fn create(
     height: u32,
     background: Background,
 ) -> Result<RenderTargets, GpuFailure> {
+    create_with_storage(
+        context,
+        width,
+        height,
+        background,
+        false,
+        context.wboit_supported,
+    )
+}
+
+pub(super) fn create_with_storage(
+    context: &backend::GpuContext,
+    width: u32,
+    height: u32,
+    background: Background,
+    storage: bool,
+    use_wboit: bool,
+) -> Result<RenderTargets, GpuFailure> {
+    let storage = if storage {
+        wgpu::TextureUsages::STORAGE_BINDING
+    } else {
+        wgpu::TextureUsages::empty()
+    };
     let device = &context.device;
     let queue = &context.queue;
     let color = device.create_texture(&wgpu::TextureDescriptor {
@@ -39,7 +62,8 @@ pub(super) fn create(
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format: backend::COLOR_FORMAT,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+        usage: storage
+            | wgpu::TextureUsages::RENDER_ATTACHMENT
             | wgpu::TextureUsages::COPY_SRC
             | wgpu::TextureUsages::TEXTURE_BINDING,
         view_formats: &[],
@@ -65,7 +89,7 @@ pub(super) fn create(
     let color_view = color.create_view(&wgpu::TextureViewDescriptor::default());
     let depth_view = depth.create_view(&wgpu::TextureViewDescriptor::default());
     backend::clear_targets(device, queue, &color_view, &depth_view, background);
-    let wboit = if context.wboit_supported {
+    let wboit = if use_wboit {
         Some(create_wboit(context, width, height)?)
     } else {
         None

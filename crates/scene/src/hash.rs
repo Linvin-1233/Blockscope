@@ -122,8 +122,9 @@ fn hash_nbt(hasher: &mut Sha256, value: &NbtValue) {
         NbtValue::String(value) => hash_string(hasher, value),
         NbtValue::List(list) => {
             hash_u8(hasher, list.element_type.as_u8());
-            hash_u64(hasher, list.values.len() as u64);
-            for value in &list.values {
+            let elements = list.elements();
+            hash_u64(hasher, elements.len() as u64);
+            for value in elements {
                 hash_nbt(hasher, value);
             }
         }

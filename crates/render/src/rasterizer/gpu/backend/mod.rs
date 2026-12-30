@@ -11,8 +11,9 @@ use wgpu::util::DeviceExt;
 mod device;
 mod passes;
 pub(super) use passes::{
-    StateRun, clear_targets, clear_wboit_targets, composite_wboit, draw, draw_compact_pages,
-    draw_compact_regions, draw_compact_regions_wboit, draw_instanced_regions, draw_wboit,
+    StateRun, clear_color, clear_targets, clear_wboit_targets, composite_wboit, draw,
+    draw_compact_pages, draw_compact_regions, draw_compact_regions_wboit, draw_instanced_regions,
+    draw_wboit,
 };
 
 pub(super) const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -40,11 +41,26 @@ pub(super) struct GpuContext {
     pub(super) face_shade_layout: wgpu::BindGroupLayout,
     /// Read-only storage layout for the state table: records, ranges, side.
     pub(super) state_table_layout: wgpu::BindGroupLayout,
+    mesh: OnceLock<MeshPipelines>,
+    pub(super) navigation_compute: bool,
+    pub(super) navigation_pipeline: [OnceLock<Option<super::residency::NavigationPipeline>>; 11],
+    pub(super) resident_pipelines: OnceLock<super::residency::ResidentPipelines>,
+    pub(super) wboit_supported: bool,
+    /// Whether the adapter supports `TIMESTAMP_QUERY` and the device was
+    /// created with it. Interactive sessions use this to pick a time source.
+    pub(super) timestamp_supported: bool,
+    /// Nanoseconds per timestamp tick, from `Queue::get_timestamp_period`.
+    pub(super) timestamp_period_ns: f32,
+    pub(super) working_set_bytes: u64,
+    pub(super) errors: ErrorSlot,
+}
+
+// Ray navigation uses the layouts but none of the mesh pipelines.
+pub(super) struct MeshPipelines {
     pub(super) instance_pipeline: wgpu::RenderPipeline,
     pub(super) instance_wboit_pipeline: Option<wgpu::RenderPipeline>,
     /// One compact pipeline per axis face group (0..=5).
     pub(super) compact_pipelines: [wgpu::RenderPipeline; super::compact::COMPACT_FACE_GROUPS],
-    pub(super) resident_pipelines: OnceLock<super::residency::ResidentPipelines>,
     /// One compact WBOIT pipeline per axis face group for the translucent
     /// layer. `None` when the adapter cannot blend `WBOIT_FORMAT`.
     pub(super) compact_wboit_pipelines:
@@ -54,14 +70,12 @@ pub(super) struct GpuContext {
     pub(super) translucent_pipeline: wgpu::RenderPipeline,
     pub(super) wboit_pipeline: wgpu::RenderPipeline,
     pub(super) wboit_composite_pipeline: wgpu::RenderPipeline,
-    pub(super) wboit_supported: bool,
-    /// Whether the adapter supports `TIMESTAMP_QUERY` and the device was
-    /// created with it. Interactive sessions use this to pick a time source.
-    pub(super) timestamp_supported: bool,
-    /// Nanoseconds per timestamp tick, from `Queue::get_timestamp_period`.
-    pub(super) timestamp_period_ns: f32,
-    pub(super) working_set_bytes: u64,
-    pub(super) errors: ErrorSlot,
+}
+
+impl GpuContext {
+    pub(super) fn mesh(&self) -> &MeshPipelines {
+        self.mesh.get_or_init(|| device::mesh_pipelines(self))
+    }
 }
 
 static CONTEXT: OnceLock<Result<Arc<GpuContext>, String>> = OnceLock::new();
@@ -725,7 +739,7 @@ pub(super) fn map_readback<T>(
     size: u64,
     resolve: impl FnOnce(&[u8]) -> T,
 ) -> Result<T, GpuFailure> {
-    map_readback_after(device, buffer, size, None, resolve)
+    map_readback_after(device, buffer, size, None, None, resolve)
 }
 
 // The producer can finish before later passes that don't touch this buffer.
@@ -734,6 +748,7 @@ pub(super) fn map_readback_after<T>(
     buffer: &wgpu::Buffer,
     size: u64,
     submission_index: Option<wgpu::SubmissionIndex>,
+    timeout: Option<std::time::Duration>,
     resolve: impl FnOnce(&[u8]) -> T,
 ) -> Result<T, GpuFailure> {
     let slice = buffer.slice(..size);
@@ -744,7 +759,7 @@ pub(super) fn map_readback_after<T>(
     device
         .poll(wgpu::PollType::Wait {
             submission_index,
-            timeout: None,
+            timeout,
         })
         .map_err(|error| {
             GpuFailure::Failed(RenderError::gpu(format!("GPU poll failed: {error}")))

@@ -1,7 +1,31 @@
-use super::{CHUNK, Decoder, NbtCompound, NbtError, NbtFilter, NbtValue, limit_error};
+use super::{
+    CHUNK, Decoder, NbtCompound, NbtError, NbtFilter, NbtList, NbtTagType, NbtValue, limit_error,
+};
 use crate::endian::read_i64s;
 
 impl Decoder<'_> {
+    pub(super) fn shared_strings(&mut self, count: usize) -> Result<NbtList, NbtError> {
+        let first = self.read_string()?;
+        for i in 1..count {
+            let offset = self.pos;
+            let len = self.string_len()?;
+            let bytes = self.read_exact(len)?;
+            if first.as_bytes() != bytes {
+                let value = super::java_utf8(bytes, offset, true)?.into_owned();
+                self.add_allocation(first.len() * (i - 1) + len, offset)?;
+                let mut values = vec![NbtValue::String(first); i];
+                super::reserve_batch(&mut values, 1, count);
+                values.push(NbtValue::String(value));
+                for _ in i + 1..count {
+                    super::reserve_batch(&mut values, 1, count);
+                    values.push(NbtValue::String(self.read_string()?));
+                }
+                return Ok(NbtList::new(NbtTagType::String, values));
+            }
+        }
+        Ok(NbtList::repeated_string(first, count))
+    }
+
     pub(super) fn long_array<F: NbtFilter>(
         &mut self,
         field: Option<(&mut F, &NbtCompound, &str, usize)>,

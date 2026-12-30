@@ -692,11 +692,12 @@ impl<'records> Batch<'_, '_, 'records> {
                                 }
                                 let pipelines = if self.translucent {
                                     context
+                                        .mesh()
                                         .compact_wboit_pipelines
                                         .as_ref()
                                         .expect("WBOIT supported")
                                 } else {
-                                    &context.compact_pipelines
+                                    &context.mesh().compact_pipelines
                                 };
                                 pass.set_pipeline(&pipelines[draw.group]);
                             }

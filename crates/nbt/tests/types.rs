@@ -3,6 +3,27 @@ use blockscope_nbt::{
 };
 
 #[test]
+fn public_value_match_is_exhaustive() {
+    use NbtValue::*;
+    let is_string = |value: NbtValue| match value {
+        String(_) => true,
+        Byte(_)
+        | Short(_)
+        | Int(_)
+        | Long(_)
+        | Float(_)
+        | Double(_)
+        | ByteArray(_)
+        | List(_)
+        | Compound(_)
+        | IntArray(_)
+        | LongArray(_)
+        | RepeatedLongArray(..) => false,
+    };
+    assert!(is_string(String("page".into())));
+}
+
+#[test]
 fn default_limits_are_ordered() {
     let limits = DecodeLimits::default();
     assert!(limits.max_input_bytes > 0);

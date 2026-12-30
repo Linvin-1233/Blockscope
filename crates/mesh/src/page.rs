@@ -198,7 +198,7 @@ pub(crate) struct PaletteTables {
     /// Position-dependent model submission cannot be folded into shared state
     /// models. Keep a sparse snapshot so detached page/surface caches preserve
     /// it without borrowing the original catalog.
-    suppressed_models: Vec<[i64; 3]>,
+    pub(crate) suppressed_models: Vec<[i64; 3]>,
 }
 
 /// One resolved state for the structured state table.

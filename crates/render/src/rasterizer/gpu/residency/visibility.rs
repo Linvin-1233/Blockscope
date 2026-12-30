@@ -378,6 +378,7 @@ impl Visibility {
             &session.readback_buffer,
             self.limits.len() as u64 * 4,
             self.submitted.clone(),
+            None,
             |bytes| bytemuck::cast_slice(bytes).to_vec(),
         )
         .map_err(super::GpuFailure::into_error)

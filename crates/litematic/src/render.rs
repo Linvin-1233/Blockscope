@@ -119,6 +119,7 @@ enum Fields<'a> {
     Dye,
     Components,
     Presence,
+    Inventory,
     All,
 }
 
@@ -150,6 +151,10 @@ fn layer_pattern(parent: &NbtCompound) -> Option<(usize, usize)> {
 }
 
 impl NbtFilter for Fields<'_> {
+    fn share_strings(self) -> bool {
+        matches!(self, Self::Inventory)
+    }
+
     #[inline]
     fn instance_field(mut self, name: &str) -> Option<Self> {
         use Fields::*;
@@ -232,7 +237,11 @@ impl NbtFilter for Fields<'_> {
                 v.state.borrow_mut().instances.clear();
                 Regions(v)
             }
-            (Root(v) | Region(v, _), _) if v.full => All,
+            (Region(v, _), "TileEntities") if v.full => Tile(v, None),
+            (Tile(v, _), "TileNBT") if v.full => Tile(v, None),
+            (Tile(v, _), "Items") if v.full => Inventory,
+            (Inventory, _) => Inventory,
+            (Root(v) | Region(v, _) | Tile(v, _), _) if v.full => All,
             (Root(_), "Metadata") => Metadata,
             (Root(_), "Version" | "SubVersion" | "MinecraftDataVersion") => All,
             (Metadata, "Name" | "Author" | "Description" | "McVersion") => {
