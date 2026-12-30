@@ -435,6 +435,32 @@ fn supervisor_rejects_too_many_workers() {
 }
 
 #[test]
+fn supervisor_keeps_the_full_request_budget_for_png_jobs() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = fixture(dir.path());
+    let hash = blockscope_scene::sha256(&std::fs::read(&input).unwrap()).to_hex();
+    let (mut child, mut stdin, mut lines) = start();
+    let _hello = read_json(&mut lines);
+    let mut request = json!({
+        "type": "render", "id": "large", "input": {"path": input, "hash": hash},
+        "width": 64, "height": 64, "backend": "cpu", "outputDir": dir.path(),
+        "padding": "",
+    });
+    // Include the newline and leave no room for supervisor metadata.
+    request["padding"] = "x"
+        .repeat(1024 * 1024 - 1 - request.to_string().len())
+        .into();
+    send(&mut stdin, &request);
+    let result = read_json(&mut lines);
+    assert_eq!(result["ok"], true, "{result}");
+    assert_eq!(result["id"], "large");
+    assert!(dir.path().join("large.png").is_file());
+    send(&mut stdin, &json!({"type": "shutdown"}));
+    assert_eq!(read_json(&mut lines)["type"], "bye");
+    assert!(child.wait().unwrap().success());
+}
+
+#[test]
 fn supervisor_rejects_overlong_request_lines_without_exiting() {
     let (mut child, mut stdin, mut lines) = start();
     let _hello = read_json(&mut lines);

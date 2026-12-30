@@ -215,6 +215,18 @@ fn decodes_gzip_and_zlib_inputs() {
     let data = root(&int_tag("value", 42));
 
     let from_gzip = decode(&gzip(&data), &DecodeLimits::default()).unwrap();
+    let mut members = gzip(&data[..data.len() - 2]);
+    members.extend(gzip(&data[data.len() - 2..]));
+    assert_eq!(
+        decode(&members, &DecodeLimits::default()).unwrap(),
+        from_gzip
+    );
+    let crc = members.len() - 8;
+    members[crc] ^= 1;
+    assert_eq!(
+        decode(&members, &DecodeLimits::default()).unwrap_err().code,
+        NbtErrorCode::InvalidCompression
+    );
     let from_zlib = decode(&zlib(&data), &DecodeLimits::default()).unwrap();
 
     assert_eq!(
@@ -307,6 +319,16 @@ fn rejects_invalid_utf8() {
 
     let err = decode(&data, &DecodeLimits::default()).unwrap_err();
     assert_eq!(err.code, NbtErrorCode::InvalidUtf8);
+
+    let limits = DecodeLimits {
+        ignore_block_entity_nbt: true,
+        ..DecodeLimits::default()
+    };
+    let skipped = list_tag("TileEntities", 8, &[string_payload(&[0xc3, 0x28])]);
+    assert_eq!(
+        decode(&root(&skipped), &limits).unwrap_err().code,
+        NbtErrorCode::InvalidUtf8
+    );
 }
 
 #[test]
@@ -447,7 +469,7 @@ fn ignore_block_entity_nbt_skips_the_payload() {
 }
 
 #[test]
-fn ignore_block_entity_nbt_tolerates_truncation_inside_the_list() {
+fn ignore_block_entity_nbt_rejects_truncation_inside_the_list() {
     let mut barrel = string_tag("id", "minecraft:barrel");
     barrel.extend(list_tag("Items", 8, &[string_payload(&[b'1'; 64])]));
     barrel.push(0);
@@ -467,15 +489,29 @@ fn ignore_block_entity_nbt_tolerates_truncation_inside_the_list() {
         ignore_block_entity_nbt: true,
         ..DecodeLimits::default()
     };
-    let decoded = decode(truncated, &limits).unwrap();
-    let root_tag = compound(&decoded.value);
-
     assert_eq!(
-        root_tag.get("BlockStates"),
-        Some(&NbtValue::LongArray(vec![1]))
+        decode(truncated, &limits).unwrap_err().code,
+        NbtErrorCode::TruncatedInput
     );
-    match root_tag.get("TileEntities") {
-        Some(NbtValue::List(list)) => assert!(list.values.is_empty()),
-        other => panic!("expected empty list, got {other:?}"),
-    }
+}
+
+#[test]
+fn skipped_fields_obey_string_and_depth_limits() {
+    let mut limits = DecodeLimits {
+        ignore_block_entity_nbt: true,
+        ..DecodeLimits::small()
+    };
+    let mut item = compound_tag("tag", &string_tag("text", &"x".repeat(65)));
+    item.push(0);
+    let input = root(&list_tag("TileEntities", 10, &[item]));
+    assert_eq!(
+        decode(&input, &limits).unwrap_err().code,
+        NbtErrorCode::LimitExceeded
+    );
+    limits.max_string_bytes = 65;
+    limits.max_depth = 3;
+    assert_eq!(
+        decode(&input, &limits).unwrap_err().code,
+        NbtErrorCode::LimitExceeded
+    );
 }

@@ -74,6 +74,8 @@ enum Command {
     Capacity(commands::capacity::CapacityArgs),
     /// Run as a long-lived worker speaking newline-delimited JSON on stdio.
     Serve(serve::ServeArgs),
+    #[command(hide = true)]
+    SupervisedWorker(serve::ServeArgs),
     /// Spawn and route jobs across a pool of worker processes.
     Supervise(supervise::SuperviseArgs),
 }
@@ -124,8 +126,7 @@ pub(crate) struct LimitArgs {
     /// Disable parser, mesh, and render size limits. Can exhaust memory.
     #[arg(long)]
     force_limits: bool,
-    /// Skip TileEntities payloads, including visible sign text. Also permits
-    /// recovering block data before a truncated block-entity list.
+    /// Skip TileEntities payloads, including visible sign text. Still validates the list.
     #[arg(long)]
     ignore_block_entity_nbt: bool,
 }
@@ -231,7 +232,9 @@ fn run(cli: Cli) -> Result<(), CliError> {
         Command::Animate(args) => commands::animate::run(args),
         Command::Materials(args) => commands::materials::run(args),
         Command::Capacity(args) => commands::capacity::run(args),
-        Command::Serve(args) => serve::run(args),
+        Command::Serve(args) => serve::run(args, file_io::MAX_REQUEST_LINE_BYTES),
+        // supervise already bounded the client line before adding the hash and PNG stage.
+        Command::SupervisedWorker(args) => serve::run(args, usize::MAX),
         Command::Supervise(args) => supervise::run(args),
     }
 }

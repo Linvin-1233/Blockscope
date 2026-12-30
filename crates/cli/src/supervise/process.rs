@@ -40,7 +40,7 @@ pub(super) fn spawn_worker(
 
     let mut command = Command::new(exe);
     command
-        .arg("serve")
+        .arg("supervised-worker")
         .arg("--threads")
         .arg(spec.threads.to_string())
         .arg("--cache")

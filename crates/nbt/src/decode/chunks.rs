@@ -12,13 +12,12 @@ fn splitting_any_word_or_string_preserves_the_value_and_offset() {
     for split in 1..root.len() {
         let input = Input {
             current: Cow::Borrowed(&root[..split]),
-            rest: vec![root[split..].to_vec()].into_iter(),
+            reader: Some(Box::new(&root[split..])),
             base: 0,
-            total: root.len(),
-            bridge: Vec::new(),
+            limit: root.len(),
         };
         let mut decoder = Decoder::with_input(input, &limits);
-        assert_eq!(decoder.read_root().unwrap(), expected, "split at {split}");
+        assert_eq!(decoder.read_root(()).unwrap(), expected, "split at {split}");
         assert_eq!(decoder.pos, root.len());
     }
 }
@@ -27,10 +26,10 @@ fn splitting_any_word_or_string_preserves_the_value_and_offset() {
 fn consumed_inflation_chunks_are_released_during_array_conversion() {
     let limits = DecodeLimits::default();
     let size = CHUNK + 13;
-    let input = read_limited(std::io::repeat(0).take(size as u64), size, 0).unwrap();
+    let input = Input::stream(std::io::repeat(0).take(size as u64), size).unwrap();
     let mut decoder = Decoder::with_input(input, &limits);
     decoder.skip_bytes(5).unwrap();
-    let words = decoder.words((size - 5) / 8, i64::from_be_bytes);
+    let words = decoder.words((size - 5) / 8, i64::from_be_bytes).unwrap();
     assert_eq!(words.len(), CHUNK / 8 + 1);
     assert_eq!(decoder.remaining(), 0);
     assert!(decoder.data.current.len() < CHUNK);

@@ -175,7 +175,7 @@ struct InputRef {
     hash: Option<String>,
 }
 
-pub fn run(args: ServeArgs) -> Result<(), CliError> {
+pub fn run(args: ServeArgs, line_limit: usize) -> Result<(), CliError> {
     if args.threads > crate::MAX_THREADS {
         return Err(CliError::input(format!(
             "INVALID_RENDER_OPTIONS: threads must be at most {}",
@@ -223,10 +223,7 @@ pub fn run(args: ServeArgs) -> Result<(), CliError> {
     let stdin = std::io::stdin();
     let mut input = stdin.lock();
     loop {
-        let line = match crate::file_io::read_line_limited(
-            &mut input,
-            crate::file_io::MAX_REQUEST_LINE_BYTES,
-        ) {
+        let line = match crate::file_io::read_line_limited(&mut input, line_limit) {
             Ok(crate::file_io::LineRead::Line(line)) => line,
             Ok(crate::file_io::LineRead::Eof) => break,
             Ok(crate::file_io::LineRead::TooLong) => {
@@ -235,10 +232,7 @@ pub fn run(args: ServeArgs) -> Result<(), CliError> {
                     &error_result(
                         "",
                         "INVALID_REQUEST",
-                        &format!(
-                            "request line exceeds {} bytes",
-                            crate::file_io::MAX_REQUEST_LINE_BYTES
-                        ),
+                        &format!("request line exceeds {line_limit} bytes"),
                     ),
                 )?;
                 continue;

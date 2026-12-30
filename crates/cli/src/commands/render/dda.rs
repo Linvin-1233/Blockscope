@@ -56,9 +56,7 @@ pub(super) fn run(
     };
     use std::time::Instant;
     if args.limits.ignore_block_entity_nbt {
-        eprintln!(
-            "warning: --ignore-block-entity-nbt omits block entities and sign text; recovery from truncated TileEntities can omit later records"
-        );
+        eprintln!("warning: --ignore-block-entity-nbt omits block entities and sign text");
     }
     let layout = BandLayout::new(options, args.band_rows.unwrap_or(options.height.min(64)))?;
     let force = args.limits.force_limits;
