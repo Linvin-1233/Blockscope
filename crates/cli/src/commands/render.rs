@@ -19,7 +19,7 @@ use blockscope_entity_mesh::{ScenePreparationOptions, prepare_scene_stream_with_
 use blockscope_render::terminal::enable_windows_virtual_terminal;
 use blockscope_render::{
     Background, LightingProfile, RenderBackend, RenderOptions, RenderOutput, RenderPrecision,
-    RenderStatistics, TerminalOptions, band::BandRenderer, encode_terminal, write_png,
+    RenderStatistics, TerminalOptions, band::BandRenderer, encode_terminal,
 };
 use clap::Args;
 use std::fs::File;

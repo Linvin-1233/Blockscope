@@ -160,6 +160,7 @@ dependencies = [
  "blockscope-item",
  "blockscope-material",
  "blockscope-mesh",
+ "blockscope-parallel",
  "blockscope-render",
  "blockscope-scene",
  "blockscope-text",
@@ -173,6 +174,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "windows-sys 0.101.0",
+ "zlib-rs",
 ]
 
 [[package]]

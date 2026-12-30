@@ -5,7 +5,7 @@ use crate::{
     mesh_limits, parse_texture_filter, warn_forced,
 };
 use blockscope_render::{
-    Background, LightingProfile, RenderBackend, RenderOptions, RenderPrecision, write_png,
+    Background, LightingProfile, RenderBackend, RenderOptions, RenderPrecision,
 };
 use clap::Args;
 use std::path::PathBuf;
@@ -161,7 +161,7 @@ pub(crate) fn run(args: BenchArgs) -> Result<(), CliError> {
         let png_stage = progress.stage("Encoding PNG");
         let png_started = Instant::now();
         let mut bytes = Vec::new();
-        write_png(&output, &mut bytes).map_err(CliError::from)?;
+        crate::still_png::write(&output, &mut bytes, options.threads)?;
         png_stage.finish();
         png_samples.push(png_started.elapsed().as_secs_f64() * 1000.0);
 

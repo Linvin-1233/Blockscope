@@ -18,6 +18,7 @@ mod commands;
 mod file_io;
 mod runtime;
 mod serve;
+mod still_png;
 mod supervise;
 mod ui;
 mod video;

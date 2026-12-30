@@ -1,6 +1,6 @@
 use super::{
     CliError, File, Instant, PathBuf, RenderOptions, RenderOutput, TerminalOptions, ViewResult,
-    encode_terminal, write_png,
+    encode_terminal,
 };
 use super::{MUTED, RenderBackend, RenderStatistics, ui};
 use std::io::{BufWriter, Write};
@@ -63,7 +63,7 @@ pub(super) fn write_view_output(
             CliError::input(format!("IO_ERROR: {}: {error}", output_path.display()))
         })?;
         let mut writer = BufWriter::new(file);
-        write_png(&output, &mut writer).map_err(CliError::from)?;
+        crate::still_png::write(&output, &mut writer, options.threads)?;
         writer.flush().map_err(|error| {
             CliError::input(format!("IO_ERROR: {}: {error}", output_path.display()))
         })?;
