@@ -91,7 +91,25 @@ fn root(children: &[u8]) -> Vec<u8> {
 }
 
 #[test]
-fn impossible_declared_lengths_allocate_far_less_than_the_claim() {
+fn truncated_and_skipped_payloads_stay_below_one_mib() {
+    use flate2::write::GzEncoder;
+    use std::io::Write;
+
+    let mut list = vec![7, 0, 0, 0, 1];
+    list.extend((4_i32 * 1024 * 1024).to_be_bytes());
+    list.resize(list.len() + 4 * MB, 0);
+    let mut encoder = GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    encoder.write_all(&root(&named(9, "TileEntities", &list))).unwrap();
+    let input = encoder.finish().unwrap();
+    let limits = DecodeLimits {
+        ignore_block_entity_nbt: true,
+        max_total_bytes: 1024,
+        ..DecodeLimits::default()
+    };
+    let (result, peak) = measure(|| decode(&input, &limits));
+    result.unwrap();
+    assert!(peak < MB, "skipping 4 MiB allocated {peak} bytes");
+
     let mut int_array = Vec::new();
     int_array.extend_from_slice(&64_000_000i32.to_be_bytes());
     let array_input = root(&named(11, "ints", &int_array));
