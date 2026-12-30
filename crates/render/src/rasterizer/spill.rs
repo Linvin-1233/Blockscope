@@ -22,6 +22,7 @@ const WRITE_BUFFER: usize = 64 * 1024 - size_of::<BucketCounts>();
 const READ_RECORDS: usize = 64 * 1024 / Triangle::RECORD_BYTES;
 
 pub(super) struct TranslucentStore {
+    deep_size: Option<[u32; 2]>,
     camera: crate::Camera,
     budget: usize,
     tiles_x: u32,
@@ -44,6 +45,7 @@ impl TranslucentStore {
         camera: &crate::Camera,
     ) -> Self {
         Self {
+            deep_size: None,
             camera: camera.clone(),
             budget,
             tiles_x,
@@ -53,7 +55,22 @@ impl TranslucentStore {
         }
     }
 
+    pub(super) fn allow_deep(&mut self, width: u32, height: u32) {
+        self.deep_size = Some([width, height]);
+    }
+
     pub(super) fn push_many(&mut self, triangles: Vec<Triangle>) -> io::Result<()> {
+        // On the first overflow only, prefer one bounded copy of broad
+        // triangles to a record in every overlapping tile. Explicit budgets
+        // and banded renders never opt in.
+        if let State::Memory(memory) = &self.state
+            && memory.len() + triangles.len() > self.budget
+            && let Some(size) = self.deep_size.take()
+            // Sample a fixed submission prefix, independent of worker chunks.
+            && super::stream::deep::overlaps(memory, &triangles, size, &self.camera)
+        {
+            self.budget = super::stream::deep::MAX_TRIANGLES;
+        }
         #[cfg(target_arch = "wasm32")]
         if let State::Memory(memory) = &self.state
             && memory.len() + triangles.len() > self.budget

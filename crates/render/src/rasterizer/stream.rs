@@ -2,6 +2,7 @@ mod assembly;
 mod balance;
 mod band;
 mod batch;
+pub(super) mod deep;
 mod early_depth;
 #[cfg(test)]
 mod occlusion_tests;
@@ -90,8 +91,7 @@ impl<'a> StreamingRenderer<'a> {
         // Diagnostic override for comparing the in-memory and spilled paths.
         let budget = std::env::var("BLOCKSCOPE_TRANSLUCENT_BUDGET")
             .ok()
-            .and_then(|value| value.parse::<usize>().ok())
-            .unwrap_or(DEFAULT_TRANSLUCENT_BUDGET);
+            .and_then(|value| value.parse::<usize>().ok());
         Self::with_camera_and_budget(camera, options, textures, budget)
     }
 
@@ -99,8 +99,9 @@ impl<'a> StreamingRenderer<'a> {
         camera: Camera,
         options: &'a RenderOptions,
         textures: Option<&'a TextureSet>,
-        budget: usize,
+        budget: impl Into<Option<usize>>,
     ) -> Self {
+        let budget = budget.into();
         let width = options.internal_width();
         let height = options.internal_height();
         let tile_size = effective_tile_size(width, height, options.tile_size);
@@ -108,8 +109,6 @@ impl<'a> StreamingRenderer<'a> {
             .into_iter()
             .map(|job| Mutex::new(StreamTile::new(job, options.background)))
             .collect();
-        let tiles_x = width.div_ceil(tile_size);
-        let tiles_y = height.div_ceil(tile_size);
         let threads = if BARE_WASM {
             1
         } else {
@@ -125,16 +124,14 @@ impl<'a> StreamingRenderer<'a> {
             ..Default::default()
         };
 
+        let store = deep::store(options, textures, &camera, tile_size, budget);
         Self {
             options,
             textures,
             tiles,
             completed_depth: DepthBounds::new(width, height, tile_size),
             pending_depth_tiles: Vec::new(),
-            translucent: TranslucentWriter::new(
-                TranslucentStore::new(budget, tiles_x, tiles_y, tile_size, &camera),
-                threads,
-            ),
+            translucent: TranslucentWriter::new(store, threads),
             camera,
             hidden_glass: 0,
             hidden_samples: [0; 4],
@@ -335,23 +332,15 @@ impl<'a> StreamingRenderer<'a> {
         let mut bucket_render_time = Duration::ZERO;
         match translucent_parts {
             TranslucentParts::Memory(translucent) => {
-                if !translucent.is_empty() {
-                    let triangle_bins =
-                        bin_triangles(&translucent, width, height, tile_size, &camera);
-                    let touched: Vec<usize> = (0..triangle_bins.len())
-                        .filter(|&index| !triangle_bins.is_empty(index))
-                        .collect();
-                    render_stream_translucent(
-                        &tiles,
-                        &translucent,
-                        &triangle_bins,
-                        &touched,
-                        options,
-                        &workers,
-                        textures,
-                        &camera,
-                    );
-                }
+                deep::render_memory(
+                    &tiles,
+                    &translucent,
+                    options,
+                    &workers,
+                    textures,
+                    &camera,
+                    tile_size,
+                );
             }
             TranslucentParts::Spilled(reader) => {
                 let bucket_count = reader.bucket_count();
