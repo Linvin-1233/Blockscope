@@ -453,7 +453,7 @@ fn prepare<'a>(
             args.jar.clone(),
             scene.metadata.minecraft_data_version,
         )?)?;
-        let materials = MaterialSet::open_for_navigation(source)?;
+        let materials = MaterialSet::open(source)?;
         let prepared = prepared.insert(NavigationScene::new(
             scene,
             &materials,

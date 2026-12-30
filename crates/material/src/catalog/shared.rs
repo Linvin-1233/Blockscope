@@ -28,6 +28,20 @@ impl MaterialSet {
             select_variants(&file, state)
         };
         if variants.is_empty() {
+            // A multipart model can legitimately have no visible parts, e.g. a
+            // wall with neither a post nor any sides. Keep variant misses distinct.
+            if file.variants.is_empty()
+                && !file.multipart.is_empty()
+                && file
+                    .multipart
+                    .iter()
+                    .all(|part| part.apply.first().is_some())
+            {
+                return Some(PackResolution {
+                    model: Some(blockscope_mesh::empty_model()),
+                    particle: None,
+                });
+            }
             self.diagnostics.borrow_mut().missing_models += 1;
             return None;
         }

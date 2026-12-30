@@ -18,6 +18,7 @@ User-facing changes are recorded here. The format follows
 ### Fixed
 
 - Rendering uses the nearest supported entity settings for out-of-range schematics, resolves renamed entity textures and blocks against the resource pack, and reads legacy cauldron water levels. Official support remains 1.20–26.3.
+- Walls with no post or sides no longer show a stray post or report a missing model. Correct fallback texture names for brick and tile walls, stairs, and slabs.
 - Fill missing vanilla block properties using the region's data version so quartz pillars and deepslate no longer show side textures on top. Explicit values are preserved.
 - CPU rendering now blends translucent surfaces only once at shared edges and quad diagonals. PNG pixels can change where a sample lies exactly on an edge.
 
