@@ -326,7 +326,12 @@ impl EntityMaterialSet {
 
     fn load_texture(&self, path: &str, tint: Rgba) -> EntityTexture {
         let mut textures = self.textures.borrow_mut();
-        let texture = textures.load(&self.source, path);
+        // The stand sheet was renamed without changing its UV layout.
+        let texture = if path == "entity/armorstand/wood" {
+            textures.load_either(&self.source, path, "entity/armorstand/armorstand")
+        } else {
+            textures.load(&self.source, path)
+        };
         let transparent = texture.is_some_and(|id| textures.has_transparency(id));
         EntityTexture {
             path: path.to_string(),
