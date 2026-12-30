@@ -1,8 +1,43 @@
-use super::{CHUNK, Decoder, NbtError, NbtValue};
+use super::{CHUNK, Decoder, NbtCompound, NbtError, NbtFilter, NbtValue, limit_error};
 use crate::endian::read_i64s;
 
 impl Decoder<'_> {
-    pub(super) fn repeated_longs(
+    pub(super) fn long_array<F: NbtFilter>(
+        &mut self,
+        field: Option<(&mut F, &NbtCompound, &str, usize)>,
+    ) -> Result<NbtValue, NbtError> {
+        let offset = self.pos;
+        let len = self.read_len(self.limits.max_array_len)?;
+        let size = len
+            .checked_mul(8)
+            .ok_or_else(|| limit_error(offset, "long array allocation overflow"))?;
+        self.ensure_available(size, offset, "long array")?;
+        if size >= CHUNK
+            && let Some((filter, parent, name, field_offset)) = field
+        {
+            if filter.defer_long_array(parent, name, field_offset) {
+                self.skip_bytes(size)?;
+                return Ok(NbtValue::LongArray(Vec::new()));
+            }
+            if let Some((words, repeats)) = filter.repetitions(parent, name)
+                && repeats > 1
+                && words.checked_mul(repeats) == Some(len)
+                && size / repeats <= CHUNK
+            {
+                return self.repeated_longs(offset, size, repeats);
+            }
+        }
+        self.add_allocation(size, offset)?;
+        Ok(NbtValue::LongArray(
+            if self.data.available(self.pos) >= size {
+                read_i64s(self.read_exact(size)?)
+            } else {
+                self.words(len, i64::from_be_bytes)?
+            },
+        ))
+    }
+
+    fn repeated_longs(
         &mut self,
         offset: usize,
         size: usize,

@@ -314,7 +314,7 @@ impl<'a> Decoder<'a> {
                 NbtValue::List(empty_list())
             } else if tag_type == NbtTagType::LongArray {
                 self.check_tags(depth + 1, 1)?;
-                self.long_array(filter.repetitions(&compound, &name))?
+                self.long_array(Some((&mut filter, &compound, &name, offset)))?
             } else {
                 self.read_payload(tag_type, depth + 1, child)?
             };
@@ -491,33 +491,7 @@ impl<'a> Decoder<'a> {
     }
 
     fn read_long_array(&mut self) -> Result<NbtValue, NbtError> {
-        self.long_array(None)
-    }
-
-    fn long_array(&mut self, pattern: Option<(usize, usize)>) -> Result<NbtValue, NbtError> {
-        let offset = self.pos;
-        let len = self.read_len(self.limits.max_array_len)?;
-        let size = len
-            .checked_mul(8)
-            .ok_or_else(|| limit_error(offset, "long array allocation overflow"))?;
-        self.ensure_available(size, offset, "long array")?;
-        if let Some((words, repeats)) = pattern
-            && repeats > 1
-            && size >= CHUNK
-            && words.checked_mul(repeats) == Some(len)
-            && size / repeats <= CHUNK
-        {
-            return self.repeated_longs(offset, size, repeats);
-        }
-        self.add_allocation(size, offset)?;
-
-        Ok(NbtValue::LongArray(
-            if self.data.available(self.pos) >= size {
-                crate::endian::read_i64s(self.read_exact(size)?)
-            } else {
-                self.words(len, i64::from_be_bytes)?
-            },
-        ))
+        self.long_array::<()>(None)
     }
 
     // For streams the remaining length is unknown. Grow with actual input,

@@ -23,6 +23,16 @@ pub trait NbtFilter: Copy {
     }
     fn instances(self, _instances: Vec<EntityInstance>) {}
 
+    fn instance_field(mut self, name: &str) -> Option<Self> {
+        self.field(&NbtCompound::default(), name, 0)
+    }
+
+    /// Only arrays large enough for repetition detection need a second
+    /// pass when the shape has not yet been decoded.
+    fn defer_long_array(&mut self, _parent: &NbtCompound, _name: &str, _offset: usize) -> bool {
+        false
+    }
+
     /// Hint `(words per copy, copies)` for a named long array. Every
     /// repetition is verified on the wire.
     fn repetitions(&self, _parent: &NbtCompound, _name: &str) -> Option<(usize, usize)> {

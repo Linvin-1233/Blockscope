@@ -150,6 +150,21 @@ fn layer_pattern(parent: &NbtCompound) -> Option<(usize, usize)> {
 }
 
 impl NbtFilter for Fields<'_> {
+    #[inline]
+    fn instance_field(mut self, name: &str) -> Option<Self> {
+        use Fields::*;
+        match self {
+            EntityList(_) | Entity => match name {
+                "Items" | "Inventory" | "EnderItems" | "Offers" | "Brain" | "Recipes" => None,
+                "tag" => Some(LegacyTag),
+                "components" => Some(Components),
+                _ => Some(Entity),
+            },
+            All => Some(All),
+            _ => self.field(&NbtCompound::default(), name, 0),
+        }
+    }
+
     fn skip_value(self, tag: NbtTagType) -> bool {
         matches!(self, Self::Check(expected) if tag == expected)
     }
@@ -185,6 +200,18 @@ impl NbtFilter for Fields<'_> {
         }
     }
 
+    fn defer_long_array(&mut self, parent: &NbtCompound, name: &str, offset: usize) -> bool {
+        let Self::Region(v, pending) = self else {
+            return false;
+        };
+        if !v.compact || name != "BlockStates" {
+            return false;
+        }
+        let deferred = parent.get("Size").is_none() || parent.get("BlockStatePalette").is_none();
+        *pending = deferred.then_some(offset);
+        deferred && !v.state.borrow().layers.contains_key(&offset)
+    }
+
     fn repetitions(&self, parent: &NbtCompound, name: &str) -> Option<(usize, usize)> {
         let Self::Region(v, offset) = self else {
             return None;
@@ -204,17 +231,6 @@ impl NbtFilter for Fields<'_> {
             (Root(v), "Regions") => {
                 v.state.borrow_mut().instances.clear();
                 Regions(v)
-            }
-            // If states arrive first, validate and skip them until the
-            // completed region supplies the layer stride for replay.
-            (Region(v, _), "BlockStates") if v.compact => {
-                let deferred =
-                    parent.get("Size").is_none() || parent.get("BlockStatePalette").is_none();
-                *self = Region(v, deferred.then_some(offset));
-                if deferred && !v.state.borrow().layers.contains_key(&offset) {
-                    return None;
-                }
-                All
             }
             (Root(v) | Region(v, _), _) if v.full => All,
             (Root(_), "Metadata") => Metadata,
@@ -245,7 +261,7 @@ impl NbtFilter for Fields<'_> {
                 p.instances.remove(&name);
                 EntityList(v)
             }
-            (EntityList(_), _) => return Entity.field(parent, name, offset),
+            (EntityList(_) | Entity, _) => return self.instance_field(name),
             (Region(..), "BlockStatePalette") => Palette,
             (Palette, "Name" | "Properties") => All,
             (Region(..), "Position" | "Size" | "DataVersion" | "BlockStates") => All,
@@ -299,14 +315,8 @@ impl NbtFilter for Fields<'_> {
                 | "errors",
             ) => All,
             (Tile(..) | Book | Display, _) => return None,
-            // Entity models bind arbitrary NBT paths. Preserve pose, equipment,
-            // attachments and display data, excluding non-visual saved storage.
-            (Entity, "Items" | "Inventory" | "EnderItems" | "Offers" | "Brain" | "Recipes") => {
-                return None;
-            }
-            (Entity | Stack, "tag") => LegacyTag,
-            (Entity | Stack, "components") => Components,
-            (Entity, _) => Entity,
+            (Stack, "tag") => LegacyTag,
+            (Stack, "components") => Components,
             (Stack, "Slot" | "id" | "count" | "Count") => All,
             (Stack, _) => return None,
             // Legacy stack normalization, equipment dye and special models.
