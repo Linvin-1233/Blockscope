@@ -24,21 +24,12 @@ impl GpuFrameSession<'_> {
         self.read_timestamps()
     }
 
-    /// Read the previous frame's timestamp resolve if one is pending. The
-    /// resolve copy was submitted at the end of the last frame; polling until
-    /// the device is idle guarantees it has completed.
+    /// Collect the previous frame's timestamps if a frame is pending.
     fn read_timestamps(&self) -> Result<(), RenderError> {
         let Some(timer) = &self.timer else {
             return Ok(());
         };
-        if !timer.has_pending_resolve() {
-            return Ok(());
-        }
-        self.context
-            .device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .map_err(|error| RenderError::gpu(format!("GPU wait failed: {error}")))?;
-        timer.read(&self.context.device).map_err(RenderError::gpu)
+        timer.read(&self.context).map_err(RenderError::gpu)
     }
 
     /// Read back the most recent frame using the session's base options.
@@ -187,8 +178,7 @@ impl GpuFrameSession<'_> {
                 &self.context.device,
                 &self.context.queue,
                 &self.targets.color_view,
-                timer,
-                backend::TIMESTAMP_TRANSLUCENT_BEGIN,
+                timer.interactive_translucent_marker(backend::TIMESTAMP_TRANSLUCENT_BEGIN),
             );
         }
         if let Some(gpu) = &self.gpu_translucent {
@@ -327,14 +317,20 @@ impl GpuFrameSession<'_> {
             translucent_us = 0;
         }
         if let Some(timer) = &self.timer {
-            backend::write_timestamp_marker(
-                device,
-                queue,
-                &self.targets.color_view,
-                timer,
-                backend::TIMESTAMP_TRANSLUCENT_END,
-            );
-            backend::resolve_timestamps(device, queue, timer);
+            // The opaque pass records no timestamps when all its draws are culled.
+            let first_slot = if visible_quads == 0 {
+                backend::TIMESTAMP_TRANSLUCENT_BEGIN
+            } else {
+                backend::TIMESTAMP_OPAQUE_BEGIN
+            };
+            timer
+                .finish_frame(
+                    &self.context,
+                    &self.targets.color_view,
+                    first_slot,
+                    timer.interactive_translucent_marker(backend::TIMESTAMP_TRANSLUCENT_END),
+                )
+                .map_err(|error| GpuFailure::Failed(RenderError::gpu(error)))?;
         }
         if let Some(message) = backend::take_error(&self.context.errors) {
             atlas::clear_cache();

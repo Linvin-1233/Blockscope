@@ -2976,3 +2976,16 @@ For implementation evidence and the outstanding private benchmark, see the V1 ch
 
 - [x] 量測篩選、建模與繪圖，縮減不覆蓋取樣或已被遮住的方塊。3.8 億格保留 20,650,419 格，9900X 由 104.72 秒降至 6.77 秒。
 - [x] 核對 4K SS2 七張圖片及六個對照場景各兩趟耗時與記憶體；欄杆場景單緒與四緒的篩選位圖、RGBA 相同。
+
+## Metal timestamp ordering and compact WBOIT
+
+- [x] Check that interactive timestamps describe the previous frame and that opaque/translucent intervals do not overlap.
+- [x] Check that a culled opaque pass reports zero instead of stale ticks in the arena and state layouts.
+- [x] Check that residency reads fresh timings for the current frame and preserves the rendered pixels.
+- [x] Check compact WBOIT with exact alpha and coverage, RGB deltas at most one, and at most 0.1% differing pixels per camera on Metal. Require byte-identical RGBA on other backends.
+- [x] Run the workspace checks and repeat the timestamp checks on Metal.
+
+Apple M5: ordering, arena culling, state culling, and residency timing each
+passed 20 consecutive runs. Compact WBOIT matched exactly at two cameras;
+at the third, one of 9,216 pixels differed by one blue level with the same
+alpha. The remote workspace check, build, and GPU-feature Clippy passed.

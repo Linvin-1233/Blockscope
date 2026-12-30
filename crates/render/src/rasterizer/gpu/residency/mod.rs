@@ -368,9 +368,8 @@ impl<'a> PageResidencySession<'a> {
     /// submission. Unsupported adapters retain these CPU intervals. Returns
     /// whether GPU query timing is enabled on this adapter.
     pub fn set_gpu_timing_enabled(&mut self, enabled: bool) -> bool {
-        self.timer = (enabled && self.context.timestamp_supported).then(|| {
-            backend::FrameTimer::new(&self.context.device, self.context.timestamp_period_ns)
-        });
+        self.timer = (enabled && self.context.timestamp_supported)
+            .then(|| backend::FrameTimer::new(&self.context));
         self.timer.is_some()
     }
 
