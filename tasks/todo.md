@@ -2830,3 +2830,16 @@ For implementation evidence and the outstanding private benchmark, see the V1 ch
 ## Build cache cleanup
 
 - [x] Run `cargo clean --target-dir D:\vscodeProj\Blockscope\target` and verify the build directory is absent or empty.
+
+## Metal timestamp ordering and compact WBOIT
+
+- [x] Check that interactive timestamps describe the previous frame and that opaque/translucent intervals do not overlap.
+- [x] Check that a culled opaque pass reports zero instead of stale ticks in the arena and state layouts.
+- [x] Check that residency reads fresh timings for the current frame and preserves the rendered pixels.
+- [x] Check compact WBOIT with exact alpha and coverage, RGB deltas at most one, and at most 0.1% differing pixels per camera on Metal. Require byte-identical RGBA on other backends.
+- [x] Run the workspace checks and repeat the timestamp checks on Metal.
+
+Apple M5: ordering, arena culling, state culling, and residency timing each
+passed 20 consecutive runs. Compact WBOIT matched exactly at two cameras;
+at the third, one of 9,216 pixels differed by one blue level with the same
+alpha. The remote workspace check, build, and GPU-feature Clippy passed.

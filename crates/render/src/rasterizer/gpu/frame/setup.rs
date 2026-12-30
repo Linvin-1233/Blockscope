@@ -473,10 +473,7 @@ impl<'a> GpuFrameSession<'a> {
             .as_ref()
             .map_or((0, 0), |gpu| (gpu.quads, gpu.fallback_quads));
         let timer = if interactive && context.timestamp_supported {
-            Some(backend::FrameTimer::new(
-                device,
-                context.timestamp_period_ns,
-            ))
+            Some(backend::FrameTimer::new(&context))
         } else {
             None
         };

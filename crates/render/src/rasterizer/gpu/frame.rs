@@ -354,6 +354,11 @@ impl GpuFrameSession<'_> {
         self.translucent_fallback_quads
     }
 
+    /// Graphics backend used by this session's adapter.
+    pub fn adapter_backend(&self) -> wgpu::Backend {
+        self.context.adapter.get_info().backend
+    }
+
     /// Nanoseconds per timestamp tick, or `None` when timestamp queries are
     /// unavailable and GPU time is reported as `"wall_clock"`.
     pub fn timestamp_period_ns(&self) -> Option<f32> {
