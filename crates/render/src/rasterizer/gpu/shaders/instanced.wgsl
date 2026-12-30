@@ -203,12 +203,14 @@ fn vs_main(
     let signs = layout_signs(group, corner);
     let normal_axis = group / 2u;
 
-    var local = vec3<f32>(0.0);
-    local[normal_axis] = f32(record_origin(base + quad_index * 8u, normal_axis)) * SIXTEENTHS;
+    let n = f32(record_origin(base + quad_index * 8u, normal_axis));
     let u_extent = select(0.0, f32(record_size(base + quad_index * 8u, 0u)), signs.x);
     let v_extent = select(0.0, f32(record_size(base + quad_index * 8u, 1u)), signs.y);
-    local[axes.x] = (f32(record_origin(base + quad_index * 8u, axes.x)) + u_extent) * SIXTEENTHS;
-    local[axes.y] = (f32(record_origin(base + quad_index * 8u, axes.y)) + v_extent) * SIXTEENTHS;
+    let u = f32(record_origin(base + quad_index * 8u, axes.x)) + u_extent;
+    let v = f32(record_origin(base + quad_index * 8u, axes.y)) + v_extent;
+    // FXC cannot assign to a dynamically indexed vector component.
+    let local = select(select(vec3(n,u,v), vec3(v,n,u), normal_axis == 1u),
+                       vec3(v,u,n), normal_axis == 2u) * SIXTEENTHS;
 
     let block = vec3<f32>(input.position.xyz) * SIXTEENTHS;
     let relative = region.origin.xyz + block + local - camera.center.xyz;

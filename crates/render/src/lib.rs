@@ -32,8 +32,6 @@ pub use rasterizer::GpuRenderSession;
 #[cfg(feature = "gpu")]
 pub use rasterizer::LayoutDecision;
 #[cfg(feature = "gpu")]
-pub use rasterizer::PageResidencySession;
-#[cfg(feature = "gpu")]
 pub use rasterizer::PresentationTimings;
 #[cfg(feature = "gpu")]
 pub use rasterizer::host_cache_budget;
@@ -43,6 +41,8 @@ pub use rasterizer::{
     render_mesh_with_progress, render_mesh_with_textures, render_mesh_with_textures_and_progress,
     select_backend, uses_entity_texture_passes, uses_portal_effect, will_stream,
 };
+#[cfg(feature = "gpu")]
+pub use rasterizer::{NavigationScene, NavigationSession, PageResidencySession};
 #[cfg(feature = "gpu")]
 pub use rasterizer::{ResidencyLayerUpload, ResidencyUploadDiagnostics};
 #[cfg(feature = "gpu")]

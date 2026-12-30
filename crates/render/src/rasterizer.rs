@@ -34,8 +34,9 @@ pub(crate) use gpu::production_wall_summary;
 #[cfg(feature = "gpu")]
 pub use gpu::{
     GpuAdapterInfo, GpuFrameSession, GpuPresenter, GpuRenderSession, LayoutDecision,
-    PageResidencySession, PresentationTimings, ResidencyLayerUpload, ResidencyUploadDiagnostics,
-    StreamSegmentLayer, StreamSegments, host_cache_budget,
+    NavigationScene, NavigationSession, PageResidencySession, PresentationTimings,
+    ResidencyLayerUpload, ResidencyUploadDiagnostics, StreamSegmentLayer, StreamSegments,
+    host_cache_budget,
 };
 pub use policy::{
     BackendDecision, BackendPolicyInput, GpuAdapterKind, decide_backend, select_backend,

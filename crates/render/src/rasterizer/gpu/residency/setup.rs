@@ -4,11 +4,13 @@ use blockscope_mesh::{MeshPage, PageMesher};
 use wgpu::util::DeviceExt;
 
 #[derive(Clone)]
-pub(super) struct GpuPageMesher<'a>(pub(super) PageMesher<'a>);
+pub(super) struct GpuPageMesher<'a>(pub(super) Option<PageMesher<'a>>);
 
 impl GpuPageMesher<'_> {
     pub(super) fn build_page(&mut self, origin: [i32; 3]) -> Result<MeshPage, RenderError> {
         self.0
+            .as_mut()
+            .ok_or_else(|| RenderError::unavailable("overview has no full resolution pages"))?
             .build_page(origin)
             .map_err(|error| RenderError::invalid(format!("page mesh failed: {error}")))
     }

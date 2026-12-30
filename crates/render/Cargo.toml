@@ -15,12 +15,13 @@ categories = ["games", "graphics", "rendering"]
 default = []
 # Offscreen wgpu rasterizer. Disabled by default so deployments that only need
 # the CPU path do not link GPU drivers.
-gpu = ["dep:wgpu", "dep:pollster", "dep:bytemuck"]
+gpu = ["dep:wgpu", "dep:pollster", "dep:bytemuck", "dep:blockscope-entity-mesh", "dep:objc2-metal"]
 # Cost-attribution diagnostics (`crates/render/src/visibility`). Disabled by
 # default so the crate's public API is unchanged unless a caller asks for it.
 diagnostics = []
 
 [dependencies]
+blockscope-entity-mesh = { path = "../entity-mesh", version = "0.6.1", optional = true }
 bytemuck = { workspace = true, optional = true }
 blockscope-material = { path = "../material", version = "0.6.1" }
 blockscope-mesh = { path = "../mesh", version = "0.6.1" }
@@ -33,6 +34,9 @@ serde.workspace = true
 tempfile.workspace = true
 wgpu = { workspace = true, optional = true }
 
+[target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
+objc2-metal = { version = "0.3.2", default-features = false, features = ["MTLDevice"], optional = true }
+
 [target.'cfg(windows)'.dependencies]
 windows = { workspace = true, features = [
     # Process memory for the diagnostic's memory section. `GetProcessMemoryInfo`
@@ -43,4 +47,5 @@ windows = { workspace = true, features = [
 
 [dev-dependencies]
 blockscope-core = { path = "../litematic", version = "0.6.1" }
+blockscope-nbt = { path = "../nbt", version = "0.6.1" }
 serde_json.workspace = true

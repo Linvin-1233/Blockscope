@@ -63,7 +63,7 @@ impl CompactBundle {
             for (slot, ranges) in draws {
                 encoder.set_bind_group(2, &origins.bind_group, &[*slot as u32 * origins.stride]);
                 for range in ranges {
-                    encoder.set_pipeline(&context.compact_pipelines[range.group]);
+                    encoder.set_pipeline(&context.mesh().compact_pipelines[range.group]);
                     encoder.draw(0..6, range.first..range.first + range.count);
                 }
             }

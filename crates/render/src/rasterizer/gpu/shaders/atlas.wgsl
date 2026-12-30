@@ -1,4 +1,5 @@
 // Shared by the projected, full-record, compact and state-instanced shaders.
+override NEAREST_ONLY: bool = false;
 struct Globals {
     filter_mode: u32,
     texture_count: u32,
@@ -23,7 +24,7 @@ fn sample_rect(rect: vec4<u32>, uv: vec2<f32>) -> vec4<f32> {
     let size = vec2<i32>(rect.zw - rect.xy);
     let origin = vec2<i32>(rect.xy);
     let position = (uv - floor(uv)) * vec2<f32>(size);
-    if (globals.filter_mode == 0u) {
+    if (NEAREST_ONLY || globals.filter_mode == 0u) {
         return load(origin, size, vec2<i32>(floor(position)));
     }
 

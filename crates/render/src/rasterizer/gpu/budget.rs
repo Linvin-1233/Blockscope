@@ -36,6 +36,7 @@ pub(crate) enum VramSource {
     Override,
     LinuxSysfs,
     WindowsDxgi,
+    MetalWorkingSet,
     Floor,
 }
 
@@ -45,6 +46,7 @@ impl VramSource {
             Self::Override => "override",
             Self::LinuxSysfs => "linux-sysfs",
             Self::WindowsDxgi => "windows-dxgi",
+            Self::MetalWorkingSet => "metal-working-set",
             Self::Floor => "floor",
         }
     }
@@ -85,6 +87,21 @@ pub(super) fn detect_vram_bytes(adapter: &AdapterInfo) -> VramInfo {
         };
     }
 
+    // Apple Silicon shares system memory. The generic 1 GiB fallback left
+    // only 110 MiB for a 4K grid, forcing even 000007 into an overview.
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    if adapter.backend == wgpu::Backend::Metal {
+        use objc2_metal::{MTLCreateSystemDefaultDevice, MTLDevice};
+        if let Some(device) = MTLCreateSystemDefaultDevice()
+            && device.hasUnifiedMemory()
+            && device.recommendedMaxWorkingSetSize() > 0
+        {
+            return VramInfo {
+                bytes: device.recommendedMaxWorkingSetSize(),
+                source: VramSource::MetalWorkingSet,
+            };
+        }
+    }
     VramInfo {
         bytes: floor_bytes(adapter.device_type),
         source: VramSource::Floor,

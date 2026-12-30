@@ -158,6 +158,10 @@ pub use present::{GpuPresenter, PresentationTimings};
 #[cfg(feature = "gpu")]
 pub use residency::PageResidencySession;
 #[cfg(feature = "gpu")]
+mod navigation;
+#[cfg(feature = "gpu")]
+pub use navigation::{NavigationScene, NavigationSession};
+#[cfg(feature = "gpu")]
 pub use residency_cache::host_cache_budget;
 #[cfg(feature = "gpu")]
 pub use residency_segments::{StreamSegmentLayer, StreamSegments};

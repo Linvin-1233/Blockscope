@@ -1,16 +1,10 @@
 use super::super::{frame, instance, state_table};
 use super::*;
 
-pub(in super::super) fn clear_targets(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    color: &wgpu::TextureView,
-    depth: &wgpu::TextureView,
-    background: crate::Background,
-) {
+pub(in super::super) fn clear_color(background: crate::Background) -> wgpu::Color {
     // The color attachment holds premultiplied alpha, so a solid background is
     // scaled by its own alpha before clearing.
-    let clear = match background {
+    match background {
         crate::Background::Transparent => wgpu::Color::TRANSPARENT,
         crate::Background::Solid(color) => {
             let alpha = f64::from(color.a) / 255.0;
@@ -21,7 +15,17 @@ pub(in super::super) fn clear_targets(
                 a: alpha,
             }
         }
-    };
+    }
+}
+
+pub(in super::super) fn clear_targets(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    color: &wgpu::TextureView,
+    depth: &wgpu::TextureView,
+    background: crate::Background,
+) {
+    let clear = clear_color(background);
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
         label: Some("blockscope gpu clear"),
     });

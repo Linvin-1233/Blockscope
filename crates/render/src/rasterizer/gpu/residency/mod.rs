@@ -26,17 +26,23 @@ use wgpu::util::DeviceExt;
 mod bundle;
 mod cells;
 mod depth;
+mod distance;
 pub(super) use depth::{DepthTiles, Footprint};
+mod drag;
+pub(super) use drag::NavigationPipeline;
 mod drawing;
+mod grid;
 mod indirect;
 pub(super) use indirect::ResidentPipelines;
 mod load;
+mod overview;
 mod promote;
 mod ram;
 mod refine;
 mod reuse;
 mod stream;
 mod tiles;
+mod uniform_tiles;
 mod upload_diag;
 mod visibility;
 mod worker;
@@ -72,6 +78,7 @@ pub struct PageResidencySession<'a> {
     readback_buffer: wgpu::Buffer,
     depth_reducer: std::sync::OnceLock<Option<tiles::Reducer>>,
     visibility: Option<visibility::Visibility>,
+    drag: Option<drag::Preview>,
     frame_origin: [i32; 3],
     camera_buffer: wgpu::Buffer,
     camera_bind_group: wgpu::BindGroup,
@@ -101,7 +108,8 @@ pub struct PageResidencySession<'a> {
     drawable: BTreeSet<[i32; 3]>,
     /// Occlusion graph over the scene, so a page hidden behind opaque
     /// geometry is never requested. Same graph the frame session uses.
-    page_graph: PageGraph,
+    page_graph: std::sync::OnceLock<PageGraph>,
+    scene: &'a Scene,
     /// The most recent frame's page cull, for the statistics. A second
     /// handle to data the selection cache holds; `draw_frame` reads the
     /// page counters from it while the cache is not borrowed.
@@ -152,29 +160,30 @@ pub struct PageResidencySession<'a> {
 }
 
 impl<'a> PageResidencySession<'a> {
-    #[allow(clippy::too_many_arguments)]
-    pub fn new(
-        mesher: PageMesher<'a>,
-        scene: &'a Scene,
-        options: &RenderOptions,
-        textures: Option<&TextureSet>,
-        max_pages: usize,
-        max_bytes: u64,
-        pages_per_frame: usize,
-    ) -> Result<Self, RenderError> {
-        options.validate()?;
-        if max_pages == 0 || max_bytes == 0 || pages_per_frame == 0 {
-            return Err(RenderError::invalid("page cache limits must be positive"));
+    fn geometry_budget(
+        context: &backend::GpuContext,
+        requested: u64,
+        width: u32,
+        height: u32,
+        wboit: bool,
+        atlas_bytes: u64,
+    ) -> Result<u64, RenderError> {
+        let fixed_bytes =
+            super::budget::estimate_session_bytes(width, height, 1, wboit, 0, 0, atlas_bytes);
+        let cap = requested.min(page_geometry_cap(context.working_set_bytes, fixed_bytes));
+        if cap < MIN_CLASS_BYTES {
+            return Err(RenderError::unavailable(format!(
+                "page geometry cap is {cap} bytes after {fixed_bytes} fixed bytes, one class needs {MIN_CLASS_BYTES}"
+            )));
         }
+        Ok(cap)
+    }
 
-        let camera = Camera::new(&scene.bounds, options)?;
-        let context = backend::shared_context().map_err(GpuFailure::into_error)?;
-        let device = &context.device;
-        let queue = &context.queue;
-        let _ = backend::take_error(&context.errors);
-
-        let width = options.internal_width();
-        let height = options.internal_height();
+    fn frame_readback(
+        device: &wgpu::Device,
+        width: u32,
+        height: u32,
+    ) -> Result<(u32, wgpu::Buffer), RenderError> {
         let limits = device.limits();
         if width > limits.max_texture_dimension_2d || height > limits.max_texture_dimension_2d {
             return Err(RenderError::unavailable(format!(
@@ -193,7 +202,60 @@ impl<'a> PageResidencySession<'a> {
                 limits.max_buffer_size
             )));
         }
-        let readback_buffer = backend::create_readback_buffer(device, readback_bytes);
+        Ok((
+            row_stride as u32,
+            backend::create_readback_buffer(device, readback_bytes),
+        ))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        mesher: PageMesher<'a>,
+        scene: &'a Scene,
+        options: &RenderOptions,
+        textures: Option<&TextureSet>,
+        max_pages: usize,
+        max_bytes: u64,
+        pages_per_frame: usize,
+    ) -> Result<Self, RenderError> {
+        Self::allocate(
+            Some(mesher),
+            scene,
+            options,
+            textures,
+            max_pages,
+            max_bytes,
+            pages_per_frame,
+            true,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn allocate(
+        mesher: Option<PageMesher<'a>>,
+        scene: &'a Scene,
+        options: &RenderOptions,
+        textures: Option<&TextureSet>,
+        max_pages: usize,
+        max_bytes: u64,
+        pages_per_frame: usize,
+        draw_pages: bool,
+    ) -> Result<Self, RenderError> {
+        options.validate()?;
+        if max_pages == 0 || max_bytes == 0 || pages_per_frame == 0 {
+            return Err(RenderError::invalid("page cache limits must be positive"));
+        }
+
+        let camera = Camera::new(&scene.bounds, options)?;
+        let context = backend::shared_context().map_err(GpuFailure::into_error)?;
+        let device = &context.device;
+        let queue = &context.queue;
+        let _ = backend::take_error(&context.errors);
+
+        let width = options.internal_width();
+        let height = options.internal_height();
+        let limits = device.limits();
+        let (row_stride, readback_buffer) = Self::frame_readback(device, width, height)?;
 
         let (gpu_camera, frame_origin) = super::camera_uniform(scene, &camera)?;
         let camera_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -221,8 +283,15 @@ impl<'a> PageResidencySession<'a> {
             limits.max_texture_dimension_2d,
             atlas_budget,
         )?;
-        let targets = targets::create(&context, width, height, options.background)
-            .map_err(GpuFailure::into_error)?;
+        let targets = targets::create_with_storage(
+            &context,
+            width,
+            height,
+            options.background,
+            context.navigation_compute,
+            draw_pages && context.wboit_supported,
+        )
+        .map_err(GpuFailure::into_error)?;
 
         // What the card can hold for page geometry: the working set minus
         // this session's fixed allocations (targets, readback, atlas) minus
@@ -232,22 +301,14 @@ impl<'a> PageResidencySession<'a> {
         // budget above the card loads until the card is full instead of
         // failing before the first frame. One smallest class is the least
         // the session can do.
-        let fixed_bytes = super::budget::estimate_session_bytes(
+        let effective_budget = Self::geometry_budget(
+            &context,
+            max_bytes,
             width,
             height,
-            1,
-            context.wboit_supported,
-            0,
-            0,
+            targets.wboit.is_some(),
             atlas.bytes,
-        );
-        let effective_budget =
-            max_bytes.min(page_geometry_cap(context.working_set_bytes, fixed_bytes));
-        if effective_budget < MIN_CLASS_BYTES {
-            return Err(RenderError::unavailable(format!(
-                "page geometry cap is {effective_budget} bytes after {fixed_bytes} fixed bytes, one class needs {MIN_CLASS_BYTES}"
-            )));
-        }
+        )?;
 
         // Each arena opens at one 64 MB increment and grows by copy as
         // pages arrive, up to the effective budget. Reserving the whole
@@ -269,10 +330,10 @@ impl<'a> PageResidencySession<'a> {
         // Mesh page origins are block coordinates; the graph is keyed by
         // page index, so the drawable universe is converted once here.
         let drawable: BTreeSet<[i32; 3]> = mesher
-            .page_origins()
+            .iter()
+            .flat_map(PageMesher::page_origins)
             .map(|origin| cull::page_of(origin.map(i64::from)))
             .collect();
-        let page_graph = PageGraph::from_drawable(scene, &drawable);
 
         // Region uniform slots are independent of arena offsets: a page
         // takes one when it loads, whatever class its records took.
@@ -292,10 +353,11 @@ impl<'a> PageResidencySession<'a> {
             base_options: options.clone(),
             width,
             height,
-            row_stride: row_stride as u32,
+            row_stride,
             readback_buffer,
             depth_reducer: std::sync::OnceLock::new(),
             visibility: None,
+            drag: None,
             frame_origin,
             camera_buffer,
             camera_bind_group,
@@ -311,7 +373,8 @@ impl<'a> PageResidencySession<'a> {
             region_uniforms,
             pages: BTreeMap::new(),
             drawable,
-            page_graph,
+            page_graph: std::sync::OnceLock::new(),
+            scene,
             page_cull: None,
             selection: SelectionCache::new(),
             blocked_at: None,
@@ -547,7 +610,9 @@ impl<'a> PageResidencySession<'a> {
     /// A low wall count means page-level occlusion cannot hide much in this
     /// scene, whatever the camera.
     pub fn occlusion_walls(&self) -> (usize, usize) {
-        self.page_graph.wall_summary()
+        self.page_graph
+            .get_or_init(|| PageGraph::from_drawable(self.scene, &self.drawable))
+            .wall_summary()
     }
 
     /// Set the host cache budget in bytes; zero disables the cache.
@@ -582,6 +647,22 @@ impl<'a> PageResidencySession<'a> {
         &mut self,
         options: &RenderOptions,
     ) -> Result<RenderStatistics, RenderError> {
+        if let Some(preview) = &self.drag {
+            let loading = preview.loading && {
+                let (ready, total) = self.prepared_ram_pages();
+                ready < total
+            };
+            if preview.active || loading {
+                let stats = self.draw_preview(options)?;
+                if loading {
+                    // Overlap ready-page encoding with GPU traversal. Keep
+                    // showing the complete preview until the mesh is ready.
+                    let ready = self.prepare_ram_geometry(std::time::Duration::from_micros(350))?;
+                    self.drag.as_mut().unwrap().loading = !ready;
+                }
+                return Ok(stats);
+            }
+        }
         self.draw_frame(options)
     }
 
@@ -622,8 +703,11 @@ impl<'a> PageResidencySession<'a> {
         self.context
             .device
             .poll(wgpu::PollType::wait_indefinitely())
-            .map(|_| ())
-            .map_err(|error| RenderError::gpu(format!("GPU wait failed: {error}")))
+            .map_err(|error| RenderError::gpu(format!("GPU wait failed: {error}")))?;
+        if let Some(message) = backend::take_error(&self.context.errors) {
+            return Err(RenderError::gpu(message));
+        }
+        Ok(())
     }
 
     /// The previous frame's sampled streaming segments, when

@@ -40,14 +40,33 @@ impl PageResidencySession<'_> {
         width: u32,
         height: u32,
     ) -> Result<GpuPresenter<'window>, RenderError> {
-        let surface = self
-            .context
+        GpuPresenter::new(
+            &self.context,
+            self.frame_texture(),
+            self.base_options.supersample,
+            target,
+            width,
+            height,
+        )
+    }
+}
+
+impl<'window> GpuPresenter<'window> {
+    pub(super) fn new(
+        context: &Arc<backend::GpuContext>,
+        source: &wgpu::Texture,
+        factor: u32,
+        target: impl Into<wgpu::SurfaceTarget<'window>>,
+        width: u32,
+        height: u32,
+    ) -> Result<Self, RenderError> {
+        let surface = context
             .instance
             .create_surface(target)
             .map_err(|e| RenderError::unavailable(format!("cannot create GPU surface: {e}")))?;
-        let caps = surface.get_capabilities(&self.context.adapter);
+        let caps = surface.get_capabilities(&context.adapter);
         let mut config = surface
-            .get_default_config(&self.context.adapter, width.max(1), height.max(1))
+            .get_default_config(&context.adapter, width.max(1), height.max(1))
             .ok_or_else(|| {
                 RenderError::unavailable("window is incompatible with the renderer adapter")
             })?;
@@ -62,7 +81,12 @@ impl PageResidencySession<'_> {
         } else {
             wgpu::PresentMode::Fifo
         };
-        config.desired_maximum_frame_latency = 1;
+        // Metal reserves one drawable for scanout. With only two, acquiring
+        // before the synchronous ray pass also waits for the previous flip.
+        config.desired_maximum_frame_latency = match context.adapter.get_info().backend {
+            wgpu::Backend::Metal => 2,
+            _ => 1,
+        };
         config.alpha_mode = if caps.alpha_modes.contains(&wgpu::CompositeAlphaMode::Opaque) {
             wgpu::CompositeAlphaMode::Opaque
         } else {
@@ -71,18 +95,17 @@ impl PageResidencySession<'_> {
                 .first()
                 .ok_or_else(|| RenderError::unavailable("surface has no alpha modes"))?
         };
-        let factor = self.base_options.supersample;
-        let source = self.frame_texture().clone();
+        let source = source.clone();
         let source_view = source.create_view(&Default::default());
         let blit = Blit::new(
-            &self.context.device,
+            &context.device,
             &source_view,
             [config.width, config.height],
             factor,
             config.format,
         );
         let mut presenter = GpuPresenter {
-            context: Arc::clone(&self.context),
+            context: Arc::clone(context),
             surface,
             config,
             source,
@@ -99,6 +122,37 @@ impl PageResidencySession<'_> {
 }
 
 impl GpuPresenter<'_> {
+    pub(super) fn replace_source(
+        &mut self,
+        old: &wgpu::Texture,
+        new: &wgpu::Texture,
+    ) -> Result<(), RenderError> {
+        if self.source != *old {
+            return Err(RenderError::invalid(
+                "presenter belongs to another residency session",
+            ));
+        }
+        self.source = new.clone();
+        self.source_view = new.create_view(&Default::default());
+        self.blit.bind_group = Blit::bind(
+            &self.context.device,
+            &self.blit.pipeline.get_bind_group_layout(0),
+            &self.source_view,
+            [self.config.width, self.config.height],
+            self.factor,
+            self.config.format,
+        );
+        Ok(())
+    }
+
+    /// Pace redraws with the display instead of replacing queued frames in Mailbox mode.
+    pub fn use_fifo(&mut self) {
+        if self.config.present_mode != wgpu::PresentMode::Fifo {
+            self.config.present_mode = wgpu::PresentMode::Fifo;
+            self.reconfigure = true;
+        }
+    }
+
     pub fn timings(&self) -> PresentationTimings {
         self.timings
     }
@@ -139,7 +193,16 @@ impl GpuPresenter<'_> {
         session: &mut PageResidencySession<'_>,
         options: &RenderOptions,
     ) -> Result<Option<RenderStatistics>, RenderError> {
-        if self.source != *session.frame_texture() {
+        let source = session.frame_texture().clone();
+        self.present_with(&source, || session.render_frame_no_readback(options))
+    }
+
+    pub(super) fn present_with(
+        &mut self,
+        source: &wgpu::Texture,
+        draw: impl FnOnce() -> Result<RenderStatistics, RenderError>,
+    ) -> Result<Option<RenderStatistics>, RenderError> {
+        if self.source != *source {
             return Err(RenderError::invalid(
                 "presenter belongs to another residency session",
             ));
@@ -177,7 +240,7 @@ impl GpuPresenter<'_> {
         };
         let acquire_us = acquire_started.elapsed().as_micros() as u64;
         let render_started = Instant::now();
-        let statistics = session.render_frame_no_readback(options)?;
+        let statistics = draw()?;
         let render_submit_us = render_started.elapsed().as_micros() as u64;
         let present_started = Instant::now();
         self.blit.draw(
@@ -237,30 +300,7 @@ impl Blit {
                 },
             ],
         });
-        let parameters = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("presentation parameters"),
-            contents: bytemuck::cast_slice(&[
-                size[0],
-                size[1],
-                factor,
-                u32::from(format.has_srgb_suffix()),
-            ]),
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("presentation input"),
-            layout: &layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(source),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: parameters.as_entire_binding(),
-                },
-            ],
-        });
+        let bind_group = Self::bind(device, &layout, source, size, factor, format);
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("presentation pipeline layout"),
             bind_group_layouts: &[Some(&layout)],
@@ -279,6 +319,8 @@ impl Blit {
                 compilation_options: Default::default(),
                 buffers: &[],
             },
+            multiview_mask: None,
+            cache: None,
             primitive: Default::default(),
             depth_stencil: None,
             multisample: Default::default(),
@@ -292,13 +334,45 @@ impl Blit {
                     write_mask: wgpu::ColorWrites::ALL,
                 })],
             }),
-            multiview_mask: None,
-            cache: None,
         });
         Self {
             pipeline,
             bind_group,
         }
+    }
+
+    fn bind(
+        device: &wgpu::Device,
+        layout: &wgpu::BindGroupLayout,
+        source: &wgpu::TextureView,
+        size: [u32; 2],
+        factor: u32,
+        format: wgpu::TextureFormat,
+    ) -> wgpu::BindGroup {
+        let parameters = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("presentation parameters"),
+            contents: bytemuck::cast_slice(&[
+                size[0],
+                size[1],
+                factor,
+                u32::from(format.has_srgb_suffix()),
+            ]),
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("presentation input"),
+            layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(source),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: parameters.as_entire_binding(),
+                },
+            ],
+        })
     }
 
     fn draw(&self, context: &backend::GpuContext, target: &wgpu::TextureView) {

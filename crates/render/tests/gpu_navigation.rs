@@ -1,0 +1,486 @@
+#![cfg(feature = "gpu")]
+
+mod support;
+
+use blockscope_material::{AssetSource, MaterialSet};
+use blockscope_mesh::{ColorBlockCatalog, MeshLimits, PageMesher, build_mesh};
+use blockscope_render::NavigationScene;
+use blockscope_render::{
+    PageResidencySession, RenderBackend, RenderErrorCode, RenderOptions, render_mesh,
+};
+use support::{region, scene};
+
+fn materials() -> (tempfile::TempDir, MaterialSet) {
+    let pack = tempfile::tempdir().unwrap();
+    support::pack(pack.path());
+    let mut source = AssetSource::new();
+    source.add_dir(pack.path()).unwrap();
+    (pack, MaterialSet::open(source).unwrap())
+}
+
+#[test]
+fn opaque_display_clips_coincident_lava_in_both_pipelines() {
+    use blockscope_nbt::{NbtCompound, NbtList, NbtTagType, NbtValue};
+    use blockscope_scene::Entity;
+
+    let pack = tempfile::tempdir().unwrap();
+    support::pack(pack.path());
+    let assets = pack.path().join("assets/minecraft");
+    std::fs::copy(
+        assets.join("blockstates/stone.json"),
+        assets.join("blockstates/blue_stained_glass.json"),
+    )
+    .unwrap();
+    let mut source = AssetSource::new();
+    source.add_dir(pack.path()).unwrap();
+    let materials = MaterialSet::open(source).unwrap();
+    let display = |name: &str, scale: f32| {
+        let mut state = NbtCompound::default();
+        state.insert("Name".into(), NbtValue::String(name.into()));
+        let mut transform = NbtCompound::default();
+        transform.insert(
+            "scale".into(),
+            NbtValue::List(NbtList::new(
+                NbtTagType::Float,
+                vec![NbtValue::Float(scale); 3],
+            )),
+        );
+        let mut data = NbtCompound::default();
+        data.insert("block_state".into(), NbtValue::Compound(state));
+        data.insert("transformation".into(), NbtValue::Compound(transform));
+        Entity {
+            id: "minecraft:block_display".into(),
+            local_pos: [(1. - f64::from(scale)) / 2.; 3],
+            rotation: [0.; 2],
+            motion: None,
+            data,
+        }
+    };
+    let mut reference = None;
+    // Six faces per hidden cube straddle the 1024 translucent face threshold.
+    for count in [170, 171] {
+        let mut r = region("lava", [0; 3], [1; 3], &["minecraft:lava"], &[0]);
+        r.entities.push(display("minecraft:stone", 1.));
+        r.entities
+            .extend(vec![display("minecraft:blue_stained_glass", 0.5); count]);
+        let world = scene(vec![r]);
+        let nav = NavigationScene::new(&world, &materials, MeshLimits::default()).unwrap();
+        let view = RenderOptions {
+            width: 160,
+            height: 160,
+            supersample: 1,
+            // An axial ray hits both surfaces at exactly the same f32 depth.
+            yaw: 0.,
+            elevation: 0.,
+            sphere_fit: true,
+            render_bounds: Some(nav.rotation_bounds()),
+            ..Default::default()
+        };
+        let mut session = match nav.open(&view) {
+            Ok(s) => s,
+            Err(e) if e.code == RenderErrorCode::BackendUnavailable => return,
+            Err(e) => panic!("{e}"),
+        };
+        session.render_frame_no_readback(&view).unwrap();
+        let frame = session.readback_frame().unwrap();
+        if let Some(first) = reference {
+            assert!(
+                frame.rgba == first,
+                "hidden glass changed the visible lava boundary"
+            );
+        }
+        reference = Some(frame.rgba);
+    }
+}
+
+#[test]
+fn navigation_rejects_unbounded_translucent_work() {
+    let catalog = ColorBlockCatalog::from_json_str(
+        r##"{"blocks":{"minecraft:blue_stained_glass":{"color":"#0000f001","layer":"translucent"}}}"##,
+    ).unwrap();
+    let view = RenderOptions {
+        width: 2,
+        height: 2,
+        padding: 0.,
+        supersample: 1,
+        yaw: 0.,
+        elevation: 0.,
+        camera_zoom: Some(10000.),
+        ..Default::default()
+    };
+    for layers in [768, 4096] {
+        let cells = [0, 1].repeat(layers);
+        let world = scene(vec![region(
+            "deep",
+            [0; 3],
+            [1, 1, cells.len() as u32],
+            &["minecraft:air", "minecraft:blue_stained_glass"],
+            &cells,
+        )]);
+        let mesher =
+            PageMesher::new(&world, &catalog, &MeshLimits::default(), Default::default()).unwrap();
+        let mut rays = match PageResidencySession::new_navigation(
+            mesher,
+            &world,
+            &view,
+            None,
+            512,
+            16 << 20,
+            1,
+        ) {
+            Ok(s) => s,
+            Err(e) if e.code == RenderErrorCode::BackendUnavailable => return,
+            Err(e) => panic!("{e}"),
+        };
+        assert_eq!(rays.navigation_cell_size(), Some(1));
+        let error = rays.render_frame_no_readback(&view).unwrap_err();
+        assert!(error.message.contains("ray budget"), "{error}");
+    }
+}
+
+#[test]
+fn navigation_resize_respects_the_opening_budget() {
+    // Isolate the process-wide adapter and VRAM override.
+    if std::env::var_os("TEST_NAVIGATION_CHILD").is_none() {
+        assert!(
+            std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "navigation_resize_respects_the_opening_budget"])
+                .env("TEST_NAVIGATION_CHILD", "1")
+                .env("BLOCKSCOPE_GPU_VRAM_BYTES", (80u64 << 20).to_string())
+                .status()
+                .unwrap()
+                .success()
+        );
+        return;
+    }
+    let (_dir, materials) = materials();
+    let world = scene(vec![region(
+        "stone",
+        [0; 3],
+        [1; 3],
+        &["minecraft:stone"],
+        &[0],
+    )]);
+    let nav = NavigationScene::new(&world, &materials, MeshLimits::default()).unwrap();
+    let mut view = RenderOptions {
+        width: 1280,
+        height: 720,
+        supersample: 1,
+        ..Default::default()
+    };
+    let mut rays = match nav.open(&view) {
+        Ok(s) => s,
+        Err(e) if e.code == RenderErrorCode::BackendUnavailable => return,
+        Err(e) => panic!("{e}"),
+    };
+    view.width = 2048;
+    view.height = 2048;
+    assert!(nav.open(&view).is_err());
+    assert!(rays.resize(&view, None).is_err());
+}
+
+#[test]
+fn navigation_propagates_block_texture_limits() {
+    let (_dir, materials) = materials();
+    let world = scene(vec![region(
+        "stone",
+        [0; 3],
+        [1; 3],
+        &["minecraft:stone"],
+        &[0],
+    )]);
+    let budget = materials.source().texture_budget_scope(3);
+    let result = NavigationScene::new(&world, &materials, MeshLimits::default());
+    let error = budget.check().unwrap_err();
+    assert!(matches!(result, Err(e) if e.message.contains(&error.message)));
+}
+
+#[test]
+fn navigation_frames_the_top_of_a_banner_without_nbt() {
+    let (_dir, materials) = materials();
+    let world = scene(vec![region(
+        "banner",
+        [0; 3],
+        [1; 3],
+        &["minecraft:red_banner"],
+        &[0],
+    )]);
+    let nav = NavigationScene::new(&world, &materials, MeshLimits::default()).unwrap();
+    assert!(nav.render_bounds().max_exclusive[1] >= 2);
+}
+
+#[test]
+fn navigation_skips_suppressed_models() {
+    struct Hidden;
+    impl blockscope_mesh::BlockCatalog for Hidden {
+        fn resolve(
+            &self,
+            state: &blockscope_scene::BlockStateKey,
+        ) -> blockscope_mesh::ResolvedBlock {
+            ColorBlockCatalog::default().resolve(state)
+        }
+        fn has_model_suppression(&self) -> bool {
+            true
+        }
+        fn suppress_model_at(&self, _: [i64; 3]) -> bool {
+            true
+        }
+    }
+    let world = scene(vec![region(
+        "stone",
+        [0; 3],
+        [1; 3],
+        &["minecraft:stone"],
+        &[0],
+    )]);
+    let view = RenderOptions {
+        width: 64,
+        height: 64,
+        supersample: 1,
+        ..Default::default()
+    };
+    let mesher =
+        PageMesher::new(&world, &Hidden, &MeshLimits::default(), Default::default()).unwrap();
+    let mut rays =
+        match PageResidencySession::new_navigation(mesher, &world, &view, None, 1, 16 << 20, 1) {
+            Ok(s) => s,
+            Err(e) if e.code == RenderErrorCode::BackendUnavailable => return,
+            Err(e) => panic!("{e}"),
+        };
+    rays.render_frame_no_readback(&view).unwrap();
+    assert!(
+        rays.readback_frame()
+            .unwrap()
+            .rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .all(|c| c[3] == 0)
+    );
+}
+
+#[test]
+fn one_cell_overview_binds_and_draws_with_eight_kib() {
+    let world = scene(vec![region(
+        "stone",
+        [0; 3],
+        [1; 3],
+        &["minecraft:stone"],
+        &[0],
+    )]);
+    let options = RenderOptions {
+        width: 128,
+        height: 96,
+        supersample: 1,
+        ..Default::default()
+    };
+    let mesher = PageMesher::new(
+        &world,
+        &ColorBlockCatalog::default(),
+        &MeshLimits::default(),
+        Default::default(),
+    )
+    .unwrap();
+    let mut session =
+        match PageResidencySession::new_navigation(mesher, &world, &options, None, 1, 8192, 1) {
+            Ok(s) => s,
+            Err(e) if e.code == RenderErrorCode::BackendUnavailable => {
+                eprintln!("{e}");
+                return;
+            }
+            Err(e) => panic!("{e}"),
+        };
+    assert_eq!(session.navigation_cell_size(), Some(2));
+    session.render_frame_no_readback(&options).unwrap();
+    let output = session.readback_frame().unwrap();
+    assert!(output.rgba.as_chunks::<4>().0.iter().any(|c| c[3] != 0));
+}
+
+#[test]
+fn thin_glass_keeps_the_background_beyond_the_local_sort_buffer() {
+    let catalog = ColorBlockCatalog::from_json_str(
+        r##"{"blocks":{
+        "minecraft:gold_block":{"color":"#ebce37"},
+        "minecraft:blue_stained_glass":{"color":"#0000f008","layer":"translucent"}
+    }}"##,
+    )
+    .unwrap();
+    let options = RenderOptions {
+        width: 256,
+        height: 256,
+        yaw: 0.,
+        elevation: 0.,
+        camera_zoom: Some(24.),
+        supersample: 1,
+        backend: RenderBackend::Cpu,
+        ..Default::default()
+    };
+    let mut failed = Vec::new();
+    for layers in [1, 15, 16, 17, 33, 80] {
+        let mut cells = vec![1];
+        for _ in 0..layers {
+            cells.extend([0, 2]);
+        }
+        let world = scene(vec![region(
+            "glass",
+            [0; 3],
+            [1, 1, cells.len() as u32],
+            &[
+                "minecraft:air",
+                "minecraft:gold_block",
+                "minecraft:blue_stained_glass",
+            ],
+            &cells,
+        )]);
+        let limits = MeshLimits::default();
+        let mesh = build_mesh(&world, &catalog, &limits).unwrap();
+        let cpu = render_mesh(&world, &mesh, &options).unwrap();
+        let mesher = PageMesher::new(&world, &catalog, &limits, Default::default()).unwrap();
+        let mut session = match PageResidencySession::new_navigation(
+            mesher,
+            &world,
+            &options,
+            None,
+            64,
+            16 << 20,
+            64,
+        ) {
+            Ok(s) => s,
+            Err(e) if e.code == RenderErrorCode::BackendUnavailable => {
+                eprintln!("{e}");
+                return;
+            }
+            Err(e) => panic!("{e}"),
+        };
+        assert_eq!(session.navigation_cell_size(), Some(1));
+        session.render_frame_no_readback(&options).unwrap();
+        let gpu = session.readback_frame().unwrap();
+        let max = cpu
+            .rgba
+            .iter()
+            .zip(&gpu.rgba)
+            .map(|(&a, &b)| a.abs_diff(b))
+            .max()
+            .unwrap();
+        eprintln!(
+            "layers={layers} cpu={:?} gpu={:?} max={max}",
+            &cpu.rgba[..4],
+            &gpu.rgba[..4]
+        );
+        if max > 1 || gpu.rgba.as_chunks::<4>().0.iter().any(|c| c[3] != 255) {
+            failed.push(layers);
+        }
+    }
+    assert!(failed.is_empty(), "incorrect glass composition: {failed:?}");
+}
+
+#[test]
+fn block_only_navigation_does_not_claim_a_complete_entity_frame() {
+    let mut region = region("mixed", [0; 3], [1; 3], &["minecraft:stone"], &[0]);
+    region.entities.push(blockscope_scene::Entity {
+        id: "minecraft:pig".into(),
+        local_pos: [0.5, 1., 0.5],
+        rotation: [0.; 2],
+        motion: None,
+        data: Default::default(),
+    });
+    let world = scene(vec![region]);
+    let mesher = PageMesher::new(
+        &world,
+        &ColorBlockCatalog::default(),
+        &MeshLimits::default(),
+        Default::default(),
+    )
+    .unwrap();
+    let result = PageResidencySession::new_navigation(
+        mesher,
+        &world,
+        &RenderOptions::default(),
+        None,
+        64,
+        16 << 20,
+        64,
+    );
+    assert!(
+        matches!(result, Err(e) if e.message.contains("NavigationScene")),
+        "the block-only session accepted a scene with entities"
+    );
+}
+
+#[test]
+fn long_empty_run_preserves_distant_block_coverage() {
+    let mut indices = vec![0; 64 * 400];
+    indices[48] = 1;
+    let world = scene(vec![region(
+        "long",
+        [0; 3],
+        [64, 1, 400],
+        &["minecraft:air", "minecraft:gold_block"],
+        &indices,
+    )]);
+    let catalog = ColorBlockCatalog::default();
+    let limits = MeshLimits::default();
+    let mesh = build_mesh(&world, &catalog, &limits).unwrap();
+    let mut failures = Vec::new();
+    for (width, height, yaw, zoom) in [
+        (512, 384, 2., 240.),
+        (512, 384, 3., 240.),
+        (1280, 720, 3., 1.),
+        (1280, 720, 3., 10.),
+    ] {
+        let options = RenderOptions {
+            width,
+            height,
+            yaw,
+            elevation: 0.,
+            camera_target: (width == 512).then_some([48.5, 0.5, 0.5]),
+            camera_zoom: Some(zoom),
+            supersample: 1,
+            sphere_fit: true,
+            backend: RenderBackend::Cpu,
+            ..Default::default()
+        };
+        let cpu = render_mesh(&world, &mesh, &options).unwrap();
+        let mesher = PageMesher::new(&world, &catalog, &limits, Default::default()).unwrap();
+        let mut session = match PageResidencySession::new_navigation(
+            mesher,
+            &world,
+            &options,
+            None,
+            64,
+            16 << 20,
+            64,
+        ) {
+            Ok(s) => s,
+            Err(e) if e.code == RenderErrorCode::BackendUnavailable => {
+                eprintln!("{e}");
+                return;
+            }
+            Err(e) => panic!("{e}"),
+        };
+        assert_eq!(session.navigation_cell_size(), Some(1));
+        let stats = session.render_frame_no_readback(&options).unwrap();
+        assert_eq!(stats.missing_pages, 0);
+        let gpu = session.readback_frame().unwrap();
+        let coverage = |rgba: &[u8]| {
+            rgba.as_chunks::<4>()
+                .0
+                .iter()
+                .map(|c| c[3] != 0)
+                .collect::<Vec<_>>()
+        };
+        let expected = coverage(&cpu.rgba);
+        let actual = coverage(&gpu.rgba);
+        let count = |v: &[bool]| v.iter().filter(|&&x| x).count();
+        assert!(count(&expected) > 0);
+        eprintln!(
+            "{width}x{height} yaw={yaw} zoom={zoom} cpu={} gpu={}",
+            count(&expected),
+            count(&actual)
+        );
+        if actual != expected {
+            failures.push((width, yaw, zoom));
+        }
+    }
+    assert!(failures.is_empty(), "coverage differs: {failures:?}");
+}

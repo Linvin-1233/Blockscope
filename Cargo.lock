@@ -279,12 +279,15 @@ name = "blockscope-render"
 version = "0.6.1"
 dependencies = [
  "blockscope-core",
+ "blockscope-entity-mesh",
  "blockscope-material",
  "blockscope-mesh",
+ "blockscope-nbt",
  "blockscope-parallel",
  "blockscope-scene",
  "bytemuck",
  "flate2",
+ "objc2-metal",
  "png",
  "pollster",
  "serde",

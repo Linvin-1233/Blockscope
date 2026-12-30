@@ -14,7 +14,9 @@ impl PageResidencySession<'_> {
             camera,
             auto_fit,
             &SelectionInputs {
-                page_graph: &self.page_graph,
+                page_graph: self
+                    .page_graph
+                    .get_or_init(|| PageGraph::from_drawable(self.scene, &self.drawable)),
                 drawable: &self.drawable,
                 bounds: &self.bounds,
                 width: self.width,
