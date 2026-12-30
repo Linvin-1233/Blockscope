@@ -147,10 +147,12 @@ impl<'a> Input<'a> {
         Ok(input)
     }
 
+    #[inline]
     fn available(&self, pos: usize) -> usize {
         self.current.len() - (pos - self.base)
     }
 
+    #[inline]
     fn ensure(&mut self, pos: usize, len: usize) -> Result<usize, NbtError> {
         if self.available(pos) < len && self.reader.is_some() {
             self.refill(pos)?;
@@ -229,7 +231,8 @@ impl<'a> Decoder<'a> {
         Ok(NbtRoot { name, value })
     }
 
-    fn check_tag(&mut self, depth: usize) -> Result<(), NbtError> {
+    #[inline]
+    fn check_tags(&mut self, depth: usize, count: usize) -> Result<(), NbtError> {
         if depth > self.limits.max_depth {
             return Err(limit_error(
                 self.pos,
@@ -239,7 +242,7 @@ impl<'a> Decoder<'a> {
 
         self.tag_count = self
             .tag_count
-            .checked_add(1)
+            .checked_add(count)
             .ok_or_else(|| limit_error(self.pos, "tag count overflow"))?;
         if self.tag_count > self.limits.max_tags {
             return Err(limit_error(
@@ -257,7 +260,7 @@ impl<'a> Decoder<'a> {
         depth: usize,
         filter: impl NbtFilter,
     ) -> Result<NbtValue, NbtError> {
-        self.check_tag(depth)?;
+        self.check_tags(depth, 1)?;
         match tag_type {
             NbtTagType::End => Err(NbtError::new(
                 NbtErrorCode::InvalidTag,
@@ -294,7 +297,11 @@ impl<'a> Decoder<'a> {
 
             let offset = self.pos;
             let len = self.string_len()?;
-            let name = java_utf8(self.read_exact(len)?, offset, true)?;
+            let bytes = self.read_exact(len)?;
+            let name = match std::str::from_utf8(bytes) {
+                Ok(name) => Cow::Borrowed(name),
+                Err(_) => java_utf8(bytes, offset, true)?,
+            };
             let Some(child) = filter.field(&compound, &name, offset) else {
                 self.skip_payload(tag_type, depth + 1)?;
                 continue;
@@ -326,10 +333,26 @@ impl<'a> Decoder<'a> {
             .ok_or_else(|| limit_error(offset, "list allocation overflow"))?;
         self.add_allocation(reserved, offset)?;
 
-        let mut values = Vec::with_capacity(len.min(self.data.available(self.pos)).min(4096));
-        for _ in 0..len {
-            values.push(self.read_payload(element_type, depth + 1, filter)?);
-        }
+        // Position, rotation and transform lists are contiguous words. Check
+        // their depth and tag count once, then convert directly from the window.
+        let values = match element_type {
+            NbtTagType::Float if len > 0 => {
+                self.check_tags(depth + 1, len)?;
+                self.words(len, |word| NbtValue::Float(f32::from_be_bytes(word)))?
+            }
+            NbtTagType::Double if len > 0 => {
+                self.check_tags(depth + 1, len)?;
+                self.words(len, |word| NbtValue::Double(f64::from_be_bytes(word)))?
+            }
+            _ => {
+                let mut values =
+                    Vec::with_capacity(len.min(self.data.available(self.pos)).min(4096));
+                for _ in 0..len {
+                    values.push(self.read_payload(element_type, depth + 1, filter)?);
+                }
+                values
+            }
+        };
         Ok(NbtValue::List(NbtList::new(element_type, values)))
     }
 
@@ -365,7 +388,7 @@ impl<'a> Decoder<'a> {
     /// Advance past a tag payload without building it. Used for block entity
     /// data, which can be orders of magnitude larger than the block array.
     fn skip_payload(&mut self, tag_type: NbtTagType, depth: usize) -> Result<(), NbtError> {
-        self.check_tag(depth)?;
+        self.check_tags(depth, 1)?;
         match tag_type {
             NbtTagType::End => Err(NbtError::new(
                 NbtErrorCode::InvalidTag,
@@ -473,7 +496,18 @@ impl<'a> Decoder<'a> {
         len: usize,
         convert: impl Fn([u8; N]) -> T,
     ) -> Result<Vec<T>, NbtError> {
-        let mut dst = Vec::with_capacity(len.min(self.data.available(self.pos) / N));
+        let available = self.data.available(self.pos) / N;
+        if len <= available {
+            let bytes = self.read_exact(len * N)?;
+            return Ok(bytes
+                .as_chunks::<N>()
+                .0
+                .iter()
+                .copied()
+                .map(convert)
+                .collect());
+        }
+        let mut dst = Vec::with_capacity(available);
         while dst.len() < len {
             let count = (self.data.ensure(self.pos, N)? / N)
                 .max(1)
@@ -487,6 +521,7 @@ impl<'a> Decoder<'a> {
         Ok(dst)
     }
 
+    #[inline]
     fn string_len(&mut self) -> Result<usize, NbtError> {
         let offset = self.pos;
         let len = usize::from(self.read_u16()?);
@@ -503,6 +538,7 @@ impl<'a> Decoder<'a> {
         Ok(len)
     }
 
+    #[inline]
     fn read_string(&mut self) -> Result<String, NbtError> {
         let offset = self.pos;
         let len = self.string_len()?;
@@ -517,6 +553,7 @@ impl<'a> Decoder<'a> {
         Ok(())
     }
 
+    #[inline]
     fn read_len(&mut self, max: usize) -> Result<usize, NbtError> {
         let offset = self.pos;
         let value = self.read_i32()?;
@@ -539,6 +576,7 @@ impl<'a> Decoder<'a> {
         Ok(len)
     }
 
+    #[inline]
     fn read_tag_type(&mut self) -> Result<NbtTagType, NbtError> {
         let offset = self.pos;
         let byte = self.read_u8()?;
@@ -567,6 +605,7 @@ impl<'a> Decoder<'a> {
         Ok(end)
     }
 
+    #[inline]
     fn read_exact(&mut self, len: usize) -> Result<&[u8], NbtError> {
         if self.data.ensure(self.pos, len)? < len {
             return Err(NbtError::new(
@@ -580,6 +619,7 @@ impl<'a> Decoder<'a> {
         Ok(&self.data.current[start..start + len])
     }
 
+    #[inline]
     fn read_u8(&mut self) -> Result<u8, NbtError> {
         Ok(self.read_exact(1)?[0])
     }
@@ -588,6 +628,7 @@ impl<'a> Decoder<'a> {
         Ok(self.read_u8()? as i8)
     }
 
+    #[inline]
     fn read_u16(&mut self) -> Result<u16, NbtError> {
         let bytes = self.read_exact(2)?;
         Ok(u16::from_be_bytes([bytes[0], bytes[1]]))
@@ -640,6 +681,7 @@ impl<'a> Decoder<'a> {
         Ok(())
     }
 
+    #[inline]
     fn add_allocation(&mut self, bytes: usize, offset: usize) -> Result<(), NbtError> {
         self.total_bytes = self
             .total_bytes
