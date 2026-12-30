@@ -27,7 +27,7 @@ impl TextureSet {
             let rows = base.height.trailing_zeros() as usize + 1;
             Levels {
                 columns,
-                cutout: base.rgba.chunks_exact(4).any(|c| c[3] == 0),
+                cutout: base.rgba.as_chunks::<4>().0.iter().any(|c| c[3] == 0),
                 images: (0..columns * rows).map(|_| OnceLock::new()).collect(),
             }
         });

@@ -24,7 +24,7 @@ pub(in crate::rasterizer::stream) fn render_rows(
             // At small scales ordinary faces cover only a few samples.
             // Rebuild the resident tile index as records arrive, avoiding
             // a full expanded Face table and a prefix per sample.
-            let mut bins = (count <= u32::MAX as usize).then(|| {
+            let mut bins = (count <= u32::MAX as usize && rows.can_bin(&window)).then(|| {
                 super::super::BinSet::window(
                     options.internal_width(),
                     options.internal_height(),
@@ -37,9 +37,7 @@ pub(in crate::rasterizer::stream) fn render_rows(
                 if let Some(index) = &mut bins {
                     references += index
                         .push_bounds(bounds(&t.cpu_geometry(camera).0), triangles.len() as u32);
-                    if (!t.sampling.filtered() && (camera.scale() > 5. || t.large))
-                        || references > 4 << 20
-                    {
+                    if references > 4 << 20 {
                         bins = None;
                     }
                 }
