@@ -2,7 +2,7 @@ use super::*;
 use crate::Camera;
 use blockscope_scene::Bounds;
 
-fn display_samples(mut triangles: Vec<Triangle>, textures: &TextureSet) -> [[u8; 4]; 4] {
+fn glass_samples(mut triangles: Vec<Triangle>, textures: &TextureSet) -> [[u8; 4]; 4] {
     let camera = Camera::new(
         &Bounds {
             min: [0; 3],
@@ -16,7 +16,6 @@ fn display_samples(mut triangles: Vec<Triangle>, textures: &TextureSet) -> [[u8;
     .unwrap();
     let mut colors = [[0.; 4]; 4];
     for t in &mut triangles {
-        t.sampling = Sampling::Filter;
         *t = Triangle::decode_record(&t.encode_record(0)).1;
     }
     TileBuffer {
@@ -76,7 +75,7 @@ fn front_parallel_display_strips_share_one_stable_tile_sort() {
 }
 
 #[test]
-fn scaled_display_shared_edges_and_diagonals_blend_once() {
+fn translucent_shared_edges_and_diagonals_blend_once() {
     let mut triangles = vec![];
     for x in [-1.5, 0.5] {
         let [a, b, c, d] = [
@@ -92,10 +91,16 @@ fn scaled_display_shared_edges_and_diagonals_blend_once() {
             triangles.push(t);
         }
     }
-    assert_eq!(
-        display_samples(triangles, &TextureSet::new()).map(|c| c[3]),
-        [128, 128, 0, 0]
-    );
+    for sampling in [Sampling::Filter, Sampling::Regular] {
+        for t in &mut triangles {
+            t.sampling = sampling;
+        }
+        assert_eq!(
+            glass_samples(triangles.clone(), &TextureSet::new()).map(|c| c[3]),
+            [128, 128, 0, 0],
+            "{sampling:?}"
+        );
+    }
 }
 
 #[test]
@@ -111,7 +116,8 @@ fn scaled_display_filters_only_compressed_uv_axis_including_alpha() {
         .unwrap();
     t.points = [[0., 0., 0.], [3., 0., 0.], [0., 3., 0.]];
     t.uvs = [[0., 0.], [3., 0.], [0., 1.5]].map(blockscope_mesh::encode_uv);
-    let c = display_samples(vec![t], &set);
+    t.sampling = Sampling::Filter;
+    let c = glass_samples(vec![t], &set);
     assert_eq!(c[0], [186, 0, 0, 145]);
     assert_eq!(c[2], [0, 255, 0, 255]);
 }
