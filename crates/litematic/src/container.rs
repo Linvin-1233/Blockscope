@@ -411,13 +411,31 @@ fn validate_list(
     limit_code: LitematicErrorCode,
     label: &str,
 ) -> Result<(), LitematicError> {
-    if list.values.len() > max {
+    validate_list_header(
+        list.element_type,
+        list.values.len(),
+        max,
+        invalid_code,
+        limit_code,
+        label,
+    )
+}
+
+pub(crate) fn validate_list_header(
+    element: NbtTagType,
+    len: usize,
+    max: usize,
+    invalid_code: LitematicErrorCode,
+    limit_code: LitematicErrorCode,
+    label: &str,
+) -> Result<(), LitematicError> {
+    if len > max {
         return Err(LitematicError::new(
             limit_code,
-            format!("{label} count {} exceeds limit {max}", list.values.len()),
+            format!("{label} count {len} exceeds limit {max}"),
         ));
     }
-    if !list.values.is_empty() && list.element_type != NbtTagType::Compound {
+    if len != 0 && element != NbtTagType::Compound {
         return Err(LitematicError::new(
             invalid_code,
             format!("{label} must be a compound list"),

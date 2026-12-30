@@ -1,0 +1,40 @@
+use super::{EntityInstance, NbtCompound, NbtTagType};
+
+/// Select fields of a compound. List elements inherit the list's selection.
+/// Returning `None` validates and consumes the entire field without storing it.
+pub trait NbtFilter: Copy {
+    fn field(&mut self, parent: &NbtCompound, name: &str, offset: usize) -> Option<Self>;
+
+    /// Skip a field of a known type while still validating the payload.
+    fn skip_value(self, _tag: NbtTagType) -> bool {
+        false
+    }
+
+    /// Inspect a list header. Return true to validate the elements and
+    /// retain only an empty list.
+    fn skip_list(self, _element: NbtTagType, _len: usize) -> bool {
+        false
+    }
+
+    /// Render-only projection of positioned compounds. Entity field selection
+    /// must depend only on the path: key probes have no materialized parent.
+    fn instance_entities(self) -> bool {
+        false
+    }
+    fn instances(self, _instances: Vec<EntityInstance>) {}
+
+    /// Hint `(words per copy, copies)` for a named long array. Every
+    /// repetition is verified on the wire.
+    fn repetitions(&self, _parent: &NbtCompound, _name: &str) -> Option<(usize, usize)> {
+        None
+    }
+
+    /// Called once the compound's fields are known, regardless of wire order.
+    fn finish(self, _compound: &NbtCompound) {}
+}
+
+impl NbtFilter for () {
+    fn field(&mut self, _: &NbtCompound, _: &str, _: usize) -> Option<Self> {
+        Some(())
+    }
+}

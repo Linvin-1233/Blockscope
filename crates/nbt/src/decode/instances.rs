@@ -15,6 +15,7 @@ impl Decoder<'_> {
         depth: usize,
         key: &mut Vec<u8>,
         scale: &mut Option<[f32; 3]>,
+        mut filter: impl NbtFilter,
     ) -> Option<[f64; 3]> {
         self.check_tags(depth, 1).ok()?;
         let mut position = None;
@@ -35,7 +36,8 @@ impl Decoder<'_> {
                         key[start..start + 12].fill(0);
                     }
                 }
-                return position;
+                // Non-finite wrapper positions can fall back to nested data.
+                return position.filter(|p: &[f64; 3]| p.iter().all(|v| v.is_finite()));
             }
             let len = self.string_len().ok()?;
             let name = std::str::from_utf8(self.read_exact(len).ok()?).ok()?;
@@ -43,17 +45,22 @@ impl Decoder<'_> {
             let uuid = name == "UUID";
             let id = name == "id";
             let transform = name == "transformation";
-            let payload = self.pos;
-            if transform && tag == NbtTagType::Compound {
-                scale_start = self
-                    .scale_offset(depth + 1)
-                    .ok()?
-                    .map(|p| key.len() + p - start);
-            } else {
-                if transform {
-                    scale_start = None;
-                }
+            let payload = start + 3 + len;
+            if pos || uuid {
                 self.skip_payload(tag, depth + 1).ok()?;
+            } else {
+                // Entity selection depends only on the field path. Apply the
+                // same projection to the key, including nested item stacks.
+                let child = filter.field(&NbtCompound::default(), name, start + 1);
+                let Some(child) = child else {
+                    self.skip_payload(tag, depth + 1).ok()?;
+                    continue;
+                };
+                key.extend_from_slice(&self.data.current[start..payload]);
+                let offset = self.key_payload(tag, depth + 1, child, key).ok()?;
+                if transform {
+                    scale_start = offset;
+                }
             }
             let bytes = &self.data.current[payload..self.pos];
             if id {
@@ -70,28 +77,65 @@ impl Decoder<'_> {
                     let start = 5 + i * 8;
                     f64::from_be_bytes(bytes[start..start + 8].try_into().unwrap())
                 }));
-            } else if !uuid || tag != NbtTagType::IntArray || bytes.len() != 20 {
+            } else if uuid && (tag != NbtTagType::IntArray || bytes.len() != 20) {
                 key.extend_from_slice(&self.data.current[start..self.pos]);
             }
         }
     }
 
-    fn scale_offset(&mut self, depth: usize) -> Result<Option<usize>, NbtError> {
+    fn key_payload(
+        &mut self,
+        tag: NbtTagType,
+        depth: usize,
+        mut filter: impl NbtFilter,
+        key: &mut Vec<u8>,
+    ) -> Result<Option<usize>, NbtError> {
+        let start = self.pos;
+        if tag == NbtTagType::List
+            && matches!(
+                self.data
+                    .current
+                    .get(start)
+                    .copied()
+                    .and_then(NbtTagType::from_u8),
+                Some(NbtTagType::Compound | NbtTagType::List)
+            )
+        {
+            self.check_tags(depth, 1)?;
+            let (element, len) = self.list_header()?;
+            key.extend_from_slice(&self.data.current[start..self.pos]);
+            for _ in 0..len {
+                self.key_payload(element, depth + 1, filter, key)?;
+            }
+            return Ok(None);
+        }
+        if tag != NbtTagType::Compound {
+            self.skip_payload(tag, depth)?;
+            key.extend_from_slice(&self.data.current[start..self.pos]);
+            return Ok(None);
+        }
         self.check_tags(depth, 1)?;
         let mut offset = None;
         loop {
+            let start = self.pos;
             let tag = self.read_tag_type()?;
             if tag == NbtTagType::End {
+                key.push(0);
                 return Ok(offset);
             }
             let len = self.string_len()?;
-            let scale = std::str::from_utf8(self.read_exact(len)?) == Ok("scale");
-            let start = self.pos;
-            self.skip_payload(tag, depth + 1)?;
+            let name = java_utf8(self.read_exact(len)?, start + 1, true)?;
+            let scale = name == "scale";
+            let Some(child) = filter.field(&NbtCompound::default(), &name, start + 1) else {
+                self.skip_payload(tag, depth + 1)?;
+                continue;
+            };
+            key.extend_from_slice(&self.data.current[start..self.pos]);
+            let payload = key.len();
+            self.key_payload(tag, depth + 1, child, key)?;
             if scale {
-                offset = (tag == NbtTagType::List
-                    && self.data.current[start..self.pos].starts_with(&[5, 0, 0, 0, 3]))
-                .then_some(start + 5);
+                offset = (tag == NbtTagType::List && key[payload..].starts_with(&[5, 0, 0, 0, 3]))
+                    .then_some(payload + 5);
             }
         }
     }
@@ -122,7 +166,7 @@ impl Decoder<'_> {
             let (position, tags, bytes) = {
                 let mut probe = Decoder::with_input(Input::borrowed(window), self.limits);
                 (
-                    probe.instance_key(depth, &mut key, &mut scale),
+                    probe.instance_key(depth, &mut key, &mut scale, filter),
                     probe.tag_count,
                     probe.pos,
                 )

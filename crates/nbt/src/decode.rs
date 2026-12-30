@@ -46,32 +46,8 @@ pub fn decode(input: &[u8], limits: &DecodeLimits) -> Result<NbtRoot, NbtError> 
     decode_filtered(input, limits, ())
 }
 
-/// Select fields of a compound. List elements inherit the list's selection.
-/// Returning `None` validates and consumes the entire field without storing it.
-pub trait NbtFilter: Copy {
-    /// Render-only projection of a list of positioned compounds.
-    fn instance_entities(self) -> bool {
-        false
-    }
-    fn instances(self, _instances: Vec<EntityInstance>) {}
-
-    fn field(&mut self, parent: &NbtCompound, name: &str, offset: usize) -> Option<Self>;
-
-    /// Hint `(words per copy, copies)` for a named long array. Every
-    /// repetition is verified on the wire.
-    fn repetitions(&self, _parent: &NbtCompound, _name: &str) -> Option<(usize, usize)> {
-        None
-    }
-
-    /// Called once the compound's fields are known, regardless of wire order.
-    fn finish(self, _compound: &NbtCompound) {}
-}
-
-impl NbtFilter for () {
-    fn field(&mut self, _: &NbtCompound, _: &str, _: usize) -> Option<Self> {
-        Some(())
-    }
-}
+mod filter;
+pub use filter::NbtFilter;
 
 pub fn decode_filtered(
     input: &[u8],
@@ -324,6 +300,10 @@ impl<'a> Decoder<'a> {
                 self.skip_payload(tag_type, depth + 1)?;
                 continue;
             };
+            if child.skip_value(tag_type) {
+                self.skip_payload(tag_type, depth + 1)?;
+                continue;
+            }
             let name = name.into_owned();
             self.add_allocation(len, offset)?;
             let value = if self.limits.ignore_block_entity_nbt
@@ -349,6 +329,12 @@ impl<'a> Decoder<'a> {
     fn read_list(&mut self, depth: usize, filter: impl NbtFilter) -> Result<NbtValue, NbtError> {
         let offset = self.pos;
         let (element_type, len) = self.list_header()?;
+        if filter.skip_list(element_type, len) {
+            for _ in 0..len {
+                self.skip_payload(element_type, depth + 1)?;
+            }
+            return Ok(NbtValue::List(empty_list()));
+        }
         if element_type == NbtTagType::Compound
             && depth == 3
             && len >= 1024
@@ -401,14 +387,7 @@ impl<'a> Decoder<'a> {
         // tag, a scalar its payload). Reject impossible lengths before
         // reserving the element table, so a tiny truncated input cannot force a
         // large allocation.
-        let remaining = self.remaining();
-        if len > remaining {
-            return Err(NbtError::new(
-                NbtErrorCode::TruncatedInput,
-                offset,
-                format!("list declares {len} elements, only {remaining} bytes remain"),
-            ));
-        }
+        self.ensure_available(len, offset, "list")?;
 
         Ok((element_type, len))
     }
@@ -654,13 +633,7 @@ impl<'a> Decoder<'a> {
             .pos
             .checked_add(len)
             .ok_or_else(|| limit_error(self.pos, "read offset overflow"))?;
-        if len > self.remaining() {
-            return Err(NbtError::new(
-                NbtErrorCode::TruncatedInput,
-                self.pos,
-                format!("need {len} bytes, have {}", self.remaining()),
-            ));
-        }
+        self.ensure_available(len, self.pos, "payload")?;
 
         Ok(end)
     }
@@ -732,6 +705,12 @@ impl<'a> Decoder<'a> {
     fn ensure_available(&self, bytes: usize, offset: usize, label: &str) -> Result<(), NbtError> {
         let remaining = self.remaining();
         if bytes > remaining {
+            if self.data.reader.is_some() {
+                return Err(limit_error(
+                    offset,
+                    format!("decompressed size exceeds limit {}", self.data.limit),
+                ));
+            }
             return Err(NbtError::new(
                 NbtErrorCode::TruncatedInput,
                 offset,

@@ -1,9 +1,9 @@
 //! Still rendering has no canonical-scene hash or NBT export. Keep the full
 //! parser for those callers; only this entry point projects saved records.
 
-use crate::{DecodeLimits, LitematicError, LitematicFile, LitematicLimits};
+use crate::{DecodeLimits, LitematicError, LitematicErrorCode, LitematicFile, LitematicLimits};
 use blockscope_nbt::EntityInstance;
-use blockscope_nbt::{NbtCompound, NbtFilter, NbtValue, decode_filtered};
+use blockscope_nbt::{NbtCompound, NbtFilter, NbtTagType, NbtValue, decode_filtered};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -14,28 +14,22 @@ impl LitematicFile {
         nbt: &DecodeLimits,
         limits: &LitematicLimits,
     ) -> Result<Self, LitematicError> {
-        // NBT compounds are unordered. If an inventory precedes its owner ID,
-        // skip it first. Replay only if the completed record needs visible slots;
-        // remember offsets, never the bytes of an unclassified inventory.
+        // NBT compounds are unordered. Remember offsets of deferred fields,
+        // never the bytes of an unclassified inventory or block array.
         let visible = Selection {
             full: false,
             compact: limits.compact_layers,
+            max_ticks: limits.max_pending_ticks,
             state: RefCell::default(),
         };
-        let decode = || decode_filtered(input, nbt, Fields::Root(&visible));
-        let mut root = decode()?;
-        if !visible.state.borrow().slots.is_empty() {
-            drop(root);
-            visible.state.borrow_mut().instances.clear();
-            root = decode()?;
-        }
+        let root = visible.decode(input, nbt)?;
         let mut file = Self::parse_root(root, limits)?;
         let mut projection = visible.state.into_inner();
         for region in &mut file.regions {
             if let Some(instances) = projection.instances.remove(&region.name) {
                 if instances.len() > limits.max_entities {
                     return Err(LitematicError::new(
-                        crate::LitematicErrorCode::ResourceLimit,
+                        LitematicErrorCode::ResourceLimit,
                         format!(
                             "region '{}' entities count {} exceeds limit {}",
                             region.name,
@@ -54,6 +48,8 @@ impl LitematicFile {
 #[derive(Default)]
 struct Projection {
     slots: BTreeSet<usize>,
+    layers: BTreeMap<usize, Option<(usize, usize)>>,
+    tick_error: Option<LitematicError>,
     region: String,
     instances: BTreeMap<String, Vec<EntityInstance>>,
 }
@@ -61,7 +57,31 @@ struct Projection {
 struct Selection {
     full: bool,
     compact: bool,
+    max_ticks: usize,
     state: RefCell<Projection>,
+}
+
+impl Selection {
+    fn decode(
+        &self,
+        input: &[u8],
+        nbt: &DecodeLimits,
+    ) -> Result<blockscope_nbt::NbtRoot, LitematicError> {
+        let decode = || decode_filtered(input, nbt, Fields::Root(self));
+        let mut root = decode()?;
+        let replay = {
+            let state = self.state.borrow();
+            !state.slots.is_empty() || !state.layers.is_empty()
+        };
+        if replay {
+            drop(root);
+            root = decode()?;
+        }
+        if let Some(error) = self.state.borrow_mut().tick_error.take() {
+            return Err(error);
+        }
+        Ok(root)
+    }
 }
 
 pub(crate) fn decode_compact(
@@ -71,9 +91,10 @@ pub(crate) fn decode_compact(
     let selection = Selection {
         full: true,
         compact: true,
+        max_ticks: usize::MAX,
         state: RefCell::default(),
     };
-    Ok(decode_filtered(input, nbt, Fields::Root(&selection))?)
+    selection.decode(input, nbt)
 }
 
 type Visible<'a> = &'a Selection;
@@ -83,7 +104,9 @@ enum Fields<'a> {
     Root(Visible<'a>),
     Metadata,
     Regions(Visible<'a>),
-    Region(Visible<'a>),
+    Region(Visible<'a>, Option<usize>),
+    Ticks(Visible<'a>, &'static str),
+    Check(NbtTagType),
     Palette,
     Tile(Visible<'a>, Option<usize>),
     Book,
@@ -110,7 +133,46 @@ fn visible_slots(data: &NbtCompound) -> bool {
     }
 }
 
+fn layer_pattern(parent: &NbtCompound) -> Option<(usize, usize)> {
+    let NbtValue::Compound(size) = parent.get("Size")? else {
+        return None;
+    };
+    let dim =
+        |key| usize::try_from(crate::container::number_to_i64(size.get(key)?)?.unsigned_abs()).ok();
+    let NbtValue::List(palette) = parent.get("BlockStatePalette")? else {
+        return None;
+    };
+    if !(1..=4).contains(&palette.values.len()) {
+        return None;
+    }
+    let layer = dim("x")?.checked_mul(dim("z")?)?;
+    layer.is_multiple_of(32).then_some((layer / 32, dim("y")?))
+}
+
 impl NbtFilter for Fields<'_> {
+    fn skip_value(self, tag: NbtTagType) -> bool {
+        matches!(self, Self::Check(expected) if tag == expected)
+    }
+
+    fn skip_list(self, element: NbtTagType, len: usize) -> bool {
+        let Self::Ticks(v, kind) = self else {
+            return false;
+        };
+        let mut state = v.state.borrow_mut();
+        if state.tick_error.is_none() {
+            state.tick_error = crate::container::validate_list_header(
+                element,
+                len,
+                v.max_ticks,
+                LitematicErrorCode::InvalidLitematic,
+                LitematicErrorCode::ResourceLimit,
+                &format!("region '{}' pending {kind} ticks", state.region),
+            )
+            .err();
+        }
+        true
+    }
+
     fn instance_entities(self) -> bool {
         matches!(self, Self::EntityList(_))
     }
@@ -124,27 +186,16 @@ impl NbtFilter for Fields<'_> {
     }
 
     fn repetitions(&self, parent: &NbtCompound, name: &str) -> Option<(usize, usize)> {
-        let Self::Region(v) = self else { return None };
+        let Self::Region(v, offset) = self else {
+            return None;
+        };
         if !v.compact || name != "BlockStates" {
             return None;
         }
-        // Whole XZ layers are contiguous only at word boundaries. Size and
-        // palette are hints: wire order is arbitrary, and the decoder checks
-        // both the length and every byte before accepting a repetition.
-        let NbtValue::Compound(size) = parent.get("Size")? else {
-            return None;
-        };
-        let dim = |key| {
-            usize::try_from(crate::container::number_to_i64(size.get(key)?)?.unsigned_abs()).ok()
-        };
-        let NbtValue::List(palette) = parent.get("BlockStatePalette")? else {
-            return None;
-        };
-        if !(1..=4).contains(&palette.values.len()) {
-            return None;
+        match offset {
+            Some(offset) => v.state.borrow().layers[offset],
+            None => layer_pattern(parent),
         }
-        let layer = dim("x")?.checked_mul(dim("z")?)?;
-        layer.is_multiple_of(32).then_some((layer / 32, dim("y")?))
     }
 
     fn field(&mut self, parent: &NbtCompound, name: &str, offset: usize) -> Option<Self> {
@@ -154,29 +205,51 @@ impl NbtFilter for Fields<'_> {
                 v.state.borrow_mut().instances.clear();
                 Regions(v)
             }
-            (Root(v) | Region(v), _) if v.full => All,
+            // If states arrive first, validate and skip them until the
+            // completed region supplies the layer stride for replay.
+            (Region(v, _), "BlockStates") if v.compact => {
+                let deferred =
+                    parent.get("Size").is_none() || parent.get("BlockStatePalette").is_none();
+                *self = Region(v, deferred.then_some(offset));
+                if deferred && !v.state.borrow().layers.contains_key(&offset) {
+                    return None;
+                }
+                All
+            }
+            (Root(v) | Region(v, _), _) if v.full => All,
             (Root(_), "Metadata") => Metadata,
             (Root(_), "Version" | "SubVersion" | "MinecraftDataVersion") => All,
-            (Metadata, "Origin") => All,
+            (Metadata, "Name" | "Author" | "Description" | "McVersion") => {
+                Check(NbtTagType::String)
+            }
+            (Metadata, "PreviewImageData") => Check(NbtTagType::IntArray),
+            (
+                Metadata,
+                "Origin" | "EnclosingSize" | "TimeCreated" | "TimeModified" | "RegionCount"
+                | "TotalVolume" | "TotalBlocks" | "BlockEntityCount" | "BlockTickCount"
+                | "McDataVersion",
+            ) => All,
             (Root(_) | Metadata, _) => return None,
             (Regions(v), _) => {
                 let mut p = v.state.borrow_mut();
                 p.region = name.to_owned();
                 p.instances.remove(name);
-                Region(v)
+                Region(v, None)
             }
-            (Region(v), "TileEntities") | (Tile(v, _), "TileNBT") => Tile(v, None),
-            (Region(v), "Entities") => {
+            (Region(v, _), "PendingBlockTicks") => Ticks(v, "block"),
+            (Region(v, _), "PendingFluidTicks") => Ticks(v, "fluid"),
+            (Region(v, _), "TileEntities") | (Tile(v, _), "TileNBT") => Tile(v, None),
+            (Region(v, _), "Entities") => {
                 let mut p = v.state.borrow_mut();
                 let name = p.region.clone();
                 p.instances.remove(&name);
                 EntityList(v)
             }
             (EntityList(_), _) => return Entity.field(parent, name, offset),
-            (Region(_), "BlockStatePalette") => Palette,
+            (Region(..), "BlockStatePalette") => Palette,
             (Palette, "Name" | "Properties") => All,
-            (Region(_), "Position" | "Size" | "DataVersion" | "BlockStates") => All,
-            (Region(_) | Palette, _) => return None,
+            (Region(..), "Position" | "Size" | "DataVersion" | "BlockStates") => All,
+            (Region(..) | Palette, _) => return None,
             (Tile(v, _), "Items") => {
                 if parent.get("id").is_none() && !v.state.borrow().slots.contains(&offset) {
                     *self = Tile(v, Some(offset));
@@ -264,6 +337,12 @@ impl NbtFilter for Fields<'_> {
     }
 
     fn finish(self, data: &NbtCompound) {
+        if let Self::Region(v, Some(offset)) = self {
+            v.state
+                .borrow_mut()
+                .layers
+                .insert(offset, layer_pattern(data));
+        }
         if let Self::Tile(visible, Some(offset)) = self
             && visible_slots(data)
         {

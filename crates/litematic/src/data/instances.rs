@@ -19,6 +19,7 @@ pub(super) fn parse(
         let source = index;
         index += 1;
         let slot = instance.template as usize;
+        let raw = instance.position;
         if !instance.use_template_position {
             let Some(pos) = normalize_entity_position(instance.position, size, abs, limit) else {
                 invalid_entity(
@@ -42,7 +43,7 @@ pub(super) fn parse(
                     "Pos".into(),
                     NbtValue::List(NbtList::new(
                         blockscope_nbt::NbtTagType::Double,
-                        vec![NbtValue::Double(0.0); 3],
+                        raw.map(NbtValue::Double).into(),
                     )),
                 );
             }
