@@ -13,10 +13,9 @@ use blockscope_mesh::{Mesh, MeshLimits, PageProgress, Rgba};
 #[cfg(feature = "gpu")]
 use blockscope_render::GpuRenderSession;
 use blockscope_render::{
-    BackendDecision, Background, RenderBackend, RenderOptions, RenderOutput, TileProgress,
-    render_mesh, render_mesh_with_progress, render_mesh_with_textures,
-    render_mesh_with_textures_and_progress, select_backend, uses_entity_texture_passes,
-    uses_portal_effect,
+    Background, RenderBackend, RenderOptions, RenderOutput, TileProgress, render_mesh,
+    render_mesh_with_progress, render_mesh_with_textures, render_mesh_with_textures_and_progress,
+    select_backend, uses_entity_texture_passes, uses_portal_effect,
 };
 use blockscope_scene::{Bounds, Scene};
 use std::path::Path;
@@ -115,6 +114,7 @@ pub(crate) fn resolve_view_backends(
     resolved
 }
 
+#[cfg(feature = "gpu")]
 pub(crate) fn backend_decision(
     scene: &Scene,
     options: &RenderOptions,
@@ -122,7 +122,7 @@ pub(crate) fn backend_decision(
     streaming: bool,
     textures: Option<&TextureSet>,
     views: usize,
-) -> BackendDecision {
+) -> blockscope_render::BackendDecision {
     let textures = textures.map(TextureSet::bytes).unwrap_or(0);
     select_backend(scene, options, quads, streaming, textures, views)
 }
@@ -521,7 +521,6 @@ pub(crate) fn parse_background(value: &str) -> Result<Background, CliError> {
 pub(crate) struct PreparedScene {
     pub(crate) scene: Scene,
     pub(crate) mesh: Mesh,
-    pub(crate) snapshot: Option<MaterialSnapshot>,
     pub(crate) textures: Option<TextureSet>,
     pub(crate) render_bounds: Option<Bounds>,
     pub(crate) mesh_ms: f64,
@@ -558,7 +557,6 @@ pub(crate) fn prepare_scene_with_progress(
     Ok(PreparedScene {
         scene,
         mesh: prepared.mesh,
-        snapshot: prepared.snapshot,
         textures: Some(prepared.textures),
         render_bounds: Some(prepared.render_bounds),
         mesh_ms,

@@ -1,7 +1,7 @@
 ## Still PNG
 
-- [ ] B1 render 加 greedy 保留原圖與三角形。
-- [ ] B2 bench 按 render 串流建模，保留 JSON。
+- [x] B1 render 加 greedy 保留原圖與三角形。
+- [x] B2 bench 按 render 串流建模，保留 JSON。
 - [ ] B3 4K 像素、大小、峰值與速度比對；兩台 1080p 複測。
 
 ## PR 55 review

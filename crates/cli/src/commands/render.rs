@@ -276,7 +276,7 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
     let stream_mesh = args.stream_mesh != StreamMeshMode::Off;
     let preparation = ScenePreparationOptions {
         threads: args.threads,
-        mesh: args.mesh.options(),
+        mesh: args.mesh.still_options(),
         content: args.content.options(),
         ..Default::default()
     };
@@ -367,7 +367,7 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
                     preparation_timing,
                 );
                 bar.finish();
-                let (output, build_ms, render_ms) = result?;
+                let (output, build_ms, render_ms, _) = result?;
                 mesh_ms += build_ms;
                 if index + 1 == view_count && options.threads != 1 && !args.no_file {
                     last_image = Some((output, render_ms, options));
