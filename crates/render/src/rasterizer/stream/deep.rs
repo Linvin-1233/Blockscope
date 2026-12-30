@@ -112,7 +112,12 @@ struct Face<'a> {
 
 impl Face<'_> {
     #[inline]
-    fn sample(&self, p: [f64; 3], camera: &Camera, opaque: f64) -> Option<(f64, [f32; 4])> {
+    fn sample<const DISPLAY: bool>(
+        &self,
+        p: [f64; 3],
+        camera: &Camera,
+        opaque: f64,
+    ) -> Option<(f64, [f32; 4])> {
         let [x, y, _] = p;
         if x < self.rect[0] as f64
             || x >= self.rect[2] as f64 + 1.
@@ -138,7 +143,8 @@ impl Face<'_> {
         if depth >= opaque {
             return None;
         }
-        if self.half_open
+        if DISPLAY
+            && self.half_open
             && [(b, c), (c, a), (a, b)]
                 .into_iter()
                 .zip(w)
@@ -357,7 +363,7 @@ fn bin(d: f64) -> i32 {
 }
 
 impl Stack<'_> {
-    fn resolve<const N: usize>(
+    fn resolve<const N: usize, const DISPLAY: bool>(
         &self,
         p: [f64; 3],
         opaque: f64,
@@ -373,7 +379,7 @@ impl Stack<'_> {
         let mut insert =
             |id: usize, exact: bool, len: &mut usize, ranks: &mut [(f64, usize); N]| {
                 let face = &self.faces[id];
-                let Some((depth, src)) = face.sample(p, self.camera, opaque) else {
+                let Some((depth, src)) = face.sample::<DISPLAY>(p, self.camera, opaque) else {
                     return;
                 };
                 let depth = if exact { depth } else { face.depth_key };
@@ -472,9 +478,9 @@ impl Stack<'_> {
             // A byte boundary may need a longer prefix. Keep the same
             // certificate and cap the second attempt before exact replay.
             if N == PREFIX {
-                return self.resolve::<{ 2 * PREFIX }>(p, opaque, initial, local);
+                return self.resolve::<{ 2 * PREFIX }, DISPLAY>(p, opaque, initial, local);
             }
-            return self.resolve::<0>(p, opaque, initial, local);
+            return self.resolve::<0, DISPLAY>(p, opaque, initial, local);
         }
         let mut dst = initial;
         for &s in front[..len].iter().rev() {
@@ -597,7 +603,9 @@ fn resolve(
     let mut local = super::BinSet::new(width, height, tile_size);
     let mut narrow: [std::collections::HashMap<i32, Vec<usize>>; 3] = Default::default();
     let mut clip = [width, height, 0, 0];
+    let mut displays = false;
     for (i, f) in faces.iter().enumerate() {
+        displays |= f.half_open;
         for k in 0..2 {
             clip[k] = clip[k].min(f.rect[k].max(0) as u32);
             clip[k + 2] = clip[k + 2].max((f.rect[k + 2] + 1).max(0) as u32);
@@ -692,12 +700,13 @@ fn resolve(
                 let i = ((y - job.y0) * job.width + x - job.x0) as usize;
                 let opaque = tile.depths.get(i).copied().unwrap_or(f64::INFINITY);
                 let initial = tile.colors.get(i).copied().unwrap_or([0.; 4]);
-                let (color, n, full) = stack.resolve::<PREFIX>(
-                    [x as f64 + 0.5, y as f64 + 0.5, 0.],
-                    opaque,
-                    initial,
-                    nearby.get(i).map_or(&[], Vec::as_slice),
-                );
+                let p = [x as f64 + 0.5, y as f64 + 0.5, 0.];
+                let ids = nearby.get(i).map_or(&[][..], Vec::as_slice);
+                let (color, n, full) = if displays {
+                    stack.resolve::<PREFIX, true>(p, opaque, initial, ids)
+                } else {
+                    stack.resolve::<PREFIX, false>(p, opaque, initial, ids)
+                };
                 if n != 0 {
                     // This is the last pass and glass never writes depth.
                     if tile.colors.is_empty() {
