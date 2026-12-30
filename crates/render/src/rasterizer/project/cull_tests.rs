@@ -158,26 +158,6 @@ fn layered_page() -> MeshPage {
 }
 
 #[test]
-fn parallel_glass_panels_keep_the_front_layer_across_both_diagonals() {
-    let options = RenderOptions::default();
-    let camera = camera(&options, [0; 3]);
-    let panels = [0., 0.0625].map(|z| {
-        let mut panel = page(BillboardMode::None, [0., 0., 1.], true, 0);
-        panel.quads[0].layer = RenderLayer::Translucent;
-        panel.float_positions[0] = [[2., -1., z], [2., 1., z], [-2., 1., z], [-2., -1., z]];
-        panel
-    });
-    let mut stats = RenderStatistics::default();
-    let (_, glass) = project_pages(&panels, &camera, &options, None, &mut stats, 1);
-    assert_eq!(glass.len(), 4);
-    for front in &glass[2..] {
-        for back in &glass[..2] {
-            assert!(front.depth_key < back.depth_key);
-        }
-    }
-}
-
-#[test]
 fn cpu_projection_keeps_layer_counts_in_both_precisions() {
     for precision in [RenderPrecision::Exact, RenderPrecision::Fast] {
         let options = RenderOptions {

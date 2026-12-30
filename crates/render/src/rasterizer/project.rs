@@ -236,20 +236,18 @@ pub(super) fn push_page_quads_with_depth<P: QuadPoint>(
         }
         let (shade, ao) = lighting(quad, normal, options.lighting);
         if let coverage::Coverage::Translucent(keep) = coverage {
-            // On panels spanning multiple blocks, separate triangle centroids
-            // can put a rear panel ahead of just one half of the front panel.
-            // Keep block-sized geometry in its established blend order.
-            let shared_depth = (matches!(pass, Some(EntityTexturePass::DragonEyes { .. }))
-                || (0..3).any(|axis| (world[2][axis] - world[0][axis]).abs() > 1.0))
-            .then(|| projected.iter().map(|pos| pos[2]).sum::<f64>() / 4.0);
             for (indices, keep) in coverage::TRIANGLES.into_iter().zip(keep) {
                 if !keep {
                     continue;
                 }
                 let points = indices.map(|i| raster_points[i]);
                 let [a, b, c] = indices;
-                let depth_key = shared_depth
-                    .unwrap_or_else(|| (projected[a][2] + projected[b][2] + projected[c][2]) / 3.0);
+                // Vanilla sorts the two triangles of an eye quad together.
+                let depth_key = if matches!(pass, Some(EntityTexturePass::DragonEyes { .. })) {
+                    eye_sort_depth(&projected)
+                } else {
+                    (projected[a][2] + projected[b][2] + projected[c][2]) / 3.0
+                };
                 let (plane, points) =
                     compact::encode(local.as_ref(), indices, &world, points, camera);
                 translucent.push(Triangle {
@@ -305,6 +303,10 @@ fn lighting(
         LightingProfile::SimpleAoV1 => quad.ao,
     };
     (shade, ao)
+}
+
+pub(crate) fn eye_sort_depth(projected: &[[f64; 3]; 4]) -> f64 {
+    projected.iter().map(|pos| pos[2]).sum::<f64>() / 4.0
 }
 
 /// Project only translucent quads into the retained triangle list.
