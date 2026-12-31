@@ -177,6 +177,40 @@ fn navigation_resize_respects_the_opening_budget() {
     view.height = 2048;
     assert!(nav.open(&view).is_err());
     assert!(rays.resize(&view, None).is_err());
+
+    // Only the pages intersecting the close-up fit. A rotated camera
+    // cannot reuse the first bundle of parallel rays.
+    let world = scene(vec![
+        region(
+            "pool",
+            [0; 3],
+            [16384, 1, 96],
+            &["minecraft:water"],
+            &vec![0; 16384 * 96],
+        ),
+        region("sky", [0, 24, 0], [1; 3], &["minecraft:air"], &[0]),
+    ]);
+    let nav = NavigationScene::new(&world, &materials, MeshLimits::default()).unwrap();
+    let mut close = RenderOptions {
+        width: 1440,
+        height: 900,
+        supersample: 1,
+        sphere_fit: true,
+        yaw: 0.,
+        elevation: 0.,
+        camera_target: Some([8192., 0.5, 48.]),
+        camera_zoom: Some(20000.),
+        ..Default::default()
+    };
+    let mut session = nav.open(&close).unwrap();
+    assert!(!session.is_overview() && session.can_load_detail());
+    close.yaw = 30.;
+    session.render_frame_no_readback(&close).unwrap();
+    assert!(session.needs_detail(&close).unwrap());
+    let rotated = nav.detail(&close).unwrap().unwrap();
+    assert!(session.accept_detail(rotated, &close).unwrap());
+    session.render_frame_no_readback(&close).unwrap();
+    assert!(!session.is_overview());
 }
 
 #[test]
@@ -483,4 +517,113 @@ fn long_empty_run_preserves_distant_block_coverage() {
         }
     }
     assert!(failures.is_empty(), "coverage differs: {failures:?}");
+}
+
+#[test]
+fn wide_repeated_rows_keep_the_near_blocks_at_full_resolution() {
+    let (_pack, materials) = materials();
+    for name in ["minecraft:stone", "minecraft:water"] {
+        let mut reference = None;
+        for width in [256, 16384] {
+            let mut values = vec![0; width];
+            values[width / 2] = 1;
+            let world = scene(vec![region(
+                "strip",
+                [0; 3],
+                [width as u32, 1, 1],
+                &["minecraft:air", name],
+                &values,
+            )]);
+            let nav = NavigationScene::new(&world, &materials, MeshLimits::default()).unwrap();
+            let view = RenderOptions {
+                width: 160,
+                height: 160,
+                supersample: 1,
+                yaw: 0.,
+                elevation: 0.,
+                camera_zoom: Some(width as f64 / 4.),
+                ..Default::default()
+            };
+            let mut session = match nav.open(&view) {
+                Ok(s) => s,
+                Err(e) if e.code == RenderErrorCode::BackendUnavailable && width == 256 => return,
+                Err(e) => panic!("{e}"),
+            };
+            session.render_frame_no_readback(&view).unwrap();
+            let frame = session.readback_frame().unwrap();
+            if let Some(expected) = &reference {
+                assert!(
+                    &frame.rgba == expected,
+                    "zoom showed a {name} macrocell instead of the isolated block"
+                );
+            } else {
+                assert!(frame.rgba.as_chunks::<4>().0.iter().any(|p| p[3] != 0));
+                reference = Some(frame.rgba);
+            }
+        }
+    }
+}
+
+#[test]
+fn empty_crossings_exhaust_the_ray_and_leave_detail_reloadable() {
+    if let Err(e) = PageResidencySession::warm_up_gpu() {
+        assert_eq!(e.code, RenderErrorCode::BackendUnavailable);
+        eprintln!("no GPU adapter: {e}");
+        return;
+    }
+    let (_pack, materials) = materials();
+    let mut cells = vec![0; 65536];
+    cells[0] = 1;
+    let world = scene(vec![region(
+        "long",
+        [0; 3],
+        [1, 1, 65536],
+        &["minecraft:air", "minecraft:stone"],
+        &cells,
+    )]);
+    let nav = NavigationScene::new(&world, &materials, MeshLimits::default()).unwrap();
+    let mut options = RenderOptions {
+        width: 160,
+        height: 160,
+        supersample: 1,
+        yaw: 0.,
+        elevation: 0.,
+        sphere_fit: true,
+        camera_zoom: Some(20000.),
+        ..Default::default()
+    };
+    let mut session = nav.open(&options).unwrap();
+    assert!(!session.is_overview());
+    session.render_frame_no_readback(&options).unwrap();
+    assert!(
+        session.is_overview(),
+        "65536 empty crossings escaped the ray budget"
+    );
+    assert!(
+        session
+            .readback_frame()
+            .unwrap()
+            .rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|p| p[3] != 0)
+    );
+    options.yaw = 90.;
+    options.camera_target = Some([0.5; 3]);
+    assert!(session.needs_detail(&options).unwrap());
+    let detail = nav.detail(&options).unwrap().unwrap();
+    assert!(session.accept_detail(detail, &options).unwrap());
+    session.render_frame_no_readback(&options).unwrap();
+    assert!(!session.is_overview());
+    assert!(
+        session
+            .readback_frame()
+            .unwrap()
+            .rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|p| p[3] != 0)
+    );
 }
