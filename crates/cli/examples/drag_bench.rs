@@ -153,7 +153,7 @@ fn run(
     }
     let mut source = AssetSource::new();
     source.add_jar(jar)?;
-    let materials = MaterialSet::open_for_navigation(source)?;
+    let materials = MaterialSet::open(source)?;
     let limits = MeshLimits {
         max_pages: usize::MAX,
         max_quads: usize::MAX,

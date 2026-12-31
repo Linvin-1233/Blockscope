@@ -94,7 +94,6 @@ struct Resolution {
 /// fallback for missing models and textures.
 pub struct MaterialSet {
     source: AssetSource,
-    navigation: bool,
     fallback: ColorBlockCatalog,
     textures: RefCell<TextureSet>,
     blockstates: RefCell<HashMap<String, Option<Arc<BlockstateFile>>>>,
@@ -112,7 +111,6 @@ impl MaterialSet {
         let textures = RefCell::new(TextureSet::for_source(&source));
         Ok(Self {
             source,
-            navigation: false,
             fallback,
             textures,
             blockstates: RefCell::new(HashMap::new()),
@@ -121,13 +119,6 @@ impl MaterialSet {
             resolved: RefCell::new(HashMap::new()),
             diagnostics: RefCell::new(MaterialDiagnostics::default()),
         })
-    }
-
-    /// Use the viewer's fallback textures without changing still image output.
-    pub fn open_for_navigation(source: AssetSource) -> Result<Self, MaterialError> {
-        let mut materials = Self::open(source)?;
-        materials.navigation = true;
-        Ok(materials)
     }
 
     pub fn textures(&self) -> std::cell::Ref<'_, TextureSet> {
@@ -432,7 +423,7 @@ impl MaterialSet {
             let name = particle
                 .as_ref()
                 .map(|texture| texture.path.clone())
-                .or_else(|| fallback_texture_name(state, quad.face, self.navigation));
+                .or_else(|| fallback_texture_name(state, quad.face));
 
             let Some(name) = name else {
                 continue;
@@ -634,11 +625,7 @@ struct PackResolution {
     particle: Option<ResolvedTexture>,
 }
 
-fn fallback_texture_name(
-    state: &BlockStateKey,
-    face: FaceDirection,
-    navigation: bool,
-) -> Option<String> {
+fn fallback_texture_name(state: &BlockStateKey, face: FaceDirection) -> Option<String> {
     let path = strip_namespace(&state.name);
 
     if path == "water" || path == "flowing_water" || path == "bubble_column" {
@@ -737,7 +724,7 @@ fn fallback_texture_name(
         if is_wood(base) {
             return Some(format!("block/{base}_planks"));
         }
-        if base.ends_with("_brick") || (navigation && matches!(base, "brick" | "deepslate_tile")) {
+        if matches!(base.rsplit('_').next(), Some("brick" | "tile")) {
             return Some(format!("block/{base}s"));
         }
         return Some(format!("block/{base}"));

@@ -89,6 +89,14 @@ fn write_pack(root: &Path) {
     .unwrap();
 
     fs::write(
+        assets.join("blockstates/test_wall.json"),
+        r#"{"multipart": [
+            {"when": {"up": "true"}, "apply": {"model": "block/test_post"}},
+            {"when": {"north": "low|tall"}, "apply": {"model": "block/test_side"}}
+        ]}"#,
+    )
+    .unwrap();
+    fs::write(
         assets.join("blockstates/test_multipart.json"),
         r##"{
             "multipart": [
@@ -404,6 +412,20 @@ fn resolves_parent_chain_and_texture_variables() {
     assert!(green[1] > 0.99 && green[0] < 0.01);
     assert!(blue[2] > 0.99 && blue[0] < 0.01);
     assert!(yellow[0] > 0.99 && yellow[1] > 0.99);
+}
+
+#[test]
+fn multipart_without_active_parts_has_no_geometry_or_missing_assets() {
+    let (_dir, materials) = material_set();
+    let mut state = BlockStateKey::simple("minecraft:test_wall");
+    state.properties.insert("up".into(), "false".into());
+    state.properties.insert("north".into(), "none".into());
+
+    let resolved = materials.resolve(&state);
+    assert!(resolved.model.quads.is_empty());
+    assert!(!resolved.occludes());
+    assert_eq!(materials.diagnostics().missing_models, 0);
+    assert_eq!(materials.diagnostics().missing_textures, 0);
 }
 
 #[test]
