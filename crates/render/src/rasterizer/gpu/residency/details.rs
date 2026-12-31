@@ -87,7 +87,7 @@ fn emit_tree<const N: usize>(
         let mut i = start;
         while i < data.len() {
             data[i + 6] += start as u32 - 8;
-            i += 8 + 26 * data[i + 7] as usize;
+            i += 8 + 25 * data[i + 7] as usize;
         }
         return 0;
     }
@@ -126,7 +126,15 @@ fn emit_tree<const N: usize>(
     if faces.len() <= if N == 26 { 4 } else { 1 } {
         data[node + 7] |= faces.len() as u32;
         for face in faces {
-            data.extend(face.words);
+            if N == 26 {
+                // PageBuilder supplies full ambient light on every entity
+                // vertex. The shader still interpolates the three weights.
+                debug_assert_eq!(face.words[24], 0x03030303);
+                data.extend_from_slice(&face.words[..24]);
+                data.push(face.words[25] | (face.words[24] << 30));
+            } else {
+                data.extend(face.words);
+            }
         }
     } else {
         // Split along the axis with the least overlap relative to its extent.
@@ -216,7 +224,8 @@ pub(super) fn append(
     }
     let workers = blockscope_parallel::Workers::new(blockscope_scene::worker_count(0, usize::MAX));
     let mut trees = Vec::new();
-    let mut jobs = Vec::new();
+    let mut jobs: Vec<Vec<Face<26>>> = Vec::new();
+    let mut last_origin = None;
     let mut pending = 0;
     let build = |jobs| {
         workers.map(jobs, |_, mut faces: Vec<Face<26>>| {
@@ -231,7 +240,14 @@ pub(super) fn append(
     let result = source
         .try_stream_supplement(|pages| {
             for page in pages {
-                let mut opaque = Vec::with_capacity(page.quads.len());
+                // Stream batches can end inside a page. Splitting one dense
+                // page into overlapping subtrees makes rays visit every batch.
+                if last_origin != Some(page.origin) {
+                    last_origin = Some(page.origin);
+                    jobs.push(Vec::with_capacity(page.quads.len()));
+                }
+                let opaque = jobs.last_mut().unwrap();
+                let before = opaque.len();
                 let offset = super::super::super::instance::page_offset(page.origin, origin);
                 for q in &page.quads {
                     if source.textures.entity_texture_pass(q.texture).is_some() {
@@ -315,18 +331,19 @@ pub(super) fn append(
                     let tree = if q.layer == RenderLayer::Translucent {
                         &mut glass
                     } else {
-                        &mut opaque
+                        &mut *opaque
                     };
                     tree.push(Face { lo, hi, words });
                 }
-                if !opaque.is_empty() {
-                    pending += opaque.len();
-                    jobs.push(opaque);
+                pending += opaque.len() - before;
+                if opaque.is_empty() {
+                    jobs.pop();
+                    last_origin = None;
+                } else if pending >= 262144 {
                     // Bound scratch space while preserving the mesh page order.
-                    if pending >= 262144 {
-                        trees.extend(build(std::mem::take(&mut jobs)));
-                        pending = 0;
-                    }
+                    trees.extend(build(std::mem::take(&mut jobs)));
+                    pending = 0;
+                    last_origin = None;
                 }
             }
             ControlFlow::Continue(())
@@ -413,7 +430,7 @@ fn instances<'a>(
                             flags |= 1 << 28;
                         }
                     }
-                    data.extend([u32::from_le_bytes(q.color), flags, 0x03030303, i as u32]);
+                    data.extend([u32::from_le_bytes(q.color), flags, i as u32 | 3 << 30]);
                 }
                 (data[ptr] != 0).then_some((ptr as u32 - 8, lo, hi))
             })

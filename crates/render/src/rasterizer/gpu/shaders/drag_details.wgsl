@@ -89,12 +89,12 @@ fn detail_tree(pixel:vec2<f32>, start:u32, end:u32, glass:bool)->vec4<f32> {
             faces=model+1u;
             node+=5u;
         }else{
-            node+=26u*count;
+            node+=25u*count;
         }
         if(DEEP){if(!charge(count*4u)){break;}}
         else{pending+=count*4u;}
         for(var j=0u;j<count;j++) {
-            let q=faces+26u*j;
+            let q=faces+25u*j;
             let translation=select(triple(q),placement,INSTANCED);
             let attr=grid.words[q+23u];
             let mode=(attr>>18u)&3u;
@@ -130,7 +130,8 @@ fn detail_tree(pixel:vec2<f32>, start:u32, end:u32, glass:bool)->vec4<f32> {
             residue[(axis_index+2u)%3u]=frac.y;
             let whole=round((origin-cell)+travel*dir-residue);
             let delta=(whole+residue)-(v0-anchor)-(translation-round(translation));
-            let order=first_order+grid.words[q+25u];
+            let packed_order=grid.words[q+24u];
+            let order=first_order+(packed_order&0x3fffffffu);
             var st=vec2(0.);
             var advance=0.;
             if(rect){
@@ -174,7 +175,7 @@ fn detail_tree(pixel:vec2<f32>, start:u32, end:u32, glass:bool)->vec4<f32> {
                     }else if(rect.z!=0u){color=sample_portal(rect,pixel);}
                 }
                 if(((attr>>16u)&3u)==1u && color.a<0.5){continue;}
-                let ao=grid.words[q+24u];
+                let ao=(packed_order>>30u)*0x01010101u;
                 var light=w*ao_factor(ao&255u)+s*ao_factor((ao>>(8u+8u*k))&255u)+t*ao_factor((ao>>(16u+8u*k))&255u);
                 if((attr&0x100000u)!=0u){light*=0.55+0.45*max(0.,dot(n,vec3(0.4082483,0.8164966,0.4082483)));}
                 let shaded=vec4(color.rgb*light*color.a,color.a);
