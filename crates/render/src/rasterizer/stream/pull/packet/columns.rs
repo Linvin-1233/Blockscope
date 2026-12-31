@@ -6,59 +6,101 @@ use super::*;
 pub(in crate::rasterizer::stream::pull) struct Columns {
     cuts: HashMap<i64, Vec<(i64, usize)>>,
     owners: Vec<Vec<(usize, u64)>>,
-    changes: Vec<Option<(Pos, Pos)>>,
+    changes: Vec<Changes>,
+    suppressed: HashMap<(i64, i64), Vec<i64>>,
 }
 
-// A packed run of the same slot needs no probes between its caps. Bound
-// exceptions in all three coordinates, including slots split across words.
-fn changes(r: &blockscope_scene::Region) -> Option<(Pos, Pos)> {
-    if r.used_palette().len() == 1 {
-        return None;
-    }
-    let (words, repeats) = r.states.word_pattern();
-    if repeats != 1 {
-        return Some((r.origin, r.max_exclusive().unwrap()));
-    }
-    let n = r.volume();
-    let first = r.states.get(0);
-    let mid = r.states.get(n / 2);
-    let slot = if first == mid || first == r.states.get(n - 1) {
-        first
-    } else {
-        mid
-    };
-    let bits = u64::from(r.states.bits());
-    let mut pattern = u128::from(slot);
-    let mut len = bits;
-    while len < 64 + bits {
-        pattern |= pattern << len;
-        len *= 2;
-    }
-    // The first and last differing bits delimit a contiguous interval
-    // in XZY storage. No interior slot can extend its bounding box.
-    let difference = |(j, &word): (usize, &i64)| {
-        let start = j as u64 * 64;
-        let valid = (n * bits - start).min(64);
-        let diff = (word as u64 ^ (pattern >> (start % bits)) as u64) & (u64::MAX >> (64 - valid));
-        (diff != 0).then_some((start, diff))
-    };
-    let words = words.iter().enumerate();
-    let (start, a) = words.clone().find_map(difference)?;
-    let (end, b) = words.rev().find_map(difference)?;
-    let first = (start + u64::from(a.trailing_zeros())) / bits;
-    let last = (end + 63 - u64::from(b.leading_zeros())) / bits;
-    let [w, _, d] = r.size.map(u64::from);
-    let mut lo = r.origin;
-    let mut hi = r.max_exclusive().unwrap();
-    for (j, stride) in [(1, w * d), (2, w), (0, 1)] {
-        let size = u64::from(r.size[j]);
-        lo[j] += (first / stride % size) as i64;
-        hi[j] = r.origin[j] + (last / stride % size) as i64 + 1;
-        if first / stride != last / stride {
-            break;
+const SIDE: usize = 8;
+#[derive(Default)]
+struct Changes {
+    // Half-open mixed runs per transverse tile. An empty interval marks
+    // the boundary between two different uniform runs.
+    runs: Vec<Vec<(i64, i64)>>,
+    repeated: bool,
+}
+
+impl Changes {
+    fn new(r: &blockscope_scene::Region, a: usize) -> Self {
+        if r.used_palette().len() == 1 {
+            return Self::default();
+        }
+        let (words, repeats) = r.states.word_pattern();
+        if repeats != 1 {
+            return Self {
+                repeated: true,
+                ..Default::default()
+            };
+        }
+        let size = r.size.map(|v| v as usize);
+        let [w, _, d] = size;
+        let bits = usize::from(r.states.bits());
+        let uniform = |lo: [usize; 3]| {
+            let end: [usize; 3] = std::array::from_fn(|j| (lo[j] + SIDE).min(size[j]));
+            let index = |y, z| lo[0] + w * (z + d * y);
+            let slot = r.states.get(index(lo[1], lo[2]) as u64);
+            let width = (end[0] - lo[0]) * bits;
+            let mut pattern = u64::from(slot);
+            let mut n = bits;
+            while n < width.min(64) {
+                pattern |= pattern << n;
+                n *= 2;
+            }
+            for y in lo[1]..end[1] {
+                for z in lo[2]..end[2] {
+                    let start = index(y, z);
+                    if width > 64 {
+                        if (start..start + end[0] - lo[0]).any(|i| r.states.get(i as u64) != slot) {
+                            return None;
+                        }
+                        continue;
+                    }
+                    let bit = start * bits;
+                    let shift = bit % 64;
+                    let mut row = (words[bit / 64] as u64) >> shift;
+                    if shift + width > 64 {
+                        row |= (words[bit / 64 + 1] as u64) << (64 - shift);
+                    }
+                    if (row ^ pattern) & (u64::MAX >> (64 - width)) != 0 {
+                        return None;
+                    }
+                }
+            }
+            Some(slot)
+        };
+        let mut runs = Vec::new();
+        let b = 2 - a;
+        for y in (0..size[1]).step_by(SIDE) {
+            for x in (0..size[b]).step_by(SIDE) {
+                let mut row: Vec<(i64, i64)> = Vec::new();
+                let mut prev = None;
+                for z in (0..size[a]).step_by(SIDE) {
+                    let mut p = [0, y, 0];
+                    p[b] = x;
+                    p[a] = z;
+                    let slot = uniform(p);
+                    let start = r.origin[a] + z as i64;
+                    if slot.is_none() {
+                        let end = r.origin[a] + (z + SIDE).min(size[a]) as i64;
+                        if let Some(last) = row.last_mut()
+                            && last.1 == start
+                        {
+                            last.1 = end;
+                        } else {
+                            row.push((start, end));
+                        }
+                    } else if prev.is_some() && prev != slot {
+                        row.push((start, start));
+                    }
+                    prev = slot;
+                }
+                runs.push(row);
+            }
+        }
+        Self {
+            runs,
+            repeated: false,
         }
     }
-    Some((lo, hi))
 }
 
 impl Columns {
@@ -67,21 +109,22 @@ impl Columns {
         let b = 2 - a;
         let lo = g.scene.bounds.min;
         let hi = g.scene.bounds.max_exclusive;
-        let mut changes: Vec<_> = g.scene.regions.iter().map(changes).collect();
-        for &p in g.suppressed.into_iter().flatten() {
-            if let Some((i, _)) = g.index.cell(p) {
-                let (min, end) = changes[i].get_or_insert((p, p));
-                for j in 0..3 {
-                    min[j] = min[j].min(p[j]);
-                    end[j] = end[j].max(p[j] + 1);
-                }
-            }
+        let workers = Workers::new(if BARE_WASM {
+            1
+        } else {
+            worker_count(g.options.threads, g.scene.regions.len())
+        });
+        let changes = workers.map(g.scene.regions.iter().collect(), |_, r| Changes::new(r, a));
+        let mut suppressed = HashMap::<_, Vec<_>>::new();
+        for p in g.suppressed.into_iter().flatten() {
+            suppressed.entry((p[b], p[1])).or_default().push(p[a]);
         }
         if g.camera.right()[a] == 0. {
             return Self {
                 cuts: HashMap::new(),
                 owners: vec![],
                 changes,
+                suppressed,
             };
         }
         let mut coords = Vec::new();
@@ -162,6 +205,7 @@ impl Columns {
             cuts,
             owners,
             changes,
+            suppressed,
         }
     }
 }
@@ -183,7 +227,8 @@ impl Column {
     // Every interval has a distinct front and back cap. Interior
     // neighbors stay fixed until a region or a projected vertex changes.
     fn advance(&self, z: i64, step: i64) -> i64 {
-        if self.varying.iter().any(|&(l, h)| l <= z && z < h) {
+        let n = self.varying.partition_point(|&(l, _)| l <= z);
+        if n > 0 && z < self.varying[n - 1].1 {
             return 1;
         }
         let i = self.edges.partition_point(|&v| v <= z);
@@ -208,6 +253,7 @@ impl Coverage {
             .resize_with(x.clone().count() * y.clone().count(), Column::default);
         let a = g.axis;
         let b = 2 - a;
+        let columns = g.columns.as_ref().unwrap();
         for (col, (x, y)) in self
             .columns
             .iter_mut()
@@ -228,14 +274,46 @@ impl Coverage {
                 let r = &g.scene.regions[i];
                 let l = r.origin[a];
                 let h = l + i64::from(r.size[a]);
-                if let Some((min, end)) = g.columns.as_ref().unwrap().changes[i]
-                    && [b, 1].into_iter().all(|j| min[j] < hi[j] && end[j] > lo[j])
-                {
-                    col.varying.push((min[a], end[a]));
-                    col.edges.extend([min[a], end[a]]);
+                let changes = &columns.changes[i];
+                if changes.repeated {
+                    col.varying.push((l, h));
+                } else if !changes.runs.is_empty() {
+                    let tiles = |j: usize| {
+                        let start = (lo[j] - r.origin[j]).max(0) as usize;
+                        let end = ((hi[j] - r.origin[j]) as usize).min(r.size[j] as usize);
+                        start / SIDE..end.div_ceil(SIDE)
+                    };
+                    let stride = (r.size[b] as usize).div_ceil(SIDE);
+                    for y in tiles(1) {
+                        for x in tiles(b) {
+                            for &(start, end) in &changes.runs[x + y * stride] {
+                                col.edges.push(start);
+                                if start != end {
+                                    col.edges.push(end);
+                                    col.varying.push((start, end));
+                                }
+                            }
+                        }
+                    }
                 }
                 col.edges.extend([l, h]);
             });
+            if !columns.suppressed.is_empty() {
+                for x in lo[b]..hi[b] {
+                    for y in lo[1]..hi[1] {
+                        for &z in columns.suppressed.get(&(x, y)).into_iter().flatten() {
+                            col.edges.extend([z, z + 1]);
+                        }
+                    }
+                }
+            }
+            // Overlapping tiles and regions may contribute nested intervals.
+            col.varying.sort_unstable();
+            let mut end = i64::MIN;
+            for (_, h) in &mut col.varying {
+                end = end.max(*h);
+                *h = end;
+            }
             col.edges.sort_unstable();
             col.edges.dedup();
         }
