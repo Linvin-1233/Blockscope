@@ -44,6 +44,7 @@ pub(super) struct Packet {
     overflow: Vec<usize>,
     reverse: bool,
     projected: Vec<reverse::Projection>,
+    sheets: Vec<reverse::Sheet>,
     tail: Vec<reverse::Tail>,
 }
 impl Packet {
@@ -69,6 +70,7 @@ impl Packet {
             overflow: vec![],
             reverse: false,
             projected: vec![],
+            sheets: vec![],
             tail: (0..side * side).map(|_| reverse::Tail::default()).collect(),
         }
     }
@@ -98,6 +100,9 @@ impl Packet {
                 .is_some_and(TextureSet::has_entity_texture_passes);
         self.owners.clear();
         self.overflow.clear();
+        for cache in &mut self.projected {
+            cache.valid = false;
+        }
         self.hits.clear();
         self.hits.resize(
             w * h,
@@ -137,7 +142,11 @@ impl Packet {
                 24
             };
             let phase = (xy[0] * 0.754877666 + xy[1] * 0.569840296).fract();
-            if phase < g.single_fraction {
+            // A shallow beam is wider than it is long. Keep adjacent rays
+            // together across that footprint, including at subpixel scales.
+            let length = (self.span[1] - self.span[0]) as f64 * g.camera.scale();
+            let aspect = length / w.max(h) as f64;
+            if phase < g.single_fraction * (aspect * aspect).min(1.) {
                 let next = self.next;
                 self.w = 1;
                 self.h = 1;
@@ -159,6 +168,17 @@ impl Packet {
                 self.h = h;
             } else {
                 self.blocks(g, s, surfaces);
+            }
+        }
+        if !self.sheets.is_empty() {
+            if self.scratch.ids.is_empty()
+                && self.scratch.pending.is_empty()
+                && self.scratch.roots.is_empty()
+                && self.owners.is_empty()
+            {
+                self.blend_sheets(g);
+            } else {
+                self.expand_sheets();
             }
         }
         for (list, hit) in self.glass.iter_mut().zip(&self.hits) {
@@ -366,7 +386,12 @@ impl Packet {
                 // An axial plane has one depth for the packet. Reuse its
                 // exact projected edges, UV samples and AO only when all
                 // inputs except depth and submission order still match.
-                let cached = if REVERSE
+                let cached = if (REVERSE
+                    || (f.glass
+                        && !large
+                        && !SINGLE
+                        && g.camera.scale() >= self.w.max(self.h) as f64
+                        && g.single_fraction == 0.))
                     && !m.dynamic
                     && f.portal.is_none()
                     && g.camera.right()[g.axis] == 0.
@@ -378,9 +403,29 @@ impl Packet {
                     let xy = [a, b, c].map(|v| [v[0], v[1]]);
                     let tag = (id, face * 2 + tri);
                     self.projected.resize_with(8, Default::default);
-                    let cache = &mut self.projected[(id * 2 + tri) % 8];
-                    if cache.valid && cache.tag == tag && cache.xy == xy && cache.tint == tint {
-                        let depth = plane.depth(&g.camera, self.origin);
+                    let slot = (id * 2 + tri) % 8;
+                    let cache = &self.projected[slot];
+                    let depth = plane.depth(&g.camera, self.origin);
+                    let same =
+                        cache.valid && cache.tag == tag && cache.xy == xy && cache.tint == tint;
+                    let store =
+                        REVERSE || ((!cache.valid || same) && self.sheets.len() < PREFIX * 8);
+                    if !REVERSE && store {
+                        self.sheets.push(reverse::Sheet {
+                            slot,
+                            depth,
+                            key,
+                            p,
+                            face: tag.1,
+                        });
+                        if same {
+                            s.hits += cache.samples.len() as u64;
+                            s.tests += cache.samples.len() as u64;
+                            continue;
+                        }
+                    }
+                    let cache = &mut self.projected[slot];
+                    if REVERSE && same {
                         for &(k, color) in &cache.samples {
                             let opaque = self.hits[k].depth;
                             if depth < opaque {
@@ -401,12 +446,16 @@ impl Packet {
                         s.tests += cache.samples.len() as u64;
                         continue;
                     }
-                    cache.valid = true;
-                    cache.tag = tag;
-                    cache.xy = xy;
-                    cache.tint = tint;
-                    cache.samples.clear();
-                    Some(cache)
+                    if !store {
+                        None
+                    } else {
+                        cache.valid = true;
+                        cache.tag = tag;
+                        cache.xy = xy;
+                        cache.tint = tint;
+                        cache.samples.clear();
+                        Some(cache)
+                    }
                 } else {
                     None
                 };
@@ -416,7 +465,11 @@ impl Packet {
                     let range = if SINGLE {
                         0..1
                     } else {
-                        let active = self.active[y];
+                        let active = if cached.is_some() {
+                            u32::MAX
+                        } else {
+                            self.active[y]
+                        };
                         xs.start.max(active.trailing_zeros() as usize)
                             ..xs.end.min((32 - active.leading_zeros()) as usize)
                     };
@@ -435,7 +488,8 @@ impl Packet {
                             continue;
                         }
                         let k = self.sample + y * self.w + x;
-                        if f.glass && !REVERSE && !large && self.tail[k].active {
+                        if f.glass && !REVERSE && !large && cached.is_none() && self.tail[k].active
+                        {
                             continue;
                         }
                         let best = &mut self.hits[k];
@@ -483,6 +537,10 @@ impl Packet {
                         if f.glass {
                             if crate::rasterizer::tile::contributes(color[3], false) {
                                 let tail = &mut self.tail[k];
+                                if !REVERSE && let Some(cache) = &mut cached {
+                                    cache.samples.push((k, color));
+                                    continue;
+                                }
                                 if REVERSE {
                                     if let Some(cache) = &mut cached {
                                         cache.samples.push((k, color));
@@ -573,6 +631,9 @@ impl Packet {
         }
     }
     fn certify(&mut self, g: &Grid, near: f64, s: &mut Stats) {
+        if !self.sheets.is_empty() {
+            self.expand_sheets();
+        }
         let mut bound = near - 3.;
         for &(z, _, _) in &self.scratch.pending {
             bound = bound.min(z);

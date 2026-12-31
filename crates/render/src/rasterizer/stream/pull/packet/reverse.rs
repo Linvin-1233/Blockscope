@@ -1,5 +1,56 @@
 use super::*;
 
+// A plane normal to the viewing axis has one depth and sort key across
+// the packet. Keep its coverage once, even when many slices reuse it.
+pub(super) struct Sheet {
+    pub(super) slot: usize,
+    pub(super) depth: f64,
+    pub(super) key: f64,
+    pub(super) p: Pos,
+    pub(super) face: usize,
+}
+impl Packet {
+    pub(super) fn blend_sheets(&mut self, g: &Grid) {
+        self.sheets.sort_unstable_by(|a, b| {
+            b.key
+                .total_cmp(&a.key)
+                .then_with(|| g.order(a.p, a.face).cmp(&g.order(b.p, b.face)))
+        });
+        for sheet in self.sheets.drain(..) {
+            for &(k, color) in &self.projected[sheet.slot].samples {
+                if sheet.depth < self.hits[k].depth {
+                    blend(&mut self.hits[k].color, color);
+                }
+            }
+        }
+    }
+
+    pub(super) fn expand_sheets(&mut self) {
+        for sheet in self.sheets.drain(..) {
+            let owner = self.owners.len();
+            self.owners.push((sheet.p, sheet.face));
+            for &(k, color) in &self.projected[sheet.slot].samples {
+                if sheet.depth >= self.hits[k].depth {
+                    continue;
+                }
+                let list = &mut self.glass[k];
+                if list.len() == PREFIX {
+                    self.tail[k].enqueue(&mut self.overflow, k);
+                } else {
+                    list.push(Layer {
+                        depth: sheet.depth,
+                        key: sheet.key,
+                        color,
+                        owner,
+                        large: false,
+                        additive: false,
+                    });
+                }
+            }
+        }
+    }
+}
+
 // The front pass identifies the nearest contributing large face before
 // committing any blends. Opaque depth can still hide it later in that pass.
 #[derive(Default)]

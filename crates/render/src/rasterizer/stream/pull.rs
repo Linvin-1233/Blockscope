@@ -178,7 +178,11 @@ impl StreamingRenderer<'_> {
             * ((scale * 0.85 / factor as f64).round() as usize).clamp(8 / factor, 32 / factor);
         // Round fractional sample coverage across tiles instead of rounding
         // the grouping of the entire view in the same direction.
-        let coverage = if axial { scale } else { scale * scale / side as f64 };
+        let coverage = if axial {
+            scale
+        } else {
+            scale * scale / side as f64
+        };
         let single_fraction = (2. - coverage).clamp(0., 1.);
         let use_phases = single_fraction > 0. && !axial;
         let supplement =
