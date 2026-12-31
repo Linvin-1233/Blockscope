@@ -136,7 +136,8 @@ impl Packet {
             } else {
                 24
             };
-            if g.phases {
+            let phase = (xy[0] * 0.754877666 + xy[1] * 0.569840296).fract();
+            if phase < g.single_fraction {
                 let next = self.next;
                 self.w = 1;
                 self.h = 1;

@@ -68,7 +68,7 @@ struct Grid<'a> {
     models: Vec<Model<'a>>,
     ids: model::Ids<'a>,
     palette: Vec<usize>,
-    phases: bool,
+    single_fraction: f64,
     offsets: [u64; PHASES],
     axis: usize,
     slope: Point,
@@ -172,12 +172,15 @@ impl StreamingRenderer<'_> {
             .max_by(|&i, &j| d[i].abs().total_cmp(&d[j].abs()))
             .unwrap();
         let axial = options.yaw % 90. == 0. && options.elevation == 0. && d[axis].abs() == 1.;
-        let span = (scale as usize).clamp(1, 32).ilog2();
         // Approximate a projected cell, aligned to whole output pixels.
         // The lower bound keeps entity binning independent of subpixel rays.
         let side = factor
             * ((scale * 0.85 / factor as f64).round() as usize).clamp(8 / factor, 32 / factor);
-        let use_phases = (!axial && span <= 1) || scale < 1.;
+        // Round fractional sample coverage across tiles instead of rounding
+        // the grouping of the entire view in the same direction.
+        let coverage = if axial { scale } else { scale * scale / side as f64 };
+        let single_fraction = (2. - coverage).clamp(0., 1.);
+        let use_phases = single_fraction > 0. && !axial;
         let supplement =
             prepared.filter(|p| p.supplement_statistics().is_some_and(|s| s.quads != 0));
         let margin = 0.00001
@@ -226,7 +229,7 @@ impl StreamingRenderer<'_> {
             models: vec![],
             ids: model::Ids::new(prepared.and_then(|p| p.model_ids())),
             palette: vec![],
-            phases: use_phases,
+            single_fraction,
             offsets: [0; PHASES],
             axis,
             slope: d.map(|v| v / d[axis]),

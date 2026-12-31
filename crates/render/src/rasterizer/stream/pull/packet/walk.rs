@@ -20,7 +20,7 @@ impl Packet {
             (x.abs() * (w - 1) as f64 + y.abs() * (h - 1) as f64) * 0.5 / g.camera.scale()
         };
         let radius = self.radius;
-        let masked = g.phases && g.margin < 0.01 && !self.reverse;
+        let masked = w == 1 && h == 1 && g.single_fraction > 0. && g.margin < 0.01 && !self.reverse;
         let r: Point = std::array::from_fn(|j| span(right[j], up[j]) + radius[j] - 0.5 + g.margin);
         let mut min = g.scene.bounds.min;
         let mut end = g.scene.bounds.max_exclusive;
