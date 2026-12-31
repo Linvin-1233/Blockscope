@@ -186,6 +186,10 @@ impl ApplicationHandler<Progress> for App<'_> {
     }
 
     fn window_event(&mut self, events: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+        // Input can queue another redraw before the last presentation exits.
+        if events.exiting() {
+            return;
+        }
         let Some(window) = &self.window else { return };
         if matches!(event, WindowEvent::CloseRequested)
             || matches!(&event, WindowEvent::KeyboardInput { event, .. }

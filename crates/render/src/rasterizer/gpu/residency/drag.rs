@@ -34,6 +34,8 @@ pub(super) struct Preview {
     cells: wgpu::Buffer,
     entry: Option<u64>,
     cell_size: u32,
+    // A detail upload can be centered on a panned camera.
+    origin: [i32; 3],
     interior: bool,
     pub(super) active: bool,
     pub(super) loading: bool,
@@ -382,7 +384,7 @@ impl<'a> PageResidencySession<'a> {
                 .write_buffer(cells, address, bytemuck::cast_slice(&coefficients));
             if preview.details {
                 let coefficients =
-                    details::intercept(&camera, self.frame_origin, self.width, self.height);
+                    details::intercept(&camera, preview.origin, self.width, self.height);
                 self.context.queue.write_buffer(
                     cells,
                     address + 48 * 4,
@@ -391,7 +393,7 @@ impl<'a> PageResidencySession<'a> {
             }
         }
         let mut camera =
-            camera_uniform_for_bounds_with_origin(&self.bounds, &camera, self.frame_origin)?;
+            camera_uniform_for_bounds_with_origin(&self.bounds, &camera, preview.origin)?;
         camera.center[3] = f32::from(preview.interior);
         // Keep bilinear taps out of the nearest-only shader. Both pipelines
         // have the same explicit layouts and read the current atlas binding.
@@ -433,7 +435,7 @@ impl<'a> PageResidencySession<'a> {
             // Block rays do not use the depth range. Carry the first pixel of
             // the dispatch there, keeping screen coordinates absolute.
             camera.size[2..].fill(0.);
-            if let Some((offset, size)) = coverage::clip(&camera, self.bounds, self.frame_origin) {
+            if let Some((offset, size)) = coverage::clip(&camera, self.bounds, preview.origin) {
                 camera.size[2..].copy_from_slice(&offset.map(|x| x as f32));
                 extent = size;
                 encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -642,6 +644,7 @@ impl Preview {
                 entry: (!overview)
                     .then(|| 4 * (u64::from(data[7]) + 9 + if sparse { 65536 } else { 0 })),
                 cell_size,
+                origin: session.frame_origin,
                 interior: false,
                 active: false,
                 loading: false,

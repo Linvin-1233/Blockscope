@@ -262,6 +262,7 @@ impl<'a> Viewer<'a> {
                     {
                         self.interior = !self.interior;
                         self.session.set_interior(self.interior);
+                        window.request_redraw();
                     }
                     Key::Named(NamedKey::Home) => {
                         window.request_redraw();
