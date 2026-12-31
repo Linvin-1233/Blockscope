@@ -360,19 +360,23 @@ impl<'a> PageResidencySession<'a> {
         &mut self,
         options: &RenderOptions,
     ) -> Result<RenderStatistics, RenderError> {
-        match self.draw_rays(options) {
+        match self.draw_rays(options, 0..self.height) {
             Err(e)
                 if e.code == crate::RenderErrorCode::NavigationBudgetExceeded
                     && self.has_overview() =>
             {
                 self.restore_overview();
-                self.draw_rays(options)
+                self.draw_rays(options, 0..self.height)
             }
             result => result,
         }
     }
 
-    fn draw_rays(&mut self, options: &RenderOptions) -> Result<RenderStatistics, RenderError> {
+    fn draw_rays(
+        &mut self,
+        options: &RenderOptions,
+        rows: std::ops::Range<u32>,
+    ) -> Result<RenderStatistics, RenderError> {
         let start = Instant::now();
         let camera = self.frame_camera(options)?;
         let preview = self.drag.as_mut().unwrap();
@@ -427,11 +431,11 @@ impl<'a> PageResidencySession<'a> {
         let device = &self.context.device;
         let queue = &self.context.queue;
         let mut encoder = device.create_command_encoder(&Default::default());
-        let mut extent = [self.width, self.height];
+        let mut extent = [self.width, rows.end - rows.start];
+        // Rays do not use the depth range. Carry the dispatch offset there
+        // so every band uses the same absolute pixel coordinates.
+        camera.size[2..].copy_from_slice(&[0., rows.start as f32]);
         if !preview.details && matches!(pipeline, NavigationPipeline::Compute(_)) {
-            // Block rays do not use the depth range. Carry the first pixel of
-            // the dispatch there, keeping screen coordinates absolute.
-            camera.size[2..].fill(0.);
             if let Some((offset, size)) =
                 coverage::clip(&camera, self.bounds, preview.origin, preview.cell_size)
             {
@@ -508,14 +512,33 @@ impl<'a> PageResidencySession<'a> {
         )
         .map_err(GpuFailure::into_error)?;
         if flags & 2 != 0 {
-            return Err(if flags & 0x7ff_fffc >= 0x400_0000 {
-                RenderError::navigation_budget()
-            } else {
-                RenderError::new(
+            if flags & 0x7ff_fffc < 0x400_0000 {
+                return Err(RenderError::new(
                     crate::RenderErrorCode::NavigationBudgetExceeded,
                     "navigation ray budget exceeded",
-                )
-            });
+                ));
+            }
+            // Bound each submission, including retries. Only an entire entity
+            // frame can split; a failed band or individual ray stays an error.
+            // At the maximum width, 128 rows still allow 32 additional
+            // work quanta per pixel. All workgroup heights divide 128.
+            const BAND: u32 = 128;
+            if !preview.details
+                || !matches!(pipeline, NavigationPipeline::Compute(_))
+                || rows != (0..self.height)
+                || BAND >= self.height
+            {
+                return Err(RenderError::navigation_budget());
+            }
+            if std::env::var_os("BLOCKSCOPE_RESIDENCY_TRACE").is_some() {
+                eprintln!("navigation frame split: {BAND} rows per submission");
+            }
+            let mut stats = self.draw_rays(options, 0..BAND)?;
+            for y in (BAND..self.height).step_by(BAND as usize) {
+                stats = self.draw_rays(options, y..(y + BAND).min(self.height))?;
+            }
+            stats.gpu.total_us = elapsed_us(start);
+            return Ok(stats);
         }
         if flags & 1 == 0 || flags >> 27 != status.frame {
             return Err(RenderError::gpu(format!(

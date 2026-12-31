@@ -651,7 +651,7 @@ override GROUP_X: u32 = 8u;
 override GROUP_Y: u32 = 8u;
 @compute @workgroup_size(GROUP_X,GROUP_Y)
 fn trace_compute(@builtin(global_invocation_id) id: vec3<u32>) {
-    let pixel=id.xy+select(vec2(0u),vec2<u32>(camera.size.zw),!DETAILS);
+    let pixel=id.xy+vec2<u32>(camera.size.zw);
     if (any(pixel >= vec2<u32>(camera.size.xy))) { return; }
     let color = ray(vec4(vec2<f32>(pixel)+0.5,0.,1.));
     let bg = unpack4x8unorm(u32(camera.up.w) | (u32(camera.forward.w)<<16u));
