@@ -41,6 +41,11 @@ pub(super) fn render_memory(
         let touched: Vec<_> = (0..bins.len())
             .filter(|&i| !bins.is_empty(first + i))
             .collect();
+        if blocks::draw_resident(
+            tiles, triangles, workers, textures, camera, options, &bins, &touched,
+        ) {
+            return;
+        }
         super::render_stream_translucent(
             tiles, triangles, &bins, &touched, options, workers, textures, camera,
         );
@@ -96,7 +101,10 @@ pub(super) fn render_memory(
     });
 }
 
+mod planes;
+pub(super) use planes::Planes;
 struct Face<'a> {
+    source: usize,
     large: bool,
     open: [bool; 3],
     depth_key: f64,
@@ -106,7 +114,7 @@ struct Face<'a> {
     inv: f64,
     colors: [[f32; 4]; 3],
     uvs: [[f32; 2]; 3],
-    texture: &'a Sampler<'a>,
+    texture: Sampler<'a>,
 }
 
 impl Face<'_> {
@@ -319,32 +327,31 @@ fn valid_destination(initial: [f32; 4]) -> bool {
     (0.0..=1.).contains(&initial[3]) && initial[..3].iter().all(|&v| (0.0..=2.).contains(&v))
 }
 
-fn certified(front: &[[f32; 4]]) -> Option<[f32; 4]> {
+pub(super) fn certified(front: &[[f32; 4]]) -> Option<[f32; 4]> {
     let mut lo = [0f32; 4];
     let mut hi = [2., 2., 2., 1.];
     for s in front.iter().rev() {
         let a = s[3];
-        let l = lo[3] * (1. - a);
-        let h = hi[3] * (1. - a);
+        // The upper alpha starts at one and stays exactly one (above).
+        let h = 1. - a;
+        let l = lo[3] * h;
         lo[3] = a + l;
-        hi[3] = a + h;
-        let il = 1. / hi[3];
         let ih = 1. / lo[3];
         for j in 0..3 {
-            lo[j] = (s[j] * a + lo[j] * l) * il;
+            lo[j] = s[j] * a + lo[j] * l;
             hi[j] = (s[j] * a + hi[j] * h) * ih;
         }
     }
     (lo.map(to_u8) == hi.map(to_u8)).then_some(lo)
 }
 
-struct Stack<'a> {
+pub(super) struct Stack<'a> {
     nodes: Vec<Node>,
     small_start: usize,
     wide: Vec<usize>,
     narrow: [std::collections::HashMap<i32, Vec<usize>>; 3],
     faces: Vec<Face<'a>>,
-    camera: &'a Camera,
+    camera: Camera,
 }
 fn bin(d: f64) -> i32 {
     (d * 64.).floor() as i32
@@ -357,22 +364,23 @@ impl Stack<'_> {
         opaque: f64,
         initial: [f32; 4],
         local: &[usize],
+        terrain: &[(f64, [f32; 4])],
     ) -> ([f32; 4], usize, bool) {
         let mut front = [[0.; 4]; N];
         let mut ranks = [(f64::INFINITY, 0usize); N];
         let mut len = 0;
         let mut node = 0;
-        let distances = projections(p, self.camera);
+        let distances = projections(p, &self.camera);
         let mut hits = Vec::new();
         let mut insert =
             |id: usize, exact: bool, len: &mut usize, ranks: &mut [(f64, usize); N]| {
                 let face = &self.faces[id];
-                let Some((depth, src)) = face.sample(p, self.camera, opaque) else {
+                let Some((depth, src)) = face.sample(p, &self.camera, opaque) else {
                     return;
                 };
                 let depth = if exact { depth } else { face.depth_key };
                 if N == 0 {
-                    hits.push((depth, id, src));
+                    hits.push((depth, id + terrain.len(), src));
                     *len += 1;
                     return;
                 }
@@ -411,7 +419,7 @@ impl Stack<'_> {
             let n = &self.nodes[node];
             if !n
                 .envelope
-                .possible(p, distances, self.camera, limit(len, &ranks))
+                .possible(p, distances, &self.camera, limit(len, &ranks))
             {
                 node = n.end;
                 continue;
@@ -436,7 +444,7 @@ impl Stack<'_> {
             let n = &self.nodes[node];
             if !n
                 .envelope
-                .possible(p, distances, self.camera, limit(len, &ranks))
+                .possible(p, distances, &self.camera, limit(len, &ranks))
             {
                 node = n.end;
                 continue;
@@ -448,6 +456,32 @@ impl Stack<'_> {
         }
         for &id in local {
             insert(id, exact, &mut len, &mut ranks);
+        }
+        // When a sheet hits, the packet's terrain list is already in ray
+        // order. At equal depth terrain was submitted first, so its entry
+        // comes after every sheet in the nearest-first prefix.
+        if exact && !terrain.is_empty() {
+            for (j, &(d, c)) in terrain.iter().enumerate() {
+                if N == 0 {
+                    hits.push((d, terrain.len() - 1 - j, c));
+                    continue;
+                }
+                if len == N && d >= ranks[N - 1].0 {
+                    break;
+                }
+                let i = ranks[..len].partition_point(|r| !r.0.total_cmp(&d).is_gt());
+                if i == N {
+                    break;
+                }
+                let end = len.min(N - 1);
+                if i < end {
+                    ranks.copy_within(i..end, i + 1);
+                    front.copy_within(i..end, i + 1);
+                }
+                ranks[i] = (d, 0);
+                front[i] = c;
+                len = (len + 1).min(N);
+            }
         }
         if N == 0 {
             let mut dst = initial;
@@ -466,9 +500,9 @@ impl Stack<'_> {
             // A byte boundary may need a longer prefix. Keep the same
             // certificate and cap the second attempt before exact replay.
             if N == PREFIX {
-                return self.resolve::<{ 2 * PREFIX }>(p, opaque, initial, local);
+                return self.resolve::<{ 2 * PREFIX }>(p, opaque, initial, local, terrain);
             }
-            return self.resolve::<0>(p, opaque, initial, local);
+            return self.resolve::<0>(p, opaque, initial, local, terrain);
         }
         let mut dst = initial;
         for &s in front[..len].iter().rev() {
@@ -488,15 +522,98 @@ fn resolve(
 ) -> bool {
     let last = tiles.last().unwrap().lock().unwrap().job;
     let (width, height) = (last.x0 + last.width, last.y0 + last.height);
+    let Some(faces) = prepare_faces(triangles, set, camera, tile_size, width, height, None) else {
+        return false;
+    };
+    if faces.is_empty() {
+        return true;
+    }
+    if blocks::render(tiles, &faces, workers, camera, tile_size) {
+        return true;
+    }
+    let (stack, local, clip) = build_stack(faces, camera, tile_size, width, height);
+    let fallback = std::sync::atomic::AtomicU64::new(0);
+    workers.for_each(tiles, |tile| {
+        let mut tile = tile.lock().expect("stream tile mutex poisoned");
+        let job = tile.job;
+        let mut count = 0;
+        let mut slow = 0;
+        let mut nearby = Vec::new();
+        for &id in local.get(job.index) {
+            if nearby.is_empty() {
+                nearby.resize_with((job.width * job.height) as usize, Vec::new);
+            }
+            let [x0, y0, x1, y1] = stack.faces[id as usize].rect;
+            for y in job.y0.max(y0.max(0) as u32)..(job.y0 + job.height).min((y1 + 1).max(0) as u32)
+            {
+                for x in
+                    job.x0.max(x0.max(0) as u32)..(job.x0 + job.width).min((x1 + 1).max(0) as u32)
+                {
+                    nearby[((y - job.y0) * job.width + x - job.x0) as usize].push(id as usize);
+                }
+            }
+        }
+        for y in job.y0.max(clip[1])..(job.y0 + job.height).min(clip[3]) {
+            for x in job.x0.max(clip[0])..(job.x0 + job.width).min(clip[2]) {
+                let i = ((y - job.y0) * job.width + x - job.x0) as usize;
+                let opaque = tile.depths.get(i).copied().unwrap_or(f64::INFINITY);
+                let initial = tile.colors.get(i).copied().unwrap_or([0.; 4]);
+                let p = [x as f64 + 0.5, y as f64 + 0.5, 0.];
+                let ids = nearby.get(i).map_or(&[][..], Vec::as_slice);
+                let (color, n, full) = stack.resolve::<PREFIX>(p, opaque, initial, ids, &[]);
+                if n != 0 {
+                    // This is the last pass and glass never writes depth.
+                    if tile.colors.is_empty() {
+                        tile.colors
+                            .resize((job.width * job.height) as usize, [0.; 4]);
+                    }
+                    tile.colors[i] = color;
+                    count += n as u64;
+                }
+                slow += u64::from(full);
+            }
+        }
+        tile.counters.pixels_tested += count;
+        tile.counters.pixels_written += count;
+        if tile.counters.samples_enabled {
+            tile.counters.samples[2].tested += count;
+            tile.counters.samples[2].written += count;
+        }
+        fallback.fetch_add(slow, std::sync::atomic::Ordering::Relaxed);
+    });
+    if std::env::var_os("BLOCKSCOPE_STREAM_TIMING").is_some() {
+        eprintln!(
+            "deep {} input, {} faces, {} nodes, {} full samples",
+            triangles.len(),
+            stack.faces.len(),
+            stack.nodes.len(),
+            fallback.into_inner()
+        );
+    }
+    true
+}
+
+fn prepare_faces<'a>(
+    triangles: &[Triangle],
+    set: &'a TextureSet,
+    camera: &Camera,
+    tile_size: u32,
+    width: u32,
+    height: u32,
+    mut regular: Option<&mut Vec<usize>>,
+) -> Option<Vec<Face<'a>>> {
     let samplers: Vec<_> = (0..set.len().min(65536))
         .map(|id| Sampler::new(set, id as u16, TextureFilter::Nearest).unwrap())
         .collect();
     let mut checked = vec![false; samplers.len()];
-    // One sampler per texture for ordinary glass. Only allocate extra
-    // slots if the window includes faces with individual mip levels.
-    let display = std::cell::OnceCell::new();
     let mut faces = Vec::with_capacity(triangles.len());
     for (i, t) in triangles.iter().enumerate() {
+        if !t.large
+            && let Some(ids) = &mut regular
+        {
+            ids.push(i);
+            continue;
+        }
         let (points, plane) = t.cpu_geometry(camera);
         let [a, b, c] = points;
         let area = edge(a, b, c);
@@ -509,7 +626,8 @@ fn resolve(
         }
         let span = (u - x).max(v - y) + 2.;
         let colors = t.colors();
-        if !points
+        if regular.is_some() && (set.entity_texture_pass(t.texture).is_some() || set.portal_effect(t.texture).is_some())
+            || !points
             .iter()
             .all(|v| v[0].abs() <= 32768. && v[1].abs() <= 32768.)
             || 128. * f64::EPSILON * span * span > 0.001 * area.abs()
@@ -519,10 +637,12 @@ fn resolve(
             || (!(0.0..=1.).contains(&t.shade)
                 && colors.iter().flatten().any(|v| !(0.0..=1.).contains(v)))
         {
-            return false;
+            regular.as_mut()?.push(i);
+            continue;
         }
-        let Some(mut sampler) = samplers.get(t.texture as usize) else {
-            return false;
+        let Some(mut sampler) = samplers.get(t.texture as usize).copied() else {
+            regular.as_mut()?.push(i);
+            continue;
         };
         let seen = &mut checked[t.texture as usize];
         if !*seen {
@@ -536,29 +656,22 @@ fn resolve(
                     .iter()
                     .any(|v| !(64..=224).contains(&v[3]))
             {
-                return false;
+                regular.as_mut()?.push(i);
+                continue;
             }
             *seen = true;
         }
         let uvs = t.uvs();
         if t.sampling.filtered() {
-            let slots = display.get_or_init(|| {
-                (0..triangles.len())
-                    .map(|_| std::cell::OnceCell::new())
-                    .collect::<Vec<_>>()
-            });
-            sampler = slots[i].get_or_init(|| {
-                Sampler::display(
-                    set,
-                    t.texture,
-                    TextureFilter::Nearest,
-                    &points,
-                    &uvs,
-                    camera.supersample,
-                    t.sampling,
-                )
-                .unwrap()
-            });
+            sampler = Sampler::display(
+                set,
+                t.texture,
+                TextureFilter::Nearest,
+                &points,
+                &uvs,
+                camera.supersample,
+                t.sampling,
+            )?;
         }
         let mut rect = sample_rect([x, y, u, v], area);
         // Match the bin clipping, including the inclusive upper tile.
@@ -568,6 +681,7 @@ fn resolve(
             rect[k + 2] = rect[k + 2].min((bin(high) + 1) * tile_size as i32 - 1);
         }
         faces.push(Face {
+            source: i,
             large: t.large,
             open: open_edges(points, area > 0.),
             depth_key: t.depth_key,
@@ -580,12 +694,38 @@ fn resolve(
             texture: sampler,
         });
     }
-    if faces.is_empty() {
-        return true;
+    Some(faces)
+}
+type Strips = [std::collections::HashMap<i32, Vec<usize>>; 3];
+fn index_strip(f: &Face, camera: &Camera, narrow: &mut Strips, i: usize) -> bool {
+    let Some(plane) = f.plane else {
+        return false;
+    };
+    let env = Envelope::of(f, camera);
+    let strip = env.strips[plane.axis()];
+    // Each narrow face has at most two references. Near-zero normals
+    // offer no spatial discrimination, so keep them in the tree.
+    if let Some((axis, lo, hi)) = strip.iter().enumerate().find_map(|(axis, &[a, b])| {
+        let (lo, hi) = (bin(a), bin(b));
+        (hi - lo <= 1 && camera.up()[axis].abs() + camera.right()[axis].abs() > 0.1)
+            .then_some((axis, lo, hi))
+    }) {
+        for key in lo..=hi {
+            narrow[axis].entry(key).or_default().push(i);
+        }
+        true
+    } else {
+        false
     }
-    if blocks::render(tiles, &faces, workers, camera, tile_size) {
-        return true;
-    }
+}
+
+fn build_stack<'a>(
+    faces: Vec<Face<'a>>,
+    camera: &Camera,
+    tile_size: u32,
+    width: u32,
+    height: u32,
+) -> (Stack<'a>, super::BinSet, [u32; 4]) {
     let mut wide = Vec::new();
     let mut small = Vec::new();
     let mut local = super::BinSet::new(width, height, tile_size);
@@ -606,23 +746,7 @@ fn resolve(
             small.push(i);
             continue;
         }
-        let Some(plane) = f.plane else {
-            wide.push(i);
-            continue;
-        };
-        let env = Envelope::of(f, camera);
-        let strip = env.strips[plane.axis()];
-        // Each narrow face has at most two references. Near-zero normals
-        // offer no spatial discrimination, so keep them in the tree.
-        if let Some((axis, lo, hi)) = strip.iter().enumerate().find_map(|(axis, &[a, b])| {
-            let (lo, hi) = (bin(a), bin(b));
-            (hi - lo <= 1 && camera.up()[axis].abs() + camera.right()[axis].abs() > 0.1)
-                .then_some((axis, lo, hi))
-        }) {
-            for key in lo..=hi {
-                narrow[axis].entry(key).or_default().push(i);
-            }
-        } else {
+        if !index_strip(f, camera, &mut narrow, i) {
             wide.push(i);
         }
     }
@@ -658,67 +782,9 @@ fn resolve(
         wide,
         narrow,
         faces,
-        camera,
+        camera: camera.clone(),
     };
-    let fallback = std::sync::atomic::AtomicU64::new(0);
-    workers.for_each(tiles, |tile| {
-        let mut tile = tile.lock().expect("stream tile mutex poisoned");
-        let job = tile.job;
-        let mut count = 0;
-        let mut slow = 0;
-        let mut nearby = Vec::new();
-        for &id in local.get(job.index) {
-            if nearby.is_empty() {
-                nearby.resize_with((job.width * job.height) as usize, Vec::new);
-            }
-            let [x0, y0, x1, y1] = stack.faces[id as usize].rect;
-            for y in job.y0.max(y0.max(0) as u32)..(job.y0 + job.height).min((y1 + 1).max(0) as u32)
-            {
-                for x in
-                    job.x0.max(x0.max(0) as u32)..(job.x0 + job.width).min((x1 + 1).max(0) as u32)
-                {
-                    nearby[((y - job.y0) * job.width + x - job.x0) as usize].push(id as usize);
-                }
-            }
-        }
-        for y in job.y0.max(clip[1])..(job.y0 + job.height).min(clip[3]) {
-            for x in job.x0.max(clip[0])..(job.x0 + job.width).min(clip[2]) {
-                let i = ((y - job.y0) * job.width + x - job.x0) as usize;
-                let opaque = tile.depths.get(i).copied().unwrap_or(f64::INFINITY);
-                let initial = tile.colors.get(i).copied().unwrap_or([0.; 4]);
-                let p = [x as f64 + 0.5, y as f64 + 0.5, 0.];
-                let ids = nearby.get(i).map_or(&[][..], Vec::as_slice);
-                let (color, n, full) = stack.resolve::<PREFIX>(p, opaque, initial, ids);
-                if n != 0 {
-                    // This is the last pass and glass never writes depth.
-                    if tile.colors.is_empty() {
-                        tile.colors
-                            .resize((job.width * job.height) as usize, [0.; 4]);
-                    }
-                    tile.colors[i] = color;
-                    count += n as u64;
-                }
-                slow += u64::from(full);
-            }
-        }
-        tile.counters.pixels_tested += count;
-        tile.counters.pixels_written += count;
-        if tile.counters.samples_enabled {
-            tile.counters.samples[2].tested += count;
-            tile.counters.samples[2].written += count;
-        }
-        fallback.fetch_add(slow, std::sync::atomic::Ordering::Relaxed);
-    });
-    if std::env::var_os("BLOCKSCOPE_STREAM_TIMING").is_some() {
-        eprintln!(
-            "deep {} input, {} faces, {} nodes, {} full samples",
-            triangles.len(),
-            stack.faces.len(),
-            stack.nodes.len(),
-            fallback.into_inner()
-        );
-    }
-    true
+    (stack, local, clip)
 }
 
 #[cfg(test)]

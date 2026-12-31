@@ -39,6 +39,28 @@ pub(super) fn split_tile(
     workers: &Workers,
     count: usize,
 ) {
+    split_rows(tile, workers, count, |strip| {
+        for part in parts {
+            let bin = part.bins.get(index);
+            match &part.quads {
+                QuadTable::Planar(quads) => {
+                    for &index in bin {
+                        strip.rasterize_quad(&quads.get(index));
+                    }
+                }
+                QuadTable::Exact(quads) => draw(strip, bin, quads),
+                QuadTable::Fast(quads) => draw(strip, bin, quads),
+            }
+        }
+    });
+}
+
+pub(super) fn split_rows(
+    tile: TileBuffer<'_>,
+    workers: &Workers,
+    count: usize,
+    draw: impl Fn(&mut TileBuffer<'_>) + Sync,
+) {
     let width = tile.width as usize;
     let rows = (tile.height as usize).div_ceil(count);
     let mut jobs: Vec<_> = tile
@@ -63,18 +85,7 @@ pub(super) fn split_tile(
             counters,
             ..tile
         };
-        for part in parts {
-            let bin = part.bins.get(index);
-            match &part.quads {
-                QuadTable::Planar(quads) => {
-                    for &index in bin {
-                        strip.rasterize_quad(&quads.get(index));
-                    }
-                }
-                QuadTable::Exact(quads) => draw(&mut strip, bin, quads),
-                QuadTable::Fast(quads) => draw(&mut strip, bin, quads),
-            }
-        }
+        draw(&mut strip);
     });
     #[cfg(test)]
     {

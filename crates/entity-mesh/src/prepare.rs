@@ -562,6 +562,9 @@ impl<C: BlockCatalog + ?Sized> BlockCatalog for OwnedCatalog<'_, C> {
     fn has_model_suppression(&self) -> bool {
         !self.suppressed.is_empty()
     }
+    fn suppressed_positions(&self) -> Option<&BTreeSet<[i64; 3]>> {
+        Some(self.suppressed)
+    }
     fn suppress_model_at(&self, position: [i64; 3]) -> bool {
         self.suppressed.contains(&position)
     }

@@ -19,7 +19,7 @@ blockscope serve --cache 1 --threads 4
 
 1. 记录第一条 `result` 的 `timings.totalMs`。新进程尚未缓存该场景，`cacheHit` 应为 `false`。
 2. 仅将 `id` 改为 `view2` 后再次发送。命中时，`cacheHit` 为 `true`，`parseMs` 和 `meshMs` 均为 0。服务复用场景和网格，但仍执行渲染、编码与文件输出。
-3. 将 `id` 改为 `view3`，并设置 `"streamMesh": "on"`。流式路径在构建网格的同时绘制，绕过完整网格缓存。已解析场景仍可命中缓存，用 `meshMs` 衡量重新构建几何的开销。
+3. 将 `id` 改为 `view3`，设置 `"streamMesh": "on"`。流式渲染绕过完整网格缓存，已解析场景仍可命中缓存。默认原生 CPU 全帧流式静图的 `meshMs` 包含一次性准备。每个视角的索引构建、走访或逐页投影、统计及图像合成均计入 `renderMs`。
 
 `timings.renderMs` 记录绘制耗时；`pngMs` 包含 PNG 编码和文件输出；`totalMs` 记录服务内部处理时间。包含排队和通信的端到端延迟，应在客户端从提交请求计时至收到相同 `id` 的结果。首次请求、缓存命中和缓存未命中需分别统计，并记录各组样本数及 `statistics.backendUsed`。字段定义见[服务协议](/zh/engine-protocol)。
 

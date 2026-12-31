@@ -1,0 +1,609 @@
+//! Block renderer. A packet walks dominant-axis slices in depth
+//! order. Projection, AO and culling are shared by the samples in the packet.
+use super::*;
+use crate::rasterizer::{
+    geometry::{edge, on_open_edge, open_edges},
+    project::{spans_blocks, vertex_color},
+    tile::{blend, sampler::Sampler},
+};
+use blockscope_mesh::{BlockCatalog, NO_TEXTURE, decode_uv, encode_uv, owner_index::RegionIndex};
+use blockscope_mesh::{MeshStatistics, PageProgress};
+use blockscope_scene::BlockStateKey;
+use std::collections::HashMap;
+mod address;
+mod count;
+use packet::entities;
+mod model;
+mod packet;
+mod pyramid;
+mod space;
+use std::sync::Arc;
+mod surfaces;
+const N: usize = 32;
+const PHASES: usize = N * N;
+type Pos = [i64; 3];
+type Point = [f64; 3];
+type Color = [f32; 4];
+struct Face<'a> {
+    bounds: [f64; 4],
+    portal: Option<blockscope_material::PortalEffect<'a>>,
+    vertices: [[f32; 3]; 4],
+    uv: [[f32; 2]; 4],
+    colors: [Color; 4],
+    texture: Option<Sampler<'a>>,
+    cutout: bool,
+    glass: bool,
+    cull: Option<blockscope_mesh::FaceDirection>,
+    ao: bool,
+}
+struct Model<'a> {
+    repeatable: bool,
+    backfaces: Vec<(Option<blockscope_mesh::FaceDirection>, RenderLayer)>,
+    local: bool,
+    masked: bool,
+    known: bool,
+    dynamic: bool,
+    pure_water: Option<bool>,
+    faces: Vec<Face<'a>>,
+    masks: Arc<[Option<Box<[u64; PHASES]>>; 49]>,
+    solid: bool,
+    radius: Point,
+}
+struct Grid<'a> {
+    columns: Option<packet::columns::Columns>,
+    entities: Option<entities::Index<'a>>,
+    suppressed: Option<&'a std::collections::BTreeSet<Pos>>,
+    overhangs: Option<pyramid::Overhangs>,
+    margin: f64,
+    depth_pad: f64,
+    seen: count::Seen,
+    surfaces: Option<blockscope_mesh::SurfaceCatalog>,
+    scene: &'a Scene,
+    index: RegionIndex<'a>,
+    address: Option<address::Address>,
+    space: space::Space,
+    camera: Camera,
+    options: &'a RenderOptions,
+    textures: Option<&'a TextureSet>,
+    models: Vec<Model<'a>>,
+    ids: HashMap<&'a BlockStateKey, usize>,
+    palette: Vec<usize>,
+    phases: bool,
+    offsets: [u64; PHASES],
+    axis: usize,
+    slope: Point,
+    radius: Point,
+    background: Color,
+    large_glass: bool,
+}
+#[derive(Default)]
+struct Stats {
+    entities: RenderStatistics,
+    backfaces: [u64; 3],
+    mesh: MeshStatistics,
+    textured: u64,
+    layers: u64,
+    cells: u64,
+    faces: u64,
+    tests: u64,
+    hits: u64,
+    cert: u64,
+    #[cfg(test)]
+    projections: u64,
+    #[cfg(test)]
+    reverse_cells: u64,
+}
+impl StreamingRenderer<'_> {
+    #[cfg(test)]
+    pub(crate) fn pull(
+        scene: &Scene,
+        options: &RenderOptions,
+        catalog: &dyn BlockCatalog,
+        textures: &TextureSet,
+        progress: Option<PageProgress<'_>>,
+    ) -> Result<(RenderOutput, MeshStatistics), RenderError> {
+        Self::walk(scene, options, catalog, textures, progress, None)
+    }
+
+    /// Render the source scene using the remaining geometry budget from preparation.
+    pub fn pull_prepared(
+        options: &RenderOptions,
+        prepared: &blockscope_entity_mesh::PreparedSceneStream,
+        progress: Option<PageProgress<'_>>,
+    ) -> Result<(RenderOutput, MeshStatistics), RenderError> {
+        Self::walk(
+            prepared.scene(),
+            options,
+            &prepared.block_catalog(),
+            &prepared.textures,
+            progress,
+            Some(prepared),
+        )
+    }
+
+    fn walk(
+        scene: &Scene,
+        options: &RenderOptions,
+        catalog: &dyn BlockCatalog,
+        textures: &TextureSet,
+        progress: Option<PageProgress<'_>>,
+        prepared: Option<&blockscope_entity_mesh::PreparedSceneStream>,
+    ) -> Result<(RenderOutput, MeshStatistics), RenderError> {
+        let limits = prepared
+            .map(|p| {
+                p.pull_limits().ok_or_else(|| {
+                    RenderError::invalid(
+                        "pull requires unmerged, unquantized, unstructured geometry",
+                    )
+                })
+            })
+            .transpose()?;
+        let start = timer();
+        let mipmaps = crate::rasterizer::MipmapCheck::new(Some(textures));
+        options.validate()?;
+        let camera = Camera::new(&scene.bounds, options)?;
+        let factor = options.supersample as usize;
+        let scale = camera.scale();
+        let d = camera.forward();
+        let axis = (0..3)
+            .max_by(|&i, &j| d[i].abs().total_cmp(&d[j].abs()))
+            .unwrap();
+        let axial = options.yaw % 90. == 0. && options.elevation == 0. && d[axis].abs() == 1.;
+        let span = (scale as usize).clamp(1, 32).ilog2();
+        // Approximate a projected cell, aligned to whole output pixels.
+        // The lower bound keeps entity binning independent of subpixel rays.
+        let side = factor
+            * ((scale * 0.85 / factor as f64).round() as usize).clamp(8 / factor, 32 / factor);
+        let use_phases = (!axial && span <= 1) || scale < 1.;
+        let supplement =
+            prepared.filter(|p| p.supplement_statistics().is_some_and(|s| s.quads != 0));
+        let margin = 0.00001
+            + f64::from(options.internal_width().max(options.internal_height()))
+                * f64::from(f32::EPSILON)
+                / scale;
+        // The depth plane subtracts a world-space ray origin. Near a
+        // parallel view its rounding error is divided by the small normal
+        // component, even when coverage uses exact projected vertices.
+        let extent = scene
+            .bounds
+            .min
+            .into_iter()
+            .chain(scene.bounds.max_exclusive)
+            .map(|v| (v as f64).abs())
+            .fold(1., f64::max);
+        let error = if options.precision == RenderPrecision::Fast {
+            2. * margin
+        } else {
+            8. * f64::EPSILON * extent
+        };
+        let depth_pad = d
+            .into_iter()
+            .map(f64::abs)
+            .filter(|&v| v > 8. * f64::EPSILON)
+            .map(|v| error / v)
+            .fold(0., f64::max);
+        let mut g = Grid {
+            columns: None,
+            entities: None,
+            suppressed: prepared
+                .map(|p| p.suppressed_blocks())
+                .filter(|s| !s.is_empty()),
+            overhangs: None,
+            margin,
+            depth_pad,
+            seen: count::Seen::new(scene, true),
+            surfaces: None,
+            scene,
+            index: RegionIndex::new(scene),
+            address: None,
+            space: Default::default(),
+            camera,
+            options,
+            textures: Some(textures),
+            models: vec![],
+            ids: HashMap::new(),
+            palette: vec![],
+            phases: use_phases,
+            offsets: [0; PHASES],
+            axis,
+            slope: d.map(|v| v / d[axis]),
+            radius: [0.5; 3],
+            large_glass: false,
+            background: match options.background {
+                Background::Solid(c) => c.to_array().map(|v| v as f32 / 255.),
+                _ => [0.; 4],
+            },
+        };
+        let mut offsets = [0; PHASES];
+        let mut mask_bytes = 0;
+        let mut cube_cached = false;
+        let mut fallback = [0.; 3];
+        let mut shapes = HashMap::<_, usize>::new();
+        let empty_masks = Arc::new(std::array::from_fn(|_| None));
+        for r in &scene.regions {
+            for (_, s) in r.used_palette() {
+                if g.ids.contains_key(s) {
+                    continue;
+                }
+                let b = catalog.resolve(s);
+                let dynamic = blockscope_mesh::is_pure_fluid(s)
+                    || (!b.occludes() && blockscope_mesh::needs_water_style(s))
+                    || blockscope_mesh::EndPortalSurface::from_state(s)
+                        == Some(blockscope_mesh::EndPortalSurface::Gateway);
+                let shape = use_phases.then(|| {
+                    (
+                        dynamic,
+                        b.model
+                            .quads
+                            .iter()
+                            .map(|q| {
+                                let layer = q.layer.unwrap_or(b.layer);
+                                (
+                                    q.vertices.map(|v| v.map(f32::to_bits)),
+                                    q.normal.map(f32::to_bits),
+                                    layer.index(),
+                                    (layer == RenderLayer::Cutout)
+                                        .then(|| (q.texture, q.uv.map(|v| v.map(f32::to_bits)))),
+                                )
+                            })
+                            .collect::<Vec<_>>(),
+                    )
+                });
+                let prior = shape.as_ref().and_then(|key| shapes.get(key)).copied();
+                let mut m = Model {
+                    repeatable: false,
+                    backfaces: vec![],
+                    local: false,
+                    masked: use_phases
+                        && prior.is_none()
+                        && (mask_bytes < 4 << 20 || b.model.is_full_cube && !cube_cached)
+                        && g.margin < 0.01,
+                    known: b.known,
+                    dynamic,
+                    pure_water: blockscope_mesh::is_pure_fluid(s)
+                        .then(|| blockscope_mesh::needs_water_style(s)),
+                    faces: vec![],
+                    masks: if use_phases && prior.is_none() {
+                        Arc::new(std::array::from_fn(|_| None))
+                    } else {
+                        Arc::clone(&empty_masks)
+                    },
+                    solid: !s.is_air() && b.occludes(),
+                    radius: [0.5; 3],
+                };
+                let mut own = [0; PHASES];
+                if !s.is_air() {
+                    m.prepare(&g, &b, axis, &mut own);
+                }
+                if dynamic && m.masked {
+                    m.include_cell(&g, m.radius, &mut own);
+                }
+                m.local = m.radius.iter().any(|&r| r > 1.5);
+                m.repeatable = !dynamic
+                    && m.radius.iter().all(|&r| r <= 0.50001)
+                    && !m.faces.is_empty()
+                    && m.faces.len() <= u64::BITS as usize
+                    && m.faces.iter().all(|f| !f.glass && f.portal.is_none());
+                if let Some(i) = prior {
+                    let shared: &Model = g.models.get(i).unwrap();
+                    m.masks = Arc::clone(&shared.masks);
+                    m.masked = true;
+                } else if m.masked && !m.local {
+                    cube_cached |= b.model.is_full_cube && !m.faces.is_empty();
+                    mask_bytes += m.masks.iter().flatten().count() * PHASES * 8;
+                    if let Some(key) = shape {
+                        shapes.insert(key, g.models.len());
+                    }
+                    for (dst, bits) in offsets.iter_mut().zip(own) {
+                        *dst |= bits;
+                    }
+                } else if use_phases
+                    && g.margin < 0.01
+                    && !m.local
+                    && (dynamic || !m.faces.is_empty())
+                    && (0..3).any(|j| m.radius[j] > fallback[j])
+                {
+                    for (r, old) in m.radius.iter().zip(&mut fallback) {
+                        *old = r.max(*old);
+                    }
+                    m.include_cell(&g, fallback, &mut offsets);
+                }
+                g.large_glass |= m
+                    .faces
+                    .iter()
+                    .any(|f| f.glass && spans_blocks(&f.vertices.map(|v| v.map(f64::from))));
+                for j in 0..3 {
+                    g.radius[j] = g.radius[j].max(m.radius[j]);
+                }
+                g.ids.insert(s, g.models.len());
+                g.models.push(m);
+            }
+        }
+        g.offsets = offsets;
+        if axial {
+            g.columns = Some(packet::columns::Columns::new(&g));
+        }
+        if g.radius.iter().sum::<f64>() * 2. * g.camera.scale() >= 0.99 {
+            g.seen = count::Seen::new(scene, false);
+        }
+        if g.models.iter().any(|m| m.dynamic) {
+            g.surfaces = Some(blockscope_mesh::SurfaceCatalog::new(scene, catalog));
+        }
+        if let [r] = scene.regions.as_slice() {
+            g.palette = r
+                .palette
+                .iter()
+                .map(|s| g.ids.get(s).copied().unwrap_or(0))
+                .collect();
+        } else {
+            g.address = address::Address::new(&g);
+        }
+        g.space = space::Space::new(&g, side);
+        g.overhangs = pyramid::Overhangs::new(&g, side);
+        if let Some(p) = supplement {
+            g.entities = Some(entities::Index::new(&g, p, side)?);
+        }
+        let build = ResolveTiming::elapsed(start);
+        let (w, h) = (options.width as usize, options.height as usize);
+        let mut rgba = vec![0; w * h * 4];
+        let rows = (side / factor).max(1);
+        let strips = h.div_ceil(rows);
+        let threads = if BARE_WASM {
+            1
+        } else {
+            worker_count(options.threads, strips)
+        };
+        let workers = Workers::new(threads);
+        let completed = Mutex::new(0);
+        if let Some(report) = progress {
+            report(0, strips as u64);
+        }
+        let alloc = ResolveTiming::elapsed(start);
+        // Claim one strip at a time. Unequal core speeds and uneven
+        // projected coverage should not leave a long tail on one worker.
+        let queue = Mutex::new(rgba.chunks_mut(rows * w * 4).enumerate());
+        let result = workers.map(vec![(); threads], |_, ()| {
+            let mut surfaces = surfaces::Cache::new(&g)?;
+            let mut stats = Stats::default();
+            let mut packet = packet::Packet::new(side);
+            let mut buf = vec![0u8; side.max(factor).pow(2) * 4];
+            let mut resolved = vec![0u8; rows * rows * 4];
+            loop {
+                let Some((strip, out)) = queue.lock().unwrap().next() else {
+                    break;
+                };
+                let y = strip * rows;
+                for x in (0..w).step_by(rows) {
+                    (packet.span, packet.radius) = g.space.at(x / rows, strip);
+                    if packet.span[0] >= packet.span[1]
+                        && g.entities.is_none()
+                        && g.overhangs.is_none()
+                        && g.background[3] == 0.
+                    {
+                        continue;
+                    }
+                    let prior = stats.hits;
+                    let tw = rows.min(w - x);
+                    let th = rows.min(h - y);
+                    let sw = tw * factor;
+                    let sh = th * factor;
+                    packet.trace(
+                        &g,
+                        [(x * factor) as f64 + 0.5, (y * factor) as f64 + 0.5],
+                        sw,
+                        sh,
+                        &mut stats,
+                        &mut surfaces,
+                    );
+                    if stats.hits == prior && g.background[3] == 0. {
+                        continue;
+                    }
+                    packet.write(&mut buf);
+                    let pixels = if factor == 1 {
+                        &buf[..]
+                    } else {
+                        let pixels = &mut resolved[..tw * th * 4];
+                        pixels.fill(0);
+                        crate::rasterizer::downsample::downsample_rows(
+                            &buf,
+                            sw as u32,
+                            sh as u32,
+                            tw as u32,
+                            factor as u32,
+                            0,
+                            th as u32,
+                            pixels,
+                        );
+                        &pixels[..]
+                    };
+                    for (dst, src) in out.chunks_mut(w * 4).zip(pixels.chunks(tw * 4)) {
+                        dst[x * 4..(x + tw) * 4].copy_from_slice(src);
+                    }
+                }
+                if let Some(report) = progress {
+                    let mut done = completed.lock().unwrap();
+                    *done += 1;
+                    if *done < strips as u64 {
+                        report(*done, strips as u64);
+                    }
+                }
+            }
+            Ok::<_, RenderError>(stats)
+        });
+        let mut totals = Stats::default();
+        for s in result {
+            let s = s?;
+            merge_page_statistics(&mut totals.entities, &s.entities);
+            totals.layers += s.layers;
+            totals.cells += s.cells;
+            totals.faces += s.faces;
+            totals.tests += s.tests;
+            totals.hits += s.hits;
+            totals.cert += s.cert;
+            #[cfg(test)]
+            {
+                totals.projections += s.projections;
+                totals.reverse_cells += s.reverse_cells;
+            }
+            for (total, n) in totals.backfaces.iter_mut().zip(s.backfaces) {
+                *total += n;
+            }
+            totals.textured += s.textured;
+            totals.mesh.pages += s.mesh.pages;
+            totals.mesh.quads += s.mesh.quads;
+            totals.mesh.vertices += s.mesh.vertices;
+            totals.mesh.opaque_quads += s.mesh.opaque_quads;
+            totals.mesh.cutout_quads += s.mesh.cutout_quads;
+            totals.mesh.translucent_quads += s.mesh.translucent_quads;
+        }
+        if std::env::var_os("BLOCKSCOPE_STREAM_TIMING").is_some() {
+            eprintln!(
+                "pull scale={} side={} models={} regions={} radius={:?} build={:?} alloc={:?} walk={:?} layers={} cells={} faces={} tests={} hits={} cert={}",
+                g.camera.scale(),
+                side,
+                g.models.len(),
+                scene.regions.len(),
+                g.radius,
+                build,
+                alloc - build,
+                ResolveTiming::elapsed(start) - alloc,
+                totals.layers,
+                totals.cells,
+                totals.faces,
+                totals.tests,
+                totals.hits,
+                totals.cert
+            );
+        }
+        #[cfg(test)]
+        crate::pull_tests::WORK.set([
+            totals.cells,
+            totals.faces,
+            totals.tests,
+            totals.projections,
+            totals.reverse_cells,
+            mask_bytes as u64,
+        ]);
+        let tile = effective_tile_size(
+            options.internal_width(),
+            options.internal_height(),
+            options.tile_size,
+        );
+        // Mesh reports include backfaces; render triangles exclude them.
+        let mut mesh = totals.mesh;
+        mipmaps.check()?;
+        g.inventory(&mut mesh);
+        let [opaque, cutout, glass] = totals.backfaces;
+        let culled = opaque + cutout + glass;
+        mesh.opaque_quads += opaque;
+        mesh.cutout_quads += cutout;
+        mesh.translucent_quads += glass;
+        mesh.quads += culled;
+        mesh.vertices += 4 * culled;
+        let mut output = RenderOutput {
+            width: options.width,
+            height: options.height,
+            rgba,
+            statistics: RenderStatistics {
+                width: options.width,
+                height: options.height,
+                internal_width: options.internal_width(),
+                internal_height: options.internal_height(),
+                supersample: options.supersample,
+                backend_used: crate::RenderBackend::Cpu,
+                tiles: u64::from(options.internal_width().div_ceil(tile))
+                    * u64::from(options.internal_height().div_ceil(tile)),
+                triangles: (mesh.quads - culled) * 2,
+                culled_backfaces: culled,
+                opaque_triangles: (mesh.opaque_quads - opaque) * 2,
+                cutout_triangles: (mesh.cutout_quads - cutout) * 2,
+                translucent_triangles: (mesh.translucent_quads - glass) * 2,
+                textured_triangles: totals.textured * 2,
+                pixels_tested: totals.tests,
+                pixels_written: totals.hits,
+                ..Default::default()
+            },
+        };
+        if let Some(index) = &g.entities {
+            merge_page_statistics(&mut output.statistics, &index.stats);
+            merge_page_statistics(&mut output.statistics, &totals.entities);
+        }
+        if let Some(limits) = limits {
+            for (n, max, unit) in [
+                (mesh.quads, limits.max_quads, "quads"),
+                (mesh.vertices, limits.max_vertices, "vertices"),
+            ] {
+                if n > max as u64 {
+                    return Err(RenderError::new(
+                        crate::RenderErrorCode::MeshLimitExceeded,
+                        format!("mesh exceeds {max} {unit}"),
+                    ));
+                }
+            }
+        }
+        if let Some(prepared) = prepared {
+            prepared.add_supplement_statistics(&mut mesh);
+        }
+        count::finish(&mut mesh, progress, strips as u64);
+        Ok((output, mesh))
+    }
+}
+impl Grid<'_> {
+    #[inline]
+    fn lookup(&self, p: Pos) -> Option<usize> {
+        if let [r] = self.scene.regions.as_slice() {
+            let slot = blockscope_mesh::region_palette_id(r, p)?;
+            return Some(self.palette[slot as usize]);
+        }
+        if let Some(a) = &self.address {
+            return a.get(self, p);
+        }
+        let (id, slot) = self.index.cell(p)?;
+        Some(self.ids[&self.scene.regions[id].palette[slot as usize]])
+    }
+    fn order(&self, p @ [x, y, z]: Pos, face: usize) -> [i64; 8] {
+        if x == i64::MAX {
+            return [x, 0, 0, 0, 0, 0, 0, face as i64];
+        }
+        let region = if self.scene.regions.len() == 1 {
+            0
+        } else {
+            self.index.cell(p).unwrap().0 as i64
+        };
+        [
+            x >> 4,
+            y >> 4,
+            z >> 4,
+            region,
+            y & 15,
+            z & 15,
+            x & 15,
+            face as i64,
+        ]
+    }
+    fn colors(&self, f: &Face, p: Pos) -> [Color; 4] {
+        let Some(face) = f.cull.filter(|_| f.ao) else {
+            return [f.colors[3]; 4];
+        };
+        let (s, t) = face.tangents();
+        let solid = |p| self.lookup(p).is_some_and(|id| self.models[id].solid);
+        f.vertices.map(|q| {
+            if ![0., 1.].contains(&q[s]) || ![0., 1.].contains(&q[t]) {
+                return f.colors[3];
+            }
+            let mut center: Pos = std::array::from_fn(|j| p[j] + face.offset()[j]);
+            let mut side = center;
+            side[s] += if q[s] == 0. { -1 } else { 1 };
+            let first = solid(side);
+            center[t] += if q[t] == 0. { -1 } else { 1 };
+            let second = solid(center);
+            side[t] = center[t];
+            let ao = if first && second {
+                0
+            } else {
+                3 - first as usize - second as usize - solid(side) as usize
+            };
+            f.colors[ao]
+        })
+    }
+}

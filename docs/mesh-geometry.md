@@ -105,7 +105,9 @@ blockscope mesh model.litematic --no-entities --no-block-entity-details --json
 blockscope mesh model.litematic --obj model.obj --ply model.ply
 ```
 
-`blocksVisited` counts cells owned by a region after overlap resolution on candidate pages, including air. `blocksRendered` counts non-air cells before face culling, even fully enclosed blocks. Entities add pages, quads, and vertices, not block counts. `vertices = 4 × quads`, and the three layer counts should sum to `quads`. See `renderReport` for supplemental content.
+For default native full-frame CPU stills with streaming, `blocksVisited` and `blocksRendered` both count non-air cells after region overlap resolution. `unknownBlocks` counts those cells with `known = false`. Later regions win, including air. All three counts are independent of the view. Earlier candidate-page and visibility filters could include air or omit hidden blocks. `pages` still counts processed block pages plus supplemental pages: sampled pages for direct traversal and pages with faces for page projection.
+
+For full meshes and explicit mesh options, `blocksVisited` counts cells owned by a region after overlap resolution on candidate pages, including air. `blocksRendered` counts non-air cells before face culling, even fully enclosed blocks. Entities add pages, quads, and vertices, not block counts. `vertices = 4 × quads`, and the three layer counts should sum to `quads`. See `renderReport` for supplemental content.
 
 `MeshLimits` defaults to 65,536 pages, 5,000,000 quads, and 20,000,000 vertices. By default the CLI takes the smaller of the quad cap and `suggestedMaxQuads` from `blockscope capacity --json`, adjusting the vertex cap accordingly. Blocks and extra geometry share the budget. Indexing candidate pages can already hit the page cap. Block mesh limits return `PAGE_LIMIT_EXCEEDED` or `MESH_LIMIT_EXCEEDED`. An unrepresentable page key or origin returns `COORDINATE_OVERFLOW`. The CLI exits with code 2.
 

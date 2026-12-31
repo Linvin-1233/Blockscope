@@ -6,7 +6,7 @@ use blockscope_scene::Entity;
 pub(crate) struct Templates(Vec<Vec<Option<Template>>>);
 
 pub(crate) struct Template {
-    pub(super) mode: FaceMode,
+    pub(crate) mode: FaceMode,
     pub(crate) scale: Option<[f32; 3]>,
     pub(crate) offset: [f64; 3],
     pub(crate) quads: Vec<EntityQuad>,
@@ -31,7 +31,8 @@ impl Templates {
                     if remaining == 0 {
                         break;
                     }
-                    let template = Template::build(entity, version, inputs, offsets, remaining);
+                    let template =
+                        Template::build(entity, version, inputs, offsets, remaining, None);
                     if let Some(t) = &template {
                         remaining -= t.quads.len();
                     }
@@ -49,12 +50,13 @@ impl Templates {
 }
 
 impl Template {
-    fn build(
+    pub(crate) fn build(
         entity: &Entity,
         version: i32,
         inputs: &EntityMeshInputs<'_>,
         offsets: TextureOffsets,
         remaining: usize,
+        scale_override: Option<[f32; 3]>,
     ) -> Option<Self> {
         let resolved = inputs.entities.resolved(entity, version);
         let VariantModel::Display(display) = &resolved.variant.model else {
@@ -82,7 +84,7 @@ impl Template {
             offsets.text,
             version,
             offset.map(|v| -v),
-            None,
+            scale_override,
             |quad, scale| {
                 mode = FaceMode::Display(scale);
                 if quads.len() >= remaining || quad.billboard != BillboardMode::None {

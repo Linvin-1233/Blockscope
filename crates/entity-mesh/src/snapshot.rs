@@ -19,7 +19,7 @@ use blockscope_mesh::BillboardMode;
 use blockscope_scene::{Bounds, Scene};
 use blockscope_text::TextSnapshot;
 mod templates;
-pub(crate) use templates::Templates;
+pub(crate) use templates::{Template, Templates};
 
 pub struct EntityMeshInputs<'a> {
     pub materials: Option<&'a MaterialSnapshot>,

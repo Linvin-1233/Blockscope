@@ -128,8 +128,8 @@ MP4 和 GIF 必须提供 `animation`，省略 `views` 和顶层 `elevation`，`s
 | 成功结果字段 | 语义 |
 | --- | --- |
 | `inputHash`、`sceneHash`、`cacheHit` | 分别是原始文件哈希、解析后的场景哈希和是否复用了已解析场景。场景哈希不是成品哈希。命中时 `parseMs` 为 0，只有复用完整网格时 `meshMs` 才为 0。 |
-| `timings` | `parseMs`、`meshMs`、`renderMs`、`pngMs` 或 `encodeMs`、`totalMs`，均为毫秒。`totalMs` 只涵盖本次工作进程处理，不含监督进程的等待和此前尝试。流式 PNG 视角按顺序渲染。完整网格的多个视角可并行，不能把各图耗时相加当作总耗时。流式 CPU 视角下，`meshMs` 是独占绘制区间之外的墙钟时间，包含建模以及与建模重叠的投机投影窗口；`renderMs` 是该独占绘制时间，并含渲染器设置与收尾。诊断细项 `project` 计入每次投影尝试，包括批次合并后被舍弃的投机工作，因此细项不能与 `meshMs`/`renderMs` 或彼此直接相加。 |
-| `statistics` | `triangles`、`culledBackfaces`、`textures`、`backendUsed`。多视角取最后一个视角，视频取第一帧；不是全任务累计值。 |
+| `timings` | `parseMs`、`meshMs`、`renderMs`、`pngMs` 或 `encodeMs`、`totalMs`，均为毫秒。`totalMs` 只涵盖本次工作进程处理，不含监督进程的等待和此前尝试。流式 PNG 视角按顺序渲染。完整网格的多个视角可并行，不能把各图耗时相加当作总耗时。默认原生 CPU 全帧流式静图的 `meshMs` 包含一次性准备。每个视角的索引构建、走访或逐页投影、统计及图像合成均计入 `renderMs`。 |
+| `statistics` | `triangles`、`culledBackfaces`、`textures`、`backendUsed`。多视角取最后一个视角，视频取第一帧；不是全任务累计值。 跳过的隐藏几何不计入面或三角形统计。 |
 | `renderReport` | 独立于解析清单的报告，`schemaVersion` 为 1。`content` 给出实际开关，`renderBounds` 用 `min` 和 `maxExclusive` 表示取景范围，`entities` 统计补充网格，`backendUsed` 给出实际渲染后端。 |
 | `renderReport.resources`、`renderReport.diagnostics` | 前者含 `materials`、`entities`、`items`、`text` 和 `missingTexturePaths`；后者是有序诊断列表。即使 `ok` 为 `true`，也可能有资源缺失或内容被跳过。 |
 

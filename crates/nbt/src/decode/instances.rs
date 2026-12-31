@@ -33,19 +33,35 @@ impl EntityInstance {
     }
 }
 
+// Consecutive placements often have the same leading fields. Retain only
+// offsets into the previous key, never a reference into the input window.
+#[derive(Default)]
+struct Prefix {
+    bytes: usize,
+    tags: usize,
+    display: bool,
+}
+
 impl Decoder<'_> {
     fn instance_key(
         &mut self,
         depth: usize,
         key: &mut Vec<u8>,
+        prefix: &mut Prefix,
         scale: &mut Option<[f32; 3]>,
         filter: impl NbtFilter,
     ) -> Option<[f64; 3]> {
-        self.check_tags(depth, 1).ok()?;
         let mut position = None;
-        let mut display = false;
         let mut scale_start = None;
-        key.clear();
+        if !self.data.current.starts_with(&key[..prefix.bytes]) {
+            *prefix = Prefix::default();
+        }
+        // Same list depth, limits and path filter. Charge the validated
+        // prefix again, including the enclosing compound's tag.
+        self.check_tags(depth, prefix.tags.max(1)).ok()?;
+        self.pos = prefix.bytes;
+        key.truncate(prefix.bytes);
+        let mut display = prefix.display;
         loop {
             let start = self.pos;
             let tag = self.read_tag_type().ok()?;
@@ -72,6 +88,20 @@ impl Decoder<'_> {
             let child = filter.instance_field(name);
             let payload = self.pos;
             if pos || uuid {
+                // Only an unmodified prefix can be compared to the wire.
+                // No dropped fields, position or normalized scale may precede it.
+                if prefix.bytes == 0
+                    && start == key.len()
+                    && start != 0
+                    && scale_start.is_none()
+                    && position.is_none()
+                {
+                    *prefix = Prefix {
+                        bytes: start,
+                        tags: self.tag_count,
+                        display,
+                    };
+                }
                 self.skip_payload(tag, depth + 1).ok()?;
             } else {
                 // Entity selection depends only on the field path. Apply the
@@ -177,6 +207,7 @@ impl Decoder<'_> {
         let mut instances = Vec::new();
         let mut templates = HashMap::<Vec<u8>, u32>::new();
         let mut key = Vec::new();
+        let mut prefix = Prefix::default();
         let before = self.total_bytes;
         for i in 0..len {
             if instances.len() == instances.capacity() {
@@ -193,7 +224,7 @@ impl Decoder<'_> {
             let (position, tags, bytes) = {
                 let mut probe = Decoder::with_input(Input::borrowed(window), self.limits);
                 (
-                    probe.instance_key(depth, &mut key, &mut scale, filter),
+                    probe.instance_key(depth, &mut key, &mut prefix, &mut scale, filter),
                     probe.tag_count,
                     probe.pos,
                 )

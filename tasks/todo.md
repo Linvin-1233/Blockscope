@@ -1,3 +1,9 @@
+## CPU still integration
+
+- [x] Rebase the unified traversal on #62 and #63.
+- [ ] Reuse scene preparation, occupancy and ordered PNG output.
+- [ ] Compare decoded pixels, time and memory with main.
+
 ## Windows 4K CPU 匯出
 
 - [x] Windows 11／i9-14900HX 的 4K SS2 CPU 匯出：S3 預設走 Rows 落盤；S1 不落盤。
@@ -17,6 +23,50 @@
 - [x] B3 加载的细节分段后仍超限时恢复概览，改变视角后能重新加载。
 - [x] B4 平移后滚轮仍能放大到纹理细节，Home 复位，I 切开方块。
 - [x] B5 从指定角度开始旋转，按实际呈现帧数退出。
+
+## General CPU stills
+
+- [x] B1 Check work under single block, placement, material and scale changes.
+- [x] B2 Keep work linear for deep glass and preserve exact far layers.
+- [x] B3 Bound phase storage across equivalent states.
+- [x] B4 Match page coverage at extreme zoom.
+- [x] Measure slice traversal and reverse glass before changing the spatial index.
+- [x] Limit axial runs by column and stream deep glass in reverse order.
+- [x] Compare decoded pixels on new random inputs and the small schematic corpus.
+
+## CPU still review
+
+- [x] B1 Keep foreground sheets across display instancing.
+- [x] B2 Ignore fully transparent faces when choosing the glass sort key.
+- [x] B3 Preserve even the farthest contributing low-alpha layer.
+- [x] B4 Respect catalog suppression and prepared geometry limits.
+- [x] B5 Count winning non-air blocks before reporting completion.
+- [x] Compare supported camera angles and 47 small drawings, including a separate FlyingDutchman check.
+- [x] Compare performance curves, decoded images and corpus; run workspace, GPU and wasm checks.
+- [ ] Keep the low-alpha doubling curve within 1.5 through 16,384 layers.
+- [x] Measure render, bench, serve and animate batches at 2, 8 and 33 frames.
+- [ ] Reuse view-independent placement and model data within the scene cache budget.
+- [ ] Close the remaining multi-view time gaps and repeat the affected comparisons.
+
+## CPU entity stills
+
+- [x] B1 Respect opaque depth across terrain, fluids and supplemental geometry.
+- [x] B2 Preserve submission order at equal depths.
+- [x] B3 Blend translucent displays and glass in the original order.
+- [x] B4 Preserve text coverage, including billboards.
+- [x] Compare complete renders, diagnostics, time and peak memory against main.
+- [x] Document sampled pages and the proposed camera-independent block counts.
+- [ ] Keep adjacent workload ratios within 1.5 for dense rotated displays and signs.
+
+## CPU block stills
+
+- [x] Compare seeded mixed blocks against the page renderer, including fluid surfaces.
+- [x] Bound glass storage per sample and enable eligible CPU streams.
+- [ ] Compare pixels, time and memory on the benchmark hosts.
+
+## Pull prototype
+
+- [x] Measure exact packet traversal against main on Heavy, ordinary and extreme builds.
 
 ## 舊版投影
 

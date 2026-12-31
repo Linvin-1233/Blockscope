@@ -15,13 +15,13 @@ categories = ["games", "graphics", "rendering"]
 default = []
 # Offscreen wgpu rasterizer. Disabled by default so deployments that only need
 # the CPU path do not link GPU drivers.
-gpu = ["dep:wgpu", "dep:pollster", "dep:bytemuck", "dep:blockscope-entity-mesh", "dep:objc2-metal"]
+gpu = ["dep:wgpu", "dep:pollster", "dep:bytemuck", "dep:objc2-metal"]
 # Cost-attribution diagnostics (`crates/render/src/visibility`). Disabled by
 # default so the crate's public API is unchanged unless a caller asks for it.
 diagnostics = []
 
 [dependencies]
-blockscope-entity-mesh = { path = "../entity-mesh", version = "0.6.1", optional = true }
+blockscope-entity-mesh = { path = "../entity-mesh", version = "0.6.1" }
 bytemuck = { workspace = true, optional = true }
 blockscope-material = { path = "../material", version = "0.6.1" }
 blockscope-mesh = { path = "../mesh", version = "0.6.1" }

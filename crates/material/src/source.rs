@@ -1,14 +1,14 @@
 use crate::{MaterialError, MaterialErrorCode};
-use std::cell::RefCell;
 use std::fs::{self, File};
-use std::io::{Cursor, Read, Seek};
+use std::io::{BufReader, Cursor, Read, Seek};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use zip::ZipArchive;
 
 const MAX_ASSET_BYTES: usize = 8 * 1024 * 1024;
 
-type InMemoryArchive = RefCell<ZipArchive<Cursor<Arc<[u8]>>>>;
+type Archive<R> = Arc<Mutex<ZipArchive<R>>>;
+type InMemoryArchive = Archive<Cursor<Arc<[u8]>>>;
 
 /// Shared by a source group, not by the runtime. Inactive groups retain no
 /// request policy, so long-lived asset caches can serve later requests.
@@ -172,48 +172,31 @@ impl TextureBudget {
 /// Ordered asset lookup: overlay layers first, then the base source.
 pub struct AssetSource {
     layers: Vec<Layer>,
-    recipes: Vec<Recipe>,
     texture_budget: TextureBudget,
 }
 
+#[derive(Clone)]
 enum Layer {
     Dir(PathBuf),
-    Zip(RefCell<ZipArchive<File>>),
+    Zip(Archive<BufReader<File>>),
     ZipBytes(InMemoryArchive),
-}
-
-enum Recipe {
-    Dir(PathBuf),
-    Zip(PathBuf),
-    ZipBytes(Arc<[u8]>),
 }
 
 impl AssetSource {
     pub fn new() -> Self {
         Self {
             layers: Vec::new(),
-            recipes: Vec::new(),
             texture_budget: TextureBudget::default(),
         }
     }
 
-    /// Recreate independent readers over the same layers, sharing compressed in-memory bytes.
+    /// Fork the overlay list and share the open archives. Each lookup holds
+    /// the reader through decompression, so seeks cannot interleave.
     pub fn fork(&self) -> Result<Self, MaterialError> {
-        let mut source = Self::new();
-        source.texture_budget = self.texture_budget.clone();
-        for recipe in &self.recipes {
-            match recipe {
-                Recipe::Dir(path) => source.add_dir(path)?,
-                Recipe::Zip(path) => source.add_jar(path)?,
-                Recipe::ZipBytes(bytes) => {
-                    source
-                        .layers
-                        .push(Layer::ZipBytes(open_zip_bytes(Arc::clone(bytes))?));
-                    source.recipes.push(Recipe::ZipBytes(Arc::clone(bytes)));
-                }
-            }
-        }
-        Ok(source)
+        Ok(Self {
+            layers: self.layers.clone(),
+            texture_budget: self.texture_budget.clone(),
+        })
     }
 
     /// Limit decoded/generated texture allocations across this source and all
@@ -239,14 +222,12 @@ impl AssetSource {
             )));
         }
         self.layers.push(Layer::Dir(path.to_path_buf()));
-        self.recipes.push(Recipe::Dir(path.to_path_buf()));
         Ok(())
     }
 
     /// Append a base layer.
     pub fn add_jar(&mut self, path: &Path) -> Result<(), MaterialError> {
         self.layers.push(Layer::Zip(open_zip(path)?));
-        self.recipes.push(Recipe::Zip(path.to_path_buf()));
         Ok(())
     }
 
@@ -257,9 +238,7 @@ impl AssetSource {
     /// assets or object-storage binding.
     pub fn add_zip_bytes(&mut self, bytes: Vec<u8>) -> Result<(), MaterialError> {
         let bytes: Arc<[u8]> = bytes.into();
-        self.layers
-            .push(Layer::ZipBytes(open_zip_bytes(Arc::clone(&bytes))?));
-        self.recipes.push(Recipe::ZipBytes(bytes));
+        self.layers.push(Layer::ZipBytes(open_zip_bytes(bytes)?));
         Ok(())
     }
 
@@ -267,8 +246,7 @@ impl AssetSource {
     pub fn add_overlay_zip_bytes(&mut self, bytes: Vec<u8>) -> Result<(), MaterialError> {
         let bytes: Arc<[u8]> = bytes.into();
         self.layers
-            .insert(0, Layer::ZipBytes(open_zip_bytes(Arc::clone(&bytes))?));
-        self.recipes.insert(0, Recipe::ZipBytes(bytes));
+            .insert(0, Layer::ZipBytes(open_zip_bytes(bytes)?));
         Ok(())
     }
 
@@ -281,14 +259,12 @@ impl AssetSource {
             )));
         }
         self.layers.insert(0, Layer::Dir(path.to_path_buf()));
-        self.recipes.insert(0, Recipe::Dir(path.to_path_buf()));
         Ok(())
     }
 
     /// Add an overlay zip or jar in front of the existing layers.
     pub fn add_overlay_zip(&mut self, path: &Path) -> Result<(), MaterialError> {
         self.layers.insert(0, Layer::Zip(open_zip(path)?));
-        self.recipes.insert(0, Recipe::Zip(path.to_path_buf()));
         Ok(())
     }
 
@@ -427,11 +403,11 @@ fn list_dir(
 }
 
 fn list_zip<R: Read + Seek>(
-    archive: &RefCell<ZipArchive<R>>,
+    archive: &Archive<R>,
     prefix: &str,
     paths: &mut std::collections::BTreeSet<String>,
 ) -> Result<(), MaterialError> {
-    let archive = archive.borrow();
+    let archive = archive.lock().expect("archive reader poisoned");
     for name in archive.file_names() {
         let Ok(name) = name else {
             continue;
@@ -489,11 +465,11 @@ fn dir_candidates(root: &Path, path: &str) -> Vec<PathBuf> {
 }
 
 fn read_zip<R: Read + Seek>(
-    archive: &RefCell<ZipArchive<R>>,
+    archive: &Archive<R>,
     path: &str,
     max_bytes: usize,
 ) -> Result<Option<Vec<u8>>, MaterialError> {
-    let mut archive = archive.borrow_mut();
+    let mut archive = archive.lock().expect("archive reader poisoned");
 
     for candidate in zip_candidates(path) {
         let entry = match archive.by_name(&candidate) {
@@ -555,16 +531,16 @@ fn zip_candidates(path: &str) -> Vec<String> {
     candidates
 }
 
-fn open_zip(path: &Path) -> Result<RefCell<ZipArchive<File>>, MaterialError> {
+fn open_zip(path: &Path) -> Result<Archive<BufReader<File>>, MaterialError> {
     let file = File::open(path)
         .map_err(|error| MaterialError::read(format!("cannot open {}: {error}", path.display())))?;
-    let archive = ZipArchive::new(file).map_err(|error| {
+    let archive = ZipArchive::new(BufReader::new(file)).map_err(|error| {
         MaterialError::new(
             MaterialErrorCode::UnsupportedSource,
             format!("{} is not a readable jar/zip: {error}", path.display()),
         )
     })?;
-    Ok(RefCell::new(archive))
+    Ok(Arc::new(Mutex::new(archive)))
 }
 
 fn open_zip_bytes(bytes: Arc<[u8]>) -> Result<InMemoryArchive, MaterialError> {
@@ -574,7 +550,7 @@ fn open_zip_bytes(bytes: Arc<[u8]>) -> Result<InMemoryArchive, MaterialError> {
             format!("resource pack is not a readable zip: {error}"),
         )
     })?;
-    Ok(RefCell::new(archive))
+    Ok(Arc::new(Mutex::new(archive)))
 }
 
 fn normalize_report_path(path: &str) -> Result<String, MaterialError> {

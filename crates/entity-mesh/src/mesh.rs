@@ -50,6 +50,37 @@ pub struct EntityMeshStatistics {
 }
 
 impl EntityMeshStatistics {
+    pub(crate) fn merge(&mut self, other: Self) {
+        self.entities += other.entities;
+        self.rendered += other.rendered;
+        self.block_entities += other.block_entities;
+        self.rendered_block_entities += other.rendered_block_entities;
+        self.unknown += other.unknown;
+        self.parts += other.parts;
+        self.boxes += other.boxes;
+        self.quads += other.quads;
+        self.vertices += other.vertices;
+        self.pages += other.pages;
+        self.opaque_quads += other.opaque_quads;
+        self.cutout_quads += other.cutout_quads;
+        self.translucent_quads += other.translucent_quads;
+        self.attachments += other.attachments;
+        self.special += other.special;
+        self.billboards += other.billboards;
+        self.missing_models += other.missing_models;
+        self.missing_textures += other.missing_textures;
+        self.missing_special_handlers += other.missing_special_handlers;
+        self.unsupported_displays += other.unsupported_displays;
+        self.malformed += other.malformed;
+        self.by_kind.parts += other.by_kind.parts;
+        self.by_kind.block += other.by_kind.block;
+        self.by_kind.item += other.by_kind.item;
+        self.by_kind.painting += other.by_kind.painting;
+        self.by_kind.billboard += other.by_kind.billboard;
+        self.by_kind.display += other.by_kind.display;
+        self.by_kind.special += other.by_kind.special;
+    }
+
     pub(crate) fn add_quad(&mut self, layer: RenderLayer) {
         self.quads += 1;
         self.vertices += 4;
@@ -172,13 +203,22 @@ impl<R: PartialEq> PageIndex<R> {
         origin: [i32; 3],
         record: R,
     ) -> Result<(), EntityMeshError> {
-        limits.check_push(self.quads, &self.pages, origin)?;
+        self.push_many(limits, origin, record, 1)
+    }
+    pub(crate) fn push_many(
+        &mut self,
+        limits: &EntityMeshLimits,
+        origin: [i32; 3],
+        record: R,
+        n: usize,
+    ) -> Result<(), EntityMeshError> {
+        limits.check_push(self.quads.saturating_add(n - 1), &self.pages, origin)?;
         let (count, records) = self.pages.entry(origin).or_default();
-        *count += 1;
+        *count += n;
         if records.last() != Some(&record) {
             records.push(record);
         }
-        self.quads += 1;
+        self.quads += n;
         Ok(())
     }
 }

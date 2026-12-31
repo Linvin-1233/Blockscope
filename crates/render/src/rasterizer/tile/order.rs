@@ -13,6 +13,8 @@ struct Fragment {
 pub(in crate::rasterizer) struct Samples {
     lists: Vec<Vec<Fragment>>,
     triangle: usize,
+    collected: Vec<(usize, Fragment)>,
+    collecting: bool,
 }
 
 impl Samples {
@@ -24,7 +26,19 @@ impl Samples {
         t: &Triangle,
         mut emit: impl FnMut(usize, f64, [f32; 4]),
     ) {
-        self.lists.resize_with(tile.colors.len(), Vec::new);
+        self.collect_pass(tile, t, |i, d, c, additive| {
+            debug_assert!(!additive);
+            emit(i, d, c);
+        });
+    }
+
+    pub(in crate::rasterizer) fn collect_pass(
+        &mut self,
+        tile: &mut TileBuffer<'_>,
+        t: &Triangle,
+        mut emit: impl FnMut(usize, f64, [f32; 4], bool),
+    ) {
+        self.collecting = true;
         let (points, plane) = t.cpu_geometry(tile.camera);
         tile.rasterize_triangle_impl::<true, true, false>(
             &points,
@@ -36,26 +50,29 @@ impl Samples {
             t.sampling,
             Some(self),
         );
-        for (i, list) in self.lists.iter_mut().enumerate() {
-            if let Some(hit) = list.pop() {
-                debug_assert!(!hit.additive);
-                emit(i, hit.depth, hit.color);
-            }
+        self.collecting = false;
+        for (i, hit) in self.collected.drain(..) {
+            emit(i, hit.depth, hit.color, hit.additive);
         }
     }
 
     pub(super) fn push(&mut self, index: usize, depth: f64, color: [f32; 4], additive: bool) {
         // Both tile sorting and row replay must ignore invisible coverage.
         // Additive passes use RGB even when their source alpha is zero.
-        if !additive && color[3] <= 0. {
+        if !contributes(color[3], additive) {
             return;
         }
-        self.lists[index].push(Fragment {
+        let fragment = Fragment {
             depth,
             color,
             additive,
             triangle: self.triangle,
-        });
+        };
+        if self.collecting {
+            self.collected.push((index, fragment));
+        } else {
+            self.lists[index].push(fragment);
+        }
     }
 }
 
@@ -74,21 +91,8 @@ impl TileBuffer<'_> {
                     })
             })
         {
-            visible.sort_unstable_by(|(i, a), (j, b)| {
-                b.depth_key.total_cmp(&a.depth_key).then_with(|| i.cmp(j))
-            });
-            for (_, t) in visible {
-                let (points, plane) = t.cpu_geometry(self.camera);
-                self.rasterize_triangle::<true>(
-                    &points,
-                    &t.colors(),
-                    &t.uvs(),
-                    t.texture,
-                    RenderLayer::Translucent,
-                    plane,
-                    t.sampling,
-                );
-            }
+            Self::sort_glass(visible);
+            self.draw_sorted_glass(visible);
             return;
         }
         // Limit scratch space even when the spill reader returns a deep tile.
@@ -122,6 +126,27 @@ impl TileBuffer<'_> {
             };
             tile.draw_samples(visible, &mut samples);
             start = end;
+        }
+    }
+
+    pub(in crate::rasterizer) fn sort_glass(visible: &mut [(usize, &Triangle)]) {
+        visible.sort_unstable_by(|(i, a), (j, b)| {
+            b.depth_key.total_cmp(&a.depth_key).then_with(|| i.cmp(j))
+        });
+    }
+
+    pub(in crate::rasterizer) fn draw_sorted_glass(&mut self, visible: &[(usize, &Triangle)]) {
+        for (_, t) in visible {
+            let (points, plane) = t.cpu_geometry(self.camera);
+            self.rasterize_triangle::<true>(
+                &points,
+                &t.colors(),
+                &t.uvs(),
+                t.texture,
+                RenderLayer::Translucent,
+                plane,
+                t.sampling,
+            );
         }
     }
 
