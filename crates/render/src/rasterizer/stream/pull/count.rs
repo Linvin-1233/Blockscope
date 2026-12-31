@@ -3,19 +3,20 @@ use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 type Page = [AtomicU64; 64];
 type Entry = (Pos, Arc<Page>);
+type Shard = Mutex<HashMap<Pos, Arc<Page>>>;
 const SHARDS: usize = 256;
 
 // Workers share the same owner bits. Hold recent pages across packets
 // so only cache misses take a directory lock.
 pub(super) struct Seen {
-    pages: Vec<Mutex<HashMap<Pos, Arc<Page>>>>,
+    pages: Box<[Shard; SHARDS]>,
 }
 
-pub(super) struct Cache(Vec<Option<Entry>>);
+pub(super) struct Cache(Box<[Option<Entry>; SHARDS]>);
 
 impl Default for Cache {
     fn default() -> Self {
-        Self(vec![None; SHARDS])
+        Self(Box::new(std::array::from_fn(|_| None)))
     }
 }
 
@@ -35,7 +36,7 @@ impl Seen {
     }
     pub(super) fn new() -> Self {
         Self {
-            pages: (0..SHARDS).map(|_| Mutex::default()).collect(),
+            pages: Box::new(std::array::from_fn(|_| Mutex::default())),
         }
     }
 
@@ -50,14 +51,19 @@ impl Seen {
         {
             return mark(bits.as_ref(), local);
         }
+        let (_, bits) = slot.insert((page, self.load(i, page, pages)));
+        mark(bits.as_ref(), local)
+    }
+
+    // Keep locking, allocation and table growth out of the per-hit loop.
+    #[inline(never)]
+    fn load(&self, i: usize, page: Pos, pages: &mut u64) -> Arc<Page> {
         let mut shard = self.pages[i].lock().unwrap();
         let bits = shard.entry(page).or_insert_with(|| {
             *pages += 1;
             Arc::new(std::array::from_fn(|_| AtomicU64::new(0)))
         });
-        let (_, bits) = slot.insert((page, Arc::clone(bits)));
-        drop(shard);
-        mark(bits.as_ref(), local)
+        Arc::clone(bits)
     }
 }
 
