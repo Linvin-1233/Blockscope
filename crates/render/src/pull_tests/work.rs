@@ -1,5 +1,198 @@
 use super::*;
 use blockscope_scene::Scene;
+thread_local! { pub(crate) static INDEX_BYTES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
+
+#[test]
+fn sparse_distance() {
+    let mut prev = None;
+    for gap in [255, 511, 1023, 2047, 2048, 4095] {
+        let scene = support::scene(
+            [0, gap]
+                .map(|i| support::region(&format!("r{i}"), [i; 3], [1; 3], &PALETTE, &[3]))
+                .into(),
+        );
+        measure(scene, &view(2048, 2048), None);
+        let bytes = INDEX_BYTES.get();
+        if let Some(last) = prev {
+            assert!(
+                bytes <= last + (1 << 20),
+                "gap {gap}: index {last} -> {bytes}"
+            );
+        }
+        prev = Some(bytes);
+    }
+}
+
+fn cutout() -> (tempfile::TempDir, blockscope_material::MaterialSet) {
+    let dir = tempfile::tempdir().unwrap();
+    support::cutout_pack(dir.path());
+    let mut source = blockscope_material::AssetSource::new();
+    source.add_dir(dir.path()).unwrap();
+    (dir, blockscope_material::MaterialSet::open(source).unwrap())
+}
+
+#[test]
+fn axial_material_edit() {
+    let (_dir, m) = cutout();
+    let mut values = vec![0; 32 * 8 * 512];
+    let mut sample = |slot| {
+        values[0] = slot;
+        let scene = support::scene(vec![support::region(
+            "r",
+            [0; 3],
+            [32, 8, 512],
+            &["minecraft:stone", "minecraft:gold_block"],
+            &values,
+        )]);
+        measure(scene, &view(256, 64), Some(&m))
+    };
+    continuous(sample(0), sample(1));
+}
+
+#[test]
+fn adjacent_glass_layers() {
+    let (_dir, m) = glass_pack(1);
+    let mut o = view(32, 32);
+    o.texture_filter = blockscope_material::TextureFilter::Linear;
+    let mut last = None;
+    for n in 16..=96 {
+        let v: Vec<_> = (0..n).map(|i| 1 + i % 2).collect();
+        let w = measure(terrain([1, 1, n], &v), &o, Some(&m));
+        if let Some(prev) = last {
+            continuous(prev, w);
+        }
+        last = Some(w);
+    }
+}
+
+#[test]
+fn adjacent_zoom() {
+    let (_dir, m) = glass_pack(88);
+    let (_holes, holes) = cutout();
+    for (name, materials) in [("stone", &m), ("stone", &holes), ("red_stained_glass", &m)] {
+        let scene = support::scene(vec![support::region(
+            "wall",
+            [0; 3],
+            [256, 64, 1],
+            &[&format!("minecraft:{name}")],
+            &[0; 16384],
+        )]);
+        let mut o = view(96, 48);
+        o.yaw = 45.;
+        o.elevation = 30.;
+        let fit = crate::Camera::new(&scene.bounds, &o).unwrap().scale();
+        let prep = blockscope_entity_mesh::prepare_scene_stream(
+            &scene,
+            Some(materials),
+            &MeshLimits::default(),
+            Default::default(),
+        )
+        .unwrap();
+        let mut last = None;
+        for i in 0..=320 {
+            let scale = 0.1 * 640f64.powf(i as f64 / 320.);
+            o.camera_zoom = Some(scale / fit);
+            StreamingRenderer::pull_prepared(&o, &prep, None).unwrap();
+            let w = work();
+            if let Some(prev) = last {
+                continuous(prev, w);
+            }
+            last = Some(w);
+        }
+    }
+}
+
+#[test]
+fn overlapping_overhangs() {
+    let mut o = view(96, 64);
+    o.camera_zoom = Some(0.25);
+    let mut reference = None;
+    for n in 1..=4 {
+        let scene = support::scene(
+            (0..n)
+                .map(|i| support::region(&format!("r{i}"), [0; 3], [1; 3], &["test:reach"], &[0]))
+                .collect(),
+        );
+        let image = StreamingRenderer::pull(
+            &scene,
+            &o,
+            &Mixed(Default::default()),
+            &TextureSet::new(),
+            None,
+        )
+        .unwrap()
+        .0;
+        let alpha = image.rgba.chunks_exact(4).map(|c| c[3]).max().unwrap();
+        assert_eq!(alpha, 88);
+        assert_eq!(
+            reference.get_or_insert_with(|| image.rgba.clone()),
+            &image.rgba
+        );
+    }
+}
+
+#[test]
+fn deferred_display_blends_once() {
+    use blockscope_nbt::{NbtCompound, NbtValue};
+    let (dir, _) = glass_pack(88);
+    let textures = dir.path().join("assets/minecraft/textures");
+    let dragon = textures.join("entity/enderdragon");
+    std::fs::create_dir_all(&dragon).unwrap();
+    for name in ["dragon.png", "dragon_eyes.png"] {
+        std::fs::copy(
+            textures.join("block/red_stained_glass.png"),
+            dragon.join(name),
+        )
+        .unwrap();
+    }
+    let mut source = blockscope_material::AssetSource::new();
+    source.add_dir(dir.path()).unwrap();
+    let m = blockscope_material::MaterialSet::open(source).unwrap();
+    let mut scene = terrain([1, 1, 65], &(0..65).map(|i| 1 + i % 2).collect::<Vec<_>>());
+    for (id, pos, slot) in [
+        ("block_display", [0.; 3], 3),
+        ("block_display", [0., 0., 65.], 2),
+        ("ender_dragon", [12., 0., 5.], 0),
+    ] {
+        let mut state = NbtCompound::default();
+        state.insert("Name".into(), NbtValue::String(PALETTE[slot].into()));
+        let mut data = NbtCompound::default();
+        data.insert("block_state".into(), NbtValue::Compound(state));
+        scene.regions[0].entities.push(blockscope_scene::Entity {
+            id: format!("minecraft:{id}"),
+            local_pos: pos,
+            rotation: [0.; 2],
+            motion: None,
+            data,
+        });
+    }
+    let scene = support::scene(scene.regions);
+    let prep = blockscope_entity_mesh::prepare_scene_stream(
+        &scene,
+        Some(&m),
+        &MeshLimits::default(),
+        Default::default(),
+    )
+    .unwrap();
+    assert!(prep.textures.has_entity_texture_passes());
+    let o = view(167, 111);
+    let mut old = StreamingRenderer::new(&scene, &o, Some(&prep.textures)).unwrap();
+    let _ = prep
+        .try_stream_pages(None, |p| {
+            old.render_pages(&p).unwrap();
+            std::ops::ControlFlow::<()>::Continue(())
+        })
+        .unwrap();
+    let expected = old.finish().unwrap();
+    let actual = StreamingRenderer::pull_prepared(&o, &prep, None).unwrap().0;
+    for (a, b) in actual
+        .rgba
+        .chunks_exact(4)
+        .zip(expected.rgba.chunks_exact(4))
+    {
+        assert_eq!(a, b);
+    }
+}
 const PALETTE: [&str; 4] = [
     "minecraft:air",
     "minecraft:red_stained_glass",

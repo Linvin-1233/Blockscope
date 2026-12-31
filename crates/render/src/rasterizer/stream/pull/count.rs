@@ -17,6 +17,12 @@ pub(super) struct Seen {
 }
 
 impl Seen {
+    #[cfg(test)]
+    pub(super) fn index_bytes(&self) -> usize {
+        std::mem::size_of_val(&self.pages[..])
+            + std::mem::size_of_val(&self.touched[..])
+            + std::mem::size_of_val(&self.sparse[..])
+    }
     pub(super) fn new(scene: &Scene, subpixel: bool) -> Self {
         let origin = scene.bounds.min.map(|v| v >> 4);
         let size = std::array::from_fn(|j| {

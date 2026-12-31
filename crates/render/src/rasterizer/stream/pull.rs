@@ -538,6 +538,8 @@ impl StreamingRenderer<'_> {
             );
         }
         #[cfg(test)]
+        crate::pull_tests::work::INDEX_BYTES.set(g.seen.index_bytes());
+        #[cfg(test)]
         crate::pull_tests::WORK.set([
             totals.cells,
             totals.faces,

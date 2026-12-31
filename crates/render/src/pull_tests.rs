@@ -88,6 +88,17 @@ impl BlockCatalog for Mixed {
                 blockscope_mesh::Rgba::new(255, 0, 0, 1)
             };
         }
+        if state.name == "test:reach" {
+            block.layer = blockscope_mesh::RenderLayer::Translucent;
+            block.color = blockscope_mesh::Rgba::new(255, 0, 0, 88);
+            let model = Arc::make_mut(&mut block.model);
+            model.is_full_cube = false;
+            for q in &mut model.quads {
+                for v in &mut q.vertices {
+                    v[0] += 20.;
+                }
+            }
+        }
         if state.name == "test:far" {
             let model = Arc::make_mut(&mut block.model);
             model.is_full_cube = false;
@@ -481,7 +492,7 @@ fn compare_entities(mut scene: blockscope_scene::Scene) {
 }
 
 thread_local! { pub(crate) static WORK: std::cell::Cell<[u64;6]> = const { std::cell::Cell::new([0;6]) }; }
-mod work;
+pub(crate) mod work;
 
 fn glass_pack(alpha: u8) -> (tempfile::TempDir, blockscope_material::MaterialSet) {
     let dir = tempfile::tempdir().unwrap();

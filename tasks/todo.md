@@ -3153,3 +3153,9 @@ Apple M5: ordering, arena culling, state culling, and residency timing each
 passed 20 consecutive runs. Compact WBOIT matched exactly at two cameras;
 at the third, one of 9,216 pixels differed by one blue level with the same
 alpha. The remote workspace check, build, and GPU-feature Clippy passed.
+
+## CPU still traversal
+
+- [ ] Blend each deferred sample once and project only the winning overhang.
+- [ ] Check work across zoom, glass depth, material edits and sparse distances.
+- [ ] Compare decoded pixels, time and memory, then update streaming documentation.
