@@ -13,8 +13,8 @@ impl<'a> PageResidencySession<'a> {
         options.validate()?;
         let camera = Camera::new(&scene.bounds, options)?;
         let (_, origin) = super::super::camera_uniform(scene, &camera)?;
-        // Prepare only host data. The accepting session checks its current
-        // budget (including resize and overview) before any GPU allocation.
+        // Leave room for the overview and staging. No frame-sized resources
+        // are needed until the window binds the index to its current target.
         let context = backend::shared_context().map_err(GpuFailure::into_error)?;
         let available = Self::geometry_budget(
             &context,
@@ -25,11 +25,18 @@ impl<'a> PageResidencySession<'a> {
             0,
         )?;
         let budget = index_limit(options, available / 2, false);
-        let prepared = |grid| FocusedGrid {
-            scene,
-            lighting: options.lighting,
-            origin,
-            grid,
+        let prepared = |grid| {
+            let grid = drag::UploadedGrid::upload(&context, available / 2, grid, false, origin)?;
+            context.queue.submit([])?;
+            context
+                .device
+                .poll(wgpu::PollType::wait_indefinitely())
+                .ok()?;
+            Some(FocusedGrid {
+                scene,
+                lighting: options.lighting,
+                grid,
+            })
         };
         // Shared palette runs cover every angle without a global page list.
         let disjoint = !scene
@@ -46,7 +53,7 @@ impl<'a> PageResidencySession<'a> {
                 None,
             )
         {
-            return Ok(Some((prepared(grid), true)));
+            return Ok(prepared(grid).map(|grid| (grid, true)));
         }
         if scene.statistics.volume > 1 << 32 {
             return Ok(None);
@@ -75,7 +82,7 @@ impl<'a> PageResidencySession<'a> {
             budget,
             None,
         );
-        Ok(grid.map(|grid| (prepared(grid), complete)))
+        Ok(grid.and_then(prepared).map(|grid| (grid, complete)))
     }
 
     pub(in crate::rasterizer::gpu) fn overview(

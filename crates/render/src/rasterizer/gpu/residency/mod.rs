@@ -34,8 +34,7 @@ pub(super) use drag::NavigationPipeline;
 pub(super) struct FocusedGrid<'a> {
     scene: &'a Scene,
     lighting: crate::LightingProfile,
-    origin: [i32; 3],
-    grid: (Vec<u32>, bool),
+    grid: drag::UploadedGrid,
 }
 
 mod drawing;

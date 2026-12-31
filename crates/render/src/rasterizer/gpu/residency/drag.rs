@@ -30,6 +30,17 @@ fn group(mode: Layers) -> [u32; 2] {
 pub(super) mod layers;
 use layers::Layers;
 
+pub(super) struct UploadedGrid {
+    cells: wgpu::Buffer,
+    entry: Option<u64>,
+    cell_size: u32,
+    origin: [i32; 3],
+    pipeline: NavigationPipeline,
+    sparse: bool,
+    details: bool,
+    layers: Layers,
+}
+
 pub(super) struct Preview {
     cells: wgpu::Buffer,
     entry: Option<u64>,
@@ -301,11 +312,17 @@ impl<'a> PageResidencySession<'a> {
     }
 
     pub(super) fn install_grid(&mut self, grid: (Vec<u32>, bool), details: bool) -> bool {
-        let Some((preview, bytes)) = Preview::upload(self, grid, details, self.frame_origin) else {
+        let Some(index) = UploadedGrid::upload(
+            &self.context,
+            self.max_bytes,
+            grid,
+            details,
+            self.frame_origin,
+        ) else {
             return false;
         };
-        self.max_bytes -= bytes;
-        self.drag = Some(preview);
+        self.max_bytes -= index.cells.size();
+        self.drag = Some(Preview::new(self, index));
         true
     }
 
@@ -333,10 +350,11 @@ impl<'a> PageResidencySession<'a> {
         {
             return false;
         }
-        let Some((mut next, bytes)) = Preview::upload(self, detail.grid, false, detail.origin)
-        else {
+        let bytes = detail.grid.cells.size();
+        if bytes > self.max_bytes - self.max_bytes / 4 {
             return false;
-        };
+        }
+        let mut next = Preview::new(self, detail.grid);
         next.active = true;
         next.interior = self.drag.as_ref().unwrap().interior;
         self.max_bytes -= bytes;
@@ -599,14 +617,15 @@ impl<'a> PageResidencySession<'a> {
     }
 }
 
-impl Preview {
-    fn upload(
-        session: &PageResidencySession<'_>,
+impl UploadedGrid {
+    pub(super) fn upload(
+        context: &backend::GpuContext,
+        available: u64,
         (data, sparse): (Vec<u32>, bool),
         details: bool,
         origin: [i32; 3],
-    ) -> Option<(Self, u64)> {
-        let device = &session.context.device;
+    ) -> Option<Self> {
+        let device = &context.device;
         let limits = device.limits();
         let bytes = data.len() as u64 * 4;
         let overview = data[7] == 0;
@@ -615,7 +634,7 @@ impl Preview {
         } else {
             1
         };
-        if bytes > session.max_bytes - session.max_bytes / 4
+        if bytes > available - available / 4
             || bytes > limits.max_storage_buffer_binding_size
             || bytes > limits.max_buffer_size
         {
@@ -636,21 +655,21 @@ impl Preview {
         const WINDOW: usize = 64 << 20;
         for (i, chunk) in bytemuck::cast_slice(&data).chunks(WINDOW).enumerate() {
             let memory = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
-            session
-                .context
+            context
                 .queue
                 .write_buffer(&cells, (i * WINDOW) as u64, chunk);
             if pollster::block_on(memory.pop()).is_some() {
                 return None;
             }
             if (i + 1) * WINDOW < bytes as usize {
-                session.context.queue.submit([]);
-                session.wait_for_gpu().ok()?;
+                context.queue.submit([])?;
+                device.poll(wgpu::PollType::wait_indefinitely()).ok()?;
             }
         }
         let header = data[7] as usize + 9 + if sparse { 65536 } else { 0 };
         let layers = Layers::select(&data, header, sparse, details);
         let deep = layers.deep();
+        let pipeline = Preview::pipeline(context, sparse, details, overview, layers)?;
         if std::env::var_os("BLOCKSCOPE_RESIDENCY_TRACE").is_some() {
             eprintln!("navigation index={bytes} deep={deep}");
             #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
@@ -661,7 +680,32 @@ impl Preview {
                 }
             }
         }
-        let pipeline = Self::pipeline(&session.context, sparse, details, overview, layers)?;
+        Some(Self {
+            cells,
+            entry: (!overview).then_some(4 * header as u64),
+            cell_size,
+            origin,
+            pipeline,
+            sparse,
+            details,
+            layers,
+        })
+    }
+}
+
+impl Preview {
+    fn new(session: &PageResidencySession<'_>, index: UploadedGrid) -> Self {
+        let device = &session.context.device;
+        let UploadedGrid {
+            cells,
+            entry,
+            cell_size,
+            origin,
+            pipeline,
+            sparse,
+            details,
+            layers,
+        } = index;
         let status = RayStatus {
             flag: device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("ray budget"),
@@ -681,28 +725,23 @@ impl Preview {
             &session.targets.color_view,
             &status,
         );
-        Some((
-            Self {
-                cells,
-                // Offset record zero is reserved and never used by geometry.
-                entry: (!overview)
-                    .then(|| 4 * (u64::from(data[7]) + 9 + if sparse { 65536 } else { 0 })),
-                cell_size,
-                origin,
-                interior: false,
-                active: false,
-                loading: false,
-                pipeline,
-                sparse,
-                details,
-                layers,
-                status,
-                split_view: None,
-                linear: std::sync::OnceLock::new(),
-                inputs,
-            },
-            bytes,
-        ))
+        Self {
+            cells,
+            entry,
+            cell_size,
+            origin,
+            interior: false,
+            active: false,
+            loading: false,
+            pipeline,
+            sparse,
+            details,
+            layers,
+            status,
+            split_view: None,
+            linear: std::sync::OnceLock::new(),
+            inputs,
+        }
     }
 
     fn bind(
