@@ -462,7 +462,8 @@ fn trace_blocks(pixel: vec4<f32>) -> vec4<f32> {
                 side = next == vec3(travel);
                 cell += select(vec3<i32>(0), step, side);
                 if (any(vec3<u32>(cell) >= grid.size.xyz)) {break;}
-                if(!SHORT && !OVERVIEW && !DETAILS && !charge(1u)){break;}
+                // Repeated rows can span 65536 cells without a tile skip.
+                if(ROWS && !charge(1u)){break;}
                 next = boundary_times(cell,anchor,residue,step,inv,parallel);
                 packed = voxel(cell);
             }

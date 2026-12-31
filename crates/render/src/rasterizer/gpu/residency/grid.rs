@@ -90,10 +90,19 @@ impl PageResidencySession<'_> {
         if scene.statistics.air == 0 && scene.statistics.blocks.len() == 1 {
             tiles < UNIFORM_BYTES / 4
         } else {
-            // Multiple regions may contain buried fluids omitted by the
-            // encoder. Only the single-region path requires this lower bound.
-            tiles < SPARSE_BYTES / 4
-                && (scene.regions.len() != 1 || scene.statistics.non_air < SPARSE_BYTES / 4)
+            // Disjoint regions have distinct cells. Exclude buried fluids
+            // from the lower bound; their surface masks are not known yet.
+            let capacity = (SPARSE_BYTES / 4).saturating_sub(tiles);
+            scene.statistics.non_air < capacity
+                || ((scene.regions.len() > 1 || scene.statistics.non_air < SPARSE_BYTES / 4)
+                    && scene
+                        .statistics
+                        .blocks
+                        .iter()
+                        .filter(|(state, _)| !blockscope_mesh::is_pure_fluid(state))
+                        .map(|(_, count)| count)
+                        .sum::<u64>()
+                        < capacity)
         }
     }
 }

@@ -188,8 +188,15 @@ pub(super) fn build(
                     .iter()
                     .enumerate()
                     .all(|(id, c)| *c != 0 || r.palette[id].is_air());
+            // An aligned solid box owns all the cells it touches.
+            let partial = (0..3).any(|i| {
+                let lo = (r.origin[i] - min[i]) as u32;
+                let hi = lo + r.size[i];
+                !lo.is_multiple_of(scale)
+                    || (!hi.is_multiple_of(scale) && u64::from(hi) != extent[i])
+            });
             if session.scene.statistics.blocks.len() > 1
-                && (session.scene.regions.len() > 1 || !solid)
+                && (partial || !solid)
                 && winners.is_empty()
             {
                 winners.try_reserve_exact(words).ok()?;

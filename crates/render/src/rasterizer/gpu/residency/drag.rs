@@ -44,6 +44,7 @@ pub(super) struct Preview {
     details: bool,
     layers: Layers,
     status: RayStatus,
+    split_view: Option<(Camera, blockscope_material::TextureFilter, bool)>,
     linear: std::sync::OnceLock<Option<NavigationPipeline>>,
     inputs: wgpu::BindGroup,
 }
@@ -373,6 +374,14 @@ impl<'a> PageResidencySession<'a> {
         let start = Instant::now();
         let camera = self.frame_camera(options)?;
         let preview = self.drag.as_mut().unwrap();
+        if rows == (0..self.height)
+            && let Some((last, filter, interior)) = &preview.split_view
+            && last == &camera
+            && *filter == options.texture_filter
+            && *interior == preview.interior
+        {
+            return self.draw_bands(options, rows, start);
+        }
         let cells = &preview.cells;
         if let Some(address) = preview.entry {
             let coefficients = grid::entry_planes(&camera, self.bounds, self.width, self.height);
@@ -389,8 +398,9 @@ impl<'a> PageResidencySession<'a> {
                 );
             }
         }
+        let view = camera;
         let mut camera =
-            camera_uniform_for_bounds_with_origin(&self.bounds, &camera, preview.origin)?;
+            camera_uniform_for_bounds_with_origin(&self.bounds, &view, preview.origin)?;
         camera.center[3] = f32::from(preview.interior);
         // Keep bilinear taps out of the nearest-only shader. Both pipelines
         // have the same explicit layouts and read the current atlas binding.
@@ -517,23 +527,16 @@ impl<'a> PageResidencySession<'a> {
                     "navigation ray budget exceeded",
                 ));
             }
-            // Retry the same rays in workgroup-aligned bands. Only the full
-            // dispatch may clip and clear the target outside the projection.
-            let step = group(preview.layers)[1];
-            let band = ((rows.end - rows.start).div_ceil(2).next_multiple_of(step)).min(128);
-            if band >= rows.end - rows.start {
-                return Err(RenderError::navigation_budget());
-            }
             if std::env::var_os("BLOCKSCOPE_RESIDENCY_TRACE").is_some() {
-                eprintln!("navigation frame split: {band} rows per submission");
+                eprintln!(
+                    "navigation frame split: {} rows exceeded budget",
+                    rows.len()
+                );
             }
-            let next = rows.start + band;
-            let mut stats = self.draw_rays(options, rows.start..next)?;
-            for y in (next..rows.end).step_by(band as usize) {
-                stats = self.draw_rays(options, y..(y + band).min(rows.end))?;
+            if rows == (0..self.height) {
+                preview.split_view = Some((view, options.texture_filter, preview.interior));
             }
-            stats.gpu.total_us = elapsed_us(start);
-            return Ok(stats);
+            return self.draw_bands(options, rows, start);
         }
         if flags & 1 == 0 || flags >> 27 != status.frame {
             return Err(RenderError::gpu(format!(
@@ -570,6 +573,29 @@ impl<'a> PageResidencySession<'a> {
             },
             ..Default::default()
         })
+    }
+
+    fn draw_bands(
+        &mut self,
+        options: &RenderOptions,
+        rows: std::ops::Range<u32>,
+        start: Instant,
+    ) -> Result<RenderStatistics, RenderError> {
+        let step = group(self.drag.as_ref().unwrap().layers)[1];
+        let band = (rows.end - rows.start)
+            .div_ceil(2)
+            .next_multiple_of(step)
+            .min(128);
+        if band >= rows.end - rows.start {
+            return Err(RenderError::navigation_budget());
+        }
+        let next = rows.start + band;
+        let mut stats = self.draw_rays(options, rows.start..next)?;
+        for y in (next..rows.end).step_by(band as usize) {
+            stats = self.draw_rays(options, y..(y + band).min(rows.end))?;
+        }
+        stats.gpu.total_us = elapsed_us(start);
+        Ok(stats)
     }
 }
 
@@ -671,6 +697,7 @@ impl Preview {
                 details,
                 layers,
                 status,
+                split_view: None,
                 linear: std::sync::OnceLock::new(),
                 inputs,
             },
