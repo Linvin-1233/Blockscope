@@ -372,7 +372,7 @@ impl<'a> Index<'a> {
                             i.runs.push((seq + range.start as usize, page, range));
                         }
                     }
-                    i.insert(g, seq, Vec::new(), glass);
+                    i.extend_glass(Self::triangles(g, seq, glass));
                 },
                 Some(&|normal| {
                     crate::rasterizer::project::visible_normal(&g.camera, normal, None, NO_TEXTURE)
@@ -391,21 +391,22 @@ impl<'a> Index<'a> {
                 let mut scratch = Scratch::default();
                 let mut stats = RenderStatistics::default();
                 let mut faces = Vec::new();
+                let mut triangles = Vec::new();
                 for p in chunk {
                     scratch.project_placement(g, &i, p, &mut stats);
-                    faces.push((
-                        p.seq,
-                        std::mem::take(&mut scratch.solid),
-                        std::mem::take(&mut scratch.glass),
-                    ));
+                    if !scratch.solid.is_empty() {
+                        faces.push((p.seq, std::mem::take(&mut scratch.solid)));
+                    }
+                    triangles.extend(Self::triangles(g, p.seq, scratch.glass.drain(..)));
                 }
-                (stats, faces)
+                (stats, faces, triangles)
             });
-            for (stats, faces) in chunks {
+            for (stats, faces, triangles) in chunks {
                 merge_page_statistics(&mut i.stats, &stats);
-                for (seq, solid, glass) in faces {
-                    i.insert(g, seq, solid, glass);
+                for (seq, solid) in faces {
+                    i.insert(seq, solid);
                 }
+                i.extend_glass(triangles);
             }
         }
         if !i.glass.is_empty() {
@@ -420,22 +421,35 @@ impl<'a> Index<'a> {
                     i.bins.push(b, PLANES | id);
                 },
             );
-            for id in regular {
-                i.bins.push(
-                    bounds(&i.glass[id].cpu_geometry(&g.camera).0),
-                    GLASS | id as u32,
-                );
+            for batch in regular.chunks(32768) {
+                let rects = workers.map(batch.chunks(512).collect(), |_, ids| {
+                    ids.iter()
+                        .filter_map(|&id| {
+                            let pts = i.glass[id].cpu_geometry(&g.camera).0;
+                            let b = bounds(&pts);
+                            let area = edge(pts[0], pts[1], pts[2]);
+                            let [x, y, u, v] = crate::rasterizer::geometry::sample_rect(b, area);
+                            let rect = [
+                                b[0].max(x as f64),
+                                b[1].max(y as f64),
+                                b[2].min(u as f64 + 0.5),
+                                b[3].min(v as f64 + 0.5),
+                            ];
+                            if x > u || y > v {
+                                return None;
+                            }
+                            Pyramid::rect(g, side, rect).map(|r| (r, GLASS | id as u32))
+                        })
+                        .collect::<Vec<_>>()
+                });
+                for (rect, id) in rects.into_iter().flatten() {
+                    i.bins.push_rect(rect, id);
+                }
             }
         }
         Ok(i)
     }
-    fn insert(
-        &mut self,
-        g: &Grid,
-        seq: usize,
-        solid: Vec<QuadRender<Point>>,
-        glass: Vec<Triangle>,
-    ) {
+    fn insert(&mut self, seq: usize, solid: Vec<QuadRender<Point>>) {
         for (j, q) in solid.into_iter().enumerate() {
             if self.bins.push(
                 crate::rasterizer::geometry::quad_bounds(&q.points),
@@ -445,12 +459,25 @@ impl<'a> Index<'a> {
                 self.solid.push(q);
             }
         }
-        for (j, t) in glass.into_iter().enumerate() {
-            let points = t.cpu_geometry(&g.camera).0;
-            if edge(points[0], points[1], points[2]).abs() >= 1e-12 {
-                self.glass_order.push(seq + j);
-                self.glass.push(t);
-            }
+    }
+    fn triangles(
+        g: &Grid,
+        seq: usize,
+        glass: impl IntoIterator<Item = Triangle>,
+    ) -> impl Iterator<Item = (usize, Triangle)> {
+        glass.into_iter().enumerate().filter_map(move |(j, t)| {
+            let [a, b, c] = t.cpu_geometry(&g.camera).0;
+            (edge(a, b, c).abs() >= 1e-12).then_some((seq + j, t))
+        })
+    }
+    fn extend_glass(&mut self, triangles: impl IntoIterator<Item = (usize, Triangle)>) {
+        let iter = triangles.into_iter();
+        let n = iter.size_hint().0;
+        self.glass_order.reserve(n);
+        self.glass.reserve(n);
+        for (order, t) in iter {
+            self.glass_order.push(order);
+            self.glass.push(t);
         }
     }
     fn triangle<'b>(&'b self, local: &'b [Triangle], i: usize) -> &'b Triangle {
