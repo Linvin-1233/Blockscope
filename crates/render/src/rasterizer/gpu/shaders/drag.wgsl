@@ -116,7 +116,7 @@ fn shade_hit(hit: Hit, cell:vec3<i32>, pixel:vec2<f32>) -> vec4<f32> {
 }
 
 fn intersect(model:u32,pos:vec3<f32>,dir:vec3<f32>,cell:vec3<i32>,interval:vec2<f32>,entry_axis:u32,earlier:bool)->Hit {
-    let count=grid.words[model];
+    let count=grid.words[model]&255u;
     var best=Hit(0u,interval.y,vec2(0.));
     if (count == 0u) {return best;}
     let octant = u32(dir.x < 0.) + 2u*u32(dir.y < 0.) + 4u*u32(dir.z < 0.);
@@ -232,6 +232,7 @@ var<private> sequence: u32;
 var<private> overflow: bool;
 var<private> accum: vec4<f32>;
 var<private> layers: u32;
+var<private> resolved: bool;
 var<private> cell_depth: f32;
 // A cell entry can be reconstructed exactly from the original boundary
 // equations. Only the cell and the tie breaker need to survive a batch.
@@ -420,6 +421,7 @@ fn trace_blocks(pixel: vec4<f32>) -> vec4<f32> {
     var repeats=0u;
     // Every iteration crosses a boundary or advances past a translucent hit.
     loop {
+        if(resolved){break;}
         if(!SHORT && !charge(1u)){break;}
         if(DEEP && travel+enter>cutoff()+2.){overflow=true;break;}
         let c = vec3<u32>(cell);
@@ -556,7 +558,11 @@ fn trace_blocks(pixel: vec4<f32>) -> vec4<f32> {
                 let diagonal = closest.coords.x - closest.coords.y;
                 let half_ulp = 0x1p-24;
                 insert_layer(hit,select(glass_key(closest,winner-cell,dir,diagonal>=-half_ulp)-dot(local,dir),closest.t,DEEP && sample_order));
-                if (closest.t < exit_t - 0.00003) {
+                // A second intersection cannot find a later plane on a
+                // closed shell. Keep edge ties, spill rows and fluids exact.
+                let exhausted=(packed&0x7f000000u)==0u &&
+                    (grid.words[model]>>31u)!=0u && dot(vec3<u32>(side),vec3(1u))==1u;
+                if (!exhausted && closest.t < exit_t - 0.00003) {
                     if(SHORT && COUNTED){
                         repeats++;
                         if(repeats==128u){

@@ -304,7 +304,20 @@ fn encode_grid<const SHARE: bool>(
                 } else {
                     data.len() as u32 - words + 1
                 };
-                data.push(groups as u32);
+                // On a single-axis entry only the near plane can contribute.
+                // Multiple patches on that plane all have the same ray time.
+                let shell = faces.iter().all(|q| {
+                    (0..3).any(|a| {
+                        q.normal[a].abs() == 1.
+                            && q.normal[(a + 1) % 3] == 0.
+                            && q.normal[(a + 2) % 3] == 0.
+                            && q.vertices.iter().all(|p| {
+                                p[a] == if q.normal[a] < 0. { 0. } else { 16. }
+                                    && p.iter().all(|v| (0.0..=16.).contains(v))
+                            })
+                    })
+                });
+                data.push(groups as u32 | u32::from(shell) << 31);
                 for face in blockscope_mesh::FaceDirection::ALL {
                     let style = fluid.map_or(block, |(style, ..)| style);
                     let template = style.model.quads.iter().find(|q| q.face == face);

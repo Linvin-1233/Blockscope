@@ -13,6 +13,13 @@ fn retire(){
         composite(pending_layers[head]);
         retired++;
         saturated=(retired%REPLAY_BATCH==0u && accum.a>=1.-0x1p-24);
+        if(saturated){
+            // No more sheets will be composited. Only the final background
+            // can still contribute, by at most 2^-24 times its radiance.
+            // Enclose even the additive portal layers and rounding error.
+            let scaled=accum*255.+0.5;
+            resolved=accum.a==1. || all(floor(scaled-0.002)==floor(scaled+0.002));
+        }
     }
     head=(head+1u)&15u;
     layers--;
