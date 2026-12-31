@@ -3159,3 +3159,4 @@ alpha. The remote workspace check, build, and GPU-feature Clippy passed.
 - [x] Blend each deferred sample once and project only the winning overhang.
 - [x] Check work across zoom, glass depth, material edits and sparse distances.
 - [x] Compare decoded pixels, time and memory, then update streaming documentation.
+- [x] Charge only sampled pages and keep separated axial material changes local. Check doubling and single edits through full replacement.
