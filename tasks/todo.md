@@ -2,6 +2,8 @@
 
 - [x] Windows 11／i9-14900HX 的 4K SS2 CPU 匯出：S3 預設走 Rows 落盤；S1 不落盤。
 - [x] Rows 分桶與射線格網各做八組交錯對照，PNG 逐 byte、統計一致；端到端未達保留門檻，兩項皆撤回。數據見 `.agent/evidence/windows/`。
+- [x] `bd94b48` 的 S1 4K SS2 CPU `serve` 暖機後，PNG 階段占端到端約 48–52%。
+- [x] `serve`／`supervise` 共用 `render` 的 PNG 編碼。S1 八組交錯對照，端到端中位數 522.4 → 264.5 ms，PNG 259.5 → 46.8 ms；峰值工作集 518.0 → 536.6 MiB。解碼像素不變，新版 PNG 與 `render` 逐 byte 一致。證據見 `.agent/evidence/windows-serve/`。
 
 ## 舊版投影
 
