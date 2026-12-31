@@ -233,6 +233,9 @@ fn encode_grid<const SHARE: bool>(
     mesher.visit_voxels(
         options.threads,
         if uniform { 1 } else { usize::MAX },
+        // The palette and page visitors share this callback. Keep its
+        // temporary geometry storage in the page loop, not in a call per cell.
+        #[inline(always)]
         |p, state, block, fluid, probes| {
             if !fits {
                 return;
