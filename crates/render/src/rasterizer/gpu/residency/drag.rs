@@ -428,14 +428,13 @@ impl<'a> PageResidencySession<'a> {
         let queue = &self.context.queue;
         let mut encoder = device.create_command_encoder(&Default::default());
         let mut extent = [self.width, self.height];
-        if !preview.details
-            && preview.cell_size == 1
-            && matches!(pipeline, NavigationPipeline::Compute(_))
-        {
+        if !preview.details && matches!(pipeline, NavigationPipeline::Compute(_)) {
             // Block rays do not use the depth range. Carry the first pixel of
             // the dispatch there, keeping screen coordinates absolute.
             camera.size[2..].fill(0.);
-            if let Some((offset, size)) = coverage::clip(&camera, self.bounds, preview.origin) {
+            if let Some((offset, size)) =
+                coverage::clip(&camera, self.bounds, preview.origin, preview.cell_size)
+            {
                 camera.size[2..].copy_from_slice(&offset.map(|x| x as f32));
                 extent = size;
                 encoder.begin_render_pass(&wgpu::RenderPassDescriptor {

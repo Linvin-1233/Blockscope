@@ -8,6 +8,7 @@ pub(super) fn clip(
     camera: &GpuCamera,
     bounds: Bounds,
     origin: [i32; 3],
+    cell_size: u32,
 ) -> Option<([u32; 2], [u32; 2])> {
     let screen = [camera.size[0], camera.size[1]].map(f64::from);
     let scale = f64::from(camera.right[3]);
@@ -15,7 +16,8 @@ pub(super) fn clip(
     let mut center = screen.map(|n| n * 0.5);
     let mut edges = [[0.; 2]; 3];
     for (i, length) in bounds.size().into_iter().enumerate() {
-        let half = length as f64 * 0.5;
+        // The last overview cell extends past a partial edge of the scene.
+        let half = length.next_multiple_of(u64::from(cell_size)) as f64 * 0.5;
         let delta =
             (bounds.min[i] - i64::from(origin[i])) as f64 + half - f64::from(camera.center[i]);
         // Include the model halo and rounding in shader-relative coordinates.

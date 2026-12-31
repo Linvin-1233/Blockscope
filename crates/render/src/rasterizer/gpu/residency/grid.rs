@@ -94,9 +94,25 @@ pub(super) fn encode(
     max_bytes: u64,
     suppressed: Option<&BTreeSet<[i64; 3]>>,
 ) -> Option<(Vec<u32>, bool)> {
+    // Keep row and tile bookkeeping out of the ordinary per-voxel loop.
+    if matches!(mesher, Source::Pages(_)) && scene.bounds.size().iter().all(|&n| n <= 8192) {
+        encode_grid::<false>(mesher, scene, frame_origin, options, max_bytes, suppressed)
+    } else {
+        encode_grid::<true>(mesher, scene, frame_origin, options, max_bytes, suppressed)
+    }
+}
+
+fn encode_grid<const SHARE: bool>(
+    mesher: Source<'_>,
+    scene: &Scene,
+    frame_origin: [i32; 3],
+    options: &RenderOptions,
+    max_bytes: u64,
+    suppressed: Option<&BTreeSet<[i64; 3]>>,
+) -> Option<(Vec<u32>, bool)> {
     let bounds = scene.bounds;
     let dims = bounds.size();
-    let rows = matches!(mesher, Source::Rows(_));
+    let rows = SHARE && matches!(mesher, Source::Rows(_));
     let focused = matches!(mesher, Source::Focus(..));
     if dims.iter().any(|&n| n > 65536)
         || (suppressed.is_none()
@@ -107,9 +123,7 @@ pub(super) fn encode(
     // Include the one-cell halo even when the scene ends at a page edge.
     let size = dims.map(|n| n as u32 + 2);
     let sparse = !rows && needs_tiles(dims, max_bytes);
-    let shared = sparse
-        && (matches!(mesher, Source::Shared(_))
-            || (matches!(mesher, Source::Pages(_)) && dims.iter().any(|&n| n > 8192)));
+    let shared = SHARE && sparse && !focused;
     let tiles = size.map(|n| n.div_ceil(8));
     let words = if rows {
         10
@@ -187,7 +201,6 @@ pub(super) fn encode(
     let mut heights = std::collections::HashMap::new();
     let mut fits = true;
     let mut replay = false;
-    let mut has_fluid = false;
     let mut bricks = Vec::new();
     if sparse {
         bricks
@@ -206,7 +219,7 @@ pub(super) fn encode(
             return Some((8 + x + size[0] * (y + size[1] * z)) as usize);
         }
         let tile = (8 + x / 8 + tiles[0] * (y / 8 + tiles[1] * (z / 8))) as usize;
-        if let Some(cache) = cache {
+        if SHARE && let Some(cache) = cache {
             cache.edit(tile, data, bricks, limit as usize)?;
         } else if data[tile] == 0 {
             if data.len() + bricks.len() + 512 > limit as usize {
@@ -236,7 +249,7 @@ pub(super) fn encode(
                 fits = false;
                 return;
             };
-            has_fluid |= fluid.is_some();
+            replay |= fluid.is_some();
             if *model == 0 {
                 let faces = if fluid.is_some_and(|(_, pure, ..)| pure) {
                     &[][..]
@@ -495,7 +508,7 @@ pub(super) fn encode(
                 uniform_word = word;
                 return;
             }
-            if let Some(cache) = &mut cache {
+            if SHARE && let Some(cache) = &mut cache {
                 cache.begin(p, &mut data, &mut bricks);
             }
             let Some(own) = slot(&mut data, &mut bricks, &mut cache, x, y, z) else {
@@ -622,7 +635,6 @@ pub(super) fn encode(
     data.append(&mut bricks);
     drop(bricks);
     // Last word of the reserved row, after the instance flag.
-    replay |= has_fluid;
     data[offset_base + 64] = if replay && !sparse && super::drag::layers::stacked(scene) {
         2
     } else {
