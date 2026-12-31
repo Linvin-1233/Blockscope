@@ -335,14 +335,14 @@ pub(crate) fn append_block_entity_details_with_materials(
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum DetailRecord {
+pub(crate) enum DetailRecord {
     Block(usize, usize),
     Marker(usize, usize, usize),
 }
 
 #[derive(Default)]
 pub(crate) struct DetailSnapshot {
-    index: PageIndex<DetailRecord>,
+    pub(crate) index: PageIndex<DetailRecord>,
     layers: BTreeMap<(usize, usize), Vec<surfaces::Layer>>,
     displays: Option<displays::DisplaySnapshot>,
     pistons: piston::Snapshot,
@@ -358,12 +358,23 @@ impl DetailSnapshot {
         scene: &Scene,
         items: &ItemSnapshot,
         text: Option<&TextSnapshot>,
+        emit: impl FnMut([i32; 3], &EntityQuad, FaceMode) -> Result<(), E>,
+    ) -> Result<(), E> {
+        self.replay_pages(scene, items, text, self.index.pages.iter(), emit)
+    }
+
+    pub(crate) fn replay_pages<'a, E: From<EntityMeshError>>(
+        &self,
+        scene: &Scene,
+        items: &ItemSnapshot,
+        text: Option<&TextSnapshot>,
+        pages: impl Iterator<Item = (&'a [i32; 3], &'a (usize, Vec<DetailRecord>))>,
         mut emit: impl FnMut([i32; 3], &EntityQuad, FaceMode) -> Result<(), E>,
     ) -> Result<(), E> {
         // TextureSet shares pixels and reuses existing IDs when appending the
         // same item/display snapshot. Only the per-replay lookup is mutable.
         let mut textures = self.textures.clone();
-        for (&origin, (_, records)) in &self.index.pages {
+        for (&origin, (_, records)) in pages {
             for &record in records {
                 let (r, index) = match record {
                     DetailRecord::Block(r, index) | DetailRecord::Marker(r, index, _) => (r, index),

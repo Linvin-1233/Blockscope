@@ -1,5 +1,6 @@
 mod fixed;
 mod index;
+mod navigation;
 mod reuse;
 use super::*;
 use crate::block_entity::{DetailSnapshot, DetailTarget, prepare_details};
@@ -460,36 +461,6 @@ impl PreparedSceneStream<'_> {
             builder.finish().into_iter().map(project).for_each(page);
         }
         Ok(())
-    }
-
-    /// Page-ordered placements when the entire supplement consists of
-    /// translated display templates. Otherwise use the normal page stream.
-    pub fn display_instances(&self) -> Option<impl Iterator<Item = ([f64; 3], &[EntityQuad])>> {
-        let extra = self.supplement.as_ref()?;
-        if extra.details.is_some() || self.scene.entity_instances.is_empty() {
-            return None;
-        }
-        let placement = |record: &Record| {
-            let Record::Entity(r, i) = *record else {
-                return None;
-            };
-            let item = self.scene.entity_instances.get(r)?.get(i)?;
-            let template = extra.templates.get(r, item.template() as usize)?;
-            if item.scale().is_some() && item.scale() != template.scale {
-                return None;
-            }
-            let origin = self.scene.regions[r].origin;
-            let pos =
-                std::array::from_fn(|a| template.offset[a] + (origin[a] as f64 + item.position[a]));
-            Some((pos, template.quads.as_slice()))
-        };
-        let records = extra
-            .entities
-            .pages
-            .values()
-            .flat_map(|(_, records)| records);
-        records.clone().try_for_each(|r| placement(r).map(|_| ()))?;
-        Some(records.filter_map(placement))
     }
 
     /// Owner selection assumes independent models with their original

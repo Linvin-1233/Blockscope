@@ -6,25 +6,18 @@ pub(super) enum Layers {
     Stacked,
     Standard,
     Deep,
-    Instanced,
     Rows,
     OpaqueRows,
 }
 
 impl Layers {
-    pub(super) fn predict(scene: &blockscope_scene::Scene, details: bool) -> Option<Self> {
-        if !details {
-            Some(if stacked(scene) {
-                Self::Stacked
-            } else {
-                Self::Short
-            })
-        } else if scene.statistics.entities >= 1_000_000 {
-            Some(Self::Instanced)
-        } else if scene.statistics.entities + scene.statistics.block_entities >= 8192 {
-            Some(Self::Deep)
+    pub(super) fn predict(scene: &blockscope_scene::Scene, details: bool) -> Self {
+        if details && scene.statistics.non_air == 0 {
+            Self::Entities
+        } else if !details && stacked(scene) {
+            Self::Stacked
         } else {
-            None
+            Self::Short
         }
     }
 
@@ -50,8 +43,6 @@ impl Layers {
             } else {
                 Layers::Standard
             }
-        } else if data[header + 63] != 0 {
-            Layers::Instanced
         } else {
             Layers::Deep
         }
@@ -64,7 +55,6 @@ impl Layers {
             Self::Entities => 7,
             Self::Stacked => 8,
             Self::Deep => 9,
-            Self::Instanced => 10,
             Self::Rows => 11,
             Self::OpaqueRows => 12,
             _ => usize::from(sparse) * 2 + usize::from(details),
@@ -72,7 +62,7 @@ impl Layers {
     }
 
     pub(super) fn deep(self) -> bool {
-        matches!(self, Self::Deep | Self::Instanced)
+        self == Self::Deep
     }
 }
 

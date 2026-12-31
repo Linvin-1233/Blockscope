@@ -17,7 +17,9 @@ pub(in super::super) enum NavigationPipeline {
 // Keep dispatch dimensions and WGSL specialization in sync.
 const APPLE_SILICON: bool = cfg!(all(target_vendor = "apple", target_arch = "aarch64"));
 fn group(mode: Layers) -> [u32; 2] {
-    if !APPLE_SILICON {
+    if mode.deep() && !APPLE_SILICON {
+        [8, 4]
+    } else if !APPLE_SILICON {
         [8, 8]
     } else if mode != Layers::Entities {
         [4, 16]
@@ -264,9 +266,7 @@ impl<'a> PageResidencySession<'a> {
         let mode = Layers::predict(scene, details);
         move || {
             let context = backend::shared_context().map_err(GpuFailure::into_error)?;
-            if let Some(mode) = mode {
-                let _ = Preview::pipeline(&context, false, details, false, mode);
-            }
+            let _ = Preview::pipeline(&context, false, details, false, mode);
             Ok(())
         }
     }
@@ -654,7 +654,7 @@ impl UploadedGrid {
         }
         // A mapped-at-creation buffer can require a second allocation as
         // large as the whole index. Bound staging even for giant schematics.
-        const WINDOW: usize = 64 << 20;
+        const WINDOW: usize = if APPLE_SILICON { 8 << 20 } else { 64 << 20 };
         for (i, chunk) in bytemuck::cast_slice(&data).chunks(WINDOW).enumerate() {
             let memory = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
             context

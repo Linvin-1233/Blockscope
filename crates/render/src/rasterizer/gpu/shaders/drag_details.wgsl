@@ -1,7 +1,7 @@
 // World-space BVH shares the block ray and the translucent cursor. Bounds
 // include every orientation of a billboard; only the leaf needs its basis.
 override DETAILS: bool = false;
-override INSTANCED: bool = false;
+override GLASS_DETAILS: bool = false;
 var<private> depth_limit: f32;
 var<private> block_entry: f32;
 var<private> sample_order: bool;
@@ -76,18 +76,21 @@ fn detail_tree(pixel:vec2<f32>, start:u32, end:u32, glass:bool)->vec4<f32> {
         var count=grid.words[node+7u]&select(0xffffffffu,255u,DEEP);
         if(reverse && count==0u){node=grid.words[node+9u];continue;}
         node+=select(8u,10u,DEEP && glass);
-        if(DEEP && count==0u){continue;}
+        if(count==0u){continue;}
         var faces=node;
         var placement=vec3(0.);
         var first_order=0u;
+        var vertices=0u;
         // Instance leaves hold one placement, ordinary leaves inline the run.
-        if(INSTANCED && count!=0u){
+        let instanced=count==255u;
+        if(instanced){
             placement=triple(node);
             let model=grid.words[node+3u];
             first_order=grid.words[node+4u];
             count=grid.words[model];
             faces=model+1u;
-            node+=5u;
+            vertices=grid.words[node+5u];
+            node+=6u;
         }else{
             node+=25u*count;
         }
@@ -95,17 +98,19 @@ fn detail_tree(pixel:vec2<f32>, start:u32, end:u32, glass:bool)->vec4<f32> {
         else{pending+=count*4u;}
         for(var j=0u;j<count;j++) {
             let q=faces+25u*j;
-            let translation=select(triple(q),placement,INSTANCED);
+            let translation=select(triple(q),placement,instanced);
             let attr=grid.words[q+23u];
             let mode=(attr>>18u)&3u;
             var n=triple(q+15u);
             if(mode!=0u){n=billboard_frame(mode)*n;}
             if(dot(n,dir)>=0.){continue;}
             let base=translation-camera.center.xyz;
-            var v0=triple(q+3u);
-            var v1=triple(q+6u);
-            var v2=triple(q+9u);
-            var v3=triple(q+12u);
+            let packed_order=grid.words[q+24u];
+            let coords=select(q+3u,vertices+12u*(packed_order&0x3fffffffu),instanced);
+            var v0=triple(coords);
+            var v1=triple(coords+3u);
+            var v2=triple(coords+6u);
+            var v3=triple(coords+9u);
             if(mode!=0u){
                 let frame=billboard_frame(mode);
                 v0=frame*v0;v1=frame*v1;v2=frame*v2;v3=frame*v3;
@@ -130,7 +135,6 @@ fn detail_tree(pixel:vec2<f32>, start:u32, end:u32, glass:bool)->vec4<f32> {
             residue[(axis_index+2u)%3u]=frac.y;
             let whole=round((origin-cell)+travel*dir-residue);
             let delta=(whole+residue)-(v0-anchor)-(translation-round(translation));
-            let packed_order=grid.words[q+24u];
             let order=first_order+(packed_order&0x3fffffffu);
             var st=vec2(0.);
             var advance=0.;

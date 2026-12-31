@@ -37,7 +37,7 @@ impl Preview {
         compute: bool,
         mode: Layers,
     ) -> Option<NavigationPipeline> {
-        let deep = mode.deep();
+        let deep = mode.deep() || (APPLE_SILICON && details && mode != Layers::Entities);
         let device = &context.device;
         if device.limits().max_storage_buffers_per_shader_stage < 2
             || !compute
@@ -69,6 +69,18 @@ impl Preview {
                     include_str!("../shaders/atlas.wgsl"),
                     include_str!("../shaders/opaque.wgsl"),
                     include_str!("../shaders/drag.wgsl"),
+                    if compute {
+                        ""
+                    } else {
+                        include_str!("../shaders/drag_fragment.wgsl")
+                    },
+                    if !deep {
+                        ""
+                    } else if APPLE_SILICON || !compute {
+                        include_str!("../shaders/drag_private.wgsl")
+                    } else {
+                        include_str!("../shaders/drag_shared.wgsl")
+                    },
                     include_str!("../shaders/drag_details.wgsl"),
                     include_str!("../shaders/drag_budget.wgsl"),
                     if deep { "" } else { "const DEEP=false;\n" },
@@ -135,6 +147,7 @@ impl Preview {
         let compilation_options = wgpu::PipelineCompilationOptions {
             constants: &[
                 ("DETAILS", f64::from(details)),
+                ("GLASS_DETAILS", f64::from(deep)),
                 (
                     "SHORT",
                     f64::from(matches!(
@@ -146,7 +159,6 @@ impl Preview {
                 ("COUNTED", f64::from(mode != Layers::Bounded)),
                 #[cfg(test)]
                 ("MEASURE_WORK", 1.),
-                ("INSTANCED", f64::from(mode == Layers::Instanced)),
                 ("SPARSE", f64::from(sparse)),
                 (
                     "ROWS",
@@ -158,7 +170,7 @@ impl Preview {
                 ("GROUP_X", f64::from(group(mode)[0])),
                 ("GROUP_Y", f64::from(group(mode)[1])),
             ],
-            ..Default::default()
+            zero_initialize_workgroup_memory: false,
         };
         let pipeline = if compute {
             NavigationPipeline::Compute(device.create_compute_pipeline(

@@ -3,8 +3,7 @@ use blockscope_material::AssetSource;
 use blockscope_nbt::{NbtCompound, NbtValue};
 use blockscope_scene::{BlockEntity, Entity};
 
-#[path = "../../../tests/support/mod.rs"]
-mod support;
+use crate::rasterizer::gpu::support;
 
 #[test]
 fn one_addition_increases_ray_work_by_at_most_half() {

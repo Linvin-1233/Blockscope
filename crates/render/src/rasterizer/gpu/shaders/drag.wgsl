@@ -603,14 +603,13 @@ fn trace_batch(pixel:vec4<f32>)->vec4<f32>{
     var front=vec4(0.);
     if(DETAILS){
         roots=entry_word(grid.size.w+46u+select(0u,65536u,SPARSE));
-        if(!DEEP || INSTANCED){front=detail_tree(pixel.xy,roots.x,roots.y,false);}
     }
     // A floor or wall often hides most of the entity tree. Find the
     // block clip first. On a tie replay with the entity clip: solid
     // models accept equal depth, but fluid entry requires positive room.
     var previous=depth_limit;
     var block=vec4(0.);
-    var clip_entities=DEEP && !INSTANCED && roots.x!=roots.y;
+    var clip_entities=roots.x!=roots.y;
     loop {
         block=trace_blocks(pixel);
         if(!clip_entities){break;}
@@ -629,11 +628,17 @@ fn trace_batch(pixel:vec4<f32>)->vec4<f32>{
         if(cursor_order==0u){opaque_depth=depth_limit;}
         else if(overflow){depth_limit=opaque_depth;}
     }
-    _=detail_tree(pixel.xy,roots.y,roots.z,true);
+    if(GLASS_DETAILS){_=detail_tree(pixel.xy,roots.y,roots.z,true);}
     return select(front,block,depth_limit<previous || block.a>0.);
 }
 
 fn ray(pixel:vec4<f32>) -> vec4<f32> {
+    if (ENTITIES_ONLY) {
+        depth_limit=1e30;
+        let roots=entry_word(grid.size.w+46u);
+        let color=detail_tree(pixel.xy,roots.x,roots.y,false);
+        return floor(color*255.+0.5)/255.;
+    }
     if (OPAQUE_BLOCKS) {
         depth_limit=1e30;
         let color=trace_blocks(pixel);
@@ -645,20 +650,14 @@ fn ray(pixel:vec4<f32>) -> vec4<f32> {
     return floor(color * 255. + 0.5) / 255.;
 }
 
-@fragment
-fn trace(@builtin(position) pixel: vec4<f32>) -> @location(0) vec4<f32> {
-    if(all(pixel.xy-camera.size.zw<vec2(1.))){complete();}
-    let color=ray(pixel);
-    if(MEASURE_WORK){_=atomicAdd(&status,4u*work);}
-    return color;
-}
-
 @group(2) @binding(1) var output_image: texture_storage_2d<rgba8unorm, write>;
 
 override GROUP_X: u32 = 8u;
 override GROUP_Y: u32 = 8u;
+var<private> lane:u32;
 @compute @workgroup_size(GROUP_X,GROUP_Y)
-fn trace_compute(@builtin(global_invocation_id) id: vec3<u32>) {
+fn trace_compute(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocation_index) index:u32) {
+    lane=index;
     let pixel=id.xy+vec2<u32>(camera.size.zw);
     if (any(pixel >= vec2<u32>(camera.size.xy))) { return; }
     let color = ray(vec4(vec2<f32>(pixel)+0.5,0.,1.));
