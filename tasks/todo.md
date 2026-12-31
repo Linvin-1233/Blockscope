@@ -3156,6 +3156,6 @@ alpha. The remote workspace check, build, and GPU-feature Clippy passed.
 
 ## CPU still traversal
 
-- [ ] Blend each deferred sample once and project only the winning overhang.
-- [ ] Check work across zoom, glass depth, material edits and sparse distances.
-- [ ] Compare decoded pixels, time and memory, then update streaming documentation.
+- [x] Blend each deferred sample once and project only the winning overhang.
+- [x] Check work across zoom, glass depth, material edits and sparse distances.
+- [x] Compare decoded pixels, time and memory, then update streaming documentation.
