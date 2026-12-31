@@ -6,6 +6,59 @@ use super::*;
 pub(in crate::rasterizer::stream::pull) struct Columns {
     cuts: HashMap<i64, Vec<(i64, usize)>>,
     owners: Vec<Vec<(usize, u64)>>,
+    changes: Vec<Option<(Pos, Pos)>>,
+}
+
+// A packed run of the same slot needs no probes between its caps. Bound
+// exceptions in all three coordinates, including slots split across words.
+fn changes(r: &blockscope_scene::Region) -> Option<(Pos, Pos)> {
+    if r.used_palette().len() == 1 {
+        return None;
+    }
+    let (words, repeats) = r.states.word_pattern();
+    if repeats != 1 {
+        return Some((r.origin, r.max_exclusive().unwrap()));
+    }
+    let n = r.volume();
+    let first = r.states.get(0);
+    let mid = r.states.get(n / 2);
+    let slot = if first == mid || first == r.states.get(n - 1) {
+        first
+    } else {
+        mid
+    };
+    let bits = u64::from(r.states.bits());
+    let mut pattern = u128::from(slot);
+    let mut len = bits;
+    while len < 64 + bits {
+        pattern |= pattern << len;
+        len *= 2;
+    }
+    let [w, _, d] = r.size.map(u64::from);
+    let mut lo = r.max_exclusive().unwrap();
+    let mut hi = r.origin;
+    for (j, &word) in words.iter().enumerate() {
+        let start = j as u64 * 64;
+        let mut diff = word as u64 ^ (pattern >> (start % bits)) as u64;
+        while diff != 0 {
+            let i = (start + u64::from(diff.trailing_zeros())) / bits;
+            if i >= n {
+                break;
+            }
+            for (k, x) in [i % w, i / w / d, i / w % d].into_iter().enumerate() {
+                let x = x as i64 + r.origin[k];
+                lo[k] = lo[k].min(x);
+                hi[k] = hi[k].max(x + 1);
+            }
+            if lo == r.origin && hi == r.max_exclusive().unwrap() {
+                return Some((lo, hi));
+            }
+            diff &= u64::MAX
+                .checked_shl(((i + 1) * bits - start) as u32)
+                .unwrap_or(0);
+        }
+    }
+    Some((lo, hi))
 }
 
 impl Columns {
@@ -14,10 +67,21 @@ impl Columns {
         let b = 2 - a;
         let lo = g.scene.bounds.min;
         let hi = g.scene.bounds.max_exclusive;
+        let mut changes: Vec<_> = g.scene.regions.iter().map(changes).collect();
+        for &p in g.suppressed.into_iter().flatten() {
+            if let Some((i, _)) = g.index.cell(p) {
+                let (min, end) = changes[i].get_or_insert((p, p));
+                for j in 0..3 {
+                    min[j] = min[j].min(p[j]);
+                    end[j] = end[j].max(p[j] + 1);
+                }
+            }
+        }
         if g.camera.right()[a] == 0. {
             return Self {
                 cuts: HashMap::new(),
                 owners: vec![],
+                changes,
             };
         }
         let mut coords = Vec::new();
@@ -94,7 +158,11 @@ impl Columns {
                 }
             }
         }
-        Self { cuts, owners }
+        Self {
+            cuts,
+            owners,
+            changes,
+        }
     }
 }
 
@@ -160,8 +228,11 @@ impl Coverage {
                 let r = &g.scene.regions[i];
                 let l = r.origin[a];
                 let h = l + i64::from(r.size[a]);
-                if r.used_palette().len() != 1 || g.suppressed.is_some() {
-                    col.varying.push((l, h));
+                if let Some((min, end)) = g.columns.as_ref().unwrap().changes[i]
+                    && [b, 1].into_iter().all(|j| min[j] < hi[j] && end[j] > lo[j])
+                {
+                    col.varying.push((min[a], end[a]));
+                    col.edges.extend([min[a], end[a]]);
                 }
                 col.edges.extend([l, h]);
             });

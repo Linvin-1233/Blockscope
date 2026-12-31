@@ -5,22 +5,33 @@ use std::sync::{
 };
 
 type Page = [AtomicU64; 64];
+const GROUP: usize = 1024;
+#[derive(Default)]
+struct Group {
+    touched: [AtomicU64; GROUP / 64],
+    pages: Box<[OnceLock<Box<Page>>]>,
+}
 
 // Charge a sampled owner once even when a magnified model crosses many
 // packets. A subpixel footprint can contain only one sample center.
 pub(super) struct Seen {
     origin: Pos,
     size: [usize; 3],
-    pages: Vec<OnceLock<Box<Page>>>,
-    touched: Vec<AtomicU64>,
+    groups: Vec<OnceLock<Box<Group>>>,
+    subpixel: bool,
     sparse: Vec<Mutex<HashMap<Pos, Box<Page>>>>,
 }
 
 impl Seen {
     #[cfg(test)]
     pub(super) fn index_bytes(&self) -> usize {
-        std::mem::size_of_val(&self.pages[..])
-            + std::mem::size_of_val(&self.touched[..])
+        std::mem::size_of_val(&self.groups[..])
+            + self
+                .groups
+                .iter()
+                .filter_map(OnceLock::get)
+                .map(|g| std::mem::size_of::<Group>() + std::mem::size_of_val(&g.pages[..]))
+                .sum::<usize>()
             + std::mem::size_of_val(&self.sparse[..])
     }
     pub(super) fn new(scene: &Scene, subpixel: bool) -> Self {
@@ -29,17 +40,13 @@ impl Seen {
             (((scene.bounds.max_exclusive[j] - 1) >> 4) - origin[j] + 1) as usize
         });
         let n = size.into_iter().fold(1usize, usize::saturating_mul);
-        let dense = n <= if subpixel { 1 << 28 } else { 1 << 21 };
+        let dense = n <= 1 << 28;
         Self {
             origin,
             size,
-            pages: if dense && !subpixel {
-                (0..n).map(|_| OnceLock::new()).collect()
-            } else {
-                vec![]
-            },
-            touched: if dense {
-                (0..n.div_ceil(64)).map(|_| AtomicU64::new(0)).collect()
+            subpixel,
+            groups: if dense {
+                (0..n.div_ceil(GROUP)).map(|_| OnceLock::new()).collect()
             } else {
                 vec![]
             },
@@ -58,7 +65,7 @@ impl Seen {
         let i =
             x.wrapping_add(self.size[0].wrapping_mul(z.wrapping_add(self.size[2].wrapping_mul(y))));
         let local = ((p[0] & 15) + 16 * (p[2] & 15) + 256 * (p[1] & 15)) as usize;
-        if self.touched.is_empty() {
+        if self.groups.is_empty() {
             let mut bucket = self.sparse[i % 256].lock().unwrap();
             let bits = bucket.entry(page).or_insert_with(|| {
                 *pages += 1;
@@ -66,12 +73,20 @@ impl Seen {
             });
             return mark(bits.as_ref(), local);
         }
-        if mark(&self.touched, i) {
+        let group = self.groups[i / GROUP].get_or_init(|| {
+            let mut g = Box::<Group>::default();
+            if !self.subpixel {
+                g.pages = (0..GROUP).map(|_| OnceLock::new()).collect();
+            }
+            g
+        });
+        let i = i % GROUP;
+        if mark(&group.touched, i) {
             *pages += 1;
         }
-        self.pages.is_empty()
+        self.subpixel
             || mark(
-                self.pages[i]
+                group.pages[i]
                     .get_or_init(|| Box::new(std::array::from_fn(|_| AtomicU64::new(0))))
                     .as_ref(),
                 local,
