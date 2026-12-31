@@ -1,5 +1,5 @@
 use super::{CliError, Instant, Path, RenderOptions, ViewResult, output::atomic_output};
-use blockscope_render::band::{BandLayout, BandRenderer, png_rows};
+use blockscope_render::band::{BandLayout, BandRenderer};
 
 pub(super) fn parse_rows(value: &str) -> Result<u32, String> {
     value
@@ -16,7 +16,10 @@ pub(super) fn write(
     mesh_ms: f64,
 ) -> Result<ViewResult, CliError> {
     let layout = BandLayout::new(options, rows)?;
-    let result = atomic_output(path, |file| Ok(renderer.finish(png_rows(file, layout)?)?))?;
+    let result = atomic_output(path, |file| {
+        let sink = crate::still_png::band_rows(file, layout, options.width, options.height)?;
+        Ok(renderer.finish(sink)?)
+    })?;
     let png_ms = result.encode_time.as_secs_f64() * 1000.;
     if std::env::var_os("BLOCKSCOPE_STREAM_TIMING").is_some() {
         eprintln!(

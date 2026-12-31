@@ -259,7 +259,7 @@ impl<'a> Index<'a> {
             bins: Pyramid::new(g, side),
         });
         prepared
-            .visit_placements(
+            .project_placements(
                 |normal, texture| {
                     crate::rasterizer::project::visible_normal(
                         &g.camera, normal, g.textures, texture,
@@ -319,15 +319,24 @@ impl<'a> Index<'a> {
                     }
                 },
                 |page| {
-                    let i = &mut *index.borrow_mut();
-                    i.submitted += page.quads.len() as u64;
+                    let mut stats = RenderStatistics::default();
                     let mut solid = vec![];
                     let mut glass = vec![];
-                    project(g, &page, &mut i.stats, &mut solid, &mut glass);
+                    project(g, &page, &mut stats, &mut solid, &mut glass);
+                    (page.quads.len(), stats, solid, glass)
+                },
+                |(submitted, stats, solid, glass)| {
+                    let i = &mut *index.borrow_mut();
+                    i.submitted += submitted as u64;
+                    merge_page_statistics(&mut i.stats, &stats);
                     let seq = i.seq;
-                    i.seq += 2 * page.quads.len();
+                    i.seq += 2 * submitted;
                     i.insert(g, seq, solid, glass);
                 },
+                Some(&|normal| {
+                    crate::rasterizer::project::visible_normal(&g.camera, normal, None, NO_TEXTURE)
+                        .is_some()
+                }),
             )
             .map_err(|e| RenderError::invalid(e.to_string()))?;
         let mut i = index.into_inner();

@@ -192,6 +192,12 @@ pub(crate) fn stream_backend(
     Ok(backend)
 }
 
+pub(crate) fn can_pull(prepared: &PreparedSceneStream<'_>, backend: RenderBackend) -> bool {
+    backend == RenderBackend::Cpu
+        && prepared.pull_limits().is_some()
+        && std::env::var_os("BLOCKSCOPE_TRANSLUCENT_BUDGET").is_none()
+}
+
 /// Render one view from reusable preparation. The caller sets the camera bounds.
 /// Returns the output and the mesh and render times, in milliseconds.
 pub(crate) fn stream_view(
@@ -206,8 +212,7 @@ pub(crate) fn stream_view(
     let setup_timing = Stage::new(preparation_timing, "renderer_init");
     let textures = Some(&prepared.textures);
     // An explicit spill budget requests the page writer and its diagnostics.
-    let spill_budget = std::env::var_os("BLOCKSCOPE_TRANSLUCENT_BUDGET");
-    if backend == RenderBackend::Cpu && spill_budget.is_none() && prepared.pull_limits().is_some() {
+    if can_pull(prepared, backend) {
         drop(setup_timing);
         let (output, stats) = StreamingRenderer::pull_prepared(options, prepared, progress)?;
         return Ok((
@@ -217,6 +222,7 @@ pub(crate) fn stream_view(
             stats,
         ));
     }
+    let spill_budget = std::env::var_os("BLOCKSCOPE_TRANSLUCENT_BUDGET");
     let cpu = || {
         // Keep the 144 MiB record budget independent of other running views.
         if spill_budget.is_none() {

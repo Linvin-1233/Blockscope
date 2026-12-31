@@ -32,7 +32,7 @@ pub(crate) use content::{
     empty_render_report, note_ignored_block_entity_nbt, print_content_diagnostics,
     render_report_json,
 };
-pub(crate) use streaming::{render_stream_pages, stream_backend, stream_view};
+pub(crate) use streaming::{can_pull, render_stream_pages, stream_backend, stream_view};
 
 /// Upper bound for mesh and rasterizer worker threads.
 pub(crate) const MAX_THREADS: u32 = 256;

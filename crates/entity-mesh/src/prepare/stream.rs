@@ -1,5 +1,6 @@
 mod fixed;
 mod index;
+mod reuse;
 use super::*;
 use crate::block_entity::{DetailSnapshot, DetailTarget, prepare_details};
 use crate::mesh::{FaceMode, PageIndex};
@@ -10,7 +11,9 @@ use blockscope_mesh::{
     MeshBatchSink, MeshPage, MeshStatistics, MeshStream, ModelQuad, block_render_bounds,
     check_page_budget,
 };
+use reuse::Source;
 use std::ops::{ControlFlow, Deref};
+use std::sync::Arc;
 
 /// The material models and texture passes determine how many faces a record emits.
 /// Keep them readable through the stream without allowing either table to be replaced.
@@ -21,7 +24,8 @@ pub struct SceneStreamAssets {
 
 /// Source indices refer exclusively to the borrowed scene for every camera view.
 pub struct PreparedSceneStream<'a> {
-    scene: &'a Scene,
+    scene: Source<'a>,
+    reuse: Option<reuse::Tables>,
     assets: SceneStreamAssets,
     pub report: SceneRenderReport,
     pub render_bounds: Bounds,
@@ -71,8 +75,19 @@ pub fn prepare_scene_stream_with_phases<'a>(
     materials: Option<&MaterialSet>,
     limits: &MeshLimits,
     options: ScenePreparationOptions,
+    phase: impl FnMut(&'static str),
+) -> Result<PreparedSceneStream<'a>, ScenePreparationError> {
+    prepare(Source::Borrowed(scene), materials, limits, options, phase)
+}
+
+fn prepare<'a>(
+    input: Source<'a>,
+    materials: Option<&MaterialSet>,
+    limits: &MeshLimits,
+    options: ScenePreparationOptions,
     mut phase: impl FnMut(&'static str),
 ) -> Result<PreparedSceneStream<'a>, ScenePreparationError> {
+    let scene = &*input;
     let content = options.content;
     let limit = options.max_texture_bytes;
     phase("snapshot");
@@ -92,6 +107,7 @@ pub fn prepare_scene_stream_with_phases<'a>(
                 &extra_limits,
                 content,
                 limit,
+                options.threads,
             )?;
             let mut suppressed = BTreeSet::new();
             let mut requires_cpu = false;
@@ -207,7 +223,8 @@ pub fn prepare_scene_stream_with_phases<'a>(
                 resources,
             };
             Ok(PreparedSceneStream {
-                scene,
+                scene: input.clone(),
+                reuse: None,
                 assets: SceneStreamAssets { snapshot, textures },
                 report,
                 render_bounds,
@@ -224,7 +241,7 @@ pub fn prepare_scene_stream_with_phases<'a>(
 
 impl PreparedSceneStream<'_> {
     pub fn scene(&self) -> &Scene {
-        self.scene
+        &self.scene
     }
 
     pub fn pull_limits(&self) -> Option<&MeshLimits> {
@@ -248,24 +265,51 @@ impl PreparedSceneStream<'_> {
     pub fn visit_placements(
         &self,
         keep: impl Fn([f32; 3], u16) -> bool + Sync,
+        define: impl FnMut(&[EntityQuad], blockscope_mesh::DisplayScale) -> usize,
+        place: impl FnMut(usize, [i32; 3], [f64; 3]),
+        page: impl FnMut(MeshPage),
+    ) -> Result<(), ScenePreparationError> {
+        self.project_placements(keep, define, place, std::convert::identity, page, None)
+    }
+
+    /// Project independent page fragments on the replay workers, then publish
+    /// them in their original order relative to translated instances. When
+    /// a view supplies a sign-side filter, runs may split within a page.
+    pub fn project_placements<T: Send>(
+        &self,
+        keep: impl Fn([f32; 3], u16) -> bool + Sync,
         mut define: impl FnMut(&[EntityQuad], blockscope_mesh::DisplayScale) -> usize,
         mut place: impl FnMut(usize, [i32; 3], [f64; 3]),
-        mut page: impl FnMut(MeshPage),
+        project: impl Fn(MeshPage) -> T + Sync,
+        mut page: impl FnMut(T),
+        keep_side: Option<&(dyn Fn([f32; 3]) -> bool + Sync)>,
     ) -> Result<(), ScenePreparationError> {
         let Some(extra) = &self.supplement else {
             return Ok(());
         };
         let inputs = extra.resources.inputs(Some(&self.snapshot), &extra.limits);
         let mut ids = std::collections::HashMap::new();
+        let shared = self.reuse.as_ref().map(|tables| {
+            tables
+                .templates
+                .iter()
+                .map(|&(r, id)| {
+                    let (faces, mode) = extra.shared_faces(r, id).unwrap();
+                    define(faces, mode)
+                })
+                .collect::<Vec<_>>()
+        });
         let mut builder = PageBuilder::new(extra.limits.clone());
         let flush = |b: &mut PageBuilder| {
             std::mem::replace(b, PageBuilder::new(extra.limits.clone())).finish()
         };
-        let workers = blockscope_parallel::Workers::new(if cfg!(target_arch = "wasm32") {
+        const WINDOW: usize = 262144;
+        let threads = if cfg!(target_arch = "wasm32") {
             1
         } else {
-            blockscope_scene::worker_count(self.options.threads, extra.entities.pages.len())
-        });
+            blockscope_scene::worker_count(self.options.threads, usize::MAX)
+        };
+        let workers = blockscope_parallel::Workers::new(threads);
         // Template placements and page fragments can alternate even within
         // a single page. Replay only the intervening record runs in parallel.
         enum Action {
@@ -278,9 +322,16 @@ impl PreparedSceneStream<'_> {
             let mut n = 0;
             let mut jobs = Vec::new();
             while let Some((&origin, (count, records))) =
-                pages.next_if(|(_, (count, _))| n == 0 || n + count <= 262144)
+                pages.next_if(|(_, (count, _))| n == 0 || n + count <= WINDOW)
             {
                 n += count;
+                // Long runs of glowing text can fill the window with only a
+                // few pages. Divide those runs without splitting any record.
+                let chunk = if keep_side.is_some() {
+                    records.len().div_ceil(count.div_ceil(WINDOW / threads))
+                } else {
+                    records.len()
+                };
                 let mut start = 0;
                 for (j, &record) in records.iter().enumerate() {
                     if let Record::Entity(r, i) = record
@@ -290,39 +341,55 @@ impl PreparedSceneStream<'_> {
                         let region = &self.scene.regions[r];
                         let template = extra.templates.get(r, item.template() as usize);
                         let scale = item.scale();
-                        let key = (r, item.template(), scale.map(|v| v.map(f32::to_bits)));
-                        let id = ids.entry(key).or_insert_with(|| {
-                            let Some(t) = template else {
-                                let model =
-                                    extra.fixed.get(r, item.template()).filter(|m| m.valid())?;
-                                return Some(define(
-                                    &model.quads,
-                                    blockscope_mesh::DisplayScale::None,
-                                ));
-                            };
-                            let scaled;
-                            let t = if scale.is_some() && scale != t.scale {
-                                scaled = crate::snapshot::Template::build(
-                                    &region.entities[item.template() as usize],
-                                    crate::block_entity::version(self.scene, region),
-                                    &inputs,
-                                    extra.offsets,
-                                    t.quads.len(),
-                                    scale,
-                                )?;
-                                &scaled
-                            } else {
-                                t
-                            };
-                            let FaceMode::Display(mode) = t.mode else {
-                                return None;
-                            };
-                            Some(define(&t.quads, mode))
-                        });
-                        if let Some(id) = *id {
+                        let reusable =
+                            scale.is_none() || template.is_some_and(|t| scale == t.scale);
+                        let id = if reusable
+                            && let (Some(tables), Some(shared)) = (&self.reuse, &shared)
+                        {
+                            tables.slots[r]
+                                .get(item.template() as usize)
+                                .copied()
+                                .flatten()
+                                .map(|slot| shared[slot.get() as usize - 1])
+                        } else {
+                            let key = (r, item.template(), scale.map(|v| v.map(f32::to_bits)));
+                            *ids.entry(key).or_insert_with(|| {
+                                let Some(t) = template else {
+                                    let model = extra
+                                        .fixed
+                                        .get(r, item.template())
+                                        .filter(|m| m.valid())?;
+                                    return Some(define(
+                                        &model.quads,
+                                        blockscope_mesh::DisplayScale::None,
+                                    ));
+                                };
+                                let scaled;
+                                let t = if scale.is_some() && scale != t.scale {
+                                    scaled = crate::snapshot::Template::build(
+                                        &region.entities[item.template() as usize],
+                                        crate::block_entity::version(&self.scene, region),
+                                        &inputs,
+                                        extra.offsets,
+                                        t.quads.len(),
+                                        scale,
+                                    )?;
+                                    &scaled
+                                } else {
+                                    t
+                                };
+                                let FaceMode::Display(mode) = t.mode else {
+                                    return None;
+                                };
+                                Some(define(&t.quads, mode))
+                            })
+                        };
+                        if let Some(id) = id {
                             if start < j {
-                                jobs.push(&records[start..j]);
-                                actions.push(Action::Pages);
+                                for run in records[start..j].chunks(chunk) {
+                                    jobs.push(run);
+                                    actions.push(Action::Pages);
+                                }
                             }
                             start = j + 1;
                             actions.push(Action::Place(
@@ -336,8 +403,8 @@ impl PreparedSceneStream<'_> {
                         }
                     }
                 }
-                if start < records.len() {
-                    jobs.push(&records[start..]);
+                for run in records[start..].chunks(chunk) {
+                    jobs.push(run);
                     actions.push(Action::Pages);
                 }
             }
@@ -345,11 +412,14 @@ impl PreparedSceneStream<'_> {
                 .map(jobs, |_, records| {
                     let mut b = PageBuilder::new(extra.limits.clone());
                     visit_records::<false, EntityMeshError>(
-                        self.scene,
+                        &self.scene,
                         &inputs,
                         &self.textures,
                         extra.offsets,
-                        &SignAudit::default(),
+                        &SignAudit {
+                            keep_side,
+                            ..Default::default()
+                        },
                         &extra.templates,
                         records.iter().copied(),
                         |_, origin, q, m| {
@@ -359,7 +429,9 @@ impl PreparedSceneStream<'_> {
                             Ok(())
                         },
                     )?;
-                    Ok::<_, EntityMeshError>(b.finish())
+                    Ok::<_, EntityMeshError>(
+                        b.finish().into_iter().map(&project).collect::<Vec<_>>(),
+                    )
                 })
                 .into_iter();
             for action in actions.drain(..) {
@@ -371,18 +443,21 @@ impl PreparedSceneStream<'_> {
         }
         if let Some(details) = &extra.details {
             details.replay(
-                self.scene,
+                &self.scene,
                 &extra.resources.items,
                 extra.resources.text.as_ref(),
                 |origin, q, m| {
                     builder.push_face(origin, q, m)?;
                     if builder.quad_count() == 4096 {
-                        flush(&mut builder).into_iter().for_each(&mut page);
+                        flush(&mut builder)
+                            .into_iter()
+                            .map(&project)
+                            .for_each(&mut page);
                     }
                     Ok::<_, EntityMeshError>(())
                 },
             )?;
-            builder.finish().into_iter().for_each(page);
+            builder.finish().into_iter().map(project).for_each(page);
         }
         Ok(())
     }
@@ -466,7 +541,7 @@ impl PreparedSceneStream<'_> {
         sink: &mut impl MeshBatchSink<E>,
     ) -> Result<ControlFlow<E, MeshStatistics>, ScenePreparationError> {
         let stream = MeshStream {
-            scene: self.scene,
+            scene: &self.scene,
             limits: &self.remaining,
             threads: self.options.threads,
             options: self.options.mesh,
@@ -487,7 +562,7 @@ impl PreparedSceneStream<'_> {
         };
         if let Some(extra) = &self.supplement {
             match extra.replay(
-                self.scene,
+                &self.scene,
                 &self.snapshot,
                 &self.textures,
                 self.options.threads,
@@ -525,7 +600,7 @@ impl PreparedSceneStream<'_> {
     ) -> Result<ControlFlow<E>, ScenePreparationError> {
         if let Some(extra) = &self.supplement {
             match extra.replay(
-                self.scene,
+                &self.scene,
                 &self.snapshot,
                 &self.textures,
                 self.options.threads,

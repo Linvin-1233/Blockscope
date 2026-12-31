@@ -33,13 +33,36 @@ impl EntityInstance {
     }
 }
 
-// Consecutive placements often have the same leading fields. Retain only
-// offsets into the previous key, never a reference into the input window.
+// Consecutive placements often have the same leading fields. Never retain
+// references into the input window across a refill.
 #[derive(Default)]
 struct Prefix {
     bytes: usize,
     tags: usize,
     display: bool,
+    placement: [Option<NumericField>; 2],
+}
+
+// Only fixed-width numeric payloads may vary after the validated header.
+// List depth and decoder limits are invariant for all records in this list.
+struct NumericField {
+    // Pos: tag + name + list element type + count. UUID: tag + name + count.
+    header: [u8; 11],
+    tags: usize,
+    position: bool,
+}
+
+impl NumericField {
+    fn len(&self) -> usize {
+        self.header.len() + if self.position { 24 } else { 16 }
+    }
+}
+
+fn coordinates(bytes: &[u8]) -> [f64; 3] {
+    std::array::from_fn(|i| {
+        let start = i * 8;
+        f64::from_be_bytes(bytes[start..start + 8].try_into().unwrap())
+    })
 }
 
 impl Decoder<'_> {
@@ -62,6 +85,18 @@ impl Decoder<'_> {
         self.pos = prefix.bytes;
         key.truncate(prefix.bytes);
         let mut display = prefix.display;
+        for field in prefix.placement.iter().flatten() {
+            if !self.data.current[self.pos..].starts_with(&field.header) {
+                break;
+            }
+            self.check_tags(depth, field.tags).ok()?;
+            let bytes = self.data.current.get(self.pos..self.pos + field.len())?;
+            if field.position {
+                position = Some(coordinates(&bytes[field.header.len()..]));
+            }
+            self.pos += field.len();
+        }
+        let mut learn = prefix.placement[0].is_none();
         loop {
             let start = self.pos;
             let tag = self.read_tag_type().ok()?;
@@ -100,10 +135,32 @@ impl Decoder<'_> {
                         bytes: start,
                         tags: self.tag_count,
                         display,
+                        placement: Default::default(),
                     };
+                    learn = true;
                 }
+                let previous = self.tag_count;
                 self.skip_payload(tag, depth + 1).ok()?;
+                if learn
+                    && prefix.bytes != 0
+                    && let Some(slot) = prefix.placement.iter_mut().find(|f| f.is_none())
+                    && ((pos
+                        && position.is_none()
+                        && tag == NbtTagType::List
+                        && self.pos - payload == 29
+                        && self.data.current[payload..].starts_with(&[6, 0, 0, 0, 3]))
+                        || (uuid && tag == NbtTagType::IntArray && self.pos - payload == 20))
+                {
+                    *slot = Some(NumericField {
+                        header: self.data.current[start..start + 11].try_into().unwrap(),
+                        tags: self.tag_count - previous,
+                        position: pos,
+                    });
+                } else {
+                    learn = false;
+                }
             } else {
+                learn = false;
                 // Entity selection depends only on the field path. Apply the
                 // same projection to the key, including nested item stacks.
                 let Some(child) = child else {
@@ -126,10 +183,7 @@ impl Decoder<'_> {
                 {
                     return None;
                 }
-                position = Some(std::array::from_fn(|i| {
-                    let start = 5 + i * 8;
-                    f64::from_be_bytes(bytes[start..start + 8].try_into().unwrap())
-                }));
+                position = Some(coordinates(&bytes[5..]));
             } else if uuid && (tag != NbtTagType::IntArray || bytes.len() != 20) {
                 key.extend_from_slice(&self.data.current[start..self.pos]);
             }
@@ -206,6 +260,8 @@ impl Decoder<'_> {
         let mut values = Vec::new();
         let mut instances = Vec::new();
         let mut templates = HashMap::<Vec<u8>, u32>::new();
+        let mut suffixes = HashMap::<Vec<u8>, u32>::new();
+        let mut common = Vec::new();
         let mut key = Vec::new();
         let mut prefix = Prefix::default();
         let before = self.total_bytes;
@@ -229,8 +285,18 @@ impl Decoder<'_> {
                     probe.pos,
                 )
             };
+            // Factor the first model's validated leading fields out of
+            // subsequent dictionary hashes. Charge the original key length.
+            if i == 0 && position.is_some() {
+                common.extend_from_slice(&key[..prefix.bytes]);
+            }
+            let (table, lookup) = if let Some(rest) = key.strip_prefix(common.as_slice()) {
+                (&mut suffixes, rest)
+            } else {
+                (&mut templates, key.as_slice())
+            };
             let template = if position.is_some()
-                && let Some(&id) = templates.get(&key)
+                && let Some(&id) = table.get(lookup)
             {
                 self.check_tags(depth, tags)?;
                 self.pos += bytes;
@@ -245,7 +311,7 @@ impl Decoder<'_> {
                 values.push(self.read_payload(NbtTagType::Compound, depth, filter)?);
                 if position.is_some() {
                     self.add_allocation(key.len() + 48, self.pos)?;
-                    templates.insert(key.clone(), id);
+                    table.insert(lookup.to_vec(), id);
                 }
                 id
             };

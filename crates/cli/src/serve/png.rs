@@ -1,7 +1,7 @@
 use super::cache::{cache_insert, load_full_mesh, load_input};
 use super::{CachedScene, RenderRequest, ServeContext};
 use crate::CliError;
-use blockscope_entity_mesh::prepare_scene_stream;
+use blockscope_entity_mesh::PreparedSceneStream;
 use blockscope_render::{RenderOptions, RenderOutput};
 use serde_json::{Value, json};
 use std::io::{BufWriter, Write};
@@ -86,30 +86,35 @@ pub(super) fn render(
         Ok(())
     };
 
-    let mut prepared_stream;
+    let mut updated = false;
     let full_mesh;
     let (mesh_ms, render_total, report, texture_count) = if stream {
         let mesh_started = Instant::now();
-        prepared_stream = context
-            .with_request_materials(|context, materials| {
-                prepare_scene_stream(
-                    &entry.scene,
-                    materials,
-                    &context.mesh_limits,
-                    entry.preparation_options(context, threads),
-                )
-            })
-            .map_err(|error| CliError::input(error.to_string()))?;
-        crate::note_ignored_block_entity_nbt(
-            &mut prepared_stream.report,
-            context.ignore_block_entity_nbt,
-        );
+        if entry.stream.as_ref().is_none_or(|s| s.threads() != threads) {
+            let mut prepared_stream = context
+                .with_request_materials(|context, materials| {
+                    PreparedSceneStream::shared(
+                        entry.scene.clone(),
+                        materials,
+                        &context.mesh_limits,
+                        entry.preparation_options(context, threads),
+                    )
+                })
+                .map_err(|error| CliError::input(error.to_string()))?;
+            crate::note_ignored_block_entity_nbt(
+                &mut prepared_stream.report,
+                context.ignore_block_entity_nbt,
+            );
+            entry.stream = Some(std::sync::Arc::new(prepared_stream));
+            updated = true;
+        }
+        let prepared_stream = entry.stream.as_deref().unwrap();
         for options in &mut view_options {
             options.render_bounds = Some(prepared_stream.render_bounds);
         }
         let backend = crate::runtime::stream_backend(
             &entry.scene,
-            &prepared_stream,
+            prepared_stream,
             &view_options[0],
             view_count,
             &context.mesh_limits,
@@ -118,14 +123,8 @@ pub(super) fn render(
         let mut mesh_total = mesh_started.elapsed().as_secs_f64() * 1000.0;
         let mut render_total = 0.0;
         for options in &view_options {
-            let (output, mesh_ms, render_ms, _) = crate::stream_view(
-                &entry.scene,
-                &prepared_stream,
-                options,
-                backend,
-                None,
-                false,
-            )?;
+            let (output, mesh_ms, render_ms, _) =
+                crate::stream_view(&entry.scene, prepared_stream, options, backend, None, false)?;
             mesh_total += mesh_ms;
             render_total += render_ms;
             write_view(output, render_ms, options)?;
@@ -166,7 +165,7 @@ pub(super) fn render(
             CliError::input(format!("IO_ERROR: {}: {}", path.display(), error.error))
         })?;
     }
-    if stream && !cache_hit {
+    if updated {
         cache_insert(cache, &entry, context);
     }
     Ok(json!({

@@ -1,6 +1,8 @@
 use super::*;
 use blockscope_core::LitematicFile;
-use blockscope_entity_mesh::{EntityContentOptions, ScenePreparationOptions, SceneRenderReport};
+use blockscope_entity_mesh::{
+    EntityContentOptions, PreparedSceneStream, ScenePreparationOptions, SceneRenderReport,
+};
 use blockscope_material::TextureSet;
 use blockscope_mesh::Mesh;
 use blockscope_scene::{Bounds, Scene, sha256};
@@ -12,6 +14,7 @@ pub(super) struct CachedScene {
     pub scene: Arc<Scene>,
     content: EntityContentOptions,
     full_mesh: Option<CachedMesh>,
+    pub stream: Option<Arc<PreparedSceneStream<'static>>>,
     fixed_bytes: u64,
 }
 
@@ -80,6 +83,7 @@ pub(super) fn load_input(
             scene,
             content,
             full_mesh: None,
+            stream: None,
             fixed_bytes: 0,
         },
         parse_ms,
@@ -128,10 +132,16 @@ fn fixed_cache_bytes(entry: &CachedScene) -> u64 {
         .scene
         .heap_bytes()
         .saturating_add(std::mem::size_of::<CachedScene>() as u64);
-    let Some(full_mesh) = &entry.full_mesh else {
-        return scene_bytes;
-    };
-    let report = full_mesh.report.as_ref();
+    let mesh = entry.full_mesh.as_ref().map_or(0, |m| {
+        m.mesh.heap_bytes().saturating_add(report_bytes(&m.report))
+    });
+    let stream = entry.stream.as_ref().map_or(0, |s| {
+        s.index_bytes().saturating_add(report_bytes(&s.report))
+    });
+    scene_bytes.saturating_add(mesh).saturating_add(stream)
+}
+
+fn report_bytes(report: &SceneRenderReport) -> u64 {
     let diagnostics_bytes = report.diagnostics.iter().fold(0u64, |bytes, diagnostic| {
         bytes
             .saturating_add(diagnostic.region.capacity() as u64)
@@ -139,28 +149,26 @@ fn fixed_cache_bytes(entry: &CachedScene) -> u64 {
             .saturating_add(diagnostic.message.capacity() as u64)
             .saturating_add(diagnostic.variant_id.as_ref().map_or(0, |id| id.capacity()) as u64)
     });
-    let report_bytes =
-        (std::mem::size_of_val(report) as u64)
-            .saturating_add((report.diagnostics.capacity() as u64).saturating_mul(
-                std::mem::size_of::<blockscope_entity_mesh::EntityMeshDiagnostic>() as u64,
-            ))
-            .saturating_add(diagnostics_bytes)
-            .saturating_add(
-                (report.resources.missing_texture_paths.capacity() as u64)
-                    .saturating_mul(std::mem::size_of::<String>() as u64),
-            )
-            .saturating_add(
-                report
-                    .resources
-                    .missing_texture_paths
-                    .iter()
-                    .fold(0u64, |bytes, path| {
-                        bytes.saturating_add(path.capacity() as u64)
-                    }),
-            );
-    scene_bytes
-        .saturating_add(full_mesh.mesh.heap_bytes())
-        .saturating_add(report_bytes)
+    (std::mem::size_of_val(report) as u64)
+        .saturating_add(
+            (report.diagnostics.capacity() as u64).saturating_mul(std::mem::size_of::<
+                blockscope_entity_mesh::EntityMeshDiagnostic,
+            >() as u64),
+        )
+        .saturating_add(diagnostics_bytes)
+        .saturating_add(
+            (report.resources.missing_texture_paths.capacity() as u64)
+                .saturating_mul(std::mem::size_of::<String>() as u64),
+        )
+        .saturating_add(
+            report
+                .resources
+                .missing_texture_paths
+                .iter()
+                .fold(0u64, |bytes, path| {
+                    bytes.saturating_add(path.capacity() as u64)
+                }),
+        )
 }
 
 pub(super) fn cache_insert(
@@ -187,7 +195,11 @@ pub(super) fn cache_insert(
 pub(super) fn trim_cache(cache: &mut Vec<CachedScene>, limit: u64) {
     let mut total = 0_u64;
     for (i, entry) in cache.iter().enumerate() {
-        let textures = entry.full_mesh.as_ref().map_or(0, |m| m.textures.bytes());
+        let textures = entry
+            .full_mesh
+            .as_ref()
+            .map_or(0, |m| m.textures.bytes())
+            .saturating_add(entry.stream.as_ref().map_or(0, |s| s.textures.bytes()));
         total = total
             .saturating_add(entry.fixed_bytes)
             .saturating_add(textures);

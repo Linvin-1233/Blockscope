@@ -1,6 +1,46 @@
 use super::*;
 use blockscope_mesh::ResolvedBlock;
 
+pub(super) enum Ids<'a> {
+    Single(HashMap<&'a BlockStateKey, usize>),
+    Shared(&'a HashMap<BlockStateKey, usize>),
+}
+
+impl<'a> Ids<'a> {
+    pub(super) fn new(shared: Option<&'a HashMap<BlockStateKey, usize>>) -> Self {
+        shared.map_or_else(|| Self::Single(HashMap::new()), Self::Shared)
+    }
+
+    pub(super) fn insert(&mut self, key: &'a BlockStateKey, id: usize) -> bool {
+        let Self::Single(ids) = self else {
+            unreachable!()
+        };
+        if let std::collections::hash_map::Entry::Vacant(entry) = ids.entry(key) {
+            entry.insert(id);
+            true
+        } else {
+            false
+        }
+    }
+
+    #[inline]
+    pub(super) fn get(&self, key: &BlockStateKey) -> Option<&usize> {
+        match self {
+            Self::Single(ids) => ids.get(key),
+            Self::Shared(ids) => ids.get(key),
+        }
+    }
+}
+
+impl std::ops::Index<&BlockStateKey> for Ids<'_> {
+    type Output = usize;
+
+    #[inline]
+    fn index(&self, key: &BlockStateKey) -> &usize {
+        self.get(key).unwrap()
+    }
+}
+
 impl<'a> Model<'a> {
     pub(super) fn prepare(
         &mut self,

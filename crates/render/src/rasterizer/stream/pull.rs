@@ -10,6 +10,7 @@ use blockscope_mesh::{BlockCatalog, NO_TEXTURE, decode_uv, encode_uv, owner_inde
 use blockscope_mesh::{MeshStatistics, PageProgress};
 use blockscope_scene::BlockStateKey;
 use std::collections::HashMap;
+use std::sync::Arc;
 mod address;
 mod count;
 use packet::entities;
@@ -17,7 +18,6 @@ mod model;
 mod packet;
 mod pyramid;
 mod space;
-use std::sync::Arc;
 mod surfaces;
 const N: usize = 32;
 const PHASES: usize = N * N;
@@ -51,7 +51,7 @@ struct Model<'a> {
 }
 struct Grid<'a> {
     columns: Option<packet::columns::Columns>,
-    entities: Option<entities::Index<'a>>,
+    entities: Option<Arc<entities::Index<'a>>>,
     suppressed: Option<&'a std::collections::BTreeSet<Pos>>,
     overhangs: Option<pyramid::Overhangs>,
     margin: f64,
@@ -66,7 +66,7 @@ struct Grid<'a> {
     options: &'a RenderOptions,
     textures: Option<&'a TextureSet>,
     models: Vec<Model<'a>>,
-    ids: HashMap<&'a BlockStateKey, usize>,
+    ids: model::Ids<'a>,
     palette: Vec<usize>,
     phases: bool,
     offsets: [u64; PHASES],
@@ -102,7 +102,7 @@ impl StreamingRenderer<'_> {
         textures: &TextureSet,
         progress: Option<PageProgress<'_>>,
     ) -> Result<(RenderOutput, MeshStatistics), RenderError> {
-        Self::walk(scene, options, catalog, textures, progress, None)
+        Self::walk(scene, options, catalog, textures, progress, None, None)
     }
 
     /// Render the source scene using the remaining geometry budget from preparation.
@@ -118,16 +118,39 @@ impl StreamingRenderer<'_> {
             &prepared.textures,
             progress,
             Some(prepared),
+            None,
         )
     }
 
-    fn walk(
-        scene: &Scene,
-        options: &RenderOptions,
+    /// Repeat a fixed camera with its immutable projection. The closure
+    /// binds the options and scene together; counters and pixels stay local.
+    pub fn fixed_view<'a>(
+        options: &'a RenderOptions,
+        prepared: &'a blockscope_entity_mesh::PreparedSceneStream<'_>,
+    ) -> impl FnMut(Option<PageProgress<'_>>) -> Result<(RenderOutput, MeshStatistics), RenderError> + 'a
+    {
+        let mut index = None;
+        move |progress| {
+            Self::walk(
+                prepared.scene(),
+                options,
+                &prepared.block_catalog(),
+                &prepared.textures,
+                progress,
+                Some(prepared),
+                Some(&mut index),
+            )
+        }
+    }
+
+    fn walk<'a>(
+        scene: &'a Scene,
+        options: &'a RenderOptions,
         catalog: &dyn BlockCatalog,
-        textures: &TextureSet,
+        textures: &'a TextureSet,
         progress: Option<PageProgress<'_>>,
-        prepared: Option<&blockscope_entity_mesh::PreparedSceneStream>,
+        prepared: Option<&'a blockscope_entity_mesh::PreparedSceneStream>,
+        fixed_index: Option<&mut Option<Arc<entities::Index<'a>>>>,
     ) -> Result<(RenderOutput, MeshStatistics), RenderError> {
         let limits = prepared
             .map(|p| {
@@ -201,7 +224,7 @@ impl StreamingRenderer<'_> {
             options,
             textures: Some(textures),
             models: vec![],
-            ids: HashMap::new(),
+            ids: model::Ids::new(prepared.and_then(|p| p.model_ids())),
             palette: vec![],
             phases: use_phases,
             offsets: [0; PHASES],
@@ -220,104 +243,121 @@ impl StreamingRenderer<'_> {
         let mut fallback = [0.; 3];
         let mut shapes = HashMap::<_, usize>::new();
         let empty_masks = Arc::new(std::array::from_fn(|_| None));
-        for r in &scene.regions {
-            for (_, s) in r.used_palette() {
-                if g.ids.contains_key(s) {
+        let cached = prepared.and_then(|p| p.view_models());
+        let shared = cached
+            .into_iter()
+            .flatten()
+            .map(|(r, slot, b)| (&scene.regions[*r].palette[*slot], Some(b)));
+        let single = scene
+            .regions
+            .iter()
+            .take(if cached.is_some() {
+                0
+            } else {
+                scene.regions.len()
+            })
+            .flat_map(|r| r.used_palette().map(|(_, s)| (s, None)));
+        for (s, resolved) in shared.chain(single) {
+            let owned;
+            let b = if let Some(b) = resolved {
+                b
+            } else {
+                if !g.ids.insert(s, g.models.len()) {
                     continue;
                 }
-                let b = catalog.resolve(s);
-                let dynamic = blockscope_mesh::is_pure_fluid(s)
-                    || (!b.occludes() && blockscope_mesh::needs_water_style(s))
-                    || blockscope_mesh::EndPortalSurface::from_state(s)
-                        == Some(blockscope_mesh::EndPortalSurface::Gateway);
-                let shape = use_phases.then(|| {
-                    (
-                        dynamic,
-                        b.model
-                            .quads
-                            .iter()
-                            .map(|q| {
-                                let layer = q.layer.unwrap_or(b.layer);
-                                (
-                                    q.vertices.map(|v| v.map(f32::to_bits)),
-                                    q.normal.map(f32::to_bits),
-                                    layer.index(),
-                                    (layer == RenderLayer::Cutout)
-                                        .then(|| (q.texture, q.uv.map(|v| v.map(f32::to_bits)))),
-                                )
-                            })
-                            .collect::<Vec<_>>(),
-                    )
-                });
-                let prior = shape.as_ref().and_then(|key| shapes.get(key)).copied();
-                let mut m = Model {
-                    repeatable: false,
-                    backfaces: vec![],
-                    local: false,
-                    masked: use_phases
-                        && prior.is_none()
-                        && (mask_bytes < 4 << 20 || b.model.is_full_cube && !cube_cached)
-                        && g.margin < 0.01,
-                    known: b.known,
+                owned = catalog.resolve(s);
+                &owned
+            };
+            let dynamic = blockscope_mesh::is_pure_fluid(s)
+                || (!b.occludes() && blockscope_mesh::needs_water_style(s))
+                || blockscope_mesh::EndPortalSurface::from_state(s)
+                    == Some(blockscope_mesh::EndPortalSurface::Gateway);
+            let shape = use_phases.then(|| {
+                (
                     dynamic,
-                    pure_water: blockscope_mesh::is_pure_fluid(s)
-                        .then(|| blockscope_mesh::needs_water_style(s)),
-                    faces: vec![],
-                    masks: if use_phases && prior.is_none() {
-                        Arc::new(std::array::from_fn(|_| None))
-                    } else {
-                        Arc::clone(&empty_masks)
-                    },
-                    solid: !s.is_air() && b.occludes(),
-                    radius: [0.5; 3],
-                };
-                let mut own = [0; PHASES];
-                if !s.is_air() {
-                    m.prepare(&g, &b, axis, &mut own);
-                }
-                if dynamic && m.masked {
-                    m.include_cell(&g, m.radius, &mut own);
-                }
-                m.local = m.radius.iter().any(|&r| r > 1.5);
-                m.repeatable = !dynamic
-                    && m.radius.iter().all(|&r| r <= 0.50001)
-                    && !m.faces.is_empty()
-                    && m.faces.len() <= u64::BITS as usize
-                    && m.faces.iter().all(|f| !f.glass && f.portal.is_none());
-                if let Some(i) = prior {
-                    let shared: &Model = g.models.get(i).unwrap();
-                    m.masks = Arc::clone(&shared.masks);
-                    m.masked = true;
-                } else if m.masked && !m.local {
-                    cube_cached |= b.model.is_full_cube && !m.faces.is_empty();
-                    mask_bytes += m.masks.iter().flatten().count() * PHASES * 8;
-                    if let Some(key) = shape {
-                        shapes.insert(key, g.models.len());
-                    }
-                    for (dst, bits) in offsets.iter_mut().zip(own) {
-                        *dst |= bits;
-                    }
-                } else if use_phases
-                    && g.margin < 0.01
-                    && !m.local
-                    && (dynamic || !m.faces.is_empty())
-                    && (0..3).any(|j| m.radius[j] > fallback[j])
-                {
-                    for (r, old) in m.radius.iter().zip(&mut fallback) {
-                        *old = r.max(*old);
-                    }
-                    m.include_cell(&g, fallback, &mut offsets);
-                }
-                g.large_glass |= m
-                    .faces
-                    .iter()
-                    .any(|f| f.glass && spans_blocks(&f.vertices.map(|v| v.map(f64::from))));
-                for j in 0..3 {
-                    g.radius[j] = g.radius[j].max(m.radius[j]);
-                }
-                g.ids.insert(s, g.models.len());
-                g.models.push(m);
+                    b.model
+                        .quads
+                        .iter()
+                        .map(|q| {
+                            let layer = q.layer.unwrap_or(b.layer);
+                            (
+                                q.vertices.map(|v| v.map(f32::to_bits)),
+                                q.normal.map(f32::to_bits),
+                                layer.index(),
+                                (layer == RenderLayer::Cutout)
+                                    .then(|| (q.texture, q.uv.map(|v| v.map(f32::to_bits)))),
+                            )
+                        })
+                        .collect::<Vec<_>>(),
+                )
+            });
+            let prior = shape.as_ref().and_then(|key| shapes.get(key)).copied();
+            let mut m = Model {
+                repeatable: false,
+                backfaces: vec![],
+                local: false,
+                masked: use_phases
+                    && prior.is_none()
+                    && (mask_bytes < 4 << 20 || b.model.is_full_cube && !cube_cached)
+                    && g.margin < 0.01,
+                known: b.known,
+                dynamic,
+                pure_water: blockscope_mesh::is_pure_fluid(s)
+                    .then(|| blockscope_mesh::needs_water_style(s)),
+                faces: vec![],
+                masks: if use_phases && prior.is_none() {
+                    Arc::new(std::array::from_fn(|_| None))
+                } else {
+                    Arc::clone(&empty_masks)
+                },
+                solid: !s.is_air() && b.occludes(),
+                radius: [0.5; 3],
+            };
+            let mut own = [0; PHASES];
+            if !s.is_air() {
+                m.prepare(&g, b, axis, &mut own);
             }
+            if dynamic && m.masked {
+                m.include_cell(&g, m.radius, &mut own);
+            }
+            m.local = m.radius.iter().any(|&r| r > 1.5);
+            m.repeatable = !dynamic
+                && m.radius.iter().all(|&r| r <= 0.50001)
+                && !m.faces.is_empty()
+                && m.faces.len() <= u64::BITS as usize
+                && m.faces.iter().all(|f| !f.glass && f.portal.is_none());
+            if let Some(i) = prior {
+                let shared: &Model = g.models.get(i).unwrap();
+                m.masks = Arc::clone(&shared.masks);
+                m.masked = true;
+            } else if m.masked && !m.local {
+                cube_cached |= b.model.is_full_cube && !m.faces.is_empty();
+                mask_bytes += m.masks.iter().flatten().count() * PHASES * 8;
+                if let Some(key) = shape {
+                    shapes.insert(key, g.models.len());
+                }
+                for (dst, bits) in offsets.iter_mut().zip(own) {
+                    *dst |= bits;
+                }
+            } else if use_phases
+                && g.margin < 0.01
+                && !m.local
+                && (dynamic || !m.faces.is_empty())
+                && (0..3).any(|j| m.radius[j] > fallback[j])
+            {
+                for (r, old) in m.radius.iter().zip(&mut fallback) {
+                    *old = r.max(*old);
+                }
+                m.include_cell(&g, fallback, &mut offsets);
+            }
+            g.large_glass |= m
+                .faces
+                .iter()
+                .any(|f| f.glass && spans_blocks(&f.vertices.map(|v| v.map(f64::from))));
+            for j in 0..3 {
+                g.radius[j] = g.radius[j].max(m.radius[j]);
+            }
+            g.models.push(m);
         }
         g.offsets = offsets;
         if axial {
@@ -341,7 +381,16 @@ impl StreamingRenderer<'_> {
         g.space = space::Space::new(&g, side);
         g.overhangs = pyramid::Overhangs::new(&g, side);
         if let Some(p) = supplement {
-            g.entities = Some(entities::Index::new(&g, p, side)?);
+            g.entities = Some(match fixed_index {
+                Some(Some(index)) => index.clone(),
+                slot => {
+                    let index = Arc::new(entities::Index::new(&g, p, side)?);
+                    if let Some(slot) = slot {
+                        *slot = Some(index.clone());
+                    }
+                    index
+                }
+            });
         }
         let build = ResolveTiming::elapsed(start);
         let (w, h) = (options.width as usize, options.height as usize);

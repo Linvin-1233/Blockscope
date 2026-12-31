@@ -27,9 +27,36 @@ pub(crate) fn sign_at(region: &Region, record: &BlockEntity, version: i32) -> Op
 
 // Only preparation visits overwritten records. Replay indexes visible geometry only.
 #[derive(Default)]
-pub(crate) struct SignAudit {
+pub(crate) struct SignAudit<'a> {
     pub owners: BlockDetailOwners,
     pub text: Option<TextSnapshot>,
+    pub keep_side: Option<&'a (dyn Fn([f32; 3]) -> bool + Sync)>,
+}
+
+// A translation preserves the extrema. Keep only the last board in this
+// record run, independently of the text saved on either side.
+#[derive(Default)]
+pub(crate) struct BoardBounds {
+    geometry: Option<SignGeometry>,
+    extrema: [[f64; 3]; 2],
+}
+
+impl BoardBounds {
+    pub fn at(&mut self, geometry: SignGeometry, world: [f64; 3]) -> [[f64; 3]; 2] {
+        if self.geometry != Some(geometry) {
+            self.geometry = Some(geometry);
+            self.extrema = [[f64::INFINITY; 3], [f64::NEG_INFINITY; 3]];
+            for point in geometry.model().quads.iter().flat_map(|q| q.vertices) {
+                for (axis, v) in point.into_iter().enumerate() {
+                    let value = f64::from(v) / 16.;
+                    self.extrema[0][axis] = self.extrema[0][axis].min(value);
+                    self.extrema[1][axis] = self.extrema[1][axis].max(value);
+                }
+            }
+        }
+        self.extrema
+            .map(|p| std::array::from_fn(|a| world[a] + p[a]))
+    }
 }
 
 pub(crate) fn sign_owners(
@@ -67,7 +94,7 @@ pub(crate) fn collect_component_fonts(c: &TextComponent, ids: &mut BTreeSet<Stri
 }
 
 pub fn prepare_sign_fonts(scene: &Scene, renderer: &mut TextRenderer) {
-    let (fonts, _) = sign_fonts(scene, &BlockDetailOwners::default());
+    let (fonts, _) = sign_fonts(scene, &BlockDetailOwners::default(), 1);
     for id in fonts {
         let _ = renderer.load_font(&id);
     }
@@ -76,12 +103,30 @@ pub fn prepare_sign_fonts(scene: &Scene, renderer: &mut TextRenderer) {
 pub(crate) fn sign_fonts(
     scene: &Scene,
     owners: &BlockDetailOwners,
+    threads: u32,
 ) -> (BTreeSet<String>, BTreeSet<String>) {
     let mut visible = BTreeSet::new();
     let mut hidden = BTreeSet::new();
-    for (index, r) in scene.regions.iter().enumerate() {
+    let jobs = scene
+        .regions
+        .iter()
+        .enumerate()
+        .flat_map(|(index, r)| {
+            r.block_entities
+                .chunks(256)
+                .map(move |blocks| (index, r, blocks))
+        })
+        .collect::<Vec<_>>();
+    let workers = blockscope_parallel::Workers::new(if cfg!(target_arch = "wasm32") {
+        1
+    } else {
+        blockscope_scene::worker_count(threads, jobs.len())
+    });
+    for (v, h) in workers.map(jobs, |_, (index, r, blocks)| {
+        let mut visible = BTreeSet::new();
+        let mut hidden = BTreeSet::new();
         let v = version(scene, r);
-        for b in &r.block_entities {
+        for b in blocks {
             if sign_at(r, b, v).is_none() {
                 continue;
             }
@@ -96,6 +141,10 @@ pub(crate) fn sign_fonts(
                 }
             }
         }
+        (visible, hidden)
+    }) {
+        visible.extend(v);
+        hidden.extend(h);
     }
     for component in crate::block_entity::collect_block_entity_text_components(scene) {
         collect_component_fonts(&component, &mut visible);
@@ -289,10 +338,18 @@ fn sign_quads(
     texture_offset: Option<u16>,
 ) -> SignOutput {
     let mut quads = Vec::new();
-    let missing_resources = try_sign_quads(geometry, data, text, texture_offset, |quad| {
-        quads.push(quad);
-        Ok::<_, std::convert::Infallible>(())
-    })
+    let missing_resources = try_sign_quads(
+        geometry,
+        data,
+        text,
+        texture_offset,
+        [0.; 3],
+        None,
+        |quad| {
+            quads.push(quad);
+            Ok::<_, std::convert::Infallible>(())
+        },
+    )
     .unwrap_or_else(|never| match never {});
     SignOutput {
         quads,
@@ -305,6 +362,8 @@ pub(crate) fn try_sign_quads<E>(
     data: &NbtCompound,
     text: &TextSnapshot,
     texture_offset: Option<u16>,
+    world: [f64; 3],
+    keep_side: Option<&(dyn Fn([f32; 3]) -> bool + Sync)>,
     mut emit: impl FnMut(EntityQuad) -> Result<(), E>,
 ) -> Result<bool, E> {
     let options = TextOptions {
@@ -314,6 +373,17 @@ pub(crate) fn try_sign_quads<E>(
     let resources = text.diagnostics();
     let mut missing_resources = false;
     for back in [false, true] {
+        // All glyphs and outline copies on this side have the same normal.
+        // A world translation leaves only the normalization step.
+        let normal = geometry
+            .model_normal([0., 0., if back { 1. } else { -1. }])
+            .map(f64::from);
+        let [x, y, z] = normal;
+        let length = (x * x + y * y + z * z).sqrt();
+        let normal = normal.map(|v| v / length);
+        if keep_side.is_some_and(|keep| !keep(normal.map(|v| v as f32))) {
+            continue;
+        }
         let (lines, glowing, dark) = components(data, back);
         for (row, line) in lines.iter().enumerate() {
             // A sign displays only the first wrapped fragment of each saved line.
@@ -339,19 +409,16 @@ pub(crate) fn try_sign_quads<E>(
                                 16.0 * 0.046666667 + depth,
                             )
                         };
-                        geometry
-                            .transform_point([
-                                if back { -x } else { x },
-                                y,
-                                if back { -z } else { z },
-                            ])
-                            .map(|v| f64::from(v) / 16.0)
+                        let local = geometry.transform_point([
+                            if back { -x } else { x },
+                            y,
+                            if back { -z } else { z },
+                        ]);
+                        std::array::from_fn(|a| f64::from(local[a]) / 16.0 + world[a])
                     });
                     EntityQuad::new(
                         positions,
-                        geometry
-                            .model_normal([0.0, 0.0, if back { 1.0 } else { -1.0 }])
-                            .map(f64::from),
+                        normal,
                         order.map(|i| quad.uv[i]),
                         quad.texture.checked_add(offset).unwrap_or(NO_TEXTURE),
                         color,
