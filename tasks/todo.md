@@ -1,3 +1,8 @@
+## Windows 4K CPU 匯出
+
+- [x] Windows 11／i9-14900HX 的 4K SS2 CPU 匯出：S3 預設走 Rows 落盤；S1 不落盤。
+- [x] Rows 分桶與射線格網各做八組交錯對照，PNG 逐 byte、統計一致；端到端未達保留門檻，兩項皆撤回。數據見 `.agent/evidence/windows/`。
+
 ## 舊版投影
 
 - [x] B1 超出已知版本時採用最近的實體設定，保留 fallback 診斷。
