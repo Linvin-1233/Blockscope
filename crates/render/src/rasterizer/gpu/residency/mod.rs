@@ -30,6 +30,13 @@ mod distance;
 pub(super) use depth::{DepthTiles, Footprint};
 mod drag;
 pub(super) use drag::NavigationPipeline;
+
+pub(super) struct FocusedGrid<'a> {
+    scene: &'a Scene,
+    lighting: crate::LightingProfile,
+    grid: drag::UploadedGrid,
+}
+
 mod drawing;
 mod grid;
 mod indirect;
@@ -40,6 +47,7 @@ mod promote;
 mod ram;
 mod refine;
 mod reuse;
+mod rows;
 mod stream;
 mod tiles;
 mod uniform_tiles;
@@ -79,6 +87,7 @@ pub struct PageResidencySession<'a> {
     depth_reducer: std::sync::OnceLock<Option<tiles::Reducer>>,
     visibility: Option<visibility::Visibility>,
     drag: Option<drag::Preview>,
+    overview: Option<drag::Preview>,
     frame_origin: [i32; 3],
     camera_buffer: wgpu::Buffer,
     camera_bind_group: wgpu::BindGroup,
@@ -358,6 +367,7 @@ impl<'a> PageResidencySession<'a> {
             depth_reducer: std::sync::OnceLock::new(),
             visibility: None,
             drag: None,
+            overview: None,
             frame_origin,
             camera_buffer,
             camera_bind_group,

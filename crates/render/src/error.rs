@@ -10,6 +10,7 @@ pub enum RenderErrorCode {
     TranslucentBudgetExceeded,
     BackendUnavailable,
     GpuRenderFailed,
+    NavigationBudgetExceeded,
     /// The scene contains billboard quads that the interactive GPU path
     /// cannot orient. The offline CPU-projected path still renders them.
     BillboardUnsupported,
@@ -25,6 +26,7 @@ impl RenderErrorCode {
             Self::TranslucentBudgetExceeded => "TRANSLUCENT_BUDGET_EXCEEDED",
             Self::BackendUnavailable => "BACKEND_UNAVAILABLE",
             Self::GpuRenderFailed => "GPU_RENDER_FAILED",
+            Self::NavigationBudgetExceeded => "NAVIGATION_BUDGET_EXCEEDED",
             Self::BillboardUnsupported => "BILLBOARD_UNSUPPORTED",
         }
     }
@@ -37,6 +39,14 @@ pub struct RenderError {
 }
 
 impl RenderError {
+    #[cfg(feature = "gpu")]
+    pub(crate) fn navigation_budget() -> Self {
+        Self::new(
+            RenderErrorCode::NavigationBudgetExceeded,
+            "navigation frame budget exceeded",
+        )
+    }
+
     pub fn new(code: RenderErrorCode, message: impl Into<String>) -> Self {
         Self {
             code,

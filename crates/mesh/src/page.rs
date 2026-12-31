@@ -124,6 +124,17 @@ const AO_OFFSETS: [[isize; 3]; 24] = {
     offsets
 };
 
+impl ResolvedBlock {
+    /// Face corner probes used by both page meshes and palette-only navigation.
+    pub fn ao_probes(&self, index: usize) -> [u8; 4] {
+        if self.model.ambient_occlusion {
+            CachedQuad::probes(&self.model.quads[index])
+        } else {
+            [LIT; 4]
+        }
+    }
+}
+
 impl CachedQuad {
     fn probes(q: &crate::model::ModelQuad) -> [u8; 4] {
         let Some(face) = q.cullface else {
@@ -229,16 +240,19 @@ fn prepare_block(
         }
     });
 
-    quad_cache.extend(block.model.quads.iter().map(|q| CachedQuad {
-        skip: false,
-        uvs: q.uv.map(encode_uv),
-        grid: GridFace::new(q),
-        probes: if block.model.ambient_occlusion {
-            CachedQuad::probes(q)
-        } else {
-            [LIT; 4]
-        },
-    }));
+    quad_cache.extend(
+        block
+            .model
+            .quads
+            .iter()
+            .enumerate()
+            .map(|(i, q)| CachedQuad {
+                skip: false,
+                uvs: q.uv.map(encode_uv),
+                grid: GridFace::new(q),
+                probes: block.ao_probes(i),
+            }),
+    );
     debug_assert_eq!(quad_cache.len(), block.model.quads.len());
 
     PaletteBlock {

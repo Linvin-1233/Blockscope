@@ -51,6 +51,7 @@ All languages:
 
 - Native viewer: `cargo run --release -p blockscope-cli --features viewer --example viewer -- <trusted.litematic> <client.jar>`; the window title shows FPS and FIFO p95. Escape closes it. Add `--width 3840 --height 2160 --frames 96` for a rotating run that closes automatically, or `--offscreen` for one GPU frame without a window.
 - Adaptive viewer resolution: add `--adaptive-resolution --target-fps 90` or press R to toggle during use. The title shows the current internal size. Run `cargo test --release -p blockscope-cli --features viewer --example viewer` for the scaling rule.
+- Viewer close-up: add `--zoom 150 --yaw 45 --elevation 30 --offscreen --output close.png`; add `--interior` for the focus-plane cut on block-only scenes. In the window scroll to zoom around the center, press I to toggle the cut and Home to reset.
 - Navigation coverage: `cargo test --release -p blockscope-render --features gpu --test gpu_navigation -- --nocapture`; private suite: `cargo run --release -p blockscope-cli --features gpu --example drag_bench -- quality fixtures/private` (add `--case synthetic-signs` to isolate a case).
 - Navigation timing: `cargo run --release -p blockscope-cli --features gpu --example drag_bench -- time <trusted.litematic> <client.jar> jump` (or `slow`, `fast`).
 

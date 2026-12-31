@@ -58,9 +58,15 @@ fn detail_tree(pixel:vec2<f32>, start:u32, end:u32, glass:bool)->vec4<f32> {
         let hi=triple(node+3u)-origin+pad;
         let a=lo*inv;
         let b=hi*inv;
-        let near=select(min(a,b),vec3(-1e30),parallel);
-        let far=select(max(a,b),vec3(1e30),parallel);
-        if(any(parallel & ((lo>vec3(0.))|(hi<vec3(0.)))) ||
+        var near=min(a,b);
+        var far=max(a,b);
+        var outside=false;
+        if(any(parallel)){
+            outside=any(parallel & ((lo>vec3(0.))|(hi<vec3(0.))));
+            near=select(near,vec3(-1e30),parallel);
+            far=select(far,vec3(1e30),parallel);
+        }
+        if(outside ||
            max(near.x,max(near.y,near.z))>min(depth_limit,min(far.x,min(far.y,far.z)))) {
             node=grid.words[skip];continue;
         }
@@ -70,6 +76,7 @@ fn detail_tree(pixel:vec2<f32>, start:u32, end:u32, glass:bool)->vec4<f32> {
         var count=grid.words[node+7u]&select(0xffffffffu,255u,DEEP);
         if(reverse && count==0u){node=grid.words[node+9u];continue;}
         node+=select(8u,10u,DEEP && glass);
+        if(DEEP && count==0u){continue;}
         var faces=node;
         var placement=vec3(0.);
         var first_order=0u;

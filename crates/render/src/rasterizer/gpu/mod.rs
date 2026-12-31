@@ -160,7 +160,7 @@ pub use residency::PageResidencySession;
 #[cfg(feature = "gpu")]
 mod navigation;
 #[cfg(feature = "gpu")]
-pub use navigation::{NavigationScene, NavigationSession};
+pub use navigation::{NavigationDetail, NavigationScene, NavigationSession};
 #[cfg(feature = "gpu")]
 pub use residency_cache::host_cache_budget;
 #[cfg(feature = "gpu")]

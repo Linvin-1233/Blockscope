@@ -22,6 +22,23 @@ impl PageMesher<'_> {
         &self,
         threads: u32,
         page_limit: usize,
+        visit: impl FnMut(
+            [i32; 3],
+            u32,
+            &ResolvedBlock,
+            Option<(&ResolvedBlock, bool, u32, [f32; 4])>,
+            &dyn Fn(usize) -> [u8; 4],
+        ),
+    ) -> Result<(), crate::MeshError> {
+        self.visit_selected_voxels(threads, page_limit, |_| true, visit)
+    }
+
+    /// Restrict owners to selected pages. Neighbour probes still use the full scene.
+    pub fn visit_selected_voxels(
+        &self,
+        threads: u32,
+        page_limit: usize,
+        include: impl Fn([i32; 3]) -> bool,
         mut visit: impl FnMut(
             [i32; 3],
             u32,
@@ -32,7 +49,11 @@ impl PageMesher<'_> {
     ) -> Result<(), crate::MeshError> {
         // Only the consumer assigns model and auxiliary addresses. Each
         // producer can have at most one completed page in flight.
-        let origins: Vec<_> = self.page_origins().take(page_limit).collect();
+        let origins: Vec<_> = self
+            .page_origins()
+            .filter(|&p| include(p))
+            .take(page_limit)
+            .collect();
         let lanes = super::worker_count(threads, origins.len().min(12));
         let mut consume = |page: Vec<Voxel<'_>>| {
             for v in page {
