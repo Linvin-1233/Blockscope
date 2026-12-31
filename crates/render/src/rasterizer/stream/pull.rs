@@ -378,7 +378,20 @@ impl StreamingRenderer<'_> {
         } else {
             g.address = address::Address::new(&g);
         }
-        g.space = space::Space::new(&g, side);
+        g.space = if let Some(cached) = prepared.and_then(|p| p.occupancy()) {
+            space::Space::new(&g, side, cached)
+        } else {
+            let workers = Workers::new(if BARE_WASM {
+                1
+            } else {
+                worker_count(options.threads, usize::MAX)
+            });
+            let owned = blockscope_mesh::occupancy::Occupancy::build(scene, &workers, |s| {
+                let m = &g.models[g.ids[s]];
+                !m.local && m.radius.iter().any(|&r| r > 0.50001)
+            });
+            space::Space::new(&g, side, &owned)
+        };
         g.overhangs = pyramid::Overhangs::new(&g, side);
         if let Some(p) = supplement {
             g.entities = Some(match fixed_index {

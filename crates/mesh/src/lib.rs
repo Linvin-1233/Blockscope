@@ -9,6 +9,7 @@ mod export;
 mod greedy;
 mod mesh;
 mod model;
+pub mod occupancy;
 pub mod owner_index;
 mod page;
 mod shape;

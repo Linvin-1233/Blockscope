@@ -1,5 +1,6 @@
 use super::*;
 use blockscope_mesh::DisplayScale;
+use blockscope_mesh::occupancy::Occupancy;
 use std::collections::HashMap;
 
 #[derive(Clone)]
@@ -20,6 +21,7 @@ impl Deref for Source<'_> {
 
 #[derive(Default)]
 pub(super) struct Tables {
+    occupancy: Vec<Occupancy>,
     ids: HashMap<BlockStateKey, usize>,
     blocks: Vec<(usize, usize, ResolvedBlock)>,
     pub templates: Vec<(usize, u32)>,
@@ -71,7 +73,34 @@ impl PreparedSceneStream<'_> {
                 tables.slots.push(slots);
             }
         }
+        let threads = if cfg!(target_arch = "wasm32") {
+            1
+        } else {
+            blockscope_scene::worker_count(self.options.threads, usize::MAX)
+        };
+        tables.occupancy = Occupancy::build(
+            &self.scene,
+            &blockscope_parallel::Workers::new(threads),
+            |state| {
+                // Include backfaces: another view may expose them.
+                tables.blocks[tables.ids[state]]
+                    .2
+                    .model
+                    .quads
+                    .iter()
+                    .any(|q| {
+                        q.vertices
+                            .iter()
+                            .flatten()
+                            .any(|&v| (f64::from(v / 16.) - 0.5).abs() > 0.50001)
+                    })
+            },
+        );
         self.reuse = Some(tables);
+    }
+
+    pub fn occupancy(&self) -> Option<&[Occupancy]> {
+        self.reuse.as_ref().map(|t| t.occupancy.as_slice())
     }
 
     pub fn model_ids(&self) -> Option<&HashMap<BlockStateKey, usize>> {
@@ -90,6 +119,11 @@ impl PreparedSceneStream<'_> {
     pub fn index_bytes(&self) -> u64 {
         let mut bytes = size_of_val(self) + self.suppressed.len() * size_of::<[i64; 3]>();
         if let Some(t) = &self.reuse {
+            bytes += t.occupancy.capacity() * size_of::<Occupancy>()
+                + t.occupancy
+                    .iter()
+                    .map(|o| (o.occupied.capacity() + o.protruding.capacity()) * size_of::<u64>())
+                    .sum::<usize>();
             bytes += t.ids.capacity() * size_of::<(BlockStateKey, usize)>()
                 + t.blocks.capacity() * size_of::<(usize, usize, ResolvedBlock)>()
                 + t.templates.capacity() * size_of::<(usize, u32)>()

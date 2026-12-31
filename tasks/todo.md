@@ -1,7 +1,7 @@
 ## CPU still integration
 
 - [x] Rebase the unified traversal on #62 and #63.
-- [ ] Reuse scene preparation, occupancy and ordered PNG output.
+- [x] Reuse scene preparation, occupancy and ordered PNG output.
 - [ ] Compare decoded pixels, time and memory with main.
 
 ## Windows 4K CPU 匯出

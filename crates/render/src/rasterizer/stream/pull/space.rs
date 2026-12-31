@@ -12,15 +12,18 @@ pub(super) struct Space {
     base: i64,
 }
 impl Space {
-    pub(super) fn new(g: &Grid, side: usize) -> Self {
+    pub(super) fn new(
+        g: &Grid,
+        side: usize,
+        masks: &[blockscope_mesh::occupancy::Occupancy],
+    ) -> Self {
         let across = (g.options.internal_width() as usize).div_ceil(side);
         let down = (g.options.internal_height() as usize).div_ceil(side);
         let base = g.scene.bounds.min[g.axis];
         let mut spans = vec![[u32::MAX, 0]; across * down];
         let mut intervals = Vec::new();
         let mut radii = vec![[0u8; 3]; across * down];
-        for r in &g.scene.regions {
-            let air: Vec<_> = r.palette.iter().map(BlockStateKey::is_air).collect();
+        for (r, mask) in g.scene.regions.iter().zip(masks) {
             if r.used_palette().all(|(_, s)| s.is_air()) {
                 continue;
             }
@@ -77,25 +80,15 @@ impl Space {
                 project(r.origin, end, pad);
                 continue;
             }
-            if r.used_palette().any(|(_, s)| s.is_air()) {
-                occupied(r, &air, &mut |lo, hi| project(lo, hi, [0.; 3]));
+            if !mask.occupied.is_empty() {
+                occupied(r, &mask.occupied, &mut |lo, hi| project(lo, hi, [0.; 3]));
             } else {
                 project(r.origin, end, [0.; 3]);
             }
             // Only bricks containing a protruding model need its extra
             // footprint. Unit cubes elsewhere keep their own search radius.
             if pad != [0.; 3] {
-                let ignore: Vec<_> = r
-                    .palette
-                    .iter()
-                    .map(|s| {
-                        g.ids.get(s).is_none_or(|&id| {
-                            let m = &g.models[id];
-                            m.local || m.radius.iter().all(|&r| r <= 0.50001)
-                        })
-                    })
-                    .collect();
-                occupied(r, &ignore, &mut |lo, hi| project(lo, hi, pad));
+                occupied(r, &mask.protruding, &mut |lo, hi| project(lo, hi, pad));
             }
         }
         intervals.sort_unstable();
@@ -143,33 +136,10 @@ impl Space {
     }
 }
 
-// One bit per 4³ brick. Collapse fully occupied siblings before projection;
-// packed word boundaries may split a palette index, so include both ends.
-fn occupied(r: &Region, air: &[bool], emit: &mut impl FnMut(Pos, Pos)) {
+// Collapse fully occupied siblings before projection.
+fn occupied(r: &Region, chunks: &[u64], emit: &mut impl FnMut(Pos, Pos)) {
     let [w, h, d] = r.size.map(|n| n as usize);
     let dims = [w, h, d].map(|n| n.div_ceil(16));
-    let mut chunks = vec![0u64; dims.iter().product()];
-    let bits = r.states.bits() as usize;
-    let mut next = 0;
-    for (word, &value) in r.states.word_pattern().0.iter().enumerate() {
-        if value == 0 && air[0] {
-            continue;
-        }
-        let mut i = next.max(word * 64 / bits);
-        next = ((word + 1) * 64).div_ceil(bits).min(r.volume() as usize);
-        while i < next {
-            let x = i % w;
-            let z = i / w % d;
-            let y = i / w / d;
-            let idx = x / 16 + dims[0] * (z / 16 + dims[2] * (y / 16));
-            let bit = 1 << ((x & 15) / 4 + (z & 12) + (y & 12) * 4);
-            let last = next.min(i + (4 - x % 4).min(w - x));
-            if chunks[idx] & bit == 0 && (i..last).any(|j| !air[r.states.get(j as u64) as usize]) {
-                chunks[idx] |= bit;
-            }
-            i = last;
-        }
-    }
     for y in (0..dims[1]).step_by(8) {
         for z in (0..dims[2]).step_by(8) {
             for x in (0..dims[0]).step_by(8) {
