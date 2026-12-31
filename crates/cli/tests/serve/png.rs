@@ -2,6 +2,58 @@ use super::{fixture, read_json, send, start};
 use serde_json::json;
 use std::fs;
 
+#[test]
+fn serve_large_png_matches_render() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = fixture(dir.path());
+    let expected = dir.path().join("render.png");
+    let output = super::support::run(&[
+        "render",
+        input.to_str().unwrap(),
+        "--width",
+        "1024",
+        "--height",
+        "1024",
+        "--supersample",
+        "1",
+        "--backend",
+        "cpu",
+        "--threads",
+        "2",
+        "--output",
+        expected.to_str().unwrap(),
+    ]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let (mut child, mut stdin, mut lines) = start();
+    assert_eq!(read_json(&mut lines)["type"], "hello");
+    send(
+        &mut stdin,
+        &json!({
+            "type": "render", "id": "served", "input": {"path": input},
+            "width": 1024, "height": 1024, "supersample": 1,
+            "backend": "cpu", "threads": 2, "outputDir": dir.path()
+        }),
+    );
+    let result = read_json(&mut lines);
+    send(&mut stdin, &json!({"type": "shutdown"}));
+    assert_eq!(read_json(&mut lines)["type"], "bye");
+    assert!(child.wait().unwrap().success());
+    assert_eq!(result["ok"], true, "{result}");
+    let actual = fs::read(dir.path().join("served.png")).unwrap();
+    let expected = fs::read(expected).unwrap();
+    assert!(
+        actual == expected,
+        "serve and render PNGs differ ({} vs {} bytes)",
+        actual.len(),
+        expected.len()
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn png_staging_fits_a_small_file_limit() {
