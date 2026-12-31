@@ -2,7 +2,9 @@
 
 - [x] Rebase the unified traversal on #62 and #63.
 - [x] Reuse scene preparation, occupancy and ordered PNG output.
-- [ ] Compare decoded pixels, time and memory with main.
+- [x] Share CPU animation preparation and retain ordered projected page slices.
+- [x] Measure four-sample edge evaluation on S1–S3 and retain scalar evaluation.
+- [x] Compare decoded pixels, time and memory with main.
 
 ## Windows 4K CPU 匯出
 
@@ -45,8 +47,8 @@
 - [x] Compare performance curves, decoded images and corpus; run workspace, GPU and wasm checks.
 - [ ] Keep the low-alpha doubling curve within 1.5 through 16,384 layers.
 - [x] Measure render, bench, serve and animate batches at 2, 8 and 33 frames.
-- [ ] Reuse view-independent placement and model data within the scene cache budget.
-- [ ] Close the remaining multi-view time gaps and repeat the affected comparisons.
+- [x] Reuse view-independent placement and model data within the scene cache budget.
+- [x] Compare eight views or iterations and two animation frames on S1, S4 and S5 Heavy.
 
 ## CPU entity stills
 
@@ -62,7 +64,7 @@
 
 - [x] Compare seeded mixed blocks against the page renderer, including fluid surfaces.
 - [x] Bound glass storage per sample and enable eligible CPU streams.
-- [ ] Compare pixels, time and memory on the benchmark hosts.
+- [x] Compare pixels, time and memory on the benchmark hosts.
 
 ## Pull prototype
 
