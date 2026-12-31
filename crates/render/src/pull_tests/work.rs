@@ -54,14 +54,17 @@ fn adjacent_glass_layers() {
     let (_dir, m) = glass_pack(1);
     let mut o = view(32, 32);
     o.texture_filter = blockscope_material::TextureFilter::Linear;
-    let mut last = None;
-    for n in 16..=96 {
-        let v: Vec<_> = (0..n).map(|i| 1 + i % 2).collect();
-        let w = measure(terrain([1, 1, n], &v), &o, Some(&m));
-        if let Some(prev) = last {
-            continuous(prev, w);
+    for yaw in [0., 0.001] {
+        o.yaw = yaw;
+        let mut last = None;
+        for n in 16..=272 {
+            let v: Vec<_> = (0..n).map(|i| 1 + i % 2).collect();
+            let w = measure(terrain([1, 1, n], &v), &o, Some(&m));
+            if let Some(prev) = last {
+                continuous(prev, w);
+            }
+            last = Some(w);
         }
-        last = Some(w);
     }
 }
 
@@ -122,7 +125,14 @@ fn overlapping_overhangs() {
         )
         .unwrap()
         .0;
-        let alpha = image.rgba.chunks_exact(4).map(|c| c[3]).max().unwrap();
+        let alpha = image
+            .rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|c| c[3])
+            .max()
+            .unwrap();
         assert_eq!(alpha, 88);
         assert_eq!(
             reference.get_or_insert_with(|| image.rgba.clone()),
@@ -187,8 +197,10 @@ fn deferred_display_blends_once() {
     let actual = StreamingRenderer::pull_prepared(&o, &prep, None).unwrap().0;
     for (a, b) in actual
         .rgba
-        .chunks_exact(4)
-        .zip(expected.rgba.chunks_exact(4))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(expected.rgba.as_chunks::<4>().0)
     {
         assert_eq!(a, b);
     }
