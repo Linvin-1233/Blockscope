@@ -75,6 +75,29 @@ impl Source<'_> {
     }
 }
 
+const UNIFORM_BYTES: u64 = 128 << 20;
+const SPARSE_BYTES: u64 = 1024 << 20;
+
+impl PageResidencySession<'_> {
+    pub(in crate::rasterizer::gpu) fn full_grid_possible(scene: &Scene) -> bool {
+        let dims = scene.bounds.size();
+        if dims.iter().any(|&n| n > 8192) {
+            return false;
+        }
+        // Uniform tiles share their contents, so only the directory grows
+        // with the extent. A regular sparse grid also stores occupied cells.
+        let tiles = dims.map(|n| (n + 2).div_ceil(8)).iter().product::<u64>();
+        if scene.statistics.air == 0 && scene.statistics.blocks.len() == 1 {
+            tiles < UNIFORM_BYTES / 4
+        } else {
+            // Multiple regions may contain buried fluids omitted by the
+            // encoder. Only the single-region path requires this lower bound.
+            tiles < SPARSE_BYTES / 4
+                && (scene.regions.len() != 1 || scene.statistics.non_air < SPARSE_BYTES / 4)
+        }
+    }
+}
+
 fn needs_tiles(dims: [u64; 3], budget: u64) -> bool {
     let cells = dims.map(|n| n + 2).iter().product::<u64>();
     cells > 1 << 24 || (cells + 8 + 2048 * 65) * 4 > budget
@@ -160,13 +183,13 @@ fn encode_grid<const SHARE: bool>(
         return None;
     }
     let limit = (if uniform {
-        128u64
+        UNIFORM_BYTES
     } else if sparse {
-        1024
+        SPARSE_BYTES
     } else {
-        112
-    } << 20)
-        .min(max_bytes)
+        112 << 20
+    })
+    .min(max_bytes)
         / 4;
     let cap = if sparse {
         limit

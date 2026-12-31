@@ -157,6 +157,25 @@ pub(super) fn build(
     data[4..7].copy_from_slice(&size);
     let index = |[x, y, z]: [u32; 3]| (8 + x + size[0] * (y + size[1] * z)) as usize;
     if let Some(snapshot) = direct {
+        // Match PageMesher: world pages in XYZ order, then YZX within
+        // each page. A macrocell can straddle both pages and regions.
+        let order = |p: [u32; 3]| {
+            let [x, y, z] = std::array::from_fn(|a| min[a] + i64::from(p[a]));
+            [x >> 4, y >> 4, z >> 4, y, z, x]
+        };
+        let mut winners = (session.scene.statistics.blocks.len() > 1
+            && (session.scene.regions.len() > 1 || session.scene.statistics.air != 0))
+            .then(|| vec![[0; 3]; words]);
+        let mut sample = |cell, pos, color| {
+            let i = index(cell);
+            if let Some(winners) = &mut winners {
+                if data[i] != 0 && order(winners[i]) <= order(pos) {
+                    return;
+                }
+                winners[i] = pos;
+            }
+            data[i] = color;
+        };
         for r in &session.scene.regions {
             let colors: Vec<_> = r
                 .palette
@@ -188,10 +207,15 @@ pub(super) fn build(
                             let id = r
                                 .states
                                 .get(start + u64::from((x * scale).saturating_sub(ox)));
-                            let dest = &mut data[index([x, y, z])];
-                            if *dest == 0 {
-                                *dest = colors[id as usize];
-                            }
+                            sample(
+                                [x, y, z],
+                                [
+                                    (x * scale).max(ox),
+                                    (y * scale).max(oy),
+                                    (z * scale).max(oz),
+                                ],
+                                colors[id as usize],
+                            );
                         }
                     }
                 }
@@ -213,15 +237,16 @@ pub(super) fn build(
                         let col = (ox + x) / scale;
                         let end = ((col + 1) * scale - ox).min(w);
                         let row = (oz + z) / scale;
-                        if let Some(color) = (x..end)
-                            .map(|i| colors[r.states.get(start + u64::from(i)) as usize])
-                            .find(|&c| c != 0)
+                        if let Some((i, color)) = (x..end)
+                            .map(|i| (i, colors[r.states.get(start + u64::from(i)) as usize]))
+                            .find(|&(_, c)| c != 0)
                         {
                             for j in bottom..=top {
-                                let dest = &mut data[index([col, j, row])];
-                                if *dest == 0 {
-                                    *dest = color;
-                                }
+                                sample(
+                                    [col, j, row],
+                                    [ox + i, (oy + y).max(j * scale), oz + z],
+                                    color,
+                                );
                             }
                         }
                         x = end;

@@ -109,22 +109,13 @@ impl<'a> NavigationScene<'a> {
             Content::Blocks(s, ..) => (s.as_ref(), s.textures(), None),
             Content::Stream(p) => (&p.snapshot, &p.textures, Some(p.as_ref())),
         };
-        // A page index alone can exceed host memory before GPU budgeting runs.
+        // Only bypass the page index when the full grid cannot fit.
         let overlap = self
             .scene
             .diagnostics
             .iter()
             .any(|d| d.code == blockscope_scene::DiagnosticCode::RegionOverlap);
-        if extra.is_none()
-            && !overlap
-            && (self.scene.bounds.size().iter().any(|&n| n > 8192)
-                || (self.scene.statistics.non_air >= 1 << 28
-                    && self
-                        .scene
-                        .regions
-                        .iter()
-                        .all(|r| r.size[1] as u64 == self.scene.bounds.size()[1])))
-        {
+        if extra.is_none() && !overlap && !PageResidencySession::full_grid_possible(self.scene) {
             return Ok(NavigationSession {
                 rays: PageResidencySession::overview(self.scene, snapshot, &view)?,
                 bounds: self.render_bounds(),
