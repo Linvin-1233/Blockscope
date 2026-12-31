@@ -9,19 +9,28 @@ impl<'a> PageResidencySession<'a> {
         snapshot: &MaterialSnapshot,
         options: &RenderOptions,
         focus: &super::super::navigation::Focus,
-    ) -> Result<Option<(Self, bool)>, RenderError> {
-        let mut session = Self::allocate(
-            None,
-            scene,
-            options,
-            Some(snapshot.textures()),
-            1,
+    ) -> Result<Option<(FocusedGrid<'a>, bool)>, RenderError> {
+        options.validate()?;
+        let camera = Camera::new(&scene.bounds, options)?;
+        let (_, origin) = super::super::camera_uniform(scene, &camera)?;
+        // Prepare only host data. The accepting session checks its current
+        // budget (including resize and overview) before any GPU allocation.
+        let context = backend::shared_context().map_err(GpuFailure::into_error)?;
+        let available = Self::geometry_budget(
+            &context,
             u64::MAX,
-            1,
+            options.internal_width(),
+            options.internal_height(),
             false,
+            0,
         )?;
-        // Allow both the complete overview and a bounded upload in flight.
-        let budget = index_limit(options, session.max_bytes / 2, false);
+        let budget = index_limit(options, available / 2, false);
+        let prepared = |grid| FocusedGrid {
+            scene,
+            lighting: options.lighting,
+            origin,
+            grid,
+        };
         // Shared palette runs cover every angle without a global page list.
         let disjoint = !scene
             .diagnostics
@@ -31,15 +40,13 @@ impl<'a> PageResidencySession<'a> {
             && let Some(grid) = grid::encode(
                 grid::Source::Rows(rows::Rows { scene, snapshot }),
                 scene,
-                session.frame_origin,
+                origin,
                 options,
                 budget,
                 None,
             )
-            && session.install_grid(grid, false)
         {
-            session.set_drag_preview(true);
-            return Ok(Some((session, true)));
+            return Ok(Some((prepared(grid), true)));
         }
         if scene.statistics.volume > 1 << 32 {
             return Ok(None);
@@ -63,16 +70,12 @@ impl<'a> PageResidencySession<'a> {
                 grid::Source::Focus(&mesher, focus)
             },
             scene,
-            session.frame_origin,
+            origin,
             options,
             budget,
             None,
         );
-        if !grid.is_some_and(|grid| session.install_grid(grid, false)) {
-            return Ok(None);
-        }
-        session.set_drag_preview(true);
-        Ok(Some((session, complete)))
+        Ok(grid.map(|grid| (prepared(grid), complete)))
     }
 
     pub(in crate::rasterizer::gpu) fn overview(
@@ -163,19 +166,7 @@ pub(super) fn build(
             let [x, y, z] = std::array::from_fn(|a| min[a] + i64::from(p[a]));
             [x >> 4, y >> 4, z >> 4, y, z, x]
         };
-        let mut winners = (session.scene.statistics.blocks.len() > 1
-            && (session.scene.regions.len() > 1 || session.scene.statistics.air != 0))
-            .then(|| vec![[0; 3]; words]);
-        let mut sample = |cell, pos, color| {
-            let i = index(cell);
-            if let Some(winners) = &mut winners {
-                if data[i] != 0 && order(winners[i]) <= order(pos) {
-                    return;
-                }
-                winners[i] = pos;
-            }
-            data[i] = color;
-        };
+        let mut winners = Vec::new();
         for r in &session.scene.regions {
             let colors: Vec<_> = r
                 .palette
@@ -190,15 +181,32 @@ pub(super) fn build(
                 .collect();
             let [w, h, d] = r.size;
             let layer = u64::from(w) * u64::from(d);
-            let repeated = rows::repeated(r);
             let [ox, oy, oz] = std::array::from_fn(|a| (r.origin[a] - min[a]) as u32);
-            // Solid regions only need a single sample per intersecting macrocell.
-            if (session.scene.statistics.air == 0 || r.used_palette().all(|(_, s)| !s.is_air()))
+            let solid = (session.scene.statistics.air == 0
+                || r.used_palette().all(|(_, s)| !s.is_air()))
                 && colors
                     .iter()
                     .enumerate()
-                    .all(|(id, c)| *c != 0 || r.palette[id].is_air())
+                    .all(|(id, c)| *c != 0 || r.palette[id].is_air());
+            if session.scene.statistics.blocks.len() > 1
+                && (session.scene.regions.len() > 1 || !solid)
+                && winners.is_empty()
             {
+                winners.try_reserve_exact(words).ok()?;
+                winners.resize(words, [0; 3]);
+            }
+            let mut sample = |cell, pos, color| {
+                let i = index(cell);
+                if let Some(winner) = winners.get_mut(i) {
+                    if data[i] != 0 && order(*winner) <= order(pos) {
+                        return;
+                    }
+                    *winner = pos;
+                }
+                data[i] = color;
+            };
+            // Solid regions only need a single sample per intersecting macrocell.
+            if solid {
                 for y in oy / scale..(oy + h).div_ceil(scale) {
                     for z in oz / scale..(oz + d).div_ceil(scale) {
                         let start = u64::from((y * scale).saturating_sub(oy)) * layer
@@ -223,6 +231,7 @@ pub(super) fn build(
             }
             // Repeated layers need only one XZ scan. Fill a column once per
             // occupied macrocell, including partial cells at region edges.
+            let repeated = rows::repeated(r);
             for y in 0..if repeated { 1 } else { h } {
                 let bottom = (oy + y) / scale;
                 let top = if repeated {

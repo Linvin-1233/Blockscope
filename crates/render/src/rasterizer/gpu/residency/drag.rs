@@ -300,7 +300,7 @@ impl<'a> PageResidencySession<'a> {
     }
 
     pub(super) fn install_grid(&mut self, grid: (Vec<u32>, bool), details: bool) -> bool {
-        let Some((preview, bytes)) = Preview::upload(self, grid, details) else {
+        let Some((preview, bytes)) = Preview::upload(self, grid, details, self.frame_origin) else {
             return false;
         };
         self.max_bytes -= bytes;
@@ -327,25 +327,18 @@ impl<'a> PageResidencySession<'a> {
         self.overview.is_some()
     }
 
-    pub(in super::super) fn install_detail(&mut self, mut detail: Self) -> bool {
-        let Some(mut next) = detail.drag.take() else {
-            return false;
-        };
-        if !std::ptr::eq(self.scene, detail.scene)
-            || next.cells.size() > self.max_bytes - self.max_bytes / 4
-            || self.base_options.lighting != detail.base_options.lighting
+    pub(in super::super) fn install_detail(&mut self, detail: FocusedGrid<'a>) -> bool {
+        if !std::ptr::eq(self.scene, detail.scene) || self.base_options.lighting != detail.lighting
         {
             return false;
         }
-        next.inputs = Preview::bind(
-            &self.context.device,
-            &next.pipeline,
-            &next.cells,
-            &self.targets.color_view,
-            &next.status,
-        );
+        let Some((mut next, bytes)) = Preview::upload(self, detail.grid, false, detail.origin)
+        else {
+            return false;
+        };
+        next.active = true;
         next.interior = self.drag.as_ref().unwrap().interior;
-        self.max_bytes -= next.cells.size();
+        self.max_bytes -= bytes;
         self.overview = self.drag.replace(next);
         true
     }
@@ -585,6 +578,7 @@ impl Preview {
         session: &PageResidencySession<'_>,
         (data, sparse): (Vec<u32>, bool),
         details: bool,
+        origin: [i32; 3],
     ) -> Option<(Self, u64)> {
         let device = &session.context.device;
         let limits = device.limits();
@@ -668,7 +662,7 @@ impl Preview {
                 entry: (!overview)
                     .then(|| 4 * (u64::from(data[7]) + 9 + if sparse { 65536 } else { 0 })),
                 cell_size,
-                origin: session.frame_origin,
+                origin,
                 interior: false,
                 active: false,
                 loading: false,

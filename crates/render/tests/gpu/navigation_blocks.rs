@@ -48,7 +48,7 @@ fn overview_uses_the_same_voxel_across_region_boundaries() {
         &palette,
         &cells,
     )]);
-    assert!(reference.chunks_exact(4).any(|p| p[3] != 0));
+    assert!(reference.as_chunks::<4>().0.iter().any(|p| p[3] != 0));
     let split = render(vec![
         region("top", [0, 1, 0], [16384, 1, 64], &palette, &cells[layer..]),
         region("bottom", [0; 3], [16384, 1, 64], &palette, &cells[..layer]),
@@ -91,6 +91,6 @@ fn offscreen_block_preserves_the_entire_zoomed_wall() {
         session.readback_frame().unwrap().rgba
     };
     let reference = render(382);
-    assert!(reference.chunks_exact(4).any(|p| p[3] != 0));
+    assert!(reference.as_chunks::<4>().0.iter().any(|p| p[3] != 0));
     assert!(render(383) == reference, "offscreen stone changed the wall");
 }

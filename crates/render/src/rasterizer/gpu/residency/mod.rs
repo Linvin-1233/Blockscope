@@ -30,6 +30,14 @@ mod distance;
 pub(super) use depth::{DepthTiles, Footprint};
 mod drag;
 pub(super) use drag::NavigationPipeline;
+
+pub(super) struct FocusedGrid<'a> {
+    scene: &'a Scene,
+    lighting: crate::LightingProfile,
+    origin: [i32; 3],
+    grid: (Vec<u32>, bool),
+}
+
 mod drawing;
 mod grid;
 mod indirect;

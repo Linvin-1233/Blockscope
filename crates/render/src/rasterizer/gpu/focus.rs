@@ -70,20 +70,20 @@ impl NavigationScene<'_> {
             return Ok(None);
         }
         let focus = Focus::new(camera, view);
-        let Some((rays, complete)) =
+        let Some((grid, complete)) =
             PageResidencySession::focused(&self.limits, self.scene, snapshot, view, &focus)?
         else {
             return Ok(None);
         };
         Ok(Some(NavigationDetail {
-            rays,
+            grid,
             focus: (!complete).then_some(focus),
         }))
     }
 }
 
 pub struct NavigationDetail<'a> {
-    rays: PageResidencySession<'a>,
+    grid: super::super::residency::FocusedGrid<'a>,
     focus: Option<Focus>,
 }
 
@@ -99,7 +99,7 @@ impl<'a> NavigationSession<'a> {
     ) -> Result<bool, RenderError> {
         if !self.needs_detail(view)?
             || matches!(&detail.focus, Some(focus) if !focus.covers(self.bounds, view)?)
-            || !self.rays.install_detail(detail.rays)
+            || !self.rays.install_detail(detail.grid)
         {
             return Ok(false);
         }
