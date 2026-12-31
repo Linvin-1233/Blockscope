@@ -178,7 +178,6 @@ impl Packet {
             }
             for &k in &self.overflow {
                 self.glass[k].clear();
-                self.tail[k].active = true;
             }
             self.upper = f64::INFINITY;
             self.next = usize::MAX;
@@ -435,7 +434,7 @@ impl Packet {
                             continue;
                         }
                         let k = self.sample + y * self.w + x;
-                        if f.glass && !REVERSE && !large && self.glass[k].len() > PREFIX {
+                        if f.glass && !REVERSE && !large && self.tail[k].active {
                             continue;
                         }
                         let best = &mut self.hits[k];
@@ -497,11 +496,9 @@ impl Packet {
                                     tail.large = tail.large.min(depth);
                                 }
                                 let stack = &mut self.glass[k];
-                                if stack.len() > PREFIX {
-                                    continue;
-                                }
                                 if stack.len() == PREFIX {
-                                    self.overflow.push(k);
+                                    tail.enqueue(&mut self.overflow, k);
+                                    continue;
                                 }
                                 if self.owners.len() == owner {
                                     self.owners.push((p, seq));
@@ -594,12 +591,13 @@ impl Packet {
     fn prove(&mut self, g: &Grid, near: f64, seq: usize, s: &mut Stats, entities: bool) {
         self.next = 0;
         let range = self.sample..self.sample + self.w * self.h;
-        for (list, hit) in self.glass[range.clone()]
+        for ((list, hit), tail) in self.glass[range.clone()]
             .iter_mut()
-            .zip(&mut self.hits[range])
+            .zip(&mut self.hits[range.clone()])
+            .zip(&self.tail[range])
         {
             self.next = self.next.max(list.len());
-            if list.len() < 20 || list.len() > PREFIX || (!entities && hit.depth != f64::INFINITY) {
+            if list.len() < 20 || tail.active || (!entities && hit.depth != f64::INFINITY) {
                 continue;
             }
             let mut proof = |list: &mut [Layer], depth: bool| {

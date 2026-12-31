@@ -62,7 +62,7 @@ pub(super) struct Overhangs {
 impl Overhangs {
     pub(super) fn new(g: &Grid, side: usize) -> Option<Self> {
         let mut index = None;
-        for r in &g.scene.regions {
+        for (region, r) in g.scene.regions.iter().enumerate() {
             if !r.used_palette().any(|(slot, s)| {
                 g.models[g.palette.get(slot).copied().unwrap_or_else(|| g.ids[s])].local
             }) {
@@ -77,7 +77,7 @@ impl Overhangs {
             let mut visit = |i: usize, id: usize| {
                 let offset = [i % w, i / w / d, i / w % d];
                 let p = std::array::from_fn(|j| r.origin[j] + offset[j] as i64);
-                if g.lookup(p) != Some(id) {
+                if g.index.cell(p).map(|(owner, _)| owner) != Some(region) {
                     return;
                 }
                 let [x, y, _] = g.camera.project(p.map(|v| v as f64));

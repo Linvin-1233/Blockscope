@@ -9,6 +9,15 @@ pub(super) struct Tail {
     pending: Vec<(f64, Hit)>,
 }
 impl Tail {
+    // Opaque passes can shorten the prefix after it filled. Membership
+    // lasts until replay, independently of the remaining prefix length.
+    pub(super) fn enqueue(&mut self, samples: &mut Vec<usize>, k: usize) {
+        if !self.active {
+            self.active = true;
+            samples.push(k);
+        }
+    }
+
     #[inline]
     pub(super) fn push(&mut self, h: Hit, key: f64, opaque: f64) {
         if self.active {

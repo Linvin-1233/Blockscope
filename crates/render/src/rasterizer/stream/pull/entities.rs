@@ -671,11 +671,9 @@ impl<'a> Index<'a> {
                         p.tail[k].large = p.tail[k].large.min(depth);
                     }
                     let list = &mut p.glass[k];
-                    if list.len() > PREFIX {
-                        return;
-                    }
                     if list.len() == PREFIX {
-                        p.overflow.push(k);
+                        p.tail[k].enqueue(&mut p.overflow, k);
+                        return;
                     }
                     if owner == p.owners.len() {
                         p.owners.push(([i64::MAX; 3], seq));

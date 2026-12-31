@@ -46,9 +46,9 @@ impl Index<'_> {
                 }
                 s.tests += count;
                 s.hits += count;
-                p.tail[k].large = ranks[0].0;
+                p.tail[k].large = p.tail[k].large.min(ranks[0].0);
                 let list = &mut p.glass[k];
-                if list.len() > PREFIX {
+                if p.tail[k].active {
                     break;
                 }
                 if n == cap
@@ -126,7 +126,7 @@ impl Index<'_> {
                         list.clear();
                         s.cert += 1;
                     } else {
-                        p.overflow.push(k);
+                        p.tail[k].enqueue(&mut p.overflow, k);
                     }
                 }
                 break;
