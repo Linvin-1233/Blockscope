@@ -641,7 +641,7 @@ fn ray(pixel:vec4<f32>) -> vec4<f32> {
 
 @fragment
 fn trace(@builtin(position) pixel: vec4<f32>) -> @location(0) vec4<f32> {
-    if(all(pixel.xy<vec2(1.))){complete();}
+    if(all(pixel.xy-camera.size.zw<vec2(1.))){complete();}
     return ray(pixel);
 }
 

@@ -436,6 +436,7 @@ impl<'a> PageResidencySession<'a> {
         // so every band uses the same absolute pixel coordinates.
         camera.size[2..].copy_from_slice(&[0., rows.start as f32]);
         if !preview.details
+            && rows == (0..self.height)
             && matches!(pipeline, NavigationPipeline::Compute(_))
             && let Some((offset, size)) =
                 coverage::clip(&camera, self.bounds, preview.origin, preview.cell_size)
@@ -485,7 +486,11 @@ impl<'a> PageResidencySession<'a> {
                         depth_slice: None,
                         resolve_target: None,
                         ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(backend::clear_color(options.background)),
+                            load: if rows.start == 0 {
+                                wgpu::LoadOp::Clear(backend::clear_color(options.background))
+                            } else {
+                                wgpu::LoadOp::Load
+                            },
                             store: wgpu::StoreOp::Store,
                         },
                     })],
@@ -495,6 +500,7 @@ impl<'a> PageResidencySession<'a> {
                 pass.set_bind_group(0, self.atlas.bind_group(options.texture_filter), &[]);
                 pass.set_bind_group(1, &self.camera_bind_group, &[]);
                 pass.set_bind_group(2, &preview.inputs, &[]);
+                pass.set_scissor_rect(0, rows.start, self.width, extent[1]);
                 pass.draw(0..3, 0..1);
             }
         }
@@ -518,24 +524,20 @@ impl<'a> PageResidencySession<'a> {
                     "navigation ray budget exceeded",
                 ));
             }
-            // Bound each submission, including retries. Only an entire entity
-            // frame can split; a failed band or individual ray stays an error.
-            // At the maximum width, 128 rows still allow 32 additional
-            // work quanta per pixel. All workgroup heights divide 128.
-            const BAND: u32 = 128;
-            if !preview.details
-                || !matches!(pipeline, NavigationPipeline::Compute(_))
-                || rows != (0..self.height)
-                || BAND >= self.height
-            {
+            // Retry the same rays in workgroup-aligned bands. Only the full
+            // dispatch may clip and clear the target outside the projection.
+            let step = group(preview.layers)[1];
+            let band = ((rows.end - rows.start).div_ceil(2).next_multiple_of(step)).min(128);
+            if band >= rows.end - rows.start {
                 return Err(RenderError::navigation_budget());
             }
             if std::env::var_os("BLOCKSCOPE_RESIDENCY_TRACE").is_some() {
-                eprintln!("navigation frame split: {BAND} rows per submission");
+                eprintln!("navigation frame split: {band} rows per submission");
             }
-            let mut stats = self.draw_rays(options, 0..BAND)?;
-            for y in (BAND..self.height).step_by(BAND as usize) {
-                stats = self.draw_rays(options, y..(y + BAND).min(self.height))?;
+            let next = rows.start + band;
+            let mut stats = self.draw_rays(options, rows.start..next)?;
+            for y in (next..rows.end).step_by(band as usize) {
+                stats = self.draw_rays(options, y..(y + band).min(rows.end))?;
             }
             stats.gpu.total_us = elapsed_us(start);
             return Ok(stats);
