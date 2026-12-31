@@ -105,7 +105,7 @@ blockscope mesh model.litematic --no-entities --no-block-entity-details --json
 blockscope mesh model.litematic --obj model.obj --ply model.ply
 ```
 
-原生 CPU 默认全帧流式静图中，`blocksVisited` 和 `blocksRendered` 均统计场景内最终的非空气格，`unknownBlocks` 统计其中 `known = false` 的格子。后面的区域覆盖前面的区域，空气也可以覆盖方块。三项计数不受视角影响。此前按候选页和遮挡预筛结果计数，可能计入空气或遗漏被遮挡的方块。`pages` 仍按实际处理的方块页加补充页计数：直接走访时计入采样命中的页，逐页投影时计入有面的页。
+原生 CPU 默认全帧流式静图中，`blocksVisited` 和 `blocksRendered` 均统计场景内最终的非空气格，`unknownBlocks` 统计其中 `known = false` 的格子。后面的区域覆盖前面的区域，空气也可以覆盖方块。三项计数不受视角影响。此前按候选页和遮挡预筛结果计数，可能计入空气或遗漏被遮挡的方块。`pages` 从统计产生几何的方块页改为统计采样命中的方块页，另加补充页。
 
 完整网格及显式网格选项：`blocksVisited` 统计候选页内经覆盖解析后属于某区域的格子，包含空气。`blocksRendered` 在面剔除前统计非空气格，包含完全封闭的方块。实体增加页数、面数和顶点数，不增加方块计数。`vertices = 4 × quads`，三个图层的面数之和应等于 `quads`。补充内容由 `renderReport` 报告。
 

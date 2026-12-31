@@ -9,8 +9,8 @@
 
 ### 变更
 
-- `render`、`bench` 和 `serve` 的原生 CPU 全帧流式静图默认从前向后走访，紧凑几何可逐页投影。跳过的隐藏几何不计入面数额度、三角形和像素工作量。`meshMs` 包含一次性准备，每个视角的索引构建、绘制和统计计入 `renderMs`。
-- `bench` 该路径的 `blocksVisited` 和 `blocksRendered` 均统计覆盖后的非空气格，`unknownBlocks` 统计其中的未知方块。旧版受候选页和遮挡预筛影响。`pages` 仍统计实际处理的方块页及补充页。
+- `render`、`bench` 和 `serve` 的原生 CPU 全帧流式静图默认从前向后走访，多个视角共享占用遮罩。跳过的隐藏几何不计入面数额度、三角形和像素工作量。`meshMs` 包含一次性准备，每个视角的索引构建、绘制和统计计入 `renderMs`。
+- `bench` 该路径的 `blocksVisited` 和 `blocksRendered` 均统计覆盖后的非空气格，`unknownBlocks` 统计其中的未知方块。旧版受候选页和遮挡预筛影响。`pages` 从统计产生几何的方块页改为统计采样命中的方块页，另加补充页。
 - Worker 仍分批处理方块和补充几何。CLI 和服务的 `off` 仍保留完整网格。
 - 服务协议升级到 v6：PNG 每个视角的 `streamMesh` 默认为 `auto`。仅支持 v5 的客户端需要升级；若需保留旧版默认行为，应发送 `"streamMesh": "off"`。
 

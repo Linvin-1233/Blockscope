@@ -105,7 +105,7 @@ blockscope mesh model.litematic --no-entities --no-block-entity-details --json
 blockscope mesh model.litematic --obj model.obj --ply model.ply
 ```
 
-For default native full-frame CPU stills with streaming, `blocksVisited` and `blocksRendered` both count non-air cells after region overlap resolution. `unknownBlocks` counts those cells with `known = false`. Later regions win, including air. All three counts are independent of the view. Earlier candidate-page and visibility filters could include air or omit hidden blocks. `pages` still counts processed block pages plus supplemental pages: sampled pages for direct traversal and pages with faces for page projection.
+For default native full-frame CPU stills with streaming, `blocksVisited` and `blocksRendered` both count non-air cells after region overlap resolution. `unknownBlocks` counts those cells with `known = false`. Later regions win, including air. All three counts are independent of the view. Earlier candidate-page and visibility filters could include air or omit hidden blocks. `pages` now counts block pages hit by samples plus supplemental pages. Previously, block pages counted when they produced geometry.
 
 For full meshes and explicit mesh options, `blocksVisited` counts cells owned by a region after overlap resolution on candidate pages, including air. `blocksRendered` counts non-air cells before face culling, even fully enclosed blocks. Entities add pages, quads, and vertices, not block counts. `vertices = 4 × quads`, and the three layer counts should sum to `quads`. See `renderReport` for supplemental content.
 
