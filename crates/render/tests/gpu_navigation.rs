@@ -1,5 +1,7 @@
 #![cfg(feature = "gpu")]
 
+#[path = "gpu/navigation_blocks.rs"]
+mod navigation_blocks;
 mod support;
 
 use blockscope_material::{AssetSource, MaterialSet};
@@ -266,7 +268,20 @@ fn navigation_resize_respects_the_opening_budget() {
     close.yaw = 30.;
     session.render_frame_no_readback(&close).unwrap();
     assert!(session.needs_detail(&close).unwrap());
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    let allocated = {
+        use objc2_metal::{MTLCreateSystemDefaultDevice, MTLDevice};
+        let device = MTLCreateSystemDefaultDevice().unwrap();
+        move || device.currentAllocatedSize()
+    };
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    let before = allocated();
     let rotated = nav.detail(&close).unwrap().unwrap();
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    assert!(
+        allocated() <= before,
+        "detail allocated GPU resources before acceptance"
+    );
     assert!(session.accept_detail(rotated, &close).unwrap());
     session.render_frame_no_readback(&close).unwrap();
     assert!(!session.is_overview());
