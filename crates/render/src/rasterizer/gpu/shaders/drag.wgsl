@@ -2,6 +2,8 @@ struct Grid { base: vec4<f32>, size: vec4<u32>, words: array<u32> };
 @group(2) @binding(0) var<storage, read> grid: Grid;
 override ENTITIES_ONLY: bool = false;
 override SHORT: bool = false;
+override OPAQUE_BLOCKS: bool = false;
+override ROWS: bool = false;
 override SPARSE: bool = false;
 override OVERVIEW: bool = false;
 
@@ -29,6 +31,17 @@ fn uv_at(i: u32) -> vec2<f32> {
 // The one-cell halo contains the entire stencil, including edge diagonals.
 fn voxel(c: vec3<i32>) -> u32 {
     let p = vec3<u32>(c);
+    if (ROWS) {
+        let q=p-1u;
+        let size=grid.size.xyz-2u;
+        if (any(q>=size)) {return 0u;}
+        let start=bitcast<u32>(grid.base.w);
+        let layers=grid.words[start];
+        let index=(q.x>>8u)+((size.x+255u)>>8u)*(q.z+size.z*min(q.y,layers-1u));
+        let row=grid.words[start+1u+index];
+        if(row==0u){return 0u;}
+        return grid.words[row+(q.x&255u)];
+    }
     if (SPARSE) {
         let address = tile_at(p);
         if ((address>>31u)!=0u) {return 0u;}
@@ -360,7 +373,9 @@ fn trace_blocks(pixel: vec4<f32>) -> vec4<f32> {
     let b = (size - pos) * inv;
     let near = select(min(a,b), vec3(-1e30), parallel);
     let far = select(max(a,b), vec3(1e30), parallel);
-    let enter = max(near.x, max(near.y, near.z));
+    let entry_plane = max(near.x, max(near.y, near.z));
+    let inside = !DETAILS && camera.center.w != 0. && entry_plane < 0.;
+    let enter = select(entry_plane,0.,inside);
     if (enter >= min(far.x, min(far.y, far.z))) { return vec4(0.); }
     if(DETAILS){block_entry=enter;}
     // Preserve the sort origin even when the encoded grid contains only air.
@@ -369,7 +384,10 @@ fn trace_blocks(pixel: vec4<f32>) -> vec4<f32> {
     var cell = vec3<i32>(clamp(floor(origin), vec3(0.), size - 1.));
     var anchor = vec3<i32>(0);
     var residue = origin;
-    if (!OVERVIEW) {
+    if (inside) {
+        anchor=cell;
+        residue=origin-vec3<f32>(cell);
+    } else if (!OVERVIEW) {
         let ax = select(select(2u,1u,near.y==enter),0u,near.x==enter);
         let ptr=grid.size.w+1u+select(0u,65536u,SPARSE)+15u*ax;
         let xy=vec2<u32>(pixel.xy);
@@ -444,6 +462,7 @@ fn trace_blocks(pixel: vec4<f32>) -> vec4<f32> {
                 side = next == vec3(travel);
                 cell += select(vec3<i32>(0), step, side);
                 if (any(vec3<u32>(cell) >= grid.size.xyz)) {break;}
+                if(!SHORT && !OVERVIEW && !charge(1u)){break;}
                 next = boundary_times(cell,anchor,residue,step,inv,parallel);
                 packed = voxel(cell);
             }
@@ -469,7 +488,7 @@ fn trace_blocks(pixel: vec4<f32>) -> vec4<f32> {
             let local = vec3<f32>(anchor-cell) + residue;
             var neighbors = 0u;
             var heights = 0u;
-            if ((packed & 0x1000000u) != 0u) {
+            if (!ROWS && (packed & 0x1000000u) != 0u) {
                 let row = row_address(packed);
                 word = grid.words[row];
                 neighbors = grid.words[row+1u];
@@ -483,7 +502,7 @@ fn trace_blocks(pixel: vec4<f32>) -> vec4<f32> {
             // Keep it outside the loop for the less common overhang probes.
             if ((word & 0xffffffu) != 0u && (neighbors&8192u)==0u) {
                 var entry_axis = select(select(2u,1u,side.y),0u,side.x);
-                if (dot(vec3<u32>(side), vec3(1u)) > 1u) {entry_axis = 3u;}
+                if (dot(vec3<u32>(side), vec3(1u)) != 1u) {entry_axis = 3u;}
                 closest = intersect(model,local,dir,cell,vec2(lower,closest.t),entry_axis,false);
             }
             neighbors &= ~8192u;
@@ -504,13 +523,13 @@ fn trace_blocks(pixel: vec4<f32>) -> vec4<f32> {
               }
             }
             if(DETAILS && closest.t+enter>depth_limit){closest.q=0u;}
-            let solid = closest.q != 0u && ((grid.words[closest.q+16u]>>16u)&3u)!=2u;
+            let solid = closest.q != 0u && (OPAQUE_BLOCKS || ((grid.words[closest.q+16u]>>16u)&3u)!=2u);
             if(resume && !resumed && layers==0u && ((!solid && closest.q!=0u) || (word&0x7e000000u)!=0u)){
                 checkpoint=vec4(cell,i32(sequence)+1);
             }
             // Reject invisible fluid before probing the model recess. A
             // sloped top can still be crossed after the first model hit.
-            let mask=word>>25u;
+            let mask=select(word>>25u,0u,ROWS);
             let z_face=2u + u32(dir.z < 0.);
             let face=select(select(z_face,u32(dir.y < 0.),side.y),4u+u32(dir.x < 0.),side.x);
             let visible=!resumed && (mask & (1u<<face))!=0u && any(side);
@@ -531,7 +550,7 @@ fn trace_blocks(pixel: vec4<f32>) -> vec4<f32> {
             // reach the surface at different steps share the AO work.
             if (solid) {if(DETAILS){depth_limit=enter+closest.t;}final_hit=closest;cell=winner;break;}
             // intersect already tested the translucent texel's alpha.
-            if (closest.q!=0u) {
+            if (!OPAQUE_BLOCKS && closest.q!=0u) {
                 let hit=shade_hit(closest,winner,pixel.xy);
                 // A translucent quad contributes once on its shared diagonal.
                 let diagonal = closest.coords.x - closest.coords.y;
@@ -609,6 +628,11 @@ fn trace_batch(pixel:vec4<f32>)->vec4<f32>{
 }
 
 fn ray(pixel:vec4<f32>) -> vec4<f32> {
+    if (OPAQUE_BLOCKS) {
+        depth_limit=1e30;
+        let color=trace_blocks(pixel);
+        return floor(color*255.+0.5)/255.;
+    }
     let background=trace_layers(pixel);
     let color=accum+(1.-accum.a)*background;
     // Match CPU to_u8 at half-byte boundaries before hardware UNORM conversion.
@@ -627,9 +651,10 @@ override GROUP_X: u32 = 8u;
 override GROUP_Y: u32 = 8u;
 @compute @workgroup_size(GROUP_X,GROUP_Y)
 fn trace_compute(@builtin(global_invocation_id) id: vec3<u32>) {
-    if (any(id.xy >= vec2<u32>(camera.size.xy))) { return; }
-    let color = ray(vec4(vec2<f32>(id.xy)+0.5,0.,1.));
+    let pixel=id.xy+select(vec2(0u),vec2<u32>(camera.size.zw),!DETAILS && !OVERVIEW);
+    if (any(pixel >= vec2<u32>(camera.size.xy))) { return; }
+    let color = ray(vec4(vec2<f32>(pixel)+0.5,0.,1.));
     let bg = unpack4x8unorm(u32(camera.up.w) | (u32(camera.forward.w)<<16u));
-    textureStore(output_image, id.xy, color + (1.-color.a)*vec4(bg.rgb*bg.a,bg.a));
+    textureStore(output_image, pixel, color + (1.-color.a)*vec4(bg.rgb*bg.a,bg.a));
     if(all(id.xy==vec2(0u))){complete();}
 }

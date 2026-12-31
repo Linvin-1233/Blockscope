@@ -7,6 +7,8 @@ pub(super) enum Layers {
     Standard,
     Deep,
     Instanced,
+    Rows,
+    OpaqueRows,
 }
 
 impl Layers {
@@ -28,7 +30,13 @@ impl Layers {
 
     pub(super) fn select(data: &[u32], header: usize, sparse: bool, details: bool) -> Self {
         let overview = data[7] == 0;
-        if !overview && !counted(&data[4..7], data[header + 64] != 0, details) {
+        if !overview && !details && data[header + 63] == super::super::rows::ROWS {
+            if data[header + 64] == 0 {
+                Self::OpaqueRows
+            } else {
+                Self::Rows
+            }
+        } else if !overview && !counted(&data[4..7], data[header + 64] != 0, details) {
             Layers::Bounded
         } else if !details || data[header + 61] == 0 {
             if details && !sparse && data[8..header - 1].iter().all(|&cell| cell == 0) {
@@ -57,6 +65,8 @@ impl Layers {
             Self::Stacked => 8,
             Self::Deep => 9,
             Self::Instanced => 10,
+            Self::Rows => 11,
+            Self::OpaqueRows => 12,
             _ => usize::from(sparse) * 2 + usize::from(details),
         }
     }

@@ -3,28 +3,92 @@ use blockscope_material::MaterialSnapshot;
 use blockscope_mesh::BlockCatalog;
 
 impl<'a> PageResidencySession<'a> {
+    pub(in crate::rasterizer::gpu) fn focused(
+        limits: &blockscope_mesh::MeshLimits,
+        scene: &'a Scene,
+        snapshot: &MaterialSnapshot,
+        options: &RenderOptions,
+        focus: &super::super::navigation::Focus,
+    ) -> Result<Option<(Self, bool)>, RenderError> {
+        let mut session = Self::allocate(
+            None,
+            scene,
+            options,
+            Some(snapshot.textures()),
+            1,
+            u64::MAX,
+            1,
+            false,
+        )?;
+        // Allow both the complete overview and a bounded upload in flight.
+        let budget = index_limit(options, session.max_bytes / 2, false);
+        // Shared palette runs cover every angle without a global page list.
+        let disjoint = !scene
+            .diagnostics
+            .iter()
+            .any(|d| d.code == blockscope_scene::DiagnosticCode::RegionOverlap);
+        if disjoint
+            && let Some(grid) = grid::encode(
+                grid::Source::Rows(rows::Rows { scene, snapshot }),
+                scene,
+                session.frame_origin,
+                options,
+                budget,
+                None,
+            )
+            && session.install_grid(grid, false)
+        {
+            session.set_drag_preview(true);
+            return Ok(Some((session, true)));
+        }
+        if scene.statistics.volume > 1 << 32 {
+            return Ok(None);
+        }
+        let mesher = PageMesher::new(scene, snapshot, limits, Default::default())
+            .map_err(|e| RenderError::invalid(e.to_string()))?;
+        if mesher
+            .page_origins()
+            .filter(|&p| focus.includes(p))
+            .take((budget / 16384 + 1) as usize)
+            .count() as u64
+            > budget / 16384
+        {
+            return Ok(None);
+        }
+        let complete = scene.statistics.volume <= budget / 4;
+        let grid = grid::encode(
+            if complete {
+                grid::Source::Shared(&mesher)
+            } else {
+                grid::Source::Focus(&mesher, focus)
+            },
+            scene,
+            session.frame_origin,
+            options,
+            budget,
+            None,
+        );
+        if !grid.is_some_and(|grid| session.install_grid(grid, false)) {
+            return Ok(None);
+        }
+        session.set_drag_preview(true);
+        Ok(Some((session, complete)))
+    }
+
     pub(in crate::rasterizer::gpu) fn overview(
         scene: &'a Scene,
         snapshot: &MaterialSnapshot,
         options: &RenderOptions,
     ) -> Result<Self, RenderError> {
-        if scene
-            .diagnostics
-            .iter()
-            .any(|d| d.code == blockscope_scene::DiagnosticCode::RegionOverlap)
-        {
-            return Err(RenderError::unavailable(
-                "large overview requires disjoint regions",
-            ));
-        }
         let textures = Some(snapshot.textures());
         let mut session = Self::allocate(None, scene, options, textures, 1, u64::MAX, 1, false)?;
-        if !build(&session, textures, Some(snapshot))
-            .is_some_and(|data| session.install_grid((data, false), false))
-        {
+        let Some(data) = build(&session, textures, Some(snapshot)) else {
             return Err(RenderError::unavailable(
                 "cannot fit occupancy overview within GPU budget",
             ));
+        };
+        if !session.install_grid((data, false), false) {
+            return Err(RenderError::unavailable("cannot upload occupancy overview"));
         }
         session.set_drag_preview(true);
         Ok(session)
@@ -33,7 +97,7 @@ impl<'a> PageResidencySession<'a> {
 
 // Don't wait for a cold adapter, but use a warmed one to avoid building an
 // index known to exceed the budget. Ignoring the atlas gives an upper bound.
-pub(super) fn index_limit(options: &RenderOptions, requested: u64) -> u64 {
+pub(super) fn index_limit(options: &RenderOptions, requested: u64, draw_pages: bool) -> u64 {
     if !backend::context_initialized() {
         return requested;
     }
@@ -44,7 +108,7 @@ pub(super) fn index_limit(options: &RenderOptions, requested: u64) -> u64 {
         options.internal_width(),
         options.internal_height(),
         1,
-        context.wboit_supported,
+        draw_pages && context.wboit_supported,
         0,
         0,
         0,
@@ -107,8 +171,32 @@ pub(super) fn build(
                 .collect();
             let [w, h, d] = r.size;
             let layer = u64::from(w) * u64::from(d);
-            let repeated = r.states.word_pattern().1 == h as usize;
+            let repeated = rows::repeated(r);
             let [ox, oy, oz] = std::array::from_fn(|a| (r.origin[a] - min[a]) as u32);
+            // Solid regions only need a single sample per intersecting macrocell.
+            if (session.scene.statistics.air == 0 || r.used_palette().all(|(_, s)| !s.is_air()))
+                && colors
+                    .iter()
+                    .enumerate()
+                    .all(|(id, c)| *c != 0 || r.palette[id].is_air())
+            {
+                for y in oy / scale..(oy + h).div_ceil(scale) {
+                    for z in oz / scale..(oz + d).div_ceil(scale) {
+                        let start = u64::from((y * scale).saturating_sub(oy)) * layer
+                            + u64::from((z * scale).saturating_sub(oz)) * u64::from(w);
+                        for x in ox / scale..(ox + w).div_ceil(scale) {
+                            let id = r
+                                .states
+                                .get(start + u64::from((x * scale).saturating_sub(ox)));
+                            let dest = &mut data[index([x, y, z])];
+                            if *dest == 0 {
+                                *dest = colors[id as usize];
+                            }
+                        }
+                    }
+                }
+                continue;
+            }
             // Repeated layers need only one XZ scan. Fill a column once per
             // occupied macrocell, including partial cells at region edges.
             for y in 0..if repeated { 1 } else { h } {
@@ -130,7 +218,10 @@ pub(super) fn build(
                             .find(|&c| c != 0)
                         {
                             for j in bottom..=top {
-                                data[index([col, j, row])] = color;
+                                let dest = &mut data[index([col, j, row])];
+                                if *dest == 0 {
+                                    *dest = color;
+                                }
                             }
                         }
                         x = end;

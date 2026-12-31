@@ -1,4 +1,6 @@
 //! One navigation index for blocks and supplemental geometry.
+#[path = "focus.rs"]
+mod focus;
 use super::{GpuPresenter, PageResidencySession};
 use crate::{RenderError, RenderOptions, RenderOutput, RenderStatistics};
 use blockscope_entity_mesh::{
@@ -7,6 +9,8 @@ use blockscope_entity_mesh::{
 use blockscope_material::{MaterialSet, MaterialSnapshot};
 use blockscope_mesh::{MeshLimits, PageMesher};
 use blockscope_scene::{Bounds, Scene};
+pub(super) use focus::Focus;
+pub use focus::NavigationDetail;
 
 /// Resources shared across resizes. The original material source is needed
 /// for sign fonts, entity models and textures outside the block palette.
@@ -87,6 +91,17 @@ impl<'a> NavigationScene<'a> {
     }
 
     pub fn open(&self, options: &RenderOptions) -> Result<NavigationSession<'_>, RenderError> {
+        let mut session = self.open_base(options)?;
+        if options.camera_zoom.is_some()
+            && session.needs_detail(options)?
+            && let Some(detail) = self.detail(options)?
+        {
+            session.accept_detail(detail, options)?;
+        }
+        Ok(session)
+    }
+
+    fn open_base(&self, options: &RenderOptions) -> Result<NavigationSession<'_>, RenderError> {
         let mut view = options.clone();
         view.render_bounds.get_or_insert(self.render_bounds());
         view.validate()?;
@@ -95,17 +110,25 @@ impl<'a> NavigationScene<'a> {
             Content::Stream(p) => (&p.snapshot, &p.textures, Some(p.as_ref())),
         };
         // A page index alone can exceed host memory before GPU budgeting runs.
-        if self.scene.statistics.volume > 1 << 32
-            && self.scene.bounds.size().iter().any(|&n| n > 8192)
+        let overlap = self
+            .scene
+            .diagnostics
+            .iter()
+            .any(|d| d.code == blockscope_scene::DiagnosticCode::RegionOverlap);
+        if extra.is_none()
+            && !overlap
+            && (self.scene.bounds.size().iter().any(|&n| n > 8192)
+                || (self.scene.statistics.non_air >= 1 << 28
+                    && self
+                        .scene
+                        .regions
+                        .iter()
+                        .all(|r| r.size[1] as u64 == self.scene.bounds.size()[1])))
         {
-            if extra.is_some() {
-                return Err(RenderError::unavailable(
-                    "block overview cannot include supplemental geometry",
-                ));
-            }
             return Ok(NavigationSession {
                 rays: PageResidencySession::overview(self.scene, snapshot, &view)?,
                 bounds: self.render_bounds(),
+                focus: None,
             });
         }
         let mesher = PageMesher::new(self.scene, snapshot, &self.limits, Default::default())
@@ -126,6 +149,7 @@ impl<'a> NavigationScene<'a> {
         Ok(NavigationSession {
             rays,
             bounds: self.render_bounds(),
+            focus: None,
         })
     }
 }
@@ -133,6 +157,7 @@ impl<'a> NavigationScene<'a> {
 pub struct NavigationSession<'a> {
     rays: PageResidencySession<'a>,
     bounds: Bounds,
+    focus: Option<Focus>,
 }
 
 impl NavigationSession<'_> {
@@ -161,6 +186,22 @@ impl NavigationSession<'_> {
         Ok(())
     }
 
+    /// Clip block-only navigation at the orthographic target plane.
+    pub fn set_interior(&mut self, enabled: bool) {
+        self.rays.set_interior(enabled);
+    }
+
+    pub fn is_overview(&self) -> bool {
+        self.rays
+            .navigation_cell_size()
+            .is_some_and(|size| size > 1)
+    }
+
+    /// A focused index is temporary even when the first frame is exact.
+    pub fn can_load_detail(&self) -> bool {
+        self.is_overview() || self.rays.has_overview()
+    }
+
     pub fn mode(&self) -> String {
         match self.rays.navigation_cell_size() {
             Some(1) => "Ray".into(),
@@ -175,6 +216,7 @@ impl NavigationSession<'_> {
     ) -> Result<RenderStatistics, RenderError> {
         let mut view = options.clone();
         view.render_bounds.get_or_insert(self.bounds);
+        self.select(&view)?;
         self.rays.render_frame_no_readback(&view)
     }
 

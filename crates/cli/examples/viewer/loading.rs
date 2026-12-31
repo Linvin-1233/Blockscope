@@ -66,7 +66,27 @@ pub(super) fn run(args: Args, options: RenderOptions) -> Result<()> {
                 for size in sizes {
                     options.width = size.width;
                     options.height = size.height;
-                    let result = open(&args, scene, options.clone()).map_err(|e| e.to_string());
+                    let mut result = open(&args, scene, options.clone()).map_err(|e| e.to_string());
+                    if let Ok(viewer) = &mut result
+                        && viewer.session.can_load_detail()
+                    {
+                        let (request, views) = mpsc::channel();
+                        let (send, receive) = mpsc::channel();
+                        viewer.detail = Some(Detail {
+                            request,
+                            receive,
+                            pending: false,
+                            attempt: None,
+                        });
+                        scope.spawn(move || {
+                            for view in views {
+                                let result = load_result(|| Ok(scene.detail(&view)?));
+                                if send.send(result).is_err() {
+                                    break;
+                                }
+                            }
+                        });
+                    }
                     if send.send(result).is_err() {
                         break;
                     }
@@ -185,5 +205,52 @@ impl ApplicationHandler<Progress> for App<'_> {
         {
             self.fail(events, error);
         }
+    }
+}
+
+// Keep at most one job in flight. A completed index is usable only if the
+// current camera still fits its halo; superseded requests never queue up.
+pub(super) struct Detail<'a> {
+    request: mpsc::Sender<RenderOptions>,
+    receive: Receiver<std::result::Result<Option<blockscope_render::NavigationDetail<'a>>, String>>,
+    pending: bool,
+    attempt: Option<Camera>,
+}
+
+impl<'a> Detail<'a> {
+    pub(super) fn update(
+        &mut self,
+        session: &mut NavigationSession<'a>,
+        view: &RenderOptions,
+        bounds: &blockscope_scene::Bounds,
+    ) -> Result<&'static str> {
+        // Forget a successful request only after it survived a draw. A
+        // budget fallback should wait for the camera to change.
+        if !self.pending && !session.is_overview() {
+            self.attempt = None;
+        }
+        if self.pending {
+            match self.receive.try_recv() {
+                Ok(Ok(Some(detail))) => {
+                    session.accept_detail(detail, view)?;
+                }
+                Ok(Ok(None)) => {}
+                Ok(Err(message)) => eprintln!("Detail unavailable: {message}"),
+                Err(mpsc::TryRecvError::Empty) => return Ok(" | Loading detail…"),
+                Err(mpsc::TryRecvError::Disconnected) => return Ok(" | Detail unavailable"),
+            }
+            self.pending = false;
+        }
+        if session.needs_detail(view)? {
+            let camera = Camera::new(bounds, view)?;
+            if self.attempt.as_ref() == Some(&camera) {
+                return Ok(" | Detail exceeds budget");
+            }
+            self.attempt = Some(camera);
+            self.request.send(view.clone())?;
+            self.pending = true;
+            return Ok(" | Loading detail…");
+        }
+        Ok("")
     }
 }
