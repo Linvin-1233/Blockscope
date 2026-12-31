@@ -28,6 +28,37 @@ fn sparse_distance() {
     }
 }
 
+#[test]
+fn sparse_columns_pay_for_touched_pages() {
+    let mut regions = Vec::new();
+    for j in 0..4 {
+        regions.push(support::region(
+            &format!("r{j}"),
+            [2 * j, 0, 128 * j],
+            [1, 8192, 1],
+            &PALETTE,
+            &[3; 8192],
+        ));
+        for z in [16384, 16383, 32767, 32768] {
+            let mut input = regions.clone();
+            input.push(support::region(
+                "end",
+                [8191, 8191, z],
+                [1; 3],
+                &PALETTE,
+                &[3],
+            ));
+            measure(support::scene(input), &view(4096, 4096), None);
+            let bytes = INDEX_BYTES.get();
+            let pages = (j as usize + 1) * 512 + 1;
+            assert!(
+                bytes <= pages * 1024 + 65536,
+                "{pages} pages: {bytes} bytes"
+            );
+        }
+    }
+}
+
 fn cutout() -> (tempfile::TempDir, blockscope_material::MaterialSet) {
     let dir = tempfile::tempdir().unwrap();
     support::cutout_pack(dir.path());
@@ -52,6 +83,31 @@ fn axial_material_edit() {
         measure(scene, &view(256, 64), Some(&m))
     };
     continuous(sample(0), sample(1));
+    let mut last = None;
+    let total = values.len();
+    for n in (0..total.ilog2())
+        .flat_map(|i| [1usize << i, (1usize << i) + 1])
+        .chain([total - 1, total])
+    {
+        values.fill(0);
+        for i in 0..n {
+            values[(i * (total - 1)) % total] = 1;
+        }
+        let scene = support::scene(vec![support::region(
+            "r",
+            [0; 3],
+            [32, 8, 512],
+            &["minecraft:stone", "minecraft:gold_block"],
+            &values,
+        )]);
+        let w = measure(scene, &view(256, 64), Some(&m));
+        if let Some((prev, a)) = last
+            && n == prev + 1
+        {
+            continuous(a, w);
+        }
+        last = Some((n, w));
+    }
 }
 
 #[test]
