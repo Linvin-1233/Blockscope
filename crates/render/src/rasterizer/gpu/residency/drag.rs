@@ -435,25 +435,25 @@ impl<'a> PageResidencySession<'a> {
         // Rays do not use the depth range. Carry the dispatch offset there
         // so every band uses the same absolute pixel coordinates.
         camera.size[2..].copy_from_slice(&[0., rows.start as f32]);
-        if !preview.details && matches!(pipeline, NavigationPipeline::Compute(_)) {
-            if let Some((offset, size)) =
+        if !preview.details
+            && matches!(pipeline, NavigationPipeline::Compute(_))
+            && let Some((offset, size)) =
                 coverage::clip(&camera, self.bounds, preview.origin, preview.cell_size)
-            {
-                camera.size[2..].copy_from_slice(&offset.map(|x| x as f32));
-                extent = size;
-                encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: &self.targets.color_view,
-                        depth_slice: None,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(backend::clear_color(options.background)),
-                            store: wgpu::StoreOp::Store,
-                        },
-                    })],
-                    ..Default::default()
-                });
-            }
+        {
+            camera.size[2..].copy_from_slice(&offset.map(|x| x as f32));
+            extent = size;
+            encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &self.targets.color_view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(backend::clear_color(options.background)),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                ..Default::default()
+            });
         }
         queue.write_buffer(&self.camera_buffer, 0, bytemuck::bytes_of(&camera));
         let status = &mut preview.status;
