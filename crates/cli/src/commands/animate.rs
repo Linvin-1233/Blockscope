@@ -1,10 +1,9 @@
 use crate::ui::progress::Progress;
 use crate::ui::{self, ACCENT, BOLD, MUTED};
-use crate::video::video_error;
+use crate::video::{VideoGeometry, video_error};
 use crate::{
-    AssetArgs, CliError, LimitArgs, MeshOptionArgs, PreparedScene, apply_render_limits,
-    load_materials, load_scene, mesh_limits, parse_background, parse_texture_filter, prepare_scene,
-    warn_forced,
+    AssetArgs, CliError, LimitArgs, MeshOptionArgs, apply_render_limits, load_materials,
+    load_scene, mesh_limits, parse_background, parse_texture_filter, prepare_scene, warn_forced,
 };
 use blockscope_render::{Background, LightingProfile, RenderBackend, RenderOptions};
 use blockscope_video::{
@@ -212,36 +211,53 @@ pub(crate) fn run(args: AnimateArgs) -> Result<(), CliError> {
     let parse_ms = parse_started.elapsed().as_secs_f64() * 1000.0;
 
     let mesh_stage = progress.stage("Building mesh");
-    let prepared = prepare_scene(
-        scene,
-        materials.as_ref(),
-        &mesh_limits(args.limits.force_limits),
-        blockscope_entity_mesh::ScenePreparationOptions {
-            threads: args.threads,
-            mesh: args.mesh.options(),
-            content: args.content.options(),
-            ..Default::default()
-        },
-    );
+    let limits = mesh_limits(args.limits.force_limits);
+    let preparation = blockscope_entity_mesh::ScenePreparationOptions {
+        threads: args.threads,
+        mesh: args.mesh.options(),
+        content: args.content.options(),
+        ..Default::default()
+    };
+    let mut stream;
+    let mut full;
+    let (geometry, mesh_ms, content_report) = if backend == RenderBackend::Cpu
+        || (backend == RenderBackend::Auto && !cfg!(feature = "gpu"))
+    {
+        let started = Instant::now();
+        stream = blockscope_entity_mesh::prepare_scene_stream(
+            &scene,
+            materials.as_ref(),
+            &limits,
+            preparation,
+        )
+        .map_err(|e| CliError::input(e.to_string()))?;
+        stream.prepare_views();
+        base_options.render_bounds = Some(stream.render_bounds);
+        crate::note_ignored_block_entity_nbt(
+            &mut stream.report,
+            args.limits.ignore_block_entity_nbt,
+        );
+        (
+            VideoGeometry::Stream(&stream),
+            started.elapsed().as_secs_f64() * 1000.,
+            &stream.report,
+        )
+    } else {
+        full = prepare_scene(scene, materials.as_ref(), &limits, preparation)?;
+        base_options.render_bounds = full.render_bounds;
+        crate::note_ignored_block_entity_nbt(&mut full.report, args.limits.ignore_block_entity_nbt);
+        (
+            VideoGeometry::Mesh(&full.scene, &full.mesh, full.textures.as_ref()),
+            full.mesh_ms,
+            &full.report,
+        )
+    };
     mesh_stage.finish();
-    let PreparedScene {
-        scene,
-        mesh,
-        textures,
-        render_bounds,
-        mesh_ms,
-        report: mut content_report,
-        ..
-    } = prepared?;
-    crate::note_ignored_block_entity_nbt(&mut content_report, args.limits.ignore_block_entity_nbt);
-    base_options.render_bounds = render_bounds;
     let encoder_stage = progress.stage("Encoding video");
     let render_stage = progress.stage("Rendering frames");
     let render = crate::video::render_video(
         crate::video::VideoRender {
-            scene: &scene,
-            mesh: &mesh,
-            textures: textures.as_ref(),
+            geometry,
             options: base_options,
             plan: &plan,
             settings: &video_settings,
@@ -254,7 +270,7 @@ pub(crate) fn run(args: AnimateArgs) -> Result<(), CliError> {
     encoder_stage.finish();
     let bytes = render.bytes;
     if !args.json {
-        crate::print_content_diagnostics(&content_report)?;
+        crate::print_content_diagnostics(content_report)?;
     }
 
     let total_ms = started.elapsed().as_secs_f64() * 1000.0;
@@ -270,7 +286,7 @@ pub(crate) fn run(args: AnimateArgs) -> Result<(), CliError> {
             "looped": plan.looped(),
             "easing": args.easing,
             "backend": render.backend.as_str(),
-            "renderReport": crate::render_report_json(&content_report, render.backend.as_str())?,
+            "renderReport": crate::render_report_json(content_report, render.backend.as_str())?,
             "encoder": render.encoder,
             "bytes": bytes,
             "parseMs": parse_ms,
