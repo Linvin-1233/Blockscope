@@ -48,6 +48,7 @@ pub(super) struct Packet {
     reverse: bool,
     projected: Vec<reverse::Projection>,
     sheets: Vec<reverse::Sheet>,
+    share_planes: bool,
     tail: Vec<reverse::Tail>,
 }
 impl Packet {
@@ -77,6 +78,7 @@ impl Packet {
             reverse: false,
             projected: vec![],
             sheets: vec![],
+            share_planes: false,
             tail: (0..side * side).map(|_| reverse::Tail::default()).collect(),
         }
     }
@@ -107,6 +109,11 @@ impl Packet {
         self.owners.clear();
         self.overflow.clear();
         self.first_missing = i64::MAX;
+        // Fractional area left after fitting the packet inside a projected
+        // unit face. Distribute cache admission just like packet grouping.
+        let phase = (xy[0] * 0.754877666 + xy[1] * 0.569840296).fract();
+        let spare = |n| (g.camera.scale() / n as f64 - 1.).max(0.);
+        self.share_planes = g.single_fraction == 0. && phase < spare(w) * spare(h);
         for cache in &mut self.projected {
             cache.valid = false;
         }
@@ -148,12 +155,14 @@ impl Packet {
             } else {
                 24
             };
-            let phase = (xy[0] * 0.754877666 + xy[1] * 0.569840296).fract();
             // A shallow beam is wider than it is long. Keep adjacent rays
             // together across that footprint, including at subpixel scales.
             let length = (self.span[1] - self.span[0]) as f64 * g.camera.scale();
             let aspect = length / w.max(h) as f64;
-            if phase < g.single_fraction * (aspect * aspect).min(1.) {
+            // Below one projected sample, neighboring rays may be entire
+            // columns apart. Do not expand the intervening empty rectangle.
+            let separated = (1. / g.camera.scale() - 1.).min(1.);
+            if phase < (g.single_fraction * (aspect * aspect).min(1.)).max(separated) {
                 let next = self.next;
                 self.w = 1;
                 self.h = 1;
@@ -392,12 +401,7 @@ impl Packet {
                 // An axial plane has one depth for the packet. Reuse its
                 // exact projected edges, UV samples and AO only when all
                 // inputs except depth and submission order still match.
-                let cached = if (REVERSE
-                    || (f.glass
-                        && !large
-                        && !SINGLE
-                        && g.camera.scale() >= self.w.max(self.h) as f64
-                        && g.single_fraction == 0.))
+                let cached = if (REVERSE || (f.glass && !large && !SINGLE && self.share_planes))
                     && !m.dynamic
                     && f.portal.is_none()
                     && g.camera.right()[g.axis] == 0.

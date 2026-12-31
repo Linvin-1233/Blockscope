@@ -34,28 +34,28 @@ fn changes(r: &blockscope_scene::Region) -> Option<(Pos, Pos)> {
         pattern |= pattern << len;
         len *= 2;
     }
-    let [w, _, d] = r.size.map(u64::from);
-    let mut lo = r.max_exclusive().unwrap();
-    let mut hi = r.origin;
-    for (j, &word) in words.iter().enumerate() {
+    // The first and last differing bits delimit a contiguous interval
+    // in XZY storage. No interior slot can extend its bounding box.
+    let difference = |(j, &word): (usize, &i64)| {
         let start = j as u64 * 64;
-        let mut diff = word as u64 ^ (pattern >> (start % bits)) as u64;
-        while diff != 0 {
-            let i = (start + u64::from(diff.trailing_zeros())) / bits;
-            if i >= n {
-                break;
-            }
-            for (k, x) in [i % w, i / w / d, i / w % d].into_iter().enumerate() {
-                let x = x as i64 + r.origin[k];
-                lo[k] = lo[k].min(x);
-                hi[k] = hi[k].max(x + 1);
-            }
-            if lo == r.origin && hi == r.max_exclusive().unwrap() {
-                return Some((lo, hi));
-            }
-            diff &= u64::MAX
-                .checked_shl(((i + 1) * bits - start) as u32)
-                .unwrap_or(0);
+        let valid = (n * bits - start).min(64);
+        let diff = (word as u64 ^ (pattern >> (start % bits)) as u64) & (u64::MAX >> (64 - valid));
+        (diff != 0).then_some((start, diff))
+    };
+    let words = words.iter().enumerate();
+    let (start, a) = words.clone().find_map(difference)?;
+    let (end, b) = words.rev().find_map(difference)?;
+    let first = (start + u64::from(a.trailing_zeros())) / bits;
+    let last = (end + 63 - u64::from(b.leading_zeros())) / bits;
+    let [w, _, d] = r.size.map(u64::from);
+    let mut lo = r.origin;
+    let mut hi = r.max_exclusive().unwrap();
+    for (j, stride) in [(1, w * d), (2, w), (0, 1)] {
+        let size = u64::from(r.size[j]);
+        lo[j] += (first / stride % size) as i64;
+        hi[j] = r.origin[j] + (last / stride % size) as i64 + 1;
+        if first / stride != last / stride {
+            break;
         }
     }
     Some((lo, hi))

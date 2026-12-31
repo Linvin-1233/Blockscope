@@ -61,6 +61,7 @@ fn adjacent_glass_layers() {
     o.texture_filter = blockscope_material::TextureFilter::Linear;
     for yaw in [0., 0.001] {
         o.yaw = yaw;
+        o.camera_zoom = Some(2.);
         let mut last = None;
         for n in 16..=272 {
             let v: Vec<_> = (0..n).map(|i| 1 + i % 2).collect();

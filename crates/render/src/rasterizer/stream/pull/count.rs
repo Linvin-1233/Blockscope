@@ -5,8 +5,7 @@ use std::sync::{
 };
 
 type Page = [AtomicU64; 64];
-const GROUP: usize = 1024;
-#[derive(Default)]
+const GROUP: usize = 4096;
 struct Group {
     touched: [AtomicU64; GROUP / 64],
     pages: Box<[OnceLock<Box<Page>>]>,
@@ -74,11 +73,12 @@ impl Seen {
             return mark(bits.as_ref(), local);
         }
         let group = self.groups[i / GROUP].get_or_init(|| {
-            let mut g = Box::<Group>::default();
-            if !self.subpixel {
-                g.pages = (0..GROUP).map(|_| OnceLock::new()).collect();
-            }
-            g
+            Box::new(Group {
+                touched: std::array::from_fn(|_| AtomicU64::new(0)),
+                pages: (0..if self.subpixel { 0 } else { GROUP })
+                    .map(|_| OnceLock::new())
+                    .collect(),
+            })
         });
         let i = i % GROUP;
         if mark(&group.touched, i) {
