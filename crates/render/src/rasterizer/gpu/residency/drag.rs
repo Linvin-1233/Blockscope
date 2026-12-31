@@ -419,7 +419,7 @@ impl<'a> PageResidencySession<'a> {
         let view = camera;
         let mut camera =
             camera_uniform_for_bounds_with_origin(&self.bounds, &view, preview.origin)?;
-        camera.center[3] = f32::from(preview.interior);
+        camera.center[3] = if preview.interior { 0. } else { -1e30 };
         // Keep bilinear taps out of the nearest-only shader. Both pipelines
         // have the same explicit layouts and read the current atlas binding.
         let pipeline = if options.texture_filter == blockscope_material::TextureFilter::Linear

@@ -374,8 +374,7 @@ fn trace_blocks(pixel: vec4<f32>) -> vec4<f32> {
     let near = select(min(a,b), vec3(-1e30), parallel);
     let far = select(max(a,b), vec3(1e30), parallel);
     let entry_plane = max(near.x, max(near.y, near.z));
-    let inside = !DETAILS && camera.center.w != 0. && entry_plane < 0.;
-    let enter = select(entry_plane,0.,inside);
+    let enter = max(entry_plane, camera.center.w);
     if (enter >= min(far.x, min(far.y, far.z))) { return vec4(0.); }
     if(DETAILS){block_entry=enter;}
     // Preserve the sort origin even when the encoded grid contains only air.
@@ -384,16 +383,16 @@ fn trace_blocks(pixel: vec4<f32>) -> vec4<f32> {
     var cell = vec3<i32>(clamp(floor(origin), vec3(0.), size - 1.));
     var anchor = vec3<i32>(0);
     var residue = origin;
-    if (inside) {
-        anchor=cell;
-        residue=origin-vec3<f32>(cell);
-    } else if (!OVERVIEW) {
+    if (!OVERVIEW) {
         let ax = select(select(2u,1u,near.y==enter),0u,near.x==enter);
         let ptr=grid.size.w+1u+select(0u,65536u,SPARSE)+15u*ax;
         let xy=vec2<u32>(pixel.xy);
         let fixed_point=entry_word(ptr)+entry_word(ptr+3u)*(xy.x&63u)+entry_word(ptr+6u)*(xy.y&63u)
             +entry_word(ptr+9u)*(xy.x>>6u)+entry_word(ptr+12u)*(xy.y>>6u);
         residue=vec3<f32>(bitcast<vec3<i32>>(fixed_point))*(1./4294967296.);
+        // The target plane has no box-face coefficients. Use its own
+        // subcell position with the same grid setup as a box entry.
+        if (!DETAILS) { residue=select(residue, fract(origin), enter>entry_plane); }
         anchor=vec3<i32>(round(origin-residue));
         cell=vec3<i32>(clamp(vec3<f32>(anchor)+floor(residue),vec3(0.),size-1.));
     }
