@@ -29,7 +29,7 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 #[derive(Parser)]
 #[command(
-    about = "Open a trusted local .litematic. Left drag: rotate. Right/middle: pan. Scroll: zoom. Home: reset. Esc: close."
+    about = "Open a trusted local .litematic. Left drag: rotate. Right/middle: pan. Scroll: zoom about center. I: cut at center (blocks). Home: reset. Esc: close."
 )]
 struct Args {
     schematic: PathBuf,
@@ -51,6 +51,16 @@ struct Args {
     /// Draw without a window. With --frames, measure rotation after the first frame.
     #[arg(long)]
     offscreen: bool,
+    /// Initial magnification relative to the fitted view.
+    #[arg(long)]
+    zoom: Option<f64>,
+    #[arg(long)]
+    yaw: Option<f32>,
+    #[arg(long)]
+    elevation: Option<f32>,
+    /// Start block rays at the center plane. Toggle with I.
+    #[arg(long)]
+    interior: bool,
     /// Save the initial offscreen view.
     #[arg(long, requires = "offscreen")]
     output: Option<PathBuf>,
@@ -66,11 +76,14 @@ struct Viewer<'a> {
     cursor: Option<PhysicalPosition<f64>>,
     motion_until: Option<Instant>,
     scale: Scale,
-    shown: Option<(bool, u32, u32)>,
+    interior: bool,
+    detail: Option<loading::Detail<'a>>,
+    shown: Option<(bool, u32, u32, bool, bool, &'static str)>,
     performance: String,
     resize_at: Option<Instant>,
     limit: Option<NonZeroU32>,
     frames: u64,
+    start_yaw: f32,
     last: Option<Instant>,
     intervals: Vec<f64>,
 }
@@ -136,11 +149,16 @@ impl<'a> Viewer<'a> {
         };
         let session = &mut self.session;
         if self.limit.is_some() {
-            self.options.yaw = (self.home.0 + self.frames as f32 * 0.75) % 360.;
+            self.options.yaw = rotation(self.start_yaw, self.frames);
         }
         let moving = self.limit.is_some() || self.motion_until.is_some_and(|t| Instant::now() < t);
         let view = motion_view(&self.options, self.scale.ratio(moving));
         session.resize(&view, Some(presenter))?;
+        let loading = if let Some(detail) = &mut self.detail {
+            detail.update(session, &view, &self.scene.render_bounds())?
+        } else {
+            ""
+        };
         window.pre_present_notify();
         if let Some(stats) = session.present(presenter, &view)? {
             if self.limit.is_some() && std::env::var_os("BLOCKSCOPE_RESIDENCY_TRACE").is_some() {
@@ -175,7 +193,14 @@ impl<'a> Viewer<'a> {
                 let p95 = self.intervals[(n * 95).div_ceil(100) - 1];
                 self.performance = format!(" | {fps:.1} FPS | p95 {p95:.2} ms | FIFO");
             }
-            let shown = (self.scale.enabled, view.width, view.height);
+            let shown = (
+                self.scale.enabled,
+                view.width,
+                view.height,
+                self.interior,
+                session.is_overview(),
+                loading,
+            );
             if refresh || self.shown != Some(shown) {
                 self.shown = Some(shown);
                 let state = if self.scale.enabled { "on" } else { "off" };
@@ -186,6 +211,10 @@ impl<'a> Viewer<'a> {
                     view.height,
                     self.performance
                 );
+                title.push_str(loading);
+                if self.interior {
+                    title.push_str(" | Interior (I)");
+                }
                 let warnings = self.scene.content_warnings();
                 if warnings != 0 {
                     title.push_str(&format!(" | {warnings} content warnings"));
@@ -226,7 +255,19 @@ impl<'a> Viewer<'a> {
                         self.scale.reset();
                         window.request_redraw();
                     }
+                    Key::Character(c)
+                        if !event.repeat
+                            && c.eq_ignore_ascii_case("i")
+                            && self.scene.report().is_none() =>
+                    {
+                        self.interior = !self.interior;
+                        self.session.set_interior(self.interior);
+                        window.request_redraw();
+                    }
                     Key::Named(NamedKey::Home) => {
+                        window.request_redraw();
+                        self.interior = false;
+                        self.session.set_interior(false);
                         self.motion_until = None;
                         self.options.camera_target = None;
                         self.options.camera_zoom = None;
@@ -250,6 +291,9 @@ impl<'a> Viewer<'a> {
             WindowEvent::CursorMoved { position, .. } => {
                 if let Some(old) = self.cursor.replace(position) {
                     self.drag(position.x - old.x, position.y - old.y)?;
+                    if self.button.is_some() {
+                        window.request_redraw();
+                    }
                 }
             }
             WindowEvent::MouseWheel { delta, .. } => {
@@ -257,9 +301,9 @@ impl<'a> Viewer<'a> {
                     MouseScrollDelta::LineDelta(_, y) => f64::from(y),
                     MouseScrollDelta::PixelDelta(p) => p.y / 80.,
                 };
-                let zoom = self.options.camera_zoom.unwrap_or(1.) * 1.15_f64.powf(steps);
-                self.options.camera_zoom = Some(zoom.clamp(0.02, 1024.));
+                wheel_zoom(&mut self.options, &self.scene.render_bounds(), steps)?;
                 if steps != 0. {
+                    window.request_redraw();
                     self.motion_until = Some(Instant::now() + Duration::from_millis(90));
                 }
             }
@@ -306,7 +350,21 @@ impl<'a> Viewer<'a> {
                         self.intervals.clear();
                     }
                 }
-                self.draw(window, events)?;
+                if let Err(error) = self.draw(window, events) {
+                    if self.limit.is_some()
+                        || !error
+                            .downcast_ref::<blockscope_render::RenderError>()
+                            .is_some_and(|e| {
+                                e.code
+                                    == blockscope_render::RenderErrorCode::NavigationBudgetExceeded
+                            })
+                    {
+                        return Err(error);
+                    }
+                    window.set_title("Blockscope | View exceeds budget — rotate, zoom or resize");
+                    self.shown = None;
+                    self.last = None;
+                }
             }
             _ => {}
         }
@@ -446,8 +504,10 @@ fn prepare<'a>(
         .into_render_scene()?,
     );
     let scene = &*scene;
-    std::thread::scope(|scope| -> Result<_> {
-        let warm = scope.spawn(|| PageResidencySession::warm_up_navigation(scene));
+    {
+        // Opening waits on the shared device and selected pipeline. Waiting
+        // here would serialize driver compilation with block indexing.
+        std::thread::Builder::new().spawn(PageResidencySession::navigation_warmup(scene))?;
         let mut source = AssetSource::new();
         source.add_jar(&client_jar(
             args.jar.clone(),
@@ -487,9 +547,8 @@ fn prepare<'a>(
             backend: RenderBackend::Gpu,
             ..options
         };
-        warm.join().map_err(|_| "GPU preparation failed")??;
         Ok((&*prepared, options))
-    })
+    }
 }
 
 fn open<'a>(
@@ -497,11 +556,22 @@ fn open<'a>(
     prepared: &'a NavigationScene<'a>,
     options: RenderOptions,
 ) -> Result<Viewer<'a>> {
+    let home = (options.yaw, options.elevation);
+    let mut options = options;
+    options.yaw = args.yaw.unwrap_or(home.0);
+    options.elevation = args.elevation.unwrap_or(home.1);
+    options.camera_zoom = args.zoom;
     let view = motion_view(&options, 1.);
-    let session = prepared.open(&view)?;
+    let mut session = prepared.open(&view)?;
+    if args.interior && prepared.report().is_some() {
+        return Err("Interior requires a block-only scene".into());
+    }
+    session.set_interior(args.interior);
     eprintln!("{}x{} {}", view.width, view.height, session.mode());
     Ok(Viewer {
-        home: (options.yaw, options.elevation),
+        home,
+        start_yaw: options.yaw,
+        interior: args.interior,
         scene: prepared,
         options,
         presenter: None,
@@ -510,6 +580,7 @@ fn open<'a>(
         cursor: None,
         motion_until: None,
         scale: Scale::new(args.adaptive_resolution, args.target_fps.get()),
+        detail: None,
         shown: None,
         performance: String::new(),
         resize_at: None,
@@ -550,9 +621,14 @@ fn main() -> Result<()> {
     if let Some(frames) = args.frames {
         viewer.button = Some(MouseButton::Left);
         let start = Instant::now();
-        for _ in 0..frames.get() {
+        let mut overview = viewer.session.is_overview();
+        for i in 0..frames.get() {
             viewer.drag(3., 0.5)?;
             let stats = viewer.session.render_frame_no_readback(&viewer.options)?;
+            if overview != viewer.session.is_overview() {
+                overview = !overview;
+                eprintln!("rotation frame {}: {}", i + 1, viewer.session.mode());
+            }
             viewer.session.wait_for_gpu()?;
             if stats.missing_pages != 0 {
                 return Err("Incomplete frame".into());
@@ -565,4 +641,48 @@ fn main() -> Result<()> {
         );
     }
     Ok(())
+}
+
+fn rotation(start_yaw: f32, frames: u64) -> f32 {
+    (start_yaw + frames as f32 * 0.75) % 360.
+}
+
+#[test]
+fn window_rotation_starts_at_requested_yaw() {
+    assert_eq!(rotation(123., 0), 123.);
+    assert_eq!(rotation(123., 1), 123.75);
+}
+
+fn wheel_zoom(
+    options: &mut RenderOptions,
+    bounds: &blockscope_scene::Bounds,
+    steps: f64,
+) -> Result<()> {
+    let zoom = options.camera_zoom.unwrap_or(1.) * 1.15_f64.powf(steps);
+    let camera = Camera::new(bounds, options)?;
+    let limit = (options.camera_zoom.unwrap_or(1.) * 512. / camera.scale()).max(1024.);
+    options.camera_zoom = Some(zoom.clamp(0.02, limit));
+    Ok(())
+}
+
+#[test]
+fn zoom_after_panning_can_resolve_texels_on_a_large_disk() {
+    let bounds = blockscope_scene::Bounds {
+        min: [0; 3],
+        max_exclusive: [26560, 380, 26560],
+    };
+    let mut view = initial_view(640, 360, true).unwrap();
+    view.sphere_fit = true;
+    view.camera_target = Some([24000., 190., 13280.]);
+    wheel_zoom(&mut view, &bounds, 80.).unwrap();
+    let close = Camera::new(&bounds, &view).unwrap();
+    assert!(
+        close.scale() >= 32.,
+        "less than two pixels per texel: {} px/block",
+        close.scale()
+    );
+    wheel_zoom(&mut view, &bounds, -1.).unwrap();
+    let wider = Camera::new(&bounds, &view).unwrap();
+    assert_eq!(wider.center(), close.center());
+    assert!((close.scale() / wider.scale() - 1.15).abs() < 1e-6);
 }

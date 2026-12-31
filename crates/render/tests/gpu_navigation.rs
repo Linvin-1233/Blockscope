@@ -1,5 +1,7 @@
 #![cfg(feature = "gpu")]
 
+#[path = "gpu/navigation_blocks.rs"]
+mod navigation_blocks;
 mod support;
 
 use blockscope_material::{AssetSource, MaterialSet};
@@ -18,11 +20,33 @@ fn materials() -> (tempfile::TempDir, MaterialSet) {
     (pack, MaterialSet::open(source).unwrap())
 }
 
-#[test]
-fn opaque_display_clips_coincident_lava_in_both_pipelines() {
+fn display(name: &str, scale: f32) -> blockscope_scene::Entity {
     use blockscope_nbt::{NbtCompound, NbtList, NbtTagType, NbtValue};
     use blockscope_scene::Entity;
+    let mut state = NbtCompound::default();
+    state.insert("Name".into(), NbtValue::String(name.into()));
+    let mut transform = NbtCompound::default();
+    transform.insert(
+        "scale".into(),
+        NbtValue::List(NbtList::new(
+            NbtTagType::Float,
+            vec![NbtValue::Float(scale); 3],
+        )),
+    );
+    let mut data = NbtCompound::default();
+    data.insert("block_state".into(), NbtValue::Compound(state));
+    data.insert("transformation".into(), NbtValue::Compound(transform));
+    Entity {
+        id: "minecraft:block_display".into(),
+        local_pos: [(1. - f64::from(scale)) / 2.; 3],
+        rotation: [0.; 2],
+        motion: None,
+        data,
+    }
+}
 
+#[test]
+fn opaque_display_clips_coincident_lava_in_both_pipelines() {
     let pack = tempfile::tempdir().unwrap();
     support::pack(pack.path());
     let assets = pack.path().join("assets/minecraft");
@@ -34,28 +58,6 @@ fn opaque_display_clips_coincident_lava_in_both_pipelines() {
     let mut source = AssetSource::new();
     source.add_dir(pack.path()).unwrap();
     let materials = MaterialSet::open(source).unwrap();
-    let display = |name: &str, scale: f32| {
-        let mut state = NbtCompound::default();
-        state.insert("Name".into(), NbtValue::String(name.into()));
-        let mut transform = NbtCompound::default();
-        transform.insert(
-            "scale".into(),
-            NbtValue::List(NbtList::new(
-                NbtTagType::Float,
-                vec![NbtValue::Float(scale); 3],
-            )),
-        );
-        let mut data = NbtCompound::default();
-        data.insert("block_state".into(), NbtValue::Compound(state));
-        data.insert("transformation".into(), NbtValue::Compound(transform));
-        Entity {
-            id: "minecraft:block_display".into(),
-            local_pos: [(1. - f64::from(scale)) / 2.; 3],
-            rotation: [0.; 2],
-            motion: None,
-            data,
-        }
-    };
     let mut reference = None;
     // Six faces per hidden cube straddle the 1024 translucent face threshold.
     for count in [170, 171] {
@@ -91,6 +93,68 @@ fn opaque_display_clips_coincident_lava_in_both_pipelines() {
         }
         reference = Some(frame.rgba);
     }
+}
+
+#[test]
+fn glass_frame_exceeding_one_dispatch_matches_a_single_visible_layer() {
+    if PageResidencySession::warm_up_gpu().is_err() {
+        return;
+    }
+    if std::env::var_os("TEST_GLASS_BANDS").is_none() {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "glass_frame_exceeding_one_dispatch_matches_a_single_visible_layer",
+                "--nocapture",
+            ])
+            .env("TEST_GLASS_BANDS", "1")
+            .env("BLOCKSCOPE_RESIDENCY_TRACE", "1")
+            .output()
+            .unwrap();
+        let log = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{log}");
+        assert_eq!(log.matches("navigation frame split").count(), 1, "{log}");
+        return;
+    }
+    let (pack, _) = materials();
+    let states = pack.path().join("assets/minecraft/blockstates");
+    std::fs::copy(
+        states.join("stone.json"),
+        states.join("blue_stained_glass.json"),
+    )
+    .unwrap();
+    let mut source = AssetSource::new();
+    source.add_dir(pack.path()).unwrap();
+    let materials = MaterialSet::open(source).unwrap();
+    // Four opaque texel colours expose missed or displaced rows. Coincident
+    // translucent displays add traversal work without changing those colours.
+    let render = |count| {
+        let mut r = region("glass", [0; 3], [1; 3], &["minecraft:air"], &[0]);
+        r.entities = vec![display("minecraft:blue_stained_glass", 1.); count];
+        let world = scene(vec![r]);
+        let nav = NavigationScene::new(&world, &materials, MeshLimits::default()).unwrap();
+        let options = RenderOptions {
+            width: 3072,
+            height: 2049,
+            supersample: 1,
+            yaw: 0.,
+            elevation: 0.,
+            camera_zoom: Some(6.),
+            ..Default::default()
+        };
+        let mut session = nav.open(&options).unwrap();
+        session.render_frame_no_readback(&options).unwrap();
+        if count == 128 {
+            session.render_frame_no_readback(&options).unwrap();
+        }
+        session.readback_frame().unwrap().rgba
+    };
+    let reference = render(1);
+    assert_ne!(reference[..4], reference[reference.len() - 4..]);
+    assert!(
+        render(128) == reference,
+        "split frame changed visible glass"
+    );
 }
 
 #[test]
@@ -142,15 +206,23 @@ fn navigation_rejects_unbounded_translucent_work() {
 fn navigation_resize_respects_the_opening_budget() {
     // Isolate the process-wide adapter and VRAM override.
     if std::env::var_os("TEST_NAVIGATION_CHILD").is_none() {
-        assert!(
-            std::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", "navigation_resize_respects_the_opening_budget"])
-                .env("TEST_NAVIGATION_CHILD", "1")
-                .env("BLOCKSCOPE_GPU_VRAM_BYTES", (80u64 << 20).to_string())
-                .status()
-                .unwrap()
-                .success()
-        );
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "navigation_resize_respects_the_opening_budget",
+                "--nocapture",
+            ])
+            .env("TEST_NAVIGATION_CHILD", "1")
+            .env("BLOCKSCOPE_RESIDENCY_TRACE", "1")
+            .env("BLOCKSCOPE_GPU_VRAM_BYTES", (80u64 << 20).to_string())
+            .output()
+            .unwrap();
+        let log = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{log}");
+        if let Some((prepared, accepted)) = log.split_once("accept rotated detail") {
+            assert_eq!(accepted.matches("navigation index=").count(), 0, "{log}");
+            assert_eq!(prepared.matches("navigation index=").count(), 4, "{log}");
+        }
         return;
     }
     let (_dir, materials) = materials();
@@ -177,6 +249,54 @@ fn navigation_resize_respects_the_opening_budget() {
     view.height = 2048;
     assert!(nav.open(&view).is_err());
     assert!(rays.resize(&view, None).is_err());
+
+    // Only the pages intersecting the close-up fit. A rotated camera
+    // cannot reuse the first bundle of parallel rays.
+    let world = scene(vec![
+        region(
+            "pool",
+            [0; 3],
+            [16384, 1, 96],
+            &["minecraft:water"],
+            &vec![0; 16384 * 96],
+        ),
+        region("sky", [0, 24, 0], [1; 3], &["minecraft:air"], &[0]),
+    ]);
+    let nav = NavigationScene::new(&world, &materials, MeshLimits::default()).unwrap();
+    let mut close = RenderOptions {
+        width: 1440,
+        height: 900,
+        supersample: 1,
+        sphere_fit: true,
+        yaw: 0.,
+        elevation: 0.,
+        camera_target: Some([8192., 0.5, 48.]),
+        camera_zoom: Some(20000.),
+        ..Default::default()
+    };
+    let mut session = nav.open(&close).unwrap();
+    assert!(!session.is_overview() && session.can_load_detail());
+    close.yaw = 30.;
+    session.render_frame_no_readback(&close).unwrap();
+    assert!(session.needs_detail(&close).unwrap());
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    let allocated = {
+        use objc2_metal::{MTLCreateSystemDefaultDevice, MTLDevice};
+        let device = MTLCreateSystemDefaultDevice().unwrap();
+        move || device.currentAllocatedSize()
+    };
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    let before = allocated();
+    let rotated = nav.detail(&close).unwrap().unwrap();
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    assert!(
+        allocated() < before + close.width as usize * close.height as usize * 4,
+        "detail allocated another frame target"
+    );
+    eprintln!("accept rotated detail");
+    assert!(session.accept_detail(rotated, &close).unwrap());
+    session.render_frame_no_readback(&close).unwrap();
+    assert!(!session.is_overview());
 }
 
 #[test]
@@ -483,4 +603,113 @@ fn long_empty_run_preserves_distant_block_coverage() {
         }
     }
     assert!(failures.is_empty(), "coverage differs: {failures:?}");
+}
+
+#[test]
+fn wide_repeated_rows_keep_the_near_blocks_at_full_resolution() {
+    let (_pack, materials) = materials();
+    for name in ["minecraft:stone", "minecraft:water"] {
+        let mut reference = None;
+        for width in [256, 16384] {
+            let mut values = vec![0; width];
+            values[width / 2] = 1;
+            let world = scene(vec![region(
+                "strip",
+                [0; 3],
+                [width as u32, 1, 1],
+                &["minecraft:air", name],
+                &values,
+            )]);
+            let nav = NavigationScene::new(&world, &materials, MeshLimits::default()).unwrap();
+            let view = RenderOptions {
+                width: 160,
+                height: 160,
+                supersample: 1,
+                yaw: 0.,
+                elevation: 0.,
+                camera_zoom: Some(width as f64 / 4.),
+                ..Default::default()
+            };
+            let mut session = match nav.open(&view) {
+                Ok(s) => s,
+                Err(e) if e.code == RenderErrorCode::BackendUnavailable && width == 256 => return,
+                Err(e) => panic!("{e}"),
+            };
+            session.render_frame_no_readback(&view).unwrap();
+            let frame = session.readback_frame().unwrap();
+            if let Some(expected) = &reference {
+                assert!(
+                    &frame.rgba == expected,
+                    "zoom showed a {name} macrocell instead of the isolated block"
+                );
+            } else {
+                assert!(frame.rgba.as_chunks::<4>().0.iter().any(|p| p[3] != 0));
+                reference = Some(frame.rgba);
+            }
+        }
+    }
+}
+
+#[test]
+fn empty_crossings_exhaust_the_ray_and_leave_detail_reloadable() {
+    if let Err(e) = PageResidencySession::warm_up_gpu() {
+        assert_eq!(e.code, RenderErrorCode::BackendUnavailable);
+        eprintln!("no GPU adapter: {e}");
+        return;
+    }
+    let (_pack, materials) = materials();
+    let mut cells = vec![0; 65536];
+    cells[0] = 1;
+    let world = scene(vec![region(
+        "long",
+        [0; 3],
+        [1, 1, 65536],
+        &["minecraft:air", "minecraft:stone"],
+        &cells,
+    )]);
+    let nav = NavigationScene::new(&world, &materials, MeshLimits::default()).unwrap();
+    let mut options = RenderOptions {
+        width: 160,
+        height: 160,
+        supersample: 1,
+        yaw: 0.,
+        elevation: 0.,
+        sphere_fit: true,
+        camera_zoom: Some(20000.),
+        ..Default::default()
+    };
+    let mut session = nav.open(&options).unwrap();
+    assert!(!session.is_overview());
+    session.render_frame_no_readback(&options).unwrap();
+    assert!(
+        session.is_overview(),
+        "65536 empty crossings escaped the ray budget"
+    );
+    assert!(
+        session
+            .readback_frame()
+            .unwrap()
+            .rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|p| p[3] != 0)
+    );
+    options.yaw = 90.;
+    options.camera_target = Some([0.5; 3]);
+    assert!(session.needs_detail(&options).unwrap());
+    let detail = nav.detail(&options).unwrap().unwrap();
+    assert!(session.accept_detail(detail, &options).unwrap());
+    session.render_frame_no_readback(&options).unwrap();
+    assert!(!session.is_overview());
+    assert!(
+        session
+            .readback_frame()
+            .unwrap()
+            .rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|p| p[3] != 0)
+    );
 }

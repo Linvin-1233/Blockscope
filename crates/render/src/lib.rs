@@ -42,7 +42,7 @@ pub use rasterizer::{
     select_backend, uses_entity_texture_passes, uses_portal_effect, will_stream,
 };
 #[cfg(feature = "gpu")]
-pub use rasterizer::{NavigationScene, NavigationSession, PageResidencySession};
+pub use rasterizer::{NavigationDetail, NavigationScene, NavigationSession, PageResidencySession};
 #[cfg(feature = "gpu")]
 pub use rasterizer::{ResidencyLayerUpload, ResidencyUploadDiagnostics};
 #[cfg(feature = "gpu")]

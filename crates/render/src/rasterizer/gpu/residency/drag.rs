@@ -1,6 +1,10 @@
 use blockscope_entity_mesh::PreparedSceneStream;
+#[path = "coverage.rs"]
+mod coverage;
 #[path = "details.rs"]
 mod details;
+#[path = "navigation_pipeline.rs"]
+mod pipeline;
 use super::super::camera_uniform_for_bounds_with_origin;
 use super::*;
 
@@ -26,10 +30,24 @@ fn group(mode: Layers) -> [u32; 2] {
 pub(super) mod layers;
 use layers::Layers;
 
+pub(super) struct UploadedGrid {
+    cells: wgpu::Buffer,
+    entry: Option<u64>,
+    cell_size: u32,
+    origin: [i32; 3],
+    pipeline: NavigationPipeline,
+    sparse: bool,
+    details: bool,
+    layers: Layers,
+}
+
 pub(super) struct Preview {
     cells: wgpu::Buffer,
     entry: Option<u64>,
     cell_size: u32,
+    // A detail upload can be centered on a panned camera.
+    origin: [i32; 3],
+    interior: bool,
     pub(super) active: bool,
     pub(super) loading: bool,
     pipeline: NavigationPipeline,
@@ -37,6 +55,7 @@ pub(super) struct Preview {
     details: bool,
     layers: Layers,
     status: RayStatus,
+    split_view: Option<(Camera, blockscope_material::TextureFilter, bool)>,
     linear: std::sync::OnceLock<Option<NavigationPipeline>>,
     inputs: wgpu::BindGroup,
 }
@@ -80,12 +99,19 @@ impl<'a> PageResidencySession<'a> {
             height,
             wboit,
             self.atlas.bytes,
-        )?;
-        let index_bytes = self.drag.as_ref().unwrap().cells.size();
-        if index_bytes > budget - budget / 4 {
-            return Err(RenderError::unavailable(
-                "navigation index exceeds resized GPU budget",
-            ));
+        )
+        .map_err(|_| RenderError::navigation_budget())?;
+        let limit = budget - budget / 4;
+        let mut index_bytes = self.drag.as_ref().unwrap().cells.size();
+        if let Some(overview) = &self.overview {
+            index_bytes += overview.cells.size();
+            if index_bytes > limit {
+                index_bytes = overview.cells.size();
+                self.restore_overview();
+            }
+        }
+        if index_bytes > limit {
+            return Err(RenderError::navigation_budget());
         }
         let device = &self.context.device;
         let (stride, readback) = Self::frame_readback(device, width, height)?;
@@ -98,14 +124,15 @@ impl<'a> PageResidencySession<'a> {
             wboit,
         )
         .map_err(GpuFailure::into_error)?;
-        let preview = self.drag.as_mut().unwrap();
-        preview.inputs = Preview::bind(
-            device,
-            &preview.pipeline,
-            &preview.cells,
-            &targets.color_view,
-            &preview.status,
-        );
+        for preview in self.drag.iter_mut().chain(&mut self.overview) {
+            preview.inputs = Preview::bind(
+                device,
+                &preview.pipeline,
+                &preview.cells,
+                &targets.color_view,
+                &preview.status,
+            );
+        }
         self.targets = targets;
         self.max_bytes = budget - index_bytes;
         self.width = width;
@@ -167,11 +194,11 @@ impl<'a> PageResidencySession<'a> {
                     .spawn_scoped(scope, || Self::warm_up_navigation(scene));
             }
             grid::encode(
-                &mesher,
+                grid::Source::Pages(&mesher),
                 scene,
                 origin,
                 options,
-                overview::index_limit(options, max_bytes),
+                overview::index_limit(options, max_bytes, extra.is_none()),
                 extra.map(PreparedSceneStream::suppressed_blocks),
             )
         });
@@ -227,12 +254,21 @@ impl<'a> PageResidencySession<'a> {
 
     /// Compile the likely shader early; the encoded grid makes the final selection.
     pub fn warm_up_navigation(scene: &Scene) -> Result<(), RenderError> {
-        let context = backend::shared_context().map_err(GpuFailure::into_error)?;
+        Self::navigation_warmup(scene)()
+    }
+
+    /// The job owns only the predicted layout, so preparation can continue
+    /// through material resolution and grid encoding while the driver compiles.
+    pub fn navigation_warmup(scene: &Scene) -> impl FnOnce() -> Result<(), RenderError> + use<> {
         let details = blockscope_entity_mesh::has_supplemental_geometry(scene, Default::default());
-        if let Some(mode) = Layers::predict(scene, details) {
-            let _ = Preview::pipeline(&context, false, details, false, mode);
+        let mode = Layers::predict(scene, details);
+        move || {
+            let context = backend::shared_context().map_err(GpuFailure::into_error)?;
+            if let Some(mode) = mode {
+                let _ = Preview::pipeline(&context, false, details, false, mode);
+            }
+            Ok(())
         }
-        Ok(())
     }
 
     /// Keep one ray renderer for both moving and stationary interactive
@@ -263,7 +299,7 @@ impl<'a> PageResidencySession<'a> {
             return false;
         };
         let Some(grid) = grid::encode(
-            mesher,
+            grid::Source::Pages(mesher),
             self.scene,
             self.frame_origin,
             &self.base_options,
@@ -276,11 +312,17 @@ impl<'a> PageResidencySession<'a> {
     }
 
     pub(super) fn install_grid(&mut self, grid: (Vec<u32>, bool), details: bool) -> bool {
-        let Some((preview, bytes)) = Preview::upload(self, grid, details) else {
+        let Some(index) = UploadedGrid::upload(
+            &self.context,
+            self.max_bytes,
+            grid,
+            details,
+            self.frame_origin,
+        ) else {
             return false;
         };
-        self.max_bytes -= bytes;
-        self.drag = Some(preview);
+        self.max_bytes -= index.cells.size();
+        self.drag = Some(Preview::new(self, index));
         true
     }
 
@@ -293,13 +335,71 @@ impl<'a> PageResidencySession<'a> {
         }
     }
 
+    pub(in super::super) fn set_interior(&mut self, enabled: bool) {
+        for preview in self.drag.iter_mut().chain(&mut self.overview) {
+            preview.interior = enabled && !preview.details;
+        }
+    }
+
+    pub(in super::super) fn has_overview(&self) -> bool {
+        self.overview.is_some()
+    }
+
+    pub(in super::super) fn install_detail(&mut self, detail: FocusedGrid<'a>) -> bool {
+        if !std::ptr::eq(self.scene, detail.scene) || self.base_options.lighting != detail.lighting
+        {
+            return false;
+        }
+        let bytes = detail.grid.cells.size();
+        if bytes > self.max_bytes - self.max_bytes / 4 {
+            return false;
+        }
+        let mut next = Preview::new(self, detail.grid);
+        next.active = true;
+        next.interior = self.drag.as_ref().unwrap().interior;
+        self.max_bytes -= bytes;
+        self.overview = self.drag.replace(next);
+        true
+    }
+
+    pub(in super::super) fn restore_overview(&mut self) {
+        if let Some(overview) = self.overview.take() {
+            self.max_bytes += self.drag.replace(overview).unwrap().cells.size();
+        }
+    }
+
     pub(super) fn draw_preview(
         &mut self,
         options: &RenderOptions,
     ) -> Result<RenderStatistics, RenderError> {
+        match self.draw_rays(options, 0..self.height) {
+            Err(e)
+                if e.code == crate::RenderErrorCode::NavigationBudgetExceeded
+                    && self.has_overview() =>
+            {
+                self.restore_overview();
+                self.draw_rays(options, 0..self.height)
+            }
+            result => result,
+        }
+    }
+
+    fn draw_rays(
+        &mut self,
+        options: &RenderOptions,
+        rows: std::ops::Range<u32>,
+    ) -> Result<RenderStatistics, RenderError> {
         let start = Instant::now();
         let camera = self.frame_camera(options)?;
         let preview = self.drag.as_mut().unwrap();
+        if rows == (0..self.height)
+            && let Some((last, filter, interior)) = &preview.split_view
+            && last == &camera
+            && *filter == options.texture_filter
+            && *interior == preview.interior
+        {
+            return self.draw_bands(options, rows, start);
+        }
         let cells = &preview.cells;
         if let Some(address) = preview.entry {
             let coefficients = grid::entry_planes(&camera, self.bounds, self.width, self.height);
@@ -308,7 +408,7 @@ impl<'a> PageResidencySession<'a> {
                 .write_buffer(cells, address, bytemuck::cast_slice(&coefficients));
             if preview.details {
                 let coefficients =
-                    details::intercept(&camera, self.frame_origin, self.width, self.height);
+                    details::intercept(&camera, preview.origin, self.width, self.height);
                 self.context.queue.write_buffer(
                     cells,
                     address + 48 * 4,
@@ -316,8 +416,10 @@ impl<'a> PageResidencySession<'a> {
                 );
             }
         }
+        let view = camera;
         let mut camera =
-            camera_uniform_for_bounds_with_origin(&self.bounds, &camera, self.frame_origin)?;
+            camera_uniform_for_bounds_with_origin(&self.bounds, &view, preview.origin)?;
+        camera.center[3] = if preview.interior { 0. } else { -1e30 };
         // Keep bilinear taps out of the nearest-only shader. Both pipelines
         // have the same explicit layouts and read the current atlas binding.
         let pipeline = if options.texture_filter == blockscope_material::TextureFilter::Linear
@@ -349,8 +451,33 @@ impl<'a> PageResidencySession<'a> {
         }
         let device = &self.context.device;
         let queue = &self.context.queue;
-        queue.write_buffer(&self.camera_buffer, 0, bytemuck::bytes_of(&camera));
         let mut encoder = device.create_command_encoder(&Default::default());
+        let mut extent = [self.width, rows.end - rows.start];
+        // Rays do not use the depth range. Carry the dispatch offset there
+        // so every band uses the same absolute pixel coordinates.
+        camera.size[2..].copy_from_slice(&[0., rows.start as f32]);
+        if !preview.details
+            && rows == (0..self.height)
+            && matches!(pipeline, NavigationPipeline::Compute(_))
+            && let Some((offset, size)) =
+                coverage::clip(&camera, self.bounds, preview.origin, preview.cell_size)
+        {
+            camera.size[2..].copy_from_slice(&offset.map(|x| x as f32));
+            extent = size;
+            encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &self.targets.color_view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(backend::clear_color(options.background)),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                ..Default::default()
+            });
+        }
+        queue.write_buffer(&self.camera_buffer, 0, bytemuck::bytes_of(&camera));
         let status = &mut preview.status;
         if let Some(address) = preview.entry {
             // A failed Metal command buffer can leave a successful poll and
@@ -367,8 +494,8 @@ impl<'a> PageResidencySession<'a> {
                 pass.set_bind_group(1, &self.camera_bind_group, &[]);
                 pass.set_bind_group(2, &preview.inputs, &[]);
                 pass.dispatch_workgroups(
-                    self.width.div_ceil(group(preview.layers)[0]),
-                    self.height.div_ceil(group(preview.layers)[1]),
+                    extent[0].div_ceil(group(preview.layers)[0]),
+                    extent[1].div_ceil(group(preview.layers)[1]),
                     1,
                 );
             }
@@ -380,7 +507,11 @@ impl<'a> PageResidencySession<'a> {
                         depth_slice: None,
                         resolve_target: None,
                         ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(backend::clear_color(options.background)),
+                            load: if rows.start == 0 {
+                                wgpu::LoadOp::Clear(backend::clear_color(options.background))
+                            } else {
+                                wgpu::LoadOp::Load
+                            },
                             store: wgpu::StoreOp::Store,
                         },
                     })],
@@ -390,6 +521,7 @@ impl<'a> PageResidencySession<'a> {
                 pass.set_bind_group(0, self.atlas.bind_group(options.texture_filter), &[]);
                 pass.set_bind_group(1, &self.camera_bind_group, &[]);
                 pass.set_bind_group(2, &preview.inputs, &[]);
+                pass.set_scissor_rect(0, rows.start, self.width, extent[1]);
                 pass.draw(0..3, 0..1);
             }
         }
@@ -407,11 +539,22 @@ impl<'a> PageResidencySession<'a> {
         )
         .map_err(GpuFailure::into_error)?;
         if flags & 2 != 0 {
-            return Err(RenderError::gpu(if flags & 0x7ff_fffc >= 0x400_0000 {
-                "navigation frame budget exceeded"
-            } else {
-                "navigation ray budget exceeded"
-            }));
+            if flags & 0x7ff_fffc < 0x400_0000 {
+                return Err(RenderError::new(
+                    crate::RenderErrorCode::NavigationBudgetExceeded,
+                    "navigation ray budget exceeded",
+                ));
+            }
+            if std::env::var_os("BLOCKSCOPE_RESIDENCY_TRACE").is_some() {
+                eprintln!(
+                    "navigation frame split: {} rows exceeded budget",
+                    rows.len()
+                );
+            }
+            if rows == (0..self.height) {
+                preview.split_view = Some((view, options.texture_filter, preview.interior));
+            }
+            return self.draw_bands(options, rows, start);
         }
         if flags & 1 == 0 || flags >> 27 != status.frame {
             return Err(RenderError::gpu(format!(
@@ -449,15 +592,40 @@ impl<'a> PageResidencySession<'a> {
             ..Default::default()
         })
     }
+
+    fn draw_bands(
+        &mut self,
+        options: &RenderOptions,
+        rows: std::ops::Range<u32>,
+        start: Instant,
+    ) -> Result<RenderStatistics, RenderError> {
+        let step = group(self.drag.as_ref().unwrap().layers)[1];
+        let band = (rows.end - rows.start)
+            .div_ceil(2)
+            .next_multiple_of(step)
+            .min(128);
+        if band >= rows.end - rows.start {
+            return Err(RenderError::navigation_budget());
+        }
+        let next = rows.start + band;
+        let mut stats = self.draw_rays(options, rows.start..next)?;
+        for y in (next..rows.end).step_by(band as usize) {
+            stats = self.draw_rays(options, y..(y + band).min(rows.end))?;
+        }
+        stats.gpu.total_us = elapsed_us(start);
+        Ok(stats)
+    }
 }
 
-impl Preview {
-    fn upload(
-        session: &PageResidencySession<'_>,
+impl UploadedGrid {
+    pub(super) fn upload(
+        context: &backend::GpuContext,
+        available: u64,
         (data, sparse): (Vec<u32>, bool),
         details: bool,
-    ) -> Option<(Self, u64)> {
-        let device = &session.context.device;
+        origin: [i32; 3],
+    ) -> Option<Self> {
+        let device = &context.device;
         let limits = device.limits();
         let bytes = data.len() as u64 * 4;
         let overview = data[7] == 0;
@@ -466,7 +634,7 @@ impl Preview {
         } else {
             1
         };
-        if bytes > session.max_bytes - session.max_bytes / 4
+        if bytes > available - available / 4
             || bytes > limits.max_storage_buffer_binding_size
             || bytes > limits.max_buffer_size
         {
@@ -487,21 +655,21 @@ impl Preview {
         const WINDOW: usize = 64 << 20;
         for (i, chunk) in bytemuck::cast_slice(&data).chunks(WINDOW).enumerate() {
             let memory = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
-            session
-                .context
+            context
                 .queue
                 .write_buffer(&cells, (i * WINDOW) as u64, chunk);
             if pollster::block_on(memory.pop()).is_some() {
                 return None;
             }
             if (i + 1) * WINDOW < bytes as usize {
-                session.context.queue.submit([]);
-                session.wait_for_gpu().ok()?;
+                context.queue.submit([])?;
+                device.poll(wgpu::PollType::wait_indefinitely()).ok()?;
             }
         }
         let header = data[7] as usize + 9 + if sparse { 65536 } else { 0 };
         let layers = Layers::select(&data, header, sparse, details);
         let deep = layers.deep();
+        let pipeline = Preview::pipeline(context, sparse, details, overview, layers)?;
         if std::env::var_os("BLOCKSCOPE_RESIDENCY_TRACE").is_some() {
             eprintln!("navigation index={bytes} deep={deep}");
             #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
@@ -512,7 +680,32 @@ impl Preview {
                 }
             }
         }
-        let pipeline = Self::pipeline(&session.context, sparse, details, overview, layers)?;
+        Some(Self {
+            cells,
+            entry: (!overview).then_some(4 * header as u64),
+            cell_size,
+            origin,
+            pipeline,
+            sparse,
+            details,
+            layers,
+        })
+    }
+}
+
+impl Preview {
+    fn new(session: &PageResidencySession<'_>, index: UploadedGrid) -> Self {
+        let device = &session.context.device;
+        let UploadedGrid {
+            cells,
+            entry,
+            cell_size,
+            origin,
+            pipeline,
+            sparse,
+            details,
+            layers,
+        } = index;
         let status = RayStatus {
             flag: device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("ray budget"),
@@ -532,25 +725,23 @@ impl Preview {
             &session.targets.color_view,
             &status,
         );
-        Some((
-            Self {
-                cells,
-                // Offset record zero is reserved and never used by geometry.
-                entry: (!overview)
-                    .then(|| 4 * (u64::from(data[7]) + 9 + if sparse { 65536 } else { 0 })),
-                cell_size,
-                active: false,
-                loading: false,
-                pipeline,
-                sparse,
-                details,
-                layers,
-                status,
-                linear: std::sync::OnceLock::new(),
-                inputs,
-            },
-            bytes,
-        ))
+        Self {
+            cells,
+            entry,
+            cell_size,
+            origin,
+            interior: false,
+            active: false,
+            loading: false,
+            pipeline,
+            sparse,
+            details,
+            layers,
+            status,
+            split_view: None,
+            linear: std::sync::OnceLock::new(),
+            inputs,
+        }
     }
 
     fn bind(
@@ -583,209 +774,5 @@ impl Preview {
             layout: &grid,
             entries: &entries,
         })
-    }
-
-    fn pipeline(
-        context: &backend::GpuContext,
-        sparse: bool,
-        details: bool,
-        overview: bool,
-        layers: Layers,
-    ) -> Option<NavigationPipeline> {
-        let deep = layers.deep();
-        let build = || {
-            if context.navigation_compute
-                && let Some(pipeline) =
-                    Self::compile(context, sparse, details, overview, true, true, layers)
-            {
-                return Some(pipeline);
-            }
-            if deep {
-                return None;
-            }
-            Self::compile(context, sparse, details, overview, true, false, layers)
-        };
-        if overview || (deep && sparse) {
-            build()
-        } else {
-            let slot = layers.slot(sparse, details);
-            context.navigation_pipeline[slot].get_or_init(build).clone()
-        }
-    }
-
-    fn compile(
-        context: &backend::GpuContext,
-        sparse: bool,
-        details: bool,
-        overview: bool,
-        nearest_only: bool,
-        compute: bool,
-        mode: Layers,
-    ) -> Option<NavigationPipeline> {
-        let deep = mode.deep();
-        let device = &context.device;
-        if device.limits().max_storage_buffers_per_shader_stage < 2
-            || !compute
-                && !context.adapter.get_downlevel_capabilities().flags.contains(
-                    wgpu::DownlevelFlags::FRAGMENT_STORAGE
-                        | wgpu::DownlevelFlags::FRAGMENT_WRITABLE_STORAGE,
-                )
-        {
-            return None;
-        }
-        let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let memory = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
-        // Keep the private layer array out of the other backends' shaders.
-        let metal = APPLE_SILICON && context.adapter.get_info().backend == wgpu::Backend::Metal;
-        let layers = if mode == Layers::Stacked {
-            include_str!("../shaders/drag_stacked.wgsl")
-        } else if deep {
-            include_str!("../shaders/drag_deep.wgsl")
-        } else if mode != Layers::Entities && metal {
-            include_str!("../shaders/drag_layers_metal.wgsl")
-        } else {
-            include_str!("../shaders/drag_layers.wgsl")
-        };
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("navigation"),
-            source: wgpu::ShaderSource::Wgsl(
-                [
-                    include_str!("../shaders/instance_common.wgsl"),
-                    include_str!("../shaders/atlas.wgsl"),
-                    include_str!("../shaders/opaque.wgsl"),
-                    include_str!("../shaders/drag.wgsl"),
-                    include_str!("../shaders/drag_details.wgsl"),
-                    include_str!("../shaders/drag_budget.wgsl"),
-                    if deep { "" } else { "const DEEP=false;\n" },
-                    if metal {
-                        "const REPLAY_BATCH=16u;\n"
-                    } else {
-                        "const REPLAY_BATCH=2u;\n"
-                    },
-                    layers,
-                ]
-                .concat()
-                .into(),
-            ),
-        });
-        let mut entries = vec![wgpu::BindGroupLayoutEntry {
-            binding: 0,
-            visibility: if compute {
-                wgpu::ShaderStages::COMPUTE
-            } else {
-                wgpu::ShaderStages::FRAGMENT
-            },
-            ty: wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Storage { read_only: true },
-                has_dynamic_offset: false,
-                min_binding_size: None,
-            },
-            count: None,
-        }];
-        if compute {
-            entries.push(wgpu::BindGroupLayoutEntry {
-                binding: 1,
-                visibility: wgpu::ShaderStages::COMPUTE,
-                ty: wgpu::BindingType::StorageTexture {
-                    access: wgpu::StorageTextureAccess::WriteOnly,
-                    format: backend::COLOR_FORMAT,
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                },
-                count: None,
-            });
-        }
-        entries.push(wgpu::BindGroupLayoutEntry {
-            binding: 2,
-            visibility: entries[0].visibility,
-            ty: wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Storage { read_only: false },
-                has_dynamic_offset: false,
-                min_binding_size: None,
-            },
-            count: None,
-        });
-        let grid = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("navigation grid"),
-            entries: &entries,
-        });
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("navigation"),
-            bind_group_layouts: &[
-                Some(&context.bind_group_layout),
-                Some(&context.camera_layout),
-                Some(&grid),
-            ],
-            immediate_size: 0,
-        });
-        let compilation_options = wgpu::PipelineCompilationOptions {
-            constants: &[
-                ("DETAILS", f64::from(details)),
-                (
-                    "SHORT",
-                    f64::from(matches!(
-                        mode,
-                        Layers::Short | Layers::Bounded | Layers::Stacked
-                    )),
-                ),
-                ("ENTITIES_ONLY", f64::from(mode == Layers::Entities)),
-                ("COUNTED", f64::from(mode != Layers::Bounded)),
-                ("INSTANCED", f64::from(mode == Layers::Instanced)),
-                ("SPARSE", f64::from(sparse)),
-                ("OVERVIEW", f64::from(overview)),
-                ("NEAREST_ONLY", f64::from(nearest_only)),
-                ("GROUP_X", f64::from(group(mode)[0])),
-                ("GROUP_Y", f64::from(group(mode)[1])),
-            ],
-            ..Default::default()
-        };
-        let pipeline = if compute {
-            NavigationPipeline::Compute(device.create_compute_pipeline(
-                &wgpu::ComputePipelineDescriptor {
-                    label: Some("navigation"),
-                    layout: Some(&layout),
-                    module: &shader,
-                    entry_point: Some("trace_compute"),
-                    compilation_options,
-                    cache: None,
-                },
-            ))
-        } else {
-            NavigationPipeline::Fragment(device.create_render_pipeline(
-                &wgpu::RenderPipelineDescriptor {
-                    label: Some("navigation"),
-                    layout: Some(&layout),
-                    vertex: wgpu::VertexState {
-                        module: &shader,
-                        entry_point: Some("fullscreen"),
-                        compilation_options: Default::default(),
-                        buffers: &[],
-                    },
-                    primitive: Default::default(),
-                    multisample: Default::default(),
-                    depth_stencil: None,
-                    fragment: Some(wgpu::FragmentState {
-                        module: &shader,
-                        entry_point: Some("trace"),
-                        compilation_options,
-                        targets: &[Some(wgpu::ColorTargetState {
-                            format: backend::COLOR_FORMAT,
-                            blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                            write_mask: wgpu::ColorWrites::ALL,
-                        })],
-                    }),
-                    multiview_mask: None,
-                    cache: None,
-                },
-            ))
-        };
-        let oom = pollster::block_on(memory.pop());
-        let invalid = pollster::block_on(validation.pop());
-        if let Some(error) = oom.or(invalid) {
-            if std::env::var_os("BLOCKSCOPE_RESIDENCY_TRACE").is_some() {
-                eprintln!("navigation pipeline unavailable: {error}");
-            }
-            return None;
-        }
-        Some(pipeline)
     }
 }
