@@ -66,14 +66,36 @@ fn emit<const N: usize>(
     reverse_exit: Option<u32>,
     sweep: Option<usize>,
 ) -> u32 {
+    emit_tree(data, faces, reverse_exit, sweep, &[])
+}
+
+fn emit_tree<const N: usize>(
+    data: &mut Vec<u32>,
+    faces: &mut [Face<N>],
+    reverse_exit: Option<u32>,
+    sweep: Option<usize>,
+    pages: &[Vec<u32>],
+) -> u32 {
     if faces.is_empty() {
+        return 0;
+    }
+    if N == 1 && faces.len() == 1 {
+        // Splice the page root in place of the leaf. The last miss jumps
+        // directly to the next page, just like any other preorder subtree.
+        let start = data.len();
+        data.extend_from_slice(&pages[faces[0].words[0] as usize][8..]);
+        let mut i = start;
+        while i < data.len() {
+            data[i + 6] += start as u32 - 8;
+            i += 8 + 26 * data[i + 7] as usize;
+        }
         return 0;
     }
     let mut lo = [f32::INFINITY; 3];
     let mut hi = [f32::NEG_INFINITY; 3];
     let mut spans = [0.; 3];
     let direction = |f: &Face<N>| {
-        if N == 5 {
+        if N != 26 {
             return 6;
         }
         if f.words[23] & (1 << 21) == 0 {
@@ -101,7 +123,7 @@ fn emit<const N: usize>(
         data.extend([exit, 0]);
     }
     let mut split = 0;
-    if faces.len() <= if N == 5 { 1 } else { 4 } {
+    if faces.len() <= if N == 26 { 4 } else { 1 } {
         data[node + 7] |= faces.len() as u32;
         for face in faces {
             data.extend(face.words);
@@ -168,11 +190,11 @@ fn emit<const N: usize>(
         };
         let (left, right) = faces.split_at_mut(mid);
         let first = data.len() as u32 - 8;
-        emit(data, left, reverse_exit, sweep);
+        emit_tree(data, left, reverse_exit, sweep, pages);
         if reverse_exit.is_some() {
             data[node + 9] = data.len() as u32 - 8;
         }
-        emit(data, right, reverse_exit.map(|_| first), sweep);
+        emit_tree(data, right, reverse_exit.map(|_| first), sweep, pages);
     }
     data[node + 6] = data.len() as u32 - 8;
     split
@@ -192,12 +214,24 @@ pub(super) fn append(
     {
         return instances(data, header, items, origin, options, budget);
     }
-    let mut opaque = Vec::new();
+    let workers = blockscope_parallel::Workers::new(blockscope_scene::worker_count(0, usize::MAX));
+    let mut trees = Vec::new();
+    let mut jobs = Vec::new();
+    let mut pending = 0;
+    let build = |jobs| {
+        workers.map(jobs, |_, mut faces: Vec<Face<26>>| {
+            let mut words = Vec::with_capacity(8 + 34 * faces.len());
+            words.resize(8, 0);
+            emit(&mut words, &mut faces, None, None);
+            words
+        })
+    };
     let mut glass = Vec::new();
     let mut order = 0u32;
     let result = source
         .try_stream_supplement(|pages| {
             for page in pages {
+                let mut opaque = Vec::with_capacity(page.quads.len());
                 let offset = super::super::super::instance::page_offset(page.origin, origin);
                 for q in &page.quads {
                     if source.textures.entity_texture_pass(q.texture).is_some() {
@@ -285,6 +319,15 @@ pub(super) fn append(
                     };
                     tree.push(Face { lo, hi, words });
                 }
+                if !opaque.is_empty() {
+                    pending += opaque.len();
+                    jobs.push(opaque);
+                    // Bound scratch space while preserving the mesh page order.
+                    if pending >= 262144 {
+                        trees.extend(build(std::mem::take(&mut jobs)));
+                        pending = 0;
+                    }
+                }
             }
             ControlFlow::Continue(())
         })
@@ -294,10 +337,21 @@ pub(super) fn append(
     }
     // The first offset row is reserved. Entry planes occupy its first 45 words.
     data[header] = data.len() as u32 - 8;
-    emit(data, &mut opaque, None, None);
+    trees.extend(build(jobs));
+    let deep = glass.len() >= 1024 || order as usize - glass.len() >= 65536;
+    let mut roots: Vec<_> = trees
+        .iter()
+        .enumerate()
+        .map(|(i, page)| Face {
+            lo: std::array::from_fn(|a| f32::from_bits(page[8 + a])),
+            hi: std::array::from_fn(|a| f32::from_bits(page[11 + a])),
+            words: [i as u32],
+        })
+        .collect();
+    data.reserve(trees.iter().map(Vec::len).sum());
+    emit_tree(data, &mut roots, None, None, &trees);
     data[header + 1] = data.len() as u32 - 8;
     // The last four words of the reserved row follow the ray intercept.
-    let deep = glass.len() >= 1024 || opaque.len() >= 65536;
     let axis = emit(data, &mut glass, deep.then_some(u32::MAX), None);
     if deep {
         data[header + 16] = 1 + axis;
