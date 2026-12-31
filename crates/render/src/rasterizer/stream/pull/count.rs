@@ -1,96 +1,63 @@
 use super::*;
-use std::sync::{
-    OnceLock,
-    atomic::{AtomicU64, Ordering::Relaxed},
-};
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 type Page = [AtomicU64; 64];
-const GROUP: usize = 4096;
-struct Group {
-    touched: [AtomicU64; GROUP / 64],
-    pages: Box<[OnceLock<Box<Page>>]>,
+type Entry = (Pos, Arc<Page>);
+const SHARDS: usize = 256;
+
+// Workers share the same owner bits. Hold recent pages across packets
+// so only cache misses take a directory lock.
+pub(super) struct Seen {
+    pages: Vec<Mutex<HashMap<Pos, Arc<Page>>>>,
 }
 
-// Charge a sampled owner once even when a magnified model crosses many
-// packets. A subpixel footprint can contain only one sample center.
-pub(super) struct Seen {
-    origin: Pos,
-    size: [usize; 3],
-    groups: Vec<OnceLock<Box<Group>>>,
-    subpixel: bool,
-    sparse: Vec<Mutex<HashMap<Pos, Box<Page>>>>,
+pub(super) struct Cache(Vec<Option<Entry>>);
+
+impl Default for Cache {
+    fn default() -> Self {
+        Self(vec![None; SHARDS])
+    }
 }
 
 impl Seen {
     #[cfg(test)]
     pub(super) fn index_bytes(&self) -> usize {
-        std::mem::size_of_val(&self.groups[..])
+        std::mem::size_of_val(&self.pages[..])
             + self
-                .groups
+                .pages
                 .iter()
-                .filter_map(OnceLock::get)
-                .map(|g| std::mem::size_of::<Group>() + std::mem::size_of_val(&g.pages[..]))
+                .map(|shard| {
+                    let map = shard.lock().unwrap();
+                    map.capacity() * std::mem::size_of::<Entry>()
+                        + map.len() * std::mem::size_of::<Page>()
+                })
                 .sum::<usize>()
-            + std::mem::size_of_val(&self.sparse[..])
     }
-    pub(super) fn new(scene: &Scene, subpixel: bool) -> Self {
-        let origin = scene.bounds.min.map(|v| v >> 4);
-        let size = std::array::from_fn(|j| {
-            (((scene.bounds.max_exclusive[j] - 1) >> 4) - origin[j] + 1) as usize
-        });
-        let n = size.into_iter().fold(1usize, usize::saturating_mul);
-        let dense = n <= 1 << 28;
+    pub(super) fn new() -> Self {
         Self {
-            origin,
-            size,
-            subpixel,
-            groups: if dense {
-                (0..n.div_ceil(GROUP)).map(|_| OnceLock::new()).collect()
-            } else {
-                vec![]
-            },
-            sparse: if dense {
-                vec![]
-            } else {
-                (0..256).map(|_| Mutex::default()).collect()
-            },
+            pages: (0..SHARDS).map(|_| Mutex::default()).collect(),
         }
     }
 
     #[inline]
-    fn first(&self, p: Pos, pages: &mut u64) -> bool {
-        let page = p.map(|v| v >> 4);
-        let [x, y, z] = std::array::from_fn(|j| (page[j] - self.origin[j]) as usize);
-        let i =
-            x.wrapping_add(self.size[0].wrapping_mul(z.wrapping_add(self.size[2].wrapping_mul(y))));
+    fn first(&self, p: Pos, cache: &mut Cache, pages: &mut u64) -> bool {
+        let page @ [x, y, z] = p.map(|v| v >> 4);
+        let i = (x ^ y.wrapping_mul(73) ^ z.wrapping_mul(151)) as usize % SHARDS;
         let local = ((p[0] & 15) + 16 * (p[2] & 15) + 256 * (p[1] & 15)) as usize;
-        if self.groups.is_empty() {
-            let mut bucket = self.sparse[i % 256].lock().unwrap();
-            let bits = bucket.entry(page).or_insert_with(|| {
-                *pages += 1;
-                Box::new(std::array::from_fn(|_| AtomicU64::new(0)))
-            });
+        let slot = &mut cache.0[i];
+        if let Some((tag, bits)) = slot
+            && *tag == page
+        {
             return mark(bits.as_ref(), local);
         }
-        let group = self.groups[i / GROUP].get_or_init(|| {
-            Box::new(Group {
-                touched: std::array::from_fn(|_| AtomicU64::new(0)),
-                pages: (0..if self.subpixel { 0 } else { GROUP })
-                    .map(|_| OnceLock::new())
-                    .collect(),
-            })
-        });
-        let i = i % GROUP;
-        if mark(&group.touched, i) {
+        let mut shard = self.pages[i].lock().unwrap();
+        let bits = shard.entry(page).or_insert_with(|| {
             *pages += 1;
-        }
-        self.subpixel
-            || mark(
-                group.pages[i]
-                    .get_or_init(|| Box::new(std::array::from_fn(|_| AtomicU64::new(0))))
-                    .as_ref(),
-                local,
-            )
+            Arc::new(std::array::from_fn(|_| AtomicU64::new(0)))
+        });
+        let (_, bits) = slot.insert((page, Arc::clone(bits)));
+        drop(shard);
+        mark(bits.as_ref(), local)
     }
 }
 
@@ -175,7 +142,7 @@ impl Grid<'_> {
         dynamic: [u64; 3],
         s: &mut Stats,
     ) {
-        if !self.seen.first(p, &mut s.mesh.pages) {
+        if !self.seen.first(p, &mut s.cache, &mut s.mesh.pages) {
             return;
         }
         if self.models[id].dynamic {

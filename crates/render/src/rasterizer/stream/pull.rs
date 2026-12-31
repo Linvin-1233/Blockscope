@@ -78,6 +78,7 @@ struct Grid<'a> {
 }
 #[derive(Default)]
 struct Stats {
+    cache: count::Cache,
     entities: RenderStatistics,
     backfaces: [u64; 3],
     mesh: MeshStatistics,
@@ -221,7 +222,7 @@ impl StreamingRenderer<'_> {
             overhangs: None,
             margin,
             depth_pad,
-            seen: count::Seen::new(scene, true),
+            seen: count::Seen::new(),
             surfaces: None,
             scene,
             index: RegionIndex::new(scene),
@@ -369,9 +370,6 @@ impl StreamingRenderer<'_> {
         g.offsets = offsets;
         if axial {
             g.columns = Some(packet::columns::Columns::new(&g));
-        }
-        if g.radius.iter().sum::<f64>() * 2. * g.camera.scale() >= 0.99 {
-            g.seen = count::Seen::new(scene, false);
         }
         if g.models.iter().any(|m| m.dynamic) {
             g.surfaces = Some(blockscope_mesh::SurfaceCatalog::new(scene, catalog));
