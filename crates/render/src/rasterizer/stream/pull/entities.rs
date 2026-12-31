@@ -83,6 +83,8 @@ struct Placement {
 pub(in crate::rasterizer::stream::pull) struct Index<'a> {
     pub(super) planes: deep::Planes<'a>,
     solid_order: Vec<usize>,
+    pages: Vec<Box<[QuadRender<Point>]>>,
+    runs: Vec<(usize, u32, std::ops::Range<u32>)>,
     glass_order: Vec<usize>,
     seq: usize,
     pub(in crate::rasterizer::stream::pull) stats: RenderStatistics,
@@ -96,6 +98,7 @@ pub(in crate::rasterizer::stream::pull) struct Index<'a> {
 }
 
 const PLANES: u32 = 1 << 29;
+const RUN: u32 = 1 << 28;
 const INSTANCE: u32 = 1 << 31;
 const GLASS: u32 = 1 << 30;
 
@@ -247,6 +250,8 @@ impl<'a> Index<'a> {
         let index = RefCell::new(Self {
             planes: Default::default(),
             solid_order: vec![],
+            pages: vec![],
+            runs: vec![],
             glass_order: vec![],
             seq: 0,
             stats: Default::default(),
@@ -323,15 +328,51 @@ impl<'a> Index<'a> {
                     let mut solid = vec![];
                     let mut glass = vec![];
                     project(g, &page, &mut stats, &mut solid, &mut glass);
-                    (page.quads.len(), stats, solid, glass)
+                    // Adjacent glyphs often share the same bins. Publish one
+                    // ordered slice per run without moving its quads again.
+                    let mut runs = Vec::new();
+                    let mut last = None;
+                    let mut start = 0;
+                    for (k, q) in solid.iter().enumerate() {
+                        let rect = Pyramid::rect(
+                            g,
+                            side,
+                            crate::rasterizer::geometry::quad_bounds(&q.points),
+                        );
+                        if last != rect {
+                            if let Some(prev) = last {
+                                runs.push((prev, start..k as u32));
+                            }
+                            start = k as u32;
+                            last = rect;
+                        }
+                    }
+                    if let Some(rect) = last {
+                        runs.push((rect, start..solid.len() as u32));
+                    }
+                    (
+                        page.quads.len(),
+                        stats,
+                        solid.into_boxed_slice(),
+                        runs,
+                        glass,
+                    )
                 },
-                |(submitted, stats, solid, glass)| {
+                |(submitted, stats, solid, runs, glass)| {
                     let i = &mut *index.borrow_mut();
                     i.submitted += submitted as u64;
                     merge_page_statistics(&mut i.stats, &stats);
                     let seq = i.seq;
                     i.seq += 2 * submitted;
-                    i.insert(g, seq, solid, glass);
+                    if !runs.is_empty() {
+                        let page = i.pages.len() as u32;
+                        i.pages.push(solid);
+                        for (rect, range) in runs {
+                            i.bins.push_rect(rect, RUN | i.runs.len() as u32);
+                            i.runs.push((seq + range.start as usize, page, range));
+                        }
+                    }
+                    i.insert(g, seq, Vec::new(), glass);
                 },
                 Some(&|normal| {
                     crate::rasterizer::project::visible_normal(&g.camera, normal, None, NO_TEXTURE)
@@ -455,6 +496,8 @@ impl<'a> Index<'a> {
                     .push((near.min(t.depth_key), self.glass_order[i], i));
             } else if id & PLANES != 0 {
                 scratch.roots.push(id ^ PLANES);
+            } else if id & RUN != 0 {
+                scratch.ids.push((self.runs[(id ^ RUN) as usize].0, id));
             } else if overlaps(crate::rasterizer::geometry::quad_bounds(
                 &self.solid[id as usize].points,
             )) {
@@ -536,6 +579,11 @@ impl<'a> Index<'a> {
                 for q in &scratch.solid {
                     tile.rasterize_quad(q);
                 }
+            } else if id & RUN != 0 {
+                let (_, page, range) = &self.runs[(id ^ RUN) as usize];
+                for q in &self.pages[*page as usize][range.start as usize..range.end as usize] {
+                    tile.rasterize_quad(q);
+                }
             } else {
                 let q = &self.solid[id as usize];
                 if j != 0
@@ -543,7 +591,7 @@ impl<'a> Index<'a> {
                     && !g.textures.unwrap().has_entity_texture_passes()
                 {
                     let last = scratch.ids[j - 1].1;
-                    if last & INSTANCE == 0
+                    if last & (INSTANCE | RUN) == 0
                         && self.solid[last as usize].layer == RenderLayer::Opaque
                         && self.solid[last as usize].points == q.points
                         && self.solid[last as usize].plane == q.plane

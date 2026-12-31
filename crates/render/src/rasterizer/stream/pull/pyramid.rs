@@ -5,7 +5,21 @@ use super::*;
 pub(super) struct Pyramid {
     levels: [(BinSet, usize, usize); 4],
 }
+
+fn level(b: [f64; 4], sizes: [usize; 4]) -> usize {
+    sizes
+        .into_iter()
+        .position(|n| (0..2).all(|j| (b[j + 2] as usize / n) <= b[j] as usize / n + 1))
+        .unwrap_or(3)
+}
+
+pub(super) type Rect = (usize, [u32; 4]);
+
 impl Pyramid {
+    fn sizes(w: u32, h: u32, side: usize) -> [usize; 4] {
+        let root = (w.max(h) as usize).div_ceil(2 * side).max(16);
+        [1, 2, 16, root].map(|n| n * side)
+    }
     pub(super) fn new(g: &Grid, side: usize) -> Self {
         let w = g.options.internal_width();
         let h = g.options.internal_height();
@@ -14,19 +28,23 @@ impl Pyramid {
                 // A projected cube can straddle three adjacent tile columns.
                 // Keep its parent close; otherwise most parent-bin candidates
                 // are rejected by every tile except the two at either edge.
-                let root = (w.max(h) as usize).div_ceil(2 * side).max(16);
-                let n = side * [1, 2, 16, root][i];
+                let n = Self::sizes(w, h, side)[i];
                 (BinSet::new(w, h, n as u32), n, (w as usize).div_ceil(n))
             }),
         }
     }
     pub(super) fn push(&mut self, b: [f64; 4], id: u32) -> bool {
-        for (i, (bins, n, _)) in self.levels.iter_mut().enumerate() {
-            if i == 3 || (0..2).all(|j| (b[j + 2] as usize / *n) <= b[j] as usize / *n + 1) {
-                return bins.push_bounds(b, id) > 0;
-            }
-        }
-        unreachable!()
+        let i = level(b, self.levels.each_ref().map(|v| v.1));
+        self.levels[i].0.push_bounds(b, id) > 0
+    }
+    pub(super) fn rect(g: &Grid, side: usize, b: [f64; 4]) -> Option<Rect> {
+        let (w, h) = (g.options.internal_width(), g.options.internal_height());
+        let sizes = Self::sizes(w, h, side);
+        let i = level(b, sizes);
+        BinSet::tile_rect(b, f64::from(w), f64::from(h), sizes[i] as u32).map(|r| (i, r))
+    }
+    pub(super) fn push_rect(&mut self, (i, r): Rect, id: u32) {
+        self.levels[i].0.push_rect(r, id);
     }
     pub(super) fn at(&self, xy: [f64; 2]) -> impl Iterator<Item = u32> + '_ {
         self.levels.iter().flat_map(move |(bins, n, w)| {
