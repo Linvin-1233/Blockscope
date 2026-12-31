@@ -144,6 +144,8 @@ impl Preview {
                 ),
                 ("ENTITIES_ONLY", f64::from(mode == Layers::Entities)),
                 ("COUNTED", f64::from(mode != Layers::Bounded)),
+                #[cfg(test)]
+                ("MEASURE_WORK", 1.),
                 ("INSTANCED", f64::from(mode == Layers::Instanced)),
                 ("SPARSE", f64::from(sparse)),
                 (

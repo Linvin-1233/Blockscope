@@ -1,6 +1,9 @@
 //! One navigation index for blocks and supplemental geometry.
 #[path = "focus.rs"]
 mod focus;
+#[cfg(test)]
+#[path = "navigation_work.rs"]
+mod work;
 use super::{GpuPresenter, PageResidencySession};
 use crate::{RenderError, RenderOptions, RenderOutput, RenderStatistics};
 use blockscope_entity_mesh::{

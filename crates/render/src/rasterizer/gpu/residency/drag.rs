@@ -570,6 +570,8 @@ impl<'a> PageResidencySession<'a> {
         }
         let pages = self.drawable.len() as u64;
         Ok(RenderStatistics {
+            #[cfg(test)]
+            pixels_tested: u64::from((flags >> 2) & 0x1ff_ffff),
             width: options.width,
             height: options.height,
             supersample: options.supersample,

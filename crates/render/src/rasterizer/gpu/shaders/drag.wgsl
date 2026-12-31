@@ -648,7 +648,9 @@ fn ray(pixel:vec4<f32>) -> vec4<f32> {
 @fragment
 fn trace(@builtin(position) pixel: vec4<f32>) -> @location(0) vec4<f32> {
     if(all(pixel.xy-camera.size.zw<vec2(1.))){complete();}
-    return ray(pixel);
+    let color=ray(pixel);
+    if(MEASURE_WORK){_=atomicAdd(&status,4u*work);}
+    return color;
 }
 
 @group(2) @binding(1) var output_image: texture_storage_2d<rgba8unorm, write>;
@@ -660,6 +662,7 @@ fn trace_compute(@builtin(global_invocation_id) id: vec3<u32>) {
     let pixel=id.xy+vec2<u32>(camera.size.zw);
     if (any(pixel >= vec2<u32>(camera.size.xy))) { return; }
     let color = ray(vec4(vec2<f32>(pixel)+0.5,0.,1.));
+    if(MEASURE_WORK){_=atomicAdd(&status,4u*work);}
     let bg = unpack4x8unorm(u32(camera.up.w) | (u32(camera.forward.w)<<16u));
     textureStore(output_image, pixel, color + (1.-color.a)*vec4(bg.rgb*bg.a,bg.a));
     if(all(id.xy==vec2(0u))){complete();}
