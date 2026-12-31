@@ -18,11 +18,33 @@ fn materials() -> (tempfile::TempDir, MaterialSet) {
     (pack, MaterialSet::open(source).unwrap())
 }
 
-#[test]
-fn opaque_display_clips_coincident_lava_in_both_pipelines() {
+fn display(name: &str, scale: f32) -> blockscope_scene::Entity {
     use blockscope_nbt::{NbtCompound, NbtList, NbtTagType, NbtValue};
     use blockscope_scene::Entity;
+    let mut state = NbtCompound::default();
+    state.insert("Name".into(), NbtValue::String(name.into()));
+    let mut transform = NbtCompound::default();
+    transform.insert(
+        "scale".into(),
+        NbtValue::List(NbtList::new(
+            NbtTagType::Float,
+            vec![NbtValue::Float(scale); 3],
+        )),
+    );
+    let mut data = NbtCompound::default();
+    data.insert("block_state".into(), NbtValue::Compound(state));
+    data.insert("transformation".into(), NbtValue::Compound(transform));
+    Entity {
+        id: "minecraft:block_display".into(),
+        local_pos: [(1. - f64::from(scale)) / 2.; 3],
+        rotation: [0.; 2],
+        motion: None,
+        data,
+    }
+}
 
+#[test]
+fn opaque_display_clips_coincident_lava_in_both_pipelines() {
     let pack = tempfile::tempdir().unwrap();
     support::pack(pack.path());
     let assets = pack.path().join("assets/minecraft");
@@ -34,28 +56,6 @@ fn opaque_display_clips_coincident_lava_in_both_pipelines() {
     let mut source = AssetSource::new();
     source.add_dir(pack.path()).unwrap();
     let materials = MaterialSet::open(source).unwrap();
-    let display = |name: &str, scale: f32| {
-        let mut state = NbtCompound::default();
-        state.insert("Name".into(), NbtValue::String(name.into()));
-        let mut transform = NbtCompound::default();
-        transform.insert(
-            "scale".into(),
-            NbtValue::List(NbtList::new(
-                NbtTagType::Float,
-                vec![NbtValue::Float(scale); 3],
-            )),
-        );
-        let mut data = NbtCompound::default();
-        data.insert("block_state".into(), NbtValue::Compound(state));
-        data.insert("transformation".into(), NbtValue::Compound(transform));
-        Entity {
-            id: "minecraft:block_display".into(),
-            local_pos: [(1. - f64::from(scale)) / 2.; 3],
-            rotation: [0.; 2],
-            motion: None,
-            data,
-        }
-    };
     let mut reference = None;
     // Six faces per hidden cube straddle the 1024 translucent face threshold.
     for count in [170, 171] {
@@ -91,6 +91,65 @@ fn opaque_display_clips_coincident_lava_in_both_pipelines() {
         }
         reference = Some(frame.rgba);
     }
+}
+
+#[test]
+fn glass_frame_exceeding_one_dispatch_matches_a_single_visible_layer() {
+    if PageResidencySession::warm_up_gpu().is_err() {
+        return;
+    }
+    if std::env::var_os("TEST_GLASS_BANDS").is_none() {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "glass_frame_exceeding_one_dispatch_matches_a_single_visible_layer",
+                "--nocapture",
+            ])
+            .env("TEST_GLASS_BANDS", "1")
+            .env("BLOCKSCOPE_RESIDENCY_TRACE", "1")
+            .output()
+            .unwrap();
+        let log = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{log}");
+        assert_eq!(log.matches("navigation frame split").count(), 1, "{log}");
+        return;
+    }
+    let (pack, _) = materials();
+    let states = pack.path().join("assets/minecraft/blockstates");
+    std::fs::copy(
+        states.join("stone.json"),
+        states.join("blue_stained_glass.json"),
+    )
+    .unwrap();
+    let mut source = AssetSource::new();
+    source.add_dir(pack.path()).unwrap();
+    let materials = MaterialSet::open(source).unwrap();
+    // Four opaque texel colours expose missed or displaced rows. Coincident
+    // translucent displays add traversal work without changing those colours.
+    let render = |count| {
+        let mut r = region("glass", [0; 3], [1; 3], &["minecraft:air"], &[0]);
+        r.entities = vec![display("minecraft:blue_stained_glass", 1.); count];
+        let world = scene(vec![r]);
+        let nav = NavigationScene::new(&world, &materials, MeshLimits::default()).unwrap();
+        let options = RenderOptions {
+            width: 3072,
+            height: 2049,
+            supersample: 1,
+            yaw: 0.,
+            elevation: 0.,
+            camera_zoom: Some(6.),
+            ..Default::default()
+        };
+        let mut session = nav.open(&options).unwrap();
+        session.render_frame_no_readback(&options).unwrap();
+        session.readback_frame().unwrap().rgba
+    };
+    let reference = render(1);
+    assert_ne!(reference[..4], reference[reference.len() - 4..]);
+    assert!(
+        render(128) == reference,
+        "split frame changed visible glass"
+    );
 }
 
 #[test]
