@@ -3,6 +3,8 @@ use blockscope_render::band::{BandLayout, RowSink, Rows};
 use blockscope_render::{RenderError, RenderOutput};
 use blockscope_scene::worker_count;
 use std::io::Write;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use zlib_rs::adler32::{adler32, adler32_combine};
 use zlib_rs::{Deflate, DeflateFlush};
 
@@ -10,23 +12,30 @@ const WINDOW: usize = 32768;
 
 fn strip_rows(height: u32, stride: usize) -> usize {
     (height as usize)
-        .div_ceil(16)
+        .div_ceil(48)
         .max((8 * WINDOW).div_ceil(stride))
 }
 
 pub(crate) fn write(
     image: &RenderOutput,
-    out: impl Write,
+    out: impl Write + Send,
     threads: u32,
 ) -> Result<(), RenderError> {
-    // Amortize a level-six deflater's window and hash tables over its
+    // Amortize each deflater's window and hash tables over its
     // input. Keep strip boundaries independent of the worker count.
     let stride = image.width as usize * 4;
     let rows = strip_rows(image.height, stride);
-    let strips: Vec<_> = image.rgba.chunks(rows * stride).collect();
-    let count = strips.len();
-    let parts = Workers::new(worker_count(threads, usize::MAX)).map(strips, |i, strip| {
+    let count = image.rgba.len().div_ceil(rows * stride);
+    let writer = header(out, image.width, image.height).map_err(error)?;
+    let pending = vec![None; count];
+    let output = Mutex::new((writer, 1, 0, pending));
+    // Start strips in scanline order so that workers can write completed
+    // prefixes while later strips are still compressing.
+    let next = AtomicUsize::new(0);
+    let results = Workers::new(worker_count(threads, usize::MAX)).map(vec![(); count], |_, ()| {
+        let i = next.fetch_add(1, Ordering::Relaxed);
         let start = i * rows * stride;
+        let strip = &image.rgba[start..image.rgba.len().min(start + rows * stride)];
         let above = &image.rgba[start.saturating_sub(stride)..start];
         let mut part = Strip::new(stride);
         let mut prev = above;
@@ -34,17 +43,25 @@ pub(crate) fn write(
             part.push(row, prev)?;
             prev = row;
         }
-        part.finish(i + 1 == count)
-    });
-    let mut writer = header(out, image.width, image.height).map_err(error)?;
-    let mut checksum = 1;
-    for part in parts {
-        let (bytes, sum, len) = part?;
-        checksum = adler32_combine(checksum, sum, len);
-        for chunk in bytes.chunks(WINDOW) {
-            writer.write_chunk(png::chunk::IDAT, chunk).map_err(error)?;
+        let part = part.finish(i + 1 == count)?;
+        let mut output = output.lock().unwrap();
+        let (writer, checksum, first, pending) = &mut *output;
+        pending[i] = Some(part);
+        while *first < count
+            && let Some((chunks, sum, len)) = pending[*first].take()
+        {
+            *checksum = adler32_combine(*checksum, sum, len);
+            for chunk in chunks {
+                writer
+                    .write_chunk(png::chunk::IDAT, &chunk)
+                    .map_err(error)?;
+            }
+            *first += 1;
         }
-    }
+        Ok::<_, RenderError>(())
+    });
+    results.into_iter().collect::<Result<(), _>>()?;
+    let (writer, checksum, _, _) = output.into_inner().unwrap();
     finish(writer, checksum).map_err(error)
 }
 
@@ -71,8 +88,9 @@ struct Strip {
     data: Vec<u8>,
     filled: usize,
     sub: Vec<u8>,
-    deflater: Deflate,
-    bytes: Vec<u8>,
+    deflater: Option<Deflate>,
+    chunks: Vec<Vec<u8>>,
+    buffer: Vec<u8>,
     sum: u32,
 }
 
@@ -85,8 +103,9 @@ impl Strip {
             data: vec![0; rows * (stride + 1)],
             filled: 0,
             sub: vec![0; stride],
-            deflater: Deflate::new(6, false, 15),
-            bytes: Vec::new(),
+            deflater: None,
+            chunks: Vec::new(),
+            buffer: vec![0; WINDOW],
             sum: 1,
         }
     }
@@ -116,8 +135,15 @@ impl Strip {
             }
             let cost = |bytes: &[u8]| {
                 bytes
-                    .iter()
-                    .map(|&v| u64::from((v as i8).unsigned_abs()))
+                    .chunks(WINDOW)
+                    .map(|chunk| {
+                        u64::from(
+                            chunk
+                                .iter()
+                                .map(|&v| u32::from((v as i8).unsigned_abs()))
+                                .sum::<u32>(),
+                        )
+                    })
                     .sum::<u64>()
             };
             if cost(sub) <= cost(dst) {
@@ -128,32 +154,46 @@ impl Strip {
         Ok(())
     }
 
-    fn finish(mut self, last: bool) -> Result<(Vec<u8>, u32, u64), RenderError> {
+    fn finish(mut self, last: bool) -> Result<(Vec<Vec<u8>>, u32, u64), RenderError> {
         self.flush(if last {
             DeflateFlush::Finish
         } else {
             DeflateFlush::SyncFlush
         })?;
-        Ok((self.bytes, self.sum, self.deflater.total_in()))
+        let deflater = self.deflater.unwrap();
+        let tail = deflater.total_out() as usize % WINDOW;
+        if tail != 0 {
+            self.buffer.truncate(tail);
+            self.chunks.push(self.buffer);
+        }
+        Ok((self.chunks, self.sum, deflater.total_in()))
     }
 
     fn flush(&mut self, flush: DeflateFlush) -> Result<(), RenderError> {
-        let mut buffer = [0; WINDOW];
-        let deflater = &mut self.deflater;
-        let start = deflater.total_in();
         let filtered = &self.data[..self.filled];
+        let deflater = self
+            .deflater
+            .get_or_insert_with(|| Deflate::new(search_level(filtered, self.sub.len()), false, 15));
+        let start = deflater.total_in();
         self.sum = adler32(self.sum, filtered);
         loop {
             let before = deflater.total_out();
+            // Compress directly into IDAT chunks. Growing a contiguous strip
+            // repeatedly copies output and retains old allocations per worker.
+            let buffer = &mut self.buffer[before as usize % WINDOW..];
             let consumed = (deflater.total_in() - start) as usize;
             let status = deflater
-                .compress(&filtered[consumed..], &mut buffer, flush)
+                .compress(&filtered[consumed..], buffer, flush)
                 .map_err(|e| RenderError::png(e.as_str()))?;
             let n = (deflater.total_out() - before) as usize;
-            self.bytes.extend_from_slice(&buffer[..n]);
+            let full = n == buffer.len();
+            if full {
+                self.chunks
+                    .push(std::mem::replace(&mut self.buffer, vec![0; WINDOW]));
+            }
             if status == zlib_rs::Status::StreamEnd
                 || (!matches!(flush, DeflateFlush::Finish)
-                    && n < buffer.len()
+                    && !full
                     && (deflater.total_in() - start) as usize == filtered.len())
             {
                 break;
@@ -165,6 +205,25 @@ impl Strip {
         self.filled = 0;
         Ok(())
     }
+}
+
+// Estimate how often PNG prediction succeeds within the first window.
+// Ignore zero margins: they compress as long runs even with shallow searches.
+fn search_level(filtered: &[u8], stride: usize) -> i32 {
+    let mut span = 0;
+    let mut changes = 0;
+    for row in filtered.chunks_exact(stride + 1) {
+        let pixels = row[1..].as_chunks::<4>().0;
+        if let Some(first) = pixels.iter().position(|p| *p != [0; 4]) {
+            let last = pixels.iter().rposition(|p| *p != [0; 4]).unwrap();
+            span += last + 1 - first;
+            changes += pixels[first..=last]
+                .iter()
+                .filter(|p| **p != [0; 4])
+                .count();
+        }
+    }
+    6 - ((4 * changes + span / 2) / span.max(1)) as i32
 }
 
 pub(crate) fn band_rows<W: Write>(
@@ -214,21 +273,19 @@ impl<W: Write> RowSink for Bands<W> {
             self.remaining -= 1;
             *left -= 1;
             if *left == 0 || self.remaining == 0 {
-                let (bytes, sum, len) = self.part.take().unwrap().0.finish(self.remaining == 0)?;
+                let (chunks, sum, len) = self.part.take().unwrap().0.finish(self.remaining == 0)?;
                 self.sum = adler32_combine(self.sum, sum, len);
-                for chunk in bytes.chunks(WINDOW) {
+                for chunk in chunks {
                     self.writer
-                        .write_chunk(png::chunk::IDAT, chunk)
+                        .write_chunk(png::chunk::IDAT, &chunk)
                         .map_err(staging)?;
                 }
-            } else if part.bytes.len() >= WINDOW {
-                let n = part.bytes.len() / WINDOW * WINDOW;
-                for chunk in part.bytes[..n].chunks(WINDOW) {
+            } else {
+                for chunk in part.chunks.drain(..) {
                     self.writer
-                        .write_chunk(png::chunk::IDAT, chunk)
+                        .write_chunk(png::chunk::IDAT, &chunk)
                         .map_err(staging)?;
                 }
-                part.bytes.drain(..n);
             }
         }
         Ok(())
