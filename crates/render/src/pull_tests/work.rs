@@ -5,13 +5,18 @@ thread_local! { pub(crate) static INDEX_BYTES: std::cell::Cell<usize> = const { 
 #[test]
 fn sparse_distance() {
     let mut prev = None;
-    for gap in [255, 511, 1023, 2047, 2048, 4095] {
+    let mut work = None;
+    for gap in [255, 511, 1023, 2047, 2048, 4095, 8191, 16383, 32767] {
         let scene = support::scene(
             [0, gap]
                 .map(|i| support::region(&format!("r{i}"), [i; 3], [1; 3], &PALETTE, &[3]))
                 .into(),
         );
-        measure(scene, &view(2048, 2048), None);
+        let w = measure(scene, &view(2048, 2048), None);
+        if let Some(last) = work {
+            continuous(last, w);
+        }
+        work = Some(w);
         let bytes = INDEX_BYTES.get();
         if let Some(last) = prev {
             assert!(
