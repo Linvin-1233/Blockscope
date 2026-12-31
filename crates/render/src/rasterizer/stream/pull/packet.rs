@@ -42,6 +42,9 @@ pub(super) struct Packet {
     upper: f64,
     next: usize,
     overflow: Vec<usize>,
+    first_missing: i64,
+    prefix_limit: f64,
+    replay_cache: Vec<reverse::Projection>,
     reverse: bool,
     projected: Vec<reverse::Projection>,
     sheets: Vec<reverse::Sheet>,
@@ -68,6 +71,9 @@ impl Packet {
             upper: f64::INFINITY,
             next: 24,
             overflow: vec![],
+            first_missing: i64::MAX,
+            prefix_limit: f64::NEG_INFINITY,
+            replay_cache: vec![],
             reverse: false,
             projected: vec![],
             sheets: vec![],
@@ -100,6 +106,7 @@ impl Packet {
                 .is_some_and(TextureSet::has_entity_texture_passes);
         self.owners.clear();
         self.overflow.clear();
+        self.first_missing = i64::MAX;
         for cache in &mut self.projected {
             cache.valid = false;
         }
@@ -170,17 +177,6 @@ impl Packet {
                 self.blocks(g, s, surfaces);
             }
         }
-        if !self.sheets.is_empty() {
-            if self.scratch.ids.is_empty()
-                && self.scratch.pending.is_empty()
-                && self.scratch.roots.is_empty()
-                && self.owners.is_empty()
-            {
-                self.blend_sheets(g);
-            } else {
-                self.expand_sheets();
-            }
-        }
         for (list, hit) in self.glass.iter_mut().zip(&self.hits) {
             if hit.depth != f64::INFINITY {
                 list.retain(|l| l.depth < hit.depth);
@@ -189,16 +185,22 @@ impl Packet {
         if deferred {
             g.entities.as_ref().unwrap().opaque(g, self, s);
         }
+        if !self.sheets.is_empty()
+            && (!self.scratch.pending.is_empty()
+                || !self.scratch.roots.is_empty()
+                || self.tail[..w * h].iter().any(|t| t.large.is_finite()))
+        {
+            self.expand_sheets(g);
+        }
         if !self.scratch.pending.is_empty() || !self.scratch.roots.is_empty() {
             g.entities.as_ref().unwrap().glass(g, self, s);
         }
         if !self.overflow.is_empty() {
             self.reverse = true;
+            self.prepare_replay(g);
+            std::mem::swap(&mut self.projected, &mut self.replay_cache);
             for cache in &mut self.projected {
                 cache.valid = false;
-            }
-            for &k in &self.overflow {
-                self.glass[k].clear();
             }
             self.upper = f64::INFINITY;
             self.next = usize::MAX;
@@ -214,10 +216,14 @@ impl Packet {
                 }
             }
             self.flush(g, f64::NEG_INFINITY);
-            for &k in &self.overflow {
-                self.tail[k].active = false;
-            }
+            std::mem::swap(&mut self.projected, &mut self.replay_cache);
             self.reverse = false;
+        }
+        if !self.sheets.is_empty() {
+            self.blend_sheets(g);
+        }
+        for &k in &self.overflow {
+            self.tail[k].active = false;
         }
         for (list, hit) in self.glass.iter_mut().zip(&mut self.hits) {
             if list.is_empty() {
@@ -408,6 +414,13 @@ impl Packet {
                     let depth = plane.depth(&g.camera, self.origin);
                     let same =
                         cache.valid && cache.tag == tag && cache.xy == xy && cache.tint == tint;
+                    if !REVERSE && same && self.sheets.len() == PREFIX * 8 {
+                        self.first_missing = self.first_missing.min(g.slice(p));
+                        for &(k, _) in &cache.samples {
+                            self.tail[k].enqueue(&mut self.overflow, k);
+                        }
+                        continue;
+                    }
                     let store =
                         REVERSE || ((!cache.valid || same) && self.sheets.len() < PREFIX * 8);
                     if !REVERSE && store {
@@ -556,6 +569,7 @@ impl Packet {
                                 }
                                 let stack = &mut self.glass[k];
                                 if stack.len() == PREFIX {
+                                    self.first_missing = self.first_missing.min(g.slice(p));
                                     tail.enqueue(&mut self.overflow, k);
                                     continue;
                                 }
@@ -632,7 +646,7 @@ impl Packet {
     }
     fn certify(&mut self, g: &Grid, near: f64, s: &mut Stats) {
         if !self.sheets.is_empty() {
-            self.expand_sheets();
+            self.expand_sheets(g);
         }
         let mut bound = near - 3.;
         for &(z, _, _) in &self.scratch.pending {
