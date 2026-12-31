@@ -2,7 +2,7 @@ use super::cache::{cache_insert, load_full_mesh, load_input};
 use super::{CachedScene, RenderRequest, ServeContext};
 use crate::CliError;
 use blockscope_entity_mesh::prepare_scene_stream;
-use blockscope_render::{RenderOptions, RenderOutput, write_png};
+use blockscope_render::{RenderOptions, RenderOutput};
 use serde_json::{Value, json};
 use std::io::{BufWriter, Write};
 use std::time::Instant;
@@ -64,7 +64,7 @@ pub(super) fn render(
         let mut file = builder.tempfile_in(&staging_dir).map_err(io_error)?;
         {
             let mut writer = BufWriter::new(file.as_file_mut());
-            write_png(&output, &mut writer).map_err(CliError::from)?;
+            crate::still_png::write(&output, &mut writer, threads)?;
             writer.flush().map_err(io_error)?;
         }
         let png_ms = png_started.elapsed().as_secs_f64() * 1000.0;
