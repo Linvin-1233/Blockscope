@@ -13,6 +13,11 @@
   All 186 real-scene PNGs matched. Geometric mean time fell 4.16% and peak
   RSS fell 0.75%. Four additional regressions persisted over 15 pairs:
   TuffViewer DDA Hell at 1024 and 4K, stress-20MB and glass-checker at 1024.
+- [x] Compare eight link orders: Hell's load penalty reversed; stress and
+  glass stayed slower. Inline fluid coverage and specialize drawing by layer.
+  Over 15 pairs, Hell changed by −0.09%/+0.58%, stress by +1.69% (slower
+  in all pairs) and glass by −0.33%. Wet 4K 2× took 371 ms vs 21.49 s.
+  All 404 small scenes still matched both references. `cargo xtask check` passed.
 
 ## Local 8K stills
 
