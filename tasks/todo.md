@@ -6,8 +6,9 @@
 - [x] Number implicit PNGs safely, including concurrent and multi-view output.
 - [x] Explain mismatches with game versions and verify the release CLI.
 - [x] Allow 4096-square local images on bounded CPU paths and document --ss.
-- [ ] Show measured image summaries and provide path-only output.
-- [ ] Verify the release CLI, workspace checks and five paired S1 Heavy runs.
+- [x] Show measured image summaries and provide path-only output.
+- [x] Propagate page limits to chest neighbors and explain local safety limits.
+- [x] Verify the release CLI, workspace checks and five paired S1 Heavy runs.
 
 ## Viewer loading (#67)
 
