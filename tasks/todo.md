@@ -1,3 +1,10 @@
+## Viewer glass and depth
+
+- [ ] B1: separated, overlapping large glass displays follow sample depth.
+- [ ] B2: an opaque display beside a glass stack leaves the last byte unchanged.
+- [ ] B3: a coincident opaque display leaves the submitted block visible.
+- [ ] Measure pipeline warmup and frame time across the review cases.
+
 ## CPU still integration
 
 - [x] Rebase the unified traversal on #62 and #63.

@@ -1,0 +1,137 @@
+use super::*;
+use blockscope_nbt::{NbtList, NbtTagType, NbtValue};
+use blockscope_scene::Region;
+
+fn frame(r: Region, axial: bool) -> Option<Vec<u8>> {
+    let pack = tempfile::tempdir().unwrap();
+    support::pack(pack.path());
+    let assets = pack.path().join("assets/minecraft");
+    for (name, rgba) in [
+        ("red_stained_glass", [80, 0, 0, 98]),
+        ("blue_stained_glass", [0, 0, 80, 98]),
+        ("gold_block", [255, 255, 0, 255]),
+    ] {
+        std::fs::write(
+            assets.join(format!("blockstates/{name}.json")),
+            format!(r#"{{"variants":{{"":{{"model":"block/{name}"}}}}}}"#),
+        )
+        .unwrap();
+        std::fs::write(
+            assets.join(format!("models/block/{name}.json")),
+            format!(r#"{{"parent":"block/cube_all","textures":{{"all":"block/{name}"}}}}"#),
+        )
+        .unwrap();
+        let path = assets.join(format!("textures/block/{name}.png"));
+        let mut png = png::Encoder::new(std::fs::File::create(path).unwrap(), 16, 16);
+        png.set_color(png::ColorType::Rgba);
+        png.write_header()
+            .unwrap()
+            .write_image_data(&rgba.repeat(256))
+            .unwrap();
+    }
+    let mut source = AssetSource::new();
+    source.add_dir(pack.path()).unwrap();
+    let materials = MaterialSet::open(source).unwrap();
+    let world = scene(vec![r]);
+    let nav = NavigationScene::new(&world, &materials, MeshLimits::default()).unwrap();
+    let view = RenderOptions {
+        width: 256,
+        height: 256,
+        supersample: 1,
+        lighting: blockscope_render::LightingProfile::FlatV1,
+        yaw: if axial { 0. } else { 45. },
+        elevation: if axial { 0. } else { 30. },
+        sphere_fit: true,
+        render_bounds: Some(nav.rotation_bounds()),
+        ..Default::default()
+    };
+    let mut session = match nav.open(&view) {
+        Ok(s) => s,
+        Err(e) if e.code == RenderErrorCode::BackendUnavailable => return None,
+        Err(e) => panic!("{e}"),
+    };
+    session.render_frame_no_readback(&view).unwrap();
+    Some(session.readback_frame().unwrap().rgba)
+}
+
+#[test]
+fn separated_large_displays_keep_blue_in_front_across_the_diagonal() {
+    let mut r = region("panes", [0; 3], [5, 5, 3], &["minecraft:air"], &[0; 75]);
+    for (name, pos) in [
+        ("minecraft:red_stained_glass", [0.; 3]),
+        ("minecraft:blue_stained_glass", [0.25, 0., 0.2]),
+    ] {
+        let mut e = display(name, 2.);
+        e.local_pos = pos;
+        let mut t = blockscope_nbt::NbtCompound::default();
+        t.insert(
+            "scale".into(),
+            NbtValue::List(NbtList::new(
+                NbtTagType::Float,
+                vec![
+                    NbtValue::Float(2.),
+                    NbtValue::Float(2.),
+                    NbtValue::Float(0.1),
+                ],
+            )),
+        );
+        e.data.insert("transformation".into(), NbtValue::Compound(t));
+        r.entities.push(e);
+    }
+    let Some(image) = frame(r, false) else { return };
+    let mut overlap = 0;
+    for p in image.chunks_exact(4).filter(|p| p[0] > 0 && p[2] > 0) {
+        assert!(p[2] > p[0], "red in front: {p:?}");
+        overlap += 1;
+    }
+    assert!(overlap > 100);
+}
+
+#[test]
+fn opaque_display_beside_glass_preserves_the_seventeenth_layer() {
+    let cells: Vec<_> = (0..17).flat_map(|z| [1 + z % 2, 0]).collect();
+    let mut r = region(
+        "stack",
+        [0; 3],
+        [2, 1, 17],
+        &[
+            "minecraft:air",
+            "minecraft:red_stained_glass",
+            "minecraft:blue_stained_glass",
+        ],
+        &cells,
+    );
+    let Some(reference) = frame(r.clone(), true) else {
+        return;
+    };
+    let mut e = display("minecraft:stone", 1.);
+    e.local_pos = [1., 0., 1.];
+    r.entities.push(e);
+    let image = frame(r, true).unwrap();
+    // At alpha 98/255 the last red sheet takes 49.493 to 49.507.
+    let i = 4 * (128 * 256 + 122);
+    assert_eq!(reference[i], 50);
+    assert_eq!(image[i], reference[i]);
+}
+
+#[test]
+fn coincident_display_leaves_the_first_submitted_block_visible() {
+    let mut r = region(
+        "tie",
+        [0; 3],
+        [2; 3],
+        &["minecraft:air", "minecraft:stone"],
+        &[1, 0, 0, 0, 0, 0, 0, 0],
+    );
+    let Some(reference) = frame(r.clone(), false) else {
+        return;
+    };
+    r.entities.push(display("minecraft:gold_block", 1.));
+    let image = frame(r, false).unwrap();
+    let gold = image
+        .chunks_exact(4)
+        .filter(|p| p[..3] == [255, 255, 0])
+        .count();
+    assert_eq!(gold, 0);
+    assert!(image == reference);
+}
