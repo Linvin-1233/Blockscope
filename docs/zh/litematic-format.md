@@ -72,7 +72,7 @@ Litematic 文件按名称保存区域，每个区域具有独立的调色板、�
 
 两类记录的 `data` 都保留原始载荷。v1 优先从包装项取位置，从载荷取 `id`，缺失时再查另一处。非空列表的元素类型必须是 `Compound`；普通实体列表类型错误会使整个文件报 `INVALID_LITEMATIC`。
 
-- 方块实体缺少有效位置、v1 缺少 `TileNBT` 或列表结构错误：`INVALID_BLOCK_ENTITY`。位置超出 `[0, size)` 则只丢弃该项，报告 `OUT_OF_BOUNDS_BLOCK_ENTITY`。
+- 方块实体缺少有效位置时跳过该项，按区域汇总跳过的数量，报告 `MISSING_BLOCK_ENTITY_POSITION`。不读取 `components` 内的位置。位置超出 `[0, size)` 时丢弃该项，报告 `OUT_OF_BOUNDS_BLOCK_ENTITY`。v1 的 `TileNBT` 缺失或类型错误、方块实体列表结构错误仍会触发 `INVALID_BLOCK_ENTITY`。
 - 普通实体缺少有效载荷或位置、坐标非有限或归一化后超过坐标上限：丢弃该项，报告 `INVALID_ENTITY`。`Rotation` 是以度为单位的 `[yaw,pitch]`，默认 `[0,0]`；`Motion` 是可选的三分量速度。两者格式错误时也报告 `INVALID_ENTITY`，但保留实体，分别采用默认朝向或不记录速度。
 
 源码版的 `--no-entities` 隐藏普通实体及其附属物，`--no-block-entity-details` 隐藏依赖 NBT 的细节，如告示牌文字。`--ignore-block-entity-nbt` 则在解码时把 `TileEntities` 读成空列表。跳过的字段仍须满足长度和嵌套限制，内容必须完整。CLI `blockscope FILE` 会跳过不可见的容器物品和书页，保留可见物品和告示牌文字。其他命令仍使用完整解析器。

@@ -298,6 +298,9 @@ fn render(mut args: RenderArgs) -> Result<(), CliError> {
     let scene = crate::runtime::load_render_scene(&file, args.limits)?;
     parse_stage.finish();
     let parse_ms = parse_started.elapsed().as_secs_f64() * 1000.0;
+    if !args.json && !args.quiet {
+        summary::warn_skipped_block_entities(&scene);
+    }
     #[cfg(feature = "diagnostics")]
     let material_start = Instant::now();
     let materials_stage = progress.stage("Loading materials");

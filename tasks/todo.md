@@ -1,3 +1,8 @@
+## Block entity positions
+
+- [x] Skip block entities without valid positions in v1 and modern files, keep
+  valid entries, and report one count per region and one total on the CLI.
+
 ## Packed block parsing
 
 - [x] Profile both decode passes, validation and statistics on the 9900X and M5.

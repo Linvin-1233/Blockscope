@@ -1,7 +1,7 @@
 use super::{RenderArgs, TerminalOptions};
 use crate::ui::{self, ACCENT, BOLD, WARNING};
 use blockscope_entity_mesh::SceneRenderReport;
-use blockscope_scene::Scene;
+use blockscope_scene::{DiagnosticCode, Scene};
 use std::fmt::Write;
 use std::path::Path;
 use std::time::Instant;
@@ -142,6 +142,23 @@ fn bytes(n: u64) -> String {
         0..1000 => format!("{n} B"),
         1000..1_000_000 => format!("{:.1} KB", n as f64 / 1000.),
         _ => format!("{:.1} MB", n as f64 / 1_000_000.),
+    }
+}
+
+pub(super) fn warn_skipped_block_entities(scene: &Scene) {
+    let total: u64 = scene
+        .diagnostics
+        .iter()
+        .filter_map(|d| match d.code {
+            DiagnosticCode::MissingBlockEntityPosition { skipped } => Some(skipped as u64),
+            _ => None,
+        })
+        .sum();
+    if total > 0 {
+        ui::errln!(
+            "{WARNING}warning:{WARNING:#} skipped {} with missing or invalid positions",
+            count(total, "block entity", "block entities")
+        );
     }
 }
 
