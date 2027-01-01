@@ -274,4 +274,15 @@ pub(super) fn build(g: &mut Grid, extent: f64) {
     }
     g.models = models;
     g.offsets = offsets.into_inner().unwrap();
+    if g.bins.width < N {
+        // A mixed packet has no common footprint. Missing bins use its
+        // geometric unit-cell stencil; distant models cannot widen it.
+        let mut cell = [0; PHASES];
+        Masks::default().include_cell(g, [0.50001; 3], &mut cell);
+        for (phase, bits) in cell.into_iter().enumerate() {
+            if g.bins.index(phase) >= g.bins.width {
+                g.offsets[phase] = bits;
+            }
+        }
+    }
 }

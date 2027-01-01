@@ -6,34 +6,39 @@ pub(super) struct Lane {
     next: i64,
 }
 
+impl Footprint {
+    // Whole-cell translation preserves phase. An empty stripe rules out
+    // all owners when drift and roundoff keep the ray inside the stripe.
+    pub(super) fn clear(&self, g: &Grid, origin: Point, span: [i64; 2]) -> bool {
+        let a = g.axis;
+        let t = span[0].unsigned_abs().max(span[1].unsigned_abs()) as f64;
+        [1, 2].into_iter().zip(self.stripes).any(|(i, bits)| {
+            if bits == u32::MAX {
+                return false;
+            }
+            let j = (a + i) % 3;
+            let slope = g.slope[j];
+            let drift = t * (slope - slope.round()).abs()
+                + 32. * f64::EPSILON * (1. + t + origin[j].abs() + origin[a].abs());
+            let x = origin[j] + (0.5 - origin[a]) * slope;
+            let bin = (x * N as f64).floor();
+            (x - (bin + 0.5) / N as f64).abs() + drift < 0.5 / N as f64
+                && bits & (1 << (bin as i64 as usize & (N - 1))) == 0
+        })
+    }
+}
+
 impl Packet {
     pub(super) fn start_beam(&mut self, g: &Grid, footprint: &Footprint) {
         self.lanes.clear();
         self.active[..self.h].fill(0);
-        let a = g.axis;
-        let t = self.span[0].unsigned_abs().max(self.span[1].unsigned_abs()) as f64;
         for sample in 0..self.w * self.h {
             let xy = [
                 self.origin[0] + (sample % self.w) as f64,
                 self.origin[1] + (sample / self.w) as f64,
             ];
             let origin: Point = std::array::from_fn(|j| g.camera.ray_origin_component(j, xy));
-            // An empty stripe is conclusive only if the sheared sample stays
-            // in that stripe over the whole span, including rounding error.
-            let clear = [1, 2].into_iter().zip(footprint.stripes).any(|(i, bits)| {
-                if bits == u32::MAX {
-                    return false;
-                }
-                let j = (a + i) % 3;
-                let slope = g.slope[j];
-                let drift = t * (slope - slope.round()).abs()
-                    + 32. * f64::EPSILON * (1. + t + origin[j].abs() + origin[a].abs());
-                let x = origin[j] + (0.5 - origin[a]) * slope;
-                let bin = (x * N as f64).floor();
-                (x - (bin + 0.5) / N as f64).abs() + drift < 0.5 / N as f64
-                    && bits & (1 << (bin as i64 as usize & (N - 1))) == 0
-            });
-            if !clear {
+            if !footprint.clear(g, origin, self.span) {
                 self.active[sample / self.w] |= 1 << (sample % self.w);
                 self.lanes.push(Lane {
                     origin,

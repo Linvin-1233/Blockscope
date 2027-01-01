@@ -42,29 +42,8 @@ impl Packet {
         end[1] -= i64::from(self.sky);
         min[a] = self.span[0];
         end[a] = self.span[1];
-        if let Some(table) = footprint.filter(|_| masked) {
-            // Whole-cell translation preserves phase. Bound the drift from
-            // the nearest integer slope across every slice, including roundoff
-            // in the original multiply and add. An empty stripe rules out
-            // all owners regardless of the other transverse coordinate.
-            for (j, bits) in [u, v].into_iter().zip(table.stripes) {
-                if bits == u32::MAX {
-                    continue;
-                }
-                let slope = g.slope[j];
-                let t = min[a].unsigned_abs().max(end[a].unsigned_abs()) as f64;
-                let drift = t * (slope - slope.round()).abs()
-                    + 32. * f64::EPSILON * (1. + t + o[j].abs() + o[a].abs());
-                let x = o[j] + (0.5 - o[a]) * slope;
-                let bin = (x * N as f64).floor();
-                let stripe = bin as i64 as usize & (N - 1);
-                if (x - (bin + 0.5) / N as f64).abs() + drift < 0.5 / N as f64
-                    && stripe < table.offsets.len()
-                    && bits & (1 << stripe) == 0
-                {
-                    return;
-                }
-            }
+        if masked && footprint.is_some_and(|f| f.clear(g, o, self.span)) {
+            return;
         }
         let mut near = f64::NEG_INFINITY;
         let mut far = f64::INFINITY;
@@ -95,6 +74,7 @@ impl Packet {
                 + 3. * g.margin
         };
         let (rx, ry) = (width(u), width(v));
+        // A radius below four spans at most eight integer owner centers.
         let beam = footprint.filter(|_| !masked && !self.reverse && rx < 4. && ry < 4.);
         if let Some(table) = beam {
             self.start_beam(g, table);
@@ -175,7 +155,12 @@ impl Packet {
                     let phase = (ix as usize & (N - 1)) + N * (iy as usize & (N - 1));
                     let bin = g.bins.index(phase);
                     let mut slots = if let Some(table) = footprint {
-                        offsets.get(bin).copied().unwrap_or(table.union)
+                        let local = offsets.get(bin).copied().unwrap_or(table.union);
+                        if (local as i64) < 0 {
+                            local
+                        } else {
+                            local & g.offsets[phase]
+                        }
                     } else {
                         offsets[phase]
                     };

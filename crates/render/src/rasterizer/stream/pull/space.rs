@@ -195,10 +195,19 @@ impl Space {
                         class(m)
                     };
                 }
-                project_shapes(&workers, r, &classes, |lo, hi, id| {
-                    let pad = if id > BROAD { padding(id) } else { [0.; 3] };
-                    project(lo, hi, pad, id);
-                });
+                if g.single_fraction == 1.
+                    && pad == [0.; 3]
+                    && r.used_palette().all(|(i, _)| classes[i] != 0)
+                {
+                    project_solid(&workers, r, &classes, |lo, hi, id| {
+                        project(lo, hi, [0.; 3], id)
+                    });
+                } else {
+                    project_shapes(&workers, r, &classes, |lo, hi, id| {
+                        let pad = if id > BROAD { padding(id) } else { [0.; 3] };
+                        project(lo, hi, pad, id);
+                    });
+                }
                 return [r.origin[a], end[a]];
             }
             let owned;
@@ -289,6 +298,41 @@ impl Space {
     }
 }
 
+// In a full page with no overhangs, depth and radius are already known.
+// For individual rays only the common footprint remains to be proved.
+// A second distinct owner settles the question for this page.
+fn project_solid(
+    workers: &Workers,
+    r: &Region,
+    classes: &[u16],
+    emit: impl Fn(Pos, Pos, u16) + Sync,
+) {
+    let [w, h, d] = r.size.map(|v| v as usize);
+    let nz = d.div_ceil(16);
+    workers.for_each_index(h.div_ceil(16) * nz, |row| {
+        let y = row / nz * 16;
+        let z = row % nz * 16;
+        for x in (0..w).step_by(16) {
+            let lo: Pos = std::array::from_fn(|i| r.origin[i] + [x, y, z][i] as i64);
+            let mut id = classes[r.states.get(((y * d + z) * w + x) as u64) as usize];
+            if id != BROAD {
+                'page: for j in y..h.min(y + 16) {
+                    for k in z..d.min(z + 16) {
+                        let start = (j * d + k) * w;
+                        for i in x..w.min(x + 16) {
+                            if classes[r.states.get((start + i) as u64) as usize] != id {
+                                id = BROAD;
+                                break 'page;
+                            }
+                        }
+                    }
+                }
+            }
+            emit(lo, lo.map(|v| v + 16), id);
+        }
+    });
+}
+
 // Group owners within a brick by their projection requirements. A single
 // exceptional cell keeps its own bounds even in an otherwise full brick.
 fn project_shapes(
@@ -299,51 +343,70 @@ fn project_shapes(
 ) {
     let [w, h, d] = r.size.map(|n| n as usize);
     let nz = d.div_ceil(4);
+    let (words, _) = r.states.word_pattern();
+    let bits = u64::from(r.states.bits());
     workers.for_each_index(h.div_ceil(4) * nz, |row| {
         let y = row / nz * 4;
         let z = row % nz * 4;
-        for x in (0..w).step_by(4) {
-            let lo: Pos = std::array::from_fn(|i| r.origin[i] + [x, y, z][i] as i64);
-            let mut shapes = [0u16; 64];
-            let mut masks = [0u64; 64];
-            let mut len = 0;
-            for j in y..h.min(y + 4) {
-                for k in z..d.min(z + 4) {
-                    let start = (j * d + k) * w;
-                    for i in x..w.min(x + 4) {
-                        let slot = r.states.get((start + i) as u64) as usize;
-                        let id = classes[slot];
-                        if id == 0 {
-                            continue;
+        // Test whole packed words along X before decoding sparse bricks.
+        // The boundary words can include neighbors, which only costs work.
+        for first in (0..w).step_by(64) {
+            let end = (first + 64).min(w);
+            if classes[0] == 0
+                && (y..h.min(y + 4)).all(|j| {
+                    (z..d.min(z + 4)).all(|k| {
+                        let start = (j * d + k) * w;
+                        let l = (start + first) as u64 * bits / 64;
+                        let h = ((start + end) as u64 * bits).div_ceil(64);
+                        words[l as usize..h as usize].iter().all(|&v| v == 0)
+                    })
+                })
+            {
+                continue;
+            }
+            for x in (first..end).step_by(4) {
+                let lo: Pos = std::array::from_fn(|i| r.origin[i] + [x, y, z][i] as i64);
+                let mut shapes = [0u16; 64];
+                let mut masks = [0u64; 64];
+                let mut len = 0;
+                for j in y..h.min(y + 4) {
+                    for k in z..d.min(z + 4) {
+                        let start = (j * d + k) * w;
+                        for i in x..w.min(x + 4) {
+                            let slot = r.states.get((start + i) as u64) as usize;
+                            let id = classes[slot];
+                            if id == 0 {
+                                continue;
+                            }
+                            let bit = (j - y) * 16 + (k - z) * 4 + i - x;
+                            let mut group = 0;
+                            while group < len && shapes[group] != id {
+                                group += 1;
+                            }
+                            if group == len {
+                                shapes[group] = id;
+                                len += 1;
+                            }
+                            masks[group] |= 1 << bit;
                         }
-                        let bit = (j - y) * 16 + (k - z) * 4 + i - x;
-                        let mut group = 0;
-                        while group < len && shapes[group] != id {
-                            group += 1;
-                        }
-                        if group == len {
-                            shapes[group] = id;
-                            len += 1;
-                        }
-                        masks[group] |= 1 << bit;
                     }
                 }
-            }
-            for group in 0..len {
-                // Fold the other two axes out of the 4x4x4 bitmap.
-                let m = masks[group];
-                let plane = m | (m >> 32);
-                let plane = plane | (plane >> 16);
-                let line = plane | (plane >> 8);
-                let x = (line | (line >> 4)) & 15;
-                let axes = [(x, 0), (m, 4), (plane & 65535, 2)];
-                let min = std::array::from_fn(|i| {
-                    lo[i] + i64::from(axes[i].0.trailing_zeros() >> axes[i].1)
-                });
-                let max = std::array::from_fn(|i| {
-                    lo[i] + 1 + i64::from((63 - axes[i].0.leading_zeros()) >> axes[i].1)
-                });
-                emit(min, max, shapes[group]);
+                for group in 0..len {
+                    // Fold the other two axes out of the 4x4x4 bitmap.
+                    let m = masks[group];
+                    let plane = m | (m >> 32);
+                    let plane = plane | (plane >> 16);
+                    let line = plane | (plane >> 8);
+                    let x = (line | (line >> 4)) & 15;
+                    let axes = [(x, 0), (m, 4), (plane & 65535, 2)];
+                    let min = std::array::from_fn(|i| {
+                        lo[i] + i64::from(axes[i].0.trailing_zeros() >> axes[i].1)
+                    });
+                    let max = std::array::from_fn(|i| {
+                        lo[i] + 1 + i64::from((63 - axes[i].0.leading_zeros()) >> axes[i].1)
+                    });
+                    emit(min, max, shapes[group]);
+                }
             }
         }
     });

@@ -292,10 +292,9 @@ impl StreamingRenderer<'_> {
                     == Some(blockscope_mesh::EndPortalSurface::Gateway);
             // A small, free-standing surface can leave an open ray through
             // every slice even when the projected cell fills the packet.
-            // No extra masks when the packet already traces individual
-            // rays, or a projected unit face spans the entire packet.
+            // Individual rays also need local offsets: a distant wide
+            // shape must not expand the search around a thin owner.
             let porous = !axial
-                && single_fraction < 1.
                 && scale < side as f64
                 && !dynamic
                 && !b.model.is_full_cube
