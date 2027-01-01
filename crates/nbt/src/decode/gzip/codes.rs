@@ -214,6 +214,12 @@ impl<'a> Codes<'a> {
             let width = bits.bit - start;
             if length == 258 && width <= 24 {
                 length = bits.copies(code, width);
+                // Alternating short distances can sustain 1032:1 without
+                // producing reusable ranges. Charge their unbatched output
+                // in eight-byte words, including the cost of ordinary CRC.
+                if length < 1024 && distance <= 16 {
+                    self.work += length / 8;
+                }
             }
             self.bit = bits.bit;
             return Some(Token::Copy(length, distance));
