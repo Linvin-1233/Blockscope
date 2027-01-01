@@ -16,7 +16,7 @@ repeat-inflate = ["flate2/zlib-rs", "dep:zlib-rs"]
 
 [dependencies]
 flate2.workspace = true
-zlib-rs = { version = "0.6", optional = true }
+zlib-rs = { version = "0.6", optional = true, default-features = false, features = ["std"] }
 
 [dev-dependencies]
 proptest.workspace = true
