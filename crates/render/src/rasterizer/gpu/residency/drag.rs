@@ -44,6 +44,7 @@ pub(super) struct UploadedGrid {
 }
 
 pub(super) struct Preview {
+    clip_bounds: Bounds,
     cells: wgpu::Buffer,
     entry: Option<u64>,
     cell_size: u32,
@@ -214,18 +215,22 @@ impl<'a> PageResidencySession<'a> {
             pages_per_frame,
             extra.is_none(),
         )?;
+        let mut clip_bounds = scene.bounds;
         if let Some(extra) = extra {
             let (words, sparse) = grid.as_mut().ok_or_else(|| {
                 RenderError::unavailable("full block grid required for supplemental geometry")
             })?;
             let budget = session.max_bytes - session.max_bytes / 4;
-            details::append(words, *sparse, extra, origin, options, budget)?;
+            clip_bounds = details::append(words, *sparse, extra, origin, options, budget)?;
         }
         let full = grid.is_some_and(|grid| session.install_grid(grid, extra.is_some()));
         if !full && extra.is_some() {
             return Err(RenderError::unavailable(
                 "cannot upload combined navigation index",
             ));
+        }
+        if full {
+            session.drag.as_mut().unwrap().clip_bounds = clip_bounds;
         }
         if full
             || overview::build(&session, textures, None)
@@ -456,11 +461,15 @@ impl<'a> PageResidencySession<'a> {
         // Rays do not use the depth range. Carry the dispatch offset there
         // so every band uses the same absolute pixel coordinates.
         camera.size[2..].copy_from_slice(&[0., rows.start as f32]);
-        if !preview.details
-            && rows == (0..self.height)
+        if rows == (0..self.height)
             && matches!(pipeline, NavigationPipeline::Compute(_))
-            && let Some((offset, size)) =
-                coverage::clip(&camera, self.bounds, preview.origin, preview.cell_size)
+            && let Some((offset, size)) = coverage::clip(
+                &camera,
+                preview.clip_bounds,
+                preview.origin,
+                preview.cell_size,
+                preview.details,
+            )
         {
             camera.size[2..].copy_from_slice(&offset.map(|x| x as f32));
             extent = size;
@@ -654,7 +663,7 @@ impl UploadedGrid {
         }
         // A mapped-at-creation buffer can require a second allocation as
         // large as the whole index. Bound staging even for giant schematics.
-        const WINDOW: usize = if APPLE_SILICON { 8 << 20 } else { 64 << 20 };
+        const WINDOW: usize = if APPLE_SILICON { 4 << 20 } else { 64 << 20 };
         for (i, chunk) in bytemuck::cast_slice(&data).chunks(WINDOW).enumerate() {
             let memory = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
             context
@@ -728,6 +737,7 @@ impl Preview {
             &status,
         );
         Self {
+            clip_bounds: session.bounds,
             cells,
             entry,
             cell_size,

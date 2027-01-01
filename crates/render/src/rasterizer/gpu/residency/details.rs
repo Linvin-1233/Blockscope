@@ -234,16 +234,21 @@ pub(super) fn append(
     origin: [i32; 3],
     options: &RenderOptions,
     budget: u64,
-) -> Result<(), RenderError> {
+) -> Result<Bounds, RenderError> {
     let header = data[7] as usize + 9 + if sparse { 65536 } else { 0 } + 45;
     let mut roots = Vec::with_capacity(source.report.entities.by_kind.display as usize);
     let mut glass = Vec::new();
-    let expanded = instances(
+    if source.report.entities.quads >= 1 << 30 {
+        return Err(RenderError::unavailable(
+            "supplemental BVH exceeds navigation buffer budget",
+        ));
+    }
+    let (expanded, placements) = instances(
         data, source, origin, options, budget, &mut roots, &mut glass,
     )?;
     let words_needed =
         data.len() as u64 + 22 * roots.len() as u64 + 26 * glass.len() as u64 + 34 * expanded;
-    if words_needed * 4 > budget || source.report.entities.quads >= 1 << 30 {
+    if words_needed * 4 > budget {
         return Err(RenderError::unavailable(
             "supplemental BVH exceeds navigation buffer budget",
         ));
@@ -257,84 +262,98 @@ pub(super) fn append(
         };
         expanded as usize
     ];
+    let mut orders = vec![0; placements];
     let special = std::sync::atomic::AtomicBool::new(false);
     source
-        .map_uninstanced(&workers, &mut arena, |order, page, q, model| {
-            if source.textures.entity_texture_pass(q.texture).is_some() {
-                special.store(true, std::sync::atomic::Ordering::Relaxed);
-            }
-            let mut p = q
-                .positions
-                .map(|v| std::array::from_fn(|a| (v[a] - f64::from(page[a])) as f32));
-            let mut normal = q.normal.map(|v| v as f32);
-            let mut base = super::super::super::instance::page_offset(page, origin);
-            let mut mode = 0;
-            if model.is_some() || q.billboard != BillboardMode::None {
-                let pivot = if let Some(model) = model {
-                    mode = 1;
-                    normal = model.normal;
-                    p = model.offsets;
-                    model.pivot
-                } else {
-                    mode = match q.billboard {
-                        BillboardMode::Vertical => 2,
-                        BillboardMode::Horizontal => 3,
-                        _ => 1,
-                    };
-                    let center = std::array::from_fn::<_, 3, _>(|i| {
-                        p.iter().map(|v| v[i]).sum::<f32>() * 0.25
-                    });
-                    let half = |j: usize| {
-                        (0..3)
-                            .map(|a| (p[j][a] - p[0][a]).powi(2))
-                            .sum::<f32>()
-                            .sqrt()
-                            * 0.5
-                    };
-                    let (x, y) = (half(1), half(3));
-                    p = [[-x, -y, 0.], [x, -y, 0.], [x, y, 0.], [-x, y, 0.]];
-                    normal = [0., 0., 1.];
-                    center
-                };
-                for a in 0..3 {
-                    base[a] += pivot[a];
+        .map_uninstanced(
+            &workers,
+            &mut arena,
+            &mut orders,
+            |order, page, q, model| {
+                if source.textures.entity_texture_pass(q.texture).is_some() {
+                    special.store(true, std::sync::atomic::Ordering::Relaxed);
                 }
-            }
-            let mut lo = [f32::INFINITY; 3];
-            let mut hi = [f32::NEG_INFINITY; 3];
-            for v in p {
-                let r = v.iter().map(|x| x * x).sum::<f32>().sqrt();
-                for a in 0..3 {
-                    lo[a] = lo[a].min(base[a] + if mode == 0 { v[a] } else { -r });
-                    hi[a] = hi[a].max(base[a] + if mode == 0 { v[a] } else { r });
+                let mut p = q
+                    .positions
+                    .map(|v| std::array::from_fn(|a| (v[a] - f64::from(page[a])) as f32));
+                let mut normal = q.normal.map(|v| v as f32);
+                let mut base = super::super::super::instance::page_offset(page, origin);
+                let mut mode = 0;
+                if model.is_some() || q.billboard != BillboardMode::None {
+                    let pivot = if let Some(model) = model {
+                        mode = 1;
+                        normal = model.normal;
+                        p = model.offsets;
+                        model.pivot
+                    } else {
+                        mode = match q.billboard {
+                            BillboardMode::Vertical => 2,
+                            BillboardMode::Horizontal => 3,
+                            _ => 1,
+                        };
+                        let center = std::array::from_fn::<_, 3, _>(|i| {
+                            p.iter().map(|v| v[i]).sum::<f32>() * 0.25
+                        });
+                        let half = |j: usize| {
+                            (0..3)
+                                .map(|a| (p[j][a] - p[0][a]).powi(2))
+                                .sum::<f32>()
+                                .sqrt()
+                                * 0.5
+                        };
+                        let (x, y) = (half(1), half(3));
+                        p = [[-x, -y, 0.], [x, -y, 0.], [x, y, 0.], [-x, y, 0.]];
+                        normal = [0., 0., 1.];
+                        center
+                    };
+                    for a in 0..3 {
+                        base[a] += pivot[a];
+                    }
                 }
-            }
-            let mut words = [0; 26];
-            words[..3].copy_from_slice(&base.map(f32::to_bits));
-            for (i, v) in p.iter().enumerate() {
-                words[3 + i * 3..6 + i * 3].copy_from_slice(&v.map(f32::to_bits));
-            }
-            words[15..18].copy_from_slice(&normal.map(f32::to_bits));
-            for (i, [u, v]) in q.uv.map(blockscope_mesh::encode_uv).into_iter().enumerate() {
-                words[18 + i] = u as u16 as u32 | ((v as u16 as u32) << 16);
-            }
-            words[22] = u32::from_le_bytes(q.color);
-            let lit = options.lighting == crate::LightingProfile::SimpleAoV1;
-            words[23] = u32::from(q.texture)
-                | (q.layer.index() as u32) << 16
-                | mode << 18
-                | u32::from(lit && q.shade) << 20;
-            words[24] = u32::from_le_bytes([3; 4]);
-            if mode == 0 && q.layer == RenderLayer::Translucent {
-                words[23] |= rectangle(p, normal);
-            }
-            if (0..3).any(|a| hi[a] - lo[a] > 1.) {
-                words[23] |= 1 << 28;
-            }
-            words[25] = order as u32;
-            Face { lo, hi, words }
-        })
+                let mut lo = [f32::INFINITY; 3];
+                let mut hi = [f32::NEG_INFINITY; 3];
+                for v in p {
+                    let r = v.iter().map(|x| x * x).sum::<f32>().sqrt();
+                    for a in 0..3 {
+                        lo[a] = lo[a].min(base[a] + if mode == 0 { v[a] } else { -r });
+                        hi[a] = hi[a].max(base[a] + if mode == 0 { v[a] } else { r });
+                    }
+                }
+                let mut words = [0; 26];
+                words[..3].copy_from_slice(&base.map(f32::to_bits));
+                for (i, v) in p.iter().enumerate() {
+                    words[3 + i * 3..6 + i * 3].copy_from_slice(&v.map(f32::to_bits));
+                }
+                words[15..18].copy_from_slice(&normal.map(f32::to_bits));
+                for (i, [u, v]) in q.uv.map(blockscope_mesh::encode_uv).into_iter().enumerate() {
+                    words[18 + i] = u as u16 as u32 | ((v as u16 as u32) << 16);
+                }
+                words[22] = u32::from_le_bytes(q.color);
+                let lit = options.lighting == crate::LightingProfile::SimpleAoV1;
+                words[23] = u32::from(q.texture)
+                    | (q.layer.index() as u32) << 16
+                    | mode << 18
+                    | u32::from(lit && q.shade) << 20;
+                words[24] = u32::from_le_bytes([3; 4]);
+                if mode == 0 && q.layer == RenderLayer::Translucent {
+                    words[23] |= rectangle(p, normal);
+                }
+                if (0..3).any(|a| hi[a] - lo[a] > 1.) {
+                    words[23] |= 1 << 28;
+                }
+                words[25] = order as u32;
+                Face { lo, hi, words }
+            },
+        )
         .map_err(|e| RenderError::invalid(e.to_string()))?;
+    // Both material runs share the same original submission index.
+    for root in &mut roots {
+        root.words[4] = orders[root.words[4] as usize];
+    }
+    for face in &mut glass {
+        face.words[4] = orders[face.words[4] as usize];
+    }
+    drop(orders);
     if special.into_inner() {
         return Err(RenderError::unavailable(
             "dragon texture passes require special depth and blending",
@@ -422,7 +441,22 @@ pub(super) fn append(
         data[header + 16] = 1 + axis;
     }
     data[header + 2] = data.len() as u32 - 8;
-    Ok(())
+    // The two roots also cover the full rotation of each billboard, whereas
+    // the camera framing bounds only include its original orientation.
+    let mut bounds = source.render_bounds;
+    for pair in data[header..header + 3].windows(2) {
+        if pair[0] == pair[1] {
+            continue;
+        }
+        let root = 8 + pair[0] as usize;
+        for (a, base) in origin.into_iter().enumerate() {
+            let world = |i| f64::from(base) + f64::from(f32::from_bits(data[i]));
+            bounds.min[a] = bounds.min[a].min(world(root + a).floor() as i64);
+            bounds.max_exclusive[a] =
+                bounds.max_exclusive[a].max(world(root + a + 3).ceil() as i64);
+        }
+    }
+    Ok(bounds)
 }
 
 // A leaf references a shared run of quads plus a translation and the
@@ -436,105 +470,99 @@ fn instances(
     budget: u64,
     roots: &mut Vec<Face<6>>,
     glass: &mut Vec<Face<26>>,
-) -> Result<u64, RenderError> {
+) -> Result<(u64, usize), RenderError> {
     let mut expanded = source.report.entities.quads;
     let mut models = HashMap::new();
     let mut positions = HashMap::new();
     let limit = budget.min(1 << 30) / 4;
-    source.visit_display_instances(
-        |e| RenderError::invalid(e.to_string()),
-        |order, page, pos, quads| {
-            // Reproduce PageBuilder's page-local rounding before intersection.
-            // The same offset in another page reuses the vertex table.
-            let local = std::array::from_fn::<_, 3, _>(|a| (pos[a] - f64::from(page[a])).to_bits());
-            let vertices = *positions.entry((quads.as_ptr(), local)).or_insert_with(|| {
-                let start = data.len() as u32 - 8;
-                for q in quads {
-                    for v in q.positions {
+    let mut placements = 0;
+    for (page, pos, quads) in source.display_instances() {
+        // Reproduce PageBuilder's page-local rounding before intersection.
+        // The same offset in another page reuses the vertex table.
+        let local = std::array::from_fn::<_, 3, _>(|a| (pos[a] - f64::from(page[a])).to_bits());
+        let vertices = *positions.entry((quads.as_ptr(), local)).or_insert_with(|| {
+            let start = data.len() as u32 - 8;
+            for q in quads {
+                for v in q.positions {
+                    for a in 0..3 {
+                        data.push(((v[a] + pos[a] - f64::from(page[a])) as f32).to_bits());
+                    }
+                }
+            }
+            start
+        });
+        let runs = models.entry(quads.as_ptr()).or_insert_with(|| {
+            [false, true].map(|glass| {
+                let ptr = data.len();
+                data.push(0);
+                let mut lo = [f32::INFINITY; 3];
+                let mut hi = [f32::NEG_INFINITY; 3];
+                for (i, q) in quads.iter().enumerate() {
+                    if (q.layer == RenderLayer::Translucent) != glass {
+                        continue;
+                    }
+                    data[ptr] += 1;
+                    let p = q.positions.map(|v| v.map(|c| c as f32));
+                    let normal = q.normal.map(|v| v as f32);
+                    data.extend([0; 3]);
+                    for v in p {
                         for a in 0..3 {
-                            data.push(((v[a] + pos[a] - f64::from(page[a])) as f32).to_bits());
+                            lo[a] = lo[a].min(v[a]);
+                            hi[a] = hi[a].max(v[a]);
+                        }
+                        data.extend(v.map(f32::to_bits));
+                    }
+                    data.extend(normal.map(f32::to_bits));
+                    data.extend(q.uv.map(|uv| {
+                        let [u, v] = blockscope_mesh::encode_uv(uv);
+                        u as u16 as u32 | ((v as u16 as u32) << 16)
+                    }));
+                    let mut flags = u32::from(q.texture)
+                        | (q.layer.index() as u32) << 16
+                        | u32::from(
+                            options.lighting == crate::LightingProfile::SimpleAoV1 && q.shade,
+                        ) << 20;
+                    if glass {
+                        flags |= rectangle(p, normal);
+                        if (0..3).any(|a| p.iter().any(|v| (v[a] - p[0][a]).abs() > 1.)) {
+                            flags |= 1 << 28;
                         }
                     }
+                    data.extend([u32::from_le_bytes(q.color), flags, i as u32 | 3 << 30]);
                 }
-                start
-            });
-            let runs = models.entry(quads.as_ptr()).or_insert_with(|| {
-                [false, true].map(|glass| {
-                    let ptr = data.len();
-                    data.push(0);
-                    let mut lo = [f32::INFINITY; 3];
-                    let mut hi = [f32::NEG_INFINITY; 3];
-                    for (i, q) in quads.iter().enumerate() {
-                        if (q.layer == RenderLayer::Translucent) != glass {
-                            continue;
-                        }
-                        data[ptr] += 1;
-                        let p = q.positions.map(|v| v.map(|c| c as f32));
-                        let normal = q.normal.map(|v| v as f32);
-                        data.extend([0; 3]);
-                        for v in p {
-                            for a in 0..3 {
-                                lo[a] = lo[a].min(v[a]);
-                                hi[a] = hi[a].max(v[a]);
-                            }
-                            data.extend(v.map(f32::to_bits));
-                        }
-                        data.extend(normal.map(f32::to_bits));
-                        data.extend(q.uv.map(|uv| {
-                            let [u, v] = blockscope_mesh::encode_uv(uv);
-                            u as u16 as u32 | ((v as u16 as u32) << 16)
-                        }));
-                        let mut flags = u32::from(q.texture)
-                            | (q.layer.index() as u32) << 16
-                            | u32::from(
-                                options.lighting == crate::LightingProfile::SimpleAoV1 && q.shade,
-                            ) << 20;
-                        if glass {
-                            flags |= rectangle(p, normal);
-                            if (0..3).any(|a| p.iter().any(|v| (v[a] - p[0][a]).abs() > 1.)) {
-                                flags |= 1 << 28;
-                            }
-                        }
-                        data.extend([u32::from_le_bytes(q.color), flags, i as u32 | 3 << 30]);
-                    }
-                    (data[ptr] != 0).then_some((ptr as u32 - 8, lo, hi))
-                })
-            });
-            let base: [f32; 3] = std::array::from_fn(|a| (pos[a] - f64::from(origin[a])) as f32);
-            let [x, y, z] =
-                super::super::super::instance::page_offset(page, origin).map(f32::to_bits);
-            for (layer, run) in runs.iter().enumerate() {
-                if let Some((ptr, lo, hi)) = run {
-                    let lo = std::array::from_fn(|a| base[a] + lo[a]);
-                    let hi = std::array::from_fn(|a| base[a] + hi[a]);
-                    let placement = [x, y, z, *ptr, order as u32, vertices];
-                    if layer == 0 {
-                        roots.push(Face {
-                            lo,
-                            hi,
-                            words: placement,
-                        });
-                    } else {
-                        let mut words = [0; 26];
-                        words[..6].copy_from_slice(&placement);
-                        words[24] = u32::MAX;
-                        glass.push(Face { lo, hi, words });
-                    }
+                (data[ptr] != 0).then_some((ptr as u32 - 8, lo, hi))
+            })
+        });
+        let base: [f32; 3] = std::array::from_fn(|a| (pos[a] - f64::from(origin[a])) as f32);
+        let [x, y, z] = super::super::super::instance::page_offset(page, origin).map(f32::to_bits);
+        for (layer, run) in runs.iter().enumerate() {
+            if let Some((ptr, lo, hi)) = run {
+                let lo = std::array::from_fn(|a| base[a] + lo[a]);
+                let hi = std::array::from_fn(|a| base[a] + hi[a]);
+                let placement = [x, y, z, *ptr, placements as u32, vertices];
+                if layer == 0 {
+                    roots.push(Face {
+                        lo,
+                        hi,
+                        words: placement,
+                    });
+                } else {
+                    let mut words = [0; 26];
+                    words[..6].copy_from_slice(&placement);
+                    words[24] = u32::MAX;
+                    glass.push(Face { lo, hi, words });
                 }
             }
-            let end = order + quads.len();
-            if end > 0x3fff_ffff
-                || data.len() as u64 + 26 * (roots.len() + glass.len()) as u64 > limit
-            {
-                return Err(RenderError::unavailable(
-                    "display instances exceed navigation buffer budget",
-                ));
-            }
-            expanded -= quads.len() as u64;
-            Ok(())
-        },
-    )?;
-    Ok(expanded)
+        }
+        if data.len() as u64 + 26 * (roots.len() + glass.len()) as u64 > limit {
+            return Err(RenderError::unavailable(
+                "display instances exceed navigation buffer budget",
+            ));
+        }
+        expanded -= quads.len() as u64;
+        placements += 1;
+    }
+    Ok((expanded, placements))
 }
 
 // Intercept on the dominant axis plane through the nearest integral point

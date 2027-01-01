@@ -9,6 +9,7 @@ pub(super) fn clip(
     bounds: Bounds,
     origin: [i32; 3],
     cell_size: u32,
+    details: bool,
 ) -> Option<([u32; 2], [u32; 2])> {
     let screen = [camera.size[0], camera.size[1]].map(f64::from);
     let scale = f64::from(camera.right[3]);
@@ -20,8 +21,10 @@ pub(super) fn clip(
         let half = length.next_multiple_of(u64::from(cell_size)) as f64 * 0.5;
         let delta =
             (bounds.min[i] - i64::from(origin[i])) as f64 + half - f64::from(camera.center[i]);
-        // Include the model halo and rounding in shader-relative coordinates.
-        let radius = half + 1. + (delta.abs() + half + 1.) * 0.00001;
+        // Prepared geometry already includes overhangs. A block grid alone
+        // needs the model halo as well as shader-relative rounding slack.
+        let halo = if details { 0. } else { 1. };
+        let radius = half + halo + (delta.abs() + half + 1.) * 0.00001;
         for (j, component) in axis(i).into_iter().enumerate() {
             center[j] += component * delta * scale;
             edges[i][j] = component * radius * scale;
@@ -54,5 +57,7 @@ pub(super) fn clip(
     let start = std::array::from_fn(|i| (lo[i] as u32).min(screen[i] as u32 - 1));
     let size = std::array::from_fn(|i| (hi[i].ceil() as u32).saturating_sub(start[i]).max(1));
     // Clearing the target costs bandwidth; skip it for broadly occupied views.
-    (2. * f64::from(size[0]) * f64::from(size[1]) < screen[0] * screen[1]).then_some((start, size))
+    let cost = if details { 1. } else { 2. };
+    (cost * f64::from(size[0]) * f64::from(size[1]) < screen[0] * screen[1])
+        .then_some((start, size))
 }

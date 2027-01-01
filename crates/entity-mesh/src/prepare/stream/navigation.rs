@@ -1,59 +1,31 @@
 use super::*;
 
 impl PreparedSceneStream<'_> {
-    /// Visit translated models in submission order. Page totals give the start
-    /// of each page without adding per-record counts to the still renderer.
-    pub fn visit_display_instances<E>(
-        &self,
-        on_error: impl Fn(EntityMeshError) -> E,
-        mut place: impl FnMut(usize, [i32; 3], [f64; 3], &[EntityQuad]) -> Result<(), E>,
-    ) -> Result<(), E> {
-        let Some(extra) = &self.supplement else {
-            return Ok(());
-        };
-        let inputs = extra.resources.inputs(Some(&self.snapshot), &extra.limits);
-        let mut first = 0;
-        for (&page, (count, records)) in &extra.entities.pages {
-            let mut order = first;
-            let mut start = 0;
-            for (i, &record) in records.iter().enumerate() {
-                let Some((pos, quads)) = extra.placement(&self.scene, record) else {
-                    continue;
-                };
-                // Only a gap preceding a placement on the same page needs
-                // counting. A trailing run is covered by the page total.
-                if start < i {
-                    visit_records::<false, EntityMeshError>(
-                        &self.scene,
-                        &inputs,
-                        &self.textures,
-                        extra.offsets,
-                        &SignAudit::default(),
-                        &extra.templates,
-                        records[start..i].iter().copied(),
-                        |_, _, _, _| {
-                            order += 1;
-                            Ok(())
-                        },
-                    )
-                    .map_err(&on_error)?;
-                }
-                place(order, page, pos, quads)?;
-                order += quads.len();
-                start = i + 1;
-            }
-            first += count;
-        }
-        Ok(())
+    /// Page and placement of each translated model in submission order.
+    pub fn display_instances(&self) -> impl Iterator<Item = ([i32; 3], [f64; 3], &[EntityQuad])> {
+        self.supplement.iter().flat_map(move |extra| {
+            extra
+                .entities
+                .pages
+                .iter()
+                .flat_map(move |(&page, (_, records))| {
+                    records.iter().filter_map(move |&r| {
+                        let (pos, quads) = extra.placement(&self.scene, r)?;
+                        Some((page, pos, quads))
+                    })
+                })
+        })
     }
 
     /// Build renderer-owned batches directly from the prepared geometry.
     /// Each worker starts at the original submission index of its pages.
-    /// Supply one slot per reported quad excluding `visit_display_instances`.
+    /// Supply one slot per unshared quad and one order per `display_instances`
+    /// entry. Filling both together avoids replaying gaps to count their faces.
     pub fn map_uninstanced<T: Send>(
         &self,
         workers: &blockscope_parallel::Workers,
         mut output: &mut [T],
+        mut orders: &mut [u32],
         emit: impl Fn(usize, [i32; 3], &EntityQuad, Option<blockscope_mesh::ModelBillboard>) -> T + Sync,
     ) -> Result<(), EntityMeshError> {
         let Some(extra) = &self.supplement else {
@@ -64,18 +36,23 @@ impl PreparedSceneStream<'_> {
         let mut first = 0;
         let mut entities = Vec::new();
         for (count, records) in extra.entities.pages.values() {
-            let shared: usize = records
-                .iter()
-                .filter_map(|&r| extra.placement(&self.scene, r))
-                .map(|(_, q)| q.len())
-                .sum();
-            if *count != shared {
-                let (slice, rest) = output
-                    .split_at_mut_checked(count - shared)
-                    .ok_or_else(wrong_size)?;
-                output = rest;
-                entities.push((first, records.as_slice(), slice));
+            let mut shared = 0;
+            let mut placements = 0;
+            for &record in records {
+                if let Some((_, quads)) = extra.placement(&self.scene, record) {
+                    shared += quads.len();
+                    placements += 1;
+                }
             }
+            let (order_slice, rest) = orders
+                .split_at_mut_checked(placements)
+                .ok_or_else(wrong_size)?;
+            orders = rest;
+            let (slice, rest) = output
+                .split_at_mut_checked(count - shared)
+                .ok_or_else(wrong_size)?;
+            output = rest;
+            entities.push((first, records.as_slice(), slice, order_slice));
             first += count;
         }
         let model = |mode| match mode {
@@ -83,7 +60,8 @@ impl PreparedSceneStream<'_> {
             _ => None,
         };
         let batches = workers.map(entities.chunks_mut(16).collect(), |_, chunk| {
-            for (first, records, slice) in chunk {
+            for (first, records, slice, order_slice) in chunk {
+                let mut slots = order_slice.iter_mut();
                 let mut at = 0;
                 let mut order = *first;
                 let mut remaining = *records;
@@ -112,6 +90,7 @@ impl PreparedSceneStream<'_> {
                     let Some((&record, rest)) = remaining[n..].split_first() else {
                         break;
                     };
+                    *slots.next().unwrap() = order as u32;
                     order += extra.placement(&self.scene, record).unwrap().1.len();
                     remaining = rest;
                 }
@@ -151,7 +130,7 @@ impl PreparedSceneStream<'_> {
                 result?;
             }
         }
-        if !output.is_empty() {
+        if !output.is_empty() || !orders.is_empty() {
             return Err(wrong_size());
         }
         Ok(())
