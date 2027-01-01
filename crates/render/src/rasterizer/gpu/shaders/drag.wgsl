@@ -364,14 +364,15 @@ fn fluid(model:u32, mask:u32, face:u32, visible:bool, dir:vec3<f32>, entry:vec3<
         }
         if (sheet.color.a>0.) {
             var key=sheet.key-origin_depth;
-            if(sample_order){
-                key=entry_depth+advance;
-                // Cell entry lies on a grid plane. Sloping tops keep their
-                // interpolated height, including a possible second hit.
-                if(DETAILS && i==0u){
-                    let n=vec3<f32>(axis(face));
-                    key=plane_key(grid.base.xyz+vec3<f32>(cell),n*f32(face&1u),n,key);
-                }
+            if(sample_order){key=entry_depth+advance;}
+            // A positive rounded entry interval can still start exactly
+            // on the opaque display. Sloping tops keep their own depth.
+            if(DETAILS && i==0u){
+                let n=vec3<f32>(axis(face));
+                let corner=grid.base.xyz+vec3<f32>(cell);
+                let offset=n*f32(face&1u);
+                if(dot(abs(clip_normal),n)==1. && dot(n,corner-clip_point+offset)==0.){continue;}
+                if(sample_order){key=plane_key(corner,offset,n,key);}
             }
             insert_layer(sheet.color,key);
         }
