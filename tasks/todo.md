@@ -1,3 +1,10 @@
+## Viewer review fixes
+
+- [ ] Keep foreground glass unchanged when an opaque display hides a large face.
+- [ ] Check visible glass order against CPU after rotation.
+- [ ] Measure zoomed control171 against main and both revisions, then check frame splits.
+- [ ] Compare the final viewer on all three backends and run the workspace checks.
+
 ## Viewer material passes
 
 - [x] Compare block-only shader inputs, dispatches and uploads across all three revisions.

@@ -12,6 +12,7 @@ fn frame(r: Region, axial: bool) -> Option<Vec<u8>> {
     for (name, rgba) in [
         ("red_stained_glass", [80, 0, 0, 98]),
         ("blue_stained_glass", [0, 0, 80, 98]),
+        ("purple_stained_glass", [80, 0, 80, 98]),
         ("gold_block", [255, 255, 0, 255]),
     ] {
         std::fs::write(
@@ -32,6 +33,14 @@ fn frame(r: Region, axial: bool) -> Option<Vec<u8>> {
             .write_image_data(&rgba.repeat(256))
             .unwrap();
     }
+    std::fs::write(
+        assets.join("models/block/purple_stained_glass.json"),
+        r##"{"textures":{"all":"block/purple_stained_glass"},"elements":[
+            {"from":[-4,0,0],"to":[20,16,16],"faces":{
+                "south":{"uv":[0,0,16,16],"texture":"#all"},
+                "north":{"uv":[0,0,16,16],"texture":"#all"}}}]}"##,
+    )
+    .unwrap();
     let mut source = AssetSource::new();
     source.add_dir(pack.path()).unwrap();
     let materials = MaterialSet::open(source).unwrap();
@@ -51,6 +60,57 @@ fn frame(r: Region, axial: bool) -> Option<Vec<u8>> {
     let mut session = nav.open(&view).unwrap();
     session.render_frame_no_readback(&view).unwrap();
     Some(session.readback_frame().unwrap().rgba)
+}
+
+#[test]
+fn opaque_display_hides_oversized_glass_without_reordering_foreground_panes() {
+    let render = |hidden| {
+        let mut cells = [0; 100];
+        cells[27] = hidden;
+        let mut r = region(
+            "panes",
+            [0; 3],
+            [5, 4, 5],
+            &["minecraft:air", "minecraft:purple_stained_glass"],
+            &cells,
+        );
+        for (name, pos, scale) in [
+            ("minecraft:stone", [1.25, 0.5, 1.05], [2., 2., 0.1]),
+            (
+                "minecraft:red_stained_glass",
+                [1.5, 1., 1.5],
+                [1., 1., 0.05],
+            ),
+            (
+                "minecraft:blue_stained_glass",
+                [1.75, 1., 1.7],
+                [1., 1., 0.05],
+            ),
+        ] {
+            let mut e = display(name, 1.);
+            e.local_pos = pos;
+            let mut t = blockscope_nbt::NbtCompound::default();
+            t.insert(
+                "scale".into(),
+                NbtValue::List(NbtList::new(
+                    NbtTagType::Float,
+                    scale.into_iter().map(NbtValue::Float).collect(),
+                )),
+            );
+            e.data
+                .insert("transformation".into(), NbtValue::Compound(t));
+            r.entities.push(e);
+        }
+        frame(r, false)
+    };
+    let Some(reference) = render(0) else { return };
+    let image = render(1).unwrap();
+    let changed = image
+        .chunks_exact(4)
+        .zip(reference.chunks_exact(4))
+        .filter(|(a, b)| a != b)
+        .count();
+    assert_eq!(changed, 0, "hidden glass changed foreground pixels");
 }
 
 #[test]
