@@ -58,32 +58,35 @@ fn sealed(distant: bool, solid_probes: bool) -> tempfile::NamedTempFile {
 fn render(input: &Path, [width, height]: [&str; 2], ss: &str, workers: &str) -> (Value, Vec<u8>) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("view.png");
-    let output = run(&[
-        input.to_str().unwrap(),
-        "--backend",
-        "cpu",
-        "--stream-mesh=on",
-        "--width",
-        width,
-        "--height",
-        height,
-        "--supersample",
-        ss,
-        "--threads",
-        workers,
-        "--json",
-        "--output",
-        path.to_str().unwrap(),
-    ]);
+    let output = isolated_cli()
+        .current_dir(dir.path())
+        .args([
+            input.to_str().unwrap(),
+            "--backend",
+            "cpu",
+            "--stream-mesh=on",
+            "--width",
+            width,
+            "--height",
+            height,
+            "--supersample",
+            ss,
+            "--threads",
+            workers,
+            "--json",
+            "--output",
+            "view.png",
+        ])
+        .output()
+        .unwrap();
     assert!(
         output.status.success(),
         "{workers} workers: {}",
         String::from_utf8_lossy(&output.stderr)
     );
-    (
-        serde_json::from_slice(&output.stdout).unwrap(),
-        std::fs::read(path).unwrap(),
-    )
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["output"], "view.png");
+    (report, std::fs::read(path).unwrap())
 }
 
 #[test]
