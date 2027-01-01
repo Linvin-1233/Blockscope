@@ -162,54 +162,54 @@ pub fn collect_block_states(
     scene: &blockscope_scene::Scene,
     catalog: &blockscope_entity::EntityCatalog,
 ) -> Vec<BlockStateKey> {
+    states_for(crate::prepare::entities::all(scene), catalog)
+}
+
+pub(crate) fn states_for<'a>(
+    entities: impl Iterator<Item = (&'a Entity, i32)>,
+    catalog: &blockscope_entity::EntityCatalog,
+) -> Vec<BlockStateKey> {
     let mut states = BTreeMap::new();
-    for region in &scene.regions {
-        let data_version = if region.data_version != 0 {
-            region.data_version
-        } else {
-            scene.metadata.minecraft_data_version
-        };
-        for entity in &region.entities {
-            let resolved = catalog.resolve(entity, data_version);
-            match &resolved.variant.model {
-                blockscope_entity::VariantModel::Block(block) => {
-                    if let Some(state) = block_variant_state(block, entity) {
-                        states.insert(state.canonical(), state);
-                    }
+    for (entity, data_version) in entities {
+        let resolved = catalog.resolve(entity, data_version);
+        match &resolved.variant.model {
+            blockscope_entity::VariantModel::Block(block) => {
+                if let Some(state) = block_variant_state(block, entity) {
+                    states.insert(state.canonical(), state);
                 }
-                blockscope_entity::VariantModel::Display(display)
-                    if display.display_kind == blockscope_entity::DisplayKind::Block =>
-                {
-                    if let Some(state) = display
-                        .source
-                        .get(&entity.data)
-                        .and_then(block_state_from_nbt)
-                    {
-                        states.insert(state.canonical(), state);
-                    }
-                }
-                blockscope_entity::VariantModel::Parts(parts) => {
-                    if let Some(equipment) = equipped_block(entity, data_version) {
-                        let state = equipment.state();
-                        states.insert(state.canonical(), state.clone());
-                    }
-                    for attachment in &parts.attachments {
-                        if attachment.kind != blockscope_entity::AttachmentKind::Block {
-                            continue;
-                        }
-                        for state in crate::attachment::block_attachment_states(
-                            parts,
-                            attachment,
-                            entity,
-                            &resolved.state,
-                            data_version,
-                        ) {
-                            states.insert(state.canonical(), state);
-                        }
-                    }
-                }
-                _ => {}
             }
+            blockscope_entity::VariantModel::Display(display)
+                if display.display_kind == blockscope_entity::DisplayKind::Block =>
+            {
+                if let Some(state) = display
+                    .source
+                    .get(&entity.data)
+                    .and_then(block_state_from_nbt)
+                {
+                    states.insert(state.canonical(), state);
+                }
+            }
+            blockscope_entity::VariantModel::Parts(parts) => {
+                if let Some(equipment) = equipped_block(entity, data_version) {
+                    let state = equipment.state();
+                    states.insert(state.canonical(), state.clone());
+                }
+                for attachment in &parts.attachments {
+                    if attachment.kind != blockscope_entity::AttachmentKind::Block {
+                        continue;
+                    }
+                    for state in crate::attachment::block_attachment_states(
+                        parts,
+                        attachment,
+                        entity,
+                        &resolved.state,
+                        data_version,
+                    ) {
+                        states.insert(state.canonical(), state);
+                    }
+                }
+            }
+            _ => {}
         }
     }
     states.into_values().collect()
