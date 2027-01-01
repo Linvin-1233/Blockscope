@@ -326,18 +326,23 @@ impl StreamingRenderer<'_> {
             if !s.is_air() {
                 m.prepare(&g, b);
             }
-            // A packet may span the entire model even when it covers less
-            // than a block. Use its projected geometry at close range.
+            // At close range a table only saves work on repeated layers.
+            // Estimate their coverage in screen space for this state alone.
             if porous && scale >= side as f64 {
-                m.masked &= (0..2).all(|j| {
-                    let (lo, hi) = m
-                        .faces
-                        .iter()
-                        .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), f| {
-                            (lo.min(f.bounds[j]), hi.max(f.bounds[j + 2]))
-                        });
-                    hi - lo < side as f64
-                });
+                let area =
+                    f64::from(options.internal_width()) * f64::from(options.internal_height());
+                let coverage =
+                    scene.statistics.blocks.get(s).copied().unwrap_or(0) as f64 * scale * scale;
+                m.masked &= coverage >= area
+                    && (0..2).all(|j| {
+                        let (lo, hi) = m
+                            .faces
+                            .iter()
+                            .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), f| {
+                                (lo.min(f.bounds[j]), hi.max(f.bounds[j + 2]))
+                            });
+                        hi - lo < side as f64
+                    });
             }
             m.local = m.radius.iter().any(|&r| r > 1.5);
             m.in_grid = !m.local && (dynamic || !m.faces.is_empty());

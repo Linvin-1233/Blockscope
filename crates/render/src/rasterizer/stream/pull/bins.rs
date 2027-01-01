@@ -172,8 +172,8 @@ impl Bins {
 // Reserve only slots reached by the projected bounding rectangle. A
 // full bin covers the triangle padding (3 * margin + 0.01 / N).
 fn table_count(g: &Grid, model: &Model) -> usize {
-    if model.dynamic && model.shape == 0 {
-        return 9;
+    if model.dynamic {
+        return 9 + usize::from(model.shape != 0);
     }
     let a = g.axis;
     let mut count = 1;
@@ -230,7 +230,14 @@ pub(super) fn build(g: &mut Grid, extent: f64) {
         };
         masks.project(g, m, &mut own);
         let gap = m.shape != 0 && own.contains(&0);
-        for (dst, bits) in offsets.lock().unwrap().iter_mut().zip(own) {
+        // Keep the fixed projection for gap traversal. Mixed rays also
+        // reach the water layer, which shares the conservative suffix bit.
+        let mut all = own;
+        if m.waterlogged && g.single_fraction > 0. {
+            masks.face = 63;
+            masks.include_cell(g, m.radius, &mut all);
+        }
+        for (dst, bits) in offsets.lock().unwrap().iter_mut().zip(all) {
             *dst |= bits;
         }
         (masks.tables, masks.slots, gap, own)
@@ -276,14 +283,6 @@ pub(super) fn build(g: &mut Grid, extent: f64) {
     }
     g.models = models;
     g.offsets = offsets.into_inner().unwrap();
-    // Mixed rays still need every possible water surface.
-    if g.models.iter().any(|m| m.waterlogged && m.masked) {
-        let mut cell = [0; PHASES];
-        Masks::default().include_cell(g, [0.50001; 3], &mut cell);
-        for (offset, bits) in g.offsets.iter_mut().zip(cell) {
-            *offset |= bits;
-        }
-    }
     if g.bins.width < N {
         // A mixed packet has no common footprint. Missing bins use its
         // geometric unit-cell stencil; distant models cannot widen it.

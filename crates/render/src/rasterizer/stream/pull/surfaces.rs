@@ -10,6 +10,45 @@ pub(super) struct Cache<'a> {
 }
 
 impl<'a> Cache<'a> {
+    // Water depends on the four adjacent columns, the diagonals used
+    // for corner heights, and the block below. A flowing level needs
+    // the position cache; sources share geometry across model types.
+    pub(super) fn water_key(g: &Grid, p: Pos) -> Option<usize> {
+        let mut key = 1;
+        let mut column = |[x, y, z]: Pos| {
+            let q = [p[0] + x, p[1] + y, p[2] + z];
+            let m = g.lookup(q).map(|id| &g.models[id]);
+            if m.is_some_and(|m| m.pure_water == Some(true)) {
+                return None;
+            }
+            let wet = m.is_some_and(|m| m.waterlogged);
+            let full = wet
+                && y == 0
+                && g.lookup([q[0], q[1] + 1, q[2]]).is_some_and(|id| {
+                    let m = &g.models[id];
+                    m.waterlogged || m.pure_water == Some(true)
+                });
+            key = key * 4
+                + if wet {
+                    2 + usize::from(full)
+                } else {
+                    usize::from(m.is_some_and(|m| m.solid))
+                };
+            Some(wet)
+        };
+        column([0, -1, 0])?;
+        let full = column([0, 1, 0])?;
+        let mut adjacent = false;
+        for d in [[-1, 0, 0], [1, 0, 0], [0, 0, -1], [0, 0, 1]] {
+            adjacent |= column(d)?;
+        }
+        if adjacent && !full {
+            for d in [[-1, 0, -1], [1, 0, -1], [-1, 0, 1], [1, 0, 1]] {
+                column(d)?;
+            }
+        }
+        Some(key)
+    }
     pub(super) fn new(g: &Grid) -> Result<Self, RenderError> {
         let scratch = g
             .surfaces
@@ -30,8 +69,7 @@ impl<'a> Cache<'a> {
         p: Pos,
         shell: Option<usize>,
     ) -> (&[Face<'a>], [u64; 3]) {
-        // All sources share a style. Only contact with the six boundaries
-        // and page-local Y (rounded corner heights) distinguish their water.
+        // Page-local Y determines the rounding of corner heights.
         let (entries, tag) = if let Some(edges) = shell {
             (&mut self.water, [edges as i64, p[1] & 15, 0])
         } else {
@@ -108,11 +146,8 @@ impl<'a> Cache<'a> {
         };
         let world = p.map(|x| x as i32);
         let scratch = self.scratch.as_mut().unwrap();
-        if shell.is_some() {
-            let source = lookup(world);
-            scratch
-                .water_layer(catalog, world, |q| lookup(q).and(source))
-                .for_each(push);
+        if shell.is_some() || g.lookup(p).is_some_and(|id| g.models[id].waterlogged) {
+            scratch.water_layer(catalog, world, lookup).for_each(push);
         } else {
             scratch.faces(catalog, world, lookup).for_each(push);
         }

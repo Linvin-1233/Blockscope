@@ -181,7 +181,7 @@ impl bins::Masks<'_> {
                 self.add(tri, offsets, mask, error);
             }
         }
-        if m.dynamic && m.shape == 0 {
+        if m.dynamic && !m.waterlogged {
             self.include_cell(g, m.radius, offsets);
         }
     }

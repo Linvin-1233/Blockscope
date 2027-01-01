@@ -1,6 +1,27 @@
 use super::*;
 
 impl Packet {
+    // Heights change vertices but leave the six axis normals fixed.
+    pub(super) fn covered(&self, g: &Grid, p: Pos, m: &Model) -> bool {
+        if m.waterlogged && self.shape != 0 && self.shape == m.shape {
+            return true;
+        }
+        let Some(water) = m.pure_water.or(m.waterlogged.then_some(true)) else {
+            return false;
+        };
+        g.camera.forward().into_iter().enumerate().all(|(axis, d)| {
+            if d == 0. {
+                return true;
+            }
+            let mut q = p;
+            q[axis] -= d.signum() as i64;
+            g.lookup(q).is_some_and(|other| {
+                let neighbor = &g.models[other];
+                neighbor.pure_water == Some(water) || water && neighbor.waterlogged
+            })
+        })
+    }
+
     // A common wet footprint certifies that every intersected owner and
     // its neighbors inside the region are sources. Only the entry walls
     // can contribute water. Submit those before retiring rays in model gaps.

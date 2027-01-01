@@ -300,40 +300,32 @@ impl Packet {
         surfaces: &mut surfaces::Cache<'a>,
     ) {
         let m = &g.models[id];
-        // Fluid heights affect vertices, not the six axis normals. If the
-        // camera-facing neighbors all contain this fluid there is no surface
-        // to build, even when the levels in those columns differ.
-        let split = m.waterlogged && self.shape != 0 && self.shape == m.shape;
-        let covered = (m.pure_water.is_some() || m.waterlogged && !split)
-            && g.camera.forward().into_iter().enumerate().all(|(axis, d)| {
-                if d == 0. {
-                    return true;
-                }
-                let mut q = p;
-                q[axis] -= d.signum() as i64;
-                g.lookup(q).is_some_and(|other| {
-                    let neighbor = &g.models[other];
-                    if m.waterlogged {
-                        neighbor.waterlogged || neighbor.pure_water == Some(true)
-                    } else {
-                        neighbor.pure_water == m.pure_water
-                    }
-                })
-            });
-        if covered && !m.waterlogged {
+        if m.dynamic {
+            if !self.covered(g, p, m) {
+                // Individual rays repeatedly sample the same owner. The
+                // position cache avoids decoding its neighbors each time.
+                let key = if m.waterlogged && !SINGLE {
+                    surfaces::Cache::water_key(g, p)
+                } else {
+                    None
+                };
+                let (faces, rejected) = surfaces.faces(g, p, key);
+                self.draw_faces::<SINGLE, REVERSE>(g, p, id, u64::MAX, s, faces, rejected, true);
+            }
+            if !m.waterlogged {
+                return;
+            }
+            if m.faces.len() <= 63 {
+                mask &= !(1 << 63);
+            }
+            if mask == 0 {
+                return;
+            }
+        }
+        if g.suppressed.is_some_and(|set| set.contains(&p)) {
             return;
         }
-        let dynamic = m.dynamic && !covered && !split;
-        if !dynamic && g.suppressed.is_some_and(|set| set.contains(&p)) {
-            return;
-        }
-        let (faces, rejected) = if dynamic {
-            mask = u64::MAX;
-            surfaces.faces(g, p, None)
-        } else {
-            (m.faces.as_slice(), [0; 3])
-        };
-        self.draw_faces::<SINGLE, REVERSE>(g, p, id, mask, s, faces, rejected, dynamic);
+        self.draw_faces::<SINGLE, REVERSE>(g, p, id, mask, s, &m.faces, [0; 3], false);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -396,7 +388,12 @@ impl Packet {
                 projected
             };
             let quad_plane = crate::depth::Plane::through(&vertices, &g.camera);
-            let mut colors = dynamic.then_some(f.colors);
+            let flat = !dynamic && (!f.ao || f.cull.is_none());
+            let mut colors = if flat {
+                Some([f.colors[3]; 4])
+            } else {
+                dynamic.then_some(f.colors)
+            };
             for (tri, ix) in [[0, 1, 2], [0, 2, 3]].into_iter().enumerate() {
                 let [a, b, c] = ix.map(|j| points[j]);
                 let area = edge(a, b, c);
@@ -422,6 +419,7 @@ impl Packet {
                     continue;
                 }
                 let inv = 1. / area;
+                let uv = ix.map(|i| f.uv[i].map(f64::from));
                 let positive = area > 0.;
                 let open = open_edges([a, b, c], positive);
                 let plane = quad_plane.or_else(|| {
@@ -565,8 +563,10 @@ impl Packet {
                             (l * f64::from(a) + t * f64::from(b) + r * f64::from(c)) as f32
                         };
                         let texel = if let Some(tex) = f.texture {
-                            tex.sample(std::array::from_fn(|j| interp(ix.map(|i| f.uv[i][j]))))
-                                .unwrap_or([1.; 4])
+                            tex.sample(std::array::from_fn(|j| {
+                                (l * uv[0][j] + t * uv[1][j] + r * uv[2][j]) as f32
+                            }))
+                            .unwrap_or([1.; 4])
                         } else {
                             [1.; 4]
                         };
@@ -579,6 +579,13 @@ impl Packet {
                         let color = if let Some(effect) = f.portal {
                             g.camera
                                 .sample_portal(effect, [px, py], g.options.texture_filter)
+                        } else if !SINGLE
+                            && flat
+                            && (l + t + r - 1.).abs() < f64::from(f32::EPSILON) / 8.
+                        {
+                            // With nonnegative weights this close to unity,
+                            // a constant f32 tint rounds back to itself.
+                            std::array::from_fn(|j| col[0][j] * texel[j])
                         } else {
                             std::array::from_fn(|j| interp(ix.map(|i| col[i][j])) * texel[j])
                         };
