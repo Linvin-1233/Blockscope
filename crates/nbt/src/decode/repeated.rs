@@ -43,12 +43,34 @@ impl Decoder<'_> {
                 self.skip_bytes(size)?;
                 return Ok(NbtValue::LongArray(Vec::new()));
             }
+            let discard = filter.discard_long_array(name);
             if let Some((words, repeats)) = filter.repetitions(parent, name)
                 && repeats > 1
                 && words.checked_mul(repeats) == Some(len)
                 && size / repeats <= CHUNK
             {
-                return self.repeated_longs(offset, size, repeats);
+                return self.repeated_longs(offset, size, repeats, discard);
+            }
+            if discard {
+                self.add_allocation(size, offset)?;
+                return self.discard_longs(size);
+            }
+            if filter.verified_long_array(name) {
+                self.add_allocation(size, offset)?;
+                // Leave zero pages untouched. Sparse block arrays often have
+                // entire layers of palette index zero above the terrain.
+                let mut words = vec![0; len];
+                for batch in words.chunks_mut(CHUNK / 8) {
+                    let bytes = self.read_exact(size_of_val(batch))?;
+                    for (dst, src) in batch.chunks_mut(512).zip(bytes.chunks(4096)) {
+                        if src != [0; 4096] {
+                            for (out, word) in dst.iter_mut().zip(src.as_chunks::<8>().0) {
+                                *out = i64::from_be_bytes(*word);
+                            }
+                        }
+                    }
+                }
+                return Ok(NbtValue::LongArray(words));
             }
         }
         self.add_allocation(size, offset)?;
@@ -61,11 +83,20 @@ impl Decoder<'_> {
         ))
     }
 
+    fn discard_longs(&mut self, mut bytes: usize) -> Result<NbtValue, NbtError> {
+        // Keep refill boundaries and truncation diagnostics identical to append_words.
+        while bytes > 0 {
+            bytes -= self.word_batch::<8>(bytes / 8)?.len();
+        }
+        Ok(NbtValue::LongArray(Vec::new()))
+    }
+
     fn repeated_longs(
         &mut self,
         offset: usize,
         size: usize,
         repeats: usize,
+        discard: bool,
     ) -> Result<NbtValue, NbtError> {
         let stride = size / repeats;
         self.add_allocation(stride, offset)?;
@@ -79,6 +110,9 @@ impl Decoder<'_> {
                 // the literal array before reconstructing the verified prefix.
                 self.add_allocation(size - stride, offset)?;
                 self.pos -= stride * count;
+                if discard {
+                    return self.discard_longs(size - seen * stride);
+                }
                 let words = read_i64s(&first).repeat(seen);
                 return self
                     .append_words(words, size / 8, i64::from_be_bytes)

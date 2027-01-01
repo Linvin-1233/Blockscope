@@ -143,14 +143,31 @@ impl<'a> Model<'a> {
 impl Model<'_> {
     // Sloped tops can cover any part of the projected unit cube.
     pub(super) fn include_cell(&mut self, g: &Grid, radius: Point, offsets: &mut [u64; PHASES]) {
-        let [u, v] = [1, 2].map(|i| {
-            let j = (g.axis + i) % 3;
-            radius[j] - 0.5 + g.slope[j].abs() * radius[g.axis]
-        });
-        let a = [-u, -v, 0.];
-        let b = [1. + u, 1. + v, 0.];
-        self.add([a, [b[0], a[1], 0.], b], offsets, None, g.margin * 3.);
-        self.add([a, b, [a[0], b[1], 0.]], offsets, None, g.margin * 3.);
+        // The sheared box is a rectangle swept along the slope. Its two
+        // diagonal edges are parallel to that slope, so the perpendicular
+        // projection is independent of the depth within the cell.
+        let u = (g.axis + 1) % 3;
+        let v = (g.axis + 2) % 3;
+        let [du, dv] = [g.slope[u], g.slope[v]];
+        let pad = 3. * g.margin + 0.5 / N as f64 + 0.00001;
+        let x = radius[u] + pad;
+        let y = radius[v] + pad;
+        let half = |r: f64, d: f64| (r + d.abs() * radius[g.axis]) * N as f64;
+        let range =
+            |h: f64| (N as f64 * 0.5 - h).floor() as i32..=(N as f64 * 0.5 + h).floor() as i32;
+        for j in range(half(y, dv)) {
+            for i in range(half(x, du)) {
+                let a = (i as f64 + 0.5) / N as f64 - 0.5;
+                let b = (j as f64 + 0.5) / N as f64 - 0.5;
+                if a.abs() > x + du.abs() * radius[g.axis]
+                    || b.abs() > y + dv.abs() * radius[g.axis]
+                    || (a * dv - b * du).abs() > x * dv.abs() + y * du.abs()
+                {
+                    continue;
+                }
+                self.mark(i, j, offsets);
+            }
+        }
     }
     fn add(
         &mut self,
@@ -165,7 +182,6 @@ impl Model<'_> {
         // With spans < 3 the determinant error is below 1e-4. Include
         // the entire phase bin, and both windings for a thin triangle.
         let area = edge(a, b, c);
-        let bit = 1u64 << self.faces.len().min(63);
         let edges = [(a, b), (b, c), (c, a)].map(|(p, q)| {
             let span = (p[0] - q[0]).abs() + (p[1] - q[1]).abs();
             (p, q, span * (0.5 / N as f64 + error) + 0.0001)
@@ -189,15 +205,19 @@ impl Model<'_> {
                 if error <= 0.00001 && cutout.as_ref().is_some_and(|m| m.empty(p)) {
                     continue;
                 }
-                let n = N as i32;
-                let slot = (3 - x.div_euclid(n) + 7 * (3 - y.div_euclid(n))) as usize;
-                let phase = (x.rem_euclid(n) + n * y.rem_euclid(n)) as usize;
-                offsets[phase] |= 1 << slot;
-                if self.masked {
-                    Arc::get_mut(&mut self.masks).unwrap()[slot]
-                        .get_or_insert_with(|| Box::new([0; PHASES]))[phase] |= bit;
-                }
+                self.mark(x, y, offsets);
             }
+        }
+    }
+    fn mark(&mut self, x: i32, y: i32, offsets: &mut [u64; PHASES]) {
+        let n = N as i32;
+        let slot = (3 - x.div_euclid(n) + 7 * (3 - y.div_euclid(n))) as usize;
+        let phase = (x.rem_euclid(n) + n * y.rem_euclid(n)) as usize;
+        offsets[phase] |= 1 << slot;
+        if self.masked {
+            Arc::get_mut(&mut self.masks).unwrap()[slot]
+                .get_or_insert_with(|| Box::new([0; PHASES]))[phase] |=
+                1 << self.faces.len().min(63);
         }
     }
 }

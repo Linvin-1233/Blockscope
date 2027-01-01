@@ -47,6 +47,7 @@ impl LitematicFile {
 
 #[derive(Default)]
 struct Projection {
+    replaying: bool,
     slots: BTreeSet<usize>,
     layers: BTreeMap<usize, Option<(usize, usize)>>,
     tick_error: Option<LitematicError>,
@@ -75,6 +76,7 @@ impl Selection {
         };
         if replay {
             drop(root);
+            self.state.borrow_mut().replaying = true;
             root = decode()?;
         }
         if let Some(error) = self.state.borrow_mut().tick_error.take() {
@@ -217,7 +219,24 @@ impl NbtFilter for Fields<'_> {
         }
         let deferred = parent.get("Size").is_none() || parent.get("BlockStatePalette").is_none();
         *pending = deferred.then_some(offset);
+        // Only the last deferred field survives a duplicate key. Earlier
+        // occurrences have no layer hint and stay deferred even on replay.
         deferred && !v.state.borrow().layers.contains_key(&offset)
+    }
+
+    fn discard_long_array(self, name: &str) -> bool {
+        let Self::Region(v, _) = self else {
+            return false;
+        };
+        let state = v.state.borrow();
+        v.compact
+            && name == "BlockStates"
+            && !state.replaying
+            && (!state.layers.is_empty() || !state.slots.is_empty())
+    }
+
+    fn verified_long_array(self, name: &str) -> bool {
+        matches!(self, Self::Region(v, _) if name == "BlockStates" && v.state.borrow().replaying)
     }
 
     fn repetitions(&self, parent: &NbtCompound, name: &str) -> Option<(usize, usize)> {
@@ -228,7 +247,7 @@ impl NbtFilter for Fields<'_> {
             return None;
         }
         match offset {
-            Some(offset) => v.state.borrow().layers[offset],
+            Some(offset) => v.state.borrow().layers.get(offset).copied().flatten(),
             None => layer_pattern(parent),
         }
     }

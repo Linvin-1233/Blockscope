@@ -24,6 +24,7 @@ struct Layer {
     large: bool,
 }
 pub(super) struct Packet {
+    pub(super) sky: u8,
     pub(super) radius: Point,
     pub(super) span: [i64; 2],
     sample: usize,
@@ -54,6 +55,7 @@ pub(super) struct Packet {
 impl Packet {
     pub(super) fn new(side: usize) -> Self {
         Self {
+            sky: 0,
             span: [0; 2],
             radius: [0.; 3],
             sample: 0,

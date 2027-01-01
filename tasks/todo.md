@@ -1,3 +1,14 @@
+## CPU stills on large terrain
+
+- [x] Measure cell visits, decode time and retained storage.
+  Of 3.28 billion probes, 2.83 billion found no drawable faces and 273 million
+  missed all regions. Packed states occupied 3.11 GB after two decode passes.
+- [x] Reduce redundant work while preserving exact samples and repeated regions.
+- [x] Compare 4K output, time and RSS on real scenes and run final checks.
+  Palace cell visits fell to 556 million. CPU rendering took 34% of baseline
+  on the 9900X and 37% on M5. Decoded images matched across all 96 UHD views
+  and the 60-file corpus. Some small cases had higher measured RSS.
+
 ## Direct PNG output
 
 - [x] Share local client selection with the viewer.
@@ -3247,3 +3258,4 @@ alpha. The remote workspace check, build, and GPU-feature Clippy passed.
 - [x] Check work across zoom, glass depth, material edits and sparse distances.
 - [x] Compare decoded pixels, time and memory, then update streaming documentation.
 - [x] Charge only sampled pages and keep separated axial material changes local. Check doubling and single edits through full replacement.
+- [x] Preserve duplicate field and allocation limit behavior during block array replay.

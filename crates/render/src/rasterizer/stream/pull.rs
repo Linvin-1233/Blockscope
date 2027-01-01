@@ -70,6 +70,7 @@ struct Grid<'a> {
     palette: Vec<usize>,
     single_fraction: f64,
     offsets: [u64; PHASES],
+    extended: Option<Box<[u64; PHASES]>>,
     axis: usize,
     slope: Point,
     radius: Point,
@@ -236,6 +237,7 @@ impl StreamingRenderer<'_> {
             palette: vec![],
             single_fraction,
             offsets: [0; PHASES],
+            extended: None,
             axis,
             slope: d.map(|v| v / d[axis]),
             radius: [0.5; 3],
@@ -249,6 +251,8 @@ impl StreamingRenderer<'_> {
         let mut mask_bytes = 0;
         let mut cube_cached = false;
         let mut fallback = [0.; 3];
+        let mut ordinary = [0.; 3];
+        let mut extended = None;
         let mut shapes = HashMap::<_, usize>::new();
         let empty_masks = Arc::new(std::array::from_fn(|_| None));
         let cached = prepared.and_then(|p| p.view_models());
@@ -347,16 +351,21 @@ impl StreamingRenderer<'_> {
                 for (dst, bits) in offsets.iter_mut().zip(own) {
                     *dst |= bits;
                 }
-            } else if use_phases
-                && g.margin < 0.01
-                && !m.local
-                && (dynamic || !m.faces.is_empty())
-                && (0..3).any(|j| m.radius[j] > fallback[j])
+            } else if use_phases && g.margin < 0.01 && !m.local && (dynamic || !m.faces.is_empty())
             {
-                for (r, old) in m.radius.iter().zip(&mut fallback) {
-                    *old = r.max(*old);
+                // Widen the search only in packets covered by protruding bricks.
+                let (radius, bits) = if m.radius.iter().any(|&r| r > 0.50001) {
+                    let wide = extended.get_or_insert_with(|| Box::new([0; PHASES]));
+                    (&mut fallback, wide.as_mut())
+                } else {
+                    (&mut ordinary, &mut offsets)
+                };
+                if (0..3).any(|j| m.radius[j] > radius[j]) {
+                    for (r, old) in m.radius.iter().zip(&mut *radius) {
+                        *old = r.max(*old);
+                    }
+                    m.include_cell(&g, *radius, bits);
                 }
-                m.include_cell(&g, fallback, &mut offsets);
             }
             g.large_glass |= m
                 .faces
@@ -367,6 +376,12 @@ impl StreamingRenderer<'_> {
             }
             g.models.push(m);
         }
+        if let Some(wide) = &mut extended {
+            for (bits, ordinary) in wide.iter_mut().zip(offsets) {
+                *bits |= ordinary;
+            }
+        }
+        g.extended = extended;
         g.offsets = offsets;
         if axial {
             g.columns = Some(packet::columns::Columns::new(&g));
@@ -441,7 +456,7 @@ impl StreamingRenderer<'_> {
                 };
                 let y = strip * rows;
                 for x in (0..w).step_by(rows) {
-                    (packet.span, packet.radius) = g.space.at(x / rows, strip);
+                    (packet.span, packet.radius, packet.sky) = g.space.at(x / rows, strip);
                     if packet.span[0] >= packet.span[1]
                         && g.entities.is_none()
                         && g.overhangs.is_none()

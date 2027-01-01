@@ -529,6 +529,11 @@ impl<'a> Decoder<'a> {
         self.append_words(Vec::with_capacity(available), len, convert)
     }
 
+    fn word_batch<const N: usize>(&mut self, remaining: usize) -> Result<&[u8], NbtError> {
+        let count = (self.data.ensure(self.pos, N)? / N).max(1).min(remaining);
+        self.read_exact(count * N)
+    }
+
     fn append_words<const N: usize, T>(
         &mut self,
         mut dst: Vec<T>,
@@ -536,10 +541,8 @@ impl<'a> Decoder<'a> {
         convert: impl Fn([u8; N]) -> T,
     ) -> Result<Vec<T>, NbtError> {
         while dst.len() < len {
-            let count = (self.data.ensure(self.pos, N)? / N)
-                .max(1)
-                .min(len - dst.len());
-            let bytes = self.read_exact(count * N)?;
+            let bytes = self.word_batch::<N>(len - dst.len())?;
+            let count = bytes.len() / N;
             reserve_batch(&mut dst, count, len);
             dst.extend(bytes.as_chunks::<N>().0.iter().copied().map(&convert));
         }
