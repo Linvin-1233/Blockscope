@@ -1,6 +1,62 @@
 use super::*;
 use blockscope_mesh::ResolvedBlock;
 
+impl Footprint {
+    pub(super) fn new(g: &Grid, offsets: [u64; PHASES], extent: f64, key: bins::Key) -> Self {
+        let mut rows = [0u32; N];
+        let mut stripes = [0; 2];
+        for (phase, &bits) in offsets.iter().enumerate() {
+            if bits != 0 {
+                rows[phase / N] |= 1 << (phase % N);
+                stripes[0] |= 1 << (phase % N);
+                stripes[1] |= 1 << (phase / N);
+            }
+        }
+        // Translate the occupied bins back along the ray. A translated
+        // bin can straddle its neighbors, including across phase zero.
+        // Include rounding of both evaluations of the sheared ray.
+        let mut table = offsets;
+        let mut pending = rows.map(|r| !r);
+        let step = g.camera.forward()[g.axis].signum();
+        let drift = [1, 2].map(|j| g.slope[(g.axis + j) % 3] * step * N as f64);
+        let canvas = g.options.internal_width().max(g.options.internal_height());
+        let error =
+            128. * f64::EPSILON * N as f64 * (1. + extent + f64::from(canvas) / g.camera.scale());
+        for n in 1..=N {
+            let [xs, ys] = drift.map(|v| {
+                let d = n as f64 * v;
+                (d - error).floor() as i64..=(d + error).ceil() as i64
+            });
+            for (y, unseen) in pending.iter_mut().enumerate() {
+                if *unseen == 0 {
+                    continue;
+                }
+                let mut hits = 0;
+                for dy in ys.clone() {
+                    let row = rows[(y as i64 + dy).rem_euclid(N as i64) as usize];
+                    for dx in xs.clone() {
+                        hits |= row.rotate_right(dx as u32);
+                    }
+                }
+                // Slot masks occupy only 49 bits. Negative entries in
+                // empty bins encode the next possible occupied layer.
+                let mut write = if n == N { *unseen } else { *unseen & hits };
+                *unseen &= !write;
+                while write != 0 {
+                    table[y * N + write.trailing_zeros() as usize] = (-(n as i64)) as u64;
+                    write &= write - 1;
+                }
+            }
+        }
+        Self {
+            offsets: g.bins.pack(table),
+            stripes,
+            union: offsets.iter().fold(0, |a, b| a | b),
+            key,
+        }
+    }
+}
+
 pub(super) enum Ids<'a> {
     Single(HashMap<&'a BlockStateKey, usize>),
     Shared(&'a HashMap<BlockStateKey, usize>),
@@ -42,16 +98,8 @@ impl std::ops::Index<&BlockStateKey> for Ids<'_> {
 }
 
 impl<'a> Model<'a> {
-    pub(super) fn prepare(
-        &mut self,
-        r: &Grid<'a>,
-        block: &ResolvedBlock,
-        axis: usize,
-        offsets: &mut [u64; PHASES],
-    ) {
+    pub(super) fn prepare(&mut self, r: &Grid<'a>, block: &ResolvedBlock) {
         let camera = &r.camera;
-        let d = camera.forward();
-        let slope = d.map(|v| v / d[axis]);
         let visible = |q: &blockscope_mesh::ModelQuad| {
             crate::rasterizer::project::visible_normal(camera, q.normal, r.textures, q.texture)
                 .is_some()
@@ -63,46 +111,10 @@ impl<'a> Model<'a> {
                 continue;
             }
             let uv = q.uv.map(|uv| decode_uv(encode_uv(uv)));
-            let alpha = r
-                .textures
-                .filter(|_| {
-                    layer == RenderLayer::Cutout
-                        && r.options.texture_filter == blockscope_material::TextureFilter::Nearest
-                        && camera.scale() >= 0.001
-                })
-                .and_then(|t| t.nearest16(q.texture));
             let vertices = q.vertices.map(|v| v.map(|x| x / 16.));
-            let points = vertices.map(|p| {
-                let h = f64::from(p[axis]) - 0.5;
-                let shear = |a: usize| f64::from(p[a]) - slope[a] * h;
-                [shear((axis + 1) % 3), shear((axis + 2) % 3), 0.]
-            });
             for p in vertices {
                 for j in 0..3 {
                     self.radius[j] = self.radius[j].max((f64::from(p[j]) - 0.5).abs());
-                }
-            }
-            if self.radius.iter().any(|&v| v > 0.50001) {
-                self.masked = false;
-            }
-            if self.masked {
-                for ix in [[0, 1, 2], [0, 2, 3]] {
-                    // Coincident vertices remain identical after page packing
-                    // and projection; their triangle always has zero area.
-                    let [p, q, s] = ix.map(|i| vertices[i]);
-                    if p == q || q == s || s == p {
-                        continue;
-                    }
-                    let tri = ix.map(|i| points[i]);
-                    let mask = alpha.and_then(|texels| Cutout::new(tri, ix.map(|i| uv[i]), texels));
-                    let error = if layer == RenderLayer::Translucent
-                        || r.options.precision == RenderPrecision::Fast
-                    {
-                        r.margin * 3.
-                    } else {
-                        0.00001
-                    };
-                    self.add(tri, offsets, mask, error);
                 }
             }
             let color = if q.texture == NO_TEXTURE {
@@ -140,7 +152,39 @@ impl<'a> Model<'a> {
         }
     }
 }
-impl Model<'_> {
+impl bins::Masks<'_> {
+    pub(super) fn project(&mut self, g: &Grid, m: &Model, offsets: &mut [u64; PHASES]) {
+        let axis = g.axis;
+        for (i, f) in m.faces.iter().enumerate() {
+            self.face = i;
+            let alpha = f
+                .texture
+                .filter(|_| f.cutout && g.camera.scale() >= 0.001)
+                .and_then(|t| t.texels);
+            let points = f.vertices.map(|p| {
+                let h = f64::from(p[axis]) - 0.5;
+                let shear = |a: usize| f64::from(p[a]) - g.slope[a] * h;
+                [shear((axis + 1) % 3), shear((axis + 2) % 3), 0.]
+            });
+            for ix in [[0, 1, 2], [0, 2, 3]] {
+                let [p, q, s] = ix.map(|i| f.vertices[i]);
+                if p == q || q == s || s == p {
+                    continue;
+                }
+                let tri = ix.map(|i| points[i]);
+                let mask = alpha.and_then(|texels| Cutout::new(tri, ix.map(|i| f.uv[i]), texels));
+                let error = if f.glass || g.options.precision == RenderPrecision::Fast {
+                    g.margin * 3.
+                } else {
+                    0.00001
+                };
+                self.add(tri, offsets, mask, error);
+            }
+        }
+        if m.dynamic {
+            self.include_cell(g, m.radius, offsets);
+        }
+    }
     // Sloped tops can cover any part of the projected unit cube.
     pub(super) fn include_cell(&mut self, g: &Grid, radius: Point, offsets: &mut [u64; PHASES]) {
         // The sheared box is a rectangle swept along the slope. Its two
@@ -214,11 +258,7 @@ impl Model<'_> {
         let slot = (3 - x.div_euclid(n) + 7 * (3 - y.div_euclid(n))) as usize;
         let phase = (x.rem_euclid(n) + n * y.rem_euclid(n)) as usize;
         offsets[phase] |= 1 << slot;
-        if self.masked {
-            Arc::get_mut(&mut self.masks).unwrap()[slot]
-                .get_or_insert_with(|| Box::new([0; PHASES]))[phase] |=
-                1 << self.faces.len().min(63);
-        }
+        self.record(slot, phase);
     }
 }
 

@@ -5,7 +5,7 @@ use blockscope_material::{Texture, TextureFilter, TextureSet};
 pub(in crate::rasterizer) struct Sampler<'a> {
     texture: &'a Texture,
     filter: TextureFilter,
-    texels: Option<&'a [[f32; 4]; 256]>,
+    pub(in crate::rasterizer) texels: Option<&'a [[f32; 4]; 256]>,
 }
 
 impl<'a> Sampler<'a> {

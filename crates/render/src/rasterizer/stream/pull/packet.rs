@@ -1,4 +1,5 @@
 use super::*;
+mod beam;
 pub(super) mod columns;
 #[path = "entities.rs"]
 pub(super) mod entities;
@@ -24,6 +25,9 @@ struct Layer {
     large: bool,
 }
 pub(super) struct Packet {
+    lanes: Vec<beam::Lane>,
+    pub(super) occupied: u32,
+    pub(super) shape: u16,
     pub(super) sky: u8,
     pub(super) radius: Point,
     pub(super) span: [i64; 2],
@@ -55,6 +59,9 @@ pub(super) struct Packet {
 impl Packet {
     pub(super) fn new(side: usize) -> Self {
         Self {
+            lanes: Vec::new(),
+            occupied: 0,
+            shape: 0,
             sky: 0,
             span: [0; 2],
             radius: [0.; 3],
@@ -535,6 +542,11 @@ impl Packet {
                         } else {
                             [1.; 4]
                         };
+                        // A transparent cutout cannot need AO or tint. Portal
+                        // effects replace the sampled alpha as well as RGB.
+                        if f.cutout && texel[3] == 0. && f.portal.is_none() {
+                            continue;
+                        }
                         let col = colors.get_or_insert_with(|| g.colors(f, p));
                         let color = if let Some(effect) = f.portal {
                             g.camera

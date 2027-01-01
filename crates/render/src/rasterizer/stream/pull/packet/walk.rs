@@ -20,18 +20,31 @@ impl Packet {
             (x.abs() * (w - 1) as f64 + y.abs() * (h - 1) as f64) * 0.5 / g.camera.scale()
         };
         let radius = self.radius;
-        let offsets = if radius == [0.50001; 3] {
+        let footprint = self
+            .shape
+            .checked_sub(1)
+            .and_then(|i| g.footprints.get(i as usize));
+        let offsets: &[u64] = if let Some(table) = footprint {
+            &table.offsets
+        } else if radius == [0.50001; 3] {
             &g.offsets
         } else {
             g.extended.as_deref().unwrap_or(&g.offsets)
         };
-        let masked = w == 1 && h == 1 && g.single_fraction > 0. && g.margin < 0.01 && !self.reverse;
+        let masked = w == 1
+            && h == 1
+            && (self.shape != 0 || g.single_fraction > 0.)
+            && g.margin < 0.01
+            && !self.reverse;
         let r: Point = std::array::from_fn(|j| span(right[j], up[j]) + radius[j] - 0.5 + g.margin);
         let mut min = g.scene.bounds.min;
         let mut end = g.scene.bounds.max_exclusive;
         end[1] -= i64::from(self.sky);
         min[a] = self.span[0];
         end[a] = self.span[1];
+        if masked && footprint.is_some_and(|f| f.clear(g, o, self.span)) {
+            return;
+        }
         let mut near = f64::NEG_INFINITY;
         let mut far = f64::INFINITY;
         for j in 0..3 {
@@ -61,15 +74,34 @@ impl Packet {
                 + 3. * g.margin
         };
         let (rx, ry) = (width(u), width(v));
+        // A radius below four spans at most eight integer owner centers.
+        let beam = footprint.filter(|_| !masked && !self.reverse && rx < 4. && ry < 4.);
+        if let Some(table) = beam {
+            self.start_beam(g, table);
+            if self.lanes.is_empty() {
+                return;
+            }
+        }
         if self.reverse {
             self.active[..h].fill(0);
             for &k in &self.overflow {
                 self.active[k / w] |= 1 << (k % w);
             }
-        } else {
+        } else if beam.is_none() {
             self.active[..h].fill(u32::MAX);
         }
         let columns = g.columns.as_ref().filter(|_| !self.reverse);
+        let direction = step >> 1;
+        let occupied = if step > 0 {
+            self.occupied
+        } else {
+            self.occupied.reverse_bits()
+        };
+        let mut gap = if columns.is_some() || occupied == u32::MAX {
+            i64::MAX
+        } else {
+            i64::MIN
+        };
         let b = 2usize.wrapping_sub(a);
         let range = |j: usize| {
             let r = if j == u { rx } else { ry };
@@ -81,6 +113,20 @@ impl Packet {
         }
         {
             while z >= min[a] && z < end[a] {
+                // In travel order both directions advance towards larger
+                // layer numbers. Seek once per occupied run, including
+                // when scene clipping starts the ray in the middle of air.
+                let layer = z ^ direction;
+                if layer >= gap {
+                    let word = occupied.rotate_right((layer >> 2) as u32);
+                    let empty = word.trailing_zeros();
+                    let start = (layer & !3) + i64::from(empty) * 4;
+                    gap = start + i64::from(word.rotate_right(empty).trailing_ones()) * 4;
+                    if empty != 0 {
+                        z = start ^ direction;
+                        continue;
+                    }
+                }
                 let dz = z as f64 + 0.5 - o[a];
                 let nearest = (dz * step as f64 - r[a] - 0.5) / d[a].abs() - g.depth_pad;
                 if self.reverse {
@@ -107,7 +153,21 @@ impl Packet {
                     let ix = (x * N as f64).floor() as i64;
                     let iy = (y * N as f64).floor() as i64;
                     let phase = (ix as usize & (N - 1)) + N * (iy as usize & (N - 1));
-                    let mut slots = offsets[phase];
+                    let bin = g.bins.index(phase);
+                    let mut slots = if let Some(table) = footprint {
+                        let local = offsets.get(bin).copied().unwrap_or(table.union);
+                        if (local as i64) < 0 {
+                            local
+                        } else {
+                            local & g.offsets[phase]
+                        }
+                    } else {
+                        offsets[phase]
+                    };
+                    if (slots as i64) < 0 {
+                        skip = -(slots as i64);
+                        slots = 0;
+                    }
                     while slots != 0 {
                         let slot = slots.trailing_zeros() as usize;
                         slots &= slots - 1;
@@ -121,11 +181,11 @@ impl Packet {
                         s.cells += 1;
                         let Some(id) = g.lookup(p) else { continue };
                         let m = &g.models[id];
-                        if m.local {
+                        if !m.in_grid {
                             continue;
                         }
                         let mask = if m.masked {
-                            m.masks[slot].as_ref().map_or(0, |t| t[phase])
+                            g.bins.faces(m.masks, slot, bin)
                         } else {
                             u64::MAX
                         };
@@ -136,23 +196,48 @@ impl Packet {
                 } else {
                     // Once a hit is in front of the entire slice, later
                     // triangles cannot win this sample, even on a tie.
-                    if !self.reverse && w > 1 && self.remaining < w * h {
+                    if beam.is_none() && !self.reverse && w > 1 && self.remaining < w * h {
                         self.retire(nearest);
                     }
                     let x0 = ((x - rx + 0.5).floor() as i64).max(min[u]);
                     let x1 = ((x + rx - 0.5).floor() as i64).min(end[u] - 1);
                     let y0 = ((y - ry + 0.5).floor() as i64).max(min[v]);
                     let y1 = ((y + ry - 0.5).floor() as i64).min(end[v] - 1);
-                    for b in y0..=y1 {
-                        p[v] = b;
-                        for c in x0..=x1 {
-                            p[u] = c;
+                    if let Some(table) = beam {
+                        let (mut cells, masks, next) =
+                            self.candidates(g, table, z, layer, nearest, [x0, x1, y0, y1]);
+                        if next == i64::MAX {
+                            break;
+                        }
+                        skip = next - layer;
+                        while cells != 0 {
+                            let i = cells.trailing_zeros() as usize;
+                            cells &= cells - 1;
+                            p[u] = x0 + (i % 8) as i64;
+                            p[v] = y0 + (i / 8) as i64;
                             s.cells += 1;
                             if let Some(id) = g.lookup(p)
-                                && !g.models[id].local
-                                && (g.models[id].dynamic || !g.models[id].faces.is_empty())
+                                && g.models[id].in_grid
                             {
-                                self.cell::<false>(g, p, id, u64::MAX, s, surfaces);
+                                let mask = if g.models[id].shape == self.shape {
+                                    masks[i]
+                                } else {
+                                    u64::MAX
+                                };
+                                self.cell::<false>(g, p, id, mask, s, surfaces);
+                            }
+                        }
+                    } else {
+                        for b in y0..=y1 {
+                            p[v] = b;
+                            for c in x0..=x1 {
+                                p[u] = c;
+                                s.cells += 1;
+                                if let Some(id) = g.lookup(p)
+                                    && g.models[id].in_grid
+                                {
+                                    self.cell::<false>(g, p, id, u64::MAX, s, surfaces);
+                                }
                             }
                         }
                     }

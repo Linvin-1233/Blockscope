@@ -1,4 +1,5 @@
 use super::*;
+mod local;
 use blockscope_scene::Scene;
 thread_local! { pub(crate) static INDEX_BYTES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
 
@@ -65,6 +66,57 @@ fn cutout() -> (tempfile::TempDir, blockscope_material::MaterialSet) {
     let mut source = blockscope_material::AssetSource::new();
     source.add_dir(dir.path()).unwrap();
     (dir, blockscope_material::MaterialSet::open(source).unwrap())
+}
+
+#[test]
+fn gaps_between_posts_do_not_keep_whole_packets_alive() {
+    struct Posts;
+    impl BlockCatalog for Posts {
+        fn resolve(&self, state: &BlockStateKey) -> ResolvedBlock {
+            let mut block = ColorBlockCatalog::default().resolve(state);
+            if state.name == "test:posts" {
+                block.layer = blockscope_mesh::RenderLayer::Cutout;
+                let model = Arc::make_mut(&mut block.model);
+                model.is_full_cube = false;
+                let cube = std::mem::take(&mut model.quads);
+                for offset in [3., 9.] {
+                    for mut q in cube.clone() {
+                        q.cullface = None;
+                        for [x, y, z] in &mut q.vertices {
+                            *x = offset + *x / 8.;
+                            *z = offset + *z / 8.;
+                            *y *= 0.5;
+                        }
+                        model.quads.push(q);
+                    }
+                }
+            }
+            block
+        }
+    }
+    let mut o = view(384, 216);
+    o.yaw = 45.;
+    o.elevation = 30.;
+    let sample = |first| {
+        let mut values = vec![0; 48 * 20 * 48];
+        values[0] = first;
+        let scene = support::scene(vec![support::region(
+            "posts",
+            [0; 3],
+            [48, 20, 48],
+            &["test:posts", "minecraft:stone"],
+            &values,
+        )]);
+        StreamingRenderer::pull(&scene, &o, &Posts, &TextureSet::new(), None).unwrap();
+        let w = work();
+        let [_, faces, tests, ..] = WORK.get();
+        assert!(
+            tests > 0 && faces < u64::from(o.width * o.height),
+            "{faces} faces"
+        );
+        w
+    };
+    continuous(sample(0), sample(1));
 }
 
 #[test]

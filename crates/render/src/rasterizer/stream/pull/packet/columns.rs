@@ -403,7 +403,7 @@ impl Packet {
                             if mask != 0 {
                                 self.cell::<false>(g, p, id, mask, s, surfaces);
                             }
-                        } else if !m.local && (m.dynamic || !m.faces.is_empty()) {
+                        } else if m.in_grid {
                             self.coverage.pending[k as usize].push((p, id));
                             advance = 1;
                         }

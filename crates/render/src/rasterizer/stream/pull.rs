@@ -12,6 +12,7 @@ use blockscope_scene::BlockStateKey;
 use std::collections::HashMap;
 use std::sync::Arc;
 mod address;
+mod bins;
 mod count;
 use packet::entities;
 mod model;
@@ -37,17 +38,25 @@ struct Face<'a> {
     ao: bool,
 }
 struct Model<'a> {
+    shape: u16,
     repeatable: bool,
     backfaces: Vec<(Option<blockscope_mesh::FaceDirection>, RenderLayer)>,
     local: bool,
+    in_grid: bool,
     masked: bool,
     known: bool,
     dynamic: bool,
     pure_water: Option<bool>,
     faces: Vec<Face<'a>>,
-    masks: Arc<[Option<Box<[u64; PHASES]>>; 49]>,
+    masks: bins::Key,
     solid: bool,
     radius: Point,
+}
+struct Footprint {
+    offsets: Vec<u64>,
+    stripes: [u32; 2],
+    union: u64,
+    key: bins::Key,
 }
 struct Grid<'a> {
     columns: Option<packet::columns::Columns>,
@@ -70,6 +79,8 @@ struct Grid<'a> {
     palette: Vec<usize>,
     single_fraction: f64,
     offsets: [u64; PHASES],
+    bins: bins::Bins,
+    footprints: Vec<Footprint>,
     extended: Option<Box<[u64; PHASES]>>,
     axis: usize,
     slope: Point,
@@ -237,6 +248,8 @@ impl StreamingRenderer<'_> {
             palette: vec![],
             single_fraction,
             offsets: [0; PHASES],
+            bins: bins::Bins::new(),
+            footprints: vec![],
             extended: None,
             axis,
             slope: d.map(|v| v / d[axis]),
@@ -247,14 +260,7 @@ impl StreamingRenderer<'_> {
                 _ => [0.; 4],
             },
         };
-        let mut offsets = [0; PHASES];
-        let mut mask_bytes = 0;
-        let mut cube_cached = false;
-        let mut fallback = [0.; 3];
-        let mut ordinary = [0.; 3];
-        let mut extended = None;
-        let mut shapes = HashMap::<_, usize>::new();
-        let empty_masks = Arc::new(std::array::from_fn(|_| None));
+        let mut fallback = [0f64; 3];
         let cached = prepared.and_then(|p| p.view_models());
         let shared = cached
             .into_iter()
@@ -284,87 +290,54 @@ impl StreamingRenderer<'_> {
                 || (!b.occludes() && blockscope_mesh::needs_water_style(s))
                 || blockscope_mesh::EndPortalSurface::from_state(s)
                     == Some(blockscope_mesh::EndPortalSurface::Gateway);
-            let shape = use_phases.then(|| {
-                (
-                    dynamic,
-                    b.model
-                        .quads
-                        .iter()
-                        .map(|q| {
-                            let layer = q.layer.unwrap_or(b.layer);
-                            (
-                                q.vertices.map(|v| v.map(f32::to_bits)),
-                                q.normal.map(f32::to_bits),
-                                layer.index(),
-                                (layer == RenderLayer::Cutout)
-                                    .then(|| (q.texture, q.uv.map(|v| v.map(f32::to_bits)))),
-                            )
-                        })
-                        .collect::<Vec<_>>(),
-                )
-            });
-            let prior = shape.as_ref().and_then(|key| shapes.get(key)).copied();
+            // A small, free-standing surface can leave an open ray through
+            // every slice even when the projected cell fills the packet.
+            // Individual rays also need local offsets: a distant wide
+            // shape must not expand the search around a thin owner.
+            let porous = !axial
+                && scale < side as f64
+                && !dynamic
+                && !b.model.is_full_cube
+                && b.model.quads.iter().any(|q| q.cullface.is_none())
+                && b.model.quads.iter().all(|q| {
+                    q.layer.unwrap_or(b.layer) != RenderLayer::Translucent
+                        && q.vertices
+                            .iter()
+                            .all(|p| p.iter().all(|v| (0.0..=16.).contains(v)))
+                });
             let mut m = Model {
+                shape: 0,
                 repeatable: false,
                 backfaces: vec![],
                 local: false,
-                masked: use_phases
-                    && prior.is_none()
-                    && (mask_bytes < 4 << 20 || b.model.is_full_cube && !cube_cached)
-                    && g.margin < 0.01,
+                in_grid: false,
+                masked: (use_phases || porous) && g.margin < 0.01,
                 known: b.known,
                 dynamic,
                 pure_water: blockscope_mesh::is_pure_fluid(s)
                     .then(|| blockscope_mesh::needs_water_style(s)),
                 faces: vec![],
-                masks: if use_phases && prior.is_none() {
-                    Arc::new(std::array::from_fn(|_| None))
-                } else {
-                    Arc::clone(&empty_masks)
-                },
+                masks: bins::Key::default(),
                 solid: !s.is_air() && b.occludes(),
                 radius: [0.5; 3],
             };
-            let mut own = [0; PHASES];
             if !s.is_air() {
-                m.prepare(&g, b, axis, &mut own);
-            }
-            if dynamic && m.masked {
-                m.include_cell(&g, m.radius, &mut own);
+                m.prepare(&g, b);
             }
             m.local = m.radius.iter().any(|&r| r > 1.5);
-            m.repeatable = !dynamic
-                && m.radius.iter().all(|&r| r <= 0.50001)
+            m.in_grid = !m.local && (dynamic || !m.faces.is_empty());
+            let contained = m.radius.iter().all(|&r| r <= 0.50001);
+            m.masked &= contained && m.in_grid;
+            m.repeatable = !dynamic && contained
                 && !m.faces.is_empty()
-                && m.faces.len() <= u64::BITS as usize
+                // Only axial column coverage needs one bit per face.
+                // Phase masks use their final bit for the entire suffix.
+                && (!axial || m.faces.len() <= u64::BITS as usize)
                 && m.faces.iter().all(|f| !f.glass && f.portal.is_none());
-            if let Some(i) = prior {
-                let shared: &Model = g.models.get(i).unwrap();
-                m.masks = Arc::clone(&shared.masks);
-                m.masked = true;
-            } else if m.masked && !m.local {
-                cube_cached |= b.model.is_full_cube && !m.faces.is_empty();
-                mask_bytes += m.masks.iter().flatten().count() * PHASES * 8;
-                if let Some(key) = shape {
-                    shapes.insert(key, g.models.len());
-                }
-                for (dst, bits) in offsets.iter_mut().zip(own) {
-                    *dst |= bits;
-                }
-            } else if use_phases && g.margin < 0.01 && !m.local && (dynamic || !m.faces.is_empty())
-            {
-                // Widen the search only in packets covered by protruding bricks.
-                let (radius, bits) = if m.radius.iter().any(|&r| r > 0.50001) {
-                    let wide = extended.get_or_insert_with(|| Box::new([0; PHASES]));
-                    (&mut fallback, wide.as_mut())
-                } else {
-                    (&mut ordinary, &mut offsets)
-                };
-                if (0..3).any(|j| m.radius[j] > radius[j]) {
-                    for (r, old) in m.radius.iter().zip(&mut *radius) {
-                        *old = r.max(*old);
-                    }
-                    m.include_cell(&g, *radius, bits);
+            m.shape = u16::from(m.masked && porous && m.repeatable);
+            if use_phases && g.margin < 0.01 && !contained && !m.local {
+                for (r, old) in m.radius.iter().zip(&mut fallback) {
+                    *old = r.max(*old);
                 }
             }
             g.large_glass |= m
@@ -376,13 +349,12 @@ impl StreamingRenderer<'_> {
             }
             g.models.push(m);
         }
-        if let Some(wide) = &mut extended {
-            for (bits, ordinary) in wide.iter_mut().zip(offsets) {
-                *bits |= ordinary;
-            }
+        bins::build(&mut g, extent);
+        if fallback != [0.; 3] {
+            let mut wide = Box::new(g.offsets);
+            bins::Masks::default().include_cell(&g, fallback, &mut wide);
+            g.extended = Some(wide);
         }
-        g.extended = extended;
-        g.offsets = offsets;
         if axial {
             g.columns = Some(packet::columns::Columns::new(&g));
         }
@@ -398,20 +370,7 @@ impl StreamingRenderer<'_> {
         } else {
             g.address = address::Address::new(&g);
         }
-        g.space = if let Some(cached) = prepared.and_then(|p| p.occupancy()) {
-            space::Space::new(&g, side, cached)
-        } else {
-            let workers = Workers::new(if BARE_WASM {
-                1
-            } else {
-                worker_count(options.threads, usize::MAX)
-            });
-            let owned = blockscope_mesh::occupancy::Occupancy::build(scene, &workers, |s| {
-                let m = &g.models[g.ids[s]];
-                !m.local && m.radius.iter().any(|&r| r > 0.50001)
-            });
-            space::Space::new(&g, side, &owned)
-        };
+        g.space = space::Space::new(&g, side, prepared.and_then(|p| p.occupancy()));
         g.overhangs = pyramid::Overhangs::new(&g, side);
         if let Some(p) = supplement {
             g.entities = Some(match fixed_index {
@@ -456,7 +415,13 @@ impl StreamingRenderer<'_> {
                 };
                 let y = strip * rows;
                 for x in (0..w).step_by(rows) {
-                    (packet.span, packet.radius, packet.sky) = g.space.at(x / rows, strip);
+                    (
+                        packet.span,
+                        packet.radius,
+                        packet.sky,
+                        packet.shape,
+                        packet.occupied,
+                    ) = g.space.at(x / rows, strip);
                     if packet.span[0] >= packet.span[1]
                         && g.entities.is_none()
                         && g.overhangs.is_none()
@@ -566,7 +531,7 @@ impl StreamingRenderer<'_> {
             totals.tests,
             totals.projections,
             totals.reverse_cells,
-            mask_bytes as u64,
+            g.bins.bytes() as u64,
         ]);
         let tile = effective_tile_size(
             options.internal_width(),

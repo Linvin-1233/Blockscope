@@ -1,3 +1,13 @@
+## CPU stills: depth and palette boundaries
+
+- [x] Skip empty models before rasterization and keep packet candidates local at capacity.
+  Palace visits fell from 555,788,954 to 326,178,546 cells. An empty
+  phase budget leaves the original packet walk available.
+- [x] Keep quantized packet spans inside scene bounds.
+- [x] Preserve local gaps regardless of palette order and verify work and pixels.
+  All 251 corner edits had identical work in three palette orders. Decoded
+  RGBA matched across the review cases, 200 new seeds and 71 UHD inputs.
+
 ## CPU stills on large terrain
 
 - [x] Measure cell visits, decode time and retained storage.
@@ -3259,3 +3269,7 @@ alpha. The remote workspace check, build, and GPU-feature Clippy passed.
 - [x] Compare decoded pixels, time and memory, then update streaming documentation.
 - [x] Charge only sampled pages and keep separated axial material changes local. Check doubling and single edits through full replacement.
 - [x] Preserve duplicate field and allocation limit behavior during block array replay.
+- [x] Bound face work for rays through gaps in repeated small models.
+- [x] Compare decoded pixels, time and RSS with the terrain branch and audit pre-merge timings.
+- [x] Keep phase candidates local across edits, shared views and cutout projections.
+- [x] Evaluate interior air skipping and compare final CPU output, work, time and RSS.
