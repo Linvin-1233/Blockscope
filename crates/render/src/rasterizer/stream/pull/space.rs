@@ -9,6 +9,7 @@ pub(super) struct Space {
     across: usize,
     spans: Vec<[AtomicU32; 2]>,
     radii: Vec<AtomicU16>,
+    narrow: bool,
     sky: Vec<AtomicU8>,
     intervals: Vec<[i64; 2]>,
     base: i64,
@@ -25,7 +26,12 @@ impl Space {
         let spans: Vec<_> = (0..across * down)
             .map(|_| [AtomicU32::new(u32::MAX), AtomicU32::new(0)])
             .collect();
-        let radii: Vec<_> = if g.radius.iter().any(|&r| r > 0.50001) {
+        let narrow = g.narrow.is_some();
+        let mixed = narrow
+            && g.models
+                .iter()
+                .any(|m| !m.local && !m.porous && (m.dynamic || !m.faces.is_empty()));
+        let radii: Vec<_> = if mixed || g.radius.iter().any(|&r| r > 0.50001) {
             (0..across * down).map(|_| AtomicU16::new(0)).collect()
         } else {
             Vec::new()
@@ -45,9 +51,11 @@ impl Space {
                     return [base, base];
                 }
                 let mut pad = [0f64; 3];
+                let mut broad = false;
                 for (slot, key) in r.used_palette() {
                     let m = &g.models[g.palette.get(slot).copied().unwrap_or_else(|| g.ids[key])];
                     if !m.local {
+                        broad |= narrow && !m.porous && (m.dynamic || !m.faces.is_empty());
                         for (x, r) in pad.iter_mut().zip(m.radius) {
                             if r > 0.50001 {
                                 *x = x.max(r - 0.5);
@@ -57,7 +65,7 @@ impl Space {
                 }
                 let a = g.axis;
                 let end = r.max_exclusive().unwrap();
-                let project = |min: Pos, max: Pos, pad: Point| {
+                let project = |min: Pos, max: Pos, pad: Point, broad: bool| {
                     let hi: Pos = std::array::from_fn(|j| max[j].min(end[j]));
                     let center = g
                         .camera
@@ -85,7 +93,7 @@ impl Space {
                                 v.fetch_max(!empty, Relaxed);
                             }
                         }
-                        if pad != [0.; 3] {
+                        if pad != [0.; 3] || broad {
                             // Round each extent outwards, leaving a byte per packet
                             // for the guaranteed empty layers above its highest brick.
                             let bytes = pad.map(|v| (v * 31.).ceil() as u16);
@@ -93,7 +101,9 @@ impl Space {
                                 let _ = r.try_update(Relaxed, Relaxed, |old| {
                                     let new = (old & 31).max(bytes[0])
                                         | (old & (31 << 5)).max(bytes[1] << 5)
-                                        | (old >> 10).max(bytes[2]) << 10;
+                                        | ((old >> 10) & 31).max(bytes[2]) << 10
+                                        | (old & 0x8000)
+                                        | (u16::from(broad) << 15);
                                     (new != old).then_some(new)
                                 });
                             }
@@ -110,20 +120,25 @@ impl Space {
                 };
                 let repeated = r.states.word_pattern().1 > 1;
                 if repeated || r.used_palette().len() == 1 {
-                    project(r.origin, end, pad);
+                    project(r.origin, end, pad, broad);
                     return [r.origin[a], end[a]];
                 }
+                // Reusable occupancy predates the view-dependent masks.
+                // Without a per-brick proof keep the ordinary owner set.
+                let shared = broad && matches!(g.ids, model::Ids::Shared(_));
                 if !mask.occupied.is_empty() {
                     occupied(&workers, r, &mask.occupied, |lo, hi| {
-                        project(lo, hi, [0.; 3])
+                        project(lo, hi, [0.; 3], shared)
                     });
                 } else {
-                    project(r.origin, end, [0.; 3]);
+                    project(r.origin, end, [0.; 3], shared);
                 }
                 // Only bricks containing a protruding model need its extra
                 // footprint. Unit cubes elsewhere keep their own search radius.
-                if pad != [0.; 3] {
-                    occupied(&workers, r, &mask.protruding, |lo, hi| project(lo, hi, pad));
+                if pad != [0.; 3] || (broad && !shared) {
+                    occupied(&workers, r, &mask.protruding, |lo, hi| {
+                        project(lo, hi, pad, broad)
+                    });
                 }
                 [r.origin[a], end[a]]
             },
@@ -143,13 +158,14 @@ impl Space {
         Self {
             spans,
             radii,
+            narrow,
             sky,
             across,
             intervals: union,
             base,
         }
     }
-    pub(super) fn at(&self, x: usize, y: usize) -> ([i64; 2], Point, u8) {
+    pub(super) fn at(&self, x: usize, y: usize) -> ([i64; 2], Point, u8, bool) {
         let i = x + self.across * y;
         let radius = self.radii.get(i).map_or(0, |r| r.load(Relaxed));
         (
@@ -158,6 +174,7 @@ impl Space {
                 .map(|v| self.base + i64::from(v.load(Relaxed))),
             [0, 5, 10].map(|n| 0.50001 + f64::from((radius >> n) & 31) / 31.),
             !self.sky[i].load(Relaxed),
+            self.narrow && radius & 0x8000 == 0,
         )
     }
     #[inline]

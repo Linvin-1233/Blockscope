@@ -24,6 +24,7 @@ struct Layer {
     large: bool,
 }
 pub(super) struct Packet {
+    pub(super) narrow: bool,
     pub(super) sky: u8,
     pub(super) radius: Point,
     pub(super) span: [i64; 2],
@@ -55,6 +56,7 @@ pub(super) struct Packet {
 impl Packet {
     pub(super) fn new(side: usize) -> Self {
         Self {
+            narrow: false,
             sky: 0,
             span: [0; 2],
             radius: [0.; 3],
@@ -164,7 +166,8 @@ impl Packet {
             // Below one projected sample, neighboring rays may be entire
             // columns apart. Do not expand the intervening empty rectangle.
             let separated = (1. / g.camera.scale() - 1.).min(1.);
-            if phase < (g.single_fraction * (aspect * aspect).min(1.)).max(separated) {
+            if self.narrow || phase < (g.single_fraction * (aspect * aspect).min(1.)).max(separated)
+            {
                 let next = self.next;
                 self.w = 1;
                 self.h = 1;

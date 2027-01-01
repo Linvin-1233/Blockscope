@@ -20,18 +20,46 @@ impl Packet {
             (x.abs() * (w - 1) as f64 + y.abs() * (h - 1) as f64) * 0.5 / g.camera.scale()
         };
         let radius = self.radius;
-        let offsets = if radius == [0.50001; 3] {
+        let offsets = if self.narrow {
+            g.narrow.as_deref().unwrap()
+        } else if radius == [0.50001; 3] {
             &g.offsets
         } else {
             g.extended.as_deref().unwrap_or(&g.offsets)
         };
-        let masked = w == 1 && h == 1 && g.single_fraction > 0. && g.margin < 0.01 && !self.reverse;
+        let masked = w == 1
+            && h == 1
+            && (self.narrow || g.single_fraction > 0.)
+            && g.margin < 0.01
+            && !self.reverse;
         let r: Point = std::array::from_fn(|j| span(right[j], up[j]) + radius[j] - 0.5 + g.margin);
         let mut min = g.scene.bounds.min;
         let mut end = g.scene.bounds.max_exclusive;
         end[1] -= i64::from(self.sky);
         min[a] = self.span[0];
         end[a] = self.span[1];
+        if self.narrow && masked {
+            // Whole-cell translation preserves phase. Bound the drift from
+            // the nearest integer slope across every slice, including roundoff
+            // in the original multiply and add. An empty stripe rules out
+            // all owners regardless of the other transverse coordinate.
+            for (j, bits) in [u, v].into_iter().zip(g.stripes) {
+                if bits == u32::MAX {
+                    continue;
+                }
+                let slope = g.slope[j];
+                let t = min[a].unsigned_abs().max(end[a].unsigned_abs()) as f64;
+                let drift = t * (slope - slope.round()).abs()
+                    + 32. * f64::EPSILON * (1. + t + o[j].abs() + o[a].abs());
+                let x = o[j] + (0.5 - o[a]) * slope;
+                let bin = (x * N as f64).floor();
+                if (x - (bin + 0.5) / N as f64).abs() + drift < 0.5 / N as f64
+                    && bits & (1 << (bin as i64 as usize & (N - 1))) == 0
+                {
+                    return;
+                }
+            }
+        }
         let mut near = f64::NEG_INFINITY;
         let mut far = f64::INFINITY;
         for j in 0..3 {

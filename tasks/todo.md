@@ -3247,5 +3247,5 @@ alpha. The remote workspace check, build, and GPU-feature Clippy passed.
 - [x] Compare decoded pixels, time and memory, then update streaming documentation.
 - [x] Charge only sampled pages and keep separated axial material changes local. Check doubling and single edits through full replacement.
 - [x] Preserve duplicate field and allocation limit behavior during block array replay.
-- [ ] Bound face work for rays through gaps in repeated small models.
+- [x] Bound face work for rays through gaps in repeated small models.
 - [ ] Compare decoded pixels, time and RSS with the terrain branch and audit pre-merge timings.
