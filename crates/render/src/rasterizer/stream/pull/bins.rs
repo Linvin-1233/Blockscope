@@ -1,200 +1,238 @@
 use super::*;
+use std::hash::{Hash, Hasher};
 
-// A masked model is contained in its cell. Shearing along the dominant
-// axis can only reach the central 3x3 slots of the 7x7 search window.
-#[derive(Default)]
-pub(super) struct Masks {
-    slots: [Vec<u64>; 9],
+// Compare the actual projected inputs, borrowing faces instead of copying
+// every quad into another palette. Only cutout alpha can remove candidates.
+#[derive(PartialEq, Eq, Hash)]
+struct Shape<'a> {
+    dynamic: bool,
+    porous: bool,
+    faces: Geometry<'a>,
 }
 
-impl Masks {
-    pub(super) fn mark(&mut self, slot: usize, phase: usize, face: usize) {
-        let table = &mut self.slots[(slot / 7 - 2) * 3 + slot % 7 - 2];
-        if table.is_empty() {
-            table.resize(PHASES, 0);
+struct Geometry<'a>(&'a [Face<'a>]);
+impl Geometry<'_> {
+    fn inputs(&self) -> impl Iterator<Item = impl Hash + Eq> {
+        self.0.iter().map(|f| {
+            let alpha = f.texture.filter(|_| f.cutout).and_then(|s| s.texels);
+            (
+                f.vertices.map(|p| p.map(f32::to_bits)),
+                f.glass,
+                alpha.map(|t| (std::ptr::from_ref(t), f.uv.map(|p| p.map(f32::to_bits)))),
+            )
+        })
+    }
+}
+impl PartialEq for Geometry<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.inputs().eq(other.inputs())
+    }
+}
+impl Eq for Geometry<'_> {}
+impl Hash for Geometry<'_> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.0.len().hash(state);
+        for input in self.inputs() {
+            input.hash(state);
         }
-        table[phase] |= 1 << face.min(63);
     }
 }
 
-// Number bins in reverse Morton order. Removing the highest remaining
-// index joins two adjacent rectangles. Every prefix is a partition, so
-// we can spend the same number of bins on every table, one bin at a time.
-const fn order(mut phase: usize) -> usize {
-    let mut index = 0;
-    let mut n = N;
-    while n > 1 {
-        index = (index << 2) | ((phase & 1) << 1) | ((phase / N) & 1);
-        phase >>= 1;
-        n >>= 1;
-    }
-    index
-}
+// A cell sheared along the dominant axis reaches only the central 3x3
+// slots of the 7x7 search window. Overhangs use the wider offsets alone.
+type Tables = [Vec<u64>; 9];
+const BUDGET: usize = 4 << 20;
+const HEADER: usize = 2 * size_of::<Tables>() + 3 * size_of::<Footprint>() + 64;
 
-const ORDER: [usize; PHASES] = {
-    let mut map = [0; PHASES];
-    let mut i = 0;
-    while i < PHASES {
-        map[i] = order(i);
-        i += 1;
-    }
-    map
-};
-
-fn fold<const SKIPS: bool>(table: &mut Vec<u64>, bins: usize) {
-    if table.is_empty() {
-        return;
-    }
-    if table.len() == PHASES && bins < PHASES {
-        let mut packed = [0; PHASES];
-        for (&index, &bits) in ORDER.iter().zip(table.iter()) {
-            packed[index] = bits;
-        }
-        table.copy_from_slice(&packed);
-    }
-    while table.len() > bins.max(N) {
-        let bits = table.pop().unwrap();
-        let i = table.len();
-        let dst = &mut table[i ^ (1 << i.ilog2())];
-        // Negative footprint entries encode skips. Any candidate wins
-        // over a skip; two skips can only promise the shorter distance.
-        *dst = if !SKIPS || (bits | *dst) as i64 >= 0 {
-            bits | *dst
-        } else {
-            (bits as i64).max(*dst as i64) as u64
-        };
-    }
-    // Below a row of storage, retain a dispersed subset of the coarse
-    // bins. The remaining bins use the inline union of reachable slots.
-    table.truncate(bins);
-    table.shrink_to_fit();
-}
-
-// Keep the reachable slots inline even when no phase bins fit. The
-// low 17 bits cover rows 2..4 and columns 2..4 of the search window.
-#[derive(Clone, Copy, Default)]
+#[derive(Default, Clone, Copy)]
 pub(super) struct Key {
-    slots: u32,
     index: u32,
+    slots: u16,
 }
 
-impl Key {
-    pub(super) fn class(self) -> u16 {
-        let v = self.slots;
-        1 + ((v & 7) | ((v >> 4) & 56) | ((v >> 8) & 448)) as u16
+#[derive(Default)]
+pub(super) struct Masks<'a> {
+    bins: Option<&'a Bins>,
+    tables: Tables,
+    slots: u16,
+    pub(super) face: usize,
+}
+impl Masks<'_> {
+    pub(super) fn record(&mut self, slot: usize, phase: usize) {
+        let Some(bins) = self.bins else { return };
+        let i = (slot / 7 - 2) * 3 + slot % 7 - 2;
+        self.slots |= 1 << i;
+        let bin = bins.index(phase);
+        if bin < bins.width {
+            let table = &mut self.tables[i];
+            if table.is_empty() {
+                table.resize(bins.width, 0);
+            }
+            table[bin] |= 1 << self.face.min(63);
+        }
     }
 }
 
 pub(super) struct Bins {
-    masks: Vec<Box<[Vec<u64>]>>,
-    tables: usize,
+    masks: Vec<Tables>,
     width: usize,
     map: [u16; PHASES],
 }
 
 impl Bins {
-    pub(super) fn empty(&self) -> bool {
-        self.width == 0
-    }
     pub(super) fn new() -> Self {
         Self {
             masks: vec![],
-            tables: 0,
             width: PHASES,
             map: std::array::from_fn(|i| i as u16),
         }
     }
-
+    pub(super) fn empty(&self) -> bool {
+        self.width == 0
+    }
     #[inline]
     pub(super) fn index(&self, phase: usize) -> usize {
         self.map[phase] as usize
     }
-
     #[inline]
     pub(super) fn faces(&self, key: Key, slot: usize, bin: usize) -> u64 {
-        let slots = u64::from(key.slots) << 16;
-        let bit = 1u64 << slot;
-        if slots & bit == 0 {
+        let (x, y) = (slot % 7, slot / 7);
+        if !(2..=4).contains(&x) || !(2..=4).contains(&y) {
             return 0;
         }
+        let i = (y - 2) * 3 + x - 2;
         if bin >= self.width {
-            return u64::MAX;
+            return if key.slots & (1 << i) != 0 {
+                u64::MAX
+            } else {
+                0
+            };
         }
-        self.masks[key.index as usize][(slots & (bit - 1)).count_ones() as usize][bin]
+        self.masks[key.index as usize][i]
+            .get(bin)
+            .copied()
+            .unwrap_or(0)
     }
-
     #[cfg(test)]
     pub(super) fn bytes(&self) -> usize {
-        self.tables * self.width * 8
+        self.masks.len() * (HEADER + self.width * 10 * 8)
     }
-
-    pub(super) fn insert(
-        &mut self,
-        masks: Masks,
-        footprint: Option<Footprint>,
-        footprints: &mut Vec<Footprint>,
-    ) -> (Key, u16) {
-        let mut slots = 0u32;
-        let mut faces: Box<[_]> = masks
-            .slots
-            .into_iter()
-            .enumerate()
-            .filter_map(|(i, v)| {
-                if v.is_empty() {
-                    return None;
-                }
-                slots |= 1 << (i / 3 * 7 + i % 3);
-                Some(v)
-            })
-            .collect();
-        let key = Key {
-            slots,
-            index: self.masks.len() as u32,
-        };
-        self.tables += faces.len() + usize::from(footprint.is_some());
-        // Include table headers and both growing directories. Even a
-        // shape with no projected faces must fit its directory entry.
-        let headers = 24 * self.tables
-            + 64 * (self.masks.len() + 1)
-            + 64 * (footprints.len() + usize::from(footprint.is_some()));
-        let available = (4usize << 20).saturating_sub(headers) / 8;
-        let width = (available / self.tables.max(1)).min(PHASES);
-        if width == 0 || self.width == 0 {
-            self.width = 0;
-            self.masks = vec![];
-            *footprints = vec![];
-            return (key, u16::from(footprint.is_some()));
+    fn layout(&mut self, shapes: usize) {
+        // Reserve nine face tables and one offset table per shape.
+        // Reverse Morton order makes each removed index join adjacent
+        // rectangles. Below one row, keep a dispersed subset; unmapped
+        // phases still have the inline slot union and global offsets.
+        self.width = ((BUDGET / shapes).saturating_sub(HEADER) / 80).min(PHASES);
+        if self.width == PHASES {
+            return;
         }
-        if width < self.width {
-            for m in &mut self.masks {
-                for slot in m {
-                    fold::<false>(slot, width);
-                }
+        let n = self.width.max(N);
+        self.map = std::array::from_fn(|mut p| {
+            let mut i = 0;
+            for _ in 0..N.ilog2() {
+                i = (i << 2) | ((p & 1) << 1) | ((p / N) & 1);
+                p >>= 1;
             }
-            for f in &mut *footprints {
-                fold::<true>(&mut f.offsets, width);
+            i &= n.next_power_of_two() - 1;
+            if i >= n {
+                i ^= 1 << i.ilog2();
             }
-            self.width = width;
-            self.map = ORDER.map(|i| {
-                let j = i & (width.max(N).next_power_of_two() - 1);
-                if j < width.max(N) {
-                    j as u16
+            i as u16
+        });
+    }
+    pub(super) fn pack(&self, values: [u64; PHASES]) -> Vec<u64> {
+        if self.width == PHASES {
+            return values.to_vec();
+        }
+        let mut result = vec![i64::MIN as u64; self.width];
+        for (i, bits) in values.into_iter().enumerate() {
+            if let Some(dst) = result.get_mut(self.index(i)) {
+                // Any owner wins over an empty run. Two runs can only
+                // promise the shorter skip (stored as a negative number).
+                *dst = if (bits | *dst) as i64 >= 0 {
+                    bits | *dst
                 } else {
-                    (j ^ (1 << j.ilog2())) as u16
-                }
-            });
+                    (bits as i64).max(*dst as i64) as u64
+                };
+            }
         }
-        for slot in &mut faces {
-            fold::<false>(slot, width);
-        }
-        self.masks.push(faces);
-        let shape = if let Some(mut f) = footprint {
-            fold::<true>(&mut f.offsets, width);
-            footprints.push(f);
-            footprints.len() as u16
-        } else {
-            0
-        };
-        (key, shape)
+        result
     }
+}
+
+pub(super) fn build(g: &mut Grid, extent: f64) {
+    let mut ids = HashMap::new();
+    let mut unique = vec![];
+    for (i, m) in g.models.iter_mut().enumerate().filter(|(_, m)| m.masked) {
+        let shape = Shape {
+            dynamic: m.dynamic,
+            porous: m.shape != 0,
+            faces: Geometry(&m.faces),
+        };
+        m.masks.index = *ids.entry(shape).or_insert_with(|| {
+            unique.push(i);
+            (unique.len() - 1) as u32
+        });
+        if unique.len() > BUDGET / HEADER {
+            break;
+        }
+    }
+    drop(ids);
+    if unique.is_empty() {
+        return;
+    }
+    g.bins.layout(unique.len());
+    let workers = Workers::new(if BARE_WASM {
+        1
+    } else {
+        worker_count(g.options.threads, unique.len())
+    });
+    let offsets = Mutex::new([0; PHASES]);
+    let mut models = std::mem::take(&mut g.models);
+    let project = |m: &Model| {
+        let mut own = [0; PHASES];
+        let mut masks = Masks {
+            bins: Some(&g.bins),
+            ..Default::default()
+        };
+        masks.project(g, m, &mut own);
+        let gap = m.shape != 0 && own.contains(&0);
+        for (dst, bits) in offsets.lock().unwrap().iter_mut().zip(own) {
+            *dst |= bits;
+        }
+        (masks.tables, masks.slots, gap, own)
+    };
+    if g.bins.empty() {
+        // No directory fits. Equivalent slot unions can share one packet
+        // code; every model keeps its own nine bits without an allocation.
+        workers.for_each_mut(&mut models, |m| {
+            if m.masked {
+                let (_, slots, gap, _) = project(m);
+                m.masks.slots = slots;
+                m.shape = if gap { slots + 1 } else { 0 };
+            }
+        });
+    } else {
+        let entries = workers.map(unique, |_, i| {
+            let (tables, slots, gap, own) = project(&models[i]);
+            (tables, slots, gap.then(|| Footprint::new(g, own, extent)))
+        });
+        let mut keys = Vec::with_capacity(entries.len());
+        g.bins.masks.reserve_exact(entries.len());
+        for (tables, slots, footprint) in entries {
+            let shape = if let Some(f) = footprint {
+                g.footprints.push(f);
+                g.footprints.len() as u16
+            } else {
+                0
+            };
+            keys.push((slots, shape));
+            g.bins.masks.push(tables);
+        }
+        for m in models.iter_mut().filter(|m| m.masked) {
+            (m.masks.slots, m.shape) = keys[m.masks.index as usize];
+        }
+    }
+    g.models = models;
+    g.offsets = offsets.into_inner().unwrap();
 }

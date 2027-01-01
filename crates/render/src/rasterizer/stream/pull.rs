@@ -257,12 +257,7 @@ impl StreamingRenderer<'_> {
                 _ => [0.; 4],
             },
         };
-        let mut offsets = [0; PHASES];
-        let mut fallback = [0.; 3];
-        let mut ordinary = [0.; 3];
-        let mut extended = None;
-        let mut shapes = HashMap::<_, usize>::new();
-        let mut masks = bins::Masks::default();
+        let mut fallback = [0f64; 3];
         let cached = prepared.and_then(|p| p.view_models());
         let shared = cached
             .into_iter()
@@ -308,34 +303,12 @@ impl StreamingRenderer<'_> {
                             .iter()
                             .all(|p| p.iter().all(|v| (0.0..=16.).contains(v)))
                 });
-            let phases = use_phases || porous;
-            let shape = phases.then(|| {
-                (
-                    dynamic,
-                    porous,
-                    b.model
-                        .quads
-                        .iter()
-                        .map(|q| {
-                            let layer = q.layer.unwrap_or(b.layer);
-                            (
-                                q.vertices.map(|v| v.map(f32::to_bits)),
-                                q.normal.map(f32::to_bits),
-                                layer.index(),
-                                (layer == RenderLayer::Cutout)
-                                    .then(|| (q.texture, q.uv.map(|v| v.map(f32::to_bits)))),
-                            )
-                        })
-                        .collect::<Vec<_>>(),
-                )
-            });
-            let prior = shape.as_ref().and_then(|key| shapes.get(key)).copied();
             let mut m = Model {
                 shape: 0,
                 repeatable: false,
                 backfaces: vec![],
                 local: false,
-                masked: phases && prior.is_none() && g.margin < 0.01,
+                masked: (use_phases || porous) && g.margin < 0.01,
                 known: b.known,
                 dynamic,
                 pure_water: blockscope_mesh::is_pure_fluid(s)
@@ -345,58 +318,24 @@ impl StreamingRenderer<'_> {
                 solid: !s.is_air() && b.occludes(),
                 radius: [0.5; 3],
             };
-            let mut own = [0; PHASES];
             if !s.is_air() {
-                m.prepare(&g, b, axis, &mut own, &mut masks);
-            }
-            if dynamic && m.masked {
-                m.include_cell(&g, m.radius, &mut own, &mut masks);
+                m.prepare(&g, b);
             }
             m.local = m.radius.iter().any(|&r| r > 1.5);
-            m.repeatable = !dynamic
-                && m.radius.iter().all(|&r| r <= 0.50001)
+            let contained = m.radius.iter().all(|&r| r <= 0.50001);
+            m.masked &= contained && (dynamic || !m.faces.is_empty());
+            m.repeatable = !dynamic && contained
                 && !m.faces.is_empty()
-                && m.faces.len() <= u64::BITS as usize
+                // Only axial column coverage needs one bit per face.
+                // Phase masks use their final bit for the entire suffix.
+                && (!axial || m.faces.len() <= u64::BITS as usize)
                 && m.faces.iter().all(|f| !f.glass && f.portal.is_none());
-            if let Some(i) = prior {
-                let shared: &Model = g.models.get(i).unwrap();
-                if m.repeatable {
-                    m.shape = shared.shape;
-                }
-                m.masks = shared.masks;
-                m.masked = true;
-            } else if m.masked && !m.local {
-                if let Some(key) = shape {
-                    shapes.insert(key, g.models.len());
-                }
-                // Only split a packet if the conservative projection has
-                // actual gaps. Fast cutouts can cover every phase even
-                // when much of the texture is transparent.
-                let footprint = (porous && m.repeatable && own.contains(&0))
-                    .then(|| Footprint::new(&g, own, extent));
-                (m.masks, m.shape) =
-                    g.bins
-                        .insert(std::mem::take(&mut masks), footprint, &mut g.footprints);
-                for (dst, bits) in offsets.iter_mut().zip(own) {
-                    *dst |= bits;
-                }
-            } else if use_phases && g.margin < 0.01 && !m.local && (dynamic || !m.faces.is_empty())
-            {
-                // Widen the search only in packets covered by protruding bricks.
-                let (radius, bits) = if m.radius.iter().any(|&r| r > 0.50001) {
-                    let wide = extended.get_or_insert_with(|| Box::new([0; PHASES]));
-                    (&mut fallback, wide.as_mut())
-                } else {
-                    (&mut ordinary, &mut offsets)
-                };
-                if (0..3).any(|j| m.radius[j] > radius[j]) {
-                    for (r, old) in m.radius.iter().zip(&mut *radius) {
-                        *old = r.max(*old);
-                    }
-                    m.include_cell(&g, *radius, bits, &mut masks);
+            m.shape = u16::from(m.masked && porous && m.repeatable);
+            if use_phases && g.margin < 0.01 && !contained && !m.local {
+                for (r, old) in m.radius.iter().zip(&mut fallback) {
+                    *old = r.max(*old);
                 }
             }
-            masks = bins::Masks::default();
             g.large_glass |= m
                 .faces
                 .iter()
@@ -406,19 +345,11 @@ impl StreamingRenderer<'_> {
             }
             g.models.push(m);
         }
-        if let Some(wide) = &mut extended {
-            for (bits, ordinary) in wide.iter_mut().zip(offsets) {
-                *bits |= ordinary;
-            }
-        }
-        g.extended = extended;
-        g.offsets = offsets;
-        if g.bins.empty() {
-            for m in &mut g.models {
-                if m.shape != 0 {
-                    m.shape = m.masks.class();
-                }
-            }
+        bins::build(&mut g, extent);
+        if fallback != [0.; 3] {
+            let mut wide = Box::new(g.offsets);
+            bins::Masks::default().include_cell(&g, fallback, &mut wide);
+            g.extended = Some(wide);
         }
         if axial {
             g.columns = Some(packet::columns::Columns::new(&g));
