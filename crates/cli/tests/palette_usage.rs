@@ -16,10 +16,8 @@ fn fixture(palette: &[Vec<u8>], slot: i64) -> tempfile::NamedTempFile {
 }
 
 fn render(input: &Path, pack: &Path, mode: &str) -> (Value, Vec<u8>) {
-    let dir = tempfile::tempdir().unwrap();
-    let output = dir.path().join("render.png");
+    let output = pack.join("render.png");
     let result = run(&[
-        "render",
         input.to_str().unwrap(),
         "--resource-pack",
         pack.to_str().unwrap(),
@@ -44,10 +42,9 @@ fn render(input: &Path, pack: &Path, mode: &str) -> (Value, Vec<u8>) {
         "{mode}: {}",
         String::from_utf8_lossy(&result.stderr)
     );
-    (
-        serde_json::from_slice(&result.stdout).unwrap(),
-        std::fs::read(output).unwrap(),
-    )
+    let png = std::fs::read(&output).unwrap();
+    std::fs::remove_file(output).unwrap();
+    (serde_json::from_slice(&result.stdout).unwrap(), png)
 }
 
 #[test]

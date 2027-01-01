@@ -8,7 +8,7 @@ description: "实际后端字段、CPU/GPU 自动选择规则、计时语义与�
 ## 后端字段与计时
 
 ```sh
-blockscope render model.litematic --backend auto --output view.png --json
+blockscope model.litematic --backend auto --output view.png --json
 ```
 
 单张 PNG 的结果通过 `backendUsed` 报告实际后端；多视角数组中的每项及 `serve` 结果通过 `statistics.backendUsed` 报告。请求中的 `backend` 指定选择策略，不表示实际执行的渲染器。
@@ -20,11 +20,11 @@ blockscope bench model.litematic --backend cpu --threads 4 --iterations 5 --json
 blockscope bench model.litematic --backend gpu --threads 4 --iterations 5 --json
 ```
 
-`bench` 只解析一次文件（`parseMs`），准备好材质和取景范围后，每轮按 `render` 的默认路径流式构网、渲染并在内存中编码 PNG。`totalMs` 统计每轮构网、渲染（`renderMs`）和编码（`pngMs`）的耗时之和，不含一次性准备、进程启动和写文件。`meshMs` 包括解析后的准备时间和每轮构网耗时中位数，不要再加到 `totalMs` 上。`backend` 和 `mesh` 对应最后一轮。未保留完整网格，`meshBytes` 为 0；进程峰值内存见 `peakRssBytes`（若可用）。
+`bench` 只解析一次文件（`parseMs`），准备好材质和取景范围后，每轮按 `blockscope FILE` 的默认路径流式构网、渲染并在内存中编码 PNG。`totalMs` 统计每轮构网、渲染（`renderMs`）和编码（`pngMs`）的耗时之和，不含一次性准备、进程启动和写文件。`meshMs` 包括解析后的准备时间和每轮构网耗时中位数，不要再加到 `totalMs` 上。`backend` 和 `mesh` 对应最后一轮。未保留完整网格，`meshBytes` 为 0；进程峰值内存见 `peakRssBytes`（若可用）。
 
 默认原生 CPU 全帧流式静图的 `meshMs` 包含一次性准备。每个视角的索引构建、走访或逐页投影、统计及图像合成均计入 `renderMs`。 `mesh` 的方块计数按覆盖后的非空气格统计，详见[网格与几何](/zh/mesh-geometry)。
 
-第一轮可能包含 GPU 初始化。每张图单独启动进程的场景应测量整个 `render` 命令，以包含进程启动和文件输出。重复请求应测量[服务延迟](/zh/performance-preview)，连续相机运动应测量[交互帧耗时](/zh/performance-interactive)。
+第一轮可能包含 GPU 初始化。每张图单独启动进程的场景应测量整个 `blockscope FILE` 命令，以包含进程启动和文件输出。重复请求应测量[服务延迟](/zh/performance-preview)，连续相机运动应测量[交互帧耗时](/zh/performance-interactive)。
 
 ## 默认选择策略
 

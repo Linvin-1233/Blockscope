@@ -140,7 +140,6 @@ fn compare(args: &Args, name: &str, path: &Path) -> Result<()> {
             let mut cmd = Command::new(&binary);
             cmd.env("BLOCKSCOPE_STREAM_TIMING", "1")
                 .env("BLOCKSCOPE_COMPARE", "1")
-                .arg("render")
                 .arg(path)
                 .arg("--output")
                 .arg(&output)

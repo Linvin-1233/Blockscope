@@ -89,7 +89,6 @@ fn write_item_pack(root: &Path) {
 
 fn render_drop(input: &Path, pack: &Path, output: &Path) -> Output {
     run(&[
-        "render",
         input.to_str().unwrap(),
         "--assets",
         pack.to_str().unwrap(),
@@ -216,6 +215,7 @@ fn materials_and_dda_preserve_missing_item_resource_diagnostics() {
             "--json",
         ];
         if command == "render" {
+            args.remove(0);
             args.extend([
                 "--backend",
                 "dda",
@@ -276,7 +276,6 @@ fn real_10mb_stress_fixture_exceeds_default_entity_quads_and_renders_items() {
     let output_path = outputs.path().join("drop-stress.png");
 
     let output = run(&[
-        "render",
         fixture.to_str().unwrap(),
         "--force-limits",
         "--client-jar",

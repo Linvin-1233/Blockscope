@@ -11,7 +11,7 @@ Blockscope reads `.litematic` versions 1–7 on Windows, Linux, and macOS. It re
 | --- | --- |
 | Check the file, dimensions, regions, and diagnostics | `validate` for a summary, `inspect --json` for details and input and scene hashes |
 | Count blocks | `stats` counts each block state separately, including different orientations |
-| Preview a build or export a transparent PNG | `render` supports terminal previews, multiple orthographic views, lighting, and supersampling |
+| Preview a build or export a transparent PNG | `blockscope FILE` supports terminal previews, multiple orthographic views, lighting, and supersampling |
 | Find missing textures | `materials` reports resource-pack coverage |
 | Export a mesh | `mesh` writes OBJ or PLY. Choose PLY for vertex colors. Neither format embeds game textures. |
 | Orbit a build | `animate` moves the camera between keyframes and uses ffmpeg 4.4 or later to encode MP4 or GIF |
@@ -35,7 +35,7 @@ The service uses **protocol v6**. PNG jobs stream by default. Per-request conten
 
 ## GPU support and reproducibility
 
-A GPU is optional. `render` defaults to `--backend auto`. Windows, macOS, and Linux GNU releases support offscreen GPU rendering. Linux musl and WebAssembly builds use only the CPU.
+A GPU is optional. `blockscope FILE` defaults to `--backend auto`. Windows, macOS, and Linux GNU releases support offscreen GPU rendering. Linux musl and WebAssembly builds use only the CPU.
 
 Pixels can differ across GPUs and drivers. For byte comparisons, keep the same build, inputs, and assets and use `--backend cpu --precision exact`.
 

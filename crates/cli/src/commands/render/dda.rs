@@ -47,7 +47,9 @@ pub(super) fn run(
     scene: &Scene,
     options: &blockscope_render::RenderOptions,
     parse_ms: f64,
-    started: std::time::Instant,
+    mut summary: super::summary::Summary,
+    output: &std::path::Path,
+    (materials, label): (Option<blockscope_material::MaterialSet>, String),
 ) -> Result<(), CliError> {
     use blockscope_mesh::ColorBlockCatalog;
     use blockscope_render::{
@@ -63,7 +65,6 @@ pub(super) fn run(
     let limits = DdaLimits::from_mesh(&crate::mesh_limits(force), force)?;
     let error = |e: DdaError| CliError::input(e.to_string());
     let start = Instant::now();
-    let materials = crate::load_materials(&args.assets)?;
     let content = args.content.options();
     let snapshot = materials
         .as_ref()
@@ -140,11 +141,13 @@ pub(super) fn run(
     .map_err(error)?;
     let prepare_ms = start.elapsed().as_secs_f64() * 1000.;
     let start = Instant::now();
-    let stats = super::output::atomic_output(&args.output, |file| {
+    summary.draw = start;
+    let (stats, output) = super::output::atomic_output(output, args.output.is_some(), |file| {
         renderer.render(png_rows(file, layout)?).map_err(error)
     })?;
     let render_ms = start.elapsed().as_secs_f64() * 1000.;
-    let total_ms = started.elapsed().as_secs_f64() * 1000.;
+    let finished = Instant::now();
+    let total_ms = (finished - summary.started).as_secs_f64() * 1000.;
     let png_ms = stats.encode_time.as_secs_f64() * 1000.;
     #[cfg(feature = "diagnostics")]
     if std::env::var_os("BLOCKSCOPE_COMPARE").is_some() {
@@ -164,6 +167,7 @@ pub(super) fn run(
         println!(
             "{}",
             serde_json::json!({
+              "output":output.display().to_string(),
               "renderReport":crate::render_report_json(&report, "dda")?,
               "backendUsed":"dda","supplementalGeometry":supplemental_geometry,"width":options.width,"height":options.height,"supersample":options.supersample,"bandRows":layout.rows(),
               "ignoredBlockEntityNbt":args.limits.ignore_block_entity_nbt,"rays":stats.rays,"sectionsSkipped":stats.sections_skipped,
@@ -172,10 +176,21 @@ pub(super) fn run(
             })
         );
     } else {
-        crate::print_content_diagnostics(&report)?;
+        super::summary::warnings(&report, args.verbose)?;
+        if !args.verbose {
+            summary.print(
+                args,
+                std::iter::once(output.as_path()),
+                None,
+                &label,
+                finished,
+            );
+            return Ok(());
+        }
+        println!("textures: {label}");
         println!(
             "backend: dda (experimental CPU)\noutput: {}\nsize: {}x{}\nband rows: {}\nrays: {}\nindex bytes: {}",
-            args.output.display(),
+            output.display(),
             options.width,
             options.height,
             layout.rows(),

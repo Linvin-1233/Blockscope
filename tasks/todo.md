@@ -1,7 +1,9 @@
 ## CPU stills: depth and palette boundaries
 
 - [x] Keep quantized packet spans inside scene bounds.
-- [ ] Preserve local gaps regardless of palette order and verify work and pixels.
+- [x] Preserve local gaps regardless of palette order and verify work and pixels.
+  All 251 corner edits had identical work in three palette orders. Decoded
+  RGBA matched across the review cases, 200 new seeds and 71 UHD inputs.
 
 ## CPU stills on large terrain
 
@@ -13,6 +15,18 @@
   Palace cell visits fell to 556 million. CPU rendering took 34% of baseline
   on the 9900X and 37% on M5. Decoded images matched across all 96 UHD views
   and the 60-file corpus. Some small cases had higher measured RSS.
+
+## Direct PNG output
+
+- [x] Share local client selection with the viewer.
+- [x] Render by file, protect implicit paths and migrate CLI callers.
+- [x] Update bilingual examples and verify output and performance.
+- [x] Number implicit PNGs safely, including concurrent and multi-view output.
+- [x] Explain mismatches with game versions and verify the release CLI.
+- [x] Allow 4096-square local images on bounded CPU paths and document --ss.
+- [x] Show measured image summaries and provide path-only output.
+- [x] Propagate page limits to chest neighbors and explain local safety limits.
+- [x] Verify the release CLI, workspace checks and five paired S1 Heavy runs.
 
 ## Viewer loading (#67)
 

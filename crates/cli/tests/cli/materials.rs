@@ -11,8 +11,8 @@ fn render_with_assets_writes_textured_png() {
     let output_path = dir.path().join("textured.png");
 
     let output = run(&[
-        "render",
         path,
+        "--verbose",
         "--assets",
         pack.path().to_str().unwrap(),
         "--output",
@@ -80,7 +80,6 @@ fn missing_client_jar_exits_with_asset_error() {
     let output_path = dir.path().join("out.png");
 
     let output = run(&[
-        "render",
         path,
         "--client-jar",
         "does-not-exist.jar",

@@ -6,10 +6,11 @@ description: "Render Minecraft schematics, count blocks, and export camera anima
 Blockscope reads `.litematic` files without running Minecraft. After [installation](/user/getting-started), run the following command from the schematic's directory, replacing `model.litematic` with the input filename:
 
 ```sh
-blockscope render model.litematic --views 45,225 --output view.png
+blockscope model.litematic
+blockscope model.litematic --views 45,225 --output view.png
 ```
 
-The command renders two views 180° apart and writes `view-45.png` and `view-225.png`.
+The source build writes `model.png` first. On v0.6.1, insert `render` before the filename. The second command renders two views 180° apart and writes `view-45.png` and `view-225.png`.
 
 <CardGroup cols={2}>
   <Card title="Installation and quick start" icon="download" href="/user/getting-started">

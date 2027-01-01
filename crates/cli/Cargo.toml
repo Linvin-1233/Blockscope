@@ -71,8 +71,9 @@ zlib-rs = "0.6"
 png.workspace = true
 
 [dev-dependencies]
+zip.workspace = true
 blockscope-nbt = { path = "../nbt", version = "0.6.1" }
 
 [target.'cfg(windows)'.dependencies]
 mimalloc = "=0.1.48"
-windows-sys = { workspace = true, features = ["Win32_System_SystemInformation", "Win32_System_Threading"] }
+windows-sys = { workspace = true, features = ["Win32_System_SystemInformation", "Win32_System_Threading", "Win32_System_ProcessStatus"] }

@@ -6,10 +6,11 @@ description: "渲染 Minecraft 投影、统计方块用量并导出相机动画�
 Blockscope 读取 `.litematic` 文件，无需运行 Minecraft。[安装后](/zh/user/getting-started)，在投影文件所在目录执行以下命令，将 `model.litematic` 替换为输入文件名：
 
 ```sh
-blockscope render model.litematic --views 45,225 --output view.png
+blockscope model.litematic
+blockscope model.litematic --views 45,225 --output view.png
 ```
 
-该命令渲染相差 180° 的两个视角，输出 `view-45.png` 和 `view-225.png`。
+源码版第一条命令生成 `model.png`。v0.6.1 需在文件名前加 `render`。第二条命令渲染相差 180° 的两个视角，输出 `view-45.png` 和 `view-225.png`。
 
 <CardGroup cols={2}>
   <Card title="安装与快速开始" icon="download" href="/zh/user/getting-started">

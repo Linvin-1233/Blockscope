@@ -38,7 +38,6 @@ fn real_1_20_1_all_entity_fixture_renders_and_builds_full_geometry() {
     let outputs = tempfile::tempdir().unwrap();
     let output_path = outputs.path().join("all-entities.png");
     let render = run(&[
-        "render",
         fixture.to_str().unwrap(),
         "--force-limits",
         "--client-jar",

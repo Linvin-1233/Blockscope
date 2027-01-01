@@ -3,8 +3,8 @@ use crate::error::EntityMeshError;
 use crate::quad::EntityQuad;
 use blockscope_material::TextureSet;
 use blockscope_mesh::{
-    BillboardMode, DisplayScale, Mesh, MeshPage, ModelBillboard, Quad, RenderLayer, Vertex,
-    encode_uv,
+    BillboardMode, DisplayScale, Mesh, MeshLimits, MeshPage, ModelBillboard, Quad, RenderLayer,
+    Vertex, encode_uv,
 };
 use blockscope_scene::Bounds;
 use serde::Serialize;
@@ -98,6 +98,21 @@ pub struct EntityMeshLimits {
     pub max_quads: usize,
     pub max_vertices: usize,
     pub max_pages: usize,
+}
+
+impl From<&MeshLimits> for EntityMeshLimits {
+    fn from(limits: &MeshLimits) -> Self {
+        EntityMeshLimits {
+            max_entities: if limits.max_quads == usize::MAX {
+                usize::MAX
+            } else {
+                EntityMeshLimits::default().max_entities
+            },
+            max_quads: limits.max_quads,
+            max_vertices: limits.max_vertices,
+            max_pages: limits.max_pages,
+        }
+    }
 }
 
 impl Default for EntityMeshLimits {

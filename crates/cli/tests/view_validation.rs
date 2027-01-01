@@ -9,7 +9,6 @@ fn render_rejects_duplicate_parsed_views_before_reading_input() {
     let output_path = dir.path().join("render.png");
     for angles in ["45,45", "45,45.0000001", "0,-0"] {
         let output = Command::new(env!("CARGO_BIN_EXE_blockscope"))
-            .arg("render")
             .arg(&input)
             .args(["--views", angles, "--output"])
             .arg(&output_path)

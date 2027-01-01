@@ -138,7 +138,7 @@ Included in the deferred textured design:
   flipbook would be rejected. Clients could not request `streamMesh` directly.
 - A dedicated preview worker or supervisor pool and `--preview-timeout`.
   Preview jobs could not request video encoders.
-- CLI smoke path: `blockscope render --draft`, using the same caps and PNG
+- CLI smoke path: `blockscope model.litematic --draft`, using the same caps and PNG
   output. The name `preview` would not be reused because it was already an
   alias for terminal rendering.
 - Validation of framing equality at the same camera, cache-hit stage times,
