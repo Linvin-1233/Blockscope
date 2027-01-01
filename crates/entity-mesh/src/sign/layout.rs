@@ -11,6 +11,7 @@ use std::collections::HashMap;
 pub(crate) struct SignText<'a> {
     pub(crate) keep_side: Option<&'a (dyn Fn([f32; 3]) -> bool + Sync)>,
     lines: HashMap<LayoutKey<'a>, Line>,
+    quad_bytes: usize,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -96,7 +97,9 @@ impl<'a> SignText<'a> {
                             let width = layout.lines[0].width;
                             face.emit(&quad, width, offset, &mut emit)?;
                             if key.is_some() {
-                                if line.quads.len() == 64 {
+                                // Share the worker's storage across lines, including long runs.
+                                let capacity = (line.quads.len() + 1).next_power_of_two().max(4);
+                                if self.quad_bytes + capacity * size_of::<TextQuad>() > 1 << 20 {
                                     key = None;
                                 } else {
                                     line.width = width;
@@ -117,6 +120,7 @@ impl<'a> SignText<'a> {
                             || resources.unsupported_providers > 0));
                 missing |= line.missing;
                 if let Some(key) = key {
+                    self.quad_bytes += line.quads.capacity() * size_of::<TextQuad>();
                     self.lines.insert(key, line);
                 }
             }

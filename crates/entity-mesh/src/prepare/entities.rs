@@ -67,7 +67,8 @@ enum Field<'a> {
 }
 
 fn append<'a>(value: &'a NbtValue, key: &mut Vec<Field<'a>>) -> bool {
-    if key.len() >= 128 {
+    // Bound scratch space for a single nested record independently of the cache.
+    if size_of_val(key.as_slice()) >= 64 * 1024 {
         return false;
     }
     let field = match value {

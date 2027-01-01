@@ -1,3 +1,10 @@
+## Viewer loading (#66)
+
+- [x] Compare the six loading changes with main's archive and stream preparation.
+- [x] Measure resource reuse, sign layout, voxel visits and earlier device startup.
+  Keep the Windows allocator from main to avoid extra peak working set.
+- [ ] Compare UHD pixels, latency and memory with main and run final checks.
+
 ## Viewer review fixes
 
 - [x] Keep foreground glass unchanged when an opaque display hides a large face.
