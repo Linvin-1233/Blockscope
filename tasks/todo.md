@@ -3,8 +3,10 @@
 - [x] Check bounded replay, refill errors, checksums and ASCII skips with
   differential inputs and 20 minutes of mutations.
 - [x] Compare 4K outputs and paired timings against the parser baseline and A/A.
-  Stop before merge: on the 9900X, 帝国级歼星舰 slowed from 742.4 to 758.4 ms
-  across 15 pairs, beyond the same-binary control.
+- [x] Isolate replay, skipped string and code layout costs on 帝国级歼星舰.
+  Short ASCII skips brought parse time from 742.5 to 696.5 ms vs main.
+- [x] Repeat 15 A/B and A/A pairs on ten inputs, the differential sweep and
+  the workspace gate. S1 Heavy and Palace rose by 0.51% and 0.48% respectively.
 
 - [x] Measure match distances, copy and checksum costs, and NBT consumption on
   books, HopperDisk and the Palace. Compare two prototypes on the 9900X.
