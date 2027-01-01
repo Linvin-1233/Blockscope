@@ -166,7 +166,10 @@ impl Packet {
             // Below one projected sample, neighboring rays may be entire
             // columns apart. Do not expand the intervening empty rectangle.
             let separated = (1. / g.camera.scale() - 1.).min(1.);
-            if self.narrow || phase < (g.single_fraction * (aspect * aspect).min(1.)).max(separated)
+            // Distribute the last fractional sample of a projected cell
+            // across packets, just as for ordinary sample coverage.
+            if (self.narrow && g.camera.scale() + phase < w.max(h) as f64)
+                || phase < (g.single_fraction * (aspect * aspect).min(1.)).max(separated)
             {
                 let next = self.next;
                 self.w = 1;

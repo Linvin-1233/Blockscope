@@ -291,10 +291,11 @@ impl StreamingRenderer<'_> {
                     == Some(blockscope_mesh::EndPortalSurface::Gateway);
             // A small, free-standing surface can leave an open ray through
             // every slice even when the projected cell fills the packet.
-            // When all packets already trace individual rays their ordinary
-            // phase tables provide the same rejection without extra bounds.
+            // No extra masks when the packet already traces individual
+            // rays, or a projected unit face spans the entire packet.
             let porous = !axial
                 && single_fraction < 1.
+                && scale < side as f64
                 && !dynamic
                 && !b.model.is_full_cube
                 && b.model.quads.iter().any(|q| q.cullface.is_none())
@@ -364,6 +365,7 @@ impl StreamingRenderer<'_> {
             m.porous &= m.repeatable;
             if let Some(i) = prior {
                 let shared: &Model = g.models.get(i).unwrap();
+                m.porous &= shared.porous;
                 m.masks = Arc::clone(&shared.masks);
                 m.masked = true;
             } else if m.masked && !m.local {
