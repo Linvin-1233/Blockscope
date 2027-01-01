@@ -42,6 +42,7 @@ struct Model<'a> {
     repeatable: bool,
     backfaces: Vec<(Option<blockscope_mesh::FaceDirection>, RenderLayer)>,
     local: bool,
+    in_grid: bool,
     masked: bool,
     known: bool,
     dynamic: bool,
@@ -308,6 +309,7 @@ impl StreamingRenderer<'_> {
                 repeatable: false,
                 backfaces: vec![],
                 local: false,
+                in_grid: false,
                 masked: (use_phases || porous) && g.margin < 0.01,
                 known: b.known,
                 dynamic,
@@ -322,8 +324,9 @@ impl StreamingRenderer<'_> {
                 m.prepare(&g, b);
             }
             m.local = m.radius.iter().any(|&r| r > 1.5);
+            m.in_grid = !m.local && (dynamic || !m.faces.is_empty());
             let contained = m.radius.iter().all(|&r| r <= 0.50001);
-            m.masked &= contained && (dynamic || !m.faces.is_empty());
+            m.masked &= contained && m.in_grid;
             m.repeatable = !dynamic && contained
                 && !m.faces.is_empty()
                 // Only axial column coverage needs one bit per face.

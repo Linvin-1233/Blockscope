@@ -192,7 +192,7 @@ impl Packet {
                         s.cells += 1;
                         let Some(id) = g.lookup(p) else { continue };
                         let m = &g.models[id];
-                        if m.local {
+                        if !m.in_grid {
                             continue;
                         }
                         let mask = if m.masked {
@@ -220,8 +220,7 @@ impl Packet {
                             p[u] = c;
                             s.cells += 1;
                             if let Some(id) = g.lookup(p)
-                                && !g.models[id].local
-                                && (g.models[id].dynamic || !g.models[id].faces.is_empty())
+                                && g.models[id].in_grid
                             {
                                 self.cell::<false>(g, p, id, u64::MAX, s, surfaces);
                             }

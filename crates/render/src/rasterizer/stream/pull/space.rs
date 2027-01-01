@@ -23,7 +23,7 @@ fn merge(old: u16, incoming: u16) -> u16 {
 }
 
 fn class(m: &Model) -> u16 {
-    if m.local || (!m.dynamic && m.faces.is_empty()) {
+    if !m.in_grid {
         0
     } else if m.shape == 0 {
         BROAD

@@ -1,5 +1,6 @@
 ## CPU stills: depth and palette boundaries
 
+- [ ] Skip empty models before rasterization and keep packet candidates local at capacity.
 - [x] Keep quantized packet spans inside scene bounds.
 - [x] Preserve local gaps regardless of palette order and verify work and pixels.
   All 251 corner edits had identical work in three palette orders. Decoded
