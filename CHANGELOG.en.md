@@ -16,8 +16,8 @@ User-facing changes are recorded here. The format follows
 
 ### Changed
 
-- `--size` accepts `1080p`, `1440p`, `4k`, a square edge or `WIDTHxHEIGHT`. The default remains 1024×1024.
-- Default local CPU streaming accepts 4096×4096 at 1–4× supersampling. Short help includes `--supersample` and its alias `--ss`. Full-buffer, service and library limits remain in place.
+- `--size` accepts `1080p`, `1440p`, `4k`, `8k` (7680×4320), a square edge or `WIDTHxHEIGHT`. The default remains 1024×1024.
+- Default local CPU streaming accepts 8192×8192 at 1–4× supersampling. Large single-view CPU PNGs with `--stream-mesh off` use bands above the full-frame budget when either side exceeds 4096. Service, Worker and animation limits are unchanged.
 
 - Native full-frame CPU streaming in `blockscope FILE`, `bench` and `serve` now walks front to back and shares occupancy masks across views. Skipped hidden geometry is excluded from face quotas, triangles and pixel work. `meshMs` includes preparation; per-view indexing, drawing and statistics count toward `renderMs`.
 - On this path `bench` reports non-air cells after overlap resolution in both `blocksVisited` and `blocksRendered`, and unknown cells among them in `unknownBlocks`. Earlier counts depended on candidate pages and visibility filtering. `pages` now counts block pages hit by samples plus supplemental pages. Previously, block pages counted when they produced geometry.
