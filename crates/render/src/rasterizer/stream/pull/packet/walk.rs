@@ -20,6 +20,11 @@ impl Packet {
             (x.abs() * (w - 1) as f64 + y.abs() * (h - 1) as f64) * 0.5 / g.camera.scale()
         };
         let radius = self.radius;
+        let offsets = if radius == [0.50001; 3] {
+            &g.offsets
+        } else {
+            g.extended.as_deref().unwrap_or(&g.offsets)
+        };
         let masked = w == 1 && h == 1 && g.single_fraction > 0. && g.margin < 0.01 && !self.reverse;
         let r: Point = std::array::from_fn(|j| span(right[j], up[j]) + radius[j] - 0.5 + g.margin);
         let mut min = g.scene.bounds.min;
@@ -101,7 +106,7 @@ impl Packet {
                     let ix = (x * N as f64).floor() as i64;
                     let iy = (y * N as f64).floor() as i64;
                     let phase = (ix as usize & (N - 1)) + N * (iy as usize & (N - 1));
-                    let mut slots = g.offsets[phase];
+                    let mut slots = offsets[phase];
                     while slots != 0 {
                         let slot = slots.trailing_zeros() as usize;
                         slots &= slots - 1;

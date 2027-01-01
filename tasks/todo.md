@@ -1,3 +1,11 @@
+## CPU stills on large terrain
+
+- [x] Measure cell visits, decode time and retained storage.
+  Of 3.28 billion probes, 2.83 billion found no drawable faces and 273 million
+  missed all regions. Packed states occupied 3.11 GB after two decode passes.
+- [ ] Reduce redundant work while preserving exact samples and repeated regions.
+- [ ] Compare 4K output, time and RSS on real scenes and run final checks.
+
 ## Viewer loading (#67)
 
 - [x] Preserve block state collision order and check other resource collectors.
