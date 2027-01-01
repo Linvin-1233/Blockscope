@@ -1,5 +1,11 @@
 ## Repeated DEFLATE runs
 
+- [x] Isolate standalone parser layout sensitivity and precompute CRC powers.
+  First 2 MiB parse overhead fell from 0.419 ms to 0.007 ms on the 9900X.
+- [x] Check both binaries, repeated members, fallbacks, wasm32 and differential inputs.
+  Peak observed stress ratio: 1.085 with seven-byte buffers. Changing link order
+  reversed the 000001 difference in both binaries.
+
 - [x] Check bounded replay, refill errors, checksums and ASCII skips with
   differential inputs and 20 minutes of mutations.
 - [x] Compare 4K outputs and paired timings against the parser baseline and A/A.
