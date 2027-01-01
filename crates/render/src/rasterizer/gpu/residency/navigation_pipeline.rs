@@ -145,6 +145,7 @@ impl Preview {
             constants: &[
                 ("DETAILS", f64::from(details)),
                 ("ROLLING", f64::from(rolling)),
+                ("METAL_DENSE", f64::from(metal && rolling)),
                 #[cfg(test)]
                 ("MEASURE_WORK", 1.),
                 ("SPARSE", f64::from(sparse)),

@@ -231,6 +231,7 @@ var<private> overflow: bool;
 var<private> accum: vec4<f32>;
 var<private> layers: u32;
 override ROLLING:bool=false;
+override METAL_DENSE:bool=false;
 var<private> resolved: bool;
 var<private> cell_depth: f32;
 // A cell entry can be reconstructed exactly from the original boundary
@@ -462,7 +463,7 @@ fn trace_blocks(pixel: vec4<f32>) -> vec4<f32> {
     }
     // Every iteration crosses a boundary or advances past a translucent hit.
     loop {
-        if(ROLLING && resolved){break;}
+        if(ROLLING && !METAL_DENSE && resolved){break;}
         if(!visit_cell()){break;}
         if(DETAILS && sample_order && travel+enter>cutoff()+2.){overflow=true;break;}
         let c = vec3<u32>(cell);
@@ -588,6 +589,7 @@ fn trace_blocks(pixel: vec4<f32>) -> vec4<f32> {
                 let entering=!resumed && (!DETAILS || limit>0.);
                 let water = fluid(model,mask,select(z_face,face,entering),visible && entering,
                                   dir,local + travel * dir,cell,heights,limit,dot(local,dir),select(travel,enter+travel,DETAILS));
+                if(METAL_DENSE && resolved){break;}
                 if (water.key == -1e30) {background=water.color;break;}
             }
             // Shade opaque hits together after traversal, so lanes that
@@ -603,7 +605,12 @@ fn trace_blocks(pixel: vec4<f32>) -> vec4<f32> {
                 // A translucent quad contributes once on its shared diagonal.
                 let diagonal = closest.coords.x - closest.coords.y;
                 let half_ulp = 0x1p-24;
-                if((grid.words[closest.q+18u]>>31u)!=0u && require_sample_order()){return background;}
+                // Metal keeps one sort key throughout a dense grid walk.
+                // The rolling window defers retirement until we know if a
+                // visible oversized face requires a second pass.
+                if(METAL_DENSE){
+                    restart=restart || (!sample_order && (grid.words[closest.q+18u]>>31u)!=0u);
+                }else if((grid.words[closest.q+18u]>>31u)!=0u && require_sample_order()){return background;}
                 var key=glass_key(closest,winner-cell,dir,diagonal>=-half_ulp)-dot(local,dir);
                 if(sample_order){
                     // Block-only rays already share the grid entry origin.
@@ -614,6 +621,7 @@ fn trace_blocks(pixel: vec4<f32>) -> vec4<f32> {
                     }
                 }
                 insert_layer(hit,key);
+                if(METAL_DENSE && resolved){break;}
                 // A second intersection cannot find a later plane on a
                 // closed shell. Keep edge ties, spill rows and fluids exact.
                 let exhausted=(packed&0x7f000000u)==0u &&

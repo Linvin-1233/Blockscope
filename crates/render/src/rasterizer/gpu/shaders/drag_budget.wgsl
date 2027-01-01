@@ -13,6 +13,8 @@ fn reserve(quanta:u32)->bool {
 // A grid step cannot straddle more than one accounting boundary.
 fn visit_cell()->bool {
     work++;
+    // Dense Metal rays check for a failed retirement at the insertion site.
+    if(METAL_DENSE && !MEASURE_WORK && (work&127u)!=0u){return true;}
     if(MEASURE_WORK || (work&127u)!=0u){return work<32768u;}
     return reserve(1u);
 }

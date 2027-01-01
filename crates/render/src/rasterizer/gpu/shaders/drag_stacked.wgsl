@@ -37,8 +37,8 @@ fn retain_sheet(sheet:Sheet) {
         // A rolling window can stay full for the entire ray. Bound the
         // per-lane worst case (load, compare and move for each slot) even
         // when the actual, usually sorted work fits the dispatch budget.
-        if(work+retired*3u*WINDOW>=32768u){_=charge(32768u);return;}
-        if(!charge((start-layers)*6u)){return;}
+        if(work+retired*3u*WINDOW>=32768u){_=charge(32768u);resolved=true;return;}
+        if(!charge((start-layers)*6u)){resolved=true;return;}
     }
     var i=layers;
     if(i==WINDOW){
@@ -60,7 +60,7 @@ fn trace_layers(pixel:vec4<f32>)->vec4<f32>{
         sequence=0u;
         overflow=false;
         background=trace_batch(pixel);
-        if(restart){restart=false;reset_batch();continue;}
+        if(restart){restart=false;sample_order=true;reset_batch();continue;}
         if(!charge(layers*6u)){break;}
         while(layers>0u){retire();}
         if(!overflow || accum.a>=OPAQUE_ALPHA || work>32768u){break;}
