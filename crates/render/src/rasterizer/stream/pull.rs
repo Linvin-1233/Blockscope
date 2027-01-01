@@ -381,18 +381,8 @@ impl StreamingRenderer<'_> {
                 // actual gaps. Fast cutouts can cover every phase even
                 // when much of the texture is transparent.
                 if porous && m.repeatable && own.contains(&0) {
-                    let mut stripes = [0; 2];
-                    for (phase, &bits) in own.iter().enumerate() {
-                        if bits != 0 {
-                            stripes[0] |= 1 << (phase % N);
-                            stripes[1] |= 1 << (phase / N);
-                        }
-                    }
                     mask_bytes += PHASES * 8;
-                    g.footprints.push(Footprint {
-                        offsets: Box::new(own),
-                        stripes,
-                    });
+                    g.footprints.push(Footprint::new(&g, own, extent));
                     m.shape = g.footprints.len() as u16;
                 }
                 for (dst, bits) in offsets.iter_mut().zip(own) {

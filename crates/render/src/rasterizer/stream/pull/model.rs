@@ -1,6 +1,60 @@
 use super::*;
 use blockscope_mesh::ResolvedBlock;
 
+impl Footprint {
+    pub(super) fn new(g: &Grid, offsets: [u64; PHASES], extent: f64) -> Self {
+        let mut rows = [0u32; N];
+        let mut stripes = [0; 2];
+        for (phase, &bits) in offsets.iter().enumerate() {
+            if bits != 0 {
+                rows[phase / N] |= 1 << (phase % N);
+                stripes[0] |= 1 << (phase % N);
+                stripes[1] |= 1 << (phase / N);
+            }
+        }
+        // Translate the occupied bins back along the ray. A translated
+        // bin can straddle its neighbors, including across phase zero.
+        // Include rounding of both evaluations of the sheared ray.
+        let mut table = Box::new(offsets);
+        let mut pending = rows.map(|r| !r);
+        let step = g.camera.forward()[g.axis].signum();
+        let drift = [1, 2].map(|j| g.slope[(g.axis + j) % 3] * step * N as f64);
+        let canvas = g.options.internal_width().max(g.options.internal_height());
+        let error =
+            128. * f64::EPSILON * N as f64 * (1. + extent + f64::from(canvas) / g.camera.scale());
+        for n in 1..=N {
+            let [xs, ys] = drift.map(|v| {
+                let d = n as f64 * v;
+                (d - error).floor() as i64..=(d + error).ceil() as i64
+            });
+            for (y, unseen) in pending.iter_mut().enumerate() {
+                if *unseen == 0 {
+                    continue;
+                }
+                let mut hits = 0;
+                for dy in ys.clone() {
+                    let row = rows[(y as i64 + dy).rem_euclid(N as i64) as usize];
+                    for dx in xs.clone() {
+                        hits |= row.rotate_right(dx as u32);
+                    }
+                }
+                // Slot masks occupy only 49 bits. Negative entries in
+                // empty bins encode the next possible occupied layer.
+                let mut write = if n == N { *unseen } else { *unseen & hits };
+                *unseen &= !write;
+                while write != 0 {
+                    table[y * N + write.trailing_zeros() as usize] = (-(n as i64)) as u64;
+                    write &= write - 1;
+                }
+            }
+        }
+        Self {
+            offsets: table,
+            stripes,
+        }
+    }
+}
+
 pub(super) enum Ids<'a> {
     Single(HashMap<&'a BlockStateKey, usize>),
     Shared(&'a HashMap<BlockStateKey, usize>),

@@ -137,6 +137,10 @@ impl Packet {
                     let iy = (y * N as f64).floor() as i64;
                     let phase = (ix as usize & (N - 1)) + N * (iy as usize & (N - 1));
                     let mut slots = offsets[phase];
+                    if (slots as i64) < 0 {
+                        skip = -(slots as i64);
+                        slots = 0;
+                    }
                     while slots != 0 {
                         let slot = slots.trailing_zeros() as usize;
                         slots &= slots - 1;
