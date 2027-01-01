@@ -97,6 +97,60 @@ fn repeated_layers_before_dimensions_and_palette_fit_budget() {
     }
 }
 
+#[test]
+fn replay_keeps_the_last_deferred_block_states() {
+    let region = compound(
+        "r",
+        &[
+            long_array("BlockStates", &vec![0; 16384]),
+            long_array("BlockStates", &vec![1; 16384]),
+            vec3i("Size", 32, 16384, 1),
+            vec3i("Position", 0, 0, 0),
+            list_of_compounds(
+                "BlockStatePalette",
+                &[palette_entry("air"), palette_entry("stone")],
+            ),
+        ]
+        .concat(),
+    );
+    let bytes = litematic(7, None, 3700, &[], &[region]);
+    let limits = LitematicLimits {
+        compact_layers: true,
+        ..Default::default()
+    };
+    for parse in [LitematicFile::parse_for_render, LitematicFile::parse_bytes] {
+        let file = parse(&bytes, &DecodeLimits::default(), &limits).unwrap();
+        assert_eq!(&file.regions[0].block_states[..], &[1]);
+        assert_eq!(file.regions[0].block_state_repetitions, 16384);
+    }
+}
+
+#[test]
+fn replay_charges_known_arrays_before_reading_truncated_payloads() {
+    use flate2::{Compression, write::GzEncoder};
+    use std::io::Write;
+
+    let first = compound("a", &long_array("BlockStates", &vec![0; 16384]));
+    let second = region("b", [0; 3], [32, 1, 16384], None, &vec![0; 16384]);
+    let bytes = litematic(7, None, 3700, &[], &[first, second]);
+    let mut encoder = GzEncoder::new(Vec::new(), Compression::fast());
+    // Keep the second input window full so EOF is discovered during the array read.
+    encoder.write_all(&bytes[..bytes.len() - 100]).unwrap();
+    let input = encoder.finish().unwrap();
+    let budget = DecodeLimits {
+        max_total_bytes: 20000,
+        ..Default::default()
+    };
+    let limits = LitematicLimits {
+        compact_layers: true,
+        ..Default::default()
+    };
+    for parse in [LitematicFile::parse_for_render, LitematicFile::parse_bytes] {
+        let error = parse(&input, &budget, &limits).unwrap_err();
+        assert!(error.message.starts_with("NBT_LIMIT_EXCEEDED:"), "{error}");
+    }
+}
+
 fn check_positions(version: i32, size: i32, record: Vec<u8>) {
     let bytes = input(
         version,
