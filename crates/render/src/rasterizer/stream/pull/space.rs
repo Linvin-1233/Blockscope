@@ -52,6 +52,7 @@ pub(super) struct Space {
     sky: Vec<AtomicU8>,
     intervals: Vec<[i64; 2]>,
     base: i64,
+    end: i64,
     shift: u32,
 }
 struct Span {
@@ -244,6 +245,7 @@ impl Space {
             across,
             intervals: union,
             base,
+            end: g.scene.bounds.max_exclusive[g.axis],
             shift,
         }
     }
@@ -252,10 +254,13 @@ impl Space {
         let code = self.radii.get(i).map_or(self.uniform, |r| r.load(Relaxed));
         let (radius, shape) = if code >= BROAD { (code, 0) } else { (0, code) };
         let span = &self.spans[i];
+        // The last quantization bin can extend past the final column edge.
+        // Clip both endpoints here, including the empty span sentinel.
+        let decode = |bin: i64| (self.base + (bin << self.shift)).min(self.end);
         (
             [
-                self.base + (i64::from(span.lo.load(Relaxed)) << self.shift),
-                self.base + ((i64::from(span.hi.load(Relaxed)) + 1) << self.shift),
+                decode(i64::from(span.lo.load(Relaxed))),
+                decode(i64::from(span.hi.load(Relaxed)) + 1),
             ],
             padding(radius).map(|r| 0.50001 + r),
             !self.sky[i].load(Relaxed),

@@ -38,7 +38,7 @@ impl Packet {
         let mut end = g.scene.bounds.max_exclusive;
         end[1] -= i64::from(self.sky);
         min[a] = self.span[0];
-        end[a] = self.span[1].min(g.scene.bounds.max_exclusive[a]);
+        end[a] = self.span[1];
         if let Some(table) = footprint.filter(|_| masked) {
             // Whole-cell translation preserves phase. Bound the drift from
             // the nearest integer slope across every slice, including roundoff

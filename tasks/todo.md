@@ -1,6 +1,6 @@
 ## CPU stills: depth and palette boundaries
 
-- [ ] Keep quantized packet spans inside scene bounds.
+- [x] Keep quantized packet spans inside scene bounds.
 - [ ] Preserve local gaps regardless of palette order and verify work and pixels.
 
 ## CPU stills on large terrain
