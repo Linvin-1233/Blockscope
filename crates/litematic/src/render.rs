@@ -47,6 +47,7 @@ impl LitematicFile {
 
 #[derive(Default)]
 struct Projection {
+    replaying: bool,
     slots: BTreeSet<usize>,
     layers: BTreeMap<usize, Option<(usize, usize)>>,
     tick_error: Option<LitematicError>,
@@ -75,6 +76,7 @@ impl Selection {
         };
         if replay {
             drop(root);
+            self.state.borrow_mut().replaying = true;
             root = decode()?;
         }
         if let Some(error) = self.state.borrow_mut().tick_error.take() {
@@ -215,9 +217,15 @@ impl NbtFilter for Fields<'_> {
         if !v.compact || name != "BlockStates" {
             return false;
         }
+        let state = v.state.borrow();
         let deferred = parent.get("Size").is_none() || parent.get("BlockStatePalette").is_none();
         *pending = deferred.then_some(offset);
-        deferred && !v.state.borrow().layers.contains_key(&offset)
+        // Once a replay is inevitable, later arrays would only be thrown away.
+        !state.replaying && (deferred || !state.layers.is_empty() || !state.slots.is_empty())
+    }
+
+    fn verified_long_array(self, name: &str) -> bool {
+        matches!(self, Self::Region(v, _) if name == "BlockStates" && v.state.borrow().replaying)
     }
 
     fn repetitions(&self, parent: &NbtCompound, name: &str) -> Option<(usize, usize)> {

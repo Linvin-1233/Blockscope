@@ -50,6 +50,23 @@ impl Decoder<'_> {
             {
                 return self.repeated_longs(offset, size, repeats);
             }
+            if filter.verified_long_array(name) {
+                self.add_allocation(size, offset)?;
+                // Leave zero pages untouched. Sparse block arrays often have
+                // entire layers of palette index zero above the terrain.
+                let mut words = vec![0; len];
+                for batch in words.chunks_mut(CHUNK / 8) {
+                    let bytes = self.read_exact(size_of_val(batch))?;
+                    for (dst, src) in batch.chunks_mut(512).zip(bytes.chunks(4096)) {
+                        if src != [0; 4096] {
+                            for (out, word) in dst.iter_mut().zip(src.as_chunks::<8>().0) {
+                                *out = i64::from_be_bytes(*word);
+                            }
+                        }
+                    }
+                }
+                return Ok(NbtValue::LongArray(words));
+            }
         }
         self.add_allocation(size, offset)?;
         Ok(NbtValue::LongArray(

@@ -38,6 +38,12 @@ pub trait NbtFilter: Copy {
         false
     }
 
+    /// A complete previous pass over the same immutable input verified
+    /// this payload's length. The allocation budget still applies.
+    fn verified_long_array(self, _name: &str) -> bool {
+        false
+    }
+
     /// Hint `(words per copy, copies)` for a named long array. Every
     /// repetition is verified on the wire.
     fn repetitions(&self, _parent: &NbtCompound, _name: &str) -> Option<(usize, usize)> {
