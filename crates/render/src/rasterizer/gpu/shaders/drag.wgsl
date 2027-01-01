@@ -613,10 +613,9 @@ fn trace_blocks(pixel: vec4<f32>) -> vec4<f32> {
                 // A translucent quad contributes once on its shared diagonal.
                 let diagonal = closest.coords.x - closest.coords.y;
                 let half_ulp = 0x1p-24;
-                // Metal keeps one sort key throughout a dense grid walk.
-                // The rolling window defers retirement until we know if a
-                // visible oversized face requires a second pass.
-                if(METAL_DENSE){
+                // A display can still hide this face. Defer the key change
+                // until the clipped walk, as for Metal's rolling window.
+                if(METAL_DENSE || DETAILS){
                     restart=restart || (!sample_order && (grid.words[closest.q+18u]>>31u)!=0u);
                 }else if(OVERSIZED && (grid.words[closest.q+18u]>>31u)!=0u && require_sample_order()){return background;}
                 var key=glass_key(closest,winner-cell,dir,diagonal>=-half_ulp)-dot(local,dir);
@@ -691,7 +690,6 @@ fn trace_batch(pixel:vec4<f32>)->vec4<f32>{
     loop {
         if(occupied){
             let hit=trace_blocks(pixel);
-            if(restart){return hit;}
             if(!clipped || hit.a>0.){block=hit;}
         }
         if(clipped || roots.x==roots.y){break;}
@@ -700,8 +698,10 @@ fn trace_batch(pixel:vec4<f32>)->vec4<f32>{
         block=front;
         if(sequence==0u){break;}
         reset_batch();
+        restart=false;
         clipped=true;
     }
+    if(restart){sample_order=true;return block;}
     if(GLASS_DETAILS && roots.y!=roots.z){_=detail_tree(pixel.xy,roots.y,roots.z,true);}
     return block;
 }
