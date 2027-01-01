@@ -293,6 +293,14 @@ fn collect_model_suppression<C: BlockCatalog + ?Sized>(
     if !catalog.has_model_suppression() {
         return Ok(positions);
     }
+    if let Some(set) = catalog.suppressed_positions() {
+        charge(set.len() * size_of::<[i64; 3]>())?;
+        positions
+            .try_reserve_exact(set.len())
+            .map_err(|_| crate::MeshError::limit("model suppression cache allocation failed"))?;
+        positions.extend(set.iter().copied());
+        return Ok(positions);
+    }
 
     for region in &scene.regions {
         let mut states = region.states.iter();

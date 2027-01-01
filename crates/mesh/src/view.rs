@@ -137,6 +137,38 @@ impl<'a> SceneBlockView<'a> {
 
         let mut occupied: BTreeSet<[i32; 3]> = BTreeSet::new();
         for (region_index, region) in scene.regions.iter().enumerate() {
+            // Compare a sequential word scan plus occupied words with
+            // probing every 16-cell page row. A straddling cell may occur
+            // in either word; the page set already handles duplicates.
+            let (words, repeats) = region.states.word_pattern();
+            let bits = u64::from(region.states.bits());
+            if repeats == 1
+                && region.palette.first().is_some_and(BlockStateKey::is_air)
+                && (words.len() as u64)
+                    .saturating_add(scene.statistics.non_air.saturating_mul(64 / bits))
+                    < region.volume() / 16
+            {
+                let [w, _, d] = region.size.map(u64::from);
+                for (i, &word) in words.iter().enumerate() {
+                    if word == 0 {
+                        continue;
+                    }
+                    let start = i as u64 * 64;
+                    for k in start / bits..(start + 64).div_ceil(bits).min(region.volume()) {
+                        if region.palette[region.states.get(k) as usize].is_air() {
+                            continue;
+                        }
+                        let local = [k % w, k / w / d, k / w % d];
+                        let page = std::array::from_fn(|j| {
+                            ((region.origin[j] + local[j] as i64) >> 4) as i32
+                        });
+                        if occupied.insert(page) && occupied.len() > limits.max_pages {
+                            return Err(page_limit(limits.max_pages));
+                        }
+                    }
+                }
+                continue;
+            }
             visit_region_pages(
                 region,
                 region_pages[region_index],

@@ -38,6 +38,11 @@ pub trait BlockCatalog {
         false
     }
 
+    /// Complete replacement set, when already indexed by scene preparation.
+    fn suppressed_positions(&self) -> Option<&std::collections::BTreeSet<[i64; 3]>> {
+        None
+    }
+
     /// Suppress only the base model; preserve its coverage, AO and fluid semantics.
     fn suppress_model_at(&self, _position: [i64; 3]) -> bool {
         false

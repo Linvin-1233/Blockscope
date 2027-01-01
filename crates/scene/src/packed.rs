@@ -140,6 +140,18 @@ impl PackedIndices {
         self.volume
     }
 
+    /// Scale work by stored input, not by the expanded size of a pattern.
+    pub fn scan_workers(words: usize) -> usize {
+        // One MiB of packed input amortizes starting a scoped worker. Keep
+        // the decoder's eight-worker budget independent of render settings.
+        let jobs = words.div_ceil((1 << 20) / size_of::<i64>());
+        if cfg!(target_arch = "wasm32") || jobs <= 1 {
+            1
+        } else {
+            crate::worker_count(0, jobs.min(8))
+        }
+    }
+
     /// Estimated heap bytes held by the packed words and cached palette IDs.
     pub fn heap_bytes(&self) -> u64 {
         let ids = self.used.get().map_or(0, |used| size_of_val(&*used.sparse));

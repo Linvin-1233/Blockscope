@@ -19,7 +19,7 @@ use blockscope_mesh::BillboardMode;
 use blockscope_scene::{Bounds, Scene};
 use blockscope_text::TextSnapshot;
 mod templates;
-pub(crate) use templates::Templates;
+pub(crate) use templates::{Template, Templates};
 
 pub struct EntityMeshInputs<'a> {
     pub materials: Option<&'a MaterialSnapshot>,
@@ -36,7 +36,7 @@ pub fn build_entity_mesh(
 ) -> Result<EntityMesh, EntityMeshError> {
     let signs = SignAudit {
         owners: crate::sign::sign_owners(scene, inputs.limits.max_entities)?,
-        text: None,
+        ..Default::default()
     };
     build_entity_mesh_for_content(
         scene,
@@ -121,6 +121,7 @@ pub(crate) fn visit_records<const REPORT: bool, E: From<EntityMeshError>>(
     let mut statistics = EntityMeshStatistics::default();
     let mut diagnostics = Vec::new();
     let mut bounds = scene.bounds;
+    let mut board = crate::sign::BoardBounds::default();
     for record in records {
         let mut submit = |origin,
                           (quad, mode): (&EntityQuad, FaceMode),
@@ -664,14 +665,7 @@ pub(crate) fn visit_records<const REPORT: bool, E: From<EntityMeshError>>(
             let visible = signs.owners.owns(r, position);
             let world = position.map(|v| v as f64);
             if REPORT && visible {
-                for quad in geometry.model().quads {
-                    grow_bounds(
-                        &mut bounds,
-                        &quad
-                            .vertices
-                            .map(|p| std::array::from_fn(|a| world[a] + f64::from(p[a]) / 16.0)),
-                    );
-                }
+                grow_bounds(&mut bounds, &board.at(geometry, world));
             }
             if !crate::sign::has_text_tags(&entity.data) {
                 continue;
@@ -691,15 +685,21 @@ pub(crate) fn visit_records<const REPORT: bool, E: From<EntityMeshError>>(
                 ));
                 continue;
             };
+            let origin = page_origin(world);
             let missing_resources = crate::sign::try_sign_quads(
                 geometry,
                 &entity.data,
                 text,
                 visible.then_some(offsets.text),
-                |mut quad| {
-                    quad.transform(Transform::translation(world));
-                    let face = (&quad, FaceMode::Fixed);
-                    submit(page_origin(world)?, face, &mut statistics, &mut bounds)
+                world,
+                signs.keep_side,
+                |q| {
+                    submit(
+                        origin.clone()?,
+                        (&q, FaceMode::Fixed),
+                        &mut statistics,
+                        &mut bounds,
+                    )
                 },
             )?;
             if REPORT && missing_resources {

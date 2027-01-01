@@ -62,7 +62,8 @@ pub(super) fn write_view_output(
         let file = File::create(&output_path).map_err(|error| {
             CliError::input(format!("IO_ERROR: {}: {error}", output_path.display()))
         })?;
-        let mut writer = BufWriter::new(file);
+        // Buffer whole IDAT chunks, including their lengths and CRCs.
+        let mut writer = BufWriter::with_capacity(128 * 1024, file);
         crate::still_png::write(&output, &mut writer, options.threads)?;
         writer.flush().map_err(|error| {
             CliError::input(format!("IO_ERROR: {}: {error}", output_path.display()))

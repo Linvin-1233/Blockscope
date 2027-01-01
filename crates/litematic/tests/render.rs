@@ -18,7 +18,7 @@ fn input(version: i32, size: i32, lists: RegionLists, metadata: &[u8]) -> Vec<u8
 }
 
 #[test]
-fn instance_keys_ignore_discarded_book_pages() {
+fn instance_keys_ignore_frame_anchors_and_discarded_book_pages() {
     let entities = (0..1024)
         .map(|i| {
             let tag = compound("tag", &string("pages", &format!("{i:03500}")));
@@ -26,10 +26,20 @@ fn instance_keys_ignore_discarded_book_pages() {
                 "Item",
                 &[string("id", "minecraft:written_book"), tag].concat(),
             );
+            let uuid = named(
+                11,
+                "UUID",
+                &[4i32, 0, 0, 0, i].map(i32::to_be_bytes).concat(),
+            );
+            let pos = double_list("Pos", &[i as f64, 0., 0.]);
+            let placement = if i % 3 == 2 { [pos, uuid] } else { [uuid, pos] };
             compound_payload(
                 &[
                     string("id", "minecraft:item_frame"),
-                    double_list("Pos", &[i as f64, 0., 0.]),
+                    placement.concat(),
+                    int("TileX", i),
+                    int("TileY", i / 16),
+                    int("TileZ", -i),
                     item,
                 ]
                 .concat(),
@@ -52,6 +62,9 @@ fn instance_keys_ignore_discarded_book_pages() {
     let file =
         LitematicFile::parse_for_render(&bytes, &budget, &LitematicLimits::default()).unwrap();
     assert_eq!(file.regions[0].instances.len(), 1024);
+    assert_eq!(file.regions[0].instances[1].position, [1., 0., 0.]);
+    assert_eq!(file.regions[0].instances[2].position, [2., 0., 0.]);
+    assert_eq!(file.regions[0].instances[1023].position, [1023., 0., 0.]);
     assert_eq!(file.regions[0].entities.values.len(), 1);
 }
 

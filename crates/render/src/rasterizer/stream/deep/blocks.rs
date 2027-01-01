@@ -3,6 +3,54 @@
 use super::*;
 use crate::rasterizer::bin::BinSet;
 
+#[allow(clippy::too_many_arguments)]
+pub(super) fn draw_resident(
+    tiles: &[Mutex<StreamTile>],
+    triangles: &[Triangle],
+    workers: &Workers,
+    textures: Option<&TextureSet>,
+    camera: &Camera,
+    options: &RenderOptions,
+    bins: &BinSet,
+    touched: &[usize],
+) -> bool {
+    let first = tiles[0].lock().unwrap().job.index;
+    // Reuse the resident bins when projecting all glass costs more
+    // than testing both prefixes. A skipped face would shift bin IDs.
+    let refs = touched
+        .iter()
+        .map(|&i| bins.get(first + i).len())
+        .sum::<usize>();
+    let size = super::super::effective_tile_size(
+        options.internal_width(),
+        options.internal_height(),
+        options.tile_size,
+    );
+    if refs > touched.len() * 2 * PREFIX
+        && refs > triangles.len()
+        && size <= 64
+        && eligible(options, textures)
+        && triangles.iter().all(|t| !t.large)
+        && let Some(faces) = prepare_faces(
+            triangles,
+            textures.unwrap(),
+            camera,
+            size,
+            options.internal_width(),
+            options.internal_height(),
+            None,
+        )
+        && faces.len() == triangles.len()
+    {
+        workers.for_each(touched, |&i| {
+            let mut tile = tiles[i].lock().expect("stream tile mutex poisoned");
+            draw(&mut tile, &faces, bins.get(first + i), camera);
+        });
+        return true;
+    }
+    false
+}
+
 pub(super) fn render(
     tiles: &[Mutex<StreamTile>],
     faces: &[Face<'_>],
@@ -49,27 +97,28 @@ fn draw(tile: &mut StreamTile, faces: &[Face<'_>], ids: &[u32], camera: &Camera)
     if tile.colors.is_empty() {
         tile.colors.resize(n, [0.; 4]);
     }
-    let mut open = [u64::MAX >> (64 - width); 64];
-    let mut remaining = n;
-    let mut lengths = vec![0u8; n];
+    let mut lengths = vec![0u8; width];
     const LIMIT: usize = 2 * PREFIX;
-    let mut stacks = vec![[[0.; 4]; LIMIT]; n];
+    let mut stacks = vec![[[0.; 4]; LIMIT]; width];
     let mut count = 0;
-    for &id in &order {
-        if remaining == 0 {
-            break;
-        }
-        let face = &faces[id as usize];
-        let [x0, y0, x1, y1] = face.rect;
-        let left = (x0 - job.x0 as i32).max(0);
-        let right = (x1 - job.x0 as i32 + 1).min(job.width as i32);
-        if left >= right {
-            continue;
-        }
-        let mask = (u64::MAX << left) & (u64::MAX >> (64 - right));
-        for y in y0.max(job.y0 as i32)..=y1.min((job.y0 + job.height - 1) as i32) {
-            let row = y as usize - job.y0 as usize;
-            let mut bits = mask & open[row];
+    // Only the active row needs prefix storage, even for a full tile.
+    for row in 0..job.height as usize {
+        let y = job.y0 as i32 + row as i32;
+        let mut open = u64::MAX >> (64 - width);
+        lengths.fill(0);
+        for &id in &order {
+            if open == 0 {
+                break;
+            }
+            let face = &faces[id as usize];
+            let [x0, y0, x1, y1] = face.rect;
+            let left = (x0 - job.x0 as i32).max(0);
+            let right = (x1 - job.x0 as i32 + 1).min(job.width as i32);
+            if left >= right || y < y0 || y > y1 {
+                continue;
+            }
+            let mask = (u64::MAX << left) & (u64::MAX >> (64 - right));
+            let mut bits = mask & open;
             while bits != 0 {
                 let x = bits.trailing_zeros() as usize;
                 bits &= bits - 1;
@@ -80,10 +129,10 @@ fn draw(tile: &mut StreamTile, faces: &[Face<'_>], ids: &[u32], camera: &Camera)
                     continue;
                 };
                 count += 1;
-                let stack = &mut stacks[i];
-                stack[lengths[i] as usize] = src;
-                lengths[i] += 1;
-                let len = lengths[i] as usize;
+                let stack = &mut stacks[x];
+                stack[lengths[x] as usize] = src;
+                lengths[x] += 1;
+                let len = lengths[x] as usize;
                 if len != PREFIX && len != LIMIT {
                     continue;
                 }
@@ -102,15 +151,18 @@ fn draw(tile: &mut StreamTile, faces: &[Face<'_>], ids: &[u32], camera: &Camera)
                 } else {
                     continue;
                 }
-                open[row] &= !(1 << x);
-                remaining -= 1;
-                lengths[i] = 0;
+                open &= !(1 << x);
+                lengths[x] = 0;
             }
         }
-    }
-    for ((dst, stack), len) in tile.colors.iter_mut().zip(&stacks).zip(lengths) {
-        for &src in stack[..len as usize].iter().rev() {
-            blend(dst, src);
+        for ((dst, stack), &len) in tile.colors[row * width..]
+            .iter_mut()
+            .zip(&stacks)
+            .zip(&lengths)
+        {
+            for &src in stack[..len as usize].iter().rev() {
+                blend(dst, src);
+            }
         }
     }
     tile.counters.pixels_tested += count;

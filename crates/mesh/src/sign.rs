@@ -2,12 +2,13 @@ use crate::{BlockModel, ModelQuad, full_cube_model};
 use blockscope_scene::BlockStateKey;
 
 /// Shared regular-sign renderer basis, in 0..16 block-model units.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SignGeometry {
     pub wall: bool,
     pub hanging: bool,
     attached: bool,
     rotation: f32,
+    sin_cos: (f32, f32),
 }
 
 /// Original sign model pixels; the atlas is 64x32.
@@ -70,6 +71,7 @@ impl SignGeometry {
                 .get("attached")
                 .is_some_and(|v| v == "true"),
             rotation: -yaw,
+            sin_cos: (-yaw).to_radians().sin_cos(),
         })
     }
 
@@ -114,7 +116,7 @@ impl SignGeometry {
     }
 
     fn rotate(&self, p: [f32; 3]) -> [f32; 3] {
-        let (s, c) = self.rotation.to_radians().sin_cos();
+        let (s, c) = self.sin_cos;
         [c * p[0] + s * p[2], p[1], -s * p[0] + c * p[2]]
     }
 

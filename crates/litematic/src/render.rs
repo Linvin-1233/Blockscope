@@ -159,6 +159,9 @@ impl NbtFilter for Fields<'_> {
     fn instance_field(mut self, name: &str) -> Option<Self> {
         use Fields::*;
         match self {
+            // Hanging entities use Pos and facing for rendering. Their saved
+            // attachment cell must not make each placement a distinct model.
+            EntityList(_) if matches!(name, "TileX" | "TileY" | "TileZ") => None,
             EntityList(_) | Entity => match name {
                 "Items" | "Inventory" | "EnderItems" | "Offers" | "Brain" | "Recipes" => None,
                 "tag" => Some(LegacyTag),

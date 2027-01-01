@@ -10,7 +10,6 @@ use blockscope_render::{
     StreamingRenderer,
 };
 use clap::{Parser, Subcommand};
-use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -275,14 +274,7 @@ fn run(
             }),
             ..options.clone()
         };
-        let mut cpu = StreamingRenderer::new(&scene, &cpu_options, Some(&reference.textures))?;
-        let keep = cpu.model_face_filter();
-        let mut sink = cpu.batched(600_000);
-        if let ControlFlow::Break(e) = reference.try_stream_to(None, Some(&keep), &mut sink)? {
-            return Err(e.into());
-        }
-        sink.finish()?;
-        let expected = cpu.finish()?;
+        let (expected, _) = StreamingRenderer::pull_prepared(&cpu_options, &reference, None)?;
         if let Some(directory) = compare {
             std::fs::create_dir_all(directory)?;
             for (name, image) in [("gpu", &frame), ("cpu", &expected)] {

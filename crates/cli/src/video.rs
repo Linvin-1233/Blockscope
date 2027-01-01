@@ -10,10 +10,14 @@ use blockscope_video::{Ffmpeg, FramePlan, VideoEncoder, VideoError, VideoSetting
 use std::path::Path;
 use std::time::Instant;
 
+#[derive(Clone, Copy)]
+pub(crate) enum VideoGeometry<'a> {
+    Mesh(&'a Scene, &'a Mesh, Option<&'a TextureSet>),
+    Stream(&'a blockscope_entity_mesh::PreparedSceneStream<'a>),
+}
+
 pub(crate) struct VideoRender<'a> {
-    pub scene: &'a Scene,
-    pub mesh: &'a Mesh,
-    pub textures: Option<&'a TextureSet>,
+    pub geometry: VideoGeometry<'a>,
     pub options: RenderOptions,
     pub plan: &'a FramePlan,
     pub settings: &'a VideoSettings,
@@ -48,41 +52,37 @@ pub(crate) fn render_video(
         .map_err(video_error)?;
 
     #[cfg(feature = "gpu")]
-    let textures = job.textures;
-    #[cfg(feature = "gpu")]
     let mut gpu_session: Option<blockscope_render::GpuFrameSession<'_>> = None;
     #[cfg(feature = "gpu")]
     let mut actual_backend = RenderBackend::Cpu;
     #[cfg(not(feature = "gpu"))]
     let actual_backend = RenderBackend::Cpu;
 
-    let mut requested_backend = job.options.backend;
-    if requested_backend != RenderBackend::Cpu && crate::mesh_requires_cpu(job.mesh, job.textures) {
-        requested_backend = RenderBackend::Cpu;
-    }
-    match requested_backend {
-        RenderBackend::Cpu => {}
-        RenderBackend::Gpu | RenderBackend::Auto => {
-            #[cfg(feature = "gpu")]
-            {
-                let first = frame_options(&job.options, job.plan, 0, RenderBackend::Gpu);
-                match blockscope_render::GpuFrameSession::new(job.scene, job.mesh, &first, textures)
-                {
-                    Ok(session) => {
-                        gpu_session = Some(session);
-                        actual_backend = RenderBackend::Gpu;
-                    }
-                    Err(error) if job.options.backend == RenderBackend::Auto => {
-                        crate::ui::errln!(
-                            "{}warning:{:#} GPU frame session unavailable, using CPU: {error}",
-                            crate::ui::WARNING,
-                            crate::ui::WARNING
-                        );
-                    }
-                    Err(error) => return Err(CliError::from(error)),
+    if let VideoGeometry::Mesh(scene, mesh, textures) = job.geometry
+        && job.options.backend != RenderBackend::Cpu
+        && !crate::mesh_requires_cpu(mesh, textures)
+    {
+        #[cfg(feature = "gpu")]
+        {
+            let first = frame_options(&job.options, job.plan, 0, RenderBackend::Gpu);
+            match blockscope_render::GpuFrameSession::new(scene, mesh, &first, textures) {
+                Ok(session) => {
+                    gpu_session = Some(session);
+                    actual_backend = RenderBackend::Gpu;
                 }
+                Err(error) if job.options.backend == RenderBackend::Auto => {
+                    crate::ui::errln!(
+                        "{}warning:{:#} GPU frame session unavailable, using CPU: {error}",
+                        crate::ui::WARNING,
+                        crate::ui::WARNING
+                    );
+                }
+                Err(error) => return Err(CliError::from(error)),
             }
-            #[cfg(not(feature = "gpu"))]
+        }
+        #[cfg(not(feature = "gpu"))]
+        {
+            let _ = scene;
             if job.options.backend == RenderBackend::Gpu {
                 return Err(CliError::input(
                     "BACKEND_UNAVAILABLE: the GPU backend is not enabled in this build",
@@ -111,10 +111,10 @@ pub(crate) fn render_video(
         let output = if let Some(session) = gpu_session.as_mut() {
             session.render_frame(&options).map_err(CliError::from)?
         } else {
-            render_cpu(job.scene, job.mesh, job.textures, &options)?
+            render_cpu(job.geometry, &options)?
         };
         #[cfg(not(feature = "gpu"))]
-        let output = render_cpu(job.scene, job.mesh, job.textures, &options)?;
+        let output = render_cpu(job.geometry, &options)?;
         render_ms += render_started.elapsed().as_secs_f64() * 1000.0;
         if statistics.is_none() {
             statistics = Some(output.statistics.clone());
@@ -168,16 +168,25 @@ pub(crate) fn frame_options(
 }
 
 fn render_cpu(
-    scene: &Scene,
-    mesh: &Mesh,
-    textures: Option<&TextureSet>,
+    geometry: VideoGeometry<'_>,
     options: &RenderOptions,
 ) -> Result<RenderOutput, CliError> {
-    match textures {
-        Some(textures) => {
+    match geometry {
+        VideoGeometry::Stream(prepared) => crate::stream_view(
+            prepared.scene(),
+            prepared,
+            options,
+            RenderBackend::Cpu,
+            None,
+            false,
+        )
+        .map(|result| result.0),
+        VideoGeometry::Mesh(scene, mesh, Some(textures)) => {
             render_mesh_with_textures(scene, mesh, options, textures).map_err(CliError::from)
         }
-        None => render_mesh(scene, mesh, options).map_err(CliError::from),
+        VideoGeometry::Mesh(scene, mesh, None) => {
+            render_mesh(scene, mesh, options).map_err(CliError::from)
+        }
     }
 }
 

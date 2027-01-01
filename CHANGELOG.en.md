@@ -10,9 +10,9 @@ User-facing changes are recorded here. The format follows
 
 ### Changed
 
-- Native full-frame CPU streaming in `render` and `serve` can skip models proven hidden. Skipped geometry no longer counts toward the face limit, triangles, culled faces or pixel statistics. The same filter applies with one or many workers.
-
-- CLI raster renders, service PNG jobs, and Worker images stream block and supplemental geometry in bounded batches. CLI and service `off` still retain the full mesh.
+- Native full-frame CPU streaming in `render`, `bench` and `serve` now walks front to back and shares occupancy masks across views. Skipped hidden geometry is excluded from face quotas, triangles and pixel work. `meshMs` includes preparation; per-view indexing, drawing and statistics count toward `renderMs`.
+- On this path `bench` reports non-air cells after overlap resolution in both `blocksVisited` and `blocksRendered`, and unknown cells among them in `unknownBlocks`. Earlier counts depended on candidate pages and visibility filtering. `pages` now counts block pages hit by samples plus supplemental pages. Previously, block pages counted when they produced geometry.
+- Worker images still use bounded geometry batches. CLI and service `off` still retain the full mesh.
 - Service protocol v6 defaults PNG `streamMesh` to `auto` for every view. Update v5-only clients and send `"streamMesh": "off"` to retain the former default.
 
 ### Fixed

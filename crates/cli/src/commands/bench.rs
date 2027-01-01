@@ -144,17 +144,27 @@ pub(crate) fn run(args: BenchArgs) -> Result<(), CliError> {
     apply_render_limits(args.limits.force_limits, &mut options);
     options.validate().map_err(CliError::from)?;
     let backend = crate::stream_backend(&scene, &prepared, &options, 1, &limits, mesh)?;
+    if args.iterations > 1 && backend == RenderBackend::Cpu {
+        prepared.prepare_views();
+    }
     let prepare_ms = started.elapsed().as_secs_f64() * 1000.;
     let mut mesh_samples = Vec::new();
     let mut render_samples = Vec::new();
     let mut png_samples = Vec::new();
     let mut last = None;
+    let mut fixed = (args.iterations > 1 && crate::runtime::can_pull(&prepared, backend))
+        .then(|| blockscope_render::StreamingRenderer::fixed_view(&options, &prepared));
     for iteration in 0..args.iterations {
         let bar = progress.bar("Building and rendering mesh");
         bar.message(format!("Rendering {}/{}", iteration + 1, args.iterations));
         let update = |done, total| bar.update(done, total);
-        let (output, build_ms, render_ms, stats) =
-            crate::stream_view(&scene, &prepared, &options, backend, Some(&update), false)?;
+        let (output, build_ms, render_ms, stats) = if let Some(draw) = &mut fixed {
+            let started = Instant::now();
+            let (output, stats) = draw(Some(&update))?;
+            (output, 0., started.elapsed().as_secs_f64() * 1000., stats)
+        } else {
+            crate::stream_view(&scene, &prepared, &options, backend, Some(&update), false)?
+        };
         bar.finish();
         mesh_samples.push(build_ms);
         render_samples.push(render_ms);

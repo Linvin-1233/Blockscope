@@ -118,15 +118,14 @@ pub fn block_render_bounds<C: BlockCatalog>(
             let mut origin = [0; 3];
             let mut local = [0; 3];
             let mut extends = false;
-            // For a single exact region the model encloses every emitted
-            // face. Once a previous face has extended the integer bounds,
-            // another overhang within them needs no neighborhood replay.
-            let covered =
-                if scene.regions.len() == 1 && !options.greedy && !options.quantize_positions {
-                    &bounds
-                } else {
-                    &scene.bounds
-                };
+            // With exact packing every winning model is checked in its
+            // own region. A covered model cannot expand the union; an
+            // overlapping replacement gets its own boundary check.
+            let covered = if !options.greedy && !options.quantize_positions {
+                &bounds
+            } else {
+                &scene.bounds
+            };
             for axis in 0..3 {
                 let offset = i64::try_from(offsets[axis])
                     .map_err(|_| MeshError::coordinate("region offset does not fit in i64"))?;

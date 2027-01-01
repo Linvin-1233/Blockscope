@@ -54,7 +54,7 @@ pub(crate) fn downsample(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn downsample_rows(
+pub(super) fn downsample_rows(
     input: &[u8],
     input_width: u32,
     input_height: u32,

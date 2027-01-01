@@ -335,6 +335,7 @@ fn validate_indices(
         return Ok(());
     }
     let invalid = |index: &u64| u64::from(states.get(*index)) >= palette_len;
+    let workers = PackedIndices::scan_workers(states.word_pattern().0.len());
     let first = if states.bits() == 2 {
         // Check all 32 lanes at once. Decode the suspect word normally to
         // ignore final padding and preserve the exact first error position.
@@ -356,8 +357,7 @@ fn validate_indices(
                 let start = word as u64 * 32;
                 (start..states.volume()).find(invalid)
             })
-    } else if !cfg!(target_arch = "wasm32") && states.volume() >= 1 << 24 {
-        let workers = blockscope_scene::worker_count(0, 8);
+    } else if workers > 1 {
         let chunk = states.volume().div_ceil(workers as u64);
         std::thread::scope(|scope| {
             let mut tasks = Vec::new();

@@ -192,6 +192,12 @@ pub(crate) fn stream_backend(
     Ok(backend)
 }
 
+pub(crate) fn can_pull(prepared: &PreparedSceneStream<'_>, backend: RenderBackend) -> bool {
+    backend == RenderBackend::Cpu
+        && prepared.pull_limits().is_some()
+        && std::env::var_os("BLOCKSCOPE_TRANSLUCENT_BUDGET").is_none()
+}
+
 /// Render one view from reusable preparation. The caller sets the camera bounds.
 /// Returns the output and the mesh and render times, in milliseconds.
 pub(crate) fn stream_view(
@@ -205,9 +211,21 @@ pub(crate) fn stream_view(
     let setup_started = Instant::now();
     let setup_timing = Stage::new(preparation_timing, "renderer_init");
     let textures = Some(&prepared.textures);
+    // An explicit spill budget requests the page writer and its diagnostics.
+    if can_pull(prepared, backend) {
+        drop(setup_timing);
+        let (output, stats) = StreamingRenderer::pull_prepared(options, prepared, progress)?;
+        return Ok((
+            output,
+            0.,
+            setup_started.elapsed().as_secs_f64() * 1000.,
+            stats,
+        ));
+    }
+    let spill_budget = std::env::var_os("BLOCKSCOPE_TRANSLUCENT_BUDGET");
     let cpu = || {
         // Keep the 144 MiB record budget independent of other running views.
-        if std::env::var_os("BLOCKSCOPE_TRANSLUCENT_BUDGET").is_none() {
+        if spill_budget.is_none() {
             StreamingRenderer::with_translucent_budget(scene, options, textures, 2_097_152)
         } else {
             StreamingRenderer::new(scene, options, textures)
@@ -233,7 +251,15 @@ pub(crate) fn stream_view(
                     crate::ui::WARNING,
                     error.message
                 );
-                StreamTarget::Cpu(Box::new(cpu()?))
+                drop(setup_timing);
+                return stream_view(
+                    scene,
+                    prepared,
+                    options,
+                    RenderBackend::Cpu,
+                    progress,
+                    preparation_timing,
+                );
             }
             Err(error) => return Err(error),
         }
@@ -244,99 +270,30 @@ pub(crate) fn stream_view(
     let setup_ms = setup_started.elapsed().as_secs_f64() * 1000.;
     let started = Instant::now();
     let mut target = renderer;
-    let mut original = None;
-    loop {
-        let mut retry;
-        let draw = match &mut target {
-            StreamTarget::Cpu(renderer) => {
-                let eligible = prepared.can_filter_owners();
-                let visible = eligible
-                    .then(|| renderer.select_owners(scene, &prepared.snapshot, original.is_some()))
-                    .flatten();
-                if visible.is_none()
-                    && let Some(error) = original
-                {
-                    return Err(error);
-                }
-                retry = eligible && visible.is_none();
-                if std::env::var_os("BLOCKSCOPE_STREAM_TIMING").is_some() {
-                    eprintln!(
-                        "owner filter {:?} active={}",
-                        started.elapsed(),
-                        visible.is_some()
-                    );
-                }
-                let keep = renderer.model_face_filter();
-                let mut sink = if visible.is_some() {
-                    renderer.batched_visible(PARALLEL_STREAM_DRAW_QUADS, STREAM_RENDER_QUADS)
-                } else {
-                    renderer.batched_with_limits(PARALLEL_STREAM_DRAW_QUADS, STREAM_RENDER_QUADS)
-                };
-                prepared
-                    .try_stream_visible_to(
-                        progress,
-                        Some(&keep),
-                        visible.as_ref().map(|v| v as _),
-                        &mut sink,
-                    )
-                    .map_err(|error| {
-                        retry &= error.code
-                            == blockscope_mesh::MeshErrorCode::MeshLimitExceeded.as_str();
-                        CliError::input(error.to_string())
-                    })
-                    .and_then(|flow| {
-                        draw_timings(started, flow, || sink.finish()).map_err(|error| {
-                            retry &= recoverable(&error);
-                            error.into()
-                        })
-                    })
-            }
-            #[cfg(feature = "gpu")]
-            StreamTarget::Gpu(renderer) => {
-                retry = false;
-                draw_stream(prepared, progress, |pages| renderer.render_pages(pages))
-            }
-        };
-        // Consume the whole target before allocating another. A spill error
-        // can surface during submission, the last flush or writer shutdown.
-        let result = match draw {
-            Err(error) => {
-                drop(target);
-                Err(error)
-            }
-            Ok((mesh_ms, draw_ms, culled, stats)) => {
-                let finish_started = Instant::now();
-                target
-                    .finish()
-                    .map_err(|error| {
-                        retry &= recoverable(&error);
-                        CliError::from(error)
-                    })
-                    .map(|mut output| {
-                        output.statistics.culled_backfaces += culled;
-                        let finish_ms = finish_started.elapsed().as_secs_f64() * 1000.;
-                        (output, mesh_ms, setup_ms + draw_ms + finish_ms, stats)
-                    })
-            }
-        };
-        match result {
-            Err(error) if retry => {
-                let Ok(next) = cpu() else { return Err(error) };
-                original = Some(error);
-                target = StreamTarget::Cpu(Box::new(next));
-            }
-            Err(error) => return Err(original.unwrap_or(error)),
-            Ok(output) => return Ok(output),
+    let draw = match &mut target {
+        StreamTarget::Cpu(renderer) => {
+            let keep = renderer.model_face_filter();
+            let mut sink =
+                renderer.batched_with_limits(PARALLEL_STREAM_DRAW_QUADS, STREAM_RENDER_QUADS);
+            prepared
+                .try_stream_to(progress, Some(&keep), &mut sink)
+                .map_err(|error| CliError::input(error.to_string()))
+                .and_then(|flow| {
+                    draw_timings(started, flow, || sink.finish()).map_err(CliError::from)
+                })
         }
-    }
-}
-
-fn recoverable(error: &RenderError) -> bool {
-    use blockscope_render::RenderErrorCode;
-    matches!(
-        error.code,
-        RenderErrorCode::TempStorageFailed | RenderErrorCode::TranslucentBudgetExceeded
-    )
+        #[cfg(feature = "gpu")]
+        StreamTarget::Gpu(renderer) => {
+            draw_stream(prepared, progress, |pages| renderer.render_pages(pages))
+        }
+    };
+    let (mesh_ms, draw_ms, culled, stats) = draw?;
+    let finish_started = Instant::now();
+    target.finish().map_err(CliError::from).map(|mut output| {
+        output.statistics.culled_backfaces += culled;
+        let finish_ms = finish_started.elapsed().as_secs_f64() * 1000.;
+        (output, mesh_ms, setup_ms + draw_ms + finish_ms, stats)
+    })
 }
 
 #[test]

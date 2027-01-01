@@ -301,6 +301,12 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
         result
     };
     let (mut report, mesh_ms_total) = if stream_mesh {
+        // Keep the lazily started CPU pool alive between preparation,
+        // projection, traversal and output for this invocation.
+        let _workers = blockscope_parallel::Workers::new(blockscope_scene::worker_count(
+            args.threads,
+            usize::MAX,
+        ));
         let prepare_started = Instant::now();
         let stage = progress.stage("Preparing mesh stream");
         let mut phase_timing = None;
@@ -317,7 +323,7 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
         .map_err(|error| CliError::input(error.to_string()));
         drop(phase_timing);
         stage.finish();
-        let prepared = prepared?;
+        let mut prepared = prepared?;
         for options in &mut view_options {
             options.render_bounds = Some(prepared.render_bounds);
         }
@@ -331,6 +337,9 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
             preparation.mesh,
         )?;
         drop(backend_timing);
+        if view_count > 1 && backend == RenderBackend::Cpu && band_rows.is_none() {
+            prepared.prepare_views();
+        }
         let mut mesh_ms = prepare_started.elapsed().as_secs_f64() * 1000.;
         let mut last_image = None;
 

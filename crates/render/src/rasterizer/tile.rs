@@ -12,6 +12,10 @@ use blockscope_material::{EntityTexturePass, TextureFilter, TextureSet};
 use blockscope_mesh::{NO_TEXTURE, RenderLayer, decode_uv};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+pub(super) fn contributes(alpha: f32, additive: bool) -> bool {
+    additive || alpha > 0.
+}
+
 /// Shared tile counter handed to rasterizer workers.
 pub(super) struct TileProgressSink<'a> {
     callback: TileProgress<'a>,

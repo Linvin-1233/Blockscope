@@ -10,6 +10,8 @@ mod error;
 mod occluder;
 mod options;
 mod png;
+#[cfg(test)]
+mod pull_tests;
 mod rasterizer;
 pub mod terminal;
 #[cfg(feature = "diagnostics")]

@@ -305,8 +305,15 @@ pub fn prepare_entity_mesh(
         budget.reserve_existing(snapshot.map_or(0, |snapshot| snapshot.textures().bytes()))?;
     }
     let result = (|| {
-        let (resources, signs) =
-            prepare_resources(scene, source, snapshot, limits, content, max_texture_bytes)?;
+        let (resources, signs) = prepare_resources(
+            scene,
+            source,
+            snapshot,
+            limits,
+            content,
+            max_texture_bytes,
+            1,
+        )?;
         let (mut mesh, suppressed_blocks) = if let Some(resources) = &resources {
             let inputs = resources.inputs(snapshot, limits);
             let mut mesh = build_entity_mesh_for_content(scene, &inputs, content, &signs)?;
@@ -359,7 +366,7 @@ struct Resources {
     entities: EntitySnapshot,
     items: ItemSnapshot,
     text: Option<TextSnapshot>,
-    sign_text: bool,
+    audit_fonts: bool,
     specials: SpecialEntityRegistry,
 }
 
@@ -387,7 +394,8 @@ fn prepare_resources(
     limits: &EntityMeshLimits,
     content: EntityContentOptions,
     max_texture_bytes: u64,
-) -> Result<(Option<Resources>, SignAudit), ScenePreparationError> {
+    threads: u32,
+) -> Result<(Option<Resources>, SignAudit<'static>), ScenePreparationError> {
     let base_bytes = snapshot.map_or(0, |snapshot| snapshot.textures().bytes());
     check_textures(base_bytes, max_texture_bytes)?;
     if !has_supplemental_geometry(scene, content) {
@@ -453,13 +461,14 @@ fn prepare_resources(
         }
     }
     let mut audit_text = None;
+    let mut audit_fonts = false;
     let text = if sign_text || !fonts.is_empty() {
         TextRenderer::open(source.fork()?).ok().map(|mut renderer| {
             for font in &fonts {
                 let _ = renderer.load_font(font);
             }
             let (visible, mut hidden) = if sign_text {
-                sign_fonts(scene, &sign_owners)
+                sign_fonts(scene, &sign_owners, threads)
             } else {
                 Default::default()
             };
@@ -471,11 +480,19 @@ fn prepare_resources(
             // Keep reading overwritten records' fonts for audit. Their resources
             // and diagnostics must not end up in the visible text snapshot.
             audit_text = (!hidden.is_empty()).then(|| {
-                for font in hidden {
-                    let _ = renderer.load_font(&font);
+                for font in &hidden {
+                    let _ = renderer.load_font(font);
                 }
                 renderer.snapshot()
             });
+            // Only a missing lookup can require the per-record field paths.
+            let all = audit_text.as_ref().unwrap_or(&text);
+            audit_fonts = sign_text
+                && visible
+                    .iter()
+                    .chain(&hidden)
+                    .chain(&fonts)
+                    .any(|id| !all.contains_font(id));
             text
         })
     } else {
@@ -497,13 +514,14 @@ fn prepare_resources(
     let signs = SignAudit {
         owners: sign_owners,
         text: audit_text,
+        keep_side: None,
     };
     Ok((
         Some(Resources {
             entities,
             items,
             text,
-            sign_text,
+            audit_fonts,
             specials: SpecialEntityRegistry::default(),
         }),
         signs,
@@ -532,7 +550,7 @@ fn finish_resources(
         report.items = resources.items.diagnostics().clone();
         if let Some(text) = signs.text.as_ref().or(resources.text.as_ref()) {
             report.text = text.diagnostics().clone();
-            if resources.sign_text {
+            if resources.audit_fonts {
                 diagnostics.extend(missing_sign_font_diagnostics(scene, text));
             }
         }
@@ -561,6 +579,9 @@ impl<C: BlockCatalog + ?Sized> BlockCatalog for OwnedCatalog<'_, C> {
     }
     fn has_model_suppression(&self) -> bool {
         !self.suppressed.is_empty()
+    }
+    fn suppressed_positions(&self) -> Option<&BTreeSet<[i64; 3]>> {
+        Some(self.suppressed)
     }
     fn suppress_model_at(&self, position: [i64; 3]) -> bool {
         self.suppressed.contains(&position)

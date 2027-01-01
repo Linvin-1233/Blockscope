@@ -19,7 +19,7 @@ After the service emits `hello`, send the following request with absolute paths 
 
 1. Record `timings.totalMs` from the first `result`. A fresh process has no cached scene, so `cacheHit` should be `false`.
 2. Change only `id` to `view2` and send the request again. On a hit, `cacheHit` is `true` and both `parseMs` and `meshMs` are zero. The service reuses the scene and mesh but still renders, encodes, and writes the image.
-3. Use `id: view3` and `"streamMesh": "on"`. Streaming draws geometry as it builds it and bypasses the full-mesh cache. The parsed scene can still be a cache hit; use `meshMs` to measure the regenerated mesh.
+3. Use `id: view3` and `"streamMesh": "on"`. Streaming bypasses the full-mesh cache. The parsed scene can still be a cache hit. For default native full-frame streamed CPU stills, `meshMs` includes one-time preparation. `renderMs` includes indexing, traversal or page projection, statistics and image assembly for each view.
 
 `timings.renderMs` covers drawing. `pngMs` includes encoding and writing the file. `totalMs` measures time inside the service. To include queueing and transport, time the client from submission to the result with the matching `id`. Report first requests, hits, and misses separately, with the sample count and `statistics.backendUsed` for each group. See the [service protocol](/engine-protocol) for the fields.
 

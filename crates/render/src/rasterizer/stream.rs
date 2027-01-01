@@ -4,11 +4,14 @@ mod band;
 mod batch;
 mod deep;
 mod early_depth;
+mod glass;
+use glass::{render_stream_translucent, render_translucent_bucket, render_translucent_tile};
 #[cfg(test)]
 mod occlusion_tests;
 #[cfg(all(feature = "diagnostics", not(target_arch = "wasm32")))]
 mod oracle;
 pub(super) mod owners;
+mod pull;
 mod ray_direct;
 mod timing;
 pub use band::{BandRenderer, BandResult};
@@ -693,88 +696,6 @@ fn render_parts_tile(
             buffer.rasterize_table_quad(&part.quads, index);
         }
     }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn render_stream_translucent(
-    tiles: &[Mutex<StreamTile>],
-    triangles: &[Triangle],
-    bins: &BinSet,
-    touched: &[usize],
-    options: &RenderOptions,
-    workers: &Workers,
-    textures: Option<&TextureSet>,
-    camera: &Camera,
-) {
-    workers.for_each(touched, |&tile_index| {
-        let mut tile = tiles[tile_index]
-            .lock()
-            .expect("stream tile mutex poisoned");
-        let indices = bins.get(tile.job.index).iter().map(|&index| index as usize);
-        render_translucent_tile(&mut tile, triangles, indices, options, textures, camera);
-    });
-}
-
-fn render_translucent_bucket(
-    tiles: &[Mutex<StreamTile>],
-    first_tile: usize,
-    bucket: &SpillBucket,
-    options: &RenderOptions,
-    workers: &Workers,
-    textures: Option<&TextureSet>,
-    camera: &Camera,
-) {
-    workers.for_each(&bucket.tiles, |(index, triangles)| {
-        if !(first_tile..first_tile + tiles.len()).contains(index) {
-            return;
-        }
-        let mut tile = tiles[*index - first_tile]
-            .lock()
-            .expect("stream tile mutex poisoned");
-        render_translucent_tile(
-            &mut tile,
-            triangles,
-            0..triangles.len(),
-            options,
-            textures,
-            camera,
-        );
-    });
-}
-
-fn render_translucent_tile(
-    tile: &mut StreamTile,
-    triangles: &[Triangle],
-    indices: impl ExactSizeIterator<Item = usize>,
-    options: &RenderOptions,
-    textures: Option<&TextureSet>,
-    camera: &Camera,
-) {
-    tile.allocate();
-    let has_depth = tile.counters.pixels_written != 0;
-    let mut buffer = TileBuffer {
-        camera,
-        x0: tile.job.x0,
-        y0: tile.job.y0,
-        width: tile.job.width,
-        height: tile.job.height,
-        colors: &mut tile.colors,
-        depths: &mut tile.depths,
-        counters: &mut tile.counters,
-        textures,
-        filter: options.texture_filter,
-    };
-
-    // Both the in-memory bins and the spill lists are in submission order.
-    // Test in that contiguous order and only sort potentially visible records.
-    let mut visible = Vec::with_capacity(indices.len());
-    for index in indices {
-        let triangle = &triangles[index];
-        if !has_depth || !buffer.reject_translucent(triangle) {
-            visible.push((index, triangle));
-        }
-    }
-    buffer.draw_glass(&mut visible);
 }
 
 fn storage_error(error: std::io::Error) -> RenderError {

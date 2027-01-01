@@ -5,6 +5,7 @@ use std::fmt;
 pub enum RenderErrorCode {
     InvalidOptions,
     OutputTooLarge,
+    MeshLimitExceeded,
     PngEncodeFailed,
     TempStorageFailed,
     TranslucentBudgetExceeded,
@@ -20,6 +21,7 @@ impl RenderErrorCode {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::InvalidOptions => "INVALID_RENDER_OPTIONS",
+            Self::MeshLimitExceeded => "MESH_LIMIT_EXCEEDED",
             Self::OutputTooLarge => "OUTPUT_TOO_LARGE",
             Self::PngEncodeFailed => "PNG_ENCODE_FAILED",
             Self::TempStorageFailed => "TEMP_STORAGE_FAILED",

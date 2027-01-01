@@ -168,9 +168,11 @@ pub(super) fn process_video(
         .join(format!("{}.{}", request.id, format.as_str()));
     let report = render_video(
         VideoRender {
-            scene: &entry.scene,
-            mesh: &full_mesh.mesh,
-            textures: Some(&full_mesh.textures),
+            geometry: crate::video::VideoGeometry::Mesh(
+                &entry.scene,
+                &full_mesh.mesh,
+                Some(&full_mesh.textures),
+            ),
             options,
             plan: &plan,
             settings: &settings,

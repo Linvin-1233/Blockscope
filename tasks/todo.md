@@ -1,3 +1,11 @@
+## CPU still integration
+
+- [x] Rebase the unified traversal on #62 and #63.
+- [x] Reuse scene preparation, occupancy and ordered PNG output.
+- [x] Share CPU animation preparation and retain ordered projected page slices.
+- [x] Measure four-sample edge evaluation on S1–S3 and retain scalar evaluation.
+- [x] Compare decoded pixels, time and memory with main.
+
 ## Windows 4K CPU 匯出
 
 - [x] Windows 11／i9-14900HX 的 4K SS2 CPU 匯出：S3 預設走 Rows 落盤；S1 不落盤。
@@ -17,6 +25,50 @@
 - [x] B3 加载的细节分段后仍超限时恢复概览，改变视角后能重新加载。
 - [x] B4 平移后滚轮仍能放大到纹理细节，Home 复位，I 切开方块。
 - [x] B5 从指定角度开始旋转，按实际呈现帧数退出。
+
+## General CPU stills
+
+- [x] B1 Check work under single block, placement, material and scale changes.
+- [x] B2 Keep work linear for deep glass and preserve exact far layers.
+- [x] B3 Bound phase storage across equivalent states.
+- [x] B4 Match page coverage at extreme zoom.
+- [x] Measure slice traversal and reverse glass before changing the spatial index.
+- [x] Limit axial runs by column and stream deep glass in reverse order.
+- [x] Compare decoded pixels on new random inputs and the small schematic corpus.
+
+## CPU still review
+
+- [x] B1 Keep foreground sheets across display instancing.
+- [x] B2 Ignore fully transparent faces when choosing the glass sort key.
+- [x] B3 Preserve even the farthest contributing low-alpha layer.
+- [x] B4 Respect catalog suppression and prepared geometry limits.
+- [x] B5 Count winning non-air blocks before reporting completion.
+- [x] Compare supported camera angles and 47 small drawings, including a separate FlyingDutchman check.
+- [x] Compare performance curves, decoded images and corpus; run workspace, GPU and wasm checks.
+- [ ] Keep the low-alpha doubling curve within 1.5 through 16,384 layers.
+- [x] Measure render, bench, serve and animate batches at 2, 8 and 33 frames.
+- [x] Reuse view-independent placement and model data within the scene cache budget.
+- [x] Compare eight views or iterations and two animation frames on S1, S4 and S5 Heavy.
+
+## CPU entity stills
+
+- [x] B1 Respect opaque depth across terrain, fluids and supplemental geometry.
+- [x] B2 Preserve submission order at equal depths.
+- [x] B3 Blend translucent displays and glass in the original order.
+- [x] B4 Preserve text coverage, including billboards.
+- [x] Compare complete renders, diagnostics, time and peak memory against main.
+- [x] Document sampled pages and the proposed camera-independent block counts.
+- [ ] Keep adjacent workload ratios within 1.5 for dense rotated displays and signs.
+
+## CPU block stills
+
+- [x] Compare seeded mixed blocks against the page renderer, including fluid surfaces.
+- [x] Bound glass storage per sample and enable eligible CPU streams.
+- [x] Compare pixels, time and memory on the benchmark hosts.
+
+## Pull prototype
+
+- [x] Measure exact packet traversal against main on Heavy, ordinary and extreme builds.
 
 ## 舊版投影
 
@@ -3101,3 +3153,10 @@ Apple M5: ordering, arena culling, state culling, and residency timing each
 passed 20 consecutive runs. Compact WBOIT matched exactly at two cameras;
 at the third, one of 9,216 pixels differed by one blue level with the same
 alpha. The remote workspace check, build, and GPU-feature Clippy passed.
+
+## CPU still traversal
+
+- [x] Blend each deferred sample once and project only the winning overhang.
+- [x] Check work across zoom, glass depth, material edits and sparse distances.
+- [x] Compare decoded pixels, time and memory, then update streaming documentation.
+- [x] Charge only sampled pages and keep separated axial material changes local. Check doubling and single edits through full replacement.

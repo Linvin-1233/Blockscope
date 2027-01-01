@@ -131,19 +131,40 @@ impl BinSet {
 
     #[inline]
     pub(super) fn push_bounds(&mut self, bbox: [f64; 4], index: u32) -> usize {
-        if bbox[2] < 0.0 || bbox[0] >= self.width || bbox[3] < 0.0 || bbox[1] >= self.height {
+        let Some(rect) = Self::tile_rect(bbox, self.width, self.height, self.tile_size) else {
             return 0;
+        };
+        self.push_rect(rect, index)
+    }
+
+    #[inline]
+    pub(super) fn tile_rect(
+        bbox: [f64; 4],
+        width: f64,
+        height: f64,
+        tile_size: u32,
+    ) -> Option<[u32; 4]> {
+        if bbox[2] < 0.0 || bbox[0] >= width || bbox[3] < 0.0 || bbox[1] >= height {
+            return None;
         }
 
         // A saturating cast floors nonnegative screen coordinates and clips
         // negatives to zero. A power-of-two grid needs only the high bits;
         // even u32::MAX is at least as far out as the last pixel of the image.
-        let [min_x, min_y, max_x, max_y] = if self.tile_size.is_power_of_two() {
-            let shift = self.tile_size.trailing_zeros();
+        Some(if tile_size.is_power_of_two() {
+            let shift = tile_size.trailing_zeros();
             bbox.map(|v| (v as u32) >> shift)
         } else {
-            bbox.map(|v| (v / f64::from(self.tile_size)) as u32)
-        };
+            bbox.map(|v| (v / f64::from(tile_size)) as u32)
+        })
+    }
+
+    #[inline]
+    pub(super) fn push_rect(
+        &mut self,
+        [min_x, min_y, max_x, max_y]: [u32; 4],
+        index: u32,
+    ) -> usize {
         let end_x = max_x.saturating_add(1).min(self.tiles_x);
         let end_y = max_y.saturating_add(1).min(self.rows.end);
         for tile_y in min_y.max(self.rows.start)..end_y {

@@ -114,6 +114,11 @@ pub struct TextSnapshot {
 }
 
 impl TextSnapshot {
+    /// Check the exact lookup key used by styled runs after parsing.
+    pub fn contains_font(&self, id: &str) -> bool {
+        self.fonts.contains_key(id)
+    }
+
     /// Whether a nonempty text run requested a font absent from this snapshot.
     pub fn uses_unavailable_font(&self, component: &TextComponent, options: &TextOptions) -> bool {
         crate::layout::uses_unavailable_font(&self.fonts, component, options)
