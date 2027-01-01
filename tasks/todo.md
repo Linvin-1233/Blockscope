@@ -1,9 +1,11 @@
 ## Viewer glass and depth
 
-- [ ] B1: separated, overlapping large glass displays follow sample depth.
-- [ ] B2: an opaque display beside a glass stack leaves the last byte unchanged.
-- [ ] B3: a coincident opaque display leaves the submitted block visible.
-- [ ] Measure pipeline warmup and frame time across the review cases.
+- [x] B1: separated, overlapping large glass displays follow sample depth.
+- [x] B2: an opaque display beside a glass stack leaves the last byte unchanged.
+- [x] B3: a coincident opaque display leaves the submitted block visible.
+- [x] B4: coincident large glass displays blend over glass blocks in submission order.
+- [x] Measure pipeline warmup and frame time across the review cases.
+- [x] Verify the glass depth test against a coincident opaque display and a water boundary.
 
 ## CPU still integration
 
