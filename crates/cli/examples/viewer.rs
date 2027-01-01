@@ -21,6 +21,9 @@ use winit::window::{Window, WindowId};
 
 #[path = "viewer/assets.rs"]
 mod assets;
+#[cfg(windows)]
+#[path = "viewer/driver.rs"]
+mod driver;
 #[path = "viewer/loading.rs"]
 mod loading;
 #[path = "viewer/scale.rs"]
@@ -573,6 +576,8 @@ fn main() -> Result<()> {
     let boot = Instant::now();
     let args = Args::parse();
     let options = initial_view(args.width.get(), args.height.get(), args.offscreen)?;
+    #[cfg(windows)]
+    driver::configure();
     if !args.offscreen {
         return loading::run(args, options);
     }

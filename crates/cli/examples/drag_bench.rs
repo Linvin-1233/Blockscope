@@ -3,6 +3,9 @@
 mod assets;
 #[path = "drag_bench/cases.rs"]
 mod cases;
+#[cfg(windows)]
+#[path = "viewer/driver.rs"]
+mod driver;
 use blockscope_core::{DecodeLimits, LitematicFile, LitematicLimits};
 use blockscope_entity_mesh::prepare_scene_stream;
 use blockscope_mesh::MeshLimits;
@@ -123,6 +126,8 @@ fn run(
     expected_records: Option<(u64, u64)>,
 ) -> Result<()> {
     let boot = Instant::now();
+    #[cfg(windows)]
+    driver::configure();
     let warm = std::thread::spawn(PageResidencySession::warm_up_device);
     let assets = assets::start(jar.to_owned())?;
     let scene = if let Some(scene) = generated {
