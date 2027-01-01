@@ -1,16 +1,16 @@
-use std::sync::LazyLock;
 use zlib_rs::crc32::{crc32, crc32_combine};
 
 // Appending a known string is an affine transformation of the running CRC.
 // Tabulate the linear part for 258 * 2^j bytes and the constant for each
 // possible repeated byte. Nine powers cover a 128 KiB refill.
+#[derive(Clone, Copy)]
 struct Power {
     shift: [[u32; 256]; 4],
     repeated: [u32; 256],
 }
 
 impl Power {
-    fn apply(&self, crc: u32) -> u32 {
+    const fn apply(&self, crc: u32) -> u32 {
         let [a, b, c, d] = crc.to_le_bytes();
         self.shift[0][a as usize]
             ^ self.shift[1][b as usize]
@@ -19,19 +19,59 @@ impl Power {
     }
 }
 
-static POWERS: LazyLock<Vec<Power>> = LazyLock::new(|| {
-    let mut powers = Vec::with_capacity(9);
-    let mut repeated = std::array::from_fn(|i| crc32(0, &[i as u8; 258]));
-    for j in 0..9 {
-        let shift = std::array::from_fn(|k| {
-            std::array::from_fn(|i| crc32_combine((i as u32) << (8 * k), 0, 258 << j))
-        });
-        let power = Power { shift, repeated };
-        repeated = std::array::from_fn(|i| power.apply(repeated[i]) ^ repeated[i]);
-        powers.push(power);
+// Build at compile time so the first short member pays no table setup.
+// The reflected gzip CRC polynomial gives the CRC of one byte. Double
+// that string seven times, append one byte and double again to reach 258.
+const fn match_crc(byte: u32) -> u32 {
+    let mut crc = !byte;
+    let mut bits = 8;
+    while bits != 0 {
+        crc = (crc >> 1) ^ (0xedb8_8320 & 0u32.wrapping_sub(crc & 1));
+        bits -= 1;
+    }
+    let single = !crc;
+    crc = single;
+    let mut len = 1;
+    while len < 128 {
+        crc = crc32_combine(crc, crc, len);
+        len *= 2;
+    }
+    crc = crc32_combine(crc, single, 1);
+    crc32_combine(crc, crc, 129)
+}
+
+static POWERS: [Power; 9] = {
+    let mut powers = [Power {
+        shift: [[0; 256]; 4],
+        repeated: [0; 256],
+    }; 9];
+    let mut j = 0;
+    while j < powers.len() {
+        let mut i = 0;
+        while i < 256 {
+            powers[j].repeated[i] = if j == 0 {
+                match_crc(i as u32)
+            } else {
+                let prev = &powers[j - 1];
+                prev.apply(prev.repeated[i]) ^ prev.repeated[i]
+            };
+            let mut k = 0;
+            while k < 4 {
+                // The zero-CRC shift is linear in the input bits.
+                let bit = i.isolate_lowest_one();
+                powers[j].shift[k][i] = if bit == i {
+                    crc32_combine((i as u32) << (8 * k), 0, 258 << j)
+                } else {
+                    powers[j].shift[k][bit] ^ powers[j].shift[k][i - bit]
+                };
+                k += 1;
+            }
+            i += 1;
+        }
+        j += 1;
     }
     powers
-});
+};
 
 #[derive(Clone, Copy, PartialEq, Default)]
 struct Pattern {
@@ -61,7 +101,7 @@ impl Pattern {
     }
 
     fn append(self, mut crc: u32, out: &[u8], hashed: usize, start: usize, end: usize) -> u32 {
-        let powers = &*POWERS;
+        let powers = &POWERS;
         // Use whole multiples of both the match length and the period so
         // every doubled block starts at the same phase.
         let mut blocks = 1;

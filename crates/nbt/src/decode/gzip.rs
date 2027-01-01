@@ -114,10 +114,8 @@ impl<'a> Gzip<'a> {
             skipped: 0,
         }
     }
-}
 
-impl Source for Gzip<'_> {
-    fn fill(&mut self, buf: &mut [u8], start: usize) -> io::Result<usize> {
+    fn fill_window(&mut self, buf: &mut [u8], start: usize) -> io::Result<usize> {
         // Three bits per 258-byte match give at most 688:1. Allow for
         // lookahead and metadata by accumulating high-ratio refills. Charge
         // seven of these for each ordinary byte and cap replay input too.
@@ -164,6 +162,19 @@ impl Source for Gzip<'_> {
             }
         }
         Ok(n)
+    }
+}
+
+impl Source for Gzip<'_> {
+    #[inline]
+    fn fill(&mut self, buf: &mut [u8], start: usize) -> io::Result<usize> {
+        // A buffer smaller than the DEFLATE history cannot host replay.
+        // Once we stop tracking the prefix, stay on the original reader.
+        if buf.len() < 32768 && self.runs.is_none() {
+            self.body = &[];
+            return self.reader.read(&mut buf[start..]);
+        }
+        self.fill_window(buf, start)
     }
 
     fn ascii(&self, start: usize, bytes: &[u8]) -> bool {
