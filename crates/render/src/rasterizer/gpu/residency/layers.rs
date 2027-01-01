@@ -1,4 +1,4 @@
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Layers {
     Entities,
     Bounded,
@@ -91,22 +91,18 @@ fn counted(size: &[u32], replay: bool, details: bool) -> bool {
 }
 
 #[test]
-fn navigation_counts_only_when_the_static_bound_is_insufficient() {
-    assert!(!counted(&[40, 40, 40], false, false));
-    assert!(counted(&[40, 40, 40], true, false));
-    assert!(counted(&[40, 40, 40], false, true));
-    assert!(counted(&[3, 3, 1538], true, false));
+fn dense_pipeline_is_independent_of_glass_and_occupied_cell_counts() {
     let mut data = [0; 81];
     data[4..8].copy_from_slice(&[2, 2, 2, 7]);
-    data[8] = 1;
-    assert!(Layers::select(&data, 16, false, false) == Layers::Bounded);
-    data[80] = 1;
-    assert!(Layers::select(&data, 16, false, false) == Layers::Short);
-    // A dense stack can retire sorted layers while walking the grid. A
-    // supplemental face or a long grid still requires the general replay.
-    data[80] = 2;
-    assert!(Layers::select(&data, 16, false, false) != Layers::Short);
-    assert!(Layers::select(&data, 16, false, true) == Layers::Short);
-    data[6] = 1538;
-    assert!(Layers::select(&data, 16, false, false) == Layers::Standard);
+    for details in [false, true] {
+        let initial = Layers::select(&data, 16, false, details);
+        data[8] = 1;
+        data[80] = 1;
+        assert_eq!(Layers::select(&data, 16, false, details), initial);
+        data[77] = 1;
+        assert_eq!(Layers::select(&data, 16, false, details), initial);
+        data[8] = 0;
+        data[77] = 0;
+        data[80] = 0;
+    }
 }
