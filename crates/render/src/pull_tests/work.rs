@@ -1,4 +1,5 @@
 use super::*;
+mod local;
 use blockscope_scene::Scene;
 thread_local! { pub(crate) static INDEX_BYTES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
 
