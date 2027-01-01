@@ -240,14 +240,22 @@ fn encode_grid<const SHARE: bool>(
             .ok()?;
     }
     let mut cache = shared.then(rows::SharedTiles::default);
-    let slot = |data: &mut [u32],
-                bricks: &mut Vec<u32>,
-                cache: &mut Option<rows::SharedTiles>,
-                x: u32,
-                y: u32,
-                z: u32|
+    let mut first = size;
+    let mut end = [0; 3];
+    let mut slot = |data: &mut [u32],
+                    bricks: &mut Vec<u32>,
+                    cache: &mut Option<rows::SharedTiles>,
+                    x: u32,
+                    y: u32,
+                    z: u32|
      -> Option<usize> {
         if !sparse {
+            if suppressed.is_some() {
+                for (a, c) in [x, y, z].into_iter().enumerate() {
+                    first[a] = first[a].min(c);
+                    end[a] = end[a].max(c + 1);
+                }
+            }
             return Some((8 + x + size[0] * (y + size[1] * z)) as usize);
         }
         let tile = (8 + x / 8 + tiles[0] * (y / 8 + tiles[1] * (z / 8))) as usize;
@@ -680,6 +688,15 @@ fn encode_grid<const SHARE: bool>(
         super::distance::axial_runs(tiles, &mut data[8..words as usize]);
     }
     data[3] = data.len() as u32 - 9;
+    if !sparse && suppressed.is_some() {
+        // In a mixed dense grid the brick pointer addresses the occupied
+        // box instead. Include spill cells and conservative rounding slack.
+        if data.len() + 6 > limit as usize {
+            return None;
+        }
+        data.extend(first.map(|x| (x as f32 - 1.).to_bits()));
+        data.extend(end.map(|x| (x as f32 + 1.).to_bits()));
+    }
     data.append(&mut bricks);
     drop(bricks);
     // Last word of the reserved row, after the instance flag.

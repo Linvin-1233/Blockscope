@@ -380,6 +380,19 @@ fn trace_blocks(pixel: vec4<f32>) -> vec4<f32> {
     if(DETAILS){block_entry=enter;}
     // Preserve the sort origin even when the encoded grid contains only air.
     if(ENTITIES_ONLY){return vec4(0.);}
+    // Keep the original entry for depth ties and transparent sorting. A
+    // lone block need not make every entity ray walk the entire air grid.
+    if(DETAILS && !SPARSE){
+        let bounds=bitcast<u32>(grid.base.w)+1u;
+        let lo=triple(bounds)-pos;
+        let hi=triple(bounds+3u)-pos;
+        let l=lo*inv;
+        let h=hi*inv;
+        let n=select(min(l,h),vec3(-1e30),parallel);
+        let f=select(max(l,h),vec3(1e30),parallel);
+        if(any(parallel & ((lo>vec3(0.)) | (hi<vec3(0.)))) ||
+           max(n.x,max(n.y,n.z))>min(f.x,min(f.y,f.z))){return vec4(0.);}
+    }
     let origin = pos + dir * enter;
     var cell = vec3<i32>(clamp(floor(origin), vec3(0.), size - 1.));
     var anchor = vec3<i32>(0);
