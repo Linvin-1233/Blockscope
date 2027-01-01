@@ -163,6 +163,79 @@ fn item_display_applies_transformation_after_the_item_transform() {
 }
 
 #[test]
+fn block_displays_keep_the_last_state_with_the_same_canonical_name() {
+    let display = |split: bool| {
+        let mut props = NbtCompound::default();
+        if split {
+            props.insert("type".into(), NbtValue::String("bottom".into()));
+            props.insert("waterlogged".into(), NbtValue::String("false".into()));
+        } else {
+            props.insert(
+                "type".into(),
+                NbtValue::String("bottom,waterlogged=false".into()),
+            );
+        }
+        let mut state = NbtCompound::default();
+        state.insert(
+            "Name".into(),
+            NbtValue::String("minecraft:stone_slab".into()),
+        );
+        state.insert("Properties".into(), NbtValue::Compound(props));
+        Entity {
+            id: "minecraft:block_display".into(),
+            local_pos: [0.0; 3],
+            rotation: [0.0; 2],
+            motion: None,
+            data: NbtCompound {
+                entries: [("block_state".into(), NbtValue::Compound(state))].into(),
+            },
+        }
+    };
+    for order in [
+        [true, false, true],
+        [false, true, false],
+        [true, true, false],
+    ] {
+        let scene = scene(order.map(display).into());
+        let mesh = blockscope_entity_mesh::prepare_entity_mesh(
+            &scene,
+            None,
+            None,
+            &Default::default(),
+            Default::default(),
+            u64::MAX,
+        )
+        .unwrap()
+        .mesh;
+        let page = &mesh.pages[0];
+        let mut missing = Vec::new();
+        for (index, split) in order.into_iter().enumerate() {
+            let (color, height) = if split == order[2] {
+                ([127, 127, 127, 255], 0.5)
+            } else {
+                missing.push((index, "ENTITY_MESH_MISSING_ITEM"));
+                ([255, 0, 255, 255], 1.0)
+            };
+            let faces = &page.quads[index * 6..][..6];
+            assert!(faces.iter().all(|q| q.color == color));
+            let top = faces
+                .iter()
+                .flat_map(|q| page.quad_positions(q))
+                .map(|p| p[1])
+                .fold(f32::NEG_INFINITY, f32::max);
+            assert_eq!(top, height);
+        }
+        assert_eq!(
+            mesh.diagnostics
+                .iter()
+                .map(|d| (d.entity_index, d.code))
+                .collect::<Vec<_>>(),
+            missing
+        );
+    }
+}
+
+#[test]
 fn block_display_applies_transformation_to_block_geometry() {
     let dir = tempfile::tempdir().unwrap();
     pack(dir.path());

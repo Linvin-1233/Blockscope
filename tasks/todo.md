@@ -1,3 +1,8 @@
+## Viewer loading (#67)
+
+- [ ] Preserve block state collision order and check other resource collectors.
+- [ ] Compare CPU UHD pixels, time and peak memory and run final checks.
+
 ## Viewer loading (#66)
 
 - [x] Compare the six loading changes with main's archive and stream preparation.
