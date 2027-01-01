@@ -25,7 +25,7 @@ impl PageMesher<'_> {
         &self,
         threads: u32,
         page_limit: usize,
-        visit: impl FnMut(
+        mut visit: impl FnMut(
             [i32; 3],
             u32,
             &ResolvedBlock,
@@ -33,13 +33,58 @@ impl PageMesher<'_> {
             &dyn Fn(usize) -> [u8; 4],
         ),
     ) -> Result<(), crate::MeshError> {
-        self.visit_selected_voxels(threads, page_limit, |_| true, visit)
+        // When the whole pass is dry and each page has a single owner, send
+        // palette entries straight to the consumer, without per-page buffers.
+        if page_limit != usize::MAX || !self.can_visit_directly() {
+            return self.visit_selected_voxels(threads, page_limit, |_| true, visit);
+        }
+        let mut active = None;
+        let mut palette = [None; 256];
+        for origin in self.page_origins() {
+            let region = self.view.regions_for_page(origin.map(|v| v >> 4))[0];
+            if active != Some(region) {
+                active = Some(region);
+                palette.fill(None);
+                for (slot, _) in self.scene.regions[region].used_palette() {
+                    let cell = Cell {
+                        region: region as u32,
+                        palette: slot as u32,
+                    };
+                    palette[slot] = self.tables.block(cell).filter(|b| !b.is_air);
+                }
+            }
+            self.packed_page(region, origin, |p, slot| {
+                if let Some(b) = palette[slot as usize] {
+                    visit(p, b.state_id, &b.block, None, &|i| b.quad_cache[i].probes);
+                }
+                true
+            });
+        }
+        Ok(())
     }
 
-    fn packed_page<'a>(&'a self, origin: [i32; 3], result: &mut Vec<Voxel<'a>>) -> bool {
-        let &[region] = self.view.regions_for_page(origin.map(|v| v >> 4)) else {
-            return false;
-        };
+    fn can_visit_directly(&self) -> bool {
+        self.scene.regions.iter().enumerate().all(|(region, r)| {
+            r.states.bits() <= 8
+                && r.used_palette().all(|(slot, _)| {
+                    let cell = Cell {
+                        region: region as u32,
+                        palette: slot as u32,
+                    };
+                    self.tables.block(cell).is_some_and(|b| b.fluid.is_none())
+                })
+        }) && self
+            .view
+            .page_keys()
+            .all(|p| self.view.regions_for_page(p).len() == 1)
+    }
+
+    fn packed_page(
+        &self,
+        region: usize,
+        origin: [i32; 3],
+        mut visit: impl FnMut([i32; 3], u32) -> bool,
+    ) -> bool {
         let r = &self.scene.regions[region];
 
         // Preserve page/Y/Z/X order, including partial boundary pages.
@@ -71,19 +116,8 @@ impl PageMesher<'_> {
                     for dx in 0..n {
                         let palette = (ids & mask) as u32;
                         ids >>= bits;
-                        if let Some(block) = self.tables.block(Cell {
-                            region: region as u32,
-                            palette,
-                        }) && !block.is_air
-                        {
-                            if block.fluid.is_some() {
-                                return false;
-                            }
-                            result.push(Voxel {
-                                position: [px + dx as i32, py, pz],
-                                block,
-                                fluid: None,
-                            });
+                        if !visit([px + dx as i32, py, pz], palette) {
+                            return false;
                         }
                     }
                 }
@@ -161,7 +195,27 @@ impl PageMesher<'_> {
     fn voxels(&self, origin: [i32; 3]) -> Vec<Voxel<'_>> {
         let mut result = Vec::with_capacity(4096);
         // Only overlapping owners and fluid probes need the halo.
-        if self.packed_page(origin, &mut result) {
+        if let &[region] = self.view.regions_for_page(origin.map(|v| v >> 4))
+            && self.packed_page(region, origin, |position, palette| {
+                let cell = Cell {
+                    region: region as u32,
+                    palette,
+                };
+                if let Some(block) = self.tables.block(cell)
+                    && !block.is_air
+                {
+                    if block.fluid.is_some() {
+                        return false;
+                    }
+                    result.push(Voxel {
+                        position,
+                        block,
+                        fluid: None,
+                    });
+                }
+                true
+            })
+        {
             return result;
         }
         result.clear();
