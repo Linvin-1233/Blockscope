@@ -26,7 +26,7 @@ blockscope model.litematic
 blockscope model.litematic --jar client.jar --size 4k -o textured.png
 ```
 
-The default is `model.png` (1024 × 1024) in the current directory. An existing file stops the command. An explicit `-o` or `--output` replaces the target. Local client textures are selected automatically. `--jar` (also `--client-jar`) accepts a file or directory. The result line shows filenames, dimensions, elapsed time and textures. Use `--verbose` for detailed statistics or `--json` for scripts.
+The default is `model.png` (1024 × 1024) in the current directory. If a file exists, Blockscope tries `model-2.png`, `model-3.png` and so on. Concurrent runs also preserve each other’s files. An explicit `-o` or `--output` replaces the target. Local client textures are selected automatically. `--jar` (also `--client-jar`) accepts a file or directory. The result line shows filenames, dimensions, elapsed time and textures. Use `--verbose` for detailed statistics or `--json` for scripts. The JSON `output` field gives the actual path for each saved image.
 
 `--assets ./assets` loads extracted assets. `--resource-pack` accepts a directory, ZIP, or jar whose matching files override the base assets. Generate a [texture coverage report](/user/materials) with the same asset arguments:
 
@@ -44,6 +44,8 @@ blockscope model.litematic --views 45,225 --output view.png
 ```
 
 The second command writes `view-45.png` and `view-225.png`, not `view.png`. Single-view output retains the specified filename. `--views` accepts up to 64 distinct angles. Values that parse to the same angle are duplicates.
+
+Without `-o`, `--views 45,225` writes `model-yaw-45.png` and `model-yaw-225.png`. If either exists, the entire set advances to the next free number, such as `model-2-yaw-45.png` and `model-2-yaw-225.png`. The `yaw` label distinguishes angles from single-image numbers.
 
 With a full mesh, Blockscope renders views in parallel batches within the `--threads` limit. It writes the results in input order and releases each batch before starting the next. GPU renders share one mesh upload across views.
 

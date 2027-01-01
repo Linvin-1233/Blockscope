@@ -3,7 +3,7 @@ title: "Materials and Resource Packs"
 description: "Load vanilla textures, apply a custom pack, and find missing models or textures."
 ---
 
-`blockscope model.litematic` checks common Windows, macOS and Linux locations for the official launcher, Prism Launcher, MultiMC, Modrinth App and CurseForge. It never downloads files. It prefers vanilla clients and matches `world_version` in `version.json` to the schematic data version. The nearest version wins if there is no exact match, with ties going to the older version. If none is available, you get a warning and built-in colors.
+`blockscope model.litematic` checks common Windows, macOS and Linux locations for the official launcher, Prism Launcher, MultiMC, Modrinth App and CurseForge. It never downloads files. It prefers vanilla clients and matches `world_version` in `version.json` to the schematic data version. The nearest version wins if there is no exact match, with ties going to the older version. Mismatch warnings show both game versions, falling back to a numeric data version only for unknown releases. If none is available, you get a warning and built-in colors.
 
 Pass a file or directory with `--jar` (also `--client-jar`) to override discovery. `--assets` also disables discovery. `--resource-pack` overlays the base assets. Services and other subcommands still require explicit assets.
 

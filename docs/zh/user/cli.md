@@ -26,7 +26,7 @@ blockscope model.litematic
 blockscope model.litematic --jar client.jar --size 4k -o textured.png
 ```
 
-默认在当前目录生成 `model.png`（1024 × 1024）。同名文件已存在时停止；显式指定 `-o` 或 `--output` 会覆盖目标。默认自动选择本机客户端贴图，`--jar`（即 `--client-jar`）接受文件或目录。完成时显示文件、尺寸、耗时和材质版本；`--verbose` 显示详细统计，`--json` 输出机器可读的结果。
+默认在当前目录生成 `model.png`（1024 × 1024）。若文件已存在，依次尝试 `model-2.png`、`model-3.png`，即使同时启动多个进程也不会互相覆盖。显式指定 `-o` 或 `--output` 会覆盖目标。默认自动选择本机客户端贴图，`--jar`（即 `--client-jar`）接受文件或目录。完成时显示文件、尺寸、耗时和材质版本；`--verbose` 显示详细统计，`--json` 的 `output` 字段显示实际写入路径（多视角时每项各有一个）。
 
 `--assets ./assets` 加载已解压的资源。`--resource-pack` 接受目录、ZIP 或 jar，其中的同名文件覆盖基础资源。使用相同资源参数可生成[贴图覆盖报告](/zh/user/materials)：
 
@@ -44,6 +44,8 @@ blockscope model.litematic --views 45,225 --output view.png
 ```
 
 第二条命令生成 `view-45.png` 和 `view-225.png`，不生成 `view.png`。单视角输出保留指定文件名。`--views` 最多接受 64 个角度，解析后的角度不得重复。
+
+省略 `-o` 时，`--views 45,225` 生成 `model-yaw-45.png` 和 `model-yaw-225.png`。若任一文件已存在，整组改用下一个可用编号，如 `model-2-yaw-45.png` 和 `model-2-yaw-225.png`。`yaw` 用于区分角度和单图编号。
 
 使用完整网格时，Blockscope 在 `--threads` 限制内分批并行渲染，按输入顺序写出图片，每批写出后释放图像缓冲。GPU 多视角渲染共用一次网格上传。
 

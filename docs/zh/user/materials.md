@@ -3,7 +3,7 @@ title: "材质与资源包"
 description: "加载原版贴图、应用自定义资源包并诊断模型或贴图缺失。"
 ---
 
-`blockscope model.litematic` 在 Windows、macOS、Linux 的官方启动器、Prism Launcher、MultiMC、Modrinth App 和 CurseForge 常用目录查找客户端 jar。不会下载文件。优先原版，按 `version.json` 的 `world_version` 与投影数据版本匹配；没有完全匹配时选最接近的版本，距离相同时选较旧版本。找不到时提示并使用内置颜色。
+`blockscope model.litematic` 在 Windows、macOS、Linux 的官方启动器、Prism Launcher、MultiMC、Modrinth App 和 CurseForge 常用目录查找客户端 jar。不会下载文件。优先原版，按 `version.json` 的 `world_version` 与投影数据版本匹配；没有完全匹配时选最接近的版本，距离相同时选较旧版本。版本不符时，警告会显示投影与所选客户端的游戏版本，只有无法识别时才显示数据版本数字。找不到时提示并使用内置颜色。
 
 `--jar`（或 `--client-jar`）可指定单个文件或目录。指定 `--assets` 也会关闭自动查找。`--resource-pack` 仍覆盖基础资源。自动查找仅用于直接出图，服务与其他子命令仍需显式提供资源。
 

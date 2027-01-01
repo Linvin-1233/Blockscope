@@ -118,7 +118,7 @@ curl -fLO "$url/$name.tar.gz" &&
 blockscope model.litematic
 ```
 
-命令在当前目录生成 `model.png`。默认图片为 1024 × 1024 像素，背景透明。 同名文件已存在时停止；`-o preview.png` 指定名称并允许覆盖。可选 `--size 1080p` 或 `--size 4k`。
+命令在当前目录生成 `model.png`。默认图片为 1024 × 1024 像素，背景透明。若文件已存在，依次尝试 `model-2.png`、`model-3.png`，保留已有文件。`-o preview.png` 指定名称并允许覆盖。可选 `--size 1080p` 或 `--size 4k`。
 
 普通预览建议预留至少 1 GiB 内存。渲染大型建筑时，`--supersample 1` 可减少像素缓冲占用。
 

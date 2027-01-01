@@ -10,8 +10,8 @@ User-facing changes are recorded here. The format follows
 
 ### Breaking changes
 
-- Replace `blockscope render house.litematic` with `blockscope house.litematic`. The default is `house.png` in the current directory. Existing files stop the command. Pass `-o render.png` to keep the previous name and overwrite behavior.
-- Direct PNG output now selects an installed client jar automatically, which can change textures. Pin a file or folder with `--jar` (`--client-jar`) or supply `--assets`. Discovery does not affect the service protocol.
+- Replace `blockscope render house.litematic` with `blockscope house.litematic`. The default is `house.png` in the current directory. Collisions use `house-2.png`, `house-3.png` and so on. Multiple views share a number, as in `house-2-yaw-45.png`. The summary and JSON `output` report the actual paths. Pass `-o render.png` to keep the previous name and overwrite behavior.
+- Direct PNG output now selects an installed client jar automatically, which can change textures. Mismatch warnings name the game versions. Pin a file or folder with `--jar` (`--client-jar`) or supply `--assets`. Discovery does not affect the service protocol.
 - Human output is now one line. Use `--verbose` for detailed statistics. Existing `--json` fields remain.
 
 ### Changed

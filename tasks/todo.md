@@ -4,7 +4,7 @@
 - [x] Render by file, protect implicit paths and migrate CLI callers.
 - [x] Update bilingual examples and verify output and performance.
 - [x] Number implicit PNGs safely, including concurrent and multi-view output.
-- [ ] Explain mismatches with game versions and verify the release CLI.
+- [x] Explain mismatches with game versions and verify the release CLI.
 
 ## Viewer review fixes
 

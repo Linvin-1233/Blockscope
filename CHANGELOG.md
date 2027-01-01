@@ -9,8 +9,8 @@
 
 ### 破坏性变更
 
-- `blockscope render house.litematic` 改为 `blockscope house.litematic`。默认在当前目录生成 `house.png`，已有文件不会被覆盖。要保留旧文件名和覆盖行为，请加 `-o render.png`。
-- 直接出图默认自动选择已安装的客户端 jar，可能改变贴图。用 `--jar`（`--client-jar`）指定文件或目录，或用 `--assets` 指定资源。服务协议不受此项影响。
+- `blockscope render house.litematic` 改为 `blockscope house.litematic`。默认在当前目录生成 `house.png`，重名时依次使用 `house-2.png`、`house-3.png`。多视角共用编号，如 `house-2-yaw-45.png`。结果行和 `--json` 的 `output` 显示实际路径。要保留旧文件名和覆盖行为，请加 `-o render.png`。
+- 直接出图默认自动选择已安装的客户端 jar，可能改变贴图。版本不符时，警告会显示游戏版本号。用 `--jar`（`--client-jar`）指定文件或目录，或用 `--assets` 指定资源。服务协议不受此项影响。
 - 默认只打印一行结果。详细统计加 `--verbose`，`--json` 字段保留。
 
 ### 变更
