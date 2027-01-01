@@ -29,6 +29,47 @@ fn quantized_columns_stop_at_the_last_owner() {
 }
 
 #[test]
+fn gaps_survive_more_than_one_face_word() {
+    struct Posts(usize);
+    impl BlockCatalog for Posts {
+        fn resolve(&self, state: &BlockStateKey) -> ResolvedBlock {
+            let mut b = ColorBlockCatalog::default().resolve(state);
+            let model = Arc::make_mut(&mut b.model);
+            model.is_full_cube = false;
+            for q in &mut model.quads {
+                q.cullface = None;
+                for [x, y, z] in &mut q.vertices {
+                    *x = 7. + *x / 8.;
+                    *z = 7. + *z / 8.;
+                    *y *= 0.375;
+                }
+            }
+            model.quads = model
+                .quads
+                .iter()
+                .cycle()
+                .take(self.0 * model.quads.len())
+                .cloned()
+                .collect();
+            b
+        }
+    }
+    let scene = posts(0, 0);
+    let mut o = view(728, 536);
+    o.yaw = 45.;
+    o.elevation = 30.;
+    let sample = |n| {
+        let (out, _) =
+            StreamingRenderer::pull(&scene, &o, &Posts(n), &TextureSet::new(), None).unwrap();
+        (WORK.get()[0], out.rgba)
+    };
+    let (before, reference) = sample(21);
+    let (after, actual) = sample(22);
+    assert_eq!(before, after);
+    assert!(actual == reference);
+}
+
+#[test]
 fn different_corner_shapes_keep_post_work_independent_of_palette_order() {
     struct Posts;
     impl BlockCatalog for Posts {
