@@ -1,7 +1,10 @@
 ## Repeated DEFLATE runs
 
-- [ ] Verify bounded replay, identical refill errors and checksums, and ASCII skips.
-- [ ] Compare 4K outputs and paired timings against the parser baseline and A/A.
+- [x] Check bounded replay, refill errors, checksums and ASCII skips with
+  differential inputs and 20 minutes of mutations.
+- [x] Compare 4K outputs and paired timings against the parser baseline and A/A.
+  Stop before merge: on the 9900X, 帝国级歼星舰 slowed from 742.4 to 758.4 ms
+  across 15 pairs, beyond the same-binary control.
 
 - [x] Measure match distances, copy and checksum costs, and NBT consumption on
   books, HopperDisk and the Palace. Compare two prototypes on the 9900X.
