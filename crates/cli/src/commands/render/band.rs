@@ -17,7 +17,7 @@ pub(super) fn write(
     mesh_ms: f64,
 ) -> Result<ViewResult, CliError> {
     let layout = BandLayout::new(options, rows)?;
-    let result = atomic_output(path, overwrite, |file| {
+    let (result, path) = atomic_output(path, overwrite, |file| {
         let sink = crate::still_png::band_rows(file, layout, options.width, options.height)?;
         Ok(renderer.finish(sink)?)
     })?;
@@ -36,7 +36,7 @@ pub(super) fn write(
         );
     }
     Ok(ViewResult {
-        path: path.to_owned(),
+        path,
         statistics: result.statistics,
         width: options.width,
         height: options.height,

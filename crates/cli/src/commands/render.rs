@@ -82,7 +82,7 @@ pub(crate) struct RenderArgs {
     pub(crate) file: Option<PathBuf>,
     /// PNG in current directory by default. Explicit paths overwrite.
     ///
-    /// Defaults to the input name with a .png extension in the current directory. Existing files are replaced only with -o or --output.
+    /// Defaults to the input name with a .png extension in the current directory. If taken, append -2, -3, etc. Multiple views share a number and add -yaw-ANGLE. Explicit paths overwrite.
     #[arg(short, long, value_name = "PATH")]
     output: Option<PathBuf>,
     /// 1080p, 1440p, 4k, square pixels or WIDTHxHEIGHT (default: 1024x1024).
@@ -282,14 +282,6 @@ pub(crate) fn run(mut args: RenderArgs) -> Result<(), CliError> {
     let scene = crate::runtime::load_render_scene(&file, args.limits)?;
     parse_stage.finish();
     let parse_ms = parse_started.elapsed().as_secs_f64() * 1000.0;
-    if !args.no_file && args.output.is_none() {
-        for &yaw in &views {
-            let path = view_output_path(&output_path, view_count, yaw);
-            if path.symlink_metadata().is_ok() {
-                return Err(output::collision(&path));
-            }
-        }
-    }
     #[cfg(feature = "diagnostics")]
     let material_start = Instant::now();
     let materials_stage = progress.stage("Loading materials");
@@ -330,17 +322,32 @@ pub(crate) fn run(mut args: RenderArgs) -> Result<(), CliError> {
         ..Default::default()
     };
     let mut results = Vec::with_capacity(view_count);
-    let write_view = |output, render_ms, options: &RenderOptions| {
+    let reserved = if !args.no_file && args.output.is_none() && band_rows.is_none() {
+        output::reserve(&output_path, &views)?
+    } else {
+        Vec::new()
+    };
+    let mut files = reserved.iter();
+    let mut write_view = |output, render_ms, options: &RenderOptions| {
         let stage = progress.stage(if args.no_file {
             "Displaying image"
         } else {
             "Writing output"
         });
-        let path = view_output_path(&output_path, view_count, options.yaw);
+        let (path, file) = if reserved.is_empty() {
+            (
+                view_output_path(&output_path, view_count, options.yaw),
+                None,
+            )
+        } else {
+            let (path, file) = files.next().expect("one reserved output per view");
+            (path.clone(), Some(file.as_file()))
+        };
         let result = write_view_output(
             output,
             options,
             path,
+            file,
             render_ms,
             &args,
             term_options.as_ref(),
@@ -536,6 +543,10 @@ pub(crate) fn run(mut args: RenderArgs) -> Result<(), CliError> {
         (prepared.report, prepared.mesh_ms)
     };
 
+    for (_, file) in reserved {
+        file.keep()
+            .map_err(|e| CliError::input(format!("IO_ERROR: {e}")))?;
+    }
     crate::note_ignored_block_entity_nbt(&mut report, args.limits.ignore_block_entity_nbt);
     let total_ms = started.elapsed().as_secs_f64() * 1000.0;
     if let Some(decision) = decision {
@@ -554,6 +565,9 @@ pub(crate) fn run(mut args: RenderArgs) -> Result<(), CliError> {
         if results.len() == 1 {
             let mut value =
                 serde_json::to_value(&results[0].statistics).map_err(CliError::internal)?;
+            if !args.no_file {
+                value["output"] = results[0].path.display().to_string().into();
+            }
             value["renderReport"] =
                 crate::render_report_json(&report, results[0].statistics.backend_used.as_str())?;
             let json = serde_json::to_string_pretty(&value).map_err(CliError::internal)?;

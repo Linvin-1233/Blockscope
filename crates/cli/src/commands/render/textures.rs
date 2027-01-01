@@ -7,8 +7,24 @@ pub(super) struct Textures {
     pub label: String,
 }
 
+fn game_version(data_version: i32) -> String {
+    blockscope_entity::EntityCatalog::builtin()
+        .ok()
+        .and_then(|catalog| {
+            catalog
+                .versions()
+                .iter()
+                .find(|(_, version)| *version == data_version)
+        })
+        .map_or_else(
+            || format!("data version {data_version}"),
+            |(label, _)| label.clone(),
+        )
+}
+
 pub(super) fn resolve(args: &mut AssetArgs, target: i32) -> Result<Textures, CliError> {
     let mut source = AssetSource::new();
+    let installed = args.client_jar.is_none();
     let version = match &args.client_jar {
         Some(path) if !path.is_dir() => {
             source.add_jar(path)?;
@@ -44,14 +60,15 @@ pub(super) fn resolve(args: &mut AssetArgs, target: i32) -> Result<Textures, Cli
     let mut label = match version {
         Some(v) => {
             let name = if v.id.is_empty() {
-                format!("data version {}", v.world_version)
+                game_version(v.world_version)
             } else {
                 v.id
             };
             if v.world_version != target {
+                let origin = if installed { "installed " } else { "" };
                 eprintln!(
-                    "warning: schematic data version {target}; using Minecraft {name} (data version {})",
-                    v.world_version
+                    "warning: schematic is from {}; using {origin}Minecraft {name}",
+                    game_version(target)
                 );
             }
             format!("Minecraft {name}")

@@ -141,7 +141,7 @@ pub(super) fn run(
     .map_err(error)?;
     let prepare_ms = start.elapsed().as_secs_f64() * 1000.;
     let start = Instant::now();
-    let stats = super::output::atomic_output(output, args.output.is_some(), |file| {
+    let (stats, output) = super::output::atomic_output(output, args.output.is_some(), |file| {
         renderer.render(png_rows(file, layout)?).map_err(error)
     })?;
     let render_ms = start.elapsed().as_secs_f64() * 1000.;
@@ -165,6 +165,7 @@ pub(super) fn run(
         println!(
             "{}",
             serde_json::json!({
+              "output":output.display().to_string(),
               "renderReport":crate::render_report_json(&report, "dda")?,
               "backendUsed":"dda","supplementalGeometry":supplemental_geometry,"width":options.width,"height":options.height,"supersample":options.supersample,"bandRows":layout.rows(),
               "ignoredBlockEntityNbt":args.limits.ignore_block_entity_nbt,"rays":stats.rays,"sectionsSkipped":stats.sections_skipped,

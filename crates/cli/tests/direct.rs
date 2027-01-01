@@ -37,8 +37,9 @@ fn local_versions_and_implicit_output() {
     assert_eq!(&bytes[16..24], &[0, 0, 4, 0, 0, 0, 4, 0]);
     std::fs::write(&png, b"keep").unwrap();
     let collision = command.output().unwrap();
-    assert!(!collision.status.success());
-    assert!(String::from_utf8_lossy(&collision.stderr).contains("--output"));
+    assert!(collision.status.success());
+    assert!(String::from_utf8_lossy(&collision.stdout).contains("model-2.png"));
+    assert_eq!(std::fs::read(root.join("model-2.png")).unwrap(), bytes);
     assert_eq!(std::fs::read(&png).unwrap(), b"keep");
     jar(
         root,
@@ -49,6 +50,10 @@ fn local_versions_and_implicit_output() {
     command.args(["-o", "model.png", "--size", "63x57"]);
     let auto = command.output().unwrap();
     assert!(auto.status.success() && String::from_utf8_lossy(&auto.stdout).contains("installed"));
+    assert_eq!(
+        &std::fs::read(&png).unwrap()[16..24],
+        &[0, 0, 0, 63, 0, 0, 0, 57]
+    );
     jar(root, "jars/forge/forge.jar", "modified", 3700);
     for i in 0..6 {
         jar(root, &format!("jars/{i}.jar"), "distant", 3800 + i);
@@ -71,6 +76,113 @@ fn local_versions_and_implicit_output() {
     let conflict = command.arg("--width").arg("63").output().unwrap();
     assert!(!conflict.status.success());
     assert!(String::from_utf8_lossy(&conflict.stderr).contains("--size"));
+}
+
+#[test]
+fn concurrent_outputs_skip_existing_names_as_a_group() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::write(root.join("house.litematic"), support::basic_fixture()).unwrap();
+    for name in ["house.png", "house-yaw-225.png"] {
+        std::fs::write(root.join(name), b"keep").unwrap();
+    }
+    for (views, suffixes) in [
+        ("45", vec![".png"]),
+        ("2,225", vec!["-yaw-2.png", "-yaw-225.png"]),
+    ] {
+        let mut command = support::isolated_cli();
+        command
+            .current_dir(root)
+            .args([
+                "house.litematic",
+                "--size",
+                "64",
+                "--json",
+                "--views",
+                views,
+            ])
+            .stdout(std::process::Stdio::piped());
+        let children = [command.spawn().unwrap(), command.spawn().unwrap()];
+        let mut groups = children.map(|child| {
+            let result = child.wait_with_output().unwrap();
+            assert!(result.status.success());
+            let json: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+            let entries = json
+                .as_array()
+                .map_or(std::slice::from_ref(&json), Vec::as_slice);
+            entries
+                .iter()
+                .map(|entry| {
+                    let path = entry["output"].as_str().unwrap();
+                    assert!(
+                        std::fs::read(root.join(path))
+                            .unwrap()
+                            .starts_with(b"\x89PNG")
+                    );
+                    path.to_owned()
+                })
+                .collect::<Vec<_>>()
+        });
+        groups.sort();
+        assert_eq!(
+            groups,
+            [2, 3].map(|n| suffixes
+                .iter()
+                .map(|suffix| format!("house-{n}{suffix}"))
+                .collect::<Vec<_>>())
+        );
+    }
+    assert!(!root.join("house-yaw-2.png").exists());
+    for name in ["house.png", "house-yaw-225.png"] {
+        assert_eq!(std::fs::read(root.join(name)).unwrap(), b"keep");
+    }
+    for (backend, expected) in [("cpu", "house-4.png"), ("dda", "house-5.png")] {
+        let result = support::isolated_cli()
+            .current_dir(root)
+            .args([
+                "house.litematic",
+                "--size",
+                "64",
+                "--json",
+                "--backend",
+                backend,
+                "--band-rows",
+                "16",
+            ])
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{result:?}");
+        let json: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+        assert_eq!(json["output"], expected);
+        assert!(root.join(expected).is_file());
+    }
+}
+
+#[test]
+fn mismatch_names_the_game_release() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::write(root.join("house.litematic"), support::basic_fixture()).unwrap();
+    jar(
+        root,
+        "PrismLauncher/libraries/com/mojang/minecraft/1.21.1/client.jar",
+        "1.21.1",
+        3955,
+    );
+    let result = support::isolated_cli()
+        .current_dir(root)
+        .env("HOME", root)
+        .env("USERPROFILE", root)
+        .args(["house.litematic", "--size", "64"])
+        .output()
+        .unwrap();
+    let warning = String::from_utf8(result.stderr).unwrap();
+    assert!(
+        result.status.success()
+            && warning.contains("schematic is from 1.20.4; using installed Minecraft 1.21.1"),
+        "{warning}"
+    );
+    assert!(!warning.contains("3700") && !warning.contains("3955"));
 }
 
 #[test]
