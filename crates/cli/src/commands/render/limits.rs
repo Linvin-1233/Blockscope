@@ -21,12 +21,13 @@ pub(super) fn is_size_limit(message: &str) -> bool {
 
 pub(super) fn buffer_limit(mode: &str) -> CliError {
     CliError::input(format!(
-        "OUTPUT_TOO_LARGE: {mode} needs a full supersampled image in memory. Use --supersample 1 or use the default CPU stream (--backend cpu --stream-mesh on without --quantize-mesh)."
+        "OUTPUT_TOO_LARGE: {mode} needs a full image in memory (limit 33,554,432 samples). Use --size 8k --supersample 1 or the default CPU stream (--backend cpu --stream-mesh on without --quantize-mesh)."
     ))
 }
 
 pub(super) fn large(options: &RenderOptions) -> bool {
-    options.max_supersampled_pixels != u64::MAX
+    (options.max_supersampled_pixels != u64::MAX
+        || options.width.max(options.height) > RenderOptions::MAX_DIMENSION)
         && u64::from(options.internal_width()) * u64::from(options.internal_height())
             > RenderOptions::default().max_supersampled_pixels
 }
@@ -44,9 +45,13 @@ pub(super) fn check_band(options: &RenderOptions, rows: u32) -> Result<(), CliEr
     Ok(())
 }
 
-pub(super) fn validate(options: &mut RenderOptions, args: &RenderArgs) -> Result<(), CliError> {
+pub(super) fn validate(
+    options: &mut RenderOptions,
+    args: &mut RenderArgs,
+    single_png: bool,
+) -> Result<(), CliError> {
     let min = 2 * options.padding as u32 + 1;
-    let max = RenderOptions::MAX_DIMENSION;
+    let max = RenderOptions::MAX_STILL_DIMENSION;
     if !(min..=max).contains(&options.width) || !(min..=max).contains(&options.height) {
         let code = if options.width > max || options.height > max {
             "OUTPUT_TOO_LARGE"
@@ -54,13 +59,14 @@ pub(super) fn validate(options: &mut RenderOptions, args: &RenderArgs) -> Result
             "INVALID_RENDER_OPTIONS"
         };
         return Err(CliError::input(format!(
-            "{code}: requested {}x{}; each side must be {min} to {max} pixels. Try --size 1024 or --size 4k.",
+            "{code}: requested {}x{}; each side must be {min} to {max} pixels. Try --size 1024 or --size 8k.",
             options.width, options.height
         )));
     }
     if !args.limits.force_limits {
         // The CPU pull renderer resolves small tiles straight into the final RGBA image.
         // DDA and CPU bands allocate sample buffers only for the active rows.
+        options.max_pixels = u64::from(max).pow(2);
         options.max_supersampled_pixels = (u64::from(max) * 4).pow(2);
     }
     options.validate()?;
@@ -72,7 +78,11 @@ pub(super) fn validate(options: &mut RenderOptions, args: &RenderArgs) -> Result
             return check_band(options, args.band_rows.unwrap_or(64));
         }
         if args.stream_mesh == StreamMeshMode::Off && args.band_rows.is_none() {
-            return Err(buffer_limit("--stream-mesh off"));
+            if !single_png || options.width.max(options.height) <= RenderOptions::MAX_DIMENSION {
+                return Err(buffer_limit("--stream-mesh off"));
+            }
+            // Keep the requested mesh, but only one band of samples.
+            args.band_rows = Some(64);
         }
         options.backend = RenderBackend::Cpu;
     }

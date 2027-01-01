@@ -7,9 +7,9 @@ description: "Sample-count calculations, resource caps, and security requirement
 
 The renderer checks both the output dimensions and the total sample count. The sample count is `width × height × supersampling factor²`.
 
-Local stills accept 33–4096 pixels on each side. `blockscope model.litematic --size 4096` uses 2× sampling by default. Add `--ss 4` for 4× without `--force-limits`. `--ss` is short for `--supersample`. Above 33,554,432 samples, `auto` uses the CPU. The default streaming path resolves small tiles. DDA and CPU bands apply the sample limit per band, allowing up to 512 rows at 4096 pixels wide and 4× sampling.
+Local stills accept 33–8192 pixels per side. `blockscope model.litematic --size 8k` produces 7680×4320 at 2× sampling by default. `--size 8192 --ss 4` produces a square PNG without requiring `--force-limits`. `--ss` is short for `--supersample`. An 8192² RGBA image alone takes 256 MiB. The default CPU stream resolves small tiles. DDA and CPU bands allow up to 256 rows per band at 8192 pixels wide and 4× sampling.
 
-Explicit GPU, unbanded full meshes (`--stream-mesh off`) and streaming modes that buffer the full sample grid (such as `--quantize-mesh`) retain the 33,554,432-sample limit. Use default CPU streaming or keep the image dimensions with `--ss 1`. Mesh and other limits still apply. Service, Worker and library defaults are unchanged.
+Above 33,554,432 samples, `auto` uses the CPU. If either side exceeds 4096, a single PNG with `--stream-mesh off` keeps the mesh and automatically draws 64 rows at a time. For multiple views use default CPU streaming. Full-frame modes such as GPU and `--quantize-mesh` must fit the sample budget even with `--force-limits` at these new sizes. `--size 8k --ss 1` fits; the GPU must also support the sampled dimensions and readback buffer. Service, Worker, animation and library defaults are unchanged.
 
 ## Default limits
 
@@ -24,8 +24,8 @@ Explicit GPU, unbanded full meshes (`--stream-mesh off`) and streaming modes tha
 | Volume | 100,000,000 blocks per region, 200,000,000 across all regions |
 | Palette entries, block entities, entities, and pending ticks | 1,000,000 of each per region |
 | Block mesh | 5,000,000 quads, 20,000,000 vertices, and 65,536 pages |
-| Output size | 4096 pixels per side, 16,777,216 pixels total |
-| Supersampling | 33,554,432 samples by default; up to 268,435,456 for local tiled or banded stills, subject to the per-band limit above |
+| Output size | 4096 pixels per side, 16,777,216 pixels total; local stills: 8192 per side, 67,108,864 total |
+| Supersampling | 33,554,432 samples by default; up to 1,073,741,824 for local tiled or banded stills, subject to the per-band limit above |
 | Request | 64 views and 256 threads |
 | Textures and assets | 2048 × 2048 pixels per texture, 256 MiB of decoded textures in total, 8 MiB per asset |
 
@@ -39,7 +39,7 @@ Use this flag only for trusted input with sufficient memory available. It allows
 
 Each NBT list or array and each region's entity list can contain up to 2,147,483,647 entries (`i32::MAX`). Separate limits on block entities, palette entries and pending ticks still apply.
 
-Thread, texture, NBT depth, and 4096-pixel dimension limits still apply. Keep the defaults for uploads. Raising the limits can exhaust memory.
+Thread, texture, NBT depth and per-side limits still apply. Keep the defaults for uploads. Raising the limits can exhaust memory.
 
 ## Accepting uploads
 
