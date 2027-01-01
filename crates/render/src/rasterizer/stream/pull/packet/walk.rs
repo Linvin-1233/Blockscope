@@ -20,9 +20,12 @@ impl Packet {
             (x.abs() * (w - 1) as f64 + y.abs() * (h - 1) as f64) * 0.5 / g.camera.scale()
         };
         let radius = self.radius;
-        let footprint = self.shape.checked_sub(1).map(|i| &g.footprints[i as usize]);
-        let offsets = if let Some(table) = footprint {
-            table.offsets.as_ref()
+        let footprint = self
+            .shape
+            .checked_sub(1)
+            .and_then(|i| g.footprints.get(i as usize));
+        let offsets: &[u64] = if let Some(table) = footprint {
+            &table.offsets
         } else if radius == [0.50001; 3] {
             &g.offsets
         } else {
@@ -30,7 +33,7 @@ impl Packet {
         };
         let masked = w == 1
             && h == 1
-            && (footprint.is_some() || g.single_fraction > 0.)
+            && (self.shape != 0 || g.single_fraction > 0.)
             && g.margin < 0.01
             && !self.reverse;
         let r: Point = std::array::from_fn(|j| span(right[j], up[j]) + radius[j] - 0.5 + g.margin);
@@ -54,8 +57,10 @@ impl Packet {
                     + 32. * f64::EPSILON * (1. + t + o[j].abs() + o[a].abs());
                 let x = o[j] + (0.5 - o[a]) * slope;
                 let bin = (x * N as f64).floor();
+                let stripe = bin as i64 as usize & (N - 1);
                 if (x - (bin + 0.5) / N as f64).abs() + drift < 0.5 / N as f64
-                    && bits & (1 << (bin as i64 as usize & (N - 1))) == 0
+                    && stripe < table.offsets.len()
+                    && bits & (1 << stripe) == 0
                 {
                     return;
                 }
@@ -161,7 +166,12 @@ impl Packet {
                     let ix = (x * N as f64).floor() as i64;
                     let iy = (y * N as f64).floor() as i64;
                     let phase = (ix as usize & (N - 1)) + N * (iy as usize & (N - 1));
-                    let mut slots = offsets[phase];
+                    let bin = g.bins.index(phase);
+                    let mut slots = if footprint.is_some() {
+                        offsets.get(bin).copied().unwrap_or(g.offsets[phase])
+                    } else {
+                        offsets[phase]
+                    };
                     if (slots as i64) < 0 {
                         skip = -(slots as i64);
                         slots = 0;
@@ -183,7 +193,7 @@ impl Packet {
                             continue;
                         }
                         let mask = if m.masked {
-                            m.masks[slot].as_ref().map_or(0, |t| t[phase])
+                            g.bins.faces(m.masks, slot, bin)
                         } else {
                             u64::MAX
                         };

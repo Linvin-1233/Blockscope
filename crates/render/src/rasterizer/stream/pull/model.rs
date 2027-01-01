@@ -15,7 +15,7 @@ impl Footprint {
         // Translate the occupied bins back along the ray. A translated
         // bin can straddle its neighbors, including across phase zero.
         // Include rounding of both evaluations of the sheared ray.
-        let mut table = Box::new(offsets);
+        let mut table = offsets.to_vec();
         let mut pending = rows.map(|r| !r);
         let step = g.camera.forward()[g.axis].signum();
         let drift = [1, 2].map(|j| g.slope[(g.axis + j) % 3] * step * N as f64);
@@ -102,6 +102,7 @@ impl<'a> Model<'a> {
         block: &ResolvedBlock,
         axis: usize,
         offsets: &mut [u64; PHASES],
+        masks: &mut bins::Masks,
     ) {
         let camera = &r.camera;
         let d = camera.forward();
@@ -156,7 +157,7 @@ impl<'a> Model<'a> {
                     } else {
                         0.00001
                     };
-                    self.add(tri, offsets, mask, error);
+                    self.add(tri, offsets, mask, error, masks);
                 }
             }
             let color = if q.texture == NO_TEXTURE {
@@ -196,7 +197,13 @@ impl<'a> Model<'a> {
 }
 impl Model<'_> {
     // Sloped tops can cover any part of the projected unit cube.
-    pub(super) fn include_cell(&mut self, g: &Grid, radius: Point, offsets: &mut [u64; PHASES]) {
+    pub(super) fn include_cell(
+        &mut self,
+        g: &Grid,
+        radius: Point,
+        offsets: &mut [u64; PHASES],
+        masks: &mut bins::Masks,
+    ) {
         // The sheared box is a rectangle swept along the slope. Its two
         // diagonal edges are parallel to that slope, so the perpendicular
         // projection is independent of the depth within the cell.
@@ -219,7 +226,7 @@ impl Model<'_> {
                 {
                     continue;
                 }
-                self.mark(i, j, offsets);
+                self.mark(i, j, offsets, masks);
             }
         }
     }
@@ -229,6 +236,7 @@ impl Model<'_> {
         offsets: &mut [u64; PHASES],
         cutout: Option<Cutout<'_>>,
         error: f64,
+        masks: &mut bins::Masks,
     ) {
         // A one-cell overhang shears to at most three cells on either side.
         // Page-local f32 addition costs <= 2^-20 blocks per component;
@@ -259,19 +267,17 @@ impl Model<'_> {
                 if error <= 0.00001 && cutout.as_ref().is_some_and(|m| m.empty(p)) {
                     continue;
                 }
-                self.mark(x, y, offsets);
+                self.mark(x, y, offsets, masks);
             }
         }
     }
-    fn mark(&mut self, x: i32, y: i32, offsets: &mut [u64; PHASES]) {
+    fn mark(&mut self, x: i32, y: i32, offsets: &mut [u64; PHASES], masks: &mut bins::Masks) {
         let n = N as i32;
         let slot = (3 - x.div_euclid(n) + 7 * (3 - y.div_euclid(n))) as usize;
         let phase = (x.rem_euclid(n) + n * y.rem_euclid(n)) as usize;
         offsets[phase] |= 1 << slot;
         if self.masked {
-            Arc::get_mut(&mut self.masks).unwrap()[slot]
-                .get_or_insert_with(|| Box::new([0; PHASES]))[phase] |=
-                1 << self.faces.len().min(63);
+            masks.mark(slot, phase, self.faces.len());
         }
     }
 }

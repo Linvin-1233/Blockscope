@@ -12,6 +12,7 @@ use blockscope_scene::BlockStateKey;
 use std::collections::HashMap;
 use std::sync::Arc;
 mod address;
+mod bins;
 mod count;
 use packet::entities;
 mod model;
@@ -46,12 +47,12 @@ struct Model<'a> {
     dynamic: bool,
     pure_water: Option<bool>,
     faces: Vec<Face<'a>>,
-    masks: Arc<[Option<Box<[u64; PHASES]>>; 49]>,
+    masks: bins::Key,
     solid: bool,
     radius: Point,
 }
 struct Footprint {
-    offsets: Box<[u64; PHASES]>,
+    offsets: Vec<u64>,
     stripes: [u32; 2],
 }
 struct Grid<'a> {
@@ -75,6 +76,7 @@ struct Grid<'a> {
     palette: Vec<usize>,
     single_fraction: f64,
     offsets: [u64; PHASES],
+    bins: bins::Bins,
     footprints: Vec<Footprint>,
     extended: Option<Box<[u64; PHASES]>>,
     axis: usize,
@@ -243,6 +245,7 @@ impl StreamingRenderer<'_> {
             palette: vec![],
             single_fraction,
             offsets: [0; PHASES],
+            bins: bins::Bins::new(),
             footprints: vec![],
             extended: None,
             axis,
@@ -255,13 +258,11 @@ impl StreamingRenderer<'_> {
             },
         };
         let mut offsets = [0; PHASES];
-        let mut mask_bytes = 0;
-        let mut cube_cached = false;
         let mut fallback = [0.; 3];
         let mut ordinary = [0.; 3];
         let mut extended = None;
         let mut shapes = HashMap::<_, usize>::new();
-        let empty_masks = Arc::new(std::array::from_fn(|_| None));
+        let mut masks = bins::Masks::default();
         let cached = prepared.and_then(|p| p.view_models());
         let shared = cached
             .into_iter()
@@ -334,29 +335,22 @@ impl StreamingRenderer<'_> {
                 repeatable: false,
                 backfaces: vec![],
                 local: false,
-                masked: phases
-                    && prior.is_none()
-                    && (mask_bytes < 4 << 20 || b.model.is_full_cube && !cube_cached)
-                    && g.margin < 0.01,
+                masked: phases && prior.is_none() && g.margin < 0.01,
                 known: b.known,
                 dynamic,
                 pure_water: blockscope_mesh::is_pure_fluid(s)
                     .then(|| blockscope_mesh::needs_water_style(s)),
                 faces: vec![],
-                masks: if phases && prior.is_none() {
-                    Arc::new(std::array::from_fn(|_| None))
-                } else {
-                    Arc::clone(&empty_masks)
-                },
+                masks: bins::Key::default(),
                 solid: !s.is_air() && b.occludes(),
                 radius: [0.5; 3],
             };
             let mut own = [0; PHASES];
             if !s.is_air() {
-                m.prepare(&g, b, axis, &mut own);
+                m.prepare(&g, b, axis, &mut own, &mut masks);
             }
             if dynamic && m.masked {
-                m.include_cell(&g, m.radius, &mut own);
+                m.include_cell(&g, m.radius, &mut own, &mut masks);
             }
             m.local = m.radius.iter().any(|&r| r > 1.5);
             m.repeatable = !dynamic
@@ -369,22 +363,20 @@ impl StreamingRenderer<'_> {
                 if m.repeatable {
                     m.shape = shared.shape;
                 }
-                m.masks = Arc::clone(&shared.masks);
+                m.masks = shared.masks;
                 m.masked = true;
             } else if m.masked && !m.local {
-                cube_cached |= b.model.is_full_cube && !m.faces.is_empty();
-                mask_bytes += m.masks.iter().flatten().count() * PHASES * 8;
                 if let Some(key) = shape {
                     shapes.insert(key, g.models.len());
                 }
                 // Only split a packet if the conservative projection has
                 // actual gaps. Fast cutouts can cover every phase even
                 // when much of the texture is transparent.
-                if porous && m.repeatable && own.contains(&0) {
-                    mask_bytes += PHASES * 8;
-                    g.footprints.push(Footprint::new(&g, own, extent));
-                    m.shape = g.footprints.len() as u16;
-                }
+                let footprint = (porous && m.repeatable && own.contains(&0))
+                    .then(|| Footprint::new(&g, own, extent));
+                (m.masks, m.shape) =
+                    g.bins
+                        .insert(std::mem::take(&mut masks), footprint, &mut g.footprints);
                 for (dst, bits) in offsets.iter_mut().zip(own) {
                     *dst |= bits;
                 }
@@ -401,9 +393,10 @@ impl StreamingRenderer<'_> {
                     for (r, old) in m.radius.iter().zip(&mut *radius) {
                         *old = r.max(*old);
                     }
-                    m.include_cell(&g, *radius, bits);
+                    m.include_cell(&g, *radius, bits, &mut masks);
                 }
             }
+            masks = bins::Masks::default();
             g.large_glass |= m
                 .faces
                 .iter()
@@ -420,6 +413,13 @@ impl StreamingRenderer<'_> {
         }
         g.extended = extended;
         g.offsets = offsets;
+        if g.bins.empty() {
+            for m in &mut g.models {
+                if m.shape != 0 {
+                    m.shape = m.masks.class();
+                }
+            }
+        }
         if axial {
             g.columns = Some(packet::columns::Columns::new(&g));
         }
@@ -596,7 +596,7 @@ impl StreamingRenderer<'_> {
             totals.tests,
             totals.projections,
             totals.reverse_cells,
-            mask_bytes as u64,
+            g.bins.bytes() as u64,
         ]);
         let tile = effective_tile_size(
             options.internal_width(),

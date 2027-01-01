@@ -80,9 +80,11 @@ impl Space {
                 occupied: AtomicU32::new(0),
             })
             .collect();
-        let narrow = !g.footprints.is_empty();
-        let mixed =
-            narrow && (g.footprints.len() > 1 || g.models.iter().any(|m| class(m) == BROAD));
+        let narrow = g.models.iter().any(|m| m.shape != 0);
+        let mixed = narrow
+            && (g.bins.empty()
+                || g.footprints.len() > 1
+                || g.models.iter().any(|m| class(m) == BROAD));
         let radii: Vec<_> = if mixed || g.radius.iter().any(|&r| r > 0.50001) {
             (0..across * down).map(|_| AtomicU16::new(0)).collect()
         } else {
