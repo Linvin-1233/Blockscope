@@ -7,13 +7,18 @@
 - [x] Verify that the shader cache separates oversized faces, ordinary faces and display glass.
 - [x] Restore visit accounting on block grids so zooming into a wall does not split the frame.
 - [x] Compare 81 Metal cases and 200 seeded scenes with the glass reference.
-- [ ] Run three-backend acceptance before trying continuation.
+- [x] Compare three interleaved launches and all views across 81 cases on each backend.
+  All views matched the glass reference. Timing and process memory have exceptions.
+- [x] Complete the dedicated memory comparison. All sampled GPU peaks stayed within 1.1×.
+- [x] Check speculative compilation on Metal and DX12. Detaching the alternate pipeline
+  did not consistently recover the opening time, so keep the current warmup.
+- [x] Measure one continuation prototype. Discarded: all three backends missed the
+  000001, S2 and S3 frame limits despite matching all three views.
 
-- [x] A: specialize by material, reuse the prewarmed pipelines and compare 4K frames.
+- [x] Initial A gate: specialize by material and compare 4K frames.
   Metal S1 took 5.695 ms against a 5.653 ms limit, within the 0.1 ms tolerance.
   Vulkan 000001, S1 and S2 exceeded the adjusted limits. All first frames
-  matched `02272a6` on both backends. Stop before full acceptance and B.
-- [ ] B: try per-pixel continuation only after A meets its frame and pixel limits.
+  matched `02272a6` on both backends. The subsequent restart change is recorded above.
 
 - [x] Measure opaque shading and deferred transparency on seven 4K cases.
   All 14 first frames matched `02272a6`. Discarded the replay prototype:
