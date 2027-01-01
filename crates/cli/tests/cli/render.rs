@@ -1,9 +1,11 @@
 use super::*;
 
 #[test]
-fn local_supersampling_reaches_4096_without_disabling_other_limits() {
+fn local_supersampling_reaches_8192_without_disabling_other_limits() {
     let missing = "missing.litematic";
     for flags in [
+        vec!["--size", "8k", "--stream-mesh", "off"],
+        vec!["--width", "8192", "--height", "8192", "--ss", "4"],
         vec!["--size", "4096"],
         vec!["--size", "4096", "--ss", "4"],
         vec!["--size", "4096", "--backend", "dda", "--ss", "4"],
@@ -21,10 +23,10 @@ fn local_supersampling_reaches_4096_without_disabling_other_limits() {
             "{err}"
         );
     }
-    let result = run(&[missing, "--size", "5000"]);
+    let result = run(&[missing, "--size", "8193", "--force-limits"]);
     let err = String::from_utf8_lossy(&result.stderr);
     assert!(
-        err.contains("5000x5000") && err.contains("33") && err.contains("4096"),
+        err.contains("8193x8193") && err.contains("33") && err.contains("8192"),
         "{err}"
     );
     let help = run(&["-h"]);

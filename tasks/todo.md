@@ -1,3 +1,10 @@
+## Local 8K stills
+
+- [x] B1: `--size 8k` writes a 7680×4320 PNG.
+- [x] B2: Accept 8192 per side at 4×, reject 8193 even with `--force-limits`.
+- [x] B3: Keep preview, service and animation limits and full-buffer budgets.
+- [ ] B4: Compare large renders across paths and existing PNGs, time and RSS against main.
+
 ## Packed block parsing
 
 - [x] Profile both decode passes, validation and statistics on the 9900X and M5.

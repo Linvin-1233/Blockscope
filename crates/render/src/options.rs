@@ -119,6 +119,8 @@ pub struct RenderOptions {
     pub texture_filter: TextureFilter,
     pub max_pixels: u64,
     pub max_supersampled_pixels: u64,
+    /// Opt into the larger local still canvas, independent of pixel budgets.
+    pub local_still: bool,
     /// Use the page-streaming rasterizer even when the quad table would fit.
     pub force_streaming: bool,
     /// CPU projection precision. GPU output ignores this setting.
@@ -147,6 +149,7 @@ impl Default for RenderOptions {
             texture_filter: TextureFilter::Nearest,
             max_pixels: 16_777_216,
             max_supersampled_pixels: 33_554_432,
+            local_still: false,
             force_streaming: false,
             precision: RenderPrecision::Exact,
             backend: RenderBackend::Auto,
@@ -159,12 +162,17 @@ impl RenderOptions {
     /// aspect ratios that are not useful for previews and complicate the service
     /// contract.
     pub const MAX_DIMENSION: u32 = 4096;
+    pub const MAX_STILL_DIMENSION: u32 = 8192;
 
     pub fn validate(&self) -> Result<(), RenderError> {
         if self.width == 0 || self.height == 0 {
             return Err(RenderError::invalid("width and height must be positive"));
         }
-        let max = Self::MAX_DIMENSION;
+        let max = if self.local_still {
+            Self::MAX_STILL_DIMENSION
+        } else {
+            Self::MAX_DIMENSION
+        };
         if self.width > max || self.height > max {
             return Err(RenderError::too_large(format!(
                 "width and height must be at most {max}"

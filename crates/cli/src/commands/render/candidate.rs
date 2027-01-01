@@ -209,7 +209,7 @@ pub(super) fn select(
         .selection
         .pixel_budget_mib
         .map(|mib| u64::from(mib.get()) << 20);
-    let band_rows = band_height(o, full_pixel_bytes, pixel_budget_bytes)?;
+    let band_rows = band_height(o, full_pixel_bytes, pixel_budget_bytes)?.or(args.band_rows);
     let stats = &scene.statistics;
     let features = Features {
         regions: scene.regions.len(),
