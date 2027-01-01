@@ -696,6 +696,11 @@ mod tests {
 
     #[test]
     fn force_limits_raise_the_entity_mesh_budget() {
+        assert_eq!(entity_mesh_limits(&mesh_limits(true)).max_pages, usize::MAX);
+        assert_eq!(
+            entity_mesh_limits(&mesh_limits(false)).max_pages,
+            EntityMeshLimits::default().max_pages
+        );
         assert_eq!(entity_mesh_limits(&mesh_limits(true)).max_quads, usize::MAX);
         assert_eq!(
             entity_mesh_limits(&mesh_limits(true)).max_vertices,

@@ -612,6 +612,25 @@ fn chest_region(origin: [i64; 3], kind: &str, facing: &str) -> Region {
     }
 }
 #[test]
+fn double_chest_lookup_honors_the_callers_page_budget() {
+    // A single packed word describes a solid strip just beyond the default page cap.
+    let pages = EntityMeshLimits::default().max_pages + 4;
+    let mut region = chest_region([0; 3], "left", "north");
+    region.size[0] = (pages * 16) as u32;
+    region.states =
+        PackedIndices::from_pattern(1, vec![0], region.size[0].into(), pages / 4).unwrap();
+    let scene = Scene::new(Default::default(), vec![region], vec![]).unwrap();
+    let mut mesh = empty_mesh(&scene);
+    let source = AssetSource::new();
+    let mut limits = EntityMeshLimits::default();
+    let err = append(&scene, &source, &mut mesh, &limits).unwrap_err();
+    assert!(err.message.contains("PAGE_LIMIT_EXCEEDED"), "{err}");
+    limits.max_pages = pages;
+    append(&scene, &source, &mut mesh, &limits).unwrap();
+    assert_eq!(mesh.diagnostics[0].code, INVALID_STATE);
+}
+
+#[test]
 fn double_chest_validation_resolves_four_directions_across_regions_without_geometry() {
     let dir = tempfile::tempdir().unwrap();
     for (facing, neighbor) in [
