@@ -23,6 +23,35 @@ fn billboard_frame(mode:u32, angle:vec2<f32>) -> mat3x3<f32> {
 
 fn pair(i:u32)->vec2<u32>{return vec2(grid.words[i],grid.words[i+1u]);}
 
+fn component3(v:vec3<f32>, a:u32)->f32 {
+    return select(select(v.x,v.y,a==1u),v.z,a==2u);
+}
+
+// Compact trees contain only fixed, opaque runs. Visit internal nodes
+// together and settle the lane's budget even on a long run of misses.
+fn next_leaf(start:u32, end:u32, origin:vec3<f32>, inv:vec3<f32>,
+             slack:vec3<f32>, pending:u32, visible:u32)->vec3<u32> {
+    var node=start;
+    var count=0u;
+    var visits=pending;
+    while(node<end && visits<128u){
+        visits++;
+        let a=(triple(node)-origin-vec3(0.0005))*inv;
+        let b=(triple(node+3u)-origin+vec3(0.0005))*inv;
+        let near=min(a,b)-slack;
+        let far=max(a,b)+slack;
+        let enter=max(near.x,max(near.y,near.z));
+        let exit=min(depth_limit,min(far.x,min(far.y,far.z)));
+        let link=pair(node+6u);
+        let back=OPAQUE_BLOCKS && ((link.y>>8u)&visible)==0u;
+        let miss=back | (enter>exit);
+        node=select(node+8u,link.x,miss);
+        count=select(link.y&255u,0u,miss);
+        if(count!=0u){break;}
+    }
+    return vec3(node,count,visits);
+}
+
 fn detail_tree(pixel:vec2<f32>, start:u32, end:u32, glass:bool)->vec4<f32> {
     if(start==end){return vec4(0.);}
     let normal=clip_normal;
@@ -33,6 +62,12 @@ fn detail_tree(pixel:vec2<f32>, start:u32, end:u32, glass:bool)->vec4<f32> {
     let dir=camera.forward.xyz;
     let parallel=abs(dir)<vec3(1e-10);
     let inv=1./select(dir,vec3(1.),parallel);
+    // Fold parallel slab tests into the compact tree's min/max. At the
+    // 0.0005 padding boundary one f32 step is 2^-34. Scale that step to
+    // 2^42, then allow half a step on each side: exact contact stays inside
+    // and the first outside value still exceeds any scene crossing depth.
+    let slab_inv=select(inv,vec3(0x1p76),parallel);
+    let slack=select(vec3(0.),vec3(0x1p41),parallel);
     let ptr=grid.size.w+49u+select(0u,65536u,SPARSE);
     let axis_index=grid.words[ptr];
     let xy=vec2<u32>(pixel);
@@ -45,40 +80,61 @@ fn detail_tree(pixel:vec2<f32>, start:u32, end:u32, glass:bool)->vec4<f32> {
     if(glass){reverse=dir[grid.words[ptr+13u]-1u]<0.;}
     let pad=select(vec3(0.0005),0.000002+abs(origin)*0.0000005,glass);
     let visible=64u | (1u<<u32(dir.x>0.)) | (4u<<u32(dir.y>0.)) | (16u<<u32(dir.z>0.));
+    var pending=0u;
     while(node<end){
-        if(!charge(1u)){break;}
+        var count=0u;
         let skip=node+select(6u,8u,reverse);
-        if(glass && ((grid.words[node+7u]>>8u)&visible)==0u){node=grid.words[skip];continue;}
-        let lo=triple(node)-origin-pad;
-        let hi=triple(node+3u)-origin+pad;
-        let a=lo*inv;
-        let b=hi*inv;
-        var near=min(a,b);
-        var far=max(a,b);
-        var outside=false;
-        if(any(parallel)){
-            outside=any(parallel & ((lo>vec3(0.))|(hi<vec3(0.))));
-            near=select(near,vec3(-1e30),parallel);
-            far=select(far,vec3(1e30),parallel);
+        if(CLUSTERS){
+            let leaf=next_leaf(node,end,origin,slab_inv,slack,pending,visible);
+            node=leaf.x;
+            count=leaf.y;
+            pending=leaf.z+count*4u;
+            if(pending>=128u){
+                if(!charge(pending)){return result;}
+                pending=0u;
+            }
+        }else{
+            if(!charge(1u)){break;}
+            if(glass && ((grid.words[node+7u]>>8u)&visible)==0u){node=grid.words[skip];continue;}
+            let lo=triple(node)-origin-pad;
+            let hi=triple(node+3u)-origin+pad;
+            let a=lo*inv;
+            let b=hi*inv;
+            var near=min(a,b);
+            var far=max(a,b);
+            var outside=false;
+            if(any(parallel)){
+                outside=any(parallel & ((lo>vec3(0.))|(hi<vec3(0.))));
+                near=select(near,vec3(-1e30),parallel);
+                far=select(far,vec3(1e30),parallel);
+            }
+            if(outside ||
+               max(near.x,max(near.y,near.z))>min(depth_limit,min(far.x,min(far.y,far.z)))) {
+                node=grid.words[skip];continue;
+            }
+            if(glass && sample_order && max(near.x,max(near.y,near.z))>cutoff()){
+                overflow=true;node=grid.words[skip];continue;
+            }
+            count=grid.words[node+7u]&255u;
+            if(reverse && count==0u){node=grid.words[node+9u];continue;}
+            node+=select(8u,10u,glass);
         }
-        if(outside ||
-           max(near.x,max(near.y,near.z))>min(depth_limit,min(far.x,min(far.y,far.z)))) {
-            node=grid.words[skip];continue;
-        }
-        if(glass && sample_order && max(near.x,max(near.y,near.z))>cutoff()){
-            overflow=true;node=grid.words[skip];continue;
-        }
-        var count=grid.words[node+7u]&255u;
-        if(reverse && count==0u){node=grid.words[node+9u];continue;}
-        node+=select(8u,10u,glass);
         if(count==0u){continue;}
         var faces=node;
         var placement=vec3(0.);
         var first_order=0u;
         var vertices=0u;
-        // Instance leaves hold one placement, ordinary leaves inline the run.
-        let instanced=count==255u;
-        if(instanced){
+        // Clusters intern geometry and materials independently. The general
+        // display layout stores shared styles and page-relative vertices.
+        var material=0u;
+        let instanced=!CLUSTERS && count==255u;
+        if(CLUSTERS){
+            placement=triple(node);
+            faces=grid.words[node+3u]-3u;
+            first_order=grid.words[node+4u];
+            material=grid.words[node+5u];
+            node+=6u;
+        }else if(instanced){
             placement=triple(node);
             let model=grid.words[node+3u];
             first_order=grid.words[node+4u];
@@ -89,12 +145,13 @@ fn detail_tree(pixel:vec2<f32>, start:u32, end:u32, glass:bool)->vec4<f32> {
         }else{
             node+=25u*count;
         }
-        if(!charge(count*4u)){break;}
+        if(!CLUSTERS && !charge(count*4u)){break;}
         for(var j=0u;j<count;j++) {
-            let q=faces+25u*j;
-            let translation=select(triple(q),placement,instanced);
-            let attr=grid.words[q+23u];
-            let mode=(attr>>18u)&3u;
+            let q=faces+select(25u,15u,CLUSTERS)*j;
+            let style=select(q+18u,material+6u*j,CLUSTERS);
+            let translation=select(triple(q),placement,instanced || CLUSTERS);
+            let attr=grid.words[style+5u];
+            let mode=select((attr>>18u)&3u,0u,CLUSTERS);
             var n=triple(q+15u);
             var frame:mat3x3<f32>;
             if(mode!=0u){
@@ -112,7 +169,8 @@ fn detail_tree(pixel:vec2<f32>, start:u32, end:u32, glass:bool)->vec4<f32> {
             }
             if(dot(n,dir)>=0.){continue;}
             let base=translation-camera.center.xyz;
-            let packed_order=grid.words[q+24u];
+            var packed_order=j | 0xc0000000u;
+            if(!CLUSTERS){packed_order=grid.words[q+24u];}
             let coords=select(q+3u,vertices+12u*(packed_order&0x3fffffffu),instanced);
             var v0=triple(coords);
             var v1=triple(coords+3u);
@@ -134,11 +192,11 @@ fn detail_tree(pixel:vec2<f32>, start:u32, end:u32, glass:bool)->vec4<f32> {
                 let estimate=(base[a]+v0[a]-shift[a])/dir[a];
                 cell=round(origin+dir*estimate);
             }
-            let travel=(cell[axis_index]-origin[axis_index])/dir[axis_index];
-            let frac=vec2<f32>(bitcast<vec2<i32>>(intercept+pair(ptr+11u)*bitcast<u32>(i32(cell[axis_index]))))*(1./4294967296.);
-            var residue=vec3(0.);
-            residue[(axis_index+1u)%3u]=frac.x;
-            residue[(axis_index+2u)%3u]=frac.y;
+            let level=component3(cell,axis_index);
+            let travel=(level-component3(origin,axis_index))/component3(dir,axis_index);
+            let frac=vec2<f32>(bitcast<vec2<i32>>(intercept+pair(ptr+11u)*bitcast<u32>(i32(level))))*(1./4294967296.);
+            let residue=select(select(vec3(0.,frac),vec3(frac.y,0.,frac.x),axis_index==1u),
+                               vec3(frac,0.),axis_index==2u);
             let whole=round((origin-cell)+travel*dir-residue);
             let delta=(whole+residue)-(v0-anchor)-(translation-round(translation));
             let order=first_order+(packed_order&0x3fffffffu);
@@ -201,14 +259,14 @@ fn detail_tree(pixel:vec2<f32>, start:u32, end:u32, glass:bool)->vec4<f32> {
                 // Test the plane itself so a rounded depth cannot put a
                 // coincident display ahead of the first submitted block.
                 if(all(n==normal) && dot(n,(translation-point)+v0)==0.){continue;}
-                var color=unpack4x8unorm(grid.words[q+22u]);
+                var color=unpack4x8unorm(grid.words[style+4u]);
                 let id=attr&65535u;
                 if(id<globals.texture_count){
                     let rect=rects[id];
                     if(rect.w!=0u){
-                        let uv=w*uv_at(q+18u)+s*uv_at(q+19u+k)+t*uv_at(q+20u+k);
+                        let uv=w*uv_at(style)+s*uv_at(style+1u+k)+t*uv_at(style+2u+k);
                         color*=navigation_sample(rect,uv);
-                    }else if(rect.z!=0u){color=sample_portal(rect,pixel);}
+                    }else if(!CLUSTERS && rect.z!=0u){color=sample_portal(rect,pixel);}
                 }
                 if(((attr>>16u)&3u)==1u && color.a<0.5){continue;}
                 let ao=(packed_order>>30u)*0x01010101u;
@@ -239,5 +297,6 @@ fn detail_tree(pixel:vec2<f32>, start:u32, end:u32, glass:bool)->vec4<f32> {
         }
         if(reverse){node=grid.words[skip];}
     }
+    if(CLUSTERS){_=charge(pending);}
     return result;
 }

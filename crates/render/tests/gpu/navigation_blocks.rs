@@ -83,6 +83,355 @@ fn overview_uses_the_same_voxel_across_region_boundaries() {
 }
 
 #[test]
+fn empty_box_jumps_reach_thin_layers_from_both_sides() {
+    if PageResidencySession::warm_up_gpu().is_err() {
+        return;
+    }
+    let (_pack, materials) = materials();
+    let blocks = || {
+        vec![
+            region("low", [0; 3], [3, 1, 3], &["minecraft:stone"], &[0; 9]),
+            region("high", [8, 6, 8], [2, 1, 2], &["minecraft:stone"], &[0; 4]),
+        ]
+    };
+    let dense = scene(blocks());
+    // Empty corners force the tiled index and long diagonal runs without
+    // changing the camera, voxel geometry or lighting.
+    let mut padded = blocks();
+    padded.push(region("lo", [-257; 3], [1; 3], &["minecraft:air"], &[0]));
+    padded.push(region("hi", [257; 3], [1; 3], &["minecraft:air"], &[0]));
+    let sparse = scene(padded);
+    let render = |world: &blockscope_scene::Scene| {
+        let nav = NavigationScene::new(world, &materials, MeshLimits::default()).unwrap();
+        let mut view = RenderOptions {
+            width: 272,
+            height: 224,
+            supersample: 1,
+            render_bounds: Some(dense.bounds),
+            sphere_fit: true,
+            ..Default::default()
+        };
+        let mut session = nav.open(&view).unwrap();
+        assert!(!session.is_overview());
+        [(0., 0.), (45., 30.), (225., 37.), (90., 75.)].map(|(yaw, elevation)| {
+            view.yaw = yaw;
+            view.elevation = elevation;
+            session.render_frame_no_readback(&view).unwrap();
+            let frame = session.readback_frame().unwrap();
+            let alpha: Vec<_> = frame.rgba.as_chunks::<4>().0.iter().map(|p| p[3]).collect();
+            assert!(alpha.iter().any(|&a| a != 0));
+            alpha
+        })
+    };
+    assert!(render(&dense) == render(&sparse), "missing sparse layer");
+}
+
+#[test]
+fn projected_groups_match_static_masks_after_turning_the_camera() {
+    if PageResidencySession::warm_up_gpu().is_err() {
+        return;
+    }
+    let pack = tempfile::tempdir().unwrap();
+    support::pack(pack.path());
+    let assets = pack.path().join("assets/minecraft");
+    // Six separated rods cross the 32-face boundary. The last one extends
+    // into the next cell; its visibility must survive an axial reversal.
+    let rods = (0..6)
+        .map(|i| {
+            let x = i * 3;
+            format!(
+                r##"{{"from":[{x},1,4],"to":[{},15,12],"faces":{{
+                "west":{{"texture":"#all"}},"east":{{"texture":"#all"}},
+                "down":{{"texture":"#all"}},"up":{{"texture":"#all"}},
+                "north":{{"texture":"#all"}},"south":{{"texture":"#all"}}}}}}"##,
+                x + 2
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    std::fs::write(
+        assets.join("models/block/test_cube.json"),
+        format!(r#"{{"textures":{{"all":"block/test_texture"}},"elements":[{rods}]}}"#),
+    )
+    .unwrap();
+    let mut source = AssetSource::new();
+    source.add_dir(pack.path()).unwrap();
+    let materials = MaterialSet::open(source).unwrap();
+    let rods = || region("rods", [0; 3], [1; 3], &["minecraft:stone"], &[0]);
+    let bounds = scene(vec![rods()]).bounds;
+    let render = |span| {
+        // An air-only extension changes the traversal index, not the image.
+        let world = scene(vec![
+            rods(),
+            region("far", [span, 0, 0], [1; 3], &["minecraft:air"], &[0]),
+        ]);
+        let nav = NavigationScene::new(&world, &materials, MeshLimits::default()).unwrap();
+        let mut view = RenderOptions {
+            width: 224,
+            height: 224,
+            supersample: 1,
+            render_bounds: Some(bounds),
+            sphere_fit: true,
+            ..Default::default()
+        };
+        let mut session = nav.open(&view).unwrap();
+        assert!(!session.is_overview());
+        [(0., 0.), (90., 0.), (45., 30.), (180., 0.), (0., 0.)].map(|(yaw, elevation)| {
+            view.yaw = yaw;
+            view.elevation = elevation;
+            session.render_frame_no_readback(&view).unwrap();
+            let frame = session.readback_frame().unwrap();
+            assert!(frame.rgba.as_chunks::<4>().0.iter().any(|p| p[3] != 0));
+            frame.rgba
+        })
+    };
+    assert!(render(128) == render(1024), "projected face was lost");
+}
+
+#[test]
+fn large_opaque_tree_keeps_glass_only_in_front_of_the_visible_entity() {
+    if PageResidencySession::warm_up_gpu().is_err() {
+        return;
+    }
+    let (pack, _) = materials();
+    let assets = pack.path().join("assets/minecraft");
+    std::fs::write(
+        assets.join("blockstates/blue_stained_glass.json"),
+        r#"{"variants":{"":{"model":"block/blue"}}}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        assets.join("models/block/blue.json"),
+        r#"{"parent":"block/cube_all","textures":{"all":"block/blue"}}"#,
+    )
+    .unwrap();
+    let glass = |alpha| {
+        let file = std::fs::File::create(assets.join("textures/block/blue.png")).unwrap();
+        let mut encoder = png::Encoder::new(file, 16, 16);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header().unwrap();
+        writer
+            .write_image_data(&[0, 0, 255, alpha].repeat(256))
+            .unwrap();
+        writer.finish().unwrap();
+        let mut source = AssetSource::new();
+        source.add_dir(pack.path()).unwrap();
+        MaterialSet::open(source).unwrap()
+    };
+
+    let render = |large, count: usize, materials: &MaterialSet| {
+        let depth = (5 + 2 * count).max(7);
+        let mut cells = vec![0; 9 * depth];
+        cells[9 + 4] = 1;
+        for i in 0..count {
+            cells[(5 + 2 * i) * 9 + 4] = 1;
+        }
+        let mut r = region(
+            "window",
+            [0; 3],
+            [9, 1, depth as u32],
+            &["minecraft:air", "minecraft:blue_stained_glass"],
+            &cells,
+        );
+        let mut visible = display("minecraft:stone", 1.);
+        visible.local_pos = [4., 0., 3.];
+        r.entities.push(visible);
+        if large {
+            // Cross 65,536 opaque faces with cubes outside the magnified view.
+            r.entities
+                .extend(vec![display("minecraft:stone", 0.125); 10_923]);
+        }
+        let world = scene(vec![r]);
+        let nav = NavigationScene::new(&world, materials, MeshLimits::default()).unwrap();
+        // At 736² every ray crossing the 17 sheets also overflows the
+        // clipped replay list. Repainting bands must preserve all channels.
+        let size = if count >= 16 { 736 } else { 272 };
+        let mut view = RenderOptions {
+            width: size,
+            height: size,
+            supersample: 1,
+            render_bounds: Some(world.bounds),
+            sphere_fit: true,
+            camera_zoom: Some(if depth > 7 { 160. } else { 40. }),
+            elevation: 0.,
+            ..Default::default()
+        };
+        let mut session = nav.open(&view).unwrap();
+        [0., 180., 0.].map(|yaw| {
+            view.yaw = yaw;
+            session.render_frame_no_readback(&view).unwrap();
+            let rgba = session.readback_frame().unwrap().rgba;
+            assert!(rgba.as_chunks::<4>().0.iter().all(|p| p[3] == 255));
+            rgba
+        })
+    };
+    let blue = glass(160);
+    let single = render(false, 0, &blue);
+    let double = render(false, 1, &blue);
+    assert!(single[0] != double[0] && single[1] == double[1]);
+    assert!(single == render(true, 0, &blue), "entity depth lost");
+    assert!(double == render(true, 1, &blue), "glass replay lost");
+
+    // Thin glass leaves a visible contribution after the 16th sheet.
+    // The full-screen replay must advance the cursor into a second window.
+    let thin = glass(8);
+    let seventeen = render(false, 17, &thin);
+    assert!(seventeen[0] != render(false, 16, &thin)[0]);
+    assert!(seventeen == render(true, 17, &thin), "second window lost");
+}
+
+#[test]
+fn projected_glass_replays_the_entire_frame_when_the_list_fills() {
+    let catalog = ColorBlockCatalog::from_json_str(
+        r##"{"blocks":{
+        "minecraft:gold_block":{"color":"#ebce37"},
+        "minecraft:blue_stained_glass":{"color":"#0000f030","layer":"translucent"}
+    }}"##,
+    )
+    .unwrap();
+    // Five isolated sheets require replay. Air keeps the volume out of the
+    // stacked-glass renderer. Both queue sizes must see the same background.
+    let mut cells = vec![0; 48];
+    cells[0] = 1;
+    for z in [2, 4, 6, 8, 10] {
+        cells[z] = 2;
+    }
+    let world = scene(vec![region(
+        "sheets",
+        [0; 3],
+        [1, 1, 48],
+        &[
+            "minecraft:air",
+            "minecraft:gold_block",
+            "minecraft:blue_stained_glass",
+        ],
+        &cells,
+    )]);
+    let limits = MeshLimits::default();
+    let mesh = build_mesh(&world, &catalog, &limits).unwrap();
+    for size in [128, 320] {
+        let options = RenderOptions {
+            width: size,
+            height: size,
+            yaw: 0.,
+            elevation: 0.,
+            camera_zoom: Some(100.),
+            supersample: 1,
+            backend: RenderBackend::Cpu,
+            ..Default::default()
+        };
+        let cpu = render_mesh(&world, &mesh, &options).unwrap();
+        assert!(cpu.rgba.as_chunks::<4>().0.iter().all(|p| p[3] == 255));
+        let mesher = PageMesher::new(&world, &catalog, &limits, Default::default()).unwrap();
+        let mut session = match PageResidencySession::new_navigation(
+            mesher,
+            &world,
+            &options,
+            None,
+            64,
+            16 << 20,
+            64,
+        ) {
+            Ok(s) => s,
+            Err(e) if e.code == RenderErrorCode::BackendUnavailable => return,
+            Err(e) => panic!("{e}"),
+        };
+        assert_eq!(session.navigation_cell_size(), Some(1));
+        session.render_frame_no_readback(&options).unwrap();
+        let gpu = session.readback_frame().unwrap();
+        assert!(
+            cpu.rgba
+                .iter()
+                .zip(&gpu.rgba)
+                .all(|(&a, &b)| a.abs_diff(b) <= 1),
+            "lost glass or background at {size} pixels per side"
+        );
+    }
+}
+
+#[test]
+fn stacked_glass_keeps_every_sheet_in_one_cell_even_on_queue_overflow() {
+    if PageResidencySession::warm_up_gpu().is_err() {
+        return;
+    }
+    let pack = tempfile::tempdir().unwrap();
+    support::pack(pack.path());
+    let assets = pack.path().join("assets/minecraft");
+    std::fs::copy(
+        assets.join("blockstates/stone.json"),
+        assets.join("blockstates/blue_stained_glass.json"),
+    )
+    .unwrap();
+    let file = std::fs::File::create(assets.join("textures/block/test_texture.png")).unwrap();
+    let mut encoder = png::Encoder::new(file, 16, 16);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().unwrap();
+    let row = [[240, 0, 0, 102].repeat(8), [0, 0, 240, 102].repeat(8)].concat();
+    writer.write_image_data(&row.repeat(16)).unwrap();
+    writer.finish().unwrap();
+
+    // Two hits arrive back-to-front. A third in the same cell requires the
+    // stable sorter, including when every pixel in a large viewport needs it.
+    for planes in [&[3, 12][..], &[3, 12, 8]] {
+        let faces = planes
+            .iter()
+            .map(|z| {
+                let u = if *z == 12 { 10 } else { 2 };
+                format!(
+                    r##"{{"from":[0,0,{z}],"to":[16,16,{z}],"faces":{{
+                        "south":{{"texture":"#all","uv":[{u},0,{},16]}}}}}}"##,
+                    u + 4
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(",");
+        std::fs::write(
+            assets.join("models/block/test_cube.json"),
+            format!(r#"{{"textures":{{"all":"block/test_texture"}},"elements":[{faces}]}}"#),
+        )
+        .unwrap();
+        let mut source = AssetSource::new();
+        source.add_dir(pack.path()).unwrap();
+        let materials = MaterialSet::open(source).unwrap();
+        let world = scene(vec![region(
+            "sheets",
+            [0; 3],
+            [1; 3],
+            &["minecraft:blue_stained_glass"],
+            &[0],
+        )]);
+        let nav = NavigationScene::new(&world, &materials, MeshLimits::default()).unwrap();
+        for size in [96, 320] {
+            let view = RenderOptions {
+                width: size,
+                height: size,
+                yaw: 0.,
+                elevation: 0.,
+                camera_zoom: Some(8.),
+                supersample: 1,
+                ..Default::default()
+            };
+            let mut session = nav.open(&view).unwrap();
+            session.render_frame_no_readback(&view).unwrap();
+            let frame = session.readback_frame().unwrap();
+            let alpha = (255. * (1. - 0.6_f64.powi(planes.len() as i32))).round() as u8;
+            assert!(
+                frame
+                    .rgba
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .all(|p| p[3] == alpha && p[2] > p[0]),
+                "front blue sheet or rear red sheets lost at {size}: {:?}",
+                &frame.rgba[..4]
+            );
+        }
+    }
+}
+
+#[test]
 fn offscreen_block_preserves_the_entire_zoomed_wall() {
     if PageResidencySession::warm_up_gpu().is_err() {
         return;

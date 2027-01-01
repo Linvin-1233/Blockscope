@@ -4,6 +4,7 @@ mod focus;
 #[cfg(test)]
 #[path = "navigation_work.rs"]
 mod work;
+use super::residency::clusters::{Capture, Clusters};
 use super::{GpuPresenter, PageResidencySession};
 use crate::{RenderError, RenderOptions, RenderOutput, RenderStatistics};
 use blockscope_entity_mesh::{
@@ -14,6 +15,7 @@ use blockscope_mesh::{MeshLimits, PageMesher};
 use blockscope_scene::{Bounds, Scene};
 pub(super) use focus::Focus;
 pub use focus::NavigationDetail;
+use std::sync::Mutex;
 
 /// Resources shared across resizes. The original material source is needed
 /// for sign fonts, entity models and textures outside the block palette.
@@ -25,7 +27,7 @@ pub struct NavigationScene<'a> {
 
 enum Content<'a> {
     Blocks(Box<MaterialSnapshot>, Bounds, bool),
-    Stream(Box<PreparedSceneStream<'a>>),
+    Stream(Box<PreparedSceneStream<'a>>, Mutex<Option<Clusters>>),
 }
 
 impl<'a> NavigationScene<'a> {
@@ -45,12 +47,48 @@ impl<'a> NavigationScene<'a> {
                 .map_err(|e| RenderError::invalid(e.to_string()))?;
             Content::Blocks(Box::new(snapshot), bounds, fits_sphere)
         } else {
-            // Avoid materializing millions of item quads or the full block
-            // mesh just because one region also contains an entity.
-            Content::Stream(Box::new(
+            // Store only the first upload's compact leaves. The stream stays
+            // replayable for other lighting, adapters and subsequent opens.
+            let mut capture = None;
+            let source = if Clusters::candidate(scene) {
+                let _ = std::thread::Builder::new()
+                    .spawn(PageResidencySession::navigation_warmup(scene));
+                let mut index = Clusters::default();
+                let text = scene.statistics.entities == 0;
+                let pool = Capture::new(text);
+                // A fixed opaque block-entity pass has just one shader to
+                // compile alongside geometry; mixed replay compiles two.
+                let parallelism = std::thread::available_parallelism().map_or(1, usize::from);
+                let reserved = if text {
+                    parallelism / 4
+                } else {
+                    parallelism / 2
+                };
+                let options = blockscope_entity_mesh::ScenePreparationOptions {
+                    threads: (parallelism - reserved).max(2).min(parallelism) as u32,
+                    ..Default::default()
+                };
+                let (stream, complete) = PreparedSceneStream::prepare_with_faces(
+                    scene,
+                    Some(materials),
+                    &limits,
+                    options,
+                    |batch, page, quad| pool.push(batch, page, quad),
+                    |page, batch| index.merge(page, batch, &pool),
+                )
+                .map_err(|e| RenderError::invalid(e.to_string()))?;
+                if complete
+                    && !stream.textures.has_effects()
+                    && index.complete(stream.report.entities.quads, pool)
+                {
+                    capture = Some(index);
+                }
+                stream
+            } else {
                 prepare_scene_stream(scene, Some(materials), &limits, Default::default())
-                    .map_err(|e| RenderError::invalid(e.to_string()))?,
-            ))
+                    .map_err(|e| RenderError::invalid(e.to_string()))?
+            };
+            Content::Stream(Box::new(source), Mutex::new(capture))
         };
         Ok(Self {
             scene,
@@ -62,7 +100,7 @@ impl<'a> NavigationScene<'a> {
     pub fn report(&self) -> Option<&SceneRenderReport> {
         match &self.content {
             Content::Blocks(..) => None,
-            Content::Stream(p) => Some(&p.report),
+            Content::Stream(p, _) => Some(&p.report),
         }
     }
 
@@ -71,7 +109,7 @@ impl<'a> NavigationScene<'a> {
     pub fn content_warnings(&self) -> u64 {
         let (materials, diagnostics) = match &self.content {
             Content::Blocks(snapshot, ..) => (snapshot.diagnostics(), 0),
-            Content::Stream(p) => (&p.report.resources.materials, p.report.diagnostics.len()),
+            Content::Stream(p, _) => (&p.report.resources.materials, p.report.diagnostics.len()),
         };
         diagnostics as u64
             + materials.missing_models
@@ -82,7 +120,7 @@ impl<'a> NavigationScene<'a> {
     pub fn render_bounds(&self) -> Bounds {
         match &self.content {
             Content::Blocks(_, bounds, _) => *bounds,
-            Content::Stream(p) => p.render_bounds,
+            Content::Stream(p, _) => p.render_bounds,
         }
     }
 
@@ -110,7 +148,11 @@ impl<'a> NavigationScene<'a> {
         view.validate()?;
         let (snapshot, textures, extra) = match &self.content {
             Content::Blocks(s, ..) => (s.as_ref(), s.textures(), None),
-            Content::Stream(p) => (&p.snapshot, &p.textures, Some(p.as_ref())),
+            Content::Stream(p, capture) => (
+                &p.snapshot,
+                &p.textures,
+                Some((p.as_ref(), capture.lock().unwrap().take())),
+            ),
         };
         // Only bypass the page index when the full grid cannot fit.
         let overlap = self

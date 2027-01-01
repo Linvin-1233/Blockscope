@@ -1,5 +1,350 @@
 use super::*;
+
+impl PageResidencySession<'_> {
+    /// Start the device during decoding. No shader layout is known yet.
+    pub fn warm_up_device() -> Result<(), RenderError> {
+        backend::shared_context()
+            .map(drop)
+            .map_err(GpuFailure::into_error)
+    }
+
+    /// Initialize the device and the general dense block pipeline.
+    pub fn warm_up_gpu() -> Result<(), RenderError> {
+        let context = backend::shared_context().map_err(GpuFailure::into_error)?;
+        let _ = Preview::pipeline(&context, false, false, false, Layers::Dense);
+        Ok(())
+    }
+
+    /// Compile the likely shader early; the encoded grid makes the final selection.
+    pub fn warm_up_navigation(scene: &Scene) -> Result<(), RenderError> {
+        Self::navigation_warmup(scene)()
+    }
+
+    /// The job owns only the predicted layout, so preparation can continue
+    /// through material resolution and grid encoding while the driver compiles.
+    pub fn navigation_warmup(scene: &Scene) -> impl FnOnce() -> Result<(), RenderError> + use<> {
+        let details = blockscope_entity_mesh::has_supplemental_geometry(scene, Default::default());
+        let mode = Layers::predict(scene, details);
+        let sparse = grid::needs_tiles(scene.bounds.size(), u64::MAX);
+        move || {
+            let context = backend::shared_context().map_err(GpuFailure::into_error)?;
+            if let Some(mode) = mode {
+                let _ = Preview::pipeline(&context, false, details, false, mode);
+            } else if details {
+                // Both display layouts are possible until the BVH is built.
+                std::thread::scope(|scope| {
+                    let warm = |mode| Preview::pipeline(&context, sparse, true, false, mode);
+                    let _ = std::thread::Builder::new()
+                        .spawn_scoped(scope, move || warm(Layers::Mixed));
+                    warm(Layers::OpaqueDetails);
+                });
+            }
+            Ok(())
+        }
+    }
+}
+
+impl UploadedGrid {
+    pub(super) fn index_bytes(&self) -> u64 {
+        self.cells.size() + self.pipeline.replay_bytes()
+    }
+}
+
+// CPU preparation can run while the adapter and atlas are still unavailable.
+// The final choice of layout belongs to the device that receives the grid.
+pub(in super::super) struct GridUpload {
+    pub(super) data: Vec<u32>,
+    pub(super) header: usize,
+    pub(super) sparse: bool,
+    pub(super) details: bool,
+    threads: u32,
+    block_layout: Option<Layers>,
+    sheets: Option<sheets::Cache>,
+    pub(super) clustered: Option<(Layers, NavigationPipeline, wgpu::Buffer)>,
+}
+
+impl GridUpload {
+    pub(in super::super) fn new(
+        (mut data, sparse): (Vec<u32>, bool),
+        details: bool,
+        threads: u32,
+        limit: u64,
+    ) -> Self {
+        let header = data[7] as usize + 9 + if sparse { 65536 } else { 0 };
+        let projected = !details && !sparse && data[7] != 0 && data[header + 60] != 0;
+        let block_layout = if !details
+            && data[7] != 0
+            && data[header + 63] != rows::ROWS
+            && cubes::eligible(&data, header, sparse)
+        {
+            Some(Layers::Cubes)
+        } else if projected
+            && data[header + 64] == 0
+            && data[header + 45] != u32::MAX
+            && models::cache_culling(&mut data, header)
+        {
+            Some(Layers::Models)
+        } else {
+            None
+        };
+        if let Some(mode) = block_layout {
+            // The palette, not the scene dimensions, proves which shader to
+            // warm. Overlap compilation with the remaining session setup.
+            let _ = std::thread::Builder::new().spawn(move || {
+                let context = backend::shared_context().ok()?;
+                Preview::pipeline(&context, sparse, false, false, mode)
+            });
+        }
+        let sheets = if projected && data[header + 64] & 4 != 0 {
+            sheets::prepare(&mut data, header, limit)
+        } else {
+            None
+        };
+        Self {
+            data,
+            header,
+            sparse,
+            details,
+            threads,
+            block_layout,
+            sheets,
+            clustered: None,
+        }
+    }
+
+    pub(super) fn append_details(
+        &mut self,
+        session: &PageResidencySession<'_>,
+        extra: &PreparedSceneStream<'_>,
+        origin: [i32; 3],
+        options: &RenderOptions,
+        clusters: Option<clusters::Clusters>,
+    ) -> Result<Bounds, RenderError> {
+        let budget = session.max_bytes - session.max_bytes / 4;
+        let context = &session.context;
+        if let Some(clusters) = clusters
+            && !self.sparse
+            && self.data[self.header + 64] & 2 == 0
+            && options.lighting == crate::LightingProfile::SimpleAoV1
+            && context.navigation_compute
+        {
+            let header = self.header;
+            let solid = self.data[header + 64] == 0;
+            // Mixed blocks can require exact depth replay. Keep overhang
+            // links and water on the original path in that case.
+            if solid
+                || self.data[8..header - 1]
+                    .iter()
+                    .all(|word| word & 0x7f000000 == 0)
+            {
+                let mode = if solid {
+                    Layers::SolidClusters
+                } else {
+                    Layers::MixedClusters
+                };
+                let limit = budget
+                    .min(context.device.limits().max_storage_buffer_binding_size)
+                    .min(context.device.limits().max_buffer_size);
+                let start = self.data.len();
+                if clusters.append(&mut self.data, header, origin, options.threads, limit) {
+                    // The predicted pipeline may still be compiling. Stage
+                    // the validated grid before joining the driver thread.
+                    if let Some(cells) = upload_cells(context, &self.data)
+                        && let Some(p) = Preview::pipeline(context, false, true, false, mode)
+                        && self.data.len() as u64 * 4 + p.replay_bytes() <= limit
+                    {
+                        self.clustered = Some((mode, p, cells));
+                        return Ok(extra.render_bounds);
+                    }
+                    self.data.truncate(start);
+                    self.data[header + 45..header + 48].fill(0);
+                    self.data[header + 61] = 0;
+                }
+            }
+        }
+        details::append(&mut self.data, self.sparse, extra, origin, options, budget)
+    }
+
+    pub(super) fn select_pipeline(
+        &mut self,
+        context: &backend::GpuContext,
+        limit: u64,
+        atlas: Option<&atlas::CachedAtlas>,
+    ) -> Option<(Layers, NavigationPipeline, u32)> {
+        let (header, sparse, details) = (self.header, self.sparse, self.details);
+        let data = &mut self.data;
+        let overview = data[7] == 0;
+        let layers = Layers::select(data, header, sparse, details);
+        if self.block_layout == Some(Layers::Cubes)
+            && let Some(p) = Preview::pipeline(context, sparse, false, false, Layers::Cubes)
+            && cubes::prepare(data, header, sparse, limit, self.threads)
+        {
+            return Some((Layers::Cubes, p, 0));
+        }
+        if matches!(layers, Layers::Dense | Layers::Stacked) && data[header + 60] != 0 {
+            let groups = data[header + 60];
+            if self.block_layout == Some(Layers::Models) {
+                if groups <= context.device.limits().max_compute_workgroups_per_dimension
+                    && let Some(p) = Preview::pipeline(context, false, false, false, Layers::Models)
+                    && models::attach_masks(
+                        data,
+                        header,
+                        limit,
+                        atlas.and_then(|a| a.cutout_masks.as_deref()),
+                    )
+                {
+                    return Some((Layers::Models, p, groups));
+                }
+                models::clear_culling(data, header);
+            }
+            if let Some(cache) = self.sheets.take() {
+                let mode = Layers::CachedSheets;
+                if let Some(atlas) = atlas.filter(|a| a.strong_alpha)
+                    && groups <= context.device.limits().max_compute_workgroups_per_dimension
+                    && let Some(p) = Preview::pipeline(context, false, false, false, mode)
+                    && let Some(available) = limit.checked_sub(p.replay_bytes())
+                    && cache.install(data, header, available, atlas.tile_count)
+                {
+                    return Some((mode, p, groups));
+                }
+                data.truncate(cache.start);
+            }
+            let mode = if layers == Layers::Stacked {
+                Layers::Sheets
+            } else {
+                Layers::Projected
+            };
+            let base_words = data.len();
+            if (mode != Layers::Sheets || atlas.is_some_and(|a| a.strong_alpha))
+                && groups <= context.device.limits().max_compute_workgroups_per_dimension
+                && let Some(p) = Preview::pipeline(context, false, false, false, mode)
+                && base_words as u64 * 4 + p.replay_bytes() <= limit
+            {
+                if mode == Layers::Sheets {
+                    projection::cache_culling(data, header);
+                }
+                return Some((mode, p, groups));
+            }
+            // Projection is optional. Do not lose the exact grid just because
+            // the extra masks exceed the storage or per-session budget.
+            data.truncate(data[header + 59] as usize + 8);
+        }
+        if data.len() as u64 * 4 > limit {
+            return None;
+        }
+        let pipeline = Preview::pipeline(context, sparse, details, overview, layers)?;
+        Some((layers, pipeline, 0))
+    }
+}
+
+// Keep at most two small staging allocations live. Submit the next copy
+// before waiting on its predecessor; the first draw submits the final tail.
+pub(super) fn upload_cells(context: &backend::GpuContext, data: &[u32]) -> Option<wgpu::Buffer> {
+    const WINDOW: usize = 4 << 20;
+    let device = &context.device;
+    let bytes = bytemuck::cast_slice(data);
+    let memory = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+    let cells = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("navigation voxels"),
+        size: bytes.len() as u64,
+        mapped_at_creation: false,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+    });
+    if pollster::block_on(memory.pop()).is_some() {
+        return None;
+    }
+    let mut pending = None;
+    for (i, chunk) in bytes.chunks(WINDOW).enumerate() {
+        let memory = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+        context
+            .queue
+            .write_buffer(&cells, (i * WINDOW) as u64, chunk);
+        if pollster::block_on(memory.pop()).is_some() {
+            return None;
+        }
+        if (i + 1) * WINDOW < bytes.len()
+            && let Some(previous) = pending.replace(context.queue.submit([])?)
+        {
+            device
+                .poll(wgpu::PollType::Wait {
+                    submission_index: Some(previous),
+                    timeout: None,
+                })
+                .ok()?;
+        }
+    }
+    Some(cells)
+}
+
+// With wgpu's std backend, scopes only capture errors on the calling thread.
+// A failed parallel replay compilation must trigger the same fallback as a
+// failure on the main thread.
+struct CompileScope {
+    validation: wgpu::ErrorScopeGuard,
+    memory: wgpu::ErrorScopeGuard,
+}
+
+impl CompileScope {
+    fn new(device: &wgpu::Device) -> Self {
+        Self {
+            validation: device.push_error_scope(wgpu::ErrorFilter::Validation),
+            memory: device.push_error_scope(wgpu::ErrorFilter::OutOfMemory),
+        }
+    }
+
+    fn finish<T>(self, pipeline: T) -> Option<T> {
+        let oom = pollster::block_on(self.memory.pop());
+        let invalid = pollster::block_on(self.validation.pop());
+        if let Some(error) = oom.or(invalid) {
+            if std::env::var_os("BLOCKSCOPE_RESIDENCY_TRACE").is_some() {
+                eprintln!("navigation pipeline unavailable: {error}");
+            }
+            return None;
+        }
+        Some(pipeline)
+    }
+}
+
 impl Preview {
+    pub(super) fn bind(
+        device: &wgpu::Device,
+        pipeline: &NavigationPipeline,
+        cells: &wgpu::Buffer,
+        view: &wgpu::TextureView,
+        status: &RayStatus,
+        projection: Option<&projection::Pass>,
+    ) -> wgpu::BindGroup {
+        let mut entries = vec![wgpu::BindGroupEntry {
+            binding: 0,
+            resource: cells.as_entire_binding(),
+        }];
+        let grid = match pipeline {
+            NavigationPipeline::Fragment(p) => p.get_bind_group_layout(2),
+            NavigationPipeline::Compute(p, _) => {
+                entries.push(wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(view),
+                });
+                p.get_bind_group_layout(2)
+            }
+        };
+        entries.push(wgpu::BindGroupEntry {
+            binding: 2,
+            resource: status.flag.as_entire_binding(),
+        });
+        if let Some(jobs) = projection.and_then(|p| p.jobs.as_ref()) {
+            entries.push(wgpu::BindGroupEntry {
+                binding: 3,
+                resource: jobs.as_entire_binding(),
+            });
+        }
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("navigation"),
+            layout: &grid,
+            entries: &entries,
+        })
+    }
+
     pub(super) fn pipeline(
         context: &backend::GpuContext,
         sparse: bool,
@@ -13,6 +358,9 @@ impl Preview {
                     Self::compile(context, sparse, details, overview, true, true, layers)
             {
                 return Some(pipeline);
+            }
+            if layers.clustered() || layers.projected() || layers == Layers::Cubes {
+                return None;
             }
             Self::compile(context, sparse, details, overview, true, false, layers)
         };
@@ -33,9 +381,9 @@ impl Preview {
         compute: bool,
         mode: Layers,
     ) -> Option<NavigationPipeline> {
-        let rolling = mode == Layers::Stacked;
+        let rolling = mode == Layers::Stacked || mode.sheets();
         let device = &context.device;
-        if device.limits().max_storage_buffers_per_shader_stage < 2
+        if device.limits().max_storage_buffers_per_shader_stage < 2 + u32::from(mode.replays())
             || !compute
                 && !context.adapter.get_downlevel_capabilities().flags.contains(
                     wgpu::DownlevelFlags::FRAGMENT_STORAGE
@@ -44,11 +392,10 @@ impl Preview {
         {
             return None;
         }
-        let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let memory = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+        let errors = CompileScope::new(device);
         // Keep the private layer array out of the other backends' shaders.
         let metal = APPLE_SILICON && context.adapter.get_info().backend == wgpu::Backend::Metal;
-        let deep = mode == Layers::Mixed || (metal && details);
+        let deep = mode == Layers::Mixed || mode.clustered() || (metal && details);
         let layers = if rolling {
             include_str!("../shaders/drag_stacked.wgsl")
         } else if deep {
@@ -66,19 +413,25 @@ impl Preview {
                     include_str!("../shaders/atlas.wgsl"),
                     include_str!("../shaders/opaque.wgsl"),
                     include_str!("../shaders/drag.wgsl"),
-                    if compute {
-                        ""
-                    } else {
-                        include_str!("../shaders/drag_fragment.wgsl")
-                    },
+                    include_str!("../shaders/drag_start.wgsl"),
+                    if compute { "" } else { include_str!("../shaders/drag_fragment.wgsl") },
                     if !deep && !rolling {
                         ""
+                    } else if mode.sheets() || mode.clustered() {
+                        include_str!("../shaders/drag_private.wgsl")
                     } else if metal && details && compute {
                         include_str!("../shaders/drag_private_metal.wgsl")
                     } else if APPLE_SILICON || !compute {
                         include_str!("../shaders/drag_private.wgsl")
                     } else {
                         include_str!("../shaders/drag_shared.wgsl")
+                    },
+                    // An override alone leaves the bilinear sampling call
+                    // graph in the cold pipeline on some Vulkan drivers.
+                    if nearest_only {
+                        "fn navigation_sample(r:vec4<u32>, uv:vec2<f32>)->vec4<f32>{return sample_nearest(r,uv);}\n"
+                    } else {
+                        "fn navigation_sample(r:vec4<u32>, uv:vec2<f32>)->vec4<f32>{return sample_rect(r,uv);}\n"
                     },
                     include_str!("../shaders/drag_details.wgsl"),
                     include_str!("../shaders/drag_budget.wgsl"),
@@ -88,6 +441,23 @@ impl Preview {
                         "const REPLAY_BATCH=2u;\n"
                     },
                     layers,
+                    if mode.clustered() {
+                        include_str!("../shaders/drag_clusters.wgsl")
+                    } else {
+                        ""
+                    },
+                    if mode.replays() {
+                        include_str!("../shaders/drag_replay.wgsl")
+                    } else {
+                        ""
+                    },
+                    match mode {
+                        Layers::Cubes => include_str!("../shaders/drag_cubes.wgsl"),
+                        Layers::Models => include_str!("../shaders/drag_models.wgsl"),
+                        Layers::MixedClusters => include_str!("../shaders/drag_clips.wgsl"),
+                        _ if mode.sheets() => include_str!("../shaders/drag_sheets.wgsl"),
+                        _ => "",
+                    },
                 ]
                 .concat()
                 .into(),
@@ -129,6 +499,12 @@ impl Preview {
             },
             count: None,
         });
+        if mode.replays() {
+            entries.push(wgpu::BindGroupLayoutEntry {
+                binding: 3,
+                ..entries[2]
+            });
+        }
         let grid = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("navigation grid"),
             entries: &entries,
@@ -142,48 +518,100 @@ impl Preview {
             ],
             immediate_size: 0,
         });
-        let compilation_options = wgpu::PipelineCompilationOptions {
-            constants: &[
+        let constants = |entry: &str| {
+            [
+                ("STREAM", f64::from(entry == "trace_sheets")),
+                ("NO_OCCLUDERS", f64::from(mode == Layers::Models)),
+                (
+                    "SURFACE",
+                    f64::from(matches!(entry, "trace_mixed" | "trace_solids")),
+                ),
+                ("CLUSTERS", f64::from(mode.clustered())),
+                ("PRECLIPPED", f64::from(entry == "trace_clips")),
                 ("DETAILS", f64::from(details)),
                 ("GLASS_DETAILS", f64::from(mode == Layers::Mixed)),
                 (
                     "OVERSIZED",
-                    f64::from(!matches!(mode, Layers::Dense | Layers::Standard)),
+                    f64::from(matches!(mode, Layers::Oversized | Layers::Stacked)),
                 ),
-                // A dense block ray may skip hundreds of empty cells before
-                // its first model. Charge visits, not the length of that gap.
                 (
                     "DENSE_GRID",
-                    f64::from(mode == Layers::OpaqueDetails && !sparse && !deep),
+                    f64::from(
+                        (mode == Layers::OpaqueDetails && !sparse && !deep)
+                            || mode.projected()
+                            || (mode == Layers::Cubes && !sparse),
+                    ),
                 ),
                 ("ROLLING", f64::from(rolling)),
-                ("METAL_DENSE", f64::from(metal && rolling)),
+                ("METAL_DENSE", f64::from(metal && mode == Layers::Stacked)),
                 #[cfg(test)]
                 ("MEASURE_WORK", 1.),
+                ("PROJECTED", f64::from(mode.projected())),
+                ("SHEETS", f64::from(mode.sheets())),
+                ("CACHED_SHEETS", f64::from(mode == Layers::CachedSheets)),
                 ("SPARSE", f64::from(sparse)),
                 (
                     "ROWS",
                     f64::from(matches!(mode, Layers::Rows | Layers::OpaqueRows)),
                 ),
-                ("OPAQUE_BLOCKS", f64::from(mode == Layers::OpaqueRows)),
+                (
+                    "OPAQUE_BLOCKS",
+                    f64::from(matches!(mode, Layers::OpaqueRows | Layers::SolidClusters)),
+                ),
                 ("OVERVIEW", f64::from(overview)),
                 ("NEAREST_ONLY", f64::from(nearest_only)),
                 ("GROUP_X", f64::from(group(mode)[0])),
                 ("GROUP_Y", f64::from(group(mode)[1])),
-            ],
-            zero_initialize_workgroup_memory: false,
+            ]
         };
         let pipeline = if compute {
-            NavigationPipeline::Compute(device.create_compute_pipeline(
-                &wgpu::ComputePipelineDescriptor {
+            let create = |entry| {
+                device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                     label: Some("navigation"),
                     layout: Some(&layout),
                     module: &shader,
-                    entry_point: Some("trace_compute"),
-                    compilation_options,
+                    entry_point: Some(entry),
+                    compilation_options: wgpu::PipelineCompilationOptions {
+                        constants: &constants(entry),
+                        zero_initialize_workgroup_memory: false,
+                    },
                     cache: None,
-                },
-            ))
+                })
+            };
+            let entry = match mode {
+                Layers::Cubes => "trace_cubes",
+                Layers::Models => "trace_models",
+                Layers::SolidClusters => "trace_solids",
+                Layers::CachedSheets if nearest_only => "trace_sheet_replay",
+                Layers::MixedClusters if nearest_only => "trace_clips",
+                _ if mode.replays() && nearest_only => "trace_replay",
+                _ => "trace_compute",
+            };
+            if nearest_only && mode.replays() {
+                // Both kernels share the module and layout, but neither
+                // depends on the other's machine code. Join before drawing.
+                std::thread::scope(|scope| {
+                    let replay = std::thread::Builder::new().spawn_scoped(scope, || {
+                        let errors = CompileScope::new(device);
+                        errors.finish(create(entry))
+                    });
+                    let ordered = create(match mode {
+                        Layers::MixedClusters => "trace_mixed",
+                        _ if mode.sheets() => "trace_sheets",
+                        _ => "trace_ordered",
+                    });
+                    let prepass = projection::compile(context, Some(ordered), mode);
+                    let pipeline = match replay {
+                        Ok(job) => job.join().expect("navigation compiler panicked")?,
+                        Err(_) => create(entry),
+                    };
+                    Some(NavigationPipeline::Compute(pipeline, Some(prepass)))
+                })?
+            } else {
+                let prepass = (nearest_only && mode.projected())
+                    .then(|| projection::compile(context, None, mode));
+                NavigationPipeline::Compute(create(entry), prepass)
+            }
         } else {
             NavigationPipeline::Fragment(device.create_render_pipeline(
                 &wgpu::RenderPipelineDescriptor {
@@ -201,7 +629,10 @@ impl Preview {
                     fragment: Some(wgpu::FragmentState {
                         module: &shader,
                         entry_point: Some("trace"),
-                        compilation_options,
+                        compilation_options: wgpu::PipelineCompilationOptions {
+                            constants: &constants("trace"),
+                            ..Default::default()
+                        },
                         targets: &[Some(wgpu::ColorTargetState {
                             format: backend::COLOR_FORMAT,
                             blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
@@ -213,14 +644,6 @@ impl Preview {
                 },
             ))
         };
-        let oom = pollster::block_on(memory.pop());
-        let invalid = pollster::block_on(validation.pop());
-        if let Some(error) = oom.or(invalid) {
-            if std::env::var_os("BLOCKSCOPE_RESIDENCY_TRACE").is_some() {
-                eprintln!("navigation pipeline unavailable: {error}");
-            }
-            return None;
-        }
-        Some(pipeline)
+        errors.finish(pipeline)
     }
 }

@@ -3,16 +3,15 @@
 // Keep the unresolved suffix sorted, even across water and model hits.
 var<private> head:u32;
 var<private> retired:u32;
-var<private> saturated:bool;
 fn cutoff()->f32 {return 1e30;}
 
 fn retire(){
     // Preserve the original backend's batch boundary for the final ULP.
-    if(!saturated){
+    if(!retired_full){
         composite(load_sheet(head));
         retired++;
-        saturated=(retired%REPLAY_BATCH==0u && accum.a>=OPAQUE_ALPHA);
-        if(saturated){
+        retired_full=(retired%REPLAY_BATCH==0u && accum.a>=OPAQUE_ALPHA);
+        if(retired_full && !SHEETS){
             // No more sheets will be composited. Only the final background
             // can still contribute, by at most 2^-24 times its radiance.
             // Enclose even the additive portal layers and rounding error.
@@ -24,13 +23,45 @@ fn retire(){
     layers--;
 }
 
+// Keep the greatest key in a register. If a smaller key ever arrives
+// behind an already committed one, discard the prefix and replay the ray.
+var<private> held_color:vec4<f32>;
+var<private> held_key:f32=-1e30;
+var<private> committed:f32=-1e30;
+var<private> sealed:bool;
+
+fn stream_sheet(sheet:Sheet) {
+    let swap=sheet.key<held_key;
+    let color=select(held_color,sheet.color,swap);
+    let key=min(held_key,sheet.key);
+    overflow=overflow | (key<committed);
+    committed=select(key,committed,sealed);
+    held_key=max(held_key,sheet.key);
+    held_color=select(sheet.color,held_color,swap);
+    accum=select(accum+(1.-accum.a)*color,accum,sealed);
+
+    if (accum.a>0.999) {
+        // Nearest alpha >= 3/8 for every nonzero sample. The residual in
+        // units of 2^-24 drops from <16778 to one within 24 hits, then at
+        // most 15 more to the batch boundary. Allow two rounding units per
+        // hit plus conversion slack. Stop only inside one RGBA8 interval.
+        let tail=(1.-accum.a+0.000008)*255.;
+        let stable=all(fract(accum.rgb*255.+0.5)+tail<vec3(1.));
+        let boundary=(sequence%REPLAY_BATCH==1u) & (accum.a>=OPAQUE_ALPHA);
+        sealed=sealed | stable | boundary;
+    }
+}
+
 fn retain_sheet(sheet:Sheet) {
+    if(STREAM){stream_sheet(sheet);return;}
     // A later oversized hit may force sample ordering. In that case
     // complete the first visibility pass before committing any color.
-    if(layers==WINDOW && !overflow &&
-       (sample_order || cursor_order!=0u || (grid.words[grid.size.w+65u]&2u)==0u)){
+    // Cached layouts prove that both centroids are inside their cell.
+    let bounded=SHEETS && grid.words[grid.size.w+46u]!=0u;
+    if(layers>=select(WINDOW,8u,bounded) && !overflow &&
+       (!OVERSIZED || sample_order || cursor_order!=0u || (grid.words[grid.size.w+65u]&2u)==0u)){
         let start=layers;
-        let limit=cell_depth-6.;
+        let limit=cell_depth-select(6.,2.,bounded);
         while(layers>0u && load_sheet(head).key<limit){
             retire();
         }

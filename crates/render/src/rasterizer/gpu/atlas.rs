@@ -44,6 +44,9 @@ pub(super) struct CachedAtlas {
     linear: AtlasBinding,
     pub(super) bytes: u64,
     pub(super) cache_hit: bool,
+    pub(super) strong_alpha: bool,
+    pub(super) tile_count: u32,
+    pub(super) cutout_masks: Option<std::sync::Arc<[[u32; 8]]>>,
 }
 
 impl CachedAtlas {
@@ -208,6 +211,21 @@ fn build_cached(
     let bytes = atlas.rgba.len() as u64
         + rect_data.len() as u64 * std::mem::size_of::<AtlasRect>() as u64
         + 2 * std::mem::size_of::<Globals>() as u64;
+    // Nearest sampling only. A nonzero alpha of at least 3/8 bounds the
+    // rounding error in the remaining tail of a nearly opaque ray. Don't
+    // scan large resource packs just to enable this optional shortcut.
+    let strong_alpha = !textures.is_some_and(TextureSet::has_effects)
+        && atlas.rgba.len() <= 4 << 20
+        && atlas
+            .rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .all(|p| p[3] == 0 || p[3] >= 96);
+    let tile_count = rect_data[..texture_count as usize]
+        .iter()
+        .take_while(|&&[x, y, right, bottom]| right == x + 16 && bottom == y + 16)
+        .count() as u32;
     let texture = upload_texture(device, queue, atlas.width, atlas.height, &atlas.rgba);
     let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
     let rect_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -226,7 +244,37 @@ fn build_cached(
         linear,
         bytes,
         cache_hit: false,
+        strong_alpha,
+        tile_count,
+        cutout_masks: textures.and_then(cutout_masks),
     })
+}
+
+// Eight words are enough for every nearest-filter coverage decision on a
+// 16x16 material. Uniform coverage is independent of the source dimensions.
+fn cutout_masks(textures: &TextureSet) -> Option<std::sync::Arc<[[u32; 8]]>> {
+    if textures.has_effects() || textures.len() > 4096 {
+        return None;
+    }
+    let mut masks = Vec::with_capacity(textures.len());
+    for id in 0..textures.len() {
+        let t = textures.get(id as u16)?;
+        let mut pixels = t.rgba.as_chunks::<4>().0.iter().map(|p| p[3] >= 128);
+        let mut mask = [0; 8];
+        if (t.width, t.height) == (16, 16) {
+            for (i, covered) in pixels.enumerate() {
+                mask[i / 32] |= u32::from(covered) << (i % 32);
+            }
+        } else {
+            let first = pixels.next()?;
+            if t.rgba.len() > 16384 || !pixels.all(|b| b == first) {
+                return None;
+            }
+            mask.fill(if first { u32::MAX } else { 0 });
+        }
+        masks.push(mask);
+    }
+    Some(masks.into())
 }
 
 fn binding(

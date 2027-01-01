@@ -8,9 +8,69 @@ pub(super) enum Layers {
     Mixed,
     Rows,
     OpaqueRows,
+    Cubes,
+    Models,
+    Projected,
+    Sheets,
+    CachedSheets,
+    SolidClusters,
+    MixedClusters,
+}
+
+pub(super) const APPLE_SILICON: bool = cfg!(all(target_vendor = "apple", target_arch = "aarch64"));
+
+// Shared replay windows have one column per lane. Keep host dispatch,
+// indirect replay and the WGSL workgroup size in sync.
+pub(super) fn group(mode: Layers) -> [u32; 2] {
+    if matches!(mode, Layers::Mixed | Layers::OpaqueDetails) && APPLE_SILICON {
+        [8, 16]
+    } else if matches!(mode, Layers::Mixed | Layers::Stacked) && !APPLE_SILICON {
+        [8, 4]
+    } else if mode.sheets() || APPLE_SILICON {
+        [4, 16]
+    } else {
+        [8, 8]
+    }
 }
 
 impl Layers {
+    pub(super) fn predict(scene: &blockscope_scene::Scene, details: bool) -> Option<Self> {
+        if !details {
+            // Dimensions alone cannot distinguish cubes, masked models and
+            // general geometry. Don't compile a second shader on that guess.
+            (stacked(scene) && scene.bounds.size().iter().sum::<u64>() + 6 <= 1024)
+                .then_some(Self::CachedSheets)
+        } else if super::super::clusters::Clusters::candidate(scene) {
+            let glass =
+                scene.statistics.blocks.keys().any(|state| {
+                    state.name.ends_with("glass") || state.name.ends_with("glass_pane")
+                });
+            Some(if glass {
+                Self::MixedClusters
+            } else {
+                Self::SolidClusters
+            })
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn sheets(self) -> bool {
+        matches!(self, Self::Sheets | Self::CachedSheets)
+    }
+
+    pub(super) fn projected(self) -> bool {
+        self.sheets() || matches!(self, Self::Projected | Self::Models)
+    }
+
+    pub(super) fn replays(self) -> bool {
+        self.sheets() || matches!(self, Self::Projected | Self::MixedClusters)
+    }
+
+    pub(super) fn clustered(self) -> bool {
+        matches!(self, Self::SolidClusters | Self::MixedClusters)
+    }
+
     pub(super) fn blocks(sparse: bool, stacked: bool) -> Self {
         if sparse {
             Self::Standard
@@ -54,6 +114,13 @@ impl Layers {
             Self::Stacked => 6,
             Self::OpaqueDetails => 7 + usize::from(sparse),
             Self::Oversized => 9 + usize::from(sparse),
+            Self::Cubes => 11 + usize::from(sparse),
+            Self::Models => 13,
+            Self::Projected => 14,
+            Self::Sheets => 15,
+            Self::CachedSheets => 16,
+            Self::SolidClusters => 17,
+            Self::MixedClusters => 18,
         }
     }
 }

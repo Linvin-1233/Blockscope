@@ -1,5 +1,15 @@
 struct Grid { base: vec4<f32>, size: vec4<u32>, words: array<u32> };
 @group(2) @binding(0) var<storage, read> grid: Grid;
+override PROJECTED: bool = false;
+override SHEETS: bool = false;
+override CACHED_SHEETS: bool = false;
+override STREAM: bool = false;
+override NO_OCCLUDERS: bool = false;
+override CLUSTERS: bool = false;
+override SURFACE: bool = false;
+override PRECLIPPED: bool = false;
+var<private> surface_depth:f32;
+var<private> retired_full:bool;
 override OPAQUE_BLOCKS: bool = false;
 override ROWS: bool = false;
 override SPARSE: bool = false;
@@ -13,7 +23,8 @@ fn tile_at(p: vec3<u32>) -> u32 {
 
 fn in_tile(p: vec3<u32>, tile: u32) -> u32 {
     let local = p & vec3(7u);
-    return grid.words[bitcast<u32>(grid.base.w)+tile+local.x+8u*(local.y+8u*local.z)];
+    let base = bitcast<u32>(grid.base.w) + 1u + (tile & 0xfffffe00u);
+    return grid.words[base + local.x + 8u*(local.y + 8u*local.z)];
 }
 
 fn triple(i: u32) -> vec3<f32> {
@@ -60,6 +71,10 @@ fn corner_ao(a: u32, b: u32, c: u32) -> f32 {
 // surface, then interpolate across the mesh's 0-2 diagonal.
 fn lighting(cell: vec3<i32>, code: u32, st: vec2<f32>) -> f32 {
     if (code == 0x18181818u) { return 1.; }
+    if (NO_OCCLUDERS) {
+        // Preserve the interpolation roundoff even when all corners are lit.
+        return dot(vec4(1.),vec4(1.-max(st.x,st.y),max(0.,st.x-st.y),min(st.x,st.y),max(0.,st.y-st.x)));
+    }
     let probes = (vec4(code) >> vec4(0u,8u,16u,24u)) & vec4(255u);
     let f = min(min(probes.x,probes.y),min(probes.z,probes.w)) >> 2u;
     let center = cell + axis(f) * select(-1,1,(f&1u)!=0u);
@@ -74,14 +89,17 @@ fn lighting(cell: vec3<i32>, code: u32, st: vec2<f32>) -> f32 {
                       corner_ao(a,d,voxel(center-u+v)>>31u),
                       corner_ao(b,d,voxel(center+u+v)>>31u));
     let p = probes & vec4(3u);
-    let ao = select(vec4(levels[p.x],levels[p.y],levels[p.z],levels[p.w]),vec4(1.),probes==vec4(24u));
+    // Select four corners in parallel without dynamically indexing a local array.
+    let right = (p & vec4(1u)) != vec4(0u);
+    let low = select(vec4(levels.x),vec4(levels.y),right);
+    let high = select(vec4(levels.z),vec4(levels.w),right);
+    let ao = select(select(low,high,p>=vec4(2u)),vec4(1.),probes==vec4(24u));
     return dot(ao,vec4(1.-max(st.x,st.y),max(0.,st.x-st.y),min(st.x,st.y),max(0.,st.y-st.x)));
 }
 
 struct Hit { q: u32, t: f32, coords: vec2<f32> }
 
-fn navigation_sample(rect: vec4<u32>, uv: vec2<f32>) -> vec4<f32> {
-    if (!NEAREST_ONLY && globals.filter_mode != 0u) { return sample_rect(rect, uv); }
+fn sample_nearest(rect: vec4<u32>, uv: vec2<f32>) -> vec4<f32> {
     let size = rect.zw - rect.xy;
     let p = vec2<u32>(fract(uv) * vec2<f32>(size));
     return textureLoad(atlas, vec2<i32>(rect.xy + select(p, vec2(0u), p >= size)), 0);
@@ -105,7 +123,7 @@ fn shade_hit(hit: Hit, cell:vec3<i32>, pixel:vec2<f32>) -> vec4<f32> {
     let q=hit.q;
     let attributes=grid.words[q+16u];
     let id=attributes&65535u;
-    if (id < globals.texture_count && rects[id].w == 0u && rects[id].z!=0u) {
+    if (!SHEETS && !CLUSTERS && id < globals.texture_count && rects[id].w == 0u && rects[id].z!=0u) {
         return sample_portal(rects[id],pixel);
     }
     let color=sample_face(q,attributes,hit.coords);
@@ -113,8 +131,20 @@ fn shade_hit(hit: Hit, cell:vec3<i32>, pixel:vec2<f32>) -> vec4<f32> {
     return vec4(color.rgb*bitcast<f32>(grid.words[q+17u])*color.a*light,color.a);
 }
 
+fn projected_bins(pos:vec3<f32>,dir:vec3<f32>)->vec3<u32> {
+    let den = max(abs(dir.yzx)+abs(dir.zxy),vec3(1e-8));
+    let coord = vec3(0.5) + cross(pos-vec3(0.5),dir)/den;
+    return vec3<u32>(clamp(coord*32.,vec3(0.),vec3(31.)));
+}
+
+fn projected_mask(base:u32,entry_axis:u32,bins:vec3<u32>)->u32 {
+    return grid.words[base+3u+entry_axis] & grid.words[base+8u+bins.x]
+         & grid.words[base+40u+bins.y] & grid.words[base+72u+bins.z];
+}
+
 fn intersect(model:u32,pos:vec3<f32>,dir:vec3<f32>,cell:vec3<i32>,interval:vec2<f32>,entry_axis:u32,earlier:bool)->Hit {
-    let count=grid.words[model]&255u;
+    let info=grid.words[model];
+    let count=info&15u;
     var best=Hit(0u,interval.y,vec2(0.));
     if (count == 0u) {return best;}
     let octant = u32(dir.x < 0.) + 2u*u32(dir.y < 0.) + 4u*u32(dir.z < 0.);
@@ -125,27 +155,38 @@ fn intersect(model:u32,pos:vec3<f32>,dir:vec3<f32>,cell:vec3<i32>,interval:vec2<
     let b = pos + dir * interval.y;
     let low = vec3<u32>(clamp(min(a,b)*12.,vec3(0.),vec3(11.)));
     let high = vec3<u32>(clamp(max(a,b)*12.,vec3(0.),vec3(11.)));
+    // A ray has one bin on each of the three axes perpendicular to dir.
+    // These terms and the ordinary interval masks are mutually specialized.
+    let bins = projected_bins(pos,dir);
     var group = 0u;
     loop {
-      let base = model + 19u + group*85u;
-      var mask = select(grid.words[base + octant], 0xffffffffu, grazing)
+      var mask: u32;
+      if (PROJECTED) {
+          let base = (info>>4u) + group*104u;
+          mask = projected_mask(base,entry_axis,bins);
+      } else {
+          let base = model + 19u + group*85u;
+          mask = select(grid.words[base + octant], 0xffffffffu, grazing)
                & grid.words[base + 8u + entry_axis];
-      mask &= grid.words[base+13u+low.x] & grid.words[base+25u+high.x]
-            & grid.words[base+37u+low.y] & grid.words[base+49u+high.y]
-            & grid.words[base+61u+low.z] & grid.words[base+73u+high.z];
+          mask &= grid.words[base+13u+low.x] & grid.words[base+25u+high.x]
+                & grid.words[base+37u+low.y] & grid.words[base+49u+high.y]
+                & grid.words[base+61u+low.z] & grid.words[base+73u+high.z];
+      }
       while (mask != 0u) {
         let i = firstTrailingBit(mask) + group*32u;
         mask &= mask - 1u;
         let q = model + 19u + count*85u + i * 19u;
         let n = triple(q);
         let denom = dot(n, dir);
-        if (denom >= -1e-7) { continue; }
+        // Keep lanes together through projection. Only rejected backfaces
+        // and parallel faces use the guarded denominator.
         let delta = pos - triple(q+3u);
-        let t = -dot(delta,n) / denom;
-        if (t > best.t || (t == best.t && (best.q != 0u || !earlier)) || t < interval.x) { continue; }
+        let t = -dot(delta,n) / min(denom,-1e-7);
+        let behind = select(t>=best.t,t>best.t,earlier && best.q==0u);
         let p = delta + dir * t;
         let st = vec2(dot(p,triple(q+6u)), dot(p,triple(q+9u)));
-        if (any(st < vec2(-0.0000002)) || any(st > vec2(1.0000002))) { continue; }
+        let outside = any((st < vec2(-0.0000002)) | (st > vec2(1.0000002)));
+        if ((denom >= -1e-7) | behind | (t < interval.x) | outside) { continue; }
         let attributes = grid.words[q+16u];
         let cull = (attributes >> 18u)&7u;
         if (cull != 0u) {
@@ -162,7 +203,7 @@ fn intersect(model:u32,pos:vec3<f32>,dir:vec3<f32>,cell:vec3<i32>,interval:vec2<
         if(t<=interval.x+0.00002) {return best;}
       }
       group++;
-      if (group == count) {break;}
+      if (SHEETS || group == count) {break;}
     }
     return best;
 }
@@ -277,7 +318,19 @@ fn insert_ordered(sheet:Sheet) {
     }
 }
 
+var<private> ordered: bool;
+var<private> previous_key: f32 = -1e30;
+
 fn insert_layer(color:vec4<f32>,key:f32) {
+    if (ordered) {
+        // Equal keys already have increasing sequence numbers. Defer a
+        // reversal, a fifth sheet or saturation at the original pair boundary.
+        let saturated = (sequence==2u) & (accum.a>=1.-0x1p-24);
+        sequence = select(sequence+1u,5u,(key<previous_key) | saturated);
+        previous_key = key;
+        accum += (1.-accum.a)*color;
+        return;
+    }
     sequence++;
     insert_ordered(Sheet(color,key,sequence | 0x80000000u));
 }
@@ -389,68 +442,19 @@ fn fullscreen(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
     return vec4(p[i], 0., 1.);
 }
 
-fn entry_word(i: u32) -> vec3<u32> {
-    return vec3(grid.words[i],grid.words[i+1u],grid.words[i+2u]);
-}
-
-// Re-evaluate each boundary from the original ray. Adding a rounded
-// reciprocal once per cell can move the interval past a distant face.
-fn boundary_times(cell:vec3<i32>, anchor:vec3<i32>, residue:vec3<f32>,
-                  step:vec3<i32>, inv:vec3<f32>, parallel:vec3<bool>) -> vec3<f32> {
-    let edge = cell - anchor + max(step,vec3<i32>(0));
-    return select((vec3<f32>(edge) - residue) * inv, vec3(1e30), parallel);
-}
-
 fn trace_blocks(pixel: vec4<f32>) -> vec4<f32> {
-    let plane = (pixel.xy - camera.size.xy * 0.5) / camera.right.w;
-    var pos = camera.center.xyz - grid.base.xyz + plane.x * camera.right.xyz - plane.y * camera.up.xyz;
-    if (OVERVIEW) {pos /= grid.base.w;}
-    let size = vec3<f32>(grid.size.xyz);
+    let start = start_ray(pixel);
+    if (!start.valid) {return vec4(0.);}
     let dir = camera.forward.xyz;
-    let parallel = abs(dir) < vec3(1e-8);
-    if (any(parallel & ((pos < vec3(0.)) | (pos >= size)))) { return vec4(0.); }
-    let inv = 1. / select(dir, vec3(1.), parallel);
-    let a = -pos * inv;
-    let b = (size - pos) * inv;
-    let near = select(min(a,b), vec3(-1e30), parallel);
-    let far = select(max(a,b), vec3(1e30), parallel);
-    let entry_plane = max(near.x, max(near.y, near.z));
-    let enter = max(entry_plane, camera.center.w);
-    if (enter >= min(far.x, min(far.y, far.z))) { return vec4(0.); }
-    block_entry=enter;
-    // Keep the original entry for depth ties and transparent sorting. A
-    // lone block need not make every entity ray walk the entire air grid.
-    if(DETAILS && !SPARSE){
-        let bounds=bitcast<u32>(grid.base.w)+1u;
-        let lo=triple(bounds)-pos;
-        let hi=triple(bounds+3u)-pos;
-        let l=lo*inv;
-        let h=hi*inv;
-        let n=select(min(l,h),vec3(-1e30),parallel);
-        let f=select(max(l,h),vec3(1e30),parallel);
-        if(any(parallel & ((lo>vec3(0.)) | (hi<vec3(0.)))) ||
-           max(n.x,max(n.y,n.z))>min(f.x,min(f.y,f.z))){return vec4(0.);}
-    }
-    let origin = pos + dir * enter;
-    var cell = vec3<i32>(clamp(floor(origin), vec3(0.), size - 1.));
-    var anchor = vec3<i32>(0);
-    var residue = origin;
-    if (!OVERVIEW) {
-        let ax = select(select(2u,1u,near.y==enter),0u,near.x==enter);
-        let ptr=grid.size.w+1u+select(0u,65536u,SPARSE)+15u*ax;
-        let xy=vec2<u32>(pixel.xy);
-        let fixed_point=entry_word(ptr)+entry_word(ptr+3u)*(xy.x&63u)+entry_word(ptr+6u)*(xy.y&63u)
-            +entry_word(ptr+9u)*(xy.x>>6u)+entry_word(ptr+12u)*(xy.y>>6u);
-        residue=vec3<f32>(bitcast<vec3<i32>>(fixed_point))*(1./4294967296.);
-        // The target plane has no box-face coefficients. Use its own
-        // subcell position with the same grid setup as a box entry.
-        if (!DETAILS) { residue=select(residue, fract(origin), enter>entry_plane); }
-        anchor=vec3<i32>(round(origin-residue));
-        cell=vec3<i32>(clamp(vec3<f32>(anchor)+floor(residue),vec3(0.),size-1.));
-    }
+    let enter = start.enter;
+    let anchor = start.anchor;
+    let residue = start.residue;
+    let parallel = start.parallel;
+    let inv = start.inv;
+    var cell = start.cell;
     let step = select(vec3<i32>(-1), vec3<i32>(1), dir >= vec3(0.));
     var next = boundary_times(cell,anchor,residue,step,inv,parallel);
-    var side = near == vec3(enter);
+    var side = start.side;
     var travel = 0.;
     var background=vec4(0.);
     var final_hit=Hit(0u,0.,vec2(0.));
@@ -474,37 +478,53 @@ fn trace_blocks(pixel: vec4<f32>) -> vec4<f32> {
         if(ROLLING && !METAL_DENSE && resolved){break;}
         if(!DENSE_GRID && !visit_cell()){break;}
         if(DETAILS && sample_order && travel+enter>cutoff()+2.){overflow=true;break;}
-        let c = vec3<u32>(cell);
         var packed: u32;
         if (SPARSE) {
-            let address = tile_at(c);
-            if ((address>>31u)!=0u) {
-                // Extend the first exit axis only. At the first transverse
-                // crossing the ray must read the new row's distance.
-                let shift = vec3(0u,10u,20u) + select(vec3(0u),vec3(5u),dir>=vec3(0.));
-                let runs = vec3<i32>((vec3(address)>>shift)&vec3(31u));
-                let corner = (cell & vec3<i32>(-8)) + max(step,vec3<i32>(0))*8;
-                let first = select((vec3<f32>(corner-anchor)-residue)*inv,vec3(1e30),parallel);
-                let extend = first < min(first.yzx,first.zxy);
-                let edge = corner + select(vec3<i32>(0),step*runs*8,extend);
-                let far_t = select((vec3<f32>(edge-anchor)-residue)*inv,vec3(1e30),parallel);
-                travel = min(far_t.x,min(far_t.y,far_t.z));
-                side = far_t == vec3(travel);
-                // At a transverse edge, floor(origin + t*dir) can round
-                // back into the tile we just left. Classify the nearest
-                // integer boundary with the same times used to select t.
-                let plane_at=round(residue+dir*travel);
-                let crossed=(plane_at-residue)*inv<=vec3(travel);
-                let below=select(crossed, !crossed, dir>=vec3(0.));
-                let transverse=anchor+vec3<i32>(plane_at)-vec3<i32>(below);
-                let boundary=edge+min(step,vec3<i32>(0));
-                cell=select(select(transverse,cell,parallel),boundary,side);
-                if (any(vec3<u32>(cell) >= grid.size.xyz)) {break;}
-                next = boundary_times(cell,anchor,residue,step,inv,parallel);
-                continue;
+            // Keep air traversal out of the divergent model loop. A directory
+            // word bounds either a whole empty box or the occupied Y interval.
+            loop {
+                let c = vec3<u32>(cell);
+                let address = tile_at(c);
+                let empty = (address>>31u)!=0u;
+                let y = cell.y & 7;
+                let bottom = i32(address & 7u);
+                let top = i32((address>>3u) & 7u);
+                if (empty | (y < bottom) | (y > top)) {
+                    let shift = vec3(0u,10u,20u) + select(vec3(0u),vec3(5u),dir>=vec3(0.));
+                    let runs = vec3<i32>((vec3(address)>>shift)&vec3(31u));
+                    let corner = (cell & vec3<i32>(-8)) + max(step,vec3<i32>(0))*8;
+                    var edge = corner + select(vec3<i32>(0),step*runs*8,empty);
+                    let toward = select((y > top),(y < bottom),step.y>0);
+                    let surface = (cell.y & -8) + select(top+1,bottom,step.y>0);
+                    edge.y = select(edge.y,surface,!empty & toward);
+                    let far_t = select((vec3<f32>(edge-anchor)-residue)*inv,vec3(1e30),parallel);
+                    travel = min(far_t.x,min(far_t.y,far_t.z));
+                    side = far_t == vec3(travel);
+                    let boundary = edge + min(step,vec3<i32>(0));
+                    if (any((vec3<u32>(boundary)>=grid.size.xyz) & side)) {break;}
+                    // Classify transverse crossings with the same boundary
+                    // equations as DDA; floor alone can round into the old tile.
+                    let plane_at = round(residue+dir*travel);
+                    let times = (plane_at-residue)*inv;
+                    let crossed = times<=vec3(travel);
+                    let below = select(crossed,!crossed,dir>=vec3(0.));
+                    let transverse = anchor+vec3<i32>(plane_at)-vec3<i32>(below);
+                    cell = select(select(transverse,cell,parallel),boundary,side);
+                    side |= !parallel & (times==vec3(travel));
+                } else {
+                    packed = in_tile(c,address);
+                    next = boundary_times(cell,anchor,residue,step,inv,parallel);
+                    if (packed!=0u) {break;}
+                    travel = min(next.x,min(next.y,next.z));
+                    side = next == vec3(travel);
+                    cell += select(vec3<i32>(0),step,side);
+                }
+                if (any(vec3<u32>(cell)>=grid.size.xyz) || !charge(1u)) {break;}
+                if (DETAILS && sample_order && travel+enter>cutoff()+2.) {overflow=true;break;}
             }
-            packed = in_tile(c,address);
+            if (packed==0u) {break;}
         } else {
+            if (ordered && sequence>4u) {break;}
             // Cross empty cells together before entering the divergent model
             // loop. A link to an overhanging face is nonzero even in air.
             packed = voxel(cell);
@@ -523,6 +543,15 @@ fn trace_blocks(pixel: vec4<f32>) -> vec4<f32> {
         let exit_t = min(next.x,min(next.y,next.z));
         if(ROLLING){cell_depth=travel;}
         if(DETAILS && travel+enter>depth_limit+0.00002){break;}
+        // A retired batch never accepts another translucent contribution.
+        // On replay we may still need the opaque background for rounding.
+        // Sheet cells cannot mix layers and only pure water can have a link.
+        if (SHEETS && retired_full) {
+            if (accum.a==1.) {break;}
+            let model=grid.size.w+(packed&0xffffffu);
+            if ((packed&0x1000000u)!=0u || grid.words[model]==0u ||
+                ((grid.words[model+120u]>>16u)&3u)==2u) {packed=0u;}
+        }
         if (packed != 0u) {
             if (OVERVIEW) {
                 let shade = select(select(0.8,0.65,side.x),select(1.,0.5,dir.y > 0.),side.y);
@@ -559,7 +588,8 @@ fn trace_blocks(pixel: vec4<f32>) -> vec4<f32> {
                 closest = intersect(model,local,dir,cell,vec2(lower,closest.t),entry_axis,false);
             }
             neighbors &= ~8192u;
-            if (neighbors != 0u) {
+            // Sheet admission rejects overhangs and multi-group models.
+            if (!SHEETS && neighbors != 0u) {
               loop {
                 let k = firstTrailingBit(neighbors);
                 neighbors &= neighbors-1u;
@@ -582,7 +612,8 @@ fn trace_blocks(pixel: vec4<f32>) -> vec4<f32> {
             }
             // Reject invisible fluid before probing the model recess. A
             // sloped top can still be crossed after the first model hit.
-            let mask=select(word>>25u,0u,ROWS);
+            // The sheet index uses these bits for culling on non-fluid models.
+            let mask=select(word>>25u,0u,ROWS || (SHEETS && grid.words[model]!=0u));
             let z_face=2u + u32(dir.z < 0.);
             let face=select(select(z_face,u32(dir.y < 0.),side.y),4u+u32(dir.x < 0.),side.x);
             let visible=!resumed && (mask & (1u<<face))!=0u && any(side);
@@ -720,6 +751,12 @@ fn ray(pixel:vec4<f32>) -> vec4<f32> {
 
 @group(2) @binding(1) var output_image: texture_storage_2d<rgba8unorm, write>;
 
+fn store_pixel(pixel:vec2<u32>,color:vec4<f32>) {
+    if(MEASURE_WORK){_=atomicAdd(&status,4u*work);}
+    let bg = unpack4x8unorm(u32(camera.up.w) | (u32(camera.forward.w)<<16u));
+    textureStore(output_image, pixel, color + (1.-color.a)*vec4(bg.rgb*bg.a,bg.a));
+}
+
 override GROUP_X: u32 = 8u;
 override GROUP_Y: u32 = 8u;
 var<private> lane:u32;
@@ -728,9 +765,6 @@ fn trace_compute(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_in
     lane=index;
     let pixel=id.xy+vec2<u32>(camera.size.zw);
     if (any(pixel >= vec2<u32>(camera.size.xy))) { return; }
-    let color = ray(vec4(vec2<f32>(pixel)+0.5,0.,1.));
-    if(MEASURE_WORK){_=atomicAdd(&status,4u*work);}
-    let bg = unpack4x8unorm(u32(camera.up.w) | (u32(camera.forward.w)<<16u));
-    textureStore(output_image, pixel, color + (1.-color.a)*vec4(bg.rgb*bg.a,bg.a));
+    store_pixel(pixel,ray(vec4(vec2<f32>(pixel)+0.5,0.,1.)));
     if(all(id.xy==vec2(0u))){complete();}
 }

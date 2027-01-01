@@ -98,6 +98,80 @@ fn opaque_display_clips_coincident_lava_in_both_pipelines() {
 }
 
 #[test]
+fn deep_glass_preserves_depth_ties_and_the_layers_after_sixteen() {
+    let (pack, _) = materials();
+    let assets = pack.path().join("assets/minecraft");
+    std::fs::copy(
+        assets.join("blockstates/stone.json"),
+        assets.join("blockstates/blue_stained_glass.json"),
+    )
+    .unwrap();
+    let file = std::fs::File::create(assets.join("textures/block/test_texture.png")).unwrap();
+    let mut encoder = png::Encoder::new(file, 16, 16);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().unwrap();
+    let row = [[255, 0, 0, 24].repeat(8), [0, 0, 255, 24].repeat(8)].concat();
+    writer.write_image_data(&row.repeat(16)).unwrap();
+    writer.finish().unwrap();
+    let mut source = AssetSource::new();
+    source.add_dir(pack.path()).unwrap();
+    let materials = MaterialSet::open(source).unwrap();
+
+    let mut reference = Vec::new();
+    let alpha = (255. * (1. - (1. - 24. / 255_f64).powi(19))).round() as u8;
+    for deep in [false, true] {
+        // Shuffled depths with ties. Low alpha keeps layers 17–19 visible.
+        let mut r = region("stack", [0; 3], [5, 1, 10], &["minecraft:air"], &[0; 50]);
+        for i in 0..19 {
+            let mut glass = display("minecraft:blue_stained_glass", 1.);
+            let z = (i * 7 % 19) / 2;
+            let x = if i % 2 == 0 { 1.75 } else { 2.25 };
+            glass.local_pos = [x, 0., f64::from(z)];
+            r.entities.push(glass);
+        }
+        if deep {
+            // Cross the BVH threshold without changing the visible stack.
+            r.entities
+                .extend(vec![display("minecraft:blue_stained_glass", 0.125); 171]);
+        }
+        let world = scene(vec![r]);
+        let nav = NavigationScene::new(&world, &materials, MeshLimits::default()).unwrap();
+        let mut view = RenderOptions {
+            width: 64,
+            height: 64,
+            padding: 0.,
+            supersample: 1,
+            camera_zoom: Some(100.),
+            sphere_fit: true,
+            elevation: 0.,
+            ..Default::default()
+        };
+        let mut session = match nav.open(&view) {
+            Ok(s) => s,
+            Err(e) if e.code == RenderErrorCode::BackendUnavailable && !deep => return,
+            Err(e) => panic!("{e}"),
+        };
+        for (i, yaw) in [0., 180.].into_iter().enumerate() {
+            view.yaw = yaw;
+            session.render_frame_no_readback(&view).unwrap();
+            let rgba = session.readback_frame().unwrap().rgba;
+            assert_eq!(rgba[3], alpha, "layer count at yaw {yaw}, deep={deep}");
+            assert!(
+                rgba[0] > 0 && rgba[2] > 0,
+                "missing colour: {:?}",
+                &rgba[..4]
+            );
+            if deep {
+                assert!(rgba == reference[i], "different glass order at yaw {yaw}");
+            } else {
+                reference.push(rgba);
+            }
+        }
+    }
+}
+
+#[test]
 fn glass_frame_exceeding_one_dispatch_matches_a_single_visible_layer() {
     if PageResidencySession::warm_up_gpu().is_err() {
         return;
@@ -438,7 +512,7 @@ fn thin_glass_keeps_the_background_beyond_the_local_sort_buffer() {
         ..Default::default()
     };
     let mut failed = Vec::new();
-    for layers in [1, 15, 16, 17, 33, 80] {
+    for layers in [1, 3, 4, 5, 15, 16, 17, 33, 80] {
         let mut cells = vec![1];
         for _ in 0..layers {
             cells.extend([0, 2]);
