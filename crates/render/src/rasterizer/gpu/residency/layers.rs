@@ -1,18 +1,20 @@
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Layers {
     Dense,
+    Stacked,
     Standard,
+    OpaqueDetails,
     Mixed,
     Rows,
     OpaqueRows,
 }
 
 impl Layers {
-    pub(super) fn layout(sparse: bool, details: bool) -> Self {
-        if details {
-            Self::Mixed
-        } else if sparse {
+    pub(super) fn blocks(sparse: bool, stacked: bool) -> Self {
+        if sparse {
             Self::Standard
+        } else if stacked {
+            Self::Stacked
         } else {
             Self::Dense
         }
@@ -28,8 +30,14 @@ impl Layers {
             }
         } else if overview {
             Self::Standard
+        } else if details {
+            if data[header + 46] == data[header + 47] {
+                Self::OpaqueDetails
+            } else {
+                Self::Mixed
+            }
         } else {
-            Self::layout(sparse, details)
+            Self::blocks(sparse, data[header + 64] & 4 != 0)
         }
     }
 
@@ -40,8 +48,27 @@ impl Layers {
             Self::Mixed => 2 + usize::from(sparse),
             Self::Rows => 4,
             Self::OpaqueRows => 5,
+            Self::Stacked => 6,
+            Self::OpaqueDetails => 7 + usize::from(sparse),
         }
     }
+}
+
+// Retain the block-only rolling window heuristic independently of the
+// replay and oversized-face flags used for visibility and ordering.
+pub(in super::super) fn stacked(scene: &blockscope_scene::Scene) -> bool {
+    scene
+        .statistics
+        .blocks
+        .iter()
+        .filter(|(state, _)| {
+            state.name.ends_with("glass")
+                || state.name.ends_with("glass_pane")
+                || state.name == "minecraft:water"
+        })
+        .map(|(_, count)| count)
+        .sum::<u64>()
+        > scene.statistics.volume / 8
 }
 
 #[test]

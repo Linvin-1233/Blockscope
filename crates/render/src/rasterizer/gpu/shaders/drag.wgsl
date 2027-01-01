@@ -231,6 +231,8 @@ var<private> overflow: bool;
 var<private> accum: vec4<f32>;
 var<private> layers: u32;
 override ROLLING:bool=false;
+override DENSE_GRID:bool=false;
+override GLASS_DETAILS:bool=false;
 override METAL_DENSE:bool=false;
 var<private> resolved: bool;
 var<private> cell_depth: f32;
@@ -462,10 +464,14 @@ fn trace_blocks(pixel: vec4<f32>) -> vec4<f32> {
         sequence=u32(checkpoint.w)-1u;
         next=boundary_times(cell,anchor,residue,step,inv,parallel);
     }
+    // Dense rays move monotonically. Charge the span at exit and account
+    // separately for translucent hits that stay within the same cell.
+    let start_cell=cell;
+    var repeats=0u;
     // Every iteration crosses a boundary or advances past a translucent hit.
     loop {
         if(ROLLING && !METAL_DENSE && resolved){break;}
-        if(!visit_cell()){break;}
+        if(!DENSE_GRID && !visit_cell()){break;}
         if(DETAILS && sample_order && travel+enter>cutoff()+2.){overflow=true;break;}
         let c = vec3<u32>(cell);
         var packed: u32;
@@ -628,6 +634,13 @@ fn trace_blocks(pixel: vec4<f32>) -> vec4<f32> {
                 let exhausted=(packed&0x7f000000u)==0u &&
                     (grid.words[model]>>31u)!=0u && dot(vec3<u32>(side),vec3(1u))==1u;
                 if (!exhausted && closest.t < exit_t - 0.00003) {
+                    if(DENSE_GRID){
+                        repeats++;
+                        if(repeats==128u){
+                            if(!charge(128u)){break;}
+                            repeats=0u;
+                        }
+                    }
                     // At long distances the offset can be less than one ulp.
                     travel = max(closest.t+0.00003,bitcast<f32>(bitcast<u32>(max(0.,closest.t))+1u));
                     resumed = true;
@@ -642,6 +655,8 @@ fn trace_blocks(pixel: vec4<f32>) -> vec4<f32> {
         if (any(vec3<u32>(cell) >= grid.size.xyz)) { break; }
         next = boundary_times(cell,anchor,residue,step,inv,parallel);
     }
+    // A winning overhang can shift the final cell by one on every axis.
+    if(DENSE_GRID){_=charge(repeats+4u+u32(dot(abs(cell-start_cell),vec3<i32>(1))));}
     if (final_hit.q!=0u) {
         if(DETAILS){
             clip_normal=triple(final_hit.q);
@@ -686,7 +701,7 @@ fn trace_batch(pixel:vec4<f32>)->vec4<f32>{
         reset_batch();
         clipped=true;
     }
-    if(roots.y!=roots.z){_=detail_tree(pixel.xy,roots.y,roots.z,true);}
+    if(GLASS_DETAILS && roots.y!=roots.z){_=detail_tree(pixel.xy,roots.y,roots.z,true);}
     return block;
 }
 

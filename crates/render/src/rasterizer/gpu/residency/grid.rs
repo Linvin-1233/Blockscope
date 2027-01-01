@@ -712,6 +712,9 @@ fn encode_grid<const SHARE: bool>(
     data.append(&mut bricks);
     drop(bricks);
     data[offset_base + 64] = u32::from(replay) | (u32::from(large_glass) << 1);
+    if !sparse && !rows && suppressed.is_none() && super::drag::layers::stacked(scene) {
+        data[offset_base + 64] |= 4;
+    }
     if let Source::Rows(rows) = mesher {
         data[offset_base + 63] = rows::ROWS;
         rows.append(&mut data, &row_models, limit as usize)?;

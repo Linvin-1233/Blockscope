@@ -17,9 +17,9 @@ pub(in super::super) enum NavigationPipeline {
 // Keep dispatch dimensions and WGSL specialization in sync.
 const APPLE_SILICON: bool = cfg!(all(target_vendor = "apple", target_arch = "aarch64"));
 fn group(mode: Layers) -> [u32; 2] {
-    if mode == Layers::Mixed && APPLE_SILICON {
+    if matches!(mode, Layers::Mixed | Layers::OpaqueDetails) && APPLE_SILICON {
         [8, 16]
-    } else if matches!(mode, Layers::Mixed | Layers::Dense) && !APPLE_SILICON {
+    } else if matches!(mode, Layers::Mixed | Layers::Stacked) && !APPLE_SILICON {
         [8, 4]
     } else if !APPLE_SILICON {
         [8, 8]
@@ -269,10 +269,27 @@ impl<'a> PageResidencySession<'a> {
     pub fn navigation_warmup(scene: &Scene) -> impl FnOnce() -> Result<(), RenderError> + use<> {
         let details = blockscope_entity_mesh::has_supplemental_geometry(scene, Default::default());
         let sparse = grid::needs_tiles(scene.bounds.size(), u64::MAX);
-        let mode = Layers::layout(sparse, details);
+        let stacked = !details && !sparse && layers::stacked(scene);
         move || {
             let context = backend::shared_context().map_err(GpuFailure::into_error)?;
-            let _ = Preview::pipeline(&context, sparse, details, false, mode);
+            if details {
+                // The material source resolves display alpha during indexing.
+                // Either tree layout can be ready first without a second warmup.
+                std::thread::scope(|scope| {
+                    let _ = std::thread::Builder::new().spawn_scoped(scope, || {
+                        Preview::pipeline(&context, sparse, true, false, Layers::Mixed)
+                    });
+                    Preview::pipeline(&context, sparse, true, false, Layers::OpaqueDetails);
+                });
+            } else {
+                Preview::pipeline(
+                    &context,
+                    sparse,
+                    false,
+                    false,
+                    Layers::blocks(sparse, stacked),
+                );
+            }
             Ok(())
         }
     }

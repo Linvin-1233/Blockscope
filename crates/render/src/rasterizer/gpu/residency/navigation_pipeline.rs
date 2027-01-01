@@ -33,7 +33,7 @@ impl Preview {
         compute: bool,
         mode: Layers,
     ) -> Option<NavigationPipeline> {
-        let rolling = mode == Layers::Dense;
+        let rolling = mode == Layers::Stacked;
         let device = &context.device;
         if device.limits().max_storage_buffers_per_shader_stage < 2
             || !compute
@@ -48,9 +48,10 @@ impl Preview {
         let memory = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
         // Keep the private layer array out of the other backends' shaders.
         let metal = APPLE_SILICON && context.adapter.get_info().backend == wgpu::Backend::Metal;
+        let deep = mode == Layers::Mixed || (metal && details);
         let layers = if rolling {
             include_str!("../shaders/drag_stacked.wgsl")
-        } else if details {
+        } else if deep {
             include_str!("../shaders/drag_deep.wgsl")
         } else if metal {
             include_str!("../shaders/drag_layers_metal.wgsl")
@@ -70,7 +71,7 @@ impl Preview {
                     } else {
                         include_str!("../shaders/drag_fragment.wgsl")
                     },
-                    if !details && !rolling {
+                    if !deep && !rolling {
                         ""
                     } else if metal && details && compute {
                         include_str!("../shaders/drag_private_metal.wgsl")
@@ -144,6 +145,13 @@ impl Preview {
         let compilation_options = wgpu::PipelineCompilationOptions {
             constants: &[
                 ("DETAILS", f64::from(details)),
+                ("GLASS_DETAILS", f64::from(mode == Layers::Mixed)),
+                (
+                    "DENSE_GRID",
+                    f64::from(
+                        matches!(mode, Layers::Dense | Layers::OpaqueDetails) && !sparse && !deep,
+                    ),
+                ),
                 ("ROLLING", f64::from(rolling)),
                 ("METAL_DENSE", f64::from(metal && rolling)),
                 #[cfg(test)]

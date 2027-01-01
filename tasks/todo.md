@@ -1,5 +1,9 @@
 ## Viewer material passes
 
+- [x] A: specialize by material, reuse the prewarmed pipelines and compare 4K frames.
+  The feasibility gate failed. Metal S1 took 5.695 ms against a 5.653 ms limit.
+- [ ] B: try per-pixel continuation only after A meets its frame and pixel limits.
+
 - [x] Measure opaque shading and deferred transparency on seven 4K cases.
   All 14 first frames matched `02272a6`. Discarded the replay prototype:
   000001 took 21.28 ms on Vulkan and 18.70 ms on Metal. S4 also exceeded
