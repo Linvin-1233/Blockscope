@@ -38,7 +38,7 @@ impl Packet {
         let mut end = g.scene.bounds.max_exclusive;
         end[1] -= i64::from(self.sky);
         min[a] = self.span[0];
-        end[a] = self.span[1];
+        end[a] = self.span[1].min(g.scene.bounds.max_exclusive[a]);
         if let Some(table) = footprint.filter(|_| masked) {
             // Whole-cell translation preserves phase. Bound the drift from
             // the nearest integer slope across every slice, including roundoff
@@ -99,6 +99,17 @@ impl Packet {
             self.active[..h].fill(u32::MAX);
         }
         let columns = g.columns.as_ref().filter(|_| !self.reverse);
+        let direction = step >> 1;
+        let occupied = if step > 0 {
+            self.occupied
+        } else {
+            self.occupied.reverse_bits()
+        };
+        let mut gap = if columns.is_some() || occupied == u32::MAX {
+            i64::MAX
+        } else {
+            i64::MIN
+        };
         let b = 2usize.wrapping_sub(a);
         let range = |j: usize| {
             let r = if j == u { rx } else { ry };
@@ -110,6 +121,20 @@ impl Packet {
         }
         {
             while z >= min[a] && z < end[a] {
+                // In travel order both directions advance towards larger
+                // layer numbers. Seek once per occupied run, including
+                // when scene clipping starts the ray in the middle of air.
+                let layer = z ^ direction;
+                if layer >= gap {
+                    let word = occupied.rotate_right((layer >> 2) as u32);
+                    let empty = word.trailing_zeros();
+                    let start = (layer & !3) + i64::from(empty) * 4;
+                    gap = start + i64::from(word.rotate_right(empty).trailing_ones()) * 4;
+                    if empty != 0 {
+                        z = start ^ direction;
+                        continue;
+                    }
+                }
                 let dz = z as f64 + 0.5 - o[a];
                 let nearest = (dz * step as f64 - r[a] - 0.5) / d[a].abs() - g.depth_pad;
                 if self.reverse {

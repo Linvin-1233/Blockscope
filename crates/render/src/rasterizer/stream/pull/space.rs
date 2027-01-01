@@ -37,12 +37,18 @@ fn class(m: &Model) -> u16 {
 #[derive(Default)]
 pub(super) struct Space {
     across: usize,
-    spans: Vec<[AtomicU32; 2]>,
+    spans: Vec<Span>,
     radii: Vec<AtomicU16>,
     uniform: u16,
     sky: Vec<AtomicU8>,
     intervals: Vec<[i64; 2]>,
     base: i64,
+    shift: u32,
+}
+struct Span {
+    lo: AtomicU16,
+    hi: AtomicU16,
+    occupied: AtomicU32,
 }
 impl Space {
     pub(super) fn new(
@@ -53,8 +59,16 @@ impl Space {
         let across = (g.options.internal_width() as usize).div_ceil(side);
         let down = (g.options.internal_height() as usize).div_ceil(side);
         let base = g.scene.bounds.min[g.axis];
+        let depth = (g.scene.bounds.max_exclusive[g.axis] - base) as u64;
+        // Round endpoints outwards in the smallest units that fit.
+        // The occupancy mask shares the original eight bytes per span.
+        let shift = (64 - depth.saturating_sub(1).leading_zeros()).saturating_sub(16);
         let spans: Vec<_> = (0..across * down)
-            .map(|_| [AtomicU32::new(u32::MAX), AtomicU32::new(0)])
+            .map(|_| Span {
+                lo: AtomicU16::new(u16::MAX),
+                hi: AtomicU16::new(0),
+                occupied: AtomicU32::new(0),
+            })
             .collect();
         let narrow = !g.footprints.is_empty();
         let mixed =
@@ -115,8 +129,13 @@ impl Space {
                             ..((center[j] + extent) as usize / side + 1).min(n)
                     };
                     let xs = range(0, g.camera.right(), across);
-                    let l = (min[a] - base) as u32;
-                    let h = (hi[a] - base) as u32;
+                    let l = ((min[a] - base) >> shift) as u16;
+                    let h = ((hi[a] - 1 - base) >> shift) as u16;
+                    // Fold four-layer bricks modulo 32. Aliases can only
+                    // fill a gap, never hide an occupied layer.
+                    let first = min[a] >> 2;
+                    let last = (hi[a] - 1) >> 2;
+                    let bits = (u32::MAX >> (31 - (last - first)).max(0)).rotate_left(first as u32);
                     let empty = (g.scene.bounds.max_exclusive[1] - hi[1]).min(255) as u8;
                     for y in range(1, g.camera.up(), down) {
                         let start = y * across;
@@ -142,11 +161,14 @@ impl Space {
                             }
                         }
                         for slot in &spans[start + xs.start..start + xs.end] {
-                            if l < slot[0].load(Relaxed) {
-                                slot[0].fetch_min(l, Relaxed);
+                            if l < slot.lo.load(Relaxed) {
+                                slot.lo.fetch_min(l, Relaxed);
                             }
-                            if h > slot[1].load(Relaxed) {
-                                slot[1].fetch_max(h, Relaxed);
+                            if h > slot.hi.load(Relaxed) {
+                                slot.hi.fetch_max(h, Relaxed);
+                            }
+                            if slot.occupied.load(Relaxed) & bits != bits {
+                                slot.occupied.fetch_or(bits, Relaxed);
                             }
                         }
                     }
@@ -210,19 +232,23 @@ impl Space {
             across,
             intervals: union,
             base,
+            shift,
         }
     }
-    pub(super) fn at(&self, x: usize, y: usize) -> ([i64; 2], Point, u8, u16) {
+    pub(super) fn at(&self, x: usize, y: usize) -> ([i64; 2], Point, u8, u16, u32) {
         let i = x + self.across * y;
         let code = self.radii.get(i).map_or(self.uniform, |r| r.load(Relaxed));
         let (radius, shape) = if code >= BROAD { (code, 0) } else { (0, code) };
+        let span = &self.spans[i];
         (
-            self.spans[i]
-                .each_ref()
-                .map(|v| self.base + i64::from(v.load(Relaxed))),
+            [
+                self.base + (i64::from(span.lo.load(Relaxed)) << self.shift),
+                self.base + ((i64::from(span.hi.load(Relaxed)) + 1) << self.shift),
+            ],
             [0, 5, 10].map(|n| 0.50001 + f64::from((radius >> n) & 31) / 31.),
             !self.sky[i].load(Relaxed),
             shape,
+            span.occupied.load(Relaxed),
         )
     }
     #[inline]
