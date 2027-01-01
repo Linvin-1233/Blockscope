@@ -5,7 +5,7 @@ fn trace_mixed(@builtin(global_invocation_id) id:vec3<u32>){
     let center=vec2<f32>(pixel)+0.5;
     depth_limit=1e30;
     let back=cluster_blocks(vec4(center,0.,1.));
-    finish_surface(pixel,center,back);
+    finish_surface(pixel,center,back,false);
 }
 
 // The surface pass already resolved the entire opaque tree. Keeping its

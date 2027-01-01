@@ -56,16 +56,20 @@ impl<'a> NavigationScene<'a> {
                 let mut index = Clusters::default();
                 let text = scene.statistics.entities == 0;
                 let pool = Capture::new(text);
-                // A fixed opaque block-entity pass has just one shader to
-                // compile alongside geometry; mixed replay compiles two.
+                // Leave room for cold Vulkan compilers. Outlined text has
+                // more faces per record and needs fewer concurrent kernels
+                // than mixed geometry (no tile projection or glass replay).
                 let parallelism = std::thread::available_parallelism().map_or(1, usize::from);
-                let reserved = if text {
-                    parallelism / 4
+                let divisor = if !text {
+                    2
+                } else if cfg!(windows) && !super::backend::context_initialized() {
+                    3
                 } else {
-                    parallelism / 2
+                    4
                 };
+                let lanes = parallelism - parallelism / divisor;
                 let options = blockscope_entity_mesh::ScenePreparationOptions {
-                    threads: (parallelism - reserved).max(2).min(parallelism) as u32,
+                    threads: lanes.max(2).min(parallelism) as u32,
                     ..Default::default()
                 };
                 let (stream, complete) = PreparedSceneStream::prepare_with_faces(

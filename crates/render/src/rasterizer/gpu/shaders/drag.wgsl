@@ -763,10 +763,18 @@ fn ray(pixel:vec4<f32>) -> vec4<f32> {
 
 @group(2) @binding(1) var output_image: texture_storage_2d<rgba8unorm, write>;
 
-fn store_pixel(pixel:vec2<u32>,color:vec4<f32>) {
-    if(MEASURE_WORK){_=atomicAdd(&status,4u*work);}
+fn write_pixel(pixel:vec2<u32>,color:vec4<f32>) {
     let bg = unpack4x8unorm(u32(camera.up.w) | (u32(camera.forward.w)<<16u));
     textureStore(output_image, pixel, color + (1.-color.a)*vec4(bg.rgb*bg.a,bg.a));
+}
+
+fn count_pixel() {
+    if(MEASURE_WORK){_=atomicAdd(&status,4u*work);}
+}
+
+fn store_pixel(pixel:vec2<u32>,color:vec4<f32>) {
+    count_pixel();
+    write_pixel(pixel,color);
 }
 
 override GROUP_X: u32 = 8u;

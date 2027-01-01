@@ -1,6 +1,8 @@
 // Both cluster layouts use direct dense cells without fluids. Only the
 // opaque layout admits links to faces extending outside their owner cell.
 struct OwnedHit { hit:Hit, owner:vec3<i32> }
+var<private> clip_face:u32;
+var<private> clip_owner:vec3<i32>;
 
 fn cluster_hit(packed:u32, start:RayStart, cell:vec3<i32>, side:vec3<bool>,
                interval:vec2<f32>, resumed:bool)->OwnedHit {
@@ -92,6 +94,8 @@ fn cluster_blocks(pixel:vec4<f32>)->vec4<f32> {
             if(solid){
                 depth_limit=depth;
                 clip_normal=triple(h.q);
+                clip_face=h.q;
+                clip_owner=best.owner;
                 clip_point=grid.base.xyz+vec3<f32>(best.owner)+triple(h.q+3u);
                 return color;
             }
@@ -116,21 +120,4 @@ fn cluster_blocks(pixel:vec4<f32>)->vec4<f32> {
         if(any(vec3<u32>(cell)>=grid.size.xyz)){break;}
     }
     return vec4(0.);
-}
-
-// No fluid or translucent layer can require replay. On an exact contact
-// the block owns the depth tie, as it does in the general second traversal.
-@compute @workgroup_size(GROUP_X,GROUP_Y)
-fn trace_solids(@builtin(global_invocation_id) id: vec3<u32>) {
-    if(all(id.xy==vec2(0u))){complete();}
-    let pixel=id.xy+vec2<u32>(camera.size.zw);
-    if(any(pixel>=vec2<u32>(camera.size.xy))){return;}
-    let center=vec2<f32>(pixel)+0.5;
-    depth_limit=1e30;
-    let back=cluster_blocks(vec4(center,0.,1.));
-    let clip=depth_limit;
-    let roots=pair(grid.size.w+46u);
-    let front=detail_tree(center,roots.x,roots.y,false);
-    let color=select(back,front,depth_limit<clip || (back.a==0. && front.a>0.));
-    store_pixel(pixel,floor(color*255.+0.5)/255.);
 }

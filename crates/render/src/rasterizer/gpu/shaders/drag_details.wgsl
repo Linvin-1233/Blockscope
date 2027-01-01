@@ -263,7 +263,8 @@ fn detail_tree(pixel:vec2<f32>, start:u32, end:u32, glass:bool)->vec4<f32> {
                 let w=1.-s-t;
                 if(min(w,min(s,t))<0.){continue;}
                 let depth=travel+advance;
-                if(depth>depth_limit || (depth==depth_limit && (glass || winner==0xffffffffu || order>=winner))){continue;}
+                let loses_tie=glass | (winner==0xffffffffu) | (order>=winner);
+                if((depth>depth_limit) | ((depth==depth_limit) & loses_tie)){continue;}
                 // Block and triangle intersections rebase at different planes.
                 // Test the plane itself so a rounded depth cannot put a
                 // coincident display ahead of the first submitted block.

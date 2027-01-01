@@ -406,8 +406,11 @@ fn create_device(
     let features = adapter.features();
     let timestamp_supported = features.contains(wgpu::Features::TIMESTAMP_QUERY);
     let mut required_features = features & wgpu::Features::TIMESTAMP_QUERY;
-    if cfg!(windows) && !cfg!(debug_assertions) && info.backend == wgpu::Backend::Vulkan {
-        required_features |= features & wgpu::Features::PIPELINE_CACHE;
+    if cfg!(windows) && info.backend == wgpu::Backend::Vulkan {
+        required_features |= features & wgpu::Features::IMMEDIATES;
+        if !cfg!(debug_assertions) {
+            required_features |= features & wgpu::Features::PIPELINE_CACHE;
+        }
     }
     // COUNT guarantees native multi-draw rather than a loop of indirect calls.
     let indirect =

@@ -44,7 +44,7 @@ fn enqueue_clip(pixel:vec2<u32>, front:vec4<f32>){
     replay.pixels[i+5u]=bitcast<u32>(front.w);
 }
 
-fn finish_surface(pixel:vec2<u32>, center:vec2<f32>, back:vec4<f32>){
+fn finish_surface(pixel:vec2<u32>, center:vec2<f32>, back:vec4<f32>,painted:bool){
     let clip=depth_limit;
     let roots=pair(grid.size.w+46u);
     let front=detail_tree(center,roots.x,roots.y,false);
@@ -54,6 +54,7 @@ fn finish_surface(pixel:vec2<u32>, center:vec2<f32>, back:vec4<f32>){
         enqueue_clip(pixel,front);
         return;
     }
+    if(painted && !closer){count_pixel();return;}
     let background=select(back,front,closer);
     let sheet=select(accum,vec4(0.),closer && surface_depth>depth_limit);
     let color=sheet+(1.-sheet.a)*background;

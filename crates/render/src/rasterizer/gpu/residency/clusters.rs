@@ -118,8 +118,8 @@ impl Capture {
                 63
             };
         }
-        let face = &mut batch.geometry[leaf.count as usize];
-        let style = &mut batch.materials[leaf.count as usize];
+        let index = leaf.count as usize;
+        let face = &mut batch.geometry[index];
         leaf.count += 1;
         for (i, p) in q.positions.into_iter().enumerate() {
             let v = if i == 0 { first } else { local(p) };
@@ -130,12 +130,21 @@ impl Capture {
             }
         }
         face[12..15].copy_from_slice(&normal);
-        for (word, uv) in style[..4].iter_mut().zip(q.uv) {
-            let [u, v] = encode_uv(uv);
-            *word = u as u16 as u32 | ((v as u16 as u32) << 16);
+        // An outlined glyph repeats the four UVs for all eight offsets and
+        // the foreground. Compare the source values, never tint or placement.
+        if self.split_normals && index != 0 && batch.first_uv == q.uv {
+            batch.materials[index] = batch.materials[0];
+        } else {
+            if self.split_normals && index == 0 {
+                batch.first_uv = q.uv;
+            }
+            for (word, uv) in batch.materials[index][..4].iter_mut().zip(q.uv) {
+                let [u, v] = encode_uv(uv);
+                *word = u as u16 as u32 | ((v as u16 as u32) << 16);
+            }
         }
-        style[4] = u32::from_le_bytes(q.color);
-        style[5] = flags;
+        batch.materials[index][4] = u32::from_le_bytes(q.color);
+        batch.materials[index][5] = flags;
         true
     }
 
@@ -194,6 +203,7 @@ struct Leaf {
 pub(crate) struct Batch {
     geometry: [[u32; GEOMETRY]; RUN],
     materials: [[u32; MATERIAL]; RUN],
+    first_uv: [[f32; 2]; 4],
     current: Leaf,
     leaves: Vec<Leaf>,
 }
@@ -298,20 +308,12 @@ impl Clusters {
 
 // The tree remains intact for overloaded tiles and close-ups. The projection
 // pass needs just one extra word per leaf, in the same spatial order.
-pub(super) fn append_addresses(
-    data: &mut Vec<u32>,
-    header: usize,
-    limit: u64,
-    max_groups: u32,
-) -> bool {
+pub(super) fn append_addresses(data: &mut Vec<u32>, header: usize, limit: u64) {
     let mut node = data[header + 45] as usize + 8;
     let end = data.len();
     let count = (end - node + BRANCH_WORDS) / (LEAF_WORDS + BRANCH_WORDS);
-    if count.div_ceil(128) > max_groups as usize
-        || (end + count) as u64 * 4 > limit
-        || data.try_reserve_exact(count).is_err()
-    {
-        return false;
+    if (end + count) as u64 * 4 > limit || data.try_reserve_exact(count).is_err() {
+        return;
     }
     while node < end {
         if data[node + 7] & 255 == 0 {
@@ -322,7 +324,6 @@ pub(super) fn append_addresses(
         }
     }
     data[header + 61] = count as u32;
-    true
 }
 
 struct Page {

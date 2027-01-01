@@ -17,6 +17,8 @@ mod pipeline_cache;
 pub(super) mod projection;
 #[path = "sheets.rs"]
 mod sheets;
+#[path = "surface.rs"]
+mod surface;
 use super::super::camera_uniform_for_bounds_with_origin;
 use super::*;
 
@@ -30,9 +32,16 @@ pub(in super::super) enum NavigationPipeline {
 pub(super) mod layers;
 use layers::{APPLE_SILICON, Layers, group};
 
+// Keep the immutable addresses between the two camera coefficient ranges.
+// One queue write updates both ranges and the completion tag together.
+struct FrameHeader {
+    offset: u64,
+    words: [u32; 63],
+}
+
 pub(super) struct UploadedGrid {
     cells: wgpu::Buffer,
-    entry: Option<u64>,
+    entry: Option<FrameHeader>,
     cell_size: u32,
     origin: [i32; 3],
     pipeline: NavigationPipeline,
@@ -44,7 +53,7 @@ pub(super) struct UploadedGrid {
 
 pub(super) struct Preview {
     cells: wgpu::Buffer,
-    entry: Option<u64>,
+    entry: Option<FrameHeader>,
     cell_size: u32,
     // A detail upload can be centered on a panned camera.
     origin: [i32; 3],
@@ -207,6 +216,13 @@ impl<'a> PageResidencySession<'a> {
             extra.as_ref().map(|(stream, _)| stream.suppressed_blocks()),
         )
         .map(|grid| GridUpload::new(grid, extra.is_some(), options.threads, limit));
+        let extra = extra.map(|(stream, clusters)| {
+            let plan = clusters.and_then(|clusters| {
+                grid.as_mut()?
+                    .prepare_clusters(clusters, scene, origin, options, limit)
+            });
+            (stream, plan)
+        });
         let mut session = Self::allocate(
             Some(mesher),
             scene,
@@ -219,11 +235,11 @@ impl<'a> PageResidencySession<'a> {
         )?;
         let supplemental = extra.is_some();
         let mut clip_bounds = scene.bounds;
-        if let Some((extra, clusters)) = extra {
+        if let Some((extra, plan)) = extra {
             let grid = grid.as_mut().ok_or_else(|| {
                 RenderError::unavailable("full block grid required for supplemental geometry")
             })?;
-            clip_bounds = grid.append_details(&session, extra, origin, options, clusters)?;
+            clip_bounds = grid.append_details(&session, extra, origin, options, plan)?;
         }
         let full = grid.is_some_and(|grid| session.install_grid(grid));
         if !full && supplemental {
@@ -398,20 +414,26 @@ impl<'a> PageResidencySession<'a> {
             return self.draw_bands(options, rows, start);
         }
         let cells = &preview.cells;
-        if let Some(address) = preview.entry {
-            let coefficients = grid::entry_planes(&camera, self.bounds, self.width, self.height);
-            self.context
-                .queue
-                .write_buffer(cells, address, bytemuck::cast_slice(&coefficients));
+        let status = &mut preview.status;
+        if let Some(header) = &mut preview.entry {
+            let planes = grid::entry_planes(&camera, self.bounds, self.width, self.height);
+            header.words[..45].copy_from_slice(planes.as_flattened());
             if preview.details {
-                let coefficients =
-                    details::intercept(&camera, preview.origin, self.width, self.height);
-                self.context.queue.write_buffer(
-                    cells,
-                    address + 48 * 4,
-                    bytemuck::cast_slice(&coefficients),
-                );
+                header.words[48..61].copy_from_slice(&details::intercept(
+                    &camera,
+                    preview.origin,
+                    self.width,
+                    self.height,
+                ));
             }
+            // A successful Metal poll can still have stale readback.
+            status.frame = (status.frame + 1) & 31;
+            header.words[62] = status.frame;
+            self.context.queue.write_buffer(
+                cells,
+                header.offset,
+                bytemuck::cast_slice(&header.words),
+            );
         }
         let view = camera;
         let mut camera =
@@ -461,6 +483,7 @@ impl<'a> PageResidencySession<'a> {
                 preview.origin,
                 preview.cell_size,
                 preview.details,
+                preview.layers.tiled(),
             )
         {
             camera.size[2..].copy_from_slice(&offset.map(|x| x as f32));
@@ -479,13 +502,6 @@ impl<'a> PageResidencySession<'a> {
             });
         }
         queue.write_buffer(&self.camera_buffer, 0, bytemuck::bytes_of(&camera));
-        let status = &mut preview.status;
-        if let Some(address) = preview.entry {
-            // A failed Metal command buffer can leave a successful poll and
-            // stale readback. Require this frame's tag from the shader.
-            status.frame = (status.frame + 1) & 31;
-            queue.write_buffer(cells, address + 62 * 4, bytemuck::bytes_of(&status.frame));
-        }
         encoder.clear_buffer(&status.flag, 0, None);
         match pipeline {
             NavigationPipeline::Compute(pipeline, shaders) => {
@@ -496,11 +512,15 @@ impl<'a> PageResidencySession<'a> {
                 let full = [extent[0].div_ceil(x), extent[1].div_ceil(y), 1];
                 let dispatch = |encoder: &mut wgpu::CommandEncoder,
                                 p: &wgpu::ComputePipeline,
-                                args: Option<&wgpu::Buffer>| {
+                                args: Option<&wgpu::Buffer>,
+                                split: Option<&surface::Split>| {
                     let mut pass = encoder.begin_compute_pass(&Default::default());
                     pass.set_bind_group(0, self.atlas.bind_group(options.texture_filter), &[]);
                     pass.set_bind_group(1, &self.camera_bind_group, &[]);
                     pass.set_bind_group(2, &preview.inputs, &[]);
+                    if let Some(split) = split {
+                        return split.encode(&mut pass, p, full);
+                    }
                     pass.set_pipeline(p);
                     if let Some(buffer) = args {
                         pass.dispatch_workgroups_indirect(buffer, 0);
@@ -508,14 +528,19 @@ impl<'a> PageResidencySession<'a> {
                         pass.dispatch_workgroups(full[0], full[1], 1);
                     }
                 };
-                let args = shaders.as_ref().and_then(|shaders| {
-                    dispatch(&mut encoder, shaders.ordered.as_ref()?, None);
-                    preview
-                        .projection
-                        .as_ref()?
-                        .size_replay(&mut encoder, queue, full)
-                });
-                dispatch(&mut encoder, pipeline, args);
+                let split = shaders.as_ref().and_then(|s| s.split.as_ref());
+                if let Some(ordered) = shaders.as_ref().and_then(|s| s.ordered.as_ref()) {
+                    dispatch(&mut encoder, ordered, None, split);
+                    let args =
+                        preview
+                            .projection
+                            .as_ref()
+                            .unwrap()
+                            .size_replay(&mut encoder, queue, full);
+                    dispatch(&mut encoder, pipeline, args, None);
+                } else {
+                    dispatch(&mut encoder, pipeline, None, split);
+                }
             }
             NavigationPipeline::Fragment(pipeline) => {
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -651,20 +676,14 @@ impl UploadedGrid {
             .min(device.limits().max_buffer_size);
         let (layers, pipeline, projection_groups, cells) =
             if let Some((mode, pipeline, cells)) = grid.clustered.take() {
-                let groups = if mode == Layers::TiledClusters {
+                let groups = if mode.tiled() {
                     grid.data[grid.header + 61].div_ceil(128)
                 } else {
                     0
                 };
                 (mode, pipeline, groups, cells)
             } else {
-                let (mode, pipeline, groups) = grid.select_pipeline(context, limit, atlas)?;
-                (
-                    mode,
-                    pipeline,
-                    groups,
-                    pipeline::upload_cells(context, &grid.data, 0)?,
-                )
+                grid.select_pipeline(context, limit, atlas)?
             };
         let GridUpload {
             data,
@@ -694,7 +713,10 @@ impl UploadedGrid {
         }
         Some(Self {
             cells,
-            entry: (!overview).then_some(4 * header as u64),
+            entry: (!overview).then(|| FrameHeader {
+                offset: 4 * header as u64,
+                words: data[header..header + 63].try_into().unwrap(),
+            }),
             cell_size,
             origin,
             pipeline,

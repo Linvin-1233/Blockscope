@@ -16,6 +16,8 @@ pub(super) enum Layers {
     SolidClusters,
     MixedClusters,
     TiledClusters,
+    SplitSolids,
+    SplitTiles,
 }
 
 pub(super) const APPLE_SILICON: bool = cfg!(all(target_vendor = "apple", target_arch = "aarch64"));
@@ -70,12 +72,24 @@ impl Layers {
         self.sheets() || self.clips() || self == Self::Projected
     }
 
+    pub(super) fn split(self) -> bool {
+        matches!(self, Self::SplitSolids | Self::SplitTiles)
+    }
+
+    pub(super) fn tiled(self) -> bool {
+        matches!(self, Self::TiledClusters | Self::SplitTiles)
+    }
+
+    pub(super) fn solids(self) -> bool {
+        matches!(self, Self::SolidClusters | Self::SplitSolids)
+    }
+
     pub(super) fn clips(self) -> bool {
-        matches!(self, Self::MixedClusters | Self::TiledClusters)
+        self == Self::MixedClusters || self.tiled()
     }
 
     pub(super) fn clustered(self) -> bool {
-        self.clips() || self == Self::SolidClusters
+        self.clips() || self.solids()
     }
 
     pub(super) fn blocks(sparse: bool, stacked: bool) -> Self {
@@ -129,6 +143,8 @@ impl Layers {
             Self::SolidClusters => 17,
             Self::MixedClusters => 18,
             Self::TiledClusters => 19,
+            Self::SplitSolids => 20,
+            Self::SplitTiles => 21,
         }
     }
 }

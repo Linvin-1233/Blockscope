@@ -1,4 +1,13 @@
 use super::*;
+use surface::CompileScope;
+
+// The pre-device index limit is only an upper bound. Keep both cut points
+// so a smaller adapter can discard the tile table or the entire BVH.
+pub(super) struct ClusterPlan {
+    start: usize,
+    tree_end: usize,
+    mode: Layers,
+}
 
 impl PageResidencySession<'_> {
     /// Start the device during decoding. No shader layout is known yet.
@@ -29,7 +38,7 @@ impl PageResidencySession<'_> {
         move || {
             let context = backend::shared_context().map_err(GpuFailure::into_error)?;
             if let Some(mode) = mode {
-                let _ = Preview::pipeline(&context, false, details, false, mode);
+                let _ = Preview::preferred(&context, mode, u64::MAX);
             } else if details {
                 // Both display layouts are possible until the BVH is built.
                 std::thread::scope(|scope| {
@@ -112,91 +121,103 @@ impl GridUpload {
         }
     }
 
+    // Sort leaves and build the tree while the Vulkan loader is starting,
+    // rather than competing with the driver for every core during compilation.
+    pub(super) fn prepare_clusters(
+        &mut self,
+        clusters: clusters::Clusters,
+        scene: &Scene,
+        origin: [i32; 3],
+        options: &RenderOptions,
+        limit: u64,
+    ) -> Option<ClusterPlan> {
+        let header = self.header;
+        if self.sparse
+            || self.data[header + 64] & 2 != 0
+            || options.lighting != crate::LightingProfile::SimpleAoV1
+        {
+            return None;
+        }
+        let solid = self.data[header + 64] == 0;
+        // Only the opaque traversal supports linked owners. Water and
+        // overhangs with transparent blocks require general depth replay.
+        if !solid
+            && self.data[8..header - 1]
+                .iter()
+                .any(|word| word & 0x7f000000 != 0)
+        {
+            return None;
+        }
+        let tiled = !solid && scene.statistics.entities != 0 && cubes::mixed(&self.data, header);
+        let start = self.data.len();
+        if !clusters.append(&mut self.data, header, origin, self.threads, limit, tiled) {
+            return None;
+        }
+        let tree_end = self.data.len();
+        if tiled {
+            clusters::append_addresses(
+                &mut self.data,
+                header,
+                limit.saturating_sub(projection::TILED_OVERHEAD),
+            );
+        }
+        Some(ClusterPlan {
+            start,
+            tree_end,
+            mode: if solid {
+                Layers::SolidClusters
+            } else {
+                Layers::MixedClusters
+            },
+        })
+    }
+
     pub(super) fn append_details(
         &mut self,
         session: &PageResidencySession<'_>,
         extra: &PreparedSceneStream<'_>,
         origin: [i32; 3],
         options: &RenderOptions,
-        clusters: Option<clusters::Clusters>,
+        plan: Option<ClusterPlan>,
     ) -> Result<Bounds, RenderError> {
         let budget = session.max_bytes - session.max_bytes / 4;
         let context = &session.context;
-        if let Some(clusters) = clusters
-            && !self.sparse
-            && self.data[self.header + 64] & 2 == 0
-            && options.lighting == crate::LightingProfile::SimpleAoV1
-            && context.navigation_compute
-        {
+        if let Some(plan) = plan {
             let header = self.header;
-            let solid = self.data[header + 64] == 0;
-            // Mixed blocks can require exact depth replay. Keep overhang
-            // links and water on the original path in that case.
-            if solid
-                || self.data[8..header - 1]
-                    .iter()
-                    .all(|word| word & 0x7f000000 == 0)
-            {
-                let mode = if solid {
-                    Layers::SolidClusters
-                } else {
-                    Layers::MixedClusters
-                };
-                let limit = budget
-                    .min(context.device.limits().max_storage_buffer_binding_size)
-                    .min(context.device.limits().max_buffer_size);
-                let start = self.data.len();
-                let tiled = !solid
-                    && session.scene.statistics.entities != 0
-                    && context
-                        .device
-                        .limits()
-                        .max_compute_invocations_per_workgroup
-                        >= 128
-                    && context.device.limits().max_compute_workgroup_size_x >= 128
-                    && cubes::mixed(&self.data, header);
-                if clusters.append(
-                    &mut self.data,
-                    header,
-                    origin,
-                    options.threads,
-                    limit,
-                    tiled,
-                ) {
-                    let end = self.data.len();
-                    if tiled
-                        && clusters::append_addresses(
-                            &mut self.data,
-                            header,
-                            limit.saturating_sub(projection::TILED_OVERHEAD),
-                            context.device.limits().max_compute_workgroups_per_dimension,
-                        )
-                    {
-                        let mode = Layers::TiledClusters;
-                        if let Some(cells) =
-                            upload_cells(context, &self.data, projection::TILE_BYTES)
-                            && let Some(p) = Preview::pipeline(context, false, true, false, mode)
-                        {
-                            self.clustered = Some((mode, p, cells));
-                            return Ok(extra.render_bounds);
-                        }
-                        self.data.truncate(end);
-                        self.data[header + 61] = 1;
-                    }
-                    // The predicted pipeline may still be compiling. Stage
-                    // the validated grid before joining the driver thread.
-                    if let Some(cells) = upload_cells(context, &self.data, 0)
-                        && let Some(p) = Preview::pipeline(context, false, true, false, mode)
-                        && self.data.len() as u64 * 4 + p.replay_bytes() <= limit
-                    {
-                        self.clustered = Some((mode, p, cells));
-                        return Ok(extra.render_bounds);
-                    }
-                    self.data.truncate(start);
-                    self.data[header + 45..header + 48].fill(0);
-                    self.data[header + 61] = 0;
+            let limits = context.device.limits();
+            let limit = budget
+                .min(limits.max_storage_buffer_binding_size)
+                .min(limits.max_buffer_size);
+            if context.navigation_compute && plan.tree_end as u64 * 4 <= limit {
+                let tiled_bytes = self.data.len() as u64 * 4 + projection::TILED_OVERHEAD;
+                if self.data.len() > plan.tree_end
+                    && tiled_bytes <= limit
+                    && limits.max_compute_invocations_per_workgroup >= 128
+                    && limits.max_compute_workgroup_size_x >= 128
+                    && self.data[header + 61].div_ceil(128)
+                        <= limits.max_compute_workgroups_per_dimension
+                    && let Some(cells) = upload_cells(context, &self.data, projection::TILE_BYTES)
+                    && let Some((mode, p)) =
+                        Preview::preferred(context, Layers::TiledClusters, limit - tiled_bytes)
+                {
+                    self.clustered = Some((mode, p, cells));
+                    return Ok(extra.render_bounds);
+                }
+                self.data.truncate(plan.tree_end);
+                self.data[header + 61] = 1;
+                // Upload before joining the speculative pipeline compiler.
+                let spare = limit - plan.tree_end as u64 * 4;
+                if let Some(cells) = upload_cells(context, &self.data, 0)
+                    && let Some((mode, p)) = Preview::preferred(context, plan.mode, spare)
+                    && p.replay_bytes() <= spare
+                {
+                    self.clustered = Some((mode, p, cells));
+                    return Ok(extra.render_bounds);
                 }
             }
+            self.data.truncate(plan.start);
+            self.data[header + 45..header + 48].fill(0);
+            self.data[header + 61] = 0;
         }
         details::append(&mut self.data, self.sparse, extra, origin, options, budget)
     }
@@ -206,22 +227,33 @@ impl GridUpload {
         context: &backend::GpuContext,
         limit: u64,
         atlas: Option<&atlas::CachedAtlas>,
-    ) -> Option<(Layers, NavigationPipeline, u32)> {
+    ) -> Option<(Layers, NavigationPipeline, u32, wgpu::Buffer)> {
         let (header, sparse, details) = (self.header, self.sparse, self.details);
         let data = &mut self.data;
         let overview = data[7] == 0;
         let layers = Layers::select(data, header, sparse, details);
         if self.block_layout == Some(Layers::Cubes)
-            && let Some(p) = Preview::pipeline(context, sparse, false, false, Layers::Cubes)
-            && cubes::prepare(data, header, sparse, limit, self.threads)
+            && let Some(p) = cubes::prepare(data, header, sparse, limit, self.threads, || {
+                Preview::pipeline(context, sparse, false, false, Layers::Cubes)
+            })
         {
-            return Some((Layers::Cubes, p, 0));
+            return Some((Layers::Cubes, p, 0, upload_cells(context, data, 0)?));
         }
         if matches!(layers, Layers::Dense | Layers::Stacked) && data[header + 60] != 0 {
             let groups = data[header + 60];
+            // GridUpload already started the compiler. Submit the large
+            // immutable index before joining it, just as on the cluster path.
+            let stage = |data: &[u32], mode| {
+                let cells = upload_cells(context, data, 0)?;
+                let p = Preview::pipeline(context, false, false, false, mode)?;
+                (data.len() as u64 * 4 + p.replay_bytes() <= limit)
+                    .then_some((mode, p, groups, cells))
+            };
+            let fits = groups <= context.device.limits().max_compute_workgroups_per_dimension;
             if self.block_layout == Some(Layers::Models) {
-                if groups <= context.device.limits().max_compute_workgroups_per_dimension
-                    && let Some(p) = Preview::pipeline(context, false, false, false, Layers::Models)
+                let start = data.len();
+                let count = data[header + 45];
+                if fits
                     && models::attach_masks(
                         data,
                         header,
@@ -229,19 +261,23 @@ impl GridUpload {
                         atlas.and_then(|a| a.cutout_masks.as_deref()),
                     )
                 {
-                    return Some((Layers::Models, p, groups));
+                    if let Some(upload) = stage(data, Layers::Models) {
+                        return Some(upload);
+                    }
+                    data.truncate(start);
+                    data[header + 45] = count;
                 }
                 models::clear_culling(data, header);
             }
             if let Some(cache) = self.sheets.take() {
-                let mode = Layers::CachedSheets;
-                if let Some(atlas) = atlas.filter(|a| a.strong_alpha)
-                    && groups <= context.device.limits().max_compute_workgroups_per_dimension
-                    && let Some(p) = Preview::pipeline(context, false, false, false, mode)
-                    && let Some(available) = limit.checked_sub(p.replay_bytes())
-                    && cache.install(data, header, available, atlas.tile_count)
+                if fits
+                    && let Some(atlas) = atlas.filter(|a| a.strong_alpha)
+                    && let Some(upload) =
+                        cache.stage(data, header, limit, atlas.tile_count, |data| {
+                            stage(data, Layers::CachedSheets)
+                        })
                 {
-                    return Some((mode, p, groups));
+                    return Some(upload);
                 }
                 data.truncate(cache.start);
             }
@@ -252,14 +288,14 @@ impl GridUpload {
             };
             let base_words = data.len();
             if (mode != Layers::Sheets || atlas.is_some_and(|a| a.strong_alpha))
-                && groups <= context.device.limits().max_compute_workgroups_per_dimension
+                && fits
                 && let Some(p) = Preview::pipeline(context, false, false, false, mode)
                 && base_words as u64 * 4 + p.replay_bytes() <= limit
             {
                 if mode == Layers::Sheets {
                     projection::cache_culling(data, header);
                 }
-                return Some((mode, p, groups));
+                return Some((mode, p, groups, upload_cells(context, data, 0)?));
             }
             // Projection is optional. Do not lose the exact grid just because
             // the extra masks exceed the storage or per-session budget.
@@ -269,7 +305,7 @@ impl GridUpload {
             return None;
         }
         let pipeline = Preview::pipeline(context, sparse, details, overview, layers)?;
-        Some((layers, pipeline, 0))
+        Some((layers, pipeline, 0, upload_cells(context, data, 0)?))
     }
 }
 
@@ -316,35 +352,6 @@ pub(super) fn upload_cells(
     Some(cells)
 }
 
-// With wgpu's std backend, scopes only capture errors on the calling thread.
-// A failed parallel replay compilation must trigger the same fallback as a
-// failure on the main thread.
-struct CompileScope {
-    validation: wgpu::ErrorScopeGuard,
-    memory: wgpu::ErrorScopeGuard,
-}
-
-impl CompileScope {
-    fn new(device: &wgpu::Device) -> Self {
-        Self {
-            validation: device.push_error_scope(wgpu::ErrorFilter::Validation),
-            memory: device.push_error_scope(wgpu::ErrorFilter::OutOfMemory),
-        }
-    }
-
-    fn finish<T>(self, pipeline: T) -> Option<T> {
-        let oom = pollster::block_on(self.memory.pop());
-        let invalid = pollster::block_on(self.validation.pop());
-        if let Some(error) = oom.or(invalid) {
-            if std::env::var_os("BLOCKSCOPE_RESIDENCY_TRACE").is_some() {
-                eprintln!("navigation pipeline unavailable: {error}");
-            }
-            return None;
-        }
-        Some(pipeline)
-    }
-}
-
 impl Preview {
     pub(super) fn bind(
         device: &wgpu::Device,
@@ -378,11 +385,43 @@ impl Preview {
                 resource: jobs.as_entire_binding(),
             });
         }
+        if let Some(surfaces) = projection.and_then(|p| p.surfaces.as_ref()) {
+            entries.push(wgpu::BindGroupEntry {
+                binding: 4,
+                resource: surfaces.as_entire_binding(),
+            });
+        }
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("navigation"),
             layout: &grid,
             entries: &entries,
         })
+    }
+
+    // A speculative warmup must not force a second session with less memory
+    // to use the split layout. Both variants have independent device slots.
+    fn preferred(
+        context: &backend::GpuContext,
+        mode: Layers,
+        spare: u64,
+    ) -> Option<(Layers, NavigationPipeline)> {
+        let device = &context.device;
+        let build = |m| Self::pipeline(context, false, mode.clustered(), false, m);
+        if spare >= surface::BYTES
+            && device.features().contains(wgpu::Features::IMMEDIATES)
+            && device.limits().max_immediate_size >= 8
+            && device.limits().max_storage_buffers_per_shader_stage >= 5
+            && device.limits().max_storage_buffer_binding_size >= surface::BYTES
+            && let Some(split) = match mode {
+                Layers::SolidClusters => Some(Layers::SplitSolids),
+                Layers::TiledClusters => Some(Layers::SplitTiles),
+                _ => None,
+            }
+            && let Some(pipeline) = build(split)
+        {
+            return Some((split, pipeline));
+        }
+        Some((mode, build(mode)?))
     }
 
     pub(super) fn pipeline(
@@ -489,7 +528,14 @@ impl Preview {
                     } else {
                         ""
                     },
-                    if mode.replays() {
+                    if mode.split() && nearest_only {
+                        include_str!("../shaders/drag_surface.wgsl")
+                    } else {
+                        ""
+                    },
+                    if mode.solids() {
+                        include_str!("../shaders/drag_solids.wgsl")
+                    } else if mode.replays() {
                         include_str!("../shaders/drag_replay.wgsl")
                     } else {
                         ""
@@ -503,7 +549,7 @@ impl Preview {
                 ]
                 .concat();
         #[cfg(windows)]
-        let snapshot = (mode == Layers::TiledClusters && nearest_only)
+        let snapshot = (mode.tiled() && nearest_only)
             .then(|| pipeline_cache::Snapshot::open(context, &source))
             .flatten();
         #[cfg(windows)]
@@ -556,6 +602,12 @@ impl Preview {
                 ..entries[2]
             });
         }
+        if mode.split() {
+            entries.push(wgpu::BindGroupLayoutEntry {
+                binding: 4,
+                ..entries[2]
+            });
+        }
         let grid = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("navigation grid"),
             entries: &entries,
@@ -567,21 +619,21 @@ impl Preview {
                 Some(&context.camera_layout),
                 Some(&grid),
             ],
-            immediate_size: 0,
+            immediate_size: if mode.split() { 8 } else { 0 },
         });
-        let constants = |entry: &str| {
+        let constants = move |entry: &str| {
             [
                 ("STREAM", f64::from(entry == "trace_sheets")),
                 ("NO_OCCLUDERS", f64::from(mode == Layers::Models)),
                 (
                     "SURFACE",
-                    f64::from(matches!(entry, "trace_mixed" | "trace_solids")),
+                    f64::from(matches!(
+                        entry,
+                        "trace_mixed" | "trace_solids" | "trace_surface" | "resolve_surface"
+                    )),
                 ),
                 ("CLUSTERS", f64::from(mode.clustered())),
-                (
-                    "TILED_CLUSTERS",
-                    f64::from(mode == Layers::TiledClusters && nearest_only),
-                ),
+                ("TILED_CLUSTERS", f64::from(mode.tiled() && nearest_only)),
                 ("PRECLIPPED", f64::from(entry == "trace_clips")),
                 ("DETAILS", f64::from(details)),
                 ("GLASS_DETAILS", f64::from(mode == Layers::Mixed)),
@@ -611,7 +663,7 @@ impl Preview {
                 ),
                 (
                     "OPAQUE_BLOCKS",
-                    f64::from(matches!(mode, Layers::OpaqueRows | Layers::SolidClusters)),
+                    f64::from(mode == Layers::OpaqueRows || mode.solids()),
                 ),
                 ("OVERVIEW", f64::from(overview)),
                 ("NEAREST_ONLY", f64::from(nearest_only)),
@@ -620,8 +672,9 @@ impl Preview {
             ]
         };
         let pipeline = if compute {
-            let create = |entry| {
-                device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            let gpu = device.clone();
+            let compile = move |entry: &'static str, cache: Option<&wgpu::PipelineCache>| {
+                gpu.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                     label: Some("navigation"),
                     layout: Some(&layout),
                     module: &shader,
@@ -633,48 +686,53 @@ impl Preview {
                     cache,
                 })
             };
+            let create = |entry| compile(entry, cache);
             let entry = match mode {
                 Layers::Cubes => "trace_cubes",
                 Layers::Models => "trace_models",
-                Layers::SolidClusters => "trace_solids",
+                _ if mode.solids() => "trace_solids",
                 Layers::CachedSheets if nearest_only => "trace_sheet_replay",
                 _ if mode.clips() && nearest_only => "trace_clips",
                 _ if mode.replays() && nearest_only => "trace_replay",
                 _ => "trace_compute",
             };
-            if nearest_only && mode.replays() {
-                // Both kernels share the module and layout, but neither
-                // depends on the other's machine code. Join before drawing.
-                std::thread::scope(|scope| {
-                    // In the tiled path the surface shader is the long pole.
-                    // Compile the small binning pass on the replay worker.
-                    let replay = || {
-                        let errors = CompileScope::new(device);
-                        let pipeline = create(entry);
-                        let early = (mode == Layers::TiledClusters)
-                            .then(|| projection::compile(context, mode, cache));
-                        errors.finish((pipeline, early))
-                    };
-                    let job = std::thread::Builder::new().spawn_scoped(scope, replay);
-                    let ordered = create(match mode {
-                        _ if mode.clips() => "trace_mixed",
-                        _ if mode.sheets() => "trace_sheets",
-                        _ => "trace_ordered",
-                    });
-                    let late = (mode != Layers::TiledClusters)
-                        .then(|| projection::compile(context, mode, cache));
-                    let (pipeline, early) = match job {
-                        Ok(job) => job.join().expect("navigation compiler panicked")?,
-                        Err(_) => replay()?,
-                    };
-                    let mut prepass = early.or(late)?;
-                    prepass.ordered = Some(ordered);
-                    Some(NavigationPipeline::Compute(pipeline, Some(prepass)))
-                })?
+            if nearest_only && mode.split() {
+                // Keep the optional mixed pass off the cache being published.
+                let mixed = mode.tiled().then(|| {
+                    let compile = compile.clone();
+                    move || compile("trace_mixed", None)
+                });
+                surface::compile(
+                    device,
+                    create,
+                    || projection::compile(context, mode, cache),
+                    mixed,
+                )?
+            } else if nearest_only && (mode.replays() || mode.projected()) {
+                // Projection and indirect sizing are independent of both ray
+                // kernels. In particular, don't serialize them behind glass.
+                let bins = || projection::compile(context, mode, cache);
+                let (pipeline, passes) = surface::parallel(
+                    device,
+                    || create(entry),
+                    || {
+                        if !mode.replays() {
+                            return Some(bins());
+                        }
+                        let (mut passes, ordered) = surface::parallel(device, bins, || {
+                            Some(create(match mode {
+                                _ if mode.clips() => "trace_mixed",
+                                _ if mode.sheets() => "trace_sheets",
+                                _ => "trace_ordered",
+                            }))
+                        })?;
+                        passes.ordered = Some(ordered);
+                        Some(passes)
+                    },
+                )?;
+                NavigationPipeline::Compute(pipeline, Some(passes))
             } else {
-                let prepass = (nearest_only && mode.projected())
-                    .then(|| projection::compile(context, mode, cache));
-                NavigationPipeline::Compute(create(entry), prepass)
+                NavigationPipeline::Compute(create(entry), None)
             }
         } else {
             NavigationPipeline::Fragment(device.create_render_pipeline(

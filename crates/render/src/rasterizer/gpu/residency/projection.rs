@@ -14,8 +14,10 @@ pub(super) const TILED_OVERHEAD: u64 = TILE_BYTES + CLIP_BYTES + DISPATCH_BYTES;
 impl super::NavigationPipeline {
     pub(super) fn replay_bytes(&self) -> u64 {
         match self {
-            Self::Compute(_, Some(shaders)) if shaders.ordered.is_some() => {
-                shaders.queue_bytes + u64::from(shaders.size.is_some()) * DISPATCH_BYTES
+            Self::Compute(_, Some(shaders)) => {
+                u64::from(shaders.ordered.is_some()) * shaders.queue_bytes
+                    + u64::from(shaders.size.is_some()) * DISPATCH_BYTES
+                    + u64::from(shaders.split.is_some()) * super::surface::BYTES
             }
             _ => 0,
         }
@@ -216,8 +218,9 @@ pub(super) fn cache_culling(data: &mut [u32], header: usize) {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub(in super::super::super) struct Shaders {
+    pub(super) split: Option<super::surface::Split>,
     queue_bytes: u64,
     tiled: bool,
     project: Option<wgpu::ComputePipeline>,
@@ -257,7 +260,7 @@ pub(super) fn compile(
         .get_downlevel_capabilities()
         .flags
         .contains(wgpu::DownlevelFlags::INDIRECT_EXECUTION);
-    let tiled = mode == super::Layers::TiledClusters;
+    let tiled = mode.tiled();
     let project = if tiled {
         let bins = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("navigation cluster tiles"),
@@ -277,6 +280,7 @@ pub(super) fn compile(
         mode.projected().then(|| pipeline("project_groups"))
     };
     Shaders {
+        split: None,
         queue_bytes: if mode.clips() {
             CLIP_BYTES
         } else {
@@ -299,6 +303,7 @@ pub(super) struct Pass {
     projection: Option<(wgpu::ComputePipeline, wgpu::BindGroup)>,
     tiled: Option<wgpu::Buffer>,
     pub(super) jobs: Option<wgpu::Buffer>,
+    pub(super) surfaces: Option<wgpu::Buffer>,
     indirect: Option<Indirect>,
     groups: u32,
 }
@@ -373,6 +378,14 @@ impl Pass {
                 }
             });
         Some(Self {
+            surfaces: shaders.split.as_ref().map(|_| {
+                device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("navigation surface band"),
+                    size: super::surface::BYTES,
+                    usage: wgpu::BufferUsages::STORAGE,
+                    mapped_at_creation: false,
+                })
+            }),
             projection,
             tiled: shaders.tiled.then(|| cells.clone()),
             jobs,
@@ -384,6 +397,7 @@ impl Pass {
     pub(super) fn bytes(&self) -> u64 {
         self.jobs.as_ref().map_or(0, wgpu::Buffer::size)
             + self.indirect.as_ref().map_or(0, |i| i.args.size())
+            + self.surfaces.as_ref().map_or(0, wgpu::Buffer::size)
     }
 
     pub(super) fn size_replay(

@@ -23,24 +23,37 @@ pub(super) struct Cache {
 }
 
 impl Cache {
-    pub(super) fn install(
+    pub(super) fn stage<T>(
         &self,
         data: &mut Vec<u32>,
         header: usize,
         limit: u64,
         tiles: u32,
-    ) -> bool {
+        upload: impl FnOnce(&[u32]) -> Option<T>,
+    ) -> Option<T> {
         if self.required_tiles > tiles || data.len() as u64 * 4 > limit {
             data.truncate(self.start);
-            return false;
+            return None;
         }
+        let original: [u32; 5] = data[header + 45..header + 50].try_into().unwrap();
         let [_, keys, _, projection, _] = self.addresses;
         for group in 1..=data[header + 60] {
             let base = (projection + group * PROJECTION_WORDS) as usize + 8;
             data[base + 2] = keys + group * 64;
         }
         data[header + 45..header + 50].copy_from_slice(&self.addresses);
-        true
+        let result = upload(data);
+        if result.is_none() {
+            // The driver can reject the pipeline after the copy was sent.
+            // No centroid address may point into the discarded suffix.
+            for group in 1..=data[header + 60] {
+                let base = (projection + group * PROJECTION_WORDS) as usize + 8;
+                data[base + 2] = 0;
+            }
+            data[header + 45..header + 50].copy_from_slice(&original);
+            data.truncate(self.start);
+        }
+        result
     }
 }
 
@@ -359,9 +372,22 @@ fn rejecting_an_optional_sheet_table_preserves_the_original_water_grid() {
     for (tiles, limit) in [(0, u64::MAX), (1, source.len() as u64 * 4)] {
         let mut data = source.clone();
         let cache = prepare(&mut data, header, u64::MAX).unwrap();
-        assert!(!cache.install(&mut data, header, limit, tiles));
+        assert!(
+            cache
+                .stage(&mut data, header, limit, tiles, |_| Some(()))
+                .is_none()
+        );
         assert_eq!(data, source);
     }
+    let mut data = source.clone();
+    let cache = prepare(&mut data, header, u64::MAX).unwrap();
+    let result = cache.stage(&mut data, header, u64::MAX, 1, |staged| {
+        assert_ne!(staged[header + 130], 0);
+        assert!(staged[header + 45] as usize + 8 >= source.len());
+        None::<()>
+    });
+    assert!(result.is_none());
+    assert_eq!(data, source);
 }
 
 #[test]

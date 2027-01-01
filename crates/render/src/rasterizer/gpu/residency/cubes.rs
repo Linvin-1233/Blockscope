@@ -262,28 +262,26 @@ fn probes(table: &mut [u32]) {
     }
 }
 
+// GridUpload already classified the palette. Decode the cells while the
+// driver is compiling, but keep the original grid intact until both succeed.
 pub(super) fn prepare(
     data: &mut Vec<u32>,
     header: usize,
     sparse: bool,
     limit: u64,
     threads: u32,
-) -> bool {
-    if !eligible(data, header, sparse) {
-        return false;
-    }
+    pipeline: impl FnOnce() -> Option<super::NavigationPipeline>,
+) -> Option<super::NavigationPipeline> {
     let width = data[4] as usize;
     let plane = width * data[5] as usize;
     let end = data[3] as usize + 9;
     let len = end + if sparse { plane * data[6] as usize } else { 0 };
     if len as u64 * 4 > limit {
-        return false;
+        return None;
     }
     let count = plane * data[6] as usize;
     let mut codes = Vec::new();
-    if codes.try_reserve_exact(count).is_err() {
-        return false;
-    }
+    codes.try_reserve_exact(count).ok()?;
     codes.resize(count, SKIP);
     let lanes = worker_count(threads, (count >> 18).min(12));
     let workers = Workers::new(lanes);
@@ -295,8 +293,9 @@ pub(super) fn prepare(
         })
         .contains(&None)
     {
-        return false;
+        return None;
     }
+    let pipeline = pipeline()?;
     data.truncate(len);
     data[header + 59..header + 61].fill(0);
     probes(&mut data[header + 65..header + 65 + 24]);
@@ -305,5 +304,5 @@ pub(super) fn prepare(
     workers.for_each_mut(&mut chunks, |(i, dst)| {
         pack(&codes, dst, *i * batch, width, plane)
     });
-    true
+    Some(pipeline)
 }
