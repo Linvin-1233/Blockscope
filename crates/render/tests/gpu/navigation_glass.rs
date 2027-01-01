@@ -75,13 +75,40 @@ fn separated_large_displays_keep_blue_in_front_across_the_diagonal() {
                 ],
             )),
         );
-        e.data.insert("transformation".into(), NbtValue::Compound(t));
+        e.data
+            .insert("transformation".into(), NbtValue::Compound(t));
         r.entities.push(e);
     }
     let Some(image) = frame(r, false) else { return };
     let mut overlap = 0;
-    for p in image.chunks_exact(4).filter(|p| p[0] > 0 && p[2] > 0) {
+    for p in image
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|p| p[0] > 0 && p[2] > 0)
+    {
         assert!(p[2] > p[0], "red in front: {p:?}");
+        overlap += 1;
+    }
+    assert!(overlap > 100);
+}
+
+#[test]
+fn coincident_large_glass_display_blends_over_the_block() {
+    let mut r = region(
+        "tie",
+        [0; 3],
+        [2; 3],
+        &["minecraft:air", "minecraft:red_stained_glass"],
+        &[0, 0, 0, 0, 0, 0, 0, 1],
+    );
+    let mut blue = display("minecraft:blue_stained_glass", 2.);
+    blue.local_pos = [0.; 3];
+    r.entities.push(blue);
+    let Some(image) = frame(r, false) else { return };
+    let mut overlap = 0;
+    for p in image.as_chunks::<4>().0.iter().filter(|p| p[0] > 0) {
+        assert!(p[2] > p[0], "block blended over display: {p:?}");
         overlap += 1;
     }
     assert!(overlap > 100);
@@ -129,7 +156,9 @@ fn coincident_display_leaves_the_first_submitted_block_visible() {
     r.entities.push(display("minecraft:gold_block", 1.));
     let image = frame(r, false).unwrap();
     let gold = image
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .filter(|p| p[..3] == [255, 255, 0])
         .count();
     assert_eq!(gold, 0);
