@@ -1,9 +1,13 @@
 ## Viewer review fixes
 
-- [ ] Keep foreground glass unchanged when an opaque display hides a large face.
-- [ ] Check visible glass order against CPU after rotation.
-- [ ] Measure zoomed control171 against main and both revisions, then check frame splits.
-- [ ] Compare the final viewer on all three backends and run the workspace checks.
+- [x] Keep foreground glass unchanged when an opaque display hides a large face.
+- [x] Check visible glass order against CPU after rotation.
+- [x] Measure zoomed control171 against main and both revisions, then check frame splits.
+  Main split every frame on Windows. Both larger-window trials slowed S4, so retain
+  the existing replay window and report the remaining gap to 02272a6.
+- [x] Compare the final viewer on all three backends and run the workspace checks.
+  The 14 cases and 200 seeded scenes matched 44472f6. Vulkan control171 opening
+  and DX12 S1 Heavy frame time exceeded the timing tolerance.
 
 ## Viewer material passes
 
