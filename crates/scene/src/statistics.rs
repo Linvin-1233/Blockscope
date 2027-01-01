@@ -8,27 +8,26 @@ const HISTOGRAM_BYTES: usize = 4 << 20;
 fn palette_counts(region: &Region, workers: usize) -> Result<Vec<u64>, SceneError> {
     let states = &region.states;
     let len = region.palette.len();
-    fn count(len: usize, values: impl Iterator<Item = u32>) -> Result<Vec<u64>, SceneError> {
+    let count = |worker, workers| -> Result<Vec<u64>, SceneError> {
         let mut counts = vec![0u64; len];
-        for value in values {
-            let index = usize::try_from(value).map_err(|_| {
-                SceneError::new(
-                    SceneErrorCode::StatisticsOverflow,
-                    "palette index does not fit in usize",
-                )
-            })?;
-            let slot = counts.get_mut(index).ok_or_else(|| {
-                SceneError::new(
-                    SceneErrorCode::StatisticsOverflow,
-                    "palette index outside region palette",
-                )
-            })?;
-            *slot = slot.checked_add(1).ok_or_else(|| {
-                SceneError::new(SceneErrorCode::StatisticsOverflow, "block count overflow")
-            })?;
+        if states
+            .scan_partition(worker, workers, |id, n| {
+                let Some(slot) = counts.get_mut(id as usize) else {
+                    return false;
+                };
+                // Runs partition the range, whose length fits in the u64 volume.
+                *slot += n;
+                true
+            })
+            .is_some()
+        {
+            return Err(SceneError::new(
+                SceneErrorCode::StatisticsOverflow,
+                "palette index outside region palette",
+            ));
         }
         Ok(counts)
-    }
+    };
     if states.bits() == 2 && len <= 4 {
         let mut bins = [0u64; 4];
         let words = (states.volume() / 32) as usize;
@@ -62,12 +61,10 @@ fn palette_counts(region: &Region, workers: usize) -> Result<Vec<u64>, SceneErro
     }
     let workers = workers.min(HISTOGRAM_BYTES / size_of::<u64>() / len.max(1));
     if workers > 1 {
-        let chunk = states.volume().div_ceil(workers as u64);
         return std::thread::scope(|scope| {
             let mut tasks = Vec::new();
-            for i in 0..workers as u64 {
-                let range = i * chunk..((i + 1) * chunk).min(states.volume());
-                tasks.push(scope.spawn(move || count(len, range.map(|i| states.get(i)))));
+            for i in 0..workers {
+                tasks.push(scope.spawn(move || count(i, workers)));
             }
             let mut totals = vec![0u64; len];
             for task in tasks {
@@ -78,7 +75,7 @@ fn palette_counts(region: &Region, workers: usize) -> Result<Vec<u64>, SceneErro
             Ok(totals)
         });
     }
-    count(len, states.iter())
+    count(0, 1)
 }
 
 /// Material statistics computed directly from canonical block states.

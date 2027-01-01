@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 use std::sync::OnceLock;
+mod scan;
 
 /// Tightly packed palette indices in the litematic `BlockStates` layout.
 #[derive(Debug, Clone)]
