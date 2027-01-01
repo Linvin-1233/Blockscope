@@ -7,7 +7,7 @@ description: "渲染、资源、资源限制及服务模式故障的诊断与处
 
 ```sh
 blockscope --version
-blockscope render --help
+blockscope --help
 ```
 
 [v0.6.1 发布包](/zh/user/features)已包含 `--band-rows`、`--no-entities` 和实验性 `dda` 渲染。帮助中缺少这些选项时，应检查 `PATH` 是否选中了旧版程序。
@@ -27,10 +27,10 @@ blockscope inspect model.litematic --json
 
 ## 纯色显示与贴图缺失
 
-未提供资源参数时，纯色显示为预期结果。排查资源问题时，使用与投影所用游戏版本相符的客户端 jar，并移除自定义资源包：
+未找到可读取的客户端 jar 时，会显示警告并使用内置颜色。排查资源问题时，使用与投影所用游戏版本相符的客户端 jar，并移除自定义资源包：
 
 ```sh
-blockscope render model.litematic --client-jar client.jar --output vanilla.png
+blockscope model.litematic --client-jar client.jar --output vanilla.png
 blockscope materials model.litematic --client-jar client.jar --json
 ```
 
@@ -43,7 +43,7 @@ blockscope materials model.litematic --client-jar client.jar --json
 `blockscope capacity --json` 报告可用资源。诊断时应降低并发，以低分辨率、低采样的单视角输出作为基线，再调整分辨率和并发数：
 
 ```sh
-blockscope render model.litematic --width 512 --height 512 --supersample 1 --output small.png
+blockscope model.litematic --width 512 --height 512 --supersample 1 --output small.png
 ```
 
 降低分辨率可减少像素缓冲，不会减小网格。处理方法按错误码区分：
@@ -51,7 +51,7 @@ blockscope render model.litematic --width 512 --height 512 --supersample 1 --out
 | 错误码 | 处理方法 |
 | --- | --- |
 | `INPUT_TOO_LARGE` | 检查文件完整性、输入大小及解压后数据大小。分辨率不会改变输入大小。 |
-| `OUTPUT_TOO_LARGE` | 检查宽高和[采样点数](/zh/user/limits)。输出 4096 × 4096 的 PNG 时使用 `--supersample 1`。像素预算不足以容纳一行时，提高 `--pixel-budget-mib` 或减小宽度。 |
+| `OUTPUT_TOO_LARGE` | 检查宽高和[采样点数](/zh/user/limits)。4096 × 4096 可用默认 CPU 流式模式，整帧缓冲路径请用 `--ss 1`。像素预算不足以容纳一行时，提高 `--pixel-budget-mib` 或减小宽度。 |
 | `MESH_LIMIT_EXCEEDED`、`PAGE_LIMIT_EXCEEDED`、`ENTITY_MESH_LIMIT` | 拆分投影。`mesh --greedy-mesh` 可减少共面重复方块几何。 |
 | `INVALID_RENDER_OPTIONS: threads` | `--threads` 或请求的 `threads` 不得超过 256。 |
 | `BACKEND_UNAVAILABLE` | 使用 `--backend auto` 或 `--backend cpu`。使用 GPU 时需检查构建支持、驱动和硬件。 |

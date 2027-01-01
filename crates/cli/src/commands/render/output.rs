@@ -6,10 +6,48 @@ use super::{MUTED, RenderBackend, RenderStatistics, ui};
 use std::io::{BufWriter, Write};
 use std::path::Path;
 
+fn numbered(base: &Path, number: u64, yaw: Option<f32>) -> PathBuf {
+    let mut stem = base.file_stem().unwrap_or_default().to_os_string();
+    if number > 1 {
+        stem.push(format!("-{number}"));
+    }
+    if let Some(angle) = yaw {
+        stem.push(format!("-yaw-{angle}"));
+    }
+    stem.push(".png");
+    base.with_file_name(stem)
+}
+
+// Reserve all views with exclusive creates. A collision drops the partial group
+// before trying the next number. Keep the handles open until all writes succeed.
+pub(super) fn reserve(
+    base: &Path,
+    views: &[f32],
+) -> Result<Vec<(PathBuf, tempfile::NamedTempFile)>, CliError> {
+    'group: for number in 1u64.. {
+        let mut files = Vec::with_capacity(views.len());
+        for &yaw in views {
+            let path = numbered(base, number, (views.len() > 1).then_some(yaw));
+            match File::create_new(&path) {
+                Ok(file) => {
+                    let cleanup = tempfile::TempPath::try_from_path(&path)
+                        .map_err(|e| write_error(&path, e))?;
+                    files.push((path, tempfile::NamedTempFile::from_parts(file, cleanup)));
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue 'group,
+                Err(e) => return Err(write_error(&path, e)),
+            }
+        }
+        return Ok(files);
+    }
+    unreachable!()
+}
+
 pub(super) fn atomic_output<T>(
     path: &Path,
+    overwrite: bool,
     produce: impl FnOnce(&mut BufWriter<&mut std::fs::File>) -> Result<T, CliError>,
-) -> Result<T, CliError> {
+) -> Result<(T, PathBuf), CliError> {
     let dir = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -24,26 +62,41 @@ pub(super) fn atomic_output<T>(
         writer.flush().map_err(staging)?;
         result
     };
-    stage
-        .persist(path)
-        .map_err(|e| CliError::input(format!("IO_ERROR: {}: {}", path.display(), e.error)))?;
-    Ok(result)
+    if overwrite {
+        stage
+            .persist(path)
+            .map_err(|e| write_error(path, e.error))?;
+        return Ok((result, path.to_owned()));
+    }
+    // Band and DDA output must remain invisible until encoding succeeds.
+    for number in 1u64.. {
+        let candidate = numbered(path, number, None);
+        match stage.persist_noclobber(&candidate) {
+            Ok(_) => return Ok((result, candidate)),
+            Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => stage = e.file,
+            Err(e) => return Err(write_error(&candidate, e.error)),
+        }
+    }
+    unreachable!()
+}
+
+fn write_error(path: &Path, error: std::io::Error) -> CliError {
+    CliError::input(format!("IO_ERROR: {}: {error}", path.display()))
 }
 
 /// Emit one view to the terminal and/or PNG and drop its RGBA buffer.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn write_view_output(
     output: RenderOutput,
     options: &RenderOptions,
     output_path: PathBuf,
+    reserved: Option<&File>,
     render_ms: f64,
-    json: bool,
-    no_file: bool,
+    args: &super::RenderArgs,
     term_options: Option<&TerminalOptions>,
 ) -> Result<ViewResult, CliError> {
     let terminal = match term_options {
-        // JSON keeps stdout machine-readable, so graphics go to stderr immediately.
-        Some(term_options) if json => {
+        // JSON and quiet mode keep stdout machine-readable, so graphics go to stderr immediately.
+        Some(term_options) if args.json || args.quiet => {
             let bytes = encode_terminal(&output, term_options).map_err(CliError::from)?;
             let mut stderr = std::io::stderr();
             stderr
@@ -57,11 +110,16 @@ pub(super) fn write_view_output(
     };
 
     let mut png_ms = 0.0;
-    if !no_file {
+    if !args.no_file {
         let png_started = Instant::now();
-        let file = File::create(&output_path).map_err(|error| {
-            CliError::input(format!("IO_ERROR: {}: {error}", output_path.display()))
-        })?;
+        let explicit;
+        let file = match reserved {
+            Some(file) => file,
+            None => {
+                explicit = File::create(&output_path).map_err(|e| write_error(&output_path, e))?;
+                &explicit
+            }
+        };
         // Buffer whole IDAT chunks, including their lengths and CRCs.
         let mut writer = BufWriter::with_capacity(128 * 1024, file);
         crate::still_png::write(&output, &mut writer, options.threads)?;
@@ -154,7 +212,7 @@ mod tests {
             if exists {
                 std::fs::write(&path, b"old").unwrap();
             }
-            let result = atomic_output(&path, |file| {
+            let result = atomic_output(&path, true, |file| {
                 file.write_all(b"partial").unwrap();
                 Err::<(), _>(CliError::input("PNG_ENCODE_FAILED: injected"))
             });
@@ -168,7 +226,7 @@ mod tests {
                 usize::from(exists)
             );
         }
-        atomic_output(&path, |file| {
+        atomic_output(&path, true, |file| {
             file.write_all(b"new").unwrap();
             Ok(())
         })
@@ -177,14 +235,14 @@ mod tests {
         let dest = dir.path().join("directory");
         std::fs::create_dir(&dest).unwrap();
         assert!(
-            atomic_output(&dest, |_| Ok(()))
+            atomic_output(&dest, true, |_| Ok(()))
                 .unwrap_err()
                 .message
                 .starts_with("IO_ERROR")
         );
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
         assert!(
-            atomic_output(&dest.join("missing/out.png"), |_| Ok(()))
+            atomic_output(&dest.join("missing/out.png"), true, |_| Ok(()))
                 .unwrap_err()
                 .message
                 .starts_with("TEMP_STORAGE_FAILED")

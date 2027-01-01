@@ -33,11 +33,13 @@ pub(crate) use runtime::*;
     name = "blockscope",
     version,
     about = "Blockscope - headless Litematic image renderer",
-    after_help = "Default limits: input 64 MiB, decompressed 256 MiB, NBT depth 64, regions 1024, total volume 200M.",
+    override_usage = "blockscope [OPTIONS] <FILE>\n       blockscope <COMMAND>",
+    after_help = "Example: blockscope house.litematic --size 4k -o view.png\nUse --help for all options and commands.",
     after_long_help = "\
 Examples:
-  blockscope render model.litematic --output out.png
-  blockscope render model.litematic --terminal --no-file
+  blockscope model.litematic
+  blockscope model.litematic --jar client.jar --size 4k -o out.png
+  blockscope model.litematic --terminal --no-file
   blockscope inspect model.litematic --json
   blockscope serve
 
@@ -48,6 +50,8 @@ struct Cli {
     /// When to use color in output: auto, always, or never.
     #[arg(long, global = true, value_name = "WHEN", default_value = "auto")]
     color: ui::ColorMode,
+    #[command(flatten)]
+    image: commands::render::RenderArgs,
     #[command(subcommand)]
     command: Option<Command>,
 }
@@ -63,8 +67,8 @@ enum Command {
     /// Build a color-block mesh and optionally export it.
     Mesh(commands::mesh::MeshArgs),
     /// Render a color-block mesh to PNG or directly to terminal graphics.
-    #[command(alias = "preview", alias = "term")]
-    Render(commands::render::RenderArgs),
+    #[command(hide = true, alias = "term")]
+    Preview(commands::render::RenderArgs),
     /// Measure parse, mesh, render, and PNG timings.
     Bench(commands::bench::BenchArgs),
     /// Render a keyframed camera animation to MP4 or GIF.
@@ -208,10 +212,73 @@ impl AssetArgs {
 
 fn main() -> ExitCode {
     let early_color = ui::color_mode_from_args();
-    let command = Cli::command()
+    let mut args = std::env::args_os().skip(1);
+    let mut short_help = false;
+    while let Some(arg) = args.next() {
+        if arg == "--color" {
+            args.next();
+            continue;
+        }
+        if arg.to_string_lossy().starts_with("--color=") {
+            continue;
+        }
+        short_help = arg == "-h";
+        if arg == "render" {
+            let file = args
+                .next()
+                .filter(|s| !s.to_string_lossy().starts_with('-'))
+                .unwrap_or_else(|| "<FILE>".into());
+            eprintln!(
+                "error: 'render' was removed; use blockscope {} [OPTIONS]",
+                file.to_string_lossy()
+            );
+            return ExitCode::from(2);
+        }
+        break;
+    }
+    let mut command = Cli::command()
+        .mut_arg("resource_pack", |arg| arg.value_name("PATH"))
+        .mut_arg("client_jar", |arg| {
+            arg.visible_alias("jar")
+                .value_name("PATH")
+                .help("Client jar or folder (auto-detected)")
+        })
+        .mut_args(|arg| {
+            let common = matches!(
+                arg.get_id().as_str(),
+                "file"
+                    | "output"
+                    | "size"
+                    | "supersample"
+                    | "quiet"
+                    | "client_jar"
+                    | "resource_pack"
+                    | "yaw"
+                    | "elevation"
+                    | "background"
+                    | "backend"
+                    | "threads"
+                    | "verbose"
+            );
+            arg.hide_short_help(!common)
+        })
         .color(early_color.clap_choice())
         .styles(ui::clap_styles());
+    if short_help {
+        command = command.help_template(
+            "{about}\n\n{usage-heading} {usage}\n\nOptions:\n{options}{after-help}\n",
+        );
+    }
     let matches = command.get_matches();
+    if (matches.subcommand().is_some() || !matches.contains_id("file"))
+        && matches.ids().any(|id| {
+            id != "color"
+                && matches.value_source(id.as_str()) == Some(clap::parser::ValueSource::CommandLine)
+        })
+    {
+        eprintln!("error: expected blockscope <FILE> [OPTIONS]");
+        return ExitCode::from(2);
+    }
     let cli = Cli::from_arg_matches(&matches).unwrap_or_else(|error| error.exit());
     ui::init(cli.color);
     let _console = ui::ConsoleGuard::enable_utf8();
@@ -227,6 +294,9 @@ fn main() -> ExitCode {
 
 fn run(cli: Cli) -> Result<(), CliError> {
     let Some(command) = cli.command else {
+        if cli.image.file.is_some() {
+            return commands::render::run(cli.image);
+        }
         ui::banner::print();
         return Ok(());
     };
@@ -236,7 +306,7 @@ fn run(cli: Cli) -> Result<(), CliError> {
         Command::Validate(args) => validate(args),
         Command::Stats(args) => stats(args),
         Command::Mesh(args) => commands::mesh::run(args),
-        Command::Render(args) => commands::render::run(args),
+        Command::Preview(args) => commands::render::run(args),
         Command::Bench(args) => commands::bench::run(args),
         Command::Animate(args) => commands::animate::run(args),
         Command::Materials(args) => commands::materials::run(args),

@@ -13,7 +13,7 @@ fn no_args_prints_welcome_and_exits_zero() {
         "{stdout}"
     );
     assert!(stdout.contains("Quick start"), "{stdout}");
-    assert!(stdout.contains("blockscope render"), "{stdout}");
+    assert!(stdout.contains("blockscope model.litematic"), "{stdout}");
     assert!(stdout.contains("blockscope help"), "{stdout}");
 }
 
@@ -73,7 +73,7 @@ fn json_is_never_styled() {
 
 #[test]
 fn help_lists_render_options() {
-    let output = run(&["render", "--help"]);
+    let output = run(&["--help"]);
 
     assert!(output.status.success());
     let stdout = String::from_utf8(output.stdout).unwrap();
@@ -112,7 +112,14 @@ fn help_mentions_color() {
 fn render_piped_has_no_progress() {
     let file = write_fixture(&basic_fixture());
     let path = file.path().to_str().unwrap();
-    let output = run(&["render", path, "--no-file"]);
+    let assets = tempfile::tempdir().unwrap();
+    write_material_pack(assets.path());
+    let output = run(&[
+        path,
+        "--assets",
+        assets.path().to_str().unwrap(),
+        "--no-file",
+    ]);
 
     assert!(output.status.success());
     assert!(

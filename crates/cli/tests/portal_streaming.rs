@@ -132,7 +132,6 @@ fn assert_backends(fixture: &[u8], assets: &Path, portal_visible: bool, case: &s
     for mode in ["off", "on"] {
         let image = dir.path().join(format!("{mode}.png"));
         let output = run(&[
-            "render",
             file.path().to_str().unwrap(),
             "--resource-pack",
             assets.to_str().unwrap(),

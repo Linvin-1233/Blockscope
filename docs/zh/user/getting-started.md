@@ -109,23 +109,25 @@ curl -fLO "$url/$name.tar.gz" &&
 </Tabs>
 
 ## 渲染 PNG
+以下示例使用当前源码版，v0.6.1 需在投影路径前加 `render`。
+
 
 将 `model.litematic` 替换为输入文件路径。路径含空格时，使用双引号，例如 `"我的小屋 2.litematic"`。
 
 ```sh
-blockscope render model.litematic --output preview.png
+blockscope model.litematic
 ```
 
-命令在当前目录生成 `preview.png`。默认图片为 1024 × 1024 像素，背景透明。
+命令在当前目录生成 `model.png`。默认图片为 1024 × 1024 像素，背景透明。若文件已存在，依次尝试 `model-2.png`、`model-3.png`，保留已有文件。`-o preview.png` 指定名称并允许覆盖。可选 `--size 1080p` 或 `--size 4k`。
 
-普通预览建议预留至少 1 GiB 内存。渲染大型建筑时，`--supersample 1` 可减少像素缓冲占用。
+普通预览建议预留至少 1 GiB 内存。`--supersample`（`--ss`）可设为 1–4，默认 2。数值越高边缘越平滑，出图越慢，图片尺寸不变。`-q` 只输出保存路径，`--verbose` 显示详细统计。
 
 ## 加载原版贴图
 
-投影文件记录方块种类、位置等数据，不含贴图。将 `client.jar` 替换为与投影所用游戏版本相符的 Minecraft Java 版客户端 jar 路径：
+默认自动查找本机客户端 jar，找不到时会提示并使用内置颜色。投影文件记录方块种类、位置等数据，不含贴图。将 `client.jar` 替换为与投影所用游戏版本相符的 Minecraft Java 版客户端 jar 路径：
 
 ```sh
-blockscope render model.litematic --client-jar client.jar --output textured.png
+blockscope model.litematic --client-jar client.jar --output textured.png
 ```
 
 命令将带贴图的图片写入 `textured.png`。使用已解压的资源时，以 `--assets ./assets` 代替 `--client-jar client.jar`。自定义贴图的配置见[材质与资源包](/zh/user/materials)。

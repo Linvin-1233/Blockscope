@@ -8,7 +8,6 @@ fn serve_large_png_matches_render() {
     let input = fixture(dir.path());
     let expected = dir.path().join("render.png");
     let output = super::support::run(&[
-        "render",
         input.to_str().unwrap(),
         "--width",
         "1024",

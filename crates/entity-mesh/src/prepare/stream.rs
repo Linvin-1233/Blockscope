@@ -100,7 +100,7 @@ fn prepare<'a>(
         content.include_entities,
         |snapshot, source| {
             phase("scene_prepare");
-            let extra_limits = entity_limits(limits);
+            let extra_limits = EntityMeshLimits::from(limits);
             let (resources, signs) = prepare_resources(
                 scene,
                 source,

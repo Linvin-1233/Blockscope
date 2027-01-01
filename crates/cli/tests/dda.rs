@@ -53,7 +53,6 @@ fn render_dda(bytes: &[u8]) -> (bool, Vec<u8>) {
     let dir = tempfile::tempdir().unwrap();
     let target = dir.path().join("out.png");
     let out = run(&[
-        "render",
         input.path().to_str().unwrap(),
         "--backend",
         "dda",
@@ -154,7 +153,6 @@ fn replacement_heads_export_once_and_dda_rejects_without_overwriting_output() {
     let output = dir.path().join("preserved.png");
     fs::write(&output, b"preserve").unwrap();
     let mut args = vec![
-        "render",
         input.path().to_str().unwrap(),
         "--assets",
         dir.path().to_str().unwrap(),
@@ -272,7 +270,6 @@ fn complete_scene_retains_records_and_reports_dda() {
     ] {
         let file = write_fixture(&with_records(key, entity));
         let mut args = vec![
-            "render",
             file.path().to_str().unwrap(),
             "--backend",
             "dda",
@@ -310,7 +307,6 @@ fn opt_in_png_reports_real_backend_and_flags() {
             basic_fixture()
         });
         let mut args = vec![
-            "render",
             file.path().to_str().unwrap(),
             "--width",
             "59",
@@ -357,7 +353,7 @@ fn invalid_combinations_precede_input_io() {
         &["--greedy-mesh"],
         &["--quantize-mesh"],
     ] {
-        let mut args = vec!["render", "missing.litematic", "--backend", "dda"];
+        let mut args = vec!["missing.litematic", "--backend", "dda"];
         args.extend_from_slice(flags);
         let out = run(&args);
         let err = String::from_utf8_lossy(&out.stderr);

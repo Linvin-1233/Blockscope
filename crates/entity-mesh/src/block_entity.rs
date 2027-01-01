@@ -506,7 +506,7 @@ pub(crate) fn prepare_details(
         .map_err(|_| EntityMeshError::limit("existing entity count exceeds platform budget"))?;
     let owners = owners::prepare(scene, limits.max_entities.saturating_sub(records))?;
     let displays = displays::prepare(scene, source, limits)?;
-    let neighbors = neighbors::prepare(scene)?;
+    let neighbors = neighbors::prepare(scene, limits.max_pages)?;
     let mut piston_models = piston::Models::new(base_materials);
     let mut textures = TextureSet::new();
     let mut replacements = BTreeSet::new();

@@ -11,7 +11,7 @@ description: "资源优先级、模型与纹理解析、方块覆盖率、补充
 
 ## 报告字段与统计范围
 
-比较 `materials` 和 `render` 时，输入、资源和内容开关必须一致。`materials` 至少需要一个资源来源，仅准备网格，不执行光栅化，因此 `renderReport.backendUsed` 为 `none`。
+比较 `materials` 和 `blockscope FILE` 时，输入、资源和内容开关必须一致。`materials` 至少需要一个资源来源，仅准备网格，不执行光栅化，因此 `renderReport.backendUsed` 为 `none`。
 
 | `materials --json` 字段 | 统计对象与用途 |
 | --- | --- |

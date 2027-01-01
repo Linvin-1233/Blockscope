@@ -12,6 +12,15 @@ fn forced_array_lengths_still_require_the_declared_payload() {
             stderr.contains("NBT_LIMIT_EXCEEDED") && stderr.contains("64000000"),
             "{stderr}"
         );
+        assert!(!stderr.contains("--force-limits"));
+        let local = run(&[path]);
+        let message = String::from_utf8(local.stderr).unwrap();
+        assert!(
+            message.contains("NBT_LIMIT_EXCEEDED")
+                && message.contains("default safety limit")
+                && message.contains("--force-limits"),
+            "{message}"
+        );
 
         let forced = run(&["validate", path, "--force-limits"]);
         assert_eq!(forced.status.code(), Some(2));

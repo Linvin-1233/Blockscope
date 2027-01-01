@@ -1,9 +1,41 @@
 use super::*;
 
 #[test]
+fn local_supersampling_reaches_4096_without_disabling_other_limits() {
+    let missing = "missing.litematic";
+    for flags in [
+        vec!["--size", "4096"],
+        vec!["--size", "4096", "--ss", "4"],
+        vec!["--size", "4096", "--backend", "dda", "--ss", "4"],
+    ] {
+        let result = run(&[&[missing][..], &flags].concat());
+        assert_eq!(result.status.code(), Some(2));
+        let err = String::from_utf8_lossy(&result.stderr);
+        assert!(err.contains("IO_ERROR"), "{err}");
+    }
+    for extra in [["--stream-mesh", "off"], ["--backend", "gpu"]] {
+        let result = run(&[missing, "--size", "4096", extra[0], extra[1]]);
+        let err = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            err.contains("OUTPUT_TOO_LARGE") && err.contains("--supersample 1"),
+            "{err}"
+        );
+    }
+    let result = run(&[missing, "--size", "5000"]);
+    let err = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        err.contains("5000x5000") && err.contains("33") && err.contains("4096"),
+        "{err}"
+    );
+    let help = run(&["-h"]);
+    let text = String::from_utf8_lossy(&help.stdout);
+    assert!(text.contains("--supersample") && text.contains("--ss") && text.contains("smoother"));
+}
+
+#[test]
 fn render_rejects_too_many_views_before_reading_the_file() {
     let views = std::iter::repeat_n("45", 65).collect::<Vec<_>>().join(",");
-    let output = run(&["render", "missing.litematic", "--views", &views]);
+    let output = run(&["missing.litematic", "--views", &views]);
 
     assert!(!output.status.success());
     let stderr = String::from_utf8(output.stderr).unwrap();
@@ -22,7 +54,6 @@ fn streamed_mesh_matches_full_render() {
     let streamed_path = dir.path().join("streamed.png");
 
     let normal = run(&[
-        "render",
         path,
         "--output",
         normal_path.to_str().unwrap(),
@@ -33,7 +64,6 @@ fn streamed_mesh_matches_full_render() {
         "--stream-mesh=off",
     ]);
     let streamed = run(&[
-        "render",
         path,
         "--output",
         streamed_path.to_str().unwrap(),
@@ -61,7 +91,6 @@ fn gpu_streamed_mesh_matches_gpu_full_render() {
     let full_path = dir.path().join("gpu-full.png");
 
     let full = run(&[
-        "render",
         path,
         "--output",
         full_path.to_str().unwrap(),
@@ -88,7 +117,6 @@ fn gpu_streamed_mesh_matches_gpu_full_render() {
     for mode in ["on", "auto"] {
         let output_path = dir.path().join(format!("gpu-streamed-{mode}.png"));
         let streamed = run(&[
-            "render",
             path,
             "--output",
             output_path.to_str().unwrap(),
@@ -121,7 +149,6 @@ fn default_mesh_streaming_matches_full_render() {
     let default_path = dir.path().join("default.png");
 
     let full = run(&[
-        "render",
         path,
         "--output",
         full_path.to_str().unwrap(),
@@ -132,7 +159,6 @@ fn default_mesh_streaming_matches_full_render() {
         "--stream-mesh=off",
     ]);
     let default = run(&[
-        "render",
         path,
         "--output",
         default_path.to_str().unwrap(),
@@ -158,8 +184,8 @@ fn render_writes_png() {
     let output_path = dir.path().join("render.png");
 
     let output = run(&[
-        "render",
         path,
+        "--verbose",
         "--output",
         output_path.to_str().unwrap(),
         "--width",
@@ -185,7 +211,6 @@ fn render_accepts_fast_precision() {
     let output_path = dir.path().join("fast.png");
 
     let output = run(&[
-        "render",
         path,
         "--output",
         output_path.to_str().unwrap(),
@@ -207,7 +232,7 @@ fn render_rejects_unknown_precision() {
     let file = write_fixture(&basic_fixture());
     let path = file.path().to_str().unwrap();
 
-    let output = run(&["render", path, "--precision", "bogus"]);
+    let output = run(&[path, "--precision", "bogus"]);
 
     assert!(!output.status.success());
     let stderr = String::from_utf8(output.stderr).unwrap();
@@ -227,7 +252,6 @@ fn parallel_views_match_sequential_outputs() {
     let single_225 = dir.path().join("single-225.png");
 
     let parallel = run(&[
-        "render",
         path,
         "--output",
         parallel_path.to_str().unwrap(),
@@ -241,7 +265,6 @@ fn parallel_views_match_sequential_outputs() {
         "2",
     ]);
     let sequential_45 = run(&[
-        "render",
         path,
         "--output",
         single_45.to_str().unwrap(),
@@ -255,7 +278,6 @@ fn parallel_views_match_sequential_outputs() {
         "2",
     ]);
     let sequential_225 = run(&[
-        "render",
         path,
         "--output",
         single_225.to_str().unwrap(),
@@ -290,7 +312,6 @@ fn render_multi_view_writes_two_files() {
     let output_path = dir.path().join("render.png");
 
     let output = run(&[
-        "render",
         path,
         "--output",
         output_path.to_str().unwrap(),
@@ -317,7 +338,6 @@ fn gpu_multi_view_matches_sequential_views() {
     let dir = tempfile::tempdir().unwrap();
     let batched_path = dir.path().join("batched.png");
     let batched = run(&[
-        "render",
         path,
         "--output",
         batched_path.to_str().unwrap(),
@@ -345,7 +365,6 @@ fn gpu_multi_view_matches_sequential_views() {
     for yaw in ["45", "225"] {
         let single_path = dir.path().join(format!("single-{yaw}.png"));
         let single = run(&[
-            "render",
             path,
             "--output",
             single_path.to_str().unwrap(),
@@ -375,7 +394,6 @@ fn render_json_parses() {
     let output_path = dir.path().join("render.png");
 
     let output = run(&[
-        "render",
         path,
         "--output",
         output_path.to_str().unwrap(),
@@ -408,7 +426,6 @@ fn render_rejects_invalid_options() {
     let output_path = dir.path().join("render.png");
 
     let output = run(&[
-        "render",
         path,
         "--output",
         output_path.to_str().unwrap(),
@@ -423,7 +440,6 @@ fn render_rejects_invalid_options() {
     );
 
     let output = run(&[
-        "render",
         path,
         "--output",
         output_path.to_str().unwrap(),
@@ -438,7 +454,6 @@ fn render_rejects_invalid_options() {
     );
 
     let output = run(&[
-        "render",
         path,
         "--output",
         output_path.to_str().unwrap(),
@@ -455,7 +470,7 @@ fn render_rejects_invalid_options() {
 
 #[test]
 fn render_rejects_unknown_backend() {
-    let output = run(&["render", "missing.litematic", "--backend", "quantum"]);
+    let output = run(&["missing.litematic", "--backend", "quantum"]);
     assert!(!output.status.success());
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(
@@ -474,7 +489,6 @@ fn render_gpu_backend_matches_cpu_pixels() {
     let gpu_path = dir.path().join("gpu.png");
 
     let cpu = run(&[
-        "render",
         path,
         "--output",
         cpu_path.to_str().unwrap(),
@@ -488,10 +502,10 @@ fn render_gpu_backend_matches_cpu_pixels() {
     assert!(cpu.status.success());
 
     let gpu = run(&[
-        "render",
         path,
         "--output",
         gpu_path.to_str().unwrap(),
+        "--verbose",
         "--width",
         "64",
         "--height",
@@ -539,7 +553,6 @@ fn render_gpu_backend_requires_a_gpu_build() {
     let dir = tempfile::tempdir().unwrap();
     let output_path = dir.path().join("gpu.png");
     let output = run(&[
-        "render",
         path,
         "--output",
         output_path.to_str().unwrap(),
@@ -568,7 +581,6 @@ fn render_allows_streaming_with_a_gpu_backend() {
     let dir = tempfile::tempdir().unwrap();
     let output_path = dir.path().join("gpu-streamed.png");
     let output = run(&[
-        "render",
         file.path().to_str().unwrap(),
         "--output",
         output_path.to_str().unwrap(),
