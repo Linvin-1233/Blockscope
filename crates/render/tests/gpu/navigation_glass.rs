@@ -141,6 +141,25 @@ fn opaque_display_beside_glass_preserves_the_seventeenth_layer() {
 }
 
 #[test]
+fn glass_block_does_not_tint_a_coincident_opaque_display() {
+    let mut r = region(
+        "coincident",
+        [0; 3],
+        [2; 3],
+        &["minecraft:air", "minecraft:red_stained_glass"],
+        &[1, 0, 0, 0, 0, 0, 0, 0],
+    );
+    r.entities.push(display("minecraft:gold_block", 1.));
+    let Some(image) = frame(r, false) else { return };
+    let mut visible = 0;
+    for pixel in image.as_chunks::<4>().0.iter().filter(|p| p[3] != 0) {
+        assert_eq!(*pixel, [255, 255, 0, 255]);
+        visible += 1;
+    }
+    assert!(visible > 100);
+}
+
+#[test]
 fn coincident_display_leaves_the_first_submitted_block_visible() {
     let mut r = region(
         "tie",
