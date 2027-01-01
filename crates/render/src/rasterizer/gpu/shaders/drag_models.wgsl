@@ -18,7 +18,11 @@ fn scan_models(pixel:vec4<f32>)->vec4<f32> {
     let step=select(vec3<i32>(-1),vec3<i32>(1),dir>=vec3(0.));
     var cell=start.cell;
     var side=start.side;
-    var next=boundary_times(cell,start.anchor,start.residue,step,start.inv,start.parallel);
+    // Projected grids span at most 1024 planes. Advance only the exact
+    // integer edge; recompute time from the original ray at every tie.
+    let fstep=vec3<f32>(step);
+    var edge=vec3<f32>(cell-start.anchor+max(step,vec3<i32>(0)));
+    var next=select((edge-start.residue)*start.inv,vec3(1e30),start.parallel);
     var travel=0.;
     var solid=Hit();
     var word=0u;
@@ -40,7 +44,8 @@ fn scan_models(pixel:vec4<f32>)->vec4<f32> {
                     side=next==vec3(travel);
                     cell+=select(vec3<i32>(0),step,side);
                     if (any(vec3<u32>(cell)>=grid.size.xyz)) {break;}
-                    next=boundary_times(cell,start.anchor,start.residue,step,start.inv,start.parallel);
+                    edge+=vec3<f32>(side)*fstep;
+                    next=select((edge-start.residue)*start.inv,vec3(1e30),start.parallel);
                     word=voxel(cell);
                 }
                 if (word==0u) {break;}
@@ -112,7 +117,8 @@ fn scan_models(pixel:vec4<f32>)->vec4<f32> {
         side=next==vec3(travel);
         cell+=select(vec3<i32>(0),step,side);
         if (any(vec3<u32>(cell)>=grid.size.xyz)) {break;}
-        next=boundary_times(cell,start.anchor,start.residue,step,start.inv,start.parallel);
+        edge+=vec3<f32>(side)*fstep;
+        next=select((edge-start.residue)*start.inv,vec3(1e30),start.parallel);
     }
     _=charge(4u+u32(dot(abs(cell-start.cell),vec3<i32>(1))));
     return shade_hit(solid,cell,pixel.xy);

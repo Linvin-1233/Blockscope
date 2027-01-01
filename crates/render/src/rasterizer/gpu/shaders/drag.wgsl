@@ -388,8 +388,9 @@ fn fluid_sample(model:u32, face:u32, h:vec4<f32>, at:vec3<f32>, dir:vec3<f32>) -
 
 // Mesh culling uses the nominal up normal for both top triangles.
 // A folded surface can contribute both triangles, even after a side hit.
-fn fluid(model:u32, mask:u32, face:u32, visible:bool, dir:vec3<f32>, entry:vec3<f32>, cell:vec3<i32>,
-         ptr:u32, limit:f32, origin_depth:f32, entry_depth:f32) -> Liquid {
+struct Crossings { hits:u32, heights:vec4<f32>, times:vec2<f32> }
+fn fluid_crossings(mask:u32, face:u32, visible:bool, dir:vec3<f32>, entry:vec3<f32>,
+                   ptr:u32, limit:f32) -> Crossings {
     var h=vec4(1.);
     var hits=u32(visible);
     var t=vec2(0.);
@@ -408,12 +409,23 @@ fn fluid(model:u32, mask:u32, face:u32, visible:bool, dir:vec3<f32>, entry:vec3<
             hits |= select(0u,2u,inside.x && d.x<=0.) | select(0u,4u,inside.y && d.y>0.);
         }
     }
+    return Crossings(hits,h,t);
+}
+
+fn crossing_time(t:vec2<f32>, i:u32)->f32 {
+    return select(select(t.y,t.x,i==1u),0.,i==0u);
+}
+
+fn fluid(model:u32, mask:u32, face:u32, visible:bool, dir:vec3<f32>, entry:vec3<f32>, cell:vec3<i32>,
+         ptr:u32, limit:f32, origin_depth:f32, entry_depth:f32) -> Liquid {
+    let planes=fluid_crossings(mask,face,visible,dir,entry,ptr,limit);
+    var hits=planes.hits;
     while (hits!=0u) {
         let i=firstTrailingBit(hits);
         hits &= hits-1u;
-        let advance=select(select(t.y,t.x,i==1u),0.,i==0u);
+        let advance=crossing_time(planes.times,i);
         let at=entry+dir*advance;
-        let sheet=fluid_sample(model,select(1u,face,i==0u),h,at,dir);
+        let sheet=fluid_sample(model,select(1u,face,i==0u),planes.heights,at,dir);
         if (sheet.key == -1e30) {
             if(DETAILS){depth_limit=entry_depth+advance;}
             return sheet;

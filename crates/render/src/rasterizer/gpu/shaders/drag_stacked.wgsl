@@ -57,7 +57,7 @@ fn retain_sheet(sheet:Sheet) {
     // A later oversized hit may force sample ordering. In that case
     // complete the first visibility pass before committing any color.
     // Cached layouts prove that both centroids are inside their cell.
-    let bounded=SHEETS && grid.words[grid.size.w+46u]!=0u;
+    let bounded=CACHED_SHEETS || (SHEETS && grid.words[grid.size.w+46u]!=0u);
     if(layers>=select(WINDOW,8u,bounded) && !overflow &&
        (!OVERSIZED || sample_order || cursor_order!=0u || (grid.words[grid.size.w+65u]&2u)==0u)){
         let start=layers;

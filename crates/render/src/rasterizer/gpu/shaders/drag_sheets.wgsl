@@ -127,24 +127,35 @@ fn scan_cached_sheets(pixel:vec4<f32>, sheet_base:u32)->vec4<f32> {
         let faces=(packed>>18u)&63u;
         let shade_id=packed>>24u;
         cell_depth=travel;
+        var water=Crossings();
+        var side_face=0u;
+        var sheet=Liquid();
+        let entry=local+travel*dir;
         if (shade_id==255u) {
             let heights=select(0u,grid.words[grid.size.w+50u]+4u*shape,shape!=0u);
             let face=select(select(2u+u32(dir.z<0.),u32(dir.y<0.),side.y),4u+u32(dir.x<0.),side.x);
             let visible=((faces&(1u<<face))!=0u) & any(side);
             let top=(dir.y<0.) & ((faces&2u)!=0u) & (heights!=0u);
             if (visible | top) {
-                let cell=start.anchor+vec3<i32>(edge*flip)-positive;
-                _=fluid(model,faces,face,visible,dir,local+travel*dir,cell,heights,
-                        exit_t-travel,dot(local,dir),start.enter+travel);
+                if(STREAM){
+                    let cell=start.anchor+vec3<i32>(edge*flip)-positive;
+                    _=fluid(model,faces,face,visible,dir,entry,cell,heights,
+                            exit_t-travel,dot(local,dir),start.enter+travel);
+                }else{
+                    side_face=face;
+                    water=fluid_crossings(faces,face,visible,dir,entry,heights,exit_t-travel);
+                }
             }
         } else {
-            let axis_in=select(3u,select(select(2u,1u,side.y),0u,side.x),dot(vec3<u32>(side),vec3(1u))==1u);
+            let axes=dot(vec3<u32>(side),vec3(1u,2u,4u));
+            let axis_in=select(3u,firstTrailingBit(axes),countOneBits(axes)==1u);
             let base=sheet_proj+104u*shape;
             mask=select(mask,projected_mask(base,axis_in,projected_bins(local,dir)),mask==0u);
             if (!STREAM) {
                 // Use the ordinary closest-hit and re-entry rules for every
                 // rejected pixel, including coincident and reversed faces.
                 let lower=select(travel-0.00002,travel,resumed);
+                resumed=false;
                 var best=Hit(0u,exit_t+0.00002,vec2(0.));
                 var color=vec4(0.);
                 var key=0.;
@@ -170,12 +181,11 @@ fn scan_cached_sheets(pixel:vec4<f32>, sheet_base:u32)->vec4<f32> {
                         solid_color=color;
                         break;
                     }
-                    insert_layer(color,key);
+                    sheet=Liquid(color,key);
                     if(best.t<exit_t-0.00003){
                         repeats++;
                         travel=max(best.t+0.00003,bitcast<f32>(bitcast<u32>(max(0.,best.t))+1u));
                         resumed=true;
-                        continue;
                     }
                 }
             }else if (mask!=0u) {
@@ -201,13 +211,29 @@ fn scan_cached_sheets(pixel:vec4<f32>, sheet_base:u32)->vec4<f32> {
                 }
             }
         }
+        if(!STREAM){
+            // A cached cell is either liquid or a model. Feed one sorter
+            // instead of inlining the full replay window at both call sites.
+            loop {
+                if(water.hits!=0u){
+                    let i=firstTrailingBit(water.hits);
+                    water.hits&=water.hits-1u;
+                    let at=entry+dir*crossing_time(water.times,i);
+                    sheet=fluid_sample(model,select(1u,side_face,i==0u),water.heights,at,dir);
+                    if(sheet.key == -1e30){break;}
+                    sheet.key-=dot(local,dir);
+                }
+                if(sheet.color.a>0.){insert_layer(sheet.color,sheet.key);}
+                if(water.hits==0u){break;}
+            }
+            if(resumed){continue;}
+        }
         // One candidate per iteration: a ray crossing several panes can
         // shade its next hit alongside rays already in the next cell.
         let advance=mask==0u;
-        resumed=false;
         travel=select(travel,exit_t,advance);
         side=select(side,next_side,advance);
-        edge+=select(vec3(0.),vec3<f32>(side),advance);
+        edge+=vec3<f32>(side & vec3(advance));
         index=select(index,next_index,advance);
         prior.t=select(prior.t,-1e30,advance);
         prior.pair=prior.pair && !advance;
