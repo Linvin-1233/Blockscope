@@ -238,6 +238,19 @@ var<private> cell_depth: f32;
 var<private> checkpoint:vec4<i32>;
 const OPAQUE_ALPHA=1.-0x1p-24;
 
+// Grid and BVH hits rebase their intersection at different origins. For
+// exact grid planes use the same ray equation so submission order breaks
+// ties. Keep the local intersection for sub-block and oblique faces.
+fn plane_key(base:vec3<f32>,v:vec3<f32>,n:vec3<f32>,fallback:f32)->f32 {
+    let whole=round(base)+round(v);
+    let part=(base-round(base))+(v-round(v));
+    let a=select(select(2u,1u,abs(n.y)==1.),0u,abs(n.x)==1.);
+    if(abs(n[a])==1. && part[a]==0.){
+        return (whole[a]-sort_origin[a])/camera.forward[a];
+    }
+    return fallback;
+}
+
 // A visible face spanning multiple blocks changes the sort key for this
 // pixel. Replay any earlier intersections with the same key as CPU Exact.
 fn require_sample_order() -> bool {
@@ -348,7 +361,7 @@ fn fluid(model:u32, mask:u32, face:u32, visible:bool, dir:vec3<f32>, entry:vec3<
             if(DETAILS){depth_limit=entry_depth+advance;}
             return sheet;
         }
-        if (sheet.color.a>0.) {insert_layer(sheet.color,select(sheet.key-origin_depth,entry_depth+advance-block_entry,sample_order));}
+        if (sheet.color.a>0.) {insert_layer(sheet.color,select(sheet.key-origin_depth,entry_depth+advance,sample_order));}
     }
     return Liquid(vec4(0.),0.);
 }
@@ -498,7 +511,8 @@ fn trace_blocks(pixel: vec4<f32>) -> vec4<f32> {
             // model spans at most three cells per axis (grid::encode), so
             // no future centroid can precede a full batch six blocks back.
             // The first mixed pass must find the opaque clip for the BVH.
-            if(resume && travel>cutoff()+6. && (cursor_order!=0u || (grid.words[grid.size.w+65536u+65u]&2u)==0u)){
+            if(resume && travel+select(0.,enter,sample_order)>cutoff()+6. &&
+               (cursor_order!=0u || (grid.words[grid.size.w+65536u+65u]&2u)==0u)){
                 overflow=true;
                 break;
             }
@@ -574,7 +588,11 @@ fn trace_blocks(pixel: vec4<f32>) -> vec4<f32> {
                 let diagonal = closest.coords.x - closest.coords.y;
                 let half_ulp = 0x1p-24;
                 if((grid.words[closest.q+18u]>>31u)!=0u && require_sample_order()){return background;}
-                insert_layer(hit,select(glass_key(closest,winner-cell,dir,diagonal>=-half_ulp)-dot(local,dir),closest.t,sample_order));
+                var key=glass_key(closest,winner-cell,dir,diagonal>=-half_ulp)-dot(local,dir);
+                if(sample_order){
+                    key=plane_key(grid.base.xyz+vec3<f32>(winner),triple(closest.q+3u),triple(closest.q),enter+closest.t);
+                }
+                insert_layer(hit,key);
                 // A second intersection cannot find a later plane on a
                 // closed shell. Keep edge ties, spill rows and fluids exact.
                 let exhausted=(packed&0x7f000000u)==0u &&
@@ -611,6 +629,8 @@ fn reset_batch(){
 }
 
 fn trace_batch(pixel:vec4<f32>)->vec4<f32>{
+    let plane=(pixel.xy-camera.size.xy*0.5)/camera.right.w;
+    sort_origin=camera.center.xyz+plane.x*camera.right.xyz-plane.y*camera.up.xyz;
     depth_limit=1e30;
     block_normal=vec3(0.);
     block_entry=0.;

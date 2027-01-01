@@ -3,6 +3,9 @@ use blockscope_nbt::{NbtList, NbtTagType, NbtValue};
 use blockscope_scene::Region;
 
 fn frame(r: Region, axial: bool) -> Option<Vec<u8>> {
+    if PageResidencySession::warm_up_gpu().is_err() {
+        return None;
+    }
     let pack = tempfile::tempdir().unwrap();
     support::pack(pack.path());
     let assets = pack.path().join("assets/minecraft");
@@ -45,11 +48,7 @@ fn frame(r: Region, axial: bool) -> Option<Vec<u8>> {
         render_bounds: Some(nav.rotation_bounds()),
         ..Default::default()
     };
-    let mut session = match nav.open(&view) {
-        Ok(s) => s,
-        Err(e) if e.code == RenderErrorCode::BackendUnavailable => return None,
-        Err(e) => panic!("{e}"),
-    };
+    let mut session = nav.open(&view).unwrap();
     session.render_frame_no_readback(&view).unwrap();
     Some(session.readback_frame().unwrap().rgba)
 }

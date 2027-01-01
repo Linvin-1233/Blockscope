@@ -4,6 +4,7 @@ override DETAILS: bool = false;
 var<private> depth_limit: f32;
 var<private> block_normal: vec3<f32>;
 var<private> block_point: vec3<f32>;
+var<private> sort_origin: vec3<f32>;
 var<private> block_entry: f32;
 var<private> sample_order: bool;
 var<private> restart: bool;
@@ -162,7 +163,7 @@ fn detail_tree(pixel:vec2<f32>, start:u32, end:u32, glass:bool)->vec4<f32> {
                 // Block and triangle intersections rebase at different planes.
                 // Test the plane itself so a rounded depth cannot put a
                 // coincident display ahead of the first submitted block.
-                if(!glass && all(n==block_normal) && dot(n,(translation-block_point)+v0)==0.){continue;}
+                if(all(n==block_normal) && dot(n,(translation-block_point)+v0)==0.){continue;}
                 var color=unpack4x8unorm(grid.words[q+22u]);
                 let id=attr&65535u;
                 if(id<globals.texture_count){
@@ -186,7 +187,8 @@ fn detail_tree(pixel:vec2<f32>, start:u32, end:u32, glass:bool)->vec4<f32> {
                         // only when a visible, multi-block face contributes.
                         if((attr&0x10000000u)!=0u && require_sample_order()){return result;}
                         sequence++;
-                        let key=select(dot(base+v0+(u+v)/3.,dir),depth,sample_order)-block_entry;
+                        var key=dot(base+v0+(u+v)/3.,dir)-block_entry;
+                        if(sample_order){key=plane_key(translation,v0,n,depth);}
                         insert_ordered(Sheet(shaded,key,0x7fffffffu-2u*order-k));
                     }
                 }else{

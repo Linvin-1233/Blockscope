@@ -2,7 +2,7 @@
 // is not opaque: any omitted layer will be visited after the cursor moves.
 fn cutoff()->f32 {
     if(layers<WINDOW){return 1e30;}
-    let t=load_sheet(WINDOW-1u).key+block_entry;
+    let t=load_sheet(WINDOW-1u).key;
     return t+0.000002+abs(t)*0.0000005;
 }
 fn retain_sheet(sheet:Sheet){
