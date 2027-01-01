@@ -2,7 +2,7 @@ use blockscope_nbt::{NbtTagType, NbtValue};
 use blockscope_scene::{Entity, Scene};
 use std::collections::HashSet;
 
-pub(crate) fn all(scene: &Scene) -> impl Iterator<Item = (&Entity, i32)> {
+pub(crate) fn all(scene: &Scene) -> impl DoubleEndedIterator<Item = (&Entity, i32)> {
     scene.regions.iter().flat_map(|region| {
         let version = crate::block_entity::version(scene, region);
         region.entities.iter().map(move |entity| (entity, version))
@@ -11,13 +11,15 @@ pub(crate) fn all(scene: &Scene) -> impl Iterator<Item = (&Entity, i32)> {
 
 // Only the built-in catalog is independent of root placement tags. Never
 // project custom catalog paths, nested tags, or the records used for meshing.
-pub(super) fn distinct(scene: &Scene) -> impl Iterator<Item = (&Entity, i32)> {
+pub(super) fn distinct<'a>(
+    records: impl Iterator<Item = (&'a Entity, i32)>,
+) -> impl Iterator<Item = (&'a Entity, i32)> {
     let mut seen = HashSet::new();
     let mut remaining = 1024 * 1024;
     let mut key = Vec::new();
-    all(scene).filter(move |&(entity, version)| {
+    records.filter(move |&(entity, version)| {
         // This is a bounded accelerator, not an input limit. Large or diverse
-        // records take the ordinary path, still in first-occurrence order.
+        // records take the ordinary path in the supplied traversal order.
         key.clear();
         key.push(Field::String(&entity.id));
         key.push(Field::Int(version));
@@ -174,7 +176,7 @@ mod tests {
                 1,
             )
         };
-        assert_eq!(distinct(&scene).count(), 3);
+        assert_eq!(distinct(all(&scene)).count(), 3);
         assert_eq!(prepare(3).err().unwrap().code, "ENTITY_MESH_LIMIT");
         let resources = prepare(4).unwrap().0.unwrap();
         assert_eq!(resources.items.diagnostics().items_loaded, 3);

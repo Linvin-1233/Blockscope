@@ -162,20 +162,21 @@ pub fn collect_block_states(
     scene: &blockscope_scene::Scene,
     catalog: &blockscope_entity::EntityCatalog,
 ) -> Vec<BlockStateKey> {
-    states_for(crate::prepare::entities::all(scene), catalog)
+    states_from_last(crate::prepare::entities::all(scene).rev(), catalog)
 }
 
-pub(crate) fn states_for<'a>(
+pub(crate) fn states_from_last<'a>(
     entities: impl Iterator<Item = (&'a Entity, i32)>,
     catalog: &blockscope_entity::EntityCatalog,
 ) -> Vec<BlockStateKey> {
     let mut states = BTreeMap::new();
+    let mut pending = Vec::new();
     for (entity, data_version) in entities {
         let resolved = catalog.resolve(entity, data_version);
         match &resolved.variant.model {
             blockscope_entity::VariantModel::Block(block) => {
                 if let Some(state) = block_variant_state(block, entity) {
-                    states.insert(state.canonical(), state);
+                    pending.push(state);
                 }
             }
             blockscope_entity::VariantModel::Display(display)
@@ -186,30 +187,33 @@ pub(crate) fn states_for<'a>(
                     .get(&entity.data)
                     .and_then(block_state_from_nbt)
                 {
-                    states.insert(state.canonical(), state);
+                    pending.push(state);
                 }
             }
             blockscope_entity::VariantModel::Parts(parts) => {
                 if let Some(equipment) = equipped_block(entity, data_version) {
                     let state = equipment.state();
-                    states.insert(state.canonical(), state.clone());
+                    pending.push(state.clone());
                 }
                 for attachment in &parts.attachments {
                     if attachment.kind != blockscope_entity::AttachmentKind::Block {
                         continue;
                     }
-                    for state in crate::attachment::block_attachment_states(
+                    pending.extend(crate::attachment::block_attachment_states(
                         parts,
                         attachment,
                         entity,
                         &resolved.state,
                         data_version,
-                    ) {
-                        states.insert(state.canonical(), state);
-                    }
+                    ));
                 }
             }
             _ => {}
+        }
+        // Unescaped property delimiters can alias distinct states. Last write
+        // wins both across entities and within one entity's attachments.
+        for state in pending.drain(..).rev() {
+            states.entry(state.canonical()).or_insert(state);
         }
     }
     states.into_values().collect()

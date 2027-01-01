@@ -1,6 +1,6 @@
 ## Viewer loading (#67)
 
-- [ ] Preserve block state collision order and check other resource collectors.
+- [x] Preserve block state collision order and check other resource collectors.
 - [ ] Compare CPU UHD pixels, time and peak memory and run final checks.
 
 ## Viewer loading (#66)

@@ -288,7 +288,7 @@ pub fn prepare_entity_mesh(
 ) -> Result<PreparedEntityMesh, ScenePreparationError> {
     let fallback_snapshot = if snapshot.is_none() && content.include_entities {
         let catalog = EntityCatalog::builtin().map_err(internal)?;
-        let states = crate::block::states_for(entities::distinct(scene), catalog);
+        let states = prepared_block_states(scene, catalog);
         if states.is_empty() {
             None
         } else {
@@ -421,7 +421,7 @@ fn prepare_resources(
     let catalog = EntityCatalog::builtin().map_err(internal)?;
     let entity_materials = EntityMaterialSet::open_with_catalog(source.fork()?, catalog);
     let mut stacks = if content.include_entities {
-        let records = entities::distinct(scene).inspect(|&(entity, version)| {
+        let records = entities::distinct(entities::all(scene)).inspect(|&(entity, version)| {
             entity_materials.resolve(entity, version);
         });
         crate::item::stacks_for(records, catalog)
@@ -637,6 +637,11 @@ fn build_blocks<C: BlockCatalog + Sync + ?Sized>(
     Ok((mesh, bounds))
 }
 
+fn prepared_block_states(scene: &Scene, catalog: &EntityCatalog) -> Vec<BlockStateKey> {
+    // Keep the last occurrence before deduplicating, unlike first-hit item and material caches.
+    crate::block::states_from_last(entities::distinct(entities::all(scene).rev()), catalog)
+}
+
 fn with_snapshot<T>(
     scene: &Scene,
     materials: Option<&MaterialSet>,
@@ -654,7 +659,7 @@ fn with_snapshot<T>(
     let result = (|| {
         let catalog = EntityCatalog::builtin().map_err(internal)?;
         let entity_states = if include_entities {
-            crate::block::states_for(entities::distinct(scene), catalog)
+            prepared_block_states(scene, catalog)
         } else {
             Vec::new()
         };
