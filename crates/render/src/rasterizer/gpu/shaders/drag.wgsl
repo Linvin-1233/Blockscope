@@ -367,7 +367,7 @@ fn fluid(model:u32, mask:u32, face:u32, visible:bool, dir:vec3<f32>, entry:vec3<
                 key=entry_depth+advance;
                 // Cell entry lies on a grid plane. Sloping tops keep their
                 // interpolated height, including a possible second hit.
-                if(i==0u){
+                if(DETAILS && i==0u){
                     let n=vec3<f32>(axis(face));
                     key=plane_key(grid.base.xyz+vec3<f32>(cell),n*f32(face&1u),n,key);
                 }
@@ -463,7 +463,7 @@ fn trace_blocks(pixel: vec4<f32>) -> vec4<f32> {
     // Every iteration crosses a boundary or advances past a translucent hit.
     loop {
         if(ROLLING && resolved){break;}
-        if(!charge(1u)){break;}
+        if(!visit_cell()){break;}
         if(DETAILS && sample_order && travel+enter>cutoff()+2.){overflow=true;break;}
         let c = vec3<u32>(cell);
         var packed: u32;
@@ -523,7 +523,7 @@ fn trace_blocks(pixel: vec4<f32>) -> vec4<f32> {
             // model spans at most three cells per axis (grid::encode), so
             // no future centroid can precede a full batch six blocks back.
             // The first mixed pass must find the opaque clip for the BVH.
-            if(resume && travel+select(0.,enter,sample_order)>cutoff()+6. &&
+            if(resume && travel>cutoff()+6. &&
                (cursor_order!=0u || (grid.words[grid.size.w+65536u+65u]&2u)==0u)){
                 overflow=true;
                 break;
@@ -587,7 +587,7 @@ fn trace_blocks(pixel: vec4<f32>) -> vec4<f32> {
                 if(DETAILS){limit=min(limit,depth_limit-enter-travel);}
                 let entering=!resumed && (!DETAILS || limit>0.);
                 let water = fluid(model,mask,select(z_face,face,entering),visible && entering,
-                                  dir,local + travel * dir,cell,heights,limit,dot(local,dir),enter+travel);
+                                  dir,local + travel * dir,cell,heights,limit,dot(local,dir),select(travel,enter+travel,DETAILS));
                 if (water.key == -1e30) {background=water.color;break;}
             }
             // Shade opaque hits together after traversal, so lanes that
@@ -606,7 +606,12 @@ fn trace_blocks(pixel: vec4<f32>) -> vec4<f32> {
                 if((grid.words[closest.q+18u]>>31u)!=0u && require_sample_order()){return background;}
                 var key=glass_key(closest,winner-cell,dir,diagonal>=-half_ulp)-dot(local,dir);
                 if(sample_order){
-                    key=plane_key(grid.base.xyz+vec3<f32>(winner),triple(closest.q+3u),triple(closest.q),enter+closest.t);
+                    // Block-only rays already share the grid entry origin.
+                    // Only the BVH needs a common camera-space key.
+                    key=closest.t;
+                    if(DETAILS){
+                        key=plane_key(grid.base.xyz+vec3<f32>(winner),triple(closest.q+3u),triple(closest.q),enter+closest.t);
+                    }
                 }
                 insert_layer(hit,key);
                 // A second intersection cannot find a later plane on a
@@ -696,7 +701,11 @@ var<private> lane:u32;
 @compute @workgroup_size(GROUP_X,GROUP_Y)
 fn trace_compute(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocation_index) index:u32) {
     lane=index;
-    let pixel=id.xy+vec2<u32>(camera.size.zw);
+    var pixel=id.xy+vec2<u32>(camera.size.zw);
+    if(DETAILS && GROUP_X==8u && GROUP_Y==8u){
+        // On Metal, keep adjacent vertical rays in the same SIMD group.
+        pixel=(id.xy/8u)*8u+vec2(index/8u,index%8u)+vec2<u32>(camera.size.zw);
+    }
     if (any(pixel >= vec2<u32>(camera.size.xy))) { return; }
     let color = ray(vec4(vec2<f32>(pixel)+0.5,0.,1.));
     if(MEASURE_WORK){_=atomicAdd(&status,4u*work);}

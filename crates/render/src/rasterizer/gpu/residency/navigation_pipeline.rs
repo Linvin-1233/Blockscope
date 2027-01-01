@@ -72,6 +72,8 @@ impl Preview {
                     },
                     if !details && !rolling {
                         ""
+                    } else if metal && details && compute {
+                        include_str!("../shaders/drag_private_metal.wgsl")
                     } else if APPLE_SILICON || !compute {
                         include_str!("../shaders/drag_private.wgsl")
                     } else {

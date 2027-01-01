@@ -1,6 +1,22 @@
 @group(2) @binding(2) var<storage,read_write> status:atomic<u32>;
 override MEASURE_WORK: bool = false;
 var<private> work:u32;
+fn reserve(quanta:u32)->bool {
+    if(work>=32768u || (atomicAdd(&status,quanta*4u)&0x4000002u)!=0u){
+        work=32769u;
+        atomicOr(&status,2u);
+        return false;
+    }
+    return true;
+}
+
+// A grid step cannot straddle more than one accounting boundary.
+fn visit_cell()->bool {
+    work++;
+    if(MEASURE_WORK || (work&127u)!=0u){return work<32768u;}
+    return reserve(1u);
+}
+
 fn charge(n:u32)->bool {
     if(MEASURE_WORK){work+=n;return work<32768u;}
     let prev=work;
@@ -8,13 +24,7 @@ fn charge(n:u32)->bool {
     // The dispatch bounds the first 128 visits per pixel. Reserve further
     // quanta globally, including large leaves crossing multiple boundaries.
     if((prev^work)<128u){return work<32768u;}
-    if(work>=32768u ||
-        (atomicAdd(&status,((work>>7u)-(prev>>7u))*4u)&0x4000002u)!=0u){
-        work=32769u;
-        atomicOr(&status,2u);
-        return false;
-    }
-    return true;
+    return reserve((work>>7u)-(prev>>7u));
 }
 fn complete(){
     var frame=0u;

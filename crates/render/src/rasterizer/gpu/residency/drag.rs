@@ -17,7 +17,9 @@ pub(in super::super) enum NavigationPipeline {
 // Keep dispatch dimensions and WGSL specialization in sync.
 const APPLE_SILICON: bool = cfg!(all(target_vendor = "apple", target_arch = "aarch64"));
 fn group(mode: Layers) -> [u32; 2] {
-    if matches!(mode, Layers::Mixed | Layers::Dense) && !APPLE_SILICON {
+    if mode == Layers::Mixed && APPLE_SILICON {
+        [8, 8]
+    } else if matches!(mode, Layers::Mixed | Layers::Dense) && !APPLE_SILICON {
         [8, 4]
     } else if !APPLE_SILICON {
         [8, 8]

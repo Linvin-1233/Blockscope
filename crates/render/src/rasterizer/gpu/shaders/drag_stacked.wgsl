@@ -30,7 +30,7 @@ fn retain_sheet(sheet:Sheet) {
     if(layers==WINDOW && !overflow &&
        (sample_order || cursor_order!=0u || (grid.words[grid.size.w+65u]&2u)==0u)){
         let start=layers;
-        let limit=cell_depth+select(0.,block_entry,sample_order)-6.;
+        let limit=cell_depth-6.;
         while(layers>0u && load_sheet(head).key<limit){
             retire();
         }
