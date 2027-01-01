@@ -41,6 +41,15 @@ impl Hash for Geometry<'_> {
 // A cell sheared along the dominant axis reaches only the central 3x3
 // slots of the 7x7 search window. Overhangs use the wider offsets alone.
 type Tables = [Vec<u64>; 9];
+const SLOT: [usize; 49] = {
+    let mut map = [9; 49];
+    let mut i = 0;
+    while i < 9 {
+        map[16 + i / 3 * 7 + i % 3] = i;
+        i += 1;
+    }
+    map
+};
 const BUDGET: usize = 4 << 20;
 const HEADER: usize = 2 * size_of::<Tables>() + 3 * size_of::<Footprint>() + 64;
 
@@ -60,13 +69,13 @@ pub(super) struct Masks<'a> {
 impl Masks<'_> {
     pub(super) fn record(&mut self, slot: usize, phase: usize) {
         let Some(bins) = self.bins else { return };
-        let i = (slot / 7 - 2) * 3 + slot % 7 - 2;
+        let i = SLOT[slot];
         self.slots |= 1 << i;
         let bin = bins.index(phase);
         if bin < bins.width {
             let table = &mut self.tables[i];
             if table.is_empty() {
-                table.resize(bins.width, 0);
+                *table = vec![0; bins.width];
             }
             table[bin] |= 1 << self.face.min(63);
         }
@@ -96,11 +105,7 @@ impl Bins {
     }
     #[inline]
     pub(super) fn faces(&self, key: Key, slot: usize, bin: usize) -> u64 {
-        let (x, y) = (slot % 7, slot / 7);
-        if !(2..=4).contains(&x) || !(2..=4).contains(&y) {
-            return 0;
-        }
-        let i = (y - 2) * 3 + x - 2;
+        let i = SLOT[slot];
         if bin >= self.width {
             return if key.slots & (1 << i) != 0 {
                 u64::MAX
@@ -108,8 +113,9 @@ impl Bins {
                 0
             };
         }
-        self.masks[key.index as usize][i]
-            .get(bin)
+        self.masks[key.index as usize]
+            .get(i)
+            .and_then(|t| t.get(bin))
             .copied()
             .unwrap_or(0)
     }
@@ -203,13 +209,22 @@ pub(super) fn build(g: &mut Grid, extent: f64) {
         (masks.tables, masks.slots, gap, own)
     };
     if g.bins.empty() {
-        // No directory fits. Equivalent slot unions can share one packet
-        // code; every model keeps its own nine bits without an allocation.
+        // Retain local grouping even without a directory. These tags only
+        // choose packet grouping: a collision still uses global offsets
+        // and checks the actual owner's inline slots.
         workers.for_each_mut(&mut models, |m| {
             if m.masked {
                 let (_, slots, gap, _) = project(m);
                 m.masks.slots = slots;
-                m.shape = if gap { slots + 1 } else { 0 };
+                m.shape = if gap {
+                    let mut tag = std::hash::DefaultHasher::new();
+                    for f in &m.faces {
+                        f.vertices.map(|p| p.map(f32::to_bits)).hash(&mut tag);
+                    }
+                    1 + (tag.finish() % 32767) as u16
+                } else {
+                    0
+                };
             }
         });
     } else {

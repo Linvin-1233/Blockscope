@@ -168,7 +168,10 @@ impl Packet {
                     let phase = (ix as usize & (N - 1)) + N * (iy as usize & (N - 1));
                     let bin = g.bins.index(phase);
                     let mut slots = if footprint.is_some() {
-                        offsets.get(bin).copied().unwrap_or(g.offsets[phase])
+                        offsets
+                            .get(bin)
+                            .copied()
+                            .unwrap_or_else(|| g.offsets[phase])
                     } else {
                         offsets[phase]
                     };
