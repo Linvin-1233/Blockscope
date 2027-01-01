@@ -1,6 +1,7 @@
 mod band;
 mod candidate;
 mod dda;
+mod limits;
 mod output;
 #[cfg(windows)]
 mod placement;
@@ -124,8 +125,8 @@ pub(crate) struct RenderArgs {
     /// CPU projection precision: exact (default) or fast.
     #[arg(long, default_value = "exact", value_name = "PRECISION")]
     precision: String,
-    /// Supersampling factor: 1, 2, 3, or 4.
-    #[arg(long, default_value_t = 2, value_name = "N")]
+    /// 1–4. Higher gives smoother edges but takes longer. Image dimensions stay the same.
+    #[arg(long, visible_alias = "ss", default_value_t = 2, value_name = "N")]
     supersample: u32,
     /// Worker threads; 0 selects automatically.
     #[arg(long, default_value_t = 0, value_name = "N")]
@@ -271,8 +272,8 @@ pub(crate) fn run(mut args: RenderArgs) -> Result<(), CliError> {
             options
         })
         .collect();
-    for options in &view_options {
-        options.validate().map_err(CliError::from)?;
+    for options in &mut view_options {
+        limits::validate(options, &args)?;
     }
 
     let progress = Progress::new(args.json);
@@ -311,6 +312,9 @@ pub(crate) fn run(mut args: RenderArgs) -> Result<(), CliError> {
         .as_ref()
         .and_then(|d| d.band_rows)
         .or(args.band_rows);
+    if let Some(rows) = band_rows {
+        limits::check_band(&view_options[0], rows)?;
+    }
 
     let limits = mesh_limits(args.limits.force_limits);
 
@@ -392,6 +396,12 @@ pub(crate) fn run(mut args: RenderArgs) -> Result<(), CliError> {
             preparation.mesh,
         )?;
         drop(backend_timing);
+        if band_rows.is_none()
+            && limits::large(&view_options[0])
+            && !crate::can_pull(&prepared, backend)
+        {
+            return Err(limits::buffer_limit("This streaming mode"));
+        }
         if view_count > 1 && backend == RenderBackend::Cpu && band_rows.is_none() {
             prepared.prepare_views();
         }

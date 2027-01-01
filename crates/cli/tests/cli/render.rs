@@ -1,6 +1,38 @@
 use super::*;
 
 #[test]
+fn local_supersampling_reaches_4096_without_disabling_other_limits() {
+    let missing = "missing.litematic";
+    for flags in [
+        vec!["--size", "4096"],
+        vec!["--size", "4096", "--ss", "4"],
+        vec!["--size", "4096", "--backend", "dda", "--ss", "4"],
+    ] {
+        let result = run(&[&[missing][..], &flags].concat());
+        assert_eq!(result.status.code(), Some(2));
+        let err = String::from_utf8_lossy(&result.stderr);
+        assert!(err.contains("IO_ERROR"), "{err}");
+    }
+    for extra in [["--stream-mesh", "off"], ["--backend", "gpu"]] {
+        let result = run(&[missing, "--size", "4096", extra[0], extra[1]]);
+        let err = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            err.contains("OUTPUT_TOO_LARGE") && err.contains("--supersample 1"),
+            "{err}"
+        );
+    }
+    let result = run(&[missing, "--size", "5000"]);
+    let err = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        err.contains("5000x5000") && err.contains("33") && err.contains("4096"),
+        "{err}"
+    );
+    let help = run(&["-h"]);
+    let text = String::from_utf8_lossy(&help.stdout);
+    assert!(text.contains("--supersample") && text.contains("--ss") && text.contains("smoother"));
+}
+
+#[test]
 fn render_rejects_too_many_views_before_reading_the_file() {
     let views = std::iter::repeat_n("45", 65).collect::<Vec<_>>().join(",");
     let output = run(&["missing.litematic", "--views", &views]);

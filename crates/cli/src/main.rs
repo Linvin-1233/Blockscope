@@ -249,6 +249,7 @@ fn main() -> ExitCode {
                 "file"
                     | "output"
                     | "size"
+                    | "supersample"
                     | "client_jar"
                     | "resource_pack"
                     | "yaw"
