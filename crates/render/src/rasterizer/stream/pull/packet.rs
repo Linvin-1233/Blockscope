@@ -5,6 +5,7 @@ pub(super) mod columns;
 pub(super) mod entities;
 mod reverse;
 mod walk;
+mod water;
 const PREFIX: usize = 64;
 
 #[derive(Clone, Copy)]
@@ -254,6 +255,9 @@ impl Packet {
         }
     }
     fn extras<'a>(&mut self, g: &Grid<'a>, s: &mut Stats, surfaces: &mut surfaces::Cache<'a>) {
+        if self.shape != 0 && g.footprints[self.shape as usize - 1].key.waterlogged {
+            self.water(g, s, surfaces);
+        }
         if let Some(extra) = &g.overhangs {
             self.active.fill(u32::MAX);
             for (p, id) in extra.at(self.origin, self.w, self.h) {
@@ -299,28 +303,52 @@ impl Packet {
         // Fluid heights affect vertices, not the six axis normals. If the
         // camera-facing neighbors all contain this fluid there is no surface
         // to build, even when the levels in those columns differ.
-        if m.pure_water.is_some()
+        let split = m.waterlogged && self.shape != 0 && self.shape == m.shape;
+        let covered = (m.pure_water.is_some() || m.waterlogged && !split)
             && g.camera.forward().into_iter().enumerate().all(|(axis, d)| {
                 if d == 0. {
                     return true;
                 }
                 let mut q = p;
                 q[axis] -= d.signum() as i64;
-                g.lookup(q)
-                    .is_some_and(|other| g.models[other].pure_water == m.pure_water)
-            })
-        {
+                g.lookup(q).is_some_and(|other| {
+                    let neighbor = &g.models[other];
+                    if m.waterlogged {
+                        neighbor.waterlogged || neighbor.pure_water == Some(true)
+                    } else {
+                        neighbor.pure_water == m.pure_water
+                    }
+                })
+            });
+        if covered && !m.waterlogged {
             return;
         }
-        if !m.dynamic && g.suppressed.is_some_and(|set| set.contains(&p)) {
+        let dynamic = m.dynamic && !covered && !split;
+        if !dynamic && g.suppressed.is_some_and(|set| set.contains(&p)) {
             return;
         }
-        let (faces, rejected) = if m.dynamic {
+        let (faces, rejected) = if dynamic {
             mask = u64::MAX;
-            surfaces.faces(g, p)
+            surfaces.faces(g, p, None)
         } else {
             (m.faces.as_slice(), [0; 3])
         };
+        self.draw_faces::<SINGLE, REVERSE>(g, p, id, mask, s, faces, rejected, dynamic);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_faces<const SINGLE: bool, const REVERSE: bool>(
+        &mut self,
+        g: &Grid,
+        p: Pos,
+        id: usize,
+        mut mask: u64,
+        s: &mut Stats,
+        faces: &[Face],
+        rejected: [u64; 3],
+        dynamic: bool,
+    ) {
+        let m = &g.models[id];
         let center = g.camera.project(p.map(|v| v as f64));
         let pad = g.camera.scale() * g.margin + 0.00001;
         let x0 = self.origin[0] - center[0] - pad;
@@ -337,7 +365,7 @@ impl Packet {
                 }
             }
             let Some(f) = faces.get(i) else { break };
-            let face = i;
+            let face = i + if m.waterlogged && !dynamic { 6 } else { 0 };
             if i >= 63 {
                 i += 1;
             }
@@ -368,7 +396,7 @@ impl Packet {
                 projected
             };
             let quad_plane = crate::depth::Plane::through(&vertices, &g.camera);
-            let mut colors = m.dynamic.then_some(f.colors);
+            let mut colors = dynamic.then_some(f.colors);
             for (tri, ix) in [[0, 1, 2], [0, 2, 3]].into_iter().enumerate() {
                 let [a, b, c] = ix.map(|j| points[j]);
                 let area = edge(a, b, c);

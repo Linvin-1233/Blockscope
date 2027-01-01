@@ -81,9 +81,11 @@ impl Space {
             })
             .collect();
         let narrow = g.models.iter().any(|m| m.shape != 0);
+        let water = g.footprints.iter().any(|f| f.key.waterlogged);
         let mixed = narrow
             && (g.bins.empty()
                 || g.footprints.len() > 1
+                || water && g.models.iter().any(|m| !m.waterlogged)
                 || g.models.iter().any(|m| class(m) == BROAD));
         let radii: Vec<_> = if mixed || g.radius.iter().any(|&r| r > 0.50001) {
             (0..across * down).map(|_| AtomicU16::new(0)).collect()
@@ -118,6 +120,7 @@ impl Space {
                         }
                     }
                 }
+                split |= water && class(m) == 0;
             }
             let a = g.axis;
             let end = r.max_exclusive().unwrap();
@@ -195,7 +198,25 @@ impl Space {
                         class(m)
                     };
                 }
-                if g.single_fraction == 1.
+                if water {
+                    let holes = r.used_palette().any(|(i, _)| classes[i] == 0);
+                    project_shapes(&workers, r, &classes, |lo, hi, mut id| {
+                        let pad = if id > BROAD { padding(id) } else { [0.; 3] };
+                        // Certify water only around wet owners. Air must not
+                        // widen the depth or footprint of a sparse packet.
+                        if id < BROAD && g.footprints[id as usize - 1].key.waterlogged {
+                            if holes && !surrounded(r, &classes, lo, hi, id) {
+                                id = BROAD;
+                            }
+                            project(lo, hi, pad, id);
+                        } else if holes {
+                            project(lo, hi, pad, id);
+                        } else {
+                            let min = std::array::from_fn(|j| (lo[j] - 1).max(r.origin[j]));
+                            project(min, hi.map(|v| v + 1), pad, id);
+                        }
+                    });
+                } else if g.single_fraction == 1.
                     && pad == [0.; 3]
                     && r.used_palette().all(|(i, _)| classes[i] != 0)
                 {
@@ -296,6 +317,23 @@ impl Space {
             }
         }
     }
+}
+
+fn surrounded(r: &Region, classes: &[u16], lo: Pos, hi: Pos, id: u16) -> bool {
+    let range = |i: usize| {
+        (lo[i] - r.origin[i] - 1).max(0)..(hi[i] - r.origin[i] + 1).min(i64::from(r.size[i]))
+    };
+    for y in range(1) {
+        for z in range(2) {
+            let start = (y * i64::from(r.size[2]) + z) * i64::from(r.size[0]);
+            for x in range(0) {
+                if classes[r.states.get((start + x) as u64) as usize] != id {
+                    return false;
+                }
+            }
+        }
+    }
+    true
 }
 
 // In a full page with no overhangs, depth and radius are already known.

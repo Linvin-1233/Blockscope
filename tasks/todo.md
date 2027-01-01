@@ -1,6 +1,8 @@
 ## Waterlogged models
 
-- [ ] B1: Keep gaps between submerged posts cheap to traverse.
+- [x] B1: Keep gaps between submerged posts cheap to traverse. The work test
+  visited 48,708 faces with water and 48,856 after one stone edit (282,195
+  before the change, without the edit).
 - [ ] B2: Preserve water surfaces, AO and draw order against main and mesh replay.
 - [ ] B3: Check single edits, mixed states and real scenes for performance and RSS changes.
 

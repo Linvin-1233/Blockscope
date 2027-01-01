@@ -46,6 +46,7 @@ struct Model<'a> {
     masked: bool,
     known: bool,
     dynamic: bool,
+    waterlogged: bool,
     pure_water: Option<bool>,
     faces: Vec<Face<'a>>,
     masks: bins::Key,
@@ -286,8 +287,10 @@ impl StreamingRenderer<'_> {
                 owned = catalog.resolve(s);
                 &owned
             };
-            let dynamic = blockscope_mesh::is_pure_fluid(s)
-                || (!b.occludes() && blockscope_mesh::needs_water_style(s))
+            let fluid = blockscope_mesh::is_pure_fluid(s);
+            let waterlogged = !fluid && !b.occludes() && blockscope_mesh::needs_water_style(s);
+            let dynamic = fluid
+                || waterlogged
                 || blockscope_mesh::EndPortalSurface::from_state(s)
                     == Some(blockscope_mesh::EndPortalSurface::Gateway);
             // A small, free-standing surface can leave an open ray through
@@ -295,8 +298,7 @@ impl StreamingRenderer<'_> {
             // Individual rays also need local offsets: a distant wide
             // shape must not expand the search around a thin owner.
             let porous = !axial
-                && scale < side as f64
-                && !dynamic
+                && (!dynamic || (waterlogged && scene.regions.len() == 1))
                 && !b.model.is_full_cube
                 && b.model.quads.iter().any(|q| q.cullface.is_none())
                 && b.model.quads.iter().all(|q| {
@@ -314,8 +316,8 @@ impl StreamingRenderer<'_> {
                 masked: (use_phases || porous) && g.margin < 0.01,
                 known: b.known,
                 dynamic,
-                pure_water: blockscope_mesh::is_pure_fluid(s)
-                    .then(|| blockscope_mesh::needs_water_style(s)),
+                waterlogged,
+                pure_water: fluid.then(|| blockscope_mesh::needs_water_style(s)),
                 faces: vec![],
                 masks: bins::Key::default(),
                 solid: !s.is_air() && b.occludes(),
@@ -323,6 +325,19 @@ impl StreamingRenderer<'_> {
             };
             if !s.is_air() {
                 m.prepare(&g, b);
+            }
+            // A packet may span the entire model even when it covers less
+            // than a block. Use its projected geometry at close range.
+            if porous && scale >= side as f64 {
+                m.masked &= (0..2).all(|j| {
+                    let (lo, hi) = m
+                        .faces
+                        .iter()
+                        .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), f| {
+                            (lo.min(f.bounds[j]), hi.max(f.bounds[j + 2]))
+                        });
+                    hi - lo < side as f64
+                });
             }
             m.local = m.radius.iter().any(|&r| r > 1.5);
             m.in_grid = !m.local && (dynamic || !m.faces.is_empty());
@@ -334,7 +349,7 @@ impl StreamingRenderer<'_> {
                 // Phase masks use their final bit for the entire suffix.
                 && (!axial || m.faces.len() <= u64::BITS as usize)
                 && m.faces.iter().all(|f| !f.glass && f.portal.is_none());
-            m.shape = u16::from(m.masked && porous && m.repeatable);
+            m.shape = u16::from(m.masked && porous && (m.repeatable || waterlogged));
             if use_phases && g.margin < 0.01 && !contained && !m.local {
                 for (r, old) in m.radius.iter().zip(&mut fallback) {
                     *old = r.max(*old);

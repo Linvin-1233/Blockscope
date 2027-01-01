@@ -184,7 +184,9 @@ impl Packet {
                         if !m.in_grid {
                             continue;
                         }
-                        let mask = if m.masked {
+                        let mask = if m.masked
+                            && (!m.waterlogged || self.shape == m.shape && m.shape != 0)
+                        {
                             g.bins.faces(m.masks, slot, bin)
                         } else {
                             u64::MAX

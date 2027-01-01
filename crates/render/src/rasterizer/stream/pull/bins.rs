@@ -57,6 +57,7 @@ const HEADER: usize = 2 * size_of::<Tables>() + 3 * size_of::<Footprint>() + 64;
 pub(super) struct Key {
     index: u32,
     slots: u16,
+    pub(super) waterlogged: bool,
 }
 
 #[derive(Default)]
@@ -171,7 +172,7 @@ impl Bins {
 // Reserve only slots reached by the projected bounding rectangle. A
 // full bin covers the triangle padding (3 * margin + 0.01 / N).
 fn table_count(g: &Grid, model: &Model) -> usize {
-    if model.dynamic {
+    if model.dynamic && model.shape == 0 {
         return 9;
     }
     let a = g.axis;
@@ -250,6 +251,7 @@ pub(super) fn build(g: &mut Grid, extent: f64) {
             let key = Key {
                 index: index as u32,
                 slots,
+                waterlogged: models[i].waterlogged,
             };
             let footprint = gap
                 .then(|| Footprint::new(g, own, extent, key))
@@ -274,6 +276,14 @@ pub(super) fn build(g: &mut Grid, extent: f64) {
     }
     g.models = models;
     g.offsets = offsets.into_inner().unwrap();
+    // Mixed rays still need every possible water surface.
+    if g.models.iter().any(|m| m.waterlogged && m.masked) {
+        let mut cell = [0; PHASES];
+        Masks::default().include_cell(g, [0.50001; 3], &mut cell);
+        for (offset, bits) in g.offsets.iter_mut().zip(cell) {
+            *offset |= bits;
+        }
+    }
     if g.bins.width < N {
         // A mixed packet has no common footprint. Missing bins use its
         // geometric unit-cell stencil; distant models cannot widen it.

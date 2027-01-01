@@ -300,8 +300,60 @@ impl SurfaceScratch {
         catalog: &SurfaceCatalog,
         origin: [i32; 3],
         local: [i32; 3],
+        lookup: impl FnMut([i32; 3]) -> Option<[u32; 2]>,
+    ) -> impl Iterator<Item = (&Quad, [[f32; 3]; 4], [f32; 3])> {
+        self.prepare(catalog, origin, local, lookup);
+        emit_cell(
+            &mut self.page,
+            &self.grid,
+            &catalog.tables,
+            local.map(|p| (p + 1) as usize),
+            PageMode::Build,
+            &mut None,
+            false,
+        )
+        .expect("unbounded cell surface");
+        self.quads()
+    }
+
+    /// Only the water layer, for callers submitting the model independently.
+    pub fn water_layer(
+        &mut self,
+        catalog: &SurfaceCatalog,
+        world: [i32; 3],
         mut lookup: impl FnMut([i32; 3]) -> Option<[u32; 2]>,
     ) -> impl Iterator<Item = (&Quad, [[f32; 3]; 4], [f32; 3])> {
+        let origin = world.map(|p| p.div_euclid(16) * 16);
+        let local = world.map(|p| p.rem_euclid(16));
+        self.prepare(catalog, origin, local, |neighbor| {
+            lookup(std::array::from_fn(|i| origin[i] + neighbor[i]))
+        });
+        let cell = local.map(|p| (p + 1) as usize);
+        let tables = &catalog.tables;
+        if let Some(block) = tables.block(self.grid.get(cell)).filter(|b| b.waterlogged) {
+            fluid::emit_fluid_block(
+                &mut self.page,
+                &self.grid,
+                tables,
+                PageGrid::local_index(cell),
+                local.map(|v| v as f32),
+                tables.water_style().unwrap(),
+                block.fluid.unwrap(),
+                PageMode::Build,
+                0,
+            )
+            .expect("unbounded water layer");
+        }
+        self.quads()
+    }
+
+    fn prepare(
+        &mut self,
+        catalog: &SurfaceCatalog,
+        origin: [i32; 3],
+        local: [i32; 3],
+        mut lookup: impl FnMut([i32; 3]) -> Option<[u32; 2]>,
+    ) {
         let page = &mut self.page;
         page.quads.clear();
         page.float_positions.clear();
@@ -321,16 +373,10 @@ impl SurfaceScratch {
                 }
             }
         }
-        emit_cell(
-            page,
-            &self.grid,
-            &catalog.tables,
-            local.map(|p| (p + 1) as usize),
-            PageMode::Build,
-            &mut None,
-            false,
-        )
-        .expect("unbounded cell surface");
+    }
+
+    fn quads(&self) -> impl Iterator<Item = (&Quad, [[f32; 3]; 4], [f32; 3])> {
+        let page = &self.page;
         page.quads.iter().map(|q| {
             (
                 q,

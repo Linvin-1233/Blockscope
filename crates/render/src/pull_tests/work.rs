@@ -102,7 +102,11 @@ fn gaps_between_posts_do_not_keep_whole_packets_alive() {
         values[0] = first;
         let post = BlockStateKey::new(
             "test:posts",
-            [("waterlogged".into(), if wet { "true" } else { "false" }.into())].into(),
+            [(
+                "waterlogged".into(),
+                if wet { "true" } else { "false" }.into(),
+            )]
+            .into(),
         );
         let scene = support::scene(vec![support::region_states(
             "posts",
