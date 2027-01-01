@@ -2,6 +2,7 @@ use super::*;
 
 impl Packet {
     // Heights change vertices but leave the six axis normals fixed.
+    #[inline(always)]
     pub(super) fn covered(&self, g: &Grid, p: Pos, m: &Model) -> bool {
         if m.waterlogged && self.shape != 0 && self.shape == m.shape {
             return true;
@@ -94,7 +95,7 @@ impl Packet {
                     s.cells += 1;
                     let (faces, rejected) = surfaces.faces(g, p, Some(edges));
                     if self.reverse {
-                        self.draw_faces::<false, true>(
+                        self.draw_faces::<false, true, true>(
                             g,
                             p,
                             id,
@@ -102,10 +103,9 @@ impl Packet {
                             s,
                             faces,
                             rejected,
-                            true,
                         );
                     } else {
-                        self.draw_faces::<false, false>(
+                        self.draw_faces::<false, false, true>(
                             g,
                             p,
                             id,
@@ -113,7 +113,6 @@ impl Packet {
                             s,
                             faces,
                             rejected,
-                            true,
                         );
                     }
                 }

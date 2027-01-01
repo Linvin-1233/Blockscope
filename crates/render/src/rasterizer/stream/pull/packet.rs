@@ -310,7 +310,7 @@ impl Packet {
                     None
                 };
                 let (faces, rejected) = surfaces.faces(g, p, key);
-                self.draw_faces::<SINGLE, REVERSE>(g, p, id, u64::MAX, s, faces, rejected, true);
+                self.draw_faces::<SINGLE, REVERSE, true>(g, p, id, u64::MAX, s, faces, rejected);
             }
             if !m.waterlogged {
                 return;
@@ -325,11 +325,11 @@ impl Packet {
         if g.suppressed.is_some_and(|set| set.contains(&p)) {
             return;
         }
-        self.draw_faces::<SINGLE, REVERSE>(g, p, id, mask, s, &m.faces, [0; 3], false);
+        self.draw_faces::<SINGLE, REVERSE, false>(g, p, id, mask, s, &m.faces, [0; 3]);
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn draw_faces<const SINGLE: bool, const REVERSE: bool>(
+    fn draw_faces<const SINGLE: bool, const REVERSE: bool, const DYNAMIC: bool>(
         &mut self,
         g: &Grid,
         p: Pos,
@@ -338,7 +338,6 @@ impl Packet {
         s: &mut Stats,
         faces: &[Face],
         rejected: [u64; 3],
-        dynamic: bool,
     ) {
         let m = &g.models[id];
         let center = g.camera.project(p.map(|v| v as f64));
@@ -357,7 +356,7 @@ impl Packet {
                 }
             }
             let Some(f) = faces.get(i) else { break };
-            let face = i + if m.waterlogged && !dynamic { 6 } else { 0 };
+            let face = i + if m.waterlogged && !DYNAMIC { 6 } else { 0 };
             if i >= 63 {
                 i += 1;
             }
@@ -388,11 +387,11 @@ impl Packet {
                 projected
             };
             let quad_plane = crate::depth::Plane::through(&vertices, &g.camera);
-            let flat = !dynamic && (!f.ao || f.cull.is_none());
+            let flat = !DYNAMIC && (!f.ao || f.cull.is_none());
             let mut colors = if flat {
                 Some([f.colors[3]; 4])
             } else {
-                dynamic.then_some(f.colors)
+                DYNAMIC.then_some(f.colors)
             };
             for (tri, ix) in [[0, 1, 2], [0, 2, 3]].into_iter().enumerate() {
                 let [a, b, c] = ix.map(|j| points[j]);
