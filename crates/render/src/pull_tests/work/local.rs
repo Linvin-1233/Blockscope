@@ -123,6 +123,65 @@ fn different_corner_shapes_keep_post_work_independent_of_palette_order() {
     }
 }
 
+#[test]
+fn wide_corner_does_not_expand_distant_candidates_when_bins_run_out() {
+    struct Posts;
+    impl BlockCatalog for Posts {
+        fn resolve(&self, state: &BlockStateKey) -> ResolvedBlock {
+            let mut b = ColorBlockCatalog::default().resolve(state);
+            let model = Arc::make_mut(&mut b.model);
+            model.is_full_cube = false;
+            let height = state
+                .name
+                .strip_prefix("test:p")
+                .map(|s| (6. + s.parse::<f32>().unwrap() / 4096.) / 16.);
+            for q in &mut model.quads {
+                q.cullface = None;
+                for [x, y, z] in &mut q.vertices {
+                    if let Some(h) = height {
+                        *x = 7. + *x / 8.;
+                        *z = 7. + *z / 8.;
+                        *y *= h;
+                    } else {
+                        *y *= 0.5;
+                    }
+                }
+            }
+            b
+        }
+    }
+    for (n, w, h, yaw, elevation) in [(2000, 417, 316, 38.7, 26.1), (6241, 503, 377, 45., 30.)] {
+        let mut palette: Vec<_> = (0..=n)
+            .map(|i| BlockStateKey::simple(format!("test:p{i}")))
+            .collect();
+        palette.push(BlockStateKey::simple("test:wide"));
+        let sample = |wide: usize| {
+            let mut cells = vec![0; 64 * 24 * 64];
+            for i in 0..n + wide {
+                cells[(i / 400 * 64 + i / 20 % 20) * 64 + i % 20] = i as u32 + 1;
+            }
+            let scene = support::scene(vec![support::region_states(
+                "posts",
+                [-31, -11, -37],
+                [64, 24, 64],
+                &palette,
+                &cells,
+            )]);
+            let mut o = view(w, h);
+            o.yaw = yaw;
+            o.elevation = elevation;
+            StreamingRenderer::pull(&scene, &o, &Posts, &TextureSet::new(), None).unwrap();
+            let [cells, faces, tests, ..] = WORK.get();
+            [cells, faces, tests]
+        };
+        let before = sample(0);
+        let after = sample(1);
+        for (a, b) in before.into_iter().zip(after) {
+            assert!(b <= a + 8192, "{n}: {before:?} -> {after:?}");
+        }
+    }
+}
+
 fn models() -> (tempfile::TempDir, blockscope_material::MaterialSet) {
     let dir = tempfile::tempdir().unwrap();
     support::cutout_pack(dir.path());
