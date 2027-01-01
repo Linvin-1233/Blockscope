@@ -93,6 +93,7 @@ impl SignGeometry {
     }
 
     /// Transform upright offsets around the renderer origin at the block center.
+    #[inline]
     pub fn transform_point(&self, mut p: [f32; 3]) -> [f32; 3] {
         if self.wall && !self.hanging {
             p[1] -= 5.0;
@@ -115,6 +116,7 @@ impl SignGeometry {
         self.rotate([n[0], -n[1], -n[2]])
     }
 
+    #[inline]
     fn rotate(&self, p: [f32; 3]) -> [f32; 3] {
         let (s, c) = self.sin_cos;
         [c * p[0] + s * p[2], p[1], -s * p[0] + c * p[2]]

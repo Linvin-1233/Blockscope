@@ -1,12 +1,38 @@
 use crate::EntityMeshError;
 use crate::block_entity::{BlockDetailOwners, block_detail_owners, dispatch_state, version};
 use crate::diagnostics::{EntityMeshDiagnostic, MISSING_TEXT};
+#[cfg(test)]
 use crate::quad::EntityQuad;
-use blockscope_mesh::{NO_TEXTURE, Rgba, SignGeometry};
+use blockscope_mesh::{Rgba, SignGeometry};
 use blockscope_nbt::{NbtCompound, NbtValue};
 use blockscope_scene::{BlockEntity, Region, Scene};
 use blockscope_text::{TextComponent, TextOptions, TextRenderer, TextSnapshot, TextStyle};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
+
+mod layout;
+pub(crate) use layout::SignText;
+
+const MAX_LINES: usize = 256;
+static EMPTY_LINE: NbtValue = NbtValue::String(String::new());
+
+// Raw strings can be JSON; a compound's `text` field is always literal. Rich
+// compounds retain the full NBT parsing path rather than lossy string keys.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum LineKey<'a> {
+    Raw(&'a str),
+    Literal(&'a str),
+}
+
+fn line_key(value: &NbtValue) -> Option<LineKey<'_>> {
+    match value {
+        NbtValue::String(raw) => Some(LineKey::Raw(raw)),
+        NbtValue::Compound(fields) if fields.len() == 1 => match fields.get("text") {
+            Some(NbtValue::String(text)) => Some(LineKey::Literal(text)),
+            _ => None,
+        },
+        _ => None,
+    }
+}
 
 pub(crate) fn has_text_tags(data: &NbtCompound) -> bool {
     [
@@ -125,19 +151,28 @@ pub(crate) fn sign_fonts(
     for (v, h) in workers.map(jobs, |_, (index, r, blocks)| {
         let mut visible = BTreeSet::new();
         let mut hidden = BTreeSet::new();
+        let mut visible_lines = HashSet::new();
+        let mut hidden_lines = HashSet::new();
         let v = version(scene, r);
         for b in blocks {
             if sign_at(r, b, v).is_none() {
                 continue;
             }
-            let fonts = if owners.owns(index, b.world_pos(r.origin)) {
-                &mut visible
+            let (fonts, seen) = if owners.owns(index, b.world_pos(r.origin)) {
+                (&mut visible, &mut visible_lines)
             } else {
-                &mut hidden
+                (&mut hidden, &mut hidden_lines)
             };
             for back in [false, true] {
-                for component in components(&b.data, back).0 {
-                    collect_component_fonts(&component, fonts);
+                let side = components_with_reads(&b.data, back, |_| {});
+                for line in side.lines() {
+                    // Inherited dye and glow cannot change the requested font IDs.
+                    if let Some(key) = line_key(line)
+                        && !seen.insert(key)
+                    {
+                        continue;
+                    }
+                    collect_component_fonts(&side.component(line), fonts);
                 }
             }
         }
@@ -152,16 +187,13 @@ pub(crate) fn sign_fonts(
     (visible, hidden)
 }
 
-fn components(data: &NbtCompound, back: bool) -> (Vec<TextComponent>, bool, u32) {
-    components_with_reads(data, back, |_| {})
-}
-
 pub(crate) fn missing_sign_font_diagnostics(
     scene: &Scene,
     text: &TextSnapshot,
 ) -> Vec<EntityMeshDiagnostic> {
     let mut diagnostics = Vec::new();
     let options = TextOptions::default();
+    let mut unavailable = HashMap::new();
     for region in &scene.regions {
         let v = version(scene, region);
         for (index, record) in region.block_entities.iter().enumerate() {
@@ -170,12 +202,23 @@ pub(crate) fn missing_sign_font_diagnostics(
             }
             let mut fields = Vec::new();
             for back in [false, true] {
-                let (key, side) = saved_side(&record.data, back);
-                for (row, line) in components(&record.data, back).0.iter().enumerate() {
-                    if text.uses_unavailable_font(line, &options) {
-                        with_line_path(side.map(|_| key), row, |path| {
-                            fields.push(path.to_string())
+                let side = components_with_reads(&record.data, back, |_| {});
+                for (row, line) in side.lines().enumerate() {
+                    let key = line_key(line).map(|key| (key, side.color));
+                    let missing = key
+                        .and_then(|k| unavailable.get(&k).copied())
+                        .unwrap_or_else(|| {
+                            let missing =
+                                text.uses_unavailable_font(&side.component(line), &options);
+                            if let Some(key) = key
+                                && unavailable.len() < MAX_LINES
+                            {
+                                unavailable.insert(key, missing);
+                            }
+                            missing
                         });
+                    if missing {
+                        with_line_path(side.key, row, |path| fields.push(path.to_string()));
                     }
                 }
             }
@@ -226,14 +269,60 @@ fn with_line_path(side: Option<&str>, row: usize, read: impl FnOnce(std::fmt::Ar
     }
 }
 
+pub(crate) struct SignSide<'a> {
+    key: Option<&'static str>,
+    lines: [Option<&'a NbtValue>; 4],
+    len: usize,
+    color: u32,
+    outline: Option<Rgba>,
+}
+
+impl<'a> SignSide<'a> {
+    fn lines(&self) -> impl Iterator<Item = &'a NbtValue> + '_ {
+        self.lines[..self.len]
+            .iter()
+            .map(|line| line.unwrap_or(&EMPTY_LINE))
+    }
+
+    fn component(&self, value: &NbtValue) -> TextComponent {
+        let style = TextStyle {
+            color: rgb_color(self.color),
+            ..Default::default()
+        };
+        TextComponent::from_nbt_with_style(value, &style)
+    }
+}
+
 pub(crate) fn components_with_reads(
     data: &NbtCompound,
     back: bool,
     mut read: impl FnMut(std::fmt::Arguments<'_>),
-) -> (Vec<TextComponent>, bool, u32) {
+) -> SignSide<'_> {
     let (key, side) = saved_side(data, back);
+    let mut lines = [None; 4];
+    let len = if let Some(side) = side {
+        if let Some(NbtValue::List(list)) = side.get("messages") {
+            for (dst, line) in lines.iter_mut().zip(&list.values) {
+                *dst = Some(line);
+            }
+            list.values.len().min(4)
+        } else {
+            0
+        }
+    } else if back {
+        0
+    } else {
+        lines = ["Text1", "Text2", "Text3", "Text4"].map(|k| data.get(k));
+        4
+    };
     if back && side.is_none() {
-        return (Vec::new(), false, 0);
+        return SignSide {
+            key: None,
+            lines,
+            len,
+            color: 0,
+            outline: None,
+        };
     }
     let (fields, color, glow) = if let Some(side) = side {
         (side, "color", "has_glowing_text")
@@ -270,34 +359,19 @@ pub(crate) fn components_with_reads(
             | ((u32::from(c.g) * 2 / 5) << 8)
             | (u32::from(c.b) * 2 / 5)
     };
-    let style = TextStyle {
-        color: rgb_color(if glowing { rgb } else { dark }),
-        ..Default::default()
-    };
-    let empty = NbtValue::String(String::new());
-    let values: Vec<_> = if let Some(side) = side {
-        match side.get("messages") {
-            Some(NbtValue::List(list)) => list.values.iter().take(4).map(Some).collect(),
-            _ => Vec::new(),
+    let key = side.map(|_| key);
+    for (row, &line) in lines[..len].iter().enumerate() {
+        if matches!(line, Some(NbtValue::String(_))) {
+            with_line_path(key, row, &mut read);
         }
-    } else {
-        (1..=4).map(|i| data.get(&format!("Text{i}"))).collect()
-    };
-    (
-        values
-            .into_iter()
-            .enumerate()
-            .map(|(i, v)| {
-                let component = TextComponent::from_nbt_with_style(v.unwrap_or(&empty), &style);
-                if matches!(v, Some(NbtValue::String(_))) {
-                    with_line_path(side.map(|_| key), i, &mut read);
-                }
-                component
-            })
-            .collect(),
-        glowing,
-        dark,
-    )
+    }
+    SignSide {
+        key,
+        lines,
+        len,
+        color: if glowing { rgb } else { dark },
+        outline: glowing.then(|| rgb_color(dark)),
+    }
 }
 
 fn rgb_color(rgb: u32) -> Rgba {
@@ -338,118 +412,14 @@ fn sign_quads(
     texture_offset: Option<u16>,
 ) -> SignOutput {
     let mut quads = Vec::new();
-    let missing_resources = try_sign_quads(
-        geometry,
-        data,
-        text,
-        texture_offset,
-        [0.; 3],
-        None,
-        |quad| {
+    let missing_resources = SignText::default()
+        .try_sign_quads(geometry, data, text, texture_offset, [0.0; 3], |quad| {
             quads.push(quad);
             Ok::<_, std::convert::Infallible>(())
-        },
-    )
-    .unwrap_or_else(|never| match never {});
+        })
+        .unwrap_or_else(|never| match never {});
     SignOutput {
         quads,
         missing_resources,
     }
-}
-
-pub(crate) fn try_sign_quads<E>(
-    geometry: SignGeometry,
-    data: &NbtCompound,
-    text: &TextSnapshot,
-    texture_offset: Option<u16>,
-    world: [f64; 3],
-    keep_side: Option<&(dyn Fn([f32; 3]) -> bool + Sync)>,
-    mut emit: impl FnMut(EntityQuad) -> Result<(), E>,
-) -> Result<bool, E> {
-    let options = TextOptions {
-        line_width: if geometry.hanging { 60.0 } else { 90.0 },
-        ..Default::default()
-    };
-    let resources = text.diagnostics();
-    let mut missing_resources = false;
-    for back in [false, true] {
-        // All glyphs and outline copies on this side have the same normal.
-        // A world translation leaves only the normalization step.
-        let normal = geometry
-            .model_normal([0., 0., if back { 1. } else { -1. }])
-            .map(f64::from);
-        let [x, y, z] = normal;
-        let length = (x * x + y * y + z * z).sqrt();
-        let normal = normal.map(|v| v / length);
-        if keep_side.is_some_and(|keep| !keep(normal.map(|v| v as f32))) {
-            continue;
-        }
-        let (lines, glowing, dark) = components(data, back);
-        for (row, line) in lines.iter().enumerate() {
-            // A sign displays only the first wrapped fragment of each saved line.
-            let diagnostics = text.try_for_each_quad(line, &options, Some(1), |layout, quad| {
-                let Some(offset) = texture_offset else {
-                    return Ok(());
-                };
-                let width = layout.lines[0].width;
-                let order = [3, 2, 1, 0];
-                let make = |dx: f32, dy: f32, depth: f32, color: Rgba| {
-                    let positions = order.map(|i| {
-                        let [x, y] = quad.vertices[i];
-                        let (x, y, z) = if geometry.hanging {
-                            (
-                                (x - width / 2.0 + dx) * 0.225,
-                                -5.12 - (y + row as f32 * 9.0 - 18.0 + dy) * 0.225,
-                                1.168 + depth,
-                            )
-                        } else {
-                            (
-                                (x - width / 2.0 + dx) / 6.0,
-                                16.0 / 3.0 - (y + row as f32 * 10.0 - 20.0 + dy) / 6.0,
-                                16.0 * 0.046666667 + depth,
-                            )
-                        };
-                        let local = geometry.transform_point([
-                            if back { -x } else { x },
-                            y,
-                            if back { -z } else { z },
-                        ]);
-                        std::array::from_fn(|a| f64::from(local[a]) / 16.0 + world[a])
-                    });
-                    EntityQuad::new(
-                        positions,
-                        normal,
-                        order.map(|i| quad.uv[i]),
-                        quad.texture.checked_add(offset).unwrap_or(NO_TEXTURE),
-                        color,
-                        quad.layer,
-                        false,
-                    )
-                };
-                if glowing {
-                    for (x, y) in [
-                        (-1., -1.),
-                        (-1., 0.),
-                        (-1., 1.),
-                        (0., -1.),
-                        (0., 1.),
-                        (1., -1.),
-                        (1., 0.),
-                        (1., 1.),
-                    ] {
-                        emit(make(x, y, -0.002, rgb_color(dark)))?;
-                    }
-                }
-                emit(make(0.0, 0.0, 0.0, quad.tint))
-            })?;
-            missing_resources |= diagnostics.missing_glyphs > 0
-                || diagnostics.font_errors > 0
-                || diagnostics.missing_textures > 0
-                || (diagnostics.glyphs_rendered > 0
-                    && (resources.font_errors > 0
-                        || resources.missing_textures > 0
-                        || resources.unsupported_providers > 0));
-        }
-    }
-    Ok(missing_resources)
 }

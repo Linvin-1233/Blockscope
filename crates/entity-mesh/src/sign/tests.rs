@@ -183,6 +183,137 @@ fn hanging_text_clips_at_sixty_pixels_instead_of_regular_ninety() {
 }
 
 #[test]
+fn glowing_sign_placement_matches_affine_translation_bit_for_bit() {
+    let (_dir, text) = text_snapshot();
+    let raw = r#"{"text":"A","italic":true}"#;
+    let mut side = NbtCompound::default();
+    side.insert("has_glowing_text".into(), NbtValue::Int(1));
+    side.insert(
+        "messages".into(),
+        NbtValue::List(blockscope_nbt::NbtList::new(
+            blockscope_nbt::NbtTagType::String,
+            vec![NbtValue::String(raw.into()); 4],
+        )),
+    );
+    let mut data = NbtCompound::default();
+    data.insert("front_text".into(), NbtValue::Compound(side.clone()));
+    data.insert("back_text".into(), NbtValue::Compound(side));
+    let layout = text.layout_first_line(&TextComponent::from_json(raw), &TextOptions::default());
+    let glyph = &layout.quads[0];
+    let world = [-1_234_567.0, 0.0, 999.0];
+    let mut cache = SignText::default();
+    for (name, property, value) in [
+        ("oak_sign", "rotation", "0"),
+        ("oak_sign", "rotation", "13"),
+        ("oak_wall_sign", "facing", "east"),
+        ("oak_hanging_sign", "rotation", "3"),
+        ("oak_wall_hanging_sign", "facing", "west"),
+    ] {
+        let state = BlockStateKey::new(name, [(property.into(), value.into())].into());
+        let geometry = SignGeometry::from_state(&state).unwrap();
+        let mut actual = Vec::new();
+        cache
+            .try_sign_quads(geometry, &data, &text, Some(7), world, |quad| {
+                actual.push(quad);
+                Ok::<_, ()>(())
+            })
+            .unwrap();
+        assert_eq!(actual.len(), 2 * 4 * 9);
+        for (i, quad) in actual.iter().enumerate() {
+            let back = i >= 36;
+            let row = (i / 9 % 4) as f32;
+            let (dx, dy) = [
+                (-1., -1.),
+                (-1., 0.),
+                (-1., 1.),
+                (0., -1.),
+                (0., 1.),
+                (1., -1.),
+                (1., 0.),
+                (1., 1.),
+                (0., 0.),
+            ][i % 9];
+            let depth = if i % 9 == 8 { 0.0 } else { -0.002 };
+            let mut reference = quad.clone();
+            reference.normal = geometry
+                .model_normal([0.0, 0.0, if back { 1. } else { -1. }])
+                .map(f64::from);
+            reference.positions = [3, 2, 1, 0].map(|v| {
+                let [x, y] = glyph.vertices[v];
+                let x = x - layout.lines[0].width / 2.0 + dx;
+                let [x, y, z] = if geometry.hanging {
+                    [
+                        x * 0.225,
+                        -5.12 - (y + row * 9.0 - 18.0 + dy) * 0.225,
+                        1.168 + depth,
+                    ]
+                } else {
+                    [
+                        x / 6.0,
+                        16.0 / 3.0 - (y + row * 10.0 - 20.0 + dy) / 6.0,
+                        16.0 * 0.046666667 + depth,
+                    ]
+                };
+                geometry
+                    .transform_point(if back { [-x, y, -z] } else { [x, y, z] })
+                    .map(|v| f64::from(v) / 16.0)
+            });
+            reference.transform(crate::Transform::translation(world));
+            assert_eq!(
+                quad.normal.map(f64::to_bits),
+                reference.normal.map(f64::to_bits)
+            );
+            assert_eq!(
+                quad.positions.map(|p| p.map(f64::to_bits)),
+                reference.positions.map(|p| p.map(f64::to_bits))
+            );
+            assert_eq!(quad.texture, glyph.texture + 7);
+        }
+    }
+}
+
+#[test]
+fn repeated_sign_lines_keep_visibility_tint_and_missing_glyphs_separate() {
+    let (_dir, text) = text_snapshot();
+    let mut cache = SignText::default();
+    let geometry = SignGeometry::from_state(&BlockStateKey::simple("oak_sign")).unwrap();
+    let mut data = NbtCompound::default();
+    data.insert("Text1".into(), NbtValue::String("AB".into()));
+    let mut blue = data.clone();
+    blue.insert("Color".into(), NbtValue::String("blue".into()));
+    for (data, offset, expected) in [
+        (&data, None, [0, 0, 0, 255]),
+        (&data, Some(0), [0, 0, 0, 255]),
+        (&blue, Some(5), [0, 0, 102, 255]),
+        (&data, Some(3), [0, 0, 0, 255]),
+    ] {
+        let mut quads = Vec::new();
+        let missing = cache
+            .try_sign_quads(geometry, data, &text, offset, [0.0; 3], |q| {
+                quads.push(q);
+                Ok::<_, ()>(())
+            })
+            .unwrap();
+        assert!(missing);
+        if let Some(offset) = offset {
+            assert_eq!(quads.len(), 2);
+            assert_eq!(quads[0].color, expected);
+            assert_eq!(
+                quads[0].texture,
+                text.layout(&TextComponent::literal("A"), &TextOptions::default())
+                    .quads[0]
+                    .texture
+                    + offset
+            );
+        } else {
+            assert!(quads.is_empty());
+        }
+    }
+    let failure = cache.try_sign_quads(geometry, &data, &text, Some(0), [0.0; 3], |_| Err("limit"));
+    assert_eq!(failure, Err("limit"));
+}
+
+#[test]
 fn unavailable_sign_glyph_is_reported_without_hiding_other_text() {
     let (_dir, text) = text_snapshot();
     let mut data = NbtCompound::default();
@@ -349,6 +480,37 @@ fn overlapping_sign_region(name: &str, block: &str, line: Option<&str>) -> Regio
 }
 
 #[test]
+fn cached_font_audit_distinguishes_literal_compounds_and_reports_each_saved_path() {
+    let (_dir, text) = text_snapshot();
+    let raw = r#"{"text":"A","font":"absent"}"#;
+    let mut region = overlapping_sign_region("mixed", "minecraft:oak_sign", Some(raw));
+    let record = &mut region.block_entities[0];
+    record
+        .data
+        .insert("Text3".into(), NbtValue::String(raw.into()));
+    let mut literal = NbtCompound::default();
+    literal.insert("text".into(), NbtValue::String(raw.into()));
+    let mut side = NbtCompound::default();
+    side.insert(
+        "messages".into(),
+        NbtValue::List(blockscope_nbt::NbtList::new(
+            blockscope_nbt::NbtTagType::Compound,
+            vec![NbtValue::Compound(literal)],
+        )),
+    );
+    record
+        .data
+        .insert("back_text".into(), NbtValue::Compound(side));
+    let scene = Scene::new(Default::default(), vec![region], vec![]).unwrap();
+    let diagnostics = missing_sign_font_diagnostics(&scene, &text);
+    assert_eq!(diagnostics.len(), 1);
+    assert_eq!(
+        diagnostics[0].message,
+        "block [0, 0, 0]: sign font unavailable at Text1, Text3"
+    );
+}
+
+#[test]
 fn overwritten_signs_keep_diagnostics_without_growing_bounds_or_using_geometry_budget() {
     use crate::{EntityContentOptions, EntityMeshLimits, prepare_entity_mesh};
     use blockscope_material::{AssetSource, MaterialSet};
@@ -394,6 +556,70 @@ fn overwritten_signs_keep_diagnostics_without_growing_bounds_or_using_geometry_b
                 && diagnostic.message.ends_with("at Text1")
         }));
     }
+}
+
+#[test]
+fn parallel_sign_stream_keeps_hidden_audit_and_splits_glowing_rows_in_order() {
+    use crate::{ScenePreparationOptions, prepare_scene_stream};
+    use blockscope_material::{AssetSource, MaterialSet};
+    use std::ops::ControlFlow;
+
+    let (dir, _) = text_snapshot();
+    let mut source = AssetSource::new();
+    source.add_dir(dir.path()).unwrap();
+    let materials = MaterialSet::open(source).unwrap();
+    let old = overlapping_sign_region(
+        "old",
+        "minecraft:oak_sign",
+        Some(r#"{"text":"A","font":"absent"}"#),
+    );
+    let mut visible = overlapping_sign_region("new", "minecraft:oak_sign", Some("AAAA"));
+    let mut sign = visible.block_entities.pop().unwrap();
+    sign.data.insert("GlowingText".into(), NbtValue::Byte(1));
+    visible.block_entities = vec![sign; 513];
+    let scene = Scene::new(Default::default(), vec![old, visible], vec![]).unwrap();
+    let prepare = |threads| {
+        prepare_scene_stream(
+            &scene,
+            Some(&materials),
+            &Default::default(),
+            ScenePreparationOptions {
+                threads,
+                ..Default::default()
+            },
+        )
+        .unwrap()
+    };
+    let serial = prepare(1);
+    let parallel = prepare(4);
+    assert_eq!(parallel.report.entities.quads, 513 * 4 * 9);
+    assert_eq!(parallel.report.entities, serial.report.entities);
+    assert_eq!(parallel.render_bounds, serial.render_bounds);
+    assert_eq!(parallel.report.diagnostics, serial.report.diagnostics);
+    assert!(
+        parallel
+            .report
+            .diagnostics
+            .iter()
+            .any(|d| d.region == "old")
+    );
+    let mut batches = Vec::new();
+    let flow = serial
+        .try_stream_supplement(|batch| {
+            batches.push(batch);
+            ControlFlow::<()>::Continue(())
+        })
+        .unwrap();
+    assert!(flow.is_continue());
+    let mut batches = batches.into_iter();
+    let flow = parallel
+        .try_stream_supplement(|batch| {
+            assert_eq!(batch, batches.next().unwrap());
+            ControlFlow::<()>::Continue(())
+        })
+        .unwrap();
+    assert!(flow.is_continue());
+    assert!(batches.next().is_none());
 }
 
 #[test]
