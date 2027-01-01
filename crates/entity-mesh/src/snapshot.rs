@@ -715,14 +715,14 @@ pub(crate) fn visit_records<const REPORT: bool, E: From<EntityMeshError>>(
                 text,
                 visible.then_some(offsets.text),
                 world,
-                |quad| {
+                |quad, extends| {
                     let origin = *origin.as_ref().map_err(Clone::clone)?;
-                    submit(
-                        origin,
-                        (&quad, FaceMode::Fixed),
-                        &mut statistics,
-                        &mut bounds,
-                    )
+                    if REPORT && extends {
+                        grow_bounds(&mut bounds, &quad.positions);
+                    }
+                    emit(record, origin, &quad, FaceMode::Fixed)?;
+                    statistics.add_quad(quad.layer);
+                    Ok::<_, E>(())
                 },
             )?;
             if REPORT && missing_resources {

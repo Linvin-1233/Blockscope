@@ -75,6 +75,9 @@ impl Pass<'_> {
         let mut faces = 0;
         let mut cpu = false;
         let mut portal = false;
+        let mut last_texture = None;
+        let check_textures =
+            self.textures.has_entity_texture_passes() || self.textures.has_effects();
         let mut finish = |run: Run<'_>| {
             if let Some((model, _)) = run.model {
                 model.finish(run.faces);
@@ -92,8 +95,13 @@ impl Pass<'_> {
             |record, origin, quad, mode| {
                 self.inputs.limits.check_quads(faces)?;
                 faces += 1;
-                cpu |= self.textures.entity_texture_pass(quad.texture).is_some();
-                portal |= self.textures.portal_inputs(quad.texture).is_some();
+                // Adjacent faces of a box or an outlined glyph usually use
+                // the same texture. Both capabilities are sticky for this pass.
+                if check_textures && last_texture != Some(quad.texture) {
+                    cpu |= self.textures.entity_texture_pass(quad.texture).is_some();
+                    portal |= self.textures.portal_inputs(quad.texture).is_some();
+                    last_texture = Some(quad.texture);
+                }
                 observe(origin, (!cpu && fixed_face(quad, mode)).then_some(quad));
                 if current
                     .as_ref()

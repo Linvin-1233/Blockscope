@@ -413,7 +413,7 @@ fn sign_quads(
 ) -> SignOutput {
     let mut quads = Vec::new();
     let missing_resources = SignText::default()
-        .try_sign_quads(geometry, data, text, texture_offset, [0.0; 3], |quad| {
+        .try_sign_quads(geometry, data, text, texture_offset, [0.0; 3], |quad, _| {
             quads.push(quad);
             Ok::<_, std::convert::Infallible>(())
         })

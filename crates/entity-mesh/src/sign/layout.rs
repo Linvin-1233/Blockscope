@@ -30,6 +30,8 @@ struct Line {
 }
 
 impl<'a> SignText<'a> {
+    // The second callback argument indicates whether the quad can extend
+    // the bounds of previously emitted vertices. Always submit every face.
     pub(crate) fn try_sign_quads<E>(
         &mut self,
         geometry: SignGeometry,
@@ -37,7 +39,7 @@ impl<'a> SignText<'a> {
         text: &TextSnapshot,
         texture_offset: Option<u16>,
         world: [f64; 3],
-        mut emit: impl FnMut(EntityQuad) -> Result<(), E>,
+        mut emit: impl FnMut(EntityQuad, bool) -> Result<(), E>,
     ) -> Result<bool, E> {
         let mut options = None;
         let mut missing = false;
@@ -144,7 +146,7 @@ impl Face {
         quad: &TextQuad,
         width: f32,
         offset: u16,
-        emit: &mut impl FnMut(EntityQuad) -> Result<(), E>,
+        emit: &mut impl FnMut(EntityQuad, bool) -> Result<(), E>,
     ) -> Result<(), E> {
         let order = [3, 2, 1, 0];
         let uv = order.map(|i| quad.uv[i]);
@@ -169,16 +171,17 @@ impl Face {
                     .transform_point(if self.back { [-x, y, -z] } else { [x, y, z] })
             })
         };
-        let mut submit = |points: [[f32; 3]; 4], color| {
-            let positions = points.map(|p| {
-                let local = p.map(|v| f64::from(v) / 16.0);
-                if p.iter().all(|v| v.is_finite()) {
-                    std::array::from_fn(|a| local[a] + self.world[a])
-                } else {
-                    Transform::translation(self.world).apply_point(local)
-                }
-            });
-            emit(EntityQuad::new(
+        let to_world =
+            |p: [f32; 3]| std::array::from_fn(|a| f64::from(p[a]) / 16.0 + self.world[a]);
+        let translate = |p: [f32; 3]| {
+            if p.iter().all(|v| v.is_finite()) {
+                to_world(p)
+            } else {
+                Transform::translation(self.world).apply_point(p.map(|v| f64::from(v) / 16.0))
+            }
+        };
+        let mut submit = |positions, color, extends| {
+            let face = EntityQuad::new(
                 positions,
                 self.normal,
                 uv,
@@ -186,12 +189,21 @@ impl Face {
                 color,
                 quad.layer,
                 false,
-            ))
+            );
+            emit(face, extends)
         };
         if let Some(outline) = self.outline {
             // Yaw couples X and Z only. Each outline column shares its X/Z
             // and each row its Y, including the original f32 rounding steps.
             let samples = [-1.0, 0.0, 1.0].map(|d| positions(d, d, -0.002));
+            // Translate the three columns/rows once, not eight times. The
+            // full matrix fallback for a nonfinite coordinate couples axes.
+            let world = samples
+                .as_flattened()
+                .as_flattened()
+                .iter()
+                .all(|v| v.is_finite())
+                .then(|| samples.map(|row| row.map(to_world)));
             for (x, y) in [
                 (0, 0),
                 (0, 1),
@@ -202,11 +214,18 @@ impl Face {
                 (2, 1),
                 (2, 2),
             ] {
-                let points =
-                    std::array::from_fn(|i| [samples[x][i][0], samples[y][i][1], samples[x][i][2]]);
-                submit(points, outline)?;
+                let points = if let Some(world) = &world {
+                    std::array::from_fn(|i| [world[x][i][0], world[y][i][1], world[x][i][2]])
+                } else {
+                    std::array::from_fn(|i| {
+                        translate([samples[x][i][0], samples[y][i][1], samples[x][i][2]])
+                    })
+                };
+                // After (x, 0) and (0, y), every component of (x, y)
+                // has already been included, even on an italic glyph.
+                submit(points, outline, world.is_none() || x == 0 || y == 0)?;
             }
         }
-        submit(positions(0.0, 0.0, 0.0), quad.tint)
+        submit(positions(0.0, 0.0, 0.0).map(translate), quad.tint, true)
     }
 }

@@ -213,7 +213,20 @@ fn glowing_sign_placement_matches_affine_translation_bit_for_bit() {
         let geometry = SignGeometry::from_state(&state).unwrap();
         let mut actual = Vec::new();
         cache
-            .try_sign_quads(geometry, &data, &text, Some(7), world, |quad| {
+            .try_sign_quads(geometry, &data, &text, Some(7), world, |quad, extends| {
+                if !extends {
+                    let glyph: &[EntityQuad] = &actual[actual.len() / 9 * 9..];
+                    for p in quad.positions {
+                        for axis in 0..3 {
+                            assert!(
+                                glyph
+                                    .iter()
+                                    .flat_map(|q| q.positions)
+                                    .any(|v| v[axis] == p[axis])
+                            );
+                        }
+                    }
+                }
                 actual.push(quad);
                 Ok::<_, ()>(())
             })
@@ -289,7 +302,7 @@ fn repeated_sign_lines_keep_visibility_tint_and_missing_glyphs_separate() {
     ] {
         let mut quads = Vec::new();
         let missing = cache
-            .try_sign_quads(geometry, data, &text, offset, [0.0; 3], |q| {
+            .try_sign_quads(geometry, data, &text, offset, [0.0; 3], |q, _| {
                 quads.push(q);
                 Ok::<_, ()>(())
             })
@@ -309,7 +322,9 @@ fn repeated_sign_lines_keep_visibility_tint_and_missing_glyphs_separate() {
             assert!(quads.is_empty());
         }
     }
-    let failure = cache.try_sign_quads(geometry, &data, &text, Some(0), [0.0; 3], |_| Err("limit"));
+    let failure = cache.try_sign_quads(geometry, &data, &text, Some(0), [0.0; 3], |_, _| {
+        Err("limit")
+    });
     assert_eq!(failure, Err("limit"));
 }
 
