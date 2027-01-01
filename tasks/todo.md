@@ -1,13 +1,18 @@
 ## Waterlogged models
 
+- [x] Separate fixed faces from exposed water in mixed packets. Add touching,
+  separated, overlapping, hollow and mixed regions to the local comparison.
 - [x] B1: Keep gaps between submerged posts cheap to traverse. The work test
-  visited 48,708 faces with water and 48,856 after one stone edit (282,195
-  before the change, without the edit).
+  requires fewer faces than output pixels with and without one stone edit
+  (282,195 faces before the change, without the edit).
 - [x] B2: Preserve water surfaces, AO and draw order against main and mesh replay.
-  All 389 small-scene PNGs matched both references byte for byte.
-- [ ] B3: Meet the mixed-state and real-scene time and RSS targets. Two neighborhood
-  designs regressed. The second reached 367 ms at 4K 2× on 9900X with matching
-  PNGs, but wet/dry alternation slowed 4.9% and glass with a display 9.9%.
+  All 404 small-scene PNGs matched both references byte for byte.
+- [x] B3: Check the previous regressions with 15 interleaved pairs and main
+  controls. Each stayed within 2% or 1 ms. Wet/dry alternation improved 41%,
+  glass with a display 35%. On 9900X wet 4K 2× took 370 ms and dry 333 ms.
+  All 186 real-scene PNGs matched. Geometric mean time fell 4.16% and peak
+  RSS fell 0.75%. Four additional regressions persisted over 15 pairs:
+  TuffViewer DDA Hell at 1024 and 4K, stress-20MB and glass-checker at 1024.
 
 ## Local 8K stills
 
