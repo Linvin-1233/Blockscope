@@ -111,8 +111,13 @@ impl Packet {
                     while slots != 0 {
                         let slot = slots.trailing_zeros() as usize;
                         slots &= slots - 1;
-                        p[u] = ix.div_euclid(N as i64) + (slot % 7) as i64 - 3;
-                        p[v] = iy.div_euclid(N as i64) + (slot / 7) as i64 - 3;
+                        let c = ix.div_euclid(N as i64) + (slot % 7) as i64 - 3;
+                        let b = iy.div_euclid(N as i64) + (slot / 7) as i64 - 3;
+                        let p = match a {
+                            0 => [z, c, b],
+                            1 => [b, z, c],
+                            _ => [c, b, z],
+                        };
                         s.cells += 1;
                         let Some(id) = g.lookup(p) else { continue };
                         let m = &g.models[id];

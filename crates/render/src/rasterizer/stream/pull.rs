@@ -351,10 +351,7 @@ impl StreamingRenderer<'_> {
                 for (dst, bits) in offsets.iter_mut().zip(own) {
                     *dst |= bits;
                 }
-            } else if use_phases
-                && g.margin < 0.01
-                && !m.local
-                && (dynamic || !m.faces.is_empty())
+            } else if use_phases && g.margin < 0.01 && !m.local && (dynamic || !m.faces.is_empty())
             {
                 // Widen the search only in packets covered by protruding bricks.
                 let (radius, bits) = if m.radius.iter().any(|&r| r > 0.50001) {

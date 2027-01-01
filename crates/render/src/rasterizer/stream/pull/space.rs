@@ -214,18 +214,11 @@ fn occupied(r: &Region, chunks: &[u64], emit: &mut impl FnMut(Pos, Pos)) {
                         }
                         while mask != 0 {
                             let b = mask.trailing_zeros();
+                            mask &= mask - 1;
                             let p: Pos = std::array::from_fn(|a| {
                                 pos[a] + 4 * i64::from([b % 4, b / 16, b / 4 % 4][a])
                             });
-                            // A full horizontal slice has one top height.
-                            let slice = 0xffffu64 << (b & !15);
-                            if mask & slice == slice {
-                                mask ^= slice;
-                                emit(p, [p[0] + 16, p[1] + 4, p[2] + 16]);
-                            } else {
-                                mask &= mask - 1;
-                                emit(p, p.map(|v| v + 4));
-                            }
+                            emit(p, p.map(|v| v + 4));
                         }
                     }
                 }
