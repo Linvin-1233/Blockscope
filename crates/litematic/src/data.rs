@@ -331,49 +331,7 @@ fn validate_indices(
     let palette_len = u64::try_from(palette_len)
         .map_err(|_| invalid_index(region_name, "palette length does not fit in u64"))?;
 
-    if palette_len >= 1u64 << states.bits() {
-        return Ok(());
-    }
-    let invalid = |index: &u64| u64::from(states.get(*index)) >= palette_len;
-    let workers = PackedIndices::scan_workers(states.word_pattern().0.len());
-    let first = if states.bits() == 2 {
-        // Check all 32 lanes at once. Decode the suspect word normally to
-        // ignore final padding and preserve the exact first error position.
-        const LOW: u64 = 0x5555_5555_5555_5555;
-        states
-            .word_pattern()
-            .0
-            .iter()
-            .position(|&word| {
-                let word = word as u64;
-                match palette_len {
-                    1 => word != 0,
-                    2 => word & !LOW != 0,
-                    3 => word & (word >> 1) & LOW != 0,
-                    _ => true,
-                }
-            })
-            .and_then(|word| {
-                let start = word as u64 * 32;
-                (start..states.volume()).find(invalid)
-            })
-    } else if workers > 1 {
-        let chunk = states.volume().div_ceil(workers as u64);
-        std::thread::scope(|scope| {
-            let mut tasks = Vec::new();
-            for i in 0..workers as u64 {
-                let range = i * chunk..((i + 1) * chunk).min(states.volume());
-                tasks.push(
-                    scope.spawn(move || states.scan(range, |id, _| u64::from(id) < palette_len)),
-                );
-            }
-            // Report the same first invalid cell regardless of completion order.
-            tasks.into_iter().find_map(|task| task.join().unwrap())
-        })
-    } else {
-        states.scan(0..states.volume(), |id, _| u64::from(id) < palette_len)
-    };
-    if let Some(index) = first {
+    if let Some(index) = states.first_invalid(palette_len) {
         let value = u64::from(states.get(index));
         let x = index % size_x;
         let z = (index / size_x) % size_z;

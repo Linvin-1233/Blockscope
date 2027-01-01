@@ -8,10 +8,10 @@ const HISTOGRAM_BYTES: usize = 4 << 20;
 fn palette_counts(region: &Region, workers: usize) -> Result<Vec<u64>, SceneError> {
     let states = &region.states;
     let len = region.palette.len();
-    let count = |range| -> Result<Vec<u64>, SceneError> {
+    let count = |worker, workers| -> Result<Vec<u64>, SceneError> {
         let mut counts = vec![0u64; len];
         if states
-            .scan(range, |id, n| {
+            .scan_partition(worker, workers, |id, n| {
                 let Some(slot) = counts.get_mut(id as usize) else {
                     return false;
                 };
@@ -61,12 +61,10 @@ fn palette_counts(region: &Region, workers: usize) -> Result<Vec<u64>, SceneErro
     }
     let workers = workers.min(HISTOGRAM_BYTES / size_of::<u64>() / len.max(1));
     if workers > 1 {
-        let chunk = states.volume().div_ceil(workers as u64);
         return std::thread::scope(|scope| {
             let mut tasks = Vec::new();
-            for i in 0..workers as u64 {
-                let range = i * chunk..((i + 1) * chunk).min(states.volume());
-                tasks.push(scope.spawn(move || count(range)));
+            for i in 0..workers {
+                tasks.push(scope.spawn(move || count(i, workers)));
             }
             let mut totals = vec![0u64; len];
             for task in tasks {
@@ -77,7 +75,7 @@ fn palette_counts(region: &Region, workers: usize) -> Result<Vec<u64>, SceneErro
             Ok(totals)
         });
     }
-    count(0..states.volume())
+    count(0, 1)
 }
 
 /// Material statistics computed directly from canonical block states.
