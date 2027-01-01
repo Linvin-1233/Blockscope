@@ -75,11 +75,14 @@ impl PackedIndices {
                     ($($width:literal),*) => {
                         match bits {
                             $($width => groups::<$width>(words, &mut visit),)*
-                            _ => return (pos..range.end).find(|&i| !visit(self.get(i), 1)),
+                            _ => unreachable!("invalid packed index width"),
                         }
                     }
                 }
-                if let Some(offset) = dispatch!(3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16) {
+                if let Some(offset) = dispatch!(
+                    1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
+                    23, 24, 25, 26, 27, 28, 29, 30, 31, 32
+                ) {
                     return Some(pos + offset);
                 }
                 pos = end;
@@ -97,16 +100,18 @@ fn groups<const B: usize>(words: &[i64], visit: &mut impl FnMut(u32, u64) -> boo
             }
             continue;
         }
-        // Four adjacent IDs fit in 64 bits at these widths.
-        for i in (0..64).step_by(4) {
+        // Keep each group of adjacent IDs within a single 64-bit value.
+        let lanes = if B <= 16 { 4 } else { 2 };
+        let mask = u32::MAX >> (32 - B);
+        for i in (0..64).step_by(lanes) {
             let start = i * B;
             let shift = start % 64;
             let mut value = group[start / 64] as u64 >> shift;
-            if shift + 4 * B > 64 {
+            if shift + lanes * B > 64 {
                 value |= (group[start / 64 + 1] as u64) << (64 - shift);
             }
-            for lane in 0..4 {
-                if !visit((value >> (lane * B)) as u32 & ((1 << B) - 1), 1) {
+            for lane in 0..lanes {
+                if !visit((value >> (lane * B)) as u32 & mask, 1) {
                     return Some(n as u64 * 64 + (i + lane) as u64);
                 }
             }

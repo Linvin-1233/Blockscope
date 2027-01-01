@@ -8,6 +8,8 @@
   Palace parsing fell 41.5% at UHD on the 9900X. PNGs matched across
   96 files; two small cases exceeded the wall time tolerance and four
   exceeded the RSS tolerance. Both randomized comparisons matched.
+- [x] Decode wider IDs in pairs and check widths 1–32. With one CPU,
+  parsing 16,777,216 sparse 17-bit IDs fell from 64.1 to 43.1 ms vs PR #70.
 
 ## CPU stills: depth and palette boundaries
 
