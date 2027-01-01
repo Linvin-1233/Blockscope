@@ -1,7 +1,9 @@
 ## Viewer loading (#67)
 
 - [x] Preserve block state collision order and check other resource collectors.
-- [ ] Compare CPU UHD pixels, time and peak memory and run final checks.
+- [x] Compare CPU UHD pixels, time and peak memory and run final checks.
+  S4 Heavy, S5 Heavy and 000001 matched main and the previous revision pixel
+  for pixel. Median time and peak RSS stayed within 1% of the previous revision.
 
 ## Viewer loading (#66)
 
