@@ -1,3 +1,10 @@
+## Repeated DEFLATE runs
+
+- [x] Measure match distances, copy and checksum costs, and NBT consumption on
+  books, HopperDisk and the Palace. Compare two prototypes on the 9900X.
+- [x] Check short periods, noise and ordinary inputs. Keep the existing reader:
+  the experimental decoder exceeded the slowdown limits on 000001 and Prism.
+
 ## Packed block parsing
 
 - [x] Profile both decode passes, validation and statistics on the 9900X and M5.
