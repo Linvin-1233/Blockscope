@@ -701,11 +701,7 @@ var<private> lane:u32;
 @compute @workgroup_size(GROUP_X,GROUP_Y)
 fn trace_compute(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocation_index) index:u32) {
     lane=index;
-    var pixel=id.xy+vec2<u32>(camera.size.zw);
-    if(DETAILS && GROUP_X==8u && GROUP_Y==8u){
-        // On Metal, keep adjacent vertical rays in the same SIMD group.
-        pixel=(id.xy/8u)*8u+vec2(index/8u,index%8u)+vec2<u32>(camera.size.zw);
-    }
+    let pixel=id.xy+vec2<u32>(camera.size.zw);
     if (any(pixel >= vec2<u32>(camera.size.xy))) { return; }
     let color = ray(vec4(vec2<f32>(pixel)+0.5,0.,1.));
     if(MEASURE_WORK){_=atomicAdd(&status,4u*work);}

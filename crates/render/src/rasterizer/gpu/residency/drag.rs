@@ -18,7 +18,7 @@ pub(in super::super) enum NavigationPipeline {
 const APPLE_SILICON: bool = cfg!(all(target_vendor = "apple", target_arch = "aarch64"));
 fn group(mode: Layers) -> [u32; 2] {
     if mode == Layers::Mixed && APPLE_SILICON {
-        [8, 8]
+        [8, 16]
     } else if matches!(mode, Layers::Mixed | Layers::Dense) && !APPLE_SILICON {
         [8, 4]
     } else if !APPLE_SILICON {
