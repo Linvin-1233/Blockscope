@@ -37,7 +37,7 @@ struct Face<'a> {
     ao: bool,
 }
 struct Model<'a> {
-    porous: bool,
+    shape: u16,
     repeatable: bool,
     backfaces: Vec<(Option<blockscope_mesh::FaceDirection>, RenderLayer)>,
     local: bool,
@@ -49,6 +49,10 @@ struct Model<'a> {
     masks: Arc<[Option<Box<[u64; PHASES]>>; 49]>,
     solid: bool,
     radius: Point,
+}
+struct Footprint {
+    offsets: Box<[u64; PHASES]>,
+    stripes: [u32; 2],
 }
 struct Grid<'a> {
     columns: Option<packet::columns::Columns>,
@@ -71,8 +75,7 @@ struct Grid<'a> {
     palette: Vec<usize>,
     single_fraction: f64,
     offsets: [u64; PHASES],
-    narrow: Option<Box<[u64; PHASES]>>,
-    stripes: [u32; 2],
+    footprints: Vec<Footprint>,
     extended: Option<Box<[u64; PHASES]>>,
     axis: usize,
     slope: Point,
@@ -240,8 +243,7 @@ impl StreamingRenderer<'_> {
             palette: vec![],
             single_fraction,
             offsets: [0; PHASES],
-            narrow: None,
-            stripes: [0; 2],
+            footprints: vec![],
             extended: None,
             axis,
             slope: d.map(|v| v / d[axis]),
@@ -328,7 +330,7 @@ impl StreamingRenderer<'_> {
             });
             let prior = shape.as_ref().and_then(|key| shapes.get(key)).copied();
             let mut m = Model {
-                porous,
+                shape: 0,
                 repeatable: false,
                 backfaces: vec![],
                 local: false,
@@ -362,10 +364,11 @@ impl StreamingRenderer<'_> {
                 && !m.faces.is_empty()
                 && m.faces.len() <= u64::BITS as usize
                 && m.faces.iter().all(|f| !f.glass && f.portal.is_none());
-            m.porous &= m.repeatable;
             if let Some(i) = prior {
                 let shared: &Model = g.models.get(i).unwrap();
-                m.porous &= shared.porous;
+                if m.repeatable {
+                    m.shape = shared.shape;
+                }
                 m.masks = Arc::clone(&shared.masks);
                 m.masked = true;
             } else if m.masked && !m.local {
@@ -374,11 +377,23 @@ impl StreamingRenderer<'_> {
                 if let Some(key) = shape {
                     shapes.insert(key, g.models.len());
                 }
-                if m.porous {
-                    let narrow = g.narrow.get_or_insert_with(|| Box::new([0; PHASES]));
-                    for (dst, bits) in narrow.iter_mut().zip(own) {
-                        *dst |= bits;
+                // Only split a packet if the conservative projection has
+                // actual gaps. Fast cutouts can cover every phase even
+                // when much of the texture is transparent.
+                if porous && m.repeatable && own.contains(&0) {
+                    let mut stripes = [0; 2];
+                    for (phase, &bits) in own.iter().enumerate() {
+                        if bits != 0 {
+                            stripes[0] |= 1 << (phase % N);
+                            stripes[1] |= 1 << (phase / N);
+                        }
                     }
+                    mask_bytes += PHASES * 8;
+                    g.footprints.push(Footprint {
+                        offsets: Box::new(own),
+                        stripes,
+                    });
+                    m.shape = g.footprints.len() as u16;
                 }
                 for (dst, bits) in offsets.iter_mut().zip(own) {
                     *dst |= bits;
@@ -399,7 +414,6 @@ impl StreamingRenderer<'_> {
                     m.include_cell(&g, *radius, bits);
                 }
             }
-            m.porous &= m.masked;
             g.large_glass |= m
                 .faces
                 .iter()
@@ -416,14 +430,6 @@ impl StreamingRenderer<'_> {
         }
         g.extended = extended;
         g.offsets = offsets;
-        if let Some(table) = &g.narrow {
-            for (phase, &bits) in table.iter().enumerate() {
-                if bits != 0 {
-                    g.stripes[0] |= 1 << (phase % N);
-                    g.stripes[1] |= 1 << (phase / N);
-                }
-            }
-        }
         if axial {
             g.columns = Some(packet::columns::Columns::new(&g));
         }
@@ -449,9 +455,7 @@ impl StreamingRenderer<'_> {
             });
             let owned = blockscope_mesh::occupancy::Occupancy::build(scene, &workers, |s| {
                 let m = &g.models[g.ids[s]];
-                !m.local
-                    && (m.radius.iter().any(|&r| r > 0.50001)
-                        || g.narrow.is_some() && !m.porous && !s.is_air())
+                !m.local && m.radius.iter().any(|&r| r > 0.50001)
             });
             space::Space::new(&g, side, &owned)
         };
@@ -499,7 +503,7 @@ impl StreamingRenderer<'_> {
                 };
                 let y = strip * rows;
                 for x in (0..w).step_by(rows) {
-                    (packet.span, packet.radius, packet.sky, packet.narrow) =
+                    (packet.span, packet.radius, packet.sky, packet.shape) =
                         g.space.at(x / rows, strip);
                     if packet.span[0] >= packet.span[1]
                         && g.entities.is_none()

@@ -2,6 +2,36 @@ use super::*;
 use blockscope_scene::Region;
 use std::sync::atomic::{AtomicU8, AtomicU16, AtomicU32, Ordering::Relaxed};
 
+// A packet with one footprint needs no padding. Reuse those fifteen
+// bits for its one-based mask index (bounded by the mask cache).
+const BROAD: u16 = 1 << 15;
+
+fn merge(old: u16, incoming: u16) -> u16 {
+    if old == 0 || old == incoming {
+        return incoming;
+    }
+    if old < BROAD {
+        return incoming.max(BROAD);
+    }
+    if incoming < BROAD {
+        return old;
+    }
+    (old & 31).max(incoming & 31)
+        | (old & (31 << 5)).max(incoming & (31 << 5))
+        | (old & (31 << 10)).max(incoming & (31 << 10))
+        | BROAD
+}
+
+fn class(m: &Model) -> u16 {
+    if m.local || (!m.dynamic && m.faces.is_empty()) {
+        0
+    } else if m.shape == 0 {
+        BROAD
+    } else {
+        m.shape
+    }
+}
+
 // Project occupied boxes into depth intervals for whole sample packets.
 // Empty tiles need neither packet initialization nor a region lookup.
 #[derive(Default)]
@@ -9,7 +39,7 @@ pub(super) struct Space {
     across: usize,
     spans: Vec<[AtomicU32; 2]>,
     radii: Vec<AtomicU16>,
-    narrow: bool,
+    uniform: u16,
     sky: Vec<AtomicU8>,
     intervals: Vec<[i64; 2]>,
     base: i64,
@@ -26,11 +56,9 @@ impl Space {
         let spans: Vec<_> = (0..across * down)
             .map(|_| [AtomicU32::new(u32::MAX), AtomicU32::new(0)])
             .collect();
-        let narrow = g.narrow.is_some();
-        let mixed = narrow
-            && g.models
-                .iter()
-                .any(|m| !m.local && !m.porous && (m.dynamic || !m.faces.is_empty()));
+        let narrow = !g.footprints.is_empty();
+        let mixed =
+            narrow && (g.footprints.len() > 1 || g.models.iter().any(|m| class(m) == BROAD));
         let radii: Vec<_> = if mixed || g.radius.iter().any(|&r| r > 0.50001) {
             (0..across * down).map(|_| AtomicU16::new(0)).collect()
         } else {
@@ -51,11 +79,15 @@ impl Space {
                     return [base, base];
                 }
                 let mut pad = [0f64; 3];
-                let mut broad = false;
+                let mut shape = 0;
+                let mut split = false;
                 for (slot, key) in r.used_palette() {
                     let m = &g.models[g.palette.get(slot).copied().unwrap_or_else(|| g.ids[key])];
                     if !m.local {
-                        broad |= narrow && !m.porous && (m.dynamic || !m.faces.is_empty());
+                        if mixed && class(m) != 0 {
+                            split |= shape != 0 && shape != class(m);
+                            shape = class(m);
+                        }
                         for (x, r) in pad.iter_mut().zip(m.radius) {
                             if r > 0.50001 {
                                 *x = x.max(r - 0.5);
@@ -65,7 +97,7 @@ impl Space {
                 }
                 let a = g.axis;
                 let end = r.max_exclusive().unwrap();
-                let project = |min: Pos, max: Pos, pad: Point, broad: bool| {
+                let project = |min: Pos, max: Pos, pad: Point, shape: u16| {
                     let hi: Pos = std::array::from_fn(|j| max[j].min(end[j]));
                     let center = g
                         .camera
@@ -93,17 +125,18 @@ impl Space {
                                 v.fetch_max(!empty, Relaxed);
                             }
                         }
-                        if pad != [0.; 3] || broad {
+                        if pad != [0.; 3] || shape != 0 {
                             // Round each extent outwards, leaving a byte per packet
                             // for the guaranteed empty layers above its highest brick.
                             let bytes = pad.map(|v| (v * 31.).ceil() as u16);
+                            let incoming = if pad == [0.; 3] {
+                                shape
+                            } else {
+                                BROAD | bytes[0] | bytes[1] << 5 | bytes[2] << 10
+                            };
                             for r in &radii[start + xs.start..start + xs.end] {
                                 let _ = r.try_update(Relaxed, Relaxed, |old| {
-                                    let new = (old & 31).max(bytes[0])
-                                        | (old & (31 << 5)).max(bytes[1] << 5)
-                                        | ((old >> 10) & 31).max(bytes[2]) << 10
-                                        | (old & 0x8000)
-                                        | (u16::from(broad) << 15);
+                                    let new = merge(old, incoming);
                                     (new != old).then_some(new)
                                 });
                             }
@@ -120,24 +153,38 @@ impl Space {
                 };
                 let repeated = r.states.word_pattern().1 > 1;
                 if repeated || r.used_palette().len() == 1 {
-                    project(r.origin, end, pad, broad);
+                    project(r.origin, end, pad, if split { BROAD } else { shape });
                     return [r.origin[a], end[a]];
                 }
-                // Reusable occupancy predates the view-dependent masks.
-                // Without a per-brick proof keep the ordinary owner set.
-                let shared = broad && matches!(g.ids, model::Ids::Shared(_));
-                if !mask.occupied.is_empty() {
+                // Shared occupancy has no view-specific shape information.
+                // Resolve mixed bricks from the packed source in either case.
+                if split {
+                    let mut classes = vec![0; r.palette.len()];
+                    for (slot, key) in r.used_palette() {
+                        let m = &g.models[g.ids[key]];
+                        classes[slot] = if !m.local && m.radius.iter().any(|&r| r > 0.50001) {
+                            u16::MAX
+                        } else {
+                            class(m)
+                        };
+                    }
+                    project_shapes(&workers, r, &classes, |lo, hi, slot| {
+                        let m = &g.models[g.ids[&r.palette[slot]]];
+                        project(lo, hi, m.radius.map(|r| r - 0.5), class(m));
+                    });
+                    return [r.origin[a], end[a]];
+                } else if !mask.occupied.is_empty() {
                     occupied(&workers, r, &mask.occupied, |lo, hi| {
-                        project(lo, hi, [0.; 3], shared)
+                        project(lo, hi, [0.; 3], shape)
                     });
                 } else {
-                    project(r.origin, end, [0.; 3], shared);
+                    project(r.origin, end, [0.; 3], shape);
                 }
                 // Only bricks containing a protruding model need its extra
                 // footprint. Unit cubes elsewhere keep their own search radius.
-                if pad != [0.; 3] || (broad && !shared) {
+                if pad != [0.; 3] {
                     occupied(&workers, r, &mask.protruding, |lo, hi| {
-                        project(lo, hi, pad, broad)
+                        project(lo, hi, pad, BROAD)
                     });
                 }
                 [r.origin[a], end[a]]
@@ -158,23 +205,24 @@ impl Space {
         Self {
             spans,
             radii,
-            narrow,
+            uniform: u16::from(narrow && !mixed),
             sky,
             across,
             intervals: union,
             base,
         }
     }
-    pub(super) fn at(&self, x: usize, y: usize) -> ([i64; 2], Point, u8, bool) {
+    pub(super) fn at(&self, x: usize, y: usize) -> ([i64; 2], Point, u8, u16) {
         let i = x + self.across * y;
-        let radius = self.radii.get(i).map_or(0, |r| r.load(Relaxed));
+        let code = self.radii.get(i).map_or(self.uniform, |r| r.load(Relaxed));
+        let (radius, shape) = if code >= BROAD { (code, 0) } else { (0, code) };
         (
             self.spans[i]
                 .each_ref()
                 .map(|v| self.base + i64::from(v.load(Relaxed))),
             [0, 5, 10].map(|n| 0.50001 + f64::from((radius >> n) & 31) / 31.),
             !self.sky[i].load(Relaxed),
-            self.narrow && radius & 0x8000 == 0,
+            shape,
         )
     }
     #[inline]
@@ -194,6 +242,62 @@ impl Space {
             }
         }
     }
+}
+
+// Bound projection work even for long diagonal rows. A uniform brick
+// projects once; distinct owners in it keep their exact footprints.
+fn project_shapes(
+    workers: &Workers,
+    r: &Region,
+    classes: &[u16],
+    emit: impl Fn(Pos, Pos, usize) + Sync,
+) {
+    let [w, h, d] = r.size.map(|n| n as usize);
+    let nz = d.div_ceil(4);
+    workers.for_each_index(h.div_ceil(4) * nz, |row| {
+        let y = row / nz * 4;
+        let z = row % nz * 4;
+        for x in (0..w).step_by(4) {
+            let lo = std::array::from_fn(|i| r.origin[i] + [x, y, z][i] as i64);
+            let mut shape = 0;
+            let mut mixed = false;
+            let mut slots = [0usize; 64];
+            let mut active = 0u64;
+            for j in y..h.min(y + 4) {
+                for k in z..d.min(z + 4) {
+                    let start = (j * d + k) * w;
+                    for i in x..w.min(x + 4) {
+                        let slot = r.states.get((start + i) as u64) as usize;
+                        let id = classes[slot];
+                        if id == 0 {
+                            continue;
+                        }
+                        let bit = (j - y) * 16 + (k - z) * 4 + i - x;
+                        slots[bit] = slot;
+                        active |= 1 << bit;
+                        mixed |= (shape != 0 && shape != id) || id == u16::MAX;
+                        shape = id;
+                    }
+                }
+            }
+            if !mixed {
+                if shape != 0 {
+                    emit(
+                        lo,
+                        lo.map(|v| v + 4),
+                        slots[active.trailing_zeros() as usize],
+                    );
+                }
+                continue;
+            }
+            while active != 0 {
+                let bit = active.trailing_zeros() as usize;
+                active &= active - 1;
+                let p = std::array::from_fn(|i| lo[i] + [bit % 4, bit / 16, bit / 4 % 4][i] as i64);
+                emit(p, p.map(|v| v + 1), slots[bit]);
+            }
+        }
+    });
 }
 
 // Collapse fully occupied siblings before projection.

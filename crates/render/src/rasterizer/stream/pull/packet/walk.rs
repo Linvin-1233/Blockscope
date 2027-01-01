@@ -20,8 +20,9 @@ impl Packet {
             (x.abs() * (w - 1) as f64 + y.abs() * (h - 1) as f64) * 0.5 / g.camera.scale()
         };
         let radius = self.radius;
-        let offsets = if self.narrow {
-            g.narrow.as_deref().unwrap()
+        let footprint = self.shape.checked_sub(1).map(|i| &g.footprints[i as usize]);
+        let offsets = if let Some(table) = footprint {
+            table.offsets.as_ref()
         } else if radius == [0.50001; 3] {
             &g.offsets
         } else {
@@ -29,7 +30,7 @@ impl Packet {
         };
         let masked = w == 1
             && h == 1
-            && (self.narrow || g.single_fraction > 0.)
+            && (footprint.is_some() || g.single_fraction > 0.)
             && g.margin < 0.01
             && !self.reverse;
         let r: Point = std::array::from_fn(|j| span(right[j], up[j]) + radius[j] - 0.5 + g.margin);
@@ -38,12 +39,12 @@ impl Packet {
         end[1] -= i64::from(self.sky);
         min[a] = self.span[0];
         end[a] = self.span[1];
-        if self.narrow && masked {
+        if let Some(table) = footprint.filter(|_| masked) {
             // Whole-cell translation preserves phase. Bound the drift from
             // the nearest integer slope across every slice, including roundoff
             // in the original multiply and add. An empty stripe rules out
             // all owners regardless of the other transverse coordinate.
-            for (j, bits) in [u, v].into_iter().zip(g.stripes) {
+            for (j, bits) in [u, v].into_iter().zip(table.stripes) {
                 if bits == u32::MAX {
                     continue;
                 }
