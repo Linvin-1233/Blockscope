@@ -13,6 +13,18 @@ pub(super) fn init_context() -> Result<GpuContext, GpuFailure> {
                 error.into_error().message
             ),
         }
+    } else {
+        // Avoid starting the DX12 driver just to enumerate it. Only a
+        // discrete Vulkan adapter already satisfies the highest preference;
+        // otherwise let wgpu compare all backends, including hybrid systems.
+        let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
+        desc.backends = wgpu::Backends::VULKAN;
+        let instance = wgpu::Instance::new(desc);
+        if let Ok(adapter) = request_adapter_from(&instance)
+            && adapter.get_info().device_type == wgpu::DeviceType::DiscreteGpu
+        {
+            return context_for(instance, adapter);
+        }
     }
     create_context(wgpu::InstanceDescriptor::new_without_display_handle())
 }
@@ -20,6 +32,10 @@ pub(super) fn init_context() -> Result<GpuContext, GpuFailure> {
 fn create_context(desc: wgpu::InstanceDescriptor) -> Result<GpuContext, GpuFailure> {
     let instance = wgpu::Instance::new(desc);
     let adapter = request_adapter_from(&instance)?;
+    context_for(instance, adapter)
+}
+
+fn context_for(instance: wgpu::Instance, adapter: wgpu::Adapter) -> Result<GpuContext, GpuFailure> {
     let (device, queue, wboit_supported, timestamp_supported, working_set_bytes, errors) =
         create_device(&adapter)?;
     let timestamp_period_ns = if timestamp_supported {

@@ -18,7 +18,9 @@ use blockscope_material::{EntitySnapshot, MaterialSnapshot, TextureSet};
 use blockscope_mesh::BillboardMode;
 use blockscope_scene::{Bounds, Scene};
 use blockscope_text::TextSnapshot;
+mod bounds;
 mod templates;
+use bounds::grow_bounds;
 pub(crate) use templates::{Template, Templates};
 
 pub struct EntityMeshInputs<'a> {
@@ -122,6 +124,8 @@ pub(crate) fn visit_records<const REPORT: bool, E: From<EntityMeshError>>(
     let mut diagnostics = Vec::new();
     let mut bounds = scene.bounds;
     let mut board = crate::sign::BoardBounds::default();
+    let mut sign_text = crate::sign::SignText::default();
+    sign_text.keep_side = signs.keep_side;
     for record in records {
         let mut submit = |origin,
                           (quad, mode): (&EntityQuad, FaceMode),
@@ -686,17 +690,17 @@ pub(crate) fn visit_records<const REPORT: bool, E: From<EntityMeshError>>(
                 continue;
             };
             let origin = page_origin(world);
-            let missing_resources = crate::sign::try_sign_quads(
+            let missing_resources = sign_text.try_sign_quads(
                 geometry,
                 &entity.data,
                 text,
                 visible.then_some(offsets.text),
                 world,
-                signs.keep_side,
-                |q| {
+                |quad| {
+                    let origin = *origin.as_ref().map_err(Clone::clone)?;
                     submit(
-                        origin.clone()?,
-                        (&q, FaceMode::Fixed),
+                        origin,
+                        (&quad, FaceMode::Fixed),
                         &mut statistics,
                         &mut bounds,
                     )
@@ -766,34 +770,5 @@ fn count_kind(counts: &mut EntityKindCounts, model: &VariantModel) {
         VariantModel::Billboard(_) => counts.billboard += 1,
         VariantModel::Display(_) => counts.display += 1,
         VariantModel::Special(_) => counts.special += 1,
-    }
-}
-
-fn grow_bounds(bounds: &mut Bounds, positions: &[[f64; 3]]) {
-    for position in positions {
-        for (axis, value) in position.iter().enumerate() {
-            if !value.is_finite() {
-                continue;
-            }
-            let min = value.floor();
-            let max = value.ceil();
-            if let Some(value) = finite_to_i64(min) {
-                bounds.min[axis] = bounds.min[axis].min(value);
-            }
-            if let Some(value) = finite_to_i64(max) {
-                bounds.max_exclusive[axis] = bounds.max_exclusive[axis].max(value);
-            }
-            if bounds.max_exclusive[axis] <= bounds.min[axis] {
-                bounds.max_exclusive[axis] = bounds.min[axis].saturating_add(1);
-            }
-        }
-    }
-}
-
-fn finite_to_i64(value: f64) -> Option<i64> {
-    if value.is_finite() && value >= i64::MIN as f64 && value <= i64::MAX as f64 {
-        Some(value as i64)
-    } else {
-        None
     }
 }

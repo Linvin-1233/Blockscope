@@ -8,8 +8,7 @@ use crate::snapshot::build_entity_mesh_for_content;
 use crate::{
     EntityContentOptions, EntityMesh, EntityMeshError, EntityMeshInputs, EntityMeshLimits,
     EntityMeshStatistics, ScenePreparationOptions, SceneRenderReport, SpecialEntityRegistry,
-    collect_block_entity_item_stacks, collect_block_states, collect_item_stacks,
-    has_block_entity_details, has_sign_text,
+    collect_block_entity_item_stacks, has_block_entity_details, has_sign_text,
 };
 use blockscope_entity::EntityCatalog;
 use blockscope_item::{ItemRenderer, ItemSnapshot};
@@ -26,6 +25,7 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::sync::OnceLock;
 
+pub(crate) mod entities;
 mod stream;
 pub use stream::{PreparedSceneStream, prepare_scene_stream, prepare_scene_stream_with_phases};
 
@@ -288,7 +288,7 @@ pub fn prepare_entity_mesh(
 ) -> Result<PreparedEntityMesh, ScenePreparationError> {
     let fallback_snapshot = if snapshot.is_none() && content.include_entities {
         let catalog = EntityCatalog::builtin().map_err(internal)?;
-        let states = collect_block_states(scene, catalog);
+        let states = prepared_block_states(scene, catalog);
         if states.is_empty() {
             None
         } else {
@@ -420,20 +420,19 @@ fn prepare_resources(
     };
     let catalog = EntityCatalog::builtin().map_err(internal)?;
     let entity_materials = EntityMaterialSet::open_with_catalog(source.fork()?, catalog);
-    let entities = if content.include_entities {
-        entity_materials.snapshot(scene)
-    } else {
-        entity_materials.snapshot_prepared()
-    };
-    source.check_texture_budget()?;
-    let entity_bytes = entities.textures().bytes();
-    check_textures(base_bytes.saturating_add(entity_bytes), max_texture_bytes)?;
-    let mut item_renderer = ItemRenderer::open(source.fork()?).map_err(internal)?;
     let mut stacks = if content.include_entities {
-        collect_item_stacks(scene, catalog)
+        let records = entities::distinct(entities::all(scene)).inspect(|&(entity, version)| {
+            entity_materials.resolve(entity, version);
+        });
+        crate::item::stacks_for(records, catalog)
     } else {
         Vec::new()
     };
+    source.check_texture_budget()?;
+    let entities = entity_materials.snapshot_prepared();
+    let entity_bytes = entities.textures().bytes();
+    check_textures(base_bytes.saturating_add(entity_bytes), max_texture_bytes)?;
+    let mut item_renderer = ItemRenderer::open(source.fork()?).map_err(internal)?;
     if content.include_block_entity_details {
         stacks.extend(collect_block_entity_item_stacks(scene));
     }
@@ -638,6 +637,11 @@ fn build_blocks<C: BlockCatalog + Sync + ?Sized>(
     Ok((mesh, bounds))
 }
 
+fn prepared_block_states(scene: &Scene, catalog: &EntityCatalog) -> Vec<BlockStateKey> {
+    // Keep the last occurrence before deduplicating, unlike first-hit item and material caches.
+    crate::block::states_from_last(entities::distinct(entities::all(scene).rev()), catalog)
+}
+
 fn with_snapshot<T>(
     scene: &Scene,
     materials: Option<&MaterialSet>,
@@ -655,7 +659,7 @@ fn with_snapshot<T>(
     let result = (|| {
         let catalog = EntityCatalog::builtin().map_err(internal)?;
         let entity_states = if include_entities {
-            collect_block_states(scene, catalog)
+            prepared_block_states(scene, catalog)
         } else {
             Vec::new()
         };

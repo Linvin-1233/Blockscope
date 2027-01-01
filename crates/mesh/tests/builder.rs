@@ -87,6 +87,59 @@ fn page_mesher_matches_the_full_mesh() {
 }
 
 #[test]
+fn packed_voxels_match_page_order_across_clipped_rows_and_palette_gaps() {
+    // Five-bit IDs, partial pages on both sides of zero, and two slots
+    // naming one state. Region order is deliberately not page order.
+    let mut palette = ["minecraft:air"; 18];
+    palette[4] = "minecraft:dirt";
+    palette[16] = "minecraft:stone";
+    palette[17] = "minecraft:stone";
+    let values: Vec<_> = (0..35 * 3 * 17).map(|i| [4, 17, 0, 16, 0][i % 5]).collect();
+    let scene = make_scene(vec![
+        make_region("east", [32, -1, 0], [1; 3], &["minecraft:dirt"], &[0]),
+        make_region("west", [-19, -1, 0], [35, 3, 17], &palette, &values),
+    ]);
+    let mesher = PageMesher::new(
+        &scene,
+        &ColorBlockCatalog::default(),
+        &MeshLimits::default(),
+        Default::default(),
+    )
+    .unwrap();
+    let mut packed = Vec::new();
+    mesher
+        .visit_voxels(1, usize::MAX, |p, id, b, fluid, probes| {
+            assert!(fluid.is_none());
+            packed.push((p, id, b.color, probes(0)));
+        })
+        .unwrap();
+    // Duplicate owners force the overlap resolver without changing any cell.
+    let overlap = make_scene(vec![
+        make_region("east", [32, -1, 0], [1; 3], &["minecraft:dirt"], &[0]),
+        make_region("west", [-19, -1, 0], [35, 3, 17], &palette, &values),
+        make_region("copy", [-19, -1, 0], [35, 3, 17], &palette, &values),
+    ]);
+    let mut pages = Vec::new();
+    PageMesher::new(
+        &overlap,
+        &ColorBlockCatalog::default(),
+        &MeshLimits::default(),
+        Default::default(),
+    )
+    .unwrap()
+    .visit_selected_voxels(
+        1,
+        usize::MAX,
+        |_| true,
+        |p, id, b, _, probes| {
+            pages.push((p, id, b.color, probes(0)));
+        },
+    )
+    .unwrap();
+    assert_eq!(packed, pages);
+}
+
+#[test]
 fn page_capacity_tracks_density() {
     let size = [32u32, 16, 16];
     let mut values = vec![0u32; (size[0] * size[1] * size[2]) as usize];

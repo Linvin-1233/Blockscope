@@ -380,60 +380,60 @@ pub fn collect_item_stacks(
     scene: &blockscope_scene::Scene,
     catalog: &blockscope_entity::EntityCatalog,
 ) -> Vec<(ItemStack, i32)> {
+    stacks_for(crate::prepare::entities::all(scene), catalog)
+}
+
+pub(crate) fn stacks_for<'a>(
+    entities: impl Iterator<Item = (&'a Entity, i32)>,
+    catalog: &blockscope_entity::EntityCatalog,
+) -> Vec<(ItemStack, i32)> {
     let mut stacks = Vec::new();
-    for region in &scene.regions {
-        let data_version = if region.data_version != 0 {
-            region.data_version
-        } else {
-            scene.metadata.minecraft_data_version
-        };
-        for entity in &region.entities {
-            let resolved = catalog.resolve(entity, data_version);
-            match &resolved.variant.model {
-                VariantModel::Item(item) if entity.id == "minecraft:item" => {
-                    if let Some(stack) = item
-                        .stack
-                        .get(&entity.data)
-                        .and_then(|value| dropped_item_stack(value, data_version))
-                    {
-                        stacks.push((stack, data_version));
-                    }
-                }
-                VariantModel::Item(item) => {
-                    if let Some(stack) = projectile_stack(item, entity, data_version) {
-                        stacks.push((stack, data_version));
-                    }
-                }
-                VariantModel::Display(display)
-                    if display.display_kind == blockscope_entity::DisplayKind::Item =>
+    for (entity, data_version) in entities {
+        let resolved = catalog.resolve(entity, data_version);
+        match &resolved.variant.model {
+            VariantModel::Item(item) if entity.id == "minecraft:item" => {
+                if let Some(stack) = item
+                    .stack
+                    .get(&entity.data)
+                    .and_then(|value| dropped_item_stack(value, data_version))
                 {
-                    if let Some(stack) = display
-                        .source
-                        .get(&entity.data)
-                        .and_then(|value| ItemStack::from_nbt(value, data_version))
-                        .filter(|stack| stack.id != "minecraft:air")
-                    {
-                        stacks.push((stack, data_version));
-                    }
+                    stacks.push((stack, data_version));
                 }
-                VariantModel::Parts(parts) => {
-                    for attachment in &parts.attachments {
-                        if attachment.kind == blockscope_entity::AttachmentKind::Item
-                            && attachment
-                                .when
-                                .as_ref()
-                                .is_none_or(|when| when.evaluate(entity))
-                        {
-                            push_stack(
-                                &mut stacks,
-                                attachment.source.get(&entity.data),
-                                data_version,
-                            );
-                        }
-                    }
-                }
-                _ => {}
             }
+            VariantModel::Item(item) => {
+                if let Some(stack) = projectile_stack(item, entity, data_version) {
+                    stacks.push((stack, data_version));
+                }
+            }
+            VariantModel::Display(display)
+                if display.display_kind == blockscope_entity::DisplayKind::Item =>
+            {
+                if let Some(stack) = display
+                    .source
+                    .get(&entity.data)
+                    .and_then(|value| ItemStack::from_nbt(value, data_version))
+                    .filter(|stack| stack.id != "minecraft:air")
+                {
+                    stacks.push((stack, data_version));
+                }
+            }
+            VariantModel::Parts(parts) => {
+                for attachment in &parts.attachments {
+                    if attachment.kind == blockscope_entity::AttachmentKind::Item
+                        && attachment
+                            .when
+                            .as_ref()
+                            .is_none_or(|when| when.evaluate(entity))
+                    {
+                        push_stack(
+                            &mut stacks,
+                            attachment.source.get(&entity.data),
+                            data_version,
+                        );
+                    }
+                }
+            }
+            _ => {}
         }
     }
     stacks

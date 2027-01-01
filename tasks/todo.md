@@ -1,3 +1,20 @@
+## Viewer loading (#67)
+
+- [x] Preserve block state collision order and check other resource collectors.
+- [x] Compare CPU UHD pixels, time and peak memory and run final checks.
+  S4 Heavy, S5 Heavy and 000001 matched main and the previous revision pixel
+  for pixel. Median time and peak RSS stayed within 1% of the previous revision.
+
+## Viewer loading (#66)
+
+- [x] Compare the six loading changes with main's archive and stream preparation.
+- [x] Measure resource reuse, sign layout, voxel visits and earlier device startup.
+  Keep the Windows allocator from main to avoid extra peak working set.
+- [x] Compare UHD pixels, latency and memory with main and run final checks.
+  All pixels matched. DX12 S1 peak working set rose 6.8%. The Metal 000001
+  opening regression did not recur after local builds finished. Native window
+  rotation presented 90 frames; manual mouse input and resize remain unverified.
+
 ## Viewer review fixes
 
 - [x] Keep foreground glass unchanged when an opaque display hides a large face.
