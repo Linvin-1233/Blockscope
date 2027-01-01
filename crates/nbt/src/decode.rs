@@ -556,7 +556,12 @@ impl<'a> Decoder<'a> {
                 return Ok(());
             }
         }
-        java_utf8(self.read_exact(len)?, offset, false)?;
+        let bytes = self.read_exact(len)?;
+        // Most discarded compound keys are short ASCII. Avoid a second
+        // scan of long strings when the reader couldn't certify them.
+        if len >= 1024 || !bytes.is_ascii() {
+            java_utf8(bytes, offset, false)?;
+        }
         Ok(())
     }
 
