@@ -1,3 +1,8 @@
+## Block entity positions
+
+- [x] Skip block entities without valid positions in v1 and modern files, keep
+  valid entries, and report one count per region and one total on the CLI.
+
 ## Local 8K stills
 
 - [x] B1: `--size 8k` writes a 7680×4320 PNG.
