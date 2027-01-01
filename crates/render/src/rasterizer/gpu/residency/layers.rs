@@ -91,3 +91,32 @@ fn dense_pipeline_is_independent_of_glass_and_occupied_cell_counts() {
         data[80] = 0;
     }
 }
+
+#[test]
+fn cached_block_and_display_pipelines_keep_their_sort_capabilities() {
+    let mut slots = std::collections::HashSet::new();
+    for sparse in [false, true] {
+        let mut data = [0; 81];
+        data[7] = 7;
+        // A second scene can reuse the device after the first has warmed
+        // an ordinary block shader. Only the second has a spanning face.
+        for flags in [1, 3] {
+            data[80] = flags;
+            let mode = Layers::select(&data, 16, sparse, false);
+            assert!(
+                slots.insert(mode.slot(sparse)),
+                "aliased block shader: {mode:?}"
+            );
+        }
+        // Equal BVH offsets mean no translucent displays.
+        for end in [10, 20] {
+            data[62] = 10;
+            data[63] = end;
+            let mode = Layers::select(&data, 16, sparse, true);
+            assert!(
+                slots.insert(mode.slot(sparse)),
+                "aliased display shader: {mode:?}"
+            );
+        }
+    }
+}
