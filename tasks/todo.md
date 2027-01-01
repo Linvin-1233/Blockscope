@@ -3,7 +3,10 @@
 - [x] Compare the six loading changes with main's archive and stream preparation.
 - [x] Measure resource reuse, sign layout, voxel visits and earlier device startup.
   Keep the Windows allocator from main to avoid extra peak working set.
-- [ ] Compare UHD pixels, latency and memory with main and run final checks.
+- [x] Compare UHD pixels, latency and memory with main and run final checks.
+  All pixels matched. DX12 S1 peak working set rose 6.8%. The Metal 000001
+  opening regression did not recur after local builds finished. Native window
+  rotation presented 90 frames; manual mouse input and resize remain unverified.
 
 ## Viewer review fixes
 
