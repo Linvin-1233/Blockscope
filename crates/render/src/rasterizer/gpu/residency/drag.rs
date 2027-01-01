@@ -252,6 +252,13 @@ impl<'a> PageResidencySession<'a> {
         self.drag.as_ref().filter(|p| p.active).map(|p| p.cell_size)
     }
 
+    /// Start only the shared device until the scene can predict the shader layout.
+    pub fn warm_up_device() -> Result<(), RenderError> {
+        backend::shared_context()
+            .map(drop)
+            .map_err(GpuFailure::into_error)
+    }
+
     /// Call on a worker while decoding the scene to overlap device setup.
     pub fn warm_up_gpu() -> Result<(), RenderError> {
         let context = backend::shared_context().map_err(GpuFailure::into_error)?;
