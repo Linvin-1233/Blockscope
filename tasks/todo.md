@@ -1,3 +1,8 @@
+## CPU stills: depth and palette boundaries
+
+- [ ] Keep quantized packet spans inside scene bounds.
+- [ ] Preserve local gaps regardless of palette order and verify work and pixels.
+
 ## CPU stills on large terrain
 
 - [x] Measure cell visits, decode time and retained storage.

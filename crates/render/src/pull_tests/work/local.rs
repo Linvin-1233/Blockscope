@@ -1,5 +1,87 @@
 use super::*;
 
+#[test]
+fn quantized_columns_stop_at_the_last_owner() {
+    let mut o = view(65, 59);
+    o.yaw = 90.;
+    let image = |length: i64| {
+        let scene = support::scene(
+            [0, length - 1]
+                .map(|x| support::region(&format!("r{x}"), [x, 0, 0], [1; 3], &PALETTE, &[3]))
+                .into(),
+        );
+        StreamingRenderer::pull(
+            &scene,
+            &o,
+            &ColorBlockCatalog::default(),
+            &TextureSet::new(),
+            None,
+        )
+        .unwrap()
+        .0
+        .rgba
+    };
+    let reference = image(128);
+    assert_ne!(reference[(29 * 65 + 32) * 4 + 3], 0);
+    for length in [65537, 131073, 524287] {
+        assert!(image(length) == reference, "length {length}");
+    }
+}
+
+#[test]
+fn different_corner_shapes_keep_post_work_independent_of_palette_order() {
+    struct Posts;
+    impl BlockCatalog for Posts {
+        fn resolve(&self, state: &BlockStateKey) -> ResolvedBlock {
+            let mut b = ColorBlockCatalog::default().resolve(state);
+            let i: f32 = state.name.strip_prefix("test:p").unwrap().parse().unwrap();
+            let model = Arc::make_mut(&mut b.model);
+            model.is_full_cube = false;
+            for q in &mut model.quads {
+                q.cullface = None;
+                for [x, y, z] in &mut q.vertices {
+                    *x = 7. + *x / 8.;
+                    *z = 7. + *z / 8.;
+                    *y *= 0.375 + i / 1024.;
+                }
+            }
+            b
+        }
+    }
+    let sample = |n: u32, reverse: bool| {
+        let mut palette: Vec<_> = (0..=n)
+            .map(|i| BlockStateKey::simple(format!("test:p{i}")))
+            .collect();
+        let mut cells = vec![0; 48 * 48 * 16];
+        for i in 0..n as usize {
+            cells[(i / 64 * 48 + i / 8 % 8) * 48 + i % 8] = i as u32 + 1;
+        }
+        if reverse {
+            palette.reverse();
+            cells.iter_mut().for_each(|x| *x = n - *x);
+        }
+        let scene = support::scene(vec![support::region_states(
+            "posts",
+            [0; 3],
+            [48, 16, 48],
+            &palette,
+            &cells,
+        )]);
+        let mut o = view(364, 268);
+        o.yaw = 45.;
+        o.elevation = 30.;
+        StreamingRenderer::pull(&scene, &o, &Posts, &TextureSet::new(), None).unwrap();
+        let [cells, faces, ..] = WORK.get();
+        [cells, faces]
+    };
+    let original = sample(0, false);
+    let edited = sample(250, true);
+    assert_eq!(sample(250, false), edited);
+    for (a, b) in original.into_iter().zip(edited) {
+        assert!(b <= a + 8192, "{original:?} -> {edited:?}");
+    }
+}
+
 fn models() -> (tempfile::TempDir, blockscope_material::MaterialSet) {
     let dir = tempfile::tempdir().unwrap();
     support::cutout_pack(dir.path());
