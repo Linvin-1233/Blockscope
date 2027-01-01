@@ -106,8 +106,10 @@ fn opaque_display_hides_oversized_glass_without_reordering_foreground_panes() {
     let Some(reference) = render(0) else { return };
     let image = render(1).unwrap();
     let changed = image
-        .chunks_exact(4)
-        .zip(reference.chunks_exact(4))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(reference.as_chunks::<4>().0)
         .filter(|(a, b)| a != b)
         .count();
     assert_eq!(changed, 0, "hidden glass changed foreground pixels");
