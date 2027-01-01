@@ -1,5 +1,24 @@
 use super::{CliError, RenderArgs, RenderBackend, RenderOptions, StreamMeshMode};
 
+// The parser wraps NBT errors in INVALID_NBT. Depth and string limits stay
+// active even with --force-limits, as do image dimension and texture limits.
+pub(super) fn is_size_limit(message: &str) -> bool {
+    if let Some(reason) = message.strip_prefix("INVALID_NBT: NBT_LIMIT_EXCEEDED: ") {
+        return reason.contains("exceeds limit") && !reason.starts_with("string length");
+    }
+    if let Some(reason) = message.strip_prefix("RESOURCE_LIMIT: ") {
+        return reason.starts_with("region count")
+            || reason.contains("volume")
+            || reason.contains("entity count")
+            || reason.contains(" entities ");
+    }
+    message.starts_with("INPUT_TOO_LARGE:")
+        || message.starts_with("PAGE_LIMIT_EXCEEDED:")
+        || message.starts_with("MESH_LIMIT_EXCEEDED:")
+        || message.starts_with("ENTITY_MESH_LIMIT: entity mesh exceeds ")
+        || message.starts_with("ENTITY_MESH_LIMIT: PAGE_LIMIT_EXCEEDED:")
+}
+
 pub(super) fn buffer_limit(mode: &str) -> CliError {
     CliError::input(format!(
         "OUTPUT_TOO_LARGE: {mode} needs a full supersampled image in memory. Use --supersample 1 or use the default CPU stream (--backend cpu --stream-mesh on without --quantize-mesh)."

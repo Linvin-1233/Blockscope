@@ -175,7 +175,19 @@ pub(crate) struct RenderArgs {
     limits: LimitArgs,
 }
 
-pub(crate) fn run(mut args: RenderArgs) -> Result<(), CliError> {
+pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
+    let forced = args.limits.force_limits;
+    render(args).map_err(|mut error| {
+        if !forced && limits::is_size_limit(&error.message) {
+            error.message.push_str(
+                ". This schematic exceeds a default safety limit. If you trust the file and have enough memory, retry with --force-limits.",
+            );
+        }
+        error
+    })
+}
+
+fn render(mut args: RenderArgs) -> Result<(), CliError> {
     let file = args
         .file
         .take()

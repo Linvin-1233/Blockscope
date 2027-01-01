@@ -694,19 +694,6 @@ fn with_snapshot<T>(
     result
 }
 
-fn entity_limits(limits: &MeshLimits) -> EntityMeshLimits {
-    EntityMeshLimits {
-        max_entities: if limits.max_quads == usize::MAX {
-            usize::MAX
-        } else {
-            EntityMeshLimits::default().max_entities
-        },
-        max_quads: limits.max_quads,
-        max_vertices: limits.max_vertices,
-        max_pages: limits.max_pages,
-    }
-}
-
 fn block_limits(
     limits: &MeshLimits,
     statistics: &EntityMeshStatistics,
@@ -764,7 +751,7 @@ pub fn prepare_scene_mesh(
                 scene,
                 materials,
                 Some(&snapshot),
-                &entity_limits(limits),
+                &EntityMeshLimits::from(limits),
                 options.content,
                 options.max_texture_bytes,
             )?;
