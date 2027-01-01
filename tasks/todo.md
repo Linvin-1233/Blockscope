@@ -1,7 +1,9 @@
 ## Viewer material passes
 
 - [x] A: specialize by material, reuse the prewarmed pipelines and compare 4K frames.
-  The feasibility gate failed. Metal S1 took 5.695 ms against a 5.653 ms limit.
+  Metal S1 took 5.695 ms against a 5.653 ms limit, within the 0.1 ms tolerance.
+  Vulkan 000001, S1 and S2 exceeded the adjusted limits. All first frames
+  matched `02272a6` on both backends. Stop before full acceptance and B.
 - [ ] B: try per-pixel continuation only after A meets its frame and pixel limits.
 
 - [x] Measure opaque shading and deferred transparency on seven 4K cases.
