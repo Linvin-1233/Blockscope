@@ -1,9 +1,10 @@
 //! Complete-frame navigation benchmark and private synthetic acceptance suite.
+#[path = "viewer/assets.rs"]
+mod assets;
 #[path = "drag_bench/cases.rs"]
 mod cases;
 use blockscope_core::{DecodeLimits, LitematicFile, LitematicLimits};
 use blockscope_entity_mesh::prepare_scene_stream;
-use blockscope_material::{AssetSource, MaterialSet};
 use blockscope_mesh::MeshLimits;
 use blockscope_render::{
     NavigationScene, PageResidencySession, RenderBackend, RenderOptions, RenderPrecision,
@@ -12,6 +13,10 @@ use blockscope_render::{
 use clap::{Parser, Subcommand};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
+
+#[cfg(windows)]
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -118,7 +123,8 @@ fn run(
     expected_records: Option<(u64, u64)>,
 ) -> Result<()> {
     let boot = Instant::now();
-    let warm = std::thread::spawn(PageResidencySession::warm_up_gpu);
+    let warm = std::thread::spawn(PageResidencySession::warm_up_device);
+    let assets = assets::start(jar.to_owned())?;
     let scene = if let Some(scene) = generated {
         scene
     } else {
@@ -150,9 +156,9 @@ fn run(
             file.display()
         );
     }
-    let mut source = AssetSource::new();
-    source.add_jar(jar)?;
-    let materials = MaterialSet::open(source)?;
+    // Match the viewer: compile the predicted layout while resolving assets.
+    std::thread::Builder::new().spawn(PageResidencySession::navigation_warmup(&scene))?;
+    let materials = assets.join().map_err(|_| "asset loading panicked")??;
     let limits = MeshLimits {
         max_pages: usize::MAX,
         max_quads: usize::MAX,
