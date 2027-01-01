@@ -37,13 +37,15 @@ fn resolve_layers() {
 // On Metal it pays to keep the common opaque case outside the replay loop.
 fn trace_layers(pixel:vec4<f32>) -> vec4<f32> {
     var background=trace_batch(pixel);
-    if (sequence==0u) {return background;}
-    resolve_layers();
-    while (overflow && accum.a<1.-0x1p-24 && work<=32768u) {
-        sequence=0u;
-        overflow=false;
+    if (sequence==0u && !restart) {return background;}
+    loop {
+        if(!restart){
+            resolve_layers();
+            if(!overflow || accum.a>=OPAQUE_ALPHA || work>32768u){break;}
+        }
+        restart=false;
+        reset_batch();
         background=trace_batch(pixel);
-        resolve_layers();
     }
     return background;
 }

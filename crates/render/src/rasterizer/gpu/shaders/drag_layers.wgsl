@@ -25,12 +25,17 @@ fn resolve_layers() {
 // A single traversal call site avoids duplicating the cell loop on Vulkan.
 fn trace_layers(pixel:vec4<f32>) -> vec4<f32> {
     var background=vec4(0.);
+    var batches=0u;
     loop {
         sequence=0u;
         overflow=false;
         background=trace_batch(pixel);
+        if(restart){restart=false;reset_batch();continue;}
         resolve_layers();
-        if (!overflow || accum.a>=1.-0x1p-24 || work>32768u) {break;}
+        // Mixed rays test saturation after sixteen sheets, even when
+        // register replay resolves just two sheets per traversal.
+        batches++;
+        if (!overflow || ((!DETAILS || batches%8u==0u) && accum.a>=OPAQUE_ALPHA) || work>32768u) {break;}
     }
     return background;
 }

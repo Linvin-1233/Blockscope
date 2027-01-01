@@ -1,9 +1,4 @@
-#[path = "../../litematic/tests/support/mod.rs"]
-mod nbt;
-#[path = "../tests/support/mod.rs"]
-mod support;
-
-use crate::{RenderOptions, RenderPrecision, StreamingRenderer};
+use crate::{RenderOptions, RenderPrecision, StreamingRenderer, nbt, support};
 use blockscope_material::TextureSet;
 use blockscope_mesh::{BlockCatalog, ColorBlockCatalog, MeshLimits, ResolvedBlock, build_mesh};
 use blockscope_scene::BlockStateKey;

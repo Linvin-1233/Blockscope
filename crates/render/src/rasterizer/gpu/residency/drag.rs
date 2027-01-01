@@ -17,12 +17,14 @@ pub(in super::super) enum NavigationPipeline {
 // Keep dispatch dimensions and WGSL specialization in sync.
 const APPLE_SILICON: bool = cfg!(all(target_vendor = "apple", target_arch = "aarch64"));
 fn group(mode: Layers) -> [u32; 2] {
-    if !APPLE_SILICON {
-        [8, 8]
-    } else if mode != Layers::Entities {
-        [4, 16]
-    } else {
+    if matches!(mode, Layers::Mixed | Layers::OpaqueDetails) && APPLE_SILICON {
+        [8, 16]
+    } else if matches!(mode, Layers::Mixed | Layers::Stacked) && !APPLE_SILICON {
         [8, 4]
+    } else if !APPLE_SILICON {
+        [8, 8]
+    } else {
+        [4, 16]
     }
 }
 
@@ -42,6 +44,7 @@ pub(super) struct UploadedGrid {
 }
 
 pub(super) struct Preview {
+    clip_bounds: Bounds,
     cells: wgpu::Buffer,
     entry: Option<u64>,
     cell_size: u32,
@@ -212,18 +215,22 @@ impl<'a> PageResidencySession<'a> {
             pages_per_frame,
             extra.is_none(),
         )?;
+        let mut clip_bounds = scene.bounds;
         if let Some(extra) = extra {
             let (words, sparse) = grid.as_mut().ok_or_else(|| {
                 RenderError::unavailable("full block grid required for supplemental geometry")
             })?;
             let budget = session.max_bytes - session.max_bytes / 4;
-            details::append(words, *sparse, extra, origin, options, budget)?;
+            clip_bounds = details::append(words, *sparse, extra, origin, options, budget)?;
         }
         let full = grid.is_some_and(|grid| session.install_grid(grid, extra.is_some()));
         if !full && extra.is_some() {
             return Err(RenderError::unavailable(
                 "cannot upload combined navigation index",
             ));
+        }
+        if full {
+            session.drag.as_mut().unwrap().clip_bounds = clip_bounds;
         }
         if full
             || overview::build(&session, textures, None)
@@ -248,7 +255,7 @@ impl<'a> PageResidencySession<'a> {
     /// Call on a worker while decoding the scene to overlap device setup.
     pub fn warm_up_gpu() -> Result<(), RenderError> {
         let context = backend::shared_context().map_err(GpuFailure::into_error)?;
-        let _ = Preview::pipeline(&context, false, false, false, Layers::Short);
+        let _ = Preview::pipeline(&context, false, false, false, Layers::Dense);
         Ok(())
     }
 
@@ -261,12 +268,27 @@ impl<'a> PageResidencySession<'a> {
     /// through material resolution and grid encoding while the driver compiles.
     pub fn navigation_warmup(scene: &Scene) -> impl FnOnce() -> Result<(), RenderError> + use<> {
         let details = blockscope_entity_mesh::has_supplemental_geometry(scene, Default::default());
-        let mode = Layers::predict(scene, details);
+        let sparse = grid::needs_tiles(scene.bounds.size(), u64::MAX);
+        let stacked = !details && !sparse && layers::stacked(scene);
         move || {
             let context = backend::shared_context().map_err(GpuFailure::into_error)?;
-            if let Some(mode) = mode {
-                let _ = Preview::pipeline(&context, false, details, false, mode);
-            }
+            // Indexing determines whether translucent geometry needs sample
+            // ordering. Warm both possible layouts while materials resolve.
+            let (primary, alternate) = if details {
+                (Layers::OpaqueDetails, Some(Layers::Mixed))
+            } else {
+                (
+                    Layers::blocks(sparse, stacked),
+                    (!stacked).then_some(Layers::Oversized),
+                )
+            };
+            let warm = |mode| Preview::pipeline(&context, sparse, details, false, mode);
+            std::thread::scope(|scope| {
+                if let Some(mode) = alternate {
+                    let _ = std::thread::Builder::new().spawn_scoped(scope, move || warm(mode));
+                }
+                warm(primary);
+            });
             Ok(())
         }
     }
@@ -456,11 +478,15 @@ impl<'a> PageResidencySession<'a> {
         // Rays do not use the depth range. Carry the dispatch offset there
         // so every band uses the same absolute pixel coordinates.
         camera.size[2..].copy_from_slice(&[0., rows.start as f32]);
-        if !preview.details
-            && rows == (0..self.height)
+        if rows == (0..self.height)
             && matches!(pipeline, NavigationPipeline::Compute(_))
-            && let Some((offset, size)) =
-                coverage::clip(&camera, self.bounds, preview.origin, preview.cell_size)
+            && let Some((offset, size)) = coverage::clip(
+                &camera,
+                preview.clip_bounds,
+                preview.origin,
+                preview.cell_size,
+                preview.details,
+            )
         {
             camera.size[2..].copy_from_slice(&offset.map(|x| x as f32));
             extent = size;
@@ -570,6 +596,8 @@ impl<'a> PageResidencySession<'a> {
         }
         let pages = self.drawable.len() as u64;
         Ok(RenderStatistics {
+            #[cfg(test)]
+            pixels_tested: u64::from((flags >> 2) & 0x1ff_ffff),
             width: options.width,
             height: options.height,
             supersample: options.supersample,
@@ -652,7 +680,7 @@ impl UploadedGrid {
         }
         // A mapped-at-creation buffer can require a second allocation as
         // large as the whole index. Bound staging even for giant schematics.
-        const WINDOW: usize = 64 << 20;
+        const WINDOW: usize = if APPLE_SILICON { 4 << 20 } else { 64 << 20 };
         for (i, chunk) in bytemuck::cast_slice(&data).chunks(WINDOW).enumerate() {
             let memory = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
             context
@@ -668,10 +696,9 @@ impl UploadedGrid {
         }
         let header = data[7] as usize + 9 + if sparse { 65536 } else { 0 };
         let layers = Layers::select(&data, header, sparse, details);
-        let deep = layers.deep();
         let pipeline = Preview::pipeline(context, sparse, details, overview, layers)?;
         if std::env::var_os("BLOCKSCOPE_RESIDENCY_TRACE").is_some() {
-            eprintln!("navigation index={bytes} deep={deep}");
+            eprintln!("navigation index={bytes} layout={layers:?} sparse={sparse}");
             #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
             {
                 use objc2_metal::{MTLCreateSystemDefaultDevice, MTLDevice};
@@ -726,6 +753,7 @@ impl Preview {
             &status,
         );
         Self {
+            clip_bounds: session.bounds,
             cells,
             entry,
             cell_size,

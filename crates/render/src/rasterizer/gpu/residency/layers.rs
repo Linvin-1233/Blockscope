@@ -1,30 +1,23 @@
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Layers {
-    Entities,
-    Bounded,
-    Short,
+    Dense,
     Stacked,
     Standard,
-    Deep,
-    Instanced,
+    Oversized,
+    OpaqueDetails,
+    Mixed,
     Rows,
     OpaqueRows,
 }
 
 impl Layers {
-    pub(super) fn predict(scene: &blockscope_scene::Scene, details: bool) -> Option<Self> {
-        if !details {
-            Some(if stacked(scene) {
-                Self::Stacked
-            } else {
-                Self::Short
-            })
-        } else if scene.statistics.entities >= 1_000_000 {
-            Some(Self::Instanced)
-        } else if scene.statistics.entities + scene.statistics.block_entities >= 8192 {
-            Some(Self::Deep)
+    pub(super) fn blocks(sparse: bool, stacked: bool) -> Self {
+        if sparse {
+            Self::Standard
+        } else if stacked {
+            Self::Stacked
         } else {
-            None
+            Self::Dense
         }
     }
 
@@ -36,48 +29,37 @@ impl Layers {
             } else {
                 Self::Rows
             }
-        } else if !overview && !counted(&data[4..7], data[header + 64] != 0, details) {
-            Layers::Bounded
-        } else if !details || data[header + 61] == 0 {
-            if details && !sparse && data[8..header - 1].iter().all(|&cell| cell == 0) {
-                Layers::Entities
-            } else if !overview && !sparse && data[4..7].iter().sum::<u32>() <= 1024 {
-                if !details && data[header + 64] == 2 {
-                    Layers::Stacked
-                } else {
-                    Layers::Short
-                }
+        } else if overview {
+            Self::Standard
+        } else if details {
+            if data[header + 46] == data[header + 47] {
+                Self::OpaqueDetails
             } else {
-                Layers::Standard
+                Self::Mixed
             }
-        } else if data[header + 63] != 0 {
-            Layers::Instanced
+        } else if data[header + 64] & 2 != 0 && data[header + 64] & 4 == 0 {
+            Self::Oversized
         } else {
-            Layers::Deep
+            Self::blocks(sparse, data[header + 64] & 4 != 0)
         }
     }
 
-    pub(super) fn slot(self, sparse: bool, details: bool) -> usize {
+    pub(super) fn slot(self, sparse: bool) -> usize {
         match self {
-            Self::Bounded => 4,
-            Self::Short => 5 + usize::from(details),
-            Self::Entities => 7,
-            Self::Stacked => 8,
-            Self::Deep => 9,
-            Self::Instanced => 10,
-            Self::Rows => 11,
-            Self::OpaqueRows => 12,
-            _ => usize::from(sparse) * 2 + usize::from(details),
+            Self::Dense => 0,
+            Self::Standard => 1,
+            Self::Mixed => 2 + usize::from(sparse),
+            Self::Rows => 4,
+            Self::OpaqueRows => 5,
+            Self::Stacked => 6,
+            Self::OpaqueDetails => 7 + usize::from(sparse),
+            Self::Oversized => 9 + usize::from(sparse),
         }
-    }
-
-    pub(super) fn deep(self) -> bool {
-        matches!(self, Self::Deep | Self::Instanced)
     }
 }
 
-// A cost hint only: reserve a rolling sort window when glass and water
-// occupy at least one eighth of the volume. Texture alpha is still sampled.
+// Retain the block-only rolling window heuristic independently of the
+// replay and oversized-face flags used for visibility and ordering.
 pub(in super::super) fn stacked(scene: &blockscope_scene::Scene) -> bool {
     scene
         .statistics
@@ -93,30 +75,48 @@ pub(in super::super) fn stacked(scene: &blockscope_scene::Scene) -> bool {
         > scene.statistics.volume / 8
 }
 
-// Without a translucent hit the dense DDA crosses each plane at most once.
-// Even with the four-unit endpoint allowance this fits the first (free)
-// quantum of every pixel, independently of resolution and texture samples.
-fn counted(size: &[u32], replay: bool, details: bool) -> bool {
-    details || replay || size.iter().sum::<u32>() + 4 >= 128
+#[test]
+fn dense_pipeline_is_independent_of_glass_and_occupied_cell_counts() {
+    let mut data = [0; 81];
+    data[4..8].copy_from_slice(&[2, 2, 2, 7]);
+    for details in [false, true] {
+        let initial = Layers::select(&data, 16, false, details);
+        data[8] = 1;
+        data[80] = 1;
+        assert_eq!(Layers::select(&data, 16, false, details), initial);
+        data[77] = 1;
+        assert_eq!(Layers::select(&data, 16, false, details), initial);
+        data[8] = 0;
+        data[77] = 0;
+        data[80] = 0;
+    }
 }
 
 #[test]
-fn navigation_counts_only_when_the_static_bound_is_insufficient() {
-    assert!(!counted(&[40, 40, 40], false, false));
-    assert!(counted(&[40, 40, 40], true, false));
-    assert!(counted(&[40, 40, 40], false, true));
-    assert!(counted(&[3, 3, 1538], true, false));
-    let mut data = [0; 81];
-    data[4..8].copy_from_slice(&[2, 2, 2, 7]);
-    data[8] = 1;
-    assert!(Layers::select(&data, 16, false, false) == Layers::Bounded);
-    data[80] = 1;
-    assert!(Layers::select(&data, 16, false, false) == Layers::Short);
-    // A dense stack can retire sorted layers while walking the grid. A
-    // supplemental face or a long grid still requires the general replay.
-    data[80] = 2;
-    assert!(Layers::select(&data, 16, false, false) != Layers::Short);
-    assert!(Layers::select(&data, 16, false, true) == Layers::Short);
-    data[6] = 1538;
-    assert!(Layers::select(&data, 16, false, false) == Layers::Standard);
+fn cached_block_and_display_pipelines_keep_their_sort_capabilities() {
+    let mut slots = std::collections::HashSet::new();
+    for sparse in [false, true] {
+        let mut data = [0; 81];
+        data[7] = 7;
+        // A second scene can reuse the device after the first has warmed
+        // an ordinary block shader. Only the second has a spanning face.
+        for flags in [1, 3] {
+            data[80] = flags;
+            let mode = Layers::select(&data, 16, sparse, false);
+            assert!(
+                slots.insert(mode.slot(sparse)),
+                "aliased block shader: {mode:?}"
+            );
+        }
+        // Equal BVH offsets mean no translucent displays.
+        for end in [10, 20] {
+            data[62] = 10;
+            data[63] = end;
+            let mode = Layers::select(&data, 16, sparse, true);
+            assert!(
+                slots.insert(mode.slot(sparse)),
+                "aliased display shader: {mode:?}"
+            );
+        }
+    }
 }

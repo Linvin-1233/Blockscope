@@ -2,6 +2,8 @@
 
 #[path = "gpu/navigation_blocks.rs"]
 mod navigation_blocks;
+#[path = "gpu/navigation_glass.rs"]
+mod navigation_glass;
 mod support;
 
 use blockscope_material::{AssetSource, MaterialSet};

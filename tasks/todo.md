@@ -1,3 +1,50 @@
+## Viewer review fixes
+
+- [x] Keep foreground glass unchanged when an opaque display hides a large face.
+- [x] Check visible glass order against CPU after rotation.
+- [x] Measure zoomed control171 against main and both revisions, then check frame splits.
+  Main split every frame on Windows. Both larger-window trials slowed S4, so retain
+  the existing replay window and report the remaining gap to 02272a6.
+- [x] Compare the final viewer on all three backends and run the workspace checks.
+  The 14 cases and 200 seeded scenes matched 44472f6. Vulkan control171 opening
+  and DX12 S1 Heavy frame time exceeded the timing tolerance.
+
+## Viewer material passes
+
+- [x] Compare block-only shader inputs, dispatches and uploads across all three revisions.
+- [x] Isolate residual Vulkan costs with interleaved single-change runs.
+- [x] Restore the measured fast path and check the feasibility limits.
+  The oversized-face restart cost persisted even on grids without such faces.
+- [x] Verify that the shader cache separates oversized faces, ordinary faces and display glass.
+- [x] Restore visit accounting on block grids so zooming into a wall does not split the frame.
+- [x] Compare 81 Metal cases and 200 seeded scenes with the glass reference.
+- [x] Compare three interleaved launches and all views across 81 cases on each backend.
+  All views matched the glass reference. Timing and process memory have exceptions.
+- [x] Complete the dedicated memory comparison. All sampled GPU peaks stayed within 1.1×.
+- [x] Check speculative compilation on Metal and DX12. Detaching the alternate pipeline
+  did not consistently recover the opening time, so keep the current warmup.
+- [x] Measure one continuation prototype. Discarded: all three backends missed the
+  000001, S2 and S3 frame limits despite matching all three views.
+
+- [x] Initial A gate: specialize by material and compare 4K frames.
+  Metal S1 took 5.695 ms against a 5.653 ms limit, within the 0.1 ms tolerance.
+  Vulkan 000001, S1 and S2 exceeded the adjusted limits. All first frames
+  matched `02272a6` on both backends. The subsequent restart change is recorded above.
+
+- [x] Measure opaque shading and deferred transparency on seven 4K cases.
+  All 14 first frames matched `02272a6`. Discarded the replay prototype:
+  000001 took 21.28 ms on Vulkan and 18.70 ms on Metal. S4 also exceeded
+  both limits. The second stage repeated the opaque traversal on deferred rays.
+
+## Viewer glass and depth
+
+- [x] B1: separated, overlapping large glass displays follow sample depth.
+- [x] B2: an opaque display beside a glass stack leaves the last byte unchanged.
+- [x] B3: a coincident opaque display leaves the submitted block visible.
+- [x] B4: coincident large glass displays blend over glass blocks in submission order.
+- [x] Measure pipeline warmup and frame time across the review cases.
+- [x] Verify the glass depth test against a coincident opaque display and a water boundary.
+
 ## CPU still integration
 
 - [x] Rebase the unified traversal on #62 and #63.
@@ -12,6 +59,17 @@
 - [x] Rows 分桶與射線格網各做八組交錯對照，PNG 逐 byte、統計一致；端到端未達保留門檻，兩項皆撤回。數據見 `.agent/evidence/windows/`。
 - [x] `bd94b48` 的 S1 4K SS2 CPU `serve` 暖機後，PNG 階段占端到端約 48–52%。
 - [x] `serve`／`supervise` 共用 `render` 的 PNG 編碼。S1 八組交錯對照，端到端中位數 522.4 → 264.5 ms，PNG 259.5 → 46.8 ms；峰值工作集 518.0 → 536.6 MiB。解碼像素不變，新版 PNG 與 `render` 逐 byte 一致。證據見 `.agent/evidence/windows-serve/`。
+
+## 查看器效能
+
+- [x] 修正重叠面测试的环境光输入，保留深度断言。
+- [x] 按实际空间划分模板实例和普通几何，验证远距、倍增和混合场景。
+- [x] 接入 #64 的准备流程，沿用统一索引在重叠边缘的结果。
+- [x] 对照合并后的主分支，复核三后端画面、帧时和峰值内存。
+- [x] 分段量測開啟時間，縮短實體準備與索引建立。
+- [x] 減少多層玻璃走訪工作，保持混合結果。
+- [x] 減少實體走訪工作，驗證增量成本與三後端畫面。
+- [ ] 4K 离屏拖动：S5 三后端达到 90 FPS，S3、S4 尚未达到。
 
 ## 查看器缩放
 

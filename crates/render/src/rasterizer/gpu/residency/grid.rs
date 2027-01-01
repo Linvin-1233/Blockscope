@@ -107,8 +107,8 @@ impl PageResidencySession<'_> {
     }
 }
 
-fn needs_tiles(dims: [u64; 3], budget: u64) -> bool {
-    let cells = dims.map(|n| n + 2).iter().product::<u64>();
+pub(super) fn needs_tiles(dims: [u64; 3], budget: u64) -> bool {
+    let cells = dims.map(|n| n + 2).into_iter().fold(1, u64::saturating_mul);
     cells > 1 << 24 || (cells + 8 + 2048 * 65) * 4 > budget
 }
 
@@ -233,6 +233,7 @@ fn encode_grid<const SHARE: bool>(
     let mut heights = std::collections::HashMap::new();
     let mut fits = true;
     let mut replay = false;
+    let mut large_glass = false;
     let mut bricks = Vec::new();
     if sparse {
         bricks
@@ -240,14 +241,22 @@ fn encode_grid<const SHARE: bool>(
             .ok()?;
     }
     let mut cache = shared.then(rows::SharedTiles::default);
-    let slot = |data: &mut [u32],
-                bricks: &mut Vec<u32>,
-                cache: &mut Option<rows::SharedTiles>,
-                x: u32,
-                y: u32,
-                z: u32|
+    let mut first = size;
+    let mut end = [0; 3];
+    let mut slot = |data: &mut [u32],
+                    bricks: &mut Vec<u32>,
+                    cache: &mut Option<rows::SharedTiles>,
+                    x: u32,
+                    y: u32,
+                    z: u32|
      -> Option<usize> {
         if !sparse {
+            if suppressed.is_some() {
+                for (a, c) in [x, y, z].into_iter().enumerate() {
+                    first[a] = first[a].min(c);
+                    end[a] = end[a].max(c + 1);
+                }
+            }
             return Some((8 + x + size[0] * (y + size[1] * z)) as usize);
         }
         let tile = (8 + x / 8 + tiles[0] * (y / 8 + tiles[1] * (z / 8))) as usize;
@@ -304,7 +313,20 @@ fn encode_grid<const SHARE: bool>(
                 } else {
                     data.len() as u32 - words + 1
                 };
-                data.push(groups as u32);
+                // On a single-axis entry only the near plane can contribute.
+                // Multiple patches on that plane all have the same ray time.
+                let shell = faces.iter().all(|q| {
+                    (0..3).any(|a| {
+                        q.normal[a].abs() == 1.
+                            && q.normal[(a + 1) % 3] == 0.
+                            && q.normal[(a + 2) % 3] == 0.
+                            && q.vertices.iter().all(|p| {
+                                p[a] == if q.normal[a] < 0. { 0. } else { 16. }
+                                    && p.iter().all(|v| (0.0..=16.).contains(v))
+                            })
+                    })
+                });
+                data.push(groups as u32 | u32::from(shell) << 31);
                 for face in blockscope_mesh::FaceDirection::ALL {
                     let style = fluid.map_or(block, |(style, ..)| style);
                     let template = style.model.quads.iter().find(|q| q.face == face);
@@ -523,7 +545,17 @@ fn encode_grid<const SHARE: bool>(
                     } else {
                         probes(i)
                     };
-                    data.push(u32::from_le_bytes(ao));
+                    // Probe indices use only five bits of each byte.
+                    let large = q.layer.unwrap_or(block.layer)
+                        == blockscope_mesh::RenderLayer::Translucent
+                        && (0..3).any(|a| {
+                            let v = q.vertices.map(|p| p[a]);
+                            v.into_iter().fold(f32::NEG_INFINITY, f32::max)
+                                - v.into_iter().fold(f32::INFINITY, f32::min)
+                                > 16.
+                        });
+                    large_glass |= large;
+                    data.push(u32::from_le_bytes(ao) | (u32::from(large) << 31));
                 }
             }
 
@@ -667,14 +699,22 @@ fn encode_grid<const SHARE: bool>(
         super::distance::axial_runs(tiles, &mut data[8..words as usize]);
     }
     data[3] = data.len() as u32 - 9;
+    if !sparse && suppressed.is_some() {
+        data[offset_base + 63] = u32::from(end != [0; 3]);
+        // In a mixed dense grid the brick pointer addresses the occupied
+        // box instead. Include spill cells and conservative rounding slack.
+        if data.len() + 6 > limit as usize {
+            return None;
+        }
+        data.extend(first.map(|x| (x as f32 - 1.).to_bits()));
+        data.extend(end.map(|x| (x as f32 + 1.).to_bits()));
+    }
     data.append(&mut bricks);
     drop(bricks);
-    // Last word of the reserved row, after the instance flag.
-    data[offset_base + 64] = if replay && !sparse && super::drag::layers::stacked(scene) {
-        2
-    } else {
-        u32::from(replay)
-    };
+    data[offset_base + 64] = u32::from(replay) | (u32::from(large_glass) << 1);
+    if !sparse && !rows && suppressed.is_none() && super::drag::layers::stacked(scene) {
+        data[offset_base + 64] |= 4;
+    }
     if let Source::Rows(rows) = mesher {
         data[offset_base + 63] = rows::ROWS;
         rows.append(&mut data, &row_models, limit as usize)?;
