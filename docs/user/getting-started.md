@@ -109,23 +109,25 @@ Add the extracted directory to `PATH` or run `./blockscope` from that directory.
 </Tabs>
 
 ## Render a PNG
+These examples use the current source build. On v0.6.1 insert `render` before the schematic path.
+
 
 Replace `model.litematic` with the input file path. Quote paths containing spaces, such as `"My House 2.litematic"`.
 
 ```sh
-blockscope render model.litematic --output preview.png
+blockscope model.litematic
 ```
 
-The command writes `preview.png` in the current directory. The default image measures 1024 × 1024 pixels and has a transparent background.
+The command writes `model.png` in the current directory. The default image measures 1024 × 1024 pixels and has a transparent background. If it exists, Blockscope tries `model-2.png`, `model-3.png` and so on, leaving earlier files intact. Use `-o preview.png` to name or replace a file. Try `--size 1080p` or `--size 4k` for a wider image.
 
-Reserve at least 1 GiB of memory for a typical preview. For large builds, `--supersample 1` reduces pixel buffer memory.
+Reserve at least 1 GiB of memory for a typical preview. Set `--supersample` (`--ss`) to 1–4, default 2. Higher values give smoother edges and take longer without changing the image dimensions. Use `-q` for saved paths only or `--verbose` for detailed statistics.
 
 ## Load vanilla textures
 
-The schematic records block types and positions, not textures. Replace `client.jar` with the path to a Minecraft Java Edition client jar that matches the schematic's game version:
+Blockscope looks for a local client jar and warns before falling back to built-in colors. The schematic records block types and positions, not textures. Replace `client.jar` with the path to a Minecraft Java Edition client jar that matches the schematic's game version:
 
 ```sh
-blockscope render model.litematic --client-jar client.jar --output textured.png
+blockscope model.litematic --client-jar client.jar --output textured.png
 ```
 
 The command writes the textured image to `textured.png`. For extracted assets, replace `--client-jar client.jar` with `--assets ./assets`. Custom textures are covered in [materials and resource packs](/user/materials).

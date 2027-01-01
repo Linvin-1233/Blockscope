@@ -13,7 +13,10 @@ pub(super) fn is_paired_chest(state: &BlockStateKey) -> bool {
             Some("minecraft:chest" | "minecraft:trapped_chest")
         )
 }
-pub(super) fn prepare(scene: &Scene) -> Result<Option<SceneBlockView<'_>>, EntityMeshError> {
+pub(super) fn prepare(
+    scene: &Scene,
+    max_pages: usize,
+) -> Result<Option<SceneBlockView<'_>>, EntityMeshError> {
     let needed = scene.regions.iter().any(|region| {
         let v = version(scene, region);
         region.block_entities.iter().any(|block| {
@@ -23,9 +26,15 @@ pub(super) fn prepare(scene: &Scene) -> Result<Option<SceneBlockView<'_>>, Entit
     if !needed {
         return Ok(None);
     }
-    SceneBlockView::new(scene, &MeshLimits::default())
-        .map(Some)
-        .map_err(|error| EntityMeshError::limit(error.to_string()))
+    SceneBlockView::new(
+        scene,
+        &MeshLimits {
+            max_pages,
+            ..MeshLimits::default()
+        },
+    )
+    .map(Some)
+    .map_err(|error| EntityMeshError::limit(error.to_string()))
 }
 pub(super) fn validate(
     output: &mut DetailOutput,

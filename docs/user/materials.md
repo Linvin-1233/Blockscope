@@ -3,20 +3,22 @@ title: "Materials and Resource Packs"
 description: "Load vanilla textures, apply a custom pack, and find missing models or textures."
 ---
 
-`blockscope render model.litematic` renders the layout without external assets. Vanilla textures require a Minecraft Java Edition client jar matching the schematic's game version.
+`blockscope model.litematic` checks common Windows, macOS and Linux locations for the official launcher, Prism Launcher, MultiMC, Modrinth App and CurseForge. It never downloads files. It prefers vanilla clients and matches `world_version` in `version.json` to the schematic data version. The nearest version wins if there is no exact match, with ties going to the older version. Mismatch warnings show both game versions, falling back to a numeric data version only for unknown releases. If none is available, you get a warning and built-in colors.
+
+Pass a file or directory with `--jar` (also `--client-jar`) to override discovery. `--assets` also disables discovery. `--resource-pack` overlays the base assets. Services and other subcommands still require explicit assets.
 
 ## Load vanilla textures
 
 Replace `client.jar` with the client jar path. Blockscope reads the jar without extracting it into the working directory.
 
 ```sh
-blockscope render model.litematic --client-jar client.jar --output vanilla.png
+blockscope model.litematic --client-jar client.jar --output vanilla.png
 ```
 
 For extracted assets, locate `assets/minecraft/`. If the working directory contains `assets/minecraft/textures/`, use:
 
 ```sh
-blockscope render model.litematic --assets ./assets --output vanilla.png
+blockscope model.litematic --assets ./assets --output vanilla.png
 ```
 
 `--assets` also accepts the directory containing `assets/`.
@@ -26,7 +28,7 @@ blockscope render model.litematic --assets ./assets --output vanilla.png
 Resource packs may replace only a subset of textures. Keep `--client-jar` to provide vanilla assets for files not included in the pack.
 
 ```sh
-blockscope render model.litematic --client-jar client.jar --resource-pack ./packs/my-pack.zip --output custom.png
+blockscope model.litematic --client-jar client.jar --resource-pack ./packs/my-pack.zip --output custom.png
 ```
 
 `--resource-pack` accepts a directory, ZIP, or jar. Matching blockstate definitions, models, and textures in the pack take precedence. The default `nearest` filter preserves pixel edges; `--texture-filter linear` interpolates samples for high-resolution packs.

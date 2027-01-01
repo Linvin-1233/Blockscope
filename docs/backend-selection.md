@@ -8,7 +8,7 @@ Automatic backend selection uses a fixed cost model, not measurements of the hos
 ## Backend reporting and timing
 
 ```sh
-blockscope render model.litematic --backend auto --output view.png --json
+blockscope model.litematic --backend auto --output view.png --json
 ```
 
 A single-PNG result reports `backendUsed`; each multi-view entry and each `serve` response reports `statistics.backendUsed`. The request's `backend` specifies the selection policy, not the renderer that executed.
@@ -20,11 +20,11 @@ blockscope bench model.litematic --backend cpu --threads 4 --iterations 5 --json
 blockscope bench model.litematic --backend gpu --threads 4 --iterations 5 --json
 ```
 
-`bench` parses the scene once (`parseMs`) and prepares materials, bounds and backend once. Each iteration runs the same single-view mesh stream as default `render` and encodes a PNG in memory. `totalMs` sums streamed mesh generation, rendering (`renderMs`) and encoding (`pngMs`) per iteration. It excludes one-time setup, process startup and file output. `meshMs` includes preparation after parsing and median streamed build time, so do not add it to `totalMs`. `mesh` counts the final iteration's geometry; `meshBytes` is zero because no full mesh is retained. Use `peakRssBytes` for process memory where available. `backend` identifies the final iteration’s backend.
+`bench` parses the scene once (`parseMs`) and prepares materials, bounds and backend once. Each iteration runs the same single-view mesh stream as default `blockscope FILE` and encodes a PNG in memory. `totalMs` sums streamed mesh generation, rendering (`renderMs`) and encoding (`pngMs`) per iteration. It excludes one-time setup, process startup and file output. `meshMs` includes preparation after parsing and median streamed build time, so do not add it to `totalMs`. `mesh` counts the final iteration's geometry; `meshBytes` is zero because no full mesh is retained. Use `peakRssBytes` for process memory where available. `backend` identifies the final iteration’s backend.
 
 For default native full-frame streamed CPU stills, `meshMs` includes one-time preparation. `renderMs` includes indexing, traversal or page projection, statistics and image assembly for each view. For camera-independent non-air counts in `mesh`, see [Mesh geometry](/mesh-geometry).
 
-The first iteration can include GPU initialization. Whole-command `render` timing includes process startup and file output and is the relevant measure for one process per image. Repeated requests require [service latency](/performance-preview) measurements; moving cameras require [frame-time](/performance-interactive) measurements.
+The first iteration can include GPU initialization. Whole-command `blockscope FILE` timing includes process startup and file output and is the relevant measure for one process per image. Repeated requests require [service latency](/performance-preview) measurements; moving cameras require [frame-time](/performance-interactive) measurements.
 
 ## Default selection policy
 

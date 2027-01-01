@@ -476,13 +476,19 @@ pub(crate) fn material_snapshot(
 }
 
 pub(crate) fn load_materials(args: &AssetArgs) -> Result<Option<MaterialSet>, CliError> {
-    if args.client_jar.is_none() && args.assets.is_none() && args.resource_pack.is_none() {
-        return Ok(None);
-    }
-
     let mut source = AssetSource::new();
     if let Some(path) = &args.client_jar {
         source.add_jar(path).map_err(CliError::from)?;
+    }
+    finish_materials(args, source)
+}
+
+pub(crate) fn finish_materials(
+    args: &AssetArgs,
+    mut source: AssetSource,
+) -> Result<Option<MaterialSet>, CliError> {
+    if args.client_jar.is_none() && args.assets.is_none() && args.resource_pack.is_none() {
+        return Ok(None);
     }
     if let Some(path) = &args.assets {
         source.add_dir(path).map_err(CliError::from)?;
@@ -564,22 +570,6 @@ pub(crate) fn prepare_scene_with_progress(
     })
 }
 
-fn entity_mesh_limits(mesh_limits: &MeshLimits) -> EntityMeshLimits {
-    // Entity quads are appended to the block mesh, so a forced or
-    // memory-budgeted mesh limit must also govern entity geometry.
-    let defaults = EntityMeshLimits::default();
-    EntityMeshLimits {
-        max_entities: if mesh_limits.max_quads == usize::MAX {
-            usize::MAX
-        } else {
-            defaults.max_entities
-        },
-        max_quads: mesh_limits.max_quads,
-        max_vertices: mesh_limits.max_vertices,
-        max_pages: defaults.max_pages,
-    }
-}
-
 pub(crate) fn build_scene_entity_mesh(
     scene: &Scene,
     materials: Option<&MaterialSet>,
@@ -591,7 +581,7 @@ pub(crate) fn build_scene_entity_mesh(
         scene,
         materials,
         materials_snapshot,
-        &entity_mesh_limits(mesh_limits),
+        &EntityMeshLimits::from(mesh_limits),
         content,
         256 * 1024 * 1024,
     )
@@ -690,12 +680,23 @@ mod tests {
 
     #[test]
     fn force_limits_raise_the_entity_mesh_budget() {
-        assert_eq!(entity_mesh_limits(&mesh_limits(true)).max_quads, usize::MAX);
         assert_eq!(
-            entity_mesh_limits(&mesh_limits(true)).max_vertices,
+            EntityMeshLimits::from(&mesh_limits(true)).max_pages,
             usize::MAX
         );
-        assert!(entity_mesh_limits(&mesh_limits(false)).max_quads <= 5_000_000);
+        assert_eq!(
+            EntityMeshLimits::from(&mesh_limits(false)).max_pages,
+            EntityMeshLimits::default().max_pages
+        );
+        assert_eq!(
+            EntityMeshLimits::from(&mesh_limits(true)).max_quads,
+            usize::MAX
+        );
+        assert_eq!(
+            EntityMeshLimits::from(&mesh_limits(true)).max_vertices,
+            usize::MAX
+        );
+        assert!(EntityMeshLimits::from(&mesh_limits(false)).max_quads <= 5_000_000);
     }
 
     #[test]

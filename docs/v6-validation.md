@@ -10,9 +10,9 @@ a performance guarantee for later builds.
 ## Renderer selection
 
 ```sh
-blockscope render model.litematic --backend cpu --output reference.png
-blockscope render model.litematic --auto-policy cost --pixel-budget-mib 4 --output limited.png
-blockscope render model.litematic --backend dda --output experimental.png
+blockscope model.litematic --backend cpu --output reference.png
+blockscope model.litematic --auto-policy cost --pixel-budget-mib 4 --output limited.png
+blockscope model.litematic --backend dda --output experimental.png
 ```
 
 The first command selects the CPU reference path. The second can select CPU bands under

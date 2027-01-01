@@ -11,7 +11,7 @@ The fields and resolution rules below describe the current source tree. Asset fl
 
 ## Report fields and counting scope
 
-Comparisons between `materials` and `render` require the same input, resources, and content flags. `materials` requires at least one asset source and prepares the mesh without rasterizing it, so `renderReport.backendUsed` is `none`.
+Comparisons between `materials` and `blockscope FILE` require the same input, resources, and content flags. `materials` requires at least one asset source and prepares the mesh without rasterizing it, so `renderReport.backendUsed` is `none`.
 
 | Field in `materials --json` | What it measures |
 | --- | --- |

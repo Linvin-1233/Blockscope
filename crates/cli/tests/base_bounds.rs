@@ -40,7 +40,6 @@ fn a_banner_without_nbt_keeps_prepared_bounds_in_default_and_forced_cli_streamin
         ("cpu", &["--band-rows", "16"][..]),
     ] {
         let mut args = vec![
-            "render",
             input.path().to_str().unwrap(),
             "--backend",
             backend,
@@ -92,7 +91,6 @@ fn dda_fits_the_same_bare_banner_bounds_as_prepared_cpu_rendering() {
     let mut reference = None;
     for backend in ["cpu", "dda"] {
         let result = run(&[
-            "render",
             input.path().to_str().unwrap(),
             "--backend",
             backend,
@@ -224,7 +222,6 @@ fn cost_selector_streams_bare_sign_and_banner_with_full_mesh_framing() {
         let mut reference = None;
         for cost in [false, true] {
             let mut args = vec![
-                "render",
                 input.path().to_str().unwrap(),
                 "--backend",
                 "auto",
@@ -430,7 +427,6 @@ fn streamed_pack_bounds_use_resolved_visible_blocks_not_overhang_palette_entries
             let mut reference = None;
             for mode in ["off", "on", "auto"] {
                 let mut args = vec![
-                    "render",
                     input.path().to_str().unwrap(),
                     "--assets",
                     pack.to_str().unwrap(),

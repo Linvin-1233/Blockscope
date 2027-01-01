@@ -1,10 +1,13 @@
 mod band;
 mod candidate;
 mod dda;
+mod limits;
 mod output;
 #[cfg(windows)]
 mod placement;
+mod summary;
 mod terminal;
+mod textures;
 use output::{print_render_stats, view_output_path, write_view_output};
 use terminal::terminal_options;
 
@@ -12,8 +15,8 @@ use crate::runtime::preparation::Stage;
 use crate::ui::progress::Progress;
 use crate::ui::{self, ACCENT, HEADER, MUTED, WARNING};
 use crate::{
-    AssetArgs, CliError, LimitArgs, MeshOptionArgs, apply_render_limits, load_materials,
-    mesh_limits, parse_background, parse_texture_filter, warn_forced,
+    AssetArgs, CliError, LimitArgs, MeshOptionArgs, apply_render_limits, mesh_limits,
+    parse_background, parse_texture_filter, warn_forced,
 };
 use blockscope_entity_mesh::{ScenePreparationOptions, prepare_scene_stream_with_phases};
 use blockscope_render::terminal::enable_windows_virtual_terminal;
@@ -55,31 +58,55 @@ struct ViewResult {
     terminal: Option<Vec<u8>>,
 }
 
+const DEFAULT_EDGE: u32 = 1024;
+
+fn parse_size(input: &str) -> Result<(u32, u32), String> {
+    let dimension = |s: &str| {
+        s.parse::<u32>().ok().ok_or_else(|| {
+            "expected 1080p, 1440p, 4k, pixels or WIDTHxHEIGHT (33–4096 per side)".to_owned()
+        })
+    };
+    match input.to_ascii_lowercase().as_str() {
+        "1080p" => Ok((1920, 1080)),
+        "1440p" => Ok((2560, 1440)),
+        "4k" => Ok((3840, 2160)),
+        value => {
+            let (w, h) = value.split_once('x').unwrap_or((value, value));
+            Ok((dimension(w)?, dimension(h)?))
+        }
+    }
+}
+
 #[derive(Debug, Args)]
-#[command(after_help = "\
-Examples:
-  blockscope render model.litematic --output out.png
-  blockscope render model.litematic --width 2048 --height 2048 --supersample 2
-  blockscope render model.litematic --views 45,225 --threads 8
-  blockscope render model.litematic --terminal --no-file")]
 pub(crate) struct RenderArgs {
-    file: PathBuf,
-    /// Output PNG path.
-    #[arg(long, default_value = "render.png", value_name = "PATH")]
-    output: PathBuf,
+    /// Litematic schematic to render.
+    pub(crate) file: Option<PathBuf>,
+    /// PNG in current directory by default. Explicit paths overwrite.
+    ///
+    /// Defaults to the input name with a .png extension in the current directory. If taken, append -2, -3, etc. Multiple views share a number and add -yaw-ANGLE. Explicit paths overwrite.
+    #[arg(short, long, value_name = "PATH")]
+    output: Option<PathBuf>,
+    /// 1080p, 1440p, 4k, square pixels or WIDTHxHEIGHT (default: 1024x1024).
+    #[arg(long, value_parser = parse_size, conflicts_with_all = ["width", "height"])]
+    size: Option<(u32, u32)>,
+    /// Print only saved paths, one per line.
+    #[arg(short, long, conflicts_with_all = ["json", "verbose"])]
+    quiet: bool,
+    /// Show detailed timing and render statistics.
+    #[arg(long)]
+    verbose: bool,
     /// Single-view CPU or DDA PNG band height in final rows (DDA default: 64 or image height, whichever is smaller).
     #[arg(long, value_name = "N", allow_negative_numbers=true, value_parser=band::parse_rows)]
     band_rows: Option<u32>,
     #[command(flatten)]
     selection: candidate::SelectionArgs,
     /// Output width in pixels.
-    #[arg(long, default_value_t = 1024, value_name = "PIXELS")]
+    #[arg(long, default_value_t = DEFAULT_EDGE, value_name = "PIXELS")]
     width: u32,
     /// Output height in pixels.
-    #[arg(long, default_value_t = 1024, value_name = "PIXELS")]
+    #[arg(long, default_value_t = DEFAULT_EDGE, value_name = "PIXELS")]
     height: u32,
-    /// Horizontal rotation in degrees; 0 looks from the south, 45 from the
-    /// south-west.
+    /// Horizontal rotation: 0 from south, 45 from southwest.
     #[arg(long, default_value_t = 45.0, value_name = "DEGREES")]
     yaw: f32,
     /// Camera elevation in degrees.
@@ -95,16 +122,16 @@ pub(crate) struct RenderArgs {
     /// flat-v1 or simple-ao-v1.
     #[arg(long, default_value = "simple-ao-v1", value_name = "PROFILE")]
     lighting: String,
-    /// Backend: cpu, gpu, auto (default), or dda (experimental CPU rays with entities and sign text).
+    /// cpu, gpu, auto or dda (experimental CPU rays).
     #[arg(long, default_value = "auto", value_name = "BACKEND")]
     backend: String,
     /// CPU projection precision: exact (default) or fast.
     #[arg(long, default_value = "exact", value_name = "PRECISION")]
     precision: String,
-    /// Supersampling factor: 1, 2, 3, or 4.
-    #[arg(long, default_value_t = 2, value_name = "N")]
+    /// 1–4. Higher gives smoother edges but takes longer. Image dimensions stay the same.
+    #[arg(long, visible_alias = "ss", default_value_t = 2, value_name = "N")]
     supersample: u32,
-    /// Rasterizer worker threads; 0 selects available parallelism.
+    /// Worker threads; 0 selects automatically.
     #[arg(long, default_value_t = 0, value_name = "N")]
     threads: u32,
     /// Comma-separated yaw angles, for example 45,225.
@@ -149,6 +176,28 @@ pub(crate) struct RenderArgs {
 }
 
 pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
+    let forced = args.limits.force_limits;
+    render(args).map_err(|mut error| {
+        if !forced && limits::is_size_limit(&error.message) {
+            error.message.push_str(
+                ". This schematic exceeds a default safety limit. If you trust the file and have enough memory, retry with --force-limits.",
+            );
+        }
+        error
+    })
+}
+
+fn render(mut args: RenderArgs) -> Result<(), CliError> {
+    let file = args
+        .file
+        .take()
+        .ok_or_else(|| CliError::input("expected a .litematic file"))?;
+    if let Some(size) = args.size {
+        (args.width, args.height) = size;
+    }
+    let output_path = args.output.clone().unwrap_or_else(|| {
+        PathBuf::from(file.file_name().unwrap_or_default()).with_extension("png")
+    });
     #[cfg(windows)]
     placement::prefer_fast_cores();
     let preparation_timing = std::env::var_os("BLOCKSCOPE_STREAM_TIMING").is_some();
@@ -238,19 +287,39 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
             options
         })
         .collect();
-    for options in &view_options {
-        options.validate().map_err(CliError::from)?;
+    for options in &mut view_options {
+        limits::validate(options, &args)?;
     }
 
-    let progress = Progress::new(args.json);
+    let progress = Progress::new(args.json || args.quiet);
 
     let parse_started = Instant::now();
     let parse_stage = progress.stage("Parsing scene");
-    let scene = crate::runtime::load_render_scene(&args.file, args.limits)?;
+    let scene = crate::runtime::load_render_scene(&file, args.limits)?;
     parse_stage.finish();
     let parse_ms = parse_started.elapsed().as_secs_f64() * 1000.0;
+    #[cfg(feature = "diagnostics")]
+    let material_start = Instant::now();
+    let materials_stage = progress.stage("Loading materials");
+    let open_timing = Stage::new(preparation_timing, "material_open");
+    let textures = textures::resolve(&mut args.assets, scene.metadata.minecraft_data_version)?;
+    let materials = crate::finish_materials(&args.assets, textures.source)?;
+    let has_materials = materials.is_some();
+    drop(open_timing);
+    materials_stage.finish();
+    #[cfg(feature = "diagnostics")]
+    let materials_ms = material_start.elapsed().as_secs_f64() * 1000.;
+    let mut summary = summary::Summary::loaded(&scene, started);
     if use_dda {
-        return dda::run(&args, &scene, &view_options[0], parse_ms, started);
+        return dda::run(
+            &args,
+            &scene,
+            &view_options[0],
+            parse_ms,
+            summary,
+            &output_path,
+            (materials, textures.label),
+        );
     }
     let select_timing = Stage::new(preparation_timing, "selection");
     let decision = candidate::select(&args, &scene, &mut view_options[0])?;
@@ -259,17 +328,9 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
         .as_ref()
         .and_then(|d| d.band_rows)
         .or(args.band_rows);
-
-    #[cfg(feature = "diagnostics")]
-    let material_start = Instant::now();
-    let materials_stage = progress.stage("Loading materials");
-    let open_timing = Stage::new(preparation_timing, "material_open");
-    let materials = load_materials(&args.assets)?;
-    let has_materials = materials.is_some();
-    drop(open_timing);
-    materials_stage.finish();
-    #[cfg(feature = "diagnostics")]
-    let materials_ms = material_start.elapsed().as_secs_f64() * 1000.;
+    if let Some(rows) = band_rows {
+        limits::check_band(&view_options[0], rows)?;
+    }
 
     let limits = mesh_limits(args.limits.force_limits);
 
@@ -281,20 +342,37 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
         ..Default::default()
     };
     let mut results = Vec::with_capacity(view_count);
-    let write_view = |output, render_ms, options: &RenderOptions| {
+    let reserved = if !args.no_file && args.output.is_none() && band_rows.is_none() {
+        output::reserve(&output_path, &views)?
+    } else {
+        Vec::new()
+    };
+    let mut files = reserved.iter();
+    let mut write_view = |output, render_ms, options: &RenderOptions| {
+        if view_count == 1 && !args.no_file && !show_terminal {
+            summary.save = Some(Instant::now());
+        }
         let stage = progress.stage(if args.no_file {
             "Displaying image"
         } else {
             "Writing output"
         });
-        let path = view_output_path(&args.output, view_count, options.yaw);
+        let (path, file) = if reserved.is_empty() {
+            (
+                view_output_path(&output_path, view_count, options.yaw),
+                None,
+            )
+        } else {
+            let (path, file) = files.next().expect("one reserved output per view");
+            (path.clone(), Some(file.as_file()))
+        };
         let result = write_view_output(
             output,
             options,
             path,
+            file,
             render_ms,
-            args.json,
-            args.no_file,
+            &args,
             term_options.as_ref(),
         );
         stage.finish();
@@ -337,10 +415,17 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
             preparation.mesh,
         )?;
         drop(backend_timing);
+        if band_rows.is_none()
+            && limits::large(&view_options[0])
+            && !crate::can_pull(&prepared, backend)
+        {
+            return Err(limits::buffer_limit("This streaming mode"));
+        }
         if view_count > 1 && backend == RenderBackend::Cpu && band_rows.is_none() {
             prepared.prepare_views();
         }
         let mut mesh_ms = prepare_started.elapsed().as_secs_f64() * 1000.;
+        summary.draw = Instant::now();
         let mut last_image = None;
 
         if let Some(rows) = band_rows {
@@ -356,7 +441,8 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
                 renderer,
                 options,
                 rows,
-                &args.output,
+                &output_path,
+                args.output.is_some(),
                 start,
                 build_ms,
             )?);
@@ -425,6 +511,7 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
         for options in &mut view_options {
             options.render_bounds = prepared.render_bounds;
         }
+        summary.draw = Instant::now();
         if let Some(rows) = band_rows {
             let options = &view_options[0];
             let init_timing = Stage::new(preparation_timing, "renderer_init");
@@ -437,7 +524,8 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
                 renderer,
                 options,
                 rows,
-                &args.output,
+                &output_path,
+                args.output.is_some(),
                 start,
                 0.,
             )?);
@@ -486,8 +574,13 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
         (prepared.report, prepared.mesh_ms)
     };
 
+    for (_, file) in reserved {
+        file.keep()
+            .map_err(|e| CliError::input(format!("IO_ERROR: {e}")))?;
+    }
     crate::note_ignored_block_entity_nbt(&mut report, args.limits.ignore_block_entity_nbt);
-    let total_ms = started.elapsed().as_secs_f64() * 1000.0;
+    let finished = Instant::now();
+    let total_ms = (finished - started).as_secs_f64() * 1000.0;
     if let Some(decision) = decision {
         decision.report(results[0].statistics.backend_used, stream_mesh);
     }
@@ -504,6 +597,9 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
         if results.len() == 1 {
             let mut value =
                 serde_json::to_value(&results[0].statistics).map_err(CliError::internal)?;
+            if !args.no_file {
+                value["output"] = results[0].path.display().to_string().into();
+            }
             value["renderReport"] =
                 crate::render_report_json(&report, results[0].statistics.backend_used.as_str())?;
             let json = serde_json::to_string_pretty(&value).map_err(CliError::internal)?;
@@ -523,62 +619,73 @@ pub(crate) fn run(args: RenderArgs) -> Result<(), CliError> {
             println!("{json}");
         }
     } else {
-        crate::print_content_diagnostics(&report)?;
-        for (index, view) in results.iter().enumerate() {
-            if results.len() > 1 {
-                ui::outln!("\n{HEADER}view {}/{}{HEADER:#}", index + 1, results.len());
-            }
-            if args.no_file {
-                if let Some(opts) = &term_options {
+        summary::warnings(&report, args.verbose)?;
+        if !args.verbose {
+            summary.print(
+                &args,
+                results.iter().map(|v| v.path.as_path()),
+                term_options.as_ref(),
+                &textures.label,
+                finished,
+            );
+        } else {
+            ui::outln!("textures: {}", textures.label);
+            for (index, view) in results.iter().enumerate() {
+                if results.len() > 1 {
+                    ui::outln!("\n{HEADER}view {}/{}{HEADER:#}", index + 1, results.len());
+                }
+                if args.no_file {
+                    if let Some(opts) = &term_options {
+                        ui::outln!(
+                            "{MUTED}output:{MUTED:#} terminal ({})",
+                            opts.protocol.name()
+                        );
+                    }
+                } else {
                     ui::outln!(
-                        "{MUTED}output:{MUTED:#} terminal ({})",
-                        opts.protocol.name()
+                        "{MUTED}output:{MUTED:#} {ACCENT}{}{ACCENT:#}",
+                        view.path.display()
                     );
                 }
-            } else {
+                ui::outln!("{MUTED}size:{MUTED:#} {}x{}", view.width, view.height);
                 ui::outln!(
-                    "{MUTED}output:{MUTED:#} {ACCENT}{}{ACCENT:#}",
-                    view.path.display()
+                    "{MUTED}yaw:{MUTED:#} {}, {MUTED}elevation:{MUTED:#} {}",
+                    view.yaw,
+                    view.elevation
+                );
+                ui::outln!("{MUTED}lighting:{MUTED:#} {}", view.lighting.as_str());
+                ui::outln!("{MUTED}background:{MUTED:#} {}", view.background.as_str());
+                ui::outln!(
+                    "{MUTED}supersample:{MUTED:#} {} {MUTED}(internal {}x{}){MUTED:#}",
+                    view.statistics.supersample,
+                    view.statistics.internal_width,
+                    view.statistics.internal_height
+                );
+                print_render_stats(&view.statistics);
+                if args.no_file {
+                    ui::outln!("{MUTED}render:{MUTED:#} {:.1} ms", view.render_ms);
+                } else {
+                    ui::outln!(
+                        "{MUTED}render:{MUTED:#} {:.1} ms, {MUTED}png:{MUTED:#} {:.1} ms",
+                        view.render_ms,
+                        view.png_ms
+                    );
+                }
+            }
+            ui::outln!(
+                "{MUTED}timings:{MUTED:#} parse {parse_ms:.1} ms, mesh {mesh_ms_total:.1} ms, total {total_ms:.1} ms"
+            );
+            if has_materials {
+                let diagnostics = &report.resources.materials;
+                ui::outln!(
+                    "{MUTED}materials:{MUTED:#} pack {} states, chest {} states, fallback {} states, missing models {} missing textures {}",
+                    diagnostics.pack_models,
+                    diagnostics.chests,
+                    diagnostics.fallback_shapes,
+                    diagnostics.missing_models,
+                    diagnostics.missing_textures
                 );
             }
-            ui::outln!("{MUTED}size:{MUTED:#} {}x{}", view.width, view.height);
-            ui::outln!(
-                "{MUTED}yaw:{MUTED:#} {}, {MUTED}elevation:{MUTED:#} {}",
-                view.yaw,
-                view.elevation
-            );
-            ui::outln!("{MUTED}lighting:{MUTED:#} {}", view.lighting.as_str());
-            ui::outln!("{MUTED}background:{MUTED:#} {}", view.background.as_str());
-            ui::outln!(
-                "{MUTED}supersample:{MUTED:#} {} {MUTED}(internal {}x{}){MUTED:#}",
-                view.statistics.supersample,
-                view.statistics.internal_width,
-                view.statistics.internal_height
-            );
-            print_render_stats(&view.statistics);
-            if args.no_file {
-                ui::outln!("{MUTED}render:{MUTED:#} {:.1} ms", view.render_ms);
-            } else {
-                ui::outln!(
-                    "{MUTED}render:{MUTED:#} {:.1} ms, {MUTED}png:{MUTED:#} {:.1} ms",
-                    view.render_ms,
-                    view.png_ms
-                );
-            }
-        }
-        ui::outln!(
-            "{MUTED}timings:{MUTED:#} parse {parse_ms:.1} ms, mesh {mesh_ms_total:.1} ms, total {total_ms:.1} ms"
-        );
-        if has_materials {
-            let diagnostics = &report.resources.materials;
-            ui::outln!(
-                "{MUTED}materials:{MUTED:#} pack {} states, chest {} states, fallback {} states, missing models {} missing textures {}",
-                diagnostics.pack_models,
-                diagnostics.chests,
-                diagnostics.fallback_shapes,
-                diagnostics.missing_models,
-                diagnostics.missing_textures
-            );
         }
         // Emit graphics last so no further text can scroll the image away.
         for view in &results {

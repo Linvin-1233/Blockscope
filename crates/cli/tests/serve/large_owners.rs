@@ -29,7 +29,6 @@ fn distant_regions_skip_pages_between_samples_without_allocating_their_box() {
     let render = |stream| {
         let path = dir.path().join("view.png");
         let result = run(&[
-            "render",
             input.path().to_str().unwrap(),
             "--backend",
             "cpu",
@@ -98,7 +97,6 @@ fn a_large_grid_can_hide_an_enclosed_cavity_without_changing_the_image() {
     let view = |stream| {
         let path = dir.path().join("large.png");
         let result = run(&[
-            "render",
             input.path().to_str().unwrap(),
             "--backend",
             "cpu",

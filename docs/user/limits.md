@@ -7,14 +7,16 @@ description: "Sample-count calculations, resource caps, and security requirement
 
 The renderer checks both the output dimensions and the total sample count. The sample count is `width × height × supersampling factor²`.
 
-At the default 2× supersampling, a 4096 × 4096 PNG requires 67,108,864 samples, twice the default limit. `--supersample 1` retains the output dimensions and reduces the sample count to 16,777,216.
+Local stills accept 33–4096 pixels on each side. `blockscope model.litematic --size 4096` uses 2× sampling by default. Add `--ss 4` for 4× without `--force-limits`. `--ss` is short for `--supersample`. Above 33,554,432 samples, `auto` uses the CPU. The default streaming path resolves small tiles. DDA and CPU bands apply the sample limit per band, allowing up to 512 rows at 4096 pixels wide and 4× sampling.
+
+Explicit GPU, unbanded full meshes (`--stream-mesh off`) and streaming modes that buffer the full sample grid (such as `--quantize-mesh`) retain the 33,554,432-sample limit. Use default CPU streaming or keep the image dimensions with `--ss 1`. Mesh and other limits still apply. Service, Worker and library defaults are unchanged.
 
 ## Default limits
 
 | Resource | Limit |
 | --- | --- |
 | Input file | 64 MiB, regular files only |
-| Decompressed NBT | 16 GiB for local `render` and `bench`, 512 MiB otherwise |
+| Decompressed NBT | 16 GiB for local `blockscope FILE` and `bench`, 512 MiB otherwise |
 | Memory allocated during NBT decoding | 512 MiB |
 | NBT nesting depth and tag count | 64 levels and 4,000,000 tags |
 | Individual NBT values | 1 MiB per string, 4,000,000 entries per list, 64,000,000 elements per array |
@@ -23,13 +25,15 @@ At the default 2× supersampling, a 4096 × 4096 PNG requires 67,108,864 samples
 | Palette entries, block entities, entities, and pending ticks | 1,000,000 of each per region |
 | Block mesh | 5,000,000 quads, 20,000,000 vertices, and 65,536 pages |
 | Output size | 4096 pixels per side, 16,777,216 pixels total |
-| Supersampling | 33,554,432 samples |
+| Supersampling | 33,554,432 samples by default; up to 268,435,456 for local tiled or banded stills, subject to the per-band limit above |
 | Request | 64 views and 256 threads |
 | Textures and assets | 2048 × 2048 pixels per texture, 256 MiB of decoded textures in total, 8 MiB per asset |
 
 Blockscope lowers the quad and vertex limits when available memory is low. `blockscope capacity --json` reports recommendations for the current environment.
 
 ## `--force-limits` scope
+
+For oversized local schematics the error retains its code and suggests `--force-limits` when applicable. For a trusted file, `blockscope model.litematic --size 4096 --force-limits` raises the page budget for the entire scene, including double-chest lookups. Signs and other block-entity details stay enabled.
 
 Use this flag only for trusted input with sufficient memory available. It allows up to 1 TiB each for the input and decompressed NBT, 8 GiB for retained NBT data, and 1,000,000,000 tags. It removes the region count limit and raises the volume, mesh and pixel limits. For `animate`, it skips the 60-second and 1,800-frame checks.
 

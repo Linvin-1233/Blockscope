@@ -1,25 +1,16 @@
 use super::*;
-use crate::{Cli, Command};
+use crate::Cli;
 use blockscope_scene::{BlockStateKey, PackedIndices, Region};
 use clap::Parser;
 
 fn args(extra: &[&str]) -> RenderArgs {
     let cli = Cli::try_parse_from(
-        [
-            "blockscope",
-            "render",
-            "input.litematic",
-            "--auto-policy",
-            "cost",
-        ]
-        .into_iter()
-        .chain(extra.iter().copied()),
+        ["blockscope", "input.litematic", "--auto-policy", "cost"]
+            .into_iter()
+            .chain(extra.iter().copied()),
     )
     .unwrap();
-    let Some(Command::Render(args)) = cli.command else {
-        unreachable!()
-    };
-    args
+    cli.image
 }
 
 fn slab(size: u64) -> Features {

@@ -1,6 +1,5 @@
 mod support;
 
-use std::process::Command;
 use support::*;
 
 fn fixture() -> tempfile::NamedTempFile {
@@ -30,10 +29,9 @@ fn optional_timings_do_not_change_json_or_png() {
     let dir = tempfile::tempdir().unwrap();
     let mut reference = None;
     for enabled in [false, true] {
-        let output = dir.path().join(format!("{enabled}.png"));
-        let mut command = Command::new(env!("CARGO_BIN_EXE_blockscope"));
+        let output = dir.path().join("result.png");
+        let mut command = isolated_cli();
         command.args([
-            "render",
             input.path().to_str().unwrap(),
             "--output",
             output.to_str().unwrap(),
@@ -60,7 +58,9 @@ fn optional_timings_do_not_change_json_or_png() {
         let result = command.output().unwrap();
         assert!(result.status.success(), "{:?}", result);
         let json: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
-        let png = std::fs::read(output).unwrap();
+        assert_eq!(json["output"], output.to_str().unwrap());
+        let png = std::fs::read(&output).unwrap();
+        std::fs::remove_file(output).unwrap();
         if let Some((expected_json, expected_png)) = &reference {
             assert_eq!(expected_json, &json);
             assert_eq!(expected_png, &png);
@@ -99,10 +99,9 @@ fn spilled_stream_timeline_separates_bucket_and_cleanup_work() {
     let dir = tempfile::tempdir().unwrap();
     let mut outputs = Vec::new();
     for enabled in [false, true] {
-        let output = dir.path().join(format!("spilled-{enabled}.png"));
-        let mut command = Command::new(env!("CARGO_BIN_EXE_blockscope"));
+        let output = dir.path().join("spilled.png");
+        let mut command = isolated_cli();
         command.args([
-            "render",
             input.path().to_str().unwrap(),
             "--output",
             output.to_str().unwrap(),
@@ -132,6 +131,7 @@ fn spilled_stream_timeline_separates_bucket_and_cleanup_work() {
         assert!(result.status.success(), "{:?}", result);
         let stderr = String::from_utf8(result.stderr).unwrap();
         outputs.push((result.stdout.clone(), std::fs::read(&output).unwrap()));
+        std::fs::remove_file(output).unwrap();
         if !enabled {
             assert!(!stderr.contains("stream timing:"));
             assert!(!stderr.contains("stream bucket timing:"));
@@ -214,9 +214,8 @@ fn failed_material_open_reports_its_phase_without_replacing_output() {
     let dir = tempfile::tempdir().unwrap();
     let output = dir.path().join("keep.png");
     std::fs::write(&output, b"existing output").unwrap();
-    let result = Command::new(env!("CARGO_BIN_EXE_blockscope"))
+    let result = isolated_cli()
         .args([
-            "render",
             input.path().to_str().unwrap(),
             "--output",
             output.to_str().unwrap(),
