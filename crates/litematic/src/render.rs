@@ -217,11 +217,22 @@ impl NbtFilter for Fields<'_> {
         if !v.compact || name != "BlockStates" {
             return false;
         }
-        let state = v.state.borrow();
         let deferred = parent.get("Size").is_none() || parent.get("BlockStatePalette").is_none();
         *pending = deferred.then_some(offset);
-        // Once a replay is inevitable, later arrays would only be thrown away.
-        !state.replaying && (deferred || !state.layers.is_empty() || !state.slots.is_empty())
+        // Only the last deferred field survives a duplicate key. Earlier
+        // occurrences have no layer hint and stay deferred even on replay.
+        deferred && !v.state.borrow().layers.contains_key(&offset)
+    }
+
+    fn discard_long_array(self, name: &str) -> bool {
+        let Self::Region(v, _) = self else {
+            return false;
+        };
+        let state = v.state.borrow();
+        v.compact
+            && name == "BlockStates"
+            && !state.replaying
+            && (!state.layers.is_empty() || !state.slots.is_empty())
     }
 
     fn verified_long_array(self, name: &str) -> bool {
@@ -236,7 +247,7 @@ impl NbtFilter for Fields<'_> {
             return None;
         }
         match offset {
-            Some(offset) => v.state.borrow().layers[offset],
+            Some(offset) => v.state.borrow().layers.get(offset).copied().flatten(),
             None => layer_pattern(parent),
         }
     }
