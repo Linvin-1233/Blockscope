@@ -619,8 +619,7 @@ fn render(mut args: RenderArgs) -> Result<(), CliError> {
             println!("{json}");
         }
     } else {
-        crate::print_content_diagnostics(&report)?;
-        summary::missing(&report, args.verbose);
+        summary::warnings(&report, args.verbose)?;
         if !args.verbose {
             summary.print(
                 &args,

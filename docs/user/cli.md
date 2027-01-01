@@ -33,7 +33,7 @@ Each PNG gets one row with its actual path, dimensions and file size. The summar
 `Time` shows total and phase times in milliseconds. `load` includes opening the schematic and textures, `prepare` covers scene setup, and `draw` includes geometry built during rendering. Single PNGs show save time separately. Multiple views, bands and DDA interleave drawing and saving, so they show `draw + save`. Missing models and textures produce a warning on standard error.
 
 - `-q` / `--quiet`: print only saved paths to standard output, one per line. With `--no-file` no paths are printed.
-- `--verbose`: show triangle counts, backend details and resource diagnostics.
+- `--verbose`: show triangle counts, backend details and individual resource diagnostics. By default, repeated warnings such as unavailable skins or missing sign fonts are summarized on standard error.
 - `--json`: keep structured statistics with the actual path in each saved image’s `output` field.
 
 `--assets ./assets` loads extracted assets. `--resource-pack` accepts a directory, ZIP, or jar whose matching files override the base assets. Generate a [texture coverage report](/user/materials) with the same asset arguments:

@@ -148,6 +148,32 @@ fn has_red_glyph(pixels: &[u8]) -> bool {
 }
 
 #[test]
+fn missing_sign_resources_are_summarized_unless_verbose() {
+    let file = write_fixture(&fixture("A", false));
+    let dir = tempfile::tempdir().unwrap();
+    let mut args = vec![
+        file.path().to_str().unwrap(),
+        "--assets",
+        dir.path().to_str().unwrap(),
+        "--size",
+        "64",
+        "--no-file",
+    ];
+    let result = run(&args);
+    assert!(result.status.success());
+    let warning = String::from_utf8(result.stderr).unwrap();
+    assert_eq!(warning.lines().count(), 1, "{warning}");
+    assert!(
+        warning.contains("text resource") && warning.contains("--verbose"),
+        "{warning}"
+    );
+    args.push("--verbose");
+    let verbose = run(&args);
+    assert!(verbose.status.success());
+    assert!(String::from_utf8_lossy(&verbose.stderr).contains("ENTITY_MESH_MISSING_TEXT"));
+}
+
+#[test]
 fn entity_content_flags_are_independent_for_cpu_and_dda() {
     let dir = tempfile::tempdir().unwrap();
     pack(dir.path());

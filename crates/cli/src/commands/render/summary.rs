@@ -145,9 +145,41 @@ fn bytes(n: u64) -> String {
     }
 }
 
-pub(super) fn missing(report: &SceneRenderReport, verbose: bool) {
+pub(super) fn warnings(report: &SceneRenderReport, verbose: bool) -> Result<(), super::CliError> {
     let r = &report.resources;
     let mut issues = Vec::new();
+    if verbose {
+        crate::print_content_diagnostics(report)?;
+    } else {
+        let mut text = 0;
+        let mut skins = 0;
+        let mut other = 0;
+        for diagnostic in &report.diagnostics {
+            match diagnostic.code {
+                blockscope_entity_mesh::MISSING_TEXT => text += 1,
+                "ENTITY_MESH_UNAVAILABLE_PROFILE" => skins += 1,
+                "BLOCK_ENTITY_NBT_IGNORED" => issues.push(diagnostic.message.clone()),
+                _ => other += 1,
+            }
+        }
+        if text > 0 {
+            issues.push(count(
+                text,
+                "text resource warning",
+                "text resource warnings",
+            ));
+        }
+        if skins > 0 {
+            issues.push(count(
+                skins,
+                "unavailable player skin",
+                "unavailable player skins",
+            ));
+        }
+        if other > 0 {
+            issues.push(count(other, "render warning", "render warnings"));
+        }
+    }
     for (source, models, textures) in [
         (
             "blocks",
@@ -180,7 +212,7 @@ pub(super) fn missing(report: &SceneRenderReport, verbose: bool) {
         }
     }
     if issues.is_empty() {
-        return;
+        return Ok(());
     }
     let hint = if verbose {
         ""
@@ -193,6 +225,7 @@ pub(super) fn missing(report: &SceneRenderReport, verbose: bool) {
             ui::errln!("missing texture: {path}");
         }
     }
+    Ok(())
 }
 
 #[cfg(not(windows))]

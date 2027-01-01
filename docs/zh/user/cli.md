@@ -33,7 +33,7 @@ blockscope model.litematic --jar client.jar --size 4k -o textured.png
 `Time` 显示总耗时和分阶段耗时（毫秒）。`load` 包括读取投影和打开材质，`prepare` 包括场景准备，`draw` 包括绘制时按需生成的几何。单张 PNG 单独列出保存时间；多视角、分带和 DDA 的绘制与保存交错，合并为 `draw + save`。缺失的模型或贴图会在标准错误中提示。
 
 - `-q` / `--quiet`：标准输出只列实际保存路径，每行一个。使用 `--no-file` 时不列路径。
-- `--verbose`：查看三角形、后端、资源诊断等细节。
+- `--verbose`：查看三角形、后端和逐项资源诊断。默认在标准错误中汇总重复警告，如玩家皮肤不可用或告示牌缺少字体。
 - `--json`：保留结构化统计，`output` 为每张图片实际写入的路径。
 
 `--assets ./assets` 加载已解压的资源。`--resource-pack` 接受目录、ZIP 或 jar，其中的同名文件覆盖基础资源。使用相同资源参数可生成[贴图覆盖报告](/zh/user/materials)：

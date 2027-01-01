@@ -176,8 +176,7 @@ pub(super) fn run(
             })
         );
     } else {
-        crate::print_content_diagnostics(&report)?;
-        super::summary::missing(&report, args.verbose);
+        super::summary::warnings(&report, args.verbose)?;
         if !args.verbose {
             summary.print(
                 args,
