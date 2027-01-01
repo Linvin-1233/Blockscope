@@ -328,6 +328,7 @@ version = "0.6.1"
 dependencies = [
  "flate2",
  "proptest",
+ "zlib-rs",
 ]
 
 [[package]]

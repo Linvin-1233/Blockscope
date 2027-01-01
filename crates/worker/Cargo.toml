@@ -9,7 +9,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 futures-util = { workspace = true }
-blockscope-core = { path = "../litematic", version = "0.6.1" }
+blockscope-core = { path = "../litematic", version = "0.6.1", features = ["repeat-inflate"] }
 blockscope-entity-mesh = { path = "../entity-mesh", version = "0.6.1" }
 blockscope-material = { path = "../material", version = "0.6.1" }
 blockscope-mesh = { path = "../mesh", version = "0.6.1" }

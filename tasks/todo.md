@@ -1,5 +1,8 @@
 ## Repeated DEFLATE runs
 
+- [ ] Verify bounded replay, identical refill errors and checksums, and ASCII skips.
+- [ ] Compare 4K outputs and paired timings against the parser baseline and A/A.
+
 - [x] Measure match distances, copy and checksum costs, and NBT consumption on
   books, HopperDisk and the Palace. Compare two prototypes on the 9900X.
 - [x] Check short periods, noise and ordinary inputs. Keep the existing reader:
