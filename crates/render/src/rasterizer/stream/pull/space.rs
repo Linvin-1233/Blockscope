@@ -32,6 +32,15 @@ fn class(m: &Model) -> u16 {
     }
 }
 
+fn padded(pad: Point) -> u16 {
+    let bytes = pad.map(|v| (v * 31.).ceil() as u16);
+    BROAD | bytes[0] | bytes[1] << 5 | bytes[2] << 10
+}
+
+fn padding(code: u16) -> Point {
+    [0, 5, 10].map(|n| f64::from((code >> n) & 31) / 31.)
+}
+
 // Project occupied boxes into depth intervals for whole sample packets.
 // Empty tiles need neither packet initialization nor a region lookup.
 #[derive(Default)]
@@ -54,7 +63,7 @@ impl Space {
     pub(super) fn new(
         g: &Grid,
         side: usize,
-        masks: &[blockscope_mesh::occupancy::Occupancy],
+        masks: Option<&[blockscope_mesh::occupancy::Occupancy]>,
     ) -> Self {
         let across = (g.options.internal_width() as usize).div_ceil(side);
         let down = (g.options.internal_height() as usize).div_ceil(side);
@@ -86,132 +95,135 @@ impl Space {
         });
         // All updates are monotone. Workers join before any packet reads
         // its bounds, so independent extrema need no publication ordering.
-        let mut intervals = workers.map(
-            g.scene.regions.iter().zip(masks).collect(),
-            |_, (r, mask)| {
-                if r.used_palette().all(|(_, s)| s.is_air()) {
-                    return [base, base];
+        let mut intervals = workers.map(g.scene.regions.iter().collect(), |index, r| {
+            if r.used_palette().all(|(_, s)| s.is_air()) {
+                return [base, base];
+            }
+            let mut pad = [0f64; 3];
+            let mut shape = 0;
+            let mut split = false;
+            for (slot, key) in r.used_palette() {
+                let m = &g.models[g.palette.get(slot).copied().unwrap_or_else(|| g.ids[key])];
+                if !m.local {
+                    if mixed && class(m) != 0 {
+                        split |= shape != 0 && shape != class(m);
+                        shape = class(m);
+                    }
+                    for (x, r) in pad.iter_mut().zip(m.radius) {
+                        if r > 0.50001 {
+                            *x = x.max(r - 0.5);
+                        }
+                    }
                 }
-                let mut pad = [0f64; 3];
-                let mut shape = 0;
-                let mut split = false;
+            }
+            let a = g.axis;
+            let end = r.max_exclusive().unwrap();
+            let project = |min: Pos, max: Pos, pad: Point, incoming: u16| {
+                let hi: Pos = std::array::from_fn(|j| max[j].min(end[j]));
+                let center = g
+                    .camera
+                    .project(std::array::from_fn(|j| (min[j] + hi[j]) as f64 * 0.5));
+                let range = |j: usize, axis: Point, n: usize| {
+                    let extent = g.camera.scale()
+                        * (g.margin
+                            + 0.0001
+                            + (0..3)
+                                .map(|k| axis[k].abs() * ((hi[k] - min[k]) as f64 * 0.5 + pad[k]))
+                                .sum::<f64>());
+                    ((center[j] - extent) as usize / side).min(n)
+                        ..((center[j] + extent) as usize / side + 1).min(n)
+                };
+                let xs = range(0, g.camera.right(), across);
+                let l = ((min[a] - base) >> shift) as u16;
+                let h = ((hi[a] - 1 - base) >> shift) as u16;
+                // Fold four-layer bricks modulo 32. Aliases can only
+                // fill a gap, never hide an occupied layer.
+                let first = min[a] >> 2;
+                let last = (hi[a] - 1) >> 2;
+                let bits = (u32::MAX >> (31 - (last - first)).max(0)).rotate_left(first as u32);
+                let empty = (g.scene.bounds.max_exclusive[1] - hi[1]).min(255) as u8;
+                for y in range(1, g.camera.up(), down) {
+                    let start = y * across;
+                    for v in &sky[start + xs.start..start + xs.end] {
+                        if v.load(Relaxed) < !empty {
+                            v.fetch_max(!empty, Relaxed);
+                        }
+                    }
+                    if incoming != 0 {
+                        for r in &radii[start + xs.start..start + xs.end] {
+                            let _ = r.try_update(Relaxed, Relaxed, |old| {
+                                let new = merge(old, incoming);
+                                (new != old).then_some(new)
+                            });
+                        }
+                    }
+                    for slot in &spans[start + xs.start..start + xs.end] {
+                        if l < slot.lo.load(Relaxed) {
+                            slot.lo.fetch_min(l, Relaxed);
+                        }
+                        if h > slot.hi.load(Relaxed) {
+                            slot.hi.fetch_max(h, Relaxed);
+                        }
+                        if slot.occupied.load(Relaxed) & bits != bits {
+                            slot.occupied.fetch_or(bits, Relaxed);
+                        }
+                    }
+                }
+            };
+            let repeated = r.states.word_pattern().1 > 1;
+            if repeated || r.used_palette().len() == 1 {
+                let code = if split || pad != [0.; 3] {
+                    padded(pad)
+                } else {
+                    shape
+                };
+                project(r.origin, end, pad, code);
+                return [r.origin[a], end[a]];
+            }
+            // Shared occupancy has no view-specific shape information.
+            // Resolve mixed bricks from the packed source in either case.
+            if split {
+                let mut classes = vec![0; r.palette.len()];
                 for (slot, key) in r.used_palette() {
                     let m = &g.models[g.palette.get(slot).copied().unwrap_or_else(|| g.ids[key])];
-                    if !m.local {
-                        if mixed && class(m) != 0 {
-                            split |= shape != 0 && shape != class(m);
-                            shape = class(m);
-                        }
-                        for (x, r) in pad.iter_mut().zip(m.radius) {
-                            if r > 0.50001 {
-                                *x = x.max(r - 0.5);
-                            }
-                        }
-                    }
-                }
-                let a = g.axis;
-                let end = r.max_exclusive().unwrap();
-                let project = |min: Pos, max: Pos, pad: Point, shape: u16| {
-                    let hi: Pos = std::array::from_fn(|j| max[j].min(end[j]));
-                    let center = g
-                        .camera
-                        .project(std::array::from_fn(|j| (min[j] + hi[j]) as f64 * 0.5));
-                    let range = |j: usize, axis: Point, n: usize| {
-                        let extent = g.camera.scale()
-                            * (g.margin
-                                + 0.0001
-                                + (0..3)
-                                    .map(|k| {
-                                        axis[k].abs() * ((hi[k] - min[k]) as f64 * 0.5 + pad[k])
-                                    })
-                                    .sum::<f64>());
-                        ((center[j] - extent) as usize / side).min(n)
-                            ..((center[j] + extent) as usize / side + 1).min(n)
+                    classes[slot] = if !m.local && m.radius.iter().any(|&r| r > 0.50001) {
+                        padded(m.radius.map(|v| v - 0.5))
+                    } else {
+                        class(m)
                     };
-                    let xs = range(0, g.camera.right(), across);
-                    let l = ((min[a] - base) >> shift) as u16;
-                    let h = ((hi[a] - 1 - base) >> shift) as u16;
-                    // Fold four-layer bricks modulo 32. Aliases can only
-                    // fill a gap, never hide an occupied layer.
-                    let first = min[a] >> 2;
-                    let last = (hi[a] - 1) >> 2;
-                    let bits = (u32::MAX >> (31 - (last - first)).max(0)).rotate_left(first as u32);
-                    let empty = (g.scene.bounds.max_exclusive[1] - hi[1]).min(255) as u8;
-                    for y in range(1, g.camera.up(), down) {
-                        let start = y * across;
-                        for v in &sky[start + xs.start..start + xs.end] {
-                            if v.load(Relaxed) < !empty {
-                                v.fetch_max(!empty, Relaxed);
-                            }
-                        }
-                        if pad != [0.; 3] || shape != 0 {
-                            // Round each extent outwards, leaving a byte per packet
-                            // for the guaranteed empty layers above its highest brick.
-                            let bytes = pad.map(|v| (v * 31.).ceil() as u16);
-                            let incoming = if pad == [0.; 3] {
-                                shape
-                            } else {
-                                BROAD | bytes[0] | bytes[1] << 5 | bytes[2] << 10
-                            };
-                            for r in &radii[start + xs.start..start + xs.end] {
-                                let _ = r.try_update(Relaxed, Relaxed, |old| {
-                                    let new = merge(old, incoming);
-                                    (new != old).then_some(new)
-                                });
-                            }
-                        }
-                        for slot in &spans[start + xs.start..start + xs.end] {
-                            if l < slot.lo.load(Relaxed) {
-                                slot.lo.fetch_min(l, Relaxed);
-                            }
-                            if h > slot.hi.load(Relaxed) {
-                                slot.hi.fetch_max(h, Relaxed);
-                            }
-                            if slot.occupied.load(Relaxed) & bits != bits {
-                                slot.occupied.fetch_or(bits, Relaxed);
-                            }
-                        }
-                    }
-                };
-                let repeated = r.states.word_pattern().1 > 1;
-                if repeated || r.used_palette().len() == 1 {
-                    project(r.origin, end, pad, if split { BROAD } else { shape });
-                    return [r.origin[a], end[a]];
                 }
-                // Shared occupancy has no view-specific shape information.
-                // Resolve mixed bricks from the packed source in either case.
-                if split {
-                    let mut classes = vec![0; r.palette.len()];
-                    for (slot, key) in r.used_palette() {
-                        let m = &g.models[g.ids[key]];
-                        classes[slot] = if !m.local && m.radius.iter().any(|&r| r > 0.50001) {
-                            u16::MAX
-                        } else {
-                            class(m)
-                        };
-                    }
-                    project_shapes(&workers, r, &classes, |lo, hi, slot| {
-                        let m = &g.models[g.ids[&r.palette[slot]]];
-                        project(lo, hi, m.radius.map(|r| r - 0.5), class(m));
-                    });
-                    return [r.origin[a], end[a]];
-                } else if !mask.occupied.is_empty() {
-                    occupied(&workers, r, &mask.occupied, |lo, hi| {
-                        project(lo, hi, [0.; 3], shape)
-                    });
-                } else {
-                    project(r.origin, end, [0.; 3], shape);
-                }
-                // Only bricks containing a protruding model need its extra
-                // footprint. Unit cubes elsewhere keep their own search radius.
-                if pad != [0.; 3] {
-                    occupied(&workers, r, &mask.protruding, |lo, hi| {
-                        project(lo, hi, pad, BROAD)
-                    });
-                }
-                [r.origin[a], end[a]]
-            },
-        );
+                project_shapes(&workers, r, &classes, |lo, hi, id| {
+                    let pad = if id > BROAD { padding(id) } else { [0.; 3] };
+                    project(lo, hi, pad, id);
+                });
+                return [r.origin[a], end[a]];
+            }
+            let owned;
+            let mask = if let Some(cached) = masks {
+                &cached[index]
+            } else {
+                owned = blockscope_mesh::occupancy::Occupancy::build_region(r, &workers, |key| {
+                    let m = &g.models[g.ids[key]];
+                    !m.local && m.radius.iter().any(|&r| r > 0.50001)
+                });
+                &owned
+            };
+            if !mask.occupied.is_empty() {
+                occupied(&workers, r, &mask.occupied, |lo, hi| {
+                    project(lo, hi, [0.; 3], shape)
+                });
+            } else {
+                project(r.origin, end, [0.; 3], shape);
+            }
+            // Only bricks containing a protruding model need its extra
+            // footprint. Unit cubes elsewhere keep their own search radius.
+            if pad != [0.; 3] {
+                occupied(&workers, r, &mask.protruding, |lo, hi| {
+                    project(lo, hi, pad, padded(pad))
+                });
+            }
+            [r.origin[a], end[a]]
+        });
         intervals.retain(|v| v[0] < v[1]);
         intervals.sort_unstable();
         let mut union: Vec<[i64; 2]> = Vec::new();
@@ -245,7 +257,7 @@ impl Space {
                 self.base + (i64::from(span.lo.load(Relaxed)) << self.shift),
                 self.base + ((i64::from(span.hi.load(Relaxed)) + 1) << self.shift),
             ],
-            [0, 5, 10].map(|n| 0.50001 + f64::from((radius >> n) & 31) / 31.),
+            padding(radius).map(|r| 0.50001 + r),
             !self.sky[i].load(Relaxed),
             shape,
             span.occupied.load(Relaxed),
@@ -270,13 +282,13 @@ impl Space {
     }
 }
 
-// Bound projection work even for long diagonal rows. A uniform brick
-// projects once; distinct owners in it keep their exact footprints.
+// Group owners within a brick by their projection requirements. A single
+// exceptional cell keeps its own bounds even in an otherwise full brick.
 fn project_shapes(
     workers: &Workers,
     r: &Region,
     classes: &[u16],
-    emit: impl Fn(Pos, Pos, usize) + Sync,
+    emit: impl Fn(Pos, Pos, u16) + Sync,
 ) {
     let [w, h, d] = r.size.map(|n| n as usize);
     let nz = d.div_ceil(4);
@@ -284,11 +296,10 @@ fn project_shapes(
         let y = row / nz * 4;
         let z = row % nz * 4;
         for x in (0..w).step_by(4) {
-            let lo = std::array::from_fn(|i| r.origin[i] + [x, y, z][i] as i64);
-            let mut shape = 0;
-            let mut mixed = false;
-            let mut slots = [0usize; 64];
-            let mut active = 0u64;
+            let lo: Pos = std::array::from_fn(|i| r.origin[i] + [x, y, z][i] as i64);
+            let mut shapes = [0u16; 64];
+            let mut masks = [0u64; 64];
+            let mut len = 0;
             for j in y..h.min(y + 4) {
                 for k in z..d.min(z + 4) {
                     let start = (j * d + k) * w;
@@ -299,28 +310,33 @@ fn project_shapes(
                             continue;
                         }
                         let bit = (j - y) * 16 + (k - z) * 4 + i - x;
-                        slots[bit] = slot;
-                        active |= 1 << bit;
-                        mixed |= (shape != 0 && shape != id) || id == u16::MAX;
-                        shape = id;
+                        let mut group = 0;
+                        while group < len && shapes[group] != id {
+                            group += 1;
+                        }
+                        if group == len {
+                            shapes[group] = id;
+                            len += 1;
+                        }
+                        masks[group] |= 1 << bit;
                     }
                 }
             }
-            if !mixed {
-                if shape != 0 {
-                    emit(
-                        lo,
-                        lo.map(|v| v + 4),
-                        slots[active.trailing_zeros() as usize],
-                    );
-                }
-                continue;
-            }
-            while active != 0 {
-                let bit = active.trailing_zeros() as usize;
-                active &= active - 1;
-                let p = std::array::from_fn(|i| lo[i] + [bit % 4, bit / 16, bit / 4 % 4][i] as i64);
-                emit(p, p.map(|v| v + 1), slots[bit]);
+            for group in 0..len {
+                // Fold the other two axes out of the 4x4x4 bitmap.
+                let m = masks[group];
+                let plane = m | (m >> 32);
+                let plane = plane | (plane >> 16);
+                let line = plane | (plane >> 8);
+                let x = (line | (line >> 4)) & 15;
+                let axes = [(x, 0), (m, 4), (plane & 65535, 2)];
+                let min = std::array::from_fn(|i| {
+                    lo[i] + i64::from(axes[i].0.trailing_zeros() >> axes[i].1)
+                });
+                let max = std::array::from_fn(|i| {
+                    lo[i] + 1 + i64::from((63 - axes[i].0.leading_zeros()) >> axes[i].1)
+                });
+                emit(min, max, shapes[group]);
             }
         }
     });
