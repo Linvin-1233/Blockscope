@@ -129,7 +129,7 @@ fn shell_and_water_tags_change_only_when_the_projection_fits() {
     data[7] = header as u32 - 9;
     data[header + 64] = 5; // Replay and stacked.
     data[water] = 1 << 31;
-    for style in data[water + 1..shell].chunks_exact_mut(3) {
+    for style in data[water + 1..shell].as_chunks_mut::<3>().0 {
         style[0] = u32::MAX;
         style[1] = 2 << 16;
     }
