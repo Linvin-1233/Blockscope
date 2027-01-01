@@ -51,7 +51,7 @@ blockscope model.litematic --width 512 --height 512 --supersample 1 --output sma
 | 错误码 | 处理方法 |
 | --- | --- |
 | `INPUT_TOO_LARGE` | 检查文件完整性、输入大小及解压后数据大小。分辨率不会改变输入大小。 |
-| `OUTPUT_TOO_LARGE` | 检查宽高和[采样点数](/zh/user/limits)。输出 4096 × 4096 的 PNG 时使用 `--supersample 1`。像素预算不足以容纳一行时，提高 `--pixel-budget-mib` 或减小宽度。 |
+| `OUTPUT_TOO_LARGE` | 检查宽高和[采样点数](/zh/user/limits)。4096 × 4096 可用默认 CPU 流式模式，整帧缓冲路径请用 `--ss 1`。像素预算不足以容纳一行时，提高 `--pixel-budget-mib` 或减小宽度。 |
 | `MESH_LIMIT_EXCEEDED`、`PAGE_LIMIT_EXCEEDED`、`ENTITY_MESH_LIMIT` | 拆分投影。`mesh --greedy-mesh` 可减少共面重复方块几何。 |
 | `INVALID_RENDER_OPTIONS: threads` | `--threads` 或请求的 `threads` 不得超过 256。 |
 | `BACKEND_UNAVAILABLE` | 使用 `--backend auto` 或 `--backend cpu`。使用 GPU 时需检查构建支持、驱动和硬件。 |

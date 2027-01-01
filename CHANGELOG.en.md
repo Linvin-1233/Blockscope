@@ -12,11 +12,12 @@ User-facing changes are recorded here. The format follows
 
 - Replace `blockscope render house.litematic` with `blockscope house.litematic`. The default is `house.png` in the current directory. Collisions use `house-2.png`, `house-3.png` and so on. Multiple views share a number, as in `house-2-yaw-45.png`. The summary and JSON `output` report the actual paths. Pass `-o render.png` to keep the previous name and overwrite behavior.
 - Direct PNG output now selects an installed client jar automatically, which can change textures. Mismatch warnings name the game versions. Pin a file or folder with `--jar` (`--client-jar`) or supply `--assets`. Discovery does not affect the service protocol.
-- Human output is now one line. Use `--verbose` for detailed statistics. Existing `--json` fields remain.
+- Stills show each file’s size and dimensions, schematic counts, textures, timings and peak memory where available. Missing resources trigger a warning. Use `-q` (`--quiet`) for paths only or `--verbose` for details. Existing `--json` fields remain.
 
 ### Changed
 
 - `--size` accepts `1080p`, `1440p`, `4k`, a square edge or `WIDTHxHEIGHT`. The default remains 1024×1024.
+- Default local CPU streaming accepts 4096×4096 at 1–4× supersampling. Short help includes `--supersample` and its alias `--ss`. Full-buffer, service and library limits remain in place.
 
 - Native full-frame CPU streaming in `blockscope FILE`, `bench` and `serve` now walks front to back and shares occupancy masks across views. Skipped hidden geometry is excluded from face quotas, triangles and pixel work. `meshMs` includes preparation; per-view indexing, drawing and statistics count toward `renderMs`.
 - On this path `bench` reports non-air cells after overlap resolution in both `blocksVisited` and `blocksRendered`, and unknown cells among them in `unknownBlocks`. Earlier counts depended on candidate pages and visibility filtering. `pages` now counts block pages hit by samples plus supplemental pages. Previously, block pages counted when they produced geometry.
@@ -25,6 +26,7 @@ User-facing changes are recorded here. The format follows
 
 ### Fixed
 
+- `--force-limits` now carries the requested page budget into double-chest lookups and DDA entity preparation. Local size errors retain their codes and explain when a trusted file can be retried with higher limits.
 - Rendering uses the nearest supported entity settings for out-of-range schematics, resolves renamed entity textures and blocks against the resource pack, and reads legacy cauldron water levels. Official support remains 1.20–26.3.
 - Walls with no post or sides no longer show a stray post or report a missing model. Correct fallback texture names for brick and tile walls, stairs, and slabs.
 - Fill missing vanilla block properties using the region's data version so quartz pillars and deepslate no longer show side textures on top. Explicit values are preserved.

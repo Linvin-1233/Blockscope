@@ -120,7 +120,7 @@ blockscope model.litematic
 
 The command writes `model.png` in the current directory. The default image measures 1024 × 1024 pixels and has a transparent background. If it exists, Blockscope tries `model-2.png`, `model-3.png` and so on, leaving earlier files intact. Use `-o preview.png` to name or replace a file. Try `--size 1080p` or `--size 4k` for a wider image.
 
-Reserve at least 1 GiB of memory for a typical preview. For large builds, `--supersample 1` reduces pixel buffer memory.
+Reserve at least 1 GiB of memory for a typical preview. Set `--supersample` (`--ss`) to 1–4, default 2. Higher values give smoother edges and take longer without changing the image dimensions. Use `-q` for saved paths only or `--verbose` for detailed statistics.
 
 ## Load vanilla textures
 

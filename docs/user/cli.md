@@ -26,7 +26,15 @@ blockscope model.litematic
 blockscope model.litematic --jar client.jar --size 4k -o textured.png
 ```
 
-The default is `model.png` (1024 × 1024) in the current directory. If a file exists, Blockscope tries `model-2.png`, `model-3.png` and so on. Concurrent runs also preserve each other’s files. An explicit `-o` or `--output` replaces the target. Local client textures are selected automatically. `--jar` (also `--client-jar`) accepts a file or directory. The result line shows filenames, dimensions, elapsed time and textures. Use `--verbose` for detailed statistics or `--json` for scripts. The JSON `output` field gives the actual path for each saved image.
+The default is `model.png` (1024 × 1024) in the current directory. If a file exists, Blockscope tries `model-2.png`, `model-3.png` and so on. Concurrent runs also preserve each other’s files. An explicit `-o` or `--output` replaces the target. Local client textures are selected automatically. `--jar` (also `--client-jar`) accepts a file or directory.
+
+Each PNG gets one row with its actual path, dimensions and file size. The summary shows schematic dimensions, non-air blocks, entities and textures once per run. Block entities are counted separately. Peak resident memory appears where supported. File sizes and memory use decimal KB and MB.
+
+`Time` shows total and phase times in milliseconds. `load` includes opening the schematic and textures, `prepare` covers scene setup, and `draw` includes geometry built during rendering. Single PNGs show save time separately. Multiple views, bands and DDA interleave drawing and saving, so they show `draw + save`. Missing models and textures produce a warning on standard error.
+
+- `-q` / `--quiet`: print only saved paths to standard output, one per line. With `--no-file` no paths are printed.
+- `--verbose`: show triangle counts, backend details and resource diagnostics.
+- `--json`: keep structured statistics with the actual path in each saved image’s `output` field.
 
 `--assets ./assets` loads extracted assets. `--resource-pack` accepts a directory, ZIP, or jar whose matching files override the base assets. Generate a [texture coverage report](/user/materials) with the same asset arguments:
 
@@ -52,6 +60,7 @@ With a full mesh, Blockscope renders views in parallel batches within the `--thr
 ### Image quality and background
 
 ```sh
+blockscope model.litematic --size 4096 --ss 4
 blockscope model.litematic --width 2048 --height 2048 --supersample 2 --background "#F5F5F5" --output large.png
 ```
 
@@ -59,7 +68,7 @@ blockscope model.litematic --width 2048 --height 2048 --supersample 2 --backgrou
 | --- | --- |
 | `--size` | `1080p` (1920×1080), `1440p` (2560×1440), `4k` (3840×2160), `800` (800×800), or `800x600`. Cannot be combined with `--width` or `--height`. |
 | `--width`, `--height` | Each defaults to 1024 pixels and accepts up to 4096. Check the [total sample limit](/user/limits) before increasing both. |
-| `--supersample` | Choose 1–4. The default, 2, doubles each dimension for sampling, giving four samples per output pixel. |
+| `--supersample`, `--ss` | 1–4, default 2. Higher values smooth edges and take longer. The output dimensions stay the same. |
 | `--background` | PNGs default to `transparent`. Quote `"#RRGGBB"` or `"#RRGGBBAA"` so the shell doesn't treat `#` as a comment. |
 | `--lighting` | The default, `simple-ao-v1`, darkens corners where blocks meet. Use `flat-v1` to disable ambient occlusion. |
 | `--texture-filter` | The default, `nearest`, preserves pixel edges. `linear` interpolates between neighboring pixels. |

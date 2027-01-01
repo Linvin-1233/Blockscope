@@ -26,7 +26,15 @@ blockscope model.litematic
 blockscope model.litematic --jar client.jar --size 4k -o textured.png
 ```
 
-默认在当前目录生成 `model.png`（1024 × 1024）。若文件已存在，依次尝试 `model-2.png`、`model-3.png`，即使同时启动多个进程也不会互相覆盖。显式指定 `-o` 或 `--output` 会覆盖目标。默认自动选择本机客户端贴图，`--jar`（即 `--client-jar`）接受文件或目录。完成时显示文件、尺寸、耗时和材质版本；`--verbose` 显示详细统计，`--json` 的 `output` 字段显示实际写入路径（多视角时每项各有一个）。
+默认在当前目录生成 `model.png`（1024 × 1024）。若文件已存在，依次尝试 `model-2.png`、`model-3.png`，即使同时启动多个进程也不会互相覆盖。显式指定 `-o` 或 `--output` 会覆盖目标。默认自动选择本机客户端贴图，`--jar`（即 `--client-jar`）接受文件或目录。
+
+每个 PNG 占一行，列出实际路径、宽高和文件大小。下方汇总投影尺寸、非空气方块数、实体数和材质来源。方块实体单独计数。系统支持时，还会显示进程的峰值驻留内存。文件大小和内存按十进制 KB、MB 显示。
+
+`Time` 显示总耗时和分阶段耗时（毫秒）。`load` 包括读取投影和打开材质，`prepare` 包括场景准备，`draw` 包括绘制时按需生成的几何。单张 PNG 单独列出保存时间；多视角、分带和 DDA 的绘制与保存交错，合并为 `draw + save`。缺失的模型或贴图会在标准错误中提示。
+
+- `-q` / `--quiet`：标准输出只列实际保存路径，每行一个。使用 `--no-file` 时不列路径。
+- `--verbose`：查看三角形、后端、资源诊断等细节。
+- `--json`：保留结构化统计，`output` 为每张图片实际写入的路径。
 
 `--assets ./assets` 加载已解压的资源。`--resource-pack` 接受目录、ZIP 或 jar，其中的同名文件覆盖基础资源。使用相同资源参数可生成[贴图覆盖报告](/zh/user/materials)：
 
@@ -52,6 +60,7 @@ blockscope model.litematic --views 45,225 --output view.png
 ### 画质与背景
 
 ```sh
+blockscope model.litematic --size 4096 --ss 4
 blockscope model.litematic --width 2048 --height 2048 --supersample 2 --background "#F5F5F5" --output large.png
 ```
 
@@ -59,7 +68,7 @@ blockscope model.litematic --width 2048 --height 2048 --supersample 2 --backgrou
 | --- | --- |
 | `--size` | `1080p` (1920×1080), `1440p` (2560×1440), `4k` (3840×2160), `800` (800×800), `800x600`。不能与 `--width` 或 `--height` 同用。 |
 | `--width`、`--height` | 默认各 1024 像素，单边最大 4096。还要满足[总像素和采样上限](/zh/user/limits)。 |
-| `--supersample` | 取 1–4，默认 2，即每个输出像素采样 4 次。 |
+| `--supersample`、`--ss` | 1–4，默认 2。数值越大，边缘越平滑，渲染越慢。输出尺寸不变。 |
 | `--background` | PNG 默认 `transparent`。颜色写成 `"#RRGGBB"` 或 `"#RRGGBBAA"`，引号能避免 shell 把 `#` 当注释。 |
 | `--lighting` | 默认 `simple-ao-v1`，在方块交界处加深颜色。改用 `flat-v1` 可关闭环境光遮蔽。 |
 | `--texture-filter` | `nearest` 保留像素边缘，默认使用此项；`linear` 在相邻像素间插值。 |

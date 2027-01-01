@@ -34,7 +34,7 @@ depth = dot(q, F)
 
 Screen Y runs opposite to `U` because PNG coordinates start at the top left. Smaller depth is closer. The plane through `C` has depth zero, so negative depths are visible. `--sphere-fit` replaces both spans with the bounding sphere's diameter. This keeps scale constant during an orbit but can leave more space around a still. Library callers can override the center with `camera_target` and multiply `k` by a positive `camera_zoom`.
 
-The default output is 1024 × 1024 with `S = 2` and a transparent background. `S` ranges from 1 to 4. Each dimension must exceed twice the padding and cannot exceed 4096. Angles must be finite, with elevation within ±89.9°. The default limits are 16,777,216 output pixels and 33,554,432 internal samples. For example, 4096² at `S = 2` exceeds only the latter. Bands do not bypass validation. `--force-limits` relaxes the pixel counts, not the dimension cap. See [Resource limits](/user/limits).
+The default output is 1024 × 1024 with `S = 2` and a transparent background. `S` ranges from 1 to 4. Each dimension must exceed twice the padding and cannot exceed 4096. Angles must be finite, with elevation within ±89.9°. The default limits are 16,777,216 output pixels and 33,554,432 internal samples. Local stills allow 4096² at `S = 1–4` with default CPU streaming. Local CPU bands and DDA apply the sample limit per band. `--force-limits` relaxes the pixel counts, not the dimension cap. See [Resource limits](/user/limits).
 
 ## Surface preparation
 
