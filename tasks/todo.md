@@ -1,3 +1,9 @@
+## Packed block parsing
+
+- [x] Profile both decode passes, validation and statistics on the 9900X and M5.
+- [ ] Measure bounded decoding and packed index scans against the original parser.
+- [ ] Compare malformed inputs, rendered output, timings and peak RSS.
+
 ## CPU stills: depth and palette boundaries
 
 - [x] Skip empty models before rasterization and keep packet candidates local at capacity.

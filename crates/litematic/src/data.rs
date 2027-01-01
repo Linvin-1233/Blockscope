@@ -362,14 +362,16 @@ fn validate_indices(
         std::thread::scope(|scope| {
             let mut tasks = Vec::new();
             for i in 0..workers as u64 {
-                let mut range = i * chunk..((i + 1) * chunk).min(states.volume());
-                tasks.push(scope.spawn(move || range.find(invalid)));
+                let range = i * chunk..((i + 1) * chunk).min(states.volume());
+                tasks.push(
+                    scope.spawn(move || states.scan(range, |id, _| u64::from(id) < palette_len)),
+                );
             }
             // Report the same first invalid cell regardless of completion order.
             tasks.into_iter().find_map(|task| task.join().unwrap())
         })
     } else {
-        (0..states.volume()).find(invalid)
+        states.scan(0..states.volume(), |id, _| u64::from(id) < palette_len)
     };
     if let Some(index) = first {
         let value = u64::from(states.get(index));
