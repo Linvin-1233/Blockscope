@@ -13,7 +13,7 @@ Render a schematic with the current source build:
 ```sh
 blockscope house.litematic
 blockscope house.litematic --size 4k --jar client.jar -o view.png
-blockscope house.litematic --size 4096 --ss 4
+blockscope house.litematic --size 8k --ss 4
 ```
 
 The default is `house.png` (1024×1024) in the current directory. If it exists, Blockscope tries `house-2.png`, `house-3.png` and so on. `-o` sets a path and allows replacement. Blockscope selects the nearest installed vanilla client and falls back to built-in colors. It neither bundles nor downloads game assets. Run `blockscope -h` for common options. With v0.6.1, insert `render` before the filename.

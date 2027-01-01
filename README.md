@@ -13,7 +13,7 @@ Blockscope 是用 Rust 编写的 Minecraft 投影渲染器。它直接读取 Lit
 ```sh
 blockscope house.litematic
 blockscope house.litematic --size 4k --jar client.jar -o view.png
-blockscope house.litematic --size 4096 --ss 4
+blockscope house.litematic --size 8k --ss 4
 ```
 
 默认在当前目录生成 `house.png`（1024×1024），若文件已存在，依次尝试 `house-2.png`、`house-3.png`，保留已有文件。`-o` 指定路径并允许覆盖。自动选择本机版本最接近的原版客户端贴图，找不到时使用内置颜色。Blockscope 不附带或下载游戏资源。`blockscope -h` 查看常用参数。v0.6.1 仍需在文件名前加 `render`。

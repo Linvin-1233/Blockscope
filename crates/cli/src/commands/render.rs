@@ -63,13 +63,14 @@ const DEFAULT_EDGE: u32 = 1024;
 fn parse_size(input: &str) -> Result<(u32, u32), String> {
     let dimension = |s: &str| {
         s.parse::<u32>().ok().ok_or_else(|| {
-            "expected 1080p, 1440p, 4k, pixels or WIDTHxHEIGHT (33–4096 per side)".to_owned()
+            "expected 1080p, 1440p, 4k, 8k, pixels or WIDTHxHEIGHT (33–8192 per side)".to_owned()
         })
     };
     match input.to_ascii_lowercase().as_str() {
         "1080p" => Ok((1920, 1080)),
         "1440p" => Ok((2560, 1440)),
         "4k" => Ok((3840, 2160)),
+        "8k" => Ok((7680, 4320)),
         value => {
             let (w, h) = value.split_once('x').unwrap_or((value, value));
             Ok((dimension(w)?, dimension(h)?))
@@ -86,7 +87,7 @@ pub(crate) struct RenderArgs {
     /// Defaults to the input name with a .png extension in the current directory. If taken, append -2, -3, etc. Multiple views share a number and add -yaw-ANGLE. Explicit paths overwrite.
     #[arg(short, long, value_name = "PATH")]
     output: Option<PathBuf>,
-    /// 1080p, 1440p, 4k, square pixels or WIDTHxHEIGHT (default: 1024x1024).
+    /// 1080p, 1440p, 4k, 8k (7680x4320), square pixels or WIDTHxHEIGHT (33–8192 per side; default: 1024x1024).
     #[arg(long, value_parser = parse_size, conflicts_with_all = ["width", "height"])]
     size: Option<(u32, u32)>,
     /// Print only saved paths, one per line.
@@ -100,10 +101,10 @@ pub(crate) struct RenderArgs {
     band_rows: Option<u32>,
     #[command(flatten)]
     selection: candidate::SelectionArgs,
-    /// Output width in pixels.
+    /// Output width in pixels (33–8192).
     #[arg(long, default_value_t = DEFAULT_EDGE, value_name = "PIXELS")]
     width: u32,
-    /// Output height in pixels.
+    /// Output height in pixels (33–8192).
     #[arg(long, default_value_t = DEFAULT_EDGE, value_name = "PIXELS")]
     height: u32,
     /// Horizontal rotation: 0 from south, 45 from southwest.
@@ -269,6 +270,7 @@ fn render(mut args: RenderArgs) -> Result<(), CliError> {
         .iter()
         .map(|&yaw| {
             let mut options = RenderOptions {
+                local_still: true,
                 width: args.width,
                 height: args.height,
                 yaw,
@@ -287,8 +289,9 @@ fn render(mut args: RenderArgs) -> Result<(), CliError> {
             options
         })
         .collect();
+    let single_png = !show_terminal && !args.no_file && view_count == 1;
     for options in &mut view_options {
-        limits::validate(options, &args)?;
+        limits::validate(options, &mut args, single_png)?;
     }
 
     let progress = Progress::new(args.json || args.quiet);
