@@ -1,14 +1,15 @@
 use super::*;
 use blockscope_scene::Region;
+use std::sync::atomic::{AtomicU8, AtomicU16, AtomicU32, Ordering::Relaxed};
 
 // Project occupied boxes into depth intervals for whole sample packets.
 // Empty tiles need neither packet initialization nor a region lookup.
 #[derive(Default)]
 pub(super) struct Space {
     across: usize,
-    spans: Vec<[u32; 2]>,
-    radii: Vec<u16>,
-    sky: Vec<u8>,
+    spans: Vec<[AtomicU32; 2]>,
+    radii: Vec<AtomicU16>,
+    sky: Vec<AtomicU8>,
     intervals: Vec<[i64; 2]>,
     base: i64,
 }
@@ -21,84 +22,111 @@ impl Space {
         let across = (g.options.internal_width() as usize).div_ceil(side);
         let down = (g.options.internal_height() as usize).div_ceil(side);
         let base = g.scene.bounds.min[g.axis];
-        let mut spans = vec![[u32::MAX, 0]; across * down];
-        let mut intervals = Vec::new();
-        let mut radii = vec![0u16; across * down];
-        let mut sky = vec![0u8; across * down];
-        for (r, mask) in g.scene.regions.iter().zip(masks) {
-            if r.used_palette().all(|(_, s)| s.is_air()) {
-                continue;
-            }
-            let mut pad = [0f64; 3];
-            for (slot, key) in r.used_palette() {
-                let m = &g.models[g.palette.get(slot).copied().unwrap_or_else(|| g.ids[key])];
-                if !m.local {
-                    for (x, r) in pad.iter_mut().zip(m.radius) {
-                        if r > 0.50001 {
-                            *x = x.max(r - 0.5);
+        let spans: Vec<_> = (0..across * down)
+            .map(|_| [AtomicU32::new(u32::MAX), AtomicU32::new(0)])
+            .collect();
+        let radii: Vec<_> = if g.radius.iter().any(|&r| r > 0.50001) {
+            (0..across * down).map(|_| AtomicU16::new(0)).collect()
+        } else {
+            Vec::new()
+        };
+        let sky: Vec<_> = (0..across * down).map(|_| AtomicU8::new(0)).collect();
+        let workers = Workers::new(if BARE_WASM {
+            1
+        } else {
+            worker_count(g.options.threads, usize::MAX)
+        });
+        // All updates are monotone. Workers join before any packet reads
+        // its bounds, so independent extrema need no publication ordering.
+        let mut intervals = workers.map(
+            g.scene.regions.iter().zip(masks).collect(),
+            |_, (r, mask)| {
+                if r.used_palette().all(|(_, s)| s.is_air()) {
+                    return [base, base];
+                }
+                let mut pad = [0f64; 3];
+                for (slot, key) in r.used_palette() {
+                    let m = &g.models[g.palette.get(slot).copied().unwrap_or_else(|| g.ids[key])];
+                    if !m.local {
+                        for (x, r) in pad.iter_mut().zip(m.radius) {
+                            if r > 0.50001 {
+                                *x = x.max(r - 0.5);
+                            }
                         }
                     }
                 }
-            }
-            let a = g.axis;
-            intervals.push([r.origin[a], r.origin[a] + i64::from(r.size[a])]);
-            let end = r.max_exclusive().unwrap();
-            let mut project = |min: Pos, max: Pos, pad: Point| {
-                let hi: Pos = std::array::from_fn(|j| max[j].min(end[j]));
-                let center = g
-                    .camera
-                    .project(std::array::from_fn(|j| (min[j] + hi[j]) as f64 * 0.5));
-                let range = |j: usize, axis: Point, n: usize| {
-                    let extent = g.camera.scale()
-                        * (g.margin
-                            + 0.0001
-                            + (0..3)
-                                .map(|k| axis[k].abs() * ((hi[k] - min[k]) as f64 * 0.5 + pad[k]))
-                                .sum::<f64>());
-                    ((center[j] - extent) as usize / side).min(n)
-                        ..((center[j] + extent) as usize / side + 1).min(n)
+                let a = g.axis;
+                let end = r.max_exclusive().unwrap();
+                let project = |min: Pos, max: Pos, pad: Point| {
+                    let hi: Pos = std::array::from_fn(|j| max[j].min(end[j]));
+                    let center = g
+                        .camera
+                        .project(std::array::from_fn(|j| (min[j] + hi[j]) as f64 * 0.5));
+                    let range = |j: usize, axis: Point, n: usize| {
+                        let extent = g.camera.scale()
+                            * (g.margin
+                                + 0.0001
+                                + (0..3)
+                                    .map(|k| {
+                                        axis[k].abs() * ((hi[k] - min[k]) as f64 * 0.5 + pad[k])
+                                    })
+                                    .sum::<f64>());
+                        ((center[j] - extent) as usize / side).min(n)
+                            ..((center[j] + extent) as usize / side + 1).min(n)
+                    };
+                    let xs = range(0, g.camera.right(), across);
+                    let l = (min[a] - base) as u32;
+                    let h = (hi[a] - base) as u32;
+                    let empty = (g.scene.bounds.max_exclusive[1] - hi[1]).min(255) as u8;
+                    for y in range(1, g.camera.up(), down) {
+                        let start = y * across;
+                        for v in &sky[start + xs.start..start + xs.end] {
+                            if v.load(Relaxed) < !empty {
+                                v.fetch_max(!empty, Relaxed);
+                            }
+                        }
+                        if pad != [0.; 3] {
+                            // Round each extent outwards, leaving a byte per packet
+                            // for the guaranteed empty layers above its highest brick.
+                            let bytes = pad.map(|v| (v * 31.).ceil() as u16);
+                            for r in &radii[start + xs.start..start + xs.end] {
+                                let _ = r.try_update(Relaxed, Relaxed, |old| {
+                                    let new = (old & 31).max(bytes[0])
+                                        | (old & (31 << 5)).max(bytes[1] << 5)
+                                        | (old >> 10).max(bytes[2]) << 10;
+                                    (new != old).then_some(new)
+                                });
+                            }
+                        }
+                        for slot in &spans[start + xs.start..start + xs.end] {
+                            if l < slot[0].load(Relaxed) {
+                                slot[0].fetch_min(l, Relaxed);
+                            }
+                            if h > slot[1].load(Relaxed) {
+                                slot[1].fetch_max(h, Relaxed);
+                            }
+                        }
+                    }
                 };
-                let xs = range(0, g.camera.right(), across);
-                let l = (min[a] - base) as u32;
-                let h = (hi[a] - base) as u32;
-                let empty = (g.scene.bounds.max_exclusive[1] - hi[1]).min(255) as u8;
-                for y in range(1, g.camera.up(), down) {
-                    let start = y * across;
-                    for v in &mut sky[start + xs.start..start + xs.end] {
-                        *v = (*v).max(!empty);
-                    }
-                    if pad != [0.; 3] {
-                        // Round each extent outwards, leaving a byte per packet
-                        // for the guaranteed empty layers above its highest brick.
-                        let bytes = pad.map(|v| (v * 31.).ceil() as u16);
-                        for r in &mut radii[start + xs.start..start + xs.end] {
-                            *r = (*r & 31).max(bytes[0])
-                                | (*r & (31 << 5)).max(bytes[1] << 5)
-                                | (*r >> 10).max(bytes[2]) << 10;
-                        }
-                    }
-                    for slot in &mut spans[start + xs.start..start + xs.end] {
-                        slot[0] = slot[0].min(l);
-                        slot[1] = slot[1].max(h);
-                    }
+                let repeated = r.states.word_pattern().1 > 1;
+                if repeated || r.used_palette().len() == 1 {
+                    project(r.origin, end, pad);
+                    return [r.origin[a], end[a]];
                 }
-            };
-            let repeated = r.states.word_pattern().1 > 1;
-            if repeated || r.used_palette().len() == 1 {
-                project(r.origin, end, pad);
-                continue;
-            }
-            if !mask.occupied.is_empty() {
-                occupied(r, &mask.occupied, &mut |lo, hi| project(lo, hi, [0.; 3]));
-            } else {
-                project(r.origin, end, [0.; 3]);
-            }
-            // Only bricks containing a protruding model need its extra
-            // footprint. Unit cubes elsewhere keep their own search radius.
-            if pad != [0.; 3] {
-                occupied(r, &mask.protruding, &mut |lo, hi| project(lo, hi, pad));
-            }
-        }
+                if !mask.occupied.is_empty() {
+                    occupied(r, &mask.occupied, &mut |lo, hi| project(lo, hi, [0.; 3]));
+                } else {
+                    project(r.origin, end, [0.; 3]);
+                }
+                // Only bricks containing a protruding model need its extra
+                // footprint. Unit cubes elsewhere keep their own search radius.
+                if pad != [0.; 3] {
+                    occupied(r, &mask.protruding, &mut |lo, hi| project(lo, hi, pad));
+                }
+                [r.origin[a], end[a]]
+            },
+        );
+        intervals.retain(|v| v[0] < v[1]);
         intervals.sort_unstable();
         let mut union: Vec<[i64; 2]> = Vec::new();
         for [lo, hi] in intervals {
@@ -121,10 +149,13 @@ impl Space {
     }
     pub(super) fn at(&self, x: usize, y: usize) -> ([i64; 2], Point, u8) {
         let i = x + self.across * y;
+        let radius = self.radii.get(i).map_or(0, |r| r.load(Relaxed));
         (
-            self.spans[i].map(|v| self.base + i64::from(v)),
-            [0, 5, 10].map(|n| 0.50001 + f64::from((self.radii[i] >> n) & 31) / 31.),
-            !self.sky[i],
+            self.spans[i]
+                .each_ref()
+                .map(|v| self.base + i64::from(v.load(Relaxed))),
+            [0, 5, 10].map(|n| 0.50001 + f64::from((radius >> n) & 31) / 31.),
+            !self.sky[i].load(Relaxed),
         )
     }
     #[inline]
