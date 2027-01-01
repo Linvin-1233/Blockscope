@@ -114,14 +114,16 @@ impl Space {
                     return [r.origin[a], end[a]];
                 }
                 if !mask.occupied.is_empty() {
-                    occupied(r, &mask.occupied, &mut |lo, hi| project(lo, hi, [0.; 3]));
+                    occupied(&workers, r, &mask.occupied, |lo, hi| {
+                        project(lo, hi, [0.; 3])
+                    });
                 } else {
                     project(r.origin, end, [0.; 3]);
                 }
                 // Only bricks containing a protruding model need its extra
                 // footprint. Unit cubes elsewhere keep their own search radius.
                 if pad != [0.; 3] {
-                    occupied(r, &mask.protruding, &mut |lo, hi| project(lo, hi, pad));
+                    occupied(&workers, r, &mask.protruding, |lo, hi| project(lo, hi, pad));
                 }
                 [r.origin[a], end[a]]
             },
@@ -178,51 +180,47 @@ impl Space {
 }
 
 // Collapse fully occupied siblings before projection.
-fn occupied(r: &Region, chunks: &[u64], emit: &mut impl FnMut(Pos, Pos)) {
+fn occupied(workers: &Workers, r: &Region, chunks: &[u64], emit: impl Fn(Pos, Pos) + Sync) {
     let [w, h, d] = r.size.map(|n| n as usize);
     let dims = [w, h, d].map(|n| n.div_ceil(16));
-    for y in (0..dims[1]).step_by(8) {
-        for z in (0..dims[2]).step_by(8) {
-            for x in (0..dims[0]).step_by(8) {
-                let start = [x, y, z];
-                let origin: Pos = std::array::from_fn(|j| r.origin[j] + 16 * start[j] as i64);
-                let mut macro_bits = [0u64; 8];
-                for j in 0..8.min(dims[1] - y) {
-                    for k in 0..8.min(dims[2] - z) {
-                        for i in 0..8.min(dims[0] - x) {
-                            if chunks[x + i + dims[0] * (z + k + dims[2] * (y + j))] != 0 {
-                                macro_bits[j] |= 1 << (i + 8 * k);
-                            }
-                        }
-                    }
-                }
-                if macro_bits == [u64::MAX; 8] {
-                    emit(origin, origin.map(|v| v + 128));
-                    continue;
-                }
-                for (j, mut bits) in macro_bits.into_iter().enumerate() {
-                    while bits != 0 {
-                        let slot = bits.trailing_zeros() as usize;
-                        bits &= bits - 1;
-                        let [i, k] = [slot % 8, slot / 8];
-                        let mut mask = chunks[x + i + dims[0] * (z + k + dims[2] * (y + j))];
-                        let pos: Pos =
-                            std::array::from_fn(|a| origin[a] + 16 * [i, j, k][a] as i64);
-                        if mask == u64::MAX {
-                            emit(pos, pos.map(|v| v + 16));
-                            continue;
-                        }
-                        while mask != 0 {
-                            let b = mask.trailing_zeros();
-                            mask &= mask - 1;
-                            let p: Pos = std::array::from_fn(|a| {
-                                pos[a] + 4 * i64::from([b % 4, b / 16, b / 4 % 4][a])
-                            });
-                            emit(p, p.map(|v| v + 4));
-                        }
+    let [nx, ny, nz] = dims.map(|n| n.div_ceil(8));
+    workers.for_each_index(nx * ny * nz, |index| {
+        let start @ [x, y, z] = [index % nx, index / nx / nz, index / nx % nz].map(|i| i * 8);
+        let origin: Pos = std::array::from_fn(|j| r.origin[j] + 16 * start[j] as i64);
+        let mut macro_bits = [0u64; 8];
+        for j in 0..8.min(dims[1] - y) {
+            for k in 0..8.min(dims[2] - z) {
+                for i in 0..8.min(dims[0] - x) {
+                    if chunks[x + i + dims[0] * (z + k + dims[2] * (y + j))] != 0 {
+                        macro_bits[j] |= 1 << (i + 8 * k);
                     }
                 }
             }
         }
-    }
+        if macro_bits == [u64::MAX; 8] {
+            emit(origin, origin.map(|v| v + 128));
+            return;
+        }
+        for (j, mut bits) in macro_bits.into_iter().enumerate() {
+            while bits != 0 {
+                let slot = bits.trailing_zeros() as usize;
+                bits &= bits - 1;
+                let [i, k] = [slot % 8, slot / 8];
+                let mut mask = chunks[x + i + dims[0] * (z + k + dims[2] * (y + j))];
+                let pos: Pos = std::array::from_fn(|a| origin[a] + 16 * [i, j, k][a] as i64);
+                if mask == u64::MAX {
+                    emit(pos, pos.map(|v| v + 16));
+                    continue;
+                }
+                while mask != 0 {
+                    let b = mask.trailing_zeros();
+                    mask &= mask - 1;
+                    let p: Pos = std::array::from_fn(|a| {
+                        pos[a] + 4 * i64::from([b % 4, b / 16, b / 4 % 4][a])
+                    });
+                    emit(p, p.map(|v| v + 4));
+                }
+            }
+        }
+    });
 }

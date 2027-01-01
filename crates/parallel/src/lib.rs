@@ -93,6 +93,18 @@ impl Workers {
             .collect()
     }
 
+    /// Visit independent indices without materializing a job list.
+    pub fn for_each_index(&self, len: usize, work: impl Fn(usize) + Send + Sync) {
+        if len > 1
+            && let Some(pool) = &self.pool
+        {
+            pool.get()
+                .install(|| (0..len).into_par_iter().for_each(work));
+        } else {
+            (0..len).for_each(work);
+        }
+    }
+
     /// Complete all borrowed work before returning or propagating a panic.
     pub fn for_each<T: Sync>(&self, items: &[T], work: impl Fn(&T) + Send + Sync) {
         if items.len() > 1
