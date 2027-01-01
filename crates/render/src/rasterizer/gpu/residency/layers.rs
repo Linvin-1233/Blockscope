@@ -3,6 +3,7 @@ pub(super) enum Layers {
     Dense,
     Stacked,
     Standard,
+    Oversized,
     OpaqueDetails,
     Mixed,
     Rows,
@@ -36,6 +37,8 @@ impl Layers {
             } else {
                 Self::Mixed
             }
+        } else if data[header + 64] & 2 != 0 && data[header + 64] & 4 == 0 {
+            Self::Oversized
         } else {
             Self::blocks(sparse, data[header + 64] & 4 != 0)
         }
@@ -50,6 +53,7 @@ impl Layers {
             Self::OpaqueRows => 5,
             Self::Stacked => 6,
             Self::OpaqueDetails => 7 + usize::from(sparse),
+            Self::Oversized => 9 + usize::from(sparse),
         }
     }
 }

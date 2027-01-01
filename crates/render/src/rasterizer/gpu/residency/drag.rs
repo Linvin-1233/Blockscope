@@ -272,24 +272,23 @@ impl<'a> PageResidencySession<'a> {
         let stacked = !details && !sparse && layers::stacked(scene);
         move || {
             let context = backend::shared_context().map_err(GpuFailure::into_error)?;
-            if details {
-                // The material source resolves display alpha during indexing.
-                // Either tree layout can be ready first without a second warmup.
-                std::thread::scope(|scope| {
-                    let _ = std::thread::Builder::new().spawn_scoped(scope, || {
-                        Preview::pipeline(&context, sparse, true, false, Layers::Mixed)
-                    });
-                    Preview::pipeline(&context, sparse, true, false, Layers::OpaqueDetails);
-                });
+            // Indexing determines whether translucent geometry needs sample
+            // ordering. Warm both possible layouts while materials resolve.
+            let (primary, alternate) = if details {
+                (Layers::OpaqueDetails, Some(Layers::Mixed))
             } else {
-                Preview::pipeline(
-                    &context,
-                    sparse,
-                    false,
-                    false,
+                (
                     Layers::blocks(sparse, stacked),
-                );
-            }
+                    (!stacked).then_some(Layers::Oversized),
+                )
+            };
+            let warm = |mode| Preview::pipeline(&context, sparse, details, false, mode);
+            std::thread::scope(|scope| {
+                if let Some(mode) = alternate {
+                    let _ = std::thread::Builder::new().spawn_scoped(scope, move || warm(mode));
+                }
+                warm(primary);
+            });
             Ok(())
         }
     }

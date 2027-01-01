@@ -233,6 +233,7 @@ var<private> layers: u32;
 override ROLLING:bool=false;
 override DENSE_GRID:bool=false;
 override GLASS_DETAILS:bool=false;
+override OVERSIZED:bool=true;
 override METAL_DENSE:bool=false;
 var<private> resolved: bool;
 var<private> cell_depth: f32;
@@ -617,7 +618,7 @@ fn trace_blocks(pixel: vec4<f32>) -> vec4<f32> {
                 // visible oversized face requires a second pass.
                 if(METAL_DENSE){
                     restart=restart || (!sample_order && (grid.words[closest.q+18u]>>31u)!=0u);
-                }else if((grid.words[closest.q+18u]>>31u)!=0u && require_sample_order()){return background;}
+                }else if(OVERSIZED && (grid.words[closest.q+18u]>>31u)!=0u && require_sample_order()){return background;}
                 var key=glass_key(closest,winner-cell,dir,diagonal>=-half_ulp)-dot(local,dir);
                 if(sample_order){
                     // Block-only rays already share the grid entry origin.

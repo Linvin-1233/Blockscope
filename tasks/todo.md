@@ -1,5 +1,12 @@
 ## Viewer material passes
 
+- [x] Compare block-only shader inputs, dispatches and uploads across all three revisions.
+- [x] Isolate residual Vulkan costs with interleaved single-change runs.
+- [x] Restore the measured fast path and check the feasibility limits.
+  The oversized-face restart cost persisted even on grids without such faces.
+- [ ] Verify that the shader cache separates oversized faces, ordinary faces and display glass.
+- [ ] Run three-backend acceptance before trying continuation.
+
 - [x] A: specialize by material, reuse the prewarmed pipelines and compare 4K frames.
   Metal S1 took 5.695 ms against a 5.653 ms limit, within the 0.1 ms tolerance.
   Vulkan 000001, S1 and S2 exceeded the adjusted limits. All first frames

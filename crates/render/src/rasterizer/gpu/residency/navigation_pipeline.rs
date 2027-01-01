@@ -147,9 +147,17 @@ impl Preview {
                 ("DETAILS", f64::from(details)),
                 ("GLASS_DETAILS", f64::from(mode == Layers::Mixed)),
                 (
+                    "OVERSIZED",
+                    f64::from(!matches!(mode, Layers::Dense | Layers::Standard)),
+                ),
+                (
                     "DENSE_GRID",
                     f64::from(
-                        matches!(mode, Layers::Dense | Layers::OpaqueDetails) && !sparse && !deep,
+                        matches!(
+                            mode,
+                            Layers::Dense | Layers::Oversized | Layers::OpaqueDetails
+                        ) && !sparse
+                            && !deep,
                     ),
                 ),
                 ("ROLLING", f64::from(rolling)),
