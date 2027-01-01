@@ -60,14 +60,14 @@ With a full mesh, Blockscope renders views in parallel batches within the `--thr
 ### Image quality and background
 
 ```sh
-blockscope model.litematic --size 4096 --ss 4
+blockscope model.litematic --size 8k --ss 4
 blockscope model.litematic --width 2048 --height 2048 --supersample 2 --background "#F5F5F5" --output large.png
 ```
 
 | Option | Effect |
 | --- | --- |
-| `--size` | `1080p` (1920×1080), `1440p` (2560×1440), `4k` (3840×2160), `800` (800×800), or `800x600`. Cannot be combined with `--width` or `--height`. |
-| `--width`, `--height` | Each defaults to 1024 pixels and accepts up to 4096. Check the [total sample limit](/user/limits) before increasing both. |
+| `--size` | `1080p` (1920×1080), `1440p` (2560×1440), `4k` (3840×2160), `8k` (7680×4320), a square edge such as `8192`, or `800x600`. Cannot be combined with `--width` or `--height`. |
+| `--width`, `--height` | Each defaults to 1024 pixels and accepts 33–8192 for local stills. Check the [sample limit](/user/limits) before increasing both. |
 | `--supersample`, `--ss` | 1–4, default 2. Higher values smooth edges and take longer. The output dimensions stay the same. |
 | `--background` | PNGs default to `transparent`. Quote `"#RRGGBB"` or `"#RRGGBBAA"` so the shell doesn't treat `#` as a comment. |
 | `--lighting` | The default, `simple-ao-v1`, darkens corners where blocks meet. Use `flat-v1` to disable ambient occlusion. |

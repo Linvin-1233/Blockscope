@@ -3,7 +3,10 @@
 - [x] B1: `--size 8k` writes a 7680×4320 PNG.
 - [x] B2: Accept 8192 per side at 4×, reject 8193 even with `--force-limits`.
 - [x] B3: Keep preview, service and animation limits and full-buffer budgets.
-- [ ] B4: Compare large renders across paths and existing PNGs, time and RSS against main.
+- [x] B4: Compare large renders across paths and existing PNGs, time and RSS against main.
+  All 13 large pairs matched by pixel and 54 existing PNGs matched by byte.
+  Overall timing stayed within main-to-main variation. The highest observed
+  RSS was 328 KiB above main, so strict peak parity remains unconfirmed.
 
 ## Packed block parsing
 
