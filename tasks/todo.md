@@ -2,7 +2,7 @@
 
 - [x] Share local client selection with the viewer.
 - [x] Render by file, protect implicit paths and migrate CLI callers.
-- [ ] Update bilingual examples and verify output and performance.
+- [x] Update bilingual examples and verify output and performance.
 
 ## Viewer review fixes
 

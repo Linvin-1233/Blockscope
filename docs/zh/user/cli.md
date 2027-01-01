@@ -3,9 +3,9 @@ title: "CLI 命令"
 description: "投影检查、相机与画质设置、图片和视频导出及内存控制参数。"
 ---
 
-将 `model.litematic` 替换为输入文件路径。路径含空格时，使用双引号。`blockscope help render` 列出 `render` 参数；替换命令名可查询其他命令。
+将 `model.litematic` 替换为投影路径，路径含空格时请加双引号。`blockscope -h` 列出常用参数，`blockscope --help` 列出全部参数，`blockscope help inspect` 查看指定子命令。
 
-本文描述 v0.6.1，包括实体、告示牌文字、分带输出、实验性 DDA 和自动后端诊断。若 `blockscope render --help` 未列出某个参数，请检查已安装版本并[升级至 v0.6.1](/zh/user/getting-started)。
+本文对应当前源码。v0.6.1 仍使用 `blockscope render model.litematic`。
 
 ## 文件校验与方块统计
 
@@ -22,11 +22,11 @@ blockscope inspect model.litematic --json
 ## 渲染 PNG
 
 ```sh
-blockscope render model.litematic --output preview.png
-blockscope render model.litematic --client-jar client.jar --output textured.png
+blockscope model.litematic
+blockscope model.litematic --jar client.jar --size 4k -o textured.png
 ```
 
-第一条命令使用内置颜色，第二条从 Minecraft Java 版客户端 jar 读取贴图。未指定 `--output` 时，输出文件名为 `render.png`。
+默认在当前目录生成 `model.png`（1024 × 1024）。同名文件已存在时停止；显式指定 `-o` 或 `--output` 会覆盖目标。默认自动选择本机客户端贴图，`--jar`（即 `--client-jar`）接受文件或目录。完成时显示文件、尺寸、耗时和材质版本；`--verbose` 显示详细统计，`--json` 输出机器可读的结果。
 
 `--assets ./assets` 加载已解压的资源。`--resource-pack` 接受目录、ZIP 或 jar，其中的同名文件覆盖基础资源。使用相同资源参数可生成[贴图覆盖报告](/zh/user/materials)：
 
@@ -39,8 +39,8 @@ blockscope materials model.litematic --client-jar client.jar --json
 默认相机位于建筑西南方向，俯角为 30°。`--yaw 0` 设置正南视角。`--views` 接受多个水平角；以下示例指定相差 180° 的两个方向：
 
 ```sh
-blockscope render model.litematic --yaw 0 --elevation 30 --output south.png
-blockscope render model.litematic --views 45,225 --output view.png
+blockscope model.litematic --yaw 0 --elevation 30 --output south.png
+blockscope model.litematic --views 45,225 --output view.png
 ```
 
 第二条命令生成 `view-45.png` 和 `view-225.png`，不生成 `view.png`。单视角输出保留指定文件名。`--views` 最多接受 64 个角度，解析后的角度不得重复。
@@ -50,11 +50,12 @@ blockscope render model.litematic --views 45,225 --output view.png
 ### 画质与背景
 
 ```sh
-blockscope render model.litematic --width 2048 --height 2048 --supersample 2 --background "#F5F5F5" --output large.png
+blockscope model.litematic --width 2048 --height 2048 --supersample 2 --background "#F5F5F5" --output large.png
 ```
 
 | 参数 | 用法 |
 | --- | --- |
+| `--size` | `1080p` (1920×1080), `1440p` (2560×1440), `4k` (3840×2160), `800` (800×800), `800x600`。不能与 `--width` 或 `--height` 同用。 |
 | `--width`、`--height` | 默认各 1024 像素，单边最大 4096。还要满足[总像素和采样上限](/zh/user/limits)。 |
 | `--supersample` | 取 1–4，默认 2，即每个输出像素采样 4 次。 |
 | `--background` | PNG 默认 `transparent`。颜色写成 `"#RRGGBB"` 或 `"#RRGGBBAA"`，引号能避免 shell 把 `#` 当注释。 |
@@ -65,11 +66,11 @@ blockscope render model.litematic --width 2048 --height 2048 --supersample 2 --b
 ### 终端预览
 
 ```sh
-blockscope render model.litematic -t --no-file
-blockscope render model.litematic -t --terminal-protocol kitty
+blockscope model.litematic -t --no-file
+blockscope model.litematic -t --terminal-protocol kitty
 ```
 
-`-t` 是 `--terminal` 的简写。第一条命令仅显示图像，第二条还会写出 PNG。`preview` 和 `term` 是 `render` 的别名，仍需 `-t` 才会启用终端显示。
+`-t` 启用终端显示，`--no-file` 跳过 PNG。旧别名 `preview` 和 `term` 仍可用。
 
 图像默认按终端窗口大小缩放。`--terminal-width` 和 `--terminal-height` 分别指定字符列数和行数。`--terminal-protocol` 默认为 `auto`，可选 `kitty`、`iterm2`、`sixel` 或 `halfblocks`。
 
@@ -82,7 +83,7 @@ blockscope mesh model.litematic --obj out.obj
 blockscope mesh model.litematic --ply out.ply
 ```
 
-PLY 支持顶点颜色。两种格式均不包含游戏贴图和材质；带贴图的图片需使用 `render` 生成。
+PLY 支持顶点颜色。两种格式均不包含游戏贴图和材质；带贴图的图片需使用 `blockscope FILE` 生成。
 
 ## 导出 MP4 或 GIF
 
@@ -116,7 +117,7 @@ MP4 使用 H.264，宽高必须是偶数，背景必须不透明。视频默认�
 
 ## 实体和告示牌文字
 
-`render`、`mesh`、`animate`、`bench` 和 `materials` 默认包含普通实体和方块实体细节。`--no-entities` 隐藏普通实体，但保留告示牌文字。
+`blockscope FILE`、`mesh`、`animate`、`bench` 和 `materials` 默认包含普通实体和方块实体细节。`--no-entities` 隐藏普通实体，但保留告示牌文字。
 
 | 参数 | 影响 |
 | --- | --- |
@@ -133,12 +134,12 @@ MP4 使用 H.264，宽高必须是偶数，背景必须不透明。视频默认�
 ### 网格内存
 
 ```sh
-blockscope render model.litematic --stream-mesh --threads 4 --output large.png
+blockscope model.litematic --stream-mesh --threads 4 --output large.png
 ```
 
 `--stream-mesh` 分批构建和渲染网格，默认为 `auto`，不带值表示 `on`；`off` 保留完整网格。
 
-`mesh --greedy-mesh` 合并材质和光照相同的共面单位面。`render` 和 `bench` 兼容此参数，保留原始面以保持像素一致。`--quantize-mesh` 将流体和植物顶点对齐到 1/1440 格，以减少内存占用，但可能改变边缘像素。两项默认均关闭。
+`mesh --greedy-mesh` 合并材质和光照相同的共面单位面。`blockscope FILE` 和 `bench` 兼容此参数，保留原始面以保持像素一致。`--quantize-mesh` 将流体和植物顶点对齐到 1/1440 格，以减少内存占用，但可能改变边缘像素。两项默认均关闭。
 
 `--threads 0` 使用可用并行度，最多 256 个线程。多个任务同时运行时，可减少每个任务的线程数。
 
@@ -147,7 +148,7 @@ CLI 和服务端均流式处理方块、实体和告示牌文字，外伸模型�
 ### 像素缓冲内存
 
 ```sh
-blockscope render model.litematic --backend cpu --band-rows 64 --output bands.png
+blockscope model.litematic --backend cpu --band-rows 64 --output bands.png
 ```
 
 `--band-rows 64` 将像素缓冲限制为 64 行输出及其超采样数据。带高范围为 1 至输出图像高度。CPU 分带输出与整帧输出的 PNG 逐字节相同，并保留告示牌文字，包括仅有 `Text2`、`Text3` 或 `Text4` 的旧版告示牌。
@@ -169,7 +170,7 @@ blockscope render model.litematic --backend cpu --band-rows 64 --output bands.pn
 ### 实验性 DDA 后端
 
 ```sh
-blockscope render model.litematic --backend dda --output experimental.png --json
+blockscope model.litematic --backend dda --output experimental.png --json
 ```
 
 DDA 在 CPU 上执行射线遍历，在每个采样点合成方块、实体、物品和告示牌文字，使用与 CPU 光栅渲染相同的贴图和字体。两条路径对重合轴对齐面使用相同深度，但 DDA 在每个采样点按深度排序透明面，因此交叠处的颜色可能不同。需要替换基础方块几何的场景返回 `DDA_REPLACEMENT_UNSUPPORTED`，应使用 `--backend cpu`。
@@ -183,8 +184,8 @@ JSON 报告包含实际后端、带高、射线数、跳过的区段和内存峰
 默认策略为 `--auto-policy existing`。`--auto-policy cost` 报告渲染路径并应用像素缓冲预算，要求使用 `--backend auto`、单张 PNG 输出，且不得指定终端选项或 `--band-rows`。
 
 ```sh
-blockscope render model.litematic --auto-policy cost --width 768 --height 768 --supersample 1 --threads 4 --output scene.png --json
-blockscope render model.litematic --auto-policy cost --width 1024 --height 1024 --supersample 1 --pixel-budget-mib 4 --output bands.png
+blockscope model.litematic --auto-policy cost --width 768 --height 768 --supersample 1 --threads 4 --output scene.png --json
+blockscope model.litematic --auto-policy cost --width 1024 --height 1024 --supersample 1 --pixel-budget-mib 4 --output bands.png
 ```
 
 第一条命令将渲染统计写入标准输出。成功后，标准错误包含一条以 `auto-decision ` 开头的 JSON 记录。`executed` 表示实际渲染路径，顶层 `recommendation` 与其一致。`decisionUs` 仅记录后端选择耗时，单位为微秒，不包含渲染耗时。
@@ -201,7 +202,7 @@ blockscope render model.litematic --auto-policy cost --width 1024 --height 1024 
 
 直接运行 `blockscope` 会显示简短帮助并退出。`--color` 可放在子命令前后：默认 `auto` 只在终端着色，并遵守 `NO_COLOR`；`always` 强制着色，`never` 关闭颜色。`--json` 不含颜色控制符。
 
-`render`、`bench`、`mesh` 和 `materials` 的进度写到标准错误。标准错误不是终端、启用 `--json`、设置 `CI` 或 `NO_COLOR`、使用 `--color never` 时，不显示进度。
+`blockscope FILE`、`bench`、`mesh` 和 `materials` 的进度写到标准错误。标准错误不是终端、启用 `--json`、设置 `CI` 或 `NO_COLOR`、使用 `--color never` 时，不显示进度。
 
 退出码 `0` 表示成功，`1` 表示内部错误，`2` 表示输入无效、解析失败或资源超限。
 

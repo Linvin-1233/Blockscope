@@ -11,7 +11,7 @@ Blockscope 在 Windows、Linux 和 macOS 上读取 `.litematic` v1–v7 文件�
 | --- | --- |
 | 检查文件能否读取，查看尺寸、区域和诊断 | `validate` 输出摘要，`inspect --json` 输出详情、输入哈希和场景哈希 |
 | 清点方块 | `stats` 按方块状态统计，同种方块的不同朝向会分开计数 |
-| 生成透明背景的正交图，或在终端预览 | `render` 可调角度、光照和超采样，也可一次输出多个视角 |
+| 生成透明背景的正交图，或在终端预览 | `blockscope FILE` 可调角度、光照和超采样，也可一次输出多个视角 |
 | 检查哪些方块找不到贴图 | `materials` 列出资源包覆盖情况 |
 | 导出三维模型 | `mesh` 导出 OBJ 或带顶点颜色的 PLY，不打包游戏贴图 |
 | 导出环绕建筑的视频 | `animate` 按关键帧移动相机，调用 ffmpeg 4.4 或更新版本导出 MP4 或 GIF |
@@ -35,7 +35,7 @@ Blockscope 在 Windows、Linux 和 macOS 上读取 `.litematic` v1–v7 文件�
 
 ## GPU 支持与可复现性
 
-GPU 不是必需条件。`render` 默认使用 `--backend auto`。Windows、macOS 和 Linux GNU 发布包支持离屏 GPU 渲染；Linux musl 和 WebAssembly 版本仅支持 CPU。
+GPU 不是必需条件。`blockscope FILE` 默认使用 `--backend auto`。Windows、macOS 和 Linux GNU 发布包支持离屏 GPU 渲染；Linux musl 和 WebAssembly 版本仅支持 CPU。
 
 不同显卡和驱动的输出像素可能不同。比较 PNG 字节时，应固定程序版本、输入和资源，并使用 `--backend cpu --precision exact`。
 

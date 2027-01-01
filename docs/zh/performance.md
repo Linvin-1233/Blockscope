@@ -334,7 +334,7 @@ PNG 字节和全部渲染计数一致，但端到端范围重叠，没有一致�
 (8–11)、橡树树叶 (12–13) 或玻璃 (14–15)。输入的 SHA-256 为
 `150d54f2ba99d4117c16f7f29e16eecaf4532efddc3f8b2cd56b9fdad399a37`。
 
-使用默认相机运行 `blockscope render bands.litematic --backend cpu --width 1024 --height 1024 --supersample 2 --threads 4 --json`，
+使用默认相机运行 `blockscope bands.litematic --backend cpu --width 1024 --height 1024 --supersample 2 --threads 4 --json`，
 分别启用和不启用 `--band-rows`。每种配置的首次运行和
 随后三个全新进程的运行按顺序轮换进行。
 每 5 ms 轮询一次峰值工作集。耗时是本地观测结果，包括

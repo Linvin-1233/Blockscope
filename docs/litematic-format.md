@@ -75,7 +75,7 @@ Both kinds keep the original payload in `data`. For v1, the parser looks first i
 - A missing valid block entity position, missing v1 `TileNBT`, or malformed block entity list produces `INVALID_BLOCK_ENTITY`. A position outside `[0, size)` only drops that entry and reports `OUT_OF_BOUNDS_BLOCK_ENTITY`.
 - A missing or malformed ordinary entity payload or position, a non-finite position, or a normalized position beyond the coordinate limit drops that entry with `INVALID_ENTITY`. `Rotation` is `[yaw,pitch]` in degrees, defaulting to `[0,0]`. `Motion` is an optional three-component velocity. Malformed optional fields also trigger `INVALID_ENTITY`, but the parser keeps the entity and uses the default rotation or omits velocity.
 
-In source builds, `--no-entities` hides ordinary entities and their attachments. `--no-block-entity-details` hides NBT-dependent details such as sign text. By contrast, `--ignore-block-entity-nbt` decodes `TileEntities` as an empty list. Skipped fields still require valid lengths, nesting and complete payloads. The CLI `render` command skips hidden inventories and book pages while retaining visible items and sign text. Other commands use the full parser.
+In source builds, `--no-entities` hides ordinary entities and their attachments. `--no-block-entity-details` hides NBT-dependent details such as sign text. By contrast, `--ignore-block-entity-nbt` decodes `TileEntities` as an empty list. Skipped fields still require valid lengths, nesting and complete payloads. The CLI `blockscope FILE` command skips hidden inventories and book pages while retaining visible items and sign text. Other commands use the full parser.
 
 ## Region overlap and manifest statistics
 
@@ -113,7 +113,7 @@ Changing only the author, `SubVersion`, diagnostics, or accepted zero padding do
 | Scope | `DecodeLimits` / `LitematicLimits` defaults |
 | --- | --- |
 | Raw input | 64 MiB |
-| Decompressed data and decoded allocation budget | 512 MiB each, checked separately. CLI `render` and `bench` allow 16 GiB decompressed with the same 512 MiB allocation budget |
+| Decompressed data and decoded allocation budget | 512 MiB each, checked separately. CLI `blockscope FILE` and `bench` allow 16 GiB decompressed with the same 512 MiB allocation budget |
 | NBT depth and tag count | 64 and 4,000,000 |
 | Single list and single array | 4,000,000 and 64,000,000 elements |
 | Single string | Configured limit 1 MiB. The file's `u16` length can encode at most 65,535 bytes |

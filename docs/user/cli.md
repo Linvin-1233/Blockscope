@@ -3,9 +3,9 @@ title: "CLI Reference"
 description: "Inspect schematics, adjust the camera, export images and video, and control memory use."
 ---
 
-Replace `model.litematic` with the input file path. Quote paths that contain spaces. `blockscope help render` lists `render` options; substitute another command name for its reference.
+Replace `model.litematic` with your schematic path. Quote paths containing spaces. Use `blockscope -h` for common options, `blockscope --help` for all options and `blockscope help inspect` for a subcommand.
 
-This reference describes v0.6.1, including entities, sign text, banded output, experimental DDA, and automatic backend diagnostics. If an option is missing from `blockscope render --help`, check the installed version and [upgrade to v0.6.1](/user/getting-started).
+This page describes the current source build. Release v0.6.1 still requires `blockscope render model.litematic`.
 
 ## File validation and block counts
 
@@ -22,11 +22,11 @@ blockscope inspect model.litematic --json
 ## Render a PNG
 
 ```sh
-blockscope render model.litematic --output preview.png
-blockscope render model.litematic --client-jar client.jar --output textured.png
+blockscope model.litematic
+blockscope model.litematic --jar client.jar --size 4k -o textured.png
 ```
 
-The first command uses built-in colors. The second loads textures from a Minecraft Java Edition client jar. Without `--output`, both write `render.png`.
+The default is `model.png` (1024 × 1024) in the current directory. An existing file stops the command. An explicit `-o` or `--output` replaces the target. Local client textures are selected automatically. `--jar` (also `--client-jar`) accepts a file or directory. The result line shows filenames, dimensions, elapsed time and textures. Use `--verbose` for detailed statistics or `--json` for scripts.
 
 `--assets ./assets` loads extracted assets. `--resource-pack` accepts a directory, ZIP, or jar whose matching files override the base assets. Generate a [texture coverage report](/user/materials) with the same asset arguments:
 
@@ -39,8 +39,8 @@ blockscope materials model.litematic --client-jar client.jar --json
 The default camera views the build from the southwest at an elevation of 30°. `--yaw 0` selects a view from the south. `--views` accepts multiple yaw angles; the following example uses two angles 180° apart:
 
 ```sh
-blockscope render model.litematic --yaw 0 --elevation 30 --output south.png
-blockscope render model.litematic --views 45,225 --output view.png
+blockscope model.litematic --yaw 0 --elevation 30 --output south.png
+blockscope model.litematic --views 45,225 --output view.png
 ```
 
 The second command writes `view-45.png` and `view-225.png`, not `view.png`. Single-view output retains the specified filename. `--views` accepts up to 64 distinct angles. Values that parse to the same angle are duplicates.
@@ -50,11 +50,12 @@ With a full mesh, Blockscope renders views in parallel batches within the `--thr
 ### Image quality and background
 
 ```sh
-blockscope render model.litematic --width 2048 --height 2048 --supersample 2 --background "#F5F5F5" --output large.png
+blockscope model.litematic --width 2048 --height 2048 --supersample 2 --background "#F5F5F5" --output large.png
 ```
 
 | Option | Effect |
 | --- | --- |
+| `--size` | `1080p` (1920×1080), `1440p` (2560×1440), `4k` (3840×2160), `800` (800×800), or `800x600`. Cannot be combined with `--width` or `--height`. |
 | `--width`, `--height` | Each defaults to 1024 pixels and accepts up to 4096. Check the [total sample limit](/user/limits) before increasing both. |
 | `--supersample` | Choose 1–4. The default, 2, doubles each dimension for sampling, giving four samples per output pixel. |
 | `--background` | PNGs default to `transparent`. Quote `"#RRGGBB"` or `"#RRGGBBAA"` so the shell doesn't treat `#` as a comment. |
@@ -65,11 +66,11 @@ blockscope render model.litematic --width 2048 --height 2048 --supersample 2 --b
 ### Terminal preview
 
 ```sh
-blockscope render model.litematic -t --no-file
-blockscope render model.litematic -t --terminal-protocol kitty
+blockscope model.litematic -t --no-file
+blockscope model.litematic -t --terminal-protocol kitty
 ```
 
-`-t` means `--terminal`. The first command only displays the image. The second also writes a PNG. `preview` and `term` are aliases for `render`; add `-t` to display an image with either alias.
+`-t` enables terminal display. `--no-file` skips the PNG. The legacy aliases `preview` and `term` still work.
 
 Blockscope fits the image to the terminal window unless you specify `--terminal-width` in columns or `--terminal-height` in rows. `--terminal-protocol` accepts `auto` (default), `kitty`, `iterm2`, `sixel`, or `halfblocks`.
 
@@ -82,7 +83,7 @@ blockscope mesh model.litematic --obj out.obj
 blockscope mesh model.litematic --ply out.ply
 ```
 
-Choose PLY for vertex colors. Neither format includes game textures or materials. Use `render` for a textured image.
+Choose PLY for vertex colors. Neither format includes game textures or materials. Use `blockscope FILE` for a textured image.
 
 ## Export MP4 or GIF
 
@@ -116,7 +117,7 @@ The default, `--encoder auto`, probes hardware encoders at the output size and f
 
 ## Entities and sign text
 
-`render`, `mesh`, `animate`, `bench`, and `materials` include ordinary entities and block-entity details by default. `--no-entities` hides ordinary entities while preserving sign text.
+`blockscope FILE`, `mesh`, `animate`, `bench`, and `materials` include ordinary entities and block-entity details by default. `--no-entities` hides ordinary entities while preserving sign text.
 
 | Option | Effect |
 | --- | --- |
@@ -133,12 +134,12 @@ The first two flags act independently and set request defaults for `serve` and `
 ### Mesh memory
 
 ```sh
-blockscope render model.litematic --stream-mesh --threads 4 --output large.png
+blockscope model.litematic --stream-mesh --threads 4 --output large.png
 ```
 
 `--stream-mesh` builds and renders the mesh in batches. The default is `auto`; the bare flag means `on`. Choose `off` to retain the full mesh.
 
-`mesh --greedy-mesh` merges compatible coplanar unit faces. `render` and `bench` accept the flag for compatibility and keep the original faces to preserve pixels. `--quantize-mesh` rounds fluid and plant vertices to a 1/1440-block grid to reduce memory use, but it can move edge pixels. Both options default to off.
+`mesh --greedy-mesh` merges compatible coplanar unit faces. `blockscope FILE` and `bench` accept the flag for compatibility and keep the original faces to preserve pixels. `--quantize-mesh` rounds fluid and plant vertices to a 1/1440-block grid to reduce memory use, but it can move edge pixels. Both options default to off.
 
 `--threads 0` uses the available parallelism, up to 256 threads. Reduce the count per job when running several jobs at once.
 
@@ -147,7 +148,7 @@ Both the CLI and the service stream entities and sign text alongside block pages
 ### Pixel buffer memory
 
 ```sh
-blockscope render model.litematic --backend cpu --band-rows 64 --output bands.png
+blockscope model.litematic --backend cpu --band-rows 64 --output bands.png
 ```
 
 `--band-rows 64` limits pixel buffers to 64 output rows plus their supersamples. The accepted range is 1 through the image height. CPU bands produce the same PNG bytes as full-frame output and preserve sign text, including legacy signs with only `Text2`, `Text3`, or `Text4`.
@@ -169,7 +170,7 @@ For byte comparisons, keep the same build, input, and assets and use `--backend 
 ### Experimental DDA rendering
 
 ```sh
-blockscope render model.litematic --backend dda --output experimental.png --json
+blockscope model.litematic --backend dda --output experimental.png --json
 ```
 
 DDA traces rays on the CPU and combines blocks, entities, items, and sign text at each sample. It uses the same textures and fonts as CPU rasterization. Both paths use the same depth for coincident axis-aligned faces, but DDA sorts transparent surfaces by depth at each sample. Overlapping surfaces can differ in color between paths. Scenes that replace base block geometry return `DDA_REPLACEMENT_UNSUPPORTED` and require `--backend cpu`.
@@ -183,8 +184,8 @@ The JSON report includes the backend, band height, ray count, skipped sections, 
 The default policy is `--auto-policy existing`. `--auto-policy cost` reports the render path and applies a pixel buffer budget. It requires `--backend auto`, a single PNG output, and no terminal options or `--band-rows`.
 
 ```sh
-blockscope render model.litematic --auto-policy cost --width 768 --height 768 --supersample 1 --threads 4 --output scene.png --json
-blockscope render model.litematic --auto-policy cost --width 1024 --height 1024 --supersample 1 --pixel-budget-mib 4 --output bands.png
+blockscope model.litematic --auto-policy cost --width 768 --height 768 --supersample 1 --threads 4 --output scene.png --json
+blockscope model.litematic --auto-policy cost --width 1024 --height 1024 --supersample 1 --pixel-budget-mib 4 --output bands.png
 ```
 
 The first command prints render statistics to standard output. On success, standard error includes a JSON record prefixed with `auto-decision `. `executed` names the actual path and the top-level `recommendation` matches it. `decisionUs` measures selection time in microseconds, not rendering time.
@@ -201,7 +202,7 @@ If a full frame fits, the normal backend policy applies. Otherwise, the renderer
 
 Run `blockscope` without arguments for a brief help screen. Place `--color` before or after a command. The default, `auto`, colors terminal output unless you set `NO_COLOR`. `always` forces color and `never` disables it. JSON contains no color codes.
 
-`render`, `bench`, `mesh`, and `materials` send progress to standard error. Progress stays off when standard error isn't a terminal, when you set `CI` or `NO_COLOR`, or when you pass `--json` or `--color never`.
+`blockscope FILE`, `bench`, `mesh`, and `materials` send progress to standard error. Progress stays off when standard error isn't a terminal, when you set `CI` or `NO_COLOR`, or when you pass `--json` or `--color never`.
 
 Exit code `0` means success, `1` means an internal error, and `2` means invalid input, a parse failure, or a resource limit.
 

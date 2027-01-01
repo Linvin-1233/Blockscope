@@ -8,7 +8,7 @@ The rendering pipeline projects scene geometry, resolves visibility and transpar
 This reference configuration renders a building with a pool and stone steps to a 512 × 512 transparent PNG using the CPU and exact projection:
 
 ```bash
-blockscope render scene.litematic --backend cpu --precision exact --width 512 --height 512 --supersample 2 --output reference.png --json
+blockscope scene.litematic --backend cpu --precision exact --width 512 --height 512 --supersample 2 --output reference.png --json
 ```
 
 The image has 512² output pixels; framing, visibility tests, and texture sampling use a 1024 × 1024 internal canvas. Image comparisons require matching `backendUsed`, `internalWidth`, `internalHeight`, and `renderReport.renderBounds` from stdout before evaluating water colors or stair edges. The default `--backend auto` chooses between CPU and GPU. `--precision exact` alone does not force CPU execution.
@@ -44,7 +44,7 @@ The mesh builder divides the scene into 16 × 16 × 16 block pages. Workers read
 - **Redstone wire.** Both the built-in plane and pack tint use `power=0..15`. The built-in plane does not depict connection directions. The resource-pack model supplies that shape.
 - **Textures and lighting.** UVs use Q12: round `uv × 4096` and clamp to `i16`, giving a range of `[-8, 8)`. Sampling defaults to `nearest`; `--texture-filter linear` uses bilinear filtering. Neither uses mipmaps. The default `simple-ao-v1` sets `shade = 0.55 + 0.45 × max(dot(normal, [1,2,1] / √6), 0)` on shaded faces and 1 otherwise. Vertex RGB is multiplied by `shade` and one of four AO levels, then interpolated and multiplied by the texture color. Lighting does not change alpha. `flat-v1` ignores orientation and AO. There is no sky or block light propagation, cast shadow, or bloom.
 
-`mesh --greedy-mesh` merges compatible coplanar unit faces. `render` and `bench` accept this flag for compatibility and keep the original triangles: merging can change edge pixels and disables visibility filtering. The experimental DDA backend still rejects mesh flags. `--quantize-mesh` rounds off-grid positions to `1/1440` of a block where possible and can move edge pixels.
+`mesh --greedy-mesh` merges compatible coplanar unit faces. `blockscope FILE` and `bench` accept this flag for compatibility and keep the original triangles: merging can change edge pixels and disables visibility filtering. The experimental DDA backend still rejects mesh flags. `--quantize-mesh` rounds off-grid positions to `1/1440` of a block where possible and can move edge pixels.
 
 ## CPU visibility and transparency
 
@@ -82,7 +82,7 @@ GPU parity is visual, not byte-for-byte. Even with identical alpha coverage, qua
 ## Experimental CPU DDA
 
 ```bash
-blockscope render scene.litematic --backend dda --width 512 --height 512 --supersample 2 --output rays.png --json
+blockscope scene.litematic --backend dda --width 512 --height 512 --supersample 2 --output rays.png --json
 ```
 
 DDA casts one parallel ray per internal sample and skips empty grid regions hierarchically instead of building a full block projection table. The example has `rays = 1048576`. DDA requires one PNG file view, `--precision exact`, and `--stream-mesh auto`. It rejects greedy merging, position quantization, terminal output, and `--no-file`. Neither automatic selection nor the service protocol uses DDA.
@@ -101,7 +101,7 @@ DDA JSON reports `supplementalGeometry`, `sectionsSkipped`, `subcellsSkipped`, a
 
 Mesh retention, projection batching, and pixel banding are independent decisions. With `--stream-mesh off`, the CPU can still project a full mesh in chunks. Page-by-page mesh construction can still retain a full frame of pixels.
 
-Default native full-frame CPU stills in `render`, `bench` and `serve` walk front to back along the dominant camera axis. Adjacent samples share projection, culling and ambient occlusion. Opaque hits bound traversal. Glass can stop early only after accounting for all potential foreground layers and proving identical RGBA bytes at both blend bounds. Unresolved samples replay in the original blend order.
+Default native full-frame CPU stills in `blockscope FILE`, `bench` and `serve` walk front to back along the dominant camera axis. Adjacent samples share projection, culling and ambient occlusion. Opaque hits bound traversal. Glass can stop early only after accounting for all potential foreground layers and proving identical RGBA bytes at both blend bounds. Unresolved samples replay in the original blend order.
 
 Views share block models and occupancy masks. Each camera projects its own depth intervals and visible entity faces. Explicit merging, position quantization, bands, spill budgets and WASM retain the page path. Skipped hidden geometry contributes no face charges, triangles or pixel work.
 
@@ -110,8 +110,8 @@ For default native full-frame CPU stills with streaming, `blocksVisited` and `bl
 | Object | When it can be released | Costs and limits |
 | --- | --- | --- |
 | Mesh pages (page path) | The CLI defaults to `--stream-mesh auto`. `on` and the bare flag also stream. Block batches group up to 32 resolved pages by their estimated quad work; supplemental geometry replays in batches of at most 4,096 quads. | The multi-page batching threshold is 150,000 quads on native builds and 32,768 on bare WASM. A page above the threshold is built alone and remains subject to the remaining mesh quota. `off` retains the full mesh. |
-| Batched CPU page draws | Native `render` and `serve` combine whole mesh batches up to 600,000 quads per draw with one or more workers. | An input batch with at least 150,000 actual quads draws alone. The draw limit does not change mesh admission or WASM. |
-| CPU projection table | If `quad count × bytes per entry` exceeds `24 × W × H × S²`, even a full mesh is projected in chunks. Ordinary opaque and cutout records can be dropped after each chunk draws. | Color and depth persist across chunks. Translucent blending waits for opaque visibility. Batched native CPU page streaming in `render` and `serve` defaults to 2,097,152 translucent triangles per view. The default is 262,144 for banded rendering and direct calls to the Rust renderer. Beyond the budget, 76-byte records spill to one temporary file in buckets of 8 × 8 screen tiles, preserving per-tile order on replay. |
+| Batched CPU page draws | Native `blockscope FILE` and `serve` combine whole mesh batches up to 600,000 quads per draw with one or more workers. | An input batch with at least 150,000 actual quads draws alone. The draw limit does not change mesh admission or WASM. |
+| CPU projection table | If `quad count × bytes per entry` exceeds `24 × W × H × S²`, even a full mesh is projected in chunks. Ordinary opaque and cutout records can be dropped after each chunk draws. | Color and depth persist across chunks. Translucent blending waits for opaque visibility. Batched native CPU page streaming in `blockscope FILE` and `serve` defaults to 2,097,152 translucent triangles per view. The default is 262,144 for banded rendering and direct calls to the Rust renderer. Beyond the budget, 76-byte records spill to one temporary file in buckets of 8 × 8 screen tiles, preserving per-tile order on replay. |
 | CPU pixels | `--backend cpu --band-rows B` processes `B` **output** rows at a time and writes PNG rows incrementally. DDA defaults to `min(64, H)` rows. | `B` must be between 1 and `H`. Manual bands require a single CPU or DDA PNG file view, not `auto`, GPU, terminal output, or `--no-file`. |
 
 Greedy meshing records compact references to source faces and packs the output after merging. It checks a lower bound on output faces before storing candidates: standalone faces, new merge groups, and duplicate cells use the mesh quota, while an unused cell in an existing group can still participate in a merge. The final packed face count is checked as well.
@@ -121,7 +121,7 @@ CPU banding computes the camera and tile grid once. The rasterizer assigns opaqu
 ### Automatic band height from a pixel budget
 
 ```bash
-blockscope render scene.litematic --backend auto --auto-policy cost --pixel-budget-mib 1 --width 512 --height 512 --supersample 2 --output bounded.png --json
+blockscope scene.litematic --backend auto --auto-policy cost --pixel-budget-mib 1 --width 512 --height 512 --supersample 2 --output bounded.png --json
 ```
 
 The default policy is `existing`. `cost` requires `--backend auto`, a single PNG file view, and automatic band height. Only `cost` accepts `--pixel-budget-mib`, a positive integer. It checks whether the full-frame CPU pixel buffers fit using these byte counts:

@@ -7,7 +7,7 @@ description: "Diagnose rendering, asset, resource-limit, and service-mode failur
 
 ```sh
 blockscope --version
-blockscope render --help
+blockscope --help
 ```
 
 [Release v0.6.1](/user/features) includes `--band-rows`, `--no-entities`, and experimental `dda` rendering. If these options are missing from the help output, check that `PATH` is not selecting an older binary.
@@ -27,10 +27,10 @@ For `INVALID_NBT` or `INVALID_LITEMATIC`, check file integrity and whether the f
 
 ## Solid colors and missing textures
 
-Without asset arguments, solid colors are expected. To isolate asset failures, render with a client jar matching the schematic's game version and omit custom packs:
+If no readable client jar is found, Blockscope warns and uses built-in colors. To isolate asset failures, render with a client jar matching the schematic's game version and omit custom packs:
 
 ```sh
-blockscope render model.litematic --client-jar client.jar --output vanilla.png
+blockscope model.litematic --client-jar client.jar --output vanilla.png
 blockscope materials model.litematic --client-jar client.jar --json
 ```
 
@@ -43,7 +43,7 @@ Ordinary sign text is supported. For missing text, check font assets and remove 
 `blockscope capacity --json` reports available resources. Reduce concurrency and establish a single-view baseline at lower resolution and sampling before increasing either:
 
 ```sh
-blockscope render model.litematic --width 512 --height 512 --supersample 1 --output small.png
+blockscope model.litematic --width 512 --height 512 --supersample 1 --output small.png
 ```
 
 Lower resolution reduces pixel buffer memory, not mesh size. Select the corrective action by error code:

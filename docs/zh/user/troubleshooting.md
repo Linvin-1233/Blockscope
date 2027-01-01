@@ -7,7 +7,7 @@ description: "渲染、资源、资源限制及服务模式故障的诊断与处
 
 ```sh
 blockscope --version
-blockscope render --help
+blockscope --help
 ```
 
 [v0.6.1 发布包](/zh/user/features)已包含 `--band-rows`、`--no-entities` 和实验性 `dda` 渲染。帮助中缺少这些选项时，应检查 `PATH` 是否选中了旧版程序。
@@ -27,10 +27,10 @@ blockscope inspect model.litematic --json
 
 ## 纯色显示与贴图缺失
 
-未提供资源参数时，纯色显示为预期结果。排查资源问题时，使用与投影所用游戏版本相符的客户端 jar，并移除自定义资源包：
+未找到可读取的客户端 jar 时，会显示警告并使用内置颜色。排查资源问题时，使用与投影所用游戏版本相符的客户端 jar，并移除自定义资源包：
 
 ```sh
-blockscope render model.litematic --client-jar client.jar --output vanilla.png
+blockscope model.litematic --client-jar client.jar --output vanilla.png
 blockscope materials model.litematic --client-jar client.jar --json
 ```
 
@@ -43,7 +43,7 @@ blockscope materials model.litematic --client-jar client.jar --json
 `blockscope capacity --json` 报告可用资源。诊断时应降低并发，以低分辨率、低采样的单视角输出作为基线，再调整分辨率和并发数：
 
 ```sh
-blockscope render model.litematic --width 512 --height 512 --supersample 1 --output small.png
+blockscope model.litematic --width 512 --height 512 --supersample 1 --output small.png
 ```
 
 降低分辨率可减少像素缓冲，不会减小网格。处理方法按错误码区分：

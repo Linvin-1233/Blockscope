@@ -8,7 +8,7 @@ description: "正交投影、CPU/GPU/DDA 可见性与透明混合、像素预算
 以下参考配置使用 CPU 和精确投影，将带水池与石阶的建筑渲染为 512 × 512 透明 PNG：
 
 ```bash
-blockscope render scene.litematic --backend cpu --precision exact --width 512 --height 512 --supersample 2 --output reference.png --json
+blockscope scene.litematic --backend cpu --precision exact --width 512 --height 512 --supersample 2 --output reference.png --json
 ```
 
 该图像包含 512² 个输出像素，取景、遮挡测试和纹理采样使用 1024 × 1024 内部画布。比较水面颜色或石阶边缘前，须核对标准输出中的 `backendUsed`、`internalWidth`、`internalHeight` 和 `renderReport.renderBounds`，使取景与采样网格一致。默认 `--backend auto` 在 CPU 和 GPU 之间选择；`--precision exact` 本身不强制 CPU 执行。
@@ -44,7 +44,7 @@ PNG 原点位于左上角，屏幕 Y 轴与 `U` 反向。深度越小，表面�
 - **红石线。** 内置平面和资源包着色都按 `power=0..15` 取色。内置平面不表达连接方向，连接形状取决于资源包模型。
 - **纹理与光照。** UV 以 Q12 存储，`round(uv × 4096)` 后钳制到 `i16`，可表示范围为 `[-8, 8)`。默认 `nearest`，`--texture-filter linear` 使用双线性采样，不使用多级纹理。默认 `simple-ao-v1` 对启用明暗的面取 `shade = 0.55 + 0.45 × max(dot(normal, [1,2,1] / √6), 0)`，否则取 1。顶点 RGB 乘以 `shade` 和四档 AO，再插值并乘纹理颜色；明暗不改变 alpha。`flat-v1` 忽略方向和 AO。没有天空光或方块光传播、投影阴影和泛光。
 
-`mesh --greedy-mesh` 会合并相容的共面单位面。合并会影响边缘像素并停用可见性筛选，因此 `render` 和 `bench` 兼容此参数但保留原始三角形。实验性 DDA 后端仍拒绝网格参数。`--quantize-mesh` 尝试将非网格顶点舍入到 `1/1440` 方块，可能改变边缘像素。
+`mesh --greedy-mesh` 会合并相容的共面单位面。合并会影响边缘像素并停用可见性筛选，因此 `blockscope FILE` 和 `bench` 兼容此参数但保留原始三角形。实验性 DDA 后端仍拒绝网格参数。`--quantize-mesh` 尝试将非网格顶点舍入到 `1/1440` 方块，可能改变边缘像素。
 
 ## CPU 可见性与透明混合
 
@@ -82,7 +82,7 @@ GPU 与 CPU 的一致性以视觉结果为准，不保证逐字节相同。即�
 ## 实验性 CPU DDA
 
 ```bash
-blockscope render scene.litematic --backend dda --width 512 --height 512 --supersample 2 --output rays.png --json
+blockscope scene.litematic --backend dda --width 512 --height 512 --supersample 2 --output rays.png --json
 ```
 
 DDA 对每个内部采样点发出一条平行射线，沿网格分层跳过空区，不构建完整方块投影表。示例的 `rays = 1048576`。DDA 要求单视角 PNG 文件、`--precision exact` 和 `--stream-mesh auto`，拒绝贪心合并、顶点量化、终端输出和 `--no-file`。自动选择与服务协议均不使用 DDA。
@@ -101,7 +101,7 @@ DDA 的 JSON 单独报告 `supplementalGeometry`、`sectionsSkipped`、`subcells
 
 网格保留、投影分批和像素分带是独立决策。`--stream-mesh off` 保留完整网格时，CPU 仍可能分批投影；逐页构建网格时，也可能保留整帧像素。
 
-原生 `render`、`bench` 和 `serve` 的默认 CPU 全帧流式静图按相机主轴从前向后走访。相邻采样共享投影、遮挡和环境光计算。实心面限制走访深度。玻璃只有在所有可能的前景都已参与排序，且混色上下界得到完全相同的四个 RGBA 字节时才可提前结束。未收敛时按原顺序重新取样混色。
+原生 `blockscope FILE`、`bench` 和 `serve` 的默认 CPU 全帧流式静图按相机主轴从前向后走访。相邻采样共享投影、遮挡和环境光计算。实心面限制走访深度。玻璃只有在所有可能的前景都已参与排序，且混色上下界得到完全相同的四个 RGBA 字节时才可提前结束。未收敛时按原顺序重新取样混色。
 
 多个视角共享方块模型和占用遮罩。每个视角分别投影深度区间和可见的实体面。显式合并、坐标量化、分带、写盘预算和 WASM 仍使用分页路径。跳过的隐藏几何不计入面数额度、三角形及像素工作量。
 
@@ -110,8 +110,8 @@ DDA 的 JSON 单独报告 `supplementalGeometry`、`sectionsSkipped`、`subcells
 | 对象 | 何时释放 | 代价和限制 |
 | --- | --- | --- |
 | 网格页（分页路径） | CLI 默认 `--stream-mesh auto`，`on` 或只写此选项同样流式构建。按解析后各方块页的预估四边形工作量分批，每批最多 32 页；补充几何每批最多重放 4,096 个四边形。 | 原生程序的多页组批门槛为 150,000 个四边形，裸 WASM 为 32,768。超出门槛的单页独占一批，仍受剩余网格配额约束。`off` 保留完整网格。 |
-| CPU 流式绘制（合批路径） | 原生 `render` 和 `serve` 在单线程和多线程下均按完整建模批合并，每次绘制最多 600,000 个四边形。 | 实际达到 150,000 个四边形的输入批单独绘制。绘制上限不改变建模准入或 WASM。 |
-| CPU 投影表 | 若 `四边形数 × 每项字节数` 大于 `24 × W × H × S²`，完整网格也分批投影。画完每批就可释放普通不透明和镂空投影记录。 | 颜色和深度跨批保留。半透明面须等遮挡确定后再混合。原生 `render` 和 `serve` 的合批分页路径每个视角默认暂存 2,097,152 个半透明三角形；分带渲染和直接使用 Rust 渲染器时默认为 262,144 个。超过额度后按 8 × 8 个屏幕块分桶，把 76 字节的记录写入同一个临时文件，重放时保持块内顺序。 |
+| CPU 流式绘制（合批路径） | 原生 `blockscope FILE` 和 `serve` 在单线程和多线程下均按完整建模批合并，每次绘制最多 600,000 个四边形。 | 实际达到 150,000 个四边形的输入批单独绘制。绘制上限不改变建模准入或 WASM。 |
+| CPU 投影表 | 若 `四边形数 × 每项字节数` 大于 `24 × W × H × S²`，完整网格也分批投影。画完每批就可释放普通不透明和镂空投影记录。 | 颜色和深度跨批保留。半透明面须等遮挡确定后再混合。原生 `blockscope FILE` 和 `serve` 的合批分页路径每个视角默认暂存 2,097,152 个半透明三角形；分带渲染和直接使用 Rust 渲染器时默认为 262,144 个。超过额度后按 8 × 8 个屏幕块分桶，把 76 字节的记录写入同一个临时文件，重放时保持块内顺序。 |
 | CPU 像素 | `--backend cpu --band-rows B` 每次只处理 `B` 行**输出**像素，逐带写 PNG。DDA 默认取 `min(64, H)` 行。 | `B` 在 1 到 `H` 之间。手动分带只接受 CPU 或 DDA 的单视角 PNG 文件，不接受 `auto`、GPU、终端输出或 `--no-file`。 |
 
 贪心合并先保存紧凑的源面引用，合并后才打包输出。写入候选项前先按输出面数下界检查网格配额：孤立面、新合并组和重复格都计入配额，已有组中的未占用格仍可参与合并。最终打包的面数也会再次检查。
@@ -121,7 +121,7 @@ CPU 分带时，相机和屏幕块网格只计算一次。光栅器把不透明�
 ### 按像素预算自动计算带高
 
 ```bash
-blockscope render scene.litematic --backend auto --auto-policy cost --pixel-budget-mib 1 --width 512 --height 512 --supersample 2 --output bounded.png --json
+blockscope scene.litematic --backend auto --auto-policy cost --pixel-budget-mib 1 --width 512 --height 512 --supersample 2 --output bounded.png --json
 ```
 
 默认策略为 `existing`。`cost` 要求 `--backend auto`、单视角 PNG 文件和自动带高。`--pixel-budget-mib` 仅适用于 `cost`，值为正整数。整帧 CPU 像素缓冲区按以下字节数与预算比较：

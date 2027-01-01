@@ -3,20 +3,22 @@ title: "材质与资源包"
 description: "加载原版贴图、应用自定义资源包并诊断模型或贴图缺失。"
 ---
 
-`blockscope render model.litematic` 无需外部资源即可渲染建筑布局。原版贴图需要与投影所用游戏版本相符的 Minecraft Java 版客户端 jar。
+`blockscope model.litematic` 在 Windows、macOS、Linux 的官方启动器、Prism Launcher、MultiMC、Modrinth App 和 CurseForge 常用目录查找客户端 jar。不会下载文件。优先原版，按 `version.json` 的 `world_version` 与投影数据版本匹配；没有完全匹配时选最接近的版本，距离相同时选较旧版本。找不到时提示并使用内置颜色。
+
+`--jar`（或 `--client-jar`）可指定单个文件或目录。指定 `--assets` 也会关闭自动查找。`--resource-pack` 仍覆盖基础资源。自动查找仅用于直接出图，服务与其他子命令仍需显式提供资源。
 
 ## 加载原版贴图
 
 将 `client.jar` 替换为客户端 jar 路径。Blockscope 直接读取 jar，不会将其解压到当前目录。
 
 ```sh
-blockscope render model.litematic --client-jar client.jar --output vanilla.png
+blockscope model.litematic --client-jar client.jar --output vanilla.png
 ```
 
 使用已解压的资源时，需要定位 `assets/minecraft/` 目录。例如，当前目录包含 `assets/minecraft/textures/` 时，运行：
 
 ```sh
-blockscope render model.litematic --assets ./assets --output vanilla.png
+blockscope model.litematic --assets ./assets --output vanilla.png
 ```
 
 `--assets` 也接受包含 `assets/` 的目录。
@@ -26,7 +28,7 @@ blockscope render model.litematic --assets ./assets --output vanilla.png
 资源包可能只替换部分贴图。保留 `--client-jar` 可为资源包未包含的文件提供原版资源。
 
 ```sh
-blockscope render model.litematic --client-jar client.jar --resource-pack ./packs/my-pack.zip --output custom.png
+blockscope model.litematic --client-jar client.jar --resource-pack ./packs/my-pack.zip --output custom.png
 ```
 
 `--resource-pack` 接受目录、ZIP 或 jar。资源包中的同名方块状态定义、模型和贴图优先于原版资源。默认的 `nearest` 采样保留像素边缘；`--texture-filter linear` 可对高清资源包进行插值采样。

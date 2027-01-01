@@ -8,9 +8,17 @@ User-facing changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Breaking changes
+
+- Replace `blockscope render house.litematic` with `blockscope house.litematic`. The default is `house.png` in the current directory. Existing files stop the command. Pass `-o render.png` to keep the previous name and overwrite behavior.
+- Direct PNG output now selects an installed client jar automatically, which can change textures. Pin a file or folder with `--jar` (`--client-jar`) or supply `--assets`. Discovery does not affect the service protocol.
+- Human output is now one line. Use `--verbose` for detailed statistics. Existing `--json` fields remain.
+
 ### Changed
 
-- Native full-frame CPU streaming in `render`, `bench` and `serve` now walks front to back and shares occupancy masks across views. Skipped hidden geometry is excluded from face quotas, triangles and pixel work. `meshMs` includes preparation; per-view indexing, drawing and statistics count toward `renderMs`.
+- `--size` accepts `1080p`, `1440p`, `4k`, a square edge or `WIDTHxHEIGHT`. The default remains 1024×1024.
+
+- Native full-frame CPU streaming in `blockscope FILE`, `bench` and `serve` now walks front to back and shares occupancy masks across views. Skipped hidden geometry is excluded from face quotas, triangles and pixel work. `meshMs` includes preparation; per-view indexing, drawing and statistics count toward `renderMs`.
 - On this path `bench` reports non-air cells after overlap resolution in both `blocksVisited` and `blocksRendered`, and unknown cells among them in `unknownBlocks`. Earlier counts depended on candidate pages and visibility filtering. `pages` now counts block pages hit by samples plus supplemental pages. Previously, block pages counted when they produced geometry.
 - Worker images still use bounded geometry batches. CLI and service `off` still retain the full mesh.
 - Service protocol v6 defaults PNG `streamMesh` to `auto` for every view. Update v5-only clients and send `"streamMesh": "off"` to retain the former default.

@@ -7,9 +7,17 @@
 
 ## [Unreleased]
 
+### 破坏性变更
+
+- `blockscope render house.litematic` 改为 `blockscope house.litematic`。默认在当前目录生成 `house.png`，已有文件不会被覆盖。要保留旧文件名和覆盖行为，请加 `-o render.png`。
+- 直接出图默认自动选择已安装的客户端 jar，可能改变贴图。用 `--jar`（`--client-jar`）指定文件或目录，或用 `--assets` 指定资源。服务协议不受此项影响。
+- 默认只打印一行结果。详细统计加 `--verbose`，`--json` 字段保留。
+
 ### 变更
 
-- `render`、`bench` 和 `serve` 的原生 CPU 全帧流式静图默认从前向后走访，多个视角共享占用遮罩。跳过的隐藏几何不计入面数额度、三角形和像素工作量。`meshMs` 包含一次性准备，每个视角的索引构建、绘制和统计计入 `renderMs`。
+- 新增 `--size`，支持 `1080p`、`1440p`、`4k`、单个边长或 `宽x高`。默认仍为 1024×1024。
+
+- `blockscope FILE`、`bench` 和 `serve` 的原生 CPU 全帧流式静图默认从前向后走访，多个视角共享占用遮罩。跳过的隐藏几何不计入面数额度、三角形和像素工作量。`meshMs` 包含一次性准备，每个视角的索引构建、绘制和统计计入 `renderMs`。
 - `bench` 该路径的 `blocksVisited` 和 `blocksRendered` 均统计覆盖后的非空气格，`unknownBlocks` 统计其中的未知方块。旧版受候选页和遮挡预筛影响。`pages` 从统计产生几何的方块页改为统计采样命中的方块页，另加补充页。
 - Worker 仍分批处理方块和补充几何。CLI 和服务的 `off` 仍保留完整网格。
 - 服务协议升级到 v6：PNG 每个视角的 `streamMesh` 默认为 `auto`。仅支持 v5 的客户端需要升级；若需保留旧版默认行为，应发送 `"streamMesh": "off"`。

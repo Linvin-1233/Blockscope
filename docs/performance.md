@@ -378,7 +378,7 @@ In x/z/y order, advance a 32-bit xorshift generator (13,17,5) from
 (8–11), oak leaves (12–13) or glass (14–15). Input SHA-256 was
 `150d54f2ba99d4117c16f7f29e16eecaf4532efddc3f8b2cd56b9fdad399a37`.
 
-Run `blockscope render bands.litematic --backend cpu --width 1024 --height 1024 --supersample 2 --threads 4 --json`
+Run `blockscope bands.litematic --backend cpu --width 1024 --height 1024 --supersample 2 --threads 4 --json`
 with the default camera, with and without `--band-rows`. The first run and
 three subsequent fresh processes per configuration rotated in order.
 Peak working set was polled every 5 ms. Times are local observations, including
