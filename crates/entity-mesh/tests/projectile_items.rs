@@ -65,7 +65,9 @@ fn write_item_model(root: &std::path::Path, item_id: &str) {
 
 #[test]
 fn stream_replays_camera_facing_item_models_with_page_local_offsets() {
-    use blockscope_entity_mesh::{prepare_scene_mesh, prepare_scene_stream};
+    use blockscope_entity_mesh::{
+        PreparedSceneStream, ScenePreparationOptions, prepare_scene_mesh, prepare_scene_stream,
+    };
     use std::ops::ControlFlow;
 
     let dir = tempfile::tempdir().unwrap();
@@ -73,7 +75,7 @@ fn stream_replays_camera_facing_item_models_with_page_local_offsets() {
     let mut source = AssetSource::new();
     source.add_dir(dir.path()).unwrap();
     let materials = blockscope_material::MaterialSet::open(source).unwrap();
-    let scene = scene(entity("snowball"), 3465);
+    let mut scene = scene(entity("snowball"), 3465);
     let options = Default::default();
     let limits = Default::default();
     let full = prepare_scene_mesh(&scene, Some(&materials), &limits, options, None).unwrap();
@@ -90,6 +92,25 @@ fn stream_replays_camera_facing_item_models_with_page_local_offsets() {
     assert_eq!(flow, ControlFlow::Continue(full.mesh.statistics));
     assert_eq!(pages, full.mesh.pages);
     assert!(pages[0].quads[0].model_billboard(&pages[0]).is_some());
+
+    scene.regions[0].entities.resize(512, entity("snowball"));
+    let (parallel, complete) = PreparedSceneStream::prepare_with_faces(
+        &scene,
+        Some(&materials),
+        &limits,
+        ScenePreparationOptions {
+            threads: 2,
+            ..options
+        },
+        |_: &mut (), _, _| panic!("model billboards require their camera-local offsets"),
+        |_, ()| true,
+    )
+    .unwrap();
+    assert!(!complete);
+    assert_eq!(
+        parallel.report.entities.billboards,
+        full.report.entities.billboards * 512
+    );
 }
 
 #[test]

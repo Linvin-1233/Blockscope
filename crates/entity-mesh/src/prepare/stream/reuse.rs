@@ -144,8 +144,8 @@ impl PreparedSceneStream<'_> {
         }
         if let Some(extra) = &self.supplement {
             for (_, records) in extra.entities.pages.values() {
-                bytes += size_of::<([i32; 3], usize, Vec<Record>)>()
-                    + records.capacity() * size_of::<Record>();
+                bytes += size_of::<([i32; 3], usize, Vec<IndexedRecord>)>()
+                    + records.capacity() * size_of::<IndexedRecord>();
             }
             for (r, region) in self.scene.regions.iter().enumerate() {
                 for id in 0..region.entities.len() {
