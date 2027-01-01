@@ -129,6 +129,69 @@ fn face_capture_keeps_source_order_and_matches_supplement_replay() {
 }
 
 #[test]
+fn repeated_poses_keep_each_placements_rounding_and_diagnostics() {
+    let mut scene = scene("minecraft:air", true, false);
+    let region = &mut scene.regions[0];
+    let mut stand = region.entities.pop().unwrap();
+    stand.id = "minecraft:armor_stand".into();
+    for i in 0..513 {
+        stand.rotation[0] = if i % 2 == 0 { 37.0 } else { -11.0 };
+        stand.local_pos = [i as f64 / 51.3, 0.125, -i as f64 / 97.0];
+        stand.data.insert("TileX".into(), NbtValue::Int(i));
+        stand
+            .data
+            .insert("ShowArms".into(), NbtValue::Byte((i % 3 == 0) as i8));
+        stand
+            .data
+            .insert("Glowing".into(), NbtValue::Byte((i % 19 == 0) as i8));
+        region.entities.push(stand.clone());
+    }
+    let reference =
+        prepare_scene_stream(&scene, None, &Default::default(), Default::default()).unwrap();
+    let mut captured = Vec::new();
+    let (stream, complete) = PreparedSceneStream::prepare_with_faces(
+        &scene,
+        None,
+        &Default::default(),
+        ScenePreparationOptions {
+            threads: 2,
+            ..Default::default()
+        },
+        |run: &mut Vec<([i32; 3], [[u32; 3]; 4])>, origin, quad| {
+            let positions = quad.positions.map(|point| {
+                std::array::from_fn(|a| ((point[a] - f64::from(origin[a])) as f32).to_bits())
+            });
+            run.push((origin, positions));
+            true
+        },
+        |_, run| {
+            captured.extend(run);
+            true
+        },
+    )
+    .unwrap();
+    assert!(complete);
+    assert_eq!(stream.report.diagnostics, reference.report.diagnostics);
+    assert_eq!(stream.report.entities, reference.report.entities);
+    assert_eq!(stream.render_bounds, reference.render_bounds);
+    captured.sort_by_key(|(origin, _)| *origin);
+    let mut captured = captured.into_iter();
+    let replay = reference
+        .try_stream_supplement(|batch| {
+            for page in batch {
+                for quad in &page.quads {
+                    let positions = quad.positions(&page).map(|p| p.map(f32::to_bits));
+                    assert_eq!(captured.next(), Some((page.origin, positions)));
+                }
+            }
+            ControlFlow::<()>::Continue(())
+        })
+        .unwrap();
+    assert_eq!(replay, ControlFlow::Continue(()));
+    assert!(captured.next().is_none());
+}
+
+#[test]
 fn serial_preparation_never_starts_face_capture() {
     for (count, threads) in [(512, 1), (64, 4)] {
         let scene = display_scene(count);

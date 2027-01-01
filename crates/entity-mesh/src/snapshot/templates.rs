@@ -3,7 +3,10 @@ use crate::EntityQuad;
 use blockscope_scene::Entity;
 
 #[derive(Default)]
-pub(crate) struct Templates(Vec<Vec<Option<Template>>>);
+pub(crate) struct Templates {
+    displays: Vec<Vec<Option<Template>>>,
+    pub(crate) resolutions: crate::prepare::entities::Resolutions,
+}
 
 pub(crate) struct Template {
     pub(crate) mode: FaceMode,
@@ -41,11 +44,14 @@ impl Templates {
             }
             regions.push(templates);
         }
-        Self(regions)
+        Self {
+            displays: regions,
+            resolutions: Default::default(),
+        }
     }
 
     pub(crate) fn get(&self, region: usize, id: usize) -> Option<&Template> {
-        self.0.get(region)?.get(id)?.as_ref()
+        self.displays.get(region)?.get(id)?.as_ref()
     }
 }
 

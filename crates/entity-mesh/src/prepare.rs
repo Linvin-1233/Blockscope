@@ -310,9 +310,13 @@ pub fn prepare_entity_mesh(
             source,
             snapshot,
             limits,
-            content,
-            max_texture_bytes,
-            1,
+            ScenePreparationOptions {
+                content,
+                max_texture_bytes,
+                threads: 1,
+                ..Default::default()
+            },
+            None,
         )?;
         let (mut mesh, suppressed_blocks) = if let Some(resources) = &resources {
             let inputs = resources.inputs(snapshot, limits);
@@ -392,10 +396,15 @@ fn prepare_resources(
     source: &AssetSource,
     snapshot: Option<&MaterialSnapshot>,
     limits: &EntityMeshLimits,
-    content: EntityContentOptions,
-    max_texture_bytes: u64,
-    threads: u32,
+    options: ScenePreparationOptions,
+    resolutions: Option<&mut entities::Resolutions>,
 ) -> Result<(Option<Resources>, SignAudit<'static>), ScenePreparationError> {
+    let ScenePreparationOptions {
+        content,
+        max_texture_bytes,
+        threads,
+        ..
+    } = options;
     let base_bytes = snapshot.map_or(0, |snapshot| snapshot.textures().bytes());
     check_textures(base_bytes, max_texture_bytes)?;
     if !has_supplemental_geometry(scene, content) {
@@ -421,9 +430,14 @@ fn prepare_resources(
     let catalog = EntityCatalog::builtin().map_err(internal)?;
     let entity_materials = EntityMaterialSet::open_with_catalog(source.fork()?, catalog);
     let mut stacks = if content.include_entities {
-        let records = entities::distinct(entities::all(scene)).inspect(|&(entity, version)| {
-            entity_materials.resolve(entity, version);
+        let resolutions = resolutions.map(|index| {
+            *index = entities::Resolutions::new(scene);
+            index
         });
+        let records =
+            entities::indexed(entities::all(scene), resolutions).inspect(|&(entity, version)| {
+                entity_materials.resolve(entity, version);
+            });
         crate::item::stacks_for(records, catalog)
     } else {
         Vec::new()

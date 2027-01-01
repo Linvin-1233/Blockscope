@@ -7,7 +7,7 @@ use crate::mesh::{
     EntityKindCounts, EntityMesh, EntityMeshLimits, EntityMeshStatistics, FaceMode, PageBuilder,
     page_origin,
 };
-use crate::parts::{PartsInput, build_parts};
+use crate::parts::{PartLayers, PartsInput, build_parts_cached};
 use crate::sign::SignAudit;
 use crate::special::SpecialEntityRegistry;
 use crate::texture::{TextureOffsets, TextureSources};
@@ -125,6 +125,7 @@ pub(crate) fn visit_records<const REPORT: bool, E: From<EntityMeshError>>(
     let mut diagnostics = Vec::new();
     let mut bounds = scene.bounds;
     let mut board = crate::sign::BoardBounds::default();
+    let mut part_layers = PartLayers::default();
     let mut sign_text = crate::sign::SignText::default();
     sign_text.keep_side = signs.keep_side;
     for record in records {
@@ -168,7 +169,19 @@ pub(crate) fn visit_records<const REPORT: bool, E: From<EntityMeshError>>(
                 template.place::<REPORT, E>(world, &mut bounds, &mut statistics, place)?;
                 continue;
             }
-            let resolved = inputs.entities.resolved(entity, data_version);
+            let resolve = || {
+                (
+                    inputs.entities.resolved(entity, data_version),
+                    inputs.entities.resolve(entity, data_version),
+                )
+            };
+            let owned;
+            let (resolved, material) = if let Some(slot) = templates.resolutions.get(r, id) {
+                slot.get_or_init(resolve)
+            } else {
+                owned = resolve();
+                &owned
+            };
             if REPORT
                 && matches!(entity.data.get("Glowing"), Some(blockscope_nbt::NbtValue::Byte(value)) if *value != 0)
             {
@@ -191,7 +204,7 @@ pub(crate) fn visit_records<const REPORT: bool, E: From<EntityMeshError>>(
                     reason,
                 ));
             }
-            let Some(material) = inputs.entities.resolve(entity, data_version) else {
+            let Some(material) = material else {
                 statistics.missing_models += 1;
                 diagnostics.push(EntityMeshDiagnostic::new(
                     &region.name,
@@ -243,7 +256,7 @@ pub(crate) fn visit_records<const REPORT: bool, E: From<EntityMeshError>>(
                         1.0 / 16.0,
                         shulker_orientation(&resolved.state),
                     );
-                    let root = crate::projectile::root(&resolved, world).unwrap_or(root);
+                    let root = crate::projectile::root(resolved, world).unwrap_or(root);
                     let equipped = crate::block::equipped_block(entity, data_version);
                     let mut pose = std::borrow::Cow::Borrowed(&resolved.pose);
                     if equipped
@@ -252,17 +265,20 @@ pub(crate) fn visit_records<const REPORT: bool, E: From<EntityMeshError>>(
                     {
                         pose.to_mut().hidden_parts.insert("inner_cube".into());
                     }
-                    let output = build_parts(&PartsInput {
-                        entity,
-                        state: &resolved.state,
-                        family,
-                        parts,
-                        material: &material,
-                        pose: &pose,
-                        textures,
-                        texture_offset: offsets.entity,
-                        root,
-                    });
+                    let output = build_parts_cached(
+                        &PartsInput {
+                            entity,
+                            state: &resolved.state,
+                            family,
+                            parts,
+                            material,
+                            pose: &pose,
+                            textures,
+                            texture_offset: offsets.entity,
+                            root,
+                        },
+                        &mut part_layers,
+                    );
                     statistics.boxes += output.boxes;
                     statistics.missing_textures += output.missing_textures;
                     if REPORT && output.missing_textures > 0 {
@@ -451,7 +467,7 @@ pub(crate) fn visit_records<const REPORT: bool, E: From<EntityMeshError>>(
                     statistics.by_kind.painting += 1;
                     quads = crate::painting::painting_quads(
                         entity,
-                        &material,
+                        material,
                         textures,
                         offsets.entity,
                         world,
@@ -476,8 +492,8 @@ pub(crate) fn visit_records<const REPORT: bool, E: From<EntityMeshError>>(
                     ) && data_version < 4671
                     {
                         quads = crate::projectile::legacy_arrow(
-                            &resolved,
-                            &material,
+                            resolved,
+                            material,
                             offsets.entity,
                             world,
                         );
@@ -486,7 +502,7 @@ pub(crate) fn visit_records<const REPORT: bool, E: From<EntityMeshError>>(
                         quads.push(crate::billboard::billboard_quads(
                             billboard,
                             &resolved.state,
-                            &material,
+                            material,
                             textures,
                             offsets.entity,
                             root,
@@ -581,8 +597,8 @@ pub(crate) fn visit_records<const REPORT: bool, E: From<EntityMeshError>>(
                     let output = crate::special::build_special(
                         &crate::special::SpecialEntityContext {
                             entity,
-                            resolved: &resolved,
-                            material: &material,
+                            resolved,
+                            material,
                             data_version,
                             texture_offset: offsets.entity,
                         },

@@ -126,14 +126,14 @@ fn prepare_stream<'a, const CAPTURE: bool, G: Default + Send>(
         |snapshot, source| {
             phase("scene_prepare");
             let extra_limits = EntityMeshLimits::from(limits);
+            let mut resolutions = entities::Resolutions::default();
             let (resources, signs) = prepare_resources(
                 scene,
                 source,
                 Some(&snapshot),
                 &extra_limits,
-                content,
-                limit,
-                options.threads,
+                options,
+                (CAPTURE && options.threads != 1).then_some(&mut resolutions),
             )?;
             let mut suppressed = BTreeSet::new();
             let mut requires_cpu = false;
@@ -148,11 +148,12 @@ fn prepare_stream<'a, const CAPTURE: bool, G: Default + Send>(
                 )?;
                 let mut entities = PageIndex::default();
                 let offsets = sources.offsets();
-                let templates = if content.include_entities {
+                let mut templates = if content.include_entities {
                     Templates::build(scene, &inputs, offsets)
                 } else {
                     Templates::default()
                 };
+                templates.resolutions = resolutions;
                 let fixed = if content.include_entities {
                     fixed::Models::build(scene, &inputs, &sources.textures, offsets, &templates)
                 } else {
@@ -171,6 +172,8 @@ fn prepare_stream<'a, const CAPTURE: bool, G: Default + Send>(
                     observe,
                     merge,
                 )?;
+                // The replay index retains source records, not resolved poses.
+                templates.resolutions = Default::default();
                 requires_cpu = cpu;
                 uses_supplemental_portal = portal;
                 requires_cpu |= summary.statistics.billboards != 0;
