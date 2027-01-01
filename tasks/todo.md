@@ -4,7 +4,10 @@
 - [x] Measure bounded decoding and packed index scans against the original parser.
   Keep the existing allocation checks and replay order. Process four IDs
   together and distribute aligned batches across the existing scan workers.
-- [ ] Compare malformed inputs, rendered output, timings and peak RSS.
+- [x] Compare malformed inputs, rendered output, timings and peak RSS.
+  Palace parsing fell 41.5% at UHD on the 9900X. PNGs matched across
+  96 files; two small cases exceeded the wall time tolerance and four
+  exceeded the RSS tolerance. Both randomized comparisons matched.
 
 ## CPU stills: depth and palette boundaries
 
