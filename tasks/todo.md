@@ -1,3 +1,9 @@
+## Direct PNG output
+
+- [x] Share local client selection with the viewer.
+- [ ] Render by file, protect implicit paths and migrate CLI callers.
+- [ ] Update bilingual examples and verify output and performance.
+
 ## Viewer review fixes
 
 - [x] Keep foreground glass unchanged when an opaque display hides a large face.

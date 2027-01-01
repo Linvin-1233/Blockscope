@@ -435,45 +435,6 @@ fn loading_uses_the_window_minimum_before_resize_events_arrive() {
     motion_view(&view, 1.).validate().unwrap();
 }
 
-fn client_jar(path: PathBuf, version: i32) -> Result<PathBuf> {
-    if !path.is_dir() {
-        return Ok(path);
-    }
-    let mut best = None;
-    let mut files = std::fs::read_dir(path)?
-        .map(|e| e.map(|entry| entry.path()))
-        .collect::<std::io::Result<Vec<_>>>()?;
-    files.sort_unstable();
-    for file in files {
-        if file.extension().is_none_or(|ext| ext != "jar") {
-            continue;
-        }
-        let mut source = AssetSource::new();
-        source.add_jar(&file)?;
-        let Some(json) = source.read("version.json")? else {
-            continue;
-        };
-        let info: serde_json::Value = serde_json::from_slice(&json)?;
-        let Some(world) = info["world_version"].as_i64() else {
-            continue;
-        };
-        let candidate = (world.abs_diff(i64::from(version)), world, file);
-        if best.as_ref().is_none_or(|prev| &candidate < prev) {
-            best = Some(candidate);
-        }
-        // Paths are in tie-break order, so the first exact match wins.
-        if world == i64::from(version) {
-            break;
-        }
-    }
-    let (_, world, file) = best.ok_or("no client jar with a world_version")?;
-    eprintln!(
-        "MinecraftDataVersion {version}: {} ({world})",
-        file.display()
-    );
-    Ok(file)
-}
-
 fn prepare<'a>(
     args: &Args,
     options: RenderOptions,
@@ -508,11 +469,21 @@ fn prepare<'a>(
         // Opening waits on the shared device and selected pipeline. Waiting
         // here would serialize driver compilation with block indexing.
         std::thread::Builder::new().spawn(PageResidencySession::navigation_warmup(scene))?;
-        let mut source = AssetSource::new();
-        source.add_jar(&client_jar(
-            args.jar.clone(),
-            scene.metadata.minecraft_data_version,
-        )?)?;
+        let source = if args.jar.is_dir() {
+            let target = scene.metadata.minecraft_data_version;
+            let client = blockscope_cli::client::select(std::slice::from_ref(&args.jar), target)
+                .ok_or("no client jar with a world_version")?;
+            eprintln!(
+                "MinecraftDataVersion {target}: {} ({})",
+                client.path.display(),
+                client.version.world_version
+            );
+            client.source
+        } else {
+            let mut source = AssetSource::new();
+            source.add_jar(&args.jar)?;
+            source
+        };
         let materials = MaterialSet::open(source)?;
         let prepared = prepared.insert(NavigationScene::new(
             scene,
