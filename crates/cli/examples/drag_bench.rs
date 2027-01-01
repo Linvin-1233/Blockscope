@@ -159,7 +159,6 @@ fn run(
         max_vertices: usize::MAX,
     };
     let prepared = NavigationScene::new(&scene, &materials, limits.clone())?;
-    warm.join().map_err(|_| "GPU warmup panicked")??;
     let (width, height) = if let Some((_, size, _)) = route {
         size.map_or((3840, 2160), |n| (n, n))
     } else {
@@ -178,6 +177,7 @@ fn run(
         ..Default::default()
     };
     let mut session = prepared.open(&options)?;
+    warm.join().map_err(|_| "GPU warmup panicked")??;
     assert_eq!(session.mode(), "Ray", "full model navigation required");
     eprintln!(
         "{} mode={} entities={} block_entities={} content_warnings={}",

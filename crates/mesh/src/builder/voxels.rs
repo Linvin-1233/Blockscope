@@ -1,5 +1,8 @@
 use super::{PageInput, PageMesher};
-use crate::{ResolvedBlock, page::PaletteBlock};
+use crate::{
+    ResolvedBlock,
+    page::{Cell, PaletteBlock},
+};
 
 struct Voxel<'a> {
     position: [i32; 3],
@@ -31,6 +34,62 @@ impl PageMesher<'_> {
         ),
     ) -> Result<(), crate::MeshError> {
         self.visit_selected_voxels(threads, page_limit, |_| true, visit)
+    }
+
+    fn packed_page<'a>(&'a self, origin: [i32; 3], result: &mut Vec<Voxel<'a>>) -> bool {
+        let &[region] = self.view.regions_for_page(origin.map(|v| v >> 4)) else {
+            return false;
+        };
+        let r = &self.scene.regions[region];
+
+        // Preserve page/Y/Z/X order, including partial boundary pages.
+        let [xs, ys, zs] = [0, 1, 2].map(|a| {
+            let start = i64::from(origin[a]) - r.origin[a];
+            start.max(0) as u64..(start + 16).min(i64::from(r.size[a])) as u64
+        });
+        let [w, _, d] = r.size.map(u64::from);
+        let bits = u64::from(r.states.bits());
+        let mask = (1 << bits) - 1;
+        for y in ys {
+            let py = (r.origin[1] + y as i64) as i32;
+            for z in zs.clone() {
+                let pz = (r.origin[2] + z as i64) as i32;
+                let row = (y * d + z) * w;
+                // Decode a sliding 64-bit window. Fetch
+                // the high word only when a live ID crosses the boundary.
+                let span = 64 / bits;
+                for x in xs.clone().step_by(span as usize) {
+                    let n = (xs.end - x).min(span);
+                    let bit = (row + x) * bits;
+                    let at = (bit / 64) as usize;
+                    let shift = bit % 64;
+                    let mut ids = (r.states.word(at) as u64) >> shift;
+                    if shift + n * bits > 64 {
+                        ids |= (r.states.word(at + 1) as u64) << (64 - shift);
+                    }
+                    let px = (r.origin[0] + x as i64) as i32;
+                    for dx in 0..n {
+                        let palette = (ids & mask) as u32;
+                        ids >>= bits;
+                        if let Some(block) = self.tables.block(Cell {
+                            region: region as u32,
+                            palette,
+                        }) && !block.is_air
+                        {
+                            if block.fluid.is_some() {
+                                return false;
+                            }
+                            result.push(Voxel {
+                                position: [px + dx as i32, py, pz],
+                                block,
+                                fluid: None,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        true
     }
 
     /// Restrict owners to selected pages. Neighbour probes still use the full scene.
@@ -101,6 +160,11 @@ impl PageMesher<'_> {
 
     fn voxels(&self, origin: [i32; 3]) -> Vec<Voxel<'_>> {
         let mut result = Vec::with_capacity(4096);
+        // Only overlapping owners and fluid probes need the halo.
+        if self.packed_page(origin, &mut result) {
+            return result;
+        }
+        result.clear();
         let input = PageInput::new(self.scene, &self.view, &self.tables, origin);
         let grid = input.rows(0..16).grid;
         for y in 0..16 {

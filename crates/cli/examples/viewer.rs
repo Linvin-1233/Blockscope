@@ -441,6 +441,7 @@ fn prepare<'a>(
     scene: &'a mut Option<Scene>,
     prepared: &'a mut Option<NavigationScene<'a>>,
 ) -> Result<(&'a NavigationScene<'a>, RenderOptions)> {
+    std::thread::Builder::new().spawn(PageResidencySession::warm_up_device)?;
     let scene = scene.insert(
         LitematicFile::parse_for_render(
             &std::fs::read(&args.schematic)?,
@@ -466,8 +467,6 @@ fn prepare<'a>(
     );
     let scene = &*scene;
     {
-        // Opening waits on the shared device and selected pipeline. Waiting
-        // here would serialize driver compilation with block indexing.
         std::thread::Builder::new().spawn(PageResidencySession::navigation_warmup(scene))?;
         let source = if args.jar.is_dir() {
             let target = scene.metadata.minecraft_data_version;

@@ -43,6 +43,19 @@ impl EntityQuad {
     }
 
     pub fn transform(&mut self, transform: Transform) {
+        let (normal, mirrored) = Self::transform_normal(self.normal, transform);
+        self.normal = normal;
+        for position in &mut self.positions {
+            *position = transform.apply_point(*position);
+        }
+        if mirrored {
+            // Keep each UV attached to its vertex while restoring outward winding.
+            self.positions.reverse();
+            self.uv.reverse();
+        }
+    }
+
+    pub(crate) fn transform_normal(normal: [f64; 3], transform: Transform) -> ([f64; 3], bool) {
         // Cofactors implement the inverse transpose, including sheared nested scales.
         let cross = |a: [f64; 3], b: [f64; 3]| {
             [
@@ -56,31 +69,15 @@ impl EntityQuad {
         let z = transform.apply_vector([0.0, 0.0, 1.0]);
         let cofactors = [cross(y, z), cross(z, x), cross(x, y)];
         let determinant: f64 = x.iter().zip(cofactors[0]).map(|(a, b)| a * b).sum();
-        for position in &mut self.positions {
-            *position = transform.apply_point(*position);
-        }
-        self.normal = std::array::from_fn(|axis| {
-            (0..3)
-                .map(|i| cofactors[i][axis] * self.normal[i])
-                .sum::<f64>()
+        let mut normal: [f64; 3] = std::array::from_fn(|axis| {
+            (0..3).map(|i| cofactors[i][axis] * normal[i]).sum::<f64>()
                 * if determinant < 0.0 { -1.0 } else { 1.0 }
         });
-        if determinant < 0.0 {
-            // Keep each UV attached to its vertex while restoring outward winding.
-            self.positions.reverse();
-            self.uv.reverse();
-        }
-        let length = (self.normal[0] * self.normal[0]
-            + self.normal[1] * self.normal[1]
-            + self.normal[2] * self.normal[2])
-            .sqrt();
+        let length = (normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]).sqrt();
         if length.is_finite() && length > 0.0 {
-            self.normal = [
-                self.normal[0] / length,
-                self.normal[1] / length,
-                self.normal[2] / length,
-            ];
+            normal = normal.map(|v| v / length);
         }
+        (normal, determinant < 0.0)
     }
 
     /// Convert a mesh quad. `scale` is `1/16` for block/model units and `1.0`
