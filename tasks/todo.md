@@ -1,3 +1,9 @@
+## Waterlogged models
+
+- [ ] B1: Keep gaps between submerged posts cheap to traverse.
+- [ ] B2: Preserve water surfaces, AO and draw order against main and mesh replay.
+- [ ] B3: Check single edits, mixed states and real scenes for performance and RSS changes.
+
 ## Local 8K stills
 
 - [x] B1: `--size 8k` writes a 7680×4320 PNG.
