@@ -1,11 +1,8 @@
 use super::*;
+use crate::nbt::*;
+use crate::support;
 use blockscope_core::LitematicFile;
 use blockscope_material::{AssetSource, MaterialSet};
-use fixture::*;
-
-#[path = "../../../../../litematic/tests/support/mod.rs"]
-mod fixture;
-use crate::rasterizer::gpu::support;
 
 // Count the actual encoded node and quad candidates along a +Z ray. Ignore
 // early depth rejection so a favourable traversal order cannot hide overlap.

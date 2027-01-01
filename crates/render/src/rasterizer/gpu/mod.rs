@@ -159,9 +159,6 @@ pub use present::{GpuPresenter, PresentationTimings};
 pub use residency::PageResidencySession;
 #[cfg(feature = "gpu")]
 mod navigation;
-#[cfg(test)]
-#[path = "../../../tests/support/mod.rs"]
-mod support;
 #[cfg(feature = "gpu")]
 pub use navigation::{NavigationDetail, NavigationScene, NavigationSession};
 #[cfg(feature = "gpu")]

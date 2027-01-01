@@ -6,6 +6,9 @@ mod camera;
 pub mod dda;
 mod depth;
 mod error;
+#[cfg(test)]
+#[path = "../../litematic/tests/support/mod.rs"]
+mod nbt;
 #[cfg(any(feature = "gpu", feature = "diagnostics"))]
 mod occluder;
 mod options;
@@ -13,6 +16,9 @@ mod png;
 #[cfg(test)]
 mod pull_tests;
 mod rasterizer;
+#[cfg(test)]
+#[path = "../tests/support/mod.rs"]
+mod support;
 pub mod terminal;
 #[cfg(feature = "diagnostics")]
 mod visibility;
