@@ -7,7 +7,6 @@ impl Preview {
         overview: bool,
         layers: Layers,
     ) -> Option<NavigationPipeline> {
-        let deep = layers.deep();
         let build = || {
             if context.navigation_compute
                 && let Some(pipeline) =
@@ -15,15 +14,12 @@ impl Preview {
             {
                 return Some(pipeline);
             }
-            if deep {
-                return None;
-            }
             Self::compile(context, sparse, details, overview, true, false, layers)
         };
-        if overview || (deep && sparse) {
+        if overview {
             build()
         } else {
-            let slot = layers.slot(sparse, details);
+            let slot = layers.slot(sparse);
             context.navigation_pipeline[slot].get_or_init(build).clone()
         }
     }
@@ -37,7 +33,7 @@ impl Preview {
         compute: bool,
         mode: Layers,
     ) -> Option<NavigationPipeline> {
-        let deep = mode.deep() || (APPLE_SILICON && details && mode != Layers::Entities);
+        let rolling = mode == Layers::Dense;
         let device = &context.device;
         if device.limits().max_storage_buffers_per_shader_stage < 2
             || !compute
@@ -52,11 +48,11 @@ impl Preview {
         let memory = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
         // Keep the private layer array out of the other backends' shaders.
         let metal = APPLE_SILICON && context.adapter.get_info().backend == wgpu::Backend::Metal;
-        let layers = if mode == Layers::Stacked {
+        let layers = if rolling {
             include_str!("../shaders/drag_stacked.wgsl")
-        } else if deep {
+        } else if details {
             include_str!("../shaders/drag_deep.wgsl")
-        } else if mode != Layers::Entities && metal {
+        } else if metal {
             include_str!("../shaders/drag_layers_metal.wgsl")
         } else {
             include_str!("../shaders/drag_layers.wgsl")
@@ -74,7 +70,7 @@ impl Preview {
                     } else {
                         include_str!("../shaders/drag_fragment.wgsl")
                     },
-                    if !deep {
+                    if !details && !rolling {
                         ""
                     } else if APPLE_SILICON || !compute {
                         include_str!("../shaders/drag_private.wgsl")
@@ -83,7 +79,6 @@ impl Preview {
                     },
                     include_str!("../shaders/drag_details.wgsl"),
                     include_str!("../shaders/drag_budget.wgsl"),
-                    if deep { "" } else { "const DEEP=false;\n" },
                     if metal {
                         "const REPLAY_BATCH=16u;\n"
                     } else {
@@ -147,16 +142,7 @@ impl Preview {
         let compilation_options = wgpu::PipelineCompilationOptions {
             constants: &[
                 ("DETAILS", f64::from(details)),
-                ("GLASS_DETAILS", f64::from(deep)),
-                (
-                    "SHORT",
-                    f64::from(matches!(
-                        mode,
-                        Layers::Short | Layers::Bounded | Layers::Stacked
-                    )),
-                ),
-                ("ENTITIES_ONLY", f64::from(mode == Layers::Entities)),
-                ("COUNTED", f64::from(mode != Layers::Bounded)),
+                ("ROLLING", f64::from(rolling)),
                 #[cfg(test)]
                 ("MEASURE_WORK", 1.),
                 ("SPARSE", f64::from(sparse)),

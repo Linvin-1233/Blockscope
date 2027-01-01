@@ -1,7 +1,6 @@
 // World-space BVH shares the block ray and the translucent cursor. Bounds
 // include every orientation of a billboard; only the leaf needs its basis.
 override DETAILS: bool = false;
-override GLASS_DETAILS: bool = false;
 var<private> depth_limit: f32;
 var<private> block_normal: vec3<f32>;
 var<private> block_point: vec3<f32>;
@@ -39,23 +38,13 @@ fn detail_tree(pixel:vec2<f32>, start:u32, end:u32, glass:bool)->vec4<f32> {
     var winner=0xffffffffu;
     var node=start;
     var reverse=false;
-    if(DEEP && glass){reverse=dir[grid.words[ptr+13u]-1u]<0.;}
-    let pad=select(vec3(0.0005),0.000002+abs(origin)*0.0000005,DEEP && glass);
+    if(glass){reverse=dir[grid.words[ptr+13u]-1u]<0.;}
+    let pad=select(vec3(0.0005),0.000002+abs(origin)*0.0000005,glass);
     let visible=64u | (1u<<u32(dir.x>0.)) | (4u<<u32(dir.y>0.)) | (16u<<u32(dir.z>0.));
-    // Standard leaves have at most four quads. Settle pending visits in
-    // quanta instead of doing a global reservation check for each node.
-    var pending=0u;
     while(node<end){
-        if(DEEP){if(!charge(1u)){break;}}
-        else {
-            pending++;
-            if(pending>=128u){
-                if(!charge(pending)){return result;}
-                pending=0u;
-            }
-        }
+        if(!charge(1u)){break;}
         let skip=node+select(6u,8u,reverse);
-        if(DEEP && glass && ((grid.words[node+7u]>>8u)&visible)==0u){node=grid.words[skip];continue;}
+        if(glass && ((grid.words[node+7u]>>8u)&visible)==0u){node=grid.words[skip];continue;}
         let lo=triple(node)-origin-pad;
         let hi=triple(node+3u)-origin+pad;
         let a=lo*inv;
@@ -72,12 +61,12 @@ fn detail_tree(pixel:vec2<f32>, start:u32, end:u32, glass:bool)->vec4<f32> {
            max(near.x,max(near.y,near.z))>min(depth_limit,min(far.x,min(far.y,far.z)))) {
             node=grid.words[skip];continue;
         }
-        if(DEEP && glass && sample_order && max(near.x,max(near.y,near.z))>cutoff()){
+        if(glass && sample_order && max(near.x,max(near.y,near.z))>cutoff()){
             overflow=true;node=grid.words[skip];continue;
         }
-        var count=grid.words[node+7u]&select(0xffffffffu,255u,DEEP);
+        var count=grid.words[node+7u]&255u;
         if(reverse && count==0u){node=grid.words[node+9u];continue;}
-        node+=select(8u,10u,DEEP && glass);
+        node+=select(8u,10u,glass);
         if(count==0u){continue;}
         var faces=node;
         var placement=vec3(0.);
@@ -96,8 +85,7 @@ fn detail_tree(pixel:vec2<f32>, start:u32, end:u32, glass:bool)->vec4<f32> {
         }else{
             node+=25u*count;
         }
-        if(DEEP){if(!charge(count*4u)){break;}}
-        else{pending+=count*4u;}
+        if(!charge(count*4u)){break;}
         for(var j=0u;j<count;j++) {
             let q=faces+25u*j;
             let translation=select(triple(q),placement,instanced);
@@ -121,7 +109,7 @@ fn detail_tree(pixel:vec2<f32>, start:u32, end:u32, glass:bool)->vec4<f32> {
             // crossing supplies whole blocks only; keep sub-block bits
             // from the fixed-point intercept until the subtraction.
             let anchor=round(v0);
-            let rect=DEEP && glass && (attr&0x200000u)!=0u;
+            let rect=glass && (attr&0x200000u)!=0u;
             var cell=round(translation)+anchor;
             // Use the actual crossing for long faces. Rebasing at a far
             // corner can lose the entire thickness of a neighbouring strip.
@@ -196,12 +184,9 @@ fn detail_tree(pixel:vec2<f32>, start:u32, end:u32, glass:bool)->vec4<f32> {
                     if(color.a>0.){
                         // CPU Exact uses sample depth for the entire pixel
                         // only when a visible, multi-block face contributes.
-                        if(DEEP && !sample_order && (attr&0x10000000u)!=0u){
-                            sample_order=true;
-                            if(sequence!=0u){restart=true;return result;}
-                        }
+                        if((attr&0x10000000u)!=0u && require_sample_order()){return result;}
                         sequence++;
-                        let key=select(dot(base+v0+(u+v)/3.,dir),depth,DEEP && sample_order)-block_entry;
+                        let key=select(dot(base+v0+(u+v)/3.,dir),depth,sample_order)-block_entry;
                         insert_ordered(Sheet(shaded,key,0x7fffffffu-2u*order-k));
                     }
                 }else{
@@ -213,6 +198,5 @@ fn detail_tree(pixel:vec2<f32>, start:u32, end:u32, glass:bool)->vec4<f32> {
         }
         if(reverse){node=grid.words[skip];}
     }
-    if(!DEEP){_=charge(pending);}
     return result;
 }

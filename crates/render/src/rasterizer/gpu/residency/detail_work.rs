@@ -136,9 +136,9 @@ fn spatial_ray_work_across_pages_and_overlaps() {
                     assert!(work * 2 <= prev * 3, "{count}: {prev} -> {work}");
                 }
                 last = Some(work);
-                assert!(
-                    !Layers::select(&data, 10, false, true).deep(),
-                    "{count}: opaque rays acquired a glass sort window"
+                assert_eq!(
+                    data[56], data[57],
+                    "{count}: opaque rays acquired a glass tree"
                 );
             }
         }

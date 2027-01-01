@@ -107,8 +107,8 @@ impl PageResidencySession<'_> {
     }
 }
 
-fn needs_tiles(dims: [u64; 3], budget: u64) -> bool {
-    let cells = dims.map(|n| n + 2).iter().product::<u64>();
+pub(super) fn needs_tiles(dims: [u64; 3], budget: u64) -> bool {
+    let cells = dims.map(|n| n + 2).into_iter().fold(1, u64::saturating_mul);
     cells > 1 << 24 || (cells + 8 + 2048 * 65) * 4 > budget
 }
 
@@ -233,6 +233,7 @@ fn encode_grid<const SHARE: bool>(
     let mut heights = std::collections::HashMap::new();
     let mut fits = true;
     let mut replay = false;
+    let mut large_glass = false;
     let mut bricks = Vec::new();
     if sparse {
         bricks
@@ -544,7 +545,17 @@ fn encode_grid<const SHARE: bool>(
                     } else {
                         probes(i)
                     };
-                    data.push(u32::from_le_bytes(ao));
+                    // Probe indices use only five bits of each byte.
+                    let large = q.layer.unwrap_or(block.layer)
+                        == blockscope_mesh::RenderLayer::Translucent
+                        && (0..3).any(|a| {
+                            let v = q.vertices.map(|p| p[a]);
+                            v.into_iter().fold(f32::NEG_INFINITY, f32::max)
+                                - v.into_iter().fold(f32::INFINITY, f32::min)
+                                > 16.
+                        });
+                    large_glass |= large;
+                    data.push(u32::from_le_bytes(ao) | (u32::from(large) << 31));
                 }
             }
 
@@ -689,6 +700,7 @@ fn encode_grid<const SHARE: bool>(
     }
     data[3] = data.len() as u32 - 9;
     if !sparse && suppressed.is_some() {
+        data[offset_base + 63] = u32::from(end != [0; 3]);
         // In a mixed dense grid the brick pointer addresses the occupied
         // box instead. Include spill cells and conservative rounding slack.
         if data.len() + 6 > limit as usize {
@@ -699,12 +711,7 @@ fn encode_grid<const SHARE: bool>(
     }
     data.append(&mut bricks);
     drop(bricks);
-    // Last word of the reserved row, after the instance flag.
-    data[offset_base + 64] = if replay && !sparse && super::drag::layers::stacked(scene) {
-        2
-    } else {
-        u32::from(replay)
-    };
+    data[offset_base + 64] = u32::from(replay) | (u32::from(large_glass) << 1);
     if let Source::Rows(rows) = mesher {
         data[offset_base + 63] = rows::ROWS;
         rows.append(&mut data, &row_models, limit as usize)?;

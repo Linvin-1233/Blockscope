@@ -1,5 +1,3 @@
-const DEEP=true;
-
 // The last retained depth bounds the next BVH search even when the batch
 // is not opaque: any omitted layer will be visited after the cursor moves.
 fn cutoff()->f32 {
@@ -27,7 +25,7 @@ fn trace_layers(pixel:vec4<f32>)->vec4<f32>{
         background=trace_batch(pixel);
         if(restart){restart=false;continue;}
         for(var i=0u;i<layers;i++){composite(load_sheet(i));}
-        if(!overflow || accum.a>=1.-0x1p-24 || work>32768u){break;}
+        if(!overflow || accum.a>=OPAQUE_ALPHA || work>32768u){break;}
     }
     return background;
 }

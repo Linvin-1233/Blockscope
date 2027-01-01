@@ -17,14 +17,12 @@ pub(in super::super) enum NavigationPipeline {
 // Keep dispatch dimensions and WGSL specialization in sync.
 const APPLE_SILICON: bool = cfg!(all(target_vendor = "apple", target_arch = "aarch64"));
 fn group(mode: Layers) -> [u32; 2] {
-    if mode.deep() && !APPLE_SILICON {
+    if matches!(mode, Layers::Mixed | Layers::Dense) && !APPLE_SILICON {
         [8, 4]
     } else if !APPLE_SILICON {
         [8, 8]
-    } else if mode != Layers::Entities {
-        [4, 16]
     } else {
-        [8, 4]
+        [4, 16]
     }
 }
 
@@ -255,7 +253,7 @@ impl<'a> PageResidencySession<'a> {
     /// Call on a worker while decoding the scene to overlap device setup.
     pub fn warm_up_gpu() -> Result<(), RenderError> {
         let context = backend::shared_context().map_err(GpuFailure::into_error)?;
-        let _ = Preview::pipeline(&context, false, false, false, Layers::Short);
+        let _ = Preview::pipeline(&context, false, false, false, Layers::Dense);
         Ok(())
     }
 
@@ -268,10 +266,11 @@ impl<'a> PageResidencySession<'a> {
     /// through material resolution and grid encoding while the driver compiles.
     pub fn navigation_warmup(scene: &Scene) -> impl FnOnce() -> Result<(), RenderError> + use<> {
         let details = blockscope_entity_mesh::has_supplemental_geometry(scene, Default::default());
-        let mode = Layers::predict(scene, details);
+        let sparse = grid::needs_tiles(scene.bounds.size(), u64::MAX);
+        let mode = Layers::layout(sparse, details);
         move || {
             let context = backend::shared_context().map_err(GpuFailure::into_error)?;
-            let _ = Preview::pipeline(&context, false, details, false, mode);
+            let _ = Preview::pipeline(&context, sparse, details, false, mode);
             Ok(())
         }
     }
@@ -679,10 +678,9 @@ impl UploadedGrid {
         }
         let header = data[7] as usize + 9 + if sparse { 65536 } else { 0 };
         let layers = Layers::select(&data, header, sparse, details);
-        let deep = layers.deep();
         let pipeline = Preview::pipeline(context, sparse, details, overview, layers)?;
         if std::env::var_os("BLOCKSCOPE_RESIDENCY_TRACE").is_some() {
-            eprintln!("navigation index={bytes} deep={deep}");
+            eprintln!("navigation index={bytes} layout={layers:?} sparse={sparse}");
             #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
             {
                 use objc2_metal::{MTLCreateSystemDefaultDevice, MTLDevice};

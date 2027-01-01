@@ -29,8 +29,9 @@ fn trace_layers(pixel:vec4<f32>) -> vec4<f32> {
         sequence=0u;
         overflow=false;
         background=trace_batch(pixel);
+        if(restart){restart=false;reset_batch();continue;}
         resolve_layers();
-        if (!overflow || accum.a>=1.-0x1p-24 || work>32768u) {break;}
+        if (!overflow || accum.a>=OPAQUE_ALPHA || work>32768u) {break;}
     }
     return background;
 }

@@ -1,23 +1,20 @@
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Layers {
-    Entities,
-    Bounded,
-    Short,
-    Stacked,
+    Dense,
     Standard,
-    Deep,
+    Mixed,
     Rows,
     OpaqueRows,
 }
 
 impl Layers {
-    pub(super) fn predict(scene: &blockscope_scene::Scene, details: bool) -> Self {
-        if details && scene.statistics.non_air == 0 {
-            Self::Entities
-        } else if !details && stacked(scene) {
-            Self::Stacked
+    pub(super) fn layout(sparse: bool, details: bool) -> Self {
+        if details {
+            Self::Mixed
+        } else if sparse {
+            Self::Standard
         } else {
-            Self::Short
+            Self::Dense
         }
     }
 
@@ -29,65 +26,22 @@ impl Layers {
             } else {
                 Self::Rows
             }
-        } else if !overview && !counted(&data[4..7], data[header + 64] != 0, details) {
-            Layers::Bounded
-        } else if !details || data[header + 61] == 0 {
-            if details && !sparse && data[8..header - 1].iter().all(|&cell| cell == 0) {
-                Layers::Entities
-            } else if !overview && !sparse && data[4..7].iter().sum::<u32>() <= 1024 {
-                if !details && data[header + 64] == 2 {
-                    Layers::Stacked
-                } else {
-                    Layers::Short
-                }
-            } else {
-                Layers::Standard
-            }
+        } else if overview {
+            Self::Standard
         } else {
-            Layers::Deep
+            Self::layout(sparse, details)
         }
     }
 
-    pub(super) fn slot(self, sparse: bool, details: bool) -> usize {
+    pub(super) fn slot(self, sparse: bool) -> usize {
         match self {
-            Self::Bounded => 4,
-            Self::Short => 5 + usize::from(details),
-            Self::Entities => 7,
-            Self::Stacked => 8,
-            Self::Deep => 9,
-            Self::Rows => 11,
-            Self::OpaqueRows => 12,
-            _ => usize::from(sparse) * 2 + usize::from(details),
+            Self::Dense => 0,
+            Self::Standard => 1,
+            Self::Mixed => 2 + usize::from(sparse),
+            Self::Rows => 4,
+            Self::OpaqueRows => 5,
         }
     }
-
-    pub(super) fn deep(self) -> bool {
-        self == Self::Deep
-    }
-}
-
-// A cost hint only: reserve a rolling sort window when glass and water
-// occupy at least one eighth of the volume. Texture alpha is still sampled.
-pub(in super::super) fn stacked(scene: &blockscope_scene::Scene) -> bool {
-    scene
-        .statistics
-        .blocks
-        .iter()
-        .filter(|(state, _)| {
-            state.name.ends_with("glass")
-                || state.name.ends_with("glass_pane")
-                || state.name == "minecraft:water"
-        })
-        .map(|(_, count)| count)
-        .sum::<u64>()
-        > scene.statistics.volume / 8
-}
-
-// Without a translucent hit the dense DDA crosses each plane at most once.
-// Even with the four-unit endpoint allowance this fits the first (free)
-// quantum of every pixel, independently of resolution and texture samples.
-fn counted(size: &[u32], replay: bool, details: bool) -> bool {
-    details || replay || size.iter().sum::<u32>() + 4 >= 128
 }
 
 #[test]

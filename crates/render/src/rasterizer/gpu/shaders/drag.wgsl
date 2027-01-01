@@ -1,7 +1,5 @@
 struct Grid { base: vec4<f32>, size: vec4<u32>, words: array<u32> };
 @group(2) @binding(0) var<storage, read> grid: Grid;
-override ENTITIES_ONLY: bool = false;
-override SHORT: bool = false;
 override OPAQUE_BLOCKS: bool = false;
 override ROWS: bool = false;
 override SPARSE: bool = false;
@@ -111,7 +109,7 @@ fn shade_hit(hit: Hit, cell:vec3<i32>, pixel:vec2<f32>) -> vec4<f32> {
         return sample_portal(rects[id],pixel);
     }
     let color=sample_face(q,attributes,hit.coords);
-    let light=lighting(cell,grid.words[q+18u],hit.coords);
+    let light=lighting(cell,grid.words[q+18u]&0x7fffffffu,hit.coords);
     return vec4(color.rgb*bitcast<f32>(grid.words[q+17u])*color.a*light,color.a);
 }
 
@@ -232,12 +230,24 @@ var<private> sequence: u32;
 var<private> overflow: bool;
 var<private> accum: vec4<f32>;
 var<private> layers: u32;
+override ROLLING:bool=false;
 var<private> resolved: bool;
 var<private> cell_depth: f32;
 // A cell entry can be reconstructed exactly from the original boundary
 // equations. Only the cell and the tie breaker need to survive a batch.
 var<private> checkpoint:vec4<i32>;
-var<private> opaque_depth:f32;
+const OPAQUE_ALPHA=1.-0x1p-24;
+
+// A visible face spanning multiple blocks changes the sort key for this
+// pixel. Replay any earlier intersections with the same key as CPU Exact.
+fn require_sample_order() -> bool {
+    if(!sample_order){
+        sample_order=true;
+        restart=sequence!=0u;
+        checkpoint=vec4(0);
+    }
+    return restart;
+}
 
 fn before(a:Sheet,b:Sheet) -> bool {
     return a.key < b.key || (a.key == b.key && a.order < b.order);
@@ -338,7 +348,7 @@ fn fluid(model:u32, mask:u32, face:u32, visible:bool, dir:vec3<f32>, entry:vec3<
             if(DETAILS){depth_limit=entry_depth+advance;}
             return sheet;
         }
-        if (sheet.color.a>0.) {insert_layer(sheet.color,select(sheet.key-origin_depth,entry_depth+advance-block_entry,DEEP && sample_order));}
+        if (sheet.color.a>0.) {insert_layer(sheet.color,select(sheet.key-origin_depth,entry_depth+advance-block_entry,sample_order));}
     }
     return Liquid(vec4(0.),0.);
 }
@@ -377,9 +387,7 @@ fn trace_blocks(pixel: vec4<f32>) -> vec4<f32> {
     let entry_plane = max(near.x, max(near.y, near.z));
     let enter = max(entry_plane, camera.center.w);
     if (enter >= min(far.x, min(far.y, far.z))) { return vec4(0.); }
-    if(DETAILS){block_entry=enter;}
-    // Preserve the sort origin even when the encoded grid contains only air.
-    if(ENTITIES_ONLY){return vec4(0.);}
+    block_entry=enter;
     // Keep the original entry for depth ties and transparent sorting. A
     // lone block need not make every entity ray walk the entire air grid.
     if(DETAILS && !SPARSE){
@@ -417,9 +425,8 @@ fn trace_blocks(pixel: vec4<f32>) -> vec4<f32> {
     var background=vec4(0.);
     var final_hit=Hit(0u,0.,vec2(0.));
     var resumed = false;
-    // Dense block-only batches replay from entry. Sparse or mixed scenes
-    // can skip a long empty prefix by resuming at the sort window.
-    let resume = !SHORT && !DEEP && (SPARSE || DETAILS);
+    // Sparse block batches can resume at the sort window.
+    let resume = SPARSE && !DETAILS;
     if(resume && checkpoint.w!=0 && any(checkpoint.xyz!=cell)){
         cell=checkpoint.xyz;
         let entry=select(boundary_times(cell-step,anchor,residue,step,inv,parallel),vec3(-1e30),parallel);
@@ -428,15 +435,11 @@ fn trace_blocks(pixel: vec4<f32>) -> vec4<f32> {
         sequence=u32(checkpoint.w)-1u;
         next=boundary_times(cell,anchor,residue,step,inv,parallel);
     }
-    // For a short dense grid the sum of the extents bounds all crossings.
-    // Charge that monotone span together, and same-cell hits separately.
-    let start_cell=cell;
-    var repeats=0u;
     // Every iteration crosses a boundary or advances past a translucent hit.
     loop {
-        if(resolved){break;}
-        if(!SHORT && !charge(1u)){break;}
-        if(DEEP && travel+enter>cutoff()+2.){overflow=true;break;}
+        if(ROLLING && resolved){break;}
+        if(!charge(1u)){break;}
+        if(DETAILS && sample_order && travel+enter>cutoff()+2.){overflow=true;break;}
         let c = vec3<u32>(cell);
         var packed: u32;
         if (SPARSE) {
@@ -484,7 +487,7 @@ fn trace_blocks(pixel: vec4<f32>) -> vec4<f32> {
             if (packed == 0u) {break;}
         }
         let exit_t = min(next.x,min(next.y,next.z));
-        cell_depth = travel;
+        if(ROLLING){cell_depth=travel;}
         if(DETAILS && travel+enter>depth_limit+0.00002){break;}
         if (packed != 0u) {
             if (OVERVIEW) {
@@ -495,7 +498,7 @@ fn trace_blocks(pixel: vec4<f32>) -> vec4<f32> {
             // model spans at most three cells per axis (grid::encode), so
             // no future centroid can precede a full batch six blocks back.
             // The first mixed pass must find the opaque clip for the BVH.
-            if(resume && (!DETAILS || cursor_order!=0u) && travel>cutoff()+6.){
+            if(resume && travel>cutoff()+6. && (cursor_order!=0u || (grid.words[grid.size.w+65536u+65u]&2u)==0u)){
                 overflow=true;
                 break;
             }
@@ -570,19 +573,13 @@ fn trace_blocks(pixel: vec4<f32>) -> vec4<f32> {
                 // A translucent quad contributes once on its shared diagonal.
                 let diagonal = closest.coords.x - closest.coords.y;
                 let half_ulp = 0x1p-24;
-                insert_layer(hit,select(glass_key(closest,winner-cell,dir,diagonal>=-half_ulp)-dot(local,dir),closest.t,DEEP && sample_order));
+                if((grid.words[closest.q+18u]>>31u)!=0u && require_sample_order()){return background;}
+                insert_layer(hit,select(glass_key(closest,winner-cell,dir,diagonal>=-half_ulp)-dot(local,dir),closest.t,sample_order));
                 // A second intersection cannot find a later plane on a
                 // closed shell. Keep edge ties, spill rows and fluids exact.
                 let exhausted=(packed&0x7f000000u)==0u &&
                     (grid.words[model]>>31u)!=0u && dot(vec3<u32>(side),vec3(1u))==1u;
                 if (!exhausted && closest.t < exit_t - 0.00003) {
-                    if(SHORT && COUNTED){
-                        repeats++;
-                        if(repeats==128u){
-                            if(!charge(128u)){break;}
-                            repeats=0u;
-                        }
-                    }
                     // At long distances the offset can be less than one ulp.
                     travel = max(closest.t+0.00003,bitcast<f32>(bitcast<u32>(max(0.,closest.t))+1u));
                     resumed = true;
@@ -597,8 +594,6 @@ fn trace_blocks(pixel: vec4<f32>) -> vec4<f32> {
         if (any(vec3<u32>(cell) >= grid.size.xyz)) { break; }
         next = boundary_times(cell,anchor,residue,step,inv,parallel);
     }
-    // A winning overhang may be one cell away on each axis.
-    if(SHORT){_=charge(repeats+4u+u32(dot(abs(cell-start_cell),vec3<i32>(1))));}
     if (final_hit.q!=0u) {
         if(DETAILS){
             block_normal=triple(final_hit.q);
@@ -619,46 +614,33 @@ fn trace_batch(pixel:vec4<f32>)->vec4<f32>{
     depth_limit=1e30;
     block_normal=vec3(0.);
     block_entry=0.;
-    var roots=vec3(0u);
-    var front=vec4(0.);
-    if(DETAILS){
-        roots=entry_word(grid.size.w+46u+select(0u,65536u,SPARSE));
-    }
-    // A floor or wall often hides most of the entity tree. Find the
-    // block clip first. On a tie replay with the entity clip: solid
-    // models accept equal depth, but fluid entry requires positive room.
-    var previous=depth_limit;
+    if(!DETAILS){return trace_blocks(pixel);}
+    let header=grid.size.w+1u+select(0u,65536u,SPARSE);
+    let roots=entry_word(header+45u);
+    let occupied=SPARSE || grid.words[header+63u]!=0u;
+    // The block clip rejects hidden entities. A closer opaque entity
+    // invalidates any glass already collected behind it.
     var block=vec4(0.);
-    var clip_entities=roots.x!=roots.y;
+    var clipped=false;
     loop {
-        block=trace_blocks(pixel);
-        if(!clip_entities){break;}
-        let clip=depth_limit;
-        front=detail_tree(pixel.xy,roots.x,roots.y,false);
-        let tied=depth_limit==clip;
-        if(tied && front.a==0.){break;}
-        previous=depth_limit;
-        block=vec4(0.);
-        if(!tied && sequence==0u){break;}
+        if(occupied){
+            let hit=trace_blocks(pixel);
+            if(restart){return hit;}
+            if(!clipped || hit.a>0.){block=hit;}
+        }
+        if(clipped || roots.x==roots.y){break;}
+        let front=detail_tree(pixel.xy,roots.x,roots.y,false);
+        if(front.a==0.){break;}
+        block=front;
+        if(sequence==0u){break;}
         reset_batch();
-        clip_entities=false;
+        clipped=true;
     }
-    if(!DETAILS){return block;}
-    if(!SHORT && !DEEP){
-        if(cursor_order==0u){opaque_depth=depth_limit;}
-        else if(overflow){depth_limit=opaque_depth;}
-    }
-    if(GLASS_DETAILS){_=detail_tree(pixel.xy,roots.y,roots.z,true);}
-    return select(front,block,depth_limit<previous || block.a>0.);
+    if(roots.y!=roots.z){_=detail_tree(pixel.xy,roots.y,roots.z,true);}
+    return block;
 }
 
 fn ray(pixel:vec4<f32>) -> vec4<f32> {
-    if (ENTITIES_ONLY) {
-        depth_limit=1e30;
-        let roots=entry_word(grid.size.w+46u);
-        let color=detail_tree(pixel.xy,roots.x,roots.y,false);
-        return floor(color*255.+0.5)/255.;
-    }
     if (OPAQUE_BLOCKS) {
         depth_limit=1e30;
         let color=trace_blocks(pixel);

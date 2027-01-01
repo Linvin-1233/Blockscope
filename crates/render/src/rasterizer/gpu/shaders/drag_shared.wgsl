@@ -1,4 +1,4 @@
-const WINDOW=8u;
+const WINDOW=16u;
 var<workgroup> colors:array<array<vec4<f32>,32>,WINDOW>;
 var<workgroup> keys:array<array<vec2<u32>,32>,WINDOW>;
 fn load_sheet(i:u32)->Sheet {

@@ -1,10 +1,8 @@
 @group(2) @binding(2) var<storage,read_write> status:atomic<u32>;
-override COUNTED: bool = true;
 override MEASURE_WORK: bool = false;
 var<private> work:u32;
 fn charge(n:u32)->bool {
     if(MEASURE_WORK){work+=n;return work<32768u;}
-    if(!COUNTED){return true;}
     let prev=work;
     work+=n;
     // The dispatch bounds the first 128 visits per pixel. Reserve further
