@@ -6,8 +6,16 @@ use super::{MUTED, RenderBackend, RenderStatistics, ui};
 use std::io::{BufWriter, Write};
 use std::path::Path;
 
+pub(super) fn collision(path: &Path) -> CliError {
+    CliError::input(format!(
+        "{} already exists; use --output <PATH> to choose a name or explicitly overwrite it",
+        path.display()
+    ))
+}
+
 pub(super) fn atomic_output<T>(
     path: &Path,
+    overwrite: bool,
     produce: impl FnOnce(&mut BufWriter<&mut std::fs::File>) -> Result<T, CliError>,
 ) -> Result<T, CliError> {
     let dir = path
@@ -24,10 +32,20 @@ pub(super) fn atomic_output<T>(
         writer.flush().map_err(staging)?;
         result
     };
-    stage
-        .persist(path)
-        .map_err(|e| CliError::input(format!("IO_ERROR: {}: {}", path.display(), e.error)))?;
+    let saved = if overwrite {
+        stage.persist(path)
+    } else {
+        stage.persist_noclobber(path)
+    };
+    saved.map_err(|e| write_error(path, e.error))?;
     Ok(result)
+}
+
+fn write_error(path: &Path, error: std::io::Error) -> CliError {
+    if error.kind() == std::io::ErrorKind::AlreadyExists {
+        return collision(path);
+    }
+    CliError::input(format!("IO_ERROR: {}: {error}", path.display()))
 }
 
 /// Emit one view to the terminal and/or PNG and drop its RGBA buffer.
@@ -37,13 +55,12 @@ pub(super) fn write_view_output(
     options: &RenderOptions,
     output_path: PathBuf,
     render_ms: f64,
-    json: bool,
-    no_file: bool,
+    args: &super::RenderArgs,
     term_options: Option<&TerminalOptions>,
 ) -> Result<ViewResult, CliError> {
     let terminal = match term_options {
         // JSON keeps stdout machine-readable, so graphics go to stderr immediately.
-        Some(term_options) if json => {
+        Some(term_options) if args.json => {
             let bytes = encode_terminal(&output, term_options).map_err(CliError::from)?;
             let mut stderr = std::io::stderr();
             stderr
@@ -57,11 +74,14 @@ pub(super) fn write_view_output(
     };
 
     let mut png_ms = 0.0;
-    if !no_file {
+    if !args.no_file {
         let png_started = Instant::now();
-        let file = File::create(&output_path).map_err(|error| {
-            CliError::input(format!("IO_ERROR: {}: {error}", output_path.display()))
-        })?;
+        let file = if args.output.is_some() {
+            File::create(&output_path)
+        } else {
+            File::create_new(&output_path)
+        }
+        .map_err(|error| write_error(&output_path, error))?;
         // Buffer whole IDAT chunks, including their lengths and CRCs.
         let mut writer = BufWriter::with_capacity(128 * 1024, file);
         crate::still_png::write(&output, &mut writer, options.threads)?;
@@ -154,7 +174,7 @@ mod tests {
             if exists {
                 std::fs::write(&path, b"old").unwrap();
             }
-            let result = atomic_output(&path, |file| {
+            let result = atomic_output(&path, true, |file| {
                 file.write_all(b"partial").unwrap();
                 Err::<(), _>(CliError::input("PNG_ENCODE_FAILED: injected"))
             });
@@ -168,7 +188,7 @@ mod tests {
                 usize::from(exists)
             );
         }
-        atomic_output(&path, |file| {
+        atomic_output(&path, true, |file| {
             file.write_all(b"new").unwrap();
             Ok(())
         })
@@ -177,14 +197,14 @@ mod tests {
         let dest = dir.path().join("directory");
         std::fs::create_dir(&dest).unwrap();
         assert!(
-            atomic_output(&dest, |_| Ok(()))
+            atomic_output(&dest, true, |_| Ok(()))
                 .unwrap_err()
                 .message
                 .starts_with("IO_ERROR")
         );
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
         assert!(
-            atomic_output(&dest.join("missing/out.png"), |_| Ok(()))
+            atomic_output(&dest.join("missing/out.png"), true, |_| Ok(()))
                 .unwrap_err()
                 .message
                 .starts_with("TEMP_STORAGE_FAILED")

@@ -476,13 +476,19 @@ pub(crate) fn material_snapshot(
 }
 
 pub(crate) fn load_materials(args: &AssetArgs) -> Result<Option<MaterialSet>, CliError> {
-    if args.client_jar.is_none() && args.assets.is_none() && args.resource_pack.is_none() {
-        return Ok(None);
-    }
-
     let mut source = AssetSource::new();
     if let Some(path) = &args.client_jar {
         source.add_jar(path).map_err(CliError::from)?;
+    }
+    finish_materials(args, source)
+}
+
+pub(crate) fn finish_materials(
+    args: &AssetArgs,
+    mut source: AssetSource,
+) -> Result<Option<MaterialSet>, CliError> {
+    if args.client_jar.is_none() && args.assets.is_none() && args.resource_pack.is_none() {
+        return Ok(None);
     }
     if let Some(path) = &args.assets {
         source.add_dir(path).map_err(CliError::from)?;

@@ -1,6 +1,5 @@
 mod support;
 
-use std::process::Command;
 use support::*;
 
 fn fixture() -> tempfile::NamedTempFile {
@@ -31,9 +30,8 @@ fn optional_timings_do_not_change_json_or_png() {
     let mut reference = None;
     for enabled in [false, true] {
         let output = dir.path().join(format!("{enabled}.png"));
-        let mut command = Command::new(env!("CARGO_BIN_EXE_blockscope"));
+        let mut command = isolated_cli();
         command.args([
-            "render",
             input.path().to_str().unwrap(),
             "--output",
             output.to_str().unwrap(),
@@ -100,9 +98,8 @@ fn spilled_stream_timeline_separates_bucket_and_cleanup_work() {
     let mut outputs = Vec::new();
     for enabled in [false, true] {
         let output = dir.path().join(format!("spilled-{enabled}.png"));
-        let mut command = Command::new(env!("CARGO_BIN_EXE_blockscope"));
+        let mut command = isolated_cli();
         command.args([
-            "render",
             input.path().to_str().unwrap(),
             "--output",
             output.to_str().unwrap(),
@@ -214,9 +211,8 @@ fn failed_material_open_reports_its_phase_without_replacing_output() {
     let dir = tempfile::tempdir().unwrap();
     let output = dir.path().join("keep.png");
     std::fs::write(&output, b"existing output").unwrap();
-    let result = Command::new(env!("CARGO_BIN_EXE_blockscope"))
+    let result = isolated_cli()
         .args([
-            "render",
             input.path().to_str().unwrap(),
             "--output",
             output.to_str().unwrap(),

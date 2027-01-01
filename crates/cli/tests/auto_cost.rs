@@ -21,7 +21,6 @@ fn candidate_is_opt_in_and_budget_selects_byte_exact_bands() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("result.png");
     let mut args = vec![
-        "render",
         input.path().to_str().unwrap(),
         "--output",
         path.to_str().unwrap(),
@@ -95,7 +94,6 @@ fn cost_streams_supplemental_geometry_with_full_mesh_framing() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("result.png");
     let mut args = vec![
-        "render",
         input.path().to_str().unwrap(),
         "--output",
         path.to_str().unwrap(),
@@ -136,7 +134,6 @@ fn impossible_budget_preserves_existing_output() {
     let path = dir.path().join("existing.png");
     fs::write(&path, b"keep").unwrap();
     let result = run(&[
-        "render",
         input.path().to_str().unwrap(),
         "--output",
         path.to_str().unwrap(),
@@ -169,7 +166,7 @@ fn candidate_scope_is_checked_before_opening_the_input() {
         vec!["--auto-policy", "cost", "--terminal-width", "20"],
         vec!["--auto-policy", "cost", "--no-file"],
     ] {
-        let mut args = vec!["render", "absent.litematic", "--json"];
+        let mut args = vec!["absent.litematic", "--json"];
         args.extend(extra);
         let output = run(&args);
         assert_eq!(output.status.code(), Some(2));

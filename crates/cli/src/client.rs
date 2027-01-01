@@ -43,33 +43,58 @@ pub fn select(roots: &[PathBuf], target: i32) -> Option<Client> {
     });
     paths.sort_unstable();
     paths.dedup();
-    paths.sort_by_key(|path| modified(path));
-    let mut best = None;
-    let mut score: Option<(bool, u32, i32)> = None;
+    let (modified, vanilla): (Vec<_>, Vec<_>) = paths.into_iter().partition(|path| modified(path));
+    closest(&vanilla, target).or_else(|| closest(&modified, target))
+}
+
+fn closest(paths: &[PathBuf], target: i32) -> Option<Client> {
+    // Reading version.json also indexes the jar's entire central directory.
+    // Bound concurrent indexes and keep the single-client path thread-free.
+    let workers = paths.len().div_ceil(4).min(8);
+    if workers <= 1 {
+        return scan(paths, target);
+    }
+    std::thread::scope(|scope| {
+        let jobs: Vec<_> = paths
+            .chunks(paths.len().div_ceil(workers))
+            .map(|chunk| scope.spawn(move || scan(chunk, target)))
+            .collect();
+        jobs.into_iter()
+            .filter_map(|job| job.join().unwrap())
+            .min_by_key(|client| client.rank(target))
+    })
+}
+
+impl Client {
+    fn rank(&self, target: i32) -> (u32, i32) {
+        let world = self.version.world_version;
+        (world.abs_diff(target), world)
+    }
+}
+
+fn scan(paths: &[PathBuf], target: i32) -> Option<Client> {
+    let mut best: Option<Client> = None;
     for path in paths {
-        let customized = modified(&path);
-        if customized && score.is_some_and(|(modified, _, _)| !modified) {
-            break;
-        }
         let mut source = AssetSource::new();
-        if !path.is_file() || source.add_jar(&path).is_err() {
+        if !path.is_file() || source.add_jar(path).is_err() {
             continue;
         }
         let Some(version) = version(&source) else {
             continue;
         };
-        let world = version.world_version;
-        let rank = (customized, world.abs_diff(target), world);
-        if score.is_none_or(|old| rank < old) {
-            score = Some(rank);
-            best = Some(Client {
-                path,
-                version,
-                source,
-            });
-            if world == target {
-                break;
-            }
+        let candidate = Client {
+            path: path.clone(),
+            version,
+            source,
+        };
+        if candidate.version.world_version == target {
+            return Some(candidate);
+        }
+        if best
+            .as_ref()
+            .is_none_or(|old| candidate.rank(target) < old.rank(target))
+        {
+            best = Some(candidate);
         }
     }
     best

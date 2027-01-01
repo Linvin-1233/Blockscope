@@ -26,7 +26,6 @@ fn full_mesh_entity_bounds_and_failed_replacement() {
     ));
     let output = dir.path().join("out.png");
     let mut args = vec![
-        "render",
         file.path().to_str().unwrap(),
         "--output",
         output.to_str().unwrap(),
@@ -46,7 +45,7 @@ fn full_mesh_entity_bounds_and_failed_replacement() {
     assert_eq!(result.stdout, baseline.stdout);
     assert!(result.status.success());
     assert_eq!(fs::read(&output).unwrap(), bytes);
-    args[3] = dir.path().to_str().unwrap();
+    args[2] = dir.path().to_str().unwrap();
     let failed = run(&args);
     assert_eq!(failed.status.code(), Some(2));
     assert!(failed.stdout.is_empty());
@@ -66,7 +65,7 @@ fn bad_combinations_fail_before_touching_input_or_output() {
         &["--backend", "cpu", "--terminal-height", "12"],
         &["--backend", "cpu", "--no-file"],
     ] {
-        let mut args = vec!["render", "missing.litematic", "--band-rows", "7", "--json"];
+        let mut args = vec!["missing.litematic", "--band-rows", "7", "--json"];
         args.extend_from_slice(extra);
         let output = run(&args);
         assert_eq!(output.status.code(), Some(2));
@@ -78,14 +77,7 @@ fn bad_combinations_fail_before_touching_input_or_output() {
         );
     }
     for b in ["0", "1025", "-1", "4294967296", "bogus"] {
-        let out = run(&[
-            "render",
-            "missing.litematic",
-            "--backend",
-            "cpu",
-            "--band-rows",
-            b,
-        ]);
+        let out = run(&["missing.litematic", "--backend", "cpu", "--band-rows", b]);
         assert!(String::from_utf8_lossy(&out.stderr).contains("INVALID_RENDER_OPTIONS"));
     }
 }
@@ -98,7 +90,6 @@ fn single_view_all_mesh_modes_keep_files_and_json() {
     for mode in ["on", "off", "auto"] {
         for precision in ["fast", "exact"] {
             let mut args = vec![
-                "render",
                 input.path().to_str().unwrap(),
                 "--assets",
                 dir.path().to_str().unwrap(),

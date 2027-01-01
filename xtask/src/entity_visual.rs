@@ -283,7 +283,6 @@ impl CaseRunner<'_> {
         command_json(
             binary,
             &[
-                "render".into(),
                 fixture.to_string_lossy().into_owned(),
                 "--force-limits".into(),
                 "--client-jar".into(),

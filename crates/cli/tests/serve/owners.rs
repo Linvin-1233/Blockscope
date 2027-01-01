@@ -59,7 +59,6 @@ fn render(input: &Path, [width, height]: [&str; 2], ss: &str, workers: &str) -> 
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("view.png");
     let output = run(&[
-        "render",
         input.to_str().unwrap(),
         "--backend",
         "cpu",

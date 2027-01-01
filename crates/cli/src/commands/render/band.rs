@@ -12,11 +12,12 @@ pub(super) fn write(
     options: &RenderOptions,
     rows: u32,
     path: &Path,
+    overwrite: bool,
     start: Instant,
     mesh_ms: f64,
 ) -> Result<ViewResult, CliError> {
     let layout = BandLayout::new(options, rows)?;
-    let result = atomic_output(path, |file| {
+    let result = atomic_output(path, overwrite, |file| {
         let sink = crate::still_png::band_rows(file, layout, options.width, options.height)?;
         Ok(renderer.finish(sink)?)
     })?;

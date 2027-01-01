@@ -100,7 +100,6 @@ fn pack(path: &Path) {
 
 fn render(input: &Path, pack: &Path, output: &Path, yaw: &str, extra: &[&str]) -> Vec<u8> {
     let mut args = vec![
-        "render",
         input.to_str().unwrap(),
         "--assets",
         pack.to_str().unwrap(),
@@ -161,7 +160,6 @@ fn entity_content_flags_are_independent_for_cpu_and_dda() {
         for (entities, details) in [(true, true), (true, false), (false, true), (false, false)] {
             let output = dir.path().join("matrix.png");
             let mut args = vec![
-                "render",
                 input.path().to_str().unwrap(),
                 "--assets",
                 dir.path().to_str().unwrap(),
@@ -471,7 +469,6 @@ fn complete_dda_renders_legacy_and_modern_sign_glyphs() {
         let sign = write_fixture(&fixture("A", legacy));
         let output = temp.path().join("dda.png");
         let result = run(&[
-            "render",
             sign.path().to_str().unwrap(),
             "--backend",
             "dda",

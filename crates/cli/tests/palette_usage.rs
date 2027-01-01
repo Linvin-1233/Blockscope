@@ -19,7 +19,6 @@ fn render(input: &Path, pack: &Path, mode: &str) -> (Value, Vec<u8>) {
     let dir = tempfile::tempdir().unwrap();
     let output = dir.path().join("render.png");
     let result = run(&[
-        "render",
         input.to_str().unwrap(),
         "--resource-pack",
         pack.to_str().unwrap(),

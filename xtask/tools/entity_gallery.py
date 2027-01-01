@@ -351,7 +351,7 @@ def main():
             if expected is not None and actual != {expected: 1}:
                 raise ValueError(f"witness selected {actual}, expected {expected}")
             sample["missingTextures"] = audit["missing_textures"]
-            result = command([binary, "render", source, "--client-jar", jar,
+            result = command([binary, source, "--client-jar", jar,
                               "--output", path / "view.png", "--views", args.views,
                               "--width", args.size, "--height", args.size,
                               "--backend", "cpu", "--precision", "exact", "--lighting", "flat-v1",

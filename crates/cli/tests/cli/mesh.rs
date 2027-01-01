@@ -34,7 +34,6 @@ fn greedy_hint_keeps_still_geometry_and_pixels() {
     let path = dir.path().join("pair.png");
     let render = |extra: &[&str]| {
         let mut args = vec![
-            "render",
             file.path().to_str().unwrap(),
             "--width",
             "97",

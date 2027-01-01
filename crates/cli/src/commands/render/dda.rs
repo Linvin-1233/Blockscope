@@ -48,6 +48,8 @@ pub(super) fn run(
     options: &blockscope_render::RenderOptions,
     parse_ms: f64,
     started: std::time::Instant,
+    output: &std::path::Path,
+    (materials, label): (Option<blockscope_material::MaterialSet>, String),
 ) -> Result<(), CliError> {
     use blockscope_mesh::ColorBlockCatalog;
     use blockscope_render::{
@@ -63,7 +65,6 @@ pub(super) fn run(
     let limits = DdaLimits::from_mesh(&crate::mesh_limits(force), force)?;
     let error = |e: DdaError| CliError::input(e.to_string());
     let start = Instant::now();
-    let materials = crate::load_materials(&args.assets)?;
     let content = args.content.options();
     let snapshot = materials
         .as_ref()
@@ -140,7 +141,7 @@ pub(super) fn run(
     .map_err(error)?;
     let prepare_ms = start.elapsed().as_secs_f64() * 1000.;
     let start = Instant::now();
-    let stats = super::output::atomic_output(&args.output, |file| {
+    let stats = super::output::atomic_output(output, args.output.is_some(), |file| {
         renderer.render(png_rows(file, layout)?).map_err(error)
     })?;
     let render_ms = start.elapsed().as_secs_f64() * 1000.;
@@ -173,9 +174,20 @@ pub(super) fn run(
         );
     } else {
         crate::print_content_diagnostics(&report)?;
+        if !args.verbose {
+            println!(
+                "output: {} | {}x{} | {total_ms:.1} ms | {}",
+                output.display(),
+                options.width,
+                options.height,
+                label
+            );
+            return Ok(());
+        }
+        println!("textures: {label}");
         println!(
             "backend: dda (experimental CPU)\noutput: {}\nsize: {}x{}\nband rows: {}\nrays: {}\nindex bytes: {}",
-            args.output.display(),
+            output.display(),
             options.width,
             options.height,
             layout.rows(),

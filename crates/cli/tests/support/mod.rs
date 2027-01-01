@@ -71,11 +71,22 @@ pub fn stone_pair_fixture() -> Vec<u8> {
     )
 }
 
+pub fn isolated_cli() -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_blockscope"));
+    for key in [
+        "HOME",
+        "USERPROFILE",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "XDG_DATA_HOME",
+    ] {
+        command.env_remove(key);
+    }
+    command
+}
+
 pub fn run(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_blockscope"))
-        .args(args)
-        .output()
-        .unwrap()
+    isolated_cli().args(args).output().unwrap()
 }
 
 pub fn write_material_pack(root: &Path) {
