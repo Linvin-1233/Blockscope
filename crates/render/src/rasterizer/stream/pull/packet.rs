@@ -1,4 +1,5 @@
 use super::*;
+mod beam;
 pub(super) mod columns;
 #[path = "entities.rs"]
 pub(super) mod entities;
@@ -24,6 +25,7 @@ struct Layer {
     large: bool,
 }
 pub(super) struct Packet {
+    lanes: Vec<beam::Lane>,
     pub(super) occupied: u32,
     pub(super) shape: u16,
     pub(super) sky: u8,
@@ -57,6 +59,7 @@ pub(super) struct Packet {
 impl Packet {
     pub(super) fn new(side: usize) -> Self {
         Self {
+            lanes: Vec::new(),
             occupied: 0,
             shape: 0,
             sky: 0,
@@ -168,11 +171,7 @@ impl Packet {
             // Below one projected sample, neighboring rays may be entire
             // columns apart. Do not expand the intervening empty rectangle.
             let separated = (1. / g.camera.scale() - 1.).min(1.);
-            // Distribute the last fractional sample of a projected cell
-            // across packets, just as for ordinary sample coverage.
-            if (self.shape != 0 && g.camera.scale() + phase < w.max(h) as f64)
-                || phase < (g.single_fraction * (aspect * aspect).min(1.)).max(separated)
-            {
+            if phase < (g.single_fraction * (aspect * aspect).min(1.)).max(separated) {
                 let next = self.next;
                 self.w = 1;
                 self.h = 1;

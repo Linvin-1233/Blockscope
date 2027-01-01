@@ -2,7 +2,7 @@ use super::*;
 use blockscope_mesh::ResolvedBlock;
 
 impl Footprint {
-    pub(super) fn new(g: &Grid, offsets: [u64; PHASES], extent: f64) -> Self {
+    pub(super) fn new(g: &Grid, offsets: [u64; PHASES], extent: f64, key: bins::Key) -> Self {
         let mut rows = [0u32; N];
         let mut stripes = [0; 2];
         for (phase, &bits) in offsets.iter().enumerate() {
@@ -51,6 +51,8 @@ impl Footprint {
         Self {
             offsets: g.bins.pack(table),
             stripes,
+            union: offsets.iter().fold(0, |a, b| a | b),
+            key,
         }
     }
 }

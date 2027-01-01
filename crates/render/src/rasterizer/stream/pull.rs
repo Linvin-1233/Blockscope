@@ -55,6 +55,8 @@ struct Model<'a> {
 struct Footprint {
     offsets: Vec<u64>,
     stripes: [u32; 2],
+    union: u64,
+    key: bins::Key,
 }
 struct Grid<'a> {
     columns: Option<packet::columns::Columns>,

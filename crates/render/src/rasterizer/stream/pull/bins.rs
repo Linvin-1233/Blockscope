@@ -84,6 +84,7 @@ impl Masks<'_> {
 
 pub(super) struct Bins {
     masks: Vec<Tables>,
+    tables: usize,
     width: usize,
     map: [u16; PHASES],
 }
@@ -92,6 +93,7 @@ impl Bins {
     pub(super) fn new() -> Self {
         Self {
             masks: vec![],
+            tables: 0,
             width: PHASES,
             map: std::array::from_fn(|i| i as u16),
         }
@@ -121,14 +123,14 @@ impl Bins {
     }
     #[cfg(test)]
     pub(super) fn bytes(&self) -> usize {
-        self.masks.len() * (HEADER + self.width * 10 * 8)
+        self.masks.len() * HEADER + self.width * self.tables * 8
     }
-    fn layout(&mut self, shapes: usize) {
-        // Reserve nine face tables and one offset table per shape.
+    fn layout(&mut self, shapes: usize, tables: usize) {
         // Reverse Morton order makes each removed index join adjacent
         // rectangles. Below one row, keep a dispersed subset; unmapped
         // phases still have the inline slot union and global offsets.
-        self.width = ((BUDGET / shapes).saturating_sub(HEADER) / 80).min(PHASES);
+        self.tables = tables;
+        self.width = (BUDGET.saturating_sub(shapes * HEADER) / (8 * tables)).min(PHASES);
         if self.width == PHASES {
             return;
         }
@@ -166,6 +168,29 @@ impl Bins {
     }
 }
 
+// Reserve only slots reached by the projected bounding rectangle. A
+// full bin covers the triangle padding (3 * margin + 0.01 / N).
+fn table_count(g: &Grid, model: &Model) -> usize {
+    if model.dynamic {
+        return 9;
+    }
+    let a = g.axis;
+    let mut count = 1;
+    for j in [(a + 1) % 3, (a + 2) % 3] {
+        let mut lo = 0.5f64;
+        let mut hi = 0.5f64;
+        for f in &model.faces {
+            for p in f.vertices {
+                let x = f64::from(p[j]) - g.slope[j] * (f64::from(p[a]) - 0.5);
+                lo = lo.min(x);
+                hi = hi.max(x);
+            }
+        }
+        count *= 1 + usize::from(lo <= 1. / N as f64) + usize::from(hi >= 1. - 1. / N as f64);
+    }
+    count + usize::from(model.shape != 0)
+}
+
 pub(super) fn build(g: &mut Grid, extent: f64) {
     let mut ids = HashMap::new();
     let mut unique = vec![];
@@ -187,7 +212,8 @@ pub(super) fn build(g: &mut Grid, extent: f64) {
     if unique.is_empty() {
         return;
     }
-    g.bins.layout(unique.len());
+    let tables = unique.iter().map(|&i| table_count(g, &g.models[i])).sum();
+    g.bins.layout(unique.len(), tables);
     let workers = Workers::new(if BARE_WASM {
         1
     } else {
@@ -209,28 +235,26 @@ pub(super) fn build(g: &mut Grid, extent: f64) {
         (masks.tables, masks.slots, gap, own)
     };
     if g.bins.empty() {
-        // Retain local grouping even without a directory. These tags only
-        // choose packet grouping: a collision still uses global offsets
-        // and checks the actual owner's inline slots.
+        // Without a gap proof keep the original packet and visit its
+        // projected rectangle. Never expand one ray to a scene-wide union.
         workers.for_each_mut(&mut models, |m| {
             if m.masked {
-                let (_, slots, gap, _) = project(m);
+                let (_, slots, _, _) = project(m);
                 m.masks.slots = slots;
-                m.shape = if gap {
-                    let mut tag = std::hash::DefaultHasher::new();
-                    for f in &m.faces {
-                        f.vertices.map(|p| p.map(f32::to_bits)).hash(&mut tag);
-                    }
-                    1 + (tag.finish() % 32767) as u16
-                } else {
-                    0
-                };
+                m.shape = 0;
             }
         });
     } else {
-        let entries = workers.map(unique, |_, i| {
+        let entries = workers.map(unique, |index, i| {
             let (tables, slots, gap, own) = project(&models[i]);
-            (tables, slots, gap.then(|| Footprint::new(g, own, extent)))
+            let key = Key {
+                index: index as u32,
+                slots,
+            };
+            let footprint = gap
+                .then(|| Footprint::new(g, own, extent, key))
+                .filter(|f| f.offsets.iter().any(|&v| (v as i64) < 0));
+            (tables, slots, footprint)
         });
         let mut keys = Vec::with_capacity(entries.len());
         g.bins.masks.reserve_exact(entries.len());
