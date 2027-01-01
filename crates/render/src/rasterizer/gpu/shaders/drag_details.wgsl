@@ -2,8 +2,8 @@
 // include every orientation of a billboard; only the leaf needs its basis.
 override DETAILS: bool = false;
 var<private> depth_limit: f32;
-var<private> block_normal: vec3<f32>;
-var<private> block_point: vec3<f32>;
+var<private> clip_normal: vec3<f32>;
+var<private> clip_point: vec3<f32>;
 var<private> sort_origin: vec3<f32>;
 var<private> block_entry: f32;
 var<private> sample_order: bool;
@@ -24,6 +24,8 @@ fn pair(i:u32)->vec2<u32>{return vec2(grid.words[i],grid.words[i+1u]);}
 
 fn detail_tree(pixel:vec2<f32>, start:u32, end:u32, glass:bool)->vec4<f32> {
     if(start==end){return vec4(0.);}
+    let normal=clip_normal;
+    let point=clip_point;
     let plane=(pixel-camera.size.xy*0.5)/camera.right.w;
     let shift=plane.x*camera.right.xyz-plane.y*camera.up.xyz;
     let origin=camera.center.xyz+shift;
@@ -163,7 +165,7 @@ fn detail_tree(pixel:vec2<f32>, start:u32, end:u32, glass:bool)->vec4<f32> {
                 // Block and triangle intersections rebase at different planes.
                 // Test the plane itself so a rounded depth cannot put a
                 // coincident display ahead of the first submitted block.
-                if(all(n==block_normal) && dot(n,(translation-block_point)+v0)==0.){continue;}
+                if(all(n==normal) && dot(n,(translation-point)+v0)==0.){continue;}
                 var color=unpack4x8unorm(grid.words[q+22u]);
                 let id=attr&65535u;
                 if(id<globals.texture_count){
@@ -194,6 +196,8 @@ fn detail_tree(pixel:vec2<f32>, start:u32, end:u32, glass:bool)->vec4<f32> {
                 }else{
                     winner=order;
                     depth_limit=depth;
+                    clip_normal=n;
+                    clip_point=translation+v0;
                     result=shaded;
                 }
             }

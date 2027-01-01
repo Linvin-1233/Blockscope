@@ -331,7 +331,7 @@ fn fluid_sample(model:u32, face:u32, h:vec4<f32>, at:vec3<f32>, dir:vec3<f32>) -
 
 // Mesh culling uses the nominal up normal for both top triangles.
 // A folded surface can contribute both triangles, even after a side hit.
-fn fluid(model:u32, mask:u32, face:u32, visible:bool, dir:vec3<f32>, entry:vec3<f32>,
+fn fluid(model:u32, mask:u32, face:u32, visible:bool, dir:vec3<f32>, entry:vec3<f32>, cell:vec3<i32>,
          ptr:u32, limit:f32, origin_depth:f32, entry_depth:f32) -> Liquid {
     var h=vec4(1.);
     var hits=u32(visible);
@@ -361,7 +361,19 @@ fn fluid(model:u32, mask:u32, face:u32, visible:bool, dir:vec3<f32>, entry:vec3<
             if(DETAILS){depth_limit=entry_depth+advance;}
             return sheet;
         }
-        if (sheet.color.a>0.) {insert_layer(sheet.color,select(sheet.key-origin_depth,entry_depth+advance,sample_order));}
+        if (sheet.color.a>0.) {
+            var key=sheet.key-origin_depth;
+            if(sample_order){
+                key=entry_depth+advance;
+                // Cell entry lies on a grid plane. Sloping tops keep their
+                // interpolated height, including a possible second hit.
+                if(i==0u){
+                    let n=vec3<f32>(axis(face));
+                    key=plane_key(grid.base.xyz+vec3<f32>(cell),n*f32(face&1u),n,key);
+                }
+            }
+            insert_layer(sheet.color,key);
+        }
     }
     return Liquid(vec4(0.),0.);
 }
@@ -575,7 +587,7 @@ fn trace_blocks(pixel: vec4<f32>) -> vec4<f32> {
                 if(DETAILS){limit=min(limit,depth_limit-enter-travel);}
                 let entering=!resumed && (!DETAILS || limit>0.);
                 let water = fluid(model,mask,select(z_face,face,entering),visible && entering,
-                                  dir,local + travel * dir,heights,limit,dot(local,dir),enter+travel);
+                                  dir,local + travel * dir,cell,heights,limit,dot(local,dir),enter+travel);
                 if (water.key == -1e30) {background=water.color;break;}
             }
             // Shade opaque hits together after traversal, so lanes that
@@ -583,6 +595,10 @@ fn trace_blocks(pixel: vec4<f32>) -> vec4<f32> {
             if (solid) {if(DETAILS){depth_limit=enter+closest.t;}final_hit=closest;cell=winner;break;}
             // intersect already tested the translucent texel's alpha.
             if (!OPAQUE_BLOCKS && closest.q!=0u) {
+                // When replaying against an opaque display, equal-depth
+                // glass fails the CPU's strict translucent depth test.
+                if(DETAILS && all(triple(closest.q)==clip_normal) &&
+                   dot(clip_normal,(grid.base.xyz+vec3<f32>(winner)-clip_point)+triple(closest.q+3u))==0.){break;}
                 let hit=shade_hit(closest,winner,pixel.xy);
                 // A translucent quad contributes once on its shared diagonal.
                 let diagonal = closest.coords.x - closest.coords.y;
@@ -614,8 +630,8 @@ fn trace_blocks(pixel: vec4<f32>) -> vec4<f32> {
     }
     if (final_hit.q!=0u) {
         if(DETAILS){
-            block_normal=triple(final_hit.q);
-            block_point=grid.base.xyz+vec3<f32>(cell)+triple(final_hit.q+3u);
+            clip_normal=triple(final_hit.q);
+            clip_point=grid.base.xyz+vec3<f32>(cell)+triple(final_hit.q+3u);
         }
         background=shade_hit(final_hit,cell,pixel.xy);
     }
@@ -632,7 +648,7 @@ fn trace_batch(pixel:vec4<f32>)->vec4<f32>{
     let plane=(pixel.xy-camera.size.xy*0.5)/camera.right.w;
     sort_origin=camera.center.xyz+plane.x*camera.right.xyz-plane.y*camera.up.xyz;
     depth_limit=1e30;
-    block_normal=vec3(0.);
+    clip_normal=vec3(0.);
     block_entry=0.;
     if(!DETAILS){return trace_blocks(pixel);}
     let header=grid.size.w+1u+select(0u,65536u,SPARSE);
