@@ -80,13 +80,19 @@ impl Capture {
         let first = local(q.positions[0]);
         let normal = q.normal.map(|n| (n as f32).to_bits());
         let n = batch.current.count as usize;
-        // Nine faces keep a glowing glyph together. Split at a change of
-        // sign side, or a gap between distant objects on the same page.
+        // Keep nine-face glyphs together. For entity models keep the six
+        // faces of a box in phase, even after an unrelated item or overlay.
+        let flags =
+            u32::from(q.texture) | (q.layer.index() as u32) << 16 | u32::from(q.shade) << 20;
+        let (split, gap) = if self.split_normals {
+            (n == RUN || batch.geometry[0][12..15] != normal, 0.5)
+        } else {
+            (n == 6 || batch.materials[0][5] != flags, 1.)
+        };
         if n != 0
-            && (n == RUN
-                || (self.split_normals && batch.geometry[0][12..15] != normal)
+            && (split
                 || (0..3).any(|a| {
-                    first[a] < batch.current.low[a] - 0.5 || first[a] > batch.current.high[a] + 0.5
+                    first[a] < batch.current.low[a] - gap || first[a] > batch.current.high[a] + gap
                 }))
             && !self.flush(batch)
         {
@@ -129,7 +135,7 @@ impl Capture {
             *word = u as u16 as u32 | ((v as u16 as u32) << 16);
         }
         style[4] = u32::from_le_bytes(q.color);
-        style[5] = u32::from(q.texture) | (q.layer.index() as u32) << 16 | u32::from(q.shade) << 20;
+        style[5] = flags;
         true
     }
 
@@ -242,9 +248,18 @@ impl Clusters {
         origin: [i32; 3],
         threads: u32,
         limit: u64,
+        tiled: bool,
     ) -> bool {
         let words = self.words - BRANCH_WORDS;
-        if (data.len() + words) as u64 * 4 > limit || data.try_reserve_exact(words).is_err() {
+        let addresses = if tiled {
+            self.pages.values().map(Vec::len).sum()
+        } else {
+            0
+        };
+        if (data.len() + words) as u64 * 4 > limit
+            || (data.try_reserve_exact(words + addresses).is_err()
+                && (addresses == 0 || data.try_reserve_exact(words).is_err()))
+        {
             return false;
         }
         let mut starts = [[0; 2]; SHARDS];
@@ -279,6 +294,35 @@ impl Clusters {
         data[header + 61] = 1;
         true
     }
+}
+
+// The tree remains intact for overloaded tiles and close-ups. The projection
+// pass needs just one extra word per leaf, in the same spatial order.
+pub(super) fn append_addresses(
+    data: &mut Vec<u32>,
+    header: usize,
+    limit: u64,
+    max_groups: u32,
+) -> bool {
+    let mut node = data[header + 45] as usize + 8;
+    let end = data.len();
+    let count = (end - node + BRANCH_WORDS) / (LEAF_WORDS + BRANCH_WORDS);
+    if count.div_ceil(128) > max_groups as usize
+        || (end + count) as u64 * 4 > limit
+        || data.try_reserve_exact(count).is_err()
+    {
+        return false;
+    }
+    while node < end {
+        if data[node + 7] & 255 == 0 {
+            node += BRANCH_WORDS;
+        } else {
+            data.push((node - 8) as u32);
+            node += LEAF_WORDS;
+        }
+    }
+    data[header + 61] = count as u32;
+    true
 }
 
 struct Page {

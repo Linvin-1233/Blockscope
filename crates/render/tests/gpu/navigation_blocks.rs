@@ -282,6 +282,77 @@ fn large_opaque_tree_keeps_glass_only_in_front_of_the_visible_entity() {
 }
 
 #[test]
+fn crowded_tile_and_partial_lists_match_full_tree_after_rotation() {
+    if PageResidencySession::warm_up_gpu().is_err() {
+        return;
+    }
+    let (pack, _) = materials();
+    let states = pack.path().join("assets/minecraft/blockstates");
+    std::fs::copy(
+        states.join("stone.json"),
+        states.join("blue_stained_glass.json"),
+    )
+    .unwrap();
+    let mut source = AssetSource::new();
+    source.add_dir(pack.path()).unwrap();
+    let materials = MaterialSet::open(source).unwrap();
+    let mut cells = vec![0; 32 * 8 * 8];
+    cells[15] = 1;
+    let mut r = region(
+        "boxes",
+        [0; 3],
+        [32, 8, 8],
+        &["minecraft:air", "minecraft:blue_stained_glass"],
+        &cells,
+    );
+    // Repeated tiny boxes at one end exceed 96 candidates. A single
+    // foreground face there must not disappear, and the other tiles must
+    // not retain stale references after a camera change.
+    for i in 0..10_924 {
+        let mut item = display("minecraft:stone", 0.125);
+        item.local_pos = if i < 110 {
+            [2., 3., 3. + f64::from(i) / 64.]
+        } else {
+            [
+                4. + f64::from(i % 64) * 0.375,
+                f64::from(i / 64 % 16) * 0.5,
+                f64::from(i / 1024) * 0.5,
+            ]
+        };
+        r.entities.push(item);
+    }
+    for x in [2., 12., 20., 29.] {
+        let mut item = display("minecraft:stone", 1.);
+        item.local_pos = [x, 3., 6.];
+        r.entities.push(item);
+    }
+    let world = scene(vec![r]);
+    let nav = NavigationScene::new(&world, &materials, MeshLimits::default()).unwrap();
+    let mut view = RenderOptions {
+        width: 385,
+        height: 185,
+        supersample: 1,
+        sphere_fit: true,
+        ..Default::default()
+    };
+    // Only the first session can consume the compact capture.
+    let mut compact = nav.open(&view).unwrap();
+    let mut reference = nav.open(&view).unwrap();
+    for (yaw, elevation) in [(0., 0.), (153., 24.), (315., 30.), (0., 0.)] {
+        view.yaw = yaw;
+        view.elevation = elevation;
+        compact.render_frame_no_readback(&view).unwrap();
+        reference.render_frame_no_readback(&view).unwrap();
+        let pixels = reference.readback_frame().unwrap().rgba;
+        assert!(pixels.as_chunks::<4>().0.iter().any(|p| p[3] != 0));
+        assert!(
+            compact.readback_frame().unwrap().rgba == pixels,
+            "yaw {yaw}"
+        );
+    }
+}
+
+#[test]
 fn projected_glass_replays_the_entire_frame_when_the_list_fills() {
     let catalog = ColorBlockCatalog::from_json_str(
         r##"{"blocks":{

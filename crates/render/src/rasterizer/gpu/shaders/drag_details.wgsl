@@ -80,15 +80,24 @@ fn detail_tree(pixel:vec2<f32>, start:u32, end:u32, glass:bool)->vec4<f32> {
     if(glass){reverse=dir[grid.words[ptr+13u]-1u]<0.;}
     let pad=select(vec3(0.0005),0.000002+abs(origin)*0.0000005,glass);
     let visible=64u | (1u<<u32(dir.x>0.)) | (4u<<u32(dir.y>0.)) | (16u<<u32(dir.z>0.));
-    var pending=0u;
+    let tiled=TILED_CLUSTERS && select_tile(xy,end,depth_limit);
+    var pending=select(0u,tile_count,tiled);
     while(node<end){
         var count=0u;
         let skip=node+select(6u,8u,reverse);
         if(CLUSTERS){
-            let leaf=next_leaf(node,end,origin,slab_inv,slack,pending,visible);
-            node=leaf.x;
-            count=leaf.y;
-            pending=leaf.z+count*4u;
+            if(tiled){
+                let leaf=tile_leaf(end,origin,slab_inv,slack,depth_limit);
+                if(leaf.y==0u){break;}
+                node=leaf.x;
+                count=leaf.y;
+            }else{
+                let leaf=next_leaf(node,end,origin,slab_inv,slack,pending,visible);
+                node=leaf.x;
+                count=leaf.y;
+                pending=leaf.z;
+            }
+            pending+=count*4u;
             if(pending>=128u){
                 if(!charge(pending)){return result;}
                 pending=0u;
@@ -295,7 +304,8 @@ fn detail_tree(pixel:vec2<f32>, start:u32, end:u32, glass:bool)->vec4<f32> {
                 }
             }
         }
-        if(reverse){node=grid.words[skip];}
+        if(tiled){node=start;}
+        else if(reverse){node=grid.words[skip];}
     }
     if(CLUSTERS){_=charge(pending);}
     return result;

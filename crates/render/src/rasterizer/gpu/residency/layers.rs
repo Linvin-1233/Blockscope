@@ -15,6 +15,7 @@ pub(super) enum Layers {
     CachedSheets,
     SolidClusters,
     MixedClusters,
+    TiledClusters,
 }
 
 pub(super) const APPLE_SILICON: bool = cfg!(all(target_vendor = "apple", target_arch = "aarch64"));
@@ -45,7 +46,9 @@ impl Layers {
                 scene.statistics.blocks.keys().any(|state| {
                     state.name.ends_with("glass") || state.name.ends_with("glass_pane")
                 });
-            Some(if glass {
+            Some(if glass && scene.statistics.entities != 0 {
+                Self::TiledClusters
+            } else if glass {
                 Self::MixedClusters
             } else {
                 Self::SolidClusters
@@ -64,11 +67,15 @@ impl Layers {
     }
 
     pub(super) fn replays(self) -> bool {
-        self.sheets() || matches!(self, Self::Projected | Self::MixedClusters)
+        self.sheets() || self.clips() || self == Self::Projected
+    }
+
+    pub(super) fn clips(self) -> bool {
+        matches!(self, Self::MixedClusters | Self::TiledClusters)
     }
 
     pub(super) fn clustered(self) -> bool {
-        matches!(self, Self::SolidClusters | Self::MixedClusters)
+        self.clips() || self == Self::SolidClusters
     }
 
     pub(super) fn blocks(sparse: bool, stacked: bool) -> Self {
@@ -121,6 +128,7 @@ impl Layers {
             Self::CachedSheets => 16,
             Self::SolidClusters => 17,
             Self::MixedClusters => 18,
+            Self::TiledClusters => 19,
         }
     }
 }

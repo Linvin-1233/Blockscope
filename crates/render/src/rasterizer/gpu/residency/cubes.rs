@@ -22,7 +22,7 @@ const FACES: [([i8; 12], u32, u32); 6] = [
     ([-1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, -1], 5, 0x1012_1311),
 ];
 
-fn cube(model: &[u32; MODEL_WORDS]) -> bool {
+fn cube(model: &[u32; MODEL_WORDS], glass: bool) -> bool {
     if model[0] & super::projection::GROUP_MASK != 1 || model[27..32] != [34, 17, 12, 63, 0] {
         return false;
     }
@@ -35,7 +35,7 @@ fn cube(model: &[u32; MODEL_WORDS]) -> bool {
             [0x1000_1000, 0x1000, 0x1000_0000]
         };
         q[12..15] == uv
-            && q[16] >> 16 == cull << 2
+            && (q[16] >> 16 == cull << 2 || (glass && q[16] >> 16 == ((cull << 2) | 2)))
             && (q[18] == probes || q[18] == 0x1818_1818)
             && q[..12]
                 .iter()
@@ -59,7 +59,23 @@ pub(super) fn eligible(data: &[u32], header: usize, sparse: bool) -> bool {
         return false;
     };
     let (models, extra) = records.as_chunks::<MODEL_WORDS>();
-    extra.is_empty() && (1..=MATERIALS).contains(&models.len()) && models.iter().all(cube)
+    extra.is_empty()
+        && (1..=MATERIALS).contains(&models.len())
+        && models.iter().all(|m| cube(m, false))
+}
+
+// The mixed path keeps direct cell addresses and samples glass alpha. It
+// never repacks the grid and therefore needs no five-bit palette limit.
+pub(super) fn mixed(data: &[u32], header: usize) -> bool {
+    let end = data[3] as usize + 9;
+    let Some(records) = data.get(header + MODEL_BASE..end) else {
+        return false;
+    };
+    let (models, extra) = records.as_chunks::<MODEL_WORDS>();
+    data[4..7].iter().sum::<u32>() <= 1024
+        && extra.is_empty()
+        && !models.is_empty()
+        && models.iter().all(|m| cube(m, true))
 }
 
 // Codes 0 and 1 are air and a sparse skip, respectively. All other cells

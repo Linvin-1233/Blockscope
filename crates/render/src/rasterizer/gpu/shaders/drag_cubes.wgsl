@@ -19,7 +19,8 @@ fn cube_light(word: u32, base: u32, st: vec2<f32>) -> f32 {
 // A single crossing can only hit the face it entered. At a tie, or when
 // starting inside the grid, test all front faces in the original model
 // order (-Y, +X, -Z, +Z, +Y, -X), retaining intersect's interval rules.
-fn cube_hit(pos: vec3<f32>, dir: vec3<f32>, entry: vec3<bool>, word: u32, limit: vec2<f32>) -> Hit {
+fn cube_hit(pos: vec3<f32>, dir: vec3<f32>, entry: vec3<bool>, word: u32,
+            cell: vec3<i32>, limit: vec2<f32>) -> Hit {
     let facing = select(32u,2u,dir.x<0.) | select(1u,16u,dir.y<0.) | select(4u,8u,dir.z<0.);
     let crosses = select(select(12u,17u,entry.y),34u,entry.x);
     let unique = dot(vec3<u32>(entry),vec3(1u))==1u;
@@ -41,9 +42,25 @@ fn cube_hit(pos: vec3<f32>, dir: vec3<f32>, entry: vec3<bool>, word: u32, limit:
         let offset = select(select(9,3,y),1,x);
         let neighbor = u32(13+select(-offset,offset,denom<0.));
         let outside = any((st<vec2(-0.0000002)) | (st>vec2(1.0000002)));
-        if ((((word>>neighbor)&1u)==0u) & valid & !outside & (t>=limit.x) & (t<result.t)) {
-            result = Hit(face+1u,t,st);
-            if (t<=limit.x+0.00002) {break;}
+        var visible=((word>>neighbor)&1u)==0u;
+        if(TILED_CLUSTERS){
+            // Mixed cubes retain direct model words, not packed AO stencils.
+            let side=select(select(vec3(0,0,1),vec3(0,1,0),y),vec3(1,0,0),x);
+            let other=voxel(cell+select(-side,side,denom<0.));
+            visible=(other>>31u)==0u && (other&0xffffffu)!=(word&0xffffffu);
+        }
+        if (visible & valid & !outside & (t>=limit.x) & (t<result.t)) {
+            var q=face+1u;
+            var covered_face=true;
+            if(TILED_CLUSTERS){
+                q=grid.size.w+(word&0xffffffu)+104u+face*19u;
+                let attr=grid.words[q+16u];
+                covered_face=((attr>>16u)&3u)==0u || sample_face(q,attr,st).a>0.;
+            }
+            if(covered_face){
+                result = Hit(q,t,st);
+                if (t<=limit.x+0.00002) {break;}
+            }
         }
         candidates &= candidates-1u;
         if (candidates==0u) {break;}
@@ -152,7 +169,7 @@ fn cubes(pixel: vec2<f32>) -> vec4<f32> {
             if (any(vec3<u32>(cell)>=grid.size.xyz)) {break;}
         }
         if (word==0u) {break;}
-        best = cube_hit(vec3<f32>(anchor-cell)+residue,dir,side,word,vec2(travel-0.00002,end+0.00002));
+        best = cube_hit(vec3<f32>(anchor-cell)+residue,dir,side,word,cell,vec2(travel-0.00002,end+0.00002));
         if (best.q!=0u) {break;}
         travel = end;
         side = next==vec3(end);

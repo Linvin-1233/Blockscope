@@ -3,7 +3,11 @@
 struct OwnedHit { hit:Hit, owner:vec3<i32> }
 
 fn cluster_hit(packed:u32, start:RayStart, cell:vec3<i32>, side:vec3<bool>,
-               interval:vec2<f32>)->OwnedHit {
+               interval:vec2<f32>, resumed:bool)->OwnedHit {
+    if(TILED_CLUSTERS){
+        let pos=vec3<f32>(start.anchor-cell)+start.residue;
+        return OwnedHit(cube_hit(pos,camera.forward.xyz,side,packed,cell,interval),cell);
+    }
     var word=packed;
     var neighbors=0u;
     if(OPAQUE_BLOCKS && (packed&0x1000000u)!=0u){
@@ -11,7 +15,9 @@ fn cluster_hit(packed:u32, start:RayStart, cell:vec3<i32>, side:vec3<bool>,
         word=grid.words[row];
         neighbors=grid.words[row+1u];
     }
-    var own=(word&0xffffffu)!=0u && (neighbors&8192u)==0u;
+    // Mixed cells are nonzero direct model words. Specialize both ends of
+    // the loop so neither link decoding nor owner tie-breaking is reachable.
+    var own=!OPAQUE_BLOCKS || ((word&0xffffffu)!=0u && (neighbors&8192u)==0u);
     neighbors&=~8192u;
     var best=Hit(0u,interval.y,vec2(0.));
     var winner=cell;
@@ -22,7 +28,7 @@ fn cluster_hit(packed:u32, start:RayStart, cell:vec3<i32>, side:vec3<bool>,
         var axis_in=4u;
         var earlier=false;
         var slack=0.;
-        if(own){
+        if(!OPAQUE_BLOCKS || own){
             axis_in=select(select(2u,1u,side.y),0u,side.x);
             if(dot(vec3<u32>(side),vec3(1u))!=1u){axis_in=3u;}
         }else{
@@ -34,8 +40,12 @@ fn cluster_hit(packed:u32, start:RayStart, cell:vec3<i32>, side:vec3<bool>,
             slack=select(0.,0.000002,best.q!=0u);
         }
         let model=grid.size.w+(word&0xffffffu);
+        // A single-axis shell entry admits only coplanar front patches.
+        // Re-entry was already charged and clipped, but cannot hit a later plane.
+        if(!OPAQUE_BLOCKS && resumed && axis_in!=3u && (grid.words[model]>>31u)!=0u){break;}
         let local=vec3<f32>(start.anchor-source)+start.residue;
         let h=intersect(model,local,camera.forward.xyz,source,vec2(interval.x,best.t+slack),axis_in,earlier);
+        if(!OPAQUE_BLOCKS){return OwnedHit(h,cell);}
         if(own || (h.q!=0u && precedes(h,best,source,winner,earlier))){best=h;winner=source;}
         own=false;
     }
@@ -68,20 +78,24 @@ fn cluster_blocks(pixel:vec4<f32>)->vec4<f32> {
         if(word==0u || travel+start.enter>depth_limit+0.00002){break;}
         let exit_t=min(next.x,min(next.y,next.z));
         let lower=select(travel-0.00002,travel,resumed);
-        let best=cluster_hit(word,start,cell,side,vec2(lower,exit_t+0.00002));
+        let best=cluster_hit(word,start,cell,side,vec2(lower,exit_t+0.00002),resumed);
         let h=best.hit;
         let depth=start.enter+h.t;
         if(h.q!=0u && depth<=depth_limit){
+            let solid=OPAQUE_BLOCKS || ((grid.words[h.q+16u]>>16u)&3u)!=2u;
+            // A second glass hit forces replay; only its coverage matters here.
+            if(SURFACE && !solid){
+                sequence++;
+                if(sequence>1u){break;}
+            }
             let color=shade_hit(h,best.owner,pixel.xy);
-            if(OPAQUE_BLOCKS || ((grid.words[h.q+16u]>>16u)&3u)!=2u){
+            if(solid){
                 depth_limit=depth;
                 clip_normal=triple(h.q);
                 clip_point=grid.base.xyz+vec3<f32>(best.owner)+triple(h.q+3u);
                 return color;
             }
             if(SURFACE){
-                sequence++;
-                if(sequence>1u){break;}
                 accum=color;
                 surface_depth=depth;
             }else{
@@ -89,7 +103,7 @@ fn cluster_blocks(pixel:vec4<f32>)->vec4<f32> {
                 let key=glass_key(h,vec3(0),dir,h.coords.x-h.coords.y>=-0x1p-24);
                 insert_layer(color,key-dot(local,dir));
             }
-            if(h.t<exit_t-0.00003){
+            if(h.t<exit_t-0.00003 && (!TILED_CLUSTERS || dot(vec3<u32>(side),vec3(1u))!=1u)){
                 travel=max(h.t+0.00003,bitcast<f32>(bitcast<u32>(max(0.,h.t))+1u));
                 resumed=true;
                 continue;

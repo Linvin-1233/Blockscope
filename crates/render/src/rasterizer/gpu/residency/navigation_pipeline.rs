@@ -146,10 +146,46 @@ impl GridUpload {
                     .min(context.device.limits().max_storage_buffer_binding_size)
                     .min(context.device.limits().max_buffer_size);
                 let start = self.data.len();
-                if clusters.append(&mut self.data, header, origin, options.threads, limit) {
+                let tiled = !solid
+                    && session.scene.statistics.entities != 0
+                    && context
+                        .device
+                        .limits()
+                        .max_compute_invocations_per_workgroup
+                        >= 128
+                    && context.device.limits().max_compute_workgroup_size_x >= 128
+                    && cubes::mixed(&self.data, header);
+                if clusters.append(
+                    &mut self.data,
+                    header,
+                    origin,
+                    options.threads,
+                    limit,
+                    tiled,
+                ) {
+                    let end = self.data.len();
+                    if tiled
+                        && clusters::append_addresses(
+                            &mut self.data,
+                            header,
+                            limit.saturating_sub(projection::TILED_OVERHEAD),
+                            context.device.limits().max_compute_workgroups_per_dimension,
+                        )
+                    {
+                        let mode = Layers::TiledClusters;
+                        if let Some(cells) =
+                            upload_cells(context, &self.data, projection::TILE_BYTES)
+                            && let Some(p) = Preview::pipeline(context, false, true, false, mode)
+                        {
+                            self.clustered = Some((mode, p, cells));
+                            return Ok(extra.render_bounds);
+                        }
+                        self.data.truncate(end);
+                        self.data[header + 61] = 1;
+                    }
                     // The predicted pipeline may still be compiling. Stage
                     // the validated grid before joining the driver thread.
-                    if let Some(cells) = upload_cells(context, &self.data)
+                    if let Some(cells) = upload_cells(context, &self.data, 0)
                         && let Some(p) = Preview::pipeline(context, false, true, false, mode)
                         && self.data.len() as u64 * 4 + p.replay_bytes() <= limit
                     {
@@ -239,14 +275,18 @@ impl GridUpload {
 
 // Keep at most two small staging allocations live. Submit the next copy
 // before waiting on its predecessor; the first draw submits the final tail.
-pub(super) fn upload_cells(context: &backend::GpuContext, data: &[u32]) -> Option<wgpu::Buffer> {
+pub(super) fn upload_cells(
+    context: &backend::GpuContext,
+    data: &[u32],
+    scratch: u64,
+) -> Option<wgpu::Buffer> {
     const WINDOW: usize = 4 << 20;
     let device = &context.device;
     let bytes = bytemuck::cast_slice(data);
     let memory = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
     let cells = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("navigation voxels"),
-        size: bytes.len() as u64,
+        size: bytes.len() as u64 + scratch,
         mapped_at_creation: false,
         usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
     });
@@ -405,10 +445,7 @@ impl Preview {
         } else {
             include_str!("../shaders/drag_layers.wgsl")
         };
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("navigation"),
-            source: wgpu::ShaderSource::Wgsl(
-                [
+        let source = [
                     include_str!("../shaders/instance_common.wgsl"),
                     include_str!("../shaders/atlas.wgsl"),
                     include_str!("../shaders/opaque.wgsl"),
@@ -433,6 +470,7 @@ impl Preview {
                     } else {
                         "fn navigation_sample(r:vec4<u32>, uv:vec2<f32>)->vec4<f32>{return sample_rect(r,uv);}\n"
                     },
+                    include_str!("../shaders/drag_candidates.wgsl"),
                     include_str!("../shaders/drag_details.wgsl"),
                     include_str!("../shaders/drag_budget.wgsl"),
                     if metal {
@@ -441,6 +479,11 @@ impl Preview {
                         "const REPLAY_BATCH=2u;\n"
                     },
                     layers,
+                    if mode == Layers::Cubes || mode.clustered() {
+                        include_str!("../shaders/drag_cubes.wgsl")
+                    } else {
+                        ""
+                    },
                     if mode.clustered() {
                         include_str!("../shaders/drag_clusters.wgsl")
                     } else {
@@ -452,16 +495,24 @@ impl Preview {
                         ""
                     },
                     match mode {
-                        Layers::Cubes => include_str!("../shaders/drag_cubes.wgsl"),
                         Layers::Models => include_str!("../shaders/drag_models.wgsl"),
-                        Layers::MixedClusters => include_str!("../shaders/drag_clips.wgsl"),
+                        _ if mode.clips() => include_str!("../shaders/drag_clips.wgsl"),
                         _ if mode.sheets() => include_str!("../shaders/drag_sheets.wgsl"),
                         _ => "",
                     },
                 ]
-                .concat()
-                .into(),
-            ),
+                .concat();
+        #[cfg(windows)]
+        let snapshot = (mode == Layers::TiledClusters && nearest_only)
+            .then(|| pipeline_cache::Snapshot::open(context, &source))
+            .flatten();
+        #[cfg(windows)]
+        let cache = snapshot.as_ref().map(|s| &s.cache);
+        #[cfg(not(windows))]
+        let cache = None;
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("navigation"),
+            source: wgpu::ShaderSource::Wgsl(source.into()),
         });
         let mut entries = vec![wgpu::BindGroupLayoutEntry {
             binding: 0,
@@ -527,6 +578,10 @@ impl Preview {
                     f64::from(matches!(entry, "trace_mixed" | "trace_solids")),
                 ),
                 ("CLUSTERS", f64::from(mode.clustered())),
+                (
+                    "TILED_CLUSTERS",
+                    f64::from(mode == Layers::TiledClusters && nearest_only),
+                ),
                 ("PRECLIPPED", f64::from(entry == "trace_clips")),
                 ("DETAILS", f64::from(details)),
                 ("GLASS_DETAILS", f64::from(mode == Layers::Mixed)),
@@ -575,7 +630,7 @@ impl Preview {
                         constants: &constants(entry),
                         zero_initialize_workgroup_memory: false,
                     },
-                    cache: None,
+                    cache,
                 })
             };
             let entry = match mode {
@@ -583,7 +638,7 @@ impl Preview {
                 Layers::Models => "trace_models",
                 Layers::SolidClusters => "trace_solids",
                 Layers::CachedSheets if nearest_only => "trace_sheet_replay",
-                Layers::MixedClusters if nearest_only => "trace_clips",
+                _ if mode.clips() && nearest_only => "trace_clips",
                 _ if mode.replays() && nearest_only => "trace_replay",
                 _ => "trace_compute",
             };
@@ -591,25 +646,34 @@ impl Preview {
                 // Both kernels share the module and layout, but neither
                 // depends on the other's machine code. Join before drawing.
                 std::thread::scope(|scope| {
-                    let replay = std::thread::Builder::new().spawn_scoped(scope, || {
+                    // In the tiled path the surface shader is the long pole.
+                    // Compile the small binning pass on the replay worker.
+                    let replay = || {
                         let errors = CompileScope::new(device);
-                        errors.finish(create(entry))
-                    });
+                        let pipeline = create(entry);
+                        let early = (mode == Layers::TiledClusters)
+                            .then(|| projection::compile(context, mode, cache));
+                        errors.finish((pipeline, early))
+                    };
+                    let job = std::thread::Builder::new().spawn_scoped(scope, replay);
                     let ordered = create(match mode {
-                        Layers::MixedClusters => "trace_mixed",
+                        _ if mode.clips() => "trace_mixed",
                         _ if mode.sheets() => "trace_sheets",
                         _ => "trace_ordered",
                     });
-                    let prepass = projection::compile(context, Some(ordered), mode);
-                    let pipeline = match replay {
+                    let late = (mode != Layers::TiledClusters)
+                        .then(|| projection::compile(context, mode, cache));
+                    let (pipeline, early) = match job {
                         Ok(job) => job.join().expect("navigation compiler panicked")?,
-                        Err(_) => create(entry),
+                        Err(_) => replay()?,
                     };
+                    let mut prepass = early.or(late)?;
+                    prepass.ordered = Some(ordered);
                     Some(NavigationPipeline::Compute(pipeline, Some(prepass)))
                 })?
             } else {
                 let prepass = (nearest_only && mode.projected())
-                    .then(|| projection::compile(context, None, mode));
+                    .then(|| projection::compile(context, mode, cache));
                 NavigationPipeline::Compute(create(entry), prepass)
             }
         } else {
@@ -644,6 +708,11 @@ impl Preview {
                 },
             ))
         };
-        errors.finish(pipeline)
+        let pipeline = errors.finish(pipeline)?;
+        #[cfg(windows)]
+        if let Some(snapshot) = snapshot {
+            snapshot.publish();
+        }
+        Some(pipeline)
     }
 }

@@ -5,6 +5,11 @@ const QUEUE_BYTES: u64 = 4 * (1 + 65536);
 // one 128-row band at 4K. Keep in sync with CLIP_WORDS in drag_replay.
 const CLIP_BYTES: u64 = 4 * (1 + 6 * 524288);
 const DISPATCH_BYTES: u64 = 3 * 4;
+// A failure flag and 256² counters followed by 96 (coverage, leaf)
+// records per tile. The frame only clears the counters, never the records.
+const TILE_COUNTERS: u64 = 4 * (1 + 256 * 256);
+pub(super) const TILE_BYTES: u64 = TILE_COUNTERS + 8 * 96 * 256 * 256;
+pub(super) const TILED_OVERHEAD: u64 = TILE_BYTES + CLIP_BYTES + DISPATCH_BYTES;
 
 impl super::NavigationPipeline {
     pub(super) fn replay_bytes(&self) -> u64 {
@@ -214,6 +219,7 @@ pub(super) fn cache_culling(data: &mut [u32], header: usize) {
 #[derive(Clone)]
 pub(in super::super::super) struct Shaders {
     queue_bytes: u64,
+    tiled: bool,
     project: Option<wgpu::ComputePipeline>,
     pub(super) ordered: Option<wgpu::ComputePipeline>,
     size: Option<wgpu::ComputePipeline>,
@@ -221,8 +227,8 @@ pub(in super::super::super) struct Shaders {
 
 pub(super) fn compile(
     context: &super::backend::GpuContext,
-    ordered: Option<wgpu::ComputePipeline>,
     mode: super::Layers,
+    cache: Option<&wgpu::PipelineCache>,
 ) -> Shaders {
     let device = &context.device;
     let [x, y] = super::group(mode);
@@ -243,7 +249,7 @@ pub(super) fn compile(
                 ],
                 ..Default::default()
             },
-            cache: None,
+            cache,
         })
     };
     let indirect = context
@@ -251,15 +257,35 @@ pub(super) fn compile(
         .get_downlevel_capabilities()
         .flags
         .contains(wgpu::DownlevelFlags::INDIRECT_EXECUTION);
+    let tiled = mode == super::Layers::TiledClusters;
+    let project = if tiled {
+        let bins = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("navigation cluster tiles"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("../shaders/drag_bins.wgsl").into()),
+        });
+        Some(
+            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some("bin cluster leaves"),
+                layout: None,
+                module: &bins,
+                entry_point: Some("bin_leaves"),
+                compilation_options: Default::default(),
+                cache,
+            }),
+        )
+    } else {
+        mode.projected().then(|| pipeline("project_groups"))
+    };
     Shaders {
-        queue_bytes: if mode == super::Layers::MixedClusters {
+        queue_bytes: if mode.clips() {
             CLIP_BYTES
         } else {
             QUEUE_BYTES
         },
-        project: mode.projected().then(|| pipeline("project_groups")),
-        size: (indirect && ordered.is_some()).then(|| pipeline("size_replay")),
-        ordered,
+        tiled,
+        project,
+        size: (indirect && mode.replays()).then(|| pipeline("size_replay")),
+        ordered: None,
     }
 }
 
@@ -271,6 +297,7 @@ struct Indirect {
 
 pub(super) struct Pass {
     projection: Option<(wgpu::ComputePipeline, wgpu::BindGroup)>,
+    tiled: Option<wgpu::Buffer>,
     pub(super) jobs: Option<wgpu::Buffer>,
     indirect: Option<Indirect>,
     groups: u32,
@@ -347,6 +374,7 @@ impl Pass {
             });
         Some(Self {
             projection,
+            tiled: shaders.tiled.then(|| cells.clone()),
             jobs,
             indirect,
             groups,
@@ -378,6 +406,9 @@ impl Pass {
     pub(super) fn encode(&self, encoder: &mut wgpu::CommandEncoder) {
         if let Some(jobs) = &self.jobs {
             encoder.clear_buffer(jobs, 0, Some(4));
+        }
+        if let Some(grid) = &self.tiled {
+            encoder.clear_buffer(grid, grid.size() - TILE_BYTES, Some(TILE_COUNTERS));
         }
         if let Some((pipeline, inputs)) = &self.projection {
             let mut pass = encoder.begin_compute_pass(&Default::default());

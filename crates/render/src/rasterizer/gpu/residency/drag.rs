@@ -10,6 +10,9 @@ mod models;
 #[path = "navigation_pipeline.rs"]
 mod pipeline;
 pub(super) use pipeline::GridUpload;
+#[cfg(windows)]
+#[path = "pipeline_cache.rs"]
+mod pipeline_cache;
 #[path = "projection.rs"]
 pub(super) mod projection;
 #[path = "sheets.rs"]
@@ -648,14 +651,19 @@ impl UploadedGrid {
             .min(device.limits().max_buffer_size);
         let (layers, pipeline, projection_groups, cells) =
             if let Some((mode, pipeline, cells)) = grid.clustered.take() {
-                (mode, pipeline, 0, cells)
+                let groups = if mode == Layers::TiledClusters {
+                    grid.data[grid.header + 61].div_ceil(128)
+                } else {
+                    0
+                };
+                (mode, pipeline, groups, cells)
             } else {
                 let (mode, pipeline, groups) = grid.select_pipeline(context, limit, atlas)?;
                 (
                     mode,
                     pipeline,
                     groups,
-                    pipeline::upload_cells(context, &grid.data)?,
+                    pipeline::upload_cells(context, &grid.data, 0)?,
                 )
             };
         let GridUpload {
@@ -666,7 +674,7 @@ impl UploadedGrid {
             ..
         } = grid;
         let overview = data[7] == 0;
-        let bytes = data.len() as u64 * 4;
+        let bytes = cells.size();
         let cell_size = if overview {
             f32::from_bits(data[3]) as u32
         } else {
