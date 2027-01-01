@@ -71,11 +71,53 @@ fn local_versions_and_implicit_output() {
             out.status.success() && line.contains(expected) && line.contains("63x57"),
             "{line}"
         );
-        assert_eq!(line.lines().count(), 1);
+        assert_eq!(line.matches("Schematic").count(), 1);
+        assert!(line.contains("2x1x1, 1 block, 0 entities"), "{line}");
+        assert!(line.contains("Textures") && line.contains("Time") && line.contains(" ms"));
+        assert!(!line.contains("triangles:"));
     }
     let conflict = command.arg("--width").arg("63").output().unwrap();
     assert!(!conflict.status.success());
     assert!(String::from_utf8_lossy(&conflict.stderr).contains("--size"));
+}
+
+#[test]
+fn multi_view_summary_and_quiet_use_actual_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::write(root.join("sample.litematic"), support::basic_fixture()).unwrap();
+    let mut command = support::isolated_cli();
+    command.current_dir(root).args([
+        "sample.litematic",
+        "--size",
+        "64",
+        "--views",
+        "0,90",
+        "--assets",
+        ".",
+    ]);
+    let output = command.output().unwrap();
+    assert!(output.status.success());
+    let summary = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(summary.matches("Schematic").count(), 1);
+    assert_eq!(summary.matches("Time").count(), 1);
+    assert!(summary.contains("draw + save"));
+    for name in ["sample-yaw-0.png", "sample-yaw-90.png"] {
+        let len = root.join(name).metadata().unwrap().len();
+        let row = summary.lines().find(|row| row.contains(name)).unwrap();
+        assert!(row.contains(&format!("64x64, {len} B")), "{row}");
+    }
+    let warning = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        warning.contains("1 missing texture") && warning.contains("--verbose"),
+        "{warning}"
+    );
+    let quiet = command.arg("-q").output().unwrap();
+    assert!(quiet.status.success());
+    assert_eq!(quiet.stdout, b"sample-2-yaw-0.png\nsample-2-yaw-90.png\n");
+    assert!(String::from_utf8_lossy(&quiet.stderr).contains("1 missing texture"));
+    let none = command.arg("--no-file").output().unwrap();
+    assert!(none.status.success() && none.stdout.is_empty());
 }
 
 #[test]

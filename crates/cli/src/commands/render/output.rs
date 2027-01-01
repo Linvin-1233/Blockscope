@@ -95,8 +95,8 @@ pub(super) fn write_view_output(
     term_options: Option<&TerminalOptions>,
 ) -> Result<ViewResult, CliError> {
     let terminal = match term_options {
-        // JSON keeps stdout machine-readable, so graphics go to stderr immediately.
-        Some(term_options) if args.json => {
+        // JSON and quiet mode keep stdout machine-readable, so graphics go to stderr immediately.
+        Some(term_options) if args.json || args.quiet => {
             let bytes = encode_terminal(&output, term_options).map_err(CliError::from)?;
             let mut stderr = std::io::stderr();
             stderr

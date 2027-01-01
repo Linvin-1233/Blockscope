@@ -5,6 +5,7 @@ mod limits;
 mod output;
 #[cfg(windows)]
 mod placement;
+mod summary;
 mod terminal;
 mod textures;
 use output::{print_render_stats, view_output_path, write_view_output};
@@ -61,10 +62,9 @@ const DEFAULT_EDGE: u32 = 1024;
 
 fn parse_size(input: &str) -> Result<(u32, u32), String> {
     let dimension = |s: &str| {
-        s.parse::<u32>()
-            .ok()
-            .filter(|&v| v > 0)
-            .ok_or_else(|| "expected 1080p, 1440p, 4k, pixels or WIDTHxHEIGHT".to_owned())
+        s.parse::<u32>().ok().ok_or_else(|| {
+            "expected 1080p, 1440p, 4k, pixels or WIDTHxHEIGHT (33–4096 per side)".to_owned()
+        })
     };
     match input.to_ascii_lowercase().as_str() {
         "1080p" => Ok((1920, 1080)),
@@ -89,6 +89,9 @@ pub(crate) struct RenderArgs {
     /// 1080p, 1440p, 4k, square pixels or WIDTHxHEIGHT (default: 1024x1024).
     #[arg(long, value_parser = parse_size, conflicts_with_all = ["width", "height"])]
     size: Option<(u32, u32)>,
+    /// Print only saved paths, one per line.
+    #[arg(short, long, conflicts_with_all = ["json", "verbose"])]
+    quiet: bool,
     /// Show detailed timing and render statistics.
     #[arg(long)]
     verbose: bool,
@@ -276,7 +279,7 @@ pub(crate) fn run(mut args: RenderArgs) -> Result<(), CliError> {
         limits::validate(options, &args)?;
     }
 
-    let progress = Progress::new(args.json);
+    let progress = Progress::new(args.json || args.quiet);
 
     let parse_started = Instant::now();
     let parse_stage = progress.stage("Parsing scene");
@@ -294,13 +297,14 @@ pub(crate) fn run(mut args: RenderArgs) -> Result<(), CliError> {
     materials_stage.finish();
     #[cfg(feature = "diagnostics")]
     let materials_ms = material_start.elapsed().as_secs_f64() * 1000.;
+    let mut summary = summary::Summary::loaded(&scene, started);
     if use_dda {
         return dda::run(
             &args,
             &scene,
             &view_options[0],
             parse_ms,
-            started,
+            summary,
             &output_path,
             (materials, textures.label),
         );
@@ -333,6 +337,9 @@ pub(crate) fn run(mut args: RenderArgs) -> Result<(), CliError> {
     };
     let mut files = reserved.iter();
     let mut write_view = |output, render_ms, options: &RenderOptions| {
+        if view_count == 1 && !args.no_file && !show_terminal {
+            summary.save = Some(Instant::now());
+        }
         let stage = progress.stage(if args.no_file {
             "Displaying image"
         } else {
@@ -406,6 +413,7 @@ pub(crate) fn run(mut args: RenderArgs) -> Result<(), CliError> {
             prepared.prepare_views();
         }
         let mut mesh_ms = prepare_started.elapsed().as_secs_f64() * 1000.;
+        summary.draw = Instant::now();
         let mut last_image = None;
 
         if let Some(rows) = band_rows {
@@ -491,6 +499,7 @@ pub(crate) fn run(mut args: RenderArgs) -> Result<(), CliError> {
         for options in &mut view_options {
             options.render_bounds = prepared.render_bounds;
         }
+        summary.draw = Instant::now();
         if let Some(rows) = band_rows {
             let options = &view_options[0];
             let init_timing = Stage::new(preparation_timing, "renderer_init");
@@ -558,7 +567,8 @@ pub(crate) fn run(mut args: RenderArgs) -> Result<(), CliError> {
             .map_err(|e| CliError::input(format!("IO_ERROR: {e}")))?;
     }
     crate::note_ignored_block_entity_nbt(&mut report, args.limits.ignore_block_entity_nbt);
-    let total_ms = started.elapsed().as_secs_f64() * 1000.0;
+    let finished = Instant::now();
+    let total_ms = (finished - started).as_secs_f64() * 1000.0;
     if let Some(decision) = decision {
         decision.report(results[0].statistics.backend_used, stream_mesh);
     }
@@ -598,24 +608,14 @@ pub(crate) fn run(mut args: RenderArgs) -> Result<(), CliError> {
         }
     } else {
         crate::print_content_diagnostics(&report)?;
+        summary::missing(&report, args.verbose);
         if !args.verbose {
-            let paths = if args.no_file {
-                term_options.as_ref().map_or_else(
-                    || "no file".to_string(),
-                    |opts| format!("terminal ({})", opts.protocol.name()),
-                )
-            } else {
-                results
-                    .iter()
-                    .map(|view| view.path.display().to_string())
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            };
-            ui::outln!(
-                "output: {paths} | {}x{} | {total_ms:.1} ms | {}",
-                args.width,
-                args.height,
-                textures.label
+            summary.print(
+                &args,
+                results.iter().map(|v| v.path.as_path()),
+                term_options.as_ref(),
+                &textures.label,
+                finished,
             );
         } else {
             ui::outln!("textures: {}", textures.label);

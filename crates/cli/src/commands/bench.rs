@@ -321,7 +321,7 @@ fn print_timing(name: &str, summary: &TimingSummary) {
 
 /// Peak resident set size. Linux exposes it through `/proc`; macOS exposes it
 /// through `getrusage`; other platforms report nothing rather than guessing.
-fn peak_rss_bytes() -> Option<u64> {
+pub(super) fn peak_rss_bytes() -> Option<u64> {
     #[cfg(target_os = "linux")]
     {
         let status = std::fs::read_to_string("/proc/self/status").ok()?;

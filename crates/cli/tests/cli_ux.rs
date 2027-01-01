@@ -113,6 +113,7 @@ fn render_piped_has_no_progress() {
     let file = write_fixture(&basic_fixture());
     let path = file.path().to_str().unwrap();
     let assets = tempfile::tempdir().unwrap();
+    write_material_pack(assets.path());
     let output = run(&[
         path,
         "--assets",

@@ -250,6 +250,7 @@ fn main() -> ExitCode {
                     | "output"
                     | "size"
                     | "supersample"
+                    | "quiet"
                     | "client_jar"
                     | "resource_pack"
                     | "yaw"
