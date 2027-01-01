@@ -22,14 +22,12 @@ fn retain_sheet(sheet:Sheet){
 }
 fn trace_layers(pixel:vec4<f32>)->vec4<f32>{
     var background=vec4(0.);
-    var total=0u;
     loop {
         reset_batch();
         background=trace_batch(pixel);
         if(restart){restart=false;continue;}
         for(var i=0u;i<layers;i++){composite(load_sheet(i));}
-        total+=layers;
-        if(!overflow || (total%16u==0u && accum.a>=1.-0x1p-11) || work>32768u){break;}
+        if(!overflow || accum.a>=1.-0x1p-24 || work>32768u){break;}
     }
     return background;
 }

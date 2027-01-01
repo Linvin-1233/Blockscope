@@ -599,7 +599,13 @@ fn trace_blocks(pixel: vec4<f32>) -> vec4<f32> {
     }
     // A winning overhang may be one cell away on each axis.
     if(SHORT){_=charge(repeats+4u+u32(dot(abs(cell-start_cell),vec3<i32>(1))));}
-    if (final_hit.q!=0u) {background=shade_hit(final_hit,cell,pixel.xy);}
+    if (final_hit.q!=0u) {
+        if(DETAILS){
+            block_normal=triple(final_hit.q);
+            block_point=grid.base.xyz+vec3<f32>(cell)+triple(final_hit.q+3u);
+        }
+        background=shade_hit(final_hit,cell,pixel.xy);
+    }
     return background;
 }
 
@@ -611,6 +617,7 @@ fn reset_batch(){
 
 fn trace_batch(pixel:vec4<f32>)->vec4<f32>{
     depth_limit=1e30;
+    block_normal=vec3(0.);
     block_entry=0.;
     var roots=vec3(0u);
     var front=vec4(0.);
