@@ -179,6 +179,58 @@ mod tests {
     use std::io::Write;
 
     #[test]
+    fn invalid_block_after_exact_match_discards_the_full_read() {
+        // Dynamic tree: 'A' = 10, EOB = 11, length 258 = 0, distance 1 = 0.
+        // Follow the final match with EOB and reserved BTYPE=3.
+        let mut data = vec![31, 139, 8, 0, 0, 0, 0, 0, 0, 3];
+        let mut bit = 0;
+        let mut put = |value: u8, width: usize| {
+            for i in 0..width {
+                if bit == 0 {
+                    data.push(0);
+                }
+                *data.last_mut().unwrap() |= ((value >> i) & 1) << bit;
+                bit = (bit + 1) % 8;
+            }
+        };
+        put(4, 3);
+        put(29, 5);
+        put(1, 5);
+        put(14, 4);
+        for width in [0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 2] {
+            put(width, 3);
+        }
+        for code in 0..288 {
+            match code {
+                65 | 256 => put(3, 2),
+                285.. => put(1, 2),
+                _ => put(0, 1),
+            }
+        }
+        for _ in 0..(33 * CHUNK) % 258 {
+            put(1, 2);
+        }
+        for _ in 0..(33 * CHUNK) / 258 {
+            put(0, 2);
+        }
+        put(3, 2);
+        put(7, 3);
+        data.extend([0; 8]);
+        let mut original = MultiGzDecoder::new(data.as_slice());
+        let mut reader = Gzip::new(&data);
+        let mut buf = vec![0; CHUNK];
+        for _ in 0..32 {
+            assert_eq!(original.read(&mut buf).unwrap(), CHUNK);
+            assert_eq!(reader.fill(&mut buf, 0).unwrap(), CHUNK);
+        }
+        assert!(reader.runs.is_some());
+        let expected = original.read(&mut buf).unwrap_err();
+        let actual = reader.fill(&mut buf, 0).unwrap_err();
+        assert_eq!(actual.kind(), expected.kind());
+        assert_eq!(actual.to_string(), expected.to_string());
+    }
+
+    #[test]
     fn repeated_pages_keep_history_and_member_errors_at_the_same_read() {
         let mut encoder = flate2::GzBuilder::new()
             .filename("pages")
