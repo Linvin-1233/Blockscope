@@ -1,3 +1,10 @@
+## Viewer material passes
+
+- [x] Measure opaque shading and deferred transparency on seven 4K cases.
+  All 14 first frames matched `02272a6`. Discarded the replay prototype:
+  000001 took 21.28 ms on Vulkan and 18.70 ms on Metal. S4 also exceeded
+  both limits. The second stage repeated the opaque traversal on deferred rays.
+
 ## Viewer glass and depth
 
 - [x] B1: separated, overlapping large glass displays follow sample depth.
