@@ -4,7 +4,9 @@
 - [x] Isolate residual Vulkan costs with interleaved single-change runs.
 - [x] Restore the measured fast path and check the feasibility limits.
   The oversized-face restart cost persisted even on grids without such faces.
-- [ ] Verify that the shader cache separates oversized faces, ordinary faces and display glass.
+- [x] Verify that the shader cache separates oversized faces, ordinary faces and display glass.
+- [x] Restore visit accounting on block grids so zooming into a wall does not split the frame.
+- [x] Compare 81 Metal cases and 200 seeded scenes with the glass reference.
 - [ ] Run three-backend acceptance before trying continuation.
 
 - [x] A: specialize by material, reuse the prewarmed pipelines and compare 4K frames.

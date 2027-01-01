@@ -150,15 +150,11 @@ impl Preview {
                     "OVERSIZED",
                     f64::from(!matches!(mode, Layers::Dense | Layers::Standard)),
                 ),
+                // A dense block ray may skip hundreds of empty cells before
+                // its first model. Charge visits, not the length of that gap.
                 (
                     "DENSE_GRID",
-                    f64::from(
-                        matches!(
-                            mode,
-                            Layers::Dense | Layers::Oversized | Layers::OpaqueDetails
-                        ) && !sparse
-                            && !deep,
-                    ),
+                    f64::from(mode == Layers::OpaqueDetails && !sparse && !deep),
                 ),
                 ("ROLLING", f64::from(rolling)),
                 ("METAL_DENSE", f64::from(metal && rolling)),
