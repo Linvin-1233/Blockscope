@@ -459,7 +459,7 @@ impl StreamingRenderer<'_> {
                 };
                 let y = strip * rows;
                 for x in (0..w).step_by(rows) {
-                    (packet.span, packet.radius) = g.space.at(x / rows, strip);
+                    (packet.span, packet.radius, packet.sky) = g.space.at(x / rows, strip);
                     if packet.span[0] >= packet.span[1]
                         && g.entities.is_none()
                         && g.overhangs.is_none()

@@ -29,6 +29,7 @@ impl Packet {
         let r: Point = std::array::from_fn(|j| span(right[j], up[j]) + radius[j] - 0.5 + g.margin);
         let mut min = g.scene.bounds.min;
         let mut end = g.scene.bounds.max_exclusive;
+        end[1] -= i64::from(self.sky);
         min[a] = self.span[0];
         end[a] = self.span[1];
         let mut near = f64::NEG_INFINITY;

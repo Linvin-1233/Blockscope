@@ -7,7 +7,8 @@ use blockscope_scene::Region;
 pub(super) struct Space {
     across: usize,
     spans: Vec<[u32; 2]>,
-    radii: Vec<[u8; 3]>,
+    radii: Vec<u16>,
+    sky: Vec<u8>,
     intervals: Vec<[i64; 2]>,
     base: i64,
 }
@@ -22,7 +23,8 @@ impl Space {
         let base = g.scene.bounds.min[g.axis];
         let mut spans = vec![[u32::MAX, 0]; across * down];
         let mut intervals = Vec::new();
-        let mut radii = vec![[0u8; 3]; across * down];
+        let mut radii = vec![0u16; across * down];
+        let mut sky = vec![0u8; across * down];
         for (r, mask) in g.scene.regions.iter().zip(masks) {
             if r.used_palette().all(|(_, s)| s.is_air()) {
                 continue;
@@ -59,14 +61,20 @@ impl Space {
                 let xs = range(0, g.camera.right(), across);
                 let l = (min[a] - base) as u32;
                 let h = (hi[a] - base) as u32;
+                let empty = (g.scene.bounds.max_exclusive[1] - hi[1]).min(255) as u8;
                 for y in range(1, g.camera.up(), down) {
                     let start = y * across;
+                    for v in &mut sky[start + xs.start..start + xs.end] {
+                        *v = (*v).max(!empty);
+                    }
                     if pad != [0.; 3] {
-                        let bytes = pad.map(|v| (v * 255.).ceil() as u8);
+                        // Round each extent outwards, leaving a byte per packet
+                        // for the guaranteed empty layers above its highest brick.
+                        let bytes = pad.map(|v| (v * 31.).ceil() as u16);
                         for r in &mut radii[start + xs.start..start + xs.end] {
-                            for j in 0..3 {
-                                r[j] = r[j].max(bytes[j]);
-                            }
+                            *r = (*r & 31).max(bytes[0])
+                                | (*r & (31 << 5)).max(bytes[1] << 5)
+                                | (*r >> 10).max(bytes[2]) << 10;
                         }
                     }
                     for slot in &mut spans[start + xs.start..start + xs.end] {
@@ -105,16 +113,18 @@ impl Space {
         Self {
             spans,
             radii,
+            sky,
             across,
             intervals: union,
             base,
         }
     }
-    pub(super) fn at(&self, x: usize, y: usize) -> ([i64; 2], Point) {
+    pub(super) fn at(&self, x: usize, y: usize) -> ([i64; 2], Point, u8) {
         let i = x + self.across * y;
         (
             self.spans[i].map(|v| self.base + i64::from(v)),
-            self.radii[i].map(|v| 0.50001 + f64::from(v) / 255.),
+            [0, 5, 10].map(|n| 0.50001 + f64::from((self.radii[i] >> n) & 31) / 31.),
+            !self.sky[i],
         )
     }
     #[inline]
@@ -173,11 +183,18 @@ fn occupied(r: &Region, chunks: &[u64], emit: &mut impl FnMut(Pos, Pos)) {
                         }
                         while mask != 0 {
                             let b = mask.trailing_zeros();
-                            mask &= mask - 1;
                             let p: Pos = std::array::from_fn(|a| {
                                 pos[a] + 4 * i64::from([b % 4, b / 16, b / 4 % 4][a])
                             });
-                            emit(p, p.map(|v| v + 4));
+                            // A full horizontal slice has one top height.
+                            let slice = 0xffffu64 << (b & !15);
+                            if mask & slice == slice {
+                                mask ^= slice;
+                                emit(p, [p[0] + 16, p[1] + 4, p[2] + 16]);
+                            } else {
+                                mask &= mask - 1;
+                                emit(p, p.map(|v| v + 4));
+                            }
                         }
                     }
                 }
