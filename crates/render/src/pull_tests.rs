@@ -155,6 +155,66 @@ fn transparent_sheet_does_not_reorder_crossing_glass() {
 }
 
 #[test]
+fn center_billboard_keeps_a_subpixel_front_without_widening_it_with_side_faces() {
+    use nbt::*;
+    let (_dir, materials) = glass_pack(128);
+    let mut data = string("id", "minecraft:block_display");
+    data.extend(string("billboard", "center"));
+    data.extend(double_list("Pos", &[1.995, 1.995, 1.]));
+    data.extend(compound(
+        "block_state",
+        &string("Name", "minecraft:red_stained_glass"),
+    ));
+    data.extend(compound(
+        "transformation",
+        &float_list("scale", &[0.01, 0.01, 1.]),
+    ));
+    let region = region_with_palette_and_lists(
+        "r",
+        [0; 3],
+        [4; 3],
+        None,
+        &[palette_entry("minecraft:air")],
+        &[0; 2],
+        &RegionLists {
+            entities: vec![compound_payload(&data)],
+            ..Default::default()
+        },
+    );
+    let bytes = litematic(7, None, 3465, &[], &[region]);
+    let scene = blockscope_core::LitematicFile::parse_for_render(
+        &bytes,
+        &Default::default(),
+        &Default::default(),
+    )
+    .unwrap()
+    .into_scene()
+    .unwrap();
+    let prepared = blockscope_entity_mesh::prepare_scene_stream(
+        &scene,
+        Some(&materials),
+        &MeshLimits::default(),
+        Default::default(),
+    )
+    .unwrap();
+    let options = RenderOptions {
+        width: 65,
+        height: 65,
+        padding: 0.,
+        yaw: 0.,
+        elevation: 0.,
+        supersample: 1,
+        ..Default::default()
+    };
+    let (image, _) = StreamingRenderer::pull_prepared(&options, &prepared, None).unwrap();
+    // The 0.1625-pixel square covers just the center sample. Its depth is invisible.
+    for (i, pixel) in image.rgba.chunks_exact(4).enumerate() {
+        let (x, y) = (i % 65, i / 65);
+        assert_eq!(pixel[3] != 0, (x, y) == (32, 32), "{x},{y}");
+    }
+}
+
+#[test]
 fn foreground_sheet_survives_display_instancing() {
     use nbt::*;
     let display = |name, pos: [f64; 3], scale| {
