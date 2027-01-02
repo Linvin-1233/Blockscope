@@ -136,9 +136,9 @@ impl Packet {
                         break;
                     }
                     if d[a].abs() == 1. && radius[a] <= 0.50001 {
-                        self.flush(g, -nearest + g.margin + 0.00001);
+                        self.flush(g, -nearest + g.margin + 0.00001, s);
                     } else if z & 3 == 0 {
-                        self.flush(g, -nearest + 3. * radius.iter().sum::<f64>());
+                        self.flush(g, -nearest + 3. * radius.iter().sum::<f64>(), s);
                     }
                 } else if nearest > far || (self.remaining == 0 && nearest > self.limit + 0.00001) {
                     break;

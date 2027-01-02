@@ -235,7 +235,7 @@ impl Packet {
                     s.cells = before;
                 }
             }
-            self.flush(g, f64::NEG_INFINITY);
+            self.flush(g, f64::NEG_INFINITY, s);
             std::mem::swap(&mut self.projected, &mut self.replay_cache);
             self.reverse = false;
         }
