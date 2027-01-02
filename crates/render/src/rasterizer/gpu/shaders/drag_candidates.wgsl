@@ -24,9 +24,15 @@ fn select_tile(xy:vec2<u32>, tail:u32, clip:f32)->bool {
     tile_count=count;
     let required=(1u<<(xy.x&7u))|(256u<<(xy.y&7u));
     let z=u32(clamp(clip*16.+32768.,0.,65535.));
-    for(var i=0u;i<count;i+=8u){
+    // Keep the mixed pass's shorter batches. The opaque pipeline can issue
+    // more independent coverage reads without the live transparency state.
+    let batch=select(8u,16u,OPAQUE_BLOCKS);
+    for(var i=0u;i<count;i+=batch){
         let at=tile_base+2u*i;
-        let bits=covered(at,required,z)|(covered(at+8u,required,z)<<4u);
+        var bits=covered(at,required,z)|(covered(at+8u,required,z)<<4u);
+        if(OPAQUE_BLOCKS){
+            bits|=(covered(at+16u,required,z)<<8u)|(covered(at+24u,required,z)<<12u);
+        }
         tile_mask[i>>5u]|=bits<<(i&31u);
     }
     return true;
@@ -34,7 +40,7 @@ fn select_tile(xy:vec2<u32>, tail:u32, clip:f32)->bool {
 
 // The screen and depth masks only reject misses. Check the original slabs
 // against the latest depth before doing any triangle work. Bits are consumed
-// in increasing order, so stale slots in the final eight can never be used.
+// in increasing order, so stale slots in the final batch can never be used.
 fn tile_leaf(end:u32, origin:vec3<f32>, inv:vec3<f32>, slack:vec3<f32>, clip:f32)->vec2<u32> {
     while(any(tile_mask!=vec3(0u))){
         let k=select(select(1u,2u,tile_mask.y==0u),0u,tile_mask.x!=0u);

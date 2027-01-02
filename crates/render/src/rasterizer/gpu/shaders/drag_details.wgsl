@@ -27,29 +27,60 @@ fn component3(v:vec3<f32>, a:u32)->f32 {
     return select(select(v.x,v.y,a==1u),v.z,a==2u);
 }
 
-// Compact trees contain only fixed, opaque runs. Visit internal nodes
-// together and settle the lane's budget even on a long run of misses.
+fn cluster_step(node:u32, origin:vec3<f32>, inv:vec3<f32>, slack:vec3<f32>, visible:u32)->vec2<u32>{
+    let a=(triple(node)-origin-vec3(0.0005))*inv;
+    let b=(triple(node+3u)-origin+vec3(0.0005))*inv;
+    let near=min(a,b)-slack;
+    let far=max(a,b)+slack;
+    let enter=max(near.x,max(near.y,near.z));
+    let exit=min(depth_limit,min(far.x,min(far.y,far.z)));
+    let link=pair(node+6u);
+    let back=OPAQUE_BLOCKS & (((link.y>>8u)&visible)==0u);
+    let miss=back | (enter>exit);
+    return vec2(select(node+8u,link.x,miss),select(link.y&255u,0u,miss));
+}
+
+// Amortize the loop over two nodes, without crossing a leaf, the tree
+// boundary or the lane's accounting boundary between steps.
 fn next_leaf(start:u32, end:u32, origin:vec3<f32>, inv:vec3<f32>,
              slack:vec3<f32>, pending:u32, visible:u32)->vec3<u32> {
-    var node=start;
-    var count=0u;
+    var cursor=vec2(start,0u);
     var visits=pending;
-    while(node<end && visits<128u){
+    while((cursor.x<end) & (visits<128u)){
+        cursor=cluster_step(cursor.x,origin,inv,slack,visible);
         visits++;
-        let a=(triple(node)-origin-vec3(0.0005))*inv;
-        let b=(triple(node+3u)-origin+vec3(0.0005))*inv;
-        let near=min(a,b)-slack;
-        let far=max(a,b)+slack;
-        let enter=max(near.x,max(near.y,near.z));
-        let exit=min(depth_limit,min(far.x,min(far.y,far.z)));
-        let link=pair(node+6u);
-        let back=OPAQUE_BLOCKS && ((link.y>>8u)&visible)==0u;
-        let miss=back | (enter>exit);
-        node=select(node+8u,link.x,miss);
-        count=select(link.y&255u,0u,miss);
-        if(count!=0u){break;}
+        if((cursor.y!=0u) | (cursor.x>=end) | (visits>=128u)){break;}
+        cursor=cluster_step(cursor.x,origin,inv,slack,visible);
+        visits++;
+        if(cursor.y!=0u){break;}
     }
-    return vec3(node,count,visits);
+    return vec3(cursor,visits);
+}
+
+// Mixed capture groups at most six faces. Issue the normal loads together,
+// clamping short runs to their last normal, then discard the padding bits.
+fn front_mask(faces:u32,count:u32,dir:vec3<f32>)->u32 {
+    let last=faces+15u*count;
+    var front=u32(dot(triple(faces+15u),dir)<0.);
+    front|=select(0u,2u,dot(triple(min(faces+30u,last)),dir)<0.);
+    front|=select(0u,4u,dot(triple(min(faces+45u,last)),dir)<0.);
+    front|=select(0u,8u,dot(triple(min(faces+60u,last)),dir)<0.);
+    front|=select(0u,16u,dot(triple(min(faces+75u,last)),dir)<0.);
+    front|=select(0u,32u,dot(triple(min(faces+90u,last)),dir)<0.);
+    return front & ((1u<<count)-1u);
+}
+
+// Negate the same rounded diagonal value for the second half. Keep its
+// own interpolant inside the triangle to avoid shifting texture samples.
+fn second_triangle(delta:vec3<f32>,dir:vec3<f32>,diagonal:vec3<f32>,v:vec3<f32>,side:f32)->vec3<f32>{
+    let p=cross(dir,v);
+    let det=dot(diagonal,p);
+    if(det==0.){return vec3(-1.);}
+    let boundary=-side/det;
+    if(boundary<0.){return vec3(-1.);}
+    let h=cross(delta,diagonal);
+    let t=dot(dir,h)/det;
+    return vec3(dot(delta,p)/det,select(t,boundary,t<0.),dot(v,h)/det);
 }
 
 fn detail_tree(pixel:vec2<f32>, start:u32, end:u32, glass:bool)->vec4<f32> {
@@ -155,7 +186,16 @@ fn detail_tree(pixel:vec2<f32>, start:u32, end:u32, glass:bool)->vec4<f32> {
             node+=25u*count;
         }
         if(!CLUSTERS && !charge(count*4u)){break;}
-        for(var j=0u;j<count;j++) {
+        // Binning changes how we find a leaf, not how it was captured.
+        // Opaque glyph runs can have nine faces sharing one normal.
+        let boxes=TILED_CLUSTERS && !OPAQUE_BLOCKS;
+        var remaining=0u;
+        if(boxes){remaining=front_mask(faces,count,dir);}
+        var linear=0u;
+        while(select(linear<count,remaining!=0u,boxes)){
+            let j=select(linear,firstTrailingBit(remaining),boxes);
+            linear++;
+            remaining&=remaining-1u;
             let q=faces+select(25u,15u,CLUSTERS)*j;
             let style=select(q+18u,material+6u*j,CLUSTERS);
             let translation=select(triple(q),placement,instanced || CLUSTERS);
@@ -176,7 +216,11 @@ fn detail_tree(pixel:vec2<f32>, start:u32, end:u32, glass:bool)->vec4<f32> {
                 }
                 n=frame*n;
             }
-            if(dot(n,dir)>=0.){continue;}
+            if(!boxes && dot(n,dir)>=0.){
+                // Only equal-normal text runs can exceed the six-face cap.
+                if(CLUSTERS && count>6u){break;}
+                continue;
+            }
             let base=translation-camera.center.xyz;
             var packed_order=j | 0xc0000000u;
             if(!CLUSTERS){packed_order=grid.words[q+24u];}
@@ -242,19 +286,15 @@ fn detail_tree(pixel:vec2<f32>, start:u32, end:u32, glass:bool)->vec4<f32> {
                     t=dot(dir,h)/first_det;
                     advance=dot(diagonal,h)/first_det;
                 }
-                if(first_det==0. || min(1.-s-t,min(s,t))<0.){
-                    k=1u;
-                    let p=cross(dir,v3-v0);
-                    let det=dot(diagonal,p);
-                    if(det==0.){continue;}
-                    // Negate the same rounded edge value for triangle two.
-                    let boundary=-side/det;
-                    if(boundary<0.){continue;}
-                    let h=cross(delta,diagonal);
-                    s=dot(delta,p)/det;
-                    t=dot(dir,h)/det;
-                    t=select(t,boundary,t<0.);
-                    advance=dot(v3-v0,h)/det;
+                // Evaluate both candidates together for fixed clusters. General
+                // displays only need the second test when the first misses.
+                let second=first_det==0. || min(1.-s-t,min(s,t))<0.;
+                if(CLUSTERS || second){
+                    let hit=second_triangle(delta,dir,diagonal,v3-v0,side);
+                    k=u32(second);
+                    s=select(s,hit.x,second);
+                    t=select(t,hit.y,second);
+                    advance=select(advance,hit.z,second);
                 }
             }
             {

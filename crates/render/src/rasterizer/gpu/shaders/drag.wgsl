@@ -36,9 +36,11 @@ fn uv_at(i: u32) -> vec2<f32> {
     return vec2<f32>(vec2((p << 16u) >> 16u, p >> 16u)) / UV_SCALE;
 }
 
+// No fluid masks in a cluster grid. This tag has neither the link nor AO bit.
+fn cluster_air(word:u32)->bool {return (word>>24u)==126u;}
 // Only called for a registered owner or a culling/AO neighbour of one.
 // The one-cell halo contains the entire stencil, including edge diagonals.
-fn voxel(c: vec3<i32>) -> u32 {
+fn voxel_word(c: vec3<i32>) -> u32 {
     let p = vec3<u32>(c);
     if (ROWS) {
         let q=p-1u;
@@ -57,6 +59,11 @@ fn voxel(c: vec3<i32>) -> u32 {
         return in_tile(p,address);
     }
     return grid.words[p.x + grid.size.x * (p.y + grid.size.y * p.z)];
+}
+
+fn voxel(c: vec3<i32>) -> u32 {
+    let word=voxel_word(c);
+    return select(word,0u,CLUSTERS && cluster_air(word));
 }
 
 fn axis(face: u32) -> vec3<i32> {
@@ -80,14 +87,16 @@ fn lighting(cell: vec3<i32>, code: u32, st: vec2<f32>) -> f32 {
     let center = cell + axis(f) * select(-1,1,(f&1u)!=0u);
     let u = select(vec3(1,0,0),vec3(0,0,1),f>=4u);
     let v = select(vec3(0,1,0),vec3(0,0,1),f<2u);
-    let a = voxel(center-u)>>31u;
-    let b = voxel(center+u)>>31u;
-    let c = voxel(center-v)>>31u;
-    let d = voxel(center+v)>>31u;
-    let levels = vec4(corner_ao(a,c,voxel(center-u-v)>>31u),
-                      corner_ao(b,c,voxel(center+u-v)>>31u),
-                      corner_ao(a,d,voxel(center-u+v)>>31u),
-                      corner_ao(b,d,voxel(center+u+v)>>31u));
+    // Air boxes have a clear occluder bit. No need to decode their runs
+    // or test the tag at each of the eight AO neighbours.
+    let a = voxel_word(center-u)>>31u;
+    let b = voxel_word(center+u)>>31u;
+    let c = voxel_word(center-v)>>31u;
+    let d = voxel_word(center+v)>>31u;
+    let levels = vec4(corner_ao(a,c,voxel_word(center-u-v)>>31u),
+                      corner_ao(b,c,voxel_word(center+u-v)>>31u),
+                      corner_ao(a,d,voxel_word(center-u+v)>>31u),
+                      corner_ao(b,d,voxel_word(center+u+v)>>31u));
     let p = probes & vec4(3u);
     // Select four corners in parallel without dynamically indexing a local array.
     let right = (p & vec4(1u)) != vec4(0u);

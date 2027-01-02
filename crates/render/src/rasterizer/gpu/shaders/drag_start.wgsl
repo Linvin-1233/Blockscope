@@ -10,6 +10,23 @@ fn boundary_times(cell:vec3<i32>, anchor:vec3<i32>, residue:vec3<f32>,
     return select((vec3<f32>(edge) - residue) * inv, vec3(1e30), parallel);
 }
 
+struct AirExit { edge:vec3<f32>, side:vec3<bool>, travel:f32 }
+
+// Fold the ray into the positive octant. Only short grids (<=1024 planes)
+// use these boxes. At a transverse edge floor(pos) can choose the wrong side
+// of a tie; compare the nearest plane with the original DDA time instead.
+fn leave_air(edge:vec3<f32>, runs:vec3<u32>, origin:vec3<f32>,
+             inverse:vec3<f32>, dir:vec3<f32>)->AirExit {
+    let border=edge+vec3<f32>(runs);
+    let far_t=(border-origin)*inverse;
+    let travel=min(far_t.x,min(far_t.y,far_t.z));
+    let plane=round(origin+abs(dir)*travel);
+    let times=(plane-origin)*inverse;
+    let side=(times==vec3(travel)) & (plane>=edge);
+    let next=clamp(plane+vec3<f32>(times<=vec3(travel)),edge,border+1.);
+    return AirExit(next,side,travel);
+}
+
 struct RayStart {
     valid: bool, enter: f32, cell: vec3<i32>, anchor: vec3<i32>, residue: vec3<f32>,
     inv: vec3<f32>, parallel: vec3<bool>, side: vec3<bool>
