@@ -3374,3 +3374,6 @@ alpha. The remote workspace check, build, and GPU-feature Clippy passed.
 - [x] Compare decoded pixels, time and RSS with the terrain branch and audit pre-merge timings.
 - [x] Keep phase candidates local across edits, shared views and cutout projections.
 - [x] Evaluate interior air skipping and compare final CPU output, work, time and RSS.
+- [ ] Keep transparent prefix certification local to the contributing entities.
+- [ ] Cull hidden opaque display surfaces before per-sample work.
+- [ ] Reduce exact deep entity replay cost and compare pixels, time and peak memory.
