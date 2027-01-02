@@ -84,6 +84,63 @@ fn write_error(path: &Path, error: std::io::Error) -> CliError {
     CliError::input(format!("IO_ERROR: {}: {error}", path.display()))
 }
 
+pub(super) fn write_batches(
+    path: PathBuf,
+    options: &RenderOptions,
+    prepared: &blockscope_entity_mesh::PreparedSceneStream,
+    progress: blockscope_mesh::PageProgress<'_>,
+) -> Result<ViewResult, CliError> {
+    use blockscope_render::{StreamingRenderer, band::RowSink};
+    use std::io::Seek;
+
+    // Rendering can still fail after emitting rows. Rename only regular
+    // files; opening a link or device must keep the destination itself.
+    let direct = path.symlink_metadata().is_ok_and(|m| !m.is_file());
+    let io = |e| write_error(&path, e);
+    let mut stage = if direct {
+        tempfile::NamedTempFile::new()
+    } else {
+        let dir = path.parent().unwrap_or(Path::new("."));
+        tempfile::Builder::new().make_in(dir, |p| File::create_new(p))
+    }
+    .map_err(io)?;
+    let start = Instant::now();
+    let mut encode = std::time::Duration::ZERO;
+    let mut writer = BufWriter::with_capacity(128 * 1024, stage.as_file_mut());
+    let mut sink = crate::still_png::Bands::new(&mut writer, options.width, options.height)
+        .map_err(crate::still_png::staging)?;
+    let (statistics, _) =
+        StreamingRenderer::pull_rows(options, prepared, Some(progress), |rows: &[u8]| {
+            let t = Instant::now();
+            crate::still_png::write_batch(&mut sink, rows, options.threads)?;
+            encode += t.elapsed();
+            Ok(())
+        })?;
+    let render_ms = (start.elapsed() - encode).as_secs_f64() * 1000.;
+    sink.finish()?;
+    writer.flush().map_err(io)?;
+    drop(writer);
+    if direct {
+        stage.rewind().map_err(io)?;
+        std::io::copy(&mut stage, &mut File::create(&path).map_err(io)?).map_err(io)?;
+    } else {
+        stage.persist(&path).map_err(|e| io(e.error))?;
+    }
+    Ok(ViewResult {
+        path,
+        statistics,
+        width: options.width,
+        height: options.height,
+        yaw: options.yaw,
+        elevation: options.elevation,
+        lighting: options.lighting,
+        background: options.background,
+        render_ms,
+        png_ms: start.elapsed().as_secs_f64() * 1000. - render_ms,
+        terminal: None,
+    })
+}
+
 /// Emit one view to the terminal and/or PNG and drop its RGBA buffer.
 pub(super) fn write_view_output(
     output: RenderOutput,

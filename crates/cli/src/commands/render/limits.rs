@@ -21,7 +21,7 @@ pub(super) fn is_size_limit(message: &str) -> bool {
 
 pub(super) fn buffer_limit(mode: &str) -> CliError {
     CliError::input(format!(
-        "OUTPUT_TOO_LARGE: {mode} needs a full image in memory (limit 33,554,432 samples). Use --size 8k --supersample 1 or the default CPU stream (--backend cpu --stream-mesh on without --quantize-mesh)."
+        "OUTPUT_TOO_LARGE: {mode} needs a full image in memory (limit 33,554,432 samples). Use --size 8k --supersample 1 or default CPU PNG output (--backend cpu --stream-mesh on without --quantize-mesh, --terminal or --no-file)."
     ))
 }
 
@@ -30,6 +30,11 @@ pub(super) fn large(options: &RenderOptions) -> bool {
         || options.width.max(options.height) > RenderOptions::MAX_DIMENSION)
         && u64::from(options.internal_width()) * u64::from(options.internal_height())
             > RenderOptions::default().max_supersampled_pixels
+}
+
+pub(super) fn batch_output(options: &RenderOptions) -> bool {
+    u64::from(options.width) * u64::from(options.height)
+        > RenderOptions::default().max_supersampled_pixels
 }
 
 pub(super) fn check_band(options: &RenderOptions, rows: u32) -> Result<(), CliError> {
@@ -49,6 +54,7 @@ pub(super) fn validate(
     options: &mut RenderOptions,
     args: &mut RenderArgs,
     single_png: bool,
+    terminal: bool,
 ) -> Result<(), CliError> {
     let min = 2 * options.padding as u32 + 1;
     let max = RenderOptions::MAX_STILL_DIMENSION;
@@ -64,13 +70,15 @@ pub(super) fn validate(
         )));
     }
     if !args.limits.force_limits {
-        // The CPU pull renderer resolves small tiles straight into the final RGBA image.
-        // CPU bands allocate sample buffers only for the active rows.
+        // Pull and band output only retain active rows.
         options.max_pixels = u64::from(max).pow(2);
         options.max_supersampled_pixels = (u64::from(max) * 4).pow(2);
     }
     options.validate()?;
     if large(options) {
+        if batch_output(options) && (terminal || args.no_file) {
+            return Err(buffer_limit("Terminal or --no-file output"));
+        }
         if options.backend == RenderBackend::Gpu {
             return Err(buffer_limit("The GPU backend"));
         }
@@ -80,6 +88,12 @@ pub(super) fn validate(
             }
             // Keep the requested mesh, but only one band of samples.
             args.band_rows = Some(64);
+        }
+        if args.mesh.quantize_mesh
+            && args.band_rows.is_none()
+            && args.selection.pixel_budget_mib.is_none()
+        {
+            return Err(buffer_limit("--quantize-mesh"));
         }
         options.backend = RenderBackend::Cpu;
     }
