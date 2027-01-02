@@ -629,9 +629,16 @@ impl<'a> Index<'a> {
 impl Scratch {
     // Wide triangles cross many packets. Keep one projection per replayed
     // triangle and borrow it from each worker only when its prefix overflows.
-    pub(super) fn prepare<'a, 'b>(&self, g: &'a Grid<'b>) -> Vec<Option<&'a deep::Face<'b>>> {
+    pub(super) fn prepare<'a, 'b>(
+        &self,
+        g: &'a Grid<'b>,
+        upper: f64,
+    ) -> Vec<Option<&'a deep::Face<'b>>> {
+        // Pending is sorted by nearest depth. Reverse terrain slices can
+        // only lower the upper bound, leaving the entire suffix behind.
         self.pending
             .iter()
+            .take_while(|&&(near, _, _)| near <= upper)
             .map(|&(_, _, id)| {
                 let index = g.entities.as_ref().unwrap();
                 let r = index.regular.get(id)?;
@@ -693,10 +700,7 @@ impl Scratch {
                 hit.depth
             },
         );
-        for (&(near, seq, id), face) in self.pending.iter().zip(prepared) {
-            if near > hi {
-                break;
-            }
+        for (&(_, seq, id), face) in self.pending.iter().zip(prepared) {
             let t = index.triangle(&self.local, id);
             if !large && !(t.depth_key > lo && t.depth_key <= hi) {
                 continue;

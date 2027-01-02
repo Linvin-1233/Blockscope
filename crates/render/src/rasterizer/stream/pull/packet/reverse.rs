@@ -147,7 +147,7 @@ impl Tail {
 }
 impl Packet {
     pub(super) fn flush(&mut self, g: &Grid, limit: f64, _stats: &mut Stats) {
-        let prepared = self.scratch.prepare(g);
+        let prepared = self.scratch.prepare(g, self.upper);
         #[cfg(test)]
         {
             _stats.projections += prepared.len() as u64;
