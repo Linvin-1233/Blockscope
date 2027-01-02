@@ -157,35 +157,42 @@ fn detail_tree(pixel:vec2<f32>, start:u32, end:u32, glass:bool)->vec4<f32> {
                 if(local[b]*other[b]>0. || local[c]*other[c]>0.){continue;}
                 st=vec2(local[b],local[c])/vec2(v1[b]-v0[b],v3[c]-v0[c]);
             }
-            // Both triangles start at v0. Evaluate their shared edge once:
-            // the second triangle's numerator is exactly the negative of
-            // the first's, including after rounding. Give ties to the first.
-            let diagonal=v2-v0;
-            let edge=cross(dir,diagonal);
-            let side=select(dot(delta,edge),st.x-st.y,rect);
-            let first_det=dot(v1-v0,edge);
-            let k=u32(select(first_det==0. || (side!=0. && (side<0.)!=(first_det<0.)),side<0.,rect));
+            // A folded projection can put both triangles on the same side
+            // of the diagonal. Only a complete hit owns the sample.
+            var k=0u;
+            var s=st.x-st.y;
+            var t=st.y;
+            if(rect){
+                if(s<0.){k=1u;t=-s;s=st.x;}
+            }else{
+                let diagonal=v2-v0;
+                let edge=cross(dir,diagonal);
+                let side=dot(delta,edge);
+                let first_det=dot(v1-v0,edge);
+                if(first_det!=0.){
+                    let h=cross(delta,v1-v0);
+                    s=side/first_det;
+                    t=dot(dir,h)/first_det;
+                    advance=dot(diagonal,h)/first_det;
+                }
+                if(first_det==0. || min(1.-s-t,min(s,t))<0.){
+                    k=1u;
+                    let p=cross(dir,v3-v0);
+                    let det=dot(diagonal,p);
+                    if(det==0.){continue;}
+                    // Negate the same rounded edge value for triangle two.
+                    let boundary=-side/det;
+                    if(boundary<0.){continue;}
+                    let h=cross(delta,diagonal);
+                    s=dot(delta,p)/det;
+                    t=dot(dir,h)/det;
+                    t=select(t,boundary,t<0.);
+                    advance=dot(v3-v0,h)/det;
+                }
+            }
             {
                 let u=select(v1,v2,k==1u)-v0;
                 let v=select(v2,v3,k==1u)-v0;
-                var s=select(st.x-st.y,st.x,k==1u);
-                var t=select(st.y,st.y-st.x,k==1u);
-                if(!rect){
-                    let p=cross(dir,v);
-                    let det=select(first_det,dot(u,p),k==1u);
-                    if(det==0.){continue;}
-                    s=select(side,dot(delta,p),k==1u)/det;
-                    let h=cross(delta,u);
-                    t=dot(dir,h)/det;
-                    // Keep each triangle's original interpolation inside the
-                    // face. At the diagonal only the shared test owns coverage.
-                    if(k==1u){
-                        let boundary=-side/det;
-                        if(boundary<0.){continue;}
-                        t=select(t,boundary,t<0.);
-                    }
-                    advance=dot(v,h)/det;
-                }
                 let w=1.-s-t;
                 if(min(w,min(s,t))<0.){continue;}
                 let depth=travel+advance;

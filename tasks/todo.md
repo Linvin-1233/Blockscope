@@ -1,6 +1,6 @@
 ## Still image backends
 
-- [x] Apply spawner pitch after display orientation and give each viewer face one diagonal owner.
+- [x] Apply spawner pitch after display orientation and shade each viewer face once even when its projection folds.
 - [x] Reproduce missing rails, split cubes, abrupt glass rotation and incorrect constrained angles.
 - [x] Rotate each block, text and item display around its entity with Minecraft's billboard angles.
 - [x] Compare streamed, full mesh and viewer coverage with fixed poses; compare 4K PNGs and exports with main.
