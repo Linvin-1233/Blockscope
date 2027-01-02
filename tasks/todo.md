@@ -1,3 +1,11 @@
+## Independent model and neighborhood surfaces
+
+- [ ] Measure the cost of removing region wall submission.
+- [ ] B1: Preserve model gaps across material changes and region boundaries.
+- [ ] B2: Match main and mesh replay for all 404 small scenes.
+- [ ] B3: Compare nearby edits and alternating pairs on the 9900X.
+- [ ] Check the full suite, workspace and wasm32 worker.
+
 ## Waterlogged models
 
 - [x] Separate fixed faces from exposed water in mixed packets. Add touching,
