@@ -2,8 +2,8 @@
 
 - [x] B1: match vanilla leaf tint registrations for blocks and legacy items.
 - [x] B2: retain both leaf faces across pages while glass still culls.
-- [ ] B3: hide leaves against full occluders; compare CPU, mesh and GPU stills.
-- [ ] Update both languages, measure Palm Court and run `just check`.
+- [x] B3: hide leaves against full occluders; compare CPU, mesh and GPU stills.
+- [x] Update both languages, measure Palm Court and run `just check`.
 
 ## Local 32K stills
 
