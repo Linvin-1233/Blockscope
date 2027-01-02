@@ -1,3 +1,12 @@
+## Built-in catalog startup
+
+- [x] Merge #75 and measure catalog parsing, validation and model use.
+- [x] Compare lazy built-in models with the fully validated JSON catalog.
+  Only 19 of 60 schematics selected model families. Loading the selected
+  files on demand saved 8.09% in the 12-scene trial.
+- [ ] Measure stills, repeated requests, memory and output compatibility.
+- [ ] Run the workspace check and build the wasm32 worker.
+
 ## Small CPU stills
 
 - [x] Measure 12 scenes at 1024 and 4K, including launch and teardown.
