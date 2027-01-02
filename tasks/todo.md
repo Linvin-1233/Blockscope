@@ -1,8 +1,8 @@
 ## Still image backends
 
-- [x] Reproduce edge-on block display lines, lost sprites and page-dependent coverage.
-- [ ] Rotate each block, text and item display around its entity with Minecraft's billboard angles.
-- [x] Compare both mesh paths, viewer coverage and ordinary 4K renders against main.
+- [x] Reproduce missing rails, split cubes, abrupt glass rotation and incorrect constrained angles.
+- [x] Rotate each block, text and item display around its entity with Minecraft's billboard angles.
+- [x] Compare streamed, full mesh and viewer coverage with fixed poses; compare 4K PNGs and exports with main.
 - [x] Remove experimental CPU ray output and retain shared traversal and raster tests.
   Earlier entries about the retired backend describe historical builds only.
 - [x] Match 547 PNGs against `be046fed` and compare paired runtime and peak RSS across 143 scene/size combinations.
