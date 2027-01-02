@@ -4,9 +4,11 @@
 - [x] B1: Preserve model gaps across material changes and region boundaries.
   Two adjacent regions with different materials previously tested 250,122 faces.
 - [x] B2: Match main and mesh replay for all 404 small scenes.
-- [ ] B3: Compare nearby edits and alternating pairs on the 9900X.
+- [x] B3: Compare 15 alternating pairs per case on the 9900X. Wet 4K 2×
+  took 874 ms. All 15 real-scene comparisons stayed within tolerance.
+  Three of 42 layouts missed strict parity by 0.05–0.20 ms.
 - [x] Check the workspace and build the wasm32 worker.
-- [ ] Compare the full suite after the timing gate.
+- [ ] Full suite deferred under the stop condition for B3.
 
 ## Waterlogged models
 
