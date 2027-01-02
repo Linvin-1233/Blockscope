@@ -11,6 +11,16 @@ struct Voxel<'a> {
 }
 
 impl PageMesher<'_> {
+    /// Canonical voxel IDs whose shared faces survive even in uniform regions.
+    /// An ID can occur in more than one region palette.
+    pub fn self_visible_states(&self) -> impl Iterator<Item = u32> + '_ {
+        self.tables
+            .regions
+            .iter()
+            .flatten()
+            .filter_map(|block| (!block.culls_same_state).then_some(block.state_id))
+    }
+
     /// Sorted world positions whose models are replaced. Keep their fluid
     /// layers and occupancy for face culling and ambient occlusion.
     pub fn suppressed_models(&self) -> &[[i64; 3]] {

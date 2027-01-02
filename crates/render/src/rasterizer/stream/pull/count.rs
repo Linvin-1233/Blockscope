@@ -135,8 +135,9 @@ impl Grid<'_> {
     fn hidden(&self, p: Pos, id: usize, cull: Option<blockscope_mesh::FaceDirection>) -> bool {
         cull.is_some_and(|cull| {
             let q = std::array::from_fn(|j| p[j] + cull.offset()[j]);
-            self.lookup(q)
-                .is_some_and(|other| other == id || self.models[other].solid)
+            self.lookup(q).is_some_and(|other| {
+                self.models[other].solid || (other == id && self.models[id].culls_same_state)
+            })
         })
     }
 

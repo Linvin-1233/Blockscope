@@ -7,14 +7,15 @@
 //! one-block border once and then serves the inner loop from an array.
 
 use crate::catalog::{BlockCatalog, ResolvedBlock};
-use crate::encode_uv;
 use crate::model::FaceDirection;
-use crate::shape::{self, FluidState};
 use crate::view::{SceneBlockView, region_palette_id};
 use blockscope_scene::{BlockStateKey, Scene};
 use std::collections::HashMap;
 
 mod interior;
+mod palette;
+pub(crate) use palette::PaletteBlock;
+use palette::{prepare_block, stream_faces};
 
 const PAGE: usize = 16;
 const GRID: usize = PAGE + 2;
@@ -168,39 +169,9 @@ impl CachedQuad {
     }
 }
 
-/// One region palette entry after material resolution.
-pub(crate) struct PaletteBlock {
-    pub(crate) block: ResolvedBlock,
-    pub(crate) quad_cache: Vec<CachedQuad>,
-    /// Faces that can allocate storage before neighbor culling and merging.
-    stream_faces: usize,
-    /// Original region-local slot; only referenced slots have a cache entry.
-    slot: u32,
-    /// Canonical state id shared by equal states in every region.
-    pub(crate) state_id: u32,
-    pub(crate) is_air: bool,
-    pub(crate) occludes: bool,
-    pub(crate) is_end_gateway: bool,
-    /// True when every model quad has a cullface, so an occluded neighbourhood
-    /// removes the whole model without visiting its faces.
-    pub(crate) all_quads_cullable: bool,
-    /// Fluid shape for a pure fluid or the water layer of a waterlogged block.
-    pub(crate) fluid: Option<FluidState>,
-    /// Waterlogged blocks keep their own model and add a shaped water layer.
-    pub(crate) waterlogged: bool,
-}
-
-fn stream_faces(model_faces: usize, fluid: Option<FluidState>, waterlogged: bool) -> usize {
-    match (fluid, waterlogged) {
-        (None, _) => model_faces,
-        (Some(_), true) => model_faces + 6,
-        (Some(_), false) => 6,
-    }
-}
-
 /// Resolved palettes for every region in the scene.
 pub(crate) struct PaletteTables {
-    regions: Vec<Vec<PaletteBlock>>,
+    pub(crate) regions: Vec<Vec<PaletteBlock>>,
     water_style: Option<ResolvedBlock>,
     /// Every distinct state in canonical id order with its block name, model,
     /// and palette colour. The colour is what untextured quads render with;
@@ -217,58 +188,6 @@ pub(crate) struct StateModel {
     pub(crate) name: String,
     pub(crate) model: std::sync::Arc<crate::model::BlockModel>,
     pub(crate) color: crate::color::Rgba,
-}
-
-fn prepare_block(
-    slot: usize,
-    state: &BlockStateKey,
-    state_id: u32,
-    block: ResolvedBlock,
-    mut quad_cache: Vec<CachedQuad>,
-) -> PaletteBlock {
-    let is_air = state.is_air();
-    let occludes = block.occludes();
-    let all_quads_cullable = !block.model.quads.is_empty()
-        && block.model.quads.iter().all(|quad| quad.cullface.is_some());
-    let pure_fluid = shape::fluid_state(state);
-    let waterlogged = pure_fluid.is_none() && !occludes && shape::waterlogged(state);
-    let fluid = pure_fluid.or_else(|| {
-        if waterlogged {
-            shape::waterlogged_fluid(state)
-        } else {
-            None
-        }
-    });
-
-    quad_cache.extend(
-        block
-            .model
-            .quads
-            .iter()
-            .enumerate()
-            .map(|(i, q)| CachedQuad {
-                skip: false,
-                uvs: q.uv.map(encode_uv),
-                grid: GridFace::new(q),
-                probes: block.ao_probes(i),
-            }),
-    );
-    debug_assert_eq!(quad_cache.len(), block.model.quads.len());
-
-    PaletteBlock {
-        block,
-        stream_faces: stream_faces(quad_cache.len(), fluid, waterlogged),
-        quad_cache,
-        slot: slot as u32,
-        state_id,
-        is_air,
-        occludes,
-        is_end_gateway: shape::EndPortalSurface::from_state(state)
-            == Some(shape::EndPortalSurface::Gateway),
-        all_quads_cullable,
-        fluid,
-        waterlogged,
-    }
 }
 
 fn cache_vec<T>(

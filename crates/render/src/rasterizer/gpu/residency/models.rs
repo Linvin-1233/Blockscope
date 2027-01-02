@@ -97,7 +97,7 @@ pub(super) fn cache_culling(data: &mut [u32], header: usize) -> bool {
     for i in cells {
         let slot = owner(data, header, i);
         let id = data[slot] & ID;
-        if id == 0 {
+        if id == 0 || data[header - 1 + id as usize + 2] & super::grid::KEEP_SHARED_FACE != 0 {
             continue;
         }
         // The test is symmetric. Visit each pair once, retaining the low

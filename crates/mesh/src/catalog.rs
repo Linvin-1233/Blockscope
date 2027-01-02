@@ -233,7 +233,13 @@ impl ColorBlockCatalog {
 
         ResolvedStyle {
             color: Rgba::MAGENTA,
-            layer: RenderLayer::Opaque,
+            // The color palette can lack a leaf species even when the pack
+            // provides its full model. Its cutout must never become a wall.
+            layer: if state.is_leaves() {
+                RenderLayer::Cutout
+            } else {
+                RenderLayer::Opaque
+            },
             known: false,
         }
     }

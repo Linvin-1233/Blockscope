@@ -410,7 +410,12 @@ fn cross_page_glass_culls_across_region_boundaries() {
 #[test]
 fn cross_page_leaves_keep_both_faces_unless_blocked_by_stone() {
     let leaves = "minecraft:oak_leaves";
-    for (neighbor, expected) in [(leaves, 12), ("minecraft:stone", 5)] {
+    for (neighbor, expected) in [
+        (leaves, 12),
+        ("minecraft:flowering_azalea_leaves", 12),
+        ("minecraft:red_poplar_leaves", 12),
+        ("minecraft:stone", 5),
+    ] {
         let west = make_region("west", [15, 0, 0], [1, 1, 1], &[leaves], &[0]);
         let east = make_region("east", [16, 0, 0], [1, 1, 1], &[neighbor], &[0]);
         let mesh = build(&make_scene(vec![west, east]), &MeshLimits::default());

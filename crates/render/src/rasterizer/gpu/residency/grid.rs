@@ -1,6 +1,10 @@
 use super::super::instance;
 use super::*;
 
+// The first fluid style's texture/layer word has spare high bits. Unlike
+// the model header it survives replacement by a projection address.
+pub(super) const KEEP_SHARED_FACE: u32 = 1 << 31;
+
 // Orthographic entry coordinates on each of the three possible near planes
 // are affine in screen XY. Encode the fractional parts modulo one block, so
 // the GPU can recover them with integer multiply-adds even far from zero.
@@ -229,6 +233,19 @@ fn encode_grid<const SHARE: bool>(
     let mut row_models = if rows { vec![0; 65536] } else { vec![] };
     let mut uniform_word = 0;
     let mut models = vec![0u32; 65536];
+    let keep_shared: BTreeSet<u32> = match &mesher {
+        Source::Pages(m) | Source::Shared(m) | Source::Focus(m, _) => {
+            m.self_visible_states().collect()
+        }
+        Source::Rows(r) => r
+            .scene
+            .statistics
+            .blocks
+            .keys()
+            .enumerate()
+            .filter_map(|(i, s)| (!s.culls_same_state()).then_some(i as u32))
+            .collect(),
+    };
     let mut spill = vec![0u32; 65536];
     let mut heights = std::collections::HashMap::new();
     let mut fits = true;
@@ -343,6 +360,7 @@ fn encode_grid<const SHARE: bool>(
                             })
                     })
                 });
+                let header = data.len();
                 data.push(groups as u32 | u32::from(shell) << 31);
                 for face in blockscope_mesh::FaceDirection::ALL {
                     let style = fluid.map_or(block, |(style, ..)| style);
@@ -366,6 +384,9 @@ fn encode_grid<const SHARE: bool>(
                                 << 16,
                         shade.to_bits(),
                     ]);
+                }
+                if keep_shared.contains(&state) {
+                    data[header + 2] |= KEEP_SHARED_FACE;
                 }
                 // Each view octant can rule out faces whose normal always
                 // points away. Oblique candidates still get the exact dot test.

@@ -30,6 +30,15 @@ impl BlockStateKey {
         )
     }
 
+    pub fn is_leaves(&self) -> bool {
+        self.name.ends_with("_leaves")
+    }
+
+    /// Fancy leaves reveal deeper faces through their cutout texels.
+    pub fn culls_same_state(&self) -> bool {
+        !self.is_leaves()
+    }
+
     /// Deterministic textual form used by manifests and diagnostics.
     pub fn canonical(&self) -> String {
         if self.properties.is_empty() {

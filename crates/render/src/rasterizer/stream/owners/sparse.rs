@@ -98,6 +98,7 @@ use air::{Air, Intervals};
 struct State<'a> {
     cube: bool,
     culls: bool,
+    culls_same_state: bool,
     witness: u8,
     table: Option<&'a atlas::Table>,
 }
@@ -219,15 +220,15 @@ impl Projected<'_> {
                             return self.open[face as usize];
                         }
                         if self.uniform.is_some() {
-                            return false;
+                            return !s.culls && !s.culls_same_state;
                         }
                         let other = r
                             .states
                             .get((x + i64::from(r.size[0]) * (z + i64::from(r.size[2]) * y)) as u64)
                             as usize;
-                        slot != other
-                            && !states[self.offset + other].culls
-                            && r.palette[slot] != r.palette[other]
+                        !states[self.offset + other].culls
+                            && (!s.culls_same_state
+                                || (slot != other && r.palette[slot] != r.palette[other]))
                     })
                 {
                     return limit.min(-dot(d) + f64::from(sample.far) * table.extent / 128.);
@@ -399,6 +400,7 @@ impl Sparse {
                     let block = snapshot.resolve(key);
                     let s = &mut states[offset + id];
                     s.culls = block.occludes();
+                    s.culls_same_state = key.culls_same_state();
                     if key.is_air() || is_pure_fluid(key) {
                         continue;
                     }
