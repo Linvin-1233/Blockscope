@@ -1,5 +1,3 @@
-#[path = "packet/occlusion.rs"]
-mod occlusion;
 #[path = "packet/opaque.rs"]
 mod opaque;
 #[path = "packet/planes.rs"]
@@ -16,11 +14,10 @@ struct Template {
     page: MeshPage,
     corners: Vec<[Point; 4]>,
     bounds: [f64; 4],
-    covers_packet: bool,
 }
 
 impl Template {
-    fn new(g: &Grid, faces: &[EntityQuad], mode: DisplayScale, side: usize) -> Self {
+    fn new(g: &Grid, faces: &[EntityQuad], mode: DisplayScale) -> Self {
         let mut page = MeshPage {
             origin: [0; 3],
             quads: vec![],
@@ -36,7 +33,6 @@ impl Template {
             f64::NEG_INFINITY,
         ];
         let zero = g.camera.project([0.; 3]);
-        let mut covers_packet = false;
         for f in faces {
             let normal = f.normal.map(|v| v as f32);
             if crate::rasterizer::project::visible_normal(&g.camera, normal, g.textures, f.texture)
@@ -62,11 +58,8 @@ impl Template {
             q.positions = QuadPositions::Float(corners.len() as u32);
             page.quads.push(q);
             corners.push(f.positions);
-            let projected = f.positions.map(|v| g.camera.project(v));
-            covers_packet |= f.layer == RenderLayer::Opaque
-                && crate::depth::Plane::through(&f.positions, &g.camera).is_some()
-                && occlusion::covers_packet(projected, side);
-            for p in projected {
+            for v in f.positions {
+                let p = g.camera.project(v);
                 for j in 0..2 {
                     bounds[j] = bounds[j].min(p[j] - zero[j]);
                     bounds[j + 2] = bounds[j + 2].max(p[j] - zero[j]);
@@ -77,7 +70,6 @@ impl Template {
             page,
             corners,
             bounds,
-            covers_packet,
         }
     }
 }
@@ -98,7 +90,6 @@ struct Regular<'a> {
 pub(in crate::rasterizer::stream::pull) struct Index<'a> {
     pub(super) planes: deep::Planes<'a>,
     solid_order: Vec<usize>,
-    occlusion: occlusion::Tree,
     pages: Vec<Box<[QuadRender<Point>]>>,
     runs: Vec<(usize, u32, std::ops::Range<u32>)>,
     pub(super) glass_order: Vec<usize>,
@@ -116,7 +107,6 @@ pub(in crate::rasterizer::stream::pull) struct Index<'a> {
 
 const PLANES: u32 = 1 << 29;
 const RUN: u32 = 1 << 28;
-const OCCLUSION: u32 = 1 << 27;
 const INSTANCE: u32 = 1 << 31;
 const GLASS: u32 = 1 << 30;
 
@@ -259,7 +249,7 @@ impl<'a> Index<'a> {
         prepared: &PreparedSceneStream,
         side: usize,
     ) -> Result<Self, RenderError> {
-        let mut wide = Vec::new();
+        let mut transparent = Vec::new();
         let workers = Workers::new(if BARE_WASM {
             1
         } else {
@@ -268,7 +258,6 @@ impl<'a> Index<'a> {
         let index = RefCell::new(Self {
             planes: Default::default(),
             solid_order: vec![],
-            occlusion: Default::default(),
             pages: vec![],
             runs: vec![],
             glass_order: vec![],
@@ -293,7 +282,7 @@ impl<'a> Index<'a> {
                 },
                 |faces, mode| {
                     let mut i = index.borrow_mut();
-                    i.templates.push(Template::new(g, faces, mode, side));
+                    i.templates.push(Template::new(g, faces, mode));
                     i.templates.len() - 1
                 },
                 |id, origin, translation| {
@@ -328,13 +317,12 @@ impl<'a> Index<'a> {
                         seq,
                     };
                     if (u - x).max(v - y) > side as f64
-                        && (t.covers_packet
-                            || t.page
-                                .quads
-                                .iter()
-                                .any(|q| q.layer == RenderLayer::Translucent))
+                        && t.page
+                            .quads
+                            .iter()
+                            .any(|q| q.layer == RenderLayer::Translucent)
                     {
-                        wide.push(placement);
+                        transparent.push(placement);
                     } else if (u - x).min(v - y) < 1. {
                         i.thin.push((placement, rect));
                         if i.thin.len() == 32768 {
@@ -387,27 +375,10 @@ impl<'a> Index<'a> {
                     i.seq += 2 * submitted;
                     if !runs.is_empty() {
                         let page = i.pages.len() as u32;
+                        i.pages.push(solid);
                         for (rect, range) in runs {
-                            let mut start = range.start;
-                            let publish = |i: &mut Self, range: std::ops::Range<u32>| {
-                                if !range.is_empty() {
-                                    i.bins.push_rect(rect, RUN | i.runs.len() as u32);
-                                    i.runs.push((seq + range.start as usize, page, range));
-                                }
-                            };
-                            for k in range.clone() {
-                                let q = &solid[k as usize];
-                                if i.occlusion.add(g, side, q, i.solid.len() as u32) {
-                                    publish(i, start..k);
-                                    start = k + 1;
-                                    i.solid.push(q.clone());
-                                    i.solid_order.push(seq + k as usize);
-                                }
-                            }
-                            publish(i, start..range.end);
-                        }
-                        if i.runs.last().is_some_and(|r| r.1 == page) {
-                            i.pages.push(solid);
+                            i.bins.push_rect(rect, RUN | i.runs.len() as u32);
+                            i.runs.push((seq + range.start as usize, page, range));
                         }
                     }
                     i.extend_glass(Self::triangles(g, seq, glass));
@@ -422,9 +393,9 @@ impl<'a> Index<'a> {
         i.flush_thin(g, &workers);
         i.thin = Vec::new();
         i.stats.culled_backfaces += prepared.supplement_statistics().unwrap().quads - i.submitted;
-        // Project wide placements once. Keep their submission keys
+        // Project transparent triangles once. Keep their submission keys
         // even when culling thin or opaque placements finishes out of order.
-        for batch in wide.chunks(32768) {
+        for batch in transparent.chunks(32768) {
             let chunks = workers.map(batch.chunks(512).collect(), |_, chunk| {
                 let mut scratch = Scratch::default();
                 let mut stats = RenderStatistics::default();
@@ -442,12 +413,11 @@ impl<'a> Index<'a> {
             for (stats, faces, triangles) in chunks {
                 merge_page_statistics(&mut i.stats, &stats);
                 for (seq, solid) in faces {
-                    i.insert(g, side, seq, solid);
+                    i.insert(seq, solid);
                 }
                 i.extend_glass(triangles);
             }
         }
-        i.occlusion.build(g, &i.solid, &i.solid_order, &mut i.bins);
         if !i.glass.is_empty() {
             let mut regular = vec![];
             i.planes = deep::Planes::new(
@@ -492,14 +462,12 @@ impl<'a> Index<'a> {
         }
         Ok(i)
     }
-    fn insert(&mut self, g: &Grid, side: usize, seq: usize, solid: Vec<QuadRender<Point>>) {
+    fn insert(&mut self, seq: usize, solid: Vec<QuadRender<Point>>) {
         for (j, q) in solid.into_iter().enumerate() {
-            if self.occlusion.add(g, side, &q, self.solid.len() as u32)
-                || self.bins.push(
-                    crate::rasterizer::geometry::quad_bounds(&q.points),
-                    self.solid.len() as u32,
-                )
-            {
+            if self.bins.push(
+                crate::rasterizer::geometry::quad_bounds(&q.points),
+                self.solid.len() as u32,
+            ) {
                 self.solid_order.push(seq + j);
                 self.solid.push(q);
             }
@@ -531,7 +499,7 @@ impl<'a> Index<'a> {
             |r| &self.glass[r.triangle],
         )
     }
-    pub(super) fn candidates(&self, g: &Grid, p: &mut Packet, s: &mut Stats) {
+    pub(super) fn candidates(&self, g: &Grid, p: &mut Packet) {
         let xy = p.origin;
         let overlaps = |[x, y, u, v]: [f64; 4]| {
             x < xy[0] + p.w as f64 && y < xy[1] + p.h as f64 && u >= xy[0] - 0.5 && v >= xy[1] - 0.5
@@ -572,15 +540,6 @@ impl<'a> Index<'a> {
                 scratch.roots.push(id ^ PLANES);
             } else if id & RUN != 0 {
                 scratch.ids.push((self.runs[(id ^ RUN) as usize].0, id));
-            } else if id & OCCLUSION != 0 {
-                s.tests += self.occlusion.visible(
-                    self,
-                    g,
-                    id ^ OCCLUSION,
-                    xy,
-                    [p.w, p.h],
-                    &mut scratch.ids,
-                );
             } else if overlaps(crate::rasterizer::geometry::quad_bounds(
                 &self.solid[id as usize].points,
             )) {

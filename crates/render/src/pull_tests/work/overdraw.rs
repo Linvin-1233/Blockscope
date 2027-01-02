@@ -49,15 +49,3 @@ fn distant_pass_preserves_display_early_exit() {
     let after = tests(true);
     assert!(before > 0 && after <= 2 * before, "{before} -> {after}");
 }
-
-#[test]
-fn covered_displays_do_not_repeat_sample_tests() {
-    let (_dir, m) = glass_pack(88);
-    let tests = |n| {
-        measure(displays(3, n, false), &view(48, 48), Some(&m));
-        WORK.get()[2]
-    };
-    let one = tests(1);
-    let many = tests(192);
-    assert!(one > 0 && many <= 2 * one, "{one} -> {many}");
-}

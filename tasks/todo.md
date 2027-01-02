@@ -3375,7 +3375,7 @@ alpha. The remote workspace check, build, and GPU-feature Clippy passed.
 - [x] Keep phase candidates local across edits, shared views and cutout projections.
 - [x] Evaluate interior air skipping and compare final CPU output, work, time and RSS.
 - [x] Keep transparent prefix certification local to the contributing entities.
-- [x] Cull hidden opaque display surfaces before per-sample work.
+- [x] Separate opaque occlusion and its work-count regression on exp/opaque-overdraw.
 - [x] Reduce exact deep entity replay cost and compare pixels, time and peak memory.
-- [ ] Overdraw acceptance remains open: after two designs, three UHD scenes still
-  regress in wall time and S5 Heavy takes longer to draw at both resolutions.
+- [x] Isolate the three overdraw changes and check link order on unchanged workloads.
+- [ ] Verify transparent early exit and exact replay against the full CPU suite.
