@@ -30,7 +30,7 @@ blockscope model.litematic --jar client.jar --size 4k -o textured.png
 
 每个 PNG 占一行，列出实际路径、宽高和文件大小。下方汇总投影尺寸、非空气方块数、实体数和材质来源。方块实体单独计数。系统支持时，还会显示进程的峰值驻留内存。文件大小和内存按十进制 KB、MB 显示。
 
-`Time` 显示总耗时和分阶段耗时（毫秒）。`load` 包括读取投影和打开材质，`prepare` 包括场景准备，`draw` 包括绘制时按需生成的几何。单张 PNG 单独列出保存时间；多视角、分带和 DDA 的绘制与保存交错，合并为 `draw + save`。缺失的模型或贴图会在标准错误中提示。
+`Time` 显示总耗时和分阶段耗时（毫秒）。`load` 包括读取投影和打开材质，`prepare` 包括场景准备，`draw` 包括绘制时按需生成的几何。单张 PNG 单独列出保存时间；多视角和分带的绘制与保存交错，合并为 `draw + save`。缺失的模型或贴图会在标准错误中提示。
 
 - `-q` / `--quiet`：标准输出只列实际保存路径，每行一个。使用 `--no-file` 时不列路径。
 - `--verbose`：查看三角形、后端和逐项资源诊断。默认在标准错误中汇总重复警告，如玩家皮肤不可用或告示牌缺少字体。
@@ -166,7 +166,7 @@ blockscope model.litematic --backend cpu --band-rows 64 --output bands.png
 
 较小的行带可能增加磁盘读写，几何数据也可能需要临时存储。编码器在目标文件旁写入临时 PNG，完成后才替换目标文件。
 
-`--band-rows` 仅适用于 CPU 或 DDA 的单视角 PNG，不兼容终端显示、`--no-file` 和多视角。`--stream-mesh` 独立控制网格。
+`--band-rows` 仅适用于 CPU 的单视角 PNG，不兼容终端显示、`--no-file` 和多视角。`--stream-mesh` 独立控制网格。
 
 `--force-limits` 仅适用于可信文件。放宽[资源限制](/zh/user/limits)可能耗尽内存。
 
@@ -178,18 +178,6 @@ blockscope model.litematic --backend cpu --band-rows 64 --output bands.png
 
 `--precision fast` 使用单精度存储屏幕坐标以减少内存占用，但可能改变边缘覆盖和最近邻采样结果。GPU 后端忽略该选项，其输出也可能随驱动变化。
 
-### 实验性 DDA 后端
-
-```sh
-blockscope model.litematic --backend dda --output experimental.png --json
-```
-
-DDA 在 CPU 上执行射线遍历，在每个采样点合成方块、实体、物品和告示牌文字，使用与 CPU 光栅渲染相同的贴图和字体。两条路径对重合轴对齐面使用相同深度，但 DDA 在每个采样点按深度排序透明面，因此交叠处的颜色可能不同。需要替换基础方块几何的场景返回 `DDA_REPLACEMENT_UNSUPPORTED`，应使用 `--backend cpu`。
-
-DDA 仅输出单视角 PNG，每带 64 行；图像不足 64 行时取整图高度。必须保留 `--precision exact` 和 `--stream-mesh auto`，不支持终端显示、贪心合并、顶点量化，以及将流式网格显式设为 `on` 或 `off`。
-
-JSON 报告包含实际后端、带高、射线数、跳过的区段和内存峰值。`supplementalGeometry` 为 `true` 表示至少生成了一个补充四边形，即使其被遮挡。仅有空箱子的方块实体记录时，该值为 `false`。
-
 ### 自动选择
 
 默认策略为 `--auto-policy existing`。`--auto-policy cost` 报告渲染路径并应用像素缓冲预算，要求使用 `--backend auto`、单张 PNG 输出，且不得指定终端选项或 `--band-rows`。
@@ -200,10 +188,6 @@ blockscope model.litematic --auto-policy cost --width 1024 --height 1024 --super
 ```
 
 第一条命令将渲染统计写入标准输出。成功后，标准错误包含一条以 `auto-decision ` 开头的 JSON 记录。`executed` 表示实际渲染路径，顶层 `recommendation` 与其一致。`decisionUs` 仅记录后端选择耗时，单位为微秒，不包含渲染耗时。
-
-诊断 `schemaVersion: 2` 将 `cpuMs`、`ddaMs` 和 `predictedSavingMs` 放在 `dda.reference` 下，而不是直接放在 `dda` 下。这些值描述[历史测试](/zh/performance)参考机的模型估值，不预测当前主机耗时。策略不检查处理器型号。无论 `dda.reference.recommendation` 取何值，只有 `--backend dda` 会运行 DDA。
-
-参考对比适用于与历史测试薄板相近的场景：约 2050 × 2562 格、厚两格，使用内置颜色、默认相机、4 个工作线程和 1 倍采样。符合条件时，`dda.reason` 为 `reference-only`；否则 `dda.reference` 为 `null`，`dda.reason` 说明不匹配的原因。
 
 第二条命令将 CPU 光栅像素缓冲限制为 4 MiB。按示例尺寸和采样倍数，每带容纳 128 行。`--pixel-budget-mib` 接受正整数，且要求 `--auto-policy cost`。预算不包括场景、网格、贴图、编码器和临时文件。
 

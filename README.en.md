@@ -22,7 +22,7 @@ The summary shows file sizes, schematic counts, textures, elapsed time and peak 
 
 The scene stays as it was when the schematic was saved. The camera can orbit a build, but redstone circuits do not run and water does not keep flowing. MP4 and GIF export requires ffmpeg 4.4 or later.
 
-[Release v0.6.1](https://github.com/Linvin-1233/Blockscope/releases/latest) runs on Windows, Linux, and macOS. It adds entities and sign text, an explicitly selected experimental DDA backend, automatic backend diagnostics and pixel budgets, and 3D rendering library sessions and diagnostic examples behind the `gpu` feature—not a new CLI viewer command. See the [documentation](https://blockscope.linvin.net/user/features) for capabilities and limitations.
+[Release v0.6.1](https://github.com/Linvin-1233/Blockscope/releases/latest) runs on Windows, Linux, and macOS. It adds entities and sign text, automatic backend diagnostics and pixel budgets, and 3D rendering library sessions and diagnostic examples behind the `gpu` feature—not a new CLI viewer command. See the [documentation](https://blockscope.linvin.net/user/features) for capabilities and limitations.
 
 ## Contributing
 

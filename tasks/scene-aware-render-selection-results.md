@@ -2,7 +2,7 @@
 
 These are the contributor's December 12, 2026 results from [PR #43](https://github.com/Linvin-1233/Blockscope/pull/43), integrated through [PR #45](https://github.com/Linvin-1233/Blockscope/pull/45). The original report identifies candidate `c48caa0` and baseline `b5bf211`. The repository contains the summary, not the raw benchmark logs.
 
-The advice below describes the original experiment. Current builds report the fitted comparison under `dda.reference`, separately from the active render path. See the [selection spec](scene-aware-render-selection-spec.md) for the scope and rationale.
+The advice below describes the original experiment. Current builds omit the fitted comparison. See the [selection spec](scene-aware-render-selection-spec.md) for the scope and rationale.
 
 ## Original-input replay
 

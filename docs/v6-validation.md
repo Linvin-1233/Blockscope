@@ -7,7 +7,7 @@ refer to [the upstream project](https://github.com/Linvin-1233/Blockscope/pulls)
 The measurements below describe that build and its local validation inputs, not
 a performance guarantee for later builds.
 
-## Renderer selection
+## Renderer selection (historical build only)
 
 ```sh
 blockscope model.litematic --backend cpu --output reference.png
@@ -18,8 +18,7 @@ blockscope model.litematic --backend dda --output experimental.png
 The first command selects the CPU reference path. The second can select CPU bands under
 a pixel-buffer budget. The budget excludes scene, geometry, texture, encoder and
 temporary file storage. The third explicitly requests experimental DDA.
-The V6 estimates used an earlier thin-slab fit. Current builds report that fit
-under `dda.reference` only. It does not predict local timings or select DDA.
+The V6 estimates used an earlier thin-slab fit. Current builds omit this comparison and the experimental backend.
 
 ## Plane-depth correction and validation
 
@@ -92,7 +91,7 @@ isolates supplemental culling on a single input. Results will vary by scene.
   4,225 samples. The overhang test measured actual heap usage and checked the
   exact budget and the one-byte shortfall.
 
-## Reproduce with synthetic inputs
+## Synthetic commands for the historical V6 build
 
 ```sh
 cargo xtask check

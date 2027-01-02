@@ -10,7 +10,7 @@ blockscope --version
 blockscope --help
 ```
 
-[Release v0.6.1](/user/features) includes `--band-rows`, `--no-entities`, and experimental `dda` rendering. If these options are missing from the help output, check that `PATH` is not selecting an older binary.
+[Release v0.6.1](/user/features) includes `--band-rows` and `--no-entities`. If these options are missing from the help output, check that `PATH` is not selecting an older binary.
 
 For source builds, run `target/release/blockscope` directly (`target\release\blockscope.exe` on Windows) to avoid selecting an older binary on `PATH`.
 
@@ -55,7 +55,6 @@ Lower resolution reduces pixel buffer memory, not mesh size. Select the correcti
 | `MESH_LIMIT_EXCEEDED`, `PAGE_LIMIT_EXCEEDED`, `ENTITY_MESH_LIMIT` | Split the structure. `mesh --greedy-mesh` can reduce coplanar repeated block geometry. |
 | `INVALID_RENDER_OPTIONS: threads` | `--threads` or request `threads` must not exceed 256. |
 | `BACKEND_UNAVAILABLE` | Use `--backend auto` or `--backend cpu`. For GPU rendering, check build support, drivers, and hardware. |
-| `DDA_REPLACEMENT_UNSUPPORTED` | Use `--backend cpu` for scenes that replace base block geometry. |
 
 For input or block-mesh limits, `--force-limits` is an option only for trusted input with sufficient memory. It does not remove all [resource limits](/user/limits).
 

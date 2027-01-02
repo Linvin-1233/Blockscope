@@ -7,7 +7,7 @@ description: "采样点数计算、资源上限与上传投影的安全要求。
 
 渲染器同时检查输出尺寸和采样点总数。采样点数为 `宽 × 高 × 超采样倍数²`。
 
-本地直接出图的宽高各为 33–8192 像素。`blockscope model.litematic --size 8k` 输出 7680×4320，默认使用 2 倍超采样。`--size 8192 --ss 4` 输出正方形 PNG，无需 `--force-limits`。`--ss` 是 `--supersample` 的别名。8192² 的 RGBA 图像本身就占 256 MiB。默认 CPU 流式路径分块完成采样。DDA 和 CPU 分带路径在宽 8192、4 倍超采样时每带最多 256 行。
+本地直接出图的宽高各为 33–8192 像素。`blockscope model.litematic --size 8k` 输出 7680×4320，默认使用 2 倍超采样。`--size 8192 --ss 4` 输出正方形 PNG，无需 `--force-limits`。`--ss` 是 `--supersample` 的别名。8192² 的 RGBA 图像本身就占 256 MiB。默认 CPU 流式路径分块完成采样。CPU 分带路径在宽 8192、4 倍超采样时每带最多 256 行。
 
 超过 33,554,432 个采样点时，`auto` 使用 CPU。此时若单边超过 4096，单视角 PNG 的 `--stream-mesh off` 会保留完整网格，自动按每带 64 行绘制。多视角请使用默认 CPU 流式模式。新尺寸下，即使用 `--force-limits`，GPU 和 `--quantize-mesh` 等整帧缓冲模式仍受采样上限限制。`--size 8k --ss 1` 符合采样上限，GPU 还须支持内部采样尺寸和回读缓冲区。服务、Worker、动画和库的默认上限不变。
 

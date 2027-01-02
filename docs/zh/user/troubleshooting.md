@@ -10,7 +10,7 @@ blockscope --version
 blockscope --help
 ```
 
-[v0.6.1 发布包](/zh/user/features)已包含 `--band-rows`、`--no-entities` 和实验性 `dda` 渲染。帮助中缺少这些选项时，应检查 `PATH` 是否选中了旧版程序。
+[v0.6.1 发布包](/zh/user/features)已包含 `--band-rows` 和 `--no-entities`。帮助中缺少这些选项时，应检查 `PATH` 是否选中了旧版程序。
 
 运行源码构建时，应直接指定 `target/release/blockscope`，Windows 下为 `target\release\blockscope.exe`，避免调用 `PATH` 中的旧版程序。
 
@@ -55,7 +55,6 @@ blockscope model.litematic --width 512 --height 512 --supersample 1 --output sma
 | `MESH_LIMIT_EXCEEDED`、`PAGE_LIMIT_EXCEEDED`、`ENTITY_MESH_LIMIT` | 拆分投影。`mesh --greedy-mesh` 可减少共面重复方块几何。 |
 | `INVALID_RENDER_OPTIONS: threads` | `--threads` 或请求的 `threads` 不得超过 256。 |
 | `BACKEND_UNAVAILABLE` | 使用 `--backend auto` 或 `--backend cpu`。使用 GPU 时需检查构建支持、驱动和硬件。 |
-| `DDA_REPLACEMENT_UNSUPPORTED` | 场景需要替换基础方块几何，应使用 `--backend cpu`。 |
 
 输入或方块网格超限时，仅对可信且内存充足的输入考虑 `--force-limits`。此选项不会取消所有[资源限制](/zh/user/limits)。
 

@@ -1,5 +1,7 @@
 # Existing auto policy validation
 
+Historical results only. The experimental CPU ray backend has since been removed.
+
 Measured locally on 2026-12-21 at commit 95657851239e07613f4f398110d19416d80c0f4d.
 The renderer and selection code were unchanged. The rejected selector specification
 and its review task were removed before this experiment.

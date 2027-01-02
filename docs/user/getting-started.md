@@ -145,7 +145,7 @@ Error codes and corrective actions are listed in [troubleshooting](/user/trouble
 
 ## Build from source
 
-Entity rendering, sign text, banded output, and experimental DDA are included in [v0.6.1](/user/features); they do not require a source build. To build the CLI yourself, use stable Rust 1.100 or later:
+Entity rendering, sign text, and banded output are included in [v0.6.1](/user/features); they do not require a source build. To build the CLI yourself, use stable Rust 1.100 or later:
 
 ```sh
 git clone https://github.com/Linvin-1233/Blockscope.git

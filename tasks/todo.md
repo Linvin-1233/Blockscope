@@ -1,3 +1,9 @@
+## Still image backends
+
+- [x] Remove experimental CPU ray output and retain shared traversal and raster tests.
+  Earlier entries about the retired backend describe historical builds only.
+- [x] Match 547 PNGs against `be046fed` and compare paired runtime and peak RSS across 143 scene/size combinations.
+
 ## Continuous CPU rendering
 
 - [x] Measure consecutive textured PNG jobs and process/thread combinations.
@@ -582,7 +588,7 @@
 - [x] PR #50：完成远程 main、PR 与本地快照的同机性能对照，核对 PNG 差异、热缓存和 GPU 缺页。
 - [x] 排查硬件型号、固定设备和参考机参数。未发现其他按具体 CPU/GPU 型号选路的分支。默认 `auto` 仍用 12 线程参考机的系数；Linux 显存估算取各卡最大值，VAAPI 固定用 `/dev/dri/renderD128`。见[后端选择](../docs/zh/backend-selection.md)和[部署](../docs/zh/deployment.md)。
 - [x] 重写中英文技术文档，分开现行实现、测量方法与历史实验。补充[服务延迟](../docs/zh/performance-preview.md)和[交互帧耗时](../docs/zh/performance-interactive.md)的测法，注明显存与分页阈值的来源。
-- [x] 取消 `--auto-policy cost` 的 CPU 型号判断。将贡献者的薄板耗时估算单列为 `dda.reference`，不参与本机后端建议。见[选择策略记录](scene-aware-render-selection-spec.md)。
+- [x] 取消 `--auto-policy cost` 的 CPU 型号判断。将贡献者的薄板耗时估算单列为 `dda.reference`，不参与本机后端建议。见[选择策略记录](scene-aware-render-selection-results.md)。
 - [x] 恢复中英文 README 的项目介绍，区分发布包协议 v4 与源码协议 v5，修正 CPU 并行度、显存探测和流式渲染说明。
 - [x] 精简中英文入门和命令说明，补充多视角文件名、采样上限和容器路径示例。
 - [x] 更新中英文文档入口和安装示例，区分发布包与源码版，按使用场景整理中文命令和排错说明。
@@ -3225,7 +3231,7 @@ Capability map: `tasks/projection-memory-and-dda-capability-map.md`
 ### V1 specification review (2026-12-11)
 
 The checks above track specification work only. The [row-band contract](row-band-output-spec.md)
-and [DDA specification](hierarchical-dda-backend-spec.md) were approved on 2026-12-11.
+and the former ray backend specification were approved on 2026-12-11.
 For implementation evidence and the outstanding private benchmark, see the V1 checklist below.
 
 - [x] Cross-check both drafts against `2519f09`. An independent review covered
@@ -3279,35 +3285,6 @@ For implementation evidence and the outstanding private benchmark, see the V1 ch
 - [x] [RB9 一致性矩阵和分配计量](row-band-output-plan.md#rb9-一致性矩阵和分配计量)
 - [x] [RB10 记录性能与兼容性结果](row-band-output-plan.md#rb10-记录性能与兼容性结果)
 - [x] **检查点 D　像素内存、临时存储及回归证据齐全，分带输出可独立交付**
-
-### 第二阶段　分层 DDA 后端
-
-[DDA 计划](hierarchical-dda-backend-plan.md) · [规格](hierarchical-dda-backend-spec.md)
-
-分带检查点 D 通过后再实施 DDA，保留原 CPU 路径作对照。
-
-- [x] [D1 建立独立的小场景参考](hierarchical-dda-backend-plan.md#d1-建立独立的小场景参考)
-- [x] [D2 先判定能否使用 DDA](hierarchical-dda-backend-plan.md#d2-先判定能否使用-dda)
-- [x] [D3 建立可注入的内存与页数预算](hierarchical-dda-backend-plan.md#d3-建立可注入的内存与页数预算)
-- [x] **检查点 A　独立参考、内容检查和预算拒绝结果可复核**
-- [x] [D4 按区段解析重叠区域](hierarchical-dda-backend-plan.md#d4-按区段解析重叠区域)
-- [x] [D5 共享方块表面规则](hierarchical-dda-backend-plan.md#d5-共享方块表面规则)
-- [x] [D6 复用流体与含水方块几何](hierarchical-dda-backend-plan.md#d6-复用流体与含水方块几何)
-- [x] **检查点 B　稀疏区段与原模型的状态和表面一致**
-- [x] [D7 索引越界表面](hierarchical-dda-backend-plan.md#d7-索引越界表面)
-- [x] [D8 从全图采样中心生成射线并逐格行走](hierarchical-dda-backend-plan.md#d8-从全图采样中心生成射线并逐格行走)
-- [x] [D9 命中真实模型并采样](hierarchical-dda-backend-plan.md#d9-命中真实模型并采样)
-- [x] **检查点 C　逐格求交通过边界、越界面和精度测试**
-- [x] [D10 按真实交点合成透明层](hierarchical-dda-backend-plan.md#d10-按真实交点合成透明层)
-- [x] [D11 增加区段和子块两级跳空](hierarchical-dda-backend-plan.md#d11-增加区段和子块两级跳空)
-- [x] [D12 交付分带图像和独立统计](hierarchical-dda-backend-plan.md#d12-交付分带图像和独立统计)
-- [x] **检查点 D　两级跳空、线程和带高不改变 DDA 结果**
-- [x] [D13 接通显式 CLI 路径](hierarchical-dda-backend-plan.md#d13-接通显式-cli-路径)
-- [x] [D14 区分真实成像差异和实现缺陷](hierarchical-dda-backend-plan.md#d14-区分真实成像差异和实现缺陷)
-- [x] **检查点 E　实验入口与逐样本差异归因通过**
-- [x] [D15 做可重复的三路径对照](hierarchical-dda-backend-plan.md#d15-做可重复的三路径对照)
-- [x] [D16 记录实测范围与发布边界](hierarchical-dda-backend-plan.md#d16-记录实测范围与发布边界)
-- [x] **检查点 F　记录功能验收、完整场景可比性和性能结论，注明未验证项**
 
 **分带 A**　行序、文件全字节与解码、短写及 seek/flush 错误、替换失败和哨兵文件检查通过。
 
