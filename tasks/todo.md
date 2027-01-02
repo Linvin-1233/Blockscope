@@ -1,3 +1,41 @@
+## Independent model and neighborhood surfaces
+
+- [x] Measure the cost of removing region wall submission: 3.047 s at 4K 2×.
+- [x] B1: Preserve model gaps across material changes and region boundaries.
+  Two adjacent regions with different materials previously tested 250,122 faces.
+- [x] B2: Match main and mesh replay for all 404 small scenes.
+- [x] B3: Compare 15 alternating pairs per case on the 9900X. Wet 4K 2×
+  took 874 ms. All 15 real-scene comparisons stayed within tolerance.
+  Three of 42 layouts missed strict parity by 0.05–0.20 ms.
+- [x] Check the workspace and build the wasm32 worker.
+- [x] Compare `42fb89ff` with `756d3f30`: all 186 PNGs matched, geometric
+  mean time fell 3.54% and peak RSS fell 0.58%. None of 13 outliers still
+  exceeded both 3% and 1 ms over 15 alternating pairs.
+- [x] Measure 16 to 16,384 shapes in 786,432 cells at 4K 2×. Dry models
+  took 1.71–5.88% longer; submerged models took 59.47–70.25% less time.
+- [x] Merge upstream/main through #73 and run `cargo xtask check`.
+
+## Waterlogged models
+
+- [x] Separate fixed faces from exposed water in mixed packets. Add touching,
+  separated, overlapping, hollow and mixed regions to the local comparison.
+- [x] B1: Keep gaps between submerged posts cheap to traverse. The work test
+  requires fewer faces than output pixels with and without one stone edit
+  (282,195 faces before the change, without the edit).
+- [x] B2: Preserve water surfaces, AO and draw order against main and mesh replay.
+  All 404 small-scene PNGs matched both references byte for byte.
+- [x] B3: Check the previous regressions with 15 interleaved pairs and main
+  controls. Each stayed within 2% or 1 ms. Wet/dry alternation improved 41%,
+  glass with a display 35%. On 9900X wet 4K 2× took 370 ms and dry 333 ms.
+  All 186 real-scene PNGs matched. Geometric mean time fell 4.16% and peak
+  RSS fell 0.75%. Four additional regressions persisted over 15 pairs:
+  TuffViewer DDA Hell at 1024 and 4K, stress-20MB and glass-checker at 1024.
+- [x] Compare eight link orders: Hell's load penalty reversed; stress and
+  glass stayed slower. Inline fluid coverage and specialize drawing by layer.
+  Over 15 pairs, Hell changed by −0.09%/+0.58%, stress by +1.69% (slower
+  in all pairs) and glass by −0.33%. Wet 4K 2× took 371 ms vs 21.49 s.
+  All 404 small scenes still matched both references. `cargo xtask check` passed.
+
 ## Block entity positions
 
 - [x] Skip block entities without valid positions in v1 and modern files, keep

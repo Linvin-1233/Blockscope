@@ -1,6 +1,26 @@
 use super::*;
 use blockscope_mesh::SurfaceScratch;
 
+impl Grid<'_> {
+    // Levels change vertex heights but leave the six axis normals fixed.
+    #[inline(always)]
+    pub(super) fn covered(&self, p: Pos, kind: bool) -> bool {
+        self.camera
+            .forward()
+            .into_iter()
+            .enumerate()
+            .all(|(axis, d)| {
+                if d == 0. {
+                    return true;
+                }
+                let mut q = p;
+                q[axis] -= d.signum() as i64;
+                self.lookup(q)
+                    .is_some_and(|id| self.models[id].fluid == Some(kind))
+            })
+    }
+}
+
 // Only neighborhood-dependent cells need the page mesher. Cache its visible
 // faces across adjacent packets, retaining their original submission order.
 pub(super) struct Cache<'a> {
@@ -51,7 +71,7 @@ impl<'a> Cache<'a> {
             self.scratch
                 .as_mut()
                 .unwrap()
-                .faces(catalog, p.map(|x| x as i32), lookup)
+                .neighborhood_faces(catalog, p.map(|x| x as i32), lookup)
         {
             let Some(normal) = crate::rasterizer::project::visible_normal(
                 &g.camera, normal, g.textures, q.texture,

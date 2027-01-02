@@ -97,16 +97,37 @@ fn gaps_between_posts_do_not_keep_whole_packets_alive() {
     let mut o = view(384, 216);
     o.yaw = 45.;
     o.elevation = 30.;
-    let sample = |first| {
-        let mut values = vec![0; 48 * 20 * 48];
-        values[0] = first;
-        let scene = support::scene(vec![support::region(
-            "posts",
-            [0; 3],
-            [48, 20, 48],
-            &["test:posts", "minecraft:stone"],
-            &values,
-        )]);
+    let post = |wet: bool| {
+        BlockStateKey::new(
+            "test:posts",
+            [(
+                "waterlogged".into(),
+                if wet { "true" } else { "false" }.into(),
+            )]
+            .into(),
+        )
+    };
+    let sample = |first, materials: &[bool]| {
+        let width = 48 / materials.len();
+        let scene = support::scene(
+            materials
+                .iter()
+                .enumerate()
+                .map(|(i, &wet)| {
+                    let mut values = vec![0; width * 20 * 48];
+                    if i == 0 {
+                        values[0] = first;
+                    }
+                    support::region_states(
+                        &format!("posts{i}"),
+                        [(i * width) as i64, 0, 0],
+                        [width as u32, 20, 48],
+                        &[post(wet), BlockStateKey::simple("minecraft:stone")],
+                        &values,
+                    )
+                })
+                .collect(),
+        );
         StreamingRenderer::pull(&scene, &o, &Posts, &TextureSet::new(), None).unwrap();
         let w = work();
         let [_, faces, tests, ..] = WORK.get();
@@ -116,7 +137,9 @@ fn gaps_between_posts_do_not_keep_whole_packets_alive() {
         );
         w
     };
-    continuous(sample(0), sample(1));
+    for materials in [&[false][..], &[true], &[false, true], &[true, true]] {
+        continuous(sample(0, materials), sample(1, materials));
+    }
 }
 
 #[test]

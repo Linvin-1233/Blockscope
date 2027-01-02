@@ -5,7 +5,6 @@ use std::hash::{Hash, Hasher};
 // every quad into another palette. Only cutout alpha can remove candidates.
 #[derive(PartialEq, Eq, Hash)]
 struct Shape<'a> {
-    dynamic: bool,
     porous: bool,
     faces: Geometry<'a>,
 }
@@ -171,8 +170,8 @@ impl Bins {
 // Reserve only slots reached by the projected bounding rectangle. A
 // full bin covers the triangle padding (3 * margin + 0.01 / N).
 fn table_count(g: &Grid, model: &Model) -> usize {
-    if model.dynamic {
-        return 9;
+    if model.dynamic && g.single_fraction > 0. {
+        return 9 + usize::from(model.shape != 0);
     }
     let a = g.axis;
     let mut count = 1;
@@ -196,7 +195,6 @@ pub(super) fn build(g: &mut Grid, extent: f64) {
     let mut unique = vec![];
     for (i, m) in g.models.iter_mut().enumerate().filter(|(_, m)| m.masked) {
         let shape = Shape {
-            dynamic: m.dynamic,
             porous: m.shape != 0,
             faces: Geometry(&m.faces),
         };
@@ -204,6 +202,11 @@ pub(super) fn build(g: &mut Grid, extent: f64) {
             unique.push(i);
             (unique.len() - 1) as u32
         });
+        // Include the cell in the ray stencil if any user of this
+        // fixed projection also has a neighborhood surface.
+        if m.dynamic {
+            unique[m.masks.index as usize] = i;
+        }
         if unique.len() > BUDGET / HEADER {
             break;
         }
@@ -229,7 +232,12 @@ pub(super) fn build(g: &mut Grid, extent: f64) {
         };
         masks.project(g, m, &mut own);
         let gap = m.shape != 0 && own.contains(&0);
-        for (dst, bits) in offsets.lock().unwrap().iter_mut().zip(own) {
+        let mut all = own;
+        if m.dynamic && g.single_fraction > 0. {
+            masks.face = 63;
+            masks.include_cell(g, m.radius, &mut all);
+        }
+        for (dst, bits) in offsets.lock().unwrap().iter_mut().zip(all) {
             *dst |= bits;
         }
         (masks.tables, masks.slots, gap, own)

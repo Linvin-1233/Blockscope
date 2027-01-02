@@ -584,7 +584,7 @@ fn build_page_from_grid(
                     if cell.is_empty() || cell.region as usize != region_index {
                         continue;
                     }
-                    surface::emit_cell(
+                    surface::emit_cell::<true>(
                         &mut page,
                         grid,
                         tables,

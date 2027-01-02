@@ -46,7 +46,7 @@ struct Model<'a> {
     masked: bool,
     known: bool,
     dynamic: bool,
-    pure_water: Option<bool>,
+    fluid: Option<bool>,
     faces: Vec<Face<'a>>,
     masks: bins::Key,
     solid: bool,
@@ -286,17 +286,19 @@ impl StreamingRenderer<'_> {
                 owned = catalog.resolve(s);
                 &owned
             };
-            let dynamic = blockscope_mesh::is_pure_fluid(s)
-                || (!b.occludes() && blockscope_mesh::needs_water_style(s))
-                || blockscope_mesh::EndPortalSurface::from_state(s)
-                    == Some(blockscope_mesh::EndPortalSurface::Gateway);
+            let pure = blockscope_mesh::is_pure_fluid(s);
+            let water = blockscope_mesh::needs_water_style(s);
+            let fluid = (pure || (water && !b.occludes())).then_some(water);
+            let gateway = blockscope_mesh::EndPortalSurface::from_state(s)
+                == Some(blockscope_mesh::EndPortalSurface::Gateway);
+            let dynamic = fluid.is_some() || gateway;
+            let fixed = !s.is_air() && !pure && !gateway;
             // A small, free-standing surface can leave an open ray through
             // every slice even when the projected cell fills the packet.
             // Individual rays also need local offsets: a distant wide
             // shape must not expand the search around a thin owner.
             let porous = !axial
-                && scale < side as f64
-                && !dynamic
+                && fixed
                 && !b.model.is_full_cube
                 && b.model.quads.iter().any(|q| q.cullface.is_none())
                 && b.model.quads.iter().all(|q| {
@@ -314,21 +316,32 @@ impl StreamingRenderer<'_> {
                 masked: (use_phases || porous) && g.margin < 0.01,
                 known: b.known,
                 dynamic,
-                pure_water: blockscope_mesh::is_pure_fluid(s)
-                    .then(|| blockscope_mesh::needs_water_style(s)),
+                fluid,
                 faces: vec![],
                 masks: bins::Key::default(),
                 solid: !s.is_air() && b.occludes(),
                 radius: [0.5; 3],
             };
-            if !s.is_air() {
+            if fixed {
                 m.prepare(&g, b);
+            }
+            // At close range keep projections that fit inside a packet.
+            if porous && scale >= side as f64 {
+                m.masked &= (0..2).all(|j| {
+                    let (lo, hi) = m
+                        .faces
+                        .iter()
+                        .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), f| {
+                            (lo.min(f.bounds[j]), hi.max(f.bounds[j + 2]))
+                        });
+                    hi - lo < side as f64
+                });
             }
             m.local = m.radius.iter().any(|&r| r > 1.5);
             m.in_grid = !m.local && (dynamic || !m.faces.is_empty());
             let contained = m.radius.iter().all(|&r| r <= 0.50001);
             m.masked &= contained && m.in_grid;
-            m.repeatable = !dynamic && contained
+            m.repeatable = (!axial || !dynamic) && contained
                 && !m.faces.is_empty()
                 // Only axial column coverage needs one bit per face.
                 // Phase masks use their final bit for the entire suffix.
