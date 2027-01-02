@@ -41,7 +41,7 @@ fn model_vertices(quad: &ModelQuad, cached: &CachedQuad, local: [f32; 3]) -> [Ve
     })
 }
 
-pub(super) fn emit_cell(
+pub(super) fn emit_cell<const INCLUDE_MODEL: bool>(
     page: &mut PageBuild,
     grid: &PageGrid,
     tables: &PaletteTables,
@@ -95,6 +95,9 @@ pub(super) fn emit_cell(
         if !palette_block.waterlogged {
             return Ok(());
         }
+    }
+    if !INCLUDE_MODEL && !palette_block.is_end_gateway {
+        return Ok(());
     }
 
     // The original cell remains in the grid for culling, AO and fluid shaping.
@@ -289,22 +292,71 @@ impl SurfaceScratch {
     ) -> impl Iterator<Item = (&Quad, [[f32; 3]; 4], [f32; 3])> {
         let origin = world.map(|p| p.div_euclid(16) * 16);
         let local = world.map(|p| p.rem_euclid(16));
-        self.faces_in_page(catalog, origin, local, move |neighbor| {
+        self.faces_in_page::<true>(catalog, origin, local, move |neighbor| {
+            lookup(std::array::from_fn(|i| origin[i] + neighbor[i]))
+        })
+    }
+
+    /// Emit fluid surfaces or a gateway with its own culling rules.
+    /// The caller submits any fixed model separately.
+    pub fn neighborhood_faces(
+        &mut self,
+        catalog: &SurfaceCatalog,
+        world: [i32; 3],
+        mut lookup: impl FnMut([i32; 3]) -> Option<[u32; 2]>,
+    ) -> impl Iterator<Item = (&Quad, [[f32; 3]; 4], [f32; 3])> {
+        let origin = world.map(|p| p.div_euclid(16) * 16);
+        let local = world.map(|p| p.rem_euclid(16));
+        self.faces_in_page::<false>(catalog, origin, local, move |neighbor| {
             lookup(std::array::from_fn(|i| origin[i] + neighbor[i]))
         })
     }
 
     /// `origin` is in world space; `local` and the lookup positions are page-relative.
-    pub(super) fn faces_in_page(
+    pub(super) fn faces_in_page<const INCLUDE_MODEL: bool>(
         &mut self,
         catalog: &SurfaceCatalog,
         origin: [i32; 3],
         local: [i32; 3],
-        lookup: impl FnMut([i32; 3]) -> Option<[u32; 2]>,
+        mut lookup: impl FnMut([i32; 3]) -> Option<[u32; 2]>,
     ) -> impl Iterator<Item = (&Quad, [[f32; 3]; 4], [f32; 3])> {
-        self.prepare(catalog, origin, local, lookup);
-        emit_cell(
-            &mut self.page,
+        let page = &mut self.page;
+        page.quads.clear();
+        page.float_positions.clear();
+        page.float_normals.clear();
+        page.statistics = Default::default();
+        page.origin = origin;
+        self.grid.reset_count();
+        let mut load = |d: [i32; 3]| {
+            let p = std::array::from_fn(|i| local[i] + d[i]);
+            let cell = lookup(p).map_or(Cell::EMPTY, |[region, palette]| Cell { region, palette });
+            self.grid
+                .set(p.map(|p| (p + 1) as usize), cell, &catalog.tables);
+            catalog.tables.block(cell).and_then(|b| b.fluid)
+        };
+        let fluid = load([0; 3]);
+        let above = load([0, 1, 0]);
+        load([0, -1, 0]);
+        // Fluid needs only the bottom neighbor below. With the same fluid
+        // above, every corner is full and only the six face neighbors matter.
+        let only_fluid = !INCLUDE_MODEL && fluid.is_some();
+        let full = only_fluid && fluid.map(|f| f.kind) == above.map(|f| f.kind);
+        for z in -1..=1 {
+            for x in -1..=1 {
+                if (x == 0 && z == 0) || (full && x != 0 && z != 0) {
+                    continue;
+                }
+                load([x, 0, z]);
+                if !full {
+                    load([x, 1, z]);
+                }
+                if !only_fluid {
+                    load([x, -1, z]);
+                }
+            }
+        }
+        emit_cell::<INCLUDE_MODEL>(
+            page,
             &self.grid,
             &catalog.tables,
             local.map(|p| (p + 1) as usize),
@@ -313,70 +365,6 @@ impl SurfaceScratch {
             false,
         )
         .expect("unbounded cell surface");
-        self.quads()
-    }
-
-    /// Only the water layer, for callers submitting the model independently.
-    pub fn water_layer(
-        &mut self,
-        catalog: &SurfaceCatalog,
-        world: [i32; 3],
-        mut lookup: impl FnMut([i32; 3]) -> Option<[u32; 2]>,
-    ) -> impl Iterator<Item = (&Quad, [[f32; 3]; 4], [f32; 3])> {
-        let origin = world.map(|p| p.div_euclid(16) * 16);
-        let local = world.map(|p| p.rem_euclid(16));
-        self.prepare(catalog, origin, local, |neighbor| {
-            lookup(std::array::from_fn(|i| origin[i] + neighbor[i]))
-        });
-        let cell = local.map(|p| (p + 1) as usize);
-        let tables = &catalog.tables;
-        if let Some(block) = tables.block(self.grid.get(cell)).filter(|b| b.waterlogged) {
-            fluid::emit_fluid_block(
-                &mut self.page,
-                &self.grid,
-                tables,
-                PageGrid::local_index(cell),
-                local.map(|v| v as f32),
-                tables.water_style().unwrap(),
-                block.fluid.unwrap(),
-                PageMode::Build,
-                0,
-            )
-            .expect("unbounded water layer");
-        }
-        self.quads()
-    }
-
-    fn prepare(
-        &mut self,
-        catalog: &SurfaceCatalog,
-        origin: [i32; 3],
-        local: [i32; 3],
-        mut lookup: impl FnMut([i32; 3]) -> Option<[u32; 2]>,
-    ) {
-        let page = &mut self.page;
-        page.quads.clear();
-        page.float_positions.clear();
-        page.float_normals.clear();
-        page.statistics = Default::default();
-        page.origin = origin;
-        self.grid.reset_count();
-        for y in -1..=1 {
-            for z in -1..=1 {
-                for x in -1..=1 {
-                    let d = [x, y, z];
-                    let p = std::array::from_fn(|i| local[i] + d[i]);
-                    let cell =
-                        lookup(p).map_or(Cell::EMPTY, |[region, palette]| Cell { region, palette });
-                    self.grid
-                        .set(p.map(|p| (p + 1) as usize), cell, &catalog.tables);
-                }
-            }
-        }
-    }
-
-    fn quads(&self) -> impl Iterator<Item = (&Quad, [[f32; 3]; 4], [f32; 3])> {
-        let page = &self.page;
         page.quads.iter().map(|q| {
             (
                 q,

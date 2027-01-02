@@ -175,7 +175,7 @@ pub fn block_render_bounds<C: BlockCatalog>(
             // Pack page-relative positions while looking up neighbors and
             // model replacements in world space, even at the i32 endpoints.
             for (quad, positions, normal) in
-                scratch.faces_in_page(catalog, origin, local, |query| {
+                scratch.faces_in_page::<true>(catalog, origin, local, |query| {
                     let world = std::array::from_fn(|axis| {
                         i64::from(origin[axis]) + i64::from(query[axis])
                     });

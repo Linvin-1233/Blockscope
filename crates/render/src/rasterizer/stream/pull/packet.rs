@@ -5,7 +5,6 @@ pub(super) mod columns;
 pub(super) mod entities;
 mod reverse;
 mod walk;
-mod water;
 const PREFIX: usize = 64;
 
 #[derive(Clone, Copy)]
@@ -255,9 +254,6 @@ impl Packet {
         }
     }
     fn extras<'a>(&mut self, g: &Grid<'a>, s: &mut Stats, surfaces: &mut surfaces::Cache<'a>) {
-        if self.shape != 0 && g.footprints[self.shape as usize - 1].key.waterlogged {
-            self.water(g, s, surfaces);
-        }
         if let Some(extra) = &g.overhangs {
             self.active.fill(u32::MAX);
             for (p, id) in extra.at(self.origin, self.w, self.h) {
@@ -301,24 +297,14 @@ impl Packet {
     ) {
         let m = &g.models[id];
         if m.dynamic {
-            if !self.covered(g, p, m) {
-                // Individual rays repeatedly sample the same owner. The
-                // position cache avoids decoding its neighbors each time.
-                let key = if m.waterlogged && !SINGLE {
-                    surfaces::Cache::water_key(g, p)
-                } else {
-                    None
-                };
-                let (faces, rejected) = surfaces.faces(g, p, key);
+            if !m.fluid.is_some_and(|kind| g.covered(p, kind)) {
+                let (faces, rejected) = surfaces.faces(g, p);
                 self.draw_faces::<SINGLE, REVERSE, true>(g, p, id, u64::MAX, s, faces, rejected);
-            }
-            if !m.waterlogged {
-                return;
             }
             if m.faces.len() <= 63 {
                 mask &= !(1 << 63);
             }
-            if mask == 0 {
+            if mask == 0 || m.faces.is_empty() {
                 return;
             }
         }
@@ -339,7 +325,6 @@ impl Packet {
         faces: &[Face],
         rejected: [u64; 3],
     ) {
-        let m = &g.models[id];
         let center = g.camera.project(p.map(|v| v as f64));
         let pad = g.camera.scale() * g.margin + 0.00001;
         let x0 = self.origin[0] - center[0] - pad;
@@ -356,7 +341,8 @@ impl Packet {
                 }
             }
             let Some(f) = faces.get(i) else { break };
-            let face = i + if m.waterlogged && !DYNAMIC { 6 } else { 0 };
+            // Reserve the first six sequence numbers for the cell surface.
+            let face = i + if DYNAMIC { 0 } else { 6 };
             if i >= 63 {
                 i += 1;
             }
@@ -436,7 +422,7 @@ impl Packet {
                 // exact projected edges, UV samples and AO only when all
                 // inputs except depth and submission order still match.
                 let cached = if (REVERSE || (f.glass && !large && !SINGLE && self.share_planes))
-                    && !m.dynamic
+                    && !DYNAMIC
                     && f.portal.is_none()
                     && g.camera.right()[g.axis] == 0.
                     && g.camera.up()[g.axis] == 0.
@@ -516,7 +502,7 @@ impl Packet {
                     let range = if SINGLE {
                         0..1
                     } else {
-                        let active = if cached.is_some() {
+                        let active = if cached.is_some() || (DYNAMIC && !REVERSE) {
                             u32::MAX
                         } else {
                             self.active[y]
@@ -578,10 +564,7 @@ impl Packet {
                         let color = if let Some(effect) = f.portal {
                             g.camera
                                 .sample_portal(effect, [px, py], g.options.texture_filter)
-                        } else if !SINGLE
-                            && flat
-                            && (l + t + r - 1.).abs() < f64::from(f32::EPSILON) / 8.
-                        {
+                        } else if flat && (l + t + r - 1.).abs() < f64::from(f32::EPSILON) / 8. {
                             // With nonnegative weights this close to unity,
                             // a constant f32 tint rounds back to itself.
                             std::array::from_fn(|j| col[0][j] * texel[j])

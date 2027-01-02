@@ -5,7 +5,6 @@ use std::hash::{Hash, Hasher};
 // every quad into another palette. Only cutout alpha can remove candidates.
 #[derive(PartialEq, Eq, Hash)]
 struct Shape<'a> {
-    dynamic: bool,
     porous: bool,
     faces: Geometry<'a>,
 }
@@ -57,7 +56,6 @@ const HEADER: usize = 2 * size_of::<Tables>() + 3 * size_of::<Footprint>() + 64;
 pub(super) struct Key {
     index: u32,
     slots: u16,
-    pub(super) waterlogged: bool,
 }
 
 #[derive(Default)]
@@ -172,7 +170,7 @@ impl Bins {
 // Reserve only slots reached by the projected bounding rectangle. A
 // full bin covers the triangle padding (3 * margin + 0.01 / N).
 fn table_count(g: &Grid, model: &Model) -> usize {
-    if model.dynamic {
+    if model.dynamic && g.single_fraction > 0. {
         return 9 + usize::from(model.shape != 0);
     }
     let a = g.axis;
@@ -197,7 +195,6 @@ pub(super) fn build(g: &mut Grid, extent: f64) {
     let mut unique = vec![];
     for (i, m) in g.models.iter_mut().enumerate().filter(|(_, m)| m.masked) {
         let shape = Shape {
-            dynamic: m.dynamic,
             porous: m.shape != 0,
             faces: Geometry(&m.faces),
         };
@@ -205,6 +202,11 @@ pub(super) fn build(g: &mut Grid, extent: f64) {
             unique.push(i);
             (unique.len() - 1) as u32
         });
+        // Include the cell in the ray stencil if any user of this
+        // fixed projection also has a neighborhood surface.
+        if m.dynamic {
+            unique[m.masks.index as usize] = i;
+        }
         if unique.len() > BUDGET / HEADER {
             break;
         }
@@ -230,10 +232,8 @@ pub(super) fn build(g: &mut Grid, extent: f64) {
         };
         masks.project(g, m, &mut own);
         let gap = m.shape != 0 && own.contains(&0);
-        // Keep the fixed projection for gap traversal. Mixed rays also
-        // reach the water layer, which shares the conservative suffix bit.
         let mut all = own;
-        if m.waterlogged && g.single_fraction > 0. {
+        if m.dynamic && g.single_fraction > 0. {
             masks.face = 63;
             masks.include_cell(g, m.radius, &mut all);
         }
@@ -258,7 +258,6 @@ pub(super) fn build(g: &mut Grid, extent: f64) {
             let key = Key {
                 index: index as u32,
                 slots,
-                waterlogged: models[i].waterlogged,
             };
             let footprint = gap
                 .then(|| Footprint::new(g, own, extent, key))

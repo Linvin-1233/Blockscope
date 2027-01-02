@@ -20,10 +20,12 @@ impl Packet {
             (x.abs() * (w - 1) as f64 + y.abs() * (h - 1) as f64) * 0.5 / g.camera.scale()
         };
         let radius = self.radius;
-        let footprint = self
-            .shape
+        let surface = self.shape & space::SURFACE != 0;
+        let shape = self.shape & !space::SURFACE;
+        let footprint = shape
             .checked_sub(1)
-            .and_then(|i| g.footprints.get(i as usize));
+            .and_then(|i| g.footprints.get(i as usize))
+            .filter(|_| !surface || w * h > 1);
         let offsets: &[u64] = if let Some(table) = footprint {
             &table.offsets
         } else if radius == [0.50001; 3] {
@@ -33,7 +35,7 @@ impl Packet {
         };
         let masked = w == 1
             && h == 1
-            && (self.shape != 0 || g.single_fraction > 0.)
+            && (footprint.is_some() || g.single_fraction > 0.)
             && g.margin < 0.01
             && !self.reverse;
         let r: Point = std::array::from_fn(|j| span(right[j], up[j]) + radius[j] - 0.5 + g.margin);
@@ -78,7 +80,7 @@ impl Packet {
         let beam = footprint.filter(|_| !masked && !self.reverse && rx < 4. && ry < 4.);
         if let Some(table) = beam {
             self.start_beam(g, table);
-            if self.lanes.is_empty() {
+            if self.lanes.is_empty() && !surface {
                 return;
             }
         }
@@ -206,10 +208,18 @@ impl Packet {
                     if let Some(table) = beam {
                         let (mut cells, masks, next) =
                             self.candidates(g, table, z, layer, nearest, [x0, x1, y0, y1]);
-                        if next == i64::MAX {
+                        // A gap only skips the fixed faces. Neighborhood
+                        // surfaces still need the projected cell rectangle.
+                        if surface {
+                            let row = (1u64 << (x1 + 1 - x0).max(0)) - 1;
+                            for y in y0..=y1 {
+                                cells |= row << ((y - y0) * 8);
+                            }
+                        } else if next == i64::MAX {
                             break;
+                        } else {
+                            skip = next - layer;
                         }
-                        skip = next - layer;
                         while cells != 0 {
                             let i = cells.trailing_zeros() as usize;
                             cells &= cells - 1;
@@ -219,12 +229,14 @@ impl Packet {
                             if let Some(id) = g.lookup(p)
                                 && g.models[id].in_grid
                             {
-                                let mask = if g.models[id].shape == self.shape {
+                                let mask = if g.models[id].shape == shape {
                                     masks[i]
                                 } else {
                                     u64::MAX
                                 };
-                                self.cell::<false>(g, p, id, mask, s, surfaces);
+                                if mask != 0 || g.models[id].dynamic {
+                                    self.cell::<false>(g, p, id, mask, s, surfaces);
+                                }
                             }
                         }
                     } else {

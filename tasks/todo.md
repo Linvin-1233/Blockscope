@@ -1,10 +1,12 @@
 ## Independent model and neighborhood surfaces
 
-- [ ] Measure the cost of removing region wall submission.
-- [ ] B1: Preserve model gaps across material changes and region boundaries.
-- [ ] B2: Match main and mesh replay for all 404 small scenes.
+- [x] Measure the cost of removing region wall submission: 3.047 s at 4K 2×.
+- [x] B1: Preserve model gaps across material changes and region boundaries.
+  Two adjacent regions with different materials previously tested 250,122 faces.
+- [x] B2: Match main and mesh replay for all 404 small scenes.
 - [ ] B3: Compare nearby edits and alternating pairs on the 9900X.
-- [ ] Check the full suite, workspace and wasm32 worker.
+- [x] Check the workspace and build the wasm32 worker.
+- [ ] Compare the full suite after the timing gate.
 
 ## Waterlogged models
 

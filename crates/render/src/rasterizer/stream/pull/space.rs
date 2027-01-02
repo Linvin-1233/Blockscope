@@ -3,14 +3,18 @@ use blockscope_scene::Region;
 use std::sync::atomic::{AtomicU8, AtomicU16, AtomicU32, Ordering::Relaxed};
 
 // A packet with one footprint needs no padding. Reuse those fifteen
-// bits for its one-based mask index (bounded by the mask cache).
+// bits for a surface flag and the one-based index (at most 4 MiB / HEADER).
 const BROAD: u16 = 1 << 15;
+pub(super) const SURFACE: u16 = 1 << 14;
 
 fn merge(old: u16, incoming: u16) -> u16 {
     if old == 0 || old == incoming {
         return incoming;
     }
     if old < BROAD {
+        if incoming < BROAD && old ^ incoming == SURFACE {
+            return old | incoming;
+        }
         return incoming.max(BROAD);
     }
     if incoming < BROAD {
@@ -28,7 +32,7 @@ fn class(m: &Model) -> u16 {
     } else if m.shape == 0 {
         BROAD
     } else {
-        m.shape
+        m.shape | if m.dynamic { SURFACE } else { 0 }
     }
 }
 
@@ -80,13 +84,9 @@ impl Space {
                 occupied: AtomicU32::new(0),
             })
             .collect();
-        let narrow = g.models.iter().any(|m| m.shape != 0);
-        let water = g.footprints.iter().any(|f| f.key.waterlogged);
-        let mixed = narrow
-            && (g.bins.empty()
-                || g.footprints.len() > 1
-                || water && g.models.iter().any(|m| !m.waterlogged)
-                || g.models.iter().any(|m| class(m) == BROAD));
+        let narrow = g.models.iter().find(|m| m.shape != 0).map(class);
+        let mixed =
+            narrow.is_some_and(|code| g.models.iter().any(|m| m.in_grid && class(m) != code));
         let radii: Vec<_> = if mixed || g.radius.iter().any(|&r| r > 0.50001) {
             (0..across * down).map(|_| AtomicU16::new(0)).collect()
         } else {
@@ -112,7 +112,7 @@ impl Space {
                 if !m.local {
                     if mixed && class(m) != 0 {
                         split |= shape != 0 && shape != class(m);
-                        shape = class(m);
+                        shape = merge(shape, class(m));
                     }
                     for (x, r) in pad.iter_mut().zip(m.radius) {
                         if r > 0.50001 {
@@ -120,7 +120,6 @@ impl Space {
                         }
                     }
                 }
-                split |= water && class(m) == 0;
             }
             let a = g.axis;
             let end = r.max_exclusive().unwrap();
@@ -178,11 +177,7 @@ impl Space {
             };
             let repeated = r.states.word_pattern().1 > 1;
             if repeated || r.used_palette().len() == 1 {
-                let code = if split || pad != [0.; 3] {
-                    padded(pad)
-                } else {
-                    shape
-                };
+                let code = if pad != [0.; 3] { padded(pad) } else { shape };
                 project(r.origin, end, pad, code);
                 return [r.origin[a], end[a]];
             }
@@ -198,25 +193,7 @@ impl Space {
                         class(m)
                     };
                 }
-                if water {
-                    let holes = r.used_palette().any(|(i, _)| classes[i] == 0);
-                    project_shapes(&workers, r, &classes, |lo, hi, mut id| {
-                        let pad = if id > BROAD { padding(id) } else { [0.; 3] };
-                        // Certify water only around wet owners. Air must not
-                        // widen the depth or footprint of a sparse packet.
-                        if id < BROAD && g.footprints[id as usize - 1].key.waterlogged {
-                            if holes && !surrounded(r, &classes, lo, hi, id) {
-                                id = BROAD;
-                            }
-                            project(lo, hi, pad, id);
-                        } else if holes {
-                            project(lo, hi, pad, id);
-                        } else {
-                            let min = std::array::from_fn(|j| (lo[j] - 1).max(r.origin[j]));
-                            project(min, hi.map(|v| v + 1), pad, id);
-                        }
-                    });
-                } else if g.single_fraction == 1.
+                if g.single_fraction == 1.
                     && pad == [0.; 3]
                     && r.used_palette().all(|(i, _)| classes[i] != 0)
                 {
@@ -272,7 +249,7 @@ impl Space {
         Self {
             spans,
             radii,
-            uniform: u16::from(narrow && !mixed),
+            uniform: narrow.filter(|_| !mixed).unwrap_or(0),
             sky,
             across,
             intervals: union,
@@ -317,23 +294,6 @@ impl Space {
             }
         }
     }
-}
-
-fn surrounded(r: &Region, classes: &[u16], lo: Pos, hi: Pos, id: u16) -> bool {
-    let range = |i: usize| {
-        (lo[i] - r.origin[i] - 1).max(0)..(hi[i] - r.origin[i] + 1).min(i64::from(r.size[i]))
-    };
-    for y in range(1) {
-        for z in range(2) {
-            let start = (y * i64::from(r.size[2]) + z) * i64::from(r.size[0]);
-            for x in range(0) {
-                if classes[r.states.get((start + x) as u64) as usize] != id {
-                    return false;
-                }
-            }
-        }
-    }
-    true
 }
 
 // In a full page with no overhangs, depth and radius are already known.
