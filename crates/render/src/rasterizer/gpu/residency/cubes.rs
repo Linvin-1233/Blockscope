@@ -8,7 +8,6 @@ const MATERIALS: usize = 32;
 const MODEL_BASE: usize = 2048 * 65;
 const FACE_BASE: usize = 19 + 85;
 const MODEL_WORDS: usize = FACE_BASE + 6 * 19;
-const SKIP: u8 = 1;
 
 // Normal, origin, U and V in model order. Order matters at corners, as do
 // the signed tangent axes: changing the origin changes f32 cancellation.
@@ -78,8 +77,8 @@ pub(super) fn mixed(data: &[u32], header: usize) -> bool {
         && models.iter().all(|m| cube(m, true))
 }
 
-// Codes 0 and 1 are air and a sparse skip, respectively. All other cells
-// must be direct, occluding owners. Validate before mutating the upload.
+// Both absent tiles and explicit air become zero in the flat stencil.
+// Nonzero cells must be direct, occluding owners.
 fn code(word: u32, models: usize, directory: &[u32], first: usize) -> Option<u8> {
     if word == 0 {
         return Some(0);
@@ -95,7 +94,7 @@ fn code(word: u32, models: usize, directory: &[u32], first: usize) -> Option<u8>
         (address + 8).checked_sub(first)?
     };
     let index = offset / MODEL_WORDS;
-    (index < models && offset.is_multiple_of(MODEL_WORDS)).then(|| index as u8 + 2)
+    (index < models && offset.is_multiple_of(MODEL_WORDS)).then(|| index as u8 + 1)
 }
 
 fn unpack(data: &[u32], header: usize, sparse: bool, start: usize, codes: &mut [u8]) -> Option<()> {
@@ -167,31 +166,31 @@ fn pack(codes: &[u8], words: &mut [u32], start: usize, width: usize, plane: usiz
         ]
         .map(|at| &codes[at..at + width]);
         for x in 0..width {
-            columns[x] = u32::from(a[x] > SKIP)
-                | (u32::from(b[x] > SKIP) << 3)
-                | (u32::from(c[x] > SKIP) << 6)
-                | (u32::from(d[x] > SKIP) << 9)
-                | (u32::from(ids[x] > SKIP) << 12)
-                | (u32::from(f[x] > SKIP) << 15)
-                | (u32::from(g[x] > SKIP) << 18)
-                | (u32::from(h[x] > SKIP) << 21)
-                | (u32::from(j[x] > SKIP) << 24);
+            columns[x] = u32::from(a[x] != 0)
+                | (u32::from(b[x] != 0) << 3)
+                | (u32::from(c[x] != 0) << 6)
+                | (u32::from(d[x] != 0) << 9)
+                | (u32::from(ids[x] != 0) << 12)
+                | (u32::from(f[x] != 0) << 15)
+                | (u32::from(g[x] != 0) << 18)
+                | (u32::from(h[x] != 0) << 21)
+                | (u32::from(j[x] != 0) << 24);
         }
         dst[0] = u32::from(ids[0]);
         dst[width - 1] = u32::from(ids[width - 1]);
         for x in 1..width - 1 {
             let id = ids[x];
-            dst[x] = if id <= SKIP {
-                u32::from(id)
+            dst[x] = if id == 0 {
+                0
             } else {
-                columns[x - 1] | columns[x] << 1 | columns[x + 1] << 2 | u32::from(id - 2) << 27
+                columns[x - 1] | columns[x] << 1 | columns[x + 1] << 2 | u32::from(id - 1) << 27
             };
         }
     }
 }
 
 #[test]
-fn sparse_row_batches_distinguish_skips_air_and_remapped_states() {
+fn sparse_row_batches_flatten_missing_tiles_and_remap_states() {
     let header = 8 + 4 + 65536;
     let first = header + MODEL_BASE;
     let end = first + 2 * MODEL_WORDS;
@@ -204,28 +203,28 @@ fn sparse_row_batches_distinguish_skips_air_and_remapped_states() {
     let row = end + 64 + 2 * 8;
     data[row + 7] = 0x8000_0001;
     data[row + 512] = 0x8000_0002;
-    let mut codes = [SKIP; 270];
+    let mut codes = [0; 270];
     for (i, dst) in codes.chunks_mut(70).enumerate() {
         unpack(&data, header, true, i * 70, dst).unwrap();
     }
-    assert_eq!(&codes[100..110], &[SKIP; 10]);
-    assert_eq!(&codes[110..120], &[0, 0, 0, 0, 0, 0, 0, 3, 2, 0]);
-    assert_eq!(&codes[140..150], &[0, 0, 0, 0, 0, 0, 0, 0, SKIP, SKIP]);
-    assert_eq!(&codes[170..180], &[SKIP; 10]);
+    assert_eq!(&codes[100..110], &[0; 10]);
+    assert_eq!(&codes[110..120], &[0, 0, 0, 0, 0, 0, 0, 2, 1, 0]);
+    assert_eq!(&codes[140..150], &[0; 10]);
+    assert_eq!(&codes[170..180], &[0; 10]);
     data[row + 7] |= 1 << 24;
     assert!(unpack(&data, header, true, 110, &mut codes[..10]).is_none());
 }
 
 #[test]
-fn cube_stencil_preserves_sparse_skips_and_cross_slab_diagonals() {
+fn cube_stencil_preserves_air_and_cross_slab_diagonals() {
     let width = 19;
     let plane = width * 11;
-    let mut codes = vec![SKIP; plane * 5];
+    let mut codes = vec![0; plane * 5];
     for z in 1..4 {
         for y in 1..10 {
             for x in 1..width - 1 {
                 let i = x + width * y + plane * z;
-                codes[i] = [0, 2, 33, 3, 0, SKIP, 7][i % 7];
+                codes[i] = [0, 1, 32, 2, 0, 0, 6][i % 7];
             }
         }
     }
@@ -234,12 +233,12 @@ fn cube_stencil_preserves_sparse_skips_and_cross_slab_diagonals() {
         pack(&codes, slab, z * plane, width, plane);
     }
     for (i, &id) in codes.iter().enumerate() {
-        let mut expected = u32::from(id);
-        if id > SKIP {
-            expected = u32::from(id - 2) << 27;
+        let mut expected = 0;
+        if id != 0 {
+            expected = u32::from(id - 1) << 27;
             for k in 0..27 {
                 let at = i + k % 3 + width * (k / 3 % 3) + plane * (k / 9) - 1 - width - plane;
-                expected |= u32::from(codes[at] > SKIP) << k;
+                expected |= u32::from(codes[at] != 0) << k;
             }
         }
         assert_eq!(words[i], expected, "cell {i}");
@@ -282,7 +281,7 @@ pub(super) fn prepare(
     let count = plane * data[6] as usize;
     let mut codes = Vec::new();
     codes.try_reserve_exact(count).ok()?;
-    codes.resize(count, SKIP);
+    codes.resize(count, 0);
     let lanes = worker_count(threads, (count >> 18).min(12));
     let workers = Workers::new(lanes);
     let batch = (count / width).div_ceil(lanes) * width;

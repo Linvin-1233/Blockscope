@@ -83,10 +83,14 @@ fn scan_models(pixel:vec4<f32>)->vec4<f32> {
         if ((low|high)!=0u) {
             let lower=travel-0.00002;
             let pos=vec3<f32>(start.anchor-source)+start.residue;
+            // Slide the base once when the first group runs out. The same
+            // cursor then consumes both masks in original face order.
             let upper=low==0u;
-            let i=firstTrailingBit(select(low,high,upper))+select(0u,32u,upper);
+            low=select(low,high,upper);
+            high=select(high,0u,upper);
+            faces+=select(0u,32u*19u,upper);
+            let i=firstTrailingBit(low);
             low&=low-1u;
-            high&=high-u32(upper);
             let q=faces+19u*i;
             let n=triple(q);
             let denom=dot(n,dir);
@@ -99,11 +103,15 @@ fn scan_models(pixel:vec4<f32>)->vec4<f32> {
             let attributes=grid.words[q+16u];
             let cull=(attributes>>18u)&7u;
             let hidden=(word&(0x1000000u<<cull)&0x7e000000u)!=0u;
-            if (!((denom>=-1e-7) | behind | (t<lower) | outside | hidden)) {
-                if (((attributes>>16u)&3u)!=1u || covers(q,attributes,st)) {
-                    best=Hit(q,t,st);
-                    if (t<=lower+0.00002) {low=0u;high=0u;}
-                }
+            // Only surviving cutouts need a coverage fetch. Let opaque lanes
+            // rejoin them for the hit update instead of nesting both tests.
+            var rejected=(denom>=-1e-7) | behind | (t<lower) | outside | hidden;
+            if (!rejected & (((attributes>>16u)&3u)==1u)) {
+                rejected=!covers(q,attributes,st);
+            }
+            if (!rejected) {
+                best=Hit(q,t,st);
+                if (t<=lower+0.00002) {low=0u;high=0u;}
             }
             if ((low|high)!=0u) {continue;}
             if (best.q!=0u && (solid.q==0u || precedes(best,solid,source,winner,earlier))) {
