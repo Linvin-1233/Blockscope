@@ -120,7 +120,7 @@ pub(super) struct Scratch {
     local: Vec<Triangle>,
     pub(super) roots: Vec<u32>,
     pub(super) ids: Vec<(usize, u32)>,
-    order: Vec<(f64, usize, usize)>,
+    order: Vec<(f64, usize, Color, bool)>,
     pub(super) pending: Vec<(f64, usize, usize)>,
 }
 
@@ -647,8 +647,19 @@ impl<'a> Index<'a> {
 }
 
 impl Scratch {
-    // Reuse one ordering of triangle references for the whole worker. The
-    // reverse walk never allocates an entity fragment list per pixel.
+    pub(super) fn prepare<'a>(&self, g: &Grid<'a>) -> Vec<Option<deep::Face<'a>>> {
+        self.pending
+            .iter()
+            .map(|&(_, _, id)| {
+                let t = g.entities.as_ref().unwrap().triangle(&self.local, id);
+                deep::Face::replay(t, g.textures.unwrap(), &g.camera, g.options.texture_filter)
+            })
+            .collect()
+    }
+
+    // Keep the sampled colors for just one ray per worker. The same
+    // fragment supplies both the sort depth and the exact reverse blend.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn merge(
         &mut self,
         g: &Grid,
@@ -657,6 +668,7 @@ impl Scratch {
         terrain: &[(f64, Hit)],
         limits: [f64; 2],
         large: bool,
+        prepared: &[Option<deep::Face>],
     ) {
         let index = g.entities.as_ref().unwrap();
         let mut counters = TileCounters::default();
@@ -681,40 +693,47 @@ impl Scratch {
             &g.camera,
             [xy[0], xy[1], 0.],
             hit.depth,
-            |id, d, _| {
+            |id, d, color| {
                 if d > lo && d <= hi {
-                    self.order.push((d, index.glass_order[id], id));
+                    self.order.push((d, index.glass_order[id], color, false));
                 }
                 hit.depth
             },
         );
-        for &(near, seq, id) in &self.pending {
+        for (&(near, seq, id), face) in self.pending.iter().zip(prepared) {
             if near > hi {
                 break;
             }
             let t = index.triangle(&self.local, id);
-            if large {
-                self.samples.collect_pass(&mut tile, t, |_, d, _, _| {
-                    if d > lo && d <= hi {
-                        self.order.push((d, seq, id));
-                    }
+            if !large && !(t.depth_key > lo && t.depth_key <= hi) {
+                continue;
+            }
+            let mut emit = |d, c, add| {
+                let key = if large { d } else { t.depth_key };
+                if key > lo && key <= hi {
+                    self.order.push((key, seq, c, add));
+                }
+            };
+            if let Some(face) = face {
+                if let Some((d, c)) = face.sample([xy[0], xy[1], 0.], &g.camera, hit.depth)
+                    && c[3] > 0.
+                {
+                    emit(d, c, false);
+                }
+            } else {
+                self.samples.collect_pass(&mut tile, t, |_, d, c, add| {
+                    emit(d, c, add);
                 });
-            } else if t.depth_key > lo && t.depth_key <= hi {
-                self.order.push((t.depth_key, seq, id));
             }
         }
         self.order
             .sort_unstable_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
         let mut blocks = terrain.iter().peekable();
-        for &(key, _, id) in &self.order {
+        for &(key, _, color, additive) in &self.order {
             while let Some(&(_, b)) = blocks.next_if(|(d, _)| d.total_cmp(&key).is_ge()) {
                 composite(&mut hit.color, b.color, b.additive);
             }
-            self.samples.collect_pass(
-                &mut tile,
-                index.triangle(&self.local, id),
-                |_, _, c, add| composite(&mut hit.color, c, add),
-            );
+            composite(&mut hit.color, color, additive);
         }
         for (_, b) in blocks {
             composite(&mut hit.color, b.color, b.additive);

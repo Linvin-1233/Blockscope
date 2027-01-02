@@ -1,5 +1,58 @@
 use super::*;
 
+impl<'a> Face<'a> {
+    // A one-sample replay uses the original sample window without the
+    // screen-bin clipping or alpha restrictions of the plane index.
+    pub(in crate::rasterizer::stream) fn replay(
+        t: &Triangle,
+        set: &'a TextureSet,
+        camera: &Camera,
+        filter: TextureFilter,
+    ) -> Option<Self> {
+        let texture = set.get(t.texture)?;
+        if texture.width == 0
+            || texture.height == 0
+            || set.entity_texture_pass(t.texture).is_some()
+            || set.portal_effect(t.texture).is_some()
+        {
+            return None;
+        }
+        let (points, plane) = t.cpu_geometry(camera);
+        let [a, b, c] = points;
+        let area = edge(a, b, c);
+        if area.abs() < 1e-12 {
+            return None;
+        }
+        let uvs = t.uvs();
+        let texture = if t.sampling.filtered() {
+            Sampler::display(
+                set,
+                t.texture,
+                filter,
+                &points,
+                &uvs,
+                camera.supersample,
+                t.sampling,
+            )?
+        } else {
+            Sampler::new(set, t.texture, filter)?
+        };
+        Some(Self {
+            source: 0,
+            large: t.large,
+            depth_key: t.depth_key,
+            points,
+            plane,
+            rect: sample_rect(bounds(&points), area),
+            open: open_edges(points, area > 0.),
+            inv: area.recip(),
+            colors: t.colors(),
+            uvs,
+            texture,
+        })
+    }
+}
+
 // A bin can contain many parallel faces. Their plane order is valid at
 // every pixel, unlike a triangle's average depth. Store subtree roots in
 // the same screen hierarchy as the other primitives.

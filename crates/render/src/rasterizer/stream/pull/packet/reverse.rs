@@ -147,6 +147,7 @@ impl Tail {
 }
 impl Packet {
     pub(super) fn flush(&mut self, g: &Grid, limit: f64) {
+        let prepared = self.scratch.prepare(g);
         let last = limit == f64::NEG_INFINITY;
         let limit = if last {
             limit
@@ -176,6 +177,7 @@ impl Packet {
                     &self.tail[k].pending[..n],
                     [limit, self.upper],
                     large,
+                    &prepared,
                 );
                 self.tail[k].pending.drain(..n);
             } else {

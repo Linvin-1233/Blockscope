@@ -103,7 +103,7 @@ pub(super) fn render_memory(
 
 mod planes;
 pub(super) use planes::Planes;
-struct Face<'a> {
+pub(super) struct Face<'a> {
     source: usize,
     large: bool,
     open: [bool; 3],
@@ -119,7 +119,12 @@ struct Face<'a> {
 
 impl Face<'_> {
     #[inline]
-    fn sample(&self, p: [f64; 3], camera: &Camera, opaque: f64) -> Option<(f64, [f32; 4])> {
+    pub(super) fn sample(
+        &self,
+        p: [f64; 3],
+        camera: &Camera,
+        opaque: f64,
+    ) -> Option<(f64, [f32; 4])> {
         let [x, y, _] = p;
         if x < self.rect[0] as f64
             || x >= self.rect[2] as f64 + 1.
