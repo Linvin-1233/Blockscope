@@ -16,10 +16,11 @@ struct Template {
     page: MeshPage,
     corners: Vec<[Point; 4]>,
     bounds: [f64; 4],
+    covers_packet: bool,
 }
 
 impl Template {
-    fn new(g: &Grid, faces: &[EntityQuad], mode: DisplayScale) -> Self {
+    fn new(g: &Grid, faces: &[EntityQuad], mode: DisplayScale, side: usize) -> Self {
         let mut page = MeshPage {
             origin: [0; 3],
             quads: vec![],
@@ -35,6 +36,7 @@ impl Template {
             f64::NEG_INFINITY,
         ];
         let zero = g.camera.project([0.; 3]);
+        let mut covers_packet = false;
         for f in faces {
             let normal = f.normal.map(|v| v as f32);
             if crate::rasterizer::project::visible_normal(&g.camera, normal, g.textures, f.texture)
@@ -60,8 +62,11 @@ impl Template {
             q.positions = QuadPositions::Float(corners.len() as u32);
             page.quads.push(q);
             corners.push(f.positions);
-            for v in f.positions {
-                let p = g.camera.project(v);
+            let projected = f.positions.map(|v| g.camera.project(v));
+            covers_packet |= f.layer == RenderLayer::Opaque
+                && crate::depth::Plane::through(&f.positions, &g.camera).is_some()
+                && occlusion::covers_packet(projected, side);
+            for p in projected {
                 for j in 0..2 {
                     bounds[j] = bounds[j].min(p[j] - zero[j]);
                     bounds[j + 2] = bounds[j + 2].max(p[j] - zero[j]);
@@ -72,6 +77,7 @@ impl Template {
             page,
             corners,
             bounds,
+            covers_packet,
         }
     }
 }
@@ -82,6 +88,11 @@ struct Placement {
     template: u32,
     rect: [u16; 4],
     seq: usize,
+}
+
+struct Regular<'a> {
+    triangle: usize,
+    replay: std::sync::OnceLock<Option<Box<deep::Face<'a>>>>,
 }
 
 pub(in crate::rasterizer::stream::pull) struct Index<'a> {
@@ -99,6 +110,7 @@ pub(in crate::rasterizer::stream::pull) struct Index<'a> {
     thin: Vec<(Placement, [f64; 4])>,
     solid: Vec<QuadRender<Point>>,
     glass: Vec<Triangle>,
+    regular: Vec<Regular<'a>>,
     bins: Pyramid,
 }
 
@@ -268,6 +280,7 @@ impl<'a> Index<'a> {
             thin: vec![],
             solid: vec![],
             glass: vec![],
+            regular: vec![],
             bins: Pyramid::new(g, side),
         });
         prepared
@@ -280,7 +293,7 @@ impl<'a> Index<'a> {
                 },
                 |faces, mode| {
                     let mut i = index.borrow_mut();
-                    i.templates.push(Template::new(g, faces, mode));
+                    i.templates.push(Template::new(g, faces, mode, side));
                     i.templates.len() - 1
                 },
                 |id, origin, translation| {
@@ -315,8 +328,7 @@ impl<'a> Index<'a> {
                         seq,
                     };
                     if (u - x).max(v - y) > side as f64
-                        && ((u - x).min(v - y) > side as f64
-                            && t.page.quads.iter().any(|q| q.layer == RenderLayer::Opaque)
+                        && (t.covers_packet
                             || t.page
                                 .quads
                                 .iter()
@@ -465,12 +477,16 @@ impl<'a> Index<'a> {
                             if x > u || y > v {
                                 return None;
                             }
-                            Pyramid::rect(g, side, rect).map(|r| (r, GLASS | id as u32))
+                            Pyramid::rect(g, side, rect).map(|r| (r, id))
                         })
                         .collect::<Vec<_>>()
                 });
                 for (rect, id) in rects.into_iter().flatten() {
-                    i.bins.push_rect(rect, id);
+                    i.bins.push_rect(rect, GLASS | i.regular.len() as u32);
+                    i.regular.push(Regular {
+                        triangle: id,
+                        replay: Default::default(),
+                    });
                 }
             }
         }
@@ -510,9 +526,10 @@ impl<'a> Index<'a> {
         }
     }
     fn triangle<'b>(&'b self, local: &'b [Triangle], i: usize) -> &'b Triangle {
-        self.glass
-            .get(i)
-            .unwrap_or_else(|| &local[i - self.glass.len()])
+        self.regular.get(i).map_or_else(
+            || &local[i - self.regular.len()],
+            |r| &self.glass[r.triangle],
+        )
     }
     pub(super) fn candidates(&self, g: &Grid, p: &mut Packet, s: &mut Stats) {
         let xy = p.origin;
@@ -532,7 +549,8 @@ impl<'a> Index<'a> {
                 }
             } else if id & GLASS != 0 {
                 let i = (id ^ GLASS) as usize;
-                let t = &self.glass[i];
+                let id = self.regular[i].triangle;
+                let t = &self.glass[id];
                 let (pts, plane) = t.cpu_geometry(&g.camera);
                 if !overlaps(bounds(&pts)) {
                     continue;
@@ -549,7 +567,7 @@ impl<'a> Index<'a> {
                 );
                 scratch
                     .pending
-                    .push((near.min(t.depth_key), self.glass_order[i], i));
+                    .push((near.min(t.depth_key), self.glass_order[id], i));
             } else if id & PLANES != 0 {
                 scratch.roots.push(id ^ PLANES);
             } else if id & RUN != 0 {
@@ -647,12 +665,25 @@ impl<'a> Index<'a> {
 }
 
 impl Scratch {
-    pub(super) fn prepare<'a>(&self, g: &Grid<'a>) -> Vec<Option<deep::Face<'a>>> {
+    // Wide triangles cross many packets. Keep one projection per replayed
+    // triangle and borrow it from each worker only when its prefix overflows.
+    pub(super) fn prepare<'a, 'b>(&self, g: &'a Grid<'b>) -> Vec<Option<&'a deep::Face<'b>>> {
         self.pending
             .iter()
             .map(|&(_, _, id)| {
-                let t = g.entities.as_ref().unwrap().triangle(&self.local, id);
-                deep::Face::replay(t, g.textures.unwrap(), &g.camera, g.options.texture_filter)
+                let index = g.entities.as_ref().unwrap();
+                let r = index.regular.get(id)?;
+                r.replay
+                    .get_or_init(|| {
+                        deep::Face::replay(
+                            &index.glass[r.triangle],
+                            g.textures.unwrap(),
+                            &g.camera,
+                            g.options.texture_filter,
+                        )
+                        .map(Box::new)
+                    })
+                    .as_deref()
             })
             .collect()
     }
@@ -668,7 +699,7 @@ impl Scratch {
         terrain: &[(f64, Hit)],
         limits: [f64; 2],
         large: bool,
-        prepared: &[Option<deep::Face>],
+        prepared: &[Option<&deep::Face>],
     ) {
         let index = g.entities.as_ref().unwrap();
         let mut counters = TileCounters::default();

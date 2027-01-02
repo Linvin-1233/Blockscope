@@ -83,7 +83,7 @@ impl Index<'_> {
                     scratch.pending.push((
                         near.min(t.depth_key),
                         placement.seq + i,
-                        self.glass.len() + scratch.local.len(),
+                        self.regular.len() + scratch.local.len(),
                     ));
                     scratch.local.push(t);
                 }

@@ -30,6 +30,16 @@ fn padding([a, b, c, d]: [Point; 4]) -> f64 {
     128. * f64::EPSILON * span.powi(3) / edge(a, b, c).abs().min(edge(a, c, d).abs()) + 1e-8
 }
 
+// An oblique face can have a wide screen box yet cover only a narrow
+// diagonal inside it. Keep the shared placement unless a whole packet
+// fits between both pairs of edges of the projected parallelogram.
+pub(super) fn covers_packet([a, b, _, d]: [Point; 4], side: usize) -> bool {
+    let area = edge(a, b, d).abs();
+    [b, d]
+        .into_iter()
+        .all(|v| area >= side as f64 * ((v[0] - a[0]).abs() + (v[1] - a[1]).abs()))
+}
+
 fn covers(q: &QuadRender<Point>, p: Point) -> bool {
     let [a, b, c, d] = q.points;
     [[a, b, c], [a, c, d]]
@@ -53,6 +63,8 @@ fn covers(q: &QuadRender<Point>, p: Point) -> bool {
 impl Tree {
     pub(super) fn add(&mut self, g: &Grid, side: usize, q: &QuadRender<Point>, id: u32) -> bool {
         if q.layer != RenderLayer::Opaque
+            || q.plane & 3 == 0
+            || !covers_packet(q.points, side)
             || q.points
                 .iter()
                 .any(|p| p[0].abs() > 32768. || p[1].abs() > 32768.)
