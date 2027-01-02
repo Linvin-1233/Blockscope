@@ -276,10 +276,11 @@ fn sheared_billboard_has_the_fixed_models_silhouette_when_viewed_head_on() {
 
 #[test]
 fn thin_billboard_keeps_its_face_across_page_rounding() {
+    let half_angle = std::f32::consts::FRAC_1_SQRT_2;
     let mut transform = nbt::float_list("scale", &[1., 16., 0.]);
     transform.extend(nbt::float_list(
         "left_rotation",
-        &[0., 0.70710677, 0., 0.70710683],
+        &[0., half_angle, 0., half_angle.next_up()],
     ));
     transform.extend(nbt::float_list("translation", &[-4.2e-8, 0., 0.]));
     for x in [16.5, 22.5] {
