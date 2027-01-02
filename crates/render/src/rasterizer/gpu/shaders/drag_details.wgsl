@@ -149,18 +149,26 @@ fn detail_tree(pixel:vec2<f32>, start:u32, end:u32, glass:bool)->vec4<f32> {
                 if(local[b]*other[b]>0. || local[c]*other[c]>0.){continue;}
                 st=vec2(local[b],local[c])/vec2(v1[b]-v0[b],v3[c]-v0[c]);
             }
-            for(var k=0u;k<2u;k++) {
+            // Both triangles start at v0. Evaluate their shared edge once:
+            // the second triangle's numerator is exactly the negative of
+            // the first's, including after rounding. Give ties to the first.
+            let diagonal=v2-v0;
+            let edge=cross(dir,diagonal);
+            let side=select(dot(delta,edge),st.x-st.y,rect);
+            let first_det=dot(v1-v0,edge);
+            let k=u32(select(first_det==0. || (side!=0. && (side<0.)!=(first_det<0.)),side<0.,rect));
+            {
                 let u=select(v1,v2,k==1u)-v0;
                 let v=select(v2,v3,k==1u)-v0;
                 var s=select(st.x-st.y,st.x,k==1u);
                 var t=select(st.y,st.y-st.x,k==1u);
                 if(!rect){
                     let p=cross(dir,v);
-                    let det=dot(u,p);
+                    let det=select(first_det,dot(u,p),k==1u);
                     if(det==0.){continue;}
-                    s=dot(delta,p)/det;
+                    s=select(side,dot(delta,p),k==1u)/det;
                     let h=cross(delta,u);
-                    t=dot(dir,h)/det;
+                    t=select(dot(dir,h),-side,k==1u)/det;
                     advance=dot(v,h)/det;
                 }
                 let w=1.-s-t;
