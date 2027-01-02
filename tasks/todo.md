@@ -1,3 +1,9 @@
+## Transparent block surfaces
+
+- [ ] B1: identify opaque writes of transparent texels and retain the surface behind them.
+- [ ] B2: inspect visible textures and gaps on isolated blocks.
+- [ ] B3: compare streaming, retained mesh and GPU output; verify the dense crop and `just check`.
+
 ## Local 32K stills
 
 - [x] Add 16K, keep the existing save path through 8K and stage larger PNGs without hard links.
