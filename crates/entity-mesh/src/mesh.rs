@@ -259,6 +259,44 @@ pub(crate) enum FaceMode {
     Fixed,
     Display(DisplayScale),
     Model(ModelBillboard),
+    BlockBillboard {
+        pivot: [f64; 3],
+        scale: DisplayScale,
+    },
+}
+
+impl FaceMode {
+    // Keep the fixed pose for mesh exports and bounds. Only the
+    // camera-facing pose has no surface.
+    pub(crate) const EDGE_ON: Self = Self::Model(ModelBillboard {
+        pivot: [0.; 3],
+        offsets: [[0.; 3]; 4],
+        normal: [0.; 3],
+    });
+
+    pub(crate) fn transformed(self, transform: crate::Transform) -> Self {
+        match self {
+            Self::BlockBillboard { pivot, scale } => Self::BlockBillboard {
+                pivot: transform.apply_point(pivot),
+                scale,
+            },
+            other => other,
+        }
+    }
+
+    pub(crate) fn model(self, page: [i32; 3], quad: &EntityQuad) -> Option<ModelBillboard> {
+        match self {
+            Self::Model(model) => Some(model),
+            Self::BlockBillboard { pivot, .. } => Some(ModelBillboard {
+                pivot: std::array::from_fn(|a| (pivot[a] - f64::from(page[a])) as f32),
+                offsets: quad
+                    .positions
+                    .map(|p| std::array::from_fn(|a| (p[a] - pivot[a]) as f32)),
+                normal: quad.normal.map(|x| x as f32),
+            }),
+            Self::Fixed | Self::Display(_) => None,
+        }
+    }
 }
 
 /// Accumulates quads by page origin.
@@ -343,7 +381,7 @@ impl PageBuilder {
             uv: encode_uv(quad.uv[index]),
         });
         let normal = quad.normal.map(|v| v as f32);
-        let mut packed = if let FaceMode::Model(model) = mode {
+        let mut packed = if let Some(model) = mode.model(origin, quad) {
             Quad::new_model_billboard(
                 vertices,
                 normal,
@@ -368,9 +406,11 @@ impl PageBuilder {
                 &mut page.float_positions,
                 &mut page.float_normals,
             )
-            .with_billboard(quad.billboard)
         };
-        if let FaceMode::Display(scale) = mode
+        if quad.billboard != BillboardMode::None {
+            packed = packed.with_billboard(quad.billboard);
+        }
+        if let FaceMode::Display(scale) | FaceMode::BlockBillboard { scale, .. } = mode
             && scale != DisplayScale::None
         {
             packed = packed.with_display_scale(scale);

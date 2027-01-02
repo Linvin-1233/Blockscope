@@ -1,5 +1,6 @@
 use crate::Transform;
 use crate::block::{block_state_from_nbt, visit_state_quads};
+use crate::mesh::FaceMode;
 use crate::quad::EntityQuad;
 use crate::text::{color_from_argb, try_component_quads};
 use blockscope_entity::{DisplayKind, DisplayVariant, NbtPath};
@@ -67,7 +68,7 @@ pub(crate) fn try_display_quads<E>(
     data_version: i32,
     world: [f64; 3],
     scale: Option<[f32; 3]>,
-    mut emit: impl FnMut(EntityQuad, blockscope_mesh::DisplayScale) -> Result<(), E>,
+    mut emit: impl FnMut(EntityQuad, FaceMode) -> Result<(), E>,
 ) -> Result<DisplayOutput, E> {
     let mut output = DisplayOutput::default();
     let (transformation, valid) = transformation(variant.transform.as_ref(), entity, scale);
@@ -115,7 +116,7 @@ pub(crate) fn try_display_quads<E>(
             .unwrap_or(3) as u8;
         DisplayScale::Reduced { shift, thin_axis }
     };
-    let mut emit = |quad| emit(quad, scale);
+    let mut emit_flat = |quad| emit(quad, FaceMode::Display(scale));
     match variant.display_kind {
         DisplayKind::Item => {
             let Some(value) = variant.source.get(&entity.data) else {
@@ -148,7 +149,7 @@ pub(crate) fn try_display_quads<E>(
                 quad.texture = quad.texture.checked_add(item_offset).unwrap_or(NO_TEXTURE);
                 quad.transform(transform);
                 quad.billboard = billboard;
-                emit(quad)?;
+                emit_flat(quad)?;
             }
         }
         DisplayKind::Block => {
@@ -163,10 +164,27 @@ pub(crate) fn try_display_quads<E>(
             let transform = transformation
                 .then(orientation)
                 .then(Transform::translation(world));
+            // A collapsed panel or a stack of parallel sprites can keep its
+            // existing facing and UVs. Tilt and shear require a shared pivot.
+            let panel = billboard != BillboardMode::None && is_panel(transformation);
             output.missing_block =
                 !visit_state_quads(&state, materials, transform, false, |mut quad| {
                     quad.billboard = billboard;
-                    emit(quad)
+                    // The cofactor normal preserves zero projected area before
+                    // translation and page rounding. On a constrained 3D model
+                    // the camera can still see the sides as it moves.
+                    let mode =
+                        if (panel || billboard == BillboardMode::Center) && quad.normal[2] == 0. {
+                            FaceMode::EDGE_ON
+                        } else if panel || billboard == BillboardMode::None {
+                            FaceMode::Display(scale)
+                        } else {
+                            FaceMode::BlockBillboard {
+                                pivot: world,
+                                scale,
+                            }
+                        };
+                    emit(quad, mode)
                 })?;
         }
         DisplayKind::Text => {
@@ -190,11 +208,21 @@ pub(crate) fn try_display_quads<E>(
                 transform,
                 text_offset,
                 billboard,
-                emit,
+                emit_flat,
             )?;
         }
     }
     Ok(output)
+}
+
+fn is_panel(transform: Transform) -> bool {
+    let depth = transform.apply_vector([0., 0., 1.]);
+    if depth == [0.; 3] {
+        return true;
+    }
+    let x = transform.apply_vector([1., 0., 0.]);
+    let y = transform.apply_vector([0., 1., 0.]);
+    depth[0] == 0. && depth[1] == 0. && x[2] == 0. && y[2] == 0. && x[0] * y[0] + x[1] * y[1] == 0.
 }
 
 fn text_options(entity: &Entity) -> TextOptions {

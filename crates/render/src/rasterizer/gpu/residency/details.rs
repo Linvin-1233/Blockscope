@@ -280,17 +280,16 @@ pub(super) fn append(
                 let mut base = super::super::super::instance::page_offset(page, origin);
                 let mut mode = 0;
                 if model.is_some() || q.billboard != BillboardMode::None {
+                    mode = match q.billboard {
+                        BillboardMode::Vertical => 2,
+                        BillboardMode::Horizontal => 3,
+                        _ => 1,
+                    };
                     let pivot = if let Some(model) = model {
-                        mode = 1;
                         normal = model.normal;
                         p = model.offsets;
                         model.pivot
                     } else {
-                        mode = match q.billboard {
-                            BillboardMode::Vertical => 2,
-                            BillboardMode::Horizontal => 3,
-                            _ => 1,
-                        };
                         let center = std::array::from_fn::<_, 3, _>(|i| {
                             p.iter().map(|v| v[i]).sum::<f32>() * 0.25
                         });
@@ -301,13 +300,7 @@ pub(super) fn append(
                                 .sqrt()
                                 * 0.5
                         };
-                        let (x, y) = if q.billboard == BillboardMode::Center
-                            && crate::rasterizer::project::edge_on_billboard(p)
-                        {
-                            (0., 0.)
-                        } else {
-                            (half(1), half(3))
-                        };
+                        let (x, y) = (half(1), half(3));
                         p = [[-x, -y, 0.], [x, -y, 0.], [x, y, 0.], [-x, y, 0.]];
                         normal = [0., 0., 1.];
                         center

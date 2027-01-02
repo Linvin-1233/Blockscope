@@ -397,23 +397,10 @@ fn visible_quad(
         return Some((world_positions(page, quad), normal));
     }
 
-    if quad.billboard == BillboardMode::Center
-        && quad.model_billboard(page).is_none()
-        && edge_on_billboard(page.quad_positions(quad))
-    {
-        return None;
-    }
     // Billboard orientation (including degenerate fallbacks) determines its normal.
     let (world, normal) = quad_world_positions(page, quad, camera);
     let normal = visible_normal(camera, normal, textures, quad.texture)?;
     Some((world, normal))
-}
-
-// A center billboard looks along local Z. Check both triangles in XY before
-// the flat rectangle reconstruction turns depth into width or height.
-pub(super) fn edge_on_billboard(points: [[f32; 3]; 4]) -> bool {
-    let [a, b, c, d] = points.map(|p| p.map(f64::from));
-    super::geometry::edge(a, b, c) == 0. && super::geometry::edge(a, c, d) == 0.
 }
 
 fn world_positions(page: &MeshPage, quad: &blockscope_mesh::Quad) -> [[f64; 3]; 4] {
@@ -442,12 +429,13 @@ pub(crate) fn quad_world_positions(
     quad: &blockscope_mesh::Quad,
     camera: &Camera,
 ) -> ([[f64; 3]; 4], [f32; 3]) {
-    if quad.billboard == BillboardMode::Center
-        && let Some(model) = quad.model_billboard(page)
-    {
-        let right = camera.right();
-        let up = camera.up();
-        let forward = camera.forward();
+    if let Some(model) = quad.model_billboard(page) {
+        let (right, up) = billboard_basis(quad.billboard, camera);
+        let forward = if quad.billboard == BillboardMode::Center {
+            camera.forward()
+        } else {
+            cross(up, right)
+        };
         let rotate = |v: [f32; 3]| -> [f64; 3] {
             let [x, y, z] = v.map(f64::from);
             std::array::from_fn(|a| right[a] * x + up[a] * y - forward[a] * z)

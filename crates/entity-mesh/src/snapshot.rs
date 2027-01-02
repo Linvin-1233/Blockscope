@@ -20,6 +20,7 @@ use blockscope_scene::{Bounds, Scene};
 use blockscope_text::TextSnapshot;
 mod bounds;
 mod templates;
+pub(crate) use bounds::grow_billboard_bounds;
 use bounds::grow_bounds;
 pub(crate) use templates::{Template, Templates};
 
@@ -517,9 +518,11 @@ pub(crate) fn visit_records<const REPORT: bool, E: From<EntityMeshError>>(
                         data_version,
                         world,
                         scale,
-                        |quad, scale| {
-                            let face = (&quad, FaceMode::Display(scale));
-                            submit(origin, face, &mut statistics, &mut bounds)
+                        |quad, mode| {
+                            if REPORT {
+                                grow_billboard_bounds(&mut bounds, mode, &quad);
+                            }
+                            submit(origin, (&quad, mode), &mut statistics, &mut bounds)
                         },
                     )?;
                     if REPORT && (output.missing_item || output.missing_block) {

@@ -55,10 +55,6 @@ impl PreparedSceneStream<'_> {
             entities.push((first, records.as_slice(), slice, order_slice));
             first += count;
         }
-        let model = |mode| match mode {
-            FaceMode::Model(model) => Some(model),
-            _ => None,
-        };
         let batches = workers.map(entities.chunks_mut(16).collect(), |_, chunk| {
             for (first, records, slice, order_slice) in chunk {
                 let mut slots = order_slice.iter_mut();
@@ -80,7 +76,7 @@ impl PreparedSceneStream<'_> {
                             &extra.templates,
                             remaining[..n].iter().copied(),
                             |_, origin, quad, mode| {
-                                slice[at] = emit(order, origin, quad, model(mode));
+                                slice[at] = emit(order, origin, quad, mode.model(origin, quad));
                                 at += 1;
                                 order += 1;
                                 Ok(())
@@ -119,7 +115,7 @@ impl PreparedSceneStream<'_> {
                     extra.resources.text.as_ref(),
                     chunk.iter().copied(),
                     |origin, quad, mode| {
-                        slice[at] = emit(first + at, origin, quad, model(mode));
+                        slice[at] = emit(first + at, origin, quad, mode.model(origin, quad));
                         at += 1;
                         Ok::<_, EntityMeshError>(())
                     },

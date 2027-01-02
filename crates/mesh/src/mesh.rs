@@ -91,7 +91,7 @@ pub enum QuadNormal {
     Float(u32),
     /// First of three vectors: fixed normal, page-local pivot and model normal.
     /// The corresponding float position pair holds fixed vertices and offsets.
-    ModelBillboard(u32),
+    ModelBillboard(u32, DisplayScale),
     DisplayAxis([i8; 3], DisplayScale),
     DisplayFloat(u32, DisplayScale),
 }
@@ -237,7 +237,7 @@ impl Quad {
         float_normals.extend([normal, model.pivot, model.normal]);
         Self {
             positions: QuadPositions::Float(p),
-            normal: QuadNormal::ModelBillboard(n),
+            normal: QuadNormal::ModelBillboard(n, DisplayScale::None),
             uvs: vertices.map(|v| v.uv),
             color,
             ao,
@@ -258,20 +258,22 @@ impl Quad {
             QuadNormal::Float(n) | QuadNormal::DisplayFloat(n, _) => {
                 QuadNormal::DisplayFloat(n, scale)
             }
-            model => model,
+            QuadNormal::ModelBillboard(n, _) => QuadNormal::ModelBillboard(n, scale),
         };
         self
     }
 
     pub fn display_scale(&self) -> DisplayScale {
         match self.normal {
-            QuadNormal::DisplayAxis(_, scale) | QuadNormal::DisplayFloat(_, scale) => scale,
+            QuadNormal::DisplayAxis(_, scale)
+            | QuadNormal::DisplayFloat(_, scale)
+            | QuadNormal::ModelBillboard(_, scale) => scale,
             _ => DisplayScale::None,
         }
     }
 
     pub fn model_billboard(&self, page: &MeshPage) -> Option<ModelBillboard> {
-        let (QuadNormal::ModelBillboard(n), QuadPositions::Float(p)) =
+        let (QuadNormal::ModelBillboard(n, _), QuadPositions::Float(p)) =
             (&self.normal, &self.positions)
         else {
             return None;
@@ -319,7 +321,7 @@ impl Quad {
             QuadNormal::Axis(axis) | QuadNormal::DisplayAxis(axis, _) => axis.map(f32::from),
             QuadNormal::Float(index)
             | QuadNormal::DisplayFloat(index, _)
-            | QuadNormal::ModelBillboard(index) => float_normals[index as usize],
+            | QuadNormal::ModelBillboard(index, _) => float_normals[index as usize],
         }
     }
 

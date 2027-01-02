@@ -145,9 +145,9 @@ pub(super) fn append<E: From<EntityMeshError>>(
                 version,
                 [0.0; 3],
                 None,
-                |quad, scale| {
+                |quad, mode| {
                     let quad = place(target, source.expect("display has a texture source"), quad)?;
-                    emit_display(target, quad, FaceMode::Display(scale))
+                    emit_display(target, quad, mode.transformed(placement))
                 },
             )?;
             if display.missing_item {
