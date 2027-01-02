@@ -154,30 +154,31 @@ fn transparent_sheet_does_not_reorder_crossing_glass() {
     }
 }
 
-#[test]
-fn center_billboard_keeps_a_subpixel_front_without_widening_it_with_side_faces() {
+fn glass_display(mode: &str, position: [f64; 3], transformation: Vec<u8>) -> Vec<u8> {
     use nbt::*;
-    let (_dir, materials) = glass_pack(128);
     let mut data = string("id", "minecraft:block_display");
-    data.extend(string("billboard", "center"));
-    data.extend(double_list("Pos", &[1.995, 1.995, 1.]));
+    data.extend(string("billboard", mode));
+    data.extend(double_list("Pos", &position));
     data.extend(compound(
         "block_state",
         &string("Name", "minecraft:red_stained_glass"),
     ));
-    data.extend(compound(
-        "transformation",
-        &float_list("scale", &[0.01, 0.01, 1.]),
-    ));
+    data.extend(transformation);
+    data
+}
+
+fn billboard_image(data: &[u8], side: i32, size: u32, elevation: f32) -> Vec<u8> {
+    use nbt::*;
+    let (_dir, materials) = glass_pack(128);
     let region = region_with_palette_and_lists(
         "r",
         [0; 3],
-        [4; 3],
+        [side; 3],
         None,
         &[palette_entry("minecraft:air")],
-        &[0; 2],
+        &vec![0; side.pow(3) as usize / 32],
         &RegionLists {
-            entities: vec![compound_payload(&data)],
+            entities: vec![compound_payload(data)],
             ..Default::default()
         },
     );
@@ -198,19 +199,135 @@ fn center_billboard_keeps_a_subpixel_front_without_widening_it_with_side_faces()
     )
     .unwrap();
     let options = RenderOptions {
-        width: 65,
-        height: 65,
+        width: size,
+        height: size,
         padding: 0.,
         yaw: 0.,
-        elevation: 0.,
+        elevation,
         supersample: 1,
         ..Default::default()
     };
     let (image, _) = StreamingRenderer::pull_prepared(&options, &prepared, None).unwrap();
+    image.rgba
+}
+
+#[test]
+fn center_billboard_keeps_a_subpixel_front_without_widening_it_with_side_faces() {
+    let data = glass_display(
+        "center",
+        [1.995, 1.995, 1.],
+        nbt::compound(
+            "transformation",
+            &nbt::float_list("scale", &[0.01, 0.01, 1.]),
+        ),
+    );
+    let image = billboard_image(&data, 4, 65, 0.);
     // The 0.1625-pixel square covers just the center sample. Its depth is invisible.
-    for (i, pixel) in image.rgba.as_chunks::<4>().0.iter().enumerate() {
+    for (i, pixel) in image.as_chunks::<4>().0.iter().enumerate() {
         let (x, y) = (i % 65, i / 65);
         assert_eq!(pixel[3] != 0, (x, y) == (32, 32), "{x},{y}");
+    }
+}
+
+#[test]
+fn orb_billboard_faces_the_camera_at_sideways_stored_yaw() {
+    let orb = |yaw| {
+        let mut data = nbt::string("id", "minecraft:experience_orb");
+        data.extend(nbt::double_list("Pos", &[2.; 3]));
+        data.extend(nbt::float_list("Rotation", &[yaw, 0.]));
+        billboard_image(&data, 4, 80, 0.)
+    };
+    let front = orb(0.);
+    assert_ne!(front[(36 * 80 + 40) * 4 + 3], 0);
+    for yaw in [90., 270.] {
+        let side = orb(yaw);
+        assert_eq!(
+            side.iter().zip(&front).position(|(a, b)| a != b),
+            None,
+            "{yaw}"
+        );
+    }
+}
+
+#[test]
+fn sheared_billboard_has_the_fixed_models_silhouette_when_viewed_head_on() {
+    // X and Z project to parallel lines. The fractional placement makes their
+    // packed endpoints non-collinear, while the other sides have real width.
+    let render = |mode| {
+        let data = glass_display(
+            mode,
+            [16.2, 16., 16.],
+            nbt::float_list(
+                "transformation",
+                &[
+                    12., -4., 0.09375, -4.046875, 4., 12., 0.03125, -8.015625, 5., 0., -0.25,
+                    -2.375, 0., 0., 0., 1.,
+                ],
+            ),
+        );
+        billboard_image(&data, 32, 513, 0.)
+    };
+    let fixed = render("fixed");
+    let center = render("center");
+    for (i, (&a, &b)) in center.iter().zip(&fixed).skip(3).step_by(4).enumerate() {
+        assert_eq!(a != 0, b != 0, "{},{}", i % 513, i / 513);
+    }
+}
+
+#[test]
+fn thin_billboard_keeps_its_face_across_page_rounding() {
+    let mut transform = nbt::float_list("scale", &[1., 16., 0.]);
+    transform.extend(nbt::float_list(
+        "left_rotation",
+        &[0., 0.70710677, 0., 0.70710683],
+    ));
+    transform.extend(nbt::float_list("translation", &[-4.2e-8, 0., 0.]));
+    for x in [16.5, 22.5] {
+        let data = glass_display(
+            "center",
+            [x, 8., 16.],
+            nbt::compound("transformation", &transform),
+        );
+        let image = billboard_image(&data, 32, 480, 0.);
+        assert_eq!(
+            image.iter().skip(3).step_by(4).filter(|&&a| a != 0).count(),
+            240 * 15,
+            "{x}"
+        );
+    }
+}
+
+#[test]
+fn vertical_billboard_has_no_depth_strips() {
+    let data = glass_display(
+        "vertical",
+        [1.995, 1.995, 1.],
+        nbt::compound(
+            "transformation",
+            &nbt::float_list("scale", &[0.01, 0.01, 1.]),
+        ),
+    );
+    let image = billboard_image(&data, 4, 65, 0.);
+    for (i, pixel) in image.as_chunks::<4>().0.iter().enumerate() {
+        assert_eq!(pixel[3] != 0, i == 32 * 65 + 32, "{},{}", i % 65, i / 65);
+    }
+}
+
+#[test]
+fn horizontal_billboard_shows_only_the_two_foreshortened_panels() {
+    let data = glass_display(
+        "horizontal",
+        [1.9375, 1.9375, 1.5],
+        nbt::compound(
+            "transformation",
+            &nbt::float_list("scale", &[0.125, 0.125, 1.]),
+        ),
+    );
+    let image = billboard_image(&data, 4, 65, 30.);
+    // At 30 degrees, each panel center is just under three pixels from the middle.
+    for (i, pixel) in image.as_chunks::<4>().0.iter().enumerate() {
+        let (x, y) = (i % 65, i / 65);
+        assert_eq!(pixel[3] != 0, x == 32 && matches!(y, 29 | 35), "{x},{y}");
     }
 }
 
