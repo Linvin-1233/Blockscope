@@ -27,6 +27,7 @@ User-facing changes are recorded here. The format follows
 
 ### Fixed
 
+- Edge-on sides of camera-facing block displays no longer draw thin lines outside the frame or across transparent areas.
 - A block entity with a missing or invalid position no longer stops the whole render. The CLI reports how many it skipped. Signs without a valid position appear blank.
 - `--force-limits` now carries the requested page budget into double-chest lookups. Local size errors retain their codes and explain when a trusted file can be retried with higher limits.
 - Rendering uses the nearest supported entity settings for out-of-range schematics, resolves renamed entity textures and blocks against the resource pack, and reads legacy cauldron water levels. Official support remains 1.20–26.3.

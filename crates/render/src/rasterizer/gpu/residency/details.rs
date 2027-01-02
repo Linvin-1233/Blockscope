@@ -301,7 +301,13 @@ pub(super) fn append(
                                 .sqrt()
                                 * 0.5
                         };
-                        let (x, y) = (half(1), half(3));
+                        let (x, y) = if q.billboard == BillboardMode::Center
+                            && crate::rasterizer::project::edge_on_billboard(p)
+                        {
+                            (0., 0.)
+                        } else {
+                            (half(1), half(3))
+                        };
                         p = [[-x, -y, 0.], [x, -y, 0.], [x, y, 0.], [-x, y, 0.]];
                         normal = [0., 0., 1.];
                         center

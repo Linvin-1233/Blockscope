@@ -1,5 +1,6 @@
 ## Still image backends
 
+- [x] Cull edge-on center billboard faces before rectangle reconstruction and preserve subpixel fronts.
 - [x] Remove experimental CPU ray output and retain shared traversal and raster tests.
   Earlier entries about the retired backend describe historical builds only.
 - [x] Match 547 PNGs against `be046fed` and compare paired runtime and peak RSS across 143 scene/size combinations.
