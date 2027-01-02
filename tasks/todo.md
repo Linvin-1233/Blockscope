@@ -1,8 +1,8 @@
 ## Transparent block surfaces
 
-- [ ] B1: identify opaque writes of transparent texels and retain the surface behind them.
-- [ ] B2: inspect visible textures and gaps on isolated blocks.
-- [ ] B3: compare streaming, retained mesh and GPU output; verify the dense crop and `just check`.
+- [x] B1: legacy hanging signs now discard transparent samples and use the chain sprite on both sides.
+- [x] B2: inspected attached, crossed and wall chains over stone and all three circled sign states.
+- [x] B3: streaming, retained mesh and GPU matched on the front view. The dense crop went from 980 holes to zero; `just check` passed.
 
 ## Local 32K stills
 
