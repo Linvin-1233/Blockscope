@@ -7,6 +7,18 @@ const FOLIAGE: Rgba = Rgba::rgb(0x77, 0xAB, 0x2F);
 const WATER: Rgba = Rgba::rgb(0x3F, 0x76, 0xE4);
 const WHITE: Rgba = Rgba::WHITE;
 
+/// Vanilla block color registrations shared with legacy block items.
+/// A model can inherit a tint index without a registered color.
+pub fn foliage_tint(path: &str) -> Option<Rgba> {
+    match path {
+        "birch_leaves" => Some(Rgba::rgb(0x80, 0xA7, 0x55)),
+        "spruce_leaves" => Some(Rgba::rgb(0x61, 0x99, 0x61)),
+        "oak_leaves" | "jungle_leaves" | "acacia_leaves" | "dark_oak_leaves"
+        | "mangrove_leaves" | "vine" => Some(FOLIAGE),
+        _ => None,
+    }
+}
+
 /// Fixed tint for the first textured release. Biome colormaps are a later
 /// additive feature, so renders stay deterministic without world data.
 pub fn tint_for(state: &BlockStateKey, tintindex: Option<i32>) -> Rgba {
@@ -22,8 +34,8 @@ pub fn tint_for(state: &BlockStateKey, tintindex: Option<i32>) -> Rgba {
     if path == "redstone_wire" {
         return redstone_tint(state);
     }
-    if path.contains("leaves") || path == "vine" {
-        return FOLIAGE;
+    if let Some(color) = foliage_tint(path) {
+        return color;
     }
     if path.contains("grass") || path.contains("fern") {
         return GRASS;
