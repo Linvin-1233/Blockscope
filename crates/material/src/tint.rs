@@ -42,3 +42,22 @@ fn redstone_tint(state: &BlockStateKey) -> Rgba {
 
     redstone_color(power)
 }
+
+#[test]
+fn indexed_leaf_faces_use_only_registered_colors() {
+    for (name, expected) in [
+        ("cherry_leaves", WHITE),
+        ("azalea_leaves", WHITE),
+        ("flowering_azalea_leaves", WHITE),
+        ("pale_oak_leaves", WHITE),
+        ("red_poplar_leaves", WHITE),
+        ("oak_leaves", FOLIAGE),
+        ("vine", FOLIAGE),
+        ("spruce_leaves", Rgba::rgb(0x61, 0x99, 0x61)),
+        ("birch_leaves", Rgba::rgb(0x80, 0xA7, 0x55)),
+    ] {
+        let state = BlockStateKey::simple(format!("minecraft:{name}"));
+        assert_eq!(tint_for(&state, Some(0)), expected, "{name}");
+        assert_eq!(tint_for(&state, None), WHITE, "{name}");
+    }
+}

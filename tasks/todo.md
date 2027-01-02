@@ -1,3 +1,10 @@
+## Palm Court trees
+
+- [ ] B1: match vanilla leaf tint registrations for blocks and legacy items.
+- [ ] B2: retain both leaf faces across pages while glass still culls.
+- [ ] B3: hide leaves against full occluders; compare CPU, mesh and GPU stills.
+- [ ] Update both languages, measure Palm Court and run `just check`.
+
 ## Local 32K stills
 
 - [x] Add 16K, keep the existing save path through 8K and stage larger PNGs without hard links.
