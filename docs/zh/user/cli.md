@@ -61,13 +61,14 @@ blockscope model.litematic --views 45,225 --output view.png
 
 ```sh
 blockscope model.litematic --size 8k --ss 4
+blockscope model.litematic --size 32k
 blockscope model.litematic --width 2048 --height 2048 --supersample 2 --background "#F5F5F5" --output large.png
 ```
 
 | 参数 | 用法 |
 | --- | --- |
-| `--size` | `1080p` (1920×1080)、`1440p` (2560×1440)、`4k` (3840×2160)、`8k` (7680×4320)、正方形边长（如 `8192`）或 `800x600`。不能与 `--width` 或 `--height` 同用。 |
-| `--width`、`--height` | 默认各 1024 像素，本地静态出图每边允许 33–8192。还要满足[采样上限](/zh/user/limits)。 |
+| `--size` | `1080p` (1920×1080)、`1440p` (2560×1440)、`4k` (3840×2160)、`8k` (7680×4320)、`16k` (15360×8640)、`32k` (30720×17280)、正方形边长（如 `32768`）或 `800x600`。不能与 `--width` 或 `--height` 同用。 |
+| `--width`、`--height` | 默认各 1024 像素，本地静态出图每边允许 33–32768。参见[采样上限和 32K 资源用量](/zh/user/limits)。部分看图软件无法打开 32K PNG。 |
 | `--supersample`、`--ss` | 1–4，默认 2。数值越大，边缘越平滑，渲染越慢。输出尺寸不变。 |
 | `--background` | PNG 默认 `transparent`。颜色写成 `"#RRGGBB"` 或 `"#RRGGBBAA"`，引号能避免 shell 把 `#` 当注释。 |
 | `--lighting` | 默认 `simple-ao-v1`，在方块交界处加深颜色。改用 `flat-v1` 可关闭环境光遮蔽。 |
