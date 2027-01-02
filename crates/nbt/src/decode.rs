@@ -2,11 +2,14 @@ use crate::error::{NbtError, NbtErrorCode};
 use crate::limits::DecodeLimits;
 use crate::value::{NbtCompound, NbtList, NbtRoot, NbtTagType, NbtValue};
 use std::borrow::Cow;
+#[cfg(test)]
 use std::io::Read;
 mod instances;
 pub use instances::EntityInstance;
 
 mod repeated;
+mod source;
+use source::{Source, decompress};
 
 /// Compression formats accepted for NBT containers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,42 +73,8 @@ pub fn decode_filtered(
     Ok(root)
 }
 
-fn decompress<'a>(input: &'a [u8], limits: &DecodeLimits) -> Result<Input<'a>, NbtError> {
-    if input.len() > limits.max_input_bytes {
-        return Err(limit_error(
-            0,
-            format!(
-                "input size {} exceeds limit {}",
-                input.len(),
-                limits.max_input_bytes
-            ),
-        ));
-    }
-
-    match detect_compression(input) {
-        Compression::Uncompressed => {
-            if input.len() > limits.max_decompressed_bytes {
-                return Err(limit_error(
-                    0,
-                    format!(
-                        "uncompressed size {} exceeds limit {}",
-                        input.len(),
-                        limits.max_decompressed_bytes
-                    ),
-                ));
-            }
-            Ok(Input::borrowed(input))
-        }
-        Compression::Gzip => Input::stream(
-            flate2::bufread::MultiGzDecoder::new(input),
-            limits.max_decompressed_bytes,
-        ),
-        Compression::Zlib => Input::stream(
-            flate2::bufread::ZlibDecoder::new(input),
-            limits.max_decompressed_bytes,
-        ),
-    }
-}
+#[cfg(feature = "repeat-inflate")]
+mod gzip;
 
 // A complete NBT string fits even when it straddles two reads. Larger arrays
 // are converted in batches; no read depends on a gzip member's boundaries.
@@ -113,7 +82,7 @@ const CHUNK: usize = 128 << 10;
 
 struct Input<'a> {
     current: Cow<'a, [u8]>,
-    reader: Option<Box<dyn Read + 'a>>,
+    reader: Option<Box<dyn Source + 'a>>,
     base: usize,
     limit: usize,
 }
@@ -128,7 +97,7 @@ impl<'a> Input<'a> {
         }
     }
 
-    fn stream(reader: impl Read + 'a, limit: usize) -> Result<Self, NbtError> {
+    fn stream(reader: impl Source + 'a, limit: usize) -> Result<Self, NbtError> {
         let mut input = Self {
             current: Cow::Owned(Vec::with_capacity(CHUNK)),
             reader: Some(Box::new(reader)),
@@ -160,7 +129,7 @@ impl<'a> Input<'a> {
         buf.resize(CHUNK, 0);
         let reader = self.reader.as_mut().unwrap();
         while filled < CHUNK {
-            let read = reader.read(&mut buf[filled..]).map_err(|error| {
+            let read = reader.fill(buf, filled).map_err(|error| {
                 NbtError::new(
                     NbtErrorCode::InvalidCompression,
                     pos + filled,
@@ -577,7 +546,22 @@ impl<'a> Decoder<'a> {
     fn skip_string(&mut self) -> Result<(), NbtError> {
         let offset = self.pos;
         let len = self.string_len()?;
-        java_utf8(self.read_exact(len)?, offset, false)?;
+        #[cfg(feature = "repeat-inflate")]
+        if len >= 1024 && self.data.ensure(self.pos, len)? >= len {
+            let start = self.pos - self.data.base;
+            if let Some(reader) = &self.data.reader
+                && reader.ascii(start, &self.data.current[start..start + len])
+            {
+                self.pos += len;
+                return Ok(());
+            }
+        }
+        let bytes = self.read_exact(len)?;
+        // Most discarded compound keys are short ASCII. Avoid a second
+        // scan of long strings when the reader couldn't certify them.
+        if len >= 1024 || !bytes.is_ascii() {
+            java_utf8(bytes, offset, false)?;
+        }
         Ok(())
     }
 
