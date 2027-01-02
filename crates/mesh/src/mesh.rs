@@ -239,12 +239,13 @@ impl Quad {
         let p = u32::try_from(float_positions.len()).expect("float position index fits u32");
         let n = u32::try_from(float_normals.len()).expect("float normal index fits u32");
         float_positions.extend([vertices.map(|v| v.position), model.offsets]);
-        float_normals.extend([normal, model.pivot]);
         let normal = if let Some(angle) = model.display_angle {
-            float_normals.push([angle, 0., 0.]);
+            // Match ordinary display packing, including the sign of zero in OBJ normals.
+            let normal = axis_normal(normal).map_or(normal, |axis| axis.map(f32::from));
+            float_normals.extend([normal, model.pivot, [angle, 0., 0.]]);
             QuadNormal::DisplayBillboard(n, DisplayScale::None)
         } else {
-            float_normals.push(model.normal);
+            float_normals.extend([normal, model.pivot, model.normal]);
             QuadNormal::ModelBillboard(n)
         };
         Self {

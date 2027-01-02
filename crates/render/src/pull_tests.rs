@@ -357,12 +357,13 @@ fn tilted_billboard_preserves_both_nearby_rotations() {
 }
 
 fn assert_coverage(actual: &[u8], fixed: &[u8]) {
-    let mask = |image: &[u8]| image.chunks_exact(4).map(|p| p[3] != 0).collect::<Vec<_>>();
     assert_eq!(
-        mask(actual)
+        actual
             .iter()
-            .zip(mask(fixed))
-            .filter(|(a, b)| **a != *b)
+            .zip(fixed)
+            .skip(3)
+            .step_by(4)
+            .filter(|(a, b)| (**a != 0) != (**b != 0))
             .count(),
         0
     );
