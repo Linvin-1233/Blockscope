@@ -5,6 +5,13 @@ const QUEUE_BYTES: u64 = 4 * (1 + 65536);
 // one 128-row band at 4K. Keep in sync with CLIP_WORDS in drag_replay.
 const CLIP_BYTES: u64 = 4 * (1 + 6 * 524288);
 const DISPATCH_BYTES: u64 = 3 * 4;
+
+// Keep in sync with drag_strips.wgsl. The final two pages allow a bounded
+// lookahead at the very last column, including when its last page is empty.
+pub(super) fn strip_bytes(x: u32, z: u32) -> u64 {
+    (4096 * u64::from((x + z).div_ceil(8)) + 2) * 40 * 4
+}
+
 // A failure flag and 256² counters followed by 96 (coverage, leaf)
 // records per tile. The frame only clears the counters, never the records.
 const TILE_COUNTERS: u64 = 4 * (1 + 256 * 256);
@@ -223,6 +230,7 @@ pub(in super::super::super) struct Shaders {
     pub(super) split: Option<super::surface::Split>,
     queue_bytes: u64,
     tiled: bool,
+    span_groups: u32,
     project: Option<wgpu::ComputePipeline>,
     pub(super) ordered: Option<wgpu::ComputePipeline>,
     size: Option<wgpu::ComputePipeline>,
@@ -233,11 +241,21 @@ pub(super) fn compile(
     mode: super::Layers,
     cache: Option<&wgpu::PipelineCache>,
 ) -> Shaders {
+    if mode == super::Layers::SplitSolids {
+        return Shaders::default();
+    }
     let device = &context.device;
     let [x, y] = super::group(mode);
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("navigation projection"),
-        source: wgpu::ShaderSource::Wgsl(include_str!("../shaders/drag_projection.wgsl").into()),
+        source: wgpu::ShaderSource::Wgsl(
+            concat!(
+                include_str!("../shaders/drag_strips.wgsl"),
+                "\n",
+                include_str!("../shaders/drag_projection.wgsl")
+            )
+            .into(),
+        ),
     });
     let pipeline = |entry| {
         device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
@@ -249,6 +267,8 @@ pub(super) fn compile(
                 constants: &[
                     ("REPLAY_LANES", f64::from(x * y)),
                     ("SHEET_KEYS", f64::from(mode.sheets())),
+                    ("AFFINE_SHEETS", f64::from(mode.affine())),
+                    ("SPAN_FIELD", f64::from(mode == super::Layers::SpanField)),
                 ],
                 ..Default::default()
             },
@@ -281,6 +301,11 @@ pub(super) fn compile(
     };
     Shaders {
         split: None,
+        span_groups: if mode == super::Layers::SpanField {
+            512 / 32
+        } else {
+            0
+        },
         queue_bytes: if mode.clips() {
             CLIP_BYTES
         } else {
@@ -306,6 +331,7 @@ pub(super) struct Pass {
     pub(super) surfaces: Option<wgpu::Buffer>,
     indirect: Option<Indirect>,
     groups: u32,
+    strips: bool,
 }
 
 impl Pass {
@@ -390,7 +416,8 @@ impl Pass {
             tiled: shaders.tiled.then(|| cells.clone()),
             jobs,
             indirect,
-            groups,
+            groups: groups + shaders.span_groups,
+            strips: shaders.span_groups != 0,
         })
     }
 
@@ -417,7 +444,7 @@ impl Pass {
         Some(&indirect.args)
     }
 
-    pub(super) fn encode(&self, encoder: &mut wgpu::CommandEncoder) {
+    pub(super) fn encode(&self, encoder: &mut wgpu::CommandEncoder, width: u32) {
         if let Some(jobs) = &self.jobs {
             encoder.clear_buffer(jobs, 0, Some(4));
         }
@@ -428,7 +455,13 @@ impl Pass {
             let mut pass = encoder.begin_compute_pass(&Default::default());
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, inputs, &[]);
-            pass.dispatch_workgroups(self.groups, 1, 1);
+            if self.strips {
+                // Row zero projects the palette. Each other row projects a
+                // screen column; four banks of >=16 groups cover 510 ranks.
+                pass.dispatch_workgroups(self.groups, width + 1, 4);
+            } else {
+                pass.dispatch_workgroups(self.groups, 1, 1);
+            }
         }
     }
 }

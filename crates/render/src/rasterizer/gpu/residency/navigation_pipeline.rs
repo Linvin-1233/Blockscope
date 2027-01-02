@@ -148,7 +148,9 @@ impl GridUpload {
         {
             return None;
         }
-        let tiled = !solid && scene.statistics.entities != 0 && cubes::mixed(&self.data, header);
+        // Opaque blocks already supply a depth limit. Their entity lists
+        // don't require the canonical cube layout used by mixed replay.
+        let tiled = solid || scene.statistics.entities != 0 && cubes::mixed(&self.data, header);
         let start = self.data.len();
         if !clusters.append(&mut self.data, header, origin, self.threads, limit, tiled) {
             return None;
@@ -189,6 +191,16 @@ impl GridUpload {
                 .min(limits.max_storage_buffer_binding_size)
                 .min(limits.max_buffer_size);
             if context.navigation_compute && plan.tree_end as u64 * 4 <= limit {
+                // Use the same reconstruction bound as the cached sheet walk.
+                let short = self.data[4..7].iter().sum::<u32>() <= 1024;
+                if short {
+                    skips::mark_clusters(&mut self.data, header);
+                }
+                let target = if plan.mode.solids() {
+                    Layers::TiledSolids
+                } else {
+                    Layers::TiledClusters
+                };
                 let tiled_bytes = self.data.len() as u64 * 4 + projection::TILED_OVERHEAD;
                 if self.data.len() > plan.tree_end
                     && tiled_bytes <= limit
@@ -198,7 +210,7 @@ impl GridUpload {
                         <= limits.max_compute_workgroups_per_dimension
                     && let Some(cells) = upload_cells(context, &self.data, projection::TILE_BYTES)
                     && let Some((mode, p)) =
-                        Preview::preferred(context, Layers::TiledClusters, limit - tiled_bytes)
+                        Preview::preferred(context, target, limit - tiled_bytes)
                 {
                     self.clustered = Some((mode, p, cells));
                     return Ok(extra.render_bounds);
@@ -213,6 +225,10 @@ impl GridUpload {
                 {
                     self.clustered = Some((mode, p, cells));
                     return Ok(extra.render_bounds);
+                }
+                // The general detail shader expects literal zeroes for air.
+                if short {
+                    skips::restore_clusters(&mut self.data[8..header]);
                 }
             }
             self.data.truncate(plan.start);
@@ -244,10 +260,16 @@ impl GridUpload {
             // GridUpload already started the compiler. Submit the large
             // immutable index before joining it, just as on the cluster path.
             let stage = |data: &[u32], mode| {
-                let cells = upload_cells(context, data, 0)?;
+                // Reserve the per-frame projection arena on the GPU only.
+                let scratch = u64::from(mode == Layers::SpanField)
+                    * projection::strip_bytes(data[4], data[6]);
+                let bytes = data.len() as u64 * 4 + scratch;
+                if bytes > limit {
+                    return None;
+                }
+                let cells = upload_cells(context, data, scratch)?;
                 let p = Preview::pipeline(context, false, false, false, mode)?;
-                (data.len() as u64 * 4 + p.replay_bytes() <= limit)
-                    .then_some((mode, p, groups, cells))
+                (bytes + p.replay_bytes() <= limit).then_some((mode, p, groups, cells))
             };
             let fits = groups <= context.device.limits().max_compute_workgroups_per_dimension;
             if self.block_layout == Some(Layers::Models) {
@@ -274,7 +296,7 @@ impl GridUpload {
                     && let Some(atlas) = atlas.filter(|a| a.strong_alpha)
                     && let Some(upload) =
                         cache.stage(data, header, limit, atlas.tile_count, |data| {
-                            stage(data, Layers::CachedSheets)
+                            stage(data, cache.mode)
                         })
                 {
                     return Some(upload);
@@ -415,11 +437,17 @@ impl Preview {
             && let Some(split) = match mode {
                 Layers::SolidClusters => Some(Layers::SplitSolids),
                 Layers::TiledClusters => Some(Layers::SplitTiles),
+                Layers::TiledSolids => Some(Layers::TiledSolids),
                 _ => None,
             }
             && let Some(pipeline) = build(split)
         {
             return Some((split, pipeline));
+        }
+        // The opaque tile table is optional. Fall back through the normal
+        // tree-only admission path if the surface band cannot be allocated.
+        if mode == Layers::TiledSolids {
+            return None;
         }
         Some((mode, build(mode)?))
     }
@@ -540,16 +568,11 @@ impl Preview {
                     } else {
                         ""
                     },
-                    match mode {
-                        Layers::Models => include_str!("../shaders/drag_models.wgsl"),
-                        _ if mode.clips() => include_str!("../shaders/drag_clips.wgsl"),
-                        _ if mode.sheets() => include_str!("../shaders/drag_sheets.wgsl"),
-                        _ => "",
-                    },
+                    mode.material_shader(),
                 ]
                 .concat();
         #[cfg(windows)]
-        let snapshot = (mode.tiled() && nearest_only)
+        let snapshot = (mode.tiled() && mode.clips() && nearest_only)
             .then(|| pipeline_cache::Snapshot::open(context, &source))
             .flatten();
         #[cfg(windows)]
@@ -655,7 +678,9 @@ impl Preview {
                 ("MEASURE_WORK", 1.),
                 ("PROJECTED", f64::from(mode.projected())),
                 ("SHEETS", f64::from(mode.sheets())),
-                ("CACHED_SHEETS", f64::from(mode == Layers::CachedSheets)),
+                ("CACHED_SHEETS", f64::from(mode.cached_sheets())),
+                ("AFFINE_SHEETS", f64::from(mode.affine())),
+                ("SPAN_FIELD", f64::from(mode == Layers::SpanField)),
                 ("SPARSE", f64::from(sparse)),
                 (
                     "ROWS",
@@ -691,14 +716,14 @@ impl Preview {
                 Layers::Cubes => "trace_cubes",
                 Layers::Models => "trace_models",
                 _ if mode.solids() => "trace_solids",
-                Layers::CachedSheets if nearest_only => "trace_sheet_replay",
+                _ if mode.cached_sheets() && nearest_only => "trace_sheet_replay",
                 _ if mode.clips() && nearest_only => "trace_clips",
                 _ if mode.replays() && nearest_only => "trace_replay",
                 _ => "trace_compute",
             };
             if nearest_only && mode.split() {
                 // Keep the optional mixed pass off the cache being published.
-                let mixed = mode.tiled().then(|| {
+                let mixed = mode.clips().then(|| {
                     let compile = compile.clone();
                     move || compile("trace_mixed", None)
                 });

@@ -17,6 +17,8 @@ mod pipeline_cache;
 pub(super) mod projection;
 #[path = "sheets.rs"]
 mod sheets;
+#[path = "skips.rs"]
+mod skips;
 #[path = "surface.rs"]
 mod surface;
 use super::super::camera_uniform_for_bounds_with_origin;
@@ -505,11 +507,11 @@ impl<'a> PageResidencySession<'a> {
         encoder.clear_buffer(&status.flag, 0, None);
         match pipeline {
             NavigationPipeline::Compute(pipeline, shaders) => {
-                if let Some(projection) = &preview.projection {
-                    projection.encode(&mut encoder);
-                }
                 let [x, y] = group(preview.layers);
                 let full = [extent[0].div_ceil(x), extent[1].div_ceil(y), 1];
+                if let Some(projection) = &preview.projection {
+                    projection.encode(&mut encoder, full[0] * x);
+                }
                 let dispatch = |encoder: &mut wgpu::CommandEncoder,
                                 p: &wgpu::ComputePipeline,
                                 args: Option<&wgpu::Buffer>,

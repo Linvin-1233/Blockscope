@@ -1,6 +1,9 @@
 //! Optional acceleration for short, dense transparent stacks. Keep the original
-//! grid intact: the exact replay pass still uses its models and neighbour bits.
+//! grid intact for filtering and adapters that decline the optional suffix.
 use std::collections::HashMap;
+
+#[path = "spans.rs"]
+mod spans;
 
 const AIR: u32 = 0xfe00_0000;
 const WATER: u32 = 0xff00_0000;
@@ -9,15 +12,19 @@ const MODEL_MASK: u32 = 0x00ff_ffff;
 const LINK: u32 = 1 << 24;
 const PROJECTION_WORDS: u32 = 104;
 const FACE_WORDS: usize = 19;
-const LIGHT_WORDS: usize = 32 * 4;
-// Two triangle depths per quad. Group zero belongs to fluids.
+// One word per face, four exact AO coefficients in units of 1/20.
+const LIGHT_WORDS: usize = 32;
+// Reserve group zero for fluids. Up to seven model groups can fit both
+// centroid depths and an exact UV transform in the same 1024-word table.
 const KEY_WORDS: usize = 16 * 32 * 2;
+const AFFINE_GROUP_WORDS: usize = 32 * 4;
 
 // The adapter can still be starting while the CPU builds this suffix.
 // Don't publish its addresses until both the texture layout and the actual
 // storage budget are known. A rejected suffix leaves the source grid intact.
 pub(super) struct Cache {
     pub(super) start: usize,
+    pub(super) mode: super::Layers,
     required_tiles: u32,
     addresses: [u32; 5],
 }
@@ -37,9 +44,14 @@ impl Cache {
         }
         let original: [u32; 5] = data[header + 45..header + 50].try_into().unwrap();
         let [_, keys, _, projection, _] = self.addresses;
+        let stride = if self.mode.affine() {
+            AFFINE_GROUP_WORDS as u32
+        } else {
+            64
+        };
         for group in 1..=data[header + 60] {
             let base = (projection + group * PROJECTION_WORDS) as usize + 8;
-            data[base + 2] = keys + group * 64;
+            data[base + 2] = keys + group * stride;
         }
         data[header + 45..header + 50].copy_from_slice(&self.addresses);
         let result = upload(data);
@@ -104,7 +116,7 @@ pub(super) fn prepare(data: &mut Vec<u32>, header: usize, limit: u64) -> Option<
             };
             if slot.is_none() {
                 let m = header - 1 + id as usize;
-                *slot = palette.model(&source[m..], projection);
+                *slot = palette.model(source, m, projection);
             }
             let Some(model) = *slot else {
                 data.truncate(start);
@@ -124,18 +136,39 @@ pub(super) fn prepare(data: &mut Vec<u32>, header: usize, limit: u64) -> Option<
             table[base + i] = encoded;
         }
     }
+    // Index zero is sampled for unlit materials, even in an all-unlit grid.
+    if palette.lights.is_empty() {
+        palette.lights.resize(LIGHT_WORDS, 0);
+    }
     let heights = lights + palette.lights.len();
     let extra = KEY_WORDS + palette.lights.len() + palette.heights.len() * 4;
     if keys + extra > max_words || data.try_reserve(extra).is_err() {
         data.truncate(start);
         return None;
     }
-    fill_skips(&mut data[start..keys], stride, plane);
     data.resize(lights, 0);
     data.extend(palette.lights);
     data.extend(palette.heights.into_iter().flatten());
+    let mode = if palette.general_uv || data[header + 60] as usize >= KEY_WORDS / AFFINE_GROUP_WORDS
+    {
+        super::Layers::CachedSheets
+    } else if spans::prepare(
+        data,
+        start..keys,
+        header - 1 + first as usize,
+        &mut models,
+        max_words,
+    ) {
+        super::Layers::SpanField
+    } else {
+        super::Layers::AffineSheets
+    };
+    if mode != super::Layers::SpanField {
+        super::skips::fill::<AIR>(&mut data[start..keys], stride, plane);
+    }
     Some(Cache {
         start,
+        mode,
         required_tiles: palette.required_tiles.max(1),
         addresses: [
             (start + plane + stride + 1 - 8) as u32,
@@ -160,35 +193,56 @@ fn unpack(data: &[u32], header: usize, cell: u32) -> (u32, u32) {
 struct Model {
     group: u32,
     stencil: Option<usize>,
+    material: u32,
 }
 
 #[derive(Default)]
 struct Palette {
     required_tiles: u32,
+    general_uv: bool,
     stencils: Vec<Vec<u32>>,
     patterns: HashMap<(usize, u32), u32>,
     lights: Vec<u32>,
     heights: Vec<[u32; 4]>,
 }
 
+// The face basis alone does not determine the texture mapping. Match the
+// projection's representative material and prove that the off-diagonal UV
+// transform can be stored in half precision without rounding. Signed Q12
+// endpoints on a 1/128 grid and their differences have magnitude < 16.
+fn shared_uv(face: &[u32], representative: &[u32]) -> bool {
+    let uv = &face[12..15];
+    uv == &representative[12..15]
+        && uv.iter().all(|word| word & 0x001f_001f == 0)
+        && (uv[0] ^ uv[1]) & 0xffff == 0
+        && (uv[0] ^ uv[2]) >> 16 == 0
+}
+
 impl Palette {
-    fn model(&mut self, model: &[u32], projection: u32) -> Option<Model> {
+    fn model(&mut self, data: &[u32], offset: usize, projection: u32) -> Option<Model> {
+        let model = &data[offset..];
         if model[0] & super::projection::GROUP_MASK == 0 {
             return Some(Model {
                 group: 0,
                 stencil: None,
+                material: 0,
             });
         }
-        let group = ((model[0] >> 4) - projection) / PROJECTION_WORDS;
+        let base = model[0] >> 4;
+        let group = (base - projection) / PROJECTION_WORDS;
+        let representative = data[base as usize + 9] as usize + 8;
         let count = model[30].count_ones() as usize;
         let faces = &model[104..104 + count * FACE_WORDS];
         let mut stencil = None;
         // Cache opaque winners too. A non-tile, tinted model or an oversized
         // lighting palette retains the original grid and general sampler.
         let faces = faces.as_chunks::<FACE_WORDS>().0;
-        for q in faces {
+        for (i, q) in faces.iter().enumerate() {
             if q[15] != u32::MAX || ((q[16] >> 16) & 3 == 2 && !bounded_centroids(q)) {
                 return None;
+            }
+            if !self.general_uv && !shared_uv(q, &data[representative + i * FACE_WORDS..]) {
+                self.general_uv = true;
             }
             self.required_tiles = self.required_tiles.max((q[16] & 65535) + 1);
         }
@@ -204,7 +258,11 @@ impl Palette {
                 });
             stencil = Some(index);
         }
-        Some(Model { group, stencil })
+        Some(Model {
+            group,
+            stencil,
+            material: 0,
+        })
     }
 
     fn water(&mut self, entry: u32, height: u32, data: &[u32]) -> Option<u32> {
@@ -263,10 +321,7 @@ impl Palette {
         self.patterns.insert(key, offset);
         self.lights.resize((id + 1) * LIGHT_WORDS, 0);
         let dest = &mut self.lights[id * LIGHT_WORDS..];
-        for (&code, levels) in self.stencils[stencil]
-            .iter()
-            .zip(dest.as_chunks_mut::<4>().0)
-        {
+        for (&code, levels) in self.stencils[stencil].iter().zip(dest) {
             // Zero distinguishes the no-AO case from interpolating four ones:
             // the latter still needs the exact floating-point dot product.
             if code == 0x1818_1818 {
@@ -285,7 +340,8 @@ impl Palette {
             let center = *centers.get(f)?;
             let u = if f >= 4 { xy } else { 1 };
             let v = if f < 2 { xy } else { x };
-            for (dest, probe) in levels.iter_mut().zip(probes) {
+            let mut corners = [0; 4];
+            for (dest, probe) in corners.iter_mut().zip(probes) {
                 let i = if probe & 1 == 0 {
                     center - u
                 } else {
@@ -306,8 +362,9 @@ impl Palette {
                 } else {
                     a + b + c
                 };
-                *dest = [1.0_f32, 0.85, 0.70, 0.55][loss as usize].to_bits();
+                *dest = [20, 17, 14, 11][loss as usize];
             }
+            *levels = u32::from_le_bytes(corners);
         }
         Some(entry | offset)
     }
@@ -333,30 +390,22 @@ fn bounded_centroids(q: &[u32]) -> bool {
     })
 }
 
-// Air between parallel sheets is often only one cell wide, but many cells
-// long. Merge runs with identical cross sections, first on the horizontal
-// plane and then vertically. Each side is capped independently: equal caps
-// still describe a common empty rectangle, even across a longer run.
-fn fill_skips(table: &mut [u32], stride: usize, plane: usize) {
-    for (step, shift) in [(plane, 16), (1, 0), (stride, 8)] {
-        for i in plane..table.len() - plane {
-            let word = table[i];
-            if word >> 24 != AIR >> 24 || word & (255 << shift) != 0 {
-                continue;
-            }
-            // The one-cell sentinel around the grid terminates every run.
-            let mut last = i;
-            while table[last + step] == word {
-                last += step;
-            }
-            let length = (last - i) / step;
-            for k in 0..=length {
-                let negative = k.min(15) as u32;
-                let positive = (length - k).min(15) as u32;
-                table[i + k * step] |= (positive | (negative << 4)) << shift;
-            }
-        }
-    }
+#[test]
+fn shared_uv_rejects_rotations_rounding_and_material_variants() {
+    let mut face = [0; FACE_WORDS];
+    // Decreasing U, increasing V and a nonzero origin.
+    face[12..15].copy_from_slice(&[0x0100_1000, 0x1000_1000, 0x0100_ff00]);
+    assert!(shared_uv(&face, &face));
+    let mut other = face;
+    other[14] = 0x0100_0000;
+    assert!(!shared_uv(&other, &face));
+    other[14] = 0x0100_0001;
+    assert!(!shared_uv(&other, &other));
+    other[14] = 0x0200_0000;
+    assert!(!shared_uv(&other, &other));
+    other[14] = face[14];
+    other[13] = 0x1000_0800;
+    assert!(!shared_uv(&other, &other));
 }
 
 #[test]
@@ -406,7 +455,7 @@ fn thin_air_runs_stop_at_steps_and_at_the_outer_halo() {
             }
         }
     }
-    fill_skips(&mut table, stride, plane);
+    super::skips::fill::<AIR>(&mut table, stride, plane);
     for (i, &word) in table.iter().enumerate() {
         if word >> 24 != AIR >> 24 {
             continue;

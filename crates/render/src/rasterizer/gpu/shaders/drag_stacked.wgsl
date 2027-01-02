@@ -38,11 +38,14 @@ fn stream_sheet(sheet:Sheet) {
     committed=select(key,committed,sealed);
     held_key=max(held_key,sheet.key);
     held_color=select(sheet.color,held_color,swap);
-    accum=select(accum+(1.-accum.a)*color,accum,sealed);
+    // Once the prefix is sealed, later hits only validate the order.
+    let transmission=select(1.-accum.a,0.,sealed);
+    accum+=transmission*color;
 
-    if (accum.a>0.999) {
-        // Nearest alpha >= 3/8 for every nonzero sample. The residual in
-        // units of 2^-24 drops from <16778 to one within 24 hits, then at
+    if (accum.a>=1.-0x1p-9) {
+        // Alpha already rounds to 255. Nearest alpha >= 3/8 for every nonzero
+        // sample. In units of 2^-24 the residual drops from at most 32768
+        // to one within 24 hits (round up at half a unit), then at
         // most 15 more to the batch boundary. Allow two rounding units per
         // hit plus conversion slack. Stop only inside one RGBA8 interval.
         let tail=(1.-accum.a+0.000008)*255.;

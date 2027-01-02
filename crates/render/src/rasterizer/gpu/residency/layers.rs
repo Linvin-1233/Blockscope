@@ -13,11 +13,14 @@ pub(super) enum Layers {
     Projected,
     Sheets,
     CachedSheets,
+    AffineSheets,
+    SpanField,
     SolidClusters,
     MixedClusters,
     TiledClusters,
     SplitSolids,
     SplitTiles,
+    TiledSolids,
 }
 
 pub(super) const APPLE_SILICON: bool = cfg!(all(target_vendor = "apple", target_arch = "aarch64"));
@@ -29,6 +32,8 @@ pub(super) fn group(mode: Layers) -> [u32; 2] {
         [8, 16]
     } else if matches!(mode, Layers::Mixed | Layers::Stacked) && !APPLE_SILICON {
         [8, 4]
+    } else if mode == Layers::SpanField {
+        [2, 32]
     } else if mode.sheets() || APPLE_SILICON {
         [4, 16]
     } else {
@@ -42,7 +47,7 @@ impl Layers {
             // Dimensions alone cannot distinguish cubes, masked models and
             // general geometry. Don't compile a second shader on that guess.
             (stacked(scene) && scene.bounds.size().iter().sum::<u64>() + 6 <= 1024)
-                .then_some(Self::CachedSheets)
+                .then_some(Self::SpanField)
         } else if super::super::clusters::Clusters::candidate(scene) {
             let glass =
                 scene.statistics.blocks.keys().any(|state| {
@@ -53,15 +58,38 @@ impl Layers {
             } else if glass {
                 Self::MixedClusters
             } else {
-                Self::SolidClusters
+                Self::TiledSolids
             })
         } else {
             None
         }
     }
 
+    pub(super) fn affine(self) -> bool {
+        matches!(self, Self::AffineSheets | Self::SpanField)
+    }
+
+    pub(super) fn cached_sheets(self) -> bool {
+        self == Self::CachedSheets || self.affine()
+    }
+
+    pub(super) fn material_shader(self) -> &'static str {
+        match self {
+            Self::Models => include_str!("../shaders/drag_models.wgsl"),
+            _ if self.clips() => include_str!("../shaders/drag_clips.wgsl"),
+            _ if self.sheets() => concat!(
+                include_str!("../shaders/drag_sheets.wgsl"),
+                "\n",
+                include_str!("../shaders/drag_strips.wgsl"),
+                "\n",
+                include_str!("../shaders/drag_spans.wgsl")
+            ),
+            _ => "",
+        }
+    }
+
     pub(super) fn sheets(self) -> bool {
-        matches!(self, Self::Sheets | Self::CachedSheets)
+        self == Self::Sheets || self.cached_sheets()
     }
 
     pub(super) fn projected(self) -> bool {
@@ -73,19 +101,31 @@ impl Layers {
     }
 
     pub(super) fn split(self) -> bool {
-        matches!(self, Self::SplitSolids | Self::SplitTiles)
+        matches!(
+            self,
+            Self::SplitSolids | Self::SplitTiles | Self::TiledSolids
+        )
     }
 
     pub(super) fn tiled(self) -> bool {
-        matches!(self, Self::TiledClusters | Self::SplitTiles)
+        matches!(
+            self,
+            Self::TiledClusters | Self::SplitTiles | Self::TiledSolids
+        )
     }
 
     pub(super) fn solids(self) -> bool {
-        matches!(self, Self::SolidClusters | Self::SplitSolids)
+        matches!(
+            self,
+            Self::SolidClusters | Self::SplitSolids | Self::TiledSolids
+        )
     }
 
     pub(super) fn clips(self) -> bool {
-        self == Self::MixedClusters || self.tiled()
+        matches!(
+            self,
+            Self::MixedClusters | Self::TiledClusters | Self::SplitTiles
+        )
     }
 
     pub(super) fn clustered(self) -> bool {
@@ -145,6 +185,9 @@ impl Layers {
             Self::TiledClusters => 19,
             Self::SplitSolids => 20,
             Self::SplitTiles => 21,
+            Self::TiledSolids => 22,
+            Self::AffineSheets => 23,
+            Self::SpanField => 24,
         }
     }
 }

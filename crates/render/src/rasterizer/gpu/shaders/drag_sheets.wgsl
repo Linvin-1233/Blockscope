@@ -28,12 +28,15 @@ fn record_sheet(h:Hit, prior:PriorHit, color:vec4<f32>, key:f32)->PriorHit {
     return PriorHit(h.t,key,prior.t>-1e30);
 }
 
+// At the batch boundary the last ULP of transmittance can still change
+// an RGBA8 channel. Keep the original rounding margin for this test.
+fn needs_background()->bool {
+    return accum.a==1.-0x1p-24 &&
+        any(floor(accum*255.+0.5)!=floor((accum+0.0000002)*255.+0.5));
+}
+
 fn finish_sheets(found:bool, cell:vec3<i32>, first:vec3<i32>) {
-    // At the original saturation boundary the opaque background can still
-    // round a channel up by a byte. Recover that background by replaying.
-    if (sealed && accum.a==1.-0x1p-24 && !found) {
-        overflow=overflow | any(floor(accum*255.+0.5)!=floor((accum+0.0000002)*255.+0.5));
-    }
+    if (!CACHED_SHEETS && sealed && !found && needs_background()) {overflow=true;}
     // Six units per composite and one for the former same-cell continuation.
     let span=u32(dot(abs(cell-first),vec3<i32>(1)));
     _=charge(sequence*7u+4u+span);
@@ -42,21 +45,30 @@ fn finish_sheets(found:bool, cell:vec3<i32>, first:vec3<i32>) {
 
 // Both passes read the same nearest-only tile and cached corner levels.
 // In particular an unlit face must not pick up a rounded dot of four ones.
-fn sheet_color(h:Hit, ix:u32, shade_id:u32, sheet_keys:u32)->vec4<f32>{
+fn sheet_color(h:Hit, ix:u32, shade_id:u32, sheet_keys:u32, tag:u32)->vec4<f32>{
     let q=h.q;
     let st=h.coords;
-    let uv=uv_at(q+12u);
-    let a=uv+st.x*(uv_at(q+13u)-uv)+st.y*(uv_at(q+14u)-uv);
-    let pos=rects[grid.words[q+16u]&65535u].xy+(vec2<u32>(fract(a)*16.)&vec2(15u));
-    let tex=textureLoad(atlas, vec2<i32>(pos),0);
-    var light=1.;
-    if (shade_id!=0u) {
-        let ptr=sheet_keys+1024u+128u*shade_id+4u*ix;
-        let ao=vec4(triple(ptr),bitcast<f32>(grid.words[ptr+3u]));
-        let weights=vec4(1.-max(st.x,st.y),max(0.,st.x-st.y),min(st.x,st.y),max(0.,st.y-st.x));
-        light=select(1.,dot(ao,weights),ao.x!=0.);
+    var a:vec2<f32>;
+    if (AFFINE_SHEETS) {
+        a=unpack2x16float(grid.words[tag+2u])+st.yx*unpack2x16float(grid.words[tag+3u]);
+    } else {
+        let uv=uv_at(q+12u);
+        a=uv+st.x*(uv_at(q+13u)-uv)+st.y*(uv_at(q+14u)-uv);
     }
-    return vec4(tex.rgb*bitcast<f32>(grid.words[q+17u])*tex.a*light,tex.a);
+    return sheet_texel(st,a,ix,shade_id,sheet_keys,grid.words[q+16u]&65535u,bitcast<f32>(grid.words[q+17u]));
+}
+
+fn sheet_texel(st:vec2<f32>, a:vec2<f32>, ix:u32, shade_id:u32, sheet_keys:u32,
+               tile:u32, shade:f32)->vec4<f32>{
+    let pos=rects[tile].xy+(vec2<u32>(fract(a)*16.)&vec2(15u));
+    let tex=textureLoad(atlas, vec2<i32>(pos),0);
+    // Multiples of 1/20 reconstruct the four original f32 coefficients.
+    // Zero bypasses interpolation; four ones still require the dot product.
+    let ptr=sheet_keys+1024u+32u*shade_id+ix;
+    let ao=vec4<f32>(unpack4xU8(grid.words[ptr]))*0.05;
+    let weights=vec4(1.-max(st.x,st.y),max(0.,st.x-st.y),min(st.x,st.y),max(0.,st.y-st.x));
+    let light=select(1.,dot(ao,weights),ao.x!=0.);
+    return vec4(tex.rgb*shade*tex.a*light,tex.a);
 }
 
 // Fold directions into the positive octant. Edge coordinates remain small
@@ -97,30 +109,30 @@ fn scan_cached_sheets(pixel:vec4<f32>, sheet_base:u32)->vec4<f32> {
     var repeats=0u;
     loop {
         while ((packed>>24u)==254u) {
-            // Skip a proven empty box. At a transverse edge floor(pos) can
-            // select the wrong side of a tie; test the nearest plane with the
-            // same equation as DDA, including every exactly equal crossing.
-            let border=edge+vec3<f32>((vec3(packed)>>shifts)&vec3(15u));
-            let far_t=(border-origin)*inverse;
-            travel=min(far_t.x,min(far_t.y,far_t.z));
-            let plane=round(origin+abs(dir)*travel);
-            let times=(plane-origin)*inverse;
-            side=(times==vec3(travel)) & (plane>=edge);
-            let newedge=clamp(plane+vec3<f32>(times<=vec3(travel)),edge,border+1.);
-            index+=dot(vec3<u32>(newedge-edge),global_step);
-            edge=newedge;
+            let runs=(vec3(packed)>>shifts)&vec3(15u);
+            let jump=leave_air(edge,runs,origin,inverse,dir);
+            index+=dot(vec3<u32>(jump.edge-edge),global_step);
+            edge=jump.edge;
+            side=jump.side;
+            travel=jump.travel;
             packed=grid.words[index];
         }
         let next=(edge-origin)*inverse;
         let local=vec3<f32>(positive)-edge*flip+start.residue;
         // Finish a multi-face cell before testing the bound, so a near tie
         // or a reversed pair still requests exact re-entry.
-        if (packed==0xffffffffu || (STREAM && (overflow || (sealed && min_depth-dot(local,dir)>committed && mask==0u)))) {
+        // Once sealed, stream_sheet freezes the prefix. If the background
+        // still matters, keep walking to the opaque hit or sentinel instead
+        // of restarting the whole ray in the sorted replay kernel.
+        let done=sealed & (min_depth-dot(local,dir)>committed) & (mask==0u);
+        let finished=done && !needs_background();
+        if ((packed==0xffffffffu) | (STREAM & (overflow | finished))) {
             break;
         }
         let exit_t=min(next.x,min(next.y,next.z));
         let next_side=next==vec3(exit_t);
-        let next_index=index+dot(vec3<u32>(next_side),global_step);
+        let next_index=index+select(0u,global_step.x,next_side.x)
+            +select(0u,global_step.y,next_side.y)+select(0u,global_step.z,next_side.z);
         let next_packed=grid.words[next_index];
         let model=sheet_mat+(packed&0x3fffu);
         let shape=(packed>>14u)&15u;
@@ -131,7 +143,13 @@ fn scan_cached_sheets(pixel:vec4<f32>, sheet_base:u32)->vec4<f32> {
         var side_face=0u;
         var sheet=Liquid();
         let entry=local+travel*dir;
-        if (shade_id==255u) {
+        // Exact replay has retired a full, saturated batch. Only the opaque
+        // background can still change a byte. A cached model has one layer
+        // throughout; water has no face table and is always translucent.
+        if (!STREAM && retired_full &&
+            (shade_id==255u || ((grid.words[model+104u+16u]>>16u)&3u)==2u)) {
+            resumed=false;
+        }else if (shade_id==255u) {
             let heights=select(0u,grid.words[grid.size.w+50u]+4u*shape,shape!=0u);
             let face=select(select(2u+u32(dir.z<0.),u32(dir.y<0.),side.y),4u+u32(dir.x<0.),side.x);
             let visible=((faces&(1u<<face))!=0u) & any(side);
@@ -147,8 +165,8 @@ fn scan_cached_sheets(pixel:vec4<f32>, sheet_base:u32)->vec4<f32> {
                 }
             }
         } else {
-            let axes=dot(vec3<u32>(side),vec3(1u,2u,4u));
-            let axis_in=select(3u,firstTrailingBit(axes),countOneBits(axes)==1u);
+            let axes=vec3<u32>(side);
+            let axis_in=select(3u,dot(axes,vec3(0u,1u,2u)),dot(axes,vec3(1u))==1u);
             let base=sheet_proj+104u*shape;
             mask=select(mask,projected_mask(base,axis_in,projected_bins(local,dir)),mask==0u);
             if (!STREAM) {
@@ -165,10 +183,10 @@ fn scan_cached_sheets(pixel:vec4<f32>, sheet_base:u32)->vec4<f32> {
                     let q=model+104u+ix*19u;
                     let h=sheet_hit(q,faces<<1u,local,dir,lower,best.t);
                     if(h.q==0u){continue;}
-                    let candidate=sheet_color(h,ix,shade_id,sheet_keys);
+                    let tag=sheet_keys+select(2u,4u,AFFINE_SHEETS)*(32u*shape+ix);
+                    let candidate=sheet_color(h,ix,shade_id,sheet_keys,tag);
                     if(((grid.words[q+16u]>>16u)&3u)==2u){
                         if(candidate.a==0.){continue;}
-                        let tag=sheet_keys+64u*shape+2u*ix;
                         key=bitcast<f32>(grid.words[tag+u32(h.coords.x-h.coords.y>=-0x1p-24)])-dot(local,dir);
                     }
                     color=candidate;
@@ -195,7 +213,8 @@ fn scan_cached_sheets(pixel:vec4<f32>, sheet_base:u32)->vec4<f32> {
                 let h=sheet_hit(q,faces<<1u,local,dir,travel-0.00002,exit_t+0.00002);
                 if (h.q!=0u) {
                     let attributes=grid.words[q+16u];
-                    let color=sheet_color(h,ix,shade_id,sheet_keys);
+                    let tag=sheet_keys+select(2u,4u,AFFINE_SHEETS)*(32u*shape+ix);
+                    let color=sheet_color(h,ix,shade_id,sheet_keys,tag);
                     if (((attributes>>16u)&3u)!=2u) {
                         found=true;
                         solid_color=color;
@@ -203,7 +222,6 @@ fn scan_cached_sheets(pixel:vec4<f32>, sheet_base:u32)->vec4<f32> {
                         break;
                     }
                     if (color.a!=0.) {
-                        let tag=sheet_keys+64u*shape+2u*ix;
                         let first=u32(h.coords.x-h.coords.y>=-0x1p-24);
                         let key=bitcast<f32>(grid.words[tag+first])-dot(local,dir);
                         prior=record_sheet(h,prior,color,key);
@@ -236,7 +254,7 @@ fn scan_cached_sheets(pixel:vec4<f32>, sheet_base:u32)->vec4<f32> {
         edge+=vec3<f32>(side & vec3(advance));
         index=select(index,next_index,advance);
         prior.t=select(prior.t,-1e30,advance);
-        prior.pair=prior.pair && !advance;
+        prior.pair=prior.pair & !advance;
         packed=select(packed,next_packed,advance);
     }
     let cell=start.anchor+vec3<i32>(edge*flip)-positive;
@@ -257,7 +275,9 @@ fn trace_sheet_replay(@builtin(global_invocation_id) id:vec3<u32>,
     loop {
         sequence=0u;
         overflow=false;
-        background=scan_cached_sheets(vec4(vec2<f32>(pixel)+0.5,0.,1.),grid.words[grid.size.w+46u]);
+        let sample=vec4(vec2<f32>(pixel)+0.5,0.,1.);
+        if(SPAN_FIELD){background=span_field(sample);}
+        else{background=scan_cached_sheets(sample,grid.words[grid.size.w+46u]);}
         if(!charge(layers*6u)){break;}
         while(layers>0u){retire();}
         if(!overflow || accum.a>=1.-0x1p-24 || work>32768u){break;}
@@ -269,6 +289,7 @@ fn trace_sheet_replay(@builtin(global_invocation_id) id:vec3<u32>,
 // A short, dense stack with at most one face group per model, no overhangs
 // or waterlogged solids. Visit each cell once, even for crossed panes.
 fn scan_sheets(pixel:vec4<f32>)->vec4<f32> {
+    if (SPAN_FIELD) {return span_field(pixel);}
     let sheet_base=grid.words[grid.size.w+46u];
     if (CACHED_SHEETS) {return scan_cached_sheets(pixel,sheet_base);}
     let start=start_ray(pixel);
@@ -348,8 +369,26 @@ fn scan_sheets(pixel:vec4<f32>)->vec4<f32> {
 }
 
 @compute @workgroup_size(GROUP_X,GROUP_Y)
-fn trace_sheets(@builtin(global_invocation_id) id:vec3<u32>) {
-    let pixel=id.xy+vec2<u32>(camera.size.zw);
+fn trace_sheets(@builtin(workgroup_id) g:vec3<u32>, @builtin(local_invocation_id) pos:vec3<u32>,
+                @builtin(num_workgroups) dims:vec3<u32>) {
+    var group=g.xy;
+    if(SPAN_FIELD){
+        if(steep_view(camera.forward.xyz)){
+            // Steep prisms can contribute many layers. Use the existing
+            // full-frame replay dispatch, without queueing each pixel.
+            if(all(g.xy==vec2(0u)) && all(pos.xy==vec2(0u))){
+                atomicStore(&replay.count,arrayLength(&replay.pixels)+1u);
+            }
+            return;
+        }
+        // Adjacent groups share the column masks. Keep short edge bands
+        // bijective even when the viewport isn't a multiple of the tile.
+        let band=(g.y/16u)*16u;
+        let count=min(16u,dims.y-band);
+        let key=g.x+dims.x*(g.y-band);
+        group=vec2(key/count,band+key%count);
+    }
+    let pixel=pos.xy+group*vec2(GROUP_X,GROUP_Y)+vec2<u32>(camera.size.zw);
     if (any(pixel>=vec2<u32>(camera.size.xy))) {return;}
     let background=scan_sheets(vec4(vec2<f32>(pixel)+0.5,0.,1.));
     if (overflow) {

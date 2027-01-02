@@ -3,6 +3,8 @@ struct Grid { base: vec4<f32>, size: vec4<u32>, words: array<u32> };
 override PROJECTED: bool = false;
 override SHEETS: bool = false;
 override CACHED_SHEETS: bool = false;
+override AFFINE_SHEETS: bool = false;
+override SPAN_FIELD: bool = false;
 override STREAM: bool = false;
 override NO_OCCLUDERS: bool = false;
 override CLUSTERS: bool = false;
@@ -14,7 +16,6 @@ override OPAQUE_BLOCKS: bool = false;
 override ROWS: bool = false;
 override SPARSE: bool = false;
 override OVERVIEW: bool = false;
-
 fn tile_at(p: vec3<u32>) -> u32 {
     let tile = p >> vec3(3u);
     let dims = (grid.size.xy + 7u) >> vec2(3u);

@@ -93,8 +93,8 @@ pub(super) fn compile(
         });
         (clips, blocks, shaders, Some(fused))
     } else {
-        let (blocks, resolve) = pair()?;
-        (resolve, blocks, Shaders::default(), None)
+        let (shaders, (blocks, resolve)) = parallel(device, bins, pair)?;
+        (resolve, blocks, shaders, None)
     };
     shaders.split = Some(Split {
         groups: if fused.is_some() { GROUPS / 3 } else { GROUPS },
