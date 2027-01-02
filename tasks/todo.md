@@ -1,3 +1,28 @@
+## Built-in catalog startup
+
+- [x] Merge #75 and measure catalog parsing, validation and model use.
+- [x] Compare lazy built-in models with the fully validated JSON catalog.
+  Only 19 of 60 schematics selected model families. Loading the selected
+  files on demand saved 8.09% in the 12-scene trial.
+- [x] Compare with #75: all 120 medians improved and 998 PNGs matched.
+  Against the previous optimizations, large input time and peak RSS fell
+  0.78% and 2.10%. Warm native Worker requests varied by case; the largest
+  confirmed increase was 0.079 ms. Discard the larger jar buffer (+0.16%).
+- [x] Run the workspace check and build the wasm32 worker.
+
+## Small CPU stills
+
+- [x] Measure 12 scenes at 1024 and 4K, including launch and teardown.
+- [x] Overlap catalog and archive initialization: 12 scenes, 5 pairs per size,
+  geometric mean wall time down 8.48% at 1024 and 4.69% at 4K against #74.
+- [x] Preserve byte rounding around all half steps. Across 12 scenes at both
+  sizes, widening the final addition saved 4.06% over 7 pairs.
+- [x] Stop after the downsampling trial saved only 1.29%; keep existing code.
+- [x] Compare against main: 998 PNGs and diagnostics matched. All 120 corpus
+  medians improved. Large inputs were 1.91% faster, but geometric mean peak
+  RSS increased 0.12% over 15 pairs, missing the memory goal.
+- [x] Run the workspace check and build the wasm32 worker.
+
 ## Repeated DEFLATE runs
 
 - [x] Isolate standalone parser layout sensitivity and precompute CRC powers.

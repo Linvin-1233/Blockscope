@@ -2,7 +2,7 @@ use super::*;
 
 pub(super) fn validate_entity_type(
     entity_type: &EntityType,
-    families: &BTreeMap<String, Arc<ModelFamily>>,
+    families: &BTreeMap<String, families::Family>,
 ) -> Result<(), EntityCatalogError> {
     if entity_type.id.is_empty() {
         return Err(EntityCatalogError::new(
@@ -124,7 +124,7 @@ pub(super) fn validate_entity_type(
 pub(super) fn validate_variant(
     entity_type: &EntityType,
     variant: &EntityVariant,
-    families: &BTreeMap<String, Arc<ModelFamily>>,
+    families: &BTreeMap<String, families::Family>,
 ) -> Result<(), EntityCatalogError> {
     match &variant.model {
         VariantModel::Parts(parts) => validate_parts_variant(entity_type, variant, parts, families),
@@ -145,17 +145,20 @@ pub(super) fn validate_parts_variant(
     entity_type: &EntityType,
     variant: &EntityVariant,
     parts: &PartsVariant,
-    families: &BTreeMap<String, Arc<ModelFamily>>,
+    families: &BTreeMap<String, families::Family>,
 ) -> Result<(), EntityCatalogError> {
-    let family = families.get(&parts.family).ok_or_else(|| {
-        EntityCatalogError::new(
-            EntityCatalogErrorCode::UnknownModelFamily,
-            format!(
-                "entity '{}' variant '{}' references unknown family '{}'",
-                entity_type.id, variant.id, parts.family
-            ),
-        )
-    })?;
+    let family = families
+        .get(&parts.family)
+        .map(|f| f.model())
+        .ok_or_else(|| {
+            EntityCatalogError::new(
+                EntityCatalogErrorCode::UnknownModelFamily,
+                format!(
+                    "entity '{}' variant '{}' references unknown family '{}'",
+                    entity_type.id, variant.id, parts.family
+                ),
+            )
+        })?;
 
     if parts.textures.iter().any(String::is_empty) {
         return Err(EntityCatalogError::new(

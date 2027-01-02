@@ -19,6 +19,7 @@ use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock};
 
+mod families;
 mod model_validation;
 mod variant_validation;
 use model_validation::*;
@@ -171,7 +172,7 @@ static BUILTIN: OnceLock<Result<EntityCatalog, EntityCatalogError>> = OnceLock::
 pub struct EntityCatalog {
     builtin: bool,
     pub(crate) entity_types: BTreeMap<String, Vec<Arc<EntityType>>>,
-    pub(crate) families: BTreeMap<String, Arc<ModelFamily>>,
+    families: BTreeMap<String, families::Family>,
     pub(crate) texture_aliases: Vec<TextureAliasGroup>,
     pub(crate) versions: Vec<(String, i32)>,
     pub(crate) fallback: Arc<EntityType>,
@@ -181,11 +182,7 @@ pub struct EntityCatalog {
 impl EntityCatalog {
     pub fn builtin() -> Result<&'static Self, EntityCatalogError> {
         BUILTIN
-            .get_or_init(|| {
-                let mut catalog = Self::from_json(VERSIONS_JSON, ENTITY_FILES, MODEL_FILES)?;
-                catalog.builtin = true;
-                Ok(catalog)
-            })
+            .get_or_init(|| Self::load(VERSIONS_JSON, ENTITY_FILES, None))
             .as_ref()
             .map_err(Clone::clone)
     }
@@ -204,6 +201,14 @@ impl EntityCatalog {
         versions_json: &str,
         entity_json: &[&str],
         model_json: &[&str],
+    ) -> Result<Self, EntityCatalogError> {
+        Self::load(versions_json, entity_json, Some(model_json))
+    }
+
+    fn load(
+        versions_json: &str,
+        entity_json: &[&str],
+        model_json: Option<&[&str]>,
     ) -> Result<Self, EntityCatalogError> {
         let versions: VersionsFile = parse_json(versions_json, "versions")?;
         check_schema(versions.schema_version, "versions")?;
@@ -248,21 +253,8 @@ impl EntityCatalog {
             }
         }
 
-        let mut families = BTreeMap::new();
-        for (index, file) in model_json.iter().enumerate() {
-            let file: ModelFile = parse_json(file, &format!("model file {index}"))?;
-            check_schema(file.schema_version, &format!("model file {index}"))?;
-            for family in file.families {
-                let id = family.id.clone();
-                validate_family(&family)?;
-                if families.insert(id.clone(), Arc::new(family)).is_some() {
-                    return Err(EntityCatalogError::new(
-                        EntityCatalogErrorCode::DuplicateModelFamily,
-                        format!("model family '{id}' appears more than once"),
-                    ));
-                }
-            }
-        }
+        let builtin = model_json.is_none();
+        let families = families::load(model_json)?;
 
         let mut entity_types: BTreeMap<String, Vec<Arc<EntityType>>> = BTreeMap::new();
         for (index, file) in entity_json.iter().enumerate() {
@@ -270,7 +262,11 @@ impl EntityCatalog {
             check_schema(file.schema_version, &format!("entity file {index}"))?;
             for entity in file.entities {
                 let entity = to_entity_type(entity);
-                validate_entity_type(&entity, &families)?;
+                // Cross-references require every model. The bundled files go
+                // through the same full validation in the catalog test.
+                if !builtin {
+                    validate_entity_type(&entity, &families)?;
+                }
                 entity_types
                     .entry(entity.id.clone())
                     .or_default()
@@ -293,7 +289,7 @@ impl EntityCatalog {
         let (fallback, fallback_family) = fallback_entity();
 
         Ok(Self {
-            builtin: false,
+            builtin,
             entity_types,
             families,
             texture_aliases: aliases.groups,
@@ -384,7 +380,8 @@ impl EntityCatalog {
             VariantModel::Parts(parts) => Some(parts),
             _ => None,
         };
-        let family = parts.and_then(|parts| self.families.get(&parts.family).cloned());
+        let family =
+            parts.and_then(|parts| self.families.get(&parts.family).map(|f| f.model().clone()));
         let model_fallback = parts.is_some() && family.is_none();
         let mut family = family.unwrap_or_else(|| self.fallback_family.clone());
         let pose_rules = parts
@@ -492,7 +489,7 @@ impl EntityCatalog {
     }
 
     pub fn families(&self) -> impl Iterator<Item = &ModelFamily> {
-        self.families.values().map(Arc::as_ref)
+        self.families.values().map(|f| f.model().as_ref())
     }
 
     pub fn versions(&self) -> &[(String, i32)] {
@@ -534,7 +531,7 @@ impl EntityCatalog {
             }
         }
 
-        for family in self.families.values() {
+        for family in self.families() {
             report.family_count += 1;
             if family.reviewed {
                 report.reviewed_families += 1;
@@ -691,9 +688,9 @@ struct EntityFile {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
-struct ModelFile {
+struct ModelFile<T> {
     schema_version: u32,
-    families: Vec<ModelFamily>,
+    families: Vec<T>,
 }
 
 fn parse_json<T: for<'de> Deserialize<'de>>(

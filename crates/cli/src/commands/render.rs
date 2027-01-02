@@ -308,7 +308,15 @@ fn render(mut args: RenderArgs) -> Result<(), CliError> {
     let material_start = Instant::now();
     let materials_stage = progress.stage("Loading materials");
     let open_timing = Stage::new(preparation_timing, "material_open");
-    let textures = textures::resolve(&mut args.assets, scene.metadata.minecraft_data_version)?;
+    // Version labels and scene preparation share the same OnceLock. Parse the
+    // bundled catalog while the client archive is being indexed.
+    let workers =
+        blockscope_parallel::Workers::new(blockscope_scene::worker_count(args.threads, usize::MAX));
+    let (textures, _) = workers.join(
+        || textures::resolve(&mut args.assets, scene.metadata.minecraft_data_version),
+        blockscope_entity::EntityCatalog::builtin,
+    );
+    let textures = textures?;
     let materials = crate::finish_materials(&args.assets, textures.source)?;
     let has_materials = materials.is_some();
     drop(open_timing);
@@ -385,12 +393,6 @@ fn render(mut args: RenderArgs) -> Result<(), CliError> {
         result
     };
     let (mut report, mesh_ms_total) = if stream_mesh {
-        // Keep the lazily started CPU pool alive between preparation,
-        // projection, traversal and output for this invocation.
-        let _workers = blockscope_parallel::Workers::new(blockscope_scene::worker_count(
-            args.threads,
-            usize::MAX,
-        ));
         let prepare_started = Instant::now();
         let stage = progress.stage("Preparing mesh stream");
         let mut phase_timing = None;
