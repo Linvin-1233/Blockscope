@@ -69,17 +69,7 @@ impl MaterialSet {
             block.quads.append(&mut extra.quads);
             block.is_full_cube = false;
         }
-        if layer == RenderLayer::Opaque {
-            let textures = self.textures.borrow();
-            for quad in &mut block.quads {
-                if quad.layer.is_none()
-                    && quad.texture != NO_TEXTURE
-                    && textures.has_transparency(quad.texture)
-                {
-                    quad.layer = Some(RenderLayer::Cutout);
-                }
-            }
-        }
+        self.apply_cutout(block, layer);
         // Failed loads must retain per-state diagnostics and retry semantics.
         if !append
             && self.diagnostics.borrow().missing_models == missing
@@ -88,5 +78,19 @@ impl MaterialSet {
             self.shared.borrow_mut().insert(key, Arc::clone(model));
         }
         Some(pack)
+    }
+
+    pub(super) fn apply_cutout(&self, model: &mut BlockModel, layer: RenderLayer) {
+        if layer == RenderLayer::Opaque {
+            let textures = self.textures.borrow();
+            for quad in &mut model.quads {
+                if quad.layer.is_none()
+                    && quad.texture != NO_TEXTURE
+                    && textures.has_transparency(quad.texture)
+                {
+                    quad.layer = Some(RenderLayer::Cutout);
+                }
+            }
+        }
     }
 }
